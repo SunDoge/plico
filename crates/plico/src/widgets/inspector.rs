@@ -79,15 +79,18 @@ fn panel(cx: &mut UiContext, root: Entity, children: &HashMap<Entity, Vec<Entity
         .min_height(0.)
         .scroll_y(true)
         .children(|cx| {
-            tree_base(cx).aria_label("Elements").children(|cx| {
-                tree::Elements {
-                    children,
-                    selected: &selected,
-                    reveal: &reveal.read(),
-                    expansion: &expansion,
-                }
-                .row(cx, root, 0);
-            });
+            tree_base(cx)
+                .font_family(crate::FontFamily::Monospace)
+                .aria_label("Elements")
+                .children(|cx| {
+                    tree::Elements {
+                        children,
+                        selected: &selected,
+                        reveal: &reveal.read(),
+                        expansion: &expansion,
+                    }
+                    .row(cx, root, 0);
+                });
         });
     reveal.commit(Vec::new());
     if let Some(entity) = selected.get()

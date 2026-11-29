@@ -35,6 +35,7 @@ fn dock_inspects_the_same_content_across_toggles_and_updates_on_input() {
     let row = ui
         .get_by_role(SemanticRole::TreeItem, "<Text>Before</Text>")
         .unwrap();
+    assert_eq!(row.bounds[3] - row.bounds[1], 20.);
     let heading = ui.get_by_role(SemanticRole::Label, "Elements").unwrap();
     assert!((heading.bounds[1] - 8.).abs() <= 1., "{:?}", heading.bounds);
     assert!(row.bounds[0] >= 280., "{:?}", row.bounds);

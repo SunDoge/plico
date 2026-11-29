@@ -41,18 +41,6 @@ pub fn tree_item(
     depth: usize,
     content: impl FnOnce(&mut UiContext),
 ) -> crate::Response {
-    tree_item_with_reveal(cx, label, selected, open, depth, false, content)
-}
-
-pub(super) fn tree_item_with_reveal(
-    cx: &mut UiContext,
-    label: &str,
-    selected: bool,
-    open: Option<&mut bool>,
-    depth: usize,
-    reveal: bool,
-    content: impl FnOnce(&mut UiContext),
-) -> crate::Response {
     let m = cx.theme().metrics;
     let mut open = open;
     let mut response = None;
@@ -141,9 +129,6 @@ pub(super) fn tree_item_with_reveal(
         }
         response = Some(
             item.children(|cx| {
-                if reveal {
-                    cx.scroll_into_view();
-                }
                 let _ = text(cx, label)
                     .font_size(m.font_size)
                     .weight(400)

@@ -1,4 +1,5 @@
 //! Tree row selection and disclosure state for the element inspector.
+use super::markup::{Markup, Palette};
 use crate::{Entity, Kind, LocalState, prelude::*};
 use std::collections::HashMap;
 
@@ -25,6 +26,7 @@ impl Elements<'_> {
                     .reveal
                     .split_last()
                     .is_some_and(|(_, parents)| parents.contains(&id));
+            let palette = Palette::new(cx.theme().is_dark());
             let title = super::markup::title(
                 &name,
                 node.identity.key,
@@ -35,35 +37,111 @@ impl Elements<'_> {
                     ""
                 },
                 descendants.map(|_| open),
+                palette,
             );
-            let response = crate::widgets::tree::tree_item_with_reveal(
-                cx,
-                &title,
-                self.selected.get() == Some(id),
-                descendants.map(|_| &mut open),
-                depth,
-                self.reveal.last() == Some(&id),
-                |cx| {
-                    for &child in descendants.into_iter().flatten() {
-                        self.row(cx, child, depth + 1);
-                    }
-                    cx.keyed("closing-tag", |cx| {
-                        if tree_item(cx, &format!("</{name}>"), false, None, depth, |_| {})
-                            .clicked()
-                        {
-                            self.selected.set(Some(id));
-                        }
-                    });
-                },
-            );
+            let selected = self.selected.get() == Some(id);
+            let reveal = self.reveal.last() == Some(&id);
+            let item = tree_item_base(cx, title.label.as_str(), descendants.map(|_| &mut open))
+                .key("opening-tag")
+                .selected(selected)
+                .children(
+                    |button, state| face(button, state, &title, palette, selected, reveal),
+                    |group| {
+                        group.children(|cx| {
+                            for &child in descendants.into_iter().flatten() {
+                                self.row(cx, child, depth + 1);
+                            }
+                        });
+                    },
+                );
+            if descendants.is_some() && open {
+                let closing = Markup::closing(&name, palette);
+                let close = tree_item_base(cx, closing.label.as_str(), None)
+                    .key("closing-tag")
+                    .selected(false)
+                    .children(
+                        |button, state| face(button, state, &closing, palette, false, false),
+                        |_| {},
+                    );
+                if close.response.clicked() {
+                    self.selected.set(Some(id));
+                }
+            }
             if open != previous {
                 self.expansion.update(|entries| {
                     entries.insert(id, open);
                 });
             }
-            if response.clicked() {
+            if item.response.clicked() {
                 self.selected.set(Some(id));
             }
         });
     }
+}
+
+fn face(
+    button: crate::ButtonBase<'_, '_, '_>,
+    state: crate::widgets::TreeItemState,
+    markup: &Markup,
+    palette: Palette,
+    selected: bool,
+    reveal: bool,
+) -> crate::InnerResponse<()> {
+    let mut button = button
+        .height(20.)
+        .min_height(0.)
+        .width_percent(100.)
+        .padding(0.)
+        .padding_left(4. + state.depth as f32 * 14.)
+        .padding_right(6.)
+        .align(Align::Center)
+        .justify(Justify::Start)
+        .gap(2.)
+        .radius(0.)
+        .hover_background(if selected {
+            palette.selected
+        } else {
+            palette.hover
+        });
+    if selected {
+        button = button.background(palette.selected);
+    }
+    button.children(|cx| {
+        if reveal {
+            cx.scroll_into_view();
+        }
+        if let Some(open) = state.expanded {
+            tree_disclosure(cx, if open { "Collapse" } else { "Expand" }, |arrow| {
+                arrow
+                    .width(10.)
+                    .align(Align::Center)
+                    .justify(Justify::Center)
+                    .min_width(0.)
+                    .height(20.)
+                    .min_height(0.)
+                    .shrink(0.)
+                    .padding(0.)
+                    .children(|cx| {
+                        svg(
+                            cx,
+                            if open {
+                                &crate::icons::CHEVRON_DOWN
+                            } else {
+                                &crate::icons::CHEVRON_RIGHT
+                            },
+                        )
+                        .size(10., 10.)
+                        .color(palette.muted);
+                    })
+            });
+        } else {
+            column(cx).width(10.).shrink(0.).end();
+        }
+        text(cx, &markup.label)
+            .spans(&markup.spans)
+            .font_size(12)
+            .no_wrap()
+            .ellipsis(true)
+            .min_width(0.);
+    })
 }
