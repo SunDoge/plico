@@ -68,7 +68,7 @@ pub struct ImeState {
     /// focus moves directly between two editors. Keeping the same OS session
     /// can otherwise carry an unfinished preedit into the new editor.
     pub client_id: u64,
-    /// Candidate exclusion area in window-logical coordinates.
+    /// Candidate exclusion area as [left, top, right, bottom] in window-logical coordinates.
     pub cursor_area: [f64; 4],
     /// Committed text around the caret, excluding active preedit text.
     pub surrounding_text: String,

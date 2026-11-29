@@ -153,9 +153,9 @@ impl Adapter {
         let snapshot = binding.client.snapshot();
         let id = self.backend_id(self.focused?)?;
         let node = &self.placed[self.placed_indices[&id]];
-        let caret = text_caret_rect(node.rect, snapshot.caret).unwrap_or_else(|| {
-            let [left, top, ..] = node.rect.map(f64::from);
-            [left, top, left + 1., top + 1.]
+        let caret = client_caret_rect(node.rect, binding, &snapshot).unwrap_or_else(|| {
+            let [left, top, _, bottom] = node.rect.map(f64::from);
+            [left, top, left + 1., bottom.max(top + 1.)]
         });
         let cursor_area = self.visual_rect(id, caret)?;
         let valid = snapshot.surrounding.len() < 4000
@@ -195,11 +195,29 @@ impl Adapter {
         engine: &Engine,
         entity: plico::Entity,
     ) -> Option<[f32; 4]> {
-        let caret = engine.text_input_client(entity)?.client.snapshot().caret;
+        let binding = engine.text_input_client(entity)?;
         let id = self.backend_id(entity)?;
         let node = &self.placed[*self.placed_indices.get(&id)?];
-        text_caret_rect(node.rect, caret).map(|rect| rect.map(|v| v as f32))
+        client_caret_rect(node.rect, binding, &binding.client.snapshot())
+            .map(|rect| rect.map(|v| v as f32))
     }
+}
+
+fn client_caret_rect(
+    frame: [f32; 4],
+    binding: &TextInputBinding,
+    snapshot: &plico::TextInputSnapshot,
+) -> Option<[f64; 4]> {
+    let head = if snapshot.selection_reversed {
+        snapshot.selection.start
+    } else {
+        snapshot.selection.end
+    };
+    binding
+        .client
+        .ime_query_bounds(head..head)
+        .and_then(|bounds| text_caret_rect(frame, Some(bounds.value)))
+        .or_else(|| text_caret_rect(frame, snapshot.caret))
 }
 
 fn text_caret_rect(frame: [f32; 4], caret: Option<[f64; 4]>) -> Option<[f64; 4]> {

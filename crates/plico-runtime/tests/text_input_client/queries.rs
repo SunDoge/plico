@@ -5,6 +5,8 @@ struct Document;
 impl TextInputClient for Document {
     fn snapshot(&self) -> TextInputSnapshot {
         TextInputSnapshot {
+            selection: 5002..5005,
+            selection_reversed: true,
             surrounding: "x".into(),
             ..Default::default()
         }
@@ -78,6 +80,10 @@ fn focused_client_serves_document_ranges_and_transformed_points_outside_the_surr
         Some(5000..5002)
     );
     let [x, y, ..] = field.bounds.map(f64::from);
+    assert_eq!(
+        source.ime_state().unwrap().cursor_area,
+        [x + 18., y + 8., x + 19., y + 24.]
+    );
     assert_eq!(
         source.ime_bounds_for_range(5000..5002),
         Some([x + 4., y + 8., x + 18., y + 24.])
