@@ -13,13 +13,14 @@ struct Tokens {
 
 impl HostView for Tokens {
     fn show(&mut self, cx: &mut UiContext<'_>) {
-        column(cx).width(238.).children(|cx| {
+        column(cx).children(|cx| {
             let options = if self.bind {
                 &["Émile", "Amélie"][..]
             } else {
                 &["Print", "Proof"][..]
             };
             let field = token_field(cx, "Recipients", &mut self.tokens, options)
+                .width(238.)
                 .placeholder("Add recipient");
             let response = if self.bind {
                 field.query(&mut self.query).response()
@@ -100,6 +101,7 @@ fn bound_query_preserves_application_order_and_the_popup_spans_the_wrapping_fiel
         .get_by_role(SemanticRole::ComboBox, "Recipients")
         .unwrap();
     let group = ui.get_by_role(SemanticRole::Group, "Recipients").unwrap();
+    assert_eq!(group.bounds[2] - group.bounds[0], 238.);
     let options = ui.all_by_role(SemanticRole::Option);
     assert_eq!(
         options
@@ -213,4 +215,41 @@ fn a_shorter_suggestion_list_keeps_its_last_token_candidate_highlighted() {
     );
     ui.key("Enter").unwrap();
     assert_eq!(ui.view().tags, ["Ada"]);
+}
+
+#[test]
+fn bound_draft_tokenizes_external_replacements_and_only_committed_ime_text() {
+    use plico_renderer::{ImeEvent, UiEvent};
+    let mut ui = Tester::new(
+        Tokens {
+            bind: true,
+            ..Default::default()
+        },
+        500,
+        450,
+    )
+    .unwrap();
+    ui.key("Tab").unwrap();
+    let editor = ui
+        .get_by_role(SemanticRole::ComboBox, "Recipients")
+        .unwrap()
+        .id;
+    ui.update_view(|view| view.query = " Ada, Ada,Grace,Li".into())
+        .unwrap();
+    assert_eq!(ui.view().tokens, ["Ada", "Grace"]);
+    assert_eq!(ui.view().query, "Li");
+    assert_eq!((ui.view().changes, ui.view().queries), (1, 1));
+    ui.dispatch_event(UiEvent::Ime(ImeEvent::Preedit {
+        text: "娜,".into(),
+        cursor: None,
+    }))
+    .unwrap();
+    assert_eq!(ui.view().query, "Li");
+    assert_eq!(ui.view().tokens, ["Ada", "Grace"]);
+    ui.dispatch_event(UiEvent::Ime(ImeEvent::Commit("娜,".into())))
+        .unwrap();
+    assert_eq!(ui.view().tokens, ["Ada", "Grace", "Li娜"]);
+    assert!(ui.view().query.is_empty());
+    assert_eq!((ui.view().changes, ui.view().queries), (2, 2));
+    assert_eq!(ui.snapshot().focus, Some(editor));
 }

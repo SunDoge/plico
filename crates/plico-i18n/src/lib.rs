@@ -263,6 +263,14 @@ impl Localizer for Catalog {
     fn text(&self, id: &str, fallback: &'static str) -> Cow<'_, str> {
         self.widget_text(id, None, || Cow::Borrowed(fallback))
     }
+    fn remove_token(&self, token: &str) -> String {
+        let mut args = FluentArgs::new();
+        args.set("token", token);
+        self.widget_text("remove-token-label", Some(&args), || {
+            format!("{} {token}", self.text("token-remove", "Remove")).into()
+        })
+        .into_owned()
+    }
     fn find_matches(&self, current: usize, total: usize) -> String {
         let mut args = FluentArgs::new();
         args.set("current", self.number(current as u64));

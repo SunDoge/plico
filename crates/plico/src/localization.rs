@@ -59,6 +59,10 @@ pub trait Localizer {
     fn locale(&self) -> &str;
     /// The fallback is the widget's English label, not its identity.
     fn text(&self, id: &str, fallback: &'static str) -> Cow<'_, str>;
+    /// Accessible name of the button that removes a particular tag or recipient.
+    fn remove_token(&self, token: &str) -> String {
+        format!("{} {token}", self.text("token-remove", "Remove"))
+    }
     /// One-based position in a find bar's results.
     fn find_matches(&self, current: usize, total: usize) -> String {
         format!("{current} of {total}")

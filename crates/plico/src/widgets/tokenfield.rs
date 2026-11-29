@@ -89,6 +89,12 @@ impl ImplicitKey for TokenField<'_, '_, '_> {
 }
 
 impl<'t> TokenField<'_, '_, 't> {
+    /// Set the width shared by the wrapping chips, draft editor and popup anchor.
+    pub fn width(mut self, width: impl Into<Length>) -> Self {
+        self.field = self.field.width(width);
+        self
+    }
+
     pub fn placeholder(mut self, placeholder: &'t str) -> Self {
         self.placeholder = placeholder;
         self
@@ -181,14 +187,16 @@ impl<'t> TokenField<'_, '_, 't> {
 
                 let typed = entry.revision != buffer.value_revision();
                 let mut draft = buffer.text().unwrap_or_default();
-                if typed {
-                    if let Some((complete, rest)) = draft.rsplit_once(',') {
-                        for token in complete.split(',') {
-                            result.tokens_changed |= add(self.tokens, token);
-                        }
-                        draft = rest.to_owned();
-                        buffer.set(draft.clone().into());
+                if (typed || external)
+                    && let Some((complete, rest)) = draft.rsplit_once(',')
+                {
+                    for token in complete.split(',') {
+                        result.tokens_changed |= add(self.tokens, token);
                     }
+                    draft = rest.to_owned();
+                    buffer.set(draft.clone().into());
+                }
+                if typed {
                     entry.open = true;
                     entry.filtering = true;
                     entry.highlight = None;
@@ -293,9 +301,9 @@ fn chip(cx: &mut UiContext<'_>, key: u64, token: &str) -> bool {
         .children(|cx| {
         text(cx, token).min_width(0.).ellipsis(true);
         let side = spacing * 3.5;
-        button_base(cx, format!("{} {token}", cx.tr("token-remove", "Remove"))).width(side).height(side)
-            .min_height(0.).padding(0.).shrink(0.).align(Align::Center).justify(Justify::Center).tab_stop(false)
-            .keep_pointer_focus().radius(spacing).hover_background(Color::ControlHover).children(|cx| {
+        button_base(cx, cx.localizer().remove_token(token)).width(side).height(side).min_height(0.).padding(0.)
+            .shrink(0.).align(Align::Center).justify(Justify::Center).tab_stop(false).keep_pointer_focus()
+            .radius(spacing).hover_background(Color::ControlHover).children(|cx| {
             super::field_mark::draw_cross(cx, side, Color::Muted, 1.25);
         }).response.clicked()
     }).inner

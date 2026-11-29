@@ -313,3 +313,37 @@ fn find_status_and_search_controls_follow_the_active_widget_catalog() {
         assert!(catalog.take_errors().is_empty());
     }
 }
+
+#[test]
+fn removal_buttons_format_the_entire_action_with_the_token_name() {
+    let trailing = Catalog::new("en", ["remove-token-label = { $token } — remove"]).unwrap();
+    let mut engine = Engine::default();
+    let mut recipients = vec!["Ada".to_string()];
+    for (catalog, expected) in [
+        (en(), "Remove Ada"),
+        (zh(), "移除Ada"),
+        (trailing, "Ada — remove"),
+    ] {
+        engine
+            .frame_declarations(|cx| {
+                cx.localized(&catalog, |cx| {
+                    token_field(cx, "Recipients", &mut recipients, &[]).response();
+                    tag(cx, "Ada");
+                })
+            })
+            .unwrap();
+        fn count(nodes: &[plico::ViewNode], expected: &str) -> usize {
+            nodes
+                .iter()
+                .map(|n| {
+                    usize::from(
+                        n.kind == plico::Kind::ButtonBase
+                            && n.text.replace(['\u{2068}', '\u{2069}'], "") == expected,
+                    ) + count(&n.children, expected)
+                })
+                .sum()
+        }
+        assert_eq!(count(&engine.snapshot(), expected), 2);
+        assert!(catalog.take_errors().is_empty());
+    }
+}
