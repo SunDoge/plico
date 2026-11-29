@@ -38,6 +38,13 @@ pub enum TextClientEdit {
     },
 }
 
+/// Target of a text replacement requested by assistive technology.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextReplacement {
+    All,
+    Selection,
+}
+
 /// The native text input bridge for an application-owned editor.
 ///
 /// Retain the same `Arc` across declarations. The host calls these methods
@@ -46,6 +53,21 @@ pub enum TextClientEdit {
 pub trait TextInputClient: Send + Sync {
     fn snapshot(&self) -> TextInputSnapshot;
     fn edit(&self, edit: TextClientEdit);
+
+    /// The committed value to expose to assistive technology.
+    /// Keep the default for sensitive text or when the value is unavailable.
+    fn accessible_text_value(&self) -> Option<String> {
+        None
+    }
+
+    /// Whether assistive technology can replace the document or selection.
+    fn supports_accessible_text_replacement(&self) -> bool {
+        false
+    }
+
+    /// Apply one edit to the full document or the current committed selection.
+    /// The client owns the document range, undo history and composition state.
+    fn replace_accessible_text(&self, _range: TextReplacement, _text: &str) {}
 
     /// Return true to consume an editor key before normal focus navigation.
     fn key(&self, _key: &crate::KeyEvent) -> bool {

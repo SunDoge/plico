@@ -38,7 +38,7 @@ pub use inline_link::{
 };
 #[doc(hidden)]
 pub use text_input_client::TextInputBinding;
-pub use text_input_client::{TextClientEdit, TextInputClient, TextInputSnapshot};
+pub use text_input_client::{TextClientEdit, TextInputClient, TextInputSnapshot, TextReplacement};
 mod keyboard;
 pub use keyboard::{
     KeyEvent, KeyLocation, KeyPhase, Modifiers, Shortcut, ShortcutConflict, ShortcutMap,
@@ -278,9 +278,9 @@ pub mod prelude {
         Router, RouterTransition, ScrollAlign, ScrollEdgeSide, ScrollIntoViewOptions,
         ScrollPosition, ScrollState, SelectOption, SelectResponse, ShaderAsset, Shortcut,
         ShortcutMap, SliderResponse, Snap, SpringOptions, StandardShortcut, SvgAsset, TextBuffer,
-        TextClientEdit, TextInputClient, TextInputSnapshot, Theme, TimeOfDay, Timeline,
-        TimelineOffset, TimelineOptions, ToggleResponse, Track, TrackSize, Tween, UiContext,
-        ValueControlResponse, VirtualList, VirtualListResponse, VisibleRegion, Widget,
+        TextClientEdit, TextInputClient, TextInputSnapshot, TextReplacement, Theme, TimeOfDay,
+        Timeline, TimelineOffset, TimelineOptions, ToggleResponse, Track, TrackSize, Tween,
+        UiContext, ValueControlResponse, VirtualList, VirtualListResponse, VisibleRegion, Widget,
         after_previous, at_label, at_time, component, fr, minmax, percent, px, text, with_previous,
     };
     pub use crate::{

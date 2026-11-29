@@ -239,6 +239,8 @@ pub struct SemanticStates {
     pub read_only: bool,
     /// The text input spans multiple lines.
     pub multiline: bool,
+    /// Assistive technology can set or replace the editor's text.
+    pub text_editable: bool,
     /// An editable text field for search queries.
     pub search: bool,
     /// An editable number in text form that supports numeric step actions.
@@ -527,9 +529,18 @@ impl SemanticSnapshot {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 /// Action requested by assistive technology and routed back to the UI source.
 pub enum SemanticAction {
+    /// Replace all text or the current selection in an editable control.
+    ReplaceText {
+        /// Semantic node owning the editor.
+        target: u64,
+        /// What part of the document to replace.
+        range: plico::TextReplacement,
+        /// Replacement contents. An empty string deletes the targeted range.
+        text: String,
+    },
     /// Activate a link inside a hosted text widget.
     ActivateTextLink {
         /// Semantic node owning the text.

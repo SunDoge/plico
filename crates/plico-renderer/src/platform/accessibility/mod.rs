@@ -15,3 +15,4 @@ pub use model::{
     SemanticTextGeometry, SemanticTextLayout, SemanticTextLink, SemanticTextRun,
     SemanticToggleState,
 };
+pub use plico::TextReplacement;

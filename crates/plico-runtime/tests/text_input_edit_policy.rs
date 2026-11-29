@@ -2,10 +2,11 @@ use std::{cell::RefCell, rc::Rc};
 
 use plico::prelude::*;
 use plico_renderer::{
-    ClipboardRequest, EffectCompletion, ImeEvent, KeyEvent, KeyPhase, UiEvent,
+    ClipboardRequest, EffectCompletion, FrameSource, ImeEvent, KeyEvent, KeyPhase, SemanticAction,
+    SemanticRole, TextContext, UiEvent,
     platform::{EffectPayload, EffectResult},
 };
-use plico_runtime::{HostView, testing::Tester};
+use plico_runtime::{HostView, Source, testing::Tester};
 
 #[derive(Default)]
 struct Editors {
@@ -13,13 +14,16 @@ struct Editors {
     draft: String,
     pastes: Rc<RefCell<Vec<String>>>,
     intercept: bool,
+    locked: bool,
 }
 
 impl HostView for Editors {
     #[component]
     fn show(&mut self, cx: &mut UiContext<'_>) {
         column(cx).gap(12.).padding(8.).children(|cx| {
-            let limited = text_input(cx, "Limited", &self.value).max_length(4);
+            let limited = text_input(cx, "Limited", &self.value)
+                .max_length(4)
+                .read_only(self.locked);
             if self.intercept {
                 let pastes = self.pastes.clone();
                 limited
@@ -66,6 +70,54 @@ fn shortcut(ui: &mut Tester<Editors>, key: &str, modifiers: Modifiers) -> Option
 
 fn value(ui: &Tester<Editors>) -> String {
     ui.view().value.text().unwrap()
+}
+
+#[test]
+fn accessibility_replacements_obey_the_active_editor_limits_and_undo() {
+    use plico::TextReplacement::{All, Selection};
+    let buffer = TextBuffer::new();
+    let mut ui = Source::new(Editors {
+        value: buffer.clone(),
+        intercept: true,
+        ..Editors::default()
+    });
+    let mut text = TextContext::new();
+    ui.prepare_layout(&mut text, (500, 300)).unwrap();
+    let editor = ui
+        .semantics()
+        .node_by_role(SemanticRole::TextInput, "Limited", None)
+        .unwrap()
+        .clone();
+    assert!(editor.states.text_editable);
+    let replace = |range, text: &str| SemanticAction::ReplaceText {
+        target: editor.id,
+        range,
+        text: text.into(),
+    };
+    assert!(ui.handle_semantic_action(replace(All, "a😀bc")));
+    ui.prepare_layout(&mut text, (500, 300)).unwrap();
+    assert_eq!(buffer.text().as_deref(), Some("a😀b"));
+    assert_eq!(ui.semantics().focus, Some(editor.id));
+    buffer.edit(plico::InputEdit::SelectRange(0, 1));
+    assert!(ui.handle_semantic_action(replace(Selection, "你z")));
+    assert_eq!(buffer.text().as_deref(), Some("你😀b"));
+    assert!(ui.view().pastes.borrow().is_empty());
+    buffer.edit(plico::InputEdit::Undo);
+    assert_eq!(buffer.text().as_deref(), Some("a😀b"));
+    assert!(ui.handle_semantic_action(replace(All, "")));
+    assert_eq!(buffer.text().as_deref(), Some(""));
+
+    ui.update(|view| view.locked = true);
+    ui.prepare_layout(&mut text, (500, 300)).unwrap();
+    assert!(
+        !ui.semantics()
+            .node_by_role(SemanticRole::TextInput, "Limited", None)
+            .unwrap()
+            .states
+            .text_editable
+    );
+    assert!(!ui.handle_semantic_action(replace(All, "blocked")));
+    assert_eq!(buffer.text().as_deref(), Some(""));
 }
 
 #[test]

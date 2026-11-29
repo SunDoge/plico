@@ -7,6 +7,84 @@ use plico_runtime::{HostView, Source};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+#[test]
+fn accessibility_edits_the_application_document_and_replaces_its_utf16_selection() {
+    use plico::TextReplacement;
+
+    #[derive(Default)]
+    struct Document(TextBuffer);
+    impl TextInputClient for Document {
+        fn snapshot(&self) -> TextInputSnapshot {
+            TextInputSnapshot {
+                selection: self.0.selection_utf16(),
+                ..TextInputSnapshot::default()
+            }
+        }
+        fn edit(&self, _: TextClientEdit) {}
+        fn accessible_text_value(&self) -> Option<String> {
+            self.0.text()
+        }
+        fn supports_accessible_text_replacement(&self) -> bool {
+            true
+        }
+        fn replace_accessible_text(&self, range: TextReplacement, text: &str) {
+            let text = zeroize::Zeroizing::new(text.to_owned());
+            let edit = match range {
+                TextReplacement::All => plico::InputEdit::ReplaceAll(text),
+                TextReplacement::Selection => plico::InputEdit::Insert(text),
+            };
+            self.0.edit(edit);
+        }
+    }
+    struct DocumentView {
+        document: Arc<Document>,
+        disabled: bool,
+    }
+    impl HostView for DocumentView {
+        fn show(&mut self, cx: &mut UiContext<'_>) {
+            column(cx)
+                .width(250.)
+                .height(80.)
+                .disabled(self.disabled)
+                .text_input_client("Document", self.document.clone())
+                .end();
+        }
+    }
+    let document = Arc::new(Document::default());
+    let buffer = document.0.clone();
+    buffer.set("A😀bc".to_owned().into());
+    let mut ui = Source::new(DocumentView {
+        document,
+        disabled: false,
+    });
+    let mut text = TextContext::new();
+    ui.prepare_layout(&mut text, (360, 160)).unwrap();
+    let tree = ui.semantics();
+    let field = tree
+        .node_by_role(SemanticRole::TextInput, "Document", None)
+        .unwrap();
+    assert!(field.states.text_editable);
+    assert_eq!(field.value.as_deref(), Some("A😀bc"));
+    let replace = |range, text: &str| SemanticAction::ReplaceText {
+        target: field.id,
+        range,
+        text: text.into(),
+    };
+    assert!(ui.handle_semantic_action(replace(TextReplacement::All, "你😀")));
+    ui.prepare_layout(&mut text, (360, 160)).unwrap();
+    assert_eq!(ui.semantics().focus, Some(field.id));
+    assert_eq!(buffer.text().as_deref(), Some("你😀"));
+    buffer.edit(plico::InputEdit::SelectRange("你".len(), "你😀".len()));
+    assert_eq!(buffer.selection_utf16(), 1..3);
+    assert!(ui.handle_semantic_action(replace(TextReplacement::Selection, "X")));
+    assert_eq!(buffer.text().as_deref(), Some("你X"));
+
+    ui.update(|view| view.disabled = true);
+    ui.prepare_layout(&mut text, (360, 160)).unwrap();
+    assert!(!ui.handle_semantic_action(replace(TextReplacement::All, "blocked")));
+    assert_eq!(buffer.text().as_deref(), Some("你X"));
+}
+
 #[derive(Default)]
 struct Editor {
     edits: Mutex<Vec<TextClientEdit>>,

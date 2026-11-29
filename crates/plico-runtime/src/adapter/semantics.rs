@@ -314,11 +314,15 @@ impl Adapter {
                     if let Some((buffer, _)) = engine.input(e) {
                         semantic.value = buffer.text();
                         semantic.states.multiline = buffer.is_multiline();
+                        semantic.states.text_editable = !n.style.input_read_only;
                     }
                 }
                 if let Some(binding) = engine.text_input_client(e) {
                     semantic.role = Role::TextInput;
                     semantic.states.multiline = binding.client.snapshot().multiline;
+                    semantic.value = binding.client.accessible_text_value();
+                    semantic.states.text_editable =
+                        binding.client.supports_accessible_text_replacement();
                 }
                 if let Some(value) = engine.accessible_value(e) {
                     semantic.value = Some(value.to_owned());
@@ -674,6 +678,7 @@ impl Adapter {
             SemanticAction::Click { target }
             | SemanticAction::Focus { target }
             | SemanticAction::Blur { target }
+            | SemanticAction::ReplaceText { target, .. }
             | SemanticAction::SetNumericValue { target, .. }
             | SemanticAction::Increment { target }
             | SemanticAction::Decrement { target }
@@ -723,6 +728,27 @@ impl Adapter {
         if engine.node(e).is_some_and(|n| n.style.checkbox_read_only) {
             return false;
         }
+        let action = if let SemanticAction::ReplaceText { range, text, .. } = action {
+            if !semantic.states.text_editable || semantic.states.read_only || semantic.disabled {
+                return false;
+            }
+            if let Some(binding) = engine.text_input_client(e) {
+                binding.client.replace_accessible_text(range, &text);
+            } else if let Some((buffer, _)) = engine.input(e) {
+                let max_length = engine.node(e).unwrap().style.layout.input_max_length;
+                let text = zeroize::Zeroizing::new(text);
+                let edit = match range {
+                    plico::TextReplacement::All => plico::InputEdit::ReplaceAll(text),
+                    plico::TextReplacement::Selection => plico::InputEdit::Insert(text),
+                };
+                buffer.edit_user(edit, engine.time().now, max_length);
+            } else {
+                return false;
+            }
+            SemanticAction::Focus { target }
+        } else {
+            action
+        };
         if let SemanticAction::SetExpanded { expanded, .. } = action {
             if engine
                 .node(e)

@@ -45,6 +45,8 @@ pub enum InputNavigation {
 pub enum InputEdit {
     Navigate(InputNavigation),
     Insert(Zeroizing<String>),
+    /// Replace the full committed value as one undoable edit.
+    ReplaceAll(Zeroizing<String>),
     /// Committed keyboard text. Adjacent single-character edits may coalesce.
     Type(Zeroizing<String>),
     Undo,
@@ -350,6 +352,11 @@ impl TextBuffer {
             InputEdit::Preedit(value) => s.preedit = value,
             InputEdit::ClearPreedit => s.preedit.zeroize(),
             InputEdit::Insert(value) => s.insert(&value, None, max_length),
+            InputEdit::ReplaceAll(value) => {
+                s.anchor = 0;
+                s.head = s.value.len();
+                s.insert(&value, None, max_length);
+            }
             InputEdit::Type(value) => s.insert(&value, now, max_length),
             InputEdit::Backspace => {
                 let (range, typing) = if s.head == s.anchor {

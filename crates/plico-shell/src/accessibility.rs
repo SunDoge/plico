@@ -12,6 +12,7 @@ use accesskit::{
     TreeUpdate,
 };
 use accesskit_xplat::{Adapter, EventHandler, WindowEvent as AccessKitEvent};
+use plico_renderer::platform::accessibility::TextReplacement;
 use raw_window_handle::HasWindowHandle;
 use winit::event::WindowEvent;
 use winit::window::Window;
@@ -22,6 +23,21 @@ use crate::{
 };
 
 const ROOT_ID: NodeId = NodeId(0);
+
+fn text_replacement(
+    target: u64,
+    range: TextReplacement,
+    data: Option<&ActionData>,
+) -> Option<SemanticAction> {
+    let Some(ActionData::Value(text)) = data else {
+        return None;
+    };
+    Some(SemanticAction::ReplaceText {
+        target,
+        range,
+        text: text.to_string(),
+    })
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct PublicationGeometry {
@@ -324,6 +340,10 @@ fn accesskit_node_with_offset(
             node.add_action(Action::Focus);
         }
         return node;
+    }
+    if semantic.states.text_editable && !semantic.disabled {
+        node.add_action(Action::SetValue);
+        node.add_action(Action::ReplaceSelectedText);
     }
     match semantic.role {
         SemanticRole::Button
@@ -712,8 +732,13 @@ impl AccessibilityState {
                                     value: *value,
                                 })
                             }
-                            _ => None,
+                            data => text_replacement(target, TextReplacement::All, data.as_ref()),
                         },
+                        Action::ReplaceSelectedText => text_replacement(
+                            target,
+                            TextReplacement::Selection,
+                            request.data.as_ref(),
+                        ),
                         Action::Increment => Some(SemanticAction::Increment { target }),
                         Action::Decrement => Some(SemanticAction::Decrement { target }),
                         Action::Click => published
@@ -814,6 +839,27 @@ impl AccessibilityState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn text_replacement_preserves_unicode_and_empty_values() {
+        for (range, text) in [
+            (TextReplacement::All, "你😀"),
+            (TextReplacement::Selection, ""),
+        ] {
+            assert_eq!(
+                text_replacement(2, range, Some(&ActionData::Value(text.into()))),
+                Some(SemanticAction::ReplaceText {
+                    target: 2,
+                    range,
+                    text: text.into(),
+                }),
+            );
+        }
+        assert_eq!(
+            text_replacement(2, TextReplacement::All, Some(&ActionData::NumericValue(1.))),
+            None
+        );
+    }
 
     #[test]
     fn initial_tree_identifies_the_plico_window() {
@@ -1179,6 +1225,7 @@ mod tests {
         semantic.states = crate::SemanticStates {
             multiline: true,
             read_only: true,
+            text_editable: true,
             ..Default::default()
         };
         let readonly_text = accesskit_node(&semantic, 1.0, None);
@@ -1186,6 +1233,16 @@ mod tests {
         assert!(readonly_text.is_read_only());
         assert!(readonly_text.supports_action(Action::Focus));
         assert!(!readonly_text.supports_action(Action::SetValue));
+        assert!(!readonly_text.supports_action(Action::ReplaceSelectedText));
+        semantic.states.read_only = false;
+        let editable_text = accesskit_node(&semantic, 1.0, None);
+        assert!(editable_text.supports_action(Action::SetValue));
+        assert!(editable_text.supports_action(Action::ReplaceSelectedText));
+        semantic.disabled = true;
+        let disabled_text = accesskit_node(&semantic, 1.0, None);
+        assert!(!disabled_text.supports_action(Action::SetValue));
+        assert!(!disabled_text.supports_action(Action::ReplaceSelectedText));
+        semantic.disabled = false;
 
         semantic.role = SemanticRole::ListItem;
         semantic.states = crate::SemanticStates {
