@@ -22,11 +22,14 @@ struct TouchDemo {
 impl HostView for TouchDemo {
     #[component]
     fn show(&mut self, cx: &mut UiContext) {
-        let port = column(cx)
+        let port = if self.both_axes {
+            scroll_both(cx)
+        } else {
+            scroll(cx)
+        };
+        let port = port
             .width(200.)
             .height(200.)
-            .scroll_y(true)
-            .scroll_x(self.both_axes)
             .scroll_overscroll(self.elastic);
         let port = if let Some(refreshing) = self.refresh {
             port.pull_to_refresh(refreshing)
@@ -51,11 +54,10 @@ impl HostView for TouchDemo {
                     .shrink(0.)
                     .children(|_| {});
             } else {
-                row(cx)
+                scroll_horizontal(cx)
                     .width(180.)
                     .height(80.)
                     .shrink(0.)
-                    .scroll_x(true)
                     .children(|cx| {
                         column(cx)
                             .width(800.)
