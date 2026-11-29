@@ -120,6 +120,15 @@ impl PartialEq for SvgDocument {
     }
 }
 
+/// A sampled picture that can be desaturated at draw time.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PictureSource {
+    /// An immutable bitmap and its sampler.
+    Bitmap(peniko::ImageBrush),
+    /// A retained vector document.
+    Svg(SvgDocument),
+}
+
 /// One retained drawing operation.
 #[derive(Clone, Debug, PartialEq)]
 #[allow(missing_docs)]
@@ -209,6 +218,11 @@ pub enum PaintCommand {
         std_dev: f64,
         corner_smoothing: f32,
     },
+    /// Draw a picture with the MyGO luminance conversion after sampling.
+    GrayscalePicture {
+        source: PictureSource,
+        transform: Affine,
+    },
     /// Draw an already parsed SVG document.
     Svg {
         document: SvgDocument,
@@ -244,6 +258,7 @@ impl PaintCommand {
             | Self::GlyphRun { transform, .. }
             | Self::BoxShadow { transform, .. }
             | Self::InsetBoxShadow { transform, .. }
+            | Self::GrayscalePicture { transform, .. }
             | Self::Svg { transform, .. }
             | Self::Shader { transform, .. }
             | Self::ExternalSurface { transform, .. }
@@ -576,6 +591,8 @@ pub trait PaintScene {
         brush: Color,
         profile: ShadowProfile,
     );
+    /// Draw an image or SVG with grayscale sampling.
+    fn draw_grayscale_picture(&mut self, source: PictureSource, transform: Affine);
     /// Draw a retained SVG document.
     fn draw_svg(&mut self, document: SvgDocument, transform: Affine);
     /// Draw a retained custom WGSL effect.
@@ -717,6 +734,10 @@ pub trait PaintScene {
                         },
                     );
                 }
+                PaintCommand::GrayscalePicture {
+                    source,
+                    transform: local,
+                } => self.draw_grayscale_picture(source, transform * local),
                 PaintCommand::Svg {
                     document,
                     transform: local,
@@ -924,6 +945,11 @@ impl PaintScene for Scene {
             std_dev: profile.std_dev,
             corner_smoothing: profile.corner_smoothing,
         });
+    }
+
+    fn draw_grayscale_picture(&mut self, source: PictureSource, transform: Affine) {
+        self.commands
+            .push(PaintCommand::GrayscalePicture { source, transform });
     }
 
     fn draw_svg(&mut self, document: SvgDocument, transform: Affine) {

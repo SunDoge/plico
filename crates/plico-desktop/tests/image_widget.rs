@@ -277,3 +277,65 @@ fn an_unsized_picture_tracks_its_source_dimensions() {
         assert_eq!(svg.content_size, [expected, 9.]);
     }
 }
+
+#[cfg(feature = "wgpu")]
+#[test]
+fn grayscale_preserves_alpha_and_reuses_the_color_texture() {
+    use plico_desktop::{HostView, Source};
+    static SVG: plico::SvgAsset = plico::SvgAsset::new(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"><rect width="12" height="12" fill="red" fill-opacity=".5"/></svg>"#,
+    );
+    struct Pictures {
+        asset: ImageAsset,
+        gray: bool,
+    }
+    impl HostView for Pictures {
+        #[component]
+        fn show(&mut self, cx: &mut UiContext) {
+            row(cx).gap(0.).children(|cx| {
+                image(cx, &self.asset).size(12., 12.).grayscale(self.gray);
+                svg(cx, &SVG).size(12., 12.).grayscale(self.gray);
+                icon(cx, &SVG).size(12., 12.).grayscale(self.gray);
+                image(cx, &self.asset).size(12., 12.);
+            });
+        }
+    }
+    let bitmap = image::RgbaImage::from_pixel(1, 1, image::Rgba([255, 0, 0, 128]));
+    let mut png = std::io::Cursor::new(Vec::new());
+    bitmap.write_to(&mut png, image::ImageFormat::Png).unwrap();
+    let mut source = Source::new(Pictures {
+        asset: ImageAsset::from_bytes(png.get_ref()),
+        gray: false,
+    })
+    .with_background(peniko::Color::TRANSPARENT);
+    let mut text = plico_renderer::TextContext::new();
+    let mut renderer = pollster::block_on(plico_wgpu::Renderer::new()).unwrap();
+    let mut uploads = None;
+    for general in [true, false] {
+        renderer.force_general_pipelines(general);
+        for gray in [false, true, false] {
+            source.update(|app| app.gray = gray);
+            let nodes = source.build_frame(&mut text, 48, 12);
+            let mut scene = plico_renderer::Scene::new();
+            source.paint_scene(&mut scene, &nodes, &mut text, (48, 12), 1.);
+            let pixels = renderer
+                .render_scene(&scene, [48, 12], [0.; 4], true)
+                .unwrap();
+            for x in [6, 18, 30, 42] {
+                let i = 4 * (48 * 6 + x);
+                let pixel = &pixels[i..i + 4];
+                let expected = if gray && x < 42 {
+                    [27, 27, 27, 128]
+                } else {
+                    [128, 0, 0, 128]
+                };
+                assert!(
+                    pixel.iter().zip(expected).all(|(a, b)| a.abs_diff(b) <= 1),
+                    "gray={gray} x={x} pixel={pixel:?}"
+                );
+            }
+            let current = renderer.image_cache_stats().2;
+            assert_eq!(current, *uploads.get_or_insert(current));
+        }
+    }
+}

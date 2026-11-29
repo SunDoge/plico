@@ -60,7 +60,7 @@
 | Text input / Text area | `text_input`、`text_input_string`、`text_input_base`、`text_area`、`text_area_base` | 原生编辑、IME、选择。文本区按行测高并可绑定 `ScrollState`。 |
 | Text input client | `Layout::text_input_client` / `TextInputClient` | 应用持有文档、选区和绘制。桌面运行时桥接文本提交、预编辑、粘贴及周围文本删除，焦点切换清除旧预编辑。 |
 | Table / Grid view / List | `table_header` / `table_row` / `virtual_list` / `variable_virtual_list` | 固定表头；固定/可变行、稀疏测量、业务锚点、FollowEnd 和可打断的行位移动画 |
-| Image / Icon / SVG | `image` / `svg` / `icon` | 位图与 SVG 共用五种适配模式、对象位置和圆角裁切。未指定尺寸时按图片固有尺寸参与布局，换图后重新测量；图标沿用主题控件尺寸。位图可显示 GIF 首帧和 BMP。 |
+| Image / Icon / SVG | `image` / `svg` / `icon` | 位图与 SVG 共用五种适配模式、对象位置和圆角裁切。未指定尺寸时按图片固有尺寸参与布局，换图后重新测量；图标沿用主题控件尺寸。位图可显示 GIF 首帧和 BMP。三者均支持逐实例切换灰度，保留透明度并复用原纹理。 |
 | Shader | `shader` | WGSL surface |
 | Inspector | `property_field` | 属性行 |
 | Layout / Grid / Scroll | `row` / `column` / `grid` / `scroll_x` / `scroll_y` | 容器和虚拟列表可绑定 `ScrollState`。`scroll_into_view_with` 支持在嵌套容器中按轴对齐和动画定位，RTL 内联轴从右起算。 |

@@ -16,6 +16,8 @@ pub struct ImageQuad {
     /// Geometry coverage is supplied separately by the quad/active clip mask.
     pub uv_transform: Option<[f32; 6]>,
     pub quality: ImageQuality,
+    /// Convert sampled RGB to luminance without changing alpha or the texture.
+    pub grayscale: bool,
     /// Source extension along the horizontal and vertical axes.
     pub extend: [Extend; 2],
     pub alpha: f32,
@@ -37,6 +39,7 @@ impl ImageQuad {
             uv: [0., 0., 1., 1.],
             uv_transform: None,
             quality: ImageQuality::Medium,
+            grayscale: false,
             extend: [Extend::Pad; 2],
             alpha: 1.,
         }

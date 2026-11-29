@@ -29,12 +29,14 @@ pub enum ImageFit {
 pub struct ImagePlacement {
     pub fit: ImageFit,
     pub position: [f32; 2],
+    pub grayscale: bool,
 }
 impl Default for ImagePlacement {
     fn default() -> Self {
         Self {
             fit: ImageFit::Contain,
             position: [0.5; 2],
+            grayscale: false,
         }
     }
 }

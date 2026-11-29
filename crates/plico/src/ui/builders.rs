@@ -1084,6 +1084,12 @@ macro_rules! image_placement {
             self.inner.style.layout.aspect_ratio = Some(ratio);
             self
         }
+        /// Display the sampled image in shades of gray while preserving alpha.
+        pub fn grayscale(mut self, enabled: bool) -> Self {
+            self.inner.style.image_placement.grayscale = enabled;
+            self
+        }
+
         /// Round the visible picture after fitting.
         pub fn radius(mut self, radius: f32) -> Self {
             self.inner.style.radius = radius;

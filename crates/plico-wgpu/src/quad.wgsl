@@ -321,6 +321,13 @@ fn image_coordinate(x: i32, size: i32, mode: f32) -> i32 {
     let p = ((x % (2 * size)) + 2 * size) % (2 * size);
     return min(p, 2 * size - 1 - p);
 }
+fn image_color(pixel: vec4f, grayscale: f32) -> vec4f {
+    if grayscale > 0.5 {
+        return vec4f(vec3f(dot(pixel.rgb, vec3f(0.2126, 0.7152, 0.0722))), pixel.a);
+    }
+    return pixel;
+}
+
 fn image_uv_axis(value: f32, mode: f32) -> f32 {
     if mode < 0.5 {
         return clamp(value, -2., 3.);
@@ -433,6 +440,7 @@ fn fs_main(input: Vertex) -> @location(0) vec4f {
         } else {
             pixel = textureSampleLevel(glyph_atlas, glyph_sampler, uv, select(lod, 0., input.clip_params.w < -0.5));
         }
+        pixel = image_color(pixel, input.color2.y);
         return pixel * input.color.a * coverage(input.local, input.size, input.radii) * clip_alpha;
     }
     if input.config.z >= 2. {

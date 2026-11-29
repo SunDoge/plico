@@ -33,8 +33,8 @@ pub mod vector_path;
 pub mod widget;
 pub use crate::platform::{EffectCompletion, EffectRequest};
 pub use paint::{
-    ExternalSurface, Glyph, NormalizedCoord, PaintCommand, PaintScene, Scene, ShadowProfile,
-    SvgDocument,
+    ExternalSurface, Glyph, NormalizedCoord, PaintCommand, PaintScene, PictureSource, Scene,
+    ShadowProfile, SvgDocument,
 };
 pub use shader::{BackdropGaussian, ShaderEffect, ShaderEffectId, ShaderEffectSource};
 pub use source::{

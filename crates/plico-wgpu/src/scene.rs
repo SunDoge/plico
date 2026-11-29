@@ -792,6 +792,31 @@ impl Renderer {
             }
             let clip = *clips.last().unwrap();
             let first_draw = draws.len();
+            // Lower grayscale pictures to the existing SVG/brush geometry paths.
+            // Keep the sampling flag on this draw, including affine masked images.
+            let grayscale = matches!(command, PaintCommand::GrayscalePicture { .. });
+            let picture;
+            let command = if let PaintCommand::GrayscalePicture { source, transform } = command {
+                picture = match source {
+                    plico_renderer::PictureSource::Bitmap(image) => PaintCommand::Fill {
+                        fill: peniko::Fill::NonZero,
+                        transform: *transform,
+                        brush: Brush::Image(image.clone()),
+                        brush_transform: None,
+                        shape: PaintShape::record(
+                            &Rect::new(0., 0., image.image.width.into(), image.image.height.into()),
+                            0.1,
+                        ),
+                    },
+                    plico_renderer::PictureSource::Svg(document) => PaintCommand::Svg {
+                        document: document.clone(),
+                        transform: *transform,
+                    },
+                };
+                &picture
+            } else {
+                command
+            };
             let image_path = match command {
                 PaintCommand::Fill {
                     shape,
@@ -879,6 +904,7 @@ impl Renderer {
                         draws.push(image_draw(
                             &mut payloads,
                             crate::image::ImageQuad {
+                                grayscale,
                                 quad: q,
                                 image: image.image.clone(),
                                 uv: [0., 0., 1., 1.],
@@ -949,6 +975,7 @@ impl Renderer {
                     draws.push(image_draw(
                         &mut payloads,
                         crate::image::ImageQuad {
+                            grayscale,
                             quad: q,
                             image,
                             uv: [0., 0., 1., 1.],
@@ -961,6 +988,9 @@ impl Renderer {
                 }
             } else {
                 match command {
+                    PaintCommand::GrayscalePicture { .. } => {
+                        unreachable!("picture already lowered")
+                    }
                     PaintCommand::ExternalSurface {
                         surface,
                         transform,
@@ -1096,6 +1126,7 @@ impl Renderer {
                             draws.push(image_draw(
                                 &mut payloads,
                                 crate::image::ImageQuad {
+                                    grayscale,
                                     quad: q,
                                     image: image.image.clone(),
                                     uv_transform: None,
@@ -1439,6 +1470,7 @@ impl Renderer {
                             draws.push(image_draw(
                                 &mut payloads,
                                 crate::image::ImageQuad {
+                                    grayscale,
                                     quad: q,
                                     image,
                                     uv: [0., 0., 1., 1.],
@@ -1550,6 +1582,7 @@ impl Renderer {
                         draws.push(image_draw(
                             &mut payloads,
                             crate::image::ImageQuad {
+                                grayscale,
                                 quad: q,
                                 image,
                                 uv: [0., 0., 1., 1.],

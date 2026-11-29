@@ -56,9 +56,20 @@ pub(super) fn draw_picture(
         * Affine::translate((destination.x0, destination.y0))
         * Affine::scale_non_uniform(destination.width() / w, destination.height() / h);
     if let Some(svg) = &node.paint.svg {
-        scene.draw_svg(svg.document().clone(), placed);
+        if placement.grayscale {
+            scene.draw_grayscale_picture(crate::PictureSource::Svg(svg.document().clone()), placed);
+        } else {
+            scene.draw_svg(svg.document().clone(), placed);
+        }
     } else if let Some(image) = &node.paint.image {
-        scene.draw_image(image.brush().into(), placed);
+        if placement.grayscale {
+            scene.draw_grayscale_picture(
+                crate::PictureSource::Bitmap(image.brush().clone()),
+                placed,
+            );
+        } else {
+            scene.draw_image(image.brush().into(), placed);
+        }
     }
     if clip {
         scene.pop_layer();

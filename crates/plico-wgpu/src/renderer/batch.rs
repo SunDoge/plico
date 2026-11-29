@@ -712,7 +712,7 @@ impl Renderer {
                         radii: shrink_radii([q.rect[2], q.rect[3]], q.radii),
                         rect: q.rect,
                         color: [0., 0., 0., image.alpha],
-                        color2: [mip_levels as f32, 0., 0., 0.],
+                        color2: [mip_levels as f32, f32::from(image.grayscale), 0., 0.],
                         border: [0.; 4],
                         config: [q.radii[0], 0., 4., slot as f32],
                         clip: q.clip.unwrap_or([0., 0., width as f32, height as f32]),
