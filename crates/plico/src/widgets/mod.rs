@@ -117,10 +117,9 @@ pub fn text_fmt<'u, 'e>(
     cx.text_fmt(args)
 }
 
-/// A theme-colored SVG icon sized for the active control density.
+/// An SVG alpha mask in the inherited text color, one em high by default.
 pub fn icon<'u, 'e>(cx: &'u mut crate::UiContext<'e>, asset: &SvgAsset) -> crate::Svg<'u, 'e> {
-    let size = cx.theme().metrics.control_icon() as f32;
-    cx.svg(asset).size(size, size)
+    cx.svg(asset).as_icon()
 }
 
 mod alert;

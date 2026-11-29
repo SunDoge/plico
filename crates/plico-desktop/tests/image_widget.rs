@@ -295,7 +295,10 @@ fn grayscale_preserves_alpha_and_reuses_the_color_texture() {
             row(cx).gap(0.).children(|cx| {
                 image(cx, &self.asset).size(12., 12.).grayscale(self.gray);
                 svg(cx, &SVG).size(12., 12.).grayscale(self.gray);
-                icon(cx, &SVG).size(12., 12.).grayscale(self.gray);
+                icon(cx, &SVG)
+                    .size(12., 12.)
+                    .color(Color::Literal(0x00ff00))
+                    .grayscale(self.gray);
                 image(cx, &self.asset).size(12., 12.);
             });
         }
@@ -324,7 +327,13 @@ fn grayscale_preserves_alpha_and_reuses_the_color_texture() {
             for x in [6, 18, 30, 42] {
                 let i = 4 * (48 * 6 + x);
                 let pixel = &pixels[i..i + 4];
-                let expected = if gray && x < 42 {
+                let expected = if x == 30 {
+                    if gray {
+                        [92, 92, 92, 128]
+                    } else {
+                        [0, 128, 0, 128]
+                    }
+                } else if gray && x < 42 {
                     [27, 27, 27, 128]
                 } else {
                     [128, 0, 0, 128]

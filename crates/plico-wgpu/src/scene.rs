@@ -792,11 +792,21 @@ impl Renderer {
             }
             let clip = *clips.last().unwrap();
             let first_draw = draws.len();
-            // Lower grayscale pictures to the existing SVG/brush geometry paths.
+            // Lower picture filters to the existing SVG/brush geometry paths.
             // Keep the sampling flag on this draw, including affine masked images.
-            let grayscale = matches!(command, PaintCommand::GrayscalePicture { .. });
+            let mut rotation_ticks = 0;
+            let mut grayscale = false;
+            let mut tint = None;
             let picture;
-            let command = if let PaintCommand::GrayscalePicture { source, transform } = command {
+            let command = if let PaintCommand::FilteredPicture {
+                source,
+                transform,
+                tint: mask_color,
+                grayscale: gray,
+            } = command
+            {
+                grayscale = *gray;
+                tint = mask_color.map(|c| c.components);
                 picture = match source {
                     plico_renderer::PictureSource::Bitmap(image) => PaintCommand::Fill {
                         fill: peniko::Fill::NonZero,
@@ -808,6 +818,13 @@ impl Renderer {
                             0.1,
                         ),
                     },
+                    plico_renderer::PictureSource::RotatedSvg(document, ticks) => {
+                        rotation_ticks = *ticks;
+                        PaintCommand::Svg {
+                            document: document.clone(),
+                            transform: *transform,
+                        }
+                    }
                     plico_renderer::PictureSource::Svg(document) => PaintCommand::Svg {
                         document: document.clone(),
                         transform: *transform,
@@ -905,6 +922,7 @@ impl Renderer {
                             &mut payloads,
                             crate::image::ImageQuad {
                                 grayscale,
+                                tint,
                                 quad: q,
                                 image: image.image.clone(),
                                 uv: [0., 0., 1., 1.],
@@ -976,6 +994,7 @@ impl Renderer {
                         &mut payloads,
                         crate::image::ImageQuad {
                             grayscale,
+                            tint,
                             quad: q,
                             image,
                             uv: [0., 0., 1., 1.],
@@ -988,7 +1007,7 @@ impl Renderer {
                 }
             } else {
                 match command {
-                    PaintCommand::GrayscalePicture { .. } => {
+                    PaintCommand::FilteredPicture { .. } => {
                         unreachable!("picture already lowered")
                     }
                     PaintCommand::ExternalSurface {
@@ -1127,6 +1146,7 @@ impl Renderer {
                                 &mut payloads,
                                 crate::image::ImageQuad {
                                     grayscale,
+                                    tint,
                                     quad: q,
                                     image: image.image.clone(),
                                     uv_transform: None,
@@ -1471,6 +1491,7 @@ impl Renderer {
                                 &mut payloads,
                                 crate::image::ImageQuad {
                                     grayscale,
+                                    tint,
                                     quad: q,
                                     image,
                                     uv: [0., 0., 1., 1.],
@@ -1576,13 +1597,21 @@ impl Renderer {
                         if q.rect[2] <= 0. || q.rect[3] <= 0. {
                             continue;
                         }
-                        let image =
-                            self.svgs
-                                .raster(document, q.rect[2] as u32, q.rect[3] as u32)?;
+                        let image = self.svgs.raster(
+                            document,
+                            q.rect[2] as u32,
+                            q.rect[3] as u32,
+                            rotation_ticks,
+                        )?;
+                        q.rect[0] -= (image.width as f32 - q.rect[2]) * 0.5;
+                        q.rect[1] -= (image.height as f32 - q.rect[3]) * 0.5;
+                        q.rect[2] = image.width as f32;
+                        q.rect[3] = image.height as f32;
                         draws.push(image_draw(
                             &mut payloads,
                             crate::image::ImageQuad {
                                 grayscale,
+                                tint,
                                 quad: q,
                                 image,
                                 uv: [0., 0., 1., 1.],

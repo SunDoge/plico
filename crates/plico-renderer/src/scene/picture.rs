@@ -56,8 +56,19 @@ pub(super) fn draw_picture(
         * Affine::translate((destination.x0, destination.y0))
         * Affine::scale_non_uniform(destination.width() / w, destination.height() / h);
     if let Some(svg) = &node.paint.svg {
-        if placement.grayscale {
-            scene.draw_grayscale_picture(crate::PictureSource::Svg(svg.document().clone()), placed);
+        if placement.grayscale || placement.icon_mask || placement.rotation_ticks != 0 {
+            let document = svg.document().clone();
+            let source = if placement.rotation_ticks == 0 {
+                crate::PictureSource::Svg(document)
+            } else {
+                crate::PictureSource::RotatedSvg(document, placement.rotation_ticks)
+            };
+            scene.draw_filtered_picture(
+                source,
+                placed,
+                placement.icon_mask.then_some(node.paint.text_color),
+                placement.grayscale,
+            );
         } else {
             scene.draw_svg(svg.document().clone(), placed);
         }

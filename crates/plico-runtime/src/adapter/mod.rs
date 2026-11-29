@@ -174,8 +174,7 @@ pub(super) struct CachedSvg {
 }
 pub(super) type SvgCache = HashMap<Arc<str>, HashMap<Option<u32>, CachedSvg>>;
 fn svg_color(source: &str, style: plico::Style, theme: Theme) -> Option<u32> {
-    source
-        .contains("currentColor")
+    (!style.image_placement.icon_mask && source.contains("currentColor"))
         .then(|| theme.resolve(style.foreground))
 }
 pub(super) struct CachedImage {

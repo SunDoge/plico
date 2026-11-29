@@ -621,7 +621,7 @@ impl<'e> UiContext<'e> {
     pub(crate) fn svg(&mut self, asset: &crate::SvgAsset) -> Svg<'_, 'e> {
         let mut inner = self.leaf(Kind::Svg, Cow::Borrowed(asset.source()));
         inner.style.shrink = 0.;
-        Svg { inner }
+        Svg { inner, label: None }
     }
     /// Declare an embedded raster image; see [`crate::ImageAsset`].
     pub(crate) fn image<'u>(&'u mut self, asset: &'u crate::ImageAsset) -> Image<'u, 'e> {
@@ -634,7 +634,7 @@ impl<'e> UiContext<'e> {
     pub(crate) fn svg_source(&mut self, source: String) -> Svg<'_, 'e> {
         let mut inner = self.leaf(Kind::Svg, Cow::Owned(source));
         inner.style.shrink = 0.;
-        Svg { inner }
+        Svg { inner, label: None }
     }
     #[inline(always)]
     pub(crate) fn themed_button<'u, 't>(&'u mut self) -> Button<'u, 'e, 't> {

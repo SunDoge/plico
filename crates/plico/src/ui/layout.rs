@@ -102,6 +102,11 @@ impl Layout<'_, '_> {
             .semantic_role(crate::WidgetRole::TableRow)
     }
 
+    /// Set the inherited font size in logical pixels.
+    pub fn font_size(mut self, size: u16) -> Self {
+        self.style.font_size = size;
+        self
+    }
     /// Set the inherited font weight for this container.
     pub fn font_weight(mut self, weight: u16) -> Self {
         self.style.font_weight = weight;

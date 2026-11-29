@@ -1043,6 +1043,7 @@ impl ToggleResponse {
 
 /// Decorative SVG with an explicit display size; source colors are preserved.
 pub struct Svg<'u, 'e> {
+    pub(super) label: Option<String>,
     pub(super) inner: Leaf<'u, 'e, 'static>,
 }
 
@@ -1133,8 +1134,47 @@ impl crate::ImplicitKey for Svg<'_, '_> {
         self
     }
 }
+impl Drop for Svg<'_, '_> {
+    fn drop(&mut self) {
+        let Some(ui) = self.inner.ui.take() else {
+            return;
+        };
+        let (entity, _) = self.inner.finish_controlled(ui, None);
+        ui.engine
+            .nodes
+            .get_mut(entity)
+            .unwrap()
+            .set_semantic_label(self.label.as_deref().unwrap_or(""));
+    }
+}
 impl Svg<'_, '_> {
     image_placement!();
+    /// Override the font size used for the natural height of an icon.
+    pub fn font_size(mut self, size: u16) -> Self {
+        self.inner.style.font_size = size;
+        self
+    }
+    /// Rotate the artwork clockwise about its center without changing layout.
+    pub fn rotate(mut self, degrees: f32) -> Self {
+        assert!(degrees.is_finite(), "SVG rotation must be finite");
+        self.inner.style.image_placement.rotation_ticks =
+            (degrees.rem_euclid(360.) * 16.).round() as u16 % 5760;
+        self
+    }
+    /// Expose this graphic as a named image to assistive technology.
+    pub fn aria_label(mut self, label: impl Into<String>) -> Self {
+        let label = label.into();
+        let named = !label.is_empty();
+        self.inner.style.role = named.then_some(crate::WidgetRole::Image);
+        self.inner.style.semantic_hidden = !named && self.inner.style.image_placement.icon_mask;
+        self.label = named.then_some(label);
+        self
+    }
+    pub(crate) fn as_icon(mut self) -> Self {
+        self.inner.style.image_placement.icon_mask = true;
+        self.inner.style.semantic_hidden = true;
+        self
+    }
     #[inline(always)]
     pub fn key(mut self, key: impl Into<Key>) -> Self {
         self.inner.key = key.into();
@@ -1153,7 +1193,7 @@ impl Svg<'_, '_> {
             .set_dimension("width", crate::Length::Percent(value));
         self
     }
-    /// Resolve SVG currentColor against this token; explicit SVG fills stay unchanged.
+    /// Set the icon foreground, or resolve currentColor in a full-color SVG.
     #[inline(always)]
     pub fn color(mut self, color: Color) -> Self {
         self.inner.style.foreground = color;

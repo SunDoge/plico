@@ -168,6 +168,15 @@ impl Adapter {
             .as_ref()
             .map(|i| i.size())
             .or_else(|| svg.as_ref().map(|s| s.size()));
+        let picture_size = if visual_style.image_placement.icon_mask {
+            let em = f32::from(visual_style.font_size);
+            let aspect = picture_size
+                .filter(|size| size[1] > 0.)
+                .map_or(1., |[w, h]| w / h);
+            Some([em * aspect, em])
+        } else {
+            picture_size
+        };
         let is_control = interactive(n.kind);
         if recursive != SyncMode::Node
             && is_control
@@ -358,7 +367,16 @@ impl Adapter {
             if let Some([w, h]) = picture_size
                 && h > 0.
             {
-                style.aspect_ratio.get_or_insert(w / h);
+                let ratio = *style.aspect_ratio.get_or_insert(w / h);
+                if visual_style.image_placement.icon_mask
+                    && style.size.height == auto()
+                    && style.size.width == auto()
+                {
+                    style.size = Size {
+                        width: length(h * ratio),
+                        height: length(h),
+                    };
+                }
             }
             if visual_style.control_chrome && matches!(n.kind, Kind::Switch | Kind::Checkbox) {
                 style.padding.left =

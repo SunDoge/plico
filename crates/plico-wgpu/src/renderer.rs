@@ -724,7 +724,7 @@ struct ImageVertex {
     } else {
         pixel=textureSampleLevel(glyph_atlas,glyph_sampler,uv,select(lod,0.,input.clip_params.w< -0.5));
     }
-    pixel=image_color(pixel,input.color2.y);
+    pixel=image_color(pixel,input.color2.y,input.color2.z,input.color.rgb);
     return pixel*input.color.a*coverage(input.local,input.size,input.radii)*clip_alpha;
 }
 "#;

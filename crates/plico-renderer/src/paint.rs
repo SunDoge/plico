@@ -127,6 +127,8 @@ pub enum PictureSource {
     Bitmap(peniko::ImageBrush),
     /// A retained vector document.
     Svg(SvgDocument),
+    /// A vector document rotated around its center in sixteenths of a degree.
+    RotatedSvg(SvgDocument, u16),
 }
 
 /// One retained drawing operation.
@@ -218,9 +220,11 @@ pub enum PaintCommand {
         std_dev: f64,
         corner_smoothing: f32,
     },
-    /// Draw a picture with the MyGO luminance conversion after sampling.
-    GrayscalePicture {
+    /// Apply per-instance color operations after sampling the source.
+    FilteredPicture {
         source: PictureSource,
+        tint: Option<Color>,
+        grayscale: bool,
         transform: Affine,
     },
     /// Draw an already parsed SVG document.
@@ -258,7 +262,7 @@ impl PaintCommand {
             | Self::GlyphRun { transform, .. }
             | Self::BoxShadow { transform, .. }
             | Self::InsetBoxShadow { transform, .. }
-            | Self::GrayscalePicture { transform, .. }
+            | Self::FilteredPicture { transform, .. }
             | Self::Svg { transform, .. }
             | Self::Shader { transform, .. }
             | Self::ExternalSurface { transform, .. }
@@ -592,7 +596,17 @@ pub trait PaintScene {
         profile: ShadowProfile,
     );
     /// Draw an image or SVG with grayscale sampling.
-    fn draw_grayscale_picture(&mut self, source: PictureSource, transform: Affine);
+    fn draw_grayscale_picture(&mut self, source: PictureSource, transform: Affine) {
+        self.draw_filtered_picture(source, transform, None, true);
+    }
+    /// Use the source alpha as a tint mask, optionally desaturating the result.
+    fn draw_filtered_picture(
+        &mut self,
+        source: PictureSource,
+        transform: Affine,
+        tint: Option<Color>,
+        grayscale: bool,
+    );
     /// Draw a retained SVG document.
     fn draw_svg(&mut self, document: SvgDocument, transform: Affine);
     /// Draw a retained custom WGSL effect.
@@ -734,10 +748,12 @@ pub trait PaintScene {
                         },
                     );
                 }
-                PaintCommand::GrayscalePicture {
+                PaintCommand::FilteredPicture {
                     source,
+                    tint,
+                    grayscale,
                     transform: local,
-                } => self.draw_grayscale_picture(source, transform * local),
+                } => self.draw_filtered_picture(source, transform * local, tint, grayscale),
                 PaintCommand::Svg {
                     document,
                     transform: local,
@@ -947,9 +963,19 @@ impl PaintScene for Scene {
         });
     }
 
-    fn draw_grayscale_picture(&mut self, source: PictureSource, transform: Affine) {
-        self.commands
-            .push(PaintCommand::GrayscalePicture { source, transform });
+    fn draw_filtered_picture(
+        &mut self,
+        source: PictureSource,
+        transform: Affine,
+        tint: Option<Color>,
+        grayscale: bool,
+    ) {
+        self.commands.push(PaintCommand::FilteredPicture {
+            source,
+            transform,
+            tint,
+            grayscale,
+        });
     }
 
     fn draw_svg(&mut self, document: SvgDocument, transform: Affine) {

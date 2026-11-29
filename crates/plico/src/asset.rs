@@ -30,6 +30,10 @@ pub struct ImagePlacement {
     pub fit: ImageFit,
     pub position: [f32; 2],
     pub grayscale: bool,
+    /// Sample SVG alpha in the inherited foreground color at the font size.
+    pub icon_mask: bool,
+    /// Clockwise artwork rotation in sixteenths of a degree.
+    pub rotation_ticks: u16,
 }
 impl Default for ImagePlacement {
     fn default() -> Self {
@@ -37,6 +41,8 @@ impl Default for ImagePlacement {
             fit: ImageFit::Contain,
             position: [0.5; 2],
             grayscale: false,
+            icon_mask: false,
+            rotation_ticks: 0,
         }
     }
 }

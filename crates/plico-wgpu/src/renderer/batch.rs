@@ -707,12 +707,18 @@ impl Renderer {
                     )?;
                     let mip_levels = resource.mip_levels;
                     let slot = self.intern_frame_image(resource);
+                    let [r, g, b, a] = image.tint.unwrap_or([0., 0., 0., 1.]);
                     instances.push(Instance {
                         mask_rect: [0.; 4],
                         radii: shrink_radii([q.rect[2], q.rect[3]], q.radii),
                         rect: q.rect,
-                        color: [0., 0., 0., image.alpha],
-                        color2: [mip_levels as f32, f32::from(image.grayscale), 0., 0.],
+                        color: [r, g, b, a * image.alpha],
+                        color2: [
+                            mip_levels as f32,
+                            f32::from(image.grayscale),
+                            f32::from(image.tint.is_some()),
+                            0.,
+                        ],
                         border: [0.; 4],
                         config: [q.radii[0], 0., 4., slot as f32],
                         clip: q.clip.unwrap_or([0., 0., width as f32, height as f32]),
