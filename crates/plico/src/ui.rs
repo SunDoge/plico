@@ -1104,6 +1104,17 @@ impl<'e> UiContext<'e> {
         self.leaf_with_nested(kind, text, false)
     }
 
+    /// Secondary action embedded in a framework-composed tree row.
+    pub(crate) fn tree_row_action<'u>(
+        &'u mut self,
+        label: &'static str,
+    ) -> ButtonBase<'u, 'e, 'static> {
+        ButtonBase {
+            inner: self.leaf_with_nested(Kind::ButtonBase, Cow::Borrowed(label), true),
+            styled: false,
+        }
+    }
+
     pub(crate) fn tree_disclosure_button<'u, 't>(
         &'u mut self,
         label: Cow<'t, str>,

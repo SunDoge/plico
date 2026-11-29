@@ -1,10 +1,11 @@
 //! Tree row selection and disclosure state for the element inspector.
 use super::markup::{Markup, Palette};
 use crate::{Entity, LocalState, prelude::*};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 pub(super) struct Elements<'a> {
     pub root: Entity,
+    pub layouts: &'a LocalState<BTreeSet<Entity>>,
     pub children: &'a HashMap<Entity, Vec<Entity>>,
     pub selected: &'a LocalState<Option<Entity>>,
     pub reveal: &'a [Entity],
@@ -56,11 +57,18 @@ impl Elements<'_> {
                     _ => {}
                 }
             };
+            let flex = super::layout::is_flex(cx.engine, id, self.children);
+            let actions = |cx: &mut UiContext| {
+                menu(cx);
+                if flex {
+                    super::layout::badge(cx, id, self.layouts);
+                }
+            };
             let item = tree_item_base(cx, title.label.as_str(), descendants.map(|_| &mut open))
                 .key("opening-tag")
                 .selected(selected)
                 .children(
-                    |button, state| face(button, state, &title, palette, selected, reveal, menu),
+                    |button, state| face(button, state, &title, palette, selected, reveal, actions),
                     |group| {
                         group.children(|cx| {
                             for &child in descendants.into_iter().flatten() {
@@ -101,7 +109,7 @@ fn face(
     palette: Palette,
     selected: bool,
     reveal: bool,
-    menu: impl FnOnce(&mut UiContext),
+    actions: impl FnOnce(&mut UiContext),
 ) -> crate::InnerResponse<()> {
     let mut button = button
         .height(20.)
@@ -123,7 +131,6 @@ fn face(
         button = button.background(palette.selected);
     }
     button.children(|cx| {
-        menu(cx);
         if reveal {
             cx.scroll_into_view();
         }
@@ -160,6 +167,7 @@ fn face(
             .no_wrap()
             .ellipsis(true)
             .min_width(0.);
+        actions(cx);
     })
 }
 

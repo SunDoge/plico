@@ -2,12 +2,13 @@
 //! at 74c3f26d8725e839a611e7ce0ef38388a906db20 (third_party/mygo-LICENSE).
 mod copy;
 mod find;
+mod layout;
 mod markup;
 mod path;
 mod properties;
 mod tree;
 use crate::{Entity, prelude::*};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 /// Declare a bounded content area with an optional element inspector docked on
 /// the right. Keeping this wrapper mounted preserves content identity as the
@@ -37,6 +38,8 @@ pub fn inspector<R>(
                 for &(parent, entity) in &cx.engine.declaration_edges()[start..] {
                     children.entry(parent).or_default().push(entity);
                 }
+                let layouts = cx.state(BTreeSet::<Entity>::new);
+                layout::overlays(cx, root, &children, &layouts);
                 let width = cx.layout_size().unwrap_or(cx.viewport_size())[0];
                 let panel_width = if width < 520. {
                     width / 2.
@@ -50,14 +53,19 @@ pub fn inspector<R>(
                     .padding(8)
                     .gap(6)
                     .background(Color::Panel)
-                    .children(|cx| panel(cx, root, &children));
+                    .children(|cx| panel(cx, root, &children, &layouts));
             }
             result
         })
         .inner
 }
 
-fn panel(cx: &mut UiContext, root: Entity, children: &HashMap<Entity, Vec<Entity>>) {
+fn panel(
+    cx: &mut UiContext,
+    root: Entity,
+    children: &HashMap<Entity, Vec<Entity>>,
+    layouts: &crate::LocalState<BTreeSet<Entity>>,
+) {
     let selected = cx.state(|| None);
     if selected.get().is_some_and(|id| {
         cx.engine
@@ -97,6 +105,7 @@ fn panel(cx: &mut UiContext, root: Entity, children: &HashMap<Entity, Vec<Entity
                         selected: &selected,
                         reveal: &reveal.read(),
                         expansion: &expansion,
+                        layouts,
                     }
                     .row(cx, root, 0);
                 });

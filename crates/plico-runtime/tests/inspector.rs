@@ -339,3 +339,45 @@ fn copy_exports_the_whole_selected_subtree_from_the_tree_shortcut_and_row_menu()
         assert!(ui.has_text(line.trim_start()), "{line}");
     }
 }
+
+#[test]
+fn flex_badge_toggles_overlay_without_intercepting_content_clicks() {
+    use plico_runtime::testing::Command;
+    #[derive(Default)]
+    struct Layout {
+        clicks: usize,
+    }
+    impl HostView for Layout {
+        fn show(&mut self, cx: &mut UiContext<'_>) {
+            inspector(cx, true, |cx| {
+                row(cx).gap(16.).padding(8.).children(|cx| {
+                    if button(cx).text("First").clicked() {
+                        self.clicks += 1;
+                    }
+                    button(cx).text("Second");
+                    column(cx).absolute(10., 70.).end();
+                });
+            });
+        }
+    }
+    let mut ui = Tester::new(Layout::default(), 900, 600).unwrap();
+    let count = ui.layout_snapshot().len();
+    let toggle = || Command::PointerClick {
+        role: "button".into(),
+        label: "flex".into(),
+        occurrence: None,
+    };
+    ui.execute(toggle()).unwrap();
+    ui.settle().unwrap();
+    assert!(ui.layout_snapshot().len() >= count + 2);
+    ui.execute(Command::PointerClick {
+        role: "button".into(),
+        label: "First".into(),
+        occurrence: None,
+    })
+    .unwrap();
+    assert_eq!(ui.view().clicks, 1);
+    ui.execute(toggle()).unwrap();
+    ui.settle().unwrap();
+    assert_eq!(ui.layout_snapshot().len(), count);
+}
