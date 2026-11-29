@@ -9,8 +9,7 @@ use parley::{Affinity, Cursor, Selection};
 use plico::{Align, KeyEvent, Modifiers, StandardShortcut};
 use plico_renderer::{
     ImeEvent, KeyPhase, MultiClickSettings, Point, PointerButton, PointerEvent, PointerId,
-    PointerPhase, PointerType, UiEvent, WidgetChanges, WidgetEventResult, WidgetImePurpose,
-    WidgetImeState,
+    PointerPhase, PointerType, UiEvent, WidgetChanges, WidgetEventResult,
     platform::{EffectPayload, allowed_external_url},
 };
 use std::{ops::Range, time::Duration};
@@ -176,13 +175,16 @@ impl RichTextEditor {
             }),
             UiEvent::Paste(text) => self.edit(|editor| editor.document.insert_text(text)),
             UiEvent::Ime(ImeEvent::Preedit { text, cursor }) => {
-                let mut byte = cursor.map_or(text.len(), |(_, end)| end.min(text.len()));
-                while !text.is_char_boundary(byte) {
-                    byte -= 1;
-                }
+                let (anchor, head) = cursor.unwrap_or((text.len(), text.len()));
+                let scalar = |byte: usize| {
+                    text[..text.floor_char_boundary(byte.min(text.len()))]
+                        .chars()
+                        .count()
+                };
                 self.composition = Composition {
                     text: text.clone(),
-                    cursor: text[..byte].chars().count(),
+                    anchor: scalar(anchor),
+                    cursor: scalar(head),
                 };
                 self.reveal = true;
                 WidgetEventResult::HANDLED
@@ -924,36 +926,6 @@ impl RichTextEditor {
             target.affinity(),
         );
         Some(result)
-    }
-
-    pub(super) fn input_method_state(&self) -> Option<WidgetImeState> {
-        if self.read_only {
-            return None;
-        }
-        let cursor_area = self.caret?;
-        let (committed, selection, _) = self.document.view_snapshot();
-        let context = surrounding(&committed, selection, 2048);
-        let [anchor, caret] = context.endpoints;
-        let anchor_units = context.text[..anchor].encode_utf16().count();
-        let caret_units = context.text[..caret].encode_utf16().count();
-        let selection_utf16 = ordered([anchor_units, caret_units]);
-        let marked_range_utf16 = (!self.composition.text.is_empty()).then(|| {
-            selection_utf16.start
-                ..selection_utf16.start + self.composition.text.encode_utf16().count()
-        });
-        Some(WidgetImeState {
-            cursor_area,
-            surrounding_text: context.text,
-            surrounding_cursor: caret,
-            surrounding_anchor: anchor,
-            selection_utf16,
-            selection_reversed: caret < anchor,
-            marked_range_utf16,
-            purpose: WidgetImePurpose::Normal,
-            multiline: true,
-            completion: true,
-            spellcheck: true,
-        })
     }
 }
 

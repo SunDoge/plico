@@ -13,12 +13,19 @@ pub(super) struct Node {
     pub body: Body,
     pub count: usize,
     pub runes: usize,
+    pub units: usize,
     height: usize,
 }
 
 pub(super) fn leaf(paragraph: Paragraph) -> Tree {
     Arc::new(Node {
         runes: paragraph.len() + 1,
+        units: paragraph
+            .runs
+            .iter()
+            .map(|r| r.text.encode_utf16().count())
+            .sum::<usize>()
+            + 1,
         body: Body::Paragraph(Box::new(paragraph)),
         count: 1,
         height: 1,
@@ -29,6 +36,7 @@ fn branch(left: Tree, right: Tree) -> Tree {
     Arc::new(Node {
         count: left.count + right.count,
         runes: left.runes + right.runes,
+        units: left.units + right.units,
         height: left.height.max(right.height) + 1,
         body: Body::Branch(left, right),
     })
@@ -126,6 +134,31 @@ pub(super) fn leaf_at(tree: &Tree, index: usize) -> (usize, &Tree) {
 }
 
 impl Node {
+    /// Locate a document boundary in both scalar and UTF-16 coordinates.
+    pub(super) fn boundary(&self, offset: usize, utf16: bool) -> (usize, usize) {
+        match &self.body {
+            Body::Branch(left, right) => {
+                let extent = if utf16 { left.units } else { left.runes };
+                if offset < extent {
+                    return left.boundary(offset, utf16);
+                }
+                let (r, u) = right.boundary(offset - extent, utf16);
+                (left.runes + r, left.units + u)
+            }
+            Body::Paragraph(p) => {
+                let mut runes = 0;
+                let mut units = 0;
+                for ch in p.runs.iter().flat_map(|run| run.text.chars()) {
+                    if (utf16 && units + ch.len_utf16() > offset) || (!utf16 && runes == offset) {
+                        break;
+                    }
+                    runes += 1;
+                    units += ch.len_utf16();
+                }
+                (runes, units)
+            }
+        }
+    }
     pub(super) fn locate(&self, offset: usize) -> (usize, usize, &Paragraph) {
         match &self.body {
             Body::Paragraph(paragraph) => (0, 0, paragraph),

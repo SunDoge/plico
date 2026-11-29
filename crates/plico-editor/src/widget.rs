@@ -1,3 +1,4 @@
+mod ime;
 use crate::{
     CodeEditorState,
     diff::background::ComparisonService,
@@ -51,6 +52,7 @@ pub struct CodeEditor {
     cache: Option<(u64, usize, String, usize, usize)>,
     preedit: String,
     preedit_cursor: usize,
+    preedit_anchor: usize,
     focused: bool,
     dragging: bool,
     reveal: bool,
@@ -94,6 +96,7 @@ impl CodeEditor {
             cache: None,
             preedit: String::new(),
             preedit_cursor: 0,
+            preedit_anchor: 0,
             focused: false,
             dragging: false,
             reveal: true,
@@ -1152,10 +1155,9 @@ impl Widget for CodeEditor {
                     return WidgetEventResult::IGNORED;
                 }
                 self.preedit = text.clone();
-                self.preedit_cursor = cursor.map_or(text.len(), |(_, end)| end.min(text.len()));
-                while !self.preedit.is_char_boundary(self.preedit_cursor) {
-                    self.preedit_cursor -= 1;
-                }
+                let (anchor, head) = cursor.unwrap_or((text.len(), text.len()));
+                self.preedit_anchor = text.floor_char_boundary(anchor.min(text.len()));
+                self.preedit_cursor = text.floor_char_boundary(head.min(text.len()));
                 self.reveal = true;
                 WidgetEventResult::HANDLED
             }
@@ -1281,28 +1283,15 @@ impl Widget for CodeEditor {
         (self.focused && (self.projection.is_none() || self.projected_caret)).then_some(self.caret)
     }
     fn ime_state(&self) -> Option<plico_renderer::WidgetImeState> {
-        self.ime_cursor_area()?;
-        let d = self.state.0.lock().unwrap();
-        let text = d.buffer.to_string();
-        let head = text[..d.head].encode_utf16().count();
-        let anchor = text[..d.anchor].encode_utf16().count();
-        let marked = (!self.preedit.is_empty()).then(|| {
-            text[..d.range().start].encode_utf16().count()
-                ..text[..d.range().start].encode_utf16().count()
-                    + self.preedit.encode_utf16().count()
-        });
-        Some(plico_renderer::WidgetImeState {
-            cursor_area: self.caret,
-            surrounding_cursor: d.head,
-            surrounding_anchor: d.anchor,
-            surrounding_text: text,
-            selection_utf16: head.min(anchor)..head.max(anchor),
-            selection_reversed: head < anchor,
-            marked_range_utf16: marked,
-            purpose: plico_renderer::WidgetImePurpose::Normal,
-            multiline: true,
-            completion: false,
-            spellcheck: false,
-        })
+        self.input_method_state()
+    }
+    fn ime_query_text(
+        &self,
+        range: std::ops::Range<usize>,
+    ) -> Option<plico::ImeRangeResult<String>> {
+        self.query_document(range)
+    }
+    fn ime_text_for_range(&self, range: std::ops::Range<usize>) -> Option<String> {
+        self.query_document(range).map(|result| result.value)
     }
 }

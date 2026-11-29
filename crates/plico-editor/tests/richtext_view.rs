@@ -1588,3 +1588,36 @@ fn accessible_inline_objects_preserve_text_positions_and_share_link_activation()
             .activate_accessible_text_link(accessible.revision, start)
     );
 }
+
+#[test]
+fn rich_ime_queries_use_absolute_offsets_across_paragraphs_and_bounded_context() {
+    let prefix = "左😀\n".repeat(1800);
+    let text = Text::new(&format!("{prefix}选中右"));
+    let start = prefix.chars().count();
+    let base = prefix.encode_utf16().count();
+    let document = Document::new(text);
+    document.set_selection(start, start + 2);
+    let mut editor = harness(document.clone(), [320., 100.]);
+    editor.paint();
+    editor.event(&UiEvent::Ime(ImeEvent::Preedit {
+        text: "😀拼".into(),
+        cursor: Some((7, 4)),
+    }));
+    editor.paint();
+    let snapshot = editor.widget().ime_state().unwrap();
+    assert!(snapshot.surrounding_text.len() < 4000);
+    assert_eq!(
+        &snapshot.surrounding_text[snapshot.surrounding_cursor..],
+        "右"
+    );
+    assert_eq!(snapshot.selection_utf16, base + 2..base + 3);
+    assert!(snapshot.selection_reversed);
+    assert_eq!(snapshot.marked_range_utf16, Some(base..base + 3));
+    let result = editor.widget().ime_query_text(base + 1..base + 3).unwrap();
+    assert_eq!(result.value, "😀拼");
+    assert_eq!(result.actual_range, Some(base..base + 3));
+    assert_eq!(
+        editor.widget().ime_text_for_range(0..4).as_deref(),
+        Some("左😀\n")
+    );
+}

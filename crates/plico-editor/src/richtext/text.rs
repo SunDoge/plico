@@ -359,6 +359,13 @@ impl Text {
         out
     }
 
+    pub(super) fn utf16_offset(&self, scalar: usize) -> usize {
+        self.0.boundary(scalar.min(self.len()), false).1
+    }
+    pub(super) fn utf16_boundary(&self, units: usize) -> (usize, usize) {
+        self.0.boundary(units.min(self.0.units - 1), true)
+    }
+
     pub(super) fn locate(&self, offset: usize) -> (usize, usize, &Paragraph) {
         self.0.locate(offset.min(self.len()))
     }

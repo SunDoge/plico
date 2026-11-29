@@ -1,6 +1,7 @@
 //! Rich text editor for an explicitly sized native SurfaceSource slot.
 mod accessibility;
 mod clipboard;
+mod ime;
 mod input;
 mod layout;
 mod menu;
@@ -34,6 +35,7 @@ struct Measured {
 
 #[derive(Default)]
 struct Composition {
+    anchor: usize,
     text: String,
     cursor: usize,
 }
@@ -503,6 +505,12 @@ impl Widget for RichTextEditor {
         self.caret.filter(|_| !self.read_only)
     }
 
+    fn ime_query_text(&self, range: Range<usize>) -> Option<plico::ImeRangeResult<String>> {
+        self.query_document(range)
+    }
+    fn ime_text_for_range(&self, range: Range<usize>) -> Option<String> {
+        self.query_document(range).map(|result| result.value)
+    }
     fn ime_state(&self) -> Option<WidgetImeState> {
         self.input_method_state()
     }
