@@ -698,7 +698,8 @@ fn route_history_recalls_focus_with_and_without_page_transitions() {
                     } else {
                         "Second"
                     };
-                    self.0.view().page_label(title).show(cx, |cx, page| {
+                    self.0.set_title(title);
+                    self.0.view().show(cx, |cx, page| {
                         button(cx).text(if page == 0 {
                             "First page"
                         } else {

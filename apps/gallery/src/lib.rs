@@ -236,7 +236,8 @@ impl Gallery {
                 let route = self.router.current();
                 let page_label =
                     l.text(plico::Route::id(&route), plico::Route::label(&route));
-                self.router.view().page_label(page_label).show(ui, |ui, page| match page {
+                self.router.set_title(page_label.as_ref());
+                self.router.view().show(ui, |ui, page| match page {
                     Page::Workspace => self.workspace.show(ui),
                     Page::Layout => self.layout_page(ui),
                     Page::Controls => self.controls_page(ui),
@@ -266,13 +267,9 @@ impl Gallery {
                     Page::ShaderPlayground => {
                         shader_playground::page(ui, &mut self.shader_playground)
                     }
-                    Page::ComponentKit => {
-                        component_kit::page(ui, &mut self.component_kit)
-                    }
+                    Page::ComponentKit => component_kit::page(ui, &mut self.component_kit),
                     Page::CuiShowcase => cui_showcase::page(ui, &mut self.cui_showcase),
-                    Page::NodeEditor => {
-                        node_editor_demo::page(ui, &mut self.node_editor)
-                    }
+                    Page::NodeEditor => node_editor_demo::page(ui, &mut self.node_editor),
                     Page::DiffViewer => self.diff_page(ui),
                 });
             })

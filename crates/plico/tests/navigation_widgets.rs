@@ -236,6 +236,9 @@ fn history_menus_jump_to_the_chosen_entry_and_ignore_a_pruned_branch() {
     router.set_history_label(|route| format!("Folder {route}"));
     for i in 1..=20 {
         router.go(i);
+        if i == 5 {
+            router.set_title("My saved folder");
+        }
     }
     let render = |engine: &mut Engine, router: &mut Router<u32>| {
         frame(engine, |cx| {
@@ -257,7 +260,7 @@ fn history_menus_jump_to_the_chosen_entry_and_ignore_a_pruned_branch() {
         .collect();
     assert_eq!(entries.len(), 15);
     assert_eq!(entries[0].label, "Folder 19");
-    assert_eq!(entries[14].label, "Folder 5");
+    assert_eq!(entries[14].label, "My saved folder");
     let select = |id: &str| plico::ContextMenuSelection {
         tag: None,
         item: None,
@@ -266,6 +269,7 @@ fn history_menus_jump_to_the_chosen_entry_and_ignore_a_pruned_branch() {
     assert!(engine.complete_context_menu(back, select(entries[14].id)));
     render(&mut engine, &mut router);
     assert_eq!(router.current(), 5);
+    assert_eq!(router.title(), Some("My saved folder"));
     engine.queue_secondary_click(forward);
     render(&mut engine, &mut router);
     let menu = engine.take_context_menu_request().unwrap();

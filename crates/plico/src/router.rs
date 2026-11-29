@@ -17,6 +17,8 @@
 //!     }
 //! }
 //! ```
+mod history;
+
 use serde::{Deserialize, Serialize};
 
 use crate::{Display, Entity, KeyEvent, Modifiers, Position, Shortcut, UiContext, widgets::column};
@@ -124,6 +126,8 @@ pub const DEFAULT_HISTORY_LIMIT: usize = 32;
 pub struct Router<Route> {
     current: Route,
     history: Vec<Route>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    titles: Vec<String>,
     /// Index of `current` inside `history`; backward when 0.
     cursor: usize,
     #[serde(default = "default_limit")]
@@ -159,6 +163,7 @@ impl<Route: Copy + Eq> Router<Route> {
         Self {
             current: route,
             history: vec![route],
+            titles: Vec::new(),
             cursor: 0,
             limit: limit.max(1),
             transition: RouterTransition::default(),
@@ -218,7 +223,7 @@ impl<Route: Copy + Eq> Router<Route> {
             generation: self.runtime.generation,
             direction: self.runtime.direction,
             transition: self.transition,
-            label: None,
+            label: self.title().map(str::to_owned),
         }
     }
     /// Whether this route should be declared in the current frame.
@@ -227,116 +232,6 @@ impl<Route: Copy + Eq> Router<Route> {
     /// without maintaining a match arm or ordering.
     pub fn show(&self, route: Route) -> bool {
         self.current == route
-    }
-    /// Navigate to `route`, pushing the previous route onto the history.
-    /// Navigating to the current route is a no-op.
-    pub fn go(&mut self, route: Route) {
-        if route == self.current {
-            return;
-        }
-        self.ensure_page_ids();
-        // A forward history exists only until the next navigation.
-        self.history.truncate(self.cursor + 1);
-        self.runtime.page_ids.truncate(self.cursor + 1);
-        if self.history.len() >= self.limit {
-            // Evicting the oldest entry shifts indices down by one; pushing
-            // the new route at the tail shifts the current entry back up.
-            // The two cancel, so the cursor is already correct.
-            self.history.remove(0);
-            self.runtime.page_ids.remove(0);
-        } else {
-            self.cursor += 1;
-        }
-        self.history.push(route);
-        let id = self.allocate_page_id();
-        self.runtime.page_ids.push(id);
-        self.current = route;
-        self.navigated(1);
-    }
-    /// Navigate to `route` replacing the current history entry: the previous
-    /// route is not reachable through `back`. Redirects and detail pages
-    /// that should not stack use this.
-    pub fn replace(&mut self, route: Route) {
-        if route == self.current {
-            return;
-        }
-        self.ensure_page_ids();
-        self.history[self.cursor] = route;
-        let id = self.allocate_page_id();
-        self.runtime.page_ids[self.cursor] = id;
-        self.current = route;
-        self.navigated(0);
-    }
-    /// Set the page title used by Back and Forward context menus.
-    /// Without a formatter, entries are numbered in history order.
-    pub fn set_history_label(&mut self, label: fn(Route) -> String) {
-        self.history_label = Some(label);
-    }
-
-    pub(crate) fn history_menu(&mut self, forward: bool) -> Vec<crate::ContextMenuItem> {
-        self.ensure_page_ids();
-        (1..=15)
-            .map_while(|distance| {
-                let index = if forward {
-                    self.cursor.checked_add(distance)
-                } else {
-                    self.cursor.checked_sub(distance)
-                }?;
-                let &route = self.history.get(index)?;
-                let label = self
-                    .history_label
-                    .map(|f| f(route))
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or_else(|| format!("Page {}", index + 1));
-                Some(crate::ContextMenuItem::Item {
-                    id: self.runtime.page_ids[index].to_string(),
-                    label,
-                    enabled: true,
-                    checked: false,
-                })
-            })
-            .collect()
-    }
-
-    pub(crate) fn visit_history_entry(&mut self, id: u64) {
-        if let Some(index) = self.runtime.page_ids.iter().position(|&entry| entry == id)
-            && index != self.cursor
-        {
-            let direction = if index < self.cursor { -1 } else { 1 };
-            self.cursor = index;
-            self.current = self.history[index];
-            self.navigated(direction);
-        }
-    }
-
-    /// Step back one entry; returns the route shown after the step, which is
-    /// unchanged when already at the oldest entry.
-    pub fn back(&mut self) -> Route {
-        if self.cursor == 0 {
-            return self.current;
-        }
-        self.cursor -= 1;
-        self.current = self.history[self.cursor];
-        self.navigated(-1);
-        self.current
-    }
-    /// Step forward one entry, undoing `back`; unchanged at the newest entry.
-    pub fn forward(&mut self) -> Route {
-        if self.cursor + 1 >= self.history.len() {
-            return self.current;
-        }
-        self.cursor += 1;
-        self.current = self.history[self.cursor];
-        self.navigated(1);
-        self.current
-    }
-    /// Whether `back` would move.
-    pub fn can_back(&self) -> bool {
-        self.cursor > 0
-    }
-    /// Whether `forward` would move.
-    pub fn can_forward(&self) -> bool {
-        self.cursor + 1 < self.history.len()
     }
     /// Apply a platform history-navigation key.
     ///
@@ -382,6 +277,8 @@ impl<Route: Copy + Eq> Router<Route> {
         }
         self.history = saved.history;
         self.history.truncate(self.limit);
+        self.titles = saved.titles;
+        self.titles.truncate(self.history.len());
         // Clamp instead of trusting a stale cursor from serialized state.
         self.cursor = saved.cursor.min(self.history.len() - 1);
         self.current = self.history[self.cursor];
