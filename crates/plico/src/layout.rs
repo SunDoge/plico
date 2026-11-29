@@ -202,6 +202,9 @@ pub struct LayoutStyle {
     /// Honor explicit flex shrink on a composite control.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub shrink_control: bool,
+    /// Map a bare slider to its padded content box, with no theme thumb inset.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub slider_content_box: bool,
     /// Continuous decoration on the shaped paragraph.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub text_underline: bool,

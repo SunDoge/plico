@@ -9,7 +9,16 @@ pub fn checkbox_state<'u, 'e, 't>(
     label: impl Into<Cow<'t, str>>,
     state: &'t mut CheckState,
 ) -> Toggle<'u, 'e, 't> {
-    cx.mixed_checkbox(label.into(), state)
+    cx.mixed_checkbox(label.into(), state, true)
+}
+
+/// An unstyled checkbox that exposes Off, On and Mixed to assistive technology.
+pub fn checkbox_state_base<'u, 'e, 't>(
+    cx: &'u mut UiContext<'e>,
+    label: impl Into<Cow<'t, str>>,
+    state: &'t mut CheckState,
+) -> Toggle<'u, 'e, 't> {
+    cx.mixed_checkbox(label.into(), state, false)
 }
 
 /// A square checkbox for a separately laid-out label, such as a list marker.

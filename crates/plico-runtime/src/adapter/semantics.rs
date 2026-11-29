@@ -206,6 +206,12 @@ impl Adapter {
                             steppable_text: n.kind == Kind::TextInput
                                 && n.style.input_numeric_range.is_some()
                                 && !n.style.input_read_only,
+                            slider_vertical: semantic_numeric
+                                .filter(|_| {
+                                    n.kind == Kind::Slider
+                                        || n.style.role == Some(plico::WidgetRole::Slider)
+                                })
+                                .map(|range| range.vertical),
                             invalid: n.style.input_invalid,
                             sortable_column: matches!(
                                 n.style.table_column_control,

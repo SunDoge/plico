@@ -394,7 +394,6 @@ impl Adapter {
                         placed.content_size[0]
                     };
                     let from_end = grows_from_end(vertical, node.style.layout.direction);
-                    let track = SliderTrack::new(engine.theme(), length, from_end);
                     let point =
                         self.layout_point(placed.node_id, pointer.position.x, pointer.position.y)?;
                     let point = if vertical {
@@ -444,8 +443,16 @@ impl Adapter {
                             .map_or(coordinate / length, |(origin, target, scale)| {
                                 target + (pointer_axis - origin) / scale
                             })
+                    } else if node.style.layout.slider_content_box {
+                        let fraction = if length > 0. {
+                            point / f64::from(length)
+                        } else {
+                            let current = range.fraction();
+                            if from_end { 1. - current } else { current }
+                        };
+                        if from_end { 1. - fraction } else { fraction }
                     } else {
-                        track.fraction(point)
+                        SliderTrack::new(engine.theme(), length, from_end).fraction(point)
                     };
                     let value = range.min + t.clamp(0., 1.) * (range.max - range.min);
                     if let Some(high) = range.high {
@@ -528,6 +535,9 @@ impl Adapter {
                     engine.queue_value(entity, range.normalize_stepper(raw));
                     return Some(response());
                 }
+                if node.style.layout.slider_content_box && !key.modifiers.is_empty() {
+                    return None;
+                }
                 let high = engine.pending_high_value(entity).or(range.high);
                 let thumb = focused_thumb.map_or_else(
                     || {
@@ -542,7 +552,9 @@ impl Adapter {
                 }
                 let value = if thumb == 0 { low } else { high.unwrap_or(low) };
                 let delta = range.increment();
-                let large_step = if node.style.slider_grab_width.is_some() {
+                let large_step = if node.style.layout.slider_content_box {
+                    delta.max((range.max - range.min) / 10.)
+                } else if node.style.slider_grab_width.is_some() {
                     (range.max - range.min) / 10.
                 } else {
                     delta * 10.

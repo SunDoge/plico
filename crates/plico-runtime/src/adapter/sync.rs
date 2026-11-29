@@ -29,7 +29,8 @@ impl Adapter {
         for (set, member) in [
             (
                 &mut self.control_align_nodes,
-                matches!(n.kind, Kind::Button | Kind::Switch | Kind::Checkbox),
+                n.kind == Kind::Button
+                    || (n.style.control_chrome && matches!(n.kind, Kind::Switch | Kind::Checkbox)),
             ),
             (&mut self.input_align_nodes, n.kind == Kind::TextInput),
             (&mut self.collection_editors, n.style.collection_editor),
@@ -326,7 +327,11 @@ impl Adapter {
                     height: length(height as f32),
                 };
             }
-            if is_control && !matches!(n.kind, Kind::ButtonBase | Kind::Overlay) {
+            if is_control
+                && !matches!(n.kind, Kind::ButtonBase | Kind::Overlay)
+                && !visual_style.layout.slider_content_box
+                && (visual_style.control_chrome || !matches!(n.kind, Kind::Switch | Kind::Checkbox))
+            {
                 style.min_size.height = visual_style.min_height.map_or(length(36.), length);
                 style.padding = Rect {
                     left: length(visual_style.horizontal_padding()),
@@ -336,7 +341,7 @@ impl Adapter {
                 };
             }
             layout_style::apply(&mut style, visual_style, n.grid);
-            if matches!(n.kind, Kind::Switch | Kind::Checkbox) {
+            if visual_style.control_chrome && matches!(n.kind, Kind::Switch | Kind::Checkbox) {
                 style.padding.left =
                     length(toggle::left_padding(n.kind, visual_style, engine.theme()));
             }
@@ -676,10 +681,8 @@ pub(crate) fn make_paint(
     let mut p = Paint {
         text: (!text.is_empty()
             && style.checkbox_indicator_size.is_none()
-            && matches!(
-                kind,
-                Kind::Text | Kind::Button | Kind::Switch | Kind::Checkbox
-            ))
+            && (matches!(kind, Kind::Text | Kind::Button)
+                || (style.control_chrome && matches!(kind, Kind::Switch | Kind::Checkbox))))
         .then_some(text),
         font_size: style.font_size as f32,
         font_weight: style.font_weight as f32,
@@ -768,7 +771,10 @@ pub(crate) fn make_paint(
         // MyGO paint.go explicitly excludes kindInput from the generic
         // keyboard ring: inputBorder already provides its focus indicator.
         if focus
-            && (style.control_chrome || style.slider_grab_width.is_some())
+            && (style.control_chrome
+                || style.slider_grab_width.is_some()
+                || style.layout.slider_content_box
+                || matches!(kind, Kind::Switch | Kind::Checkbox))
             && kind != Kind::TextInput
         {
             p.outline_width = 2.;

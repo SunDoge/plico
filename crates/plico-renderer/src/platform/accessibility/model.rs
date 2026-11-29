@@ -243,6 +243,8 @@ pub struct SemanticStates {
     pub search: bool,
     /// An editable number in text form that supports numeric step actions.
     pub steppable_text: bool,
+    /// The direction of a slider's value axis. Absent for other controls.
+    pub slider_vertical: Option<bool>,
     /// The input has a validation error.
     pub invalid: bool,
     /// Total number of items in a collection, including unmounted items.

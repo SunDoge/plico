@@ -138,6 +138,13 @@ fn accesskit_node_with_offset(
     if let Some(value) = value {
         node.set_value(value.clone());
     }
+    if let Some(vertical) = semantic.states.slider_vertical {
+        node.set_orientation(if vertical {
+            accesskit::Orientation::Vertical
+        } else {
+            accesskit::Orientation::Horizontal
+        });
+    }
     if let Some(value) = semantic.numeric_value {
         node.set_numeric_value(value);
     }
@@ -1251,7 +1258,9 @@ mod tests {
         assert_eq!(node.max_numeric_value(), Some(100.0));
         let mut slider = semantic.clone();
         slider.role = SemanticRole::Slider;
+        slider.states.slider_vertical = Some(true);
         let node = accesskit_node(&slider, 1., None);
+        assert_eq!(node.orientation(), Some(accesskit::Orientation::Vertical));
         assert!(node.supports_action(Action::SetValue));
         assert!(node.supports_action(Action::Increment));
         assert!(node.supports_action(Action::Decrement));

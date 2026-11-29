@@ -53,8 +53,8 @@
 | Diff viewer | `plico_editor::diff_view` | 并排与统一视图、行内差异、批注、变更块审阅 |
 | Menu / Context menu / Menu button | `menu` / `menu_item` | 命令菜单与 portal |
 | Dialog | `modal` | 模态、嵌套、Escape/backdrop 可配置 |
-| Slider | `slider` | 单值滑杆 |
-| Switch / Checkbox / Toggle | `switch` / `checkbox` | 受控布尔控件 |
+| Slider / SliderBase | `slider` / `slider_base` | 共用数值绑定与输入派发。Base 用带 padding 的完整内容区映射指针，支持自定义内容和无障碍方向与范围。 |
+| Switch / Checkbox / 三态 Checkbox | `switch` / `checkbox` / `checkbox_state`，以及各自的 `_base` | Base 只声明交互与语义，自定义内容读取同一帧处理完输入后的状态。 |
 | Moving text | 框架属性转场 / `Layout::translate_from_rest` | 原生段落平移沿用静止位置的字形像素相位 |
 | Text input / Editable text | `text_input` / `text_input_string` | 原生编辑、IME、选择。多行输入可绑定 `ScrollState`，读取位置或用 `animate_to` 滚动。手动滚动可接管，减少动态效果时直接定位。 |
 | Text input client | `Layout::text_input_client` / `TextInputClient` | 应用持有文档、选区和绘制。桌面运行时桥接文本提交、预编辑、粘贴及周围文本删除，焦点切换清除旧预编辑。 |
@@ -63,6 +63,34 @@
 | Shader | `shader` | WGSL surface |
 | Inspector | `property_field` | 属性行 |
 | Layout / Grid / Scroll | `row` / `column` / `grid` / `scroll_x` / `scroll_y` | 容器和虚拟列表可绑定 `ScrollState`。`scroll_into_view_with` 支持在嵌套容器中按轴对齐和动画定位，RTL 内联轴从右起算。 |
+
+## 可自定义外观的选择控件
+
+对照 MyGO `ui/base.go`、`ui/value_input.go`，revision
+`74c3f26d8725e839a611e7ce0ef38388a906db20`。Base 的绘制顺序由应用声明的 children
+决定。控件本身提供指针输入、键盘焦点环和语义，应用在 children 中绘制各数值或选中状态的外观。
+
+| 入口 | 布局与交互 | 语义 |
+|---|---|---|
+| `switch_base` | 非收缩行，单击或 Space 切换，禁用时跳过输入 | Switch，Off 或 On |
+| `checkbox_base` | 与 switch 共用切换与状态绑定 | CheckBox，Off 或 On |
+| `checkbox_state_base` | Mixed 或 Off 激活后为 On，On 激活后为 Off | CheckBox，Off、On 或 Mixed |
+| `slider_base` | 指针位置相对带 padding 的内容区，默认连续。方向键默认移动范围的 1%，Page 键移动 10% 或一个步长中的较大者，Home/End 到端点。横向 RTL 较大值在左侧，纵向较大值在上方。 | Slider，名称、当前值、上下界、方向 |
+
+```rust
+checkbox_state_base(cx, "Select all", &mut state)
+    .padding(8.)
+    .children(|cx, response| {
+        text(cx, match response.check_state() {
+            CheckState::Off => "Select all",
+            CheckState::On => "Clear selection",
+            CheckState::Mixed => "Some selected",
+        });
+    });
+```
+
+对照测试位于 `plico-runtime/tests/selection_bases.rs`，另有主题滑块、Toggle
+与桌面 AccessKit 桥接的回归测试。默认主题控件继续使用各自的绘制和轨道尺寸。
 
 ## 从 C# 组件包补齐的 Rust 入口
 

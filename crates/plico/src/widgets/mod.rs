@@ -80,7 +80,16 @@ pub fn switch<'u, 'e, 't>(
     label: impl Into<Cow<'t, str>>,
     value: &'t mut bool,
 ) -> crate::Toggle<'u, 'e, 't> {
-    cx.toggle_control(crate::Kind::Switch, label, value)
+    cx.toggle_control(crate::Kind::Switch, label, value, true)
+}
+
+/// A switch with controlled state and accessibility, ready for custom children.
+pub fn switch_base<'u, 'e, 't>(
+    cx: &'u mut crate::UiContext<'e>,
+    label: impl Into<Cow<'t, str>>,
+    value: &'t mut bool,
+) -> crate::Toggle<'u, 'e, 't> {
+    cx.toggle_control(crate::Kind::Switch, label, value, false)
 }
 /// Declare and configure a controlled checkbox; `.changed()` reads its response.
 pub fn checkbox<'u, 'e, 't>(
@@ -88,7 +97,16 @@ pub fn checkbox<'u, 'e, 't>(
     label: impl Into<Cow<'t, str>>,
     value: &'t mut bool,
 ) -> crate::Toggle<'u, 'e, 't> {
-    cx.toggle_control(crate::Kind::Checkbox, label, value)
+    cx.toggle_control(crate::Kind::Checkbox, label, value, true)
+}
+
+/// A checkbox with controlled state and accessibility, ready for custom children.
+pub fn checkbox_base<'u, 'e, 't>(
+    cx: &'u mut crate::UiContext<'e>,
+    label: impl Into<Cow<'t, str>>,
+    value: &'t mut bool,
+) -> crate::Toggle<'u, 'e, 't> {
+    cx.toggle_control(crate::Kind::Checkbox, label, value, false)
 }
 
 /// Format text synchronously without allocating a fresh temporary String each frame.
@@ -138,7 +156,9 @@ mod toolbar;
 mod tree;
 pub use alert::{ALERT_DISMISSED, alert_dialog};
 pub use calendar::{CalendarResponse, calendar, calendar_browse, calendar_content, calendar_with};
-pub use checkbox::{CheckboxGroupItem, checkbox_group, checkbox_indicator, checkbox_state};
+pub use checkbox::{
+    CheckboxGroupItem, checkbox_group, checkbox_indicator, checkbox_state, checkbox_state_base,
+};
 pub use colorpicker::{color_picker, color_well};
 pub use combobox::{SuggestionResponse, autocomplete, combobox};
 pub use composite::{
@@ -240,6 +260,16 @@ pub fn slider<'u, 'e, 't>(
     range: std::ops::RangeInclusive<f64>,
 ) -> crate::Slider<'u, 'e, 't> {
     cx.slider(label, value, range)
+}
+
+/// A slider for a custom face. Pointer input spans its padded content box.
+pub fn slider_base<'u, 'e, 't>(
+    cx: &'u mut UiContext<'e>,
+    label: impl Into<Cow<'t, str>>,
+    value: &'t mut f64,
+    range: std::ops::RangeInclusive<f64>,
+) -> crate::Slider<'u, 'e, 't> {
+    cx.slider_base(label, value, range)
 }
 
 /// A two-thumb slider with the active fill between the ends. Each thumb

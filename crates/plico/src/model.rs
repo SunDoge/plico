@@ -857,7 +857,7 @@ pub struct Style {
     /// Retain native input semantics without built-in control painting.
     /// Frontends can supply their own visuals around a range editing surface.
     #[serde(default = "control_chrome_default")]
-    #[invalidates(PAINT)]
+    #[invalidates(LAYOUT, PAINT)]
     pub control_chrome: bool,
     /// Width of a custom thumb that preserves its grab offset. The track spans the full control.
     #[serde(default)]

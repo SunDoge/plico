@@ -960,8 +960,9 @@ impl<'e> UiContext<'e> {
         kind: Kind,
         label: impl Into<Cow<'t, str>>,
         value: &'t mut bool,
+        styled: bool,
     ) -> Toggle<'u, 'e, 't> {
-        let mut inner = self.toggle_leaf(kind, label.into());
+        let mut inner = self.toggle_leaf(kind, label.into(), styled);
         inner.style.checked = *value;
         Toggle {
             inner,
@@ -973,8 +974,9 @@ impl<'e> UiContext<'e> {
         &'u mut self,
         label: Cow<'t, str>,
         value: &'t mut CheckState,
+        styled: bool,
     ) -> Toggle<'u, 'e, 't> {
-        let mut inner = self.toggle_leaf(Kind::Checkbox, label);
+        let mut inner = self.toggle_leaf(Kind::Checkbox, label, styled);
         inner.style.checked = *value != CheckState::Off;
         inner.style.check_mixed = *value == CheckState::Mixed;
         Toggle {
@@ -1001,9 +1003,20 @@ impl<'e> UiContext<'e> {
         CheckboxIndicator { inner }
     }
 
-    fn toggle_leaf<'u, 't>(&'u mut self, kind: Kind, label: Cow<'t, str>) -> Leaf<'u, 'e, 't> {
+    fn toggle_leaf<'u, 't>(
+        &'u mut self,
+        kind: Kind,
+        label: Cow<'t, str>,
+        styled: bool,
+    ) -> Leaf<'u, 'e, 't> {
         let metrics = self.theme().metrics;
         let mut inner = self.leaf(kind, label);
+        if !styled {
+            inner.style.control_chrome = false;
+            inner.style.shrink = 0.;
+            inner.style.layout.flex_direction = Some(crate::FlexDirection::Row);
+            return inner;
+        }
         metrics.apply_control_frame(&mut inner.style);
         inner.style.padding_y = None;
         inner.style.gap = metrics.spacing as f32 * if kind == Kind::Switch { 1.5 } else { 2. };

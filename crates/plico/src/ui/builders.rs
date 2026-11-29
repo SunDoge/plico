@@ -112,11 +112,15 @@ impl Leaf<'_, '_, '_> {
     }
     #[inline(always)]
     fn finish(&mut self) -> (Entity, bool) {
-        self.finish_controlled(None)
+        let ui = self.ui.take().unwrap();
+        self.finish_controlled(ui, None)
     }
     #[inline(always)]
-    fn finish_controlled(&mut self, value: Option<&mut bool>) -> (Entity, bool) {
-        let ui = self.ui.take().unwrap();
+    fn finish_controlled(
+        &mut self,
+        ui: &mut UiContext<'_>,
+        value: Option<&mut bool>,
+    ) -> (Entity, bool) {
         let text = std::mem::take(&mut self.text);
         let mut recycled = None;
         let declared = if self.recycle_text {
@@ -890,13 +894,12 @@ impl Toggle<'_, '_, '_> {
         self
     }
     #[inline(always)]
-    fn finish(&mut self) -> ToggleResponse {
-        let ui = self.inner.ui.as_ref().expect("toggle context");
+    fn finish(&mut self, ui: &mut UiContext<'_>) -> (Entity, ToggleResponse) {
         let enabled = !self.inner.style.disabled && !ui.inherited.disabled;
         let focused = ui.engine.focused();
         let (entity, changed, state) = match &mut self.value {
             ToggleValue::Bool(value) => {
-                let (entity, changed) = self.inner.finish_controlled(Some(value));
+                let (entity, changed) = self.inner.finish_controlled(ui, Some(value));
                 let state = if **value {
                     CheckState::On
                 } else {
@@ -906,7 +909,7 @@ impl Toggle<'_, '_, '_> {
             }
             ToggleValue::Check(value) => {
                 let mut checked = **value == CheckState::On;
-                let (entity, changed) = self.inner.finish_controlled(Some(&mut checked));
+                let (entity, changed) = self.inner.finish_controlled(ui, Some(&mut checked));
                 if changed {
                     **value = if checked {
                         CheckState::On
@@ -917,15 +920,26 @@ impl Toggle<'_, '_, '_> {
                 (entity, changed, **value)
             }
         };
-        ToggleResponse {
-            changed,
-            state,
-            enabled,
-            focused: focused == Some(entity),
-        }
+        (
+            entity,
+            ToggleResponse {
+                changed,
+                state,
+                enabled,
+                focused: focused == Some(entity),
+            },
+        )
     }
+    /// Compose a custom face using the current state, including input from this frame.
+    pub fn children<R>(mut self, build: impl FnOnce(&mut UiContext<'_>, ToggleResponse) -> R) -> R {
+        let ui = self.inner.ui.take().expect("toggle context");
+        let (entity, response) = self.finish(ui);
+        ui.with_parent(entity, self.inner.style, true, |cx| build(cx, response))
+    }
+
     pub fn response(mut self) -> ToggleResponse {
-        self.finish()
+        let ui = self.inner.ui.take().expect("toggle context");
+        self.finish(ui).1
     }
     pub fn changed(self) -> bool {
         self.response().changed()
@@ -933,8 +947,8 @@ impl Toggle<'_, '_, '_> {
 }
 impl Drop for Toggle<'_, '_, '_> {
     fn drop(&mut self) {
-        if self.inner.ui.is_some() {
-            self.finish();
+        if let Some(ui) = self.inner.ui.take() {
+            self.finish(ui);
         }
     }
 }
@@ -1983,12 +1997,30 @@ impl<'e> UiContext<'e> {
     ) -> Slider<'u, 'e, 't> {
         let metrics = self.theme().metrics;
         let height = metrics.control_height as f32;
+        let mut slider = self.slider_base(label, value, range);
+        let style = &mut slider.inner.style;
+        style.control_chrome = true;
+        style.layout.slider_content_box = false;
+        style.layout.direction = crate::Direction::default();
+        style.width = Some(240.);
+        style.height = Some(height);
+        style.min_height = Some(height);
+        style.radius = metrics.radius as f32;
+        style.transition_ms = Motion::Quick.duration_ms();
+        slider
+    }
+
+    pub(crate) fn slider_base<'u, 't>(
+        &'u mut self,
+        label: impl Into<Cow<'t, str>>,
+        value: &'t mut f64,
+        range: std::ops::RangeInclusive<f64>,
+    ) -> Slider<'u, 'e, 't> {
+        let direction = self.inherited.layout.direction;
         let mut inner = self.leaf(Kind::Slider, label.into());
-        inner.style.width = Some(240.);
-        inner.style.height = Some(height);
-        inner.style.min_height = Some(height);
-        inner.style.radius = metrics.radius as f32;
-        inner.style.transition_ms = Motion::Quick.duration_ms();
+        inner.style.control_chrome = false;
+        inner.style.layout.slider_content_box = true;
+        inner.style.layout.direction = direction;
         let range = crate::NumericRange {
             min: *range.start(),
             max: *range.end(),
@@ -2024,10 +2056,20 @@ impl<'e> UiContext<'e> {
     pub fn slider_element(
         &mut self,
         key: Key,
-        mut style: Style,
+        style: Style,
         label: &str,
         range: &mut crate::NumericRange,
     ) -> Option<f64> {
+        self.declare_slider(key, style, label, range).1
+    }
+
+    fn declare_slider(
+        &mut self,
+        key: Key,
+        mut style: Style,
+        label: &str,
+        range: &mut crate::NumericRange,
+    ) -> (Entity, Option<f64>) {
         style.disabled |= self.inherited.disabled;
         if !range.valid() {
             self.engine.error.get_or_insert(FrameError::InvalidStyle);
@@ -2081,19 +2123,20 @@ impl<'e> UiContext<'e> {
             node.style.numeric_revision = node.style.numeric_revision.wrapping_add(1);
             node.pending_changes |= Changes::PAINT | Changes::SEMANTICS;
         }
-        input.map(|_| range.value)
+        self.engine.set_grid(entity, None);
+        (entity, input.map(|_| range.value))
     }
 
     /// Declare a visual range-slider group with two real focus/semantic
     /// children. Numeric edits are queued on the group; the children identify
     /// which bound receives keyboard, pointer, and accessibility actions.
-    pub(crate) fn range_slider_element(
+    fn range_slider_element(
         &mut self,
         key: Key,
         mut style: Style,
         label: &str,
         range: &mut crate::NumericRange,
-    ) -> Option<f64> {
+    ) -> (Entity, Option<f64>) {
         style.disabled |= self.inherited.disabled;
         style.role = Some(crate::WidgetRole::Group);
         style.tab_stop = false;
@@ -2212,7 +2255,7 @@ impl<'e> UiContext<'e> {
             })
         });
         self.engine.range_thumbs.insert(entity, thumbs);
-        input.map(|_| range.value)
+        (entity, input.map(|_| range.value))
     }
 }
 impl crate::ImplicitKey for Slider<'_, '_, '_> {
@@ -2249,7 +2292,7 @@ impl Slider<'_, '_, '_> {
     #[inline(always)]
     pub fn vertical(mut self, vertical: bool) -> Self {
         self.range.vertical = vertical;
-        if vertical {
+        if vertical && !self.inner.style.layout.slider_content_box {
             self.inner.style.width = Some(32.);
             self.inner.style.height = Some(180.);
         }
@@ -2266,10 +2309,7 @@ impl Slider<'_, '_, '_> {
         self
     }
     #[inline(always)]
-    fn finish(&mut self) -> crate::SliderResponse {
-        let Some(ui) = self.inner.ui.take() else {
-            return crate::SliderResponse::default();
-        };
+    fn finish(&mut self, ui: &mut UiContext<'_>) -> (Entity, crate::SliderResponse) {
         let before = *self.value;
         if let Some(high) = self.high.as_deref_mut()
             && *high < *self.value
@@ -2285,7 +2325,7 @@ impl Slider<'_, '_, '_> {
         }
         let normalized = *self.value;
         let normalized_high = self.range.high;
-        let input = if self.range.high.is_some() {
+        let (entity, input) = if self.range.high.is_some() {
             ui.range_slider_element(
                 self.inner.key,
                 self.inner.style,
@@ -2293,7 +2333,7 @@ impl Slider<'_, '_, '_> {
                 &mut self.range,
             )
         } else {
-            ui.slider_element(
+            ui.declare_slider(
                 self.inner.key,
                 self.inner.style,
                 &self.inner.text,
@@ -2320,10 +2360,25 @@ impl Slider<'_, '_, '_> {
             key: self.inner.key,
             scope: ui.scope,
         });
-        crate::SliderResponse::new(changed, *self.value, self.range.high, pressed)
+        (
+            entity,
+            crate::SliderResponse::new(changed, *self.value, self.range.high, pressed),
+        )
     }
+
+    /// Compose the slider face using the current value after queued input.
+    pub fn children<R>(
+        mut self,
+        build: impl FnOnce(&mut UiContext<'_>, crate::SliderResponse) -> R,
+    ) -> R {
+        let ui = self.inner.ui.take().expect("slider context");
+        let (entity, response) = self.finish(ui);
+        ui.with_parent(entity, self.inner.style, true, |cx| build(cx, response))
+    }
+
     pub fn response(mut self) -> crate::SliderResponse {
-        self.finish()
+        let ui = self.inner.ui.take().expect("slider context");
+        self.finish(ui).1
     }
     pub fn changed(self) -> bool {
         self.response().changed()
@@ -2331,7 +2386,9 @@ impl Slider<'_, '_, '_> {
 }
 impl Drop for Slider<'_, '_, '_> {
     fn drop(&mut self) {
-        self.finish();
+        if let Some(ui) = self.inner.ui.take() {
+            self.finish(ui);
+        }
     }
 }
 
