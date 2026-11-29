@@ -305,6 +305,8 @@ hour and minute segments and a localized day-period segment in 12-hour
 formats. Click a segment or reach it with Tab, use Left and Right to move
 between segments and Up and Down to step the current one. Typing digits
 updates the value, and completing the hour moves focus to minutes.
+An accessibility increment or decrement focuses the addressed segment and
+steps it with the same wraparound as the keyboard.
 In 12-hour formats the day period also responds to A/P or the first
 character of its localized label. The widget returns whether a user
 action changed the value.

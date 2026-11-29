@@ -169,3 +169,84 @@ fn chinese_day_period_comes_first_and_hours_wrap_inside_the_same_half() {
     ui.key("ArrowDown").unwrap();
     assert_eq!(ui.view().value, time(23, 30));
 }
+
+#[test]
+fn accessibility_steps_wrap_hours_minutes_and_day_periods_on_the_addressed_segment() {
+    use plico_renderer::{FrameSource, SemanticAction, TextContext};
+    use plico_runtime::Source;
+    for (twelve, start, steps) in [
+        (
+            false,
+            time(23, 59),
+            [
+                ("Alarm minutes", true, time(23, 0)),
+                ("Alarm hours", true, time(0, 0)),
+                ("Alarm minutes", false, time(0, 59)),
+                ("Alarm hours", false, time(23, 59)),
+            ],
+        ),
+        (
+            true,
+            time(12, 30),
+            [
+                ("Alarm 小时", true, time(13, 30)),
+                ("Alarm 小时", false, time(12, 30)),
+                ("Alarm 上午/下午", true, time(0, 30)),
+                ("Alarm 上午/下午", false, time(12, 30)),
+            ],
+        ),
+    ] {
+        let mut source = Source::new(Clock {
+            value: start,
+            changes: 0,
+            twelve,
+        });
+        let mut text = TextContext::new();
+        source.build_frame(&mut text, 320, 160);
+        for (index, (label, increment, expected)) in steps.into_iter().enumerate() {
+            let target = source
+                .semantics()
+                .node_by_role(SemanticRole::SpinButton, label, None)
+                .unwrap()
+                .id;
+            let action = if increment {
+                SemanticAction::Increment { target }
+            } else {
+                SemanticAction::Decrement { target }
+            };
+            assert!(source.handle_semantic_action(action));
+            source.build_frame(&mut text, 320, 160);
+            assert_eq!(source.view().value, expected, "{label}");
+            assert_eq!(source.semantics().focus, Some(target));
+            assert_eq!(source.view().changes, index + 1);
+        }
+    }
+}
+
+#[test]
+fn absolute_and_relative_edits_keep_their_order_before_the_next_frame() {
+    use plico_renderer::{FrameSource, SemanticAction, TextContext};
+    use plico_runtime::Source;
+    let mut source = Source::new(Clock {
+        value: time(1, 58),
+        changes: 0,
+        twelve: false,
+    });
+    let mut text = TextContext::new();
+    source.build_frame(&mut text, 320, 160);
+    let target = source
+        .semantics()
+        .node_by_role(SemanticRole::SpinButton, "Alarm minutes", None)
+        .unwrap()
+        .id;
+    for action in [
+        SemanticAction::Increment { target },
+        SemanticAction::SetNumericValue { target, value: 0. },
+        SemanticAction::Decrement { target },
+    ] {
+        assert!(source.handle_semantic_action(action));
+    }
+    source.build_frame(&mut text, 320, 160);
+    assert_eq!(source.view().value, time(1, 59));
+    assert_eq!(source.view().changes, 1);
+}

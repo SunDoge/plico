@@ -16,6 +16,8 @@ pub(crate) struct ValidationError {
 /// Host input routed to a collection independently of its mounted items.
 #[doc(hidden)]
 pub enum CollectionEvent {
+    /// An absolute accessibility edit on a spin button with custom arrow handling.
+    SetNumericValue(f64),
     Key(crate::KeyEvent),
     Rename,
     RenameClick {

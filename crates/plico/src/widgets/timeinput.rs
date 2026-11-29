@@ -158,27 +158,37 @@ pub fn time_input(cx: &mut UiContext, label: &str, time: &mut TimeOfDay) -> bool
             let Some(entity) = entry.segments[segment as usize] else {
                 continue;
             };
-            if let Some(input) = cx.engine.value(entity) {
-                let range = segment.range(twelve);
-                let value = input
-                    .round()
-                    .clamp(f64::from(*range.start()), f64::from(*range.end()));
-                segment.write(time, twelve, value as u8);
-                entry.pending = None;
-            }
-            for event in cx.engine.take_collection_events(entity) {
-                if let CollectionEvent::Key(key) = event
-                    && let Some(next) = edit_segment(
-                        time,
-                        periods,
-                        order,
-                        index,
-                        &key.key,
-                        &mut entry.pending,
-                        now,
-                    )
-                {
-                    focus_request = Some(next);
+            let absolute = cx
+                .engine
+                .value(entity)
+                .map(CollectionEvent::SetNumericValue);
+            for event in absolute
+                .into_iter()
+                .chain(cx.engine.take_collection_events(entity))
+            {
+                match event {
+                    CollectionEvent::SetNumericValue(input) => {
+                        let range = segment.range(twelve);
+                        let value = input
+                            .round()
+                            .clamp(f64::from(*range.start()), f64::from(*range.end()));
+                        segment.write(time, twelve, value as u8);
+                        entry.pending = None;
+                    }
+                    CollectionEvent::Key(key) => {
+                        if let Some(next) = edit_segment(
+                            time,
+                            periods,
+                            order,
+                            index,
+                            &key.key,
+                            &mut entry.pending,
+                            now,
+                        ) {
+                            focus_request = Some(next);
+                        }
+                    }
+                    _ => {}
                 }
             }
         }

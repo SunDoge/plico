@@ -614,7 +614,7 @@ fn apply_event<'label>(
             }
             (index, modifiers.shift(), modifiers.primary_shortcut())
         }
-        CollectionEvent::Activate { .. } => return None,
+        CollectionEvent::Activate { .. } | CollectionEvent::SetNumericValue(_) => return None,
         CollectionEvent::Rename
         | CollectionEvent::RenameClick { .. }
         | CollectionEvent::TableColumn { .. }
