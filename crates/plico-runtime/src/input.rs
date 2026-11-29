@@ -8,6 +8,94 @@ use plico_renderer::{ClipboardRequest, ImeEvent, ImeState, PaintScene, Point, Wi
 use viewport::{InputLayout, Shaped, Typography, Viewport};
 use zeroize::{Zeroize, Zeroizing};
 
+/// Intrinsic height uses the editor's own shaping pipeline. MyGO
+/// ui/editor_layout.go and ui/textarea.go at 74c3f26d8725e839a611e7ce0ef38388a906db20.
+pub(super) fn measure_editor(
+    engine: &Engine,
+    entity: Entity,
+    family: &Arc<str>,
+    context: &mut plico_renderer::widget::MeasureContext<'_>,
+) -> Option<[f32; 2]> {
+    use plico_renderer::widget::WidgetAvailableSpace;
+    let (buffer, _) = engine.input(entity)?;
+    let style = engine.node(entity)?.style;
+    let limits = style.layout.input_line_limits?;
+    let [known_width, known_height] = context.known_size();
+    let width = match context.available_space()[0] {
+        WidgetAvailableSpace::Definite(content) if known_width.is_some() => content,
+        WidgetAvailableSpace::Definite(content) => content.min(200.),
+        WidgetAvailableSpace::MinContent if known_width.is_none() => 0.,
+        _ => known_width.unwrap_or(200.),
+    }
+    .max(0.);
+    if let Some(height) = known_height {
+        return Some([width, height]);
+    }
+
+    let tcx = context.text();
+    let mut font = Typography {
+        family: Some(crate::adapter::resolve_font_family(
+            style.font_family,
+            family,
+        )),
+        size: f32::from(style.font_size),
+        weight: f32::from(style.font_weight),
+        line_height: style.layout.input_line_height,
+        width: None,
+        rtl_viewport: None,
+        color: peniko::Color::BLACK,
+        epoch: tcx.cache_generation(),
+    };
+    let line = |tcx: &mut TextContext, text: Arc<str>, font: &Typography| {
+        InputLayout::Flat(Shaped::new(tcx, text, font)).metrics()
+    };
+    let line_height = line(tcx, Arc::from(" "), &font).first_line_height;
+    let low = f32::from(limits.minimum.max(1)) * line_height;
+    if !buffer.is_multiline() || buffer.is_secret() {
+        return Some([width, line_height]);
+    }
+    if limits.maximum == 0 || limits.no_wrap {
+        let lines = buffer.with_value(|value| {
+            let breaks = value
+                .chars()
+                .filter(|ch| matches!(ch, '\n' | '\u{2028}' | '\u{2029}'));
+            if limits.maximum == 0 {
+                breaks.count() + 1
+            } else {
+                breaks.take(usize::from(limits.maximum)).count() + 1
+            }
+        });
+        let height = (lines as f32 * line_height).max(low);
+        return Some([
+            width,
+            if limits.maximum == 0 {
+                height
+            } else {
+                height.min(f32::from(limits.maximum.max(limits.minimum)) * line_height)
+            },
+        ]);
+    }
+    let high = f32::from(limits.maximum.max(limits.minimum)) * line_height;
+    if low >= high {
+        return Some([width, low]);
+    }
+    font.width = Some(width.max(1.));
+    let display = buffer.presentation();
+    let mut height = 0.;
+    for paragraph in display.text.split(['\n', '\u{2028}', '\u{2029}']) {
+        height += line(
+            tcx,
+            Arc::from(if paragraph.is_empty() { " " } else { paragraph }),
+            &font,
+        )
+        .height;
+        if height >= high {
+            return Some([width, high]);
+        }
+    }
+    Some([width, height.max(low)])
+}
+
 pub(super) struct InputMenuTarget {
     entity: Entity,
     buffer: plico::TextBuffer,
@@ -85,6 +173,9 @@ struct GeometryKey {
     font_family: Option<Arc<str>>,
     font_size: f32,
     font_weight: f32,
+    line_height: Option<f32>,
+    caret_width: Option<f32>,
+    placeholder_color: Option<plico::Color>,
     theme: Theme,
     focused: bool,
     read_only: bool,
@@ -128,8 +219,12 @@ impl Geometry {
             }
         }
         self.layout.paint(&mut scene, tcx, transform);
-        if self.key.focused && !self.key.read_only {
+        if self.key.focused && !self.key.read_only && self.key.caret_width != Some(0.) {
             let [x0, y0, x1, y1] = self.caret;
+            let x1 = self
+                .key
+                .caret_width
+                .map_or(x1, |width| x0 + f64::from(width));
             scene.fill(
                 Fill::NonZero,
                 Affine::IDENTITY,
@@ -515,6 +610,9 @@ impl Adapter {
             font_family: node.paint.font_family.clone(),
             font_size: node.paint.font_size,
             font_weight: node.paint.font_weight,
+            line_height: style.layout.input_line_height,
+            caret_width: style.layout.input_caret_width,
+            placeholder_color: style.layout.input_placeholder_color,
             theme: engine.theme(),
             focused,
             read_only: style.input_read_only,
@@ -584,7 +682,15 @@ impl Adapter {
             &input.text
         });
         let color = if empty {
-            rgb(engine.theme().muted)
+            let rgba = key
+                .theme
+                .resolve_rgba(key.placeholder_color.unwrap_or(Token::Muted));
+            peniko::Color::from_rgba8(
+                (rgba >> 24) as u8,
+                (rgba >> 16) as u8,
+                (rgba >> 8) as u8,
+                rgba as u8,
+            )
         } else {
             node.paint.text_color
         };
@@ -594,6 +700,7 @@ impl Adapter {
             family: node.paint.font_family.clone(),
             size: node.paint.font_size,
             weight: node.paint.font_weight,
+            line_height: key.line_height,
             width: (multiline && !no_wrap).then_some(width),
             rtl_viewport: key.rtl_no_wrap.then_some(width),
             color,

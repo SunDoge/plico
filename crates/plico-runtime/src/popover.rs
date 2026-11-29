@@ -653,14 +653,7 @@ impl Adapter {
         height: u32,
     ) {
         let root = self.nodes[&engine.root()].id;
-        plico_renderer::layout::compute_layout_with_widgets(
-            &mut self.tree,
-            root,
-            [width as f32, height as f32],
-            tcx,
-            1.,
-            |_, _| None,
-        );
+        self.compute_engine_layout(engine, tcx, [width as f32, height as f32]);
         self.stats.layout_runs += 1;
         let composed = self.rebuild_placed(root);
         self.update_presentation(composed);

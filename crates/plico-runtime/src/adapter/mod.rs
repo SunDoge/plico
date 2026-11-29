@@ -40,7 +40,7 @@ mod toolbar;
 mod touch_scroll;
 
 pub(crate) use semantics::semantic_id;
-pub(crate) use sync::make_paint;
+pub(crate) use sync::{make_paint, resolve_font_family};
 
 pub(crate) fn rgb(n: u32) -> Color {
     Color::from_rgb8((n >> 16) as u8, (n >> 8) as u8, n as u8)
@@ -486,6 +486,25 @@ impl Default for Adapter {
     }
 }
 impl Adapter {
+    pub(super) fn compute_engine_layout(
+        &mut self,
+        engine: &Engine,
+        tcx: &mut TextContext,
+        viewport: [f32; 2],
+    ) {
+        let root = self.nodes[&engine.root()].id;
+        let reverse = &self.reverse;
+        let family = &self.font_family;
+        let has_editors = !self.input_align_nodes.is_empty();
+        compute_layout_with_widgets(&mut self.tree, root, viewport, tcx, 1., |id, context| {
+            if has_editors {
+                crate::input::measure_editor(engine, *reverse.get(&id)?, family, context)
+            } else {
+                None
+            }
+        });
+    }
+
     fn prune_asset_caches(&mut self) {
         const GRACE_GENERATIONS: u64 = 30;
 
@@ -885,27 +904,13 @@ impl Adapter {
         if self.geometry_dirty {
             let root = self.nodes[&engine.root()].id;
             let probes = self.prepare_toolbar_probes(engine);
-            compute_layout_with_widgets(
-                &mut self.tree,
-                root,
-                [width as f32, height as f32],
-                tcx,
-                1.,
-                |_node, _cx| None,
-            );
+            self.compute_engine_layout(engine, tcx, [width as f32, height as f32]);
             self.stats.layout_runs = 1;
             let (relayout, overflow_changed) = self.finish_toolbar_probes(engine, probes);
             self.toolbar_overflow_changed |= overflow_changed;
             tab_dirty |= overflow_changed;
             if relayout {
-                compute_layout_with_widgets(
-                    &mut self.tree,
-                    root,
-                    [width as f32, height as f32],
-                    tcx,
-                    1.,
-                    |_, _| None,
-                );
+                self.compute_engine_layout(engine, tcx, [width as f32, height as f32]);
                 self.stats.layout_runs += 1;
             }
             self.rebase_rtl_scroll();

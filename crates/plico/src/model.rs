@@ -1061,8 +1061,12 @@ impl Style {
         self.input_read_only
     }
 
-    fn input_no_wrap(self) -> bool {
-        self.input_no_wrap
+    fn input_no_wrap(self) -> (bool, Option<f32>, Option<Color>) {
+        (
+            self.input_no_wrap,
+            self.layout.input_caret_width,
+            self.layout.input_placeholder_color,
+        )
     }
 
     #[doc(hidden)]
@@ -1079,6 +1083,8 @@ impl Style {
         crate::LayoutStyle {
             text_underline: false,
             current_page: false,
+            input_caret_width: None,
+            input_placeholder_color: None,
             ..self.layout
         }
     }

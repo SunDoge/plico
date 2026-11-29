@@ -238,6 +238,36 @@ pub fn text_input_string<'u, 'e, 't>(
     cx.text_input_string(label, value)
 }
 
+/// Edit a string on a single line, with native selection, focus and IME.
+#[track_caller]
+pub fn text_input_base<'u, 'e, 't>(
+    cx: &'u mut UiContext<'e>,
+    label: impl Into<Cow<'t, str>>,
+    value: &'t mut String,
+) -> crate::Input<'u, 'e, 't> {
+    cx.bound_text_input(label, value, false, false)
+}
+
+/// Edit a multiline string in a themed text area.
+#[track_caller]
+pub fn text_area<'u, 'e, 't>(
+    cx: &'u mut UiContext<'e>,
+    label: impl Into<Cow<'t, str>>,
+    value: &'t mut String,
+) -> crate::Input<'u, 'e, 't> {
+    cx.bound_text_input(label, value, true, true)
+}
+
+/// Edit a multiline string with application-owned appearance.
+#[track_caller]
+pub fn text_area_base<'u, 'e, 't>(
+    cx: &'u mut UiContext<'e>,
+    label: impl Into<Cow<'t, str>>,
+    value: &'t mut String,
+) -> crate::Input<'u, 'e, 't> {
+    cx.bound_text_input(label, value, true, false)
+}
+
 /// A window-level modal portal. Its content closure executes immediately.
 pub fn modal<'u, 'e, 's>(
     cx: &'u mut UiContext<'e>,

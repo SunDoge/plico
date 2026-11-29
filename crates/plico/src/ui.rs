@@ -493,16 +493,7 @@ impl<'e> UiContext<'e> {
         style_input(&mut inner.style, theme);
         inner.style.width = Some(240.);
         inner.style.clip = true;
-        Input {
-            inner,
-            buffer: buffer.clone(),
-            string: None,
-            placeholder: Cow::Borrowed(""),
-            autofocus: false,
-            select_all_on_autofocus: false,
-            focus: false,
-            scroll: None,
-        }
+        Input::from_leaf(inner, buffer)
     }
     /// Composite fields reuse the same chrome as TextInput and supply their
     /// own editor/icon children, following MyGO's field constructor.
@@ -525,16 +516,7 @@ impl<'e> UiContext<'e> {
         let mut inner = self.leaf(Kind::TextInput, Cow::Borrowed(label));
         inner.key = key;
         inner.style = style;
-        Input {
-            inner,
-            buffer: buffer.clone(),
-            string: None,
-            placeholder: Cow::Borrowed(""),
-            autofocus: false,
-            select_all_on_autofocus: false,
-            focus: false,
-            scroll: None,
-        }
+        Input::from_leaf(inner, buffer)
     }
 
     /// Edit an ordinary string while retaining caret, selection, and IME state
@@ -547,17 +529,48 @@ impl<'e> UiContext<'e> {
         label: impl Into<Cow<'t, str>>,
         value: &'t mut String,
     ) -> Input<'u, 'e, 't> {
-        let state = self.state(|| StringBinding::new(value.as_str()));
+        self.bound_text_input(label, value, false, true)
+    }
+
+    #[track_caller]
+    pub(crate) fn bound_text_input<'u, 't>(
+        &'u mut self,
+        label: impl Into<Cow<'t, str>>,
+        value: &'t mut String,
+        multiline: bool,
+        themed: bool,
+    ) -> Input<'u, 'e, 't> {
+        let state = self.state(|| StringBinding::new(value.as_str(), multiline));
         let buffer = {
             let mut binding = state.value.borrow_mut();
-            if binding.synced != *value {
+            if binding.buffer.is_multiline() != multiline {
+                *binding = StringBinding::new(value.as_str(), multiline);
+            } else if binding.synced != *value {
                 binding.buffer.set(value.clone().into());
                 binding.synced.clone_from(value);
                 binding.external_sync = true;
             }
             binding.buffer.clone()
         };
-        let mut input = self.text_input(label, &buffer);
+        let area_minimum = (themed && multiline).then(|| self.theme().metrics.space(20));
+        let mut input = if themed {
+            self.text_input(label, &buffer)
+        } else {
+            let mut inner = self.leaf(Kind::TextInput, label.into());
+            inner.style.control_chrome = false;
+            inner.style.clip = true;
+            Input::from_leaf(inner, &buffer)
+        };
+        if multiline || !themed {
+            input.inner.style.layout.input_line_limits = Some(crate::InputLineLimits::new(
+                if multiline { 3 } else { 1 },
+                0,
+            ));
+        }
+        if let Some(minimum) = area_minimum {
+            input.inner.style.width = None;
+            input.inner.style.min_height = Some(f32::from(minimum));
+        }
         input.string = Some((state, value));
         input
     }

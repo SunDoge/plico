@@ -56,7 +56,7 @@
 | Slider / SliderBase | `slider` / `slider_base` | 共用数值绑定与输入派发。Base 用带 padding 的完整内容区映射指针，支持自定义内容和无障碍方向与范围。 |
 | Switch / Checkbox / 三态 Checkbox | `switch` / `checkbox` / `checkbox_state`，以及各自的 `_base` | Base 只声明交互与语义，自定义内容读取同一帧处理完输入后的状态。 |
 | Moving text | 框架属性转场 / `Layout::translate_from_rest` | 原生段落平移沿用静止位置的字形像素相位 |
-| Text input / Editable text | `text_input` / `text_input_string` | 原生编辑、IME、选择。多行输入可绑定 `ScrollState`，读取位置或用 `animate_to` 滚动。手动滚动可接管，减少动态效果时直接定位。 |
+| Text input / Text area | `text_input`、`text_input_string`、`text_input_base`、`text_area`、`text_area_base` | 原生编辑、IME、选择。文本区按行测高并可绑定 `ScrollState`。 |
 | Text input client | `Layout::text_input_client` / `TextInputClient` | 应用持有文档、选区和绘制。桌面运行时桥接文本提交、预编辑、粘贴及周围文本删除，焦点切换清除旧预编辑。 |
 | Table / Grid view / List | `table_header` / `table_row` / `virtual_list` / `variable_virtual_list` | 固定表头；固定/可变行、稀疏测量、业务锚点、FollowEnd 和可打断的行位移动画 |
 | Image / Icon / SVG | `image` / `svg` / `icon` | 资源缓存与 currentColor |
@@ -126,6 +126,24 @@ RTL、嵌套焦点和自定义下拉的键盘行为。
 无障碍树把焦点公布为当前菜单面板，并用 active descendant 指向高亮命令，
 标出每组及散列命令的序号和总数。Windows 对不可用命令的特定键盘策略仍待对齐。
 macOS Control-click 已接入桌面事件路径，待真机验收。
+
+## 文本输入基础控件
+
+对照 MyGO `ui/textinput.go`、`ui/editor_layout.go`、`ui/textarea.go`，
+revision `74c3f26d8725e839a611e7ce0ef38388a906db20`。
+
+- `text_input_base` 编辑单行字符串，沿用原生焦点、选择、撤销、IME 和 Enter 提交。
+  `text_area_base` 和主题版 `text_area` 编辑多行字符串，Enter 插入换行。
+- Base 省去内建留白、背景、边框和圆角。默认宽度由内容盒的 200 DIP 内在宽度参与布局。
+  Base 文本区默认按段落计高，至少三行。主题版沿用 Plico 输入外观，并应用 MyGO 的文本区最小高度。
+- `.lines(min, max)` 按当前内容宽度折行测量，包含 IME 预编辑，到上限后内部滚动。
+  `.fixed_line_height` 同时用于测量和绘制。只移动普通光标时复用现有布局。
+- `.placeholder_color` 和 `.caret_width` 只影响绘制，隐藏光标后仍向宿主提供 IME 候选窗位置。
+  字符串绑定区分应用赋值和用户修改，现有 `TextBuffer` 入口继续可用。
+
+[运行时测试](../crates/plico-runtime/tests/text_input_bases.rs)覆盖折行、长文滚动、
+预编辑、只读语义和无外观编辑控件。MyGO 的 UTF-16 长度限制、粘贴拦截与编辑器富文本范围
+仍是后续编辑能力。
 
 ## 从 C# 组件包补齐的 Rust 入口
 

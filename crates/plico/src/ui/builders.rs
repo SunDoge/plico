@@ -1410,8 +1410,12 @@ pub(super) struct StringBinding {
     pub(super) external_sync: bool,
 }
 impl StringBinding {
-    pub(super) fn new(value: &str) -> Self {
-        let buffer = crate::TextBuffer::new();
+    pub(super) fn new(value: &str, multiline: bool) -> Self {
+        let buffer = if multiline {
+            crate::TextBuffer::multiline()
+        } else {
+            crate::TextBuffer::new()
+        };
         buffer.set(value.to_owned().into());
         Self {
             buffer,
@@ -1432,6 +1436,21 @@ pub struct Input<'u, 'e, 't> {
     pub(super) focus: bool,
     pub(super) scroll: Option<crate::ScrollState>,
 }
+impl<'u, 'e, 't> Input<'u, 'e, 't> {
+    pub(super) fn from_leaf(inner: Leaf<'u, 'e, 't>, buffer: &crate::TextBuffer) -> Self {
+        Self {
+            inner,
+            buffer: buffer.clone(),
+            string: None,
+            placeholder: Cow::Borrowed(""),
+            autofocus: false,
+            select_all_on_autofocus: false,
+            focus: false,
+            scroll: None,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub struct InputResponse {
     changed: bool,
@@ -1549,6 +1568,45 @@ impl<'t> Input<'_, '_, 't> {
         self.inner.style.input_read_only = read_only;
         self
     }
+    /// Grow a multiline editor with its wrapped content up to `maximum` visible lines.
+    /// Excess content scrolls. Zero maximum sizes from hard lines without a limit.
+    pub fn lines(mut self, minimum: u16, maximum: u16) -> Self {
+        if self.buffer.is_multiline() {
+            let minimum = minimum.max(1);
+            let maximum = if maximum == 0 {
+                0
+            } else {
+                maximum.max(minimum)
+            };
+            self.inner.style.layout.input_line_limits =
+                Some(crate::InputLineLimits::new(minimum, maximum));
+        }
+        self
+    }
+
+    /// Set the placeholder's ink without changing the entered value's color.
+    pub fn placeholder_color(mut self, color: Color) -> Self {
+        self.inner.style.layout.input_placeholder_color = Some(color);
+        self
+    }
+
+    /// Set the painted caret width. Zero hides it and retains IME placement.
+    pub fn caret_width(mut self, pixels: f32) -> Self {
+        self.inner.style.layout.input_caret_width = Some(if pixels < 0. { 0. } else { pixels });
+        self
+    }
+
+    /// Set the editor's painted and measured line height in logical pixels.
+    pub fn fixed_line_height(mut self, pixels: f32) -> Self {
+        self.inner.style.layout.input_line_height = Some(pixels);
+        if self.inner.style.layout.input_line_limits.is_none() {
+            let minimum = if self.buffer.is_multiline() { 3 } else { 1 };
+            self.inner.style.layout.input_line_limits =
+                Some(crate::InputLineLimits::new(minimum, 0));
+        }
+        self
+    }
+
     /// Keep a multiline buffer's hard lines intact and enable sideways scrolling.
     pub fn no_wrap(mut self) -> Self {
         self.inner.style.input_no_wrap = true;
@@ -1611,6 +1669,15 @@ impl<'t> Input<'_, '_, 't> {
             self.buffer.edit(crate::InputEdit::ClearPreedit);
         }
         self.inner.style.input_revision = self.buffer.revision();
+        if let Some(limits) = &mut self.inner.style.layout.input_line_limits {
+            limits.no_wrap = self.inner.style.input_no_wrap;
+            if self.buffer.is_multiline()
+                && self.inner.style.height.is_none()
+                && self.inner.style.height_percent.is_none()
+            {
+                limits.content_revision = self.buffer.layout_revision();
+            }
+        }
         self.inner.style.disabled |= ui.inherited.disabled;
         let entity = ui.engine.declare(
             ui.parent,

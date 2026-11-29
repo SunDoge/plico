@@ -26,6 +26,7 @@ struct State {
     anchor: usize,
     revision: u64,
     value_revision: u64,
+    layout_revision: u64,
     submitted: u64,
     navigation: VecDeque<InputNavigation>,
     history: History,
@@ -120,6 +121,7 @@ impl TextBuffer {
             anchor: 0,
             revision: next_revision(),
             value_revision: 0,
+            layout_revision: next_revision(),
             submitted: 0,
             navigation: VecDeque::new(),
             history: History::default(),
@@ -180,7 +182,8 @@ impl TextBuffer {
         }
         state.secret = secret;
         state.history = History::default();
-        state.revision = state.revision.wrapping_add(1);
+        state.revision = next_revision();
+        state.layout_revision = state.revision;
     }
     pub fn is_empty(&self) -> bool {
         self.0.lock().unwrap().value.is_empty()
@@ -196,6 +199,11 @@ impl TextBuffer {
     pub fn value_revision(&self) -> u64 {
         self.0.lock().unwrap().value_revision
     }
+    /// Revision of displayed content, including composition and excluding ordinary caret changes.
+    pub(crate) fn layout_revision(&self) -> u64 {
+        self.0.lock().unwrap().layout_revision
+    }
+
     /// Transport recovery/acknowledgment; does not insert text or create repeated events.
     #[doc(hidden)]
     pub fn restore_submit_count(&self, count: u64) {
@@ -225,6 +233,7 @@ impl TextBuffer {
         s.anchor = 0;
         s.revision = next_revision();
         s.value_revision = s.value_revision.saturating_add(1);
+        s.layout_revision = s.revision;
         result
     }
     pub fn clear(&self) {
@@ -236,6 +245,7 @@ impl TextBuffer {
         state.set_from_app(&value);
         state.preedit.zeroize();
         state.revision = next_revision();
+        state.layout_revision = state.revision;
     }
     pub fn can_undo(&self) -> bool {
         self.0.lock().unwrap().history.can_undo()
@@ -317,6 +327,8 @@ impl TextBuffer {
 
     fn edit_with_time(&self, edit: InputEdit, now: Option<Duration>) {
         let mut s = self.0.lock().unwrap();
+        let before = s.value_revision;
+        let had_preedit = !s.preedit.is_empty();
         if !matches!(edit, InputEdit::Type(_) | InputEdit::Backspace) {
             s.history.end_typing();
         }
@@ -414,6 +426,9 @@ impl TextBuffer {
             InputEdit::Submit => s.submitted = s.submitted.saturating_add(1),
         }
         s.revision = next_revision();
+        if before != s.value_revision || had_preedit || !s.preedit.is_empty() {
+            s.layout_revision = s.revision;
+        }
     }
 }
 impl State {

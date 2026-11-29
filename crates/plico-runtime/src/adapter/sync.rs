@@ -330,6 +330,7 @@ impl Adapter {
             if is_control
                 && !matches!(n.kind, Kind::ButtonBase | Kind::Overlay)
                 && !visual_style.layout.slider_content_box
+                && visual_style.layout.input_line_limits.is_none()
                 && (visual_style.control_chrome || !matches!(n.kind, Kind::Switch | Kind::Checkbox))
             {
                 style.min_size.height = visual_style.min_height.map_or(length(36.), length);
@@ -443,6 +444,15 @@ impl Adapter {
             self.tree.set_style(retained.id, style.clone()).unwrap();
             retained.style = style;
             self.stats.style_writes += 1;
+            self.geometry_dirty = true;
+            self.geometry_roots.insert(e);
+        }
+        if visual_style.layout.input_line_limits
+            != retained.paint_key.style.layout.input_line_limits
+            || visual_style.layout.input_line_height
+                != retained.paint_key.style.layout.input_line_height
+        {
+            self.tree.mark_dirty(retained.id).unwrap();
             self.geometry_dirty = true;
             self.geometry_roots.insert(e);
         }
@@ -615,7 +625,7 @@ fn draw(drawing: &plico::drawing::Drawing, theme: Theme) -> Arc<Scene> {
     Arc::new(scene)
 }
 
-fn resolve_font_family(family: plico::FontFamily, default: &Arc<str>) -> Arc<str> {
+pub(crate) fn resolve_font_family(family: plico::FontFamily, default: &Arc<str>) -> Arc<str> {
     use plico::FontFamily;
     use std::sync::LazyLock;
     static MONO: LazyLock<Arc<str>> = LazyLock::new(|| Arc::from("monospace"));

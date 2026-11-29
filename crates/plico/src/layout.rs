@@ -229,19 +229,63 @@ pub struct LayoutStyle {
     /// An attachment point relative to the context-menu target's box.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub popup_point: Option<[f32; 2]>,
+    /// Intrinsic text editor height, optionally bounded by wrapped line count.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_line_limits: Option<InputLineLimits>,
+    /// Fixed editor line height in logical pixels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_line_height: Option<f32>,
+    /// Paint-only editor caret width; zero hides it without affecting IME bounds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_caret_width: Option<f32>,
+    /// Paint-only override for an empty editor's placeholder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_placeholder_color: Option<crate::Color>,
     /// Continuous decoration on the shaped paragraph.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub text_underline: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub current_page: bool,
 }
+/// Retained layout inputs for editors that opt in to intrinsic height.
+#[doc(hidden)]
+#[cfg_attr(
+    feature = "archive",
+    derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)
+)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InputLineLimits {
+    pub minimum: u16,
+    /// Zero measures hard paragraphs without wrapping.
+    pub maximum: u16,
+    pub content_revision: u64,
+    pub no_wrap: bool,
+}
+
+impl InputLineLimits {
+    pub(crate) const fn new(minimum: u16, maximum: u16) -> Self {
+        Self {
+            minimum,
+            maximum,
+            content_revision: 0,
+            no_wrap: false,
+        }
+    }
+}
+
 impl LayoutStyle {
     pub fn is_default(&self) -> bool {
         *self == Self::default()
     }
     pub fn valid(self) -> bool {
-        self.popup_point
-            .is_none_or(|point| point.into_iter().all(f32::is_finite))
+        self.input_caret_width
+            .is_none_or(|width| width.is_finite() && width >= 0.)
+            && self
+                .input_line_height
+                .is_none_or(|height| height.is_finite() && height > 0.)
+            && self
+                .popup_point
+                .is_none_or(|point| point.into_iter().all(f32::is_finite))
             && self
                 .popup_gap
                 .is_none_or(|gap| gap.is_finite() && gap >= 0.)
