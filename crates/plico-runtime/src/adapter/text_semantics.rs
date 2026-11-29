@@ -1,4 +1,6 @@
 use super::*;
+use kurbo::{Affine, Rect};
+use plico::TextInputCharacterRect;
 use plico_renderer::platform::accessibility::{
     SemanticText, SemanticTextGeometry, SemanticTextLayout, SemanticTextRun,
 };
@@ -9,7 +11,16 @@ use unicode_segmentation::UnicodeSegmentation;
 pub(super) struct InputDocument {
     pub(super) version: InputDocumentVersion,
     text: SemanticText,
-    layout: Option<crate::input::AccessibleLayoutKey>,
+    layout: Option<DocumentLayout>,
+}
+
+#[derive(PartialEq)]
+enum DocumentLayout {
+    Buffer(crate::input::AccessibleLayoutKey),
+    Client {
+        rectangles: Arc<[TextInputCharacterRect]>,
+        transform: Affine,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -26,6 +37,7 @@ impl Adapter {
         value: &str,
         selection: [usize; 2],
         placed: &plico_renderer::layout::PlacedNode,
+        client_geometry: Option<Arc<[TextInputCharacterRect]>>,
     ) -> SemanticText {
         let mut semantic = self.semantic.borrow_mut();
         let style = &placed.paint;
@@ -77,39 +89,92 @@ impl Adapter {
             document.text.runs = plain_runs(value, template.clone()).into();
         }
         document.text.selection = selection;
-        let geometry = match version {
-            InputDocumentVersion::Buffer(revision) => {
-                self.input_layouts.get(&entity).and_then(|geometry| {
-                    geometry
-                        .accessible_layout_key(revision, placed)
-                        .map(|key| (geometry, key))
-                })
-            }
-            InputDocumentVersion::Client { .. } => None,
+        let input = self.input_layouts.get(&entity);
+        let layout = match version {
+            InputDocumentVersion::Buffer(revision) => input
+                .and_then(|input| input.accessible_layout_key(revision, placed))
+                .map(DocumentLayout::Buffer),
+            InputDocumentVersion::Client { .. } => client_geometry.map(|rectangles| {
+                let [left, top, ..] = placed.rect.map(f64::from);
+                DocumentLayout::Client {
+                    rectangles,
+                    transform: placed.world_transform * Affine::translate((left, top)),
+                }
+            }),
         };
-        match geometry {
-            Some((geometry, key)) if runs_changed || document.layout.as_ref() != Some(&key) => {
-                let mut characters = BTreeMap::new();
-                geometry.visit_accessible_characters(value, &key, |byte, line, bounds, rtl| {
-                    characters.insert(byte, Character { line, bounds, rtl });
-                });
-                document.text.visible = visible_runs(&document.text.runs, &template, &characters);
-                document.layout = Some(key);
-            }
-            None => {
-                document.text.visible.clear();
-                document.layout = None;
-            }
-            _ => {}
+        if runs_changed || document.layout != layout {
+            document.text.visible = if let Some(layout) = &layout {
+                let characters = match layout {
+                    DocumentLayout::Buffer(key) => {
+                        let mut characters = BTreeMap::new();
+                        input
+                            .expect("the buffer layout came from this input")
+                            .visit_accessible_characters(value, key, |byte, line, bounds, rtl| {
+                                let line = line.to_bits() as usize;
+                                characters.insert(byte, Character { line, bounds, rtl });
+                            });
+                        characters
+                    }
+                    DocumentLayout::Client {
+                        rectangles,
+                        transform,
+                    } => client_characters(value, rectangles, *transform),
+                };
+                visible_runs(&document.text.runs, &template, &characters)
+            } else {
+                Vec::new()
+            };
+            document.layout = layout;
         }
         document.text.clone()
     }
 }
 
 struct Character {
-    line: f32,
+    line: usize,
     bounds: [f32; 4],
     rtl: bool,
+}
+
+fn client_characters(
+    value: &str,
+    rectangles: &[TextInputCharacterRect],
+    transform: Affine,
+) -> BTreeMap<usize, Character> {
+    let positions: BTreeMap<_, _> = rectangles.iter().map(|rect| (rect.offset, rect)).collect();
+    let Some((&last, _)) = positions.last_key_value() else {
+        return BTreeMap::new();
+    };
+    let mirrored = transform.as_coeffs()[0] < 0.;
+    let mut offset = 0;
+    let mut characters = BTreeMap::new();
+    for (byte, grapheme) in value.grapheme_indices(true) {
+        if offset > last {
+            break;
+        }
+        if let Some(rect) = positions.get(&offset) {
+            let [left, top, right, bottom] = rect.bounds;
+            if rect.bounds.iter().all(|coordinate| coordinate.is_finite())
+                && right >= left
+                && bottom > top
+            {
+                let bounds = transform.transform_rect_bbox(Rect::new(left, top, right, bottom));
+                let bounds = [bounds.x0, bounds.y0, bounds.x1, bounds.y1].map(|axis| axis as f32);
+                if bounds.iter().all(|axis| axis.is_finite()) {
+                    characters.insert(
+                        byte,
+                        Character {
+                            line: rect.line,
+                            bounds,
+                            rtl: rect.right_to_left ^ mirrored,
+                        },
+                    );
+                }
+            }
+        }
+        offset += grapheme.encode_utf16().count();
+    }
+    characters
 }
 
 fn visible_runs(
@@ -144,7 +209,7 @@ fn position_run(
         ..template.clone()
     };
     let mut rectangles = Vec::new();
-    let mut span = None::<(f32, bool)>;
+    let mut span = None::<(usize, bool)>;
     let mut byte = 0;
     let mut scalar = logical.start;
     let mut words = logical.word_starts.iter().copied().peekable();

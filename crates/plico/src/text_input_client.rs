@@ -45,6 +45,19 @@ pub enum TextReplacement {
     Selection,
 }
 
+/// The position of one visible character in an application-owned editor.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TextInputCharacterRect {
+    /// UTF-16 start of its grapheme in the committed document.
+    pub offset: usize,
+    /// Visual line index, including soft wraps. Runs on the same line share it.
+    pub line: usize,
+    /// Left, top, right and bottom in element-relative logical pixels.
+    pub bounds: [f64; 4],
+    /// Whether this character belongs to a right-to-left run.
+    pub right_to_left: bool,
+}
+
 /// The native text input bridge for an application-owned editor.
 ///
 /// Retain the same `Arc` across declarations. The host calls these methods
@@ -63,6 +76,13 @@ pub trait TextInputClient: Send + Sync {
     /// Revision of the exposed document, stable while only the selection moves.
     /// Return a revision to publish text ranges and receive selection requests.
     fn accessible_text_selection_revision(&self) -> Option<u64> {
+        None
+    }
+
+    /// Visible geometry for the exposed text at the given document revision.
+    /// Return the same snapshot while its positions stay unchanged. Scrolling,
+    /// relayout and viewport changes can update it without changing the text revision.
+    fn accessible_character_rects(&self, _revision: u64) -> Option<Arc<[TextInputCharacterRect]>> {
         None
     }
 

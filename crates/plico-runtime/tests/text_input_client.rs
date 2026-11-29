@@ -122,6 +122,123 @@ fn accessibility_edits_the_application_document_and_replaces_its_utf16_selection
     assert_eq!(buffer.text().as_deref(), Some("你X"));
 }
 
+#[test]
+fn accessible_client_rectangles_follow_the_editor_layout_and_utf16_offsets() {
+    #[derive(Default)]
+    struct Document(Mutex<Option<Arc<[TextInputCharacterRect]>>>);
+    impl TextInputClient for Document {
+        fn snapshot(&self) -> TextInputSnapshot {
+            TextInputSnapshot {
+                multiline: true,
+                ..Default::default()
+            }
+        }
+        fn edit(&self, _: TextClientEdit) {}
+        fn accessible_text_value(&self) -> Option<String> {
+            Some("A😀אב".into())
+        }
+        fn accessible_text_selection_revision(&self) -> Option<u64> {
+            Some(7)
+        }
+        fn accessible_character_rects(
+            &self,
+            revision: u64,
+        ) -> Option<Arc<[TextInputCharacterRect]>> {
+            assert_eq!(revision, 7);
+            self.0.lock().unwrap().clone()
+        }
+    }
+    struct DocumentView {
+        document: Arc<Document>,
+        x: f32,
+    }
+    impl HostView for DocumentView {
+        fn show(&mut self, cx: &mut UiContext<'_>) {
+            column(cx)
+                .width(250.)
+                .height(80.)
+                .padding(12.)
+                .translate(self.x, 10.)
+                .text_input_client("Document", self.document.clone())
+                .end();
+        }
+    }
+    let rectangles = |dy| {
+        [
+            TextInputCharacterRect {
+                offset: 0,
+                line: 0,
+                bounds: [2., 2. + dy, 9., 12. + dy],
+                right_to_left: false,
+            },
+            TextInputCharacterRect {
+                offset: 1,
+                line: 0,
+                bounds: [9., 2. + dy, 23., 12. + dy],
+                right_to_left: false,
+            },
+            TextInputCharacterRect {
+                offset: 2,
+                line: 0,
+                bounds: [0., 0., 200., 40.],
+                right_to_left: false,
+            },
+            TextInputCharacterRect {
+                offset: 3,
+                line: 1,
+                bounds: [9., 14. + dy, 17., 24. + dy],
+                right_to_left: true,
+            },
+            TextInputCharacterRect {
+                offset: 4,
+                line: 1,
+                bounds: [2., 14. + dy, 9., 24. + dy],
+                right_to_left: true,
+            },
+        ]
+        .into()
+    };
+    let document = Arc::new(Document(Mutex::new(Some(rectangles(0.)))));
+    let mut ui = Source::new(DocumentView { document, x: 20. });
+    let mut context = TextContext::new();
+    ui.prepare_layout(&mut context, (360, 160)).unwrap();
+    let before = ui.semantics();
+    let field = before
+        .node_by_role(SemanticRole::TextInput, "Document", None)
+        .unwrap();
+    let old = &before.input_text[&field.id];
+    let [ltr, rtl] = old.visible[0].runs.as_slice() else {
+        panic!("expected two positioned runs");
+    };
+    assert_eq!(ltr.value, "A😀");
+    assert!(ltr.ends_line);
+    assert_eq!(ltr.geometry.as_ref().unwrap().bounds, [22., 12., 43., 22.]);
+    let bidi = rtl.geometry.as_ref().unwrap();
+    assert_eq!(rtl.start, 2);
+    assert_eq!(bidi.positions, [0., 8.]);
+    assert!(bidi.right_to_left);
+
+    ui.update(|view| {
+        view.x = 30.;
+        *view.document.0.lock().unwrap() = Some(rectangles(-2.));
+    });
+    ui.prepare_layout(&mut context, (360, 160)).unwrap();
+    let after = ui.semantics();
+    let new = &after.input_text[&field.id];
+    assert_eq!(new.revision, old.revision);
+    assert!(Arc::ptr_eq(&old.runs, &new.runs));
+    assert_eq!(
+        new.visible[0].runs[0].geometry.as_ref().unwrap().bounds,
+        [32., 10., 53., 20.]
+    );
+
+    ui.update(|view| *view.document.0.lock().unwrap() = None);
+    ui.prepare_layout(&mut context, (360, 160)).unwrap();
+    let offscreen = ui.semantics();
+    assert!(offscreen.input_text[&field.id].visible.is_empty());
+    assert_eq!(offscreen.input_text[&field.id].runs[0].value, "A😀אב");
+}
+
 #[derive(Default)]
 struct Editor {
     edits: Mutex<Vec<TextClientEdit>>,

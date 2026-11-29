@@ -320,7 +320,8 @@ impl Adapter {
                             buffer.accessible_text_snapshot()
                         {
                             let version = InputDocumentVersion::Buffer(revision);
-                            let text = self.input_text_document(e, version, &value, selection, p);
+                            let text =
+                                self.input_text_document(e, version, &value, selection, p, None);
                             semantic.value = Some(value);
                             input_text.insert(semantic_id(e), text);
                         } else {
@@ -349,7 +350,9 @@ impl Adapter {
                             binding: binding.id,
                             revision,
                         };
-                        let text = self.input_text_document(e, version, value, selection, p);
+                        let geometry = binding.client.accessible_character_rects(revision);
+                        let text =
+                            self.input_text_document(e, version, value, selection, p, geometry);
                         input_text.insert(semantic_id(e), text);
                     } else {
                         self.semantic.borrow_mut().input_text.remove(&e);
