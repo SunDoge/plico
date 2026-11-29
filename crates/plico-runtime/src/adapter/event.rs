@@ -140,17 +140,24 @@ impl Adapter {
             if !self.modal_allows(engine, control) {
                 return;
             }
-            self.focused = if target.kind.capabilities().contains(Capabilities::FOCUS) {
+            self.focused = if target.kind.capabilities().contains(Capabilities::FOCUS)
+                || target.style.layout.focus_target
+            {
                 Some(control)
             } else {
-                self.tab_order.iter().copied().find(|&candidate| {
-                    std::iter::successors(engine.parent(candidate), |&parent| engine.parent(parent))
-                        .any(|parent| parent == control)
-                })
+                self.group_caption_focus(engine, control)
             };
             self.focus_visible = false;
             if matches!(target.kind, Kind::Switch | Kind::Checkbox)
-                || target.style.role == Some(plico::WidgetRole::RadioButton)
+                || matches!(
+                    target.style.role,
+                    Some(
+                        plico::WidgetRole::CheckBox
+                            | plico::WidgetRole::Switch
+                            | plico::WidgetRole::ToggleButton
+                            | plico::WidgetRole::RadioButton
+                    )
+                )
             {
                 engine.queue_click(control);
             }

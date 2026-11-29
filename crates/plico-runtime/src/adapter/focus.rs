@@ -2,6 +2,19 @@
 use super::*;
 
 impl Adapter {
+    pub(super) fn group_caption_focus(&self, engine: &Engine, group: Entity) -> Option<Entity> {
+        let mut first = None;
+        for &child in &self.tab_order {
+            if modal::contains(engine, group, child) {
+                if engine.node(child).is_some_and(|node| node.style.checked) {
+                    return Some(child);
+                }
+                first.get_or_insert(child);
+            }
+        }
+        first
+    }
+
     pub(super) fn role_container_of(
         &self,
         engine: &Engine,

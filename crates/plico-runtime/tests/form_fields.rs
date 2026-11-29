@@ -219,7 +219,7 @@ fn fields_show_editor_validation_once_and_keep_it_bound_to_the_editor() {
     );
 }
 
-fn click_label(ui: &mut Tester<Settings>, label: &str) {
+fn click_label<V: HostView>(ui: &mut Tester<V>, label: &str) {
     let caption = ui.get_by_role(SemanticRole::Label, label).unwrap();
     let [left, top, right, bottom] = caption.bounds;
     let x = f64::from((left + right) / 2.);
@@ -344,4 +344,90 @@ fn form_reverses_shared_label_columns_and_memoized_fields_with_direction() {
         .unwrap();
     ui.settle_for(5, std::time::Duration::ZERO).unwrap();
     assert!(label(&ui, "Notification preferences")[2] < toggle(&ui)[0]);
+}
+
+#[test]
+fn captions_focus_a_custom_text_client_and_toggle_a_persistent_button() {
+    use plico::{TextClientEdit, TextInputClient, TextInputSnapshot};
+    use std::sync::Arc;
+
+    struct Document;
+    impl TextInputClient for Document {
+        fn snapshot(&self) -> TextInputSnapshot {
+            TextInputSnapshot::default()
+        }
+        fn edit(&self, _: TextClientEdit) {}
+    }
+    struct Editor {
+        document: Arc<Document>,
+        bold: bool,
+    }
+    impl HostView for Editor {
+        fn show(&mut self, cx: &mut UiContext) {
+            field(cx, "Body")
+                .description("Message text")
+                .children(|cx| {
+                    column(cx)
+                        .height(40.)
+                        .text_input_client("", self.document.clone())
+                        .end();
+                    button(cx).text("Preview");
+                });
+            field(cx, "Emphasis").children(|cx| {
+                toggle_button(cx, "Bold", &mut self.bold).response();
+            });
+        }
+    }
+
+    let mut ui = Tester::new(
+        Editor {
+            document: Arc::new(Document),
+            bold: false,
+        },
+        400,
+        250,
+    )
+    .unwrap();
+    click_label(&mut ui, "Emphasis");
+    assert!(ui.view().bold);
+    click_label(&mut ui, "Emphasis");
+    assert!(!ui.view().bold);
+    let editor = ui.get_by_role(SemanticRole::TextInput, "Body").unwrap();
+    assert_eq!(editor.described_by, [ui.find("Message text").unwrap().id]);
+    click_label(&mut ui, "Body");
+    assert_eq!(ui.snapshot().focus, Some(editor.id));
+}
+
+#[test]
+fn collection_caption_focuses_the_checked_child_without_changing_it() {
+    struct Preferences {
+        primary: bool,
+        secondary: bool,
+    }
+    impl HostView for Preferences {
+        fn show(&mut self, cx: &mut UiContext) {
+            field(cx, "Channels").children(|cx| {
+                column(cx).aria_list().children(|cx| {
+                    checkbox(cx, "Email", &mut self.primary);
+                    checkbox(cx, "Push", &mut self.secondary);
+                });
+            });
+        }
+    }
+    let mut ui = Tester::new(
+        Preferences {
+            primary: false,
+            secondary: true,
+        },
+        360,
+        200,
+    )
+    .unwrap();
+    click_label(&mut ui, "Channels");
+    assert_eq!(ui.snapshot().focus, Some(ui.find("Push").unwrap().id));
+    assert!(!ui.view().primary && ui.view().secondary);
+    ui.update_view(|view| view.secondary = false).unwrap();
+    click_label(&mut ui, "Channels");
+    assert_eq!(ui.snapshot().focus, Some(ui.find("Email").unwrap().id));
+    assert!(!ui.view().primary && !ui.view().secondary);
 }

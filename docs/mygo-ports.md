@@ -26,7 +26,7 @@
 | Tree / TreeBase | `tree` / `tree_item`、`tree_base` / `tree_item_base` | 自定义行和分组，业务 key 稳定焦点，键盘和无障碍展开。 |
 | Color picker | `color_picker` | 饱和度／亮度二维方块支持指针与方向键，色相、透明度、RGBA 十六进制编辑与色板 |
 | Color well | `color_well` | 锚定浮层、Escape／外部点击关闭、归还焦点、十六进制语义值 |
-| Form / Field / Fieldset | `form` / `field` / `fieldset` | 标签列跟随继承的布局方向。输入控件的校验错误由最近的 Field 显示，并关联到对应的编辑器。DecimalInput 的校验文案支持本地化、单复数和精确的十进制边界。 |
+| Form / Field / Fieldset | `form` / `field` / `fieldset` | 标签列跟随继承的布局方向。点击标题可聚焦自定义文本编辑器、切换开关或按压式按钮。集合标题优先聚焦已勾选的子控件。输入控件的校验错误由最近的 Field 显示，并关联到对应的编辑器。DecimalInput 的校验文案支持本地化、单复数和精确的十进制边界。 |
 | Radio | `radio` / `radio_base` / `radio_group_layout` | 自定义 radio、分组命名与方向键选中 |
 | Link | `link`、`link_url`、`route_link`、`link_base` | 悬停连续下划线、Enter 激活、空格滚动、宿主打开 URL、类型化路由跳转 |
 | Navigation | `Router::view().show()` | 支持历史页焦点恢复、新页分组焦点、双向 Tab 和标题播报。按历史距离保留最多十个已构建的隐藏页面及其输入与滚动状态，跳过未显示过的记录。滑动沿阅读方向分层移动，使用最近祖先的背景；淡入只绘制新页。可通过 `Router::animation` 配置曲线或弹簧。 |
