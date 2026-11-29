@@ -25,6 +25,17 @@ impl CornerRadii {
         }
     }
 
+    /// Round only the two corners on the outside of a joined segment.
+    pub const fn outside(radius: f32, right: bool) -> Self {
+        let (left, right) = if right { (0., radius) } else { (radius, 0.) };
+        Self {
+            top_left: left,
+            top_right: right,
+            bottom_right: right,
+            bottom_left: left,
+        }
+    }
+
     /// Return the largest corner radius.
     #[must_use]
     pub fn max(self) -> f32 {
@@ -420,7 +431,7 @@ impl DeclaredPaint {
             sticky_insets: StickyInsets::default(),
             sticky_push: false,
             text: host.text,
-            text_flags: TextPaintFlags::empty(),
+            flags: PaintFlags::empty(),
             text_runs: host.text_runs,
             selection_rects: host.selection_rects,
             text_color: inherited.text_color,
@@ -609,13 +620,45 @@ impl Default for StickyInsets {
 }
 
 bitflags::bitflags! {
-    /// Flags for the presentation of a shaped paragraph.
+    /// Compact presentation flags shared by text and control chrome.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-    pub struct TextPaintFlags: u8 {
+    pub struct PaintFlags: u8 {
         /// Report a single-line baseline centered in the control's content box.
         const CENTERED_BASELINE = 1 << 0;
         /// Draw a continuous underline from the shaped text geometry.
         const UNDERLINE = 1 << 1;
+        /// The outline projects above the other children of the same group.
+        const JOINED = 1 << 2;
+        /// The joined control has its outside corners on the right.
+        const JOINED_RIGHT = 1 << 3;
+        /// The joined control shares a one-point border with its group.
+        const JOINED_BORDERED = 1 << 4;
+    }
+}
+
+impl PaintFlags {
+    /// Set the three flags describing a joined control, independently of text.
+    pub fn with_joined_edge(mut self, edge: Option<plico::JoinedEdge>) -> Self {
+        self.set(Self::JOINED, edge.is_some());
+        self.set(
+            Self::JOINED_RIGHT,
+            edge.is_some_and(plico::JoinedEdge::outer_right),
+        );
+        self.set(
+            Self::JOINED_BORDERED,
+            edge.is_some_and(|edge| edge.border_width() > 0.),
+        );
+        self
+    }
+
+    /// The outline's outer edge and whether it includes the group's border.
+    pub fn joined_edge(self) -> Option<plico::JoinedEdge> {
+        self.contains(Self::JOINED).then(|| {
+            plico::JoinedEdge::new(
+                self.contains(Self::JOINED_RIGHT),
+                self.contains(Self::JOINED_BORDERED),
+            )
+        })
     }
 }
 
@@ -671,8 +714,8 @@ pub struct Paint {
     pub cursor: CursorStyle,
     /// Host-owned plain text content.
     pub text: Option<Arc<str>>,
-    /// Paragraph presentation flags.
-    pub text_flags: TextPaintFlags,
+    /// Presentation flags for text and control chrome.
+    pub flags: PaintFlags,
     /// Styled byte ranges within [`Self::text`].
     pub text_runs: Arc<[crate::text::TextRun]>,
     /// Selection highlight rectangles in text-layout-local coordinates.
@@ -755,7 +798,7 @@ impl Clone for Paint {
             outline_color: self.outline_color,
             cursor: self.cursor,
             text: self.text.clone(),
-            text_flags: self.text_flags,
+            flags: self.flags,
             text_runs: self.text_runs.clone(),
             selection_rects: self.selection_rects.clone(),
             text_color: self.text_color,
@@ -809,7 +852,7 @@ impl Clone for Paint {
             outline_color,
             cursor,
             text,
-            text_flags,
+            flags,
             text_runs,
             selection_rects,
             text_color,
@@ -859,7 +902,7 @@ impl Clone for Paint {
         *outline_offset = source.outline_offset;
         *outline_color = source.outline_color;
         *cursor = source.cursor;
-        *text_flags = source.text_flags;
+        *flags = source.flags;
         if !matches!((text.as_ref(), source.text.as_ref()), (Some(a), Some(b)) if Arc::ptr_eq(a, b))
         {
             text.clone_from(&source.text);

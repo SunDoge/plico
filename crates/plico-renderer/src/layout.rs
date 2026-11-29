@@ -323,8 +323,8 @@ pub fn compute_layout_with_widgets(
             if let Some(paint) = ctx.as_deref()
                 && (paint.text.is_some()
                     || paint
-                        .text_flags
-                        .contains(crate::style::TextPaintFlags::CENTERED_BASELINE))
+                        .flags
+                        .contains(crate::style::PaintFlags::CENTERED_BASELINE))
             {
                 use taffy::util::ResolveOrZero;
                 let padding = style
@@ -339,8 +339,8 @@ pub fn compute_layout_with_widgets(
                 let line_top = |height: f32| {
                     let top = padding.top + border.top;
                     if paint
-                        .text_flags
-                        .contains(crate::style::TextPaintFlags::CENTERED_BASELINE)
+                        .flags
+                        .contains(crate::style::PaintFlags::CENTERED_BASELINE)
                     {
                         let bottom = padding.bottom + border.bottom;
                         top + (result.size.height - top - bottom - height).max(0.) / 2.

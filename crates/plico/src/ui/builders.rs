@@ -1194,12 +1194,15 @@ pub(crate) struct JoinedButtonFace {
 fn style_joined_button(style: &mut Style, face: JoinedButtonFace, arrow: bool) {
     style.background = None;
     style.border_width = 0.;
-    style.radius = 0.;
-    if !face.toolbar && !face.accented {
+    let outer_right = (face.direction == crate::Direction::Rtl) != arrow;
+    let edge = crate::JoinedEdge::new(outer_right, !face.toolbar && !face.accented);
+    let border_width = edge.border_width();
+    style.radius = (style.radius - border_width).max(0.);
+    style.layout.joined_edge = Some(edge);
+    if border_width > 0. {
         // The shared one-point border belongs to the outer control.
         style.min_height = style.min_height.map(|height| (height - 2.).max(0.));
         if face.primary {
-            let outer_right = (face.direction == crate::Direction::Rtl) != arrow;
             style.set_edge(
                 "padding",
                 if outer_right { "right" } else { "left" },

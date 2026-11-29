@@ -1,6 +1,6 @@
 //! Retained node synchronization and paint construction.
 use super::*;
-use plico_renderer::style::TextPaintFlags;
+use plico_renderer::style::PaintFlags;
 use plico_renderer::{PaintScene, Scene, style::MotionTransform};
 
 impl Adapter {
@@ -423,8 +423,8 @@ impl Adapter {
             );
             paint.text_runs = rich_runs(n.spans, visual_style, engine.theme());
             paint
-                .text_flags
-                .set(TextPaintFlags::CENTERED_BASELINE, key.centered_baseline);
+                .flags
+                .set(PaintFlags::CENTERED_BASELINE, key.centered_baseline);
             paint.raster_scale_correction = raster_correction.unwrap_or(1.);
             paint.motion_transform = motion_transform;
             paint.svg = svg.clone();
@@ -530,8 +530,8 @@ impl Adapter {
             );
             paint.text_runs = rich_runs(n.spans, visual_style, engine.theme());
             paint
-                .text_flags
-                .set(TextPaintFlags::CENTERED_BASELINE, key.centered_baseline);
+                .flags
+                .set(PaintFlags::CENTERED_BASELINE, key.centered_baseline);
             retained.spans = n.spans.to_vec();
             paint.raster_scale_correction = raster_correction.unwrap_or(1.);
             paint.motion_transform = motion_transform;
@@ -552,8 +552,8 @@ impl Adapter {
                 || old.text != paint.text
                 || old.font_size != paint.font_size
                 || old.font_weight != paint.font_weight
-                || old.text_flags.contains(TextPaintFlags::CENTERED_BASELINE)
-                    != paint.text_flags.contains(TextPaintFlags::CENTERED_BASELINE)
+                || old.flags.contains(PaintFlags::CENTERED_BASELINE)
+                    != paint.flags.contains(PaintFlags::CENTERED_BASELINE)
                 || old.text_runs.len() != paint.text_runs.len()
                 || old
                     .text_runs
@@ -721,7 +721,10 @@ pub(crate) fn make_paint(
         // and an identity matrix for every ordinary node.
         runtime_transform: (runtime_transform != [1., 0., 0., 1., 0., 0.])
             .then_some(runtime_transform),
-        border_radii: CornerRadii::uniform(style.radius),
+        border_radii: style.layout.joined_edge.map_or_else(
+            || CornerRadii::uniform(style.radius),
+            |edge| CornerRadii::outside(style.radius, edge.outer_right()),
+        ),
         border: (style.border_width > 0.).then(|| {
             // Explicit invalid or custom borders (Danger, literals) stay
             // exactly as declared; the default border follows the recipe.
@@ -740,11 +743,12 @@ pub(crate) fn make_paint(
         },
         wrap_text: !style.text_ellipsis && !style.text_no_wrap,
         text_ellipsis: style.text_ellipsis,
-        text_flags: if style.text_underline() {
-            TextPaintFlags::UNDERLINE
+        flags: (if style.text_underline() {
+            PaintFlags::UNDERLINE
         } else {
-            TextPaintFlags::empty()
-        },
+            PaintFlags::empty()
+        })
+        .with_joined_edge(style.layout.joined_edge),
         ..Default::default()
     };
     for (shadow, inset) in [

@@ -69,6 +69,43 @@ pub(crate) struct Identity {
     pub key: Key,
     pub scope: u64,
 }
+/// The outer edge of a segment that shares its parent's border.
+#[doc(hidden)]
+#[cfg_attr(
+    feature = "archive",
+    derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)
+)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum JoinedEdge {
+    Left,
+    Right,
+    BorderedLeft,
+    BorderedRight,
+}
+
+impl JoinedEdge {
+    pub const fn new(outer_right: bool, bordered: bool) -> Self {
+        match (outer_right, bordered) {
+            (false, false) => Self::Left,
+            (true, false) => Self::Right,
+            (false, true) => Self::BorderedLeft,
+            (true, true) => Self::BorderedRight,
+        }
+    }
+
+    pub const fn outer_right(self) -> bool {
+        matches!(self, Self::Right | Self::BorderedRight)
+    }
+
+    pub const fn border_width(self) -> f32 {
+        if matches!(self, Self::BorderedLeft | Self::BorderedRight) {
+            1.
+        } else {
+            0.
+        }
+    }
+}
+
 /// Each variant's interaction and leaf classification lives in its
 /// `#[kind(...)]` annotation, so a new kind cannot silently miss either
 /// classification. Append kinds at the end
@@ -808,7 +845,7 @@ pub struct Style {
     /// Paint-only scale around the center of the border box.
     #[invalidates(TRANSFORM, HIT_TEST, PAINT, SEMANTICS)]
     pub scale: [f32; 2],
-    #[invalidates(PAINT)]
+    #[invalidates(radius as corner_recipe, PAINT)]
     pub radius: f32,
     /// Tween explicit dimensions, spacing and paint properties; zero snaps.
     #[invalidates(PAINT)]
@@ -1090,8 +1127,13 @@ impl Style {
             input_caret_width: None,
             input_placeholder_color: None,
             input_max_length: 0,
+            joined_edge: None,
             ..self.layout
         }
+    }
+
+    fn corner_recipe(self) -> (f32, Option<JoinedEdge>) {
+        (self.radius, self.layout.joined_edge)
     }
 
     /// Whether the paragraph has a continuous underline.

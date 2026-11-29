@@ -601,8 +601,8 @@ fn link_underline_paints_without_moving_the_label_and_enter_activates() {
             .find(|n| n.paint.text.as_deref() == Some("guide/examples"))
             .unwrap()
             .paint
-            .text_flags
-            .contains(plico_renderer::style::TextPaintFlags::UNDERLINE)
+            .flags
+            .contains(plico_renderer::style::PaintFlags::UNDERLINE)
     };
     let scene_before = ui.scene_snapshot().unwrap();
     assert!(!underline(&ui));

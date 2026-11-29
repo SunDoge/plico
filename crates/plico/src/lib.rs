@@ -111,14 +111,14 @@ pub use engine::CollectionEvent;
 pub use engine::Engine;
 #[doc(hidden)]
 pub use engine::{TableCellInput, TableColumnInput};
-#[doc(hidden)]
-pub use model::TableColumnControl;
 pub use model::{
     Align, BoxShadow, Changes, Color, Easing, FocusAxis, FontFamily, FrameDelta, FrameError,
     FrameStats, ImplicitKey, Justify, Key, Kind, Motion, NodeChange, NodeRef, Presentation, Size,
     SliderSpec, SliderThumb, Snap, Style, StyleDiff, StyleProperties, TextSpan, UnmatchedPaths,
     WidgetRole,
 };
+#[doc(hidden)]
+pub use model::{JoinedEdge, TableColumnControl};
 pub use plico_macros::{Route, component, text};
 pub use router::{DEFAULT_HISTORY_LIMIT, Route, Router, RouterTransition, RouterView};
 pub use snapshot::{PathKey, ViewNode};

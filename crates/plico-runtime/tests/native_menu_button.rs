@@ -186,6 +186,37 @@ fn drawn_split_menu_opens_on_press_and_aligns_to_the_rtl_arrow() {
     ui.release_at(x, y).unwrap();
 }
 
+#[test]
+fn the_outer_corners_and_keyboard_focus_follow_rtl_segment_order() {
+    let mut ui = Tester::new(DrawnSplit::default(), 640, 260).unwrap();
+    let segment = |ui: &Tester<DrawnSplit>, label| {
+        let bounds = ui.get_by_role(SemanticRole::Button, label).unwrap().bounds;
+        ui.placed_nodes()
+            .iter()
+            .find(|node| node.rect == bounds && node.paint.flags.joined_edge().is_some())
+            .unwrap()
+            .paint
+            .clone()
+    };
+    let action = segment(&ui, "Save");
+    let arrow = segment(&ui, "More options");
+    assert_eq!(action.border_radii.top_left, 0.);
+    assert!(action.border_radii.top_right > 0.);
+    assert!(arrow.border_radii.bottom_left > 0.);
+    assert_eq!(arrow.border_radii.bottom_right, 0.);
+    assert_eq!(action.outline_width, 0.);
+    assert_eq!(arrow.outline_width, 0.);
+
+    ui.key("Tab").unwrap();
+    ui.settle().unwrap();
+    assert_eq!(segment(&ui, "Save").outline_width, 2.);
+    assert_eq!(segment(&ui, "More options").outline_width, 0.);
+    ui.key("ArrowLeft").unwrap();
+    ui.settle().unwrap();
+    assert_eq!(segment(&ui, "Save").outline_width, 0.);
+    assert_eq!(segment(&ui, "More options").outline_width, 2.);
+}
+
 #[derive(Default)]
 struct ButtonMetrics {
     drawn: PopoverState,

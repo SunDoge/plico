@@ -167,6 +167,9 @@ impl GridLine {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LayoutStyle {
+    /// Segment geometry for rounded outer corners and an overlaid focus outline.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub joined_edge: Option<crate::JoinedEdge>,
     pub display: Display,
     pub min_size: [Option<Length>; 2],
     pub max_size: [Option<Length>; 2],
