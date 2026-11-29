@@ -37,6 +37,7 @@ fn color_well_anchors_its_picker_and_restores_focus_on_close() {
     let well = ui.get_by_role(SemanticRole::ColorWell, "Tint").unwrap();
     let outside = ui.get_by_role(SemanticRole::Button, "Outside").unwrap();
     assert_eq!(well.value.as_deref(), Some("#ff0000"));
+    assert_eq!(well.relations.as_ref().unwrap().description, well.value);
 
     ui.click("Tint").unwrap();
     ui.settle().unwrap();
@@ -45,6 +46,10 @@ fn color_well_anchors_its_picker_and_restores_focus_on_close() {
         .get_by_role(SemanticRole::Slider, "Saturation and brightness")
         .unwrap();
     assert!(square.bounds[1] >= well.bounds[3]);
+    assert_eq!(
+        square.value.as_deref(),
+        Some("100% saturation, 100% brightness")
+    );
     let hex_field = ui.get_by_role(SemanticRole::TextInput, "Hex").unwrap();
     assert!((hex_field.bounds[2] - square.bounds[2]).abs() <= 0.5);
     assert!(ui.shader_diagnostics().next().is_none());
@@ -171,4 +176,25 @@ fn square_applies_the_release_even_if_the_pointer_moves_before_the_next_frame() 
         .to_be_bytes();
     assert!(r.max(g).max(b) <= 3);
     assert_eq!(a, 128);
+}
+
+#[test]
+fn opacity_hits_follow_the_checkerboard_to_opaque_gradient_in_rtl() {
+    struct Picker(Color);
+    impl HostView for Picker {
+        fn show(&mut self, cx: &mut UiContext<'_>) {
+            column(cx).direction(Direction::Rtl).children(|cx| {
+                color_picker(cx, &mut self.0);
+            });
+        }
+    }
+    let mut ui = Tester::new(Picker(Color::Literal(0xff0000)), 360, 400).unwrap();
+    let slider = ui.get_by_role(SemanticRole::Slider, "Opacity").unwrap();
+    let [left, top, right, bottom] = slider.bounds.map(f64::from);
+    let y = (top + bottom) / 2.;
+    for (x, alpha) in [(left + 1., 0), (right - 1., 255)] {
+        ui.press_at(x, y).unwrap();
+        ui.release_at(x, y).unwrap();
+        assert_eq!(Theme::default().resolve_rgba(ui.view().0) as u8, alpha);
+    }
 }

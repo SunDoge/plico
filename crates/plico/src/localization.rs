@@ -63,6 +63,11 @@ pub trait Localizer {
     fn remove_token(&self, token: &str) -> String {
         format!("{} {token}", self.text("token-remove", "Remove"))
     }
+    /// Accessible description of the two axes in a color picker's square.
+    /// Both arguments are rounded percentages from zero to one hundred.
+    fn color_value(&self, saturation: u8, brightness: u8) -> String {
+        format!("{saturation}% saturation, {brightness}% brightness")
+    }
     /// One-based position in a find bar's results.
     fn find_matches(&self, current: usize, total: usize) -> String {
         format!("{current} of {total}")

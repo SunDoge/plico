@@ -347,3 +347,19 @@ fn removal_buttons_format_the_entire_action_with_the_token_name() {
         assert!(catalog.take_errors().is_empty());
     }
 }
+
+#[test]
+fn color_value_names_both_axes_in_catalog_order() {
+    for (catalog, expected) in [
+        (en(), "40% saturation, 75% brightness"),
+        (zh(), "饱和度 40%，亮度 75%"),
+    ] {
+        assert_eq!(
+            catalog
+                .color_value(40, 75)
+                .replace(['\u{2068}', '\u{2069}'], ""),
+            expected
+        );
+        assert!(catalog.take_errors().is_empty());
+    }
+}

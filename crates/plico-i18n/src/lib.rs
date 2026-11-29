@@ -271,6 +271,15 @@ impl Localizer for Catalog {
         })
         .into_owned()
     }
+    fn color_value(&self, saturation: u8, brightness: u8) -> String {
+        let mut args = FluentArgs::new();
+        args.set("saturation", self.number(saturation));
+        args.set("brightness", self.number(brightness));
+        self.widget_text("color-value", Some(&args), || {
+            format!("{saturation}% saturation, {brightness}% brightness").into()
+        })
+        .into_owned()
+    }
     fn find_matches(&self, current: usize, total: usize) -> String {
         let mut args = FluentArgs::new();
         args.set("current", self.number(current as u64));

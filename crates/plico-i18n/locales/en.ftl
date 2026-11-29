@@ -52,3 +52,4 @@ find-next = Next match
 find-done = Done
 find-matches = { $current } of { $total }
 remove-token-label = Remove { $token }
+color-value = { $saturation }% saturation, { $brightness }% brightness

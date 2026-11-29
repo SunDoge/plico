@@ -49,3 +49,4 @@ find-next = 下一个匹配项
 find-done = 完成
 find-matches = 第 { $current } 项，共 { $total } 项
 remove-token-label = 移除{ $token }
+color-value = 饱和度 { $saturation }%，亮度 { $brightness }%
