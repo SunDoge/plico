@@ -1,6 +1,8 @@
 //! Docked element tree following MyGO ui/inspector.go and inspector_panel.go
 //! at 74c3f26d8725e839a611e7ce0ef38388a906db20 (third_party/mygo-LICENSE).
-use crate::{Entity, Key, Kind, prelude::*};
+mod path;
+mod tree;
+use crate::{Entity, Kind, prelude::*};
 use std::collections::HashMap;
 
 /// Declare a bounded content area with an optional element inspector docked on
@@ -61,6 +63,11 @@ fn panel(cx: &mut UiContext, root: Entity, children: &HashMap<Entity, Vec<Entity
     }) {
         selected.set(None);
     }
+    let reveal = cx.state(Vec::<Entity>::new);
+    let expansion = cx.state(HashMap::<Entity, bool>::new);
+    if expansion.read().keys().any(|id| !children.contains_key(id)) {
+        expansion.update(|entries| entries.retain(|id, _| children.contains_key(id)));
+    }
     text(cx, "Elements").weight(600);
     column(cx)
         .grow(1.)
@@ -68,19 +75,31 @@ fn panel(cx: &mut UiContext, root: Entity, children: &HashMap<Entity, Vec<Entity
         .scroll_y(true)
         .children(|cx| {
             tree_base(cx).aria_label("Elements").children(|cx| {
-                for &child in children.get(&root).into_iter().flatten() {
-                    element(cx, child, 0, children, &selected);
+                tree::Elements {
+                    children,
+                    selected: &selected,
+                    reveal: &reveal.read(),
+                    expansion: &expansion,
                 }
+                .row(cx, root, 0);
             });
         });
+    reveal.commit(Vec::new());
+    if let Some(entity) = selected.get()
+        && let Some(target) = path::trail(cx, root, entity)
+    {
+        selected.set(Some(target));
+        reveal.set(path::ancestors(cx.engine, root, target));
+    }
     if let Some(entity) = selected.get()
         && let Some(node) = cx.engine.node(entity)
     {
-        let kind = format!("{:?}", node.kind);
+        let kind = path::name(root, entity, node.kind);
         let label = node.semantic_label.map(str::to_owned);
         let text_value = (node.kind == Kind::Text).then(|| node.content.to_owned());
         let direction = format!("{:?}", node.style.layout.direction);
         column(cx)
+            .key(entity.raw())
             .max_height(Length::Percent(45.))
             .scroll_y(true)
             .children(|cx| {
@@ -96,48 +115,4 @@ fn panel(cx: &mut UiContext, root: Entity, children: &HashMap<Entity, Vec<Entity
                 }
             });
     }
-}
-
-fn element(
-    cx: &mut UiContext,
-    id: Entity,
-    depth: usize,
-    children: &HashMap<Entity, Vec<Entity>>,
-    selected: &crate::LocalState<Option<Entity>>,
-) {
-    cx.keyed(id.raw(), |cx| {
-        let node = cx.engine.nodes.get(id).expect("declared inspector element");
-        let mut title = format!("<{:?}", node.kind);
-        match node.identity.key {
-            Key::Static(key) => title.push_str(&format!(" key={key:?}")),
-            Key::Number(key) => title.push_str(&format!(" key=\"{key}\"")),
-            _ => {}
-        }
-        if let Some(label) = &node.semantic_label {
-            title.push_str(&format!(" label={label:?}"));
-        }
-        title.push('>');
-        if matches!(node.kind, Kind::Text | Kind::Button) {
-            title.push_str(&node.text);
-        }
-        let descendants = children.get(&id);
-        let expanded = cx.state(|| depth < 3);
-        let mut open = expanded.get();
-        let response = tree_item(
-            cx,
-            &title,
-            selected.get() == Some(id),
-            descendants.map(|_| &mut open),
-            depth,
-            |cx| {
-                for &child in descendants.into_iter().flatten() {
-                    element(cx, child, depth + 1, children, selected);
-                }
-            },
-        );
-        expanded.set(open);
-        if response.clicked() {
-            selected.set(Some(id));
-        }
-    });
 }

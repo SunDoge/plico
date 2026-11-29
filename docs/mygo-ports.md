@@ -62,7 +62,7 @@
 | Table / Grid view / List | `table_header` / `table_row` / `virtual_list` / `variable_virtual_list` | 固定表头；固定/可变行、稀疏测量、业务锚点、FollowEnd 和可打断的行位移动画 |
 | Image / Icon / SVG | `image` / `svg` / `icon` | 位图与 SVG 共用五种适配模式、对象位置和圆角裁切。未指定尺寸时按图片固有尺寸参与布局，换图后重新测量；图标按继承字号等比测量，以文字前景色绘制 SVG 透明度蒙版。可命名或作为装饰，可绕中心旋转，旋转不改变布局。位图可显示 GIF 首帧和 BMP。三者均支持逐实例切换灰度，保留透明度并复用原纹理。 |
 | Shader | `shader` | WGSL surface |
-| Inspector | `widgets::inspector` | 可选的右侧元素树，支持展开、选择、检查文本、标签和阅读方向。内容变更时树同步更新。Gallery 以 `cargo run -p gallery --bin gallery --features inspector` 启动后按 F12 开关。拾取和高亮、搜索、样式编辑、布局叠加和性能面板仍待对齐。 |
+| Inspector | `widgets::inspector` | 可选的右侧元素树，支持展开、选择、检查文本、标签和阅读方向。选中元素的路径横向滚动，可点击同名的任一祖先，树会展开并定位到对应节点。内容变更时树同步更新。Gallery 以 `cargo run -p gallery --bin gallery --features inspector` 启动后按 F12 开关。拾取和高亮、搜索、样式编辑、布局叠加和性能面板仍待对齐。 |
 | Spacer / Divider | `spacer` / `divider` | 弹性空白平分主轴余量。分隔线沿交叉轴拉伸，主轴占 1 DIP，支持反向排列。 |
 | Layout / Grid / Scroll | `row` / `column` / `grid` / `scroll` / `scroll_horizontal` / `scroll_both` | 容器和虚拟列表可绑定 `ScrollState`。`scroll_into_view_with` 支持在嵌套容器中按轴对齐和动画定位，RTL 内联轴从右起算。 |
 

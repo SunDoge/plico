@@ -61,3 +61,83 @@ fn dock_inspects_the_same_content_across_toggles_and_updates_on_input() {
         id
     );
 }
+
+#[test]
+fn path_selects_the_exact_ancestor_and_reopens_the_tree_to_it() {
+    use plico_runtime::testing::Command;
+    struct Nested;
+    impl HostView for Nested {
+        fn show(&mut self, cx: &mut UiContext<'_>) {
+            inspector(cx, true, |cx| {
+                row(cx).key("outer").children(|cx| {
+                    row(cx).key("inner").children(|cx| {
+                        text(cx, "Leaf");
+                    });
+                });
+            });
+        }
+    }
+    let mut ui = Tester::new(Nested, 300, 460).unwrap();
+    ui.click("<Text>Leaf").unwrap();
+    let path = ui
+        .get_by_role(SemanticRole::Navigation, "Element path")
+        .unwrap();
+    let path_labels = |ui: &Tester<Nested>| {
+        ui.snapshot()
+            .nodes
+            .into_iter()
+            .filter(|node| node.role == SemanticRole::Button)
+            .filter_map(|node| node.label)
+            .filter(|label| matches!(label.as_str(), "Root" | "Row" | "Text"))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(path_labels(&ui), ["Root", "Row", "Row", "Text"]);
+    // The full path is wider than the dock. Its selected end is visible.
+    let current = ui.get_by_role(SemanticRole::Button, "Text").unwrap();
+    assert!(current.bounds[2] <= path.bounds[2] + 1.);
+    assert!(ui.layout_snapshot().iter().any(|n| n.scroll.offset[0] > 0.));
+    ui.execute(Command::SetExpanded {
+        label: "<Row key=\"inner\">".into(),
+        expanded: false,
+    })
+    .unwrap();
+    ui.execute(Command::SetExpanded {
+        label: "<Root>".into(),
+        expanded: false,
+    })
+    .unwrap();
+    assert!(
+        ui.get_by_role(SemanticRole::TreeItem, "<Text>Leaf")
+            .is_err()
+    );
+    ui.execute(Command::Click {
+        role: "button".into(),
+        label: "Row".into(),
+        occurrence: Some(1),
+    })
+    .unwrap();
+    let inner = ui
+        .get_by_role(SemanticRole::TreeItem, "<Row key=\"inner\">")
+        .unwrap();
+    assert_eq!(inner.states.selected, Some(true));
+    assert_eq!(
+        inner.states.expanded,
+        Some(false),
+        "revealing an ancestor preserves its own disclosure state"
+    );
+    assert_eq!(path_labels(&ui), ["Root", "Row", "Row"]);
+    ui.execute(Command::Click {
+        role: "button".into(),
+        label: "Root".into(),
+        occurrence: None,
+    })
+    .unwrap();
+    assert_eq!(
+        ui.get_by_role(SemanticRole::TreeItem, "<Root>")
+            .unwrap()
+            .states
+            .selected,
+        Some(true)
+    );
+    assert_eq!(path_labels(&ui), ["Root"]);
+}
