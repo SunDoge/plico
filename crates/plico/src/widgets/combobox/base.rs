@@ -1,5 +1,5 @@
 //! Application-drawn editable choices, following MyGO ui/combobox.go.
-use super::{SuggestionList, move_highlight};
+use super::{SuggestionList, clamp_highlight, move_highlight, opens_suggestions};
 use crate::{Input, InputResponse, Key, Style, prelude::*};
 
 /// Input and popup configuration for an application-styled editable combobox.
@@ -126,12 +126,7 @@ impl<'t> ComboboxBase<'_, '_, 't> {
                 state.open = true;
                 state.filtering = true;
                 state.highlight = Some(0);
-            } else if input.clicked
-                || matches!(
-                    input.navigation(),
-                    Some(InputNavigation::Next | InputNavigation::Previous)
-                )
-            {
+            } else if opens_suggestions(input) {
                 state.open = true;
             }
             let values = if state.open {
@@ -150,10 +145,7 @@ impl<'t> ComboboxBase<'_, '_, 't> {
             {
                 state.highlight = Some(next);
             }
-            state.highlight = state
-                .highlight
-                .zip(count.checked_sub(1))
-                .map(|(i, last)| i.min(last));
+            state.highlight = clamp_highlight(state.highlight, count);
             let empty = empty_message.filter(|_| state.open && count == 0);
             if !state.empty
                 && let Some(message) = empty

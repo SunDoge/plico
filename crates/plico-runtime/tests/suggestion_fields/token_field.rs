@@ -170,3 +170,47 @@ fn token_field_padding_and_programmatic_focus_target_the_draft_editor() {
     ui.update_view(|app| app.requested = true).unwrap();
     assert_eq!(ui.snapshot().focus, Some(editor.id));
 }
+
+#[test]
+fn a_shorter_suggestion_list_keeps_its_last_token_candidate_highlighted() {
+    #[derive(Default)]
+    struct AddressBook {
+        tags: Vec<String>,
+        draft: String,
+        short: bool,
+    }
+
+    impl HostView for AddressBook {
+        fn show(&mut self, cx: &mut UiContext) {
+            let results: &[&str] = if self.short {
+                &["Ada"]
+            } else {
+                &["Ada", "Grace"]
+            };
+            token_field(cx, "To", &mut self.tags, results)
+                .query(&mut self.draft)
+                .autofocus(true)
+                .response();
+        }
+    }
+
+    let mut ui = Tester::new(AddressBook::default(), 400, 300).unwrap();
+    ui.type_text("a").unwrap();
+    ui.key("ArrowDown").unwrap();
+    ui.key("ArrowDown").unwrap();
+    assert_eq!(
+        ui.get_by_role(SemanticRole::ComboBox, "To")
+            .unwrap()
+            .active_descendant,
+        Some(ui.find("Grace").unwrap().id)
+    );
+    ui.update_view(|form| form.short = true).unwrap();
+    assert_eq!(
+        ui.get_by_role(SemanticRole::ComboBox, "To")
+            .unwrap()
+            .active_descendant,
+        Some(ui.find("Ada").unwrap().id)
+    );
+    ui.key("Enter").unwrap();
+    assert_eq!(ui.view().tags, ["Ada"]);
+}

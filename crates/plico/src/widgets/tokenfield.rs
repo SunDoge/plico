@@ -4,7 +4,7 @@ use crate::{Key, Layout, WidgetRole, macro_support::StableHasher, prelude::*};
 use std::collections::HashMap;
 
 use super::{
-    combobox::{SuggestionList, move_highlight},
+    combobox::{SuggestionList, clamp_highlight, move_highlight, opens_suggestions},
     popup::visit_matches,
 };
 
@@ -33,6 +33,7 @@ struct Entry {
     revision: u64,
     published: String,
     list: SuggestionList,
+    open: bool,
     filtering: bool,
     highlight: Option<usize>,
 }
@@ -124,6 +125,7 @@ impl<'t> TokenField<'_, '_, 't> {
                 let buffer = cx.state(TextBuffer::new).get();
                 let state = cx.state(Entry::default);
                 let mut entry = state.get();
+                let was_open = entry.open;
                 let mut result = TokenFieldResponse::default();
                 let bound = self.query;
                 let external = bound
@@ -134,6 +136,7 @@ impl<'t> TokenField<'_, '_, 't> {
                     entry.revision = buffer.value_revision();
                     entry.published.clone_from(query);
                     entry.filtering = !query.trim().is_empty();
+                    entry.open = entry.filtering;
                     entry.highlight = None;
                 }
                 let metrics = cx.theme().metrics;
@@ -169,7 +172,12 @@ impl<'t> TokenField<'_, '_, 't> {
                 } else {
                     input
                 };
-                let input = input.response();
+                let input = if entry.open && accept_suggestions {
+                    input.cancel_on_escape()
+                } else {
+                    input
+                }
+                .response();
 
                 let typed = entry.revision != buffer.value_revision();
                 let mut draft = buffer.text().unwrap_or_default();
@@ -181,6 +189,7 @@ impl<'t> TokenField<'_, '_, 't> {
                         draft = rest.to_owned();
                         buffer.set(draft.clone().into());
                     }
+                    entry.open = true;
                     entry.filtering = true;
                     entry.highlight = None;
                 }
@@ -188,8 +197,11 @@ impl<'t> TokenField<'_, '_, 't> {
                     result.tokens_changed |= self.tokens.pop().is_some();
                 }
                 if !input.focused() || input.navigation() == Some(InputNavigation::Cancel) {
+                    entry.open = false;
                     entry.filtering = false;
                     entry.highlight = None;
+                } else if opens_suggestions(input) {
+                    entry.open = true;
                 }
 
                 let options: Vec<_> = if entry.filtering && !draft.trim().is_empty() {
@@ -208,13 +220,10 @@ impl<'t> TokenField<'_, '_, 't> {
                 } else {
                     visit_matches(&options, &draft, |option| matches.push(option));
                 }
-                entry.highlight = entry.highlight.filter(|&index| index < matches.len());
-                if let Some(next) = move_highlight(
-                    entry.highlight,
-                    input.navigation(),
-                    matches.len(),
-                    entry.list.is_open(),
-                ) {
+                entry.highlight = clamp_highlight(entry.highlight, matches.len());
+                if let Some(next) =
+                    move_highlight(entry.highlight, input.navigation(), matches.len(), was_open)
+                {
                     entry.highlight = Some(next);
                 }
                 let (picked, pointed) = entry.list.show(
@@ -230,6 +239,7 @@ impl<'t> TokenField<'_, '_, 't> {
                     result.tokens_changed |= add(self.tokens, token);
                     buffer.clear();
                     draft.clear();
+                    entry.open = false;
                     entry.filtering = false;
                     entry.highlight = None;
                 } else if let Some(index) = pointed
@@ -245,7 +255,8 @@ impl<'t> TokenField<'_, '_, 't> {
                     }
                     entry.published.clone_from(query);
                 }
-                if result.tokens_changed
+                if was_open != entry.open
+                    || result.tokens_changed
                     || entry.list.is_open() != expanded
                     || (input.submitted() || picked.is_some()) && !matches.is_empty()
                 {

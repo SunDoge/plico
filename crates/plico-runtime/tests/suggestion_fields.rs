@@ -2,6 +2,8 @@ use plico::prelude::*;
 use plico_renderer::SemanticRole;
 use plico_runtime::{HostView, testing::Tester};
 
+#[path = "suggestion_fields/empty_popup.rs"]
+mod empty_popup;
 #[path = "suggestion_fields/token_field.rs"]
 mod token_field;
 

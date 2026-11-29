@@ -6,7 +6,7 @@ use super::popup::visit_matches;
 mod field;
 pub use field::{SuggestionFieldOptions, autocomplete, autocomplete_with, combobox, combobox_with};
 mod list;
-pub(super) use list::{SuggestionList, move_highlight};
+pub(super) use list::{SuggestionList, clamp_highlight, move_highlight, opens_suggestions};
 mod base;
 pub use base::{ComboboxBase, ComboboxResult, combobox_base};
 
@@ -189,22 +189,20 @@ fn suggestions(
                 entry.filtering = true;
                 entry.highlight = (mode == Mode::Choose).then_some(0);
             }
-            if arrow || input.clicked && !entry.open && mode == Mode::Choose {
+            if arrow || input.clicked && !entry.open {
                 let open = !entry.open;
                 entry.close();
                 entry.open = open;
                 entry.focus_next = arrow;
-                if open {
+                if open && mode == Mode::Choose {
                     buffer.edit(crate::InputEdit::SelectAll);
                 }
                 rebuild = true;
             }
 
-            let navigating = matches!(
-                input.navigation(),
-                Some(InputNavigation::Previous | InputNavigation::Next)
-            );
-            let can_show = (entry.open || navigating)
+            let before_navigation = entry.open;
+            entry.open |= input.focused() && opens_suggestions(input) && !arrow;
+            let can_show = entry.open
                 && (mode == Mode::Choose || (entry.filtering && !query.trim().is_empty()));
             let options: Vec<_> = if can_show {
                 options
@@ -230,15 +228,11 @@ fn suggestions(
                 entry.highlight,
                 input.navigation(),
                 matches.len(),
-                entry.open,
+                before_navigation,
             ) {
-                entry.open = true;
                 entry.highlight = Some(next);
             }
-            entry.highlight = entry
-                .highlight
-                .zip(matches.len().checked_sub(1))
-                .map(|(i, last)| i.min(last));
+            entry.highlight = clamp_highlight(entry.highlight, matches.len());
             let options = if entry.open { matches.as_slice() } else { &[] };
             let visible = !options.is_empty();
             let (picked, pointed) = entry.list.show(

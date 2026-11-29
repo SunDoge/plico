@@ -45,7 +45,7 @@
 | Calendar | `calendar` / `calendar_browse` | 单一 Tab 停靠点、方向键和翻月、浏览与范围模式、当前日期语义 |
 | Tooltip / Popover | `tooltip` / `popover` | 锚定面板按窗口余量限制尺寸，内层滚动可用。`tooltip_base` 按需构建自定义提示，与普通提示及行内链接共用悬停延迟、暖启动、键盘焦点和避让窗口边缘的定位。 |
 | Overlay focus | `modal` / `popover` | 空弹层隔离背景输入，关闭时先归还焦点，再完成退出动画 |
-| Select / Combobox / Autocomplete | `select` / `combobox` / `combobox_base` / `autocomplete` | 自定义组合框可绑定查询与展开状态，配置面板、输入框与选项外观，单独接收选择值。空结果可显示文字并在出现时播报一次。组合框、自动补全和标签输入共用候选项序号、键盘和指针导航。 |
+| Select / Combobox / Autocomplete | `select` / `combobox` / `combobox_base` / `autocomplete` | 自定义组合框可绑定查询与展开状态，配置面板、输入框与选项外观，单独接收选择值。空结果可显示文字并在出现时播报一次。组合框、自动补全和绑定候选的标签输入共用方向键导航。没有匹配项时，第一次 Escape 结束候选交互，第二次可关闭父对话框。候选列表缩短时，高亮保留在有效范围内。主题组合框和自动补全可配置宽度、占位文字、首次聚焦和主动聚焦。 |
 | Token field | `token_field` | 去重、删除、输入框保留焦点、建议浮层 |
 | Decimal input | `decimal_input` | 十进制文本编辑与提交格式化 |
 | Outline | `outline` / `outline_table` | 层级虚拟化、展开、选中、列布局 |

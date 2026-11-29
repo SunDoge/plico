@@ -131,6 +131,21 @@ impl SuggestionList {
     }
 }
 
+/// Opening the suggestion session does not require a visible option row.
+pub(in crate::widgets) fn opens_suggestions(input: crate::InputResponse) -> bool {
+    input.clicked
+        || matches!(
+            input.navigation(),
+            Some(InputNavigation::Next | InputNavigation::Previous)
+        )
+}
+
+pub(in crate::widgets) fn clamp_highlight(highlight: Option<usize>, count: usize) -> Option<usize> {
+    highlight
+        .zip(count.checked_sub(1))
+        .map(|(index, last)| index.min(last))
+}
+
 pub(in crate::widgets) fn move_highlight(
     highlighted: Option<usize>,
     navigation: Option<InputNavigation>,
