@@ -34,6 +34,11 @@ copy the GLib ABI. Portal `reduced-motion` is preferred as a standard source,
 with GNOME requests combined when those keys are exposed. MIT attribution is
 retained in `mygo-LICENSE`.
 
+`src/desktop/session/` follows MyGO's `internal/{darwin,linux,windows}/power.go`
+notification sources at revision `74c3f26d8725e839a611e7ce0ef38388a906db20`
+(MIT, see `mygo-LICENSE`). Plico observes them using AppKit, zbus and a Win32
+window owned by its event loop, and releases all subscriptions at shutdown.
+
 
 `src/macos_input.rs` and the host multi-click policy reference MyGO
 `internal/darwin/surface.go`'s NSEvent click semantics and

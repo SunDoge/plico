@@ -19,6 +19,17 @@ use tray_icon::{
     menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem},
 };
 
+mod session;
+
+/// Native system events that can occur while the application's window is hidden.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SessionEvent {
+    /// The operating system locked the screen or activated its screen saver.
+    ScreenLocked,
+    /// The operating system is preparing to suspend.
+    Suspending,
+}
+
 /// Operation associated with an ordinary native menu item.
 #[derive(Clone, Copy, Debug)]
 pub enum MenuAction {
@@ -99,6 +110,8 @@ pub enum DesktopEvent {
     NotificationFailed(u64),
     /// The user activated a notification; its window was restored first.
     NotificationActivated(u64),
+    /// A lock or suspend event for this desktop session.
+    Session(SessionEvent),
 }
 /// Failure to construct or enqueue a desktop service operation.
 #[derive(Debug, Snafu)]
@@ -203,6 +216,7 @@ pub struct DesktopExtension {
     icon: Option<TrayIcon>,
     toggles: HashMap<String, CheckMenuItem>,
     available: Arc<AtomicBool>,
+    session_monitor: Option<session::Monitor>,
     watcher_stop: Option<mpsc::Sender<()>>,
     hidden: bool,
     owns_callbacks: bool,
@@ -233,6 +247,7 @@ pub fn integration(
         icon: None,
         toggles: HashMap::new(),
         available: Arc::new(AtomicBool::new(!cfg!(target_os = "linux"))),
+        session_monitor: None,
         watcher_stop: None,
         hidden: false,
         owns_callbacks: false,
@@ -377,6 +392,18 @@ impl ShellExtension for DesktopExtension {
             return Ok(());
         }
         self.owns_callbacks = true;
+        let events = self.events.clone();
+        let shared = self.client.shared.clone();
+        match session::Monitor::start(Arc::new(move |event| {
+            if !shared.stopped.load(Ordering::Acquire)
+                && events.send(DesktopEvent::Session(event)).is_ok()
+            {
+                shared.wake();
+            }
+        })) {
+            Ok(monitor) => self.session_monitor = Some(monitor),
+            Err(error) => tracing::warn!(%error, "Could not observe desktop session events"),
+        }
         if self.install_tray().is_err() {
             self.available.store(false, Ordering::Relaxed);
             self.emit(DesktopEvent::TrayUnavailable);
@@ -470,6 +497,7 @@ impl ShellExtension for DesktopExtension {
 impl DesktopExtension {
     fn release(&mut self) {
         self.client.shared.stopped.store(true, Ordering::Release);
+        self.session_monitor.take();
         if let Some(stop) = self.watcher_stop.take() {
             let _ = stop.send(());
         }
