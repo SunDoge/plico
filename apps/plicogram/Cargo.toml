@@ -1,0 +1,18 @@
+[package]
+name = "plicogram"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+plico.workspace = true
+plico-dev.workspace = true
+plico-desktop = { path = "../../crates/plico-desktop", default-features = false, features = ["wgpu"] }
+directories.workspace = true
+libloading = "0.8.9"
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+snafu.workspace = true
+usage-rs.workspace = true
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+tempfile.workspace = true

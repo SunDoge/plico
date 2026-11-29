@@ -7992,6 +7992,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "plicogram"
+version = "0.4.6"
+dependencies = [
+ "chrono",
+ "directories",
+ "libloading",
+ "plico",
+ "plico-desktop",
+ "plico-dev",
+ "serde",
+ "serde_json",
+ "snafu",
+ "tempfile",
+ "usage-rs",
+]
+
+[[package]]
 name = "plist"
 version = "1.10.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
