@@ -120,15 +120,22 @@ impl App {
 
     fn outgoing_drag_icon(&mut self, request: &NativeDragRequest) -> Option<DragIcon> {
         let shell = self.state.as_mut()?;
-        let scale = shell.scale_factor();
+        // Winit passes bitmap sizes and offsets to AppKit in points and to
+        // Wayland on an unscaled wl_surface. Win32 consumes physical pixels.
+        let icon_scale = if cfg!(target_os = "windows") {
+            shell.scale_factor()
+        } else {
+            1.
+        };
         if let Some(image) = &request.image
-            && let Some(icon) = preview::image_icon(image.image.data(), image.hotspot, scale)
+            && let Some(icon) = preview::image_icon(image.image.data(), image.hotspot, icon_scale)
         {
             return Some(icon);
         }
         #[cfg(feature = "wgpu")]
         {
             let preview = request.preview?;
+            let scale = shell.scale_factor();
             let offset = shell.content_offset();
             let image = shell.renderer.read_retained_rgba()?;
             drag_icon(&image, preview, scale, offset)
