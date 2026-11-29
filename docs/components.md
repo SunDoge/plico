@@ -368,12 +368,15 @@ a declaration reads the previous frame's focus.
 `date_input(cx, label, &mut CalendarDate, &mut PopoverState)` shows a
 regional numeric date. The calendar popup opens on the current date.
 Use arrows, Home/End and PageUp/PageDown to browse, then Enter, Space
-or a click to choose. Escape closes the popup without editing the date.
+or a click to choose. Escape discards the browsed day. Reopening starts at
+the bound date, including while the previous popup is animating out.
 The trigger exposes the formatted date as its accessible value.
 `date_input_with` takes an explicit first day of the week.
 
 An inline `calendar` selects as its cursor moves. `calendar_browse`
 and range calendars keep cursor movement separate from selection.
+Use `CalendarResponse::day_selected()` to handle confirmation, including a
+click on the current day. Use `changed()` to save a modified day or range.
 A calendar takes one Tab stop and exposes the day at the cursor as its
 active descendant. With no app localizer, date inputs use ISO dates
 and Monday-first weeks. Applications can compose a separate time input

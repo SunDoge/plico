@@ -134,3 +134,61 @@ fn date_input_browses_without_mutation_and_restores_focus_after_commit_or_escape
     assert!(!ui.view().overlay.is_open());
     assert_eq!(ui.snapshot().focus, Some(trigger.id));
 }
+
+#[test]
+fn reopening_a_date_field_discards_an_unconfirmed_day_in_the_same_month() {
+    let mut ui = Tester::new(
+        DateInput {
+            day: date(1, 10),
+            overlay: PopoverState::default(),
+        },
+        800,
+        420,
+    )
+    .unwrap();
+    ui.click("Birthday").unwrap();
+    let field = ui.find("Birthday").unwrap();
+    let next = ui.find("Next month").unwrap();
+    assert!(next.bounds[2] < (field.bounds[0] + field.bounds[2]) * 0.5);
+    ui.key("ArrowRight").unwrap();
+    ui.key("Escape").unwrap();
+    ui.key("Enter").unwrap();
+    let table = ui.get_by_role(SemanticRole::Table, "January 2026").unwrap();
+    let selected = ui.get_by_role(SemanticRole::Button, "2026-01-10").unwrap();
+    assert_eq!(table.active_descendant, Some(selected.id));
+    ui.key("Enter").unwrap();
+    assert_eq!(ui.view().day, date(1, 10));
+}
+
+#[test]
+fn confirming_the_current_day_reports_a_choice_without_a_value_change() {
+    struct Booking {
+        state: CalendarState,
+        choices: usize,
+        changes: usize,
+    }
+    impl HostView for Booking {
+        fn show(&mut self, cx: &mut UiContext) {
+            let response = calendar_browse(cx, &mut self.state, WeekStart::Monday, None);
+            self.choices += usize::from(response.day_selected());
+            self.changes += usize::from(response.changed());
+        }
+    }
+    let mut ui = Tester::new(
+        Booking {
+            state: CalendarState::new(date(1, 10)).with_selected(date(1, 10)),
+            choices: 0,
+            changes: 0,
+        },
+        340,
+        350,
+    )
+    .unwrap();
+    ui.key("Tab").unwrap();
+    ui.key("Enter").unwrap();
+    assert_eq!((ui.view().choices, ui.view().changes), (1, 0));
+    ui.key("ArrowRight").unwrap();
+    assert_eq!((ui.view().choices, ui.view().changes), (1, 0));
+    ui.key("Enter").unwrap();
+    assert_eq!((ui.view().choices, ui.view().changes), (2, 1));
+}

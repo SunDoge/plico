@@ -7,7 +7,7 @@ use crate::{CalendarDate, CalendarState, PopoverState, WeekStart};
 /// an open month or a highlighted day never enters checkpoints.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct DateEntry {
-    calendar: CalendarState,
+    cursor: CalendarDate,
     last: CalendarDate,
 }
 
@@ -36,14 +36,14 @@ pub fn date_input_with<'s>(
 ) -> bool {
     let before = *date;
     let local = cx.state(|| DateEntry {
-        calendar: CalendarState::new(*date).with_selected(*date),
+        cursor: *date,
         last: *date,
     });
     let entry = local.get();
-    let mut calendar_state = if entry.last == *date {
-        entry.calendar
+    let mut cursor = if entry.last == *date {
+        entry.cursor
     } else {
-        CalendarState::new(*date).with_selected(*date)
+        *date
     };
     let shown = cx.localizer().short_date(*date);
     let m = cx.theme().metrics;
@@ -62,21 +62,11 @@ pub fn date_input_with<'s>(
                 .semantic_hidden();
             let size = f32::from(m.spacing) * 3.5;
             column(cx)
-                .position(Position::Relative)
-                .width(size - 2.)
-                .height(size - 3.)
-                .radius(2.)
+                .width(size)
+                .height(size)
                 .shrink(0.)
-                .border(1.2, Color::Muted)
                 .semantic_hidden(true)
-                .children(|cx| {
-                    column(cx)
-                        .absolute(0., 2.)
-                        .width_percent(100.)
-                        .height(1.2)
-                        .background(Color::Muted)
-                        .end();
-                });
+                .children(|cx| draw_calendar_icon(cx, f64::from(size)));
         })
         .clicked();
     if clicked {
@@ -84,7 +74,7 @@ pub fn date_input_with<'s>(
             state.close();
         } else {
             state.open();
-            calendar_state = CalendarState::new(*date).with_selected(*date);
+            cursor = *date;
         }
     }
     let mut chosen = None;
@@ -95,7 +85,17 @@ pub fn date_input_with<'s>(
         .panel_padding(f32::from(m.spacing))
         .header(false)
         .children(|cx| {
-            if calendar_browse(cx, &mut calendar_state, week_start, None).day_selected() {
+            let mut calendar_state = CalendarState::new(cursor).with_selected(*date);
+            if super::calendar::calendar_grid(
+                cx,
+                &mut calendar_state,
+                &mut cursor,
+                week_start,
+                None,
+                true,
+            )
+            .day_selected()
+            {
                 chosen = calendar_state.selected();
                 cx.close_popover();
             }
@@ -103,12 +103,23 @@ pub fn date_input_with<'s>(
     if let Some(chosen) = chosen {
         *date = chosen;
     }
-    if !state.is_open() {
-        calendar_state = CalendarState::new(*date).with_selected(*date);
-    }
     local.set(DateEntry {
-        calendar: calendar_state,
+        cursor: if state.is_open() { cursor } else { *date },
         last: *date,
     });
     *date != before
+}
+
+// MyGO ui/date.go draws the page outline and header inside a square icon slot.
+fn draw_calendar_icon(cx: &mut UiContext, size: f64) {
+    use kurbo::{Rect, RoundedRect, Shape};
+    if size <= 3. {
+        return;
+    }
+    let page = RoundedRect::new(1., 2., size - 1., size - 1., 2.);
+    let header = Rect::new(1., 5., size - 1., 6.2);
+    let mut drawing = crate::drawing::Drawing::default();
+    drawing.stroke(page.to_path(0.1), Color::Muted, 1.2);
+    drawing.fill(header.to_path(0.1), Color::Muted);
+    cx.draw(drawing);
 }
