@@ -948,6 +948,7 @@ pub fn page(ui: &mut UiContext, state: &mut Patterns, router: &mut plico::Router
             route_link(ui, "Open the workspace", router, crate::Page::Workspace);
             link_url(ui, "Plico on GitHub", "https://github.com/SunDoge/plico");
             row(ui).gap(4.) + |ui| {
+                router.set_history_label(|page| page.label().to_owned());
                 back_button(ui, router);
                 forward_button(ui, router);
             };

@@ -60,6 +60,14 @@ fn breadcrumbs_link_the_parent_items_and_name_the_current_one() {
     });
     assert_eq!(chosen, 1);
     assert!(changed, "clicking a parent reports the new choice");
+    engine.queue_click(named(&engine, "Users"));
+    frame(&mut engine, |cx| {
+        changed = breadcrumbs(cx, &["Home", "Users", "ada", "Documents"], &mut chosen);
+    });
+    assert!(
+        changed,
+        "activating the same link still requests navigation"
+    );
 }
 
 #[test]
@@ -219,4 +227,54 @@ fn themed_disclosures_report_activation_and_publish_expansion_in_one_declaration
             assert_eq!(engine.node(trigger).unwrap().style.expanded, Some(expected));
         }
     }
+}
+
+#[test]
+fn history_menus_jump_to_the_chosen_entry_and_ignore_a_pruned_branch() {
+    let mut engine = Engine::default();
+    let mut router = Router::new(0u32);
+    router.set_history_label(|route| format!("Folder {route}"));
+    for i in 1..=20 {
+        router.go(i);
+    }
+    let render = |engine: &mut Engine, router: &mut Router<u32>| {
+        frame(engine, |cx| {
+            back_button(cx, router);
+            forward_button(cx, router);
+        });
+    };
+    render(&mut engine, &mut router);
+    let back = named(&engine, "Back");
+    let forward = named(&engine, "Forward");
+    engine.queue_secondary_click(back);
+    render(&mut engine, &mut router);
+    let menu = engine.take_context_menu_request().unwrap();
+    assert_eq!(menu.owner, back);
+    let entries: Vec<_> = menu
+        .items
+        .iter()
+        .map(|item| item.as_command().unwrap())
+        .collect();
+    assert_eq!(entries.len(), 15);
+    assert_eq!(entries[0].label, "Folder 19");
+    assert_eq!(entries[14].label, "Folder 5");
+    let select = |id: &str| plico::ContextMenuSelection {
+        tag: None,
+        item: None,
+        command: id.to_owned(),
+    };
+    assert!(engine.complete_context_menu(back, select(entries[14].id)));
+    render(&mut engine, &mut router);
+    assert_eq!(router.current(), 5);
+    engine.queue_secondary_click(forward);
+    render(&mut engine, &mut router);
+    let menu = engine.take_context_menu_request().unwrap();
+    assert_eq!(menu.items[0].as_command().unwrap().label, "Folder 6");
+    let stale = select(menu.items[1].as_command().unwrap().id);
+    router.go(42);
+    router.go(43);
+    router.back();
+    assert!(engine.complete_context_menu(forward, stale));
+    render(&mut engine, &mut router);
+    assert_eq!(router.current(), 42);
 }

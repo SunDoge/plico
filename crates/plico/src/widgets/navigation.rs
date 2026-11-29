@@ -1,12 +1,13 @@
 //! Navigation paths ported from MyGO's `ui` package.
 use crate::WidgetRole;
-use crate::icons;
+mod history;
 use crate::prelude::*;
+pub use history::{back_button, forward_button};
 
 /// A path of items separated by chevrons (MyGO `Breadcrumbs`): every item
 /// but the last is a link, and a click sets `chosen` to its index. The last
 /// item is where the user is, so it is plain text rather than a link.
-/// Returns whether the choice changed this frame.
+/// Returns true when a parent is activated, including repeat activations, or the choice is clamped.
 ///
 /// The trail is a navigation landmark and the last item is announced as the
 /// current page. Long labels shorten to fit the available width.
@@ -37,10 +38,7 @@ pub fn breadcrumbs_named(
     let m = cx.theme().metrics;
     let half_space = f32::from(m.spacing) * 0.5;
     let direction = cx.inherited.layout.direction;
-    let chevron = match direction {
-        crate::Direction::Ltr => &icons::CHEVRON_RIGHT,
-        crate::Direction::Rtl => &icons::CHEVRON_LEFT,
-    };
+    let mut activated = false;
     row(cx)
         .gap(half_space)
         .min_width(0.)
@@ -54,12 +52,15 @@ pub fn breadcrumbs_named(
                     row(cx)
                         .key(index * 2 - 1)
                         .width(m.space(3))
+                        .height(m.space(3))
                         .shrink(0.)
-                        .justify(Justify::Center)
                         .semantic_hidden(true)
                         .children(|cx| {
                             let size = f32::from(m.space(3));
-                            let _ = svg(cx, chevron).size(size, size).color(Color::Muted);
+                            let mid = f64::from(size) * 0.5;
+                            let dy = f64::from(size) / 3.;
+                            let dx = if direction == Direction::Rtl { -dy } else { dy } * 0.5;
+                            draw_chevron(cx, mid - dx, mid + dx, mid, dy, 1.2, Color::Muted);
                         });
                 }
                 if index + 1 == items.len() {
@@ -95,10 +96,11 @@ pub fn breadcrumbs_named(
                     .response;
                 if response.clicked() {
                     *chosen = index;
+                    activated = true;
                 }
             }
         });
-    *chosen != before
+    activated || *chosen != before
 }
 
 /// An accent-colored link with a continuous underline on hover.
@@ -150,38 +152,20 @@ pub fn link_base<'u, 'e, 's>(
     button_base(cx, label).semantic_role(WidgetRole::Link)
 }
 
-/// A "Back" button for a [`crate::Router`] (MyGO `BackButton`), disabled at
-/// the oldest history entry. Clicking it goes back.
-pub fn back_button<R: Copy + Eq>(
+fn draw_chevron(
     cx: &mut UiContext,
-    router: &mut crate::Router<R>,
-) -> crate::Response {
-    let response = button(cx)
-        .icon(&icons::CHEVRON_LEFT)
-        .aria_label("Back")
-        .ghost()
-        .disabled(!router.can_back())
-        .response();
-    if response.clicked() {
-        router.back();
-    }
-    response
-}
-
-/// A "Forward" button for a [`crate::Router`] (MyGO `ForwardButton`), disabled
-/// at the newest history entry. Clicking it goes forward.
-pub fn forward_button<R: Copy + Eq>(
-    cx: &mut UiContext,
-    router: &mut crate::Router<R>,
-) -> crate::Response {
-    let response = button(cx)
-        .icon(&icons::CHEVRON_RIGHT)
-        .aria_label("Forward")
-        .ghost()
-        .disabled(!router.can_forward())
-        .response();
-    if response.clicked() {
-        router.forward();
-    }
-    response
+    start: f64,
+    tip: f64,
+    mid: f64,
+    height: f64,
+    width: f64,
+    color: Color,
+) {
+    let mut path = crate::drawing::BezPath::new();
+    path.move_to((start, mid - height));
+    path.line_to((tip, mid));
+    path.line_to((start, mid + height));
+    let mut drawing = crate::drawing::Drawing::default();
+    drawing.stroke(path, color, width);
+    cx.draw(drawing);
 }

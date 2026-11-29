@@ -14,6 +14,7 @@
 | Toast | `ToastHost` / `toast_viewport` | 默认与 `toast_viewport_base` 共用出入场、计时与关闭回调。最近三条可见，隐藏条目继续计时；前台窗口内悬停或焦点暂停，焦点内 Escape 关闭当前条目。 |
 | Toolbar | `toolbar` / `toolbar_spacer` | 左右键导航、空间不足时收起到 More 菜单，可选多行布局 |
 | Drag and drop | `drag_area` | 按下期间的逐帧位移；宿主文件拖放另由事件提供 |
+| BackButton / ForwardButton | `back_button` / `forward_button` | 主点击移动一项，右键按距离列出最多 15 个历史页面。菜单使用稳定的历史项 ID，路由可配置页面标题。箭头按阅读方向镜像。 |
 | Breadcrumbs | `breadcrumbs`、`breadcrumbs_named` | 可命名的导航区域、当前页面语义、RTL 分隔符、窄幅省略 |
 | Meter | `meter` / `meter_with` | 逻辑方向、阈值着色、自定义配色与原生数值语义 |
 | Spinner | `spinner` / `spinner_with` | 可命名的 12 辐条指示器，只有可见时按 75 ms 绘制期限唤醒 |

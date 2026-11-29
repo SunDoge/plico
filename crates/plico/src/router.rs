@@ -132,6 +132,8 @@ pub struct Router<Route> {
     pub transition: RouterTransition,
     #[serde(skip)]
     runtime: RouterRuntime,
+    #[serde(skip)]
+    history_label: Option<fn(Route) -> String>,
 }
 /// Equality is the current route: two routers on the same page render the
 /// same frame regardless of how they got there.
@@ -161,6 +163,7 @@ impl<Route: Copy + Eq> Router<Route> {
             limit: limit.max(1),
             transition: RouterTransition::default(),
             runtime: RouterRuntime::default(),
+            history_label: None,
         }
     }
     /// The current route.
@@ -264,6 +267,48 @@ impl<Route: Copy + Eq> Router<Route> {
         self.current = route;
         self.navigated(0);
     }
+    /// Set the page title used by Back and Forward context menus.
+    /// Without a formatter, entries are numbered in history order.
+    pub fn set_history_label(&mut self, label: fn(Route) -> String) {
+        self.history_label = Some(label);
+    }
+
+    pub(crate) fn history_menu(&mut self, forward: bool) -> Vec<crate::ContextMenuItem> {
+        self.ensure_page_ids();
+        (1..=15)
+            .map_while(|distance| {
+                let index = if forward {
+                    self.cursor.checked_add(distance)
+                } else {
+                    self.cursor.checked_sub(distance)
+                }?;
+                let &route = self.history.get(index)?;
+                let label = self
+                    .history_label
+                    .map(|f| f(route))
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| format!("Page {}", index + 1));
+                Some(crate::ContextMenuItem::Item {
+                    id: self.runtime.page_ids[index].to_string(),
+                    label,
+                    enabled: true,
+                    checked: false,
+                })
+            })
+            .collect()
+    }
+
+    pub(crate) fn visit_history_entry(&mut self, id: u64) {
+        if let Some(index) = self.runtime.page_ids.iter().position(|&entry| entry == id)
+            && index != self.cursor
+        {
+            let direction = if index < self.cursor { -1 } else { 1 };
+            self.cursor = index;
+            self.current = self.history[index];
+            self.navigated(direction);
+        }
+    }
+
     /// Step back one entry; returns the route shown after the step, which is
     /// unchanged when already at the oldest entry.
     pub fn back(&mut self) -> Route {
