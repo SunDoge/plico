@@ -1,6 +1,6 @@
 //! A find bar following MyGO ui/feedback.go at
 //! 74c3f26d8725e839a611e7ce0ef38388a906db20 (third_party/mygo-LICENSE).
-use super::{disclosure::disclosure_chevron, search_box};
+use super::search_box;
 use crate::{InputNavigation, WidgetRole, prelude::*};
 
 /// Outcome of navigating the current search results.
@@ -51,7 +51,11 @@ pub fn find_bar(
                         .grow(1.)
                         .max_width(m.space(90))
                         .children(|cx| {
+                            let opening = cx.state(|| true);
+                            let focus = opening.get();
+                            opening.commit(false);
                             search_box(cx, &label, query)
+                                .request_focus(focus)
                                 .placeholder(&label)
                                 .for_find()
                                 .response()
@@ -73,10 +77,10 @@ pub fn find_bar(
                     } else if matches == 0 {
                         cx.tr("find-no-matches", "No matches").into_owned()
                     } else {
-                        format!("{} of {matches}", *current + 1)
+                        cx.localizer().find_matches(*current + 1, matches)
                     };
                     text(cx, status)
-                        .font_size(m.label_size)
+                        .font_size(m.font_size)
                         .min_width(m.space(18))
                         .color(Color::Muted)
                         .semantic_role(WidgetRole::Status);
@@ -92,19 +96,7 @@ pub fn find_bar(
                                 .padding_x(m.space(2))
                                 .padding_y(f32::from(m.spacing) * 1.5)
                                 .children(|cx| {
-                                    let angle = if previous {
-                                        -std::f32::consts::FRAC_PI_2
-                                    } else {
-                                        std::f32::consts::FRAC_PI_2
-                                    };
-                                    disclosure_chevron(
-                                        cx,
-                                        m.space(3).into(),
-                                        angle,
-                                        Direction::Ltr,
-                                        Color::Foreground,
-                                        true,
-                                    );
+                                    navigation_mark(cx, f32::from(m.space(3)), previous);
                                 })
                                 .response;
                             if response.clicked() {
@@ -138,4 +130,25 @@ fn show_match(current: &mut usize, matches: usize, previous: bool) -> bool {
         (*current + 1) % matches
     };
     true
+}
+
+/// MyGO feedback.go draws a shallow up/down chevron in a three-unit square.
+fn navigation_mark(cx: &mut UiContext, size: f32, previous: bool) {
+    column(cx)
+        .width(size)
+        .height(size)
+        .shrink(0.)
+        .semantic_hidden(true)
+        .children(|cx| {
+            let mid = f64::from(size) / 2.;
+            let dx = mid / 2.;
+            let dy = if previous { -dx / 2. } else { dx / 2. };
+            let mut path = crate::drawing::BezPath::new();
+            path.move_to((mid - dx, mid - dy));
+            path.line_to((mid, mid + dy));
+            path.line_to((mid + dx, mid - dy));
+            let mut drawing = crate::drawing::Drawing::default();
+            drawing.stroke(path, Color::Foreground, 1.5);
+            cx.draw(drawing);
+        });
 }

@@ -230,10 +230,3 @@ sidebar-demos = 演示
 
 liquid-glass-showcase = 液态玻璃展示
 liquid-glass-autoplay = 自动播放动画
-search-placeholder = 搜索
-search-clear = 清空搜索
-find-title = 查找
-find-no-matches = 没有匹配项
-find-previous = 上一个匹配项
-find-next = 下一个匹配项
-find-done = 完成

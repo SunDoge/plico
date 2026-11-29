@@ -263,6 +263,15 @@ impl Localizer for Catalog {
     fn text(&self, id: &str, fallback: &'static str) -> Cow<'_, str> {
         self.widget_text(id, None, || Cow::Borrowed(fallback))
     }
+    fn find_matches(&self, current: usize, total: usize) -> String {
+        let mut args = FluentArgs::new();
+        args.set("current", self.number(current as u64));
+        args.set("total", self.number(total as u64));
+        self.widget_text("find-matches", Some(&args), || {
+            format!("{current} of {total}").into()
+        })
+        .into_owned()
+    }
     fn decimal_validation(&self, message: DecimalValidation<'_>) -> Cow<'_, str> {
         let mut args = FluentArgs::new();
         let id = match message {

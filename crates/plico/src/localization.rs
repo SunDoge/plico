@@ -59,6 +59,10 @@ pub trait Localizer {
     fn locale(&self) -> &str;
     /// The fallback is the widget's English label, not its identity.
     fn text(&self, id: &str, fallback: &'static str) -> Cow<'_, str>;
+    /// One-based position in a find bar's results.
+    fn find_matches(&self, current: usize, total: usize) -> String {
+        format!("{current} of {total}")
+    }
     fn decimal_validation(&self, message: DecimalValidation<'_>) -> Cow<'_, str> {
         message.english()
     }

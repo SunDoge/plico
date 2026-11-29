@@ -274,3 +274,42 @@ fn regional_numeric_dates_and_week_start_follow_the_locale() {
     let override_start = Catalog::new("en-US-u-fw-sat", [widgets::EN]).unwrap();
     assert_eq!(override_start.week_start(), WeekStart::Saturday);
 }
+
+#[test]
+fn find_status_and_search_controls_follow_the_active_widget_catalog() {
+    let mut engine = Engine::default();
+    let mut open = true;
+    let mut query = String::from("needle");
+    let mut current = 2;
+    let en = en();
+    let zh = zh();
+    for (catalog, status, action, clear) in [
+        (&en, "3 of 12", "Previous match", "Clear search"),
+        (&zh, "第 3 项，共 12 项", "上一个匹配项", "清空搜索"),
+    ] {
+        engine
+            .frame_declarations(|cx| {
+                cx.localized(catalog, |cx| {
+                    find_bar(cx, &mut open, &mut query, 12, &mut current);
+                    search_field(cx, "Filter", "Filter", &mut query);
+                })
+            })
+            .unwrap();
+        fn contains(
+            nodes: &[plico::ViewNode],
+            role: Option<plico::WidgetRole>,
+            text: &str,
+        ) -> bool {
+            nodes.iter().any(|node| {
+                (node.text == text && role.is_none_or(|r| node.style.role == Some(r)))
+                    || contains(&node.children, role, text)
+            })
+        }
+        let tree = engine.snapshot();
+        let label = catalog.find_matches(3, 12);
+        assert_eq!(label.replace(['\u{2068}', '\u{2069}'], ""), status);
+        assert!(contains(&tree, Some(plico::WidgetRole::Status), &label));
+        assert!(contains(&tree, None, action) && contains(&tree, None, clear));
+        assert!(catalog.take_errors().is_empty());
+    }
+}
