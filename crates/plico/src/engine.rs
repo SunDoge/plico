@@ -143,6 +143,7 @@ pub struct Engine {
     announcements_enabled: bool,
     accessibility_announcements: Vec<String>,
     external_urls: VecDeque<String>,
+    pub(crate) clipboard_writes: VecDeque<String>,
     pub(crate) drawings: HashMap<Entity, crate::drawing::RetainedDrawing>,
     pub(crate) tooltips: HashMap<Entity, String>,
     pub(crate) embedded_views: HashMap<Entity, crate::EmbeddedViewKey>,
@@ -271,6 +272,7 @@ impl Default for Engine {
             announcements_enabled: false,
             accessibility_announcements: Vec::new(),
             external_urls: VecDeque::new(),
+            clipboard_writes: VecDeque::new(),
             drawings: HashMap::new(),
             tooltips: HashMap::new(),
             embedded_views: HashMap::new(),
@@ -1829,6 +1831,12 @@ impl Engine {
         self.external_urls.pop_front()
     }
 
+    /// Drain the next plain-text clipboard write requested by this window.
+    #[doc(hidden)]
+    pub fn take_clipboard_write(&mut self) -> Option<String> {
+        self.clipboard_writes.pop_front()
+    }
+
     pub(crate) fn announce(&mut self, text: &str) {
         if self.announcements_enabled && !text.trim().is_empty() {
             self.accessibility_announcements.push(text.to_owned());
@@ -2447,10 +2455,12 @@ impl Engine {
         self.settle_node_changes.clear();
         self.settle_changes = Changes::empty();
         let external_urls_before = self.external_urls.len();
+        let clipboard_before = self.clipboard_writes.len();
         for pass in 0..8u8 {
             self.set_theme(view.theme());
             if let Err(error) = self.frame_declarations(|ui| view.show(ui)) {
                 self.external_urls.truncate(external_urls_before);
+                self.clipboard_writes.truncate(clipboard_before);
                 self.reset_settle();
                 return Err(error);
             }
@@ -2476,6 +2486,7 @@ impl Engine {
         }
         // A failed settle must not leak partial aggregation to the host.
         self.external_urls.truncate(external_urls_before);
+        self.clipboard_writes.truncate(clipboard_before);
         self.reset_settle();
         Err(FrameError::DidNotSettle)
     }
@@ -2610,6 +2621,7 @@ impl Engine {
         let parent = frame_root;
         let announcements_before = self.accessibility_announcements.len();
         let external_urls_before = self.external_urls.len();
+        let clipboard_before = self.clipboard_writes.len();
         view(&mut UiContext {
             engine: self,
             localizer: &crate::localization::ENGLISH,
@@ -2627,6 +2639,7 @@ impl Engine {
             self.accessibility_announcements
                 .truncate(announcements_before);
             self.external_urls.truncate(external_urls_before);
+            self.clipboard_writes.truncate(clipboard_before);
             self.deferred_clicks.clear();
             return Err(error);
         }

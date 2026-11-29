@@ -231,3 +231,83 @@ fn find_searches_collapsed_descendants_and_cycles_in_document_order() {
         Some(true)
     );
 }
+
+#[test]
+fn copy_exports_the_whole_selected_subtree_from_the_tree_shortcut_and_row_menu() {
+    use plico::{KeyEvent, KeyPhase, Modifiers};
+    use plico_renderer::platform::{EffectCompletion, EffectPayload, EffectResult};
+    use plico_runtime::testing::Command;
+
+    struct Document;
+    impl HostView for Document {
+        fn show(&mut self, cx: &mut UiContext<'_>) {
+            inspector(cx, true, |cx| {
+                button(cx).text("Outside");
+                column(cx).key("target").aria_label("Group").children(|cx| {
+                    text(cx, "日本語\nsecond line");
+                    text(cx, "last");
+                });
+            });
+        }
+    }
+    let mut ui = Tester::new(Document, 920, 640).unwrap();
+    let shortcut = || Command::KeyEvent {
+        event: KeyEvent::logical(
+            KeyPhase::Down,
+            "c",
+            if cfg!(target_os = "macos") {
+                Modifiers::META
+            } else {
+                Modifiers::CONTROL
+            },
+        ),
+    };
+    let opening = "<Column key=\"target\" label=\"Group\">";
+    let folded = format!("{opening}…</Column>");
+    let expected =
+        format!("{opening}\n  <Text>日本語\nsecond line</Text>\n  <Text>last</Text>\n</Column>");
+    ui.execute(Command::SetExpanded {
+        label: opening.into(),
+        expanded: false,
+    })
+    .unwrap();
+    ui.click(&folded).unwrap();
+    ui.execute(shortcut()).unwrap();
+    let assert_write = |ui: &mut Tester<Document>| {
+        assert!(
+            matches!(ui.take_effect().map(|effect| effect.payload), Some(EffectPayload::ClipboardWrite { text }) if text == expected)
+        );
+        assert!(ui.take_effect().is_none());
+    };
+    assert_write(&mut ui);
+    ui.click("Outside").unwrap();
+    ui.execute(shortcut()).unwrap();
+    assert!(ui.take_effect().is_none());
+
+    ui.click("<Root>").unwrap();
+    ui.execute(Command::SecondaryClick {
+        role: "treeitem".into(),
+        label: folded.clone(),
+        occurrence: None,
+    })
+    .unwrap();
+    assert_eq!(
+        ui.get_by_role(SemanticRole::TreeItem, &folded)
+            .unwrap()
+            .states
+            .selected,
+        Some(true)
+    );
+    let menu = ui.take_effect().unwrap();
+    assert!(
+        matches!(&menu.payload, EffectPayload::ContextMenuShow(request)
+        if request.items[0].as_command().unwrap().label == "Copy element")
+    );
+    ui.complete_effect(EffectCompletion {
+        id: menu.id,
+        op: menu.payload.op(),
+        result: EffectResult::ContextMenuSelection(Some("copy-element".into())),
+    })
+    .unwrap();
+    assert_write(&mut ui);
+}

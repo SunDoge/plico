@@ -62,7 +62,7 @@
 | Table / Grid view / List | `table_header` / `table_row` / `virtual_list` / `variable_virtual_list` | 固定表头；固定/可变行、稀疏测量、业务锚点、FollowEnd 和可打断的行位移动画 |
 | Image / Icon / SVG | `image` / `svg` / `icon` | 位图与 SVG 共用五种适配模式、对象位置和圆角裁切。未指定尺寸时按图片固有尺寸参与布局，换图后重新测量；图标按继承字号等比测量，以文字前景色绘制 SVG 透明度蒙版。可命名或作为装饰，可绕中心旋转，旋转不改变布局。位图可显示 GIF 首帧和 BMP。三者均支持逐实例切换灰度，保留透明度并复用原纹理。 |
 | Shader | `shader` | WGSL surface |
-| Inspector | `widgets::inspector` | 可选的右侧元素树，支持展开、选择、检查文本、标签和阅读方向。展开的分支显示可点击的闭合标签，折叠时显示省略号；行内预览截断长属性和多行文本。元素树采用 20 逻辑像素行高、每级 14 像素缩进及明暗两套语法配色，等宽字号取 12（MyGO 为 11.5）。选中元素的路径横向滚动，可点击同名的任一祖先，树会展开并定位到对应节点。在面板内按 Ctrl+F（macOS 为 Cmd+F）或点 Find elements，按标签、文本、名称和键搜索折叠节点。Enter 与 Shift+Enter 循环选择并展开结果。内容变更时树同步更新。Gallery 以 `cargo run -p gallery --bin gallery --features inspector` 启动后按 F12 开关。拾取和高亮、样式编辑、布局叠加和性能面板仍待对齐。 |
+| Inspector | `widgets::inspector` | 可选的右侧元素树，支持展开、选择、检查文本、标签和阅读方向。展开的分支显示可点击的闭合标签，折叠时显示省略号；行内预览截断长属性和多行文本。元素树采用 20 逻辑像素行高、每级 14 像素缩进及明暗两套语法配色，等宽字号取 12（MyGO 为 11.5）。选中元素的路径横向滚动，可点击同名的任一祖先，树会展开并定位到对应节点。在面板内按 Ctrl+F（macOS 为 Cmd+F）或点 Find elements，按标签、文本、名称和键搜索折叠节点。Enter 与 Shift+Enter 循环选择并展开结果。在树内按 Ctrl+C（macOS 为 Cmd+C）或右键选择 Copy element，可复制包含折叠后代和完整文本的子树。内容变更时树同步更新。Gallery 以 `cargo run -p gallery --bin gallery --features inspector` 启动后按 F12 开关。拾取和高亮、样式编辑、布局叠加和性能面板仍待对齐。 |
 | Spacer / Divider | `spacer` / `divider` | 弹性空白平分主轴余量。分隔线沿交叉轴拉伸，主轴占 1 DIP，支持反向排列。 |
 | Layout / Grid / Scroll | `row` / `column` / `grid` / `scroll` / `scroll_horizontal` / `scroll_both` | 容器和虚拟列表可绑定 `ScrollState`。`scroll_into_view_with` 支持在嵌套容器中按轴对齐和动画定位，RTL 内联轴从右起算。 |
 

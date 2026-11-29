@@ -1,5 +1,6 @@
 //! Docked element tree following MyGO ui/inspector.go and inspector_panel.go
 //! at 74c3f26d8725e839a611e7ce0ef38388a906db20 (third_party/mygo-LICENSE).
+mod copy;
 mod find;
 mod markup;
 mod path;
@@ -83,7 +84,14 @@ fn panel(cx: &mut UiContext, root: Entity, children: &HashMap<Entity, Vec<Entity
                 .font_family(crate::FontFamily::Monospace)
                 .aria_label("Elements")
                 .children(|cx| {
+                    const COPY: &[crate::Shortcut] = &[crate::Shortcut::primary("c")];
+                    if cx.scoped_shortcuts(COPY).is_some()
+                        && let Some(id) = selected.get()
+                    {
+                        copy::element(cx, root, id, children);
+                    }
                     tree::Elements {
+                        root,
                         children,
                         selected: &selected,
                         reveal: &reveal.read(),

@@ -110,6 +110,10 @@ impl Effects {
         self.window_effect(EffectPayload::OpenUrl { url }, Route::Internal)
     }
 
+    pub(super) fn write_clipboard(&mut self, text: String) -> EffectRequest {
+        self.window_effect(EffectPayload::ClipboardWrite { text }, Route::Internal)
+    }
+
     pub(super) fn take_clipboard(&mut self) -> Option<EffectRequest> {
         let (payload, route) = self.clipboard.pop_front()?;
         Some(self.window_effect(payload, route))

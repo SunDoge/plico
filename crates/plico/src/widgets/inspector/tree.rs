@@ -1,9 +1,10 @@
 //! Tree row selection and disclosure state for the element inspector.
 use super::markup::{Markup, Palette};
-use crate::{Entity, Kind, LocalState, prelude::*};
+use crate::{Entity, LocalState, prelude::*};
 use std::collections::HashMap;
 
 pub(super) struct Elements<'a> {
+    pub root: Entity,
     pub children: &'a HashMap<Entity, Vec<Entity>>,
     pub selected: &'a LocalState<Option<Entity>>,
     pub reveal: &'a [Entity],
@@ -31,21 +32,31 @@ impl Elements<'_> {
                 &name,
                 node.identity.key,
                 node.semantic_label.as_deref(),
-                if matches!(node.kind, Kind::Text | Kind::Button) {
-                    &node.text
-                } else {
-                    ""
-                },
+                super::markup::text(node),
                 descendants.map(|_| open),
                 palette,
             );
             let selected = self.selected.get() == Some(id);
             let reveal = self.reveal.last() == Some(&id);
+            let menu = |cx: &mut UiContext| {
+                let choice = cx.context_menu(|| {
+                    self.selected.set(Some(id));
+                    vec![crate::ContextMenuItem::Item {
+                        id: "copy-element".into(),
+                        label: "Copy element".into(),
+                        enabled: true,
+                        checked: false,
+                    }]
+                });
+                if choice.is_some_and(|item| item.command == "copy-element") {
+                    super::copy::element(cx, self.root, id, self.children);
+                }
+            };
             let item = tree_item_base(cx, title.label.as_str(), descendants.map(|_| &mut open))
                 .key("opening-tag")
                 .selected(selected)
                 .children(
-                    |button, state| face(button, state, &title, palette, selected, reveal),
+                    |button, state| face(button, state, &title, palette, selected, reveal, menu),
                     |group| {
                         group.children(|cx| {
                             for &child in descendants.into_iter().flatten() {
@@ -60,7 +71,7 @@ impl Elements<'_> {
                     .key("closing-tag")
                     .selected(false)
                     .children(
-                        |button, state| face(button, state, &closing, palette, false, false),
+                        |button, state| face(button, state, &closing, palette, false, false, menu),
                         |_| {},
                     );
                 if close.response.clicked() {
@@ -86,6 +97,7 @@ fn face(
     palette: Palette,
     selected: bool,
     reveal: bool,
+    menu: impl FnOnce(&mut UiContext),
 ) -> crate::InnerResponse<()> {
     let mut button = button
         .height(20.)
@@ -107,6 +119,7 @@ fn face(
         button = button.background(palette.selected);
     }
     button.children(|cx| {
+        menu(cx);
         if reveal {
             cx.scroll_into_view();
         }

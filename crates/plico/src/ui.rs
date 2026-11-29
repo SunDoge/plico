@@ -931,6 +931,11 @@ impl<'e> UiContext<'e> {
         self.engine.request_open_url(url);
     }
 
+    /// Ask the window host to copy plain text. Call in response to user activation.
+    pub fn write_clipboard(&mut self, text: impl Into<String>) {
+        self.engine.clipboard_writes.push_back(text.into());
+    }
+
     /// Request another declaration for a non-event update performed during show.
     pub fn request_rebuild(&mut self) {
         self.engine.changes.insert(Changes::VIEW);

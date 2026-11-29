@@ -69,6 +69,30 @@ fn clip(value: &str, limit: usize) -> String {
     preview
 }
 
+pub(super) fn text(node: &crate::model::Node) -> &str {
+    if matches!(node.kind, crate::Kind::Text | crate::Kind::Button) {
+        &node.text
+    } else {
+        ""
+    }
+}
+
+pub(super) fn attributes(
+    key: Key,
+    label: Option<&str>,
+    text: &str,
+    mut attribute: impl FnMut(&str, &str),
+) {
+    match key {
+        Key::Static(key) if !key.is_empty() => attribute("key", key),
+        Key::Number(key) => attribute("key", &key.to_string()),
+        _ => {}
+    }
+    if let Some(label) = label.filter(|label| !label.is_empty() && *label != text) {
+        attribute("label", label);
+    }
+}
+
 pub(super) fn title(
     name: &str,
     key: Key,
@@ -79,19 +103,11 @@ pub(super) fn title(
 ) -> Markup {
     let mut title = Markup::default();
     title.push(&format!("<{name}"), palette.tag);
-    let mut attribute = |name: &str, value: &str| {
+    attributes(key, label, text, |name, value| {
         title.push(&format!(" {name}"), palette.attr);
         title.push("=", palette.tag);
         title.push(&format!("\"{}\"", clip(value, 40)), palette.value);
-    };
-    match key {
-        Key::Static(key) if !key.is_empty() => attribute("key", key),
-        Key::Number(key) => attribute("key", &key.to_string()),
-        _ => {}
-    }
-    if let Some(label) = label.filter(|label| !label.is_empty() && *label != text) {
-        attribute("label", label);
-    }
+    });
     title.push(">", palette.tag);
     match expanded {
         Some(true) => return title,

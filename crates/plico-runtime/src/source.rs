@@ -1105,6 +1105,9 @@ impl<V: HostView> FrameSource for Source<V> {
         if let Some(url) = self.engine.take_external_url() {
             return Some(self.effects.open_url(url));
         }
+        if let Some(text) = self.engine.take_clipboard_write() {
+            return Some(self.effects.write_clipboard(text));
+        }
         if let Some(request) = self.effects.take_clipboard() {
             return Some(request);
         }
