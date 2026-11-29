@@ -151,6 +151,7 @@ fn an_offer_outside_registered_destinations_is_rejected() {
 struct NativeSource {
     reads: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     empty: bool,
+    image: Option<DragImage>,
     active: bool,
     clicks: usize,
     outcomes: Vec<NativeDragOutcome>,
@@ -165,7 +166,7 @@ impl HostView for NativeSource {
             .width(120.)
             .height(44.)
             .children(|cx| {
-                let response = cx.native_drag_from(
+                let response = cx.native_drag_from_with(
                     move || {
                         read.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         if empty {
@@ -174,7 +175,10 @@ impl HostView for NativeSource {
                             vec![DropData::Text("from plico".into())]
                         }
                     },
-                    &[],
+                    NativeDragOptions {
+                        preview: self.image.as_ref(),
+                        ..Default::default()
+                    },
                 );
                 self.active = response.dragging;
                 self.outcomes.extend(response.outcome);
@@ -206,13 +210,26 @@ fn move_pressed(ui: &mut Tester<NativeSource>, x: f64) -> plico_renderer::EventR
 fn native_source_is_read_at_threshold_and_reports_the_matching_result_once() {
     use std::sync::atomic::Ordering::Relaxed;
 
-    let mut ui = Tester::new(NativeSource::default(), 200, 120).unwrap();
+    let image = DragImage {
+        image: plico::ImageAsset::new(b"preview"),
+        hotspot: [7, 3],
+    };
+    let mut ui = Tester::new(
+        NativeSource {
+            image: Some(image.clone()),
+            ..Default::default()
+        },
+        200,
+        120,
+    )
+    .unwrap();
     ui.press_at(20., 20.).unwrap();
     assert!(move_pressed(&mut ui, 23.).start_native_drag.is_none());
     assert_eq!(ui.view().reads.load(Relaxed), 0);
     let start = move_pressed(&mut ui, 30.).start_native_drag.unwrap();
     assert_eq!(start.data.as_ref(), &[DropData::Text("from plico".into())]);
     assert_eq!(start.actions.as_ref(), &[DropAction::Copy]);
+    assert_eq!(start.image, Some(image));
     assert_eq!(start.preview.unwrap().grab, [20, 20]);
     assert_eq!(ui.view().reads.load(Relaxed), 1);
     assert!(ui.view().active);

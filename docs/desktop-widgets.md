@@ -392,7 +392,11 @@ Gallery 的 **Drag and drop** 展示普通控件之间的拖放。
 
 用 `cx.native_drag(data, actions)` 发起系统拖放，或用 `native_drag_from`
 在越过拖动阈值时生成数据。操作列表为空时使用 Copy。宿主按目标请求编码
-所提供的格式，并从最近提交的画面生成拖动预览。`NativeDragResponse::outcome`
+所提供的格式，默认从最近提交的画面裁出控件作为拖动预览。
+要指定图片，可向 `native_drag_with` 或 `native_drag_from_with` 传入
+`NativeDragOptions { preview: Some(&image), ..Default::default() }`。
+`DragImage::hotspot` 以图片左上角为原点。原图的一个像素对应窗口的一个逻辑像素，
+宿主按显示缩放同步调整图像和热点。图片解码失败时回退到控件截图。`NativeDragResponse::outcome`
 报告投递、取消或启动失败。同窗口拖放仍可用 `cx.drag(value)`。
 Winit 在 Wayland、macOS 和 Windows 提供发起接口，X11 后端提供系统拖入。
 Wayland 使用 Winit 0.31.0-beta.4 保留到释放时的数据 offer。

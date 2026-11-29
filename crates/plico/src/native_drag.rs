@@ -80,6 +80,22 @@ pub struct NativeDragResponse {
     pub outcome: Option<NativeDragOutcome>,
 }
 
+/// Optional preview for a system drag. Each image pixel occupies one logical pixel.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DragImage {
+    pub image: crate::ImageAsset,
+    /// Position of the pointer relative to the top-left corner in image pixels.
+    pub hotspot: [i32; 2],
+}
+
+/// System drag operations and the image shown under the pointer.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct NativeDragOptions<'a> {
+    pub actions: &'a [DropAction],
+    /// Defaults to a snapshot of the control when available.
+    pub preview: Option<&'a DragImage>,
+}
+
 /// Crop and hot spot in logical window pixels for the native drag preview.
 #[doc(hidden)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -98,6 +114,7 @@ pub struct NativeDragRequest {
     pub data: Arc<[DropData]>,
     pub actions: Arc<[DropAction]>,
     pub preview: Option<NativeDragPreview>,
+    pub image: Option<DragImage>,
 }
 
 enum SourceData {
@@ -107,6 +124,7 @@ enum SourceData {
 
 pub(crate) struct NativeDragSource {
     data: SourceData,
+    image: Option<DragImage>,
     actions: Arc<[DropAction]>,
 }
 
@@ -133,7 +151,22 @@ impl UiContext<'_> {
     /// Start a native drag when a held primary pointer moves four logical pixels.
     /// An empty action list uses Copy. An empty data list preserves the click.
     pub fn native_drag(&mut self, data: &[DropData], actions: &[DropAction]) -> NativeDragResponse {
-        self.native_drag_source(SourceData::Ready(data.into()), actions)
+        self.native_drag_with(
+            data,
+            NativeDragOptions {
+                actions,
+                ..Default::default()
+            },
+        )
+    }
+
+    /// Register a system drag with an optional application-supplied image.
+    pub fn native_drag_with(
+        &mut self,
+        data: &[DropData],
+        options: NativeDragOptions<'_>,
+    ) -> NativeDragResponse {
+        self.native_drag_source(SourceData::Ready(data.into()), options)
     }
 
     /// Build the data snapshot only when the drag starts. The native host encodes
@@ -143,23 +176,39 @@ impl UiContext<'_> {
         data: impl Fn() -> Vec<DropData> + Send + Sync + 'static,
         actions: &[DropAction],
     ) -> NativeDragResponse {
-        self.native_drag_source(SourceData::Deferred(Box::new(data)), actions)
+        self.native_drag_from_with(
+            data,
+            NativeDragOptions {
+                actions,
+                ..Default::default()
+            },
+        )
+    }
+
+    /// Build the payload on the first drag movement and use the declared preview.
+    pub fn native_drag_from_with(
+        &mut self,
+        data: impl Fn() -> Vec<DropData> + Send + Sync + 'static,
+        options: NativeDragOptions<'_>,
+    ) -> NativeDragResponse {
+        self.native_drag_source(SourceData::Deferred(Box::new(data)), options)
     }
 
     fn native_drag_source(
         &mut self,
         data: SourceData,
-        actions: &[DropAction],
+        options: NativeDragOptions<'_>,
     ) -> NativeDragResponse {
         let native = &mut self.engine.native_drag;
         native.sources.insert(
             self.parent,
             NativeDragSource {
                 data,
-                actions: if actions.is_empty() {
+                image: options.preview.cloned(),
+                actions: if options.actions.is_empty() {
                     [DropAction::Copy].into()
                 } else {
-                    actions.into()
+                    options.actions.into()
                 },
             },
         );
@@ -240,9 +289,11 @@ impl Engine {
         self.native_drag.next_request = id.wrapping_add(1);
         self.native_drag.active = Some((entity, id));
         let actions = source.actions.clone();
+        let image = source.image.clone();
         self.bump_declaration_context();
         Some(NativeDragRequest {
             touch: false,
+            image,
             id,
             data,
             actions,

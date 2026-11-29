@@ -22,12 +22,12 @@ mod native_drag;
 #[doc(hidden)]
 pub use drag_drop::DragValue;
 pub use drag_drop::{DragResponse, DropResponse};
+pub use native_drag::{
+    DragImage, DropAction, DropData, DropFormat, NativeDragOffer, NativeDragOptions,
+    NativeDragOutcome, NativeDragResponse, NativeDrop, NativeDropResponse,
+};
 #[doc(hidden)]
 pub use native_drag::{DropAcceptance, NativeDragEvent, NativeDragPreview, NativeDragRequest};
-pub use native_drag::{
-    DropAction, DropData, DropFormat, NativeDragOffer, NativeDragOutcome, NativeDragResponse,
-    NativeDrop, NativeDropResponse,
-};
 mod engine;
 pub mod icons;
 mod inline_link;
@@ -295,9 +295,9 @@ pub mod prelude {
         after_previous, at_label, at_time, component, fr, minmax, percent, px, text, with_previous,
     };
     pub use crate::{
-        ContextMenuCommand, ContextMenuItem, ContextMenuSelection, DragResponse, DropAction,
-        DropData, DropFormat, DropResponse, MenuMark, NativeDragOffer, NativeDragOutcome,
-        NativeDragResponse, NativeDrop, NativeDropResponse,
+        ContextMenuCommand, ContextMenuItem, ContextMenuSelection, DragImage, DragResponse,
+        DropAction, DropData, DropFormat, DropResponse, MenuMark, NativeDragOffer,
+        NativeDragOptions, NativeDragOutcome, NativeDragResponse, NativeDrop, NativeDropResponse,
     };
 }
 

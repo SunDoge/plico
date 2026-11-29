@@ -1,5 +1,8 @@
 //! Bridge desktop data-transfer offers, negotiation and deferred reads.
 mod formats;
+mod preview;
+#[cfg(feature = "wgpu")]
+use preview::drag_icon;
 mod read;
 use super::*;
 use formats::{drop_format, format_hint, outgoing_transfer, read_representation};
@@ -115,12 +118,17 @@ impl App {
         }));
     }
 
-    fn outgoing_drag_icon(&mut self, _request: &NativeDragRequest) -> Option<DragIcon> {
+    fn outgoing_drag_icon(&mut self, request: &NativeDragRequest) -> Option<DragIcon> {
+        let shell = self.state.as_mut()?;
+        let scale = shell.scale_factor();
+        if let Some(image) = &request.image
+            && let Some(icon) = preview::image_icon(image.image.data(), image.hotspot, scale)
+        {
+            return Some(icon);
+        }
         #[cfg(feature = "wgpu")]
         {
-            let preview = _request.preview?;
-            let shell = self.state.as_mut()?;
-            let scale = shell.scale_factor();
+            let preview = request.preview?;
             let offset = shell.content_offset();
             let image = shell.renderer.read_retained_rgba()?;
             drag_icon(&image, preview, scale, offset)
@@ -363,45 +371,6 @@ impl App {
             paths,
         }));
     }
-}
-
-#[cfg(feature = "wgpu")]
-fn drag_icon(
-    image: &image::RgbaImage,
-    preview: plico_renderer::NativeDragPreview,
-    scale: f64,
-    offset: [f64; 2],
-) -> Option<DragIcon> {
-    use winit::icon::{Icon, RgbaIcon};
-
-    let [x0, y0, x1, y1] = preview.bounds;
-    let [px, py] = preview.grab;
-    let axis = |min: i32, max: i32, grab: i32, offset: f64, limit: u32| {
-        let physical = |value| ((f64::from(value) + offset) * scale).round() as i32;
-        let lo = physical(min).clamp(0, limit as i32);
-        let hi = physical(max).clamp(lo, limit as i32);
-        if hi <= lo {
-            return None;
-        }
-        let press = physical(grab).clamp(lo, hi - 1);
-        let size = (hi - lo).min(512);
-        let begin = (press - size / 2).clamp(lo, hi - size);
-        Some((begin as u32, size as u32, begin - press))
-    };
-    let (x, width, offset_x) = axis(x0, x1, px, offset[0], image.width())?;
-    let (y, height, offset_y) = axis(y0, y1, py, offset[1], image.height())?;
-    let mut pixels = image::imageops::crop_imm(image, x, y, width, height).to_image();
-    for pixel in pixels.pixels_mut() {
-        pixel.0[3] = ((u16::from(pixel.0[3]) * 3) / 4) as u8;
-    }
-    let icon = Icon(Arc::new(
-        RgbaIcon::new(pixels.into_raw(), width, height).ok()?,
-    ));
-    Some(DragIcon {
-        icon,
-        offset_x,
-        offset_y,
-    })
 }
 
 #[cfg(test)]
