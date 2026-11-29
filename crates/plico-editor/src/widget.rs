@@ -331,6 +331,12 @@ impl CodeEditor {
         self.projected_caret = false;
         let d = self.state.0.lock().unwrap();
         let range = d.range();
+        let (anchor, head) = if self.preedit.is_empty() {
+            (0, 0)
+        } else {
+            (d.anchor, d.head)
+        };
+        self.cache = Some((d.revision, 0, self.preedit.clone(), anchor, head));
         for cell in visible {
             if cell.number > d.buffer.last_line() {
                 continue;
@@ -1284,6 +1290,18 @@ impl Widget for CodeEditor {
     }
     fn ime_state(&self) -> Option<plico_renderer::WidgetImeState> {
         self.input_method_state()
+    }
+    fn ime_query_bounds(
+        &self,
+        range: std::ops::Range<usize>,
+    ) -> Option<plico::ImeRangeResult<[f32; 4]>> {
+        self.query_bounds(range)
+    }
+    fn ime_bounds_for_range(&self, range: std::ops::Range<usize>) -> Option<[f32; 4]> {
+        self.query_bounds(range).map(|result| result.value)
+    }
+    fn ime_character_index_for_point(&self, point: Point) -> Option<usize> {
+        self.query_point(point)
     }
     fn ime_query_text(
         &self,

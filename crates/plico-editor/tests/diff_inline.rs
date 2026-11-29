@@ -114,6 +114,24 @@ fn clicking_the_new_text_edits_in_place_and_preserves_undo_for_both_layouts() {
         host.settle();
         let ime = host.source.ime_state().unwrap();
         assert_eq!(ime.marked_range_utf16, Some(5..7));
+        let marked = host.source.ime_query_bounds(5..7).unwrap();
+        assert_eq!(marked.actual_range, Some(5..7));
+        assert!(marked.value[2] - marked.value[0] > 1.);
+        for offset in [5, 6, 7, 9] {
+            let [x, y, _, bottom] = host.source.ime_bounds_for_range(offset..offset).unwrap();
+            assert_eq!(
+                host.source.ime_character_index_for_point(Point {
+                    x: x + 0.1,
+                    y: (y + bottom) * 0.5
+                }),
+                Some(offset)
+            );
+        }
+        assert!(
+            host.source
+                .ime_character_index_for_point(host.position("old value"))
+                .is_none()
+        );
         assert_eq!(host.editor.text(), "same\nnew value\n");
 
         host.source
@@ -274,4 +292,30 @@ fn moving_the_caret_into_folded_context_reveals_the_target_line() {
     let offset = new.find("line 6\n").unwrap();
     assert_eq!(host.editor.selection(), [offset, offset]);
     assert!(host.position("line 6").x > 0.);
+}
+
+#[test]
+fn projected_geometry_maps_the_suffix_after_a_multiline_composition_replacement() {
+    let mut host = HostedDiff::new("top\nremoved\n", "top\nabc\ndef\nlast", DiffLayout::Split);
+    host.click(host.position("abc"));
+    assert!(host.editor.select(5, 10)); // b, c, newline, d, e
+    host.source.handle_event(UiEvent::Ime(ImeEvent::Preedit {
+        text: "😀".into(),
+        cursor: Some((4, 4)),
+    }));
+    host.settle();
+    assert_eq!(
+        host.source.ime_text_for_range(4..9).as_deref(),
+        Some("a😀f\n")
+    );
+    for offset in [5, 8, 9, 10] {
+        let [x, y, _, bottom] = host.source.ime_bounds_for_range(offset..offset).unwrap();
+        assert_eq!(
+            host.source.ime_character_index_for_point(Point {
+                x: x + 0.1,
+                y: (y + bottom) * 0.5
+            }),
+            Some(offset)
+        );
+    }
 }

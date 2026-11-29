@@ -207,3 +207,38 @@ fn native_queries_bound_context_and_preserve_absolute_composition_offsets() {
     assert_eq!(result.actual_range, Some(base..base + 3));
     assert_eq!(editor.ime_text_for_range(0..3).as_deref(), Some("左😀"));
 }
+
+#[test]
+fn ime_geometry_uses_visible_lines_and_virtual_utf16_offsets() {
+    let prefix = "old\n".repeat(70);
+    let state = CodeEditorState::new(&format!("{prefix}a旧\nz"));
+    let start = prefix.len() + 1;
+    state.select(start, start + "旧".len());
+    let mut editor = CodeEditor::new(state.clone());
+    let mut text = TextContext::new();
+    editor.focus_changed(true);
+    prepare(&mut editor, &mut text);
+    editor.handle_event(&UiEvent::Ime(ImeEvent::Preedit {
+        text: "😀拼".into(),
+        cursor: Some((4, 4)),
+    }));
+    editor.prepare_for_event(&mut text);
+    assert!(editor.ime_bounds_for_range(0..1).is_none());
+    let mark = editor.ime_query_bounds(start + 1..start + 3).unwrap();
+    assert_eq!(mark.actual_range, Some(start..start + 3));
+    assert!(mark.value[2] - mark.value[0] > 1.);
+    for offset in [start, start + 2, start + 3] {
+        let [x, y, _, bottom] = editor.ime_bounds_for_range(offset..offset).unwrap();
+        assert_eq!(
+            editor.ime_character_index_for_point(Point {
+                x: f64::from(x + 0.1),
+                y: f64::from((y + bottom) * 0.5)
+            }),
+            Some(offset)
+        );
+    }
+    let cross = editor.ime_query_bounds(start..start + 5).unwrap();
+    assert_eq!(cross.actual_range, Some(start..start));
+    state.insert("different");
+    assert!(editor.ime_bounds_for_range(start..start + 1).is_none());
+}
