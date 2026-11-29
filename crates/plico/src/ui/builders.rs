@@ -266,6 +266,7 @@ pub struct Button<'u, 'e, 't> {
     pub(super) inner: Leaf<'u, 'e, 't>,
     pub(super) icon: Option<crate::SvgAsset>,
     pub(super) accessible_name: Option<Cow<'t, str>>,
+    pub(super) primary: bool,
 }
 macro_rules! common {
     ($name:ident) => {
@@ -706,12 +707,12 @@ impl<'u, 'e, 't> Button<'u, 'e, 't> {
         self.inner.text = text.into();
         self
     }
-    pub(crate) fn joined_face(mut self, primary: bool, toolbar: bool) -> Self {
-        style_joined_button(&mut self.inner.style, primary, toolbar);
+    pub(crate) fn joined_face(mut self, face: JoinedButtonFace) -> Self {
+        style_joined_button(&mut self.inner.style, face, false);
         self
     }
 
-    pub(crate) fn joined_menu_arrow(mut self, primary: bool, toolbar: bool) -> Self {
+    pub(crate) fn joined_menu_arrow(mut self, face: JoinedButtonFace) -> Self {
         let metrics = self
             .inner
             .ui
@@ -719,7 +720,7 @@ impl<'u, 'e, 't> Button<'u, 'e, 't> {
             .expect("button context")
             .theme()
             .metrics;
-        style_joined_menu_arrow(&mut self.inner.style, metrics, primary, toolbar);
+        style_joined_menu_arrow(&mut self.inner.style, metrics, face);
         self
     }
     /// Decorative leading icon, sized to match the button's text.
@@ -766,11 +767,50 @@ impl<'u, 'e, 't> Button<'u, 'e, 't> {
     }
     #[inline(always)]
     pub fn primary(mut self) -> Self {
-        self.inner.style.background = Some(Color::Accent);
-        self.inner.style.hover_background = Some(Color::AccentHover);
-        self.inner.style.pressed_background = Some(Color::AccentPressed);
-        self.inner.style.border_width = 0.;
-        self.inner.style.foreground = Color::OnAccent;
+        let ui = self.inner.ui.as_ref().expect("button context");
+        let accented = ui.theme().emphasizes_primary(ui.window_active());
+        let style = &mut self.inner.style;
+        style.background = Some(if accented {
+            Color::Accent
+        } else {
+            Color::Control
+        });
+        style.hover_background = Some(if accented {
+            Color::AccentHover
+        } else {
+            Color::ControlHover
+        });
+        style.pressed_background = Some(if accented {
+            Color::AccentPressed
+        } else {
+            Color::ControlPressed
+        });
+        style.foreground = if accented {
+            Color::OnAccent
+        } else {
+            Color::Foreground
+        };
+        style.border_width = if accented { 0. } else { 1. };
+        if !accented {
+            style.border_color = Color::Border;
+        }
+        if !accented && !self.primary {
+            let crate::Edges {
+                top,
+                right,
+                bottom,
+                left,
+            } = style.resolved_edges("padding");
+            let inset = |padding| match padding {
+                crate::Length::Px(value) => crate::Length::Px((value - 1.).max(0.)),
+                other => other,
+            };
+            style.set_edges(
+                "padding",
+                crate::Edges::new(inset(top), inset(right), inset(bottom), inset(left)),
+            );
+        }
+        self.primary = true;
         self
     }
     /// MyGO toolbar appearance: transparent at rest, filled on hover or press.
@@ -1141,28 +1181,45 @@ impl<R> InnerResponse<R> {
     }
 }
 
+/// Shared face and edge geometry for both halves of a split button.
+#[derive(Clone, Copy)]
+pub(crate) struct JoinedButtonFace {
+    pub(crate) primary: bool,
+    pub(crate) accented: bool,
+    pub(crate) toolbar: bool,
+    pub(crate) direction: crate::Direction,
+}
+
 /// A segment paints interaction over its parent's shared button surface.
-pub(crate) fn style_joined_button(style: &mut Style, primary: bool, toolbar: bool) {
+fn style_joined_button(style: &mut Style, face: JoinedButtonFace, arrow: bool) {
     style.background = None;
     style.border_width = 0.;
     style.radius = 0.;
-    if !primary && !toolbar {
+    if !face.toolbar && !face.accented {
         // The shared one-point border belongs to the outer control.
         style.min_height = style.min_height.map(|height| (height - 2.).max(0.));
+        if face.primary {
+            let outer_right = (face.direction == crate::Direction::Rtl) != arrow;
+            style.set_edge(
+                "padding",
+                if outer_right { "right" } else { "left" },
+                crate::Length::Px((style.horizontal_padding() - 1.).max(0.)),
+            );
+        }
     }
-    style.hover_background = Some(if primary {
+    style.hover_background = Some(if face.accented {
         Color::AccentHover
-    } else if toolbar {
+    } else if face.toolbar {
         Color::ControlPressed
     } else {
         Color::ControlHover
     });
-    style.pressed_background = Some(if primary {
+    style.pressed_background = Some(if face.accented {
         Color::AccentPressed
     } else {
         Color::ControlPressed
     });
-    if primary {
+    if face.accented {
         style.foreground = Color::OnAccent;
     }
 }
@@ -1170,13 +1227,12 @@ pub(crate) fn style_joined_button(style: &mut Style, primary: bool, toolbar: boo
 pub(crate) fn style_joined_menu_arrow(
     style: &mut Style,
     metrics: crate::Metrics,
-    primary: bool,
-    toolbar: bool,
+    face: JoinedButtonFace,
 ) {
-    style_joined_button(style, primary, toolbar);
     style.width = None;
     style.height = None;
     style.padding_x = Some(f32::from(metrics.space(2)));
+    style_joined_button(style, face, true);
 }
 
 pub(super) fn style_input(style: &mut Style, theme: Theme) {

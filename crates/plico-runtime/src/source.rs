@@ -82,6 +82,7 @@ pub struct Source<V: HostView> {
     pub(crate) adapter: Adapter,
     pub(crate) view: V,
     effects: effects::Effects,
+    window_focused: bool,
     embedded_views: HashMap<Entity, plico::EmbeddedViewKey>,
     embedded_view_underlays: HashSet<plico::EmbeddedViewKey>,
     composited_embedded_views: Vec<EmbeddedViewPlacement>,
@@ -126,6 +127,7 @@ impl<V: HostView> Source<V> {
             adapter: Adapter::default(),
             view,
             effects: effects::Effects::default(),
+            window_focused: true,
             embedded_views: HashMap::new(),
             embedded_view_underlays: HashSet::new(),
             composited_embedded_views: Vec::new(),
@@ -333,6 +335,12 @@ impl<V: HostView> Source<V> {
     pub fn request_rebuild(&mut self) {
         self.batch_stats.rebuild_requests += 1;
         self.pending = true;
+    }
+    fn refresh_window_appearance(&mut self) -> bool {
+        let active = self.window_focused || self.effects.has_window_menu();
+        let changed = self.engine.set_window_active(active);
+        self.pending |= changed;
+        changed
     }
     pub fn batch_stats(&self) -> BatchStats {
         BatchStats {
@@ -1099,6 +1107,8 @@ impl<V: HostView> FrameSource for Source<V> {
             .map(|request| self.effects.view(request))
     }
     fn complete_effect(&mut self, completion: plico_renderer::EffectCompletion) {
+        let closed_menu =
+            completion.op == plico_renderer::platform::effect::builtin::CONTEXT_MENU_SHOW;
         if self.effects.complete(
             &mut self.engine,
             &mut self.adapter,
@@ -1106,6 +1116,9 @@ impl<V: HostView> FrameSource for Source<V> {
             |completion| self.view.complete_effect(completion),
         ) {
             self.request_rebuild();
+        }
+        if closed_menu {
+            self.refresh_window_appearance();
         }
     }
     fn set_wake_callback(&mut self, wake: plico_renderer::WakeCallback) {
@@ -1239,6 +1252,12 @@ impl<V: HostView> FrameSource for Source<V> {
         }
     }
     fn handle_event(&mut self, event: UiEvent) -> EventResponse {
+        let appearance_changed = if let UiEvent::Focus(focused) = &event {
+            self.window_focused = *focused;
+            self.refresh_window_appearance()
+        } else {
+            false
+        };
         if let UiEvent::WindowMetrics(metrics) = &event {
             self.effects.window = metrics.window_key;
             if self
@@ -1332,7 +1351,8 @@ impl<V: HostView> FrameSource for Source<V> {
         // prepare_for_event may have committed a later scroll position before
         // this event. Request its presentation even if the event hits nothing
         // and the interpolation has just finished.
-        r.request_redraw |= scroll_changed
+        r.request_redraw |= appearance_changed
+            || scroll_changed
             || self
                 .target_scene
                 .as_ref()

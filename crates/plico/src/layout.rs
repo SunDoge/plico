@@ -527,7 +527,7 @@ impl crate::Style {
             }
         }
     }
-    fn resolved_edges(self, name: &str) -> Edges<Length> {
+    pub(crate) fn resolved_edges(self, name: &str) -> Edges<Length> {
         match name {
             "margin" => self.layout.margin.unwrap_or(Edges::all(px(0.))),
             "padding" => self.layout.padding.unwrap_or(Edges::new(

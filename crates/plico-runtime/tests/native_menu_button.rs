@@ -1,6 +1,6 @@
 use plico::{ContextMenuItem, prelude::*};
 use plico_renderer::{
-    SemanticPopup, SemanticRole,
+    SemanticPopup, SemanticRole, UiEvent,
     platform::{
         EffectCompletion, EffectPayload, EffectRequest, EffectResult, effect::MenuKeyboardFocus,
     },
@@ -190,9 +190,18 @@ fn drawn_split_menu_opens_on_press_and_aligns_to_the_rtl_arrow() {
 struct ButtonMetrics {
     drawn: PopoverState,
     primary: PopoverState,
+    keep_accent: bool,
 }
 
 impl HostView for ButtonMetrics {
+    fn theme(&self) -> Theme {
+        let mut theme = Theme::light();
+        if self.keep_accent {
+            theme.inactive_accent = Some(theme.accent);
+        }
+        theme
+    }
+
     #[component]
     fn show(&mut self, cx: &mut UiContext<'_>) {
         row(cx)
@@ -201,7 +210,9 @@ impl HostView for ButtonMetrics {
             .align(Align::Center)
             .children(|cx| {
                 button(cx).text("Plain");
-                button(cx).primary().text("Primary");
+                cx.memo((), |cx| {
+                    button(cx).primary().text("Primary");
+                });
                 split_button(cx, &mut self.drawn, "Drawn")
                     .menu_label("Drawn arrow")
                     .children(|_| {});
@@ -211,6 +222,73 @@ impl HostView for ButtonMetrics {
                 primary_split_button(cx, &mut self.primary, "Emphasized").children(|_| {});
             });
     }
+}
+
+#[test]
+fn primary_faces_follow_window_appearance_without_moving_the_controls() {
+    let mut ui = Tester::new(ButtonMetrics::default(), 800, 140).unwrap();
+    let paint = |ui: &Tester<ButtonMetrics>, role, label| {
+        let bounds = ui.get_by_role(role, label).unwrap().bounds;
+        let background = ui
+            .placed_nodes()
+            .iter()
+            .find(|node| node.rect == bounds && node.paint.background.is_some())
+            .unwrap()
+            .paint
+            .background;
+        (bounds, background)
+    };
+    let primary = |ui: &Tester<ButtonMetrics>| paint(ui, SemanticRole::Button, "Primary");
+    let split = |ui: &Tester<ButtonMetrics>| paint(ui, SemanticRole::Group, "Emphasized");
+    let normal = paint(&ui, SemanticRole::Button, "Plain").1;
+    let active = primary(&ui);
+    let split_active = split(&ui);
+    assert_ne!(active.1, normal);
+    assert_eq!(split_active.1, active.1);
+
+    ui.dispatch_event(UiEvent::Focus(false)).unwrap();
+    ui.settle().unwrap();
+    assert_eq!(primary(&ui), (active.0, normal));
+    assert_eq!(split(&ui), (split_active.0, normal));
+    ui.dispatch_event(UiEvent::Focus(true)).unwrap();
+    ui.settle().unwrap();
+    assert_eq!(primary(&ui), active);
+    assert_eq!(split(&ui), split_active);
+
+    ui.update_view(|view| view.keep_accent = true).unwrap();
+    ui.dispatch_event(UiEvent::Focus(false)).unwrap();
+    ui.settle().unwrap();
+    assert_eq!(primary(&ui), active);
+    assert_eq!(split(&ui), split_active);
+}
+
+#[test]
+fn a_native_menu_preserves_the_primary_face_during_focus_transfer() {
+    let mut ui = Tester::new(ButtonMetrics::default(), 800, 140).unwrap();
+    let background = |ui: &Tester<ButtonMetrics>| {
+        let bounds = ui
+            .get_by_role(SemanticRole::Button, "Primary")
+            .unwrap()
+            .bounds;
+        ui.placed_nodes()
+            .iter()
+            .find(|node| node.rect == bounds && node.paint.background.is_some())
+            .unwrap()
+            .paint
+            .background
+    };
+    let active = background(&ui);
+    ui.click("Native arrow").unwrap();
+    let menu = ui.take_effect().unwrap();
+    ui.dispatch_event(UiEvent::Focus(false)).unwrap();
+    ui.settle().unwrap();
+    assert_eq!(background(&ui), active);
+    finish(&mut ui, menu, None);
+    ui.settle().unwrap();
+    assert_ne!(background(&ui), active);
+    ui.dispatch_event(UiEvent::Focus(true)).unwrap();
+    ui.settle().unwrap();
+    assert_eq!(background(&ui), active);
 }
 
 #[test]

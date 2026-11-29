@@ -40,6 +40,12 @@ impl Default for Effects {
 }
 
 impl Effects {
+    pub(super) fn has_window_menu(&self) -> bool {
+        self.pending
+            .values()
+            .any(|(op, _)| *op == plico_renderer::platform::effect::builtin::CONTEXT_MENU_SHOW)
+    }
+
     fn allocate(&mut self) -> EffectId {
         loop {
             self.next = self

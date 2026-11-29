@@ -1,5 +1,5 @@
 //! Immediate modal declarations with portable presence state and host-owned motion.
-use crate::ui::{ButtonAppearance, style_button, style_joined_menu_arrow};
+use crate::ui::{ButtonAppearance, JoinedButtonFace, style_button, style_joined_menu_arrow};
 use crate::{Align, Color, Justify, Key, Kind, Motion, Style, UiContext};
 use std::borrow::Cow;
 
@@ -787,7 +787,7 @@ pub struct Popover<'u, 'e, 's> {
     pointer_keeps_focus: bool,
     trigger_text: Option<Cow<'s, str>>,
     trigger_icon: Option<(crate::SvgAsset, bool)>,
-    joined_trigger: Option<(bool, bool)>,
+    joined_trigger: Option<JoinedButtonFace>,
     direction: crate::Direction,
 }
 impl<'e> UiContext<'e> {
@@ -831,8 +831,8 @@ impl<'s> Popover<'_, '_, 's> {
         self.trigger_icon = Some((*icon, icon_only));
         self
     }
-    pub(crate) fn joined_trigger(mut self, primary: bool, toolbar: bool) -> Self {
-        self.joined_trigger = Some((primary, toolbar));
+    pub(crate) fn joined_trigger(mut self, face: JoinedButtonFace) -> Self {
+        self.joined_trigger = Some(face);
         self.trigger_icon(&crate::icons::CHEVRON_DOWN, true)
     }
 
@@ -1003,8 +1003,8 @@ impl<'s> Popover<'_, '_, 's> {
                 Justify::Start
             });
         }
-        if let Some((primary, toolbar)) = self.joined_trigger {
-            style_joined_menu_arrow(&mut style, metrics, primary, toolbar);
+        if let Some(face) = self.joined_trigger {
+            style_joined_menu_arrow(&mut style, metrics, face);
         }
         let icon_size = if toolbar_more {
             f32::from(metrics.space(3))
@@ -1052,8 +1052,8 @@ impl<'s> Popover<'_, '_, 's> {
                             .size(icon_size, icon_size)
                             .color(if tinted_icon_trigger {
                                 Color::Literal(0x171717)
-                            } else if let Some((primary, _)) = self.joined_trigger {
-                                if primary {
+                            } else if let Some(face) = self.joined_trigger {
+                                if face.accented {
                                     Color::OnAccent
                                 } else {
                                     Color::Muted

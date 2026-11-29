@@ -2,6 +2,7 @@
 //! 74c3f26d8725e839a611e7ce0ef38388a906db20 (third_party/mygo-LICENSE).
 use crate::{
     ContextMenuItem, ContextMenuSelection, Key, Layout, ModalResponse, WidgetRole, prelude::*,
+    ui::JoinedButtonFace,
 };
 
 /// The default action and a separate menu on the same button face.
@@ -15,6 +16,7 @@ pub struct SplitButton<'u, 'e, 's, S = &'s mut PopoverState> {
     toolbar: bool,
     width: f32,
     theme: Theme,
+    window_active: bool,
     direction: Direction,
 }
 
@@ -42,6 +44,7 @@ fn split_with_state<'u, 'e, 's, S>(
 ) -> SplitButton<'u, 'e, 's, S> {
     let toolbar = cx.button_context == crate::ui::ButtonContext::Toolbar;
     let theme = cx.theme();
+    let window_active = cx.window_active();
     SplitButton {
         layout: row(cx)
             .align(Align::Stretch)
@@ -57,6 +60,7 @@ fn split_with_state<'u, 'e, 's, S>(
         toolbar,
         width: 240.,
         theme,
+        window_active,
         direction: Direction::Ltr,
     }
 }
@@ -92,10 +96,8 @@ pub struct NativeSplitButtonResponse {
 
 #[derive(Clone, Copy)]
 struct MenuFace {
-    primary: bool,
-    toolbar: bool,
+    joined: JoinedButtonFace,
     width: f32,
-    direction: Direction,
 }
 
 impl<'s, S> SplitButton<'_, '_, 's, S> {
@@ -154,8 +156,8 @@ impl SplitButton<'_, '_, '_, ()> {
         let (action, menu) = self.build(action, |cx, (), label, face| {
             menu_button(cx, label)
                 .key("split-menu")
-                .direction(face.direction)
-                .joined(face.primary, face.toolbar)
+                .direction(face.joined.direction)
+                .joined(face.joined)
                 .items(items)
         });
         NativeSplitButtonResponse { action, menu }
@@ -193,9 +195,9 @@ impl SplitButton<'_, '_, '_> {
         let (action, menu) = self.build(action, |cx, state, label, face| {
             menu(cx, state, label)
                 .key("split-menu")
-                .direction(face.direction)
+                .direction(face.joined.direction)
                 .width(face.width)
-                .joined_trigger(face.primary, face.toolbar)
+                .joined_trigger(face.joined)
                 .children(content)
         });
         SplitButtonResponse { action, menu }
@@ -211,17 +213,23 @@ impl<S> SplitButton<'_, '_, '_, S> {
         let theme = self.theme;
         let toolbar = self.toolbar;
         let visible = !toolbar || self.layout.previous_hovered_within();
-        let primary = self.primary && visible;
+        let accented = self.primary && visible && theme.emphasizes_primary(self.window_active);
+        let joined = JoinedButtonFace {
+            primary: self.primary,
+            accented,
+            toolbar,
+            direction: self.direction,
+        };
         self.layout = self.layout.radius(theme.metrics.radius as f32).clip(true);
         if visible {
-            self.layout = self.layout.background(if primary {
+            self.layout = self.layout.background(if accented {
                 Color::Accent
             } else if toolbar {
                 Color::ControlHover
             } else {
                 Color::Control
             });
-            if !primary && !toolbar {
+            if !toolbar && !accented {
                 self.layout = self.layout.border(1., Color::Border);
             }
         }
@@ -230,7 +238,7 @@ impl<S> SplitButton<'_, '_, '_, S> {
                 let button = button(cx)
                     .key("split-action")
                     .disabled(self.action_disabled)
-                    .joined_face(primary, toolbar);
+                    .joined_face(joined);
                 let action = if let Some(action) = action {
                     button.aria_label(self.label).children(action).response
                 } else {
@@ -242,7 +250,7 @@ impl<S> SplitButton<'_, '_, '_, S> {
                     .shrink(0.)
                     .semantic_hidden(true);
                 if visible {
-                    line.background(if primary {
+                    line.background(if accented {
                         theme.blend(Color::Accent, Color::OnAccent, 0.35)
                     } else {
                         Color::Border
@@ -257,10 +265,8 @@ impl<S> SplitButton<'_, '_, '_, S> {
                     self.state,
                     self.menu_label.unwrap_or(default_menu_label.as_ref()),
                     MenuFace {
-                        primary,
-                        toolbar,
+                        joined,
                         width: self.width,
-                        direction: self.direction,
                     },
                 );
                 (action, menu)

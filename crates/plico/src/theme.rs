@@ -114,6 +114,10 @@ pub struct Theme {
     pub foreground: u32,
     pub surface: u32,
     pub accent: u32,
+    /// Accent for an inactive window. Set it equal to `accent` to keep
+    /// primary buttons emphasized when the window is inactive.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub inactive_accent: Option<u32>,
     pub on_accent: u32,
     pub muted: u32,
     pub panel: u32,
@@ -141,6 +145,7 @@ impl Default for Theme {
             foreground: 0x18181b,
             surface: 0xf8f8fa,
             accent: 0x2563eb,
+            inactive_accent: None,
             on_accent: 0xffffff,
             muted: 0x686870,
             panel: 0xffffff,
@@ -161,6 +166,10 @@ impl Default for Theme {
     }
 }
 impl Theme {
+    pub(crate) fn emphasizes_primary(self, window_active: bool) -> bool {
+        window_active || self.inactive_accent == Some(self.accent)
+    }
+
     /// Follow native contrast preferences without accumulating adjustments.
     /// MyGO ui/preferences.go uses 45% foreground for borders and 40% for
     /// secondary text. Plico's focus token is already opaque.
@@ -191,6 +200,7 @@ impl Theme {
             foreground: 0xf4f4f5,
             surface: 0x171719,
             accent: 0x3b82f6,
+            inactive_accent: None,
             on_accent: 0x0b1020,
             muted: 0xa1a1aa,
             panel: 0x202023,

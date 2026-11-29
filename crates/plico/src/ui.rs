@@ -25,6 +25,10 @@ impl<'e> UiContext<'e> {
     pub fn display_preferences(&self) -> crate::DisplayPreferences {
         self.engine.display_preferences()
     }
+    /// Whether the window or one of its native popup menus receives input.
+    pub fn window_active(&self) -> bool {
+        self.engine.window_active()
+    }
     /// Translation context inherited by this declaration's children and portals.
     pub fn localizer(&self) -> &'e dyn crate::Localizer {
         self.localizer
@@ -633,6 +637,7 @@ impl<'e> UiContext<'e> {
             inner,
             icon: None,
             accessible_name: None,
+            primary: false,
         }
     }
     pub fn viewport_size(&self) -> [f32; 2] {

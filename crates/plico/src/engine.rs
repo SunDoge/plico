@@ -187,6 +187,7 @@ pub struct Engine {
     theme: Theme,
     requested_theme: Theme,
     display_preferences: crate::DisplayPreferences,
+    window_active: bool,
     theme_dirty: bool,
     viewport_dirty: bool,
     pub(crate) changes: Changes,
@@ -310,6 +311,7 @@ impl Default for Engine {
             theme: Theme::default(),
             requested_theme: Theme::default(),
             display_preferences: Default::default(),
+            window_active: true,
             theme_dirty: false,
             viewport_dirty: true,
             changes: Changes::empty(),
@@ -869,6 +871,19 @@ impl Engine {
     /// Host accessibility preferences exposed to custom components.
     pub fn display_preferences(&self) -> crate::DisplayPreferences {
         self.display_preferences
+    }
+    /// Whether this UI is being presented as the window receiving input.
+    pub fn window_active(&self) -> bool {
+        self.window_active
+    }
+    /// Update the presentation state supplied by the window host.
+    pub fn set_window_active(&mut self, active: bool) -> bool {
+        if self.window_active == active {
+            return false;
+        }
+        self.window_active = active;
+        self.bump_declaration_context();
+        true
     }
     pub fn theme(&self) -> Theme {
         self.theme
