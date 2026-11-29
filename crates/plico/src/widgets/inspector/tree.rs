@@ -1,5 +1,5 @@
 //! Tree row selection and disclosure state for the element inspector.
-use crate::{Entity, Key, Kind, LocalState, prelude::*};
+use crate::{Entity, Kind, LocalState, prelude::*};
 use std::collections::HashMap;
 
 pub(super) struct Elements<'a> {
@@ -13,23 +13,11 @@ impl Elements<'_> {
     pub fn row(&self, cx: &mut UiContext, id: Entity, depth: usize) {
         cx.keyed(id.raw(), |cx| {
             let node = cx.engine.nodes.get(id).expect("declared inspector element");
-            let mut title = if depth == 0 {
-                "<Root".to_owned()
+            let name = if depth == 0 {
+                "Root".to_owned()
             } else {
-                format!("<{:?}", node.kind)
+                format!("{:?}", node.kind)
             };
-            match node.identity.key {
-                Key::Static(key) => title.push_str(&format!(" key={key:?}")),
-                Key::Number(key) => title.push_str(&format!(" key=\"{key}\"")),
-                _ => {}
-            }
-            if let Some(label) = &node.semantic_label {
-                title.push_str(&format!(" label={label:?}"));
-            }
-            title.push('>');
-            if matches!(node.kind, Kind::Text | Kind::Button) {
-                title.push_str(&node.text);
-            }
             let descendants = self.children.get(&id);
             let previous = self.expansion.read().get(&id).copied().unwrap_or(depth < 3);
             let mut open = previous
@@ -37,6 +25,17 @@ impl Elements<'_> {
                     .reveal
                     .split_last()
                     .is_some_and(|(_, parents)| parents.contains(&id));
+            let title = super::markup::title(
+                &name,
+                node.identity.key,
+                node.semantic_label.as_deref(),
+                if matches!(node.kind, Kind::Text | Kind::Button) {
+                    &node.text
+                } else {
+                    ""
+                },
+                descendants.map(|_| open),
+            );
             let response = crate::widgets::tree::tree_item_with_reveal(
                 cx,
                 &title,
@@ -48,6 +47,13 @@ impl Elements<'_> {
                     for &child in descendants.into_iter().flatten() {
                         self.row(cx, child, depth + 1);
                     }
+                    cx.keyed("closing-tag", |cx| {
+                        if tree_item(cx, &format!("</{name}>"), false, None, depth, |_| {})
+                            .clicked()
+                        {
+                            self.selected.set(Some(id));
+                        }
+                    });
                 },
             );
             if open != previous {

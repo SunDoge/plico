@@ -33,23 +33,23 @@ fn dock_inspects_the_same_content_across_toggles_and_updates_on_input() {
     assert!(!ui.has_text("Elements"));
     ui.update_view(|view| view.open = true).unwrap();
     let row = ui
-        .get_by_role(SemanticRole::TreeItem, "<Text>Before")
+        .get_by_role(SemanticRole::TreeItem, "<Text>Before</Text>")
         .unwrap();
     let heading = ui.get_by_role(SemanticRole::Label, "Elements").unwrap();
     assert!((heading.bounds[1] - 8.).abs() <= 1., "{:?}", heading.bounds);
     assert!(row.bounds[0] >= 280., "{:?}", row.bounds);
     let tree = ui.get_by_role(SemanticRole::Tree, "Elements").unwrap();
     assert!((tree.bounds[0] - 288.).abs() <= 1., "{:?}", tree.bounds);
-    ui.click("<Text>Before").unwrap();
+    ui.click("<Text>Before</Text>").unwrap();
     assert!(ui.has_text("Direction"));
     ui.click("Increment").unwrap();
     assert_eq!(ui.view().count, 1);
     assert!(
-        ui.get_by_role(SemanticRole::TreeItem, "<Text>After")
+        ui.get_by_role(SemanticRole::TreeItem, "<Text>After</Text>")
             .is_ok()
     );
     assert!(
-        ui.get_by_role(SemanticRole::TreeItem, "<Text>Before")
+        ui.get_by_role(SemanticRole::TreeItem, "<Text>Before</Text>")
             .is_err()
     );
     ui.update_view(|view| view.open = false).unwrap();
@@ -78,7 +78,15 @@ fn path_selects_the_exact_ancestor_and_reopens_the_tree_to_it() {
         }
     }
     let mut ui = Tester::new(Nested, 300, 460).unwrap();
-    ui.click("<Text>Leaf").unwrap();
+    ui.click("</Root>").unwrap();
+    assert_eq!(
+        ui.get_by_role(SemanticRole::TreeItem, "<Root>")
+            .unwrap()
+            .states
+            .selected,
+        Some(true)
+    );
+    ui.click("<Text>Leaf</Text>").unwrap();
     let path = ui
         .get_by_role(SemanticRole::Navigation, "Element path")
         .unwrap();
@@ -107,7 +115,7 @@ fn path_selects_the_exact_ancestor_and_reopens_the_tree_to_it() {
     })
     .unwrap();
     assert!(
-        ui.get_by_role(SemanticRole::TreeItem, "<Text>Leaf")
+        ui.get_by_role(SemanticRole::TreeItem, "<Text>Leaf</Text>")
             .is_err()
     );
     ui.execute(Command::Click {
@@ -117,7 +125,7 @@ fn path_selects_the_exact_ancestor_and_reopens_the_tree_to_it() {
     })
     .unwrap();
     let inner = ui
-        .get_by_role(SemanticRole::TreeItem, "<Row key=\"inner\">")
+        .get_by_role(SemanticRole::TreeItem, "<Row key=\"inner\">…</Row>")
         .unwrap();
     assert_eq!(inner.states.selected, Some(true));
     assert_eq!(
@@ -185,9 +193,9 @@ fn find_searches_collapsed_descendants_and_cycles_in_document_order() {
     ui.get_by_role(SemanticRole::Toolbar, "Find").unwrap();
     ui.type_text("nEEdLe").unwrap();
     let hits = [
-        "<Text>First Needle",
-        "<Row key=\"needle-key\" label=\"Middle row\">",
-        "<Column label=\"A needle label\">",
+        "<Text>First Needle</Text>",
+        "<Row key=\"needle-key\" label=\"Middle row\"></Row>",
+        "<Column label=\"A needle label\"></Column>",
     ];
     for (index, title) in hits.into_iter().enumerate() {
         ui.get_by_role(SemanticRole::Status, &format!("{} of 3", index + 1))

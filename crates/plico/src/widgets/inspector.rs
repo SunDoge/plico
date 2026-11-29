@@ -1,6 +1,7 @@
 //! Docked element tree following MyGO ui/inspector.go and inspector_panel.go
 //! at 74c3f26d8725e839a611e7ce0ef38388a906db20 (third_party/mygo-LICENSE).
 mod find;
+mod markup;
 mod path;
 mod tree;
 use crate::{Entity, Kind, prelude::*};
