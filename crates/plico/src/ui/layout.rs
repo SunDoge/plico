@@ -823,6 +823,11 @@ impl Layout<'_, '_> {
         self.style.background_alpha = alpha;
         self
     }
+    /// Request a pointer cursor over this layout without making it clickable.
+    pub fn cursor(mut self, cursor: crate::CursorStyle) -> Self {
+        self.style.cursor = Some(cursor);
+        self
+    }
     #[inline(always)]
     pub fn opacity(mut self, value: f32) -> Self {
         self.style.opacity = value;

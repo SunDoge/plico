@@ -1,5 +1,6 @@
 //! Native event dispatch and interaction invalidation.
 use super::{touch_scroll::TouchRoute, *};
+use plico_renderer::scrollbar::{self, ScrollAxis, ScrollbarPart};
 use plico_renderer::{GesturePhase, Point, PointerEvent, PointerId, PointerType, WheelDeltaMode};
 
 pub(super) struct ActivationClick {
@@ -16,6 +17,37 @@ enum TreeKeyAction {
 }
 
 impl Adapter {
+    pub(super) fn scrollbar_at(
+        &self,
+        engine: &Engine,
+        point: Point,
+    ) -> Option<(NodeId, ScrollAxis, ScrollbarPart)> {
+        let hit_at = |index: usize| {
+            let node = &self.placed[index];
+            if !self.modal_allows(engine, self.reverse[&node.node_id]) {
+                return None;
+            }
+            if !self.visual_contains(node.node_id, point.x, point.y) {
+                return None;
+            }
+            let point = self.layout_point(node.node_id, point.x, point.y)?;
+            scrollbar::hit(node, point).map(|hit| (node.node_id, hit.axis, hit.part))
+        };
+        let input = (!self.input_align_indices.is_empty())
+            .then(|| self.hit(engine, point.x, point.y))
+            .flatten()
+            .and_then(|entity| self.backend_id(entity))
+            .filter(|&id| self.input_scrollbar(id).is_some())
+            .and_then(|id| self.placed_indices.get(&id).copied())
+            .and_then(hit_at);
+        input.or_else(|| {
+            self.scroll_indices
+                .iter()
+                .rev()
+                .find_map(|&index| hit_at(index))
+        })
+    }
+
     pub(super) fn disclose_collection_item(
         engine: &mut Engine,
         item: Entity,
@@ -843,7 +875,6 @@ impl Adapter {
         let mut tab_direction = None;
         match event {
             UiEvent::Pointer(p) => {
-                use plico_renderer::scrollbar::{self, ScrollAxis, ScrollbarPart};
                 // Persistent input snapshot for declaration-time queries;
                 // pointer movement outside any control still redeclares.
                 let previous_position = self.pointer_position;
@@ -851,36 +882,12 @@ impl Adapter {
                     PointerPhase::Leave | PointerPhase::Cancel => None,
                     _ => Some((p.position.x, p.position.y)),
                 };
-                let scrollbar_hit = if p.phase == PointerPhase::Down
-                    && p.button == Some(PointerButton::Primary)
-                {
-                    let hit_at = |index: usize| {
-                        let node = &self.placed[index];
-                        if !self.modal_allows(engine, self.reverse[&node.node_id]) {
-                            return None;
-                        }
-                        if !self.visual_contains(node.node_id, p.position.x, p.position.y) {
-                            return None;
-                        }
-                        let point = self.layout_point(node.node_id, p.position.x, p.position.y)?;
-                        scrollbar::hit(node, point).map(|hit| (node.node_id, hit.axis, hit.part))
+                let scrollbar_hit =
+                    if p.phase == PointerPhase::Down && p.button == Some(PointerButton::Primary) {
+                        self.scrollbar_at(engine, p.position)
+                    } else {
+                        None
                     };
-                    let input = (!self.input_align_indices.is_empty())
-                        .then(|| self.hit(engine, p.position.x, p.position.y))
-                        .flatten()
-                        .and_then(|entity| self.backend_id(entity))
-                        .filter(|&id| self.input_scrollbar(id).is_some())
-                        .and_then(|id| self.placed_indices.get(&id).copied())
-                        .and_then(hit_at);
-                    input.or_else(|| {
-                        self.scroll_indices
-                            .iter()
-                            .rev()
-                            .find_map(|&index| hit_at(index))
-                    })
-                } else {
-                    None
-                };
                 if let Some((id, axis, part)) = scrollbar_hit {
                     let dimension = usize::from(axis == ScrollAxis::Vertical);
                     *declare = false;

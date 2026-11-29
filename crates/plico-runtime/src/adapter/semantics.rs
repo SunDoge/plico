@@ -740,12 +740,26 @@ impl Adapter {
         }
     }
     pub fn cursor(&self, engine: &Engine) -> CursorStyle {
-        for entity in [self.pressed, self.hovered].into_iter().flatten() {
-            if let Some(cursor) = engine
+        let declared = |entity| {
+            engine
                 .node(entity)
                 .filter(|n| !n.style.disabled)
                 .and_then(|n| n.style.cursor)
+        };
+        if self.scrollbar_drag.is_some() {
+            return CursorStyle::Default;
+        }
+        if let Some(cursor) = self.pressed.and_then(declared) {
+            return cursor;
+        }
+        if let Some((x, y)) = self.pointer_position {
+            if self
+                .scrollbar_at(engine, plico_renderer::Point { x, y })
+                .is_some()
             {
+                return CursorStyle::Default;
+            }
+            if let Some(cursor) = self.cursor_hit(engine, x, y).and_then(declared) {
                 return cursor;
             }
         }

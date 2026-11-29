@@ -527,6 +527,7 @@ impl<'e> UiContext<'e> {
         style_input(&mut field.style, theme);
         field
             .focus_editor_on_click()
+            .cursor(crate::CursorStyle::Text)
             .align(Align::Center)
             .focus_within_border(1., Color::Accent)
     }

@@ -2,13 +2,21 @@
 use super::*;
 use plico_renderer::Point;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HitMode {
+    Primary,
+    Secondary,
+    Surface,
+    Cursor,
+}
+
 impl Adapter {
     pub(crate) fn hit(&self, engine: &Engine, x: f64, y: f64) -> Option<Entity> {
-        self.hit_impl(engine, x, y, false, false)
+        self.hit_impl(engine, x, y, HitMode::Primary)
     }
 
     pub(super) fn hit_secondary(&self, engine: &Engine, x: f64, y: f64) -> Option<Entity> {
-        self.hit_impl(engine, x, y, true, false)
+        self.hit_impl(engine, x, y, HitMode::Secondary)
     }
 
     pub(super) fn value_drop_target(&self, engine: &Engine, point: Point) -> Option<Entity> {
@@ -21,36 +29,35 @@ impl Adapter {
     }
 
     pub(crate) fn hit_surface(&self, engine: &Engine, point: Point) -> Option<Entity> {
-        self.hit_impl(engine, point.x, point.y, false, true)
+        self.hit_impl(engine, point.x, point.y, HitMode::Surface)
     }
 
-    fn hit_impl(
-        &self,
-        engine: &Engine,
-        x: f64,
-        y: f64,
-        secondary: bool,
-        drag: bool,
-    ) -> Option<Entity> {
+    pub(super) fn cursor_hit(&self, engine: &Engine, x: f64, y: f64) -> Option<Entity> {
+        self.hit_impl(engine, x, y, HitMode::Cursor)
+    }
+
+    fn hit_impl(&self, engine: &Engine, x: f64, y: f64, mode: HitMode) -> Option<Entity> {
         if self.placed.is_empty() {
             return None;
         }
         let eligible = |entity| {
             engine.node(entity).is_some_and(|node| {
-                (drag
+                (mode == HitMode::Surface
+                    || (mode == HitMode::Cursor && node.style.cursor.is_some())
                     || interactive(node.kind)
                     || node.label_target.is_some()
                     || node.style.input_field_focus
                     || (node.style.layout.focus_target
                         && node.style.tab_stop
                         && engine.text_input_client(entity).is_some())
-                    || (secondary
+                    || (mode == HitMode::Secondary
                         && (node.style.table_header_menu
                             || (node.style.table_size_probe.is_some()
                                 && node.style.table_cell_menu)
                             || engine.has_context_menu(entity))))
                     && node.kind != Kind::Overlay
-                    && (drag || !(node.style.disabled || node.style.checkbox_read_only))
+                    && (mode == HitMode::Surface
+                        || !(node.style.disabled || node.style.checkbox_read_only))
                     && self.modal_allows(engine, entity)
             })
         };
@@ -59,7 +66,7 @@ impl Adapter {
             if eligible(entity) {
                 return Some(Some(entity));
             }
-            if !drag
+            if mode != HitMode::Surface
                 && !self.passive_popups.is_empty()
                 && self.is_popup_panel(engine, entity)
                 && engine
