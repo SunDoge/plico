@@ -682,6 +682,10 @@ pub struct Style {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[invalidates(LAYOUT, PAINT, HIT_TEST, SEMANTICS)]
     pub sticky_inline_end: Option<f32>,
+    /// Units for the four sticky distances. Unmarked edges use logical pixels.
+    #[serde(default, skip_serializing_if = "crate::StickyPercent::is_empty")]
+    #[invalidates(LAYOUT, PAINT, HIT_TEST, SEMANTICS)]
+    pub sticky_percent: crate::StickyPercent,
     /// Let a following sticky sibling push this node away. Sectioned virtual
     /// lists enable it; ordinary CSS-like sticky nodes remain independent.
     #[serde(default, skip_serializing_if = "is_false")]
@@ -1019,6 +1023,7 @@ impl Default for Style {
             sticky_bottom: None,
             sticky_inline_start: None,
             sticky_inline_end: None,
+            sticky_percent: Default::default(),
             sticky_push: false,
             background_alpha: 1.,
             image_cover: false,

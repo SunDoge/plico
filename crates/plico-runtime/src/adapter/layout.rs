@@ -252,10 +252,11 @@ impl Adapter {
                     let Ok(layout) = self.tree.layout(cell) else {
                         continue;
                     };
-                    if let Some(inset) = paint.sticky_insets.inline_start() {
+                    let [start, end] = paint.sticky_insets.resolve_horizontal(right - left);
+                    if let Some(inset) = start {
                         leading = leading.max(inset + layout.size.width);
                     }
-                    if let Some(inset) = paint.sticky_insets.inline_end() {
+                    if let Some(inset) = end {
                         trailing = trailing.max(inset + layout.size.width);
                     }
                 }

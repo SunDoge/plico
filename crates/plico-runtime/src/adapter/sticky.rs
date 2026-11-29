@@ -65,12 +65,13 @@ impl Adapter {
             if let Some(Some(next_top)) = next_sticky_top {
                 maximum = maximum.min((next_top - height - natural).max(0.));
             }
-            let mut delta = insets.bottom().map_or(0., |bottom| {
+            let [top, bottom] = insets.resolve_vertical(port_bottom - port_top);
+            let mut delta = bottom.map_or(0., |bottom| {
                 (port_bottom - bottom - node.rect[3])
                     .min(0.)
                     .max((parent_top - natural).min(0.))
             });
-            if let Some(top) = insets.top() {
+            if let Some(top) = top {
                 delta = delta.max((port_top + top - natural).min(maximum));
             }
             if delta.abs() > 0.01 {

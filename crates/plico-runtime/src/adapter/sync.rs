@@ -737,11 +737,12 @@ pub(crate) fn make_paint(
     let sticky_insets = if style.layout.position == plico::Position::Absolute {
         Default::default()
     } else {
-        plico_renderer::style::StickyInsets::logical_edges(
+        plico_renderer::style::StickyInsets::with_units(
             style.sticky_top,
             style.sticky_bottom,
             style.sticky_inline_start,
             style.sticky_inline_end,
+            style.sticky_percent,
         )
     };
     let sticky = sticky_insets.vertical() || sticky_insets.horizontal();

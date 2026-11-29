@@ -800,18 +800,39 @@ impl Layout<'_, '_> {
     #[inline(always)]
     pub fn sticky(mut self, top: f32) -> Self {
         self.style.sticky_top = Some(top.max(0.));
+        self.style.sticky_percent.top = false;
+        self
+    }
+    /// Set the top inset as a percentage of the nearest vertical scrollport.
+    pub fn sticky_percent(mut self, percent: f32) -> Self {
+        self.style.sticky_top = Some(percent.max(0.));
+        self.style.sticky_percent.top = true;
         self
     }
     /// Pin the bottom edge within the vertical scrollport and parent content box.
     /// When both vertical insets cannot fit, the top constraint takes precedence.
     pub fn sticky_bottom(mut self, inset: f32) -> Self {
         self.style.sticky_bottom = Some(inset.max(0.));
+        self.style.sticky_percent.bottom = false;
+        self
+    }
+    /// Set the bottom inset as a percentage of the nearest vertical scrollport.
+    pub fn sticky_bottom_percent(mut self, percent: f32) -> Self {
+        self.style.sticky_bottom = Some(percent.max(0.));
+        self.style.sticky_percent.bottom = true;
         self
     }
     /// Hold this node at the leading edge of its horizontal scrollport,
     /// inset by the specified distance, over its scrolling siblings.
     pub fn sticky_inline_start(mut self, inset: f32) -> Self {
         self.style.sticky_inline_start = Some(inset.max(0.));
+        self.style.sticky_percent.inline_start = false;
+        self
+    }
+    /// Set the inline start inset as a percentage of the nearest horizontal scrollport.
+    pub fn sticky_inline_start_percent(mut self, percent: f32) -> Self {
+        self.style.sticky_inline_start = Some(percent.max(0.));
+        self.style.sticky_percent.inline_start = true;
         self
     }
 
@@ -819,6 +840,13 @@ impl Layout<'_, '_> {
     /// horizontal constraints cannot fit, the logical start takes precedence.
     pub fn sticky_inline_end(mut self, inset: f32) -> Self {
         self.style.sticky_inline_end = Some(inset.max(0.));
+        self.style.sticky_percent.inline_end = false;
+        self
+    }
+    /// Set the inline end inset as a percentage of the nearest horizontal scrollport.
+    pub fn sticky_inline_end_percent(mut self, percent: f32) -> Self {
+        self.style.sticky_inline_end = Some(percent.max(0.));
+        self.style.sticky_percent.inline_end = true;
         self
     }
 

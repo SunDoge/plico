@@ -225,3 +225,77 @@ fn trailing_edge_and_conflicting_insets_mirror_in_rtl() {
         }
     }
 }
+
+#[test]
+fn percentage_constraints_follow_the_resized_scrollport_on_each_axis() {
+    struct Percent(Direction);
+    impl HostView for Percent {
+        fn show(&mut self, cx: &mut UiContext) {
+            column(cx)
+                .direction(self.0)
+                .width_percent(100.)
+                .height_percent(100.)
+                .scroll_x(true)
+                .scroll_y(true)
+                .children(|cx| {
+                    column(cx)
+                        .width(600.)
+                        .height(500.)
+                        .shrink(0.)
+                        .children(|cx| {
+                            column(cx)
+                                .width(30.)
+                                .height(20.)
+                                .shrink(0.)
+                                .sticky_percent(10.)
+                                .sticky_inline_start_percent(25.)
+                                .end();
+                            column(cx).height(400.).shrink(0.).end();
+                            row(cx).sticky_bottom_percent(20.).children(|cx| {
+                                column(cx).width(450.).shrink(0.).end();
+                                column(cx)
+                                    .width(30.)
+                                    .height(20.)
+                                    .shrink(0.)
+                                    .sticky_inline_end_percent(15.)
+                                    .end();
+                            });
+                        });
+                });
+        }
+    }
+    for direction in [Direction::Ltr, Direction::Rtl] {
+        let mut source = Source::new(Percent(direction));
+        let mut text = TextContext::new();
+        for (w, h) in [(200, 100), (320, 200)] {
+            source.build_frame(&mut text, w, h);
+            let (w, h) = (w as f32, h as f32);
+            let nodes = source.placed_nodes();
+            let head = nodes
+                .iter()
+                .find(|n| n.paint.sticky_insets.top().is_some())
+                .unwrap();
+            let foot = nodes
+                .iter()
+                .find(|n| n.paint.sticky_insets.inline_end().is_some())
+                .unwrap();
+            let reflect = |x| {
+                if direction == Direction::Rtl {
+                    w - x - 30.
+                } else {
+                    x
+                }
+            };
+            for (node, x, y) in [
+                (head, reflect(w * 0.25), h * 0.1),
+                (foot, reflect(w * 0.85 - 30.), h * 0.8 - 20.),
+            ] {
+                assert!(
+                    (node.rect[0] - x).abs() < 0.001 && (node.rect[1] - y).abs() < 0.001,
+                    "{direction:?} at {w}×{h}: {:?}, expected ({x}, {y})",
+                    node.rect
+                );
+            }
+        }
+    }
+}

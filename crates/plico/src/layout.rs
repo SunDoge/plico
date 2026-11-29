@@ -1,5 +1,25 @@
 //! Renderer-independent layout values. Percentages use 0–100 units.
 use serde::{Deserialize, Serialize};
+/// Which sticky distances use the corresponding scrollport dimension as a percentage basis.
+#[cfg_attr(
+    feature = "archive",
+    derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)
+)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StickyPercent {
+    pub top: bool,
+    pub bottom: bool,
+    pub inline_start: bool,
+    pub inline_end: bool,
+}
+
+impl StickyPercent {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 #[cfg_attr(
     feature = "archive",
     derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)
