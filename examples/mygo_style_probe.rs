@@ -142,10 +142,41 @@ impl plico_dev::App for Controls {
         }
     }
 }
+struct StickySheet;
+impl plico_dev::App for StickySheet {
+    #[component]
+    #[rustfmt::skip]
+    fn show(&mut self, cx: &mut UiContext) {
+        column(cx).width_percent(100.).height_percent(100.).scroll_y(true).background(Color::Literal(0xffffff)) + |cx| {
+            column(cx).height(500.).shrink(0.).width_percent(100.) + |cx| {
+                column(cx).width(40.).height(20.).margin(8.).sticky_percent(10.)
+                    .background(Color::Literal(0xff0000)).end();
+                column(cx).height(360.).shrink(0.).end();
+                column(cx).width(60.).height(24.).margin(7.).sticky_bottom_percent(20.)
+                    .background(Color::Literal(0x0000ff)).end();
+            };
+        };
+    }
+}
+
 fn main() -> Result<(), PreviewError> {
     let output = std::path::PathBuf::from(
         std::env::var_os("PLICO_STYLE_OUTPUT").unwrap_or_else(|| "reports/mygo-widgets".into()),
     );
+    for height in [100, 200] {
+        let scenario: PreviewScenario<()> = PreviewScenario {
+            viewport: PreviewViewport {
+                width: 240,
+                height,
+                scale: 1.,
+            },
+            ..Default::default()
+        };
+        scenario
+            .render(|_| NativeApp(StickySheet))?
+            .write_png(output.join(format!("plico-sticky-{height}.png")))
+            .map_err(|source| PreviewError::Capture { source })?;
+    }
     for (name, dark) in [("light", false), ("dark", true)] {
         for (suffix, command) in [
             ("", None),

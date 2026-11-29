@@ -299,3 +299,86 @@ fn percentage_constraints_follow_the_resized_scrollport_on_each_axis() {
         }
     }
 }
+
+#[test]
+fn pinned_boxes_retain_their_physical_margins_in_both_directions() {
+    struct Margins(Direction);
+    impl HostView for Margins {
+        fn show(&mut self, cx: &mut UiContext) {
+            column(cx)
+                .width(200.)
+                .height(100.)
+                .direction(self.0)
+                .scroll_x(true)
+                .scroll_y(true)
+                .children(|cx| {
+                    column(cx)
+                        .width(600.)
+                        .height(500.)
+                        .shrink(0.)
+                        .children(|cx| {
+                            column(cx)
+                                .width(30.)
+                                .height(20.)
+                                .margin_top(8.)
+                                .margin_left(6.)
+                                .margin_right(12.)
+                                .sticky(5.)
+                                .sticky_inline_start(10.)
+                                .end();
+                            column(cx).height(400.).shrink(0.).end();
+                            row(cx).margin_bottom(7.).sticky_bottom(4.).children(|cx| {
+                                column(cx).width(450.).shrink(0.).end();
+                                column(cx)
+                                    .width(30.)
+                                    .height(20.)
+                                    .margin_left(6.)
+                                    .margin_right(12.)
+                                    .sticky_inline_end(10.)
+                                    .end();
+                            });
+                        });
+                });
+        }
+    }
+    for direction in [Direction::Ltr, Direction::Rtl] {
+        let mut source = Source::new(Margins(direction));
+        let mut text = TextContext::new();
+        for step in 0..2 {
+            source.build_frame(&mut text, 200, 100);
+            let nodes = source.placed_nodes();
+            let head = nodes
+                .iter()
+                .find(|n| n.paint.sticky_insets.top().is_some())
+                .unwrap();
+            let foot = nodes
+                .iter()
+                .find(|n| n.paint.sticky_insets.inline_end().is_some())
+                .unwrap();
+            let [head_x, foot_x] = if direction == Direction::Ltr {
+                [16., 148.]
+            } else {
+                [148., 16.]
+            };
+            assert_eq!(
+                [head.rect[0], head.rect[1]],
+                [head_x, 13.],
+                "{direction:?} step {step}"
+            );
+            assert_eq!(
+                [foot.rect[0], foot.rect[1]],
+                [foot_x, 69.],
+                "{direction:?} step {step}"
+            );
+            let UiEvent::Wheel(mut scroll) = wheel(40.) else {
+                unreachable!()
+            };
+            scroll.delta_x = if direction == Direction::Ltr {
+                60.
+            } else {
+                -60.
+            };
+            source.handle_event(UiEvent::Wheel(scroll));
+        }
+    }
+}

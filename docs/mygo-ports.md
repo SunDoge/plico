@@ -33,7 +33,7 @@
 | Date input | `date_input` / `date_input_with` | 地区数字格式和周首，以当前日期打开弹层，确认或取消后归还焦点 |
 | Number input | `number_input` | 有界数字框、按钮与 Up/Down 步进、失焦格式化、边界禁用。数值框、小数框、滑块和分隔条将单次增减的步长传给桌面无障碍桥接层 |
 | Range slider | `range_slider` | 双 thumb 单轨道；独立 Tab、命名、数值语义与操作 |
-| Sticky | `Layout::sticky` / `sticky_bottom` / `sticky_inline_start` / `sticky_inline_end` | 四条边均支持按逻辑像素或百分比吸附，横向随阅读方向镜像。两侧约束无法同时满足时，纵向优先顶部，横向优先逻辑起始边。对应的 `_percent` 方法以该轴最近滚动容器边框内的尺寸为基准，容器尺寸变化时重新计算。 |
+| Sticky | `Layout::sticky` / `sticky_bottom` / `sticky_inline_start` / `sticky_inline_end` | 四条边均支持按逻辑像素或百分比吸附，横向随阅读方向镜像。两侧约束无法同时满足时，纵向优先顶部，横向优先逻辑起始边。对应的 `_percent` 方法以该轴最近滚动容器边框内的尺寸为基准，容器尺寸变化时重新计算。吸附按布局后的外边距定位，并以父容器内容区限制移动距离。 |
 | Time input | `time_input` / `TimeOfDay` | 小时、分钟和可选的上下午分段；方向键、数字连输、区域时制和 spinbutton 语义 |
 | Find bar | `find_bar` | 匹配状态使用本地化的序号和总数。打开时从侧栏或文档移入焦点并全选旧查询；前后按钮和快捷键循环跳转，Escape 或完成按钮关闭。 |
 | Alert dialog | `alert_dialog` | 末项默认聚焦，Enter 确认，Escape 单独报告关闭，焦点返回触发按钮。正文作为无障碍描述；面板按操作按钮定宽，窄窗口自动换行。 |
@@ -256,6 +256,11 @@ wgpu 材质包含 Regular/Clear/Clarity、悬停／按压反馈、连续内外�
   Windows 触控以及 Windows 与 macOS 的焦点交接仍需真机验收。
 
 ## 证据
+
+- Sticky 对照 MyGO `ui/sticky.go::stick`。运行 `python3 scripts/compare-mygo-widgets.py`
+  可生成带外边距的百分比吸附页眉、页脚。在 MyGO revision
+  `74c3f26d8725e839a611e7ce0ef38388a906db20` 下，240×100 与 240×200
+  两组 1× 截图逐像素一致。滚动后与 RTL 的几何位置另由 `plico-runtime/tests/sticky.rs` 验证。
 
 - 原生子视图的定位、遮挡和切换对照 MyGO `74c3f26d8725e839a611e7ce0ef38388a906db20`
   的 `ui/webview.go` 与 `ui/webview_test.go`，Plico 运行时测试见

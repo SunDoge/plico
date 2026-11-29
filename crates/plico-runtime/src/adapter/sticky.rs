@@ -43,7 +43,6 @@ impl Adapter {
                     0.
                 };
             let natural = node.rect[1];
-            let height = node.rect[3] - natural;
             let push = node.paint.sticky_push;
             let depth = node.depth;
             let mut end = index + 1;
@@ -61,18 +60,18 @@ impl Adapter {
                     })
                     .map(|candidate| candidate.rect[1])
             });
-            let mut maximum = (parent_bottom - height - natural).max(0.);
+            let margins = self
+                .tree
+                .layout(node.node_id)
+                .map_or([0.; 2], |layout| [layout.margin.top, layout.margin.bottom]);
+            let mut delta = insets.vertical_shift(
+                [natural, node.rect[3]],
+                margins,
+                [parent_top, parent_bottom],
+                [port_top, port_bottom],
+            );
             if let Some(Some(next_top)) = next_sticky_top {
-                maximum = maximum.min((next_top - height - natural).max(0.));
-            }
-            let [top, bottom] = insets.resolve_vertical(port_bottom - port_top);
-            let mut delta = bottom.map_or(0., |bottom| {
-                (port_bottom - bottom - node.rect[3])
-                    .min(0.)
-                    .max((parent_top - natural).min(0.))
-            });
-            if let Some(top) = top {
-                delta = delta.max((port_top + top - natural).min(maximum));
+                delta = delta.min((next_top - node.rect[3]).max(0.));
             }
             if delta.abs() > 0.01 {
                 shifted = true;

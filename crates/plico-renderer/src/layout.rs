@@ -697,27 +697,13 @@ fn walk(
         .filter(|edges| edges.horizontal())
         && let Some([left, right]) = inherited_clip.inline_port
     {
-        let [start, end] = inherited_clip.inline_content;
-        let rtl = style.direction == taffy::Direction::Rtl;
-        let pin_left = |x: f32, inset: f32| x.max((left + inset).min((end - w).max(x0)));
-        let pin_right = |x: f32, inset: f32| x.min((right - inset - w).max(start.min(x0)));
-        let [leading, trailing] = insets.resolve_horizontal(right - left);
-        let mut pinned = x0;
-        if let Some(inset) = trailing {
-            pinned = if rtl {
-                pin_left(pinned, inset)
-            } else {
-                pin_right(pinned, inset)
-            };
-        }
-        if let Some(inset) = leading {
-            pinned = if rtl {
-                pin_right(pinned, inset)
-            } else {
-                pin_left(pinned, inset)
-            };
-        }
-        x0 = pinned;
+        x0 += insets.horizontal_shift(
+            [x0, x0 + w],
+            [layout.margin.left, layout.margin.right],
+            inherited_clip.inline_content,
+            [left, right],
+            style.direction == taffy::Direction::Rtl,
+        );
     }
     let rect = [x0, y0, x0 + w, y0 + h];
 
