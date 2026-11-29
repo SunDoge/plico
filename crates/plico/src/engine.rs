@@ -195,6 +195,8 @@ pub struct Engine {
     scroll_viewports: HashMap<Entity, [f32; 2]>,
     inline_scroll_viewports: HashMap<Entity, [f32; 2]>,
     layout_sizes: HashMap<Entity, [f32; 2]>,
+    grid_observers: RefCell<HashSet<Entity>>,
+    resolved_grids: HashMap<Entity, crate::ResolvedGridTracks>,
     layout_size_observers: RefCell<HashSet<Entity>>,
     presentation_bounds: HashMap<Entity, [f32; 4]>,
     pub(crate) shared_elements: HashMap<Entity, (Key, crate::Animation)>,
@@ -324,6 +326,8 @@ impl Default for Engine {
             scroll_viewports: HashMap::new(),
             inline_scroll_viewports: HashMap::new(),
             layout_sizes: HashMap::new(),
+            grid_observers: Default::default(),
+            resolved_grids: Default::default(),
             layout_size_observers: RefCell::new(HashSet::new()),
             presentation_bounds: HashMap::new(),
             shared_elements: HashMap::new(),
@@ -750,6 +754,39 @@ impl Engine {
         self.bump_declaration_context();
         self.layout_sizes.insert(entity, size);
         true
+    }
+    #[doc(hidden)]
+    pub fn grid_track_observers(&self) -> Vec<Entity> {
+        self.grid_observers.borrow().iter().copied().collect()
+    }
+
+    #[doc(hidden)]
+    pub fn set_resolved_grid_tracks(
+        &mut self,
+        entity: Entity,
+        tracks: Option<crate::ResolvedGridTracks>,
+    ) -> bool {
+        if self.resolved_grids.get(&entity) == tracks.as_ref() {
+            return false;
+        }
+        if let Some(tracks) = tracks {
+            self.resolved_grids.insert(entity, tracks);
+        } else {
+            self.resolved_grids.remove(&entity);
+        }
+        self.bump_declaration_context();
+        true
+    }
+
+    pub(crate) fn resolved_grid_tracks(
+        &self,
+        entity: Entity,
+    ) -> Option<&crate::ResolvedGridTracks> {
+        if self.nodes.get(entity)?.style.layout.display != crate::Display::Grid {
+            return None;
+        }
+        self.grid_observers.borrow_mut().insert(entity);
+        self.resolved_grids.get(&entity)
     }
     pub(crate) fn layout_size(&self, entity: Entity) -> Option<[f32; 2]> {
         if self.nodes.get(entity).is_some() {
@@ -2142,6 +2179,7 @@ impl Engine {
         node.order_dirty = false;
         node.scroll_observed.set([false; 2]);
         node.horizontal_pan = false;
+        self.grid_observers.get_mut().remove(&entity);
         self.layout_size_observers.get_mut().remove(&entity);
         node.context_menu = false;
         self.inline_link_menus.remove(&entity);
@@ -2683,6 +2721,8 @@ impl Engine {
             self.native_drag.sources.remove(&id);
             self.drag_drop.sources.remove(&id);
             self.presentation_observers.get_mut().remove(&id);
+            self.grid_observers.get_mut().remove(&id);
+            self.resolved_grids.remove(&id);
             self.layout_size_observers.get_mut().remove(&id);
             self.hover_regions.get_mut().remove(&id);
             self.pointer_regions.get_mut().remove(&id);

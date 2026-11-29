@@ -305,6 +305,11 @@ impl<'e> UiContext<'e> {
         background(self.engine, self.parent, self.theme())
     }
 
+    /// Opt this grid into feedback about its last resolved tracks, including empty tracks.
+    pub fn resolved_grid_tracks(&self) -> Option<&crate::ResolvedGridTracks> {
+        self.engine.resolved_grid_tracks(self.parent)
+    }
+
     /// Border-box size resolved by the host on the preceding layout pass.
     /// Reading it registers this node for sparse geometry feedback; nodes that
     /// do not read it incur no declaration invalidation when their size changes.

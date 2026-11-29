@@ -381,3 +381,75 @@ fn flex_badge_toggles_overlay_without_intercepting_content_clicks() {
     ui.settle().unwrap();
     assert_eq!(ui.layout_snapshot().len(), count);
 }
+
+#[test]
+fn grid_badge_uses_resolved_tracks_including_unoccupied_columns() {
+    use plico_runtime::testing::Command;
+    #[derive(Default)]
+    struct Layout {
+        tracks: Option<plico::ResolvedGridTracks>,
+        expanded: bool,
+        rtl: bool,
+    }
+    impl HostView for Layout {
+        fn show(&mut self, cx: &mut UiContext<'_>) {
+            inspector(cx, true, |cx| {
+                grid(cx)
+                    .direction(if self.rtl {
+                        Direction::Rtl
+                    } else {
+                        Direction::Ltr
+                    })
+                    .width(250.)
+                    .height(66.)
+                    .padding(5.)
+                    .column_gap(10.)
+                    .grid_columns([
+                        Track::Px(30.),
+                        Track::Px(if self.expanded { 60. } else { 40. }),
+                        fr(1.),
+                    ])
+                    .grid_rows([fr(1.)])
+                    .children(|cx| {
+                        self.tracks = cx.resolved_grid_tracks().cloned();
+                        row(cx)
+                            .grid_column(GridLine::Line(1), GridLine::Span(2))
+                            .children(|cx| {
+                                if button(cx).text("Resize tracks").clicked() {
+                                    self.expanded = true;
+                                }
+                            });
+                    });
+            });
+        }
+    }
+    let mut ui = Tester::new(Layout::default(), 900, 620).unwrap();
+    ui.settle().unwrap();
+    let tracks = ui.view().tracks.as_ref().unwrap();
+    assert_eq!(tracks.columns, [[5., 35.], [45., 85.], [95., 245.]]);
+    assert_eq!(tracks.rows, [[5., 61.]]);
+    let count = ui.layout_snapshot().len();
+    let click = |label: &str| Command::PointerClick {
+        role: "button".into(),
+        label: label.into(),
+        occurrence: None,
+    };
+    ui.execute(click("grid")).unwrap();
+    ui.settle().unwrap();
+    assert!(ui.layout_snapshot().len() > count);
+    ui.execute(click("Resize tracks")).unwrap();
+    ui.settle().unwrap();
+    assert_eq!(
+        ui.view().tracks.as_ref().unwrap().columns,
+        [[5., 35.], [45., 105.], [115., 245.]]
+    );
+    ui.execute(click("grid")).unwrap();
+    ui.settle().unwrap();
+    assert_eq!(ui.layout_snapshot().len(), count);
+    ui.update_view(|view| view.rtl = true).unwrap();
+    ui.settle().unwrap();
+    assert_eq!(
+        ui.view().tracks.as_ref().unwrap().columns,
+        [[215., 245.], [145., 205.], [5., 135.]]
+    );
+}

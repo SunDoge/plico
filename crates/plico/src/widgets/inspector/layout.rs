@@ -1,9 +1,10 @@
-//! Flex layout inspection from MyGO ui/inspector_layout.go at revision 74c3f26d.
+//! Flex and grid layout inspection from MyGO ui/inspector_layout.go at revision 74c3f26d.
 use crate::{Engine, Entity, Kind, LocalState, WidgetRole, prelude::*};
 use std::collections::{BTreeSet, HashMap};
 
 type Children = HashMap<Entity, Vec<Entity>>;
 mod geometry;
+mod grid;
 use geometry::{drawing, flex_room, intersection};
 
 fn in_flow(engine: &Engine, id: Entity) -> bool {
@@ -12,22 +13,55 @@ fn in_flow(engine: &Engine, id: Entity) -> bool {
     })
 }
 
-pub(super) fn is_flex(engine: &Engine, id: Entity, children: &Children) -> bool {
-    engine.nodes.get(id).is_some_and(|n| {
-        matches!(n.kind, Kind::Row | Kind::Column) && n.style.layout.display == Display::Flex
-    }) && children.get(&id).is_some_and(|items| {
-        items
-            .iter()
-            .filter(|&&child| in_flow(engine, child))
-            .nth(1)
-            .is_some()
-    })
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum LayoutKind {
+    Flex,
+    Grid,
+}
+impl LayoutKind {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Flex => "flex",
+            Self::Grid => "grid",
+        }
+    }
+    fn tip(self) -> &'static str {
+        match self {
+            Self::Flex => "Show the room between its children",
+            Self::Grid => "Show its tracks and gaps",
+        }
+    }
 }
 
-pub(super) fn badge(cx: &mut UiContext, id: Entity, enabled: &LocalState<BTreeSet<Entity>>) {
+pub(super) fn kind(engine: &Engine, id: Entity, children: &Children) -> Option<LayoutKind> {
+    let node = engine.nodes.get(id)?;
+    if node.touched != engine.epoch {
+        return None;
+    }
+    if node.style.layout.display == Display::Grid {
+        return Some(LayoutKind::Grid);
+    }
+    let flex = matches!(node.kind, Kind::Row | Kind::Column)
+        && node.style.layout.display == Display::Flex
+        && children.get(&id).is_some_and(|items| {
+            items
+                .iter()
+                .filter(|&&child| in_flow(engine, child))
+                .nth(1)
+                .is_some()
+        });
+    flex.then_some(LayoutKind::Flex)
+}
+
+pub(super) fn badge(
+    cx: &mut UiContext,
+    id: Entity,
+    layout: LayoutKind,
+    enabled: &LocalState<BTreeSet<Entity>>,
+) {
     let on = enabled.read().contains(&id);
     let mut badge = cx
-        .tree_row_action("flex")
+        .tree_row_action(layout.label())
         .key("layout-badge")
         .semantic_role(WidgetRole::ToggleButton)
         .checked(on)
@@ -47,14 +81,12 @@ pub(super) fn badge(cx: &mut UiContext, id: Entity, enabled: &LocalState<BTreeSe
     }
     if badge
         .children(|cx| {
-            column(cx)
-                .tooltip("Show the room between its children")
-                .children(|cx| {
-                    text(cx, "flex")
-                        .font_size(10)
-                        .color(if on { Color::OnAccent } else { Color::Muted })
-                        .semantic_hidden();
-                });
+            column(cx).tooltip(layout.tip()).children(|cx| {
+                text(cx, layout.label())
+                    .font_size(10)
+                    .color(if on { Color::OnAccent } else { Color::Muted })
+                    .semantic_hidden();
+            });
         })
         .response
         .clicked()
@@ -81,14 +113,24 @@ pub(super) fn overlays(
     if enabled
         .read()
         .iter()
-        .any(|&id| !is_flex(cx.engine, id, children))
+        .any(|&id| kind(cx.engine, id, children).is_none())
     {
-        enabled.update(|set| set.retain(|&id| is_flex(cx.engine, id, children)));
+        enabled.update(|set| set.retain(|&id| kind(cx.engine, id, children).is_some()));
     }
     let origin = cx.presentation_bounds();
     let viewport = cx.engine.presentation_bounds(root);
     for &id in enabled.read().iter() {
         let bounds = cx.engine.presentation_bounds(id);
+        let viewport = ancestor_clip(cx, root, id, viewport);
+        if kind(cx.engine, id, children) == Some(LayoutKind::Grid) {
+            let tracks = cx.engine.resolved_grid_tracks(id).cloned();
+            if let (Some(tracks), Some(origin), Some(viewport), Some(bounds)) =
+                (tracks, origin, viewport, bounds)
+            {
+                grid::overlay(cx, id, origin, viewport, bounds, &tracks);
+            }
+            continue;
+        }
         let boxes: Vec<_> = children[&id]
             .iter()
             .copied()
@@ -136,20 +178,9 @@ pub(super) fn overlays(
                 items.push(rect);
             }
         }
-        let mut visible = intersection(content, viewport);
-        let mut ancestor = cx.engine.parent(id);
-        while let Some(parent) = ancestor {
-            if parent == root {
-                break;
-            }
-            let n = cx.engine.nodes.get(parent).unwrap();
-            if n.style.clip || n.style.scroll_y || n.style.scroll_x {
-                visible =
-                    visible.and_then(|r| intersection(r, cx.engine.presentation_bounds(parent)?));
-            }
-            ancestor = cx.engine.parent(parent);
-        }
-        let Some(clip) = visible else { continue };
+        let Some(clip) = intersection(content, viewport) else {
+            continue;
+        };
         let room = flex_room(content, items, horizontal, wrapped);
         let width = clip[2] - clip[0];
         let height = clip[3] - clip[1];
@@ -162,7 +193,8 @@ pub(super) fn overlays(
                 .clip(true)
                 .semantic_hidden(true)
                 .children(|cx| {
-                    svg_source(cx, drawing(clip, content, &room)).size(width, height);
+                    svg_source(cx, drawing(clip, content, &room, "#d84bb0", ""))
+                        .size(width, height);
                 });
         });
     }
@@ -174,4 +206,25 @@ fn sides(edges: crate::Edges<Length>, width: f32) -> [f32; 4] {
         Length::Percent(p) => width * p / 100.,
         Length::Auto => 0.,
     })
+}
+
+fn ancestor_clip(
+    cx: &UiContext,
+    root: Entity,
+    id: Entity,
+    mut visible: Option<geometry::Rect>,
+) -> Option<geometry::Rect> {
+    let mut ancestor = cx.engine.parent(id);
+    while let Some(parent) = ancestor {
+        if parent == root {
+            break;
+        }
+        let n = cx.engine.nodes.get(parent).unwrap();
+        if n.style.clip || n.style.scroll_y || n.style.scroll_x {
+            let bounds = cx.engine.presentation_bounds(parent);
+            visible = visible.and_then(|r| intersection(r, bounds?));
+        }
+        ancestor = cx.engine.parent(parent);
+    }
+    visible
 }

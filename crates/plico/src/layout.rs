@@ -633,3 +633,14 @@ impl crate::Style {
 fn is_zero_usize(value: &usize) -> bool {
     *value == 0
 }
+
+/// Grid layout feedback in logical pixels, relative to the container's border box.
+/// Each pair is a track's physical start and end, in declaration order.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ResolvedGridTracks {
+    pub columns: Vec<[f32; 2]>,
+    pub rows: Vec<[f32; 2]>,
+    pub scroll_offset: [f32; 2],
+    pub content_box: [f32; 4],
+    pub border_box_size: [f32; 2],
+}

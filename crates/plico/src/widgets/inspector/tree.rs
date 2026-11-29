@@ -57,11 +57,11 @@ impl Elements<'_> {
                     _ => {}
                 }
             };
-            let flex = super::layout::is_flex(cx.engine, id, self.children);
+            let layout = super::layout::kind(cx.engine, id, self.children);
             let actions = |cx: &mut UiContext| {
                 menu(cx);
-                if flex {
-                    super::layout::badge(cx, id, self.layouts);
+                if let Some(layout) = layout {
+                    super::layout::badge(cx, id, layout, self.layouts);
                 }
             };
             let item = tree_item_base(cx, title.label.as_str(), descendants.map(|_| &mut open))

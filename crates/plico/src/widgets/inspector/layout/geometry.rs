@@ -64,12 +64,18 @@ pub(super) fn flex_room(
     room
 }
 
-pub(super) fn drawing(clip: Rect, content: Rect, room: &[Rect]) -> String {
+pub(super) fn drawing(
+    clip: Rect,
+    content: Rect,
+    room: &[Rect],
+    color: &str,
+    lines: &str,
+) -> String {
     use std::fmt::Write;
     let w = clip[2] - clip[0];
     let h = clip[3] - clip[1];
     let mut svg = format!(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}"><defs><pattern id="gap" patternUnits="userSpaceOnUse" width="6" height="6"><rect width="6" height="6" fill="#d84bb0" opacity=".14"/><path d="M0 6L6 0" stroke="#d84bb0" opacity=".6"/></pattern></defs>"##
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}"><defs><pattern id="gap" patternUnits="userSpaceOnUse" width="6" height="6"><rect width="6" height="6" fill="{color}" opacity=".14"/><path d="M0 6L6 0" stroke="{color}" opacity=".6"/></pattern></defs>"##
     );
     for r in room.iter().filter_map(|&r| intersection(r, clip)) {
         write!(
@@ -82,7 +88,7 @@ pub(super) fn drawing(clip: Rect, content: Rect, room: &[Rect]) -> String {
         )
         .unwrap();
     }
-    write!(svg,r##"<rect x="{}" y="{}" width="{}" height="{}" stroke="#d84bb0" stroke-dasharray="3 3" fill="none"/></svg>"##,content[0]-clip[0],content[1]-clip[1],content[2]-content[0],content[3]-content[1]).unwrap();
+    write!(svg,r##"<rect x="{}" y="{}" width="{}" height="{}" stroke="{color}" stroke-dasharray="3 3" fill="none"/>{lines}</svg>"##,content[0]-clip[0],content[1]-clip[1],content[2]-content[0],content[3]-content[1]).unwrap();
     svg
 }
 
