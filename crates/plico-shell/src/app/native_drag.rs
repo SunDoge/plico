@@ -120,6 +120,17 @@ impl App {
             );
             return;
         }
+        // winit-wayland 0.31 beta 4 starts a drag with the last pointer-button
+        // serial. A touch-down serial is required for a touch implicit grab.
+        if request.touch && matches!(self.drag_window_handle(), Some(RawWindowHandle::Wayland(_))) {
+            self.report_outgoing_drag(
+                request.id,
+                NativeDragOutcome::Failed(
+                    "The Wayland backend cannot start a system drag from touch input".into(),
+                ),
+            );
+            return;
+        }
         let actions = self.supported_native_actions(&request.actions);
         if actions.is_empty() {
             self.report_outgoing_drag(

@@ -702,7 +702,7 @@ impl ApplicationHandler for MultiWindowApp {
             earliest = Some(earliest.map_or(deadline, |old| old.min(deadline)));
         }
         for app in self.windows.values_mut() {
-            if let FrameWake::Deadline(deadline) = app.service_frame_wake(now) {
+            if let FrameWake::Deadline(deadline) = app.service_frame_wake(event_loop, now) {
                 earliest = Some(earliest.map_or(deadline, |old: Instant| old.min(deadline)));
             }
         }

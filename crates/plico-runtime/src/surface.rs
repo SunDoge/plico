@@ -403,6 +403,10 @@ impl<V: HostView, W: Widget> FrameSource for SurfaceSource<V, W> {
         self.drain();
         self.source.poll_async() | !changed.is_empty() | std::mem::take(&mut self.event_dirty)
     }
+    fn take_native_drag(&mut self) -> Option<plico_renderer::NativeDragRequest> {
+        self.source.take_native_drag()
+    }
+
     fn take_effect(&mut self) -> Option<EffectRequest> {
         self.drain();
         let (mut request, origin) = if let Some(mut request) = self.widget.take_effect() {

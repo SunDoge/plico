@@ -1061,6 +1061,12 @@ impl<V: HostView> FrameSource for Source<V> {
             tracing::warn!(%error, "persisted state could not be restored; defaults are active");
         }
     }
+    fn take_native_drag(&mut self) -> Option<plico_renderer::NativeDragRequest> {
+        let drag = self.adapter.take_native_touch_drag(&mut self.engine);
+        self.pending |= drag.is_some();
+        drag
+    }
+
     fn take_effect(&mut self) -> Option<plico_renderer::EffectRequest> {
         if let Some(mut request) = self.engine.take_context_menu_request() {
             if !request.anchored {

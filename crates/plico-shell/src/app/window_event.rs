@@ -305,7 +305,24 @@ impl App {
                 .is_some_and(|deadline| deadline > now)
     }
 
-    pub(super) fn service_frame_wake(&mut self, now: Instant) -> FrameWake {
+    pub(super) fn service_frame_wake(
+        &mut self,
+        event_loop: &dyn ActiveEventLoop,
+        now: Instant,
+    ) -> FrameWake {
+        let wake = self.service_frame_deadline(now);
+        if let Some(window) = self.state.as_ref().map(|shell| shell.window().id())
+            && let Some(request) = self.source.take_native_drag()
+        {
+            self.begin_outgoing_drag(event_loop, window, request);
+            if let Some(shell) = &self.state {
+                shell.window().request_redraw();
+            }
+        }
+        wake
+    }
+
+    fn service_frame_deadline(&mut self, now: Instant) -> FrameWake {
         let wake = self.next_frame_wake(now);
         if wake != FrameWake::Redraw {
             return wake;

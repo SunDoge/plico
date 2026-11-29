@@ -251,7 +251,7 @@ impl ApplicationHandler for App {
         // A reactive source keeps the redraw loop spinning at vsync while it has
         // pending rAF work; a static source idles (ControlFlow::Wait) until a
         // resize/close.
-        match self.service_frame_wake(Instant::now()) {
+        match self.service_frame_wake(event_loop, Instant::now()) {
             FrameWake::Deadline(deadline) => {
                 event_loop.set_control_flow(ControlFlow::WaitUntil(deadline));
             }

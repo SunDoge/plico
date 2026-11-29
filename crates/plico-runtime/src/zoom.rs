@@ -87,6 +87,14 @@ impl ZoomSource {
             (f64::from(size.1) / self.zoom).round().max(1.) as u32,
         )
     }
+    fn scale_drag_preview(&self, request: &mut plico_renderer::NativeDragRequest) {
+        if let Some(preview) = &mut request.preview {
+            let scale = |value| (f64::from(value) * self.zoom).round() as i32;
+            preview.bounds = preview.bounds.map(scale);
+            preview.grab = preview.grab.map(scale);
+        }
+    }
+
     fn scale_embedded_views(
         &self,
         mut placements: Vec<plico_renderer::platform::EmbeddedViewPlacement>,
@@ -286,14 +294,8 @@ impl FrameSource for ZoomSource {
             _ => {}
         }
         let mut response = self.inner.handle_event(event);
-        if let Some(preview) = response
-            .start_native_drag
-            .as_mut()
-            .and_then(|request| request.preview.as_mut())
-        {
-            let scale = |value| (f64::from(value) * self.zoom).round() as i32;
-            preview.bounds = preview.bounds.map(scale);
-            preview.grab = preview.grab.map(scale);
+        if let Some(request) = &mut response.start_native_drag {
+            self.scale_drag_preview(request);
         }
         response
     }
@@ -341,6 +343,12 @@ impl FrameSource for ZoomSource {
         self.inner
             .paint_debug_overlay(scene, nodes, text, scale * self.zoom)
     }
+    fn take_native_drag(&mut self) -> Option<plico_renderer::NativeDragRequest> {
+        let mut request = self.inner.take_native_drag()?;
+        self.scale_drag_preview(&mut request);
+        Some(request)
+    }
+
     fn take_effect(&mut self) -> Option<plico_renderer::EffectRequest> {
         let mut request = self.inner.take_effect()?;
         if let crate::EffectPayload::ContextMenuShow(menu) = &mut request.payload

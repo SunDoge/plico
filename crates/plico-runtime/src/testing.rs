@@ -568,6 +568,11 @@ impl<V: HostView> Tester<V> {
         Ok(changed)
     }
 
+    /// Poll the same deadline-driven drag request as the desktop event loop.
+    pub fn take_native_drag(&mut self) -> Option<plico_renderer::NativeDragRequest> {
+        self.source.take_native_drag()
+    }
+
     /// Drain one native host action emitted by the application under test.
     pub fn take_effect(&mut self) -> Option<plico_renderer::EffectRequest> {
         self.source.take_effect()

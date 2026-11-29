@@ -260,3 +260,6 @@ fn no_native_data_leaves_the_button_click_intact() {
     assert_eq!(ui.view().clicks, 1);
     assert!(!ui.view().active);
 }
+
+#[path = "native_drag/touch.rs"]
+mod touch;

@@ -87,6 +87,8 @@ pub struct NativeDragPreview {
 #[doc(hidden)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NativeDragRequest {
+    /// The initiating press came from a touch contact.
+    pub touch: bool,
     pub id: u64,
     pub data: Arc<[DropData]>,
     pub actions: Arc<[DropAction]>,
@@ -231,6 +233,7 @@ impl Engine {
         let actions = source.actions.clone();
         self.bump_declaration_context();
         Some(NativeDragRequest {
+            touch: false,
             id,
             data,
             actions,

@@ -376,6 +376,11 @@ pub trait FrameSource {
         false
     }
 
+    /// Drain a native drag armed by a touch hold deadline between pointer events.
+    fn take_native_drag(&mut self) -> Option<crate::NativeDragRequest> {
+        None
+    }
+
     /// Deliver a native Wabou event to the source.
     fn handle_event(&mut self, _event: UiEvent) -> EventResponse {
         EventResponse::IGNORED

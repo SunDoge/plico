@@ -21,6 +21,7 @@ struct TouchDrag {
 enum TouchPhase {
     Holding { deadline: Duration, point: Point },
     Ready,
+    NativeReady(Point),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -298,19 +299,18 @@ impl Adapter {
         if control_owns_moves {
             return false;
         }
-        let surface =
-            if engine.has_value_drag_sources() || (!touch && engine.has_native_drag_sources()) {
-                self.hit_surface(engine, pointer.position)
-            } else {
-                hit
-            };
+        let surface = if engine.has_value_drag_sources() || engine.has_native_drag_sources() {
+            self.hit_surface(engine, pointer.position)
+        } else {
+            hit
+        };
         let source =
             std::iter::successors(surface, |&entity| engine.parent(entity)).find_map(|entity| {
                 let node = engine.node(entity)?;
                 if node.style.disabled || !self.modal_allows(engine, entity) {
                     return None;
                 }
-                if !touch && engine.is_native_drag_source(entity) {
+                if engine.is_native_drag_source(entity) {
                     return Some((entity, entity, DragKind::Native));
                 }
                 if engine.is_value_drag_source(entity) {
@@ -597,6 +597,35 @@ impl Adapter {
         }
     }
 
+    fn start_native_collection_drag(
+        &mut self,
+        engine: &mut Engine,
+        drag: CollectionDrag,
+        point: Point,
+    ) -> Option<NativeDragRequest> {
+        self.collection_drag = None;
+        let Some(mut request) = engine.begin_native_drag(drag.owner) else {
+            if let Some(touch) = drag.touch {
+                self.pressed = touch.target;
+            }
+            return None;
+        };
+        request.touch = drag.touch.is_some();
+        request.preview = self
+            .backend_id(drag.source)
+            .and_then(|id| self.visible_bounds(id))
+            .map(|bounds| NativeDragPreview {
+                bounds: bounds.map(|edge| edge.round() as i32),
+                grab: [drag.origin.x.round() as i32, drag.origin.y.round() as i32],
+            });
+        self.pressed = None;
+        engine.set_pressed(self.keyboard_pressed);
+        self.hovered = None;
+        self.pointer_position = Some((point.x, point.y));
+        self.reset_activation_click();
+        Some(request)
+    }
+
     fn begin_collection_drag(&mut self, engine: &mut Engine, mut drag: CollectionDrag) -> bool {
         if drag.kind == DragKind::Element {
             if !engine.begin_element_drag(drag.owner) {
@@ -728,26 +757,8 @@ impl Adapter {
                                 return true;
                             }
                             if drag.kind == DragKind::Native {
-                                self.collection_drag = None;
-                                let Some(mut native) = engine.begin_native_drag(drag.owner) else {
-                                    return false;
-                                };
-                                native.preview = self
-                                    .backend_id(drag.source)
-                                    .and_then(|id| self.visible_bounds(id))
-                                    .map(|bounds| NativeDragPreview {
-                                        bounds: bounds.map(|edge| edge.round() as i32),
-                                        grab: [
-                                            drag.origin.x.round() as i32,
-                                            drag.origin.y.round() as i32,
-                                        ],
-                                    });
-                                *request = Some(native);
-                                self.pressed = None;
-                                self.hovered = None;
-                                self.pointer_position = Some((point.x, point.y));
-                                self.reset_activation_click();
-                                return true;
+                                *request = self.start_native_collection_drag(engine, drag, point);
+                                return request.is_some();
                             }
                             if !self.begin_collection_drag(engine, drag) {
                                 return false;

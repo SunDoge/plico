@@ -15,6 +15,7 @@ impl Adapter {
         let drag = self.collection_drag?;
         let touch = drag.touch?;
         if drag.started
+            || matches!(touch.phase, TouchPhase::NativeReady(_))
             || up.phase != PointerPhase::Up
             || up.button != Some(PointerButton::Primary)
             || up.properties.id != drag.pointer
@@ -33,7 +34,7 @@ impl Adapter {
     pub(crate) fn collection_hold_deadline(&self) -> Option<Duration> {
         match self.collection_drag?.touch?.phase {
             TouchPhase::Holding { deadline, .. } => Some(deadline),
-            TouchPhase::Ready => None,
+            TouchPhase::Ready | TouchPhase::NativeReady(_) => None,
         }
     }
 
@@ -57,15 +58,21 @@ impl Adapter {
             self.finish_collection_drag(engine, drag, None);
             return true;
         }
+        let moved = (point.x - drag.origin.x).hypot(point.y - drag.origin.y) >= DRAG_START;
         drag.touch = Some(TouchDrag {
-            phase: TouchPhase::Ready,
+            phase: if moved && drag.kind == DragKind::Native {
+                TouchPhase::NativeReady(point)
+            } else {
+                TouchPhase::Ready
+            },
             ..touch
         });
         self.collection_drag = Some(drag);
         self.pressed = Some(drag.source);
         engine.set_pressed(self.pressed);
         self.reset_activation_click();
-        if (point.x - drag.origin.x).hypot(point.y - drag.origin.y) >= DRAG_START
+        if moved
+            && drag.kind != DragKind::Native
             && self.begin_collection_drag(engine, drag)
             && drag.kind == DragKind::Reorder
             && drag.body.is_none()
@@ -74,6 +81,21 @@ impl Adapter {
             engine.queue_collection_event(drag.owner, CollectionEvent::ReorderMoved(position));
         }
         true
+    }
+
+    pub(crate) fn take_native_touch_drag(
+        &mut self,
+        engine: &mut Engine,
+    ) -> Option<NativeDragRequest> {
+        let drag = self.collection_drag?;
+        let TouchPhase::NativeReady(point) = drag.touch?.phase else {
+            return None;
+        };
+        if !drag.is_enabled(engine) || !self.touch_source_is_current(engine, drag) {
+            self.finish_collection_drag(engine, drag, None);
+            return None;
+        }
+        self.start_native_collection_drag(engine, drag, point)
     }
 
     pub(super) fn touch_source_is_current(&self, engine: &Engine, drag: CollectionDrag) -> bool {
