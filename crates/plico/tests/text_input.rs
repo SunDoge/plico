@@ -306,3 +306,24 @@ fn revealing_a_secret_paints_real_bytes_without_losing_protections() {
     plain.set("ordinary".to_owned().into());
     assert_eq!(plain.presentation_with(true).text, "ordinary");
 }
+
+#[test]
+fn ime_ranges_read_composition_and_return_clamped_utf16_boundaries() {
+    let buffer = TextBuffer::new();
+    buffer.set("AxyzB".to_owned().into());
+    buffer.edit(InputEdit::SelectRange(1, 4));
+    buffer.edit(InputEdit::Preedit("😀好".to_owned().into()));
+    for (requested, actual, value) in [
+        (2..4, 1..4, "😀好"),
+        (1..2, 1..1, ""),
+        (0..usize::MAX, 0..5, "A😀好B"),
+        (8..10, 5..5, ""),
+    ] {
+        let result = buffer.ime_query_text(requested).unwrap();
+        assert_eq!(result.actual_range, Some(actual));
+        assert_eq!(result.value, value);
+    }
+    assert_eq!(buffer.text().as_deref(), Some("AxyzB"));
+    buffer.set_secret(true);
+    assert!(buffer.ime_query_text(0..100).is_none());
+}

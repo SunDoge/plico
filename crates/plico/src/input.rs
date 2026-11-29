@@ -306,6 +306,45 @@ impl TextBuffer {
         let r = s.range();
         s.value[..r.start].encode_utf16().count()..s.value[..r.end].encode_utf16().count()
     }
+    /// Query the displayed document (including preedit) in UTF-16 units.
+    /// Endpoints inside a surrogate pair round down. Secret buffers decline.
+    pub fn ime_query_text(&self, range: Range<usize>) -> Option<crate::ImeRangeResult<String>> {
+        let state = self.0.lock().unwrap();
+        if state.secret {
+            return None;
+        }
+        let selection = state.range();
+        let parts: [&str; 3] = if state.preedit.is_empty() {
+            [&state.value, "", ""]
+        } else {
+            [
+                &state.value[..selection.start],
+                &state.preedit,
+                &state.value[selection.end..],
+            ]
+        };
+        let start = range.start.min(range.end);
+        let end = range.start.max(range.end);
+        let mut actual_start = 0;
+        let mut offset = 0;
+        let mut value = String::new();
+        for ch in parts.into_iter().flat_map(str::chars) {
+            let next = offset + ch.len_utf16();
+            if next > end {
+                break;
+            }
+            if next <= start {
+                actual_start = next;
+            } else {
+                value.push(ch);
+            }
+            offset = next;
+        }
+        Some(crate::ImeRangeResult {
+            value,
+            actual_range: Some(actual_start..offset),
+        })
+    }
     pub fn presentation(&self) -> InputPresentation {
         self.presentation_with(false)
     }

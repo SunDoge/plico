@@ -982,6 +982,30 @@ pub trait Widget {
         None
     }
 
+    /// Query text together with the UTF-16 range actually represented.
+    fn ime_query_text(
+        &self,
+        range: std::ops::Range<usize>,
+    ) -> Option<plico::ImeRangeResult<String>> {
+        self.ime_text_for_range(range)
+            .map(|value| plico::ImeRangeResult {
+                value,
+                actual_range: None,
+            })
+    }
+
+    /// Query geometry together with the UTF-16 range actually represented.
+    fn ime_query_bounds(
+        &self,
+        range: std::ops::Range<usize>,
+    ) -> Option<plico::ImeRangeResult<[f32; 4]>> {
+        self.ime_bounds_for_range(range)
+            .map(|value| plico::ImeRangeResult {
+                value,
+                actual_range: None,
+            })
+    }
+
     /// Resolve a widget-local point to a UTF-16 text offset.
     fn ime_character_index_for_point(&self, _point: crate::Point) -> Option<usize> {
         None

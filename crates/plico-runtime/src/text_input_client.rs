@@ -113,8 +113,9 @@ impl Adapter {
         &self,
         engine: &Engine,
         range: std::ops::Range<usize>,
-    ) -> Option<[f64; 4]> {
-        let local = self.ime_query_client(engine)?.ime_bounds_for_range(range)?;
+    ) -> Option<plico::ImeRangeResult<[f64; 4]>> {
+        let result = self.ime_query_client(engine)?.ime_query_bounds(range)?;
+        let local = result.value;
         if !local.iter().all(|v| v.is_finite()) || local[2] < local[0] || local[3] < local[1] {
             return None;
         }
@@ -122,7 +123,9 @@ impl Adapter {
         let [x, y, ..] = self.placed[*self.placed_indices.get(&id)?]
             .rect
             .map(f64::from);
-        self.visual_rect(id, [x + local[0], y + local[1], x + local[2], y + local[3]])
+        let bounds =
+            self.visual_rect(id, [x + local[0], y + local[1], x + local[2], y + local[3]])?;
+        Some(result.map(|_| bounds))
     }
 
     pub(super) fn ime_index_at(

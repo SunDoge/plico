@@ -636,22 +636,34 @@ impl<V: HostView, W: Widget> FrameSource for SurfaceSource<V, W> {
         })
     }
     fn ime_text_for_range(&self, range: std::ops::Range<usize>) -> Option<String> {
+        self.ime_query_text(range).map(|result| result.value)
+    }
+    fn ime_bounds_for_range(&self, range: std::ops::Range<usize>) -> Option<[f64; 4]> {
+        self.ime_query_bounds(range).map(|result| result.value)
+    }
+    fn ime_query_text(
+        &self,
+        range: std::ops::Range<usize>,
+    ) -> Option<plico::ImeRangeResult<String>> {
         if !self.focused {
-            return self.source.ime_text_for_range(range);
+            return self.source.ime_query_text(range);
         }
         self.hosted_ime_queries_allowed().then_some(())?;
         self.widget
-            .ime_text_for_range(crate::text_input_client::document_range(range))
+            .ime_query_text(crate::text_input_client::document_range(range))
     }
-    fn ime_bounds_for_range(&self, range: std::ops::Range<usize>) -> Option<[f64; 4]> {
+    fn ime_query_bounds(
+        &self,
+        range: std::ops::Range<usize>,
+    ) -> Option<plico::ImeRangeResult<[f64; 4]>> {
         if !self.focused {
-            return self.source.ime_bounds_for_range(range);
+            return self.source.ime_query_bounds(range);
         }
         self.hosted_ime_queries_allowed().then_some(())?;
-        let [x0, y0, x1, y1] = self
+        let result = self
             .widget
-            .ime_bounds_for_range(crate::text_input_client::document_range(range))?
-            .map(f64::from);
+            .ime_query_bounds(crate::text_input_client::document_range(range))?;
+        let [x0, y0, x1, y1] = result.value.map(f64::from);
         let [x, y, ..] = self.rect.map(f64::from);
         (x0.is_finite()
             && y0.is_finite()
@@ -659,7 +671,7 @@ impl<V: HostView, W: Widget> FrameSource for SurfaceSource<V, W> {
             && y1.is_finite()
             && x1 >= x0
             && y1 >= y0)
-            .then_some([x + x0, y + y0, x + x1, y + y1])
+            .then(|| result.map(|_| [x + x0, y + y0, x + x1, y + y1]))
     }
     fn ime_character_index_for_point(&self, point: Point) -> Option<usize> {
         if !self.focused {

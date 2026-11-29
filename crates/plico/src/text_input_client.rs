@@ -1,5 +1,24 @@
 use std::{ops::Range, sync::Arc};
 
+/// A document query result and the UTF-16 range it represents.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ImeRangeResult<T> {
+    /// Text or bounds returned by the editor.
+    pub value: T,
+    /// Actual half-open document range. Older clients can omit this information.
+    pub actual_range: Option<Range<usize>>,
+}
+
+impl<T> ImeRangeResult<T> {
+    /// Transform the payload while preserving the editor's document coordinates.
+    pub fn map<U>(self, f: impl FnOnce(T) -> U) -> ImeRangeResult<U> {
+        ImeRangeResult {
+            value: f(self.value),
+            actual_range: self.actual_range,
+        }
+    }
+}
+
 /// State supplied by an application-owned editor for native text input.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TextInputSnapshot {
@@ -77,6 +96,30 @@ pub trait TextInputClient: Send + Sync {
     /// A collapsed range can return a zero-width caret.
     fn ime_bounds_for_range(&self, _range: Range<usize>) -> Option<[f64; 4]> {
         None
+    }
+
+    /// Query text together with the UTF-16 range actually represented.
+    fn ime_query_text(
+        &self,
+        range: std::ops::Range<usize>,
+    ) -> Option<crate::ImeRangeResult<String>> {
+        self.ime_text_for_range(range)
+            .map(|value| crate::ImeRangeResult {
+                value,
+                actual_range: None,
+            })
+    }
+
+    /// Query geometry together with the UTF-16 range actually represented.
+    fn ime_query_bounds(
+        &self,
+        range: std::ops::Range<usize>,
+    ) -> Option<crate::ImeRangeResult<[f64; 4]>> {
+        self.ime_bounds_for_range(range)
+            .map(|value| crate::ImeRangeResult {
+                value,
+                actual_range: None,
+            })
     }
 
     /// Document UTF-16 offset at a point in local border-box coordinates.

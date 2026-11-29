@@ -289,6 +289,30 @@ pub trait FrameSource {
         None
     }
 
+    /// Query text together with the UTF-16 range actually represented.
+    fn ime_query_text(
+        &self,
+        range: std::ops::Range<usize>,
+    ) -> Option<plico::ImeRangeResult<String>> {
+        self.ime_text_for_range(range)
+            .map(|value| plico::ImeRangeResult {
+                value,
+                actual_range: None,
+            })
+    }
+
+    /// Query geometry together with the UTF-16 range actually represented.
+    fn ime_query_bounds(
+        &self,
+        range: std::ops::Range<usize>,
+    ) -> Option<plico::ImeRangeResult<[f64; 4]>> {
+        self.ime_bounds_for_range(range)
+            .map(|value| plico::ImeRangeResult {
+                value,
+                actual_range: None,
+            })
+    }
+
     /// Resolve a window-logical point to a focused-editor UTF-16 offset.
     fn ime_character_index_for_point(&self, _point: Point) -> Option<usize> {
         None

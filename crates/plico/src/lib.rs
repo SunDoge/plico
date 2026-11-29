@@ -41,7 +41,8 @@ pub use inline_link::{
 #[doc(hidden)]
 pub use text_input_client::TextInputBinding;
 pub use text_input_client::{
-    TextClientEdit, TextInputCharacterRect, TextInputClient, TextInputSnapshot, TextReplacement,
+    ImeRangeResult, TextClientEdit, TextInputCharacterRect, TextInputClient, TextInputSnapshot,
+    TextReplacement,
 };
 mod keyboard;
 pub use keyboard::{

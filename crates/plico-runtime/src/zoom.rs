@@ -305,12 +305,24 @@ impl FrameSource for ZoomSource {
         Some(state)
     }
     fn ime_text_for_range(&self, range: std::ops::Range<usize>) -> Option<String> {
-        self.inner.ime_text_for_range(range)
+        self.ime_query_text(range).map(|result| result.value)
     }
     fn ime_bounds_for_range(&self, range: std::ops::Range<usize>) -> Option<[f64; 4]> {
+        self.ime_query_bounds(range).map(|result| result.value)
+    }
+    fn ime_query_text(
+        &self,
+        range: std::ops::Range<usize>,
+    ) -> Option<plico::ImeRangeResult<String>> {
+        self.inner.ime_query_text(range)
+    }
+    fn ime_query_bounds(
+        &self,
+        range: std::ops::Range<usize>,
+    ) -> Option<plico::ImeRangeResult<[f64; 4]>> {
         self.inner
-            .ime_bounds_for_range(range)
-            .map(|rect| rect.map(|v| v * self.zoom))
+            .ime_query_bounds(range)
+            .map(|result| result.map(|rect| rect.map(|v| v * self.zoom)))
     }
     fn ime_character_index_for_point(&self, point: plico_renderer::Point) -> Option<usize> {
         self.inner
@@ -489,9 +501,10 @@ mod tests {
         assert_eq!(projected.cursor_area, inner.cursor_area.map(|n| n * 1.5));
         assert_eq!(projected.selection_utf16, inner.selection_utf16);
         assert_eq!(projected.surrounding_text, "abc");
+        assert_eq!(source.ime_text_for_range(0..3), Some("abc".into()));
         assert_eq!(
-            source.ime_text_for_range(0..3),
-            source.inner.ime_text_for_range(0..3)
+            source.ime_query_text(1..100).unwrap().actual_range,
+            Some(1..3)
         );
         assert_eq!(
             source.ime_bounds_for_range(0..2),

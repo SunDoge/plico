@@ -1365,11 +1365,31 @@ impl<V: HostView> FrameSource for Source<V> {
             .or_else(|| self.adapter.input_ime_state(&self.engine))
     }
     fn ime_text_for_range(&self, range: std::ops::Range<usize>) -> Option<String> {
-        self.adapter
-            .ime_query_client(&self.engine)?
-            .ime_text_for_range(crate::text_input_client::document_range(range))
+        self.ime_query_text(range).map(|result| result.value)
     }
     fn ime_bounds_for_range(&self, range: std::ops::Range<usize>) -> Option<[f64; 4]> {
+        self.ime_query_bounds(range).map(|result| result.value)
+    }
+    fn ime_query_text(
+        &self,
+        range: std::ops::Range<usize>,
+    ) -> Option<plico::ImeRangeResult<String>> {
+        let range = crate::text_input_client::document_range(range);
+        if let Some(client) = self.adapter.ime_query_client(&self.engine) {
+            return client.ime_query_text(range);
+        }
+        let entity = self.adapter.focused()?;
+        if !Adapter::input_takes_text(&self.engine, entity)
+            || !self.adapter.modal_allows(&self.engine, entity)
+        {
+            return None;
+        }
+        self.engine.input(entity)?.0.ime_query_text(range)
+    }
+    fn ime_query_bounds(
+        &self,
+        range: std::ops::Range<usize>,
+    ) -> Option<plico::ImeRangeResult<[f64; 4]>> {
         self.adapter.ime_range_bounds(
             &self.engine,
             crate::text_input_client::document_range(range),
