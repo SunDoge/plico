@@ -2,6 +2,910 @@ use super::*;
 use plico::widgets::{column, text};
 
 #[test]
+fn tracked_text_area_reports_scroll_and_restores_position_after_remount() {
+    use plico_renderer::{GesturePhase, Point, WheelDeltaMode, WheelEvent};
+    struct Area {
+        text: plico::TextBuffer,
+        scroll: plico::ScrollState,
+        mounted: bool,
+        displayed: plico::ScrollPosition,
+    }
+    impl HostView for Area {
+        fn show(&mut self, cx: &mut plico::UiContext<'_>) {
+            self.displayed = self.scroll.position();
+            if self.mounted {
+                plico::widgets::text_input(cx, "Notes", &self.text)
+                    .key("notes")
+                    .width(230.)
+                    .height(115.)
+                    .no_wrap()
+                    .direction(plico::Direction::Rtl)
+                    .track_scroll(&self.scroll);
+            }
+        }
+    }
+
+    let buffer = plico::TextBuffer::multiline();
+    buffer.set(format!("{}\n", "שלום עולם ".repeat(50)).repeat(100).into());
+    buffer.edit(plico::InputEdit::Home(false));
+    let state = plico::ScrollState::default();
+    state.scroll_to(45., 100.);
+    let mut source = Source::new(Area {
+        text: buffer.clone(),
+        scroll: state.clone(),
+        mounted: true,
+        displayed: plico::ScrollPosition::default(),
+    });
+    let mut scene = Scene::new();
+    let mut text = TextContext::new();
+    let mut frame = |source: &mut Source<Area>| {
+        source
+            .render_frame(&mut scene, &mut text, (350, 210), 1.)
+            .unwrap();
+    };
+    frame(&mut source);
+    let first = state.position();
+    assert!((first.offset[0] - 45.).abs() < 0.01);
+    assert!((first.offset[1] - 100.).abs() < 1.);
+    assert!(first.maximum[0] > 150. && first.maximum[1] > 250.);
+    frame(&mut source);
+    assert_eq!(source.view().displayed, first);
+    let entity = source.engine.find(source.engine.root(), "notes").unwrap();
+    let node = source.adapter.backend_id(entity).unwrap();
+    let [left, top, _, _] = source.visual_bounds(node).unwrap();
+    assert!(
+        source
+            .handle_event(UiEvent::Wheel(WheelEvent {
+                position: Point {
+                    x: f64::from(left + 30.),
+                    y: f64::from(top + 36.)
+                },
+                delta_x: -35.,
+                delta_y: 30.,
+                delta_mode: WheelDeltaMode::Pixel,
+                phase: GesturePhase::Changed,
+                modifiers: plico::Modifiers::empty(),
+            }))
+            .handled
+    );
+    frame(&mut source);
+    let after_wheel = state.position();
+    assert!((after_wheel.offset[0] - 80.).abs() < 0.01);
+    assert!((after_wheel.offset[1] - 130.).abs() < 1.);
+    assert_eq!(buffer.selection_bytes(), (0, 0));
+    frame(&mut source);
+    assert_eq!(source.view().displayed, after_wheel);
+    source.update(|view| view.mounted = false);
+    frame(&mut source);
+    assert_eq!(state.position(), after_wheel);
+    source.update(|view| view.mounted = true);
+    frame(&mut source);
+    assert_eq!(state.position(), after_wheel);
+
+    source.update(|view| view.scroll.scroll_to(f32::MAX, f32::MAX));
+    frame(&mut source);
+    let end = state.position();
+    assert_eq!(end.offset, end.maximum);
+    source.update(|view| view.scroll.scroll_to(f32::NAN, 0.));
+    frame(&mut source);
+    assert_eq!(state.position(), end);
+    source.update(|view| view.scroll.scroll_to(0., 0.));
+    frame(&mut source);
+    assert_eq!(state.position().offset, [0.; 2]);
+
+    source.update(|view| {
+        view.text
+            .set(format!("{}{}", "קצר\n".repeat(100), "שלום עולם ".repeat(75)).into());
+        view.text.edit(plico::InputEdit::Home(false));
+        view.scroll.scroll_to(0., 0.);
+    });
+    frame(&mut source);
+    assert_eq!(state.position().maximum[0], 0.);
+    source.update(|view| view.scroll.scroll_to(f32::MAX, f32::MAX));
+    frame(&mut source);
+    let end = state.position();
+    assert!(end.maximum[0] > 100.);
+    assert_eq!(end.offset, end.maximum);
+}
+
+#[test]
+fn tracked_text_area_animates_retargets_and_yields_to_user_scroll() {
+    use plico::{Animation, Easing, VirtualClock};
+    use plico_renderer::{GesturePhase, Point, WheelDeltaMode, WheelEvent};
+    use std::time::Duration;
+
+    struct Area(plico::TextBuffer, plico::ScrollState);
+    impl HostView for Area {
+        fn show(&mut self, cx: &mut plico::UiContext<'_>) {
+            plico::widgets::text_input(cx, "Notes", &self.0)
+                .width(230.)
+                .height(115.)
+                .track_scroll(&self.1);
+        }
+    }
+
+    let buffer = plico::TextBuffer::multiline();
+    buffer.set("line\n".repeat(100).into());
+    buffer.edit(plico::InputEdit::Home(false));
+    let scroll = plico::ScrollState::default();
+    let clock = VirtualClock::default();
+    let mut source = Source::with_clock(Area(buffer, scroll.clone()), clock.clone());
+    let mut text = TextContext::new();
+    let mut scene = Scene::new();
+    let mut frame = |source: &mut Source<Area>, ms| {
+        clock.advance(Duration::from_millis(ms)).unwrap();
+        source
+            .render_frame(&mut scene, &mut text, (350, 210), 1.)
+            .unwrap();
+    };
+    let check_y = |y: f32| {
+        let actual = scroll.position().offset[1];
+        assert!((actual - y).abs() < 0.01, "expected {y}, got {actual}");
+    };
+    frame(&mut source, 0);
+    let linear = Animation::tween(Duration::from_millis(200), Easing::Linear);
+    let delayed = Animation {
+        delay: Duration::from_millis(50),
+        ..linear
+    };
+    source.update(|view| view.1.animate_to(0., 200., delayed));
+    frame(&mut source, 0);
+    assert!(source.has_anim());
+    frame(&mut source, 50);
+    check_y(0.);
+    frame(&mut source, 80);
+    check_y(80.);
+    source.update(|view| view.1.animate_to(0., 280., linear));
+    frame(&mut source, 0);
+    check_y(80.);
+    frame(&mut source, 100);
+    check_y(180.);
+
+    assert!(
+        source
+            .handle_event(UiEvent::Wheel(WheelEvent {
+                position: Point { x: 50., y: 50. },
+                delta_x: 0.,
+                delta_y: 20.,
+                delta_mode: WheelDeltaMode::Pixel,
+                phase: GesturePhase::Changed,
+                modifiers: plico::Modifiers::empty(),
+            }))
+            .handled
+    );
+    frame(&mut source, 0);
+    check_y(200.);
+    frame(&mut source, 250);
+    check_y(200.);
+
+    source.update(|view| view.1.animate_to(0., 400., Animation::SMOOTH));
+    frame(&mut source, 0);
+    frame(&mut source, 60);
+    assert!((200. ..400.).contains(&scroll.position().offset[1]));
+    source.set_reduced_motion(true);
+    frame(&mut source, 0);
+    check_y(400.);
+    source.update(|view| view.1.animate_to(0., f32::MAX, delayed));
+    frame(&mut source, 0);
+    assert_eq!(scroll.position().offset, scroll.position().maximum);
+}
+
+#[test]
+fn animated_reveal_projects_the_inner_destination_into_its_outer_port() {
+    use plico::{Animation, Easing, ScrollAlign, ScrollIntoViewOptions, VirtualClock};
+    use plico_renderer::{GesturePhase, Point, WheelDeltaMode, WheelEvent};
+    use std::time::Duration;
+
+    #[derive(Default)]
+    struct Nested(Option<ScrollIntoViewOptions>);
+    impl HostView for Nested {
+        fn show(&mut self, cx: &mut plico::UiContext<'_>) {
+            let request = self.0.take();
+            column(cx)
+                .key("outer")
+                .width(220.)
+                .height(180.)
+                .scroll_y(true)
+                .children(|cx| {
+                    column(cx).height(360.).shrink(0.).children(|_| {});
+                    column(cx)
+                        .key("inner")
+                        .height(100.)
+                        .shrink(0.)
+                        .scroll_y(true)
+                        .children(|cx| {
+                            column(cx).height(260.).shrink(0.).children(|_| {});
+                            column(cx)
+                                .key("target")
+                                .height(20.)
+                                .shrink(0.)
+                                .children(|cx| {
+                                    if let Some(options) = request {
+                                        cx.scroll_into_view_with(options);
+                                        // A later default reveal cannot overwrite explicit options.
+                                        cx.scroll_into_view();
+                                    }
+                                });
+                            column(cx).height(220.).shrink(0.).children(|_| {});
+                        });
+                    column(cx).height(240.).shrink(0.).children(|_| {});
+                });
+        }
+    }
+
+    let clock = VirtualClock::default();
+    let mut source = Source::with_clock(Nested::default(), clock.clone());
+    let mut scene = Scene::new();
+    let mut text = TextContext::new();
+    let mut frame = |source: &mut Source<Nested>, ms| {
+        clock.advance(Duration::from_millis(ms)).unwrap();
+        source
+            .render_frame(&mut scene, &mut text, (320, 240), 1.)
+            .unwrap();
+    };
+    let offsets = |source: &Source<Nested>| {
+        let outer = source.engine.find(source.engine.root(), "outer").unwrap();
+        let inner = source.engine.find(outer, "inner").unwrap();
+        [outer, inner].map(|entity| {
+            let id = source.adapter.backend_id(entity).unwrap();
+            source.adapter.placed[source.adapter.placed_indices[&id]]
+                .scroll
+                .offset[1]
+        })
+    };
+    let center = ScrollIntoViewOptions {
+        block: ScrollAlign::Center,
+        animation: Some(Animation::tween(Duration::from_millis(200), Easing::Linear)),
+        ..ScrollIntoViewOptions::default()
+    };
+    frame(&mut source, 0);
+    assert_eq!(offsets(&source), [0., 0.]);
+    source.update(|view| view.0 = Some(center));
+    frame(&mut source, 0);
+    assert!(source.has_anim());
+    frame(&mut source, 100);
+    assert_eq!(offsets(&source), [160., 110.]);
+    // Asking for the same endpoint leaves the original clock running.
+    source.update(|view| view.0 = Some(center));
+    frame(&mut source, 0);
+    frame(&mut source, 100);
+    assert_eq!(offsets(&source), [320., 220.]);
+    assert!(source.adapter.tracked_scroll_motions.is_empty());
+
+    let end = ScrollIntoViewOptions {
+        block: ScrollAlign::End,
+        ..center
+    };
+    source.update(|view| view.0 = Some(end));
+    frame(&mut source, 0);
+    frame(&mut source, 100);
+    assert_eq!(offsets(&source), [300., 200.]);
+    // The inner port starts at 60. Scroll above it to take over the outer port.
+    assert!(
+        source
+            .handle_event(UiEvent::Wheel(WheelEvent {
+                position: Point { x: 50., y: 20. },
+                delta_x: 0.,
+                delta_y: 10.,
+                delta_mode: WheelDeltaMode::Pixel,
+                phase: GesturePhase::Changed,
+                modifiers: plico::Modifiers::empty(),
+            }))
+            .handled
+    );
+    frame(&mut source, 100);
+    assert_eq!(offsets(&source), [310., 180.]);
+
+    source.set_reduced_motion(true);
+    source.update(|view| view.0 = Some(end));
+    frame(&mut source, 0);
+    assert_eq!(offsets(&source), [280., 180.]);
+    assert!(source.adapter.tracked_scroll_motions.is_empty());
+}
+
+#[test]
+fn reveal_honors_logical_inline_alignment_and_keeps_independent_requests() {
+    use plico::widgets::row;
+    use plico::{Direction, ScrollAlign, ScrollIntoViewOptions};
+
+    struct Ports(ScrollAlign);
+    impl HostView for Ports {
+        fn show(&mut self, cx: &mut plico::UiContext<'_>) {
+            for (key, direction) in [("ltr", Direction::Ltr), ("rtl", Direction::Rtl)] {
+                row(cx)
+                    .key(key)
+                    .width(200.)
+                    .height(50.)
+                    .shrink(0.)
+                    .scroll_x(true)
+                    .direction(direction)
+                    .children(|cx| {
+                        column(cx)
+                            .width(230.)
+                            .height(30.)
+                            .shrink(0.)
+                            .children(|_| {});
+                        column(cx)
+                            .key("target")
+                            .width(40.)
+                            .height(30.)
+                            .shrink(0.)
+                            .children(|cx| {
+                                cx.scroll_into_view_with(ScrollIntoViewOptions {
+                                    inline: self.0,
+                                    ..ScrollIntoViewOptions::default()
+                                });
+                            });
+                        column(cx)
+                            .width(230.)
+                            .height(30.)
+                            .shrink(0.)
+                            .children(|_| {});
+                    });
+            }
+        }
+    }
+
+    let mut source = Source::new(Ports(ScrollAlign::Start));
+    let mut text = TextContext::new();
+    let boxes = |source: &Source<Ports>, key| {
+        let port = source.engine.find(source.engine.root(), key).unwrap();
+        let target = source.engine.find(port, "target").unwrap();
+        [port, target].map(|entity| {
+            source
+                .visual_bounds(source.adapter.backend_id(entity).unwrap())
+                .unwrap()
+        })
+    };
+    source.prepare_layout(&mut text, (320, 240)).unwrap();
+    let [port, target] = boxes(&source, "ltr");
+    assert_eq!(target[0], port[0]);
+    let [port, target] = boxes(&source, "rtl");
+    assert_eq!(target[2], port[2]);
+
+    source.update(|view| view.0 = ScrollAlign::End);
+    source.prepare_layout(&mut text, (320, 240)).unwrap();
+    let [port, target] = boxes(&source, "ltr");
+    assert_eq!(target[2], port[2]);
+    let [port, target] = boxes(&source, "rtl");
+    assert_eq!(target[0], port[0]);
+}
+
+#[test]
+fn tracked_layout_scrolls_in_logical_axes_and_restores_after_remount() {
+    use plico::{Animation, Easing, ScrollState, VirtualClock};
+    use plico_renderer::{GesturePhase, Point, WheelDeltaMode, WheelEvent};
+    use std::time::Duration;
+
+    struct Port {
+        scroll: ScrollState,
+        mounted: bool,
+    }
+    impl HostView for Port {
+        fn show(&mut self, cx: &mut plico::UiContext<'_>) {
+            if self.mounted {
+                column(cx)
+                    .width(220.)
+                    .height(100.)
+                    .direction(plico::Direction::Rtl)
+                    .scroll_x(true)
+                    .scroll_y(true)
+                    .track_scroll(&self.scroll)
+                    .children(|cx| {
+                        column(cx)
+                            .width(520.)
+                            .height(620.)
+                            .shrink(0.)
+                            .children(|_| {});
+                    });
+            }
+        }
+    }
+
+    let scroll = ScrollState::default();
+    scroll.scroll_to(45., 80.);
+    let clock = VirtualClock::default();
+    let mut source = Source::with_clock(
+        Port {
+            scroll: scroll.clone(),
+            mounted: true,
+        },
+        clock.clone(),
+    );
+    let mut scene = Scene::new();
+    let mut text = TextContext::new();
+    let mut frame = |source: &mut Source<Port>, ms| {
+        clock.advance(Duration::from_millis(ms)).unwrap();
+        source
+            .render_frame(&mut scene, &mut text, (340, 210), 1.)
+            .unwrap();
+    };
+    frame(&mut source, 0);
+    assert_eq!(scroll.position().offset, [45., 80.]);
+    assert_eq!(scroll.position().maximum, [300., 520.]);
+    let linear = Animation::tween(Duration::from_millis(200), Easing::Linear);
+    source.update(|view| view.scroll.animate_to(145., 240., linear));
+    frame(&mut source, 0);
+    assert!(source.has_anim());
+    frame(&mut source, 100);
+    assert_eq!(scroll.position().offset, [95., 160.]);
+    assert!(
+        source
+            .handle_event(UiEvent::Wheel(WheelEvent {
+                position: Point { x: 70., y: 50. },
+                delta_x: 0.,
+                delta_y: 20.,
+                delta_mode: WheelDeltaMode::Pixel,
+                phase: GesturePhase::Changed,
+                modifiers: plico::Modifiers::empty(),
+            }))
+            .handled
+    );
+    frame(&mut source, 200);
+    assert_eq!(scroll.position().offset, [95., 180.]);
+    source.update(|view| view.mounted = false);
+    frame(&mut source, 0);
+    source.update(|view| view.mounted = true);
+    frame(&mut source, 0);
+    assert_eq!(scroll.position().offset, [95., 180.]);
+
+    source.update(|view| view.scroll.animate_to(f32::MAX, f32::MAX, linear));
+    frame(&mut source, 0);
+    frame(&mut source, 80);
+    source.set_reduced_motion(true);
+    frame(&mut source, 0);
+    assert_eq!(scroll.position().offset, scroll.position().maximum);
+}
+
+#[test]
+fn tracked_virtual_lists_mount_destination_rows_in_the_same_frame() {
+    use plico::widgets::{variable_virtual_list, virtual_list};
+    use plico::{Animation, Easing, ScrollState, VirtualClock};
+    use std::{ops::Range, time::Duration};
+
+    struct List {
+        scroll: ScrollState,
+        variable: bool,
+        rendered: Range<usize>,
+    }
+    impl HostView for List {
+        fn show(&mut self, cx: &mut plico::UiContext<'_>) {
+            let row = |cx: &mut plico::UiContext<'_>, _index: usize| {
+                column(cx).height(20.).shrink(0.).children(|_| {});
+            };
+            self.rendered = if self.variable {
+                variable_virtual_list(cx, 100, 20.)
+                    .height(120.)
+                    .track_scroll(&self.scroll)
+                    .rows(|index| index as u64, row)
+                    .rendered
+            } else {
+                virtual_list(cx, 100, 20.)
+                    .height(120.)
+                    .track_scroll(&self.scroll)
+                    .rows(|index| index as u64, row)
+                    .rendered
+            };
+        }
+    }
+
+    for variable in [false, true] {
+        let scroll = ScrollState::default();
+        scroll.scroll_to(0., 800.);
+        let clock = VirtualClock::default();
+        let mut source = Source::with_clock(
+            List {
+                scroll: scroll.clone(),
+                variable,
+                rendered: 0..0,
+            },
+            clock.clone(),
+        );
+        let mut scene = Scene::new();
+        let mut text = TextContext::new();
+        let mut frame = |source: &mut Source<List>| {
+            source
+                .render_frame(&mut scene, &mut text, (340, 210), 1.)
+                .unwrap();
+            assert!(source.view().rendered.len() < 20);
+        };
+        frame(&mut source);
+        assert_eq!(scroll.position().offset[1], 800.);
+        assert!(source.view().rendered.contains(&40));
+        source.update(|view| {
+            view.scroll.animate_to(
+                0.,
+                1600.,
+                Animation::tween(Duration::from_millis(200), Easing::Linear),
+            )
+        });
+        frame(&mut source);
+        clock.advance(Duration::from_millis(100)).unwrap();
+        frame(&mut source);
+        assert_eq!(scroll.position().offset[1], 1200.);
+        assert!(source.view().rendered.contains(&60));
+        clock.advance(Duration::from_millis(100)).unwrap();
+        frame(&mut source);
+        assert_eq!(scroll.position().offset[1], 1600.);
+        assert!(source.view().rendered.contains(&80));
+        source.update(|view| view.scroll.scroll_to(0., f32::MAX));
+        frame(&mut source);
+        assert_eq!(scroll.position().offset[1], 1880.);
+        assert!(source.view().rendered.contains(&99));
+    }
+}
+
+#[test]
+fn native_input_undo_uses_event_time_and_preserves_ime_and_paste_boundaries() {
+    use plico_renderer::{ImeEvent, platform::EffectPayload};
+    use std::time::Duration;
+
+    struct Field(plico::TextBuffer);
+    impl HostView for Field {
+        fn show(&mut self, cx: &mut plico::UiContext<'_>) {
+            plico::widgets::text_input(cx, "Notes", &self.0)
+                .autofocus(true)
+                .width(240.);
+        }
+    }
+    let buffer = plico::TextBuffer::new();
+    let clock = plico::VirtualClock::default();
+    let mut source = Source::with_clock(Field(buffer.clone()), clock.clone());
+    let mut text = TextContext::new();
+    source.build_frame(&mut text, 320, 180);
+    let primary = if cfg!(target_os = "macos") {
+        plico::Modifiers::META
+    } else {
+        plico::Modifiers::CONTROL
+    };
+    let key = |key, modifiers| {
+        UiEvent::Key(plico::KeyEvent::logical(
+            plico::KeyPhase::Down,
+            key,
+            modifiers,
+        ))
+    };
+    let read = || buffer.text().unwrap();
+    source.handle_event(UiEvent::TextInput("a".into()));
+    clock.advance(Duration::from_millis(120)).unwrap();
+    source.handle_event(UiEvent::TextInput("b".into()));
+    source.handle_event(UiEvent::Paste("X".into()));
+    source.handle_event(UiEvent::Ime(ImeEvent::Preedit {
+        text: "語".into(),
+        cursor: None,
+    }));
+    source.handle_event(UiEvent::Ime(ImeEvent::Commit("語".into())));
+    source.handle_event(UiEvent::Ime(ImeEvent::Preedit {
+        text: "canceled".into(),
+        cursor: None,
+    }));
+    source.handle_event(UiEvent::Ime(ImeEvent::Disabled));
+    assert_eq!(read(), "abX語");
+    for expected in ["abX", "ab", ""] {
+        let response = source.handle_event(key("z", primary));
+        assert!(response.handled && response.consume_key_text);
+        assert_eq!(read(), expected);
+    }
+    assert!(!buffer.can_undo());
+    source.handle_event(key("z", primary | plico::Modifiers::SHIFT));
+    assert_eq!(read(), "ab");
+    source.handle_event(key("y", primary));
+    assert_eq!(read(), "abX");
+    assert!(
+        source
+            .handle_event(key("F10", plico::Modifiers::SHIFT))
+            .handled
+    );
+    let request = source.take_effect().unwrap();
+    let EffectPayload::ContextMenuShow(menu) = &request.payload else {
+        panic!("expected edit menu")
+    };
+    assert_eq!(
+        menu.items.iter().any(|item| matches!(item, plico::ContextMenuItem::Item { id, enabled: true, .. } if id == "undo")),
+        cfg!(target_os = "windows"),
+    );
+}
+
+#[test]
+fn read_only_text_input_preserves_selection_and_rejects_pending_edits() {
+    use plico::widgets::text_input;
+    use plico_renderer::{
+        ImeEvent, SemanticAction, SemanticRole,
+        platform::{ContextMenuItem, EffectCompletion, EffectPayload, EffectResult},
+    };
+
+    struct Field {
+        buffer: plico::TextBuffer,
+        read_only: bool,
+    }
+    impl HostView for Field {
+        fn show(&mut self, cx: &mut plico::UiContext<'_>) {
+            text_input(cx, "Contents", &self.buffer)
+                .key("field")
+                .width(240.)
+                .height(64.)
+                .read_only(self.read_only)
+                .autofocus(true);
+        }
+    }
+
+    let buffer = plico::TextBuffer::multiline();
+    buffer.set("Alpha\nBeta".to_owned().into());
+    buffer.edit(plico::InputEdit::SelectAll);
+    let mut source = Source::new(Field {
+        buffer: buffer.clone(),
+        read_only: false,
+    });
+    let mut scene = Scene::new();
+    let mut text = TextContext::new();
+    let mut frame = |source: &mut Source<Field>| {
+        source
+            .render_frame(&mut scene, &mut text, (320, 180), 1.)
+            .unwrap();
+    };
+    let key = |key, mods| UiEvent::Key(plico::KeyEvent::logical(plico::KeyPhase::Down, key, mods));
+    let primary = if cfg!(target_os = "macos") {
+        plico::Modifiers::META
+    } else {
+        plico::Modifiers::CONTROL
+    };
+    let menu_key = || key("F10", plico::Modifiers::SHIFT);
+    let select =
+        |source: &mut Source<Field>, request: plico_renderer::EffectRequest, command: &str| {
+            source.complete_effect(EffectCompletion {
+                id: request.id,
+                op: request.payload.op(),
+                result: EffectResult::ContextMenuSelection(Some(command.into())),
+            });
+        };
+
+    frame(&mut source);
+    let entity = source.focused().unwrap();
+    assert!(source.ime_state().is_some());
+    assert!(source.handle_event(menu_key()).handled);
+    let editable_menu = source.take_effect().unwrap();
+    select(&mut source, editable_menu, "paste");
+    let pending_paste = source.take_effect().unwrap();
+    assert_eq!(pending_paste.payload, EffectPayload::ClipboardRead);
+    source.handle_event(UiEvent::Ime(ImeEvent::Preedit {
+        text: "marked".into(),
+        cursor: None,
+    }));
+    assert!(buffer.is_composing());
+
+    source.update(|field| field.read_only = true);
+    frame(&mut source);
+    assert_eq!(source.focused(), Some(entity));
+    assert!(!buffer.is_composing());
+    assert!(source.ime_state().is_none() && source.input_anchor().is_none());
+    let semantics = source.semantics();
+    let field = semantics
+        .node_by_role(SemanticRole::TextInput, "Contents", None)
+        .unwrap();
+    assert!(field.states.read_only && field.states.multiline && !field.disabled);
+    assert!(!source.handle_semantic_action(SemanticAction::Increment { target: field.id }));
+    source.complete_effect(EffectCompletion {
+        id: pending_paste.id,
+        op: pending_paste.payload.op(),
+        result: EffectResult::ClipboardText(Some("late paste".into())),
+    });
+    for event in [
+        key("x", primary),
+        key("v", primary),
+        key("Delete", plico::Modifiers::empty()),
+        key("Backspace", plico::Modifiers::empty()),
+        key("Enter", plico::Modifiers::empty()),
+        UiEvent::TextInput("typed".into()),
+        UiEvent::Paste("pasted".into()),
+        UiEvent::Ime(ImeEvent::Commit("committed".into())),
+        UiEvent::Ime(ImeEvent::Preedit {
+            text: "marked".into(),
+            cursor: None,
+        }),
+        UiEvent::Ime(ImeEvent::DeleteSurrounding {
+            before_bytes: 1,
+            after_bytes: 1,
+        }),
+    ] {
+        assert!(source.handle_event(event).clipboard.is_none());
+    }
+    assert_eq!(buffer.text().as_deref(), Some("Alpha\nBeta"));
+    assert!(!buffer.is_composing());
+    assert_eq!(buffer.submitted_count(), 0);
+    assert!(source.handle_event(menu_key()).handled);
+    let request = source.take_effect().unwrap();
+    let EffectPayload::ContextMenuShow(menu) = &request.payload else {
+        panic!("expected an edit menu")
+    };
+    let commands = menu
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            ContextMenuItem::Item { id, .. } => Some(id.as_str()),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(commands, ["copy", "selectAll"]);
+    select(&mut source, request, "cut");
+    assert!(source.take_effect().is_none());
+    buffer.edit(plico::InputEdit::End(false));
+    assert!(
+        source
+            .handle_event(key("ArrowLeft", plico::Modifiers::SHIFT))
+            .handled
+    );
+    let copy = source.handle_event(key("c", primary)).clipboard;
+    assert_eq!(
+        copy,
+        Some(plico_renderer::ClipboardRequest::Write("a".into()))
+    );
+
+    buffer.set("Updated by app".to_owned().into());
+    frame(&mut source);
+    assert_eq!(buffer.text().as_deref(), Some("Updated by app"));
+    source.update(|field| field.read_only = false);
+    frame(&mut source);
+    assert_eq!(source.focused(), Some(entity));
+    assert!(source.ime_state().is_some());
+    assert!(source.handle_event(UiEvent::TextInput("!".into())).handled);
+    assert_eq!(buffer.text().as_deref(), Some("Updated by app!"));
+}
+
+#[test]
+fn text_input_context_menu_preserves_selection_and_scopes_paste_to_the_original_field() {
+    use plico::widgets::text_input;
+    use plico_renderer::{
+        Point, PointerButton, PointerEvent, PointerPhase,
+        platform::{ContextMenuItem, EffectCompletion, EffectPayload, EffectResult},
+    };
+
+    struct Inputs {
+        plain: plico::TextBuffer,
+        password: plico::TextBuffer,
+    }
+    impl HostView for Inputs {
+        fn show(&mut self, cx: &mut plico::UiContext<'_>) {
+            column(cx)
+                .key("fields")
+                .gap(12.)
+                .padding(8.)
+                .children(|cx| {
+                    text_input(cx, "Plain", &self.plain)
+                        .key("plain")
+                        .width(220.)
+                        .placeholder("Plain");
+                    text_input(cx, "Secret", &self.password)
+                        .key("secret")
+                        .width(220.)
+                        .placeholder("Secret");
+                });
+        }
+    }
+
+    let plain = plico::TextBuffer::new();
+    plain.set(zeroize::Zeroizing::new("abcdef".into()));
+    plain.edit(plico::InputEdit::SelectAll);
+    let password = plico::TextBuffer::secret();
+    password.set(zeroize::Zeroizing::new("sëcret".into()));
+    password.edit(plico::InputEdit::SelectAll);
+    let mut source = Source::new(Inputs {
+        plain: plain.clone(),
+        password: password.clone(),
+    });
+    let mut text = TextContext::new();
+    let mut scene = Scene::new();
+    source
+        .render_frame(&mut scene, &mut text, (320, 160), 1.)
+        .unwrap();
+
+    let field_position = |name: &'static str| {
+        let fields = source.engine.find(source.engine.root(), "fields").unwrap();
+        let entity = source.engine.find(fields, name).unwrap();
+        let [left, top, _, bottom] = source
+            .adapter
+            .visual_bounds(source.adapter.backend_id(entity).unwrap())
+            .unwrap();
+        Point {
+            x: f64::from(left) + 16.,
+            y: f64::from(top + bottom) / 2.,
+        }
+    };
+    let (plain_position, secret_position) = (field_position("plain"), field_position("secret"));
+    let pointer = |position, button| {
+        UiEvent::Pointer(PointerEvent {
+            phase: PointerPhase::Down,
+            position,
+            button: Some(button),
+            buttons: if button == PointerButton::Primary {
+                1
+            } else {
+                2
+            },
+            modifiers: plico::Modifiers::empty(),
+            properties: Default::default(),
+        })
+    };
+    let selected = |request: plico_renderer::EffectRequest, command: &str| EffectCompletion {
+        id: request.id,
+        op: request.payload.op(),
+        result: EffectResult::ContextMenuSelection(Some(command.into())),
+    };
+    let enabled = |items: &[ContextMenuItem], command: &str| {
+        items.iter().find_map(|item| match item {
+            ContextMenuItem::Item { id, enabled, .. } if id == command => Some(*enabled),
+            _ => None,
+        })
+    };
+
+    assert!(
+        source
+            .handle_event(pointer(plain_position, PointerButton::Secondary))
+            .handled
+    );
+    assert_eq!(plain.selection_bytes(), (6, 0));
+    let request = source.take_effect().unwrap();
+    let EffectPayload::ContextMenuShow(menu) = &request.payload else {
+        panic!("expected edit menu")
+    };
+    assert_eq!(enabled(&menu.items, "cut"), Some(true));
+    source.handle_event(UiEvent::Focus(false));
+    source.complete_effect(selected(request, "cut"));
+    assert_eq!(plain.text().as_deref(), Some(""));
+    assert_eq!(
+        source.take_effect().unwrap().payload,
+        EffectPayload::ClipboardWrite {
+            text: "abcdef".into()
+        }
+    );
+    source.handle_event(UiEvent::Focus(true));
+    source
+        .render_frame(&mut scene, &mut text, (320, 160), 1.)
+        .unwrap();
+
+    let menu_key = || {
+        UiEvent::Key(plico::KeyEvent::logical(
+            plico::KeyPhase::Down,
+            "F10",
+            plico::Modifiers::SHIFT,
+        ))
+    };
+    assert!(source.handle_event(menu_key()).handled);
+    let menu = source.take_effect().unwrap();
+    source.complete_effect(selected(menu, "paste"));
+    let request = source.take_effect().unwrap();
+    assert_eq!(request.payload, EffectPayload::ClipboardRead);
+    assert!(
+        source
+            .handle_event(pointer(secret_position, PointerButton::Primary))
+            .handled
+    );
+    source.complete_effect(EffectCompletion {
+        id: request.id,
+        op: request.payload.op(),
+        result: EffectResult::ClipboardText(Some("unrelated paste".into())),
+    });
+    assert_eq!(plain.text().as_deref(), Some(""));
+    assert!(password.with_value(|value| value == "sëcret"));
+
+    password.edit(plico::InputEdit::SelectAll);
+    assert!(
+        source
+            .handle_event(pointer(secret_position, PointerButton::Secondary))
+            .handled
+    );
+    let request = source.take_effect().unwrap();
+    let EffectPayload::ContextMenuShow(menu) = &request.payload else {
+        panic!("expected password menu")
+    };
+    assert_eq!(enabled(&menu.items, "copy"), Some(false));
+    assert_eq!(enabled(&menu.items, "cut"), Some(false));
+    assert_eq!(enabled(&menu.items, "paste"), Some(true));
+    source.complete_effect(selected(request, "copy"));
+    assert!(source.take_effect().is_none());
+    assert!(password.with_value(|value| value == "sëcret"));
+}
+
+#[test]
 fn retained_scene_rerasterizes_at_exact_scale_when_motion_stops() {
     use plico_renderer::paragraph::{
         NativeParagraph, ParagraphEngine, ParagraphError, ParagraphMetrics, ParagraphRequest,

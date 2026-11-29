@@ -193,6 +193,7 @@ impl LauncherModel {
             InputNavigation::Next => 1,
             InputNavigation::PageUp => -6,
             InputNavigation::PageDown => 6,
+            InputNavigation::EmptyBackspace => return,
             InputNavigation::Cancel => unreachable!(),
         };
         self.selected = Some(

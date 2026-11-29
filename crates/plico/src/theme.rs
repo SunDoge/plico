@@ -218,17 +218,26 @@ impl Theme {
     /// borders without adding another theme token.
     pub fn blend(self, from: Color, to: Color, amount: f32) -> Color {
         let amount = amount.clamp(0., 1.);
-        let (from, to) = (self.resolve(from), self.resolve(to));
+        let (from, to) = (self.resolve_rgba(from), self.resolve_rgba(to));
         let mix = |shift: u32| {
             let from = ((from >> shift) & 255) as f32;
             let to = ((to >> shift) & 255) as f32;
             (from + (to - from) * amount).round().clamp(0., 255.) as u32
         };
-        Color::Literal((mix(16) << 16) | (mix(8) << 8) | mix(0))
+        Color::rgba(mix(24) as u8, mix(16) as u8, mix(8) as u8, mix(0) as u8)
     }
+    /// Resolve an sRGB color to packed `0xRRGGBBAA`.
+    pub const fn resolve_rgba(self, color: Color) -> u32 {
+        match color {
+            Color::Rgba(value) => value,
+            _ => (self.resolve(color) << 8) | 255,
+        }
+    }
+    /// Resolve the RGB channels to packed `0xRRGGBB`.
     pub const fn resolve(self, color: Color) -> u32 {
         match color {
             Color::Literal(v) => v,
+            Color::Rgba(v) => v >> 8,
             Color::Foreground => self.foreground,
             Color::Surface => self.surface,
             Color::Accent => self.accent,

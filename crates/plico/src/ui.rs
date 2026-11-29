@@ -14,9 +14,10 @@ pub struct UiContext<'e> {
     pub(crate) scope: u64,
     pub(crate) inherited: Style,
     pub(crate) in_button: bool,
-    pub(crate) toolbar_buttons: bool,
+    pub(crate) button_context: ButtonContext,
     pub(crate) accordion_items: bool,
     pub(crate) accordion_index: usize,
+    pub(crate) form_columns: Option<crate::widgets::FormColumns>,
 }
 impl<'e> UiContext<'e> {
     /// Native accessibility preferences. Custom drawing can follow the same
@@ -48,9 +49,10 @@ impl<'e> UiContext<'e> {
                 scope: self.scope,
                 inherited: self.inherited,
                 in_button: self.in_button,
-                toolbar_buttons: self.toolbar_buttons,
+                button_context: self.button_context,
                 accordion_items: self.accordion_items,
                 accordion_index: self.accordion_index,
+                form_columns: self.form_columns,
             };
             let result = build(&mut ui);
             (result, ui.accordion_index)
@@ -179,9 +181,10 @@ impl<'e> UiContext<'e> {
             scope: 0,
             inherited: Style::default(),
             in_button: false,
-            toolbar_buttons: false,
+            button_context: ButtonContext::Ordinary,
             accordion_items: false,
             accordion_index: 0,
+            form_columns: None,
         };
         portal.element(key, kind, style, text, children)
     }
@@ -219,6 +222,11 @@ impl<'e> UiContext<'e> {
     /// with the module-side application buffer by revision.
     pub fn bind_input(&mut self, buffer: &crate::TextBuffer, placeholder: &str) {
         let counters = buffer.counters();
+        self.engine
+            .text_edit_menu_labels
+            .entry(self.parent)
+            .or_default()
+            .translate(self.localizer);
         self.engine.inputs.insert(
             self.parent,
             (buffer.clone(), placeholder.to_string(), counters),
@@ -230,6 +238,47 @@ impl<'e> UiContext<'e> {
     pub fn scroll_viewport(&self) -> Option<[f32; 2]> {
         self.engine.scroll_viewport(self.parent)
     }
+    /// Last known leading-edge scroll offset and viewport width in logical
+    /// pixels. Reading this opts this container into horizontal scroll feedback.
+    pub fn inline_scroll_viewport(&self) -> Option<[f32; 2]> {
+        self.engine.inline_scroll_viewport(self.parent)
+    }
+
+    /// Observe horizontal wheel input from this container's descendant scrollport.
+    /// Each tuple is the pointer's window x and signed delta in logical pixels.
+    /// Vertical input remains with the ordinary scroll chain.
+    pub fn horizontal_pan(&mut self) -> Vec<(f32, f32)> {
+        self.engine.horizontal_pan(self.parent)
+    }
+    /// Opaque color produced by the current container and its ancestors.
+    pub(crate) fn opaque_background(&self) -> crate::Color {
+        fn background(
+            engine: &crate::Engine,
+            entity: crate::Entity,
+            theme: crate::Theme,
+        ) -> crate::Color {
+            let Some(node) = engine.node(entity) else {
+                return crate::Color::Surface;
+            };
+            let below = || {
+                engine
+                    .parent(entity)
+                    .filter(|parent| *parent != entity)
+                    .map_or(crate::Color::Surface, |parent| {
+                        background(engine, parent, theme)
+                    })
+            };
+            match node.style.background {
+                Some(color) if node.style.background_alpha >= 1. => color,
+                Some(color) if node.style.background_alpha > 0. => {
+                    theme.blend(below(), color, node.style.background_alpha)
+                }
+                _ => below(),
+            }
+        }
+        background(self.engine, self.parent, self.theme())
+    }
+
     /// Border-box size resolved by the host on the preceding layout pass.
     /// Reading it registers this node for sparse geometry feedback; nodes that
     /// do not read it incur no declaration invalidation when their size changes.
@@ -243,10 +292,110 @@ impl<'e> UiContext<'e> {
         self.engine.presentation_bounds(self.parent)
     }
 
+    /// Reveal this layout in its enclosing scrollports after layout commits.
+    pub fn scroll_into_view(&mut self) {
+        self.scroll_into_view_with(crate::ScrollIntoViewOptions::default());
+    }
+
+    /// Reveal this layout with explicit alignment and optional animation.
+    /// Request this once when the layout should come into view.
+    pub fn scroll_into_view_with(&mut self, options: crate::ScrollIntoViewOptions) {
+        self.engine.request_reveal(self.parent, options);
+    }
+
+    /// Take destinations activated in this selectable scope.
+    /// Inner selectable scopes handle their own links.
+    pub fn take_inline_link_activations(&mut self) -> Vec<String> {
+        self.take_inline_link_actions()
+            .into_iter()
+            .filter_map(|action| match action {
+                crate::InlineLinkActivation::Destination(destination) => Some(destination),
+                crate::InlineLinkActivation::DocumentReference(_) => None,
+            })
+            .collect()
+    }
+
+    /// Take both destinations and internal document references for this scope.
+    #[doc(hidden)]
+    pub fn take_inline_link_actions(&mut self) -> Vec<crate::InlineLinkActivation> {
+        self.engine.take_inline_link_activations(self.parent)
+    }
+
+    /// Provide a context menu for links inside this selectable scope.
+    /// The builder runs on right-click. Empty custom item lists use the standard edit menu.
+    pub fn inline_link_menu(&mut self, build: crate::InlineLinkMenuBuilder) {
+        self.engine.inline_link_menus.insert(self.parent, build);
+    }
+
+    /// Consume custom commands chosen from this selectable scope's link menus.
+    pub fn take_inline_link_menu_selections(&mut self) -> Vec<crate::InlineLinkMenuSelection> {
+        self.engine
+            .inline_link_menu_selections
+            .remove(&self.parent)
+            .unwrap_or_default()
+    }
+
+    /// Declare a tooltip for the active link in this selectable scope.
+    /// The factory runs only while the tooltip is requested. Returning None
+    /// keeps the link's text tooltip. The overlay is pointer-transparent.
+    pub fn inline_link_preview<F>(&mut self, preview: impl FnOnce(&str) -> Option<F>)
+    where
+        F: FnOnce(&mut UiContext<'_>, &str),
+    {
+        let Some(request) = self
+            .engine
+            .inline_tooltip_request
+            .as_ref()
+            .filter(|request| request.scope == self.parent)
+            .cloned()
+        else {
+            return;
+        };
+        let Some(content) = preview(&request.destination) else {
+            return;
+        };
+        let style = Style {
+            overlay: true,
+            popup_preview: true,
+            semantic_hidden: true,
+            ..Default::default()
+        };
+        let overlay = self.engine.declare(
+            self.engine.root(),
+            Key::Static("plico.inline-tooltip"),
+            request.link,
+            Kind::Overlay,
+            style,
+            Cow::Borrowed(""),
+        );
+        self.engine.inline_tooltip_portal = Some((request.link, overlay));
+        let [width, height] = self.viewport_size();
+        self.with_parent(overlay, style, false, |cx| {
+            crate::widgets::column(cx)
+                .position(crate::Position::Absolute)
+                .inset_left(0.)
+                .inset_top(0.)
+                .max_width((width - 16.).max(0.))
+                .max_height((height - 16.).max(0.))
+                .clip(true)
+                .children(|cx| content(cx, &request.destination));
+        });
+    }
+
     /// Request a logical vertical offset for the current scroll container.
     pub fn scroll_to_y(&mut self, offset: f32) {
         if offset.is_finite() && offset >= 0. {
+            self.engine.virtual_snap_rebases.remove(&self.parent);
             self.engine.scroll_requests.insert(self.parent, offset);
+        }
+    }
+
+    /// Request a logical horizontal offset for the current scroll container.
+    pub fn scroll_to_x(&mut self, offset: f32) {
+        if offset.is_finite() && offset >= 0. {
+            self.engine
+                .inline_scroll_requests
+                .insert(self.parent, offset);
         }
     }
     /// Copy the current theme without keeping a borrow of Ui alive.
@@ -319,12 +468,17 @@ impl<'e> UiContext<'e> {
             style,
             grid: None,
             semantic_label: None,
+            tooltip: None,
             numeric: None,
-            toolbar_buttons: false,
+            button_context: None,
             accordion_items: false,
             material: None,
             glass_group: false,
             shared_element: None,
+            selection_copy: None,
+            copy_source_label: None,
+            embedded_view: None,
+            scroll: None,
         }
     }
     #[inline(always)]
@@ -346,6 +500,7 @@ impl<'e> UiContext<'e> {
             autofocus: false,
             select_all_on_autofocus: false,
             focus: false,
+            scroll: None,
         }
     }
     /// Composite fields reuse the same chrome as TextInput and supply their
@@ -377,6 +532,7 @@ impl<'e> UiContext<'e> {
             autofocus: false,
             select_all_on_autofocus: false,
             focus: false,
+            scroll: None,
         }
     }
 
@@ -454,13 +610,11 @@ impl<'e> UiContext<'e> {
     #[inline(always)]
     pub(crate) fn themed_button<'u, 't>(&'u mut self) -> Button<'u, 'e, 't> {
         let theme = self.theme();
-        let appearance = if self.toolbar_buttons {
-            ButtonAppearance::Toolbar
-        } else {
-            ButtonAppearance::Ordinary
-        };
+        let context = self.button_context;
+        let appearance = context.appearance(false);
         let mut inner = self.leaf(Kind::ButtonBase, Cow::Borrowed(""));
         style_button(&mut inner.style, theme, appearance);
+        context.apply_distribution(&mut inner.style);
         Button {
             inner,
             icon: None,
@@ -655,6 +809,10 @@ impl<'e> UiContext<'e> {
     pub fn pressed(&self) -> bool {
         self.engine.pressed(self.parent)
     }
+    /// Modifiers captured when the primary pointer pressed this control.
+    pub fn pointer_press_modifiers(&self) -> Option<crate::Modifiers> {
+        self.engine.pointer_press_modifiers(self.parent)
+    }
     /// Whether the current composed control owns keyboard focus.
     pub fn is_focused(&self) -> bool {
         self.engine.focused() == Some(self.parent)
@@ -665,6 +823,12 @@ impl<'e> UiContext<'e> {
         if !self.inherited.disabled {
             self.engine.focus_request = Some(self.parent);
         }
+    }
+    /// Whether the current table cell is in the selected block.
+    pub fn table_cell_selected(&self) -> bool {
+        self.engine.node(self.parent).is_some_and(|node| {
+            node.style.table_size_probe.is_some() && node.style.selected == Some(true)
+        })
     }
     /// Consume a secondary-button click on the current composed control.
     /// Like primary activation, the press and release must target the same
@@ -689,6 +853,19 @@ impl<'e> UiContext<'e> {
     pub fn pointer_fraction(&self) -> Option<[f32; 2]> {
         self.engine.pointer_fraction(self.parent)
     }
+
+    /// Consume the latest primary pointer release in this drag target's local
+    /// coordinates. Retains the release point even if the pointer moves again
+    /// before declaration. Values are normalized and can exceed the bounds.
+    pub fn take_pointer_release(&mut self) -> Option<[f32; 2]> {
+        self.engine.take_pointer_release(self.parent)
+    }
+    /// Ask the window host to open an external URL using its platform policy.
+    /// Call this in response to activation, since every call queues a request.
+    pub fn open_url(&mut self, url: &str) {
+        self.engine.request_open_url(url);
+    }
+
     /// Request another declaration for a non-event update performed during show.
     pub fn request_rebuild(&mut self) {
         self.engine.changes.insert(Changes::VIEW);
@@ -754,9 +931,10 @@ impl<'e> UiContext<'e> {
                 scope,
                 inherited: self.inherited,
                 in_button: self.in_button,
-                toolbar_buttons: self.toolbar_buttons,
+                button_context: self.button_context,
                 accordion_items: self.accordion_items,
                 accordion_index: self.accordion_index,
+                form_columns: self.form_columns,
             };
             let result = build(&mut ui);
             (result, ui.accordion_index)
@@ -782,10 +960,49 @@ impl<'e> UiContext<'e> {
         label: impl Into<Cow<'t, str>>,
         value: &'t mut bool,
     ) -> Toggle<'u, 'e, 't> {
-        let metrics = self.theme().metrics;
-        let checked = *value;
-        let mut inner = self.leaf(kind, label.into());
+        let mut inner = self.toggle_leaf(kind, label.into());
+        inner.style.checked = *value;
+        Toggle {
+            inner,
+            value: ToggleValue::Bool(value),
+        }
+    }
+
+    pub(crate) fn mixed_checkbox<'u, 't>(
+        &'u mut self,
+        label: Cow<'t, str>,
+        value: &'t mut CheckState,
+    ) -> Toggle<'u, 'e, 't> {
+        let mut inner = self.toggle_leaf(Kind::Checkbox, label);
+        inner.style.checked = *value != CheckState::Off;
+        inner.style.check_mixed = *value == CheckState::Mixed;
+        Toggle {
+            inner,
+            value: ToggleValue::Check(value),
+        }
+    }
+
+    pub(crate) fn checkbox_indicator<'u, 't>(
+        &'u mut self,
+        label: Cow<'t, str>,
+        checked: bool,
+        size: f32,
+    ) -> CheckboxIndicator<'u, 'e, 't> {
+        let size = size.max(1.);
+        let mut inner = self.leaf(Kind::Checkbox, label);
         inner.style.checked = checked;
+        inner.style.checkbox_indicator_size = Some(size);
+        inner.style.width = Some(size);
+        inner.style.height = Some(size);
+        inner.style.min_height = Some(size);
+        inner.style.shrink = 0.;
+        inner.style.tab_stop = true;
+        CheckboxIndicator { inner }
+    }
+
+    fn toggle_leaf<'u, 't>(&'u mut self, kind: Kind, label: Cow<'t, str>) -> Leaf<'u, 'e, 't> {
+        let metrics = self.theme().metrics;
+        let mut inner = self.leaf(kind, label);
         metrics.apply_control_frame(&mut inner.style);
         inner.style.padding_y = None;
         inner.style.gap = metrics.spacing as f32 * if kind == Kind::Switch { 1.5 } else { 2. };
@@ -795,7 +1012,7 @@ impl<'e> UiContext<'e> {
         inner.style.radius = 0.;
         let indicator_height = metrics.space(if kind == Kind::Switch { 5 } else { 4 });
         inner.style.min_height = Some(f32::from(metrics.control_height.max(indicator_height)));
-        Toggle { inner, value }
+        inner
     }
     #[inline(always)]
     fn leaf<'u, 't>(&'u mut self, kind: Kind, text: Cow<'t, str>) -> Leaf<'u, 'e, 't> {
@@ -813,6 +1030,7 @@ impl<'e> UiContext<'e> {
             hovered: false,
             recycle_text: false,
             spans: Vec::new(),
+            inline_links: None,
             material: None,
         }
     }

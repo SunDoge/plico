@@ -1,0 +1,192 @@
+use plico::prelude::*;
+use plico_renderer::SemanticRole;
+use plico_runtime::{HostView, testing::Tester};
+
+struct Settings {
+    caption: &'static str,
+    email: String,
+    notifications: bool,
+    disabled: bool,
+    bad_email: bool,
+    wide_label: bool,
+    hide_notifications: bool,
+    mode: usize,
+}
+
+impl HostView for Settings {
+    #[component]
+    fn show(&mut self, cx: &mut UiContext) {
+        form(cx, |cx| {
+            field(cx, self.caption)
+                .description("Used for receipts")
+                .error(if self.bad_email {
+                    "Invalid email address"
+                } else {
+                    ""
+                })
+                .children(|cx| {
+                    text_input_string(cx, "", &mut self.email).response();
+                });
+            fieldset_group(cx, "Preferences")
+                .disabled(self.disabled)
+                .children(|cx| {
+                    cx.memo(
+                        (
+                            self.wide_label,
+                            self.hide_notifications,
+                            self.notifications,
+                            self.disabled,
+                        ),
+                        |cx| {
+                            column(cx)
+                                .display(if self.hide_notifications {
+                                    Display::None
+                                } else {
+                                    Display::Flex
+                                })
+                                .children(|cx| {
+                                    field(
+                                        cx,
+                                        if self.wide_label {
+                                            "Notification preferences"
+                                        } else {
+                                            "Sound"
+                                        },
+                                    )
+                                    .children(|cx| {
+                                        switch(cx, "Notify me", &mut self.notifications);
+                                    });
+                                });
+                        },
+                    );
+                    field(cx, "Delivery").children(|cx| {
+                        radio_group(cx, |cx| {
+                            if radio(cx, "Daily", self.mode == 0).clicked() {
+                                self.mode = 0;
+                            }
+                            if radio(cx, "Weekly", self.mode == 1).clicked() {
+                                self.mode = 1;
+                            }
+                        });
+                    });
+                });
+        });
+    }
+}
+
+fn settings() -> Tester<Settings> {
+    let mut ui = Tester::new(
+        Settings {
+            caption: "Email",
+            email: String::new(),
+            notifications: false,
+            disabled: false,
+            bad_email: true,
+            wide_label: true,
+            hide_notifications: false,
+            mode: 1,
+        },
+        520,
+        330,
+    )
+    .unwrap();
+    ui.settle_for(5, std::time::Duration::ZERO).unwrap();
+    ui
+}
+
+fn click_label(ui: &mut Tester<Settings>, label: &str) {
+    let caption = ui.get_by_role(SemanticRole::Label, label).unwrap();
+    let [left, top, right, bottom] = caption.bounds;
+    let x = f64::from((left + right) / 2.);
+    let y = f64::from((top + bottom) / 2.);
+    ui.press_at(x, y).unwrap();
+    ui.release_at(x, y).unwrap();
+}
+
+#[test]
+fn captions_focus_editors_and_selected_radios_or_activate_a_toggle() {
+    let mut ui = settings();
+    let email = ui.get_by_role(SemanticRole::TextInput, "Email").unwrap();
+    let error = ui
+        .get_by_role(SemanticRole::Label, "Invalid email address")
+        .unwrap();
+    let hint = ui
+        .get_by_role(SemanticRole::Label, "Used for receipts")
+        .unwrap();
+    assert!(email.states.invalid);
+    assert_eq!(email.described_by, [error.id, hint.id]);
+
+    click_label(&mut ui, "Email");
+    assert_eq!(ui.snapshot().focus, Some(email.id));
+    ui.type_text("a@example.test").unwrap();
+    assert_eq!(ui.view().email, "a@example.test");
+
+    click_label(&mut ui, "Notification preferences");
+    let toggle = ui.get_by_role(SemanticRole::Switch, "Notify me").unwrap();
+    assert_eq!(ui.snapshot().focus, Some(toggle.id));
+    assert!(ui.view().notifications);
+
+    click_label(&mut ui, "Delivery");
+    let weekly = ui.get_by_role(SemanticRole::RadioButton, "Weekly").unwrap();
+    assert_eq!(ui.snapshot().focus, Some(weekly.id));
+    assert_eq!(ui.view().mode, 1);
+
+    ui.update_view(|view| {
+        view.caption = "Billing email";
+        view.bad_email = false;
+        view.disabled = true;
+    })
+    .unwrap();
+    let editor = ui
+        .get_by_role(SemanticRole::TextInput, "Billing email")
+        .unwrap();
+    assert_eq!(editor.id, email.id);
+    assert!(!editor.states.invalid);
+    assert_eq!(editor.described_by, [hint.id]);
+    assert!(
+        ui.get_by_role(SemanticRole::Group, "Preferences")
+            .unwrap()
+            .disabled
+    );
+    click_label(&mut ui, "Notification preferences");
+    assert!(
+        ui.view().notifications,
+        "a disabled fieldset ignores the caption"
+    );
+}
+
+#[test]
+fn fieldset_labels_share_intrinsic_column_and_shrink_after_text_changes() {
+    let mut ui = settings();
+    let label_right =
+        |ui: &Tester<Settings>, name| ui.get_by_role(SemanticRole::Label, name).unwrap().bounds[2];
+    let right = label_right(&ui, "Email");
+    assert_eq!(right, label_right(&ui, "Notification preferences"));
+    assert_eq!(right, label_right(&ui, "Delivery"));
+    let editor = ui.get_by_role(SemanticRole::TextInput, "Email").unwrap();
+    let toggle = ui.get_by_role(SemanticRole::Switch, "Notify me").unwrap();
+    assert_eq!(editor.bounds[0], toggle.bounds[0]);
+    assert!(
+        (editor.bounds[1] - ui.get_by_role(SemanticRole::Label, "Email").unwrap().bounds[1]).abs()
+            < 12.
+    );
+
+    ui.update_view(|view| view.bad_email = false).unwrap();
+    ui.settle_for(5, std::time::Duration::ZERO).unwrap();
+    assert_eq!(label_right(&ui, "Email"), right);
+
+    ui.update_view(|view| view.wide_label = false).unwrap();
+    ui.settle_for(5, std::time::Duration::ZERO).unwrap();
+    let narrow = label_right(&ui, "Email");
+    assert!(narrow < right);
+    assert_eq!(narrow, label_right(&ui, "Sound"));
+    assert_eq!(narrow, label_right(&ui, "Delivery"));
+
+    ui.update_view(|view| {
+        view.wide_label = true;
+        view.hide_notifications = true;
+    })
+    .unwrap();
+    ui.settle_for(5, std::time::Duration::ZERO).unwrap();
+    assert_eq!(label_right(&ui, "Email"), narrow);
+}

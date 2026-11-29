@@ -93,12 +93,10 @@ fn default_desktop_controls_align_in_both_densities() {
             assert_eq!(after - before, height, "search with {query:?}");
             let [x0, y0, x1, y1] = bounds(SemanticRole::TextInput, "Search");
             assert!(x1 > x0 && y1 > y0 && y0 > before && y1 < after);
-            if let Some(bounds) = empty_search.replace([x0, y0, x1, y1]) {
-                assert_eq!(
-                    bounds,
-                    [x0, y0, x1, y1],
-                    "the clear button has a reserved slot"
-                );
+            if let Some([empty_left, empty_top, _, empty_bottom]) =
+                empty_search.replace([x0, y0, x1, y1])
+            {
+                assert_eq!([x0, y0, y1], [empty_left, empty_top, empty_bottom]);
             }
         }
     }

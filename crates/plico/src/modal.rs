@@ -1,10 +1,17 @@
 //! Immediate modal declarations with portable presence state and host-owned motion.
-use crate::ui::{ButtonAppearance, style_button};
+use crate::ui::{ButtonAppearance, style_button, style_joined_button};
 use crate::{Align, Color, Justify, Key, Kind, Motion, Style, UiContext};
 use std::borrow::Cow;
 
 static POPUP_NECK: crate::ShaderAsset =
     crate::shader_asset!("../assets/materials/popup_neck.wgsl").read_backdrop();
+
+// MyGO ui/widgets.go, chevron (MIT).
+static SELECT_CHEVRON: crate::SvgAsset = crate::SvgAsset::new(
+    r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 10 10">
+  <path d="M1 3 L5 7 L9 3" fill="none" stroke="currentColor" stroke-width="1.5"/>
+</svg>"#,
+);
 
 #[derive(Default, Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -51,13 +58,16 @@ pub struct Modal<'u, 'e, 's> {
     key: Key,
     title: Cow<'s, str>,
     width: f32,
+    fit_content: bool,
     motion: Motion,
     backdrop: bool,
     escape: bool,
     anchor: Option<u64>,
+    keeps_focus: bool,
     panel_role: Option<crate::WidgetRole>,
     over_anchor: bool,
     max_height: Option<f32>,
+    panel_padding: Option<f32>,
     header: bool,
     material: Option<crate::LiquidGlass>,
     scrim_opacity: Option<f32>,
@@ -71,17 +81,48 @@ impl<'e> UiContext<'e> {
             key,
             title: Cow::Borrowed("Dialog"),
             width: 440.,
+            fit_content: false,
             motion: Motion::Quick,
             backdrop: true,
             escape: true,
             anchor: None,
+            keeps_focus: false,
             panel_role: None,
             over_anchor: false,
             max_height: None,
+            panel_padding: None,
             header: true,
             material: None,
             scrim_opacity: None,
         }
+    }
+    pub(crate) fn input_suggestions<'u, 's>(
+        &'u mut self,
+        state: &'s mut ModalState,
+        anchor: u64,
+        width: f32,
+    ) -> Modal<'u, 'e, 's> {
+        let mut popup = self.modal(state).width(width).motion(Motion::None);
+        popup.anchor = Some(anchor);
+        popup.keeps_focus = true;
+        popup.panel_role = Some(crate::WidgetRole::ListBox);
+        popup.max_height = Some(f32::from(popup.ui.theme().metrics.space(70)));
+        popup
+    }
+
+    pub(crate) fn anchor_token(&self, key: Key) -> u64 {
+        let mut hash = crate::macro_support::StableHasher::new();
+        hash.write(b"plico.popover.anchor");
+        hash.write_u64(crate::macro_support::key_seed(key));
+        hash.write_u64(self.scope);
+        let mut ancestor = self.parent;
+        while ancestor != self.engine.root {
+            let identity = self.engine.nodes.get(ancestor).unwrap().identity;
+            hash.write_u64(crate::macro_support::key_seed(identity.key));
+            hash.write_u64(identity.scope);
+            ancestor = identity.parent;
+        }
+        hash.finish()
     }
     /// Close the innermost popover containing this declaration.
     pub fn close_popover(&mut self) {
@@ -134,6 +175,14 @@ impl<'s> Modal<'_, '_, 's> {
         self.motion = motion;
         self
     }
+    pub(crate) fn anchored(mut self, anchor: u64) -> Self {
+        self.anchor = Some(anchor);
+        self
+    }
+    pub(crate) fn panel_padding(mut self, padding: f32) -> Self {
+        self.panel_padding = Some(padding);
+        self
+    }
     pub fn dismiss_on_backdrop(mut self, enabled: bool) -> Self {
         self.backdrop = enabled;
         self
@@ -171,13 +220,16 @@ impl<'s> Modal<'_, '_, 's> {
             key,
             title,
             width,
+            fit_content,
             motion,
             backdrop,
             escape,
             anchor,
+            keeps_focus,
             panel_role,
             over_anchor,
             max_height,
+            panel_padding,
             header,
             material,
             scrim_opacity,
@@ -263,6 +315,7 @@ impl<'s> Modal<'_, '_, 's> {
         let style = Style {
             overlay: true,
             popup_anchor: anchor,
+            popup_keeps_focus: keeps_focus,
             popup_preview: anchor.is_some() && state.preview,
             semantic_hidden: anchor.is_some() && state.preview,
             liquid_popup: liquid_list,
@@ -288,9 +341,10 @@ impl<'s> Modal<'_, '_, 's> {
             scope,
             inherited: Style::default(),
             in_button: false,
-            toolbar_buttons: false,
+            button_context: crate::ui::ButtonContext::Ordinary,
             accordion_items: false,
             accordion_index: 0,
+            form_columns: None,
         };
         let entity = portal.engine.declare(
             portal.parent,
@@ -330,12 +384,17 @@ impl<'s> Modal<'_, '_, 's> {
                     .values(&[opening, -1.]);
             }
             let metrics = cx.theme().metrics;
+            let plain_select = anchor.is_some()
+                && material.is_none()
+                && !keeps_focus
+                && panel_role == Some(crate::WidgetRole::ListBox);
+            let fixed_width = (!fit_content).then_some(width);
             let mut panel = Style {
                 width_percent: anchor.is_none().then_some(100.),
-                width: anchor.map(|_| width),
-                max_width: Some(width),
+                width: anchor.and(fixed_width),
+                max_width: fixed_width,
                 shrink: 1.,
-                padding: if anchor.is_some() { 4. } else { 24. },
+                padding: panel_padding.unwrap_or(if anchor.is_some() { 4. } else { 24. }),
                 gap: if anchor.is_some() { 4. } else { 16. },
                 radius: if anchor.is_some() {
                     metrics.panel_radius() as f32
@@ -371,6 +430,22 @@ impl<'s> Modal<'_, '_, 's> {
                 crate::Elevation::FLOATING.apply(&mut panel);
             } else {
                 crate::Elevation::OVERLAY.apply(&mut panel);
+            }
+            if plain_select {
+                panel.align = Some(Align::Stretch);
+                panel.padding = f32::from(metrics.spacing);
+                panel.gap = 0.;
+                panel.radius = f32::from(metrics.radius) + 2.;
+                panel.background = Some(Color::Surface);
+                panel.ambient_shadow = None;
+                panel.shadow = Some(crate::BoxShadow {
+                    offset_x: 0.,
+                    offset_y: 6.,
+                    blur: 20.,
+                    spread: 0.,
+                    color: Color::Literal(0),
+                    opacity: 0.18,
+                });
             }
             if animate_morph {
                 panel.shadow = None;
@@ -510,8 +585,10 @@ pub struct Popover<'u, 'e, 's> {
     modal: Modal<'u, 'e, 's>,
     disabled: bool,
     ghost_trigger: bool,
+    pointer_keeps_focus: bool,
     trigger_text: Option<Cow<'s, str>>,
     trigger_icon: Option<(crate::SvgAsset, bool)>,
+    joined_trigger: Option<(bool, bool)>,
 }
 impl<'e> UiContext<'e> {
     pub(crate) fn popover<'u, 's>(
@@ -523,8 +600,10 @@ impl<'e> UiContext<'e> {
             modal: self.modal(state).title(label).width(240.),
             disabled: false,
             ghost_trigger: false,
+            pointer_keeps_focus: false,
             trigger_text: None,
             trigger_icon: None,
+            joined_trigger: None,
         }
     }
 }
@@ -540,9 +619,20 @@ impl<'s> crate::ImplicitKey for Popover<'_, '_, 's> {
     }
 }
 impl<'s> Popover<'_, '_, 's> {
+    /// Leave the current focus in place on a pointer press and restore it
+    /// when the panel closes. Useful for tools acting on an editor selection.
+    pub fn keep_pointer_focus(mut self) -> Self {
+        self.pointer_keeps_focus = true;
+        self
+    }
+
     pub fn trigger_icon(mut self, icon: &crate::SvgAsset, icon_only: bool) -> Self {
         self.trigger_icon = Some((*icon, icon_only));
         self
+    }
+    pub(crate) fn joined_trigger(mut self, primary: bool, toolbar: bool) -> Self {
+        self.joined_trigger = Some((primary, toolbar));
+        self.trigger_icon(&crate::icons::CHEVRON_DOWN, true)
     }
     /// Use a toolbar-style trigger with a fill only on hover or press.
     /// An attached material still paints the panel and its opening animation.
@@ -584,19 +674,12 @@ impl<'s> Popover<'_, '_, 's> {
         self.modal.panel_role = Some(role);
         self
     }
+    pub(crate) fn fit_content(mut self) -> Self {
+        self.modal.fit_content = true;
+        self
+    }
     pub fn children<R>(mut self, build: impl FnOnce(&mut UiContext<'_>) -> R) -> ModalResponse<R> {
-        let mut hash = crate::macro_support::StableHasher::new();
-        hash.write(b"plico.popover.anchor");
-        hash.write_u64(crate::macro_support::key_seed(self.modal.key));
-        hash.write_u64(self.modal.ui.scope);
-        let mut ancestor = self.modal.ui.parent;
-        while ancestor != self.modal.ui.engine.root {
-            let identity = self.modal.ui.engine.nodes.get(ancestor).unwrap().identity;
-            hash.write_u64(crate::macro_support::key_seed(identity.key));
-            hash.write_u64(identity.scope);
-            ancestor = identity.parent;
-        }
-        let anchor = hash.finish();
+        let anchor = self.modal.ui.anchor_token(self.modal.key);
         let ui = &mut self.modal.ui;
         let disabled = self.disabled || ui.inherited.disabled;
         if disabled {
@@ -607,7 +690,10 @@ impl<'s> Popover<'_, '_, 's> {
         let glass = self.modal.material;
         let trigger_icon = self.trigger_icon;
         let icon_only = trigger_icon.is_some_and(|(_, only)| only);
+        let toolbar_more = self.modal.key == crate::Engine::TOOLBAR_MORE_KEY;
         let menu_trigger = self.modal.panel_role == Some(crate::WidgetRole::Menu);
+        let plain_select =
+            glass.is_none() && self.modal.panel_role == Some(crate::WidgetRole::ListBox);
         let custom_trigger =
             glass.is_some() || trigger_icon.is_some() || self.ghost_trigger || menu_trigger;
         let tinted_icon_trigger = !self.ghost_trigger
@@ -615,9 +701,13 @@ impl<'s> Popover<'_, '_, 's> {
             && glass.is_some_and(|material| material.tint_opacity > 0.);
         let mut style = Style {
             anchor_id: Some(anchor),
-            width: trigger_text.as_ref().map(|_| self.modal.width),
-            role: (self.modal.panel_role == Some(crate::WidgetRole::ListBox))
-                .then_some(crate::WidgetRole::ComboBox),
+            pointer_keeps_focus: self.pointer_keeps_focus,
+            width: (!self.modal.fit_content && trigger_text.is_some()).then_some(self.modal.width),
+            role: match self.modal.panel_role {
+                Some(crate::WidgetRole::ListBox) => Some(crate::WidgetRole::ComboBox),
+                Some(crate::WidgetRole::Menu) => Some(crate::WidgetRole::MenuButton),
+                _ => None,
+            },
             expanded: Some(self.modal.state.is_open() && !self.modal.state.is_preview()),
             disabled,
             styled_button: trigger_text.is_some()
@@ -632,6 +722,13 @@ impl<'s> Popover<'_, '_, 's> {
             ButtonAppearance::Ordinary
         };
         style_button(&mut style, ui.theme(), appearance);
+        if plain_select {
+            style.justify = Some(Justify::SpaceBetween);
+        }
+        if self.modal.fit_content {
+            style.min_width = Some(f32::from(metrics.space(35)));
+            style.set_dimension("max_width", crate::percent(100.));
+        }
         let liquid_list = glass.is_some()
             && (self.modal.over_anchor
                 || matches!(
@@ -661,7 +758,7 @@ impl<'s> Popover<'_, '_, 's> {
             style.padding_x = Some(if trigger_text.is_some() { 20. } else { 24. });
             style.padding_y = Some(0.);
         }
-        if icon_only {
+        if icon_only && !toolbar_more {
             let height = if glass.is_some() && !self.ghost_trigger {
                 style.min_height = None;
                 40.
@@ -686,7 +783,9 @@ impl<'s> Popover<'_, '_, 's> {
             style.align = Some(Align::Center);
             if icon_only {
                 style.justify = Some(Justify::Center);
-                style.padding_y = Some(0.);
+                if !toolbar_more {
+                    style.padding_y = Some(0.);
+                }
             }
         }
         if self.ghost_trigger {
@@ -696,7 +795,15 @@ impl<'s> Popover<'_, '_, 's> {
                 Justify::Start
             });
         }
-        let icon_size = if glass.is_some() && !self.ghost_trigger {
+        if let Some((primary, toolbar)) = self.joined_trigger {
+            style_joined_button(&mut style, primary, toolbar);
+            style.width = None;
+            style.height = None;
+            style.padding_x = Some(f32::from(metrics.space(2)));
+        }
+        let icon_size = if toolbar_more {
+            f32::from(metrics.space(3))
+        } else if glass.is_some() && !self.ghost_trigger {
             16.
         } else {
             f32::from(metrics.control_icon())
@@ -740,6 +847,12 @@ impl<'s> Popover<'_, '_, 's> {
                             .size(icon_size, icon_size)
                             .color(if tinted_icon_trigger {
                                 Color::Literal(0x171717)
+                            } else if let Some((primary, _)) = self.joined_trigger {
+                                if primary {
+                                    Color::OnAccent
+                                } else {
+                                    Color::Muted
+                                }
                             } else {
                                 Color::Foreground
                             })
@@ -766,8 +879,13 @@ impl<'s> Popover<'_, '_, 's> {
                 }
                 if let Some(shown) = trigger_text.as_deref() {
                     crate::widgets::text(cx, shown).grow(1.).ellipsis(true);
-                    crate::widgets::svg(cx, &crate::icons::CHEVRON_DOWN)
-                        .size(icon_size, icon_size)
+                    let (asset, side) = if plain_select {
+                        (&SELECT_CHEVRON, f32::from(metrics.spacing) * 2.5)
+                    } else {
+                        (&crate::icons::CHEVRON_DOWN, icon_size)
+                    };
+                    crate::widgets::svg(cx, asset)
+                        .size(side, side)
                         .color(chevron_color);
                 }
             },

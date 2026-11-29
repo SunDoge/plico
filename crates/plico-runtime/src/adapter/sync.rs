@@ -1,6 +1,7 @@
 //! Retained node synchronization and paint construction.
 use super::*;
-use plico_renderer::style::MotionTransform;
+use plico_renderer::style::TextPaintFlags;
+use plico_renderer::{PaintScene, Scene, style::MotionTransform};
 
 impl Adapter {
     pub(super) fn sync(
@@ -22,12 +23,17 @@ impl Adapter {
         } else {
             self.selectable_nodes.remove(&e)
         };
+        self.selection_dirty |= self.nodes.get(&e).is_some_and(|retained| {
+            retained.paint_key.style.selection_excluded != n.style.selection_excluded
+        });
         for (set, member) in [
             (
                 &mut self.control_align_nodes,
                 matches!(n.kind, Kind::Button | Kind::Switch | Kind::Checkbox),
             ),
             (&mut self.input_align_nodes, n.kind == Kind::TextInput),
+            (&mut self.collection_editors, n.style.collection_editor),
+            (&mut self.refresh_nodes, n.style.pull_refresh.is_some()),
             (
                 &mut self.slider_nodes,
                 n.kind == Kind::Slider
@@ -35,10 +41,8 @@ impl Adapter {
                         && n.numeric.is_some_and(|range| range.high.is_some())),
             ),
             (&mut self.shader_nodes, n.kind == Kind::Shader),
-            (
-                &mut self.tooltip_nodes,
-                n.kind == Kind::TooltipAnchor && !n.content.is_empty(),
-            ),
+            (&mut self.tooltip_nodes, engine.tooltip_text(e).is_some()),
+            (&mut self.toolbar_nodes, n.style.uses_toolbar_overflow()),
         ] {
             if member {
                 set.insert(e);
@@ -47,6 +51,16 @@ impl Adapter {
             }
         }
         let mut target = n.style;
+        if target.input_invalid && n.kind == Kind::TextInput {
+            target.border_color = Token::Danger;
+        }
+        if target.input_field_focus
+            && Self::field_focus_editor(engine, e)
+                .and_then(|editor| engine.node(editor))
+                .is_some_and(|editor| editor.style.input_invalid)
+        {
+            target.border_color = Token::Danger;
+        }
         let styled_button = n.kind == Kind::Button || n.style.styled_button;
         if n.style.styled_button && n.style.disabled {
             // Core attenuates composed buttons for all backends. This backend
@@ -70,7 +84,12 @@ impl Adapter {
         // Text inputs keep their fill under the pointer and report hover on
         // the border instead (MyGO `inputBorder`), so they never infer a
         // Control/Accent hover fill from their base color.
-        if interactive(n.kind) && !styled_button && !target.disabled && n.kind != Kind::TextInput {
+        if interactive(n.kind)
+            && !styled_button
+            && !target.disabled
+            && n.kind != Kind::TextInput
+            && !self.is_select_option(engine, e)
+        {
             let base = target
                 .background
                 .or((n.kind == Kind::Button).then_some(Token::Control));
@@ -90,6 +109,11 @@ impl Adapter {
         let visual_style =
             self.motions
                 .style(e, target, engine.theme(), !self.nodes.contains_key(&e));
+        let sidebar_focus = self.focus_visible
+            && target.selected == Some(true)
+            && self
+                .focused
+                .is_some_and(|focus| Self::sidebar_owner(engine, e) == Some(focus));
         let (visual_style, focus_progress) = if styled_button {
             self.motions.button_style(
                 e,
@@ -98,13 +122,13 @@ impl Adapter {
                 button_state::Interaction {
                     hovered: self.hovered == Some(e) && !target.material_background,
                     pressed: self.pressed == Some(e) && !target.material_background,
-                    focused: self.focus_visible && self.focused == Some(e),
+                    focused: sidebar_focus || (self.focus_visible && self.focused == Some(e)),
                     disabled: target.disabled,
                 },
             )
         } else {
             self.motions.remove_button(e);
-            (visual_style, 0.)
+            (visual_style, if sidebar_focus { 1. } else { 0. })
         };
         let checked_progress = self.motions.checked(e, n.style.checked);
         let raster_correction = self
@@ -181,14 +205,16 @@ impl Adapter {
             let mut style = taffy::Style {
                 display: Display::Flex,
                 overflow: taffy::geometry::Point {
-                    x: if visual_style.clip || visual_style.scroll_y {
+                    x: if visual_style.scroll_x {
+                        taffy::Overflow::Scroll
+                    } else if visual_style.clip || visual_style.scroll_y {
                         taffy::Overflow::Hidden
                     } else {
                         taffy::Overflow::Visible
                     },
                     y: if visual_style.scroll_y {
                         taffy::Overflow::Scroll
-                    } else if visual_style.clip {
+                    } else if visual_style.clip || visual_style.scroll_x {
                         taffy::Overflow::Hidden
                     } else {
                         taffy::Overflow::Visible
@@ -269,7 +295,11 @@ impl Adapter {
                         |v| percent(v / 100.),
                     ),
                 },
-                flex_shrink: if is_control { 0. } else { visual_style.shrink },
+                flex_shrink: if is_control && !visual_style.layout.shrink_control {
+                    0.
+                } else {
+                    visual_style.shrink
+                },
                 ..Default::default()
             };
             if let Some([left, top]) = visual_style.absolute {
@@ -336,6 +366,12 @@ impl Adapter {
             focus_progress,
             raster_correction,
             motion_transform,
+            centered_baseline: n.field_control
+                && matches!(
+                    n.kind,
+                    Kind::TextInput | Kind::Button | Kind::Switch | Kind::Checkbox | Kind::Slider
+                ),
+            drawing: engine.drawing(e).cloned(),
         };
         let visual_style = key.style;
         let font_family = resolve_font_family(visual_style.font_family, &self.font_family);
@@ -375,15 +411,22 @@ impl Adapter {
             );
             apply_button_focus(
                 &mut paint,
-                styled_button,
+                styled_button || key.focus_progress > 0.,
                 key.focus_progress,
                 engine.theme(),
             );
             paint.text_runs = rich_runs(n.spans, visual_style, engine.theme());
+            paint
+                .text_flags
+                .set(TextPaintFlags::CENTERED_BASELINE, key.centered_baseline);
             paint.raster_scale_correction = raster_correction.unwrap_or(1.);
             paint.motion_transform = motion_transform;
             paint.svg = svg.clone();
             paint.image = image.clone();
+            paint.widget = key
+                .drawing
+                .as_deref()
+                .map(|drawing| draw(drawing, key.theme));
             self.tree.set_node_context(id, Some(paint)).unwrap();
             self.stats.paint_writes += 1;
         }
@@ -416,6 +459,11 @@ impl Adapter {
             self.presentation_dirty = true;
             self.presentation_roots.insert(retained.id);
         }
+        let drawing_changed = match (&key.drawing, &retained.paint_key.drawing) {
+            (Some(current), Some(previous)) => !Arc::ptr_eq(current, previous),
+            (None, None) => false,
+            _ => true,
+        };
         let paint_needed = (matches!(
             n.kind,
             Kind::Switch | Kind::Checkbox | Kind::Slider | Kind::TextInput
@@ -423,6 +471,7 @@ impl Adapter {
             || visual_changes.intersects(plico::Changes::PAINT | plico::Changes::MEASURE)
             || retained.paint_key.kind != key.kind
             || retained.paint_key.theme != key.theme
+            || drawing_changed
             || retained.paint_key.focus_progress != key.focus_progress
             || (
                 retained.paint_key.hovered,
@@ -460,11 +509,14 @@ impl Adapter {
             );
             apply_button_focus(
                 &mut paint,
-                styled_button,
+                styled_button || key.focus_progress > 0.,
                 key.focus_progress,
                 engine.theme(),
             );
             paint.text_runs = rich_runs(n.spans, visual_style, engine.theme());
+            paint
+                .text_flags
+                .set(TextPaintFlags::CENTERED_BASELINE, key.centered_baseline);
             retained.spans = n.spans.to_vec();
             paint.raster_scale_correction = raster_correction.unwrap_or(1.);
             paint.motion_transform = motion_transform;
@@ -472,10 +524,21 @@ impl Adapter {
             paint.image = image;
             // Paint-only changes must not invalidate Taffy's text measurement cache.
             let old = self.tree.get_node_context(retained.id).unwrap();
+            paint.widget = if drawing_changed || key.theme != retained.paint_key.theme {
+                key.drawing
+                    .as_deref()
+                    .map(|drawing| draw(drawing, key.theme))
+            } else if key.drawing.is_some() {
+                old.widget.clone()
+            } else {
+                None
+            };
             let measurement_changed = old.font_family != paint.font_family
                 || old.text != paint.text
                 || old.font_size != paint.font_size
                 || old.font_weight != paint.font_weight
+                || old.text_flags.contains(TextPaintFlags::CENTERED_BASELINE)
+                    != paint.text_flags.contains(TextPaintFlags::CENTERED_BASELINE)
                 || old.text_runs.len() != paint.text_runs.len()
                 || old
                     .text_runs
@@ -486,6 +549,18 @@ impl Adapter {
                         metrics.color = new.color;
                         metrics != *new
                     });
+            if old.z_index != paint.z_index
+                || old.sticky_insets.top() != paint.sticky_insets.top()
+                || old.sticky_push != paint.sticky_push
+                || old.sticky_insets.inline_start() != paint.sticky_insets.inline_start()
+                || (paint.sticky_insets.inline_start().is_some()
+                    && key.style.layout.direction != retained.paint_key.style.layout.direction)
+            {
+                self.geometry_dirty = true;
+                let container = engine.parent(e).unwrap_or(e);
+                self.geometry_roots.insert(container);
+                self.topology_roots.insert(container);
+            }
             *self.tree.get_node_context_mut(retained.id).unwrap() = paint;
             self.paint_dirty.push(retained.id);
             if measurement_changed {
@@ -508,6 +583,33 @@ impl Adapter {
         retained.id
     }
 }
+
+fn draw(drawing: &plico::drawing::Drawing, theme: Theme) -> Arc<Scene> {
+    use kurbo::{Affine, Stroke};
+    use plico::drawing::PathPaint;
+
+    let mut scene = Scene::new();
+    for (path, paint) in drawing.paths() {
+        match *paint {
+            PathPaint::Fill { color, opacity } => scene.fill(
+                peniko::Fill::NonZero,
+                Affine::IDENTITY,
+                resolve(color, theme).multiply_alpha(opacity),
+                None,
+                path,
+            ),
+            PathPaint::Stroke { color, width } => scene.stroke(
+                &Stroke::new(width),
+                Affine::IDENTITY,
+                resolve(color, theme),
+                None,
+                path,
+            ),
+        }
+    }
+    Arc::new(scene)
+}
+
 fn resolve_font_family(family: plico::FontFamily, default: &Arc<str>) -> Arc<str> {
     use plico::FontFamily;
     use std::sync::LazyLock;
@@ -531,10 +633,13 @@ fn rich_runs(
         .iter()
         .map(|span| plico_renderer::text::TextRun {
             range: span.range.clone(),
-            font_size: style.font_size as f32,
+            font_size: f32::from(style.font_size)
+                * f32::from(span.font_size_percent.unwrap_or(100))
+                / 100.,
             font_weight: span.weight as f32,
             font_italic: span.italic,
             line_height: None,
+            strikethrough: span.strikethrough,
             color: plico_renderer::text::brush_for_color(resolve(
                 span.color.unwrap_or(style.foreground),
                 theme,
@@ -570,6 +675,7 @@ pub(crate) fn make_paint(
     ];
     let mut p = Paint {
         text: (!text.is_empty()
+            && style.checkbox_indicator_size.is_none()
             && matches!(
                 kind,
                 Kind::Text | Kind::Button | Kind::Switch | Kind::Checkbox
@@ -582,11 +688,19 @@ pub(crate) fn make_paint(
         backdrop_blur: style.backdrop_blur,
         foreground_blur: style.foreground_blur,
         corner_smoothing: style.corner_smoothing,
-        sticky_top: style.sticky_top,
+        sticky_insets: plico_renderer::style::StickyInsets::new(
+            style.sticky_top,
+            style.sticky_inline_start,
+        ),
+        z_index: i32::from(
+            style.sticky_inline_start.is_some()
+                || style.sticky_top.is_some()
+                || style.split_axis.is_some(),
+        ),
         sticky_push: style.sticky_push,
         background: style
             .background
-            .map(|c| resolve(c, theme).with_alpha(style.background_alpha)),
+            .map(|c| resolve(c, theme).multiply_alpha(style.background_alpha)),
         opacity: style.opacity,
         // Absence is the canonical identity representation. Besides making
         // the retained state truthful, this lets scene encoding reuse the
@@ -606,8 +720,18 @@ pub(crate) fn make_paint(
             };
             (style.border_width, color)
         }),
+        text_align: match style.text_align {
+            Some(plico::Align::Center) => plico_renderer::style::TextAlign::Center,
+            Some(plico::Align::End) => plico_renderer::style::TextAlign::End,
+            _ => plico_renderer::style::TextAlign::Start,
+        },
         wrap_text: !style.text_ellipsis && !style.text_no_wrap,
         text_ellipsis: style.text_ellipsis,
+        text_flags: if style.text_underline() {
+            TextPaintFlags::UNDERLINE
+        } else {
+            TextPaintFlags::empty()
+        },
         ..Default::default()
     };
     for (shadow, inset) in [
@@ -625,23 +749,17 @@ pub(crate) fn make_paint(
             offset_y: shadow.offset_y,
             spread: shadow.spread,
             std_dev: shadow.blur / 2.,
-            color: resolve(shadow.color, theme).with_alpha(shadow.opacity),
+            color: resolve(shadow.color, theme).multiply_alpha(shadow.opacity),
             radius: None,
         });
     }
-    if style.scroll_y {
-        let muted = theme.muted;
-        p.scrollbar = Some(Arc::new(plico_renderer::style::ScrollbarStyle {
-            thumb_color: Color::from_rgba8(
-                (muted >> 16) as u8,
-                (muted >> 8) as u8,
-                muted as u8,
-                150,
-            ),
-            hover_color: resolve(Token::Muted, theme),
-            active_color: resolve(Token::Muted, theme),
-            ..Default::default()
-        }));
+    if let Some(color) = style.table_cell_cursor {
+        p.outline_width = 1.;
+        p.outline_offset = -1.;
+        p.outline_color = Some(resolve(color, theme));
+    }
+    if style.scroll_x || style.scroll_y {
+        p.scrollbar = Some(crate::scrollbar_visibility::themed_scrollbar(theme));
     }
     if interactive(kind) {
         if style.disabled && !matches!(kind, Kind::ButtonBase | Kind::Button) {
@@ -675,6 +793,19 @@ mod tests {
             (false, false, false, 0.),
             Arc::from("sans-serif"),
         )
+    }
+
+    #[test]
+    fn literal_alpha_multiplies_authored_background_opacity() {
+        let paint = paint(plico::Style {
+            background: Some(plico::Color::Rgba(0x44aaff80)),
+            background_alpha: 0.5,
+            ..Default::default()
+        });
+        assert_eq!(
+            paint.background,
+            Some(Color::from_rgba8(0x44, 0xaa, 0xff, 0x40))
+        );
     }
 
     #[test]

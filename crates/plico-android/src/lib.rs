@@ -78,7 +78,7 @@ impl<S: FrameSource> ApplicationHandler for Host<S> {
                         }
                         Some(_) => EffectResult::Error {
                             code: EffectErrorCode::PlatformFailure,
-                            message: "Android could not open the browser".into(),
+                            message: "Android could not open the URL".into(),
                         },
                         None => EffectResult::Error {
                             code: EffectErrorCode::InvalidRequest,
@@ -228,6 +228,11 @@ impl<S: FrameSource> ApplicationHandler for Host<S> {
                 match response.clipboard {
                     Some(plico_renderer::ClipboardRequest::Write(value)) => {
                         let _ = clipboard::text(&self.app, Some(&value));
+                    }
+                    Some(plico_renderer::ClipboardRequest::WriteContent(content)) => {
+                        if let Some(text) = content.text.as_deref() {
+                            let _ = clipboard::text(&self.app, Some(text));
+                        }
                     }
                     Some(plico_renderer::ClipboardRequest::Read) => {
                         if let Ok(Some(value)) = clipboard::text(&self.app, None) {

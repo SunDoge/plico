@@ -11,11 +11,12 @@ fn popup_entry<'u, 'e, 't>(
     selected: Option<bool>,
 ) -> (crate::ButtonBase<'u, 'e, 't>, bool, bool) {
     let m = cx.theme().metrics;
-    let highlighted = cx.engine.focus_within(crate::model::Identity {
+    let identity = crate::model::Identity {
         parent: cx.parent,
         key,
         scope: cx.scope,
-    });
+    };
+    let highlighted = cx.engine.focus_within(identity) || cx.engine.popup_highlighted(identity);
     let mut parent = cx.parent;
     let mut glass = false;
     while let Some(node) = cx.engine.nodes.get(parent) {
@@ -35,15 +36,20 @@ fn popup_entry<'u, 'e, 't>(
         } else {
             WidgetRole::MenuItem
         })
-        .width_percent(100.)
-        .min_height(m.control_height as f32)
         .padding_x(m.spacing as f32 * if selected.is_some() { 2.5 } else { 2. })
-        .padding_y(m.control_padding_y())
         .gap(m.space(2))
         .align(Align::Center)
         .radius(m.radius as f32)
         .hover_background(Color::Accent)
         .pressed_background(Color::Accent);
+    let control = if glass || selected.is_none() {
+        control
+            .width_percent(100.)
+            .min_height(f32::from(m.control_height))
+            .padding_y(m.control_padding_y())
+    } else {
+        control.padding_y(f32::from(m.spacing) * 1.5)
+    };
     let highlight = Color::ControlHover;
     let control = if glass {
         let item = control
@@ -95,6 +101,7 @@ pub struct MenuItem<'u, 'e, 's> {
     disabled: bool,
     icon: Option<&'s crate::SvgAsset>,
     destructive: bool,
+    checked: Option<bool>,
 }
 pub fn menu_item<'u, 'e, 's>(
     cx: &'u mut UiContext<'e>,
@@ -108,6 +115,7 @@ pub fn menu_item<'u, 'e, 's>(
         disabled: false,
         icon: None,
         destructive: false,
+        checked: None,
     }
 }
 impl<'s> crate::ImplicitKey for MenuItem<'_, '_, 's> {
@@ -120,6 +128,11 @@ impl<'s> crate::ImplicitKey for MenuItem<'_, '_, 's> {
     }
 }
 impl<'s> MenuItem<'_, '_, 's> {
+    pub fn checked(mut self, checked: bool) -> Self {
+        self.checked = Some(checked);
+        self
+    }
+
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
@@ -142,6 +155,13 @@ impl<'s> MenuItem<'_, '_, 's> {
         let cx = self.cx.take().expect("one declaration");
         let disabled = self.disabled || cx.inherited.disabled;
         let (control, highlighted, glass) = popup_entry(cx, self.key, self.label.as_ref(), None);
+        let control = if let Some(on) = self.checked {
+            control
+                .semantic_role(WidgetRole::MenuItemCheckBox)
+                .checked(on)
+        } else {
+            control
+        };
         let response = control
             .disabled(disabled)
             .opacity(if disabled { 0.45 } else { 1. })
@@ -155,6 +175,11 @@ impl<'s> MenuItem<'_, '_, 's> {
                 };
                 if let Some(icon) = self.icon {
                     crate::widgets::icon(cx, icon).color(color);
+                }
+                if let Some(on) = self.checked {
+                    crate::widgets::icon(cx, &crate::icons::CHECK)
+                        .color(color)
+                        .opacity(if on { 1. } else { 0. });
                 }
                 text(cx, self.label.as_ref())
                     .color(color)
@@ -178,9 +203,9 @@ impl Drop for MenuItem<'_, '_, '_> {
 
 /// Business-keyed option. Labels can borrow application data without allocation.
 pub struct SelectOption<'a, T> {
-    key: Key,
+    pub(super) key: Key,
     value: T,
-    label: &'a str,
+    pub(super) label: &'a str,
     disabled: bool,
 }
 impl<'a, T> SelectOption<'a, T> {
@@ -198,7 +223,7 @@ impl<'a, T> SelectOption<'a, T> {
     }
 }
 /// MyGO combobox.matching keeps equal-rank entries in source order.
-fn visit_matches<'a, T>(
+pub(super) fn visit_matches<'a, T>(
     options: &'a [SelectOption<'_, T>],
     query: &str,
     mut visit: impl FnMut(&'a SelectOption<'a, T>),
@@ -254,8 +279,8 @@ pub struct Select<'u, 'e, 's, T: Clone + PartialEq> {
     selected: &'s mut T,
     options: &'s [SelectOption<'s, T>],
     key: Key,
-    width: f32,
-    max_height: f32,
+    width: Option<f32>,
+    max_height: Option<f32>,
     disabled: bool,
     motion: Motion,
     material: Option<crate::LiquidGlass>,
@@ -277,8 +302,8 @@ pub fn select<'u, 'e, 's, T: Clone + PartialEq>(
         selected,
         options,
         key,
-        width: 240.,
-        max_height: 280.,
+        width: None,
+        max_height: None,
         disabled: false,
         motion: Motion::Quick,
         placeholder: None,
@@ -302,11 +327,11 @@ impl<'s, T: Clone + PartialEq> Select<'_, '_, 's, T> {
         self
     }
     pub fn width(mut self, width: f32) -> Self {
-        self.width = width;
+        self.width = Some(width);
         self
     }
     pub fn max_height(mut self, height: f32) -> Self {
-        self.max_height = height;
+        self.max_height = Some(height);
         self
     }
     pub fn disabled(mut self, disabled: bool) -> Self {
@@ -351,8 +376,9 @@ impl<'s, T: Clone + PartialEq> Select<'_, '_, 's, T> {
             .iter()
             .find(|option| option.value == *selected)
             .map_or(self.placeholder.unwrap_or(label), |option| option.label);
-        let max_height = self.max_height;
         let search = self.search;
+        let standard = self.material.is_none() && search.is_none();
+        let max_height = self.max_height.or((!standard).then_some(280.));
         let mut changed = false;
         let popup = cx.popover(state, label);
         let popup = if let Some(glass) = self.material {
@@ -360,11 +386,21 @@ impl<'s, T: Clone + PartialEq> Select<'_, '_, 's, T> {
         } else {
             popup
         };
+        let popup = if let Some(width) = width {
+            popup.width(width)
+        } else if standard {
+            popup.fit_content()
+        } else {
+            popup
+        };
+        let popup = if let Some(height) = max_height {
+            popup.max_height(height)
+        } else {
+            popup
+        };
         popup
             .display_text(shown)
             .key(key)
-            .width(width)
-            .max_height(max_height)
             .disabled(disabled || options.is_empty())
             .motion(motion)
             .role(WidgetRole::ListBox)
@@ -406,25 +442,12 @@ impl<'s, T: Clone + PartialEq> Select<'_, '_, 's, T> {
                         })
                         .motion(if animate_rows { Motion::None } else { motion })
                         .children(|cx| {
-                            let color = if !glass && (highlighted || cx.hovered()) {
+                            let color = if !glass && highlighted {
                                 Color::OnAccent
                             } else {
                                 Color::Foreground
                             };
                             text(cx, option.label).color(color).grow(1.).ellipsis(true);
-                            let side = cx.theme().metrics.control_icon() as f32;
-                            if glass {
-                                return;
-                            }
-                            if on {
-                                svg(cx, &crate::icons::CHECK).size(side, side).color(color);
-                            } else {
-                                let _ = column(cx)
-                                    .width(side)
-                                    .height(side)
-                                    .shrink(0.)
-                                    .children(|_cx| {});
-                            }
                         })
                         .response;
                     if response.clicked() || (!option.disabled && std::mem::take(&mut submit)) {

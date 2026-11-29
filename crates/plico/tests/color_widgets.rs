@@ -10,7 +10,7 @@ fn frame(engine: &mut Engine, view: impl FnOnce(&mut UiContext<'_>)) {
 fn find(engine: &Engine, label: &str) -> Option<Entity> {
     fn walk(engine: &Engine, id: Entity, label: &str, found: &mut Option<Entity>) {
         let node = engine.node(id).unwrap();
-        if node.text == label && found.is_none() {
+        if node.text == label && node.kind != plico::Kind::TooltipAnchor && found.is_none() {
             *found = Some(id);
         }
         let children = node.children.to_vec();
@@ -125,7 +125,8 @@ fn color_well_discloses_the_picker_and_reports_color_edits() {
     assert!(!open);
     assert!(!changed);
     assert!(find(&engine, "Tint").is_some());
-    assert!(find(&engine, "#ef4444").is_some());
+    let tint = named(&engine, "Tint");
+    assert_eq!(engine.accessible_value(tint), Some("#ef4444"));
     assert!(find(&engine, "Hue").is_none(), "the picker starts folded");
 
     engine.queue_click(named(&engine, "Tint"));
@@ -147,8 +148,49 @@ fn color_well_discloses_the_picker_and_reports_color_edits() {
         view(cx, &mut color, &mut open, &mut changed)
     });
     assert!(!open);
+    engine.set_time(plico::FrameTime {
+        now: std::time::Duration::from_secs(1),
+        delta: std::time::Duration::from_secs(1),
+    });
+    frame(&mut engine, |cx| {
+        view(cx, &mut color, &mut open, &mut changed)
+    });
     assert!(
         find(&engine, "Hue").is_none(),
         "the picker folds with the well"
     );
+}
+
+#[test]
+fn alpha_round_trips_through_hex_and_is_preserved_by_hue_edits() {
+    let mut color = Color::Accent;
+    let mut engine = Engine::default();
+    let view = |cx: &mut UiContext, color: &mut Color| {
+        color_picker(cx, color);
+    };
+    frame(&mut engine, |cx| view(cx, &mut color));
+    let hex = named(&engine, "Hex");
+    engine.input(hex).unwrap().0.set("#f008".to_owned().into());
+    frame(&mut engine, |cx| view(cx, &mut color));
+    assert_eq!(color, Color::rgba(255, 0, 0, 136));
+
+    let hue = named(&engine, "Hue");
+    engine.queue_value(hue, 120.);
+    frame(&mut engine, |cx| view(cx, &mut color));
+    assert_eq!(color, Color::rgba(0, 255, 0, 136));
+    assert_eq!(input_text(&engine, "Hex"), "#00ff0088");
+
+    let opacity = named(&engine, "Opacity");
+    engine.queue_value(opacity, 0.5);
+    frame(&mut engine, |cx| view(cx, &mut color));
+    assert_eq!(color, Color::Rgba(0x00ff0080));
+    assert_eq!(
+        serde_json::from_str::<Color>(&serde_json::to_string(&color).unwrap()).unwrap(),
+        color
+    );
+    assert_eq!(Theme::default().resolve_rgba(color), 0x00ff0080);
+
+    engine.queue_click(named(&engine, "Blue"));
+    frame(&mut engine, |cx| view(cx, &mut color));
+    assert_eq!(color, Color::Literal(0x3b82f6));
 }

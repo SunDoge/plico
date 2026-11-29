@@ -6,9 +6,14 @@ publish = false
 
 [dependencies]
 plico.workspace = true
-pulldown-cmark = { version = "0.13", default-features = false }
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 unicode-segmentation = "1.12"
+unicode-general-category = "1.1"
+percent-encoding = "2.3"
 serde = { workspace = true, features = ["derive"] }
 
 [dev-dependencies]
 serde_json.workspace = true
+plico-renderer.workspace = true
+plico-runtime.workspace = true
+plico-editor = { path = "../plico-editor" }

@@ -11,24 +11,10 @@ struct DateEntry {
     last: CalendarDate,
 }
 
-/// A date field (MyGO `DateInput`): a pop-up button showing the date as
-/// `YYYY-MM-DD`, whose calendar below it chooses a day. A click, Enter or
-/// Space opens the calendar; choosing a day sets `date` and closes it.
-/// Returns whether the date changed this frame.
-///
-/// The trigger is named by `label`; the panel opens below it and the calendar
-/// keeps its month while open. [`date_input_with`] takes the week start; this
-/// entry point uses ISO Monday.
-///
-/// MyGO writes the user's regional numeric format and keeps the time of day;
-/// Plico dates carry no time and no regional numeric ordering data, so the
-/// field shows ISO and the caller composes a time input separately.
-///
-/// ```text
-/// if date_input(cx, "Birthday", &mut birthday, &mut calendar) {
-///     save(birthday);
-/// }
-/// ```
+/// Show a regional numeric date and open a calendar below the field.
+/// Navigate the calendar without changing the bound date, or confirm a day
+/// to update it and close the popup. This entry point uses the regional week
+/// start. Use [`date_input_with`] to supply it explicitly.
 #[track_caller]
 pub fn date_input<'s>(
     cx: &mut UiContext,
@@ -36,7 +22,7 @@ pub fn date_input<'s>(
     date: &mut CalendarDate,
     state: &'s mut PopoverState,
 ) -> bool {
-    date_input_with(cx, label, WeekStart::Monday, date, state)
+    date_input_with(cx, label, cx.localizer().week_start(), date, state)
 }
 
 /// [`date_input`] with an explicit first day of the week.
@@ -59,15 +45,57 @@ pub fn date_input_with<'s>(
     } else {
         CalendarState::new(*date).with_selected(*date)
     };
-    let shown = date.to_string();
-    let mut chosen = None;
-    let _ = cx
-        .popover(state, label)
-        .display_text(shown)
-        .width(320.)
+    let shown = cx.localizer().short_date(*date);
+    let m = cx.theme().metrics;
+    let key = cx.engine.auto_key(cx.parent);
+    let anchor = cx.anchor_token(key);
+    let clicked = button(cx)
+        .key(key)
+        .min_width(f32::from(m.spacing) * 32.5)
+        .popup_trigger(anchor, state.is_open() && !state.is_preview())
+        .aria_label(label)
         .children(|cx| {
-            let response = calendar_content(cx, &mut calendar_state, week_start, None);
-            if response.day_selected() {
+            cx.set_accessible_value(Some(shown.clone()));
+            text(cx, shown.as_str())
+                .grow(1.)
+                .ellipsis(true)
+                .semantic_hidden();
+            let size = f32::from(m.spacing) * 3.5;
+            column(cx)
+                .position(Position::Relative)
+                .width(size - 2.)
+                .height(size - 3.)
+                .radius(2.)
+                .shrink(0.)
+                .border(1.2, Color::Muted)
+                .semantic_hidden(true)
+                .children(|cx| {
+                    column(cx)
+                        .absolute(0., 2.)
+                        .width_percent(100.)
+                        .height(1.2)
+                        .background(Color::Muted)
+                        .end();
+                });
+        })
+        .clicked();
+    if clicked {
+        if state.is_open() {
+            state.close();
+        } else {
+            state.open();
+            calendar_state = CalendarState::new(*date).with_selected(*date);
+        }
+    }
+    let mut chosen = None;
+    cx.modal(state)
+        .anchored(anchor)
+        .title(label)
+        .width(f32::from(m.space(58)) + 2.)
+        .panel_padding(f32::from(m.spacing))
+        .header(false)
+        .children(|cx| {
+            if calendar_browse(cx, &mut calendar_state, week_start, None).day_selected() {
                 chosen = calendar_state.selected();
                 cx.close_popover();
             }

@@ -1,4 +1,6 @@
 //! Native editor storage. Deliberately neither Debug nor Serialize.
+mod history;
+use history::History;
 #[cfg(not(target_has_atomic = "64"))]
 use portable_atomic::AtomicU64;
 #[cfg(target_has_atomic = "64")]
@@ -8,6 +10,7 @@ use std::{
     collections::VecDeque,
     ops::Range,
     sync::{Arc, Mutex},
+    time::Duration,
 };
 use unicode_segmentation::UnicodeSegmentation;
 use zeroize::{Zeroize, Zeroizing};
@@ -25,6 +28,7 @@ struct State {
     value_revision: u64,
     submitted: u64,
     navigation: VecDeque<InputNavigation>,
+    history: History,
 }
 /// Navigation emitted by an opt-in search/command input, without moving editor focus.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,11 +38,16 @@ pub enum InputNavigation {
     PageUp,
     PageDown,
     Cancel,
+    EmptyBackspace,
 }
 /// Text insertion owns and zeroizes its temporary value.
 pub enum InputEdit {
     Navigate(InputNavigation),
     Insert(Zeroizing<String>),
+    /// Committed keyboard text. Adjacent single-character edits may coalesce.
+    Type(Zeroizing<String>),
+    Undo,
+    Redo,
     Preedit(Zeroizing<String>),
     ClearPreedit,
     Backspace,
@@ -113,9 +122,11 @@ impl TextBuffer {
             value_revision: 0,
             submitted: 0,
             navigation: VecDeque::new(),
+            history: History::default(),
         })))
     }
-    pub(crate) fn same_storage(&self, other: &Self) -> bool {
+    #[doc(hidden)]
+    pub fn same_storage(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.0, &other.0)
     }
     pub(crate) fn invalidate(&self) {
@@ -126,6 +137,17 @@ impl TextBuffer {
     }
     pub fn is_composing(&self) -> bool {
         !self.0.lock().unwrap().preedit.is_empty()
+    }
+    #[doc(hidden)]
+    pub fn selection_contains(&self, offset: usize, revealed: bool) -> bool {
+        let state = self.0.lock().unwrap();
+        let position = if revealed {
+            state.value_position(offset)
+        } else {
+            state.display_position(offset)
+        };
+        let range = state.range();
+        !range.is_empty() && position >= range.start && position <= range.end
     }
     pub fn selection_bytes(&self) -> (usize, usize) {
         let s = self.0.lock().unwrap();
@@ -157,6 +179,7 @@ impl TextBuffer {
             return;
         }
         state.secret = secret;
+        state.history = History::default();
         state.revision = state.revision.wrapping_add(1);
     }
     pub fn is_empty(&self) -> bool {
@@ -196,6 +219,7 @@ impl TextBuffer {
     pub fn take(&self) -> Zeroizing<String> {
         let mut s = self.0.lock().unwrap();
         let result = std::mem::take(&mut s.value);
+        s.history = History::default();
         s.preedit.zeroize();
         s.head = 0;
         s.anchor = 0;
@@ -207,8 +231,17 @@ impl TextBuffer {
         drop(self.take());
     }
     pub fn set(&self, value: Zeroizing<String>) {
-        self.edit(InputEdit::SelectAll);
-        self.edit(InputEdit::Insert(value));
+        let mut state = self.0.lock().unwrap();
+        let value = filter_input(&value, state.multiline);
+        state.set_from_app(&value);
+        state.preedit.zeroize();
+        state.revision = next_revision();
+    }
+    pub fn can_undo(&self) -> bool {
+        self.0.lock().unwrap().history.can_undo()
+    }
+    pub fn can_redo(&self) -> bool {
+        self.0.lock().unwrap().history.can_redo()
     }
     pub fn selected_text(&self) -> Option<String> {
         let s = self.0.lock().unwrap();
@@ -274,7 +307,19 @@ impl TextBuffer {
         }
     }
     pub fn edit(&self, edit: InputEdit) {
+        self.edit_with_time(edit, None);
+    }
+
+    /// Apply native input at the host clock's timestamp for typing history.
+    pub fn edit_at(&self, edit: InputEdit, now: Duration) {
+        self.edit_with_time(edit, Some(now));
+    }
+
+    fn edit_with_time(&self, edit: InputEdit, now: Option<Duration>) {
         let mut s = self.0.lock().unwrap();
+        if !matches!(edit, InputEdit::Type(_) | InputEdit::Backspace) {
+            s.history.end_typing();
+        }
         let extend = |s: &mut State, head: usize, shift: bool| {
             s.head = head;
             if !shift {
@@ -285,29 +330,27 @@ impl TextBuffer {
             InputEdit::Navigate(action) => s.navigation.push_back(action),
             InputEdit::Preedit(value) => s.preedit = value,
             InputEdit::ClearPreedit => s.preedit.zeroize(),
-            InputEdit::Insert(value) => {
-                // Multiline plaintext preserves LF. CR is removed to normalize CRLF paste.
-                let mut filtered = Zeroizing::new(String::new());
-                for ch in value
-                    .chars()
-                    .filter(|ch| !ch.is_control() || (s.multiline && *ch == '\n'))
-                {
-                    filtered.push(ch);
-                }
-                s.replace(&filtered);
-                s.preedit.zeroize();
-            }
+            InputEdit::Insert(value) => s.insert(&value, None),
+            InputEdit::Type(value) => s.insert(&value, now),
             InputEdit::Backspace => {
-                if s.head == s.anchor {
-                    s.anchor = s.previous();
-                }
-                s.replace("");
+                let (range, typing) = if s.head == s.anchor {
+                    (s.previous()..s.head, now)
+                } else {
+                    (s.range(), None)
+                };
+                s.replace_recorded(range, "", typing);
             }
             InputEdit::Delete => {
-                if s.head == s.anchor {
-                    s.anchor = s.next();
-                }
-                s.replace("");
+                let range = if s.head == s.anchor {
+                    s.head..s.next()
+                } else {
+                    s.range()
+                };
+                s.replace_recorded(range, "", None);
+            }
+            InputEdit::Undo | InputEdit::Redo => {
+                s.preedit.zeroize();
+                s.take_back(matches!(edit, InputEdit::Redo));
             }
             InputEdit::Left(shift) => {
                 let at = if !shift && s.head != s.anchor {
@@ -366,9 +409,7 @@ impl TextBuffer {
                 while !s.value.is_char_boundary(end) {
                     end += 1;
                 }
-                s.anchor = start;
-                s.head = end;
-                s.replace("");
+                s.replace_recorded(start..end, "", None);
             }
             InputEdit::Submit => s.submitted = s.submitted.saturating_add(1),
         }
@@ -376,6 +417,14 @@ impl TextBuffer {
     }
 }
 impl State {
+    fn insert(&mut self, value: &str, time: Option<Duration>) {
+        let value = filter_input(value, self.multiline);
+        let range = self.range();
+        let typing = time.filter(|_| range.is_empty() && value.chars().count() == 1);
+        self.replace_recorded(range, &value, typing);
+        self.preedit.zeroize();
+    }
+
     fn select_unit(
         &mut self,
         at: usize,
@@ -482,8 +531,7 @@ impl State {
             .nth(1)
             .map_or(self.value.len(), |(i, _)| self.head + i)
     }
-    fn replace(&mut self, value: &str) {
-        let range = self.range();
+    fn replace_range(&mut self, range: Range<usize>, value: &str) {
         if &self.value[range.clone()] == value {
             self.head = range.start + value.len();
             self.anchor = self.head;
@@ -499,6 +547,15 @@ impl State {
         self.value = next;
         self.value_revision = self.value_revision.saturating_add(1);
     }
+}
+
+fn filter_input(value: &str, multiline: bool) -> Zeroizing<String> {
+    Zeroizing::new(
+        value
+            .chars()
+            .filter(|ch| !ch.is_control() || (multiline && *ch == '\n'))
+            .collect(),
+    )
 }
 
 fn hard_separator(value: &str) -> bool {

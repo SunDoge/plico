@@ -69,7 +69,9 @@ fn draw_clip_radii(draw: crate::Draw<'_>) -> [f32; 4] {
         })
     };
     match draw {
-        crate::Draw::Quad(value) | crate::Draw::Effect(_, value) => quad(value),
+        crate::Draw::Quad(value) | crate::Draw::Erase(value) | crate::Draw::Effect(_, value) => {
+            quad(value)
+        }
         crate::Draw::Image(image) => quad(&image.quad),
         crate::Draw::ExternalImage(image) => quad(&image.quad),
         crate::Draw::Layer(layer) => quad(&layer.quad),
@@ -87,6 +89,10 @@ fn draw_info(draw: crate::Draw<'_>, mask: Option<[f32; 4]>) -> OcclusionInfo {
         crate::Draw::Quad(value) => OcclusionInfo {
             visible: quad(value),
             opaque: opaque_core(value, mask.is_some()),
+            ..Default::default()
+        },
+        crate::Draw::Erase(value) => OcclusionInfo {
+            visible: quad(value),
             ..Default::default()
         },
         crate::Draw::Image(value) => OcclusionInfo {
@@ -172,7 +178,9 @@ fn validate_image_draw(image: &crate::image::ImageQuad) -> Result<()> {
 
 fn validate_culled_draw(renderer: &Renderer, draw: crate::Draw<'_>, _size: [u32; 2]) -> Result<()> {
     match draw {
-        crate::Draw::Quad(quad) | crate::Draw::Effect(_, quad) => quad.validate(),
+        crate::Draw::Quad(quad) | crate::Draw::Erase(quad) | crate::Draw::Effect(_, quad) => {
+            quad.validate()
+        }
         crate::Draw::Image(image) => {
             validate_image_draw(image)?;
             crate::image::ImageCache::validate_source(&renderer.device, &image.image).map(|_| ())
@@ -533,10 +541,14 @@ impl Renderer {
                 }
                 crate::Draw::ResetMask => active_mask = None,
 
-                crate::Draw::Quad(q) => {
+                crate::Draw::Quad(q) | crate::Draw::Erase(q) => {
                     q.validate()?;
                     if q.rect[2] <= 0. || q.rect[3] <= 0. {
                         continue;
+                    }
+                    let erase = matches!(item, crate::Draw::Erase(_));
+                    if erase {
+                        self.ensure_erase_pipeline();
                     }
                     let radii = shrink_radii([q.rect[2], q.rect[3]], q.radii);
                     instances.push(Instance {
@@ -589,7 +601,7 @@ impl Renderer {
                             if q.clip_antialias { 1. } else { 0. },
                             if q.gradient_premultiplied { 1. } else { 0. },
                             0.,
-                            0.,
+                            if erase { Instance::ERASE } else { 0. },
                         ],
                     });
                 }

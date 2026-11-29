@@ -320,6 +320,13 @@ pub(crate) fn handle_clipboard<V: plico::View + 'static>(
                     tracing::warn!(%error, "Plico Bevy clipboard write failed");
                 }
             }
+            plico_renderer::ClipboardRequest::WriteContent(content) => {
+                if let Some(text) = content.text.as_deref()
+                    && let Err(error) = clipboard.set_text(text)
+                {
+                    tracing::warn!(%error, "Plico Bevy clipboard write failed");
+                }
+            }
         }
     }
     if let Some((client, read)) = &mut ui.input.clipboard_read

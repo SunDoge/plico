@@ -3,9 +3,47 @@ use super::*;
 use kurbo::{Affine, Rect};
 use peniko::Fill;
 use plico::{InputEdit, StandardShortcut};
-use plico_renderer::paragraph::ParagraphLayout;
+mod viewport;
 use plico_renderer::{ClipboardRequest, ImeEvent, ImeState, PaintScene, Point, WidgetImePurpose};
-use zeroize::Zeroizing;
+use viewport::{InputLayout, Shaped, Typography, Viewport};
+use zeroize::{Zeroize, Zeroizing};
+
+pub(super) struct InputMenuTarget {
+    entity: Entity,
+    buffer: plico::TextBuffer,
+    value_revision: u64,
+    selection: (usize, usize),
+    sequence: u64,
+}
+
+impl InputMenuTarget {
+    pub(super) fn accepts(&self, engine: &Engine, command: &str) -> bool {
+        matches!(command, "copy" | "selectAll") || Adapter::input_takes_text(engine, self.entity)
+    }
+
+    pub(super) fn buffer(&self) -> &plico::TextBuffer {
+        &self.buffer
+    }
+
+    pub(super) fn current(&self, adapter: &Adapter, engine: &Engine) -> bool {
+        adapter.input_menu_sequence == self.sequence
+            && adapter.focused.or(adapter.blurred_focus) == Some(self.entity)
+            && adapter.modal_allows(engine, self.entity)
+            && engine
+                .node(self.entity)
+                .is_some_and(|node| !node.style.disabled)
+            && engine.input(self.entity).is_some_and(|(buffer, _)| {
+                buffer.same_storage(&self.buffer)
+                    && buffer.value_revision() == self.value_revision
+                    && buffer.selection_display_bytes() == self.selection
+                    && !buffer.is_composing()
+            })
+    }
+
+    pub(super) fn paste(&self, text: String) {
+        self.buffer.edit(InputEdit::Insert(Zeroizing::new(text)));
+    }
+}
 
 #[derive(Default)]
 pub(super) struct InputPointers {
@@ -39,6 +77,8 @@ struct InputDrag {
 struct GeometryKey {
     revision: u64,
     multiline: bool,
+    no_wrap: bool,
+    rtl_no_wrap: bool,
     epoch: usize,
     size: [f32; 2],
     clip: [f32; 4],
@@ -47,17 +87,381 @@ struct GeometryKey {
     font_weight: f32,
     theme: Theme,
     focused: bool,
+    read_only: bool,
     text_color: peniko::Color,
 }
 pub(super) struct Geometry {
     key: GeometryKey,
     placeholder: Arc<str>,
-    layout: ParagraphLayout,
+    layout: InputLayout,
+    has_text: bool,
     offset: f32,
     y: f32,
     caret: [f64; 4],
+    selection: [usize; 2],
+    value_revision: u64,
+    composing: bool,
+    manually_scrolled: bool,
+    requested_scroll: Option<[f32; 2]>,
+    scroll_range: [f32; 2],
 }
+
+impl Geometry {
+    fn paint(&self, tcx: &mut TextContext) -> Scene {
+        let [left, top, right, bottom] = self.key.clip.map(f64::from);
+        let transform = Affine::translate((-f64::from(self.offset), f64::from(self.y)));
+        let mut scene = Scene::default();
+        scene.push_clip_layer(Affine::IDENTITY, &Rect::new(left, top, right, bottom));
+        if self.key.focused && self.has_text {
+            let [head, anchor] = self.selection;
+            for [x0, y0, x1, y1] in self
+                .layout
+                .selection_rects(anchor.min(head)..anchor.max(head))
+            {
+                scene.fill(
+                    Fill::NonZero,
+                    transform,
+                    Color::from_rgba8(59, 130, 246, 90),
+                    None,
+                    &Rect::new(x0 as f64, y0 as f64, x1 as f64, y1 as f64),
+                );
+            }
+        }
+        self.layout.paint(&mut scene, tcx, transform);
+        if self.key.focused && !self.key.read_only {
+            let [x0, y0, x1, y1] = self.caret;
+            scene.fill(
+                Fill::NonZero,
+                Affine::IDENTITY,
+                rgb(self.key.theme.foreground),
+                None,
+                &Rect::new(x0, y0, x1, y1),
+            );
+        }
+        scene.pop_layer();
+        scene
+    }
+}
+
 impl Adapter {
+    pub(super) fn apply_input_scroll_requests(&mut self, engine: &Engine) {
+        for entity in engine.tracked_scrolls() {
+            let Some(id) = self
+                .backend_id(entity)
+                .filter(|id| self.placed_indices.contains_key(id))
+            else {
+                continue;
+            };
+            let Some(geometry) = self
+                .input_layouts
+                .get_mut(&entity)
+                .filter(|g| g.key.multiline)
+            else {
+                continue;
+            };
+            let Some((state, request)) = engine.take_scroll_request(entity) else {
+                continue;
+            };
+            let now = engine.time().now;
+            if let Some(animation) = request.animation.filter(|_| self.smooth_scroll_enabled) {
+                if self
+                    .input_scroll_motions
+                    .get(&entity)
+                    .is_some_and(|motion| !motion.belongs_to(state))
+                {
+                    self.input_scroll_motions.remove(&entity);
+                }
+                let motion = self.input_scroll_motions.entry(entity).or_insert_with(|| {
+                    let [x, y] = geometry
+                        .requested_scroll
+                        .unwrap_or([geometry.offset, -geometry.y]);
+                    plico::TrackedScrollMotion::new(
+                        Some(state.clone()),
+                        [x.abs(), y],
+                        now,
+                        request.offset,
+                        animation,
+                    )
+                });
+                motion.retarget(request.offset, animation);
+                let (offset, active) = motion.sample(now, geometry.scroll_range, false);
+                let changed =
+                    queue_input_scroll(geometry, id, &mut self.input_scroll_dirty, offset);
+                if !active && !changed {
+                    self.input_scroll_motions.remove(&entity);
+                }
+            } else {
+                self.input_scroll_motions.remove(&entity);
+                queue_input_scroll(geometry, id, &mut self.input_scroll_dirty, request.offset);
+            }
+            self.stop_scroll_fling(id);
+        }
+    }
+
+    pub(super) fn advance_input_scrolls(&mut self, now: std::time::Duration, engine: &Engine) {
+        self.input_scroll_motions.retain(|entity, motion| {
+            let Some(state) = engine.scroll_state(*entity) else {
+                return false;
+            };
+            let Some(node) = self.nodes.get(entity) else {
+                return false;
+            };
+            let Some(geometry) = self.input_layouts.get_mut(entity).filter(|geometry| {
+                geometry.key.multiline && self.placed_indices.contains_key(&node.id)
+            }) else {
+                return false;
+            };
+            if !motion.belongs_to(state) {
+                return false;
+            }
+            let reduced = !self.smooth_scroll_enabled;
+            let (offset, active) = motion.sample(now, geometry.scroll_range, reduced);
+            let changed =
+                queue_input_scroll(geometry, node.id, &mut self.input_scroll_dirty, offset);
+            // The new viewport can reveal paragraphs with wider lines.
+            active || (changed && !reduced)
+        });
+    }
+
+    pub(super) fn report_input_scroll_positions(&self, engine: &Engine) -> bool {
+        let mut changed = false;
+        for entity in engine.tracked_scrolls() {
+            if let Some(geometry) = self.input_layouts.get(&entity).filter(|g| g.key.multiline)
+                && self
+                    .backend_id(entity)
+                    .is_some_and(|id| self.placed_indices.contains_key(&id))
+            {
+                let inline = if geometry.key.rtl_no_wrap {
+                    -geometry.offset
+                } else {
+                    geometry.offset
+                };
+                changed |= engine.report_scroll(
+                    entity,
+                    plico::ScrollPosition {
+                        offset: [inline, -geometry.y],
+                        maximum: geometry.scroll_range,
+                    },
+                );
+            }
+        }
+        changed
+    }
+
+    pub(super) fn input_scrollbar(&self, id: taffy::NodeId) -> Option<Entity> {
+        let entity = self.reverse.get(&id).copied()?;
+        let geometry = self.input_layouts.get(&entity)?;
+        geometry
+            .scroll_range
+            .iter()
+            .any(|&range| range > 0.5)
+            .then_some(entity)
+    }
+
+    pub(super) fn scroll_input_to(&mut self, entity: Entity, axis: usize, target: f32) {
+        if let Some(geometry) = self.input_layouts.get(&entity) {
+            let current = geometry
+                .requested_scroll
+                .unwrap_or([geometry.offset, -geometry.y]);
+            let mut delta = [0.; 2];
+            let physical = if axis == 0 && geometry.key.rtl_no_wrap {
+                target - geometry.scroll_range[0]
+            } else {
+                target
+            };
+            delta[axis] = physical - current[axis];
+            self.scroll_input(entity, delta);
+        }
+    }
+
+    pub(super) fn input_scroll_at(&self, engine: &Engine, point: Point) -> Option<Entity> {
+        let entity = self.hit(engine, point.x, point.y)?;
+        self.input_scrollbar(self.backend_id(entity)?)
+    }
+
+    pub(super) fn input_scrolls_sideways(&self, entity: Entity) -> bool {
+        self.input_layouts
+            .get(&entity)
+            .is_some_and(|geometry| geometry.scroll_range[0] > 0.5)
+    }
+
+    /// Consume the part of a direct scroll delta that fits inside the editor.
+    pub(super) fn scroll_input(&mut self, entity: Entity, delta: [f32; 2]) -> [f32; 2] {
+        if delta != [0.; 2] {
+            self.input_scroll_motions.remove(&entity);
+        }
+        let Some(geometry) = self.input_layouts.get_mut(&entity) else {
+            return [0.; 2];
+        };
+        if !geometry.key.multiline {
+            return [0.; 2];
+        }
+        let current = geometry
+            .requested_scroll
+            .unwrap_or([geometry.offset, -geometry.y]);
+        let next = [
+            clamp_x(
+                current[0] + delta[0],
+                geometry.scroll_range[0],
+                geometry.key.rtl_no_wrap,
+            ),
+            (current[1] + delta[1]).clamp(0., geometry.scroll_range[1]),
+        ];
+        if next != current {
+            if geometry.requested_scroll.is_none()
+                && let Some(node) = self.nodes.get(&entity)
+            {
+                self.input_scroll_dirty.push(node.id);
+            }
+            geometry.requested_scroll = Some(next);
+        }
+        std::array::from_fn(|axis| next[axis] - current[axis])
+    }
+
+    pub(super) fn scroll_read_only_input(
+        &mut self,
+        engine: &Engine,
+        key: &plico::KeyEvent,
+    ) -> bool {
+        let Some(entity) = self.focused else {
+            return false;
+        };
+        if key.phase != KeyPhase::Down
+            || !engine
+                .node(entity)
+                .is_some_and(|node| node.style.input_read_only && !node.style.disabled)
+        {
+            return false;
+        }
+        let Some(geometry) = self.input_layouts.get(&entity) else {
+            return false;
+        };
+        let modifiers = key.modifiers;
+        let height = geometry.key.size[1];
+        let page = (height - 40.).max(height * 0.5);
+        let scroll_edge =
+            modifiers.is_empty() || modifiers.primary_shortcut() && !modifiers.shift();
+        let delta = match key.key.as_str() {
+            "ArrowRight" if modifiers.is_empty() => [40., 0.],
+            "ArrowLeft" if modifiers.is_empty() => [-40., 0.],
+            "ArrowDown" if modifiers.is_empty() => [0., 40.],
+            "ArrowUp" if modifiers.is_empty() => [0., -40.],
+            " " | "Space" if modifiers == plico::Modifiers::SHIFT => [0., -page],
+            "PageDown" | " " | "Space" if modifiers.is_empty() => [0., page],
+            "PageUp" if modifiers.is_empty() => [0., -page],
+            "Home" if scroll_edge => [0., -1.0e9],
+            "End" if scroll_edge => [0., 1.0e9],
+            _ => return false,
+        };
+        self.scroll_input(entity, delta) != [0.; 2]
+    }
+
+    pub(super) fn input_takes_text(engine: &Engine, entity: Entity) -> bool {
+        engine.input(entity).is_some()
+            && engine
+                .node(entity)
+                .is_some_and(|node| !node.style.disabled && !node.style.input_read_only)
+    }
+
+    pub(super) fn open_input_menu(
+        &mut self,
+        engine: &Engine,
+        entity: Entity,
+        pointer: Option<Point>,
+    ) -> bool {
+        let Some((buffer, _)) = engine.input(entity) else {
+            return false;
+        };
+        let Some(node) = engine.node(entity) else {
+            return false;
+        };
+        if node.style.disabled || !self.modal_allows(engine, entity) {
+            return false;
+        }
+        let Some(labels) = engine.text_edit_menu_labels(entity) else {
+            return false;
+        };
+        let point = if let Some(point) = pointer {
+            if let Some((byte, _)) = self.input_position(entity, point)
+                && !buffer.selection_contains(byte, node.style.input_password_visible)
+            {
+                Self::select_input_position(engine, entity, buffer, byte, false);
+            }
+            if buffer.is_composing() {
+                buffer.edit(InputEdit::ClearPreedit);
+            }
+            if self.focused != Some(entity)
+                && let Some((previous, _)) = self.focused.and_then(|old| engine.input(old))
+                && previous.is_composing()
+            {
+                previous.edit(InputEdit::ClearPreedit);
+            }
+            self.focused = Some(entity);
+            self.focus_visible = false;
+            point
+        } else if let Some([x, _, _, y]) = self.input_cursor_area(entity) {
+            Point { x, y }
+        } else {
+            return false;
+        };
+        let selection = buffer.selection_display_bytes();
+        self.input_menu_sequence = self.input_menu_sequence.wrapping_add(1);
+        self.input_menu = Some((
+            plico::ContextMenuInvocation {
+                owner: entity,
+                tag: None,
+                item: None,
+                position: Some([point.x.round() as i32, point.y.round() as i32]),
+                anchored: false,
+                right_to_left: node.style.layout.direction == plico::Direction::Rtl,
+                keyboard_focus: pointer.is_none().then_some(plico::MenuKeyboardFocus::First),
+                items: labels.items(
+                    node.style.input_read_only,
+                    buffer.is_secret(),
+                    selection.0 != selection.1,
+                    buffer.can_undo(),
+                    !buffer.is_empty(),
+                ),
+            },
+            InputMenuTarget {
+                entity,
+                buffer: buffer.clone(),
+                value_revision: buffer.value_revision(),
+                selection,
+                sequence: self.input_menu_sequence,
+            },
+        ));
+        true
+    }
+
+    pub(super) fn edit_input_selection(
+        buffer: &plico::TextBuffer,
+        command: &str,
+    ) -> Option<ClipboardRequest> {
+        match command {
+            "selectAll" => buffer.edit(InputEdit::SelectAll),
+            "undo" => buffer.edit(InputEdit::Undo),
+            "paste" => return Some(ClipboardRequest::Read),
+            "copy" | "cut" => {
+                let text = buffer.selected_text().filter(|text| !text.is_empty())?;
+                if command == "cut" {
+                    buffer.edit(InputEdit::Delete);
+                }
+                return Some(ClipboardRequest::Write(text));
+            }
+            "delete"
+                if {
+                    let (head, anchor) = buffer.selection_display_bytes();
+                    head != anchor
+                } =>
+            {
+                buffer.edit(InputEdit::Delete)
+            }
+            _ => {}
+        }
+        None
+    }
+
     fn select_input_position(
         engine: &Engine,
         entity: Entity,
@@ -86,6 +490,7 @@ impl Adapter {
         let style = &engine.node(entity).unwrap().style;
         let focused = self.focused == Some(entity) && !style.disabled;
         let multiline = buffer.is_multiline();
+        let no_wrap = multiline && style.input_no_wrap;
         // MyGO editor_layout.go clips to the inner border, not the padded
         // content box. Font descenders may legitimately use that padding.
         let border = node.paint.border.map_or(0., |(width, _)| width);
@@ -102,6 +507,8 @@ impl Adapter {
         let key = GeometryKey {
             revision: buffer.revision(),
             multiline: buffer.is_multiline(),
+            no_wrap,
+            rtl_no_wrap: no_wrap && style.layout.direction == plico::Direction::Rtl,
             epoch: tcx.cache_generation(),
             size: node.content_size,
             clip,
@@ -110,20 +517,62 @@ impl Adapter {
             font_weight: node.paint.font_weight,
             theme: engine.theme(),
             focused,
+            read_only: style.input_read_only,
             text_color: node.paint.text_color,
         };
         if node.paint.widget.is_some()
-            && self
-                .input_layouts
-                .get(&entity)
-                .is_some_and(|g| g.key == key && g.placeholder.as_ref() == placeholder)
+            && let Some(previous) = self.input_layouts.get_mut(&entity)
+            && previous.key == key
+            && previous.placeholder.as_ref() == placeholder
         {
             self.stats.input_reuses += 1;
+            if let Some([x, y]) = previous.requested_scroll.take() {
+                let [width, height] = previous.key.size.map(|axis| axis.max(1.));
+                let y = previous
+                    .layout
+                    .prepare(tcx, y, height, previous.selection[0], false);
+                let metrics = previous.layout.metrics();
+                previous.scroll_range[0] =
+                    horizontal_range(previous.key.no_wrap, metrics.width, width);
+                previous.scroll_range[1] = (metrics.height - height).max(0.);
+                previous.offset = clamp_x(x, previous.scroll_range[0], previous.key.rtl_no_wrap);
+                previous.y = -y;
+                if let Some([x0, y0, x1, y1]) = previous.layout.caret_rect(previous.selection[0]) {
+                    previous.caret =
+                        [x0 - previous.offset, y0 - y, x1 - previous.offset, y1 - y].map(f64::from);
+                }
+                previous.manually_scrolled = true;
+                let fragment = previous.paint(tcx);
+                self.publish_input_paint(index, fragment);
+            }
+            self.project_input_scrollbar(index, entity);
             return;
         }
+        let previous = self.input_layouts.remove(&entity);
         self.stats.input_rebuilds += 1;
         let reveal = buffer.is_secret() && style.input_password_visible;
         let input = buffer.presentation_with(reveal);
+        let selection = [input.head, input.anchor];
+        let value_revision = buffer.value_revision();
+        let unchanged = previous.as_ref().filter(|geometry| {
+            geometry.selection == selection
+                && geometry.value_revision == value_revision
+                && geometry.composing == input.composing
+        });
+        let requested_scroll = unchanged.and_then(|geometry| geometry.requested_scroll);
+        let manually_scrolled = requested_scroll.is_some()
+            || unchanged.is_some_and(|geometry| geometry.manually_scrolled);
+        let mut offset = requested_scroll.map_or_else(
+            || previous.as_ref().map_or(0., |g| g.offset),
+            |scroll| scroll[0],
+        );
+        let mut scroll = requested_scroll.map(|scroll| scroll[1]).unwrap_or_else(|| {
+            if focused || manually_scrolled {
+                previous.as_ref().map_or(0., |g| -g.y)
+            } else {
+                0.
+            }
+        });
         let empty = input.text.is_empty();
         let text: Arc<str> = Arc::from(if empty {
             if placeholder.is_empty() {
@@ -139,141 +588,80 @@ impl Adapter {
         } else {
             node.paint.text_color
         };
-        let rgba = color.to_rgba8();
-        let multiline = buffer.is_multiline();
-        let wrap_width = multiline.then_some(node.content_size[0].max(1.));
-        let request = tcx.has_native_editing().then(|| {
-            Arc::new(
-                tcx.paragraph_request(
-                    &plico_renderer::style::Paint {
-                        text: Some(text.clone()),
-                        font_size: node.paint.font_size,
-                        font_weight: node.paint.font_weight,
-                        font_family: node.paint.font_family.clone(),
-                        text_color: color,
-                        ..Default::default()
-                    },
-                    wrap_width,
-                )
-                .expect("input always has presentation text"),
-            )
-        });
-        let native = if let Some(request) = &request {
-            let Some(paragraph) = tcx.native_paragraph(request.clone()) else {
-                return;
-            };
-            paragraph
-                .caret_rect(input.head)
-                .is_some()
-                .then_some(ParagraphLayout::Native(paragraph))
-        } else {
-            None
+        let width = node.content_size[0].max(1.);
+        let height = node.content_size[1].max(1.);
+        let font = Typography {
+            family: node.paint.font_family.clone(),
+            size: node.paint.font_size,
+            weight: node.paint.font_weight,
+            width: (multiline && !no_wrap).then_some(width),
+            rtl_viewport: key.rtl_no_wrap.then_some(width),
+            color,
+            epoch: key.epoch,
         };
-        let layout = native.unwrap_or_else(|| {
-            ParagraphLayout::Parley(plico_renderer::text::layout_text_styled(
+        let mut layout =
+            if key.rtl_no_wrap || multiline && text.matches('\n').take(64).count() == 64 {
+                let viewport = match previous.map(|geometry| geometry.layout) {
+                    Some(InputLayout::Windowed(mut view)) => {
+                        scroll = view.update(tcx, text, font, scroll);
+                        view
+                    }
+                    _ => Box::new(Viewport::new(tcx, text, font)),
+                };
+                InputLayout::Windowed(viewport)
+            } else {
+                InputLayout::Flat(Shaped::new(tcx, text, &font))
+            };
+        let scroll = if multiline {
+            layout.prepare(
                 tcx,
-                text,
-                node.paint.font_size,
-                node.paint.font_weight,
-                false,
-                None,
-                plico_renderer::style::TextAlign::Start,
-                [rgba.r, rgba.g, rgba.b, rgba.a],
-                Arc::from([]),
-                node.paint.font_family.as_ref(),
-                wrap_width,
-            ))
-        });
+                scroll,
+                height,
+                input.head,
+                focused && !manually_scrolled,
+            )
+        } else {
+            0.
+        };
         let [x0, y0, x1, y1] = layout
             .caret_rect(input.head)
             .expect("editing provider has caret geometry");
         let caret = Rect::new(x0 as f64, y0 as f64, x1 as f64, y1 as f64);
         let metrics = layout.metrics();
-        let width = node.content_size[0].max(1.);
-        let height = node.content_size[1].max(1.);
-        let mut offset = self.input_layouts.get(&entity).map_or(0., |g| g.offset);
-        if focused && !multiline {
+        let scroll_range = [
+            horizontal_range(no_wrap, metrics.width, width),
+            if multiline {
+                (metrics.height - height).max(0.)
+            } else {
+                0.
+            },
+        ];
+        let scroll_sideways = !multiline || no_wrap;
+        if focused && scroll_sideways && !manually_scrolled {
             if caret.x0 < offset as f64 {
                 offset = caret.x0 as f32;
             }
             if caret.x1 > (offset + width) as f64 {
                 offset = (caret.x1 as f32 - width).max(0.);
             }
-        } else {
+        } else if !scroll_sideways || !focused && !manually_scrolled {
             offset = 0.;
         }
-        offset = offset.clamp(0., (metrics.width - width + 1.).max(0.));
+        offset = clamp_x(
+            offset,
+            horizontal_range(scroll_sideways, metrics.width, width),
+            key.rtl_no_wrap,
+        );
         let y = if multiline {
-            let mut scroll = if focused {
-                self.input_layouts
-                    .get(&entity)
-                    .map_or(0., |g| (-g.y).max(0.))
-            } else {
-                0.
-            };
-            if focused {
-                if caret.y0 < f64::from(scroll) {
-                    scroll = caret.y0 as f32;
-                }
-                if caret.y1 > f64::from(scroll + height) {
-                    scroll = caret.y1 as f32 - height;
-                }
-            }
-            -scroll.clamp(0., (metrics.height - height).max(0.))
+            -scroll
         } else {
             (height - metrics.height) / 2.
         };
-        let mut scene = Scene::default();
-        scene.push_clip_layer(
-            Affine::IDENTITY,
-            &Rect::new(
-                clip[0] as f64,
-                clip[1] as f64,
-                clip[2] as f64,
-                clip[3] as f64,
-            ),
-        );
-        let transform = Affine::translate((-(offset as f64), y as f64));
-        if focused && !empty {
-            for [x0, y0, x1, y1] in
-                layout.selection_rects(input.anchor.min(input.head)..input.anchor.max(input.head))
-            {
-                scene.fill(
-                    Fill::NonZero,
-                    transform,
-                    Color::from_rgba8(59, 130, 246, 90),
-                    None,
-                    &Rect::new(x0 as f64, y0 as f64, x1 as f64, y1 as f64),
-                );
-            }
-        }
-        match &layout {
-            ParagraphLayout::Native(_) => {
-                scene.draw_paragraph(request.expect("native editing request"), transform)
-            }
-            ParagraphLayout::Parley(layout) => plico_renderer::scene::draw_text_layout_into(
-                &mut scene,
-                tcx,
-                layout,
-                Affine::IDENTITY,
-                transform,
-                1.,
-            ),
-        }
-        if focused {
-            scene.fill(
-                Fill::NonZero,
-                transform,
-                rgb(engine.theme().foreground),
-                None,
-                &Rect::new(caret.x0, caret.y0, caret.x1, caret.y1),
-            );
-        }
-        scene.pop_layer();
         let geometry = Geometry {
             key,
             placeholder: Arc::from(placeholder),
             layout,
+            has_text: !empty,
             offset,
             y,
             caret: [
@@ -282,8 +670,63 @@ impl Adapter {
                 caret.x1 - offset as f64,
                 caret.y1 + y as f64,
             ],
+            selection,
+            value_revision,
+            composing: input.composing,
+            manually_scrolled,
+            requested_scroll: None,
+            scroll_range,
         };
+        let fragment = geometry.paint(tcx);
         self.input_layouts.insert(entity, geometry);
+        self.publish_input_paint(index, fragment);
+        self.project_input_scrollbar(index, entity);
+    }
+
+    fn project_input_scrollbar(&mut self, index: usize, entity: Entity) {
+        let geometry = &self.input_layouts[&entity];
+        let node = &mut self.placed[index];
+        let range = geometry.scroll_range;
+        node.scroll.scrollable = range.map(|range| range > 0.5);
+        node.scroll.range = range;
+        node.scroll.offset = [
+            if node.scroll.scrollable[0] {
+                if geometry.key.rtl_no_wrap {
+                    range[0] + geometry.offset
+                } else {
+                    geometry.offset
+                }
+            } else {
+                0.
+            },
+            if node.scroll.scrollable[1] {
+                -geometry.y
+            } else {
+                0.
+            },
+        ];
+        if self.scrollbar_drag.is_some_and(|(id, axis, ..)| {
+            id == node.node_id
+                && !node.scroll.scrollable
+                    [usize::from(axis == plico_renderer::scrollbar::ScrollAxis::Vertical)]
+        }) {
+            self.scrollbar_drag = None;
+        }
+        if node.scroll.scrollable == [false; 2] {
+            self.scrollbars.states.remove(&node.node_id);
+            node.scroll.opacity = 0.;
+            node.scroll.interaction = 0;
+            return;
+        }
+        let [top, right, bottom, left] = node.border_widths;
+        let [x0, y0, x1, y1] = node.rect;
+        node.scroll.port = [x0 + left, y0 + top, x1 - right, y1 - bottom];
+        node.paint.scrollbar.get_or_insert_with(|| {
+            crate::scrollbar_visibility::themed_scrollbar(geometry.key.theme)
+        });
+    }
+
+    fn publish_input_paint(&mut self, index: usize, scene: Scene) {
         let fragment = Arc::new(scene);
         self.placed[index].paint.widget = Some(fragment.clone());
         self.tree
@@ -374,6 +817,73 @@ impl Adapter {
             value_revision,
         });
     }
+    pub(super) fn field_focus_editor(engine: &Engine, field: Entity) -> Option<Entity> {
+        let field = engine.node(field)?;
+        if !field.style.input_field_focus || field.style.disabled {
+            return None;
+        }
+        field.children.iter().copied().find(|&child| {
+            engine
+                .node(child)
+                .is_some_and(|node| node.kind == plico::Kind::TextInput && !node.style.disabled)
+        })
+    }
+
+    pub(super) fn find_shortcut(&self, engine: &Engine, event: &UiEvent) -> bool {
+        let UiEvent::Key(key) = event else {
+            return false;
+        };
+        if key.phase != KeyPhase::Down
+            || key.repeat
+            || self
+                .focused
+                .and_then(|entity| engine.input(entity))
+                .is_some_and(|(buffer, _)| buffer.is_composing())
+        {
+            return false;
+        }
+        let shift = key.modifiers.shift();
+        let modifiers = key.modifiers - plico::Modifiers::SHIFT;
+        let matched = if cfg!(target_os = "macos") {
+            modifiers == plico::Modifiers::META
+                && key.key_without_modifiers.eq_ignore_ascii_case("g")
+        } else {
+            modifiers.is_empty() && key.key == "F3"
+        };
+        if !matched {
+            return false;
+        }
+        let find = self
+            .focused
+            .into_iter()
+            .chain(
+                self.placed
+                    .iter()
+                    .filter_map(|node| self.reverse.get(&node.node_id).copied()),
+            )
+            .find_map(|entity| {
+                let node = engine.node(entity)?;
+                if node.style.input_find_navigation
+                    && !node.style.disabled
+                    && !node.style.input_read_only
+                    && self.modal_allows(engine, entity)
+                {
+                    engine.input(entity).map(|(buffer, _)| buffer)
+                } else {
+                    None
+                }
+            });
+        let Some(buffer) = find else {
+            return false;
+        };
+        buffer.edit(InputEdit::Navigate(if shift {
+            plico::InputNavigation::Previous
+        } else {
+            plico::InputNavigation::Next
+        }));
+        true
+    }
+
     pub(super) fn input_pointer_event(
         &mut self,
         engine: &Engine,
@@ -449,7 +959,7 @@ impl Adapter {
                         return Some(EventResponse {
                             handled: true,
                             request_redraw: true,
-                            text_input: Some(true),
+                            text_input: Some(Self::input_takes_text(engine, drag.entity)),
                             ..EventResponse::IGNORED
                         });
                     }
@@ -475,8 +985,43 @@ impl Adapter {
     ) -> Option<EventResponse> {
         let entity = self.focused?;
         let (buffer, _) = engine.input(entity)?;
-        if engine.node(entity)?.style.disabled {
+        let style = engine.node(entity)?.style;
+        if style.disabled {
             return None;
+        }
+        if style.input_read_only {
+            match event {
+                UiEvent::TextInput(text)
+                | UiEvent::Paste(text)
+                | UiEvent::Ime(ImeEvent::Commit(text) | ImeEvent::Preedit { text, .. }) => {
+                    text.zeroize();
+                    return Some(EventResponse {
+                        handled: true,
+                        text_input: Some(false),
+                        ..EventResponse::IGNORED
+                    });
+                }
+                UiEvent::Ime(_) => {
+                    return Some(EventResponse {
+                        handled: true,
+                        text_input: Some(false),
+                        ..EventResponse::IGNORED
+                    });
+                }
+                UiEvent::Key(key) if key.phase == KeyPhase::Down => {
+                    let selection_shortcut = key.matches_standard_shortcut(StandardShortcut::Copy)
+                        || key.matches_standard_shortcut(StandardShortcut::SelectAll);
+                    let extend_selection = key.modifiers.shift()
+                        && matches!(
+                            key.key.as_str(),
+                            "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown" | "Home" | "End"
+                        );
+                    if !selection_shortcut && !extend_selection {
+                        return None;
+                    }
+                }
+                _ => {}
+            }
         }
         // Only visual line navigation needs a display-coordinate caret.
         let caret_head = || {
@@ -493,11 +1038,15 @@ impl Adapter {
         let mut response = EventResponse {
             handled: true,
             request_redraw: true,
-            text_input: Some(true),
+            text_input: Some(!style.input_read_only),
             ..EventResponse::IGNORED
         };
         match event {
-            UiEvent::TextInput(text) | UiEvent::Paste(text) => {
+            UiEvent::TextInput(text) => buffer.edit_at(
+                InputEdit::Type(Zeroizing::new(std::mem::take(text))),
+                engine.time().now,
+            ),
+            UiEvent::Paste(text) => {
                 buffer.edit(InputEdit::Insert(Zeroizing::new(std::mem::take(text))))
             }
             UiEvent::Ime(ImeEvent::Commit(text)) => {
@@ -513,6 +1062,18 @@ impl Adapter {
                 after_bytes,
             }) => buffer.edit(InputEdit::DeleteSurrounding(*before_bytes, *after_bytes)),
             UiEvent::Key(key) if key.phase == KeyPhase::Down => {
+                let undo = key.matches_standard_shortcut(StandardShortcut::Undo);
+                let redo = key.matches_standard_shortcut(StandardShortcut::Redo);
+                if undo || redo {
+                    if redo {
+                        buffer.edit(InputEdit::Redo);
+                    } else {
+                        Self::edit_input_selection(buffer, "undo");
+                    }
+                    self.reveal_input_caret(entity);
+                    response.consume_key_text = true;
+                    return Some(response);
+                }
                 if buffer.is_composing()
                     && !matches!(key.key.as_str(), "Tab" | "Escape")
                     && !key.matches_standard_shortcut(StandardShortcut::Paste)
@@ -522,52 +1083,62 @@ impl Adapter {
                         ..EventResponse::IGNORED
                     });
                 }
-                if engine.node(entity)?.style.input_find_navigation
-                    && !buffer.is_composing()
-                    && !key.repeat
-                {
-                    let shift = key.modifiers.shift();
-                    let find_navigation = match key.key.as_str() {
-                        "Escape" if key.modifiers.is_empty() => {
-                            Some(plico::InputNavigation::Cancel)
+                if !buffer.is_composing() && !key.repeat {
+                    if style.input_find_navigation {
+                        let navigation = match key.key.as_str() {
+                            "Escape" if key.modifiers.is_empty() => {
+                                Some(plico::InputNavigation::Cancel)
+                            }
+                            "Enter" if key.modifiers == plico::Modifiers::SHIFT => {
+                                Some(plico::InputNavigation::Previous)
+                            }
+                            _ => None,
+                        };
+                        if let Some(action) = navigation {
+                            buffer.edit(InputEdit::Navigate(action));
+                            response.consume_key_text = true;
+                            return Some(response);
                         }
-                        "Enter" if key.modifiers == plico::Modifiers::SHIFT => {
-                            Some(plico::InputNavigation::Previous)
+                    }
+                    if style.input_clear_on_escape
+                        && key.key == "Escape"
+                        && key.modifiers.is_empty()
+                    {
+                        if buffer.is_empty() {
+                            return None;
                         }
-                        "F3" if key.modifiers.is_empty()
-                            || key.modifiers == plico::Modifiers::SHIFT =>
-                        {
-                            Some(if shift {
-                                plico::InputNavigation::Previous
-                            } else {
-                                plico::InputNavigation::Next
-                            })
-                        }
-                        _ if key.modifiers.primary_shortcut()
-                            && (key.key_without_modifiers.eq_ignore_ascii_case("g")
-                                || key.key.eq_ignore_ascii_case("g")) =>
-                        {
-                            Some(if shift {
-                                plico::InputNavigation::Previous
-                            } else {
-                                plico::InputNavigation::Next
-                            })
-                        }
-                        _ => None,
-                    };
-                    if let Some(action) = find_navigation {
-                        buffer.edit(InputEdit::Navigate(action));
+                        buffer.set(Zeroizing::new(String::new()));
                         response.consume_key_text = true;
                         return Some(response);
                     }
                 }
-                if engine.node(entity)?.style.input_navigation && key.modifiers.is_empty() {
+                if style.input_empty_backspace
+                    && key.key == "Backspace"
+                    && key.modifiers.is_empty()
+                    && !buffer.is_composing()
+                    && buffer.is_empty()
+                {
+                    buffer.edit(InputEdit::Navigate(plico::InputNavigation::EmptyBackspace));
+                    response.consume_key_text = true;
+                    return Some(response);
+                }
+                if (style.input_navigation
+                    || style.input_numeric_range.is_some()
+                        && matches!(key.key.as_str(), "ArrowUp" | "ArrowDown")
+                    || style.input_cancel_on_escape && key.key == "Escape")
+                    && key.modifiers.is_empty()
+                {
                     let navigation = match key.key.as_str() {
                         "ArrowUp" => Some(plico::InputNavigation::Previous),
                         "ArrowDown" => Some(plico::InputNavigation::Next),
                         "PageUp" => Some(plico::InputNavigation::PageUp),
                         "PageDown" => Some(plico::InputNavigation::PageDown),
-                        "Escape" if !buffer.is_composing() && !key.repeat => {
+                        "Escape"
+                            if !buffer.is_composing()
+                                && !key.repeat
+                                && (style.role != Some(plico::WidgetRole::ComboBox)
+                                    || style.expanded == Some(true)) =>
+                        {
                             Some(plico::InputNavigation::Cancel)
                         }
                         _ => None,
@@ -596,18 +1167,19 @@ impl Adapter {
                     key.key.as_str()
                 };
                 match editing_key {
-                    "a" | "A" if command => buffer.edit(InputEdit::SelectAll),
-                    "v" | "V" if command => response.clipboard = Some(ClipboardRequest::Read),
+                    "a" | "A" if command => {
+                        Self::edit_input_selection(buffer, "selectAll");
+                    }
+                    "v" | "V" if command => {
+                        response.clipboard = Self::edit_input_selection(buffer, "paste")
+                    }
                     "c" | "C" if command => {
-                        response.clipboard = buffer.selected_text().map(ClipboardRequest::Write)
+                        response.clipboard = Self::edit_input_selection(buffer, "copy")
                     }
                     "x" | "X" if command => {
-                        if let Some(text) = buffer.selected_text() {
-                            response.clipboard = Some(ClipboardRequest::Write(text));
-                            buffer.edit(InputEdit::Insert(Zeroizing::new(String::new())));
-                        }
+                        response.clipboard = Self::edit_input_selection(buffer, "cut")
                     }
-                    "Backspace" => buffer.edit(InputEdit::Backspace),
+                    "Backspace" => buffer.edit_at(InputEdit::Backspace, engine.time().now),
                     "Delete" => buffer.edit(InputEdit::Delete),
                     "ArrowLeft" => buffer.edit(InputEdit::Left(shift)),
                     "ArrowRight" => buffer.edit(InputEdit::Right(shift)),
@@ -615,12 +1187,39 @@ impl Adapter {
                         if let Some(geometry) = self.input_layouts.get(&entity)
                             && let Some([_, y0, _, y1]) = geometry.layout.caret_rect(caret_head())
                         {
-                            let x = if editing_key == "Home" {
-                                -1.
-                            } else {
-                                geometry.layout.metrics().width + 1.
-                            };
-                            let at = geometry.layout.hit_test(x, (y0 + y1) * 0.5);
+                            let y = (y0 + y1) * 0.5;
+                            let line = geometry
+                                .key
+                                .no_wrap
+                                .then(|| geometry.layout.line_range_at(y))
+                                .flatten();
+                            let start = editing_key == "Home";
+                            let at = line.map_or_else(
+                                || {
+                                    geometry.layout.hit_test(
+                                        if start {
+                                            -1.
+                                        } else {
+                                            geometry.layout.metrics().width + 1.
+                                        },
+                                        y,
+                                    )
+                                },
+                                |line| {
+                                    if start {
+                                        line.start
+                                    } else {
+                                        buffer.with_value(|text| {
+                                            line.end
+                                                - usize::from(
+                                                    line.end > line.start
+                                                        && text.as_bytes().get(line.end - 1)
+                                                            == Some(&b'\n'),
+                                                )
+                                        })
+                                    }
+                                },
+                            );
                             buffer.edit(InputEdit::Select(at, shift));
                         }
                     }
@@ -629,15 +1228,33 @@ impl Adapter {
                     "Enter" if buffer.is_multiline() && !command => {
                         buffer.edit(InputEdit::Insert(Zeroizing::new("\n".into())));
                     }
-                    "ArrowUp" | "ArrowDown" if buffer.is_multiline() => {
+                    "ArrowUp" | "ArrowDown"
+                        if buffer.is_multiline() && cfg!(target_os = "macos") && command =>
+                    {
+                        if editing_key == "ArrowUp" {
+                            buffer.edit(InputEdit::Home(shift));
+                        } else {
+                            buffer.edit(InputEdit::End(shift));
+                        }
+                    }
+                    "ArrowUp" | "ArrowDown" | "PageUp" | "PageDown" if buffer.is_multiline() => {
                         if let Some(geometry) = self.input_layouts.get(&entity) {
                             let head = caret_head();
                             if let Some([x0, y0, _, y1]) = geometry.layout.caret_rect(head) {
-                                let direction = if editing_key == "ArrowUp" { -1. } else { 1. };
-                                let line = geometry.layout.metrics().first_line_height;
+                                let direction = if matches!(editing_key, "ArrowUp" | "PageUp") {
+                                    -1.
+                                } else {
+                                    1.
+                                };
+                                let line = (y1 - y0).max(1.);
+                                let distance = if matches!(editing_key, "PageUp" | "PageDown") {
+                                    (geometry.key.size[1] - line).max(line)
+                                } else {
+                                    line
+                                };
                                 let at = geometry
                                     .layout
-                                    .hit_test(x0, (y0 + y1) * 0.5 + direction * line);
+                                    .hit_test(x0, (y0 + y1) * 0.5 + direction * distance);
                                 buffer.edit(InputEdit::Select(at, shift));
                             }
                         }
@@ -647,7 +1264,7 @@ impl Adapter {
                     "Tab" => return None,
                     _ => {
                         return Some(EventResponse {
-                            text_input: Some(true),
+                            text_input: Some(!style.input_read_only),
                             ..EventResponse::IGNORED
                         });
                     }
@@ -655,25 +1272,61 @@ impl Adapter {
             }
             _ => return None,
         }
+        if matches!(
+            event,
+            UiEvent::TextInput(_)
+                | UiEvent::Paste(_)
+                | UiEvent::Ime(
+                    ImeEvent::Commit(_)
+                        | ImeEvent::Preedit { .. }
+                        | ImeEvent::DeleteSurrounding { .. }
+                )
+        ) || matches!(event, UiEvent::Key(key) if matches!(key.key.as_str(),
+                "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown" | "PageUp" | "PageDown"
+                | "Home" | "End" | "Backspace" | "Delete" | "Enter"))
+        {
+            self.reveal_input_caret(entity);
+        }
         Some(response)
+    }
+    fn reveal_input_caret(&mut self, entity: Entity) {
+        self.input_scroll_motions.remove(&entity);
+        if let Some(id) = self.backend_id(entity) {
+            self.stop_scroll_fling(id);
+        }
+        if let Some(geometry) = self.input_layouts.get_mut(&entity) {
+            geometry.manually_scrolled = false;
+            geometry.requested_scroll = None;
+        }
     }
     pub(super) fn input_cursor_area(&self, entity: Entity) -> Option<[f64; 4]> {
         let geometry = self.input_layouts.get(&entity)?;
         let placed = &self.placed[self.placed_indices[&self.nodes[&entity].id]];
+        let [mut x0, mut y0, mut x1, mut y1] = geometry.caret;
+        if geometry.key.multiline {
+            let height = f64::from(geometry.key.size[1].max(0.));
+            y0 = y0.clamp(0., height);
+            y1 = y1.clamp(0., height);
+        }
+        if geometry.key.no_wrap {
+            let width = f64::from(geometry.key.size[0].max(0.));
+            x0 = x0.clamp(0., width);
+            x1 = x1.clamp(0., width);
+        }
         self.visual_rect(
             placed.node_id,
             [
-                geometry.caret[0] + placed.content_origin[0] as f64,
-                geometry.caret[1] + placed.content_origin[1] as f64,
-                geometry.caret[2] + placed.content_origin[0] as f64,
-                geometry.caret[3] + placed.content_origin[1] as f64,
+                x0 + placed.content_origin[0] as f64,
+                y0 + placed.content_origin[1] as f64,
+                x1 + placed.content_origin[0] as f64,
+                y1 + placed.content_origin[1] as f64,
             ],
         )
     }
     pub(super) fn input_ime_state(&self, engine: &Engine) -> Option<ImeState> {
         let entity = self.focused?;
         let (buffer, _) = engine.input(entity)?;
-        if engine.node(entity)?.style.disabled {
+        if !Self::input_takes_text(engine, entity) {
             return None;
         }
         // IME keeps the secret protections (surrounding text withheld,
@@ -703,6 +1356,46 @@ impl Adapter {
     }
 }
 
+fn queue_input_scroll(
+    geometry: &mut Geometry,
+    id: taffy::NodeId,
+    dirty: &mut Vec<taffy::NodeId>,
+    [x, y]: [f32; 2],
+) -> bool {
+    // Clamp X against the destination viewport when Y exposes wider lines.
+    let next = [
+        if geometry.key.rtl_no_wrap { -x } else { x },
+        y.min(geometry.scroll_range[1]),
+    ];
+    let current = geometry
+        .requested_scroll
+        .unwrap_or([geometry.offset, -geometry.y]);
+    if next == current {
+        return false;
+    }
+    if geometry.requested_scroll.is_none() {
+        dirty.push(id);
+    }
+    geometry.requested_scroll = Some(next);
+    true
+}
+
+fn horizontal_range(enabled: bool, content_width: f32, viewport_width: f32) -> f32 {
+    if enabled {
+        (content_width - viewport_width + 1.).max(0.)
+    } else {
+        0.
+    }
+}
+
+fn clamp_x(offset: f32, range: f32, rtl: bool) -> f32 {
+    if rtl {
+        offset.clamp(-range, 0.)
+    } else {
+        offset.clamp(0., range)
+    }
+}
+
 #[cfg(test)]
 mod shortcut_tests {
     use super::*;
@@ -716,10 +1409,8 @@ mod shortcut_tests {
             })
             .unwrap();
         let id = engine.find(engine.root(), "key").unwrap();
-        let mut adapter = Adapter {
-            focused: Some(id),
-            ..Default::default()
-        };
+        let mut adapter = Adapter::default();
+        adapter.focused = Some(id);
         buffer.edit(InputEdit::Preedit(Zeroizing::new("候选".into())));
         let mut event = UiEvent::Key(plico_renderer::KeyEvent {
             phase: KeyPhase::Down,
@@ -998,5 +1689,518 @@ mod multiline_tests {
         source.build_frame(&mut TextContext::new(), 240, 180);
         let entity = source.engine.find(source.engine.root(), "editor").unwrap();
         assert!(source.adapter.input_layouts[&entity].y > 20.);
+    }
+
+    #[test]
+    fn no_wrap_text_area_keeps_hard_lines_and_scrolls_from_the_inline_start() {
+        use plico_renderer::{
+            GesturePhase, WheelDeltaMode, WheelEvent,
+            scrollbar::{self, ScrollAxis},
+        };
+
+        struct Area {
+            buffer: plico::TextBuffer,
+            rtl: bool,
+            no_wrap: bool,
+        }
+        impl crate::HostView for Area {
+            fn show(&mut self, cx: &mut plico::UiContext<'_>) {
+                let field = plico::widgets::text_input(cx, "Notes", &self.buffer)
+                    .key("editor")
+                    .autofocus(true)
+                    .direction(if self.rtl {
+                        plico::Direction::Rtl
+                    } else {
+                        plico::Direction::Ltr
+                    })
+                    .width(220.)
+                    .height(120.);
+                if self.no_wrap {
+                    field.no_wrap();
+                }
+            }
+        }
+
+        for (rtl, line) in [
+            (false, "long path ".repeat(60)),
+            (true, "שלום עולם ".repeat(60)),
+        ] {
+            let buffer = plico::TextBuffer::multiline();
+            buffer.set(format!("{line}\nshort").into());
+            buffer.edit(InputEdit::Home(false));
+            let mut source = crate::Source::new(Area {
+                buffer: buffer.clone(),
+                rtl,
+                no_wrap: true,
+            });
+            let mut tcx = TextContext::new();
+            let mut scene = Scene::new();
+            let mut frame = |source: &mut crate::Source<Area>| {
+                source
+                    .render_frame(&mut scene, &mut tcx, (350, 210), 1.)
+                    .unwrap();
+            };
+            frame(&mut source);
+            let entity = source.engine.find(source.engine.root(), "editor").unwrap();
+            let id = source.adapter.backend_id(entity).unwrap();
+            let placed = |source: &crate::Source<Area>| source.adapter.placed_indices[&id];
+            let scroll =
+                |source: &crate::Source<Area>| source.adapter.placed[placed(source)].scroll;
+            let x = |source: &crate::Source<Area>| source.adapter.input_layouts[&entity].offset;
+            let [left, top, _, _] = source.adapter.visual_bounds(id).unwrap();
+            let wheel = |dx, dy, modifiers| {
+                UiEvent::Wheel(WheelEvent {
+                    position: Point {
+                        x: f64::from(left) + 30.,
+                        y: f64::from(top) + 32.,
+                    },
+                    delta_x: dx,
+                    delta_y: dy,
+                    delta_mode: WheelDeltaMode::Pixel,
+                    phase: GesturePhase::Changed,
+                    modifiers,
+                })
+            };
+            let key = |name| {
+                UiEvent::Key(plico::KeyEvent::logical(
+                    KeyPhase::Down,
+                    name,
+                    plico::Modifiers::empty(),
+                ))
+            };
+            let initial = scroll(&source);
+            assert!(initial.range[0] > 100.);
+            assert_eq!(initial.range[1], 0.);
+            let expected_start = if rtl { initial.range[0] } else { 0. };
+            assert!((initial.offset[0] - expected_start).abs() < 2.);
+            assert!(
+                scrollbar::thumb(
+                    &source.adapter.placed[placed(&source)],
+                    ScrollAxis::Horizontal
+                )
+                .is_some()
+            );
+            let geometry = &source.adapter.input_layouts[&entity];
+            assert_eq!(geometry.layout.line_range_at(5.).unwrap().start, 0);
+            assert!(geometry.layout.line_range_at(5.).unwrap().end >= line.len());
+
+            let direction = if rtl { -1. } else { 1. };
+            source.handle_event(wheel(direction * 60., 0., plico::Modifiers::empty()));
+            frame(&mut source);
+            assert!((x(&source) - direction as f32 * 60.).abs() < 2.);
+            source.handle_event(wheel(0., direction * 35., plico::Modifiers::SHIFT));
+            frame(&mut source);
+            assert!((x(&source) - direction as f32 * 95.).abs() < 2.);
+            assert_eq!(buffer.selection_bytes(), (0, 0));
+            source.handle_event(key("End"));
+            frame(&mut source);
+            assert_eq!(buffer.selection_bytes(), (line.len(), line.len()));
+            let g = &source.adapter.input_layouts[&entity];
+            assert!(g.caret[0] >= -1. && g.caret[2] <= f64::from(g.key.size[0]) + 1.);
+            assert!(g.offset.abs() > 100.);
+            source.handle_event(key("Home"));
+            frame(&mut source);
+            assert_eq!(buffer.selection_bytes(), (0, 0));
+            assert!(x(&source).abs() < 2.);
+
+            source.update(|view| view.no_wrap = false);
+            frame(&mut source);
+            assert_eq!(scroll(&source).range[0], 0.);
+            assert!(scroll(&source).range[1] > 100.);
+        }
+    }
+
+    #[test]
+    fn text_area_scrollbar_pages_drags_and_fades_without_touching_selection() {
+        use plico_renderer::{
+            PointerButton, PointerEvent, PointerPhase,
+            scrollbar::{self, ScrollAxis},
+        };
+        use std::time::Duration;
+
+        let text = plico::TextBuffer::multiline();
+        text.set("abcdef\n".repeat(100).into());
+        text.edit(InputEdit::SelectRange(4, 1));
+        let clock = plico::VirtualClock::default();
+        let mut source = crate::Source::with_clock(View(text.clone()), clock.clone());
+        let mut tcx = TextContext::new();
+        let mut scene = Scene::new();
+        let mut frame = |source: &mut crate::Source<View>| {
+            source
+                .render_frame(&mut scene, &mut tcx, (240, 180), 1.)
+                .unwrap();
+        };
+        frame(&mut source);
+        let entity = source.engine.find(source.engine.root(), "editor").unwrap();
+        let id = source.adapter.backend_id(entity).unwrap();
+        let placed = |source: &crate::Source<View>| source.adapter.placed_indices[&id];
+        let anchor = |source: &crate::Source<View>| {
+            scrollbar::thumb(&source.adapter.placed[placed(source)], ScrollAxis::Vertical)
+                .unwrap()
+                .center()
+        };
+        let scroll = |source: &crate::Source<View>| source.adapter.placed[placed(source)].scroll;
+        let pointer = |source: &mut crate::Source<View>, phase, point: kurbo::Point| {
+            source.handle_event(UiEvent::Pointer(PointerEvent {
+                phase,
+                position: Point {
+                    x: point.x,
+                    y: point.y,
+                },
+                button: matches!(phase, PointerPhase::Down | PointerPhase::Up)
+                    .then_some(PointerButton::Primary),
+                buttons: u32::from(matches!(phase, PointerPhase::Down | PointerPhase::Move)),
+                modifiers: plico::Modifiers::empty(),
+                properties: Default::default(),
+            }))
+        };
+        let selection = text.selection_bytes();
+        assert_eq!(scroll(&source).opacity, 0.);
+        let thumb = anchor(&source);
+        pointer(&mut source, PointerPhase::Move, thumb);
+        frame(&mut source);
+        assert_eq!(scroll(&source).opacity, 1.);
+        let calls = source.batch_stats().declaration_passes;
+        assert!(pointer(&mut source, PointerPhase::Down, thumb).handled);
+        frame(&mut source);
+        assert_eq!(scroll(&source).interaction, 2);
+        let destination = thumb + (0., 18.);
+        pointer(&mut source, PointerPhase::Move, destination);
+        frame(&mut source);
+        assert!(scroll(&source).offset[1] > 100.);
+        assert_eq!(
+            scroll(&source).offset[1],
+            -source.adapter.input_layouts[&entity].y
+        );
+        clock.set(Duration::from_secs(2)).unwrap();
+        frame(&mut source);
+        assert_eq!(scroll(&source).opacity, 1.);
+        pointer(&mut source, PointerPhase::Up, destination);
+        frame(&mut source);
+        let dragged = scroll(&source).offset[1];
+        let track = scrollbar::track(
+            &source.adapter.placed[placed(&source)],
+            ScrollAxis::Vertical,
+        )
+        .unwrap();
+        let page_point = kurbo::Point::new(track.center().x, track.y1 - 3.);
+        pointer(&mut source, PointerPhase::Down, page_point);
+        frame(&mut source);
+        assert!((scroll(&source).offset[1] - dragged - track.height() as f32 * 0.9).abs() < 0.01);
+        assert_eq!(text.selection_bytes(), selection);
+        assert_eq!(source.batch_stats().declaration_passes, calls);
+        pointer(
+            &mut source,
+            PointerPhase::Leave,
+            kurbo::Point::new(240., 180.),
+        );
+        frame(&mut source);
+        let calls = source.batch_stats().declaration_passes;
+        clock.set(Duration::from_millis(2900)).unwrap();
+        frame(&mut source);
+        assert!((scroll(&source).opacity - 0.5).abs() < 0.001);
+        clock.set(Duration::from_secs(3)).unwrap();
+        frame(&mut source);
+        assert_eq!(scroll(&source).opacity, 0.);
+        assert_eq!(source.batch_stats().declaration_passes, calls);
+        source.update(|view| view.0.set("short".to_owned().into()));
+        frame(&mut source);
+        assert_eq!(scroll(&source).range[1], 0.);
+        assert!(!source.adapter.scrollbars.states.contains_key(&id));
+    }
+
+    #[test]
+    fn text_area_touch_distinguishes_tap_pan_and_catching_inertia() {
+        use plico_renderer::{
+            PointerButton, PointerEvent, PointerPhase, PointerProperties, PointerType,
+        };
+        use std::time::Duration;
+
+        let buffer = plico::TextBuffer::multiline();
+        buffer.set("abcdef\n".repeat(100).into());
+        buffer.edit(InputEdit::Home(false));
+        let clock = plico::VirtualClock::default();
+        let mut source = crate::Source::with_clock(View(buffer.clone()), clock.clone());
+        let mut tcx = TextContext::new();
+        let mut scene = Scene::new();
+        let mut frame = |source: &mut crate::Source<View>| {
+            source
+                .render_frame(&mut scene, &mut tcx, (240, 180), 1.)
+                .unwrap();
+        };
+        frame(&mut source);
+        let entity = source.engine.find(source.engine.root(), "editor").unwrap();
+        let port = source.adapter.backend_id(entity).unwrap();
+        let [left, top, _, _] = source.adapter.visual_bounds(port).unwrap();
+        let point = |y| Point {
+            x: f64::from(left) + 30.,
+            y: f64::from(top) + y,
+        };
+        let touch = |source: &mut crate::Source<View>, phase, y| {
+            clock.advance(Duration::from_millis(16)).unwrap();
+            source.handle_event(UiEvent::Pointer(PointerEvent {
+                phase,
+                position: point(y),
+                button: matches!(phase, PointerPhase::Down | PointerPhase::Up)
+                    .then_some(PointerButton::Primary),
+                buttons: u32::from(matches!(phase, PointerPhase::Down | PointerPhase::Move)),
+                modifiers: plico::Modifiers::empty(),
+                properties: PointerProperties {
+                    pointer_type: PointerType::Touch,
+                    ..Default::default()
+                },
+            }))
+        };
+        let scroll = |source: &crate::Source<View>| -source.adapter.input_layouts[&entity].y;
+
+        let expected = source.adapter.input_position(entity, point(42.)).unwrap().0;
+        assert_ne!(expected, 0);
+        touch(&mut source, PointerPhase::Down, 42.);
+        assert_eq!(buffer.selection_bytes(), (0, 0));
+        touch(&mut source, PointerPhase::Up, 42.);
+        frame(&mut source);
+        assert_eq!(source.focused(), Some(entity));
+        assert_eq!(buffer.selection_bytes(), (expected, expected));
+        let choice = buffer.selection_bytes();
+        let declarations = source.batch_stats().declaration_passes;
+
+        let swipe = |source: &mut crate::Source<View>| {
+            touch(source, PointerPhase::Down, 82.);
+            touch(source, PointerPhase::Move, 72.);
+            assert_eq!(source.adapter.touch_pan_port(), Some(port));
+            touch(source, PointerPhase::Move, 28.);
+            touch(source, PointerPhase::Up, 24.);
+        };
+        swipe(&mut source);
+        frame(&mut source);
+        let released = scroll(&source);
+        assert!(released >= 44.);
+        assert!(source.adapter.scroll_fling.is_some());
+        clock.advance(Duration::from_millis(100)).unwrap();
+        frame(&mut source);
+        let gliding = scroll(&source);
+        assert!(gliding > released + 25.);
+        assert_eq!(source.adapter.stats.flatten_visits, 0);
+        assert_eq!(source.adapter.stats.input_rebuilds, 0);
+        assert_eq!(buffer.selection_bytes(), choice);
+
+        touch(&mut source, PointerPhase::Down, 42.);
+        assert!(source.adapter.scroll_fling.is_none());
+        frame(&mut source);
+        let caught = scroll(&source);
+        assert!(caught >= gliding);
+        touch(&mut source, PointerPhase::Up, 42.);
+        clock.advance(Duration::from_millis(500)).unwrap();
+        frame(&mut source);
+        assert_eq!(scroll(&source), caught);
+        assert_eq!(buffer.selection_bytes(), choice);
+        assert_eq!(source.batch_stats().declaration_passes, declarations);
+
+        swipe(&mut source);
+        frame(&mut source);
+        assert!(source.adapter.scroll_fling.is_some());
+        let primary = if cfg!(target_os = "macos") {
+            plico::Modifiers::META
+        } else {
+            plico::Modifiers::CONTROL
+        };
+        source.handle_event(UiEvent::Key(plico::KeyEvent::logical(
+            KeyPhase::Down,
+            "Home",
+            primary,
+        )));
+        frame(&mut source);
+        assert!(source.adapter.scroll_fling.is_none());
+        assert_eq!(scroll(&source), 0.);
+        assert_eq!(buffer.selection_bytes(), (0, 0));
+
+        source.set_reduced_motion(true);
+        swipe(&mut source);
+        frame(&mut source);
+        let reduced = scroll(&source);
+        assert!(reduced >= 44.);
+        assert!(source.adapter.scroll_fling.is_none());
+        clock.advance(Duration::from_millis(500)).unwrap();
+        frame(&mut source);
+        assert_eq!(scroll(&source), reduced);
+        assert_eq!(buffer.selection_bytes(), (0, 0));
+    }
+    #[test]
+    fn text_area_wheel_keeps_selection_and_reuses_retained_shaping() {
+        use plico_renderer::{GesturePhase, WheelDeltaMode, WheelEvent};
+
+        struct Form {
+            text: plico::TextBuffer,
+            read_only: bool,
+        }
+        impl crate::HostView for Form {
+            fn show(&mut self, cx: &mut plico::UiContext<'_>) {
+                plico::widgets::column(cx)
+                    .key("outer")
+                    .height(145.)
+                    .width(230.)
+                    .scroll_y(true)
+                    .children(|cx| {
+                        plico::widgets::text_input(cx, "Notes", &self.text)
+                            .key("editor")
+                            .autofocus(true)
+                            .read_only(self.read_only)
+                            .width(210.)
+                            .height(90.)
+                            .shrink(0.);
+                        plico::widgets::column(cx).height(240.).shrink(0.).end();
+                    });
+            }
+        }
+
+        let buffer = plico::TextBuffer::multiline();
+        buffer.set(
+            (1..=40)
+                .map(|n| format!("Line {n}\n"))
+                .collect::<String>()
+                .into(),
+        );
+        buffer.edit(InputEdit::Home(false));
+        let mut source = crate::Source::new(Form {
+            text: buffer.clone(),
+            read_only: false,
+        });
+        let mut scene = Scene::new();
+        let mut tcx = TextContext::new();
+        let mut frame = |source: &mut crate::Source<Form>| {
+            source
+                .render_frame(&mut scene, &mut tcx, (300, 180), 1.)
+                .unwrap();
+        };
+        frame(&mut source);
+        let outer = source.engine.find(source.engine.root(), "outer").unwrap();
+        let outer_id = source.adapter.backend_id(outer).unwrap();
+        let editor = source.engine.find(outer, "editor").unwrap();
+        let editor_id = source.adapter.backend_id(editor).unwrap();
+        let [left, top, _, _] = source.adapter.visual_bounds(editor_id).unwrap();
+        let wheel = |delta_y| {
+            UiEvent::Wheel(WheelEvent {
+                position: Point {
+                    x: f64::from(left) + 16.,
+                    y: f64::from(top) + 16.,
+                },
+                delta_x: 0.,
+                delta_y,
+                delta_mode: WheelDeltaMode::Pixel,
+                phase: GesturePhase::Changed,
+                modifiers: plico::Modifiers::empty(),
+            })
+        };
+        let key = |name| {
+            UiEvent::Key(plico::KeyEvent::logical(
+                KeyPhase::Down,
+                name,
+                plico::Modifiers::empty(),
+            ))
+        };
+        let viewport_scroll = |s: &crate::Source<Form>| -s.adapter.input_layouts[&editor].y;
+        let outer_scroll = |s: &crate::Source<Form>| {
+            s.adapter
+                .scroll_offsets
+                .get(&outer_id)
+                .map_or(0., |offset| offset[1])
+        };
+        let before = source.batch_stats().declaration_passes;
+        let maximum = {
+            let g = &source.adapter.input_layouts[&editor];
+            g.layout.metrics().height - g.key.size[1]
+        };
+        assert!(maximum > 160.);
+        assert!(source.handle_event(wheel(150.)).request_redraw);
+        frame(&mut source);
+        assert_eq!(source.batch_stats().declaration_passes, before);
+        assert_eq!(source.adapter.stats.input_rebuilds, 0);
+        assert_eq!(source.adapter.stats.input_reuses, 1);
+        assert_eq!(source.adapter.stats.scene_builds, 1);
+        assert_eq!(buffer.selection_bytes(), (0, 0));
+        assert_eq!(viewport_scroll(&source), 150.);
+        assert_eq!(outer_scroll(&source), 0.);
+        source.handle_event(UiEvent::Focus(false));
+        frame(&mut source);
+        source.handle_event(UiEvent::Focus(true));
+        frame(&mut source);
+        assert_eq!(viewport_scroll(&source), 150.);
+
+        let primary = if cfg!(target_os = "macos") {
+            plico::Modifiers::META
+        } else {
+            plico::Modifiers::CONTROL
+        };
+        source.handle_event(UiEvent::Key(plico::KeyEvent::logical(
+            KeyPhase::Down,
+            "Home",
+            primary,
+        )));
+        frame(&mut source);
+        assert_eq!(viewport_scroll(&source), 0.);
+        assert_eq!(buffer.selection_bytes(), (0, 0));
+        source.handle_event(wheel(150.));
+        frame(&mut source);
+        source.handle_event(key("ArrowDown"));
+        frame(&mut source);
+        let g = &source.adapter.input_layouts[&editor];
+        assert!(viewport_scroll(&source) < 40.);
+        assert!(g.caret[1] >= 0. && g.caret[3] <= f64::from(g.key.size[1]) + 1.);
+        let line = buffer.selection_bytes().0;
+        source.handle_event(key("PageDown"));
+        frame(&mut source);
+        assert!(buffer.selection_bytes().0 > line);
+        assert!(source.handle_event(wheel(f64::from(maximum) + 35.)).handled);
+        frame(&mut source);
+        assert_eq!(viewport_scroll(&source), maximum);
+        assert!(outer_scroll(&source) >= 35.);
+
+        source.update(|view| view.read_only = true);
+        frame(&mut source);
+        let selected = buffer.selection_bytes();
+        assert!(source.handle_event(key("Home")).handled);
+        frame(&mut source);
+        assert_eq!(viewport_scroll(&source), 0.);
+        assert!(source.handle_event(key("PageDown")).handled);
+        frame(&mut source);
+        assert!(viewport_scroll(&source) > 0.);
+        assert_eq!(buffer.selection_bytes(), selected);
+
+        // A captured touch continues through the same chain if the editor
+        // reaches its limit, even while its outer viewport moves.
+        use plico_renderer::{
+            PointerButton, PointerEvent, PointerPhase, PointerProperties, PointerType,
+        };
+        source.adapter.scroll_input_to(editor, 1, maximum - 10.);
+        frame(&mut source);
+        let [left, _, _, bottom] = source.adapter.visual_bounds(editor_id).unwrap();
+        let y = f64::from(bottom.min(145.)) - 12.;
+        let chain_start = outer_scroll(&source);
+        for (phase, dy) in [
+            (PointerPhase::Down, 0.),
+            (PointerPhase::Move, -12.),
+            (PointerPhase::Move, -40.),
+            (PointerPhase::Cancel, -40.),
+        ] {
+            source.handle_event(UiEvent::Pointer(PointerEvent {
+                phase,
+                position: Point {
+                    x: f64::from(left) + 28.,
+                    y: y + dy,
+                },
+                button: (phase == PointerPhase::Down).then_some(PointerButton::Primary),
+                buttons: u32::from(phase != PointerPhase::Cancel),
+                modifiers: plico::Modifiers::empty(),
+                properties: PointerProperties {
+                    pointer_type: PointerType::Touch,
+                    ..Default::default()
+                },
+            }));
+            frame(&mut source);
+        }
+        assert_eq!(viewport_scroll(&source), maximum);
+        assert!((outer_scroll(&source) - chain_start - 18.).abs() < 0.01);
+        assert_eq!(buffer.selection_bytes(), selected);
+        assert!(source.adapter.scroll_fling.is_none());
     }
 }

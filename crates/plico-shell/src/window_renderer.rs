@@ -41,6 +41,18 @@ impl WindowRenderer {
         false
     }
 
+    #[cfg(all(target_os = "windows", feature = "wgpu"))]
+    pub(crate) fn windows_underlay(&self) -> Option<plico_wgpu::WindowsUnderlay> {
+        self.surface.windows_underlay()
+    }
+
+    pub(crate) fn supports_transparency(&self) -> bool {
+        #[cfg(feature = "wgpu")]
+        return self.surface.supports_transparency();
+        #[cfg(not(feature = "wgpu"))]
+        false
+    }
+
     pub(crate) fn gpu_context(&self) -> Option<GpuContext> {
         #[cfg(feature = "wgpu")]
         {
@@ -202,6 +214,13 @@ impl WindowRenderer {
         reuse: Option<plico_wgpu::RetainedFrameReadback>,
     ) -> Option<plico_wgpu::RetainedFrameReadback> {
         self.surface.copy_retained_frame(reuse)
+    }
+
+    #[cfg(feature = "wgpu")]
+    pub(crate) fn read_retained_rgba(&mut self) -> Option<image::RgbaImage> {
+        let ([width, height], mut pixels) = self.surface.read_retained_rgba().ok()??;
+        crate::renderer::unpremultiply(&mut pixels);
+        image::RgbaImage::from_raw(width, height, pixels)
     }
 
     pub(crate) fn capture(

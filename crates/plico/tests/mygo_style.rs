@@ -1,6 +1,6 @@
 //! Interaction contract: MyGO 9b265767 ui/theme.go, widgets.go, textinput.go.
 //! Default geometry follows Plico's CUI-derived design baseline.
-use plico::{Engine, Kind, Theme, prelude::*};
+use plico::{Engine, Key, Kind, Theme, prelude::*};
 
 #[test]
 fn default_metrics_form_one_concentric_four_point_system() {
@@ -156,6 +156,70 @@ fn toolbar_composes_ordinary_buttons_and_restores_the_outer_appearance() {
     assert_eq!(primary.hover_background, Some(Color::AccentHover));
     assert_eq!(style("Outside").background, Some(Color::Control));
     assert_eq!(style("Outside").border_width, 1.);
+}
+
+#[test]
+fn toggle_buttons_share_track_metrics_but_keep_context_specific_pressed_faces() {
+    for theme in [Theme::light(), Theme::dark()] {
+        let mut engine = Engine::default();
+        engine.set_theme(theme);
+        let (mut normal, mut toolbar_on, mut off, mut on) = (true, true, false, true);
+        engine
+            .frame_declarations(|cx| {
+                toggle_button(cx, "Normal", &mut normal)
+                    .set_key(Key::Static("normal"))
+                    .response();
+                toolbar(cx).key("toolbar").children(|cx| {
+                    toggle_button(cx, "Toolbar", &mut toolbar_on)
+                        .set_key(Key::Static("toolbar-toggle"))
+                        .response();
+                });
+                toggle_group(cx, "Group")
+                    .set_key(Key::Static("group"))
+                    .children(|cx| {
+                        toggle_button(cx, "Off", &mut off)
+                            .set_key(Key::Static("off"))
+                            .response();
+                        toggle_button(cx, "On", &mut on)
+                            .set_key(Key::Static("on"))
+                            .response();
+                    });
+            })
+            .unwrap();
+        let root = engine.root();
+        let style = |parent, key| {
+            engine
+                .node(engine.find(parent, key).unwrap())
+                .unwrap()
+                .style
+        };
+        let group = engine.find(root, "group").unwrap();
+        let toolbar = engine.find(root, "toolbar").unwrap();
+        assert_eq!(style(root, "normal").border_width, 1.);
+        assert_eq!(
+            style(root, "normal").background,
+            Some(Color::ControlPressed)
+        );
+        assert_eq!(style(toolbar, "toolbar-toggle").border_width, 0.);
+        assert_eq!(
+            style(toolbar, "toolbar-toggle").background,
+            Some(Color::ControlPressed)
+        );
+        let track = style(root, "group");
+        assert_eq!((track.gap, track.padding, track.border_width), (2., 2., 1.));
+        let (off, on) = (style(group, "off"), style(group, "on"));
+        assert_eq!(off.radius, f32::from(theme.metrics.radius) - 2.);
+        assert_eq!(off.background, None);
+        assert_eq!(
+            on.background,
+            Some(if theme.is_dark() {
+                Color::ControlPressed
+            } else {
+                Color::Surface
+            })
+        );
+        assert_eq!(on.shadow.unwrap().opacity, 0.12);
+    }
 }
 
 #[test]

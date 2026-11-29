@@ -26,7 +26,7 @@ pub enum Error {
     #[snafu(display("failed to create window: {source}"))]
     CreateWindow {
         /// Winit request failure.
-        source: winit::error::RequestError,
+        source: winit::error::CreateWindowError,
     },
 
     /// Render dimensions exceed the nonzero u16 range supported by Vello GPU.

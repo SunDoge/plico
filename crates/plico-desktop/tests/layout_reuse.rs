@@ -60,6 +60,8 @@ fn rich_text_color_animation_repaints_without_remeasurement() {
                 range: 0..8,
                 weight: self.weight,
                 italic: false,
+                font_size_percent: None,
+                strikethrough: false,
                 color: Some(self.color),
             }]);
         }

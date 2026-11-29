@@ -8,6 +8,22 @@ use plico_renderer::{
 use std::{collections::HashMap, time::Duration};
 use taffy::NodeId;
 
+pub(super) fn themed_scrollbar(
+    theme: plico::Theme,
+) -> std::sync::Arc<plico_renderer::style::ScrollbarStyle> {
+    let [r, g, b] = [
+        (theme.muted >> 16) as u8,
+        (theme.muted >> 8) as u8,
+        theme.muted as u8,
+    ];
+    std::sync::Arc::new(plico_renderer::style::ScrollbarStyle {
+        thumb_color: peniko::Color::from_rgba8(r, g, b, 150),
+        hover_color: peniko::Color::from_rgb8(r, g, b),
+        active_color: peniko::Color::from_rgb8(r, g, b),
+        ..Default::default()
+    })
+}
+
 const IDLE: Duration = Duration::from_millis(800);
 const FADE: Duration = Duration::from_millis(200);
 #[derive(Default)]
@@ -136,19 +152,27 @@ impl Adapter {
         (inside, dragging || edge)
     }
     pub(super) fn scrollbar_pointer_changed(&mut self, engine: &Engine) -> bool {
-        let changed = self.scroll_indices.iter().any(|&index| {
-            let (inside, pinned) = self.scrollbar_pointer(engine, index);
-            self.scrollbars
-                .states
-                .get(&self.placed[index].node_id)
-                .is_some_and(|state| (state.inside, state.pinned) != (inside, pinned))
-        });
+        let changed = self
+            .scroll_indices
+            .iter()
+            .chain(&self.input_align_indices)
+            .any(|&index| {
+                self.scrollbars
+                    .states
+                    .get(&self.placed[index].node_id)
+                    .is_some_and(|state| {
+                        (state.inside, state.pinned) != self.scrollbar_pointer(engine, index)
+                    })
+            });
         self.scrollbars.dirty |= changed;
         self.scrollbars.dirty
     }
     pub(super) fn update_scrollbars(&mut self, engine: &Engine) {
         let now = engine.time().now;
-        for &index in &self.scroll_indices {
+        for &index in self.scroll_indices.iter().chain(&self.input_align_indices) {
+            if !self.placed[index].scroll.scrollable.contains(&true) {
+                continue;
+            }
             self.stats.scroll_visits += 1;
             let (inside, pinned) = self.scrollbar_pointer(engine, index);
             let p = &mut self.placed[index];
@@ -165,7 +189,9 @@ impl Adapter {
                     scroll.range,
                     inside,
                     pinned,
-                    self.scroll_motions.contains_key(&p.node_id),
+                    [0, 1]
+                        .into_iter()
+                        .any(|axis| self.scroll_motions.contains_key(&(p.node_id, axis))),
                 )
             } else {
                 state.offset = scroll.offset;

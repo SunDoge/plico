@@ -5,7 +5,7 @@
 
 #![warn(missing_docs)]
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 
 use serde::{Deserialize, Serialize};
 
@@ -93,6 +93,19 @@ pub enum ContextMenuItem {
         #[serde(default)]
         checked: bool,
     },
+    /// A command representing either state of a checkbox.
+    Checkbox {
+        /// Stable application identifier returned on selection.
+        id: String,
+        /// User-visible label.
+        label: String,
+        /// Whether the item accepts selection.
+        #[serde(default = "default_true")]
+        enabled: bool,
+        /// Current state. Applications update it using the chosen command.
+        #[serde(default)]
+        checked: bool,
+    },
     /// Non-interactive visual separator.
     Separator,
     /// Nested submenu.
@@ -116,10 +129,25 @@ pub struct ContextMenuRequest {
     pub window_id: WindowResourceKey,
     /// Explicit logical position, or current pointer position when absent.
     pub position: Option<MenuPosition>,
+    /// The given X coordinate anchors the trailing edge in a right-to-left menu.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub right_to_left: bool,
+    /// Whether a keyboard trigger starts at the first or last enabled entry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keyboard_focus: Option<MenuKeyboardFocus>,
     /// Root menu items.
     pub items: Vec<ContextMenuItem>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+/// Initial focus for a menu opened from the keyboard.
+pub enum MenuKeyboardFocus {
+    /// Highlight the first enabled entry.
+    First,
+    /// Highlight the last enabled entry.
+    Last,
+}
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 /// Payload for creating a native window.
@@ -278,13 +306,12 @@ pub struct ClipboardImage {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-/// A clipboard payload carrying any combination of text, HTML, an image, and
-/// file paths.
+/// A clipboard payload carrying text, HTML, named formats, an image or file paths.
 ///
 /// Native clipboards cannot always publish every representation at once. A
 /// writer picks the richest supported family in this order: file list, image,
-/// HTML (with plain-text fallback), then text. A reader fills in whichever
-/// representations the current clipboard exposes.
+/// rich text (HTML and named formats alongside plain text), then plain text.
+/// Read named formats by requesting their names via `ClipboardReadFormats`.
 pub struct ClipboardContent {
     /// Plain UTF-8 text.
     #[serde(default)]
@@ -292,6 +319,9 @@ pub struct ClipboardContent {
     /// HTML fragment. When present, `text` is used as the plain-text fallback.
     #[serde(default)]
     pub html: Option<String>,
+    /// Additional representations keyed by MIME type.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub formats: BTreeMap<String, Vec<u8>>,
     /// Decoded RGBA8 image.
     #[serde(default)]
     pub image: Option<ClipboardImage>,
@@ -311,8 +341,13 @@ pub enum EffectPayload {
         /// Text to write.
         text: String,
     },
-    /// Read every available clipboard representation.
+    /// Read the standard text, HTML, image and file representations.
     ClipboardReadContent,
+    /// Read the standard representations and the requested MIME types.
+    ClipboardReadFormats {
+        /// Additional MIME types to read.
+        formats: Vec<String>,
+    },
     /// Write a rich clipboard payload.
     ClipboardWriteContent(ClipboardContent),
     /// Create a native window.
@@ -378,7 +413,9 @@ impl EffectPayload {
         match self {
             Self::ClipboardRead => builtin::CLIPBOARD_READ,
             Self::ClipboardWrite { .. } => builtin::CLIPBOARD_WRITE,
-            Self::ClipboardReadContent => builtin::CLIPBOARD_READ_CONTENT,
+            Self::ClipboardReadContent | Self::ClipboardReadFormats { .. } => {
+                builtin::CLIPBOARD_READ_CONTENT
+            }
             Self::ClipboardWriteContent(_) => builtin::CLIPBOARD_WRITE_CONTENT,
             Self::WindowCreate(_) => builtin::WINDOW_CREATE,
             Self::WindowControl {
@@ -671,6 +708,36 @@ mod tests {
         assert_eq!(builtin::NOTIFICATION_SHOW, EffectOp::new(6, 1));
         assert_eq!(builtin::APPLICATION_EXIT, EffectOp::new(7, 1));
         assert_eq!(builtin::APPLICATION_RELAUNCH, EffectOp::new(7, 2));
+    }
+
+    #[test]
+    fn clipboard_format_requests_keep_standard_clipboard_wire_compatibility() {
+        let legacy = serde_json::json!({
+            "text": "plain",
+            "html": null,
+            "image": null,
+            "files": [],
+        });
+        let mut content = serde_json::from_value::<ClipboardContent>(legacy.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&content).unwrap(), legacy);
+        content
+            .formats
+            .insert("text/markdown".into(), b"**plain**".to_vec());
+        let json = serde_json::to_value(&content).unwrap();
+        assert_eq!(
+            serde_json::from_value::<ClipboardContent>(json).unwrap(),
+            content
+        );
+
+        let payload = EffectPayload::ClipboardReadFormats {
+            formats: vec!["text/markdown".into()],
+        };
+        assert_eq!(payload.op(), EffectPayload::ClipboardReadContent.op());
+        let json = serde_json::to_value(&payload).unwrap();
+        assert_eq!(
+            serde_json::from_value::<EffectPayload>(json).unwrap(),
+            payload
+        );
     }
 
     #[test]

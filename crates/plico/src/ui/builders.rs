@@ -9,6 +9,7 @@ pub(super) struct Leaf<'u, 'e, 't> {
     pub(super) hovered: bool,
     pub(super) recycle_text: bool,
     pub(super) spans: Vec<crate::TextSpan>,
+    pub(super) inline_links: Option<std::sync::Arc<[crate::InlineLink]>>,
     pub(super) material: Option<crate::LiquidGlass>,
 }
 impl Leaf<'_, '_, '_> {
@@ -18,6 +19,16 @@ impl Leaf<'_, '_, '_> {
         name: &str,
         styled: bool,
         build: impl FnOnce(&mut UiContext<'_>) -> R,
+    ) -> InnerResponse<R> {
+        self.children_with_response(name, styled, |cx, _| build(cx))
+    }
+
+    #[inline(always)]
+    fn children_with_response<R>(
+        &mut self,
+        name: &str,
+        styled: bool,
+        build: impl FnOnce(&mut UiContext<'_>, Response) -> R,
     ) -> InnerResponse<R> {
         let ui = self.ui.take().expect("one declaration");
         let mut style = self.style;
@@ -95,7 +106,7 @@ impl Leaf<'_, '_, '_> {
                     glass.show(cx, style.radius, style.corner_smoothing);
                 }
             }
-            build(cx)
+            build(cx, response)
         });
         InnerResponse { inner, response }
     }
@@ -118,17 +129,22 @@ impl Leaf<'_, '_, '_> {
             ui.parent, self.key, ui.scope, self.kind, self.style, declared,
         );
         ui.engine.set_spans(entity, &self.spans);
+        ui.engine.set_inline_links(entity, self.inline_links.take());
         ui.engine.set_grid(entity, None);
         if let Some(buffer) = recycled {
             ui.engine.format_buffer = buffer;
         }
         self.hovered = !self.style.disabled && ui.engine.hovered(entity);
-        let clicked = self.kind.interactive() && !self.style.disabled && ui.engine.clicked(entity);
+        let clicked = self.kind.interactive()
+            && !self.style.disabled
+            && !self.style.checkbox_read_only
+            && ui.engine.clicked(entity);
         if clicked && let Some(value) = value {
             *value = !*value;
             self.style.checked = *value;
             let node = ui.engine.nodes.get_mut(entity).unwrap();
             node.style.checked = *value;
+            node.style.check_mixed = false;
             node.pending_changes |= Changes::PAINT | Changes::SEMANTICS;
         }
         (entity, clicked)
@@ -150,6 +166,18 @@ impl Text<'_, '_, '_> {
         self.inner.spans.extend_from_slice(spans);
         self
     }
+    /// Draw an underline without changing text measurement.
+    pub fn underline(mut self, enabled: bool) -> Self {
+        self.inner.style.layout.text_underline = enabled;
+        self
+    }
+
+    /// Identify text that represents the current page in a navigation trail.
+    pub fn aria_current_page(mut self) -> Self {
+        self.inner.style.layout.current_page = true;
+        self
+    }
+
     /// Keep this paragraph on one line and truncate at the width limit.
     #[inline(always)]
     pub fn ellipsis(mut self, enabled: bool) -> Self {
@@ -157,8 +185,33 @@ impl Text<'_, '_, '_> {
         self
     }
     /// Keep text at its intrinsic width and preserve explicit line breaks.
-    pub(crate) fn no_wrap(mut self) -> Self {
+    pub fn no_wrap(mut self) -> Self {
         self.inner.style.text_no_wrap = true;
+        self
+    }
+    /// Add link ranges to this paragraph, which must be in a selectable layout.
+    /// Links share the paragraph's shaping, selection and line wrapping.
+    pub fn inline_links(mut self, links: std::sync::Arc<[crate::InlineLink]>) -> Self {
+        self.inner.style.tab_stop = !links.is_empty();
+        self.inner.inline_links = (!links.is_empty()).then_some(links);
+        self
+    }
+    /// Keep a visual text marker out of the surrounding read-only selection.
+    pub fn unselectable(mut self) -> Self {
+        self.inner.style.selection_excluded = true;
+        self
+    }
+
+    /// Identify a document heading and its one-based outline level.
+    pub fn aria_heading(mut self, level: u8) -> Self {
+        self.inner.style.role = Some(crate::WidgetRole::Heading);
+        self.inner.style.heading_level = Some(level.max(1));
+        self
+    }
+
+    /// Align each line within the paragraph's available width.
+    pub fn text_align(mut self, align: Align) -> Self {
+        self.inner.style.text_align = Some(align);
         self
     }
     #[inline(always)]
@@ -417,6 +470,9 @@ macro_rules! common {
             #[inline(always)]
             pub fn shrink(mut self, value: f32) -> Self {
                 self.inner.style.shrink = value;
+                if self.inner.kind == Kind::ButtonBase {
+                    self.inner.style.layout.shrink_control = true;
+                }
                 self
             }
             #[inline(always)]
@@ -563,6 +619,61 @@ common!(Button);
 common!(ButtonBase);
 common!(Toggle);
 impl<'u, 'e, 't> Button<'u, 'e, 't> {
+    pub(crate) fn composite_item(mut self) -> Self {
+        self.inner.style.tab_stop = false;
+        self.inner.style.pointer_keeps_focus = true;
+        self
+    }
+
+    pub(crate) fn semantic_selected(mut self, selected: bool) -> Self {
+        self.inner.style.selected = Some(selected);
+        self
+    }
+
+    pub(crate) fn popup_trigger(mut self, anchor: u64, expanded: bool) -> Self {
+        self.inner.style.anchor_id = Some(anchor);
+        self.inner.style.expanded = Some(expanded);
+        self
+    }
+
+    pub(crate) fn native_menu(
+        mut self,
+        label: &str,
+        build: impl FnOnce(&mut UiContext<'_>),
+        items: impl FnOnce() -> Vec<crate::ContextMenuItem>,
+    ) -> Option<crate::ContextMenuSelection> {
+        let ui = self.inner.ui.as_ref().expect("one declaration");
+        self.inner.style.native_menu_trigger = true;
+        self.inner.style.role = Some(crate::WidgetRole::MenuButton);
+        self.inner.style.expanded = Some(
+            ui.engine
+                .anchored_menu_owner
+                .and_then(|entity| ui.engine.nodes.get(entity))
+                .is_some_and(|node| {
+                    node.identity
+                        == Identity {
+                            parent: ui.parent,
+                            key: self.inner.key,
+                            scope: ui.scope,
+                        }
+                }),
+        );
+        self.inner
+            .children_with_response(label, true, |cx, response| {
+                build(cx);
+                if response.clicked() {
+                    cx.open_button_menu(items());
+                    if cx.engine.anchored_menu_owner == Some(cx.parent) {
+                        let node = cx.engine.nodes.get_mut(cx.parent).unwrap();
+                        node.style.expanded = Some(true);
+                        node.pending_changes |= Changes::SEMANTICS;
+                    }
+                }
+                cx.context_menu_selection()
+            })
+            .inner
+    }
+
     /// Paint scene-backed glass beneath sharp button content. Primary buttons
     /// tint the material with the accent; disabled materials use an opaque fallback.
     /// Hover and press adjust the material without changing layout or hit testing.
@@ -579,6 +690,10 @@ impl<'u, 'e, 't> Button<'u, 'e, 't> {
     #[inline(always)]
     pub fn text(mut self, text: impl Into<Cow<'t, str>>) -> Self {
         self.inner.text = text.into();
+        self
+    }
+    pub(crate) fn joined_face(mut self, primary: bool, toolbar: bool) -> Self {
+        style_joined_button(&mut self.inner.style, primary, toolbar);
         self
     }
     /// Decorative leading icon, sized to match the button's text.
@@ -617,6 +732,7 @@ impl<'u, 'e, 't> Button<'u, 'e, 't> {
                 if !text.is_empty() {
                     cx.text(text.as_ref())
                         .key(Key::Static("__button_text"))
+                        .min_width(0.)
                         .ellipsis(true);
                 }
             })
@@ -663,6 +779,16 @@ impl crate::ImplicitKey for Text<'_, '_, '_> {
         self
     }
 }
+impl Text<'_, '_, '_> {
+    pub(crate) fn finish_entity(mut self) -> crate::Entity {
+        self.inner.finish().0
+    }
+
+    pub(crate) fn semantic_hidden(mut self) -> Self {
+        self.inner.style.semantic_hidden = true;
+        self
+    }
+}
 impl crate::ImplicitKey for Button<'_, '_, '_> {
     fn key_of(&self) -> Key {
         self.inner.key
@@ -691,12 +817,56 @@ impl Drop for Button<'_, '_, '_> {
     }
 }
 
+/// An unlabeled visual checkbox with an accessible name and a caller-owned value.
+pub struct CheckboxIndicator<'u, 'e, 't> {
+    pub(super) inner: Leaf<'u, 'e, 't>,
+}
+
+impl crate::ImplicitKey for CheckboxIndicator<'_, '_, '_> {
+    fn key_of(&self) -> Key {
+        self.inner.key
+    }
+
+    fn set_key(mut self, key: Key) -> Self {
+        self.inner.key = key;
+        self
+    }
+}
+
+impl CheckboxIndicator<'_, '_, '_> {
+    /// Expose the checked state without accepting pointer, keyboard or semantic activation.
+    pub fn read_only(mut self, value: bool) -> Self {
+        self.inner.style.checkbox_read_only = value;
+        self.inner.style.tab_stop = !value;
+        self
+    }
+
+    /// Return whether the user requested a change. The caller supplies the displayed value.
+    pub fn clicked(mut self) -> bool {
+        self.inner.finish().1
+    }
+}
+
 /// A controlled switch or checkbox. Configuration is applied before input is consumed.
 /// Dropping the builder also submits it and updates the borrowed value synchronously.
 pub struct Toggle<'u, 'e, 't> {
     pub(super) inner: Leaf<'u, 'e, 't>,
-    pub(super) value: &'t mut bool,
+    pub(super) value: ToggleValue<'t>,
 }
+pub(super) enum ToggleValue<'t> {
+    Bool(&'t mut bool),
+    Check(&'t mut CheckState),
+}
+
+/// The three states of a checkbox. Activating Mixed selects it.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum CheckState {
+    #[default]
+    Off,
+    On,
+    Mixed,
+}
+
 impl crate::ImplicitKey for Toggle<'_, '_, '_> {
     fn key_of(&self) -> Key {
         self.inner.key
@@ -721,12 +891,35 @@ impl Toggle<'_, '_, '_> {
     }
     #[inline(always)]
     fn finish(&mut self) -> ToggleResponse {
-        let enabled = !self.inner.style.disabled;
-        let focused = self.inner.ui.as_ref().and_then(|ui| ui.engine.focused());
-        let (entity, changed) = self.inner.finish_controlled(Some(&mut *self.value));
+        let ui = self.inner.ui.as_ref().expect("toggle context");
+        let enabled = !self.inner.style.disabled && !ui.inherited.disabled;
+        let focused = ui.engine.focused();
+        let (entity, changed, state) = match &mut self.value {
+            ToggleValue::Bool(value) => {
+                let (entity, changed) = self.inner.finish_controlled(Some(value));
+                let state = if **value {
+                    CheckState::On
+                } else {
+                    CheckState::Off
+                };
+                (entity, changed, state)
+            }
+            ToggleValue::Check(value) => {
+                let mut checked = **value == CheckState::On;
+                let (entity, changed) = self.inner.finish_controlled(Some(&mut checked));
+                if changed {
+                    **value = if checked {
+                        CheckState::On
+                    } else {
+                        CheckState::Off
+                    };
+                }
+                (entity, changed, **value)
+            }
+        };
         ToggleResponse {
             changed,
-            checked: *self.value,
+            state,
             enabled,
             focused: focused == Some(entity),
         }
@@ -749,7 +942,7 @@ impl Drop for Toggle<'_, '_, '_> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ToggleResponse {
     changed: bool,
-    checked: bool,
+    state: CheckState,
     enabled: bool,
     focused: bool,
 }
@@ -758,7 +951,10 @@ impl ToggleResponse {
         self.changed
     }
     pub const fn checked(self) -> bool {
-        self.checked
+        matches!(self.state, CheckState::On)
+    }
+    pub const fn check_state(self) -> CheckState {
+        self.state
     }
     pub const fn enabled(self) -> bool {
         self.enabled
@@ -909,6 +1105,28 @@ impl<R> InnerResponse<R> {
     }
 }
 
+/// A segment paints interaction over its parent's shared button surface.
+pub(crate) fn style_joined_button(style: &mut Style, primary: bool, toolbar: bool) {
+    style.background = None;
+    style.border_width = 0.;
+    style.radius = 0.;
+    style.hover_background = Some(if primary {
+        Color::AccentHover
+    } else if toolbar {
+        Color::ControlPressed
+    } else {
+        Color::ControlHover
+    });
+    style.pressed_background = Some(if primary {
+        Color::AccentPressed
+    } else {
+        Color::ControlPressed
+    });
+    if primary {
+        style.foreground = Color::OnAccent;
+    }
+}
+
 pub(super) fn style_input(style: &mut Style, theme: Theme) {
     let m = theme.metrics;
     m.apply_control_frame(style);
@@ -924,6 +1142,32 @@ pub(crate) enum ButtonAppearance {
     Toolbar,
     Segment(bool),
 }
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ButtonContext {
+    Ordinary,
+    Toolbar,
+    Segment { equal: bool },
+}
+
+impl ButtonContext {
+    pub(crate) const fn appearance(self, pressed: bool) -> ButtonAppearance {
+        match self {
+            Self::Ordinary => ButtonAppearance::Ordinary,
+            Self::Toolbar => ButtonAppearance::Toolbar,
+            Self::Segment { .. } => ButtonAppearance::Segment(pressed),
+        }
+    }
+
+    pub(crate) fn apply_distribution(self, style: &mut Style) {
+        if self == (Self::Segment { equal: true }) {
+            style.set_dimension("width", crate::Length::Px(0.));
+            style.set_dimension("min_width", crate::Length::Px(0.));
+            style.grow = 1.;
+        }
+    }
+}
+
 pub(crate) fn style_button(style: &mut Style, theme: Theme, appearance: ButtonAppearance) {
     let m = theme.metrics;
     m.apply_control_frame(style);
@@ -946,15 +1190,15 @@ pub(crate) fn style_button(style: &mut Style, theme: Theme, appearance: ButtonAp
             style.border_width = 0.;
         }
         ButtonAppearance::Segment(on) => {
-            // CUI's inset track uses a 3-point padding and one shared height.
-            style.padding_y = Some(0.);
-            style.radius = f32::from(m.inset_radius(m.radius, 3));
-            style.min_height = Some(f32::from(m.control_small()));
+            style.padding_y = Some(f32::from(m.spacing));
+            style.padding_x = Some(f32::from(m.space(3)));
+            style.radius = (f32::from(m.radius) - f32::from(m.spacing) * 0.5).max(0.);
+            style.min_height = None;
             style.border_width = 0.;
             style.background = on.then_some(if theme.is_dark() {
-                theme.blend(Color::Panel, Color::Foreground, 0.17)
+                Color::ControlPressed
             } else {
-                Color::Panel
+                Color::Surface
             });
             if on {
                 // A chosen segment keeps its raised face while hovered.
@@ -968,8 +1212,6 @@ pub(crate) fn style_button(style: &mut Style, theme: Theme, appearance: ButtonAp
                     color: Color::Literal(0),
                     opacity: 0.12,
                 });
-            } else {
-                style.hover_background = None;
             }
         }
     }
@@ -980,6 +1222,48 @@ pub struct ButtonBase<'u, 'e, 't> {
     pub(super) styled: bool,
 }
 impl ButtonBase<'_, '_, '_> {
+    pub(crate) fn table_column(mut self, column: u64, control: crate::TableColumnControl) -> Self {
+        self.inner.style.table_column_control = Some((column, control));
+        self
+    }
+
+    pub(crate) fn table_column_index(mut self, index: usize) -> Self {
+        self.inner.style.table_column_index = Some(index);
+        self
+    }
+
+    pub(crate) fn table_sort(mut self, descending: Option<bool>) -> Self {
+        self.inner.style.table_sort_descending = descending;
+        self
+    }
+    pub(crate) fn collection_disclosure(mut self) -> Self {
+        self.inner.style.collection_disclosure = true;
+        self.keep_pointer_focus()
+            .tab_stop(false)
+            .semantic_hidden(true)
+    }
+    pub(crate) fn toggle_appearance(mut self, context: ButtonContext, on: bool) -> Self {
+        let theme = self.inner.ui.as_ref().expect("button context").theme();
+        style_button(&mut self.inner.style, theme, context.appearance(on));
+        if on && !matches!(context, ButtonContext::Segment { .. }) {
+            self.inner.style.background = Some(Color::ControlPressed);
+            self.inner.style.hover_background = Some(Color::ControlPressed);
+            self.inner.style.pressed_background = Some(Color::ControlPressed);
+        }
+        context.apply_distribution(&mut self.inner.style);
+        self.styled = true;
+        self
+    }
+
+    pub(crate) fn accessible_label(mut self, label: &'_ str) -> Self {
+        self.inner.text = Cow::Owned(label.to_owned());
+        self
+    }
+    pub(crate) fn double_click_activation(mut self) -> Self {
+        self.inner.style.double_click_activation = true;
+        self
+    }
+
     /// A segment is an ordinary button with a different face, not another
     /// interaction implementation. All focus/disabled/motion stays shared.
     pub(crate) fn segment(mut self, selected: bool) -> Self {
@@ -989,9 +1273,12 @@ impl ButtonBase<'_, '_, '_> {
             theme,
             ButtonAppearance::Segment(selected),
         );
-        self.inner.style.selected = Some(selected);
-        self.inner.style.role = Some(crate::WidgetRole::RadioButton);
         self.styled = true;
+        self
+    }
+
+    pub(crate) fn distribute(mut self, context: ButtonContext) -> Self {
+        context.apply_distribution(&mut self.inner.style);
         self
     }
 
@@ -1004,6 +1291,26 @@ impl ButtonBase<'_, '_, '_> {
     pub(crate) fn semantic_role(mut self, role: crate::WidgetRole) -> Self {
         self.inner.style.role = Some(role);
         self
+    }
+
+    /// Activate using the pointer without moving focus out of an editor.
+    #[inline(always)]
+    pub fn keep_pointer_focus(mut self) -> Self {
+        self.inner.style.pointer_keeps_focus = true;
+        self
+    }
+
+    #[inline(always)]
+    pub(crate) fn track_pointer_drag(mut self) -> Self {
+        self.inner.style.tracks_pointer_drag = true;
+        self
+    }
+
+    /// Make this a pointer drag handle without moving keyboard focus on press.
+    pub fn pointer_drag_handle(self) -> Self {
+        self.track_pointer_drag()
+            .keep_pointer_focus()
+            .tab_stop(false)
     }
 
     #[inline(always)]
@@ -1021,6 +1328,11 @@ impl ButtonBase<'_, '_, '_> {
     #[inline(always)]
     pub(crate) fn tree_depth(mut self, depth: usize) -> Self {
         self.inner.style.tree_depth = Some(depth.min(u16::MAX as usize) as u16);
+        self
+    }
+
+    pub(crate) fn anchored(mut self, anchor: u64) -> Self {
+        self.inner.style.anchor_id = Some(anchor);
         self
     }
 
@@ -1093,12 +1405,14 @@ pub struct Input<'u, 'e, 't> {
     pub(super) autofocus: bool,
     pub(super) select_all_on_autofocus: bool,
     pub(super) focus: bool,
+    pub(super) scroll: Option<crate::ScrollState>,
 }
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub struct InputResponse {
     changed: bool,
     submitted: bool,
     navigation: Option<crate::InputNavigation>,
+    pub(crate) clicked: bool,
     /// Whether the backend focused this field when it was declared.
     focused: bool,
 }
@@ -1127,6 +1441,51 @@ impl<'t> crate::ImplicitKey for Input<'_, '_, 't> {
     }
 }
 impl<'t> Input<'_, '_, 't> {
+    /// Expose this editable input to assistive technology as a search box.
+    pub fn search(mut self, enabled: bool) -> Self {
+        self.inner.style.input_search = enabled;
+        self
+    }
+
+    pub(crate) fn numeric_editor(mut self, range: crate::NumericTextRange) -> Self {
+        self.inner.style.input_numeric_range = Some(range);
+        self
+    }
+
+    pub(crate) fn invalid(mut self) -> Self {
+        self.inner.style.input_invalid = true;
+        self.border(1., crate::Color::Danger)
+    }
+
+    pub(crate) fn clear_search_on_escape(mut self, enabled: bool) -> Self {
+        self.inner.style.input_clear_on_escape = enabled;
+        self
+    }
+
+    pub(crate) fn cancel_on_escape(mut self) -> Self {
+        self.inner.style.input_cancel_on_escape = true;
+        self
+    }
+
+    pub(crate) fn suggestion_anchor(mut self, anchor: u64, expanded: bool) -> Self {
+        self.inner.style.anchor_id = Some(anchor);
+        self.inner.style.role = Some(crate::WidgetRole::ComboBox);
+        self.inner.style.expanded = Some(expanded);
+        self.navigation(true)
+    }
+
+    pub(crate) fn suggestions_in(mut self, anchor: u64, expanded: bool) -> Self {
+        self.inner.style.input_suggestion_anchor = Some(anchor);
+        self.inner.style.role = Some(crate::WidgetRole::ComboBox);
+        self.inner.style.expanded = Some(expanded);
+        self.navigation(true)
+    }
+
+    pub(crate) fn empty_backspace(mut self) -> Self {
+        self.inner.style.input_empty_backspace = true;
+        self
+    }
+
     /// Keep native input, caret and semantics, with visuals supplied by a parent.
     /// The parent must provide an appropriate focus indication.
     #[inline(always)]
@@ -1158,6 +1517,21 @@ impl<'t> Input<'_, '_, 't> {
     #[inline(always)]
     pub fn password_visible(mut self, visible: bool) -> Self {
         self.inner.style.input_password_visible = visible;
+        self
+    }
+    /// Keep the field focusable and selectable while preventing user edits.
+    pub fn read_only(mut self, read_only: bool) -> Self {
+        self.inner.style.input_read_only = read_only;
+        self
+    }
+    /// Keep a multiline buffer's hard lines intact and enable sideways scrolling.
+    pub fn no_wrap(mut self) -> Self {
+        self.inner.style.input_no_wrap = true;
+        self
+    }
+    /// Bind a multiline input's scroll position and limits to view state.
+    pub fn track_scroll(mut self, state: &crate::ScrollState) -> Self {
+        self.scroll = Some(state.clone());
         self
     }
     /// Focus once when mounted; subsequent frames never steal focus.
@@ -1204,10 +1578,13 @@ impl<'t> Input<'_, '_, 't> {
         self
     }
     #[inline(always)]
-    fn finish(&mut self) -> InputResponse {
+    fn finish(&mut self) -> (Option<crate::Entity>, InputResponse) {
         let Some(ui) = self.inner.ui.take() else {
-            return InputResponse::default();
+            return (None, InputResponse::default());
         };
+        if self.inner.style.input_read_only && self.buffer.is_composing() {
+            self.buffer.edit(crate::InputEdit::ClearPreedit);
+        }
         self.inner.style.input_revision = self.buffer.revision();
         self.inner.style.disabled |= ui.inherited.disabled;
         let entity = ui.engine.declare(
@@ -1221,7 +1598,13 @@ impl<'t> Input<'_, '_, 't> {
         if self.focus && !self.inner.style.disabled {
             ui.engine.focus_request = Some(entity);
         }
+        ui.engine.bind_scroll(entity, self.scroll.take());
         let counters = self.buffer.counters();
+        ui.engine
+            .text_edit_menu_labels
+            .entry(entity)
+            .or_default()
+            .translate(ui.localizer);
         let focused = ui.engine.focused() == Some(entity);
         let mut response = ui.engine.inputs.get(&entity).map_or(
             InputResponse::default(),
@@ -1229,10 +1612,13 @@ impl<'t> Input<'_, '_, 't> {
                 changed: buffer.same_storage(&self.buffer) && previous.0 != counters.0,
                 submitted: buffer.same_storage(&self.buffer) && previous.1 != counters.1,
                 navigation: None,
+                clicked: false,
                 focused,
             },
         );
         response.focused = focused;
+        response.clicked =
+            self.inner.style.role == Some(crate::WidgetRole::ComboBox) && ui.engine.clicked(entity);
         match ui.engine.inputs.entry(entity) {
             std::collections::hash_map::Entry::Occupied(mut entry) => {
                 let binding = entry.get_mut();
@@ -1249,7 +1635,7 @@ impl<'t> Input<'_, '_, 't> {
             }
             std::collections::hash_map::Entry::Vacant(entry) => {
                 if self.autofocus && !self.inner.style.disabled {
-                    ui.engine.focus_request = Some(entity);
+                    ui.engine.autofocus_request = Some(entity);
                     if self.select_all_on_autofocus {
                         self.buffer.edit(crate::InputEdit::SelectAll);
                         let node = ui.engine.nodes.get_mut(entity).unwrap();
@@ -1280,7 +1666,7 @@ impl<'t> Input<'_, '_, 't> {
                 }
             }
         }
-        if self.inner.style.disabled {
+        let response = if self.inner.style.disabled {
             InputResponse::default()
         } else {
             response.navigation = self.buffer.take_navigation();
@@ -1288,10 +1674,15 @@ impl<'t> Input<'_, '_, 't> {
                 ui.engine.changes.insert(Changes::VIEW);
             }
             response
-        }
+        };
+        (Some(entity), response)
     }
     pub fn response(mut self) -> InputResponse {
-        self.finish()
+        self.finish().1
+    }
+    pub(crate) fn response_with_entity(mut self) -> (crate::Entity, InputResponse) {
+        let (entity, response) = self.finish();
+        (entity.expect("undeclared input builder"), response)
     }
     /// Consume the input and report whether its bound text changed.
     pub fn changed(self) -> bool {
@@ -1519,6 +1910,8 @@ impl UiContext<'_> {
         };
         if !numeric.valid() {
             self.engine.error.get_or_insert(FrameError::InvalidStyle);
+        } else if role == crate::WidgetRole::SpinButton {
+            numeric.value = numeric.value.clamp(numeric.min, numeric.max);
         } else {
             numeric.value = numeric.normalize(numeric.value);
         }
@@ -1544,7 +1937,11 @@ impl UiContext<'_> {
         if let Some(input) = input
             && numeric.valid()
         {
-            numeric.value = numeric.normalize(input);
+            numeric.value = if role == crate::WidgetRole::SpinButton {
+                numeric.normalize_stepper(input)
+            } else {
+                numeric.normalize(input)
+            };
         }
         let node = self.engine.nodes.get_mut(entity).unwrap();
         if node.numeric != Some(numeric) {

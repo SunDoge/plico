@@ -201,3 +201,35 @@ fn settled_toast_sleeps_until_expiration_then_animates_its_exit() {
     assert!(!source.has_anim());
     assert_eq!(source.animation_deadline(), None);
 }
+
+#[test]
+fn adding_or_renewing_a_toast_announces_its_text_once() {
+    let mut source = Source::new(View::default());
+    source.set_semantics_enabled(true);
+    let mut text = TextContext::new();
+    source.build_frame(&mut text, 500, 300);
+    assert!(source.take_accessibility_announcements().is_empty());
+
+    let show = |source: &mut Source<View>, description: &str| {
+        source.update(|view| {
+            let mut toast = Toast::message("Saved");
+            toast.description = Some(description.into());
+            view.toasts.add(toast);
+        });
+    };
+    show(&mut source, "Three files");
+    source.build_frame(&mut text, 500, 300);
+    assert_eq!(
+        source.take_accessibility_announcements(),
+        ["Saved", "Three files"]
+    );
+
+    show(&mut source, "Four files");
+    source.build_frame(&mut text, 500, 300);
+    assert_eq!(
+        source.take_accessibility_announcements(),
+        ["Saved", "Four files"]
+    );
+    source.build_frame(&mut text, 500, 300);
+    assert!(source.take_accessibility_announcements().is_empty());
+}

@@ -6,6 +6,14 @@ use raw_window_handle::{
     DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, RawDisplayHandle, WindowHandle,
 };
 use std::sync::Arc;
+#[cfg(target_os = "windows")]
+#[path = "windows_composition.rs"]
+mod windows_composition;
+#[cfg(target_os = "windows")]
+use windows_composition::Composition;
+#[cfg(target_os = "windows")]
+pub use windows_composition::WindowsUnderlay;
+
 #[cfg(feature = "window")]
 use winit::window::Window;
 // Partial redraw is the normal policy; retain an explicit full-redraw escape hatch.
@@ -101,6 +109,8 @@ pub struct WgpuWindow {
     renderer: Renderer,
     instance: wgpu::Instance,
     surface: Arc<wgpu::Surface<'static>>,
+    #[cfg(target_os = "windows")]
+    composition: Option<Composition>,
     #[cfg(any(target_os = "macos", all(test, not(target_arch = "wasm32"))))]
     surface_acquire: Option<crate::surface_acquire::Acquire<wgpu::CurrentSurfaceTexture>>,
     #[cfg(any(target_os = "macos", all(test, not(target_arch = "wasm32"))))]
@@ -155,11 +165,18 @@ impl WgpuWindow {
         _enable_wayland_clock: bool,
     ) -> Result<Self> {
         let instance = wgpu::Instance::new(crate::instance_descriptor());
-        let surface = instance
-            .create_surface(SharedWindow(window.clone()))
-            .map_err(|e| Error::Surface {
-                message: e.to_string(),
-            })?;
+        #[cfg(target_os = "windows")]
+        let composition = if transparent {
+            Composition::for_window(window.as_ref())?
+        } else {
+            None
+        };
+        let surface = Self::create_window_surface(
+            &instance,
+            window.clone(),
+            #[cfg(target_os = "windows")]
+            composition.as_ref(),
+        )?;
         let surface = Arc::new(surface);
         let renderer = pollster::block_on(Renderer::new_for_surface(&instance, &surface))?;
         let caps = renderer.surface_capabilities(&surface);
@@ -209,6 +226,10 @@ impl WgpuWindow {
             view_formats: vec![],
         };
         renderer.configure_surface(&surface, &config);
+        #[cfg(target_os = "windows")]
+        if let Some(composition) = &composition {
+            composition.commit()?;
+        }
         tracing::info!(adapter=?renderer.adapter_info(),?format,?present_mode,"Plico wgpu window renderer initialized");
         #[cfg(target_os = "macos")]
         let frame_pass = (renderer.adapter_info().backend == wgpu::Backend::Metal)
@@ -222,6 +243,8 @@ impl WgpuWindow {
             renderer,
             instance,
             surface,
+            #[cfg(target_os = "windows")]
+            composition,
             #[cfg(any(target_os = "macos", all(test, not(target_arch = "wasm32"))))]
             surface_acquire: None,
             #[cfg(any(target_os = "macos", all(test, not(target_arch = "wasm32"))))]
@@ -295,6 +318,11 @@ impl WgpuWindow {
         }
     }
     /// Adapter selected for this window; useful for native-backend diagnostics.
+    /// Whether this surface was configured to composite transparent pixels.
+    pub fn supports_transparency(&self) -> bool {
+        self.config.alpha_mode != wgpu::CompositeAlphaMode::Auto
+    }
+
     pub fn adapter_info(&self) -> &wgpu::AdapterInfo {
         self.renderer.adapter_info()
     }
@@ -391,16 +419,47 @@ impl WgpuWindow {
         let restore = self.idle_resources.trimmed;
         self.configured_size != [self.config.width, self.config.height] || restore
     }
-    fn fit_surface(&mut self) {
+    fn create_window_surface(
+        instance: &wgpu::Instance,
+        window: Arc<dyn SurfaceHost>,
+        #[cfg(target_os = "windows")] composition: Option<&Composition>,
+    ) -> Result<wgpu::Surface<'static>> {
+        #[cfg(target_os = "windows")]
+        if let Some(composition) = composition {
+            return composition.create_surface(instance);
+        }
+        instance
+            .create_surface(SharedWindow(window))
+            .map_err(|error| Error::Surface {
+                message: error.to_string(),
+            })
+    }
+
+    #[cfg(target_os = "windows")]
+    pub fn windows_underlay(&self) -> Option<WindowsUnderlay> {
+        self.composition.as_ref().map(Composition::underlay)
+    }
+
+    fn configure_window_surface(&self) -> Result<()> {
+        self.renderer.configure_surface(&self.surface, &self.config);
+        #[cfg(target_os = "windows")]
+        if let Some(composition) = &self.composition {
+            composition.commit()?;
+        }
+        Ok(())
+    }
+
+    fn fit_surface(&mut self) -> Result<()> {
         if self.surface_needs_fit() {
             self.drain_surface_acquire();
-            self.renderer.configure_surface(&self.surface, &self.config);
+            self.configure_window_surface()?;
             self.configured_size = [self.config.width, self.config.height];
             #[cfg(target_os = "macos")]
             {
                 self.idle_resources.trimmed = false;
             }
         }
+        Ok(())
     }
     /// Compile supported paint, submit on the GPU, then present. An unsupported
     /// command returns before acquiring/submitting a partial application frame.
@@ -595,7 +654,7 @@ impl WgpuWindow {
         if initial {
             self.drain_surface_acquire();
         }
-        self.fit_surface();
+        self.fit_surface()?;
         // Configuration/encoding can allocate resources even if acquisition or
         // submission later fails. Keep one-shot cleanup armed for that case.
         #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -635,7 +694,7 @@ impl WgpuWindow {
             | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
             wgpu::CurrentSurfaceTexture::Outdated => {
                 self.renderer.abandon_scene_frame(encoder);
-                self.renderer.configure_surface(&self.surface, &self.config);
+                self.configure_window_surface()?;
                 #[cfg(target_os = "macos")]
                 if let Some(tx) = &mut self.transaction {
                     tx.reconfigured();
@@ -649,14 +708,13 @@ impl WgpuWindow {
                 {
                     self.surface_acquire = None;
                 }
-                self.surface = Arc::new(
-                    self.instance
-                        .create_surface(SharedWindow(self.window.clone()))
-                        .map_err(|e| Error::Surface {
-                            message: e.to_string(),
-                        })?,
-                );
-                self.renderer.configure_surface(&self.surface, &self.config);
+                self.surface = Arc::new(Self::create_window_surface(
+                    &self.instance,
+                    self.window.clone(),
+                    #[cfg(target_os = "windows")]
+                    self.composition.as_ref(),
+                )?);
+                self.configure_window_surface()?;
                 #[cfg(target_os = "macos")]
                 if let Some(tx) = &mut self.transaction {
                     tx.replaced();

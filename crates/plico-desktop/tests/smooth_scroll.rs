@@ -318,13 +318,22 @@ fn precise_trackpad_deltas_follow_fingers_without_extra_interpolation() {
 }
 #[test]
 fn touching_trackpad_cancels_wheel_glide_at_the_visible_offset() {
-    for delta in [0., 20., -20.] {
+    for (delta, phase) in [
+        (0., GesturePhase::Started),
+        (0., GesturePhase::Changed),
+        (20., GesturePhase::Changed),
+        (-20., GesturePhase::Changed),
+    ] {
         let (mut s, clock, mut tcx) = setup();
         s.handle_event(wheel(400.));
         clock.advance(Duration::from_millis(80)).unwrap();
         s.build_frame(&mut tcx, 400, 300);
         assert_eq!(offset(&s), 350.);
-        assert!(s.handle_event(precise_wheel(delta)).handled);
+        let UiEvent::Wheel(mut contact) = precise_wheel(delta) else {
+            unreachable!();
+        };
+        contact.phase = phase;
+        assert!(s.handle_event(UiEvent::Wheel(contact)).handled);
         s.build_frame(&mut tcx, 400, 300);
         assert_eq!(offset(&s), 350. + delta as f32);
         clock.advance(Duration::from_millis(200)).unwrap();
@@ -336,4 +345,71 @@ fn touching_trackpad_cancels_wheel_glide_at_the_visible_offset() {
         );
         settle_scrollbar_fade(&mut s, &clock, &mut tcx);
     }
+}
+
+#[test]
+fn precise_contact_stops_both_axes_of_only_the_port_under_the_pointer() {
+    struct Ports;
+    impl HostView for Ports {
+        #[component]
+        fn show(&mut self, cx: &mut UiContext) {
+            row(cx).gap(12).children(|cx| {
+                for key in ["left", "right"] {
+                    column(cx)
+                        .key(key)
+                        .width(120.)
+                        .height(120.)
+                        .scroll_x(true)
+                        .scroll_y(true)
+                        .children(|cx| {
+                            column(cx)
+                                .width(820.)
+                                .height(820.)
+                                .shrink(0.)
+                                .children(|_| {});
+                        });
+                }
+            });
+        }
+    }
+    let clock = VirtualClock::default();
+    let mut s = Source::with_clock(Ports, clock.clone());
+    let mut tcx = TextContext::new();
+    let offsets = |s: &Source<Ports>| {
+        s.placed_nodes()
+            .iter()
+            .filter(|node| node.scroll.scrollable == [true, true])
+            .map(|node| node.scroll.offset)
+            .collect::<Vec<_>>()
+    };
+    s.build_frame(&mut tcx, 400, 300);
+    let UiEvent::Wheel(mut event) = wheel(400.) else {
+        unreachable!();
+    };
+    event.delta_x = 240.;
+    assert!(s.handle_event(UiEvent::Wheel(event)).handled);
+    event.position.x = 160.;
+    assert!(s.handle_event(UiEvent::Wheel(event)).handled);
+    clock.advance(Duration::from_millis(80)).unwrap();
+    s.build_frame(&mut tcx, 400, 300);
+    assert_eq!(offsets(&s), [[210., 350.]; 2]);
+
+    // Trailing zero-delta notifications are not a new gesture.
+    event.delta_x = 0.;
+    event.delta_y = 0.;
+    event.delta_mode = WheelDeltaMode::Pixel;
+    for phase in [GesturePhase::Ended, GesturePhase::Cancelled] {
+        event.phase = phase;
+        assert!(!s.handle_event(UiEvent::Wheel(event)).handled);
+    }
+    event.position.x = 20.;
+    event.phase = GesturePhase::Started;
+    assert!(s.handle_event(UiEvent::Wheel(event)).handled);
+    assert!(!s.handle_event(UiEvent::Wheel(event)).handled);
+    event.phase = GesturePhase::Changed;
+    event.delta_x = 1.5;
+    assert!(s.handle_event(UiEvent::Wheel(event)).handled);
+    clock.advance(Duration::from_millis(100)).unwrap();
+    s.build_frame(&mut tcx, 400, 300);
+    assert_eq!(offsets(&s), [[211.5, 350.], [240., 400.]]);
 }

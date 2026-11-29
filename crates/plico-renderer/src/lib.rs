@@ -1,6 +1,11 @@
 //! Shared layout, text, paint and widget contracts for native and browser hosts.
 #![warn(missing_docs)]
 pub use plico::{DisplayPreferences, FrameTime};
+#[doc(hidden)]
+pub use plico::{
+    DropAcceptance, DropAction, DropData, DropFormat, NativeDragEvent, NativeDragOffer,
+    NativeDragOutcome, NativeDragPreview, NativeDragRequest, NativeDrop,
+};
 pub mod animated_image;
 pub mod corner_shape;
 pub mod damage;
@@ -15,6 +20,7 @@ mod paint_shape;
 pub use paint_shape::{PaintShape, PrimitiveShape};
 pub mod paragraph;
 pub mod platform;
+pub use platform::accessibility::SemanticRelations;
 pub mod scene;
 pub mod scrollbar;
 pub mod shader;

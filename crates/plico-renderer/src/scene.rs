@@ -13,7 +13,9 @@ use peniko::{BlendMode, Color, Fill};
 
 use crate::layout::PlacedNode;
 use crate::scrollbar::{ScrollAxis, thumb as scrollbar_thumb, track as scrollbar_track};
-use crate::style::{CornerRadii, IrLength, MotionTransform, PaintTransform, Shadow};
+use crate::style::{
+    CornerRadii, IrLength, MotionTransform, PaintTransform, Shadow, TextPaintFlags,
+};
 use crate::text::TextContext;
 
 /// Resolve the node-local static CSS and runtime affine transforms separately.
@@ -221,6 +223,15 @@ struct SubtreeInk {
     cullable: bool,
 }
 
+/// An opening synchronized to the native platform view's window coordinates.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EmbeddedViewOpening {
+    pub frame: [f64; 4],
+    pub layout_size: [f64; 2],
+    pub radii: [f64; 4],
+}
+
 /// Reusable allocation for presented scene encoding.
 ///
 /// Hosts should keep one per retained scene source. The contents are transient
@@ -230,9 +241,23 @@ pub struct SceneScratch {
     subtree_ink: Vec<SubtreeInk>,
     subtree_stack: Vec<usize>,
     text_raster: TextRasterWatch,
+    embedded_view_openings: HashMap<NodeId, EmbeddedViewOpening>,
 }
 
 impl SceneScratch {
+    /// Install the openings for this frame. Changed openings invalidate cached fragments.
+    #[doc(hidden)]
+    pub fn set_embedded_view_openings(
+        &mut self,
+        openings: HashMap<NodeId, EmbeddedViewOpening>,
+    ) -> bool {
+        if self.embedded_view_openings == openings {
+            return false;
+        }
+        self.embedded_view_openings = openings;
+        true
+    }
+
     /// The next frame restores the exact text density if the scale has settled.
     pub fn text_raster_needs_frame(&self) -> bool {
         self.text_raster.bucketed != 0
@@ -808,7 +833,7 @@ fn draw_text_at_raster_scale(scene: &mut Scene, tcx: &mut TextContext, enc: &Enc
         raster_density,
         ..
     } = enc;
-    if tcx.has_native_paragraphs() {
+    if tcx.uses_native_paragraph(&node.paint) {
         let Some(request) = node_paragraph_request(tcx, node) else {
             return;
         };
@@ -829,7 +854,21 @@ fn draw_text_at_raster_scale(scene: &mut Scene, tcx: &mut TextContext, enc: &Enc
             );
         }
         // Measurements and hit-testing populate the host's shared paragraph cache.
-        tcx.native_paragraph(request.clone());
+        let paragraph = tcx.native_paragraph(request.clone());
+        if node.paint.text_flags.contains(TextPaintFlags::UNDERLINE)
+            && let Some(paragraph) = paragraph
+        {
+            let metrics = paragraph.metrics();
+            for [x0, y0, x1, y1] in paragraph.selection_rects(0..request.text.len()) {
+                let baseline = metrics
+                    .baselines
+                    .into_iter()
+                    .flatten()
+                    .find(|baseline| (y0..y1).contains(baseline))
+                    .unwrap_or(y1 - request.font_size * 0.2);
+                draw_underline(scene, node, origin, x0, x1, baseline);
+            }
+        }
         let raster_density = raster_density.or_else(|| {
             if raster_factor == 1. {
                 return None;
@@ -879,6 +918,19 @@ fn draw_text_at_raster_scale(scene: &mut Scene, tcx: &mut TextContext, enc: &Enc
         );
     }
     let text_transform = transform * origin;
+    if node.paint.text_flags.contains(TextPaintFlags::UNDERLINE) {
+        for line in layout.lines() {
+            let metrics = line.metrics();
+            draw_underline(
+                scene,
+                node,
+                text_transform,
+                metrics.offset,
+                metrics.offset + metrics.advance - metrics.hanging_advance,
+                metrics.baseline,
+            );
+        }
+    }
     draw_text_layout_into(
         scene,
         tcx,
@@ -904,7 +956,7 @@ pub fn layout_node_paragraph(
     tcx: &mut TextContext,
     node: &PlacedNode,
 ) -> Option<crate::paragraph::ParagraphLayout> {
-    if tcx.has_native_paragraphs() {
+    if tcx.uses_native_paragraph(&node.paint) {
         let request = node_paragraph_request(tcx, node)?;
         Some(crate::paragraph::ParagraphLayout::Native(
             tcx.native_paragraph(request)?,
@@ -977,6 +1029,29 @@ pub fn layout_node_text(
             node.paint.text_ellipsis,
         )
     })
+}
+
+fn draw_underline(
+    scene: &mut Scene,
+    node: &PlacedNode,
+    transform: Affine,
+    start: f32,
+    end: f32,
+    baseline: f32,
+) {
+    let x0 = start.max(0.);
+    let x1 = end.min(node.content_size[0]);
+    if x1 <= x0 {
+        return;
+    }
+    let y = baseline + node.paint.font_size * 0.07;
+    let rect = Rect::new(
+        f64::from(x0),
+        f64::from(y),
+        f64::from(x1),
+        f64::from(y + (node.paint.font_size * 0.05).max(1.)),
+    );
+    scene.fill(Fill::NonZero, transform, node.paint.text_color, None, &rect);
 }
 
 fn draw_outline_text(
@@ -1211,6 +1286,7 @@ pub fn patch_presented_scene(
         parts: Some(parts),
         flights,
         text_raster: Some(&mut scratch.text_raster),
+        openings: &scratch.embedded_view_openings,
     };
     encoder.encode_nodes::<false>(scene, nodes, &[], Affine::IDENTITY, bg, TextRaster::RESTING);
     encoder.encode_flights_at(scene, nodes, nodes.len());
@@ -1262,6 +1338,7 @@ fn build_scene_scaled_layers_impl(
         parts: None,
         flights: &[],
         text_raster: use_presentations.then_some(&mut scratch.text_raster),
+        openings: &scratch.embedded_view_openings,
     };
     for nodes in roots {
         let subtree_ink = (use_presentations && should_prepare_subtree_ink(nodes, bg)).then(|| {
@@ -1303,6 +1380,7 @@ struct Encoder<'a> {
     parts: Option<&'a mut SceneParts>,
     flights: &'a [PresentedFlight],
     text_raster: Option<&'a mut TextRasterWatch>,
+    openings: &'a HashMap<NodeId, EmbeddedViewOpening>,
 }
 
 #[derive(Clone, Copy)]
@@ -1525,7 +1603,7 @@ impl Encoder<'_> {
             && d > 0.
             && b == 0.
             && c == 0.
-            && self.tcx.has_native_paragraphs()
+            && self.tcx.uses_native_paragraph(&n.paint)
         {
             self.text_raster.as_mut().and_then(|watch| {
                 watch.density(
@@ -1550,6 +1628,9 @@ impl Encoder<'_> {
             raster_factor,
             text_phase,
             raster_density,
+            opening: (!self.openings.is_empty())
+                .then(|| self.openings.get(&n.node_id))
+                .flatten(),
         };
         let layers = encode_node(scene, self.tcx, &enc);
         *cursor += 1;
@@ -1592,6 +1673,7 @@ struct EncodeCtx<'a> {
     raster_factor: f64,
     text_phase: [f64; 2],
     raster_density: Option<f64>,
+    opening: Option<&'a EmbeddedViewOpening>,
 }
 fn encode_node(scene: &mut Scene, tcx: &mut TextContext, enc: &EncodeCtx<'_>) -> usize {
     let EncodeCtx {
@@ -1669,6 +1751,29 @@ fn encode_node(scene: &mut Scene, tcx: &mut TextContext, enc: &EncodeCtx<'_>) ->
             &corner_shape(clip_rect, n.own_clip_radii, n.paint.corner_smoothing),
         );
         layers += 1;
+    }
+
+    if let Some(opening) = enc.opening {
+        let [x0, y0, x1, y1] = opening.frame;
+        let [width, height] = opening.layout_size;
+        let [top_left, top_right, bottom_right, bottom_left] = opening.radii.map(|r| r as f32);
+        let shape = corner_shape(
+            Rect::new(0., 0., width, height),
+            CornerRadii {
+                top_left,
+                top_right,
+                bottom_right,
+                bottom_left,
+            },
+            n.paint.corner_smoothing,
+        );
+        scene.erase(
+            device
+                * Affine::translate((x0, y0))
+                * Affine::scale_non_uniform((x1 - x0) / width, (y1 - y0) / height),
+            &shape,
+            1.,
+        );
     }
 
     if paints_node {
@@ -2282,6 +2387,7 @@ mod tests {
                 parts: None,
                 flights: &[],
                 text_raster: None,
+                openings: &scratch.embedded_view_openings,
             }
             .encode_nodes::<SUBTREE_CULL>(
                 scene,

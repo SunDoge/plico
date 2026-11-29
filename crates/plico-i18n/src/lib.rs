@@ -3,14 +3,15 @@
 use fluent_bundle::FluentResource;
 use fluent_bundle::concurrent::FluentBundle;
 pub use fluent_bundle::{FluentArgs, FluentValue};
-use icu_calendar::Gregorian;
-use icu_datetime::{FixedCalendarDateTimeFormatter, fieldsets};
+use icu_calendar::{Gregorian, types::Weekday, week::WeekInformation};
+use icu_datetime::{FixedCalendarDateTimeFormatter, fieldsets, options::YearStyle};
 pub use icu_decimal::input::Decimal;
 use icu_locale::fallback::LocaleFallbacker;
 use icu_locale_core::Locale;
 use icu_provider_adapters::fallback::LocaleFallbackProvider;
 use icu_provider_blob::BlobDataProvider;
-use plico::{CalendarDate, Localizer};
+use plico::{CalendarDate, DayPeriods, Localizer, TimeInputFormat, WeekStart};
+mod time_format;
 use snafu::Snafu;
 use std::{
     borrow::Cow,
@@ -49,7 +50,11 @@ pub struct Catalog {
     number: icu_decimal::DecimalFormatter,
     month: FixedCalendarDateTimeFormatter<Gregorian, fieldsets::YM>,
     date: FixedCalendarDateTimeFormatter<Gregorian, fieldsets::YMD>,
+    short_date: FixedCalendarDateTimeFormatter<Gregorian, fieldsets::YMD>,
+    full_date: FixedCalendarDateTimeFormatter<Gregorian, fieldsets::YMD>,
+    week_start: WeekStart,
     weekdays: [String; 7],
+    time: TimeInputFormat<'static>,
     errors: Mutex<Vec<String>>,
 }
 impl Catalog {
@@ -108,6 +113,36 @@ impl Catalog {
             fieldsets::YMD::medium(),
         )
         .map_err(|e| fail(e.to_string()))?;
+        let format_date = |style| {
+            FixedCalendarDateTimeFormatter::try_new_with_buffer_provider(
+                &provider,
+                icu_locale.clone().into(),
+                style,
+            )
+            .map_err(|e| fail(e.to_string()))
+        };
+        let short_date = format_date(fieldsets::YMD::short().with_year_style(YearStyle::Full))?;
+        let full_date = format_date(fieldsets::YMD::long())?;
+        let week_start =
+            WeekInformation::try_new_with_buffer_provider(&provider, icu_locale.clone().into())
+                .map_or(WeekStart::Monday, |week| match week.first_weekday {
+                    Weekday::Sunday => WeekStart::Sunday,
+                    Weekday::Monday => WeekStart::Monday,
+                    Weekday::Tuesday => WeekStart::Tuesday,
+                    Weekday::Wednesday => WeekStart::Wednesday,
+                    Weekday::Thursday => WeekStart::Thursday,
+                    Weekday::Friday => WeekStart::Friday,
+                    Weekday::Saturday => WeekStart::Saturday,
+                });
+        let time = FixedCalendarDateTimeFormatter::try_new_with_buffer_provider(
+            &provider,
+            icu_locale.clone().into(),
+            fieldsets::T::hm(),
+        )
+        .map_or_else(
+            |_| TimeInputFormat::default(),
+            |formatter| time_format::resolve(&formatter),
+        );
         let weekday = FixedCalendarDateTimeFormatter::<Gregorian, _>::try_new_with_buffer_provider(
             &provider,
             icu_locale.into(),
@@ -139,7 +174,11 @@ impl Catalog {
             number,
             month,
             date,
+            short_date,
+            full_date,
+            week_start,
             weekdays,
+            time,
             errors: Mutex::new(Vec::new()),
         })
     }
@@ -220,6 +259,36 @@ impl Localizer for Catalog {
             .format(&icu_date(date))
             .write_to_string()
             .into_owned()
+    }
+    fn short_date(&self, date: CalendarDate) -> String {
+        self.short_date
+            .format(&icu_date(date))
+            .write_to_string()
+            .into_owned()
+    }
+    fn full_date(&self, date: CalendarDate) -> String {
+        self.full_date
+            .format(&icu_date(date))
+            .write_to_string()
+            .into_owned()
+    }
+    fn week_start(&self) -> WeekStart {
+        self.week_start
+    }
+    fn time_input_format(&self) -> TimeInputFormat<'_> {
+        TimeInputFormat {
+            separator: Cow::Borrowed(&self.time.separator),
+            day_periods: self.time.day_periods.as_ref().map(|periods| DayPeriods {
+                am: Cow::Borrowed(&periods.am),
+                pm: Cow::Borrowed(&periods.pm),
+                first: periods.first,
+            }),
+        }
+    }
+    fn time_input_number(&self, value: u8, width: usize) -> String {
+        let mut number = Decimal::from(value);
+        number.pad_start(width.min(i16::MAX as usize) as i16);
+        self.number.format_to_string(&number)
     }
     fn weekday(&self, sunday_index: usize) -> Cow<'_, str> {
         Cow::Borrowed(&self.weekdays[sunday_index % 7])

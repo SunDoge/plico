@@ -261,7 +261,7 @@ impl MultiWindowApp {
             }
             #[cfg(target_os = "macos")]
             {
-                appkit_menu::show(shell.window(), &menu.items, x, y)
+                appkit_menu::show(shell.window(), &menu.items, x, y, menu.right_to_left)
                     .map(|value| Some(crate::EffectResult::ContextMenuSelection(value)))
             }
             #[cfg(any(target_os = "windows", target_os = "linux"))]
@@ -632,10 +632,25 @@ impl ApplicationHandler for MultiWindowApp {
                 return;
             }
         }
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
+        let regained_focus = matches!(event, WindowEvent::Focused(true));
         let geometry_changed = self
             .windows
             .get_mut(&window_id)
             .is_some_and(|app| app.handle_window_event(event_loop, window_id, event));
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
+        if regained_focus
+            && self
+                .popup
+                .as_ref()
+                .is_some_and(|popup| popup.owner_id() == window_id)
+            && let Some(shell) = self
+                .windows
+                .get_mut(&window_id)
+                .and_then(|app| app.state.as_mut())
+        {
+            shell.accessibility.set_focus(false);
+        }
         if metrics_changed
             && let Some(window_key) = self
                 .windows
@@ -682,6 +697,10 @@ impl ApplicationHandler for MultiWindowApp {
         }
         let now = Instant::now();
         let mut earliest = self.poll_performance_hud(now);
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
+        if let Some(deadline) = self.poll_popup_focus(now) {
+            earliest = Some(earliest.map_or(deadline, |old| old.min(deadline)));
+        }
         for app in self.windows.values_mut() {
             if let FrameWake::Deadline(deadline) = app.service_frame_wake(now) {
                 earliest = Some(earliest.map_or(deadline, |old: Instant| old.min(deadline)));

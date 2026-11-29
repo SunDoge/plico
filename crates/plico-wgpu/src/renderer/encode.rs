@@ -444,6 +444,7 @@ impl Renderer {
                         && end < segment_end
                         && instances[end].color[3] != 2.
                         && key(end) == texture
+                        && instances[end].erases() == instances[first].erases()
                         && instances[end].clip_params[2] == instances[first].clip_params[2]
                         && (instances[end].config[2] == 4. && instances[end].config[1] == 1.)
                             == (instances[first].config[2] == 4.
@@ -462,6 +463,7 @@ impl Renderer {
                         end,
                         class,
                         plus,
+                        erase: instances[first].erases(),
                         texture,
                         mask,
                         scissor: scissors[first],
@@ -472,6 +474,7 @@ impl Renderer {
                         && previous.texture == texture
                         && previous.mask == mask
                         && previous.scissor == run.scissor
+                        && previous.erase == run.erase
                         && !previous.plus
                         && !plus
                         && backdrop_at.is_none()
@@ -756,7 +759,14 @@ impl Renderer {
                 },
             )
         });
-        let (pipeline, specialized) = if run.plus {
+        let (pipeline, specialized) = if run.erase {
+            (
+                self.erase_pipeline
+                    .as_ref()
+                    .expect("erase pipeline prepared"),
+                false,
+            )
+        } else if run.plus {
             (
                 self.plus_pipeline.as_ref().expect("plus pipeline prepared")
                     as &wgpu::RenderPipeline,

@@ -1,5 +1,7 @@
 //! Window-level AccessKit adapter and retained accessibility tree publication.
 
+mod text;
+
 use std::{
     collections::HashSet,
     sync::{Arc, Mutex},
@@ -66,6 +68,8 @@ fn accesskit_node_with_offset(
         SemanticRole::Label => Role::Label,
         SemanticRole::Heading => Role::Heading,
         SemanticRole::Button => Role::Button,
+        SemanticRole::TextInput if semantic.states.search => Role::SearchInput,
+        SemanticRole::TextInput if semantic.states.multiline => Role::MultilineTextInput,
         SemanticRole::TextInput => Role::TextInput,
         SemanticRole::Image => Role::Image,
         SemanticRole::RadioGroup => Role::RadioGroup,
@@ -109,14 +113,26 @@ fn accesskit_node_with_offset(
         SemanticRole::Navigation => Role::Navigation,
         SemanticRole::Meter => Role::Meter,
         SemanticRole::ColorWell => Role::ColorWell,
+        SemanticRole::WebView => Role::WebView,
     };
     let mut node = Node::new(role);
+    if semantic.role == SemanticRole::Status {
+        node.set_live(accesskit::Live::Polite);
+    }
+    if semantic.states.invalid {
+        node.set_invalid(accesskit::Invalid::True);
+    }
+    if semantic.states.steppable_text && !semantic.disabled {
+        node.add_action(Action::Increment);
+        node.add_action(Action::Decrement);
+    }
     if let Some(label) = &semantic.label {
         node.set_label(label.clone());
     }
-    // AccessKit exposes the name of a static label through its value.
+    // AccessKit exposes a static label through its value, and AppKit reads
+    // a polite live status from its value when it changes.
     let value = match role {
-        Role::Label => semantic.value.as_ref().or(semantic.label.as_ref()),
+        Role::Label | Role::Status => semantic.value.as_ref().or(semantic.label.as_ref()),
         _ => semantic.value.as_ref(),
     };
     if let Some(value) = value {
@@ -141,6 +157,22 @@ fn accesskit_node_with_offset(
     ];
     node.set_bounds(Rect::new(x0, y0, x1, y1));
     let relation_is_exposed = |id: &u64| exposed.is_none_or(|ids| ids.contains(id));
+    if let Some(relations) = &semantic.relations {
+        if let Some(label) = relations.labelled_by.filter(relation_is_exposed) {
+            node.set_labelled_by(vec![NodeId(label)]);
+        }
+        if let Some(error) = relations
+            .error_messages
+            .iter()
+            .copied()
+            .find(relation_is_exposed)
+        {
+            node.set_error_message(NodeId(error));
+        }
+        if let Some(description) = &relations.description {
+            node.set_description(description.clone());
+        }
+    }
     node.set_children(
         semantic
             .children
@@ -181,6 +213,18 @@ fn accesskit_node_with_offset(
             SemanticToggleState::Mixed => Toggled::Mixed,
         });
     }
+    if let Some(count) = semantic.states.row_count {
+        node.set_row_count(count);
+    }
+    if let Some(index) = semantic.states.row_index {
+        node.set_row_index(index);
+    }
+    if let Some(count) = semantic.states.column_count {
+        node.set_column_count(count);
+    }
+    if let Some(index) = semantic.states.column_index {
+        node.set_column_index(index);
+    }
     if let Some(direction) = semantic.states.sort_direction {
         node.set_sort_direction(match direction {
             crate::SemanticSortDirection::Ascending => accesskit::SortDirection::Ascending,
@@ -191,8 +235,44 @@ fn accesskit_node_with_offset(
     if let Some(selected) = semantic.states.selected {
         node.set_selected(selected);
     }
+    if let Some(size) = semantic.states.set_size {
+        node.set_size_of_set(size);
+    }
+    if let Some(position) = semantic.states.set_position {
+        node.set_position_in_set(position);
+    }
+    if let Some(level) = semantic.states.heading_level.or(semantic.states.tree_level) {
+        node.set_level(level);
+    }
+    if semantic.states.multiselectable {
+        node.set_multiselectable();
+    }
+    if !semantic.disabled {
+        if semantic.states.focusable_collection || semantic.states.focus_target {
+            node.add_action(Action::Focus);
+        }
+        if matches!(semantic.role, SemanticRole::ListItem | SemanticRole::Row)
+            && semantic.states.selected.is_some()
+        {
+            node.add_action(Action::Click);
+        }
+        if semantic.states.sortable_column || semantic.states.selects_all_table_cells {
+            node.add_action(Action::Click);
+            node.add_action(Action::Focus);
+        }
+    }
     if let Some(expanded) = semantic.states.expanded {
         node.set_expanded(expanded);
+        if semantic.role == SemanticRole::TreeItem
+            && semantic.states.set_position.is_some()
+            && !semantic.disabled
+        {
+            node.add_action(if expanded {
+                Action::Collapse
+            } else {
+                Action::Expand
+            });
+        }
     }
     if let Some(current) = semantic.states.current {
         node.set_aria_current(match current {
@@ -217,18 +297,27 @@ fn accesskit_node_with_offset(
         node.set_modal();
     }
     if !semantic.disabled
-        && matches!(
+        && (matches!(
             semantic.role,
             SemanticRole::Slider | SemanticRole::SpinButton
-        )
+        ) || (semantic.role == SemanticRole::Separator && semantic.numeric_value.is_some()))
     {
+        node.add_action(Action::Focus);
         node.add_action(Action::SetValue);
         node.add_action(Action::Increment);
         node.add_action(Action::Decrement);
     }
     node.add_action(Action::ScrollIntoView);
+    if semantic.states.read_only {
+        node.set_read_only();
+        if !semantic.disabled && semantic.role == SemanticRole::TextInput {
+            node.add_action(Action::Focus);
+        }
+        return node;
+    }
     match semantic.role {
         SemanticRole::Button
+        | SemanticRole::ColorWell
         | SemanticRole::Link
         | SemanticRole::CheckBox
         | SemanticRole::RadioButton
@@ -244,6 +333,9 @@ fn accesskit_node_with_offset(
             if !semantic.disabled =>
         {
             node.add_action(Action::Click);
+            node.add_action(Action::Focus);
+        }
+        SemanticRole::WebView if !semantic.disabled && semantic.states.embedded_view.is_some() => {
             node.add_action(Action::Focus);
         }
         SemanticRole::TextInput
@@ -307,18 +399,63 @@ fn root_update_with_offset(
         .map(NodeId)
         .unwrap_or(ROOT_ID);
     let mut nodes = vec![(ROOT_ID, root)];
+    let hosted_text = snapshot
+        .and_then(text::hosted)
+        .filter(|(id, _)| exposed_ids.contains(id))
+        .map(|(id, text)| (id, text, self::text::projected_runs(text)));
     nodes.extend(exposed.into_iter().map(|semantic| {
-        (
-            NodeId(semantic.id),
-            accesskit_node_with_offset(semantic, scale, offset, Some(&exposed_ids)),
-        )
+        let mut node = accesskit_node_with_offset(semantic, scale, offset, Some(&exposed_ids));
+        if let Some((id, text, runs)) = &hosted_text
+            && *id == semantic.id
+        {
+            self::text::attach(&mut node, text, runs);
+        }
+        (NodeId(semantic.id), node)
     }));
+    if let Some((id, text, runs)) = hosted_text {
+        let disabled = nodes
+            .iter()
+            .any(|(node_id, node)| node_id.0 == id && node.is_disabled());
+        self::text::append_runs(&mut nodes, text, &runs, scale, offset, disabled);
+    }
     TreeUpdate {
         nodes,
         tree: initialize.then_some(tree),
         tree_id: TreeId::ROOT,
         focus,
     }
+}
+
+/// AccessKit's desktop adapters announce newly added polite live nodes.
+/// Give each message a fresh ID so identical consecutive text is read twice.
+fn append_announcements(update: &mut TreeUpdate, messages: Vec<String>, next_id: &mut u64) {
+    if messages.is_empty() {
+        return;
+    }
+    let occupied: HashSet<_> = update.nodes.iter().map(|(id, _)| *id).collect();
+    let mut ids = Vec::with_capacity(messages.len());
+    for message in messages {
+        while occupied.contains(&NodeId(*next_id)) {
+            *next_id = next_id.wrapping_sub(1);
+        }
+        let id = NodeId(*next_id);
+        *next_id = next_id.wrapping_sub(1);
+        let mut node = Node::new(Role::Status);
+        node.set_live(accesskit::Live::Polite);
+        // AT-SPI and UIA detect a name change or insertion. AppKit uses value.
+        node.set_label(message.clone());
+        node.set_value(message);
+        update.nodes.push((id, node));
+        ids.push(id);
+    }
+    let root = &mut update.nodes[0].1;
+    root.set_children(
+        root.children()
+            .iter()
+            .copied()
+            .chain(ids)
+            .collect::<Vec<_>>(),
+    );
 }
 
 /// Reuse the platform tree when the exposed topology and window geometry
@@ -349,16 +486,60 @@ fn update_stable_tree(
         .into_iter()
         .map(|node| node.id)
         .collect();
-    let nodes = changed
+    let hosted = match (text::hosted(previous), text::hosted(current)) {
+        (Some((old_id, old)), Some((id, text)))
+            if old_id == id
+                && old.revision == text.revision
+                && Arc::ptr_eq(&old.runs, &text.runs) =>
+        {
+            let disabled = [previous, current].map(|snapshot| {
+                snapshot
+                    .nodes
+                    .iter()
+                    .any(|node| node.id == id && node.disabled)
+            });
+            let layout_changed = old.visible != text.visible
+                || old.origin != text.origin
+                || old.scale != text.scale
+                || old.custom_links != text.custom_links
+                || disabled[0] != disabled[1];
+            if (layout_changed || old.selection != text.selection)
+                && !changed.iter().any(|node| node.id == id)
+            {
+                changed.push(current.nodes.iter().find(|node| node.id == id)?);
+            }
+            (exposed.contains(&id) && changed.iter().any(|node| node.id == id)).then(|| {
+                (
+                    id,
+                    old,
+                    text,
+                    layout_changed,
+                    disabled,
+                    self::text::projected_runs(text),
+                )
+            })
+        }
+        (None, None) => None,
+        _ => return None,
+    };
+    let mut nodes: Vec<_> = changed
         .into_iter()
         .filter(|node| exposed.contains(&node.id))
-        .map(|node| {
-            (
-                NodeId(node.id),
-                accesskit_node_with_offset(node, scale, offset, Some(&exposed)),
-            )
+        .map(|semantic| {
+            let mut node = accesskit_node_with_offset(semantic, scale, offset, Some(&exposed));
+            if let Some((id, _, text, _, _, runs)) = &hosted
+                && *id == semantic.id
+            {
+                self::text::attach(&mut node, text, runs);
+            }
+            (NodeId(semantic.id), node)
         })
         .collect();
+    if let Some((_, old, text, true, disabled, runs)) = &hosted {
+        nodes.extend(self::text::changed_runs(
+            old, text, runs, scale, offset, *disabled,
+        ));
+    }
     Some(TreeUpdate {
         nodes,
         tree: None,
@@ -394,6 +575,9 @@ pub struct AccessibilityState {
     content_offset: [f64; 2],
     active: bool,
     initialize_pending: bool,
+    announcements: Vec<String>,
+    next_announcement_id: u64,
+    published_announcements: bool,
     last_published: Option<(PublicationGeometry, Option<Arc<SemanticSnapshot>>)>,
 }
 
@@ -420,6 +604,9 @@ impl AccessibilityState {
             content_offset: [0., 0.],
             active: false,
             initialize_pending: false,
+            announcements: Vec::new(),
+            next_announcement_id: u64::MAX,
+            published_announcements: false,
             last_published: None,
         }
     }
@@ -427,12 +614,16 @@ impl AccessibilityState {
     /// Forward window focus, movement, and resize changes to AccessKit.
     pub fn process_window_event(&mut self, window: &dyn Window, event: &WindowEvent) {
         match event {
-            WindowEvent::Focused(focused) => self.adapter.set_focus(*focused),
+            WindowEvent::Focused(focused) => self.set_focus(*focused),
             WindowEvent::Moved(_) | WindowEvent::SurfaceResized(_) => {
                 self.update_window_bounds(window)
             }
             _ => {}
         }
+    }
+
+    pub(crate) fn set_focus(&mut self, focused: bool) {
+        self.adapter.set_focus(focused);
     }
 
     /// Replace the immutable semantic projection used by the next publication.
@@ -447,6 +638,12 @@ impl AccessibilityState {
     ) {
         self.snapshot = snapshot;
         self.content_offset = content_offset;
+    }
+
+    pub(crate) fn queue_announcements(&mut self, announcements: Vec<String>) {
+        if self.active {
+            self.announcements.extend(announcements);
+        }
     }
 
     /// Consume activation lifecycle events before a frame is built and report
@@ -464,6 +661,8 @@ impl AccessibilityState {
                     self.initialize_pending = false;
                     self.snapshot = None;
                     self.last_published = None;
+                    self.announcements.clear();
+                    self.published_announcements = false;
                     false
                 }
                 AccessKitEvent::ActionRequested(_) => true,
@@ -474,6 +673,10 @@ impl AccessibilityState {
 
     /// Drain supported platform actions for routing back to the frame source.
     pub fn take_actions(&mut self) -> Vec<SemanticAction> {
+        let published = self
+            .last_published
+            .as_ref()
+            .and_then(|(_, snapshot)| snapshot.as_deref());
         self.events
             .lock()
             .map(|mut events| {
@@ -484,6 +687,14 @@ impl AccessibilityState {
                     };
                     let target = request.target_node.0;
                     let action = match request.action {
+                        Action::SetTextSelection => match &request.data {
+                            Some(ActionData::SetTextSelection(selection)) => {
+                                published.and_then(|snapshot| {
+                                    text::selection_action(snapshot, target, *selection)
+                                })
+                            }
+                            _ => None,
+                        },
                         Action::SetValue => match &request.data {
                             Some(ActionData::NumericValue(value)) if value.is_finite() => {
                                 Some(SemanticAction::SetNumericValue {
@@ -495,10 +706,16 @@ impl AccessibilityState {
                         },
                         Action::Increment => Some(SemanticAction::Increment { target }),
                         Action::Decrement => Some(SemanticAction::Decrement { target }),
-                        Action::Click => Some(SemanticAction::Click { target }),
+                        Action::Click => published
+                            .and_then(|snapshot| text::link_action(snapshot, request.target_node))
+                            .or(Some(SemanticAction::Click { target })),
                         Action::Focus => Some(SemanticAction::Focus { target }),
                         Action::Blur => Some(SemanticAction::Blur { target }),
                         Action::ScrollIntoView => Some(SemanticAction::ScrollIntoView { target }),
+                        Action::Expand | Action::Collapse => Some(SemanticAction::SetExpanded {
+                            target,
+                            expanded: request.action == Action::Expand,
+                        }),
                         _ => None,
                     };
                     actions.extend(action);
@@ -523,7 +740,12 @@ impl AccessibilityState {
         let offset = self.content_offset;
         let key = publication_geometry(size.width as u32, size.height as u32, scale, offset);
         let published = &mut self.last_published;
+        let announcements = &mut self.announcements;
+        let published_announcements = &mut self.published_announcements;
+        let next_announcement_id = &mut self.next_announcement_id;
+        let announce_update = *published_announcements || !announcements.is_empty();
         if !requested
+            && !announce_update
             && let Some((last_key, previous)) = published.as_ref()
             && *last_key == key
             && match (previous, &snapshot) {
@@ -536,12 +758,12 @@ impl AccessibilityState {
         }
         self.adapter.update_if_active(move || {
             let incremental = published.as_ref().and_then(|(last_key, previous)| {
-                if requested || *last_key != key {
+                if requested || announce_update || *last_key != key {
                     return None;
                 }
                 update_stable_tree(previous.as_deref()?, snapshot.as_deref()?, scale, offset)
             });
-            let update = incremental.unwrap_or_else(|| {
+            let mut update = incremental.unwrap_or_else(|| {
                 root_update_with_offset(
                     title.clone(),
                     size.width,
@@ -552,6 +774,12 @@ impl AccessibilityState {
                     snapshot.as_deref(),
                 )
             });
+            *published_announcements = !announcements.is_empty();
+            append_announcements(
+                &mut update,
+                std::mem::take(announcements),
+                next_announcement_id,
+            );
             *published = Some((key, snapshot));
             update
         });
@@ -595,6 +823,46 @@ mod tests {
     }
 
     #[test]
+    fn repeated_announcements_are_new_live_nodes_and_do_not_take_focus() {
+        let mut next_id = u64::MAX;
+        let mut first = root_update("Gallery".into(), 200., 100., 1., true, None);
+        append_announcements(
+            &mut first,
+            vec!["Settings".into(), "Saved".into()],
+            &mut next_id,
+        );
+        let first_id = first.nodes[1].0;
+        assert_eq!(first.nodes[0].1.children().len(), 2);
+        for ((_, node), label) in first.nodes.iter().skip(1).zip(["Settings", "Saved"]) {
+            assert_eq!(node.live(), Some(accesskit::Live::Polite));
+            assert_eq!(node.label(), Some(label));
+            assert_eq!(node.value(), Some(label));
+            assert!(!node.supports_action(Action::Focus));
+        }
+        let mut tree = accesskit_consumer::Tree::new(first, true);
+        let first_live_node = tree.state().root().children().next().unwrap().id();
+
+        let mut second = root_update("Gallery".into(), 200., 100., 1., false, None);
+        append_announcements(&mut second, vec!["Settings".into()], &mut next_id);
+        let second_id = second.nodes[1].0;
+        assert_ne!(second_id, first_id);
+        assert_eq!(second.focus, ROOT_ID);
+        tree.update_and_process_changes(second, &mut IgnoreChanges);
+        assert!(tree.state().node_by_id(first_live_node).is_none());
+        let root = tree.state().root();
+        let live_node = root.children().next().unwrap();
+        assert_eq!(live_node.value().as_deref(), Some("Settings"));
+        let live_id = live_node.id();
+        assert_eq!(tree.state().focus().unwrap().id(), root.id());
+
+        tree.update_and_process_changes(
+            root_update("Gallery".into(), 200., 100., 1., false, None),
+            &mut IgnoreChanges,
+        );
+        assert!(tree.state().node_by_id(live_id).is_none());
+    }
+
+    #[test]
     fn live_region_roles_reach_accesskit() {
         let snapshot = SemanticSnapshot {
             revision: 1,
@@ -611,6 +879,7 @@ mod tests {
                     children: vec![],
                     controls: vec![],
                     described_by: Vec::new(),
+                    relations: None,
                     active_descendant: None,
                     disabled: false,
                     states: crate::SemanticStates::default(),
@@ -627,6 +896,7 @@ mod tests {
                     children: vec![],
                     controls: vec![],
                     described_by: Vec::new(),
+                    relations: None,
                     active_descendant: None,
                     disabled: false,
                     states: crate::SemanticStates::default(),
@@ -637,10 +907,60 @@ mod tests {
         };
         let update = root_update("Gallery".into(), 200.0, 100.0, 1.0, true, Some(&snapshot));
         assert_eq!(update.nodes[1].1.role(), Role::Status);
+        assert_eq!(update.nodes[1].1.live(), Some(accesskit::Live::Polite));
         assert_eq!(update.nodes[1].1.label(), Some("Saved"));
         assert_eq!(update.nodes[1].1.value(), Some("complete"));
+        let mut name_only_status = snapshot.nodes[0].clone();
+        name_only_status.value = None;
+        assert_eq!(
+            accesskit_node_with_offset(&name_only_status, 1., [0.; 2], None).value(),
+            Some("Saved")
+        );
         assert_eq!(update.nodes[2].1.role(), Role::Alert);
         assert_eq!(update.nodes[2].1.label(), Some("Connection lost"));
+    }
+
+    #[test]
+    fn search_editor_exposes_its_native_role_and_keeps_focusable_text() {
+        let mut input = SemanticNode {
+            id: 2,
+            role: SemanticRole::TextInput,
+            label: Some("Search mail".into()),
+            value: Some("invoice".into()),
+            numeric_value: None,
+            min_numeric_value: None,
+            max_numeric_value: None,
+            bounds: [0.; 4],
+            children: vec![],
+            controls: vec![],
+            described_by: vec![],
+            relations: None,
+            active_descendant: None,
+            disabled: false,
+            states: Default::default(),
+        };
+        assert_eq!(accesskit_node(&input, 1., None).role(), Role::TextInput);
+        input.states.search = true;
+        let node = accesskit_node(&input, 1., None);
+        assert_eq!(node.role(), Role::SearchInput);
+        assert_eq!(node.label(), Some("Search mail"));
+        assert_eq!(node.value(), Some("invoice"));
+        assert!(node.supports_action(Action::Focus));
+
+        input.states.search = false;
+        input.states.steppable_text = true;
+        input.states.invalid = true;
+        input.value = Some("9007199254740992.01".into());
+        input.described_by = vec![3];
+        let node = accesskit_node(&input, 1., None);
+        assert_eq!(node.role(), Role::TextInput);
+        assert_eq!(node.value(), Some("9007199254740992.01"));
+        assert_eq!(node.invalid(), Some(accesskit::Invalid::True));
+        assert_eq!(node.described_by(), &[NodeId(3)]);
+        assert!(node.supports_action(Action::Increment));
+        assert!(node.supports_action(Action::Decrement));
+        input.disabled = true;
+        assert!(!accesskit_node(&input, 1., None).supports_action(Action::Increment));
     }
 
     #[test]
@@ -657,6 +977,7 @@ mod tests {
             children: vec![],
             controls: vec![],
             described_by: vec![],
+            relations: None,
             active_descendant: None,
             disabled: false,
             states: Default::default(),
@@ -688,6 +1009,7 @@ mod tests {
                 children: Vec::new(),
                 controls: Vec::new(),
                 described_by: Vec::new(),
+                relations: None,
                 active_descendant: None,
                 disabled: false,
                 states: crate::SemanticStates::default(),
@@ -728,6 +1050,7 @@ mod tests {
             children: vec![],
             controls: vec![],
             described_by: Vec::new(),
+            relations: None,
             active_descendant: None,
             disabled: false,
             states: crate::SemanticStates::default(),
@@ -755,6 +1078,11 @@ mod tests {
             );
             header.states.sort_direction = None;
             assert_eq!(accesskit_node(&header, 1.0, None).sort_direction(), None);
+            assert!(!accesskit_node(&header, 1.0, None).supports_action(Action::Click));
+            header.states.sortable_column = true;
+            let interactive = accesskit_node(&header, 1.0, None);
+            assert!(interactive.supports_action(Action::Click));
+            assert!(interactive.supports_action(Action::Focus));
         }
         let node = accesskit_node(&semantic, 1.0, None);
         assert!(node.supports_action(Action::Click));
@@ -768,11 +1096,35 @@ mod tests {
         let static_cell = accesskit_node(&semantic, 1.0, None);
         assert!(!static_cell.supports_action(Action::Click));
         assert!(!static_cell.supports_action(Action::Focus));
+        let mut select_all = semantic.clone();
+        select_all.role = SemanticRole::ColumnHeader;
+        select_all.states.selects_all_table_cells = true;
+        let command = accesskit_node(&select_all, 1., None);
+        assert!(command.supports_action(Action::Click));
+        assert!(command.supports_action(Action::Focus));
+        assert_eq!(command.sort_direction(), None);
+        semantic.states.row_index = Some(23);
+        semantic.states.column_index = Some(101);
+        assert_eq!(accesskit_node(&semantic, 1., None).row_index(), Some(23));
+        assert_eq!(
+            accesskit_node(&semantic, 1., None).column_index(),
+            Some(101)
+        );
+        semantic.role = SemanticRole::Table;
+        semantic.states.column_index = None;
+        semantic.states.column_count = Some(200);
+        semantic.states.row_index = None;
+        semantic.states.row_count = Some(48);
+        assert_eq!(accesskit_node(&semantic, 1., None).row_count(), Some(48));
+        assert_eq!(
+            accesskit_node(&semantic, 1., None).column_count(),
+            Some(200)
+        );
     }
 
     #[test]
     fn interaction_states_reach_accesskit() {
-        let semantic = crate::SemanticNode {
+        let mut semantic = crate::SemanticNode {
             id: 2,
             role: SemanticRole::CheckBox,
             label: Some("Partial selection".into()),
@@ -784,6 +1136,7 @@ mod tests {
             children: vec![],
             controls: vec![],
             described_by: Vec::new(),
+            relations: None,
             active_descendant: None,
             disabled: false,
             states: crate::SemanticStates {
@@ -804,6 +1157,70 @@ mod tests {
         assert_eq!(node.aria_current(), Some(AriaCurrent::Date));
         assert_eq!(node.has_popup(), Some(HasPopup::Listbox));
         assert!(node.is_modal());
+
+        semantic.states.read_only = true;
+        let read_only = accesskit_node(&semantic, 1.0, None);
+        assert!(read_only.is_read_only());
+        assert_eq!(read_only.toggled(), Some(Toggled::Mixed));
+        assert!(!read_only.supports_action(Action::Click));
+        assert!(!read_only.supports_action(Action::Focus));
+
+        semantic.role = SemanticRole::TextInput;
+        semantic.states = crate::SemanticStates {
+            multiline: true,
+            read_only: true,
+            ..Default::default()
+        };
+        let readonly_text = accesskit_node(&semantic, 1.0, None);
+        assert_eq!(readonly_text.role(), Role::MultilineTextInput);
+        assert!(readonly_text.is_read_only());
+        assert!(readonly_text.supports_action(Action::Focus));
+        assert!(!readonly_text.supports_action(Action::SetValue));
+
+        semantic.role = SemanticRole::ListItem;
+        semantic.states = crate::SemanticStates {
+            selected: Some(true),
+            set_size: Some(1_000_001),
+            set_position: Some(64),
+            ..Default::default()
+        };
+        let item = accesskit_node(&semantic, 1., None);
+        assert_eq!(item.size_of_set(), Some(1_000_001));
+        assert_eq!(item.position_in_set(), Some(64));
+        assert!(item.supports_action(Action::Click));
+        assert!(!item.supports_action(Action::Focus));
+
+        semantic.role = SemanticRole::TreeItem;
+        semantic.states.expanded = Some(false);
+        semantic.states.tree_level = Some(3);
+        let branch = accesskit_node(&semantic, 1., None);
+        assert_eq!(branch.level(), Some(3));
+        assert!(branch.supports_action(Action::Expand));
+        assert!(!branch.supports_action(Action::Collapse));
+        semantic.states.expanded = Some(true);
+        let branch = accesskit_node(&semantic, 1., None);
+        assert!(branch.supports_action(Action::Collapse));
+
+        semantic.role = SemanticRole::List;
+        semantic.states = crate::SemanticStates {
+            multiselectable: true,
+            focusable_collection: true,
+            ..Default::default()
+        };
+        let list = accesskit_node(&semantic, 1., None);
+        assert!(list.is_multiselectable());
+        assert!(list.supports_action(Action::Focus));
+
+        semantic.role = SemanticRole::Group;
+        semantic.states = crate::SemanticStates {
+            focus_target: true,
+            ..Default::default()
+        };
+        let group = accesskit_node(&semantic, 1., None);
+        assert!(group.supports_action(Action::Focus));
+        assert!(!group.supports_action(Action::Click));
+        semantic.disabled = true;
+        assert!(!accesskit_node(&semantic, 1., None).supports_action(Action::Focus));
     }
 
     #[test]
@@ -820,6 +1237,7 @@ mod tests {
             children: vec![],
             controls: vec![],
             described_by: Vec::new(),
+            relations: None,
             active_descendant: None,
             disabled: false,
             states: crate::SemanticStates::default(),
@@ -858,21 +1276,37 @@ mod tests {
             children: vec![],
             controls: vec![3, 9],
             described_by: vec![3, 9],
+            relations: Some(Box::new(plico_renderer::SemanticRelations {
+                labelled_by: Some(3),
+                error_messages: vec![9, 3],
+                description: Some("Check the workspace.\nUse the team name.".into()),
+            })),
             active_descendant: Some(4),
             disabled: false,
-            states: crate::SemanticStates::default(),
+            states: crate::SemanticStates {
+                invalid: true,
+                ..Default::default()
+            },
         };
 
         let node = accesskit_node(&semantic, 1.0, None);
         assert_eq!(node.controls(), &[NodeId(3), NodeId(9)]);
         assert_eq!(node.described_by(), &[NodeId(3), NodeId(9)]);
         assert_eq!(node.active_descendant(), Some(NodeId(4)));
+        assert_eq!(node.labelled_by(), &[NodeId(3)]);
+        assert_eq!(node.error_message(), Some(NodeId(9)));
+        assert_eq!(
+            node.description(),
+            Some("Check the workspace.\nUse the team name.")
+        );
 
         let exposed = [2, 3].into_iter().collect();
         let filtered = accesskit_node(&semantic, 1.0, Some(&exposed));
         assert_eq!(filtered.controls(), &[NodeId(3)]);
         assert_eq!(filtered.described_by(), &[NodeId(3)]);
         assert_eq!(filtered.active_descendant(), None);
+        assert_eq!(filtered.error_message(), Some(NodeId(3)));
+        assert_eq!(filtered.description(), node.description());
     }
 
     #[test]
@@ -889,6 +1323,7 @@ mod tests {
             children: Vec::new(),
             controls: Vec::new(),
             described_by: Vec::new(),
+            relations: None,
             active_descendant: None,
             disabled: false,
             states: Default::default(),
@@ -902,6 +1337,7 @@ mod tests {
             root_children: vec![2, 3],
             focus: Some(2),
             modal_root: None,
+            hosted_text: None,
         };
         snapshot.nodes[0].described_by = vec![3];
         let opened = root_update("Gallery".into(), 600.0, 400.0, 2.0, true, Some(&snapshot));
@@ -986,6 +1422,7 @@ mod tests {
                 children: vec![],
                 controls: vec![],
                 described_by: vec![],
+                relations: None,
                 active_descendant: None,
                 disabled: false,
                 states: Default::default(),
@@ -1037,6 +1474,7 @@ mod tests {
             children,
             controls: Vec::new(),
             described_by: Vec::new(),
+            relations: None,
             active_descendant: None,
             disabled: false,
             states: Default::default(),
@@ -1048,6 +1486,7 @@ mod tests {
             root_children: vec![2],
             focus: Some(3),
             modal_root: None,
+            hosted_text: None,
         };
         let mut consumer = accesskit_consumer::Tree::new(
             root_update("Plico".into(), 600.0, 400.0, 1.0, true, Some(&initial)),
@@ -1060,6 +1499,7 @@ mod tests {
             root_children: vec![2, stale],
             focus: Some(stale),
             modal_root: None,
+            hosted_text: None,
         };
 
         let update = root_update("Plico".into(), 600.0, 400.0, 1.0, false, Some(&snapshot));
@@ -1119,6 +1559,7 @@ mod tests {
                 children: vec![],
                 controls: vec![],
                 described_by: Vec::new(),
+                relations: None,
                 active_descendant: None,
                 disabled: false,
                 states: crate::SemanticStates::default(),
@@ -1144,6 +1585,7 @@ mod tests {
                     children: vec![],
                     controls: vec![],
                     described_by: Vec::new(),
+                    relations: None,
                     active_descendant: None,
                     disabled: false,
                     states: crate::SemanticStates::default(),
@@ -1160,6 +1602,7 @@ mod tests {
                     children: vec![4],
                     controls: vec![],
                     described_by: Vec::new(),
+                    relations: None,
                     active_descendant: None,
                     disabled: false,
                     states: crate::SemanticStates::default(),
@@ -1176,6 +1619,7 @@ mod tests {
                     children: vec![],
                     controls: vec![],
                     described_by: Vec::new(),
+                    relations: None,
                     active_descendant: None,
                     disabled: false,
                     states: crate::SemanticStates::default(),
@@ -1184,6 +1628,7 @@ mod tests {
             root_children: vec![2, 3],
             focus: Some(3),
             modal_root: Some(3),
+            hosted_text: None,
         };
         let update = root_update("Gallery".into(), 200.0, 200.0, 2.0, true, Some(&snapshot));
         assert_eq!(update.focus, NodeId(3));

@@ -17,13 +17,15 @@ struct Demo {
 impl HostView for Demo {
     fn show(&mut self, cx: &mut UiContext) {
         tabs(cx, &mut self.tab, &["One", "Two", "Three"]);
-        radio_group(cx, |cx| {
-            for (index, label) in ["Alpha", "Beta", "Gamma"].iter().enumerate() {
-                if radio(cx, label, self.radio == index).clicked() {
-                    self.radio = index;
+        radio_group_layout(cx)
+            .aria_label("Greek letters")
+            .children(|cx| {
+                for (index, label) in ["Alpha", "Beta", "Gamma"].iter().enumerate() {
+                    if radio(cx, label, self.radio == index).clicked() {
+                        self.radio = index;
+                    }
                 }
-            }
-        });
+            });
         segmented(cx, &mut self.segment, &["List", "Grid", "Columns"]);
         self.plain_focused = button(cx).text("Plain").response().focused();
     }
@@ -55,11 +57,56 @@ fn focus(source: &mut Source<Demo>, label: &str, role: SemanticRole, text: &mut 
     source.build_frame(text, 720, 400);
 }
 
-fn focused_label(source: &Source<Demo>, role: SemanticRole, target: &str) -> bool {
+fn focused_label(source: &Source<impl HostView>, role: SemanticRole, target: &str) -> bool {
     let semantics = source.semantics();
     semantics
         .node_by_role(role, target, None)
         .is_some_and(|node| semantics.focus == Some(node.id))
+}
+
+#[test]
+fn plain_popover_traverses_both_directions_and_restores_preceding_focus() {
+    #[derive(Default)]
+    struct EditorTools {
+        link: PopoverState,
+    }
+
+    impl HostView for EditorTools {
+        fn show(&mut self, cx: &mut UiContext) {
+            button(cx).text("Editor");
+            popover(cx, &mut self.link, "Link")
+                .keep_pointer_focus()
+                .children(|cx| {
+                    button(cx).text("Apply");
+                    button(cx).text("Remove");
+                });
+        }
+    }
+
+    let mut source = Source::new(EditorTools::default());
+    let mut text = TextContext::new();
+    source.build_frame(&mut text, 720, 400);
+    source.handle_event(key("Tab"));
+    source.build_frame(&mut text, 720, 400);
+    assert!(focused_label(&source, SemanticRole::Button, "Editor"));
+
+    source.update(|view| view.link.open());
+    source.build_frame(&mut text, 720, 400);
+    assert!(focused_label(&source, SemanticRole::Button, "Apply"));
+    source.handle_event(key("Tab"));
+    source.build_frame(&mut text, 720, 400);
+    assert!(focused_label(&source, SemanticRole::Button, "Remove"));
+    source.handle_event(UiEvent::Key(KeyEvent::logical(
+        KeyPhase::Down,
+        "Tab",
+        Modifiers::SHIFT,
+    )));
+    source.build_frame(&mut text, 720, 400);
+    assert!(focused_label(&source, SemanticRole::Button, "Apply"));
+
+    source.handle_event(key("Escape"));
+    source.build_frame(&mut text, 720, 400);
+    assert!(focused_label(&source, SemanticRole::Button, "Editor"));
 }
 
 #[test]
@@ -78,10 +125,132 @@ fn tab_strip_and_radio_group_move_focus_with_arrows() {
     source.build_frame(&mut text, 720, 400);
     assert!(focused_label(&source, SemanticRole::Tab, "One"));
 
+    assert!(
+        source
+            .semantics()
+            .node_by_role(SemanticRole::RadioGroup, "Greek letters", None)
+            .is_some()
+    );
     focus(&mut source, "Alpha", SemanticRole::RadioButton, &mut text);
     source.handle_event(key("ArrowDown"));
     source.build_frame(&mut text, 720, 400);
     assert!(focused_label(&source, SemanticRole::RadioButton, "Beta"));
+}
+
+#[test]
+fn custom_tabs_use_one_stop_and_skip_disabled_tabs_in_rtl() {
+    use plico_renderer::{Point, PointerButton, PointerEvent, PointerPhase};
+
+    struct Custom {
+        selected: usize,
+        changes: usize,
+    }
+    impl HostView for Custom {
+        #[component]
+        fn show(&mut self, cx: &mut UiContext) {
+            button(cx).text("Before");
+            if tabs_base(cx, &mut self.selected, 5)
+                .list(|layout| layout.direction(Direction::Rtl).aria_label("Sections"))
+                .children(|cx, tabs| {
+                    for (index, name) in ["First", "General", "Locked", "Archive", "Last"]
+                        .into_iter()
+                        .enumerate()
+                    {
+                        let selected = tabs.selected() == index;
+                        tabs.tab(cx, index, name)
+                            .disabled(matches!(index, 0 | 2 | 4))
+                            .style(|tab| {
+                                tab.width(72.)
+                                    .height(34.)
+                                    .radius(8.)
+                                    .background(if selected {
+                                        Color::Accent
+                                    } else {
+                                        Color::Panel
+                                    })
+                            })
+                            .children(|cx| {
+                                text(cx, name);
+                            });
+                    }
+                })
+            {
+                self.changes += 1;
+            }
+            button(cx).text("After");
+        }
+    }
+
+    let mut source = Source::new(Custom {
+        selected: 3,
+        changes: 0,
+    });
+    let mut text = TextContext::new();
+    source.build_frame(&mut text, 720, 400);
+    let snapshot = source.semantics();
+    assert!(
+        snapshot
+            .node_by_role(SemanticRole::TabList, "Sections", None)
+            .is_some()
+    );
+    let locked = snapshot
+        .node_by_role(SemanticRole::Tab, "Locked", None)
+        .unwrap();
+    assert!(locked.disabled);
+    let [left, top, right, bottom] = locked.bounds;
+    let position = Point {
+        x: f64::from((left + right) * 0.5),
+        y: f64::from((top + bottom) * 0.5),
+    };
+    for phase in [PointerPhase::Down, PointerPhase::Up] {
+        source.handle_event(UiEvent::Pointer(PointerEvent {
+            phase,
+            position,
+            button: Some(PointerButton::Primary),
+            buttons: u32::from(phase == PointerPhase::Down),
+            modifiers: Modifiers::empty(),
+            properties: Default::default(),
+        }));
+    }
+    source.build_frame(&mut text, 720, 400);
+    assert_eq!(source.view().selected, 3);
+    assert_eq!(source.view().changes, 0);
+
+    for (input, role, focused, selected) in [
+        ("Tab", SemanticRole::Button, "Before", 3),
+        ("Tab", SemanticRole::Tab, "Archive", 3),
+        ("ArrowRight", SemanticRole::Tab, "General", 1),
+        ("ArrowUp", SemanticRole::Tab, "Archive", 3),
+        ("Home", SemanticRole::Tab, "General", 1),
+        ("End", SemanticRole::Tab, "Archive", 3),
+        ("Tab", SemanticRole::Button, "After", 3),
+    ] {
+        source.handle_event(key(input));
+        source.build_frame(&mut text, 720, 400);
+        assert_eq!(source.view().selected, selected, "{input}");
+        assert!(
+            focused_label(&source, role, focused),
+            "{input} should focus {focused}"
+        );
+    }
+    assert_eq!(source.view().changes, 4);
+    let snapshot = source.semantics();
+    assert_eq!(
+        snapshot
+            .node_by_role(SemanticRole::Tab, "Archive", None)
+            .unwrap()
+            .states
+            .selected,
+        Some(true)
+    );
+    assert_eq!(
+        snapshot
+            .node_by_role(SemanticRole::Tab, "General", None)
+            .unwrap()
+            .states
+            .selected,
+        Some(false)
+    );
 }
 
 #[test]
@@ -188,4 +357,105 @@ fn accessibility_reveals_an_offscreen_label_through_nested_ports_without_focusin
             0.
         );
     }
+}
+
+#[derive(Default)]
+struct SplitActions {
+    menu: PopoverState,
+    saves: usize,
+    copies: usize,
+    block_save: bool,
+    block_group: bool,
+}
+
+impl HostView for SplitActions {
+    fn show(&mut self, cx: &mut UiContext) {
+        button(cx).text("Before");
+        let result = primary_split_button(cx, &mut self.menu, "Save")
+            .action_disabled(self.block_save)
+            .disabled(self.block_group)
+            .children(|cx| {
+                if menu_item(cx, "Save a copy").clicked() {
+                    self.copies += 1;
+                }
+            });
+        self.saves += usize::from(result.action.clicked());
+        button(cx).text("After");
+    }
+}
+
+#[test]
+fn split_button_roves_and_opens_menu_independently() {
+    use plico_renderer::SemanticPopup;
+
+    let mut source = Source::new(SplitActions::default());
+    let mut tcx = TextContext::new();
+    source.build_frame(&mut tcx, 720, 400);
+    let focus_is = |source: &Source<SplitActions>, label, role| {
+        let tree = source.semantics();
+        tree.node_by_role(role, label, None)
+            .is_some_and(|node| tree.focus == Some(node.id))
+    };
+    let send = |source: &mut Source<SplitActions>, tcx: &mut TextContext, key| {
+        source.handle_event(key);
+        source.build_frame(tcx, 720, 400);
+    };
+    let semantics = source.semantics();
+    let group = semantics
+        .node_by_role(SemanticRole::Group, "Save", None)
+        .unwrap();
+    assert_eq!(group.children.len(), 2);
+    let trigger = semantics
+        .node_by_role(SemanticRole::Button, "More options", None)
+        .unwrap();
+    assert_eq!(trigger.states.popup, Some(SemanticPopup::Menu));
+
+    send(&mut source, &mut tcx, key("Tab"));
+    assert!(focus_is(&source, "Before", SemanticRole::Button));
+    send(&mut source, &mut tcx, key("Tab"));
+    assert!(focus_is(&source, "Save", SemanticRole::Button));
+    send(&mut source, &mut tcx, key("Enter"));
+    assert_eq!(source.view().saves, 1);
+    send(&mut source, &mut tcx, key("ArrowRight"));
+    assert!(focus_is(&source, "More options", SemanticRole::Button));
+    send(&mut source, &mut tcx, key("Tab"));
+    assert!(focus_is(&source, "After", SemanticRole::Button));
+    let UiEvent::Key(mut back) = key("Tab") else {
+        unreachable!()
+    };
+    back.modifiers = Modifiers::SHIFT;
+    send(&mut source, &mut tcx, UiEvent::Key(back));
+    assert!(focus_is(&source, "More options", SemanticRole::Button));
+
+    send(&mut source, &mut tcx, key("ArrowLeft"));
+    assert!(focus_is(&source, "Save", SemanticRole::Button));
+    let UiEvent::Key(mut open) = key("ArrowDown") else {
+        unreachable!()
+    };
+    open.modifiers = Modifiers::ALT;
+    send(&mut source, &mut tcx, UiEvent::Key(open));
+    assert!(source.view().menu.is_open());
+    assert!(focus_is(&source, "Save a copy", SemanticRole::MenuItem));
+    send(&mut source, &mut tcx, key("Enter"));
+    assert_eq!(source.view().copies, 1);
+    assert_eq!(source.view().saves, 1);
+    assert!(!source.view().menu.is_open());
+
+    source.update(|view| view.block_save = true);
+    source.build_frame(&mut tcx, 720, 400);
+    let semantics = source.semantics();
+    let action = semantics
+        .node_by_role(SemanticRole::Button, "Save", None)
+        .unwrap();
+    assert!(action.disabled);
+    let trigger = semantics
+        .node_by_role(SemanticRole::Button, "More options", None)
+        .unwrap();
+    assert!(!trigger.disabled);
+    assert!(source.handle_semantic_action(SemanticAction::Click { target: trigger.id }));
+    source.build_frame(&mut tcx, 720, 400);
+    assert!(source.view().menu.is_open());
+    source.update(|view| view.block_group = true);
+    source.build_frame(&mut tcx, 720, 400);
+    assert!(!source.view().menu.is_open());
 }

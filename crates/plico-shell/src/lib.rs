@@ -75,8 +75,8 @@ pub use single_instance::{
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use app::{
-    EventLoopOptions, ExtensionContext, FrameSourceFactory, RunOutcome, ShellExtension, run_window,
-    run_windows,
+    EmbeddedViewHost, EventLoopOptions, ExtensionContext, FrameSourceFactory, RunOutcome,
+    ShellExtension, run_window, run_windows,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use app_dirs::{AppDirectories, AppDirectoryConfig};

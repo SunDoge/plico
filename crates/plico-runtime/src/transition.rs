@@ -58,6 +58,12 @@ impl ThemeTransition {
         self.duration = duration;
         self.clear_animation();
     }
+    pub(crate) fn reset_endpoints(&mut self) {
+        self.last = None;
+        self.theme = None;
+        self.clear_animation();
+    }
+
     fn clear_animation(&mut self) {
         self.from = None;
         self.from_theme = None;

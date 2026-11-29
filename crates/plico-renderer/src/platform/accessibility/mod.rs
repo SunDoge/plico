@@ -10,6 +10,8 @@
 mod model;
 
 pub use model::{
-    SemanticAction, SemanticCurrent, SemanticNode, SemanticPopup, SemanticRole, SemanticSnapshot,
-    SemanticSortDirection, SemanticStates, SemanticToggleState,
+    SemanticAction, SemanticCurrent, SemanticNode, SemanticPopup, SemanticRelations, SemanticRole,
+    SemanticSnapshot, SemanticSortDirection, SemanticStates, SemanticText, SemanticTextAttachment,
+    SemanticTextGeometry, SemanticTextLayout, SemanticTextLink, SemanticTextRun,
+    SemanticToggleState,
 };

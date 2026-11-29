@@ -229,6 +229,7 @@ impl Renderer {
             bind,
             pipeline: None,
             plus_pipeline: None,
+            erase_pipeline: None,
             class_pipelines,
             #[cfg(not(target_arch = "wasm32"))]
             class_pipeline_rx,
@@ -272,7 +273,6 @@ impl Renderer {
             images: Default::default(),
             svgs: Default::default(),
             paths: Default::default(),
-            #[cfg(not(target_arch = "wasm32"))]
             glyphs: Default::default(),
             masks: Default::default(),
             scene_prepare_depth: 0,
@@ -416,6 +416,7 @@ impl Renderer {
         }
         self.pipeline = Some(pipeline);
         self.plus_pipeline = None;
+        self.erase_pipeline = None;
         self.material_module = Some(shader);
         self.source = material.into();
         self.compilations += 1;
@@ -561,6 +562,23 @@ impl Renderer {
                 operation: wgpu::BlendOperation::Add,
             };
             self.plus_pipeline = Some(self.material_pipeline(
+                self.material_module.as_ref().expect("material installed"),
+                wgpu::BlendState {
+                    color: component,
+                    alpha: component,
+                },
+            ));
+            self.compilations += 1;
+        }
+    }
+    pub(super) fn ensure_erase_pipeline(&mut self) {
+        if self.erase_pipeline.is_none() {
+            let component = wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::Zero,
+                dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+                operation: wgpu::BlendOperation::Add,
+            };
+            self.erase_pipeline = Some(self.material_pipeline(
                 self.material_module.as_ref().expect("material installed"),
                 wgpu::BlendState {
                     color: component,

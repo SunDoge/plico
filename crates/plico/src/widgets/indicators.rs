@@ -6,7 +6,7 @@
 //! write caller state, and the spinner samples only the injected frame clock.
 use crate::prelude::*;
 use crate::text;
-use crate::{LocalState, ShaderAsset, WidgetRole, icons};
+use crate::{ShaderAsset, WidgetRole};
 use std::time::Duration;
 
 static PROGRESS_RING: ShaderAsset = ShaderAsset::new(
@@ -51,6 +51,36 @@ static PROGRESS_RING: ShaderAsset = ShaderAsset::new(
     }"#,
 );
 
+// MyGO ui/widgets.go::coreProgress at 74c3f26d8725e839a611e7ce0ef38388a906db20,
+// MIT; see licenses/MyGo-MIT.txt. One 30% thumb crosses the track every 1.4 seconds.
+static PROGRESS_SWEEP: ShaderAsset = ShaderAsset::new(
+    r#"fn plico_effect(uv: vec2<f32>) -> vec4<f32> {
+        let resolution = max(plico.resolution_time_scale.xy, vec2<f32>(1.0));
+        let phase = fract(plico.resolution_time_scale.z / 1.4);
+        let center = mix(-0.15, 1.15, phase);
+        let x = select(uv.x, 1.0 - uv.x, plico.values[1].x > 0.5);
+        let point = (vec2<f32>(x, uv.y) - vec2<f32>(center, 0.5)) * resolution;
+        let half = resolution * vec2<f32>(0.15, 0.5);
+        let radius = min(half.x, half.y);
+        let q = abs(point) - half + radius;
+        let distance = length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - radius;
+        let color = vec4<f32>(plico.values[0]);
+        let alpha = color.a * (1.0 - smoothstep(-0.5, 0.5, distance));
+        return vec4<f32>(color.rgb * alpha, alpha);
+    }"#,
+);
+
+pub(super) fn progress_sweep(cx: &mut UiContext, fill: Color, from_right: bool, height: f32) {
+    let [r, g, b, a] = shader_color(cx.theme(), fill);
+    let reduced_motion = cx.display_preferences().reduce_motion;
+    shader(cx, &PROGRESS_SWEEP)
+        .width_percent(100.)
+        .height(height)
+        .time(0.7)
+        .values(&[r, g, b, a, f32::from(from_right)])
+        .animated(!reduced_motion);
+}
+
 // AppKit/MyGO-style twelve-spoke activity indicator. Keeping the complete
 // trail in one analytic surface avoids twelve tiny absolute nodes and gives
 // every spoke equal rounded coverage at fractional backing scales.
@@ -85,13 +115,10 @@ static SPINNER: ShaderAsset = ShaderAsset::new(
 );
 
 fn shader_color(theme: Theme, color: Color) -> [f32; 4] {
-    let value = theme.resolve(color);
-    [
-        ((value >> 16) & 0xff) as f32 / 255.,
-        ((value >> 8) & 0xff) as f32 / 255.,
-        (value & 0xff) as f32 / 255.,
-        1.,
-    ]
+    theme
+        .resolve_rgba(color)
+        .to_be_bytes()
+        .map(|channel| f32::from(channel) / 255.)
 }
 
 /// A determinate circular progress track rendered as one analytic GPU surface.
@@ -260,42 +287,6 @@ pub fn meter(
         });
 }
 
-/// A star outline for [`rating`]'s unfilled stars (Lucide `star`).
-const STAR_OUTLINE: SvgAsset = SvgAsset::new(
-    r#"<svg
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="1.6"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z" />
-</svg>
-"#,
-);
-
-/// The same star filled, for the stars a [`rating`] shows.
-const STAR_FILLED: SvgAsset = SvgAsset::new(
-    r#"<svg
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="currentColor"
-  stroke="currentColor"
-  stroke-width="1.6"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z" />
-</svg>
-"#,
-);
-
 /// A row of `max` stars, `*value` of them filled (MyGO `Rating`).
 ///
 /// A click on a star sets the rating to that star, and a click on the
@@ -316,48 +307,93 @@ pub fn rating(cx: &mut UiContext, value: &mut u8, max: u8) -> bool {
 pub fn rating_labeled(cx: &mut UiContext, label: &str, value: &mut u8, max: u8) -> bool {
     let max = max.max(1);
     let before = *value;
-    *value = before.min(max);
-    let m = cx.theme().metrics;
-    let star = m.font_size as f32 * 1.3;
-    let mut numeric = f64::from(*value);
-    cx.value_control(label, &mut numeric, 0. ..=f64::from(max), |cx, current| {
-        let preview = cx.pointer_fraction().and_then(|fraction| {
-            cx.hovered_within()
-                .then(|| ((fraction[0].clamp(0., 0.999_999) * f32::from(max)).floor() as u8) + 1)
-        });
-        for index in 0..max {
-            let number = index + 1;
-            let shown = preview.unwrap_or(current.round().clamp(0., f64::from(max)) as u8);
-            let filled = index < shown;
-            let response = button_base(cx, format!("{number} of {max} stars"))
-                .width(star)
-                .height(star)
-                .padding(0.)
-                .min_height(0.)
-                .radius(m.radius as f32)
-                .tab_stop(false)
-                .semantic_hidden(true)
-                .color(if filled { Color::Warning } else { Color::Muted })
-                .hover_background(Color::ControlHover)
-                .pressed_background(Color::ControlPressed)
-                .opacity(if preview.is_some() { 0.72 } else { 1. })
-                .children(|cx| {
-                    let _ =
-                        svg(cx, if filled { &STAR_FILLED } else { &STAR_OUTLINE }).size(star, star);
-                })
-                .response;
-            if response.clicked() {
-                *current = if current.round() as u8 == number {
-                    0.
-                } else {
-                    f64::from(number)
-                };
-                cx.request_focus();
+    let metrics = cx.theme().metrics;
+    let star = f32::from(metrics.font_size) * 1.25;
+    let gap = f32::from(metrics.spacing) * 0.5;
+    let width = f32::from(max) * star + f32::from(max - 1) * gap;
+    let direction = cx.inherited.layout.direction;
+    let mut numeric = f64::from(before.min(max));
+    cx.value_control_with(
+        label,
+        &mut numeric,
+        0. ..=f64::from(max),
+        1.,
+        WidgetRole::Slider,
+        FlexDirection::Row,
+        |mut style| {
+            style.layout.direction = direction;
+            style.width = Some(width);
+            style.height = Some(star);
+            style.min_height = Some(star);
+            style.gap = gap;
+            style.radius = f32::from(metrics.radius);
+            style.shrink = 0.;
+            style
+        },
+        |cx, current| {
+            let mut hovered = None;
+            for number in 1..=max {
+                let star_hit = button_base(cx, format!("{number} of {max} stars"))
+                    .key(number as u64)
+                    .width(star)
+                    .height(star)
+                    .shrink(0.)
+                    .padding(0.)
+                    .tab_stop(false)
+                    .semantic_hidden(true)
+                    .children(|cx| cx.hovered());
+                if star_hit.inner {
+                    hovered = Some(number);
+                }
+                if star_hit.response.clicked() {
+                    let target = f64::from(number);
+                    *current = if *current == target { 0. } else { target };
+                }
             }
-        }
-    });
-    *value = numeric.round().clamp(0., f64::from(max)) as u8;
+            let shown = hovered.unwrap_or(*current as u8);
+            let opacity = if hovered.is_some() { 0.6 } else { 1. };
+            let mut face = crate::drawing::Drawing::default();
+            for index in 0..max {
+                let physical = if direction == Direction::Rtl {
+                    max - 1 - index
+                } else {
+                    index
+                };
+                let path = rating_star(
+                    f64::from(f32::from(physical) * (star + gap)),
+                    f64::from(star),
+                );
+                if index < shown {
+                    face.fill_with_opacity(path, Color::Warning, opacity);
+                } else {
+                    face.stroke(path, Color::Muted, 1.2);
+                }
+            }
+            cx.draw(face);
+        },
+    );
+    *value = numeric as u8;
     *value != before
+}
+
+// MyGO ui/indicators.go::starPath at 74c3f26d8725e839a611e7ce0ef38388a906db20,
+// MIT; see licenses/MyGo-MIT.txt.
+fn rating_star(left: f64, size: f64) -> crate::drawing::BezPath {
+    use std::f64::consts::{FRAC_PI_2, PI};
+    let mut path = crate::drawing::BezPath::with_capacity(11);
+    for index in 0..10 {
+        let radius = size * if index % 2 == 0 { 0.48 } else { 0.2 };
+        let angle = f64::from(index) * PI / 5. - FRAC_PI_2;
+        let (sin, cos) = angle.sin_cos();
+        let point = (left + size * 0.5 + radius * cos, size * 0.54 + radius * sin);
+        if index == 0 {
+            path.move_to(point);
+        } else {
+            path.line_to(point);
+        }
+    }
+    path.close_path();
+    path
 }
 
 /// An unknown-length work indicator (MyGO `Spinner`): twelve muted dots
@@ -424,43 +460,29 @@ pub(super) const CHEVRON_UP: SvgAsset = SvgAsset::new(
 "#,
 );
 
-/// How long an arrow is held before it steps repeatedly (MyGO 400 ms).
-const STEP_HOLD_DELAY: Duration = Duration::from_millis(400);
-/// The repeat interval after the hold delay (MyGO 80 ms).
-const STEP_REPEAT_MS: u128 = 80;
+// Chevrons use the same proportions as the two paths in MyGO's Stepper.
+const STEP_UP: SvgAsset = SvgAsset::new(
+    r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 14"><path d="M3.92 8.54 7 5.46l3.08 3.08" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/></svg>"#,
+);
+const STEP_DOWN: SvgAsset = SvgAsset::new(
+    r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 14"><path d="M3.92 5.46 7 8.54l3.08-3.08" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/></svg>"#,
+);
 
-/// One arrow's hold bookkeeping: when the press started and how many steps it
-/// has applied, so repeats do not run twice in a frame.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+const STEP_HOLD_DELAY: Duration = Duration::from_millis(400);
+const STEP_REPEAT: Duration = Duration::from_millis(80);
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct StepHold {
-    started: Option<Duration>,
+    started: Duration,
     applied: u32,
 }
 
-/// The stepper's transient hold state, keyed by declaration identity. It never
-/// enters checkpoints, and a restore releases an in-flight hold.
-#[derive(Clone, Debug, Default, PartialEq)]
-struct StepperHolds {
-    arrows: std::collections::HashMap<u64, StepHold>,
-}
-
-/// A pair of arrows stepping `value` by `step` between the bounds of `range`
-/// (MyGO `Stepper`): the up arrow increases and the down arrow decreases, a
-/// press steps at once and holding keeps stepping after 400 ms, every 80 ms,
-/// as MyGO's does. Values are snapped to the step grid anchored at the low
-/// bound and clamped to the range. Returns whether the value changed.
+/// A pair of arrows stepping a controlled number between inclusive bounds.
+/// A press steps immediately. Holding starts repeat steps after the initial
+/// delay. Keyboard users focus the whole control and use the arrows or
+/// Home/End. The accessibility tree exposes one spin button with a range.
 ///
-/// The whole control is one spin-button focus stop. Up/Right increment,
-/// Down/Left decrement, and Home/End choose the bounds. Its pointer-only
-/// arrows are hidden from the accessibility projection so they do not
-/// duplicate the parent value semantics.
-///
-/// ```text
-/// row(cx).gap(6) + |cx| {
-///     text!(cx, "{} copies", copies);
-///     stepper(cx, &mut copies, 1.0..=99.0, 1.0);
-/// };
-/// ```
+/// See [`stepper_labeled`] to name the control for assistive technology.
 #[track_caller]
 pub fn stepper(
     cx: &mut UiContext,
@@ -481,8 +503,6 @@ pub fn stepper_labeled(
     step: f64,
 ) -> bool {
     let before = *value;
-    // Non-finite or reversed bounds fall back to a single-point range rather
-    // than panicking in `clamp`.
     let start = if range.start().is_finite() {
         *range.start()
     } else {
@@ -493,23 +513,37 @@ pub fn stepper_labeled(
     } else {
         start
     };
-    let (low, high) = (start.min(end), start.max(end));
-    *value = snap_value(*value, low, high, step);
-    let m = cx.theme().metrics;
-    // Two arrow slots inside this stepper's component-local state.
-    let up_id = 0;
-    let down_id = 1;
-    let height = m.space(4) as f32;
+    let mut numeric = crate::NumericRange {
+        min: start.min(end),
+        max: start.max(end),
+        value: before,
+        high: None,
+        step: if step.is_finite() { step.abs() } else { 0. },
+        vertical: false,
+        reversed: false,
+    };
+    if !(numeric.max - numeric.min).is_finite() {
+        numeric.max = numeric.min;
+    }
+    numeric.value = if before.is_finite() {
+        before.clamp(numeric.min, numeric.max)
+    } else {
+        numeric.min
+    };
+    *value = numeric.value;
+    let metrics = cx.theme().metrics;
+    let height = f32::from(metrics.spacing) * 3.5;
     cx.value_control_with(
         label,
         value,
-        low..=high,
-        step.abs(),
+        numeric.min..=numeric.max,
+        numeric.step,
         WidgetRole::SpinButton,
         crate::FlexDirection::Column,
         |mut style| {
-            style.width = Some(m.space(5) as f32);
-            style.radius = m.radius as f32;
+            style.width = Some(metrics.space(5).into());
+            style.shrink = 0.;
+            style.radius = metrics.radius.into();
             style.border_width = 1.;
             style.border_color = Color::Border;
             style.background = Some(Color::Surface);
@@ -517,117 +551,78 @@ pub fn stepper_labeled(
             style
         },
         |cx, value| {
-            let holds = cx.state(StepperHolds::default);
-            stepper_arrow(cx, value, low, high, step, true, height, up_id, &holds);
-            stepper_arrow(cx, value, low, high, step, false, height, down_id, &holds);
+            for (up, icon) in [(true, &STEP_UP), (false, &STEP_DOWN)] {
+                cx.keyed(u64::from(up), |cx| {
+                    stepper_arrow(cx, value, numeric, up, height, icon)
+                });
+            }
         },
     );
     *value != before
 }
 
-#[allow(clippy::too_many_arguments)]
 fn stepper_arrow(
     cx: &mut UiContext,
     value: &mut f64,
-    low: f64,
-    high: f64,
-    step: f64,
+    numeric: crate::NumericRange,
     up: bool,
     height: f32,
-    id: u64,
-    holds: &LocalState<StepperHolds>,
+    icon: &SvgAsset,
 ) {
-    let can = if up { *value < high } else { *value > low };
-    let mut pressing = false;
+    let can = numeric.step > 0.
+        && if up {
+            *value < numeric.max
+        } else {
+            *value > numeric.min
+        };
+    let delta = if up { numeric.step } else { -numeric.step };
     let response = button_base(cx, if up { "Increase" } else { "Decrease" })
         .width_percent(100.)
         .height(height)
         .padding(0.)
         .min_height(0.)
+        .radius(0.)
         .tab_stop(false)
         .semantic_hidden(true)
         .align(Align::Center)
         .justify(Justify::Center)
         .hover_background(Color::ControlHover)
         .pressed_background(Color::ControlPressed)
-        .color(if can { Color::Foreground } else { Color::Muted })
-        .disabled(!can)
-        .semantic_role(WidgetRole::SpinButton)
         .children(|cx| {
-            let _ = svg(
-                cx,
-                if up {
-                    &CHEVRON_UP
-                } else {
-                    &icons::CHEVRON_DOWN
-                },
-            )
-            .size(height * 0.55, height * 0.55);
-            pressing = can && cx.pressed();
-            if pressing {
-                let now = cx.now();
-                let mut hold = holds.read().arrows.get(&id).copied().unwrap_or_default();
-                let started = hold.started.unwrap_or(now);
-                let elapsed = now.saturating_sub(started);
-                let due = if elapsed > STEP_HOLD_DELAY {
-                    1 + u32::try_from((elapsed - STEP_HOLD_DELAY).as_millis() / STEP_REPEAT_MS)
-                        .unwrap_or(u32::MAX)
-                } else {
-                    1
-                };
-                if due > hold.applied {
-                    let direction = if up { step } else { -step };
-                    for _ in hold.applied..due {
-                        *value = snap_value(*value + direction, low, high, step);
-                    }
-                    hold.applied = due;
-                }
-                hold.started = Some(started);
-                holds.update(|holds| {
-                    holds.arrows.insert(id, hold);
-                });
-                // The repeats run on the frame clock, not on pointer moves.
-                cx.request_animation_frame();
+            svg(cx, icon)
+                .size(height, height)
+                .color(if can { Color::Foreground } else { Color::Muted })
+                .opacity(if can { 1. } else { 0.5 });
+            let state = cx.state(|| None::<StepHold>);
+            if !cx.pressed() {
+                let was_holding = state.get().is_some();
+                state.set(None);
+                return was_holding;
             }
-        })
-        .response;
-    if pressing {
-        cx.request_focus();
-        return;
-    }
-    let was_holding = holds.read().arrows.contains_key(&id);
-    if was_holding {
-        // The release frame also reports a click; the press already stepped,
-        // so only forget the hold.
-        holds.update(|holds| {
-            holds.arrows.remove(&id);
-        });
-        return;
-    }
-    // Keyboard/assistive activation arrives as a click without a press.
-    if response.clicked() && can {
-        let direction = if up { step } else { -step };
-        *value = snap_value(*value + direction, low, high, step);
-        cx.request_focus();
-    }
-}
+            if !can {
+                return state.get().is_some();
+            }
 
-/// Snap `value` to the grid anchored at `low`, clamped to `[low, high]`, and
-/// rounded away from accumulated floating-point noise as MyGO's `snap` does.
-fn snap_value(value: f64, low: f64, high: f64, step: f64) -> f64 {
-    let value = if value.is_finite() {
-        value.clamp(low, high)
-    } else {
-        low
-    };
-    if !step.is_finite() || step <= 0. || high <= low {
-        return value;
+            let now = cx.now();
+            let mut hold = state.get().unwrap_or(StepHold {
+                started: now,
+                applied: 0,
+            });
+            let delay = hold.started.saturating_add(STEP_HOLD_DELAY);
+            let repeated = now.saturating_sub(delay).as_millis() / STEP_REPEAT.as_millis();
+            let due = u32::try_from(repeated + 1).unwrap_or(u32::MAX);
+            let steps = due.saturating_sub(hold.applied);
+            if steps > 0 {
+                *value = numeric.normalize_stepper(*value + delta * f64::from(steps));
+                hold.applied = due;
+            }
+            if *value != numeric.normalize_stepper(*value + delta) {
+                cx.request_rebuild_at(delay.saturating_add(STEP_REPEAT.saturating_mul(due)));
+            }
+            state.set(Some(hold));
+            true
+        });
+    if response.response.clicked() && can && !response.inner {
+        *value = numeric.normalize_stepper(*value + delta);
     }
-    let snapped = low + ((value - low) / step).round() * step;
-    let snapped = if snapped > high {
-        snapped - step
-    } else {
-        snapped
-    };
-    ((snapped * 1e9).round() / 1e9).clamp(low, high)
 }

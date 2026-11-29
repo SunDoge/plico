@@ -277,3 +277,82 @@ fn compact_vertical_range_thumb_centers_select_the_displayed_values() {
         assert_eq!((source.view().0.low, source.view().0.high), expected);
     }
 }
+
+#[test]
+fn rtl_slider_knobs_clicks_and_direction_keys_agree() {
+    struct Rtl {
+        range: Demo,
+        level: f64,
+    }
+    impl HostView for Rtl {
+        #[component]
+        fn show(&mut self, cx: &mut UiContext) {
+            column(cx).children(|cx| {
+                slider(cx, "Level", &mut self.level, 0.0..=100.0)
+                    .width(200.)
+                    .step(1.)
+                    .direction(Direction::Rtl);
+                range_slider(
+                    cx,
+                    "Price",
+                    &mut self.range.low,
+                    &mut self.range.high,
+                    0.0..=100.0,
+                )
+                .width(200.)
+                .step(1.)
+                .direction(Direction::Rtl);
+            });
+        }
+    }
+    let mut source = Source::new(Rtl {
+        range: Demo {
+            low: 20.,
+            high: 80.,
+        },
+        level: 30.,
+    });
+    let mut text = TextContext::new();
+    source.build_frame(&mut text, 240, 120);
+    let tree = source.semantics();
+    let minimum = tree
+        .node_by_role(SemanticRole::Slider, "Price minimum", None)
+        .unwrap();
+    let maximum = tree
+        .node_by_role(SemanticRole::Slider, "Price maximum", None)
+        .unwrap();
+    let level = tree
+        .node_by_role(SemanticRole::Slider, "Level", None)
+        .unwrap();
+    let [x0, y0, x1, y1] = level.bounds;
+    assert!(maximum.bounds[2] < minimum.bounds[0]);
+    for phase in [PointerPhase::Down, PointerPhase::Up] {
+        source.handle_event(pointer(
+            phase,
+            f64::from(x0 + (x1 - x0) * 0.25),
+            f64::from((y0 + y1) / 2.),
+        ));
+    }
+    source.build_frame(&mut text, 240, 120);
+    let level = source.view().level;
+    assert!(level > 50.);
+    source.handle_event(key("ArrowRight"));
+    source.build_frame(&mut text, 240, 120);
+    assert_eq!(source.view().level, level - 1.);
+
+    let [x0, y0, x1, y1] = maximum.bounds;
+    for phase in [PointerPhase::Down, PointerPhase::Up] {
+        source.handle_event(pointer(
+            phase,
+            f64::from((x0 + x1) / 2.),
+            f64::from((y0 + y1) / 2.),
+        ));
+    }
+    source.handle_event(key("ArrowLeft"));
+    source.build_frame(&mut text, 240, 120);
+    assert_eq!(source.semantics().focus, Some(maximum.id));
+    assert_eq!(
+        (source.view().range.low, source.view().range.high),
+        (20., 81.)
+    );
+}

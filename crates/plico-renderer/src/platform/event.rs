@@ -403,6 +403,15 @@ pub struct FileDropEvent {
     pub position: Option<Point>,
 }
 
+/// A directional focus transfer between a host and an embedded platform view.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EmbeddedViewFocus {
+    /// Resource receiving or returning the keyboard focus.
+    pub key: crate::platform::EmbeddedViewKey,
+    /// True when traversing in reverse with Shift+Tab.
+    pub backwards: bool,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 /// Input and window-state events delivered to a frame source or widget.
 pub enum UiEvent {
@@ -426,8 +435,12 @@ pub enum UiEvent {
     Paste(String),
     /// Element-level focus transition.
     Focus(bool),
+    /// Sequential focus traversal left the first or last element of a native view.
+    EmbeddedViewTabExit(EmbeddedViewFocus),
     /// A native file was dragged over, away from, or dropped on the window.
     FileDrop(FileDropEvent),
+    /// Advanced control-level native drag and drop.
+    NativeDrag(crate::NativeDragEvent),
     /// Native window size, scale, or focus state changed.
     WindowMetrics(WindowMetrics),
 }
@@ -448,6 +461,13 @@ pub struct EventResponse {
     pub text_input: Option<bool>,
     /// Clipboard operation to execute after event dispatch.
     pub clipboard: Option<ClipboardRequest>,
+    /// Accepted representations and actions for a native drag query.
+    /// An empty acceptance rejects the drag. None leaves it to the window host.
+    pub native_drop: Option<crate::DropAcceptance>,
+    /// Transfer initiated by this pointer event, while the native seat still owns the press.
+    pub start_native_drag: Option<crate::NativeDragRequest>,
+    /// Move the keyboard into the native view at the selected Tab stop.
+    pub embedded_view_focus: Option<EmbeddedViewFocus>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -455,6 +475,8 @@ pub struct EventResponse {
 pub enum ClipboardRequest {
     /// Replace clipboard text.
     Write(String),
+    /// Write multiple representations of the same clipboard item.
+    WriteContent(Box<crate::platform::ClipboardContent>),
     /// Read text and later deliver it as [`UiEvent::Paste`].
     Read,
 }
@@ -655,6 +677,9 @@ impl EventResponse {
         consume_key_text: false,
         text_input: None,
         clipboard: None,
+        native_drop: None,
+        start_native_drag: None,
+        embedded_view_focus: None,
     };
 
     /// Consume an event and request a new frame.
@@ -665,6 +690,9 @@ impl EventResponse {
             consume_key_text: false,
             text_input: None,
             clipboard: None,
+            native_drop: None,
+            start_native_drag: None,
+            embedded_view_focus: None,
         }
     }
 }

@@ -1,6 +1,9 @@
 //! Accessibility data exchanged between a frame source and the native host.
 
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
 macro_rules! semantic_roles {
     ($( $(#[$doc:meta])* $variant:ident => $name:literal ),+ $(,)?) => {
@@ -133,6 +136,8 @@ semantic_roles! {
     Meter => "meter",
     /// A swatch that opens a color picker.
     ColorWell => "colorwell",
+    /// A slot containing a native browser view.
+    WebView => "webview",
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -230,6 +235,44 @@ pub enum SemanticSortDirection {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 /// Optional interaction states attached to one semantic node.
 pub struct SemanticStates {
+    /// The control reports its value without accepting edits.
+    pub read_only: bool,
+    /// The text input spans multiple lines.
+    pub multiline: bool,
+    /// An editable text field for search queries.
+    pub search: bool,
+    /// An editable number in text form that supports numeric step actions.
+    pub steppable_text: bool,
+    /// The input has a validation error.
+    pub invalid: bool,
+    /// Total number of items in a collection, including unmounted items.
+    pub set_size: Option<usize>,
+    /// One-based item position within its collection.
+    pub set_position: Option<usize>,
+    /// The list accepts more than one selected item.
+    pub multiselectable: bool,
+    /// The list owns keyboard focus for the items it contains.
+    pub focusable_collection: bool,
+    /// The container accepts a focus action and stays outside the Tab order.
+    pub focus_target: bool,
+    /// The browser resource currently accepted for this accessible slot.
+    pub embedded_view: Option<crate::platform::EmbeddedViewKey>,
+    /// One-based depth of a hierarchical item.
+    pub tree_level: Option<usize>,
+    /// One-based level in a document outline.
+    pub heading_level: Option<usize>,
+    /// The column header can change the table's ordering.
+    pub sortable_column: bool,
+    /// A row-header column command that selects the entire table.
+    pub selects_all_table_cells: bool,
+    /// Total number of columns in a table, including unmounted columns.
+    pub column_count: Option<usize>,
+    /// Total number of rows in a table, including any header.
+    pub row_count: Option<usize>,
+    /// Zero-based index of a table row or cell.
+    pub row_index: Option<usize>,
+    /// Zero-based display index within the table's columns.
+    pub column_index: Option<usize>,
     /// Active ordering for a row or column header.
     pub sort_direction: Option<SemanticSortDirection>,
     /// Checkbox, radio, or switch state when applicable.
@@ -273,12 +316,26 @@ pub struct SemanticNode {
     pub controls: Vec<u64>,
     /// Nodes providing an accessible description, independent of the name.
     pub described_by: Vec<u64>,
+    /// Native references and a readable fallback for linked content.
+    pub relations: Option<Box<SemanticRelations>>,
     /// Current composite-widget item referenced by `aria-activedescendant`.
     pub active_descendant: Option<u64>,
     /// Whether assistive technology should expose the node as disabled.
     pub disabled: bool,
     /// Interaction states that are meaningful for this node.
     pub states: SemanticStates,
+}
+
+/// Optional name, help and validation metadata for one control.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SemanticRelations {
+    /// Caption providing the accessible name, when it is projected.
+    pub labelled_by: Option<u64>,
+    /// Projected error messages in announcement order.
+    pub error_messages: Vec<u64>,
+    /// Text fallback for platform adapters and references outside the
+    /// projected tree. Errors precede ordinary help text.
+    pub description: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -294,6 +351,106 @@ pub struct SemanticSnapshot {
     pub focus: Option<u64>,
     /// When set, only this modal subtree is exposed below the window root.
     pub modal_root: Option<u64>,
+    /// Text ranges supplied by the hosted native widget.
+    pub hosted_text: Option<(u64, SemanticText)>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+/// Accessible text of a widget, independent of the current viewport.
+pub struct SemanticText {
+    /// Document revision used to reject stale selection actions.
+    pub revision: u64,
+    /// Anchor and head in Unicode scalar offsets into the document.
+    pub selection: [usize; 2],
+    /// Logical runs, ordered and including hard line breaks.
+    pub runs: Arc<[SemanticTextRun]>,
+    /// Widget content origin in logical window coordinates.
+    pub origin: [f32; 2],
+    /// Viewport zoom applied to widget-local geometry.
+    pub scale: f32,
+    /// A custom handler can activate links outside the desktop URL policy.
+    pub custom_links: bool,
+    /// Visible paragraphs with runs split at the actual layout's line breaks.
+    pub visible: Vec<SemanticTextLayout>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+/// Layout projection replacing a paragraph's logical runs.
+pub struct SemanticTextLayout {
+    /// Index range into the logical runs of the document.
+    pub replaces: std::ops::Range<usize>,
+    /// Runs segmented by style, visual line, and text direction.
+    pub runs: Vec<SemanticTextRun>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+/// Widget-local geometry for the characters within one run.
+pub struct SemanticTextGeometry {
+    /// Left, top, right, and bottom in logical widget coordinates.
+    pub bounds: [f32; 4],
+    /// Advances from the leading edge of the bounds.
+    pub positions: Vec<f32>,
+    /// Advance size of each character.
+    pub widths: Vec<f32>,
+    /// Whether the leading edge is on the right.
+    pub right_to_left: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+/// One contiguous accessible text range with uniform formatting.
+pub struct SemanticTextRun {
+    /// Starting Unicode scalar offset in the document.
+    pub start: usize,
+    /// Text including any paragraph separator at the end of this run.
+    pub value: String,
+    /// UTF-8 byte lengths of the selectable characters.
+    pub character_lengths: Vec<u8>,
+    /// Relative character indexes that begin words.
+    pub word_starts: Vec<u8>,
+    /// Font family used for the text.
+    pub font_family: String,
+    /// Font size in logical pixels.
+    pub font_size: f32,
+    /// Numeric CSS font weight.
+    pub font_weight: u16,
+    /// Italic text.
+    pub italic: bool,
+    /// Underlined text.
+    pub underline: bool,
+    /// Struck-through text.
+    pub strikethrough: bool,
+    /// Text foreground in sRGB RGBA.
+    pub foreground: [u8; 4],
+    /// Explicit background in sRGB RGBA, if present.
+    pub background: Option<[u8; 4]>,
+    /// Whether the next run starts a distinct visual line.
+    pub ends_line: bool,
+    /// Present for characters that have been laid out in the viewport.
+    pub geometry: Option<SemanticTextGeometry>,
+    /// The hyperlink containing this run, if any.
+    pub link: Option<Arc<SemanticTextLink>>,
+    /// The inline object represented by this run, if any.
+    pub attachment: Option<Arc<SemanticTextAttachment>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+/// A link covering a contiguous span of document text.
+pub struct SemanticTextLink {
+    /// Unicode scalar offset of the start of the link.
+    pub start: usize,
+    /// Text spoken when navigating to the link as an object.
+    pub label: String,
+    /// Link destination sent to the widget on activation.
+    pub url: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+/// An inline document attachment.
+pub struct SemanticTextAttachment {
+    /// Unicode scalar offset of the replacement character.
+    pub start: usize,
+    /// Readable attachment name.
+    pub label: String,
 }
 
 impl SemanticSnapshot {
@@ -333,6 +490,15 @@ impl SemanticSnapshot {
             .collect()
     }
 
+    /// Browser resource for an enabled slot reachable from the accessibility root.
+    pub fn embedded_view_for_focus(&self, target: u64) -> Option<crate::platform::EmbeddedViewKey> {
+        self.exposed_nodes()
+            .into_iter()
+            .find(|node| node.id == target && node.role == SemanticRole::WebView && !node.disabled)?
+            .states
+            .embedded_view
+    }
+
     /// Find a named role in the currently exposed tree.
     ///
     /// With no occurrence this is strict and rejects ambiguous matches. An
@@ -360,6 +526,31 @@ impl SemanticSnapshot {
 #[derive(Debug, Clone, Copy, PartialEq)]
 /// Action requested by assistive technology and routed back to the UI source.
 pub enum SemanticAction {
+    /// Activate a link inside a hosted text widget.
+    ActivateTextLink {
+        /// Semantic node owning the text.
+        target: u64,
+        /// Document revision containing the link.
+        revision: u64,
+        /// Unicode scalar offset of the link start.
+        start: usize,
+    },
+    /// Change the anchor and head of a hosted text widget's selection.
+    SetTextSelection {
+        /// Semantic node owning the text.
+        target: u64,
+        /// Document revision from the published snapshot.
+        revision: u64,
+        /// Anchor and head as Unicode scalar offsets.
+        selection: [usize; 2],
+    },
+    /// Open or close an expandable item.
+    SetExpanded {
+        /// Expandable item identifier.
+        target: u64,
+        /// Desired expansion state.
+        expanded: bool,
+    },
     /// Set a finite scalar value through the same route as pointer/keyboard input.
     SetNumericValue {
         /// Target semantic node identifier.
@@ -416,6 +607,7 @@ mod tests {
             children: children.to_vec(),
             controls: Vec::new(),
             described_by: Vec::new(),
+            relations: None,
             active_descendant: None,
             disabled: false,
             states: SemanticStates::default(),

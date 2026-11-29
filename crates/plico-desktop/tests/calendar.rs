@@ -1,8 +1,6 @@
 //! Interaction coverage for the MyGO-styled calendar widget: day picking,
 //! range completion, month navigation, outside-month days and the year-one
-//! boundary. Each test uses its own card, so day-label occurrence indices
-//! resolve within a single visible grid (October 2026, Monday-first: leading
-//! September 28–30, trailing November 1–8 — dates ascend in tree order).
+//! boundary. Full dates distinguish adjacent-month cells with the same number.
 use plico::prelude::*;
 use plico::{CalendarDate, CalendarState, WeekStart};
 use plico_desktop::{HostView, Source};
@@ -34,7 +32,7 @@ impl HostView for TwoCards {
     #[component]
     fn show(&mut self, cx: &mut UiContext) {
         row(cx).gap(24.).children(|cx| {
-            calendar(cx, &mut self.single, WeekStart::Sunday);
+            calendar_browse(cx, &mut self.single, WeekStart::Sunday, None);
             calendar(cx, &mut self.range, WeekStart::Monday);
         });
     }
@@ -58,20 +56,20 @@ fn range_selection_completes_reorders_and_restarts() {
     let mut tcx = TextContext::new();
     let _ = s.build_frame(&mut tcx, 920, 700);
 
-    click(&mut s, &mut tcx, "8");
+    click(&mut s, &mut tcx, "2026-10-08");
     assert_eq!(
         s.view().state.selected_range(),
         Some((date(2026, 10, 8), None))
     );
 
-    click(&mut s, &mut tcx, "3");
+    click(&mut s, &mut tcx, "2026-10-03");
     assert_eq!(
         s.view().state.selected_range(),
         Some((date(2026, 10, 3), Some(date(2026, 10, 8)))),
         "an earlier second click reorders the range"
     );
 
-    click(&mut s, &mut tcx, "20");
+    click(&mut s, &mut tcx, "2026-10-20");
     assert_eq!(
         s.view().state.selected_range(),
         Some((date(2026, 10, 20), None)),
@@ -88,7 +86,7 @@ fn navigation_is_per_card_and_keeps_selection() {
     let mut tcx = TextContext::new();
     let _ = s.build_frame(&mut tcx, 920, 700);
 
-    click(&mut s, &mut tcx, "25");
+    click(&mut s, &mut tcx, "2026-10-25");
     assert_eq!(s.view().single.selected(), Some(date(2026, 10, 25)));
 
     click(&mut s, &mut tcx, "Next month");
@@ -146,6 +144,6 @@ fn outside_month_days_stay_clickable_and_select_their_real_date() {
     let _ = s.build_frame(&mut tcx, 920, 700);
 
     // The leading September 30 cell must act on its real date.
-    click(&mut s, &mut tcx, "30");
+    click(&mut s, &mut tcx, "2026-09-30");
     assert_eq!(s.view().state.selected(), Some(date(2026, 9, 30)));
 }

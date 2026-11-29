@@ -14,6 +14,14 @@ struct Geometry {
 }
 impl Geometry {
     fn new(kind: Kind, style: Style, theme: Theme) -> Self {
+        if let Some(size) = style.checkbox_indicator_size {
+            return Self {
+                unit: f64::from(size) / 4.,
+                width: f64::from(size),
+                height: f64::from(size),
+                gap: 0.,
+            };
+        }
         let unit = theme.metrics.spacing.max(1) as f64;
         let (width, height) = if kind == Kind::Switch {
             (9. * unit, 5. * unit)
@@ -42,7 +50,11 @@ pub(crate) fn paint(
 ) -> Scene {
     let g = Geometry::new(kind, style, theme);
     let progress = progress.clamp(0., 1.) as f64;
-    let amount = progress as f32;
+    let amount = if style.check_mixed {
+        1.
+    } else {
+        progress as f32
+    };
     let bg = super::rgb(match kind {
         Kind::Switch => recipe::switch_track(theme, amount),
         _ => recipe::checkbox_face(theme, amount),
@@ -105,6 +117,21 @@ pub(crate) fn paint(
             // same edge coverage; a kurbo `Circle` would be flattened into an
             // arbitrary path and rasterized by a different AA path.
             &RoundedRect::new(cx - r, cy - r, cx + r, cy + r, r),
+        );
+    } else if style.check_mixed {
+        // MyGO's Mixed mark is a two-logical-pixel pill, half the box width.
+        scene.fill(
+            Fill::NonZero,
+            Affine::IDENTITY,
+            super::rgb(theme.on_accent),
+            None,
+            &RoundedRect::new(
+                x + g.width * 0.25,
+                y + g.height / 2. - 1.,
+                x + g.width * 0.75,
+                y + g.height / 2. + 1.,
+                1.,
+            ),
         );
     } else if progress > 0. {
         // MyGO ui/widgets.go: checkPath uses these three proportional points

@@ -39,6 +39,8 @@ impl Kind {
             Self::Slider | Self::ValueControl => C::VALUE_EDIT.union(C::FOCUS).union(C::TAB_STOP),
             Self::Text => C::TEXT_SELECT,
             Self::Overlay => C::ACTIVATE,
+            Self::Collection => C::FOCUS.union(C::TAB_STOP),
+            Self::CollectionItem => C::ACTIVATE,
             Self::Dialog => C::FOCUS,
             // New structural/media nodes are noninteractive until explicitly
             // given input behavior. Backends still choose their own support.

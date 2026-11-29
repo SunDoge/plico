@@ -12,7 +12,7 @@ use std::num::NonZeroUsize;
 use std::sync::Arc;
 
 use crate::{Glyph, PaintScene, Scene};
-use kurbo::{Affine, Vec2};
+use kurbo::{Affine, Rect, Vec2};
 use lru::LruCache;
 use parley::{
     Alignment, AlignmentOptions, FontContext, Layout, LayoutContext, PositionedLayoutItem,
@@ -67,6 +67,8 @@ pub struct TextRun {
     pub font_italic: bool,
     /// Line height and whether it is relative to font size.
     pub line_height: Option<(f32, bool)>,
+    /// Draw the font's strikethrough decoration.
+    pub strikethrough: bool,
     /// RGBA text brush.
     pub color: [u8; 4],
 }
@@ -109,6 +111,7 @@ struct TextRunKey {
     font_size: u32,
     font_weight: u32,
     font_italic: bool,
+    strikethrough: bool,
     line_height: Option<(u32, bool)>,
     color: [u8; 4],
 }
@@ -344,6 +347,11 @@ impl TextContext {
     /// Whether ordinary text uses a host-native paragraph implementation.
     pub fn has_native_paragraphs(&self) -> bool {
         self.native.is_some()
+    }
+    /// Select the same paragraph backend for measurement, hit testing and paint.
+    pub(crate) fn uses_native_paragraph(&self, paint: &crate::style::Paint) -> bool {
+        // Host paragraph rasterizers do not yet expose span decorations.
+        self.has_native_paragraphs() && !paint.text_runs.iter().any(|run| run.strikethrough)
     }
     /// Whether the native provider also supplies caret geometry for editors.
     pub fn has_native_editing(&self) -> bool {
@@ -659,6 +667,28 @@ impl TextContext {
                             glyphs,
                         );
                     }
+                    if let Some(strike) = &gr.style().strikethrough
+                        && gr.advance() > 0.
+                    {
+                        let metrics = run.font_metrics();
+                        let top =
+                            gr.baseline() - strike.offset.unwrap_or(metrics.strikethrough_offset);
+                        let thickness = strike.size.unwrap_or(metrics.strikethrough_size);
+                        let rect = Rect::new(
+                            f64::from(gr.offset()),
+                            f64::from(top),
+                            f64::from(gr.offset() + gr.advance()),
+                            f64::from(top + thickness),
+                        );
+                        let [r, g, b, a] = strike.brush;
+                        scene.fill(
+                            Fill::NonZero,
+                            transform * Affine::scale(device_scale),
+                            Color::from_rgba8(r, g, b, a),
+                            None,
+                            &rect,
+                        );
+                    }
                 }
             }
         }
@@ -719,6 +749,7 @@ fn text_layout_key(
                     font_size: run.font_size.to_bits(),
                     font_weight: run.font_weight.to_bits(),
                     font_italic: run.font_italic,
+                    strikethrough: run.strikethrough,
                     line_height: run
                         .line_height
                         .map(|(value, relative)| (value.to_bits(), relative)),
@@ -827,6 +858,10 @@ pub fn layout_text_styled_with_spacing(
             run.range.clone(),
         );
         builder.push(StyleProperty::Brush(run.color), run.range.clone());
+        builder.push(
+            StyleProperty::Strikethrough(run.strikethrough),
+            run.range.clone(),
+        );
         if let Some((value, relative)) = run.line_height {
             builder.push(
                 StyleProperty::LineHeight(if relative {
@@ -1293,6 +1328,68 @@ mod tests {
         let context = TextContext::new();
         assert_eq!(context.raster_backend_name(), "parley-outline");
         assert_eq!(context.outline_fallback_name(), "direct-native-weight");
+    }
+
+    #[test]
+    fn strikethrough_is_painted_on_each_wrapped_line() {
+        use kurbo::Shape;
+        let mut context = TextContext::new();
+        let run = TextRun {
+            range: 0..9,
+            font_size: 24.,
+            font_weight: 400.,
+            font_italic: false,
+            line_height: None,
+            strikethrough: true,
+            color: [180, 20, 30, 255],
+        };
+        let mut layout = |run| {
+            layout_text_styled_with_spacing(
+                &mut context,
+                "word word".into(),
+                24.,
+                400.,
+                false,
+                0.,
+                None,
+                TextAlign::Start,
+                [180, 20, 30, 255],
+                Arc::from([run]),
+                None,
+                Some(80.),
+            )
+        };
+        let struck = layout(run.clone());
+        let plain = layout(TextRun {
+            strikethrough: false,
+            ..run
+        });
+        assert_eq!(struck.len(), 2);
+        assert_eq!(struck.width(), plain.width());
+        assert_eq!(struck.height(), plain.height());
+        let scene = context.native_weight_glyph_scene_scaled(&struck, 2.);
+        let fills: Vec<_> = scene
+            .commands
+            .iter()
+            .filter_map(|command| match command {
+                crate::PaintCommand::Fill {
+                    shape, transform, ..
+                } => Some(transform.transform_rect_bbox(shape.bounding_box())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(fills.len(), 2);
+        for (rect, line) in fills.iter().zip(struck.lines()) {
+            assert!(rect.width() > 0. && rect.height() > 0.);
+            assert!(rect.y1 < f64::from(line.metrics().baseline) * 2.);
+        }
+        assert!(
+            context
+                .native_weight_glyph_scene_scaled(&plain, 2.)
+                .commands
+                .iter()
+                .all(|command| !matches!(command, crate::PaintCommand::Fill { .. }))
+        );
     }
 
     #[test]

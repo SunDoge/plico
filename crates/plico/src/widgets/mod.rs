@@ -18,10 +18,21 @@
 use crate::{SvgAsset, UiContext};
 use std::borrow::Cow;
 
+mod cloth;
+pub use cloth::{ClothMotion, ClothSurface, cloth_surface};
+
 /// Declare a vertical container; consume it with `+ |cx| { ... }` or `.children(...)`.
 pub fn column<'u, 'e>(cx: &'u mut crate::UiContext<'e>) -> crate::Layout<'u, 'e> {
     cx.column()
 }
+/// Place a window-owned browser view in the content box of a layout.
+pub fn web_view<'u, 'e>(
+    cx: &'u mut crate::UiContext<'e>,
+    view: crate::EmbeddedViewKey,
+) -> crate::Layout<'u, 'e> {
+    column(cx).embed_native_view(view)
+}
+
 /// Declare a grid container.
 pub fn grid<'u, 'e>(cx: &'u mut crate::UiContext<'e>) -> crate::Layout<'u, 'e> {
     cx.grid()
@@ -96,47 +107,93 @@ pub fn icon<'u, 'e>(cx: &'u mut crate::UiContext<'e>, asset: &SvgAsset) -> crate
 
 mod alert;
 mod calendar;
+mod checkbox;
+mod collection;
 mod colorpicker;
+mod combobox;
 mod composite;
 mod dateinput;
+mod decimalinput;
 mod desktop;
+mod editabletext;
 mod find;
 mod form;
+mod gridview;
 mod indicators;
 mod media;
+mod menubutton;
 mod navigation;
 mod numberinput;
+mod outline;
 mod search;
+mod segmented;
 mod split;
+mod splitbutton;
+pub use menubutton::{MenuButton, menu_button};
+mod table;
 mod timeinput;
+mod togglebutton;
+mod tokenfield;
+mod toolbar;
 mod tree;
 pub use alert::{ALERT_DISMISSED, alert_dialog};
-pub use calendar::{CalendarResponse, calendar, calendar_content, calendar_with};
+pub use calendar::{CalendarResponse, calendar, calendar_browse, calendar_content, calendar_with};
+pub use checkbox::{CheckboxGroupItem, checkbox_group, checkbox_indicator, checkbox_state};
 pub use colorpicker::{color_picker, color_well};
+pub use combobox::{SuggestionResponse, autocomplete, combobox};
 pub use composite::{
-    NavEntryAppearance, Panel, accordion, badge, choice, collapsible, nav_entry,
-    nav_entry_with_appearance, nav_item, nav_menu, panel, progress, segmented, separator, stat,
+    NavEntryAppearance, Panel, ProgressOptions, accordion, badge, choice, collapsible, nav_entry,
+    nav_entry_with_appearance, nav_item, nav_menu, panel, progress, progress_with, separator, stat,
 };
 pub use dateinput::{date_input, date_input_with};
+pub use decimalinput::decimal_input;
 pub use desktop::{
-    Toast, ToastHost, ToastKind, drag_area, drag_area_content, tabs, toast_viewport, toolbar,
-    toolbar_spacer,
+    Tab, TabList, Tabs, Toast, ToastHost, ToastKind, drag_area, drag_area_content, tabs, tabs_base,
+    toast_viewport, toolbar, toolbar_spacer,
 };
+pub use editabletext::{EditableText, EditableTextResponse, editable_text};
 pub use find::{FindResponse, find_bar};
-pub use form::{Field, field, fieldset, form};
+pub(crate) use form::FormColumns;
+pub use form::{Field, Fieldset, field, fieldset, fieldset_group, form};
+pub use gridview::{GridReorder, GridView, GridViewResponse, grid_view};
 pub use indicators::{
     MeterLevels, meter, progress_ring, progress_ring_sized, rating, rating_labeled, spinner,
     spinner_sized, stepper, stepper_labeled,
 };
 pub use media::{Avatar, RubyText, avatar, ruby_text};
 pub use navigation::{
-    back_button, breadcrumbs, forward_button, link, link_base, sidebar, sidebar_entry,
-    sidebar_item, sidebar_section,
+    back_button, breadcrumbs, breadcrumbs_named, forward_button, link, link_base, link_url,
+    route_link, sidebar, sidebar_entry, sidebar_item, sidebar_section,
 };
 pub use numberinput::number_input;
-pub use search::{SearchResponse, search_field};
-pub use split::{split, split_percent, split_vertical, split_vertical_percent};
+pub use outline::{
+    Outline, OutlineResponse, OutlineRow, OutlineState, OutlineTable, OutlineTableResponse,
+    OutlineTableState, outline, outline_table,
+};
+pub use search::{SearchField, SearchResponse, search_box, search_field};
+pub use segmented::{
+    Segment, Segmented, SegmentedTrack, Segments, segmented, segmented_base, segmented_control,
+};
+#[doc(hidden)]
+pub use split::SplitAxis;
+pub use split::{
+    SplitLimits, SplitPane, split, split_pane, split_percent, split_vertical,
+    split_vertical_percent,
+};
+pub use splitbutton::{
+    NativeSplitButtonResponse, SplitButton, SplitButtonResponse, native_split_button,
+    primary_split_button, split_button,
+};
+pub use table::{
+    Table, TableCellCommand, TableCellRange, TableCellsStyle, TableColumnSpec, TableHeaderCommand,
+    TableLayout, TableReorder, TableResponse, TableSort, TableState, table,
+};
 pub use timeinput::time_input;
+pub use togglebutton::{
+    ToggleButton, ToggleButtonResponse, ToggleGroup, toggle_base, toggle_button, toggle_group,
+};
+pub use tokenfield::{TokenField, TokenFieldResponse, token_field};
+pub(crate) use toolbar::toolbar_overflow;
 pub use tree::{tree, tree_item};
 
 /// A native editor. `TextBuffer::multiline()` enables wrapped, top-aligned text;
@@ -208,7 +265,7 @@ pub fn popover<'u, 'e, 's>(
 mod popup;
 mod radio;
 pub use popup::{MenuItem, Select, SelectOption, SelectResponse, menu, menu_item, select};
-pub use radio::{radio, radio_group};
+pub use radio::{radio, radio_base, radio_group, radio_group_layout};
 
 mod tooltip;
 pub use tooltip::{Tooltip, tooltip};

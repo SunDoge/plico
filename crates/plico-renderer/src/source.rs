@@ -160,6 +160,16 @@ pub trait FrameSource {
         Ok(())
     }
 
+    /// Prepare layout required by a concrete input event before dispatching it.
+    /// Most sources only need their regular event preparation.
+    fn prepare_for_input(
+        &mut self,
+        tcx: &mut TextContext,
+        _event: &UiEvent,
+    ) -> Result<(), FrameSourceError> {
+        self.prepare_for_event(tcx)
+    }
+
     /// Lay out for `width x height` and return the paint-ordered node list.
     /// Borrowed `tcx` is used for text measurement (parley).
     fn build_frame(&mut self, tcx: &mut TextContext, width: u32, height: u32) -> Vec<PlacedNode>;
@@ -172,6 +182,23 @@ pub trait FrameSource {
         height: u32,
     ) -> Result<Vec<PlacedNode>, FrameSourceError> {
         Ok(self.build_frame(text, width, height))
+    }
+
+    /// The window can present these resources below its alpha-capable UI surface.
+    /// Report the complete set for this window, including an empty set at teardown.
+    fn set_embedded_view_underlays(&mut self, _views: &[crate::platform::EmbeddedViewKey]) {}
+
+    /// Native underlays that can take sequential keyboard focus in the accepted frame.
+    fn set_embedded_view_tab_stops(&mut self, _views: &[crate::platform::EmbeddedViewKey]) {}
+
+    /// Placements for the openings encoded by the latest render, in paint order.
+    fn composited_embedded_views(&self) -> Vec<crate::platform::EmbeddedViewPlacement> {
+        Vec::new()
+    }
+
+    /// Embedded platform view geometry from the last committed frame, in paint order.
+    fn embedded_view_placements(&self, _scale: f64) -> Vec<crate::platform::EmbeddedViewPlacement> {
+        Vec::new()
     }
 
     /// Encode the application scene. Sources may reuse retained scene commands
@@ -226,6 +253,19 @@ pub trait FrameSource {
     /// Bounds are expressed in logical window coordinates.
     fn semantic_snapshot(&self) -> Option<Arc<SemanticSnapshot>> {
         None
+    }
+
+    /// Resolve an assistive focus target to a native browser resource.
+    fn embedded_view_for_semantic_focus(
+        &self,
+        target: u64,
+    ) -> Option<crate::platform::EmbeddedViewKey> {
+        self.semantic_snapshot()?.embedded_view_for_focus(target)
+    }
+
+    /// Drain polite accessibility announcements since the last publication.
+    fn take_accessibility_announcements(&mut self) -> Vec<String> {
+        Vec::new()
     }
 
     /// Route a platform accessibility action back into retained UI state.

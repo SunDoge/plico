@@ -323,45 +323,6 @@ pub fn choice<T: PartialEq>(
     response
 }
 
-/// A horizontal group of selectable segments. Labels and their order must stay
-/// fixed; for dynamic data use keyed `choice` calls. Empty lists preserve state,
-/// and an out-of-range index shows no selection until a button is activated.
-/// Tab enters at the chosen segment. Arrow keys, Home and End select within
-/// the group; Enter and Space also activate the focused segment.
-#[component]
-pub fn segmented(cx: &mut UiContext, selected: &mut usize, labels: &[&str]) -> bool {
-    let m = cx.theme().metrics;
-    let before = *selected;
-    row(cx)
-        .padding(3)
-        .align(Align::Stretch)
-        .radius(m.radius as f32)
-        .background(Color::Foreground)
-        .background_alpha(0.06)
-        .semantic_role(crate::WidgetRole::RadioGroup)
-        .selection_follows_focus(true)
-        .children(|cx| {
-            for (index, label) in labels.iter().enumerate() {
-                cx.keyed(index as u64, |cx| {
-                    if button_base(cx, *label)
-                        .segment(*selected == index)
-                        .children(|cx| {
-                            text(cx, *label)
-                                .font_size(m.font_size)
-                                .weight(500)
-                                .ellipsis(true);
-                        })
-                        .response
-                        .clicked()
-                    {
-                        *selected = index;
-                    }
-                });
-            }
-        });
-    before != *selected
-}
-
 #[derive(Clone, Copy, Default, PartialEq)]
 struct CollapsibleMeasure {
     height: f32,
@@ -525,44 +486,86 @@ pub fn collapsible<R>(
         .inner
 }
 
-/// A labeled determinate progress bar. Values are fractions in 0..=1;
-/// non-finite values become zero and finite values are clamped. The visible
-/// percentage and the native progress-bar range share the normalized value.
-#[component]
+/// Styling for a labeled progress bar.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ProgressOptions {
+    /// Fill from the logical end instead of the start.
+    pub reverse: bool,
+    pub fill: Color,
+    pub track: Color,
+}
+
+impl Default for ProgressOptions {
+    fn default() -> Self {
+        Self {
+            reverse: false,
+            fill: Color::Accent,
+            track: Color::Border,
+        }
+    }
+}
+
+/// A labeled progress bar. Finite negative values indicate indeterminate
+/// activity. Other values are clamped to 0..=1; non-finite values become zero.
 pub fn progress(cx: &mut UiContext, label: &str, fraction: f32) {
-    let fraction = if fraction.is_finite() {
-        fraction.clamp(0., 1.)
+    progress_with(cx, label, fraction, ProgressOptions::default());
+}
+
+/// A labeled progress bar with explicit colors and fill direction.
+#[component]
+pub fn progress_with(cx: &mut UiContext, label: &str, fraction: f32, options: ProgressOptions) {
+    let fraction = if fraction.is_finite() { fraction } else { 0. };
+    let fraction = (fraction >= 0.).then_some(fraction.min(1.));
+    let direction = cx.inherited.layout.direction;
+    let from_right = options.reverse != (direction == Direction::Rtl);
+    let metrics = cx.theme().metrics;
+    let height = f32::from(metrics.spacing.max(1)) * 1.5;
+    let radius = height * 0.5;
+    let control = column(cx).gap(metrics.space(1));
+    let control = if let Some(fraction) = fraction {
+        control.semantic_range(WidgetRole::ProgressBar, label, 0., 1., f64::from(fraction))
     } else {
-        0.
+        control
+            .semantic_role(WidgetRole::ProgressBar)
+            .aria_label(label)
     };
-    let m = cx.theme().metrics;
-    let _ = column(cx)
-        .gap(m.space(1))
-        .semantic_range(WidgetRole::ProgressBar, label, 0., 1., f64::from(fraction))
-        .children(|cx| {
-            row(cx)
-                .gap(m.space(2))
-                .wrap(true)
-                .semantic_hidden(true)
-                .children(|cx| {
-                    text(cx, label).font_size(m.label_size).grow(1.);
+    control.children(|cx| {
+        row(cx)
+            .gap(metrics.space(2))
+            .wrap(true)
+            .direction(direction)
+            .semantic_hidden(true)
+            .children(|cx| {
+                text(cx, label).font_size(metrics.label_size).grow(1.);
+                if let Some(fraction) = fraction {
                     text!(cx, "{:.0}%", fraction * 100.)
-                        .font_size(m.label_size)
+                        .font_size(metrics.label_size)
                         .color(Color::Muted);
-                });
-            row(cx)
-                .height(m.spacing.max(1) as f32 * 1.5)
-                .width_percent(100.)
-                .radius(m.spacing as f32 * 0.75)
-                .background(Color::Border)
-                .semantic_hidden(true)
-                .children(|cx| {
-                    let _ = column(cx)
+                }
+            });
+        row(cx)
+            .height(height)
+            .width_percent(100.)
+            .radius(radius)
+            .background(options.track)
+            .clip(true)
+            .semantic_hidden(true)
+            .justify(if from_right {
+                Justify::End
+            } else {
+                Justify::Start
+            })
+            .children(|cx| {
+                if let Some(fraction) = fraction {
+                    column(cx)
                         .width_percent(fraction * 100.)
                         .height_percent(100.)
-                        .radius(m.spacing as f32 * 0.75)
-                        .background(Color::Accent)
-                        .children(|_cx| {});
-                })
-        });
+                        .radius(radius)
+                        .background(options.fill)
+                        .end();
+                } else {
+                    super::indicators::progress_sweep(cx, options.fill, from_right, height);
+                }
+            });
+    });
 }

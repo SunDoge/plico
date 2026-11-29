@@ -8,38 +8,24 @@ use super::{button, button_base, column, row, text};
 use crate::{Align, Color, Justify, UiContext};
 use std::time::Duration;
 
-/// Declare a tab strip and return whether the selection changed this frame.
+/// A tab strip with the default desktop appearance.
 ///
-/// A click chooses a tab; the chosen tab underlines itself with the accent
-/// color and carries the tab semantic role. The strip is one sequential Tab
-/// stop: horizontal arrows wrap and choose, while Home/End choose the ends.
-///
-/// ```text
-/// if tabs(cx, &mut page, &["General", "Appearance", "Advanced"]) { .. }
-/// ```
+/// Arrow keys, Home and End select and focus a tab. The strip is a single
+/// sequential Tab stop, starting at the selected tab.
 pub fn tabs(cx: &mut UiContext, selected: &mut usize, labels: &[&str]) -> bool {
-    let before = *selected;
-    if !labels.is_empty() {
-        *selected = (*selected).min(labels.len() - 1);
-    }
-    let current = *selected;
-    let mut next = current;
     let metrics = cx.theme().metrics;
-    row(cx)
-        .gap(metrics.space(1))
-        .width_percent(100.)
-        .semantic_role(crate::WidgetRole::TabList)
-        .selection_follows_focus(true)
-        .children(|cx| {
+    tabs_base(cx, selected, labels.len())
+        .list(|layout| layout.gap(metrics.space(1)).width_percent(100.))
+        .children(|cx, tabs| {
             for (index, label) in labels.iter().enumerate() {
-                let on = index == current;
-                let response = button_base(cx, *label)
-                    .padding_x(metrics.space(3))
-                    .padding_y(metrics.control_padding_y())
-                    .min_height(metrics.control_height)
-                    .radius(metrics.radius as f32)
-                    .selected(on)
-                    .semantic_role(crate::WidgetRole::Tab)
+                let on = index == tabs.selected();
+                tabs.tab(cx, index, label)
+                    .style(|tab| {
+                        tab.padding_x(metrics.space(3))
+                            .padding_y(metrics.control_padding_y())
+                            .min_height(metrics.control_height)
+                            .radius(metrics.radius as f32)
+                    })
                     .children(|cx| {
                         let emphasized = on || cx.hovered();
                         column(cx).gap(2).children(|cx| {
@@ -60,15 +46,149 @@ pub fn tabs(cx: &mut UiContext, selected: &mut usize, labels: &[&str]) -> bool {
                                 .transition(metrics.interaction_ms)
                                 .end();
                         });
-                    })
-                    .response;
-                if response.clicked() {
-                    next = index;
-                }
+                    });
             }
-        });
-    *selected = next;
-    *selected != before
+        })
+}
+
+/// An unstyled tab list with the same selection, keyboard and accessibility
+/// behavior as [`tabs`]. The caller supplies the face of each tab.
+///
+/// Reference: MyGO `74c3f26d8725e839a611e7ce0ef38388a906db20`,
+/// `ui/base.go::coreTabsBase`, MIT; see `licenses/MyGo-MIT.txt`.
+pub fn tabs_base<'u, 'e, 's>(
+    cx: &'u mut UiContext<'e>,
+    selected: &'s mut usize,
+    count: usize,
+) -> TabList<'u, 'e, 's> {
+    TabList {
+        layout: row(cx)
+            .shrink(0.)
+            .semantic_role(crate::WidgetRole::TabList)
+            .selection_follows_focus(true),
+        selected,
+        count,
+    }
+}
+
+#[must_use = "call children to declare the tab list"]
+pub struct TabList<'u, 'e, 's> {
+    layout: crate::Layout<'u, 'e>,
+    selected: &'s mut usize,
+    count: usize,
+}
+
+impl<'u, 'e> TabList<'u, 'e, '_> {
+    /// Configure the layout of the tabs.
+    pub fn list(
+        mut self,
+        configure: impl FnOnce(crate::Layout<'u, 'e>) -> crate::Layout<'u, 'e>,
+    ) -> Self {
+        self.layout = configure(self.layout);
+        self
+    }
+
+    /// Declare the list and report a change to the bound index.
+    pub fn children(self, build: impl FnOnce(&mut UiContext<'_>, &mut Tabs<'_>)) -> bool {
+        let before = *self.selected;
+        if self.count != 0 {
+            *self.selected = before.min(self.count - 1);
+        }
+        let mut tabs = Tabs {
+            selected: self.selected,
+            count: self.count,
+        };
+        self.layout
+            .children(|cx| {
+                let initial = tabs.selected();
+                build(cx, &mut tabs);
+                if tabs.selected() != initial {
+                    cx.request_rebuild();
+                }
+                tabs.selected() != before
+            })
+            .inner
+    }
+}
+
+impl crate::ImplicitKey for TabList<'_, '_, '_> {
+    fn key_of(&self) -> crate::Key {
+        self.layout.key_of()
+    }
+
+    fn set_key(mut self, key: crate::Key) -> Self {
+        self.layout = self.layout.set_key(key);
+        self
+    }
+}
+
+/// Builds tabs and exposes the current selection inside a [`TabList`].
+pub struct Tabs<'s> {
+    selected: &'s mut usize,
+    count: usize,
+}
+
+impl Tabs<'_> {
+    pub fn selected(&self) -> usize {
+        *self.selected
+    }
+
+    /// Build a tab at a valid index. The label names the tab for assistive technology.
+    pub fn tab<'a, 'u, 'e, 't>(
+        &'a mut self,
+        cx: &'u mut UiContext<'e>,
+        index: usize,
+        label: &'t str,
+    ) -> Tab<'a, 'u, 'e, 't> {
+        assert!(index < self.count, "tab index is outside the tab list");
+        let button = button_base(cx, label)
+            .key(index)
+            .shrink(0.)
+            .semantic_role(crate::WidgetRole::Tab);
+        Tab {
+            button,
+            index,
+            selected: self.selected,
+        }
+    }
+}
+
+/// An unstyled tab with an application-defined face.
+#[must_use = "call children to declare the tab"]
+pub struct Tab<'s, 'u, 'e, 't> {
+    button: crate::ButtonBase<'u, 'e, 't>,
+    index: usize,
+    selected: &'s mut usize,
+}
+
+impl<'u, 'e, 't> Tab<'_, 'u, 'e, 't> {
+    pub fn style(
+        mut self,
+        configure: impl FnOnce(crate::ButtonBase<'u, 'e, 't>) -> crate::ButtonBase<'u, 'e, 't>,
+    ) -> Self {
+        self.button = configure(self.button);
+        self
+    }
+
+    /// Exclude this tab from pointer and keyboard selection.
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.button = self.button.disabled(disabled);
+        self
+    }
+
+    pub fn children<R>(
+        self,
+        build: impl FnOnce(&mut UiContext<'_>) -> R,
+    ) -> crate::InnerResponse<R> {
+        let response = self
+            .button
+            .selected(self.index == *self.selected)
+            .children(build);
+        if response.response.clicked() {
+            *self.selected = self.index;
+        }
+        response
+    }
 }
 
 /// The kind of toast, which tells its look: the accent stripe at its side.
@@ -193,6 +313,7 @@ impl ToastMotion {
 /// enters checkpoints.
 pub struct ToastHost {
     entries: Vec<ToastEntry>,
+    announcements: Vec<String>,
     /// Frame time of the last viewport pass; the gap advances the countdown.
     last_tick: Option<Duration>,
     /// Whether the pointer rested on the toasts last frame (MyGO pauses
@@ -206,6 +327,7 @@ impl Default for ToastHost {
     fn default() -> Self {
         Self {
             entries: Vec::new(),
+            announcements: Vec::new(),
             exiting: Vec::new(),
             last_tick: None,
             held: false,
@@ -223,6 +345,8 @@ impl ToastHost {
         if toast.id.is_empty() {
             return;
         }
+        self.announcements.push(toast.title.clone());
+        self.announcements.extend(toast.description.iter().cloned());
         if let Some(entry) = self
             .entries
             .iter_mut()
@@ -357,6 +481,9 @@ impl<'de> serde::Deserialize<'de> for ToastHost {
 /// Closed toasts stop accepting input immediately; their pixels remain until
 /// fade/slide-out completes. Theme `interaction_ms = 0` disables the tween.
 pub fn toast_viewport(cx: &mut UiContext, host: &mut ToastHost) -> bool {
+    for message in host.announcements.drain(..) {
+        cx.announce(&message);
+    }
     // Like modals, a toast viewport is a window portal, not a percentage-height
     // child of whichever (possibly auto-sized or clipped) page called it.
     let key = cx.engine.auto_key(cx.parent);
@@ -377,9 +504,10 @@ pub fn toast_viewport(cx: &mut UiContext, host: &mut ToastHost) -> bool {
         inherited: cx.inherited,
         localizer: cx.localizer,
         in_button: false,
-        toolbar_buttons: false,
+        button_context: crate::ui::ButtonContext::Ordinary,
         accordion_items: false,
         accordion_index: 0,
+        form_columns: None,
         engine: &mut *cx.engine,
     };
     let cx = &mut portal;
@@ -557,6 +685,8 @@ pub fn toast_viewport(cx: &mut UiContext, host: &mut ToastHost) -> bool {
 /// A toolbar row: a horizontal strip of controls spaced by the theme
 /// (MyGO toolbar's common shape). Put a [`toolbar_spacer`] between the
 /// leading and trailing groups to push the trailing one to the far end.
+/// Commands at the end that do not fit move into the More menu. Wrapping
+/// toolbars instead keep their commands in the row layout.
 ///
 /// ```text
 /// toolbar(cx) + |cx| {
@@ -568,10 +698,13 @@ pub fn toast_viewport(cx: &mut UiContext, host: &mut ToastHost) -> bool {
 pub fn toolbar<'u, 'e>(cx: &'u mut UiContext<'e>) -> crate::Layout<'u, 'e> {
     let metrics = cx.theme().metrics;
     row(cx)
-        .toolbar_buttons()
+        .button_context(crate::ui::ButtonContext::Toolbar)
+        .semantic_role(crate::WidgetRole::Toolbar)
+        .focus_group(crate::FocusAxis::HorizontalWrapRoving)
         .gap(metrics.space(1))
         .padding(metrics.space(1))
         .align(Align::Center)
+        .min_width(0.)
         .width_percent(100.)
 }
 
@@ -604,6 +737,7 @@ pub fn drag_area_content(
 ) -> bool {
     let mut dragging = false;
     button_base(cx, accessible_name)
+        .track_pointer_drag()
         .width_percent(100.)
         .height_percent(100.)
         .children(|cx| {

@@ -1,9 +1,11 @@
 //! Host-selected ordinary-text layout. Native widgets retain their own editors.
+mod heights;
 use crate::{
     style::Paint,
     style::TextAlign,
     text::{FontAsset, TextRun},
 };
+pub use heights::ParagraphHeights;
 use std::{rc::Rc, sync::Arc};
 
 /// Backend-independent paragraph declaration, in logical pixels and UTF-8.
@@ -90,6 +92,7 @@ impl ParagraphRequest {
             r.font_size.to_bits().hash(&mut h);
             r.font_weight.to_bits().hash(&mut h);
             r.font_italic.hash(&mut h);
+            r.strikethrough.hash(&mut h);
             r.line_height.map(|(v, r)| (v.to_bits(), r)).hash(&mut h);
             r.color.hash(&mut h);
         }

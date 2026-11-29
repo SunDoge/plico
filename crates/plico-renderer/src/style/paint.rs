@@ -417,9 +417,10 @@ impl DeclaredPaint {
             // platform. Fully rounded circles and capsules clamp back to
             // exact circular arcs in `corner_shape`.
             corner_smoothing: 1.,
-            sticky_top: None,
+            sticky_insets: StickyInsets::default(),
             sticky_push: false,
             text: host.text,
+            text_flags: TextPaintFlags::empty(),
             text_runs: host.text_runs,
             selection_rects: host.selection_rects,
             text_color: inherited.text_color,
@@ -573,6 +574,51 @@ pub struct HostPaint {
     pub scrollbar: Option<Arc<ScrollbarStyle>>,
 }
 
+/// Retained nonnegative insets for scroll-linked sticky positioning.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StickyInsets {
+    // Insets are nonnegative; a negative value leaves that edge unconstrained.
+    top: f32,
+    inline_start: f32,
+}
+
+impl StickyInsets {
+    /// Create insets for the top and logical leading edges.
+    pub fn new(top: Option<f32>, inline_start: Option<f32>) -> Self {
+        Self {
+            top: top.unwrap_or(-1.),
+            inline_start: inline_start.unwrap_or(-1.),
+        }
+    }
+
+    /// Top edge, if constrained.
+    pub fn top(self) -> Option<f32> {
+        (self.top >= 0.).then_some(self.top)
+    }
+
+    /// Leading inline edge, if constrained.
+    pub fn inline_start(self) -> Option<f32> {
+        (self.inline_start >= 0.).then_some(self.inline_start)
+    }
+}
+
+impl Default for StickyInsets {
+    fn default() -> Self {
+        Self::new(None, None)
+    }
+}
+
+bitflags::bitflags! {
+    /// Flags for the presentation of a shaped paragraph.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TextPaintFlags: u8 {
+        /// Report a single-line baseline centered in the control's content box.
+        const CENTERED_BASELINE = 1 << 0;
+        /// Draw a continuous underline from the shaped text geometry.
+        const UNDERLINE = 1 << 1;
+    }
+}
+
 /// Fully resolved paint used by layout and rendering.
 ///
 /// Inherited properties are concrete values — no `Option` meaning "inherit"
@@ -585,8 +631,8 @@ pub struct Paint {
     pub foreground_blur: f32,
     /// Continuous-corner easing, shared by fill/stroke/clip geometry.
     pub corner_smoothing: f32,
-    /// Top inset for a sticky-scroll node; `None` is not sticky.
-    pub sticky_top: Option<f32>,
+    /// Insets relative to the nearest scrollport on each axis.
+    pub sticky_insets: StickyInsets,
     /// Whether the next sticky sibling pushes this node away.
     pub sticky_push: bool,
     /// Resolved background fill.
@@ -625,6 +671,8 @@ pub struct Paint {
     pub cursor: CursorStyle,
     /// Host-owned plain text content.
     pub text: Option<Arc<str>>,
+    /// Paragraph presentation flags.
+    pub text_flags: TextPaintFlags,
     /// Styled byte ranges within [`Self::text`].
     pub text_runs: Arc<[crate::text::TextRun]>,
     /// Selection highlight rectangles in text-layout-local coordinates.
@@ -687,7 +735,7 @@ impl Clone for Paint {
             backdrop_blur: self.backdrop_blur,
             foreground_blur: self.foreground_blur,
             corner_smoothing: self.corner_smoothing,
-            sticky_top: self.sticky_top,
+            sticky_insets: self.sticky_insets,
             sticky_push: self.sticky_push,
             background: self.background,
             opacity: self.opacity,
@@ -707,6 +755,7 @@ impl Clone for Paint {
             outline_color: self.outline_color,
             cursor: self.cursor,
             text: self.text.clone(),
+            text_flags: self.text_flags,
             text_runs: self.text_runs.clone(),
             selection_rects: self.selection_rects.clone(),
             text_color: self.text_color,
@@ -740,7 +789,7 @@ impl Clone for Paint {
             backdrop_blur,
             foreground_blur,
             corner_smoothing,
-            sticky_top,
+            sticky_insets,
             sticky_push,
             background,
             opacity,
@@ -760,6 +809,7 @@ impl Clone for Paint {
             outline_color,
             cursor,
             text,
+            text_flags,
             text_runs,
             selection_rects,
             text_color,
@@ -784,7 +834,7 @@ impl Clone for Paint {
             widget,
             intrinsic_size,
         } = self;
-        *sticky_top = source.sticky_top;
+        *sticky_insets = source.sticky_insets;
         *sticky_push = source.sticky_push;
         *backdrop_blur = source.backdrop_blur;
         *foreground_blur = source.foreground_blur;
@@ -809,6 +859,7 @@ impl Clone for Paint {
         *outline_offset = source.outline_offset;
         *outline_color = source.outline_color;
         *cursor = source.cursor;
+        *text_flags = source.text_flags;
         if !matches!((text.as_ref(), source.text.as_ref()), (Some(a), Some(b)) if Arc::ptr_eq(a, b))
         {
             text.clone_from(&source.text);
@@ -996,24 +1047,24 @@ fn named_color(name: &str) -> Option<Color> {
 
 #[cfg(test)]
 mod tests {
-    use super::Paint;
+    use super::{Paint, StickyInsets};
 
     #[test]
     fn clone_from_copies_retained_sticky_state() {
         let mut target = Paint {
-            sticky_top: Some(12.),
+            sticky_insets: StickyInsets::new(Some(12.), None),
             sticky_push: false,
             ..Paint::default()
         };
         let source = Paint {
-            sticky_top: Some(3.),
+            sticky_insets: StickyInsets::new(Some(3.), Some(40.)),
             sticky_push: true,
             ..Paint::default()
         };
 
         target.clone_from(&source);
 
-        assert_eq!(target.sticky_top, Some(3.));
+        assert_eq!(target.sticky_insets, source.sticky_insets);
         assert!(target.sticky_push);
     }
 }

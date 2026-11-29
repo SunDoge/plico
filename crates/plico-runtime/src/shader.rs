@@ -51,6 +51,7 @@ pub(super) struct Surface {
     sampled: Duration,
     painted: Option<([f32; 4], [f32; 2], f32)>,
     popup_pose: SurfacePose,
+    visible: bool,
 }
 impl Surface {
     fn sample_values(&mut self, now: Duration, enabled: bool) {
@@ -92,7 +93,7 @@ impl Adapter {
             && self
                 .shaders
                 .values()
-                .any(|s| s.running() || !s.transitions.is_empty())
+                .any(|s| s.visible && (s.running() || !s.transitions.is_empty()))
     }
     pub(super) fn update_shaders(&mut self, engine: &Engine, tcx: &mut TextContext) -> bool {
         self.shaders
@@ -106,10 +107,12 @@ impl Adapter {
                 .and_then(|n| self.placed_indices.get(&n.id))
                 .copied()
             else {
+                if let Some(surface) = self.shaders.get_mut(&entity) {
+                    surface.visible = false;
+                }
                 continue;
             };
             self.stats.shader_visits += 1;
-            let node = &mut self.placed[index];
             let logical = engine.node(entity).unwrap();
             if logical.kind != Kind::Shader {
                 continue;
@@ -117,6 +120,21 @@ impl Adapter {
             let Some(params) = logical.shader else {
                 continue;
             };
+            let pose = self.effect_poses.get(&entity).copied().unwrap_or_default();
+            let visible = !params.animated
+                || params.reads_backdrop
+                || params.paint_outset != [0.; 2]
+                || pose != SurfacePose::default()
+                || self
+                    .visible_bounds(self.placed[index].node_id)
+                    .is_some_and(|bounds| {
+                        let viewport = self.placed[0].rect;
+                        bounds[0] < viewport[2]
+                            && viewport[0] < bounds[2]
+                            && bounds[1] < viewport[3]
+                            && viewport[1] < bounds[3]
+                    });
+            let node = &mut self.placed[index];
             let surface = self.shaders.entry(entity).or_insert_with(|| Surface {
                 id: ShaderEffectId::new(),
                 authored: String::new(),
@@ -129,12 +147,19 @@ impl Adapter {
                 sampled: now,
                 painted: None,
                 popup_pose: SurfacePose::default(),
+                visible,
             });
-            if self.shader_motion_enabled && !self.shader_reset_time && surface.running() {
+            if visible
+                && surface.visible
+                && self.shader_motion_enabled
+                && !self.shader_reset_time
+                && surface.running()
+            {
                 surface.elapsed +=
                     now.saturating_sub(surface.sampled).as_secs_f32() * surface.params.speed;
             }
             surface.sampled = now;
+            surface.visible = visible;
             surface.sample_values(now, self.shader_motion_enabled);
             let program_changed = surface.authored != logical.text
                 || surface.params.source_path != params.source_path
@@ -233,10 +258,12 @@ impl Adapter {
                 surface.params.clone_from(params);
                 surface.painted = None;
             }
+            if !visible {
+                continue;
+            }
             // Resolve the animated effect canvas in presentation space.
             // Keep the node's layout bounds and the ancestor clip chain intact.
             let [outset_x, outset_y] = params.paint_outset;
-            let pose = self.effect_poses.get(&entity).copied().unwrap_or_default();
             let rect = pose.bounds;
             let [x0, y0, x1, y1] = rect.unwrap_or(node.scroll.port);
             if logical.style.clip && node.own_clip.is_some() {

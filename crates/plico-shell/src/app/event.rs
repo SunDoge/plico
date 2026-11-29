@@ -8,7 +8,7 @@ impl App {
     pub(super) fn dispatch_event(&mut self, event: UiEvent) -> EventResponse {
         self.observe_ime_event(&event);
         if let Some(shell) = self.state.as_mut()
-            && let Err(source) = self.source.prepare_for_event(&mut shell.tcx)
+            && let Err(source) = self.source.prepare_for_input(&mut shell.tcx, &event)
         {
             crate::telemetry::report_error(
                 "event preparation rejected",
@@ -22,6 +22,11 @@ impl App {
                 ClipboardRequest::Write(text) => {
                     if let Some(clipboard) = self.clipboard_mut() {
                         let _ = clipboard.set_text(text);
+                    }
+                }
+                ClipboardRequest::WriteContent(content) => {
+                    if let Err(error) = self.write_clipboard_content(*content) {
+                        tracing::warn!(%error, "cannot write selection to clipboard");
                     }
                 }
                 ClipboardRequest::Read => {
@@ -52,6 +57,11 @@ impl App {
             {
                 self.ime_enabled = false;
             }
+        }
+        if let Some(focus) = response.embedded_view_focus.take()
+            && let Some(views) = &mut self.embedded_views
+        {
+            views.enter_view(focus);
         }
         if response.request_redraw
             && let Some(shell) = self.state.as_ref()

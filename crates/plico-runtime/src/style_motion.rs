@@ -6,13 +6,13 @@ use web_time::Instant;
 
 struct Entry {
     id: MotionId,
-    target: [f64; 42],
+    target: [f64; 43],
     shape: (bool, bool, bool, [u8; 26]),
     duration: u16,
     raster_scale: f64,
 }
 pub(crate) struct StyleMotions {
-    arena: MotionArena<42>,
+    arena: MotionArena<43>,
     buttons: super::button_state::ButtonStates,
     entries: HashMap<Entity, Entry>,
     time: Option<Instant>,
@@ -143,7 +143,7 @@ impl StyleMotions {
             style.scale[1] as f64,
         ];
         let extra = extra_lengths(style);
-        let mut target = [0.; 42];
+        let mut target = [0.; 43];
         target[..16].copy_from_slice(&base);
         for (index, value) in extra.iter().enumerate() {
             target[16 + index] = match value {
@@ -151,6 +151,9 @@ impl StyleMotions {
                 _ => 0.,
             };
         }
+        target[42] = style
+            .background
+            .map_or(255., |color| f64::from(theme.resolve_rgba(color) & 255));
         let shape = (
             style.width.is_some(),
             style.height.is_some(),
@@ -217,7 +220,7 @@ impl StyleMotions {
             entry.duration = duration;
         }
         let value = self.arena.value(entry.id).expect("live style motion");
-        let channel = |i: usize| value[i].round().clamp(0., 255.) as u32;
+        let channel = |i: usize| value[i].round().clamp(0., 255.) as u8;
         let mut result = Style {
             width: style.width.map(|_| value[0] as f32),
             height: style.height.map(|_| value[1] as f32),
@@ -231,10 +234,10 @@ impl StyleMotions {
             radius: value[5] as f32,
             background: style
                 .background
-                .map(|_| Color::Literal((channel(6) << 16) | (channel(7) << 8) | channel(8))),
+                .map(|_| Color::rgba(channel(6), channel(7), channel(8), channel(42))),
             ..style
         };
-        apply_extra(&mut result, &value[16..]);
+        apply_extra(&mut result, &value[16..42]);
         result
     }
     #[cfg(test)]

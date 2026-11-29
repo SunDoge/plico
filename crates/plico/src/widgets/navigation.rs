@@ -8,10 +8,8 @@ use crate::prelude::*;
 /// item is where the user is, so it is plain text rather than a link.
 /// Returns whether the choice changed this frame.
 ///
-/// The row carries the navigation semantic role, and links carry the link
-/// role, so assistive technology can jump to the trail. MyGO also marks the
-/// last item as the current page and shortens long items with an ellipsis;
-/// Plico has no current-page state yet and lets long items take their room.
+/// The trail is a navigation landmark and the last item is announced as the
+/// current page. Long labels shorten to fit the available width.
 ///
 /// ```text
 /// let path = ["Macintosh HD", "Users", "ada", "Documents"];
@@ -20,42 +18,79 @@ use crate::prelude::*;
 /// }
 /// ```
 pub fn breadcrumbs(cx: &mut UiContext, items: &[&str], chosen: &mut usize) -> bool {
+    let label = cx.tr("breadcrumbs", "Breadcrumbs");
+    breadcrumbs_named(cx, label.as_ref(), items, chosen)
+}
+
+/// A breadcrumb trail with a caller-provided accessible landmark name.
+pub fn breadcrumbs_named(
+    cx: &mut UiContext,
+    label: &str,
+    items: &[&str],
+    chosen: &mut usize,
+) -> bool {
     if items.is_empty() {
         return false;
     }
     let before = *chosen;
     *chosen = before.min(items.len() - 1);
     let m = cx.theme().metrics;
+    let half_space = f32::from(m.spacing) * 0.5;
+    let direction = cx.inherited.layout.direction;
+    let chevron = match direction {
+        crate::Direction::Ltr => &icons::CHEVRON_RIGHT,
+        crate::Direction::Rtl => &icons::CHEVRON_LEFT,
+    };
     row(cx)
-        .gap(m.space(1))
+        .gap(half_space)
+        .min_width(0.)
         .align(Align::Center)
+        .direction(direction)
         .semantic_role(WidgetRole::Navigation)
+        .aria_label(label)
         .children(|cx| {
             for (index, item) in items.iter().enumerate() {
                 if index > 0 {
-                    let _ = svg(cx, &icons::CHEVRON_RIGHT)
-                        .size(m.space(2) as f32, m.space(2) as f32)
-                        .color(Color::Muted);
+                    row(cx)
+                        .key(index * 2 - 1)
+                        .width(m.space(3))
+                        .shrink(0.)
+                        .justify(Justify::Center)
+                        .semantic_hidden(true)
+                        .children(|cx| {
+                            let size = f32::from(m.space(3));
+                            let _ = svg(cx, chevron).size(size, size).color(Color::Muted);
+                        });
                 }
                 if index + 1 == items.len() {
                     let _ = text(cx, *item)
+                        .key(index * 2)
+                        .padding_x(half_space * 3.)
+                        .padding_y(half_space)
+                        .min_width(m.space(6))
+                        .shrink(0.5)
                         .font_size(m.font_size)
                         .weight(500)
                         .color(Color::Foreground)
-                        .ellipsis(true);
+                        .ellipsis(true)
+                        .aria_current_page();
                     continue;
                 }
-                let response = button_base(cx, *item)
-                    .padding_x(m.space(2))
-                    .padding_y(m.space(1))
+                let response = link_base(cx, item)
+                    .key(index * 2)
+                    .padding_x(half_space * 3.)
+                    .padding_y(half_space)
                     .radius(m.radius as f32)
-                    .color(Color::Muted)
+                    .min_width(m.space(6))
+                    .shrink(1.)
                     .hover_background(Color::ControlHover)
-                    .pressed_background(Color::ControlPressed)
-                    .semantic_role(WidgetRole::Link)
-                    .max_width(200.)
                     .children(|cx| {
-                        let _ = text(cx, *item).font_size(m.font_size).ellipsis(true);
+                        let _ = text(cx, *item)
+                            .font_size(m.font_size)
+                            .color(Color::Muted)
+                            .min_width(0.)
+                            .ellipsis(true)
+                            .semantic_hidden();
                     })
                     .response;
                 if response.clicked() {
@@ -70,7 +105,7 @@ pub fn breadcrumbs(cx: &mut UiContext, items: &[&str], chosen: &mut usize) -> bo
 /// role. Give it a width and a bounded height, then declare sections and
 /// items inside it; the application owns the chosen item.
 ///
-/// The selected row is the sidebar's one Tab stop. Up/Down/Home/End and
+/// The sidebar is one Tab stop and exposes its selected row as its active item. Up/Down/Home/End and
 /// buffered prefix typing move to and activate another item; section headers
 /// remain pointer/assistive-technology disclosures rather than list choices.
 ///
@@ -88,81 +123,124 @@ pub fn sidebar<'u, 'e>(cx: &'u mut UiContext<'e>) -> crate::Layout<'u, 'e> {
     column(cx)
         .padding(m.spacing as f32 * 2.5)
         .gap(m.spacing as f32 * 0.5)
-        .background(Color::Control)
+        .background(Color::Surface)
+        .align(Align::Stretch)
         .clip(true)
         .scroll_y(true)
-        .semantic_role(WidgetRole::Tree)
-        .selection_follows_focus(true)
+        .sidebar_root()
 }
 
-/// A section of a [`sidebar`] (MyGO `SidebarSection`): a title that shows and
-/// hides the items `content` declares. `open` is the application's disclosed
-/// state; `None` keeps the section open and makes the title plain text.
-///
-/// The title carries the tree-item role and its expanded state; clicking it
-/// (or pressing Enter/Space) toggles `open`.
+fn sidebar_scope(cx: &UiContext<'_>) -> (Option<crate::Entity>, usize) {
+    let mut depth = 0;
+    for entity in std::iter::successors(Some(cx.parent), |&id| cx.engine.parent(id)) {
+        if let Some(node) = cx.engine.node(entity) {
+            if node.style.role == Some(WidgetRole::Tree) {
+                return if node.style.sidebar_owner {
+                    (Some(entity), depth)
+                } else {
+                    (None, 0)
+                };
+            }
+            if node.style.role == Some(WidgetRole::Group) && node.style.tree_depth.is_some() {
+                depth += 1;
+            }
+        }
+    }
+    (None, 0)
+}
+
+/// A section of a [`sidebar`] (MyGO `SidebarSection`).
+/// With an `open` binding, the title toggles the section by pointer or accessibility action.
 pub fn sidebar_section(
     cx: &mut UiContext,
     title: &str,
-    open: Option<&mut bool>,
+    mut open: Option<&mut bool>,
     content: impl FnOnce(&mut UiContext),
 ) {
     let m = cx.theme().metrics;
-    let mut open = open;
-    column(cx).gap(m.space(1)).children(|cx| {
-        match open.as_deref_mut() {
-            Some(open) => {
+    let spacing = f32::from(m.spacing);
+    let (_, depth) = sidebar_scope(cx);
+    let above = cx
+        .engine
+        .nodes
+        .get(cx.parent)
+        .is_some_and(|node| node.declared_children > 0);
+    column(cx)
+        .semantic_role(WidgetRole::Group)
+        .tree_depth(depth)
+        .gap(spacing * 0.5)
+        .margin_top(if above { m.space(3) } else { 0 })
+        .shrink(0.)
+        .children(|cx| {
+            let title_text = |cx: &mut UiContext<'_>| {
+                text(cx, title)
+                    .font_size(m.font_size.saturating_sub(1))
+                    .weight(600)
+                    .color(Color::Muted)
+                    .grow(1.)
+                    .min_width(0.)
+                    .ellipsis(true)
+                    .semantic_hidden();
+            };
+            if let Some(open) = open.as_deref_mut() {
                 let response = button_base(cx, title)
                     .tab_stop(false)
+                    .keep_pointer_focus()
                     .width_percent(100.)
-                    .height(m.space(7) as f32)
                     .min_width(0.)
-                    .min_height(0.)
                     .padding_x(m.space(2))
-                    .gap(m.space(1))
+                    .padding_y(m.space(1))
+                    .align(Align::Center)
                     .radius(m.radius as f32)
-                    .hover_background(Color::ControlHover)
-                    .pressed_background(Color::ControlPressed)
                     .expanded(*open)
+                    .tree_depth(depth)
                     .semantic_role(WidgetRole::TreeItem)
                     .children(|cx| {
-                        let _ = text(cx, title)
-                            .font_size(m.label_size)
-                            .weight(600)
-                            .color(Color::Muted)
-                            .grow(1.)
-                            .min_width(0.)
-                            .ellipsis(true);
-                        let _ = svg(
-                            cx,
+                        title_text(cx);
+                        let hovered = cx.hovered();
+                        let direction = cx
+                            .engine
+                            .node(cx.parent)
+                            .map_or(Direction::Ltr, |node| node.style.layout.direction);
+                        let angle = cx.animate(
+                            "sidebar-section",
                             if *open {
-                                &icons::CHEVRON_DOWN
+                                std::f32::consts::FRAC_PI_2
                             } else {
-                                &icons::CHEVRON_RIGHT
+                                0.
                             },
-                        )
-                        .size(m.label_size as f32, m.label_size as f32)
-                        .color(Color::Muted);
+                            std::time::Duration::from_millis(150),
+                        );
+                        super::outline::disclosure_chevron(
+                            cx,
+                            m.space(4).into(),
+                            angle,
+                            direction,
+                            Color::Muted,
+                            hovered,
+                        );
                     })
                     .response;
                 if response.clicked() {
                     *open = !*open;
                     cx.request_rebuild();
                 }
-            }
-            None => {
-                let _ = text(cx, title)
-                    .font_size(m.label_size)
-                    .weight(600)
-                    .color(Color::Muted)
+            } else {
+                row(cx)
+                    .width_percent(100.)
+                    .min_width(0.)
+                    .align(Align::Center)
                     .padding_x(m.space(2))
-                    .padding_y(m.space(1));
+                    .padding_y(m.space(1))
+                    .semantic_role(WidgetRole::TreeItem)
+                    .tree_depth(depth)
+                    .aria_label(title)
+                    .children(title_text);
             }
-        }
-        if open.as_deref().copied().unwrap_or(true) {
-            content(cx);
-        }
-    });
+            if open.as_deref().copied().unwrap_or(true) {
+                content(cx);
+            }
+        });
 }
 
 /// A focus-aware sidebar row for custom icon and label content.
@@ -171,8 +249,11 @@ pub fn sidebar_entry<'u, 'e, 't>(
     label: impl Into<std::borrow::Cow<'t, str>>,
     selected: bool,
 ) -> crate::ButtonBase<'u, 'e, 't> {
+    let (in_sidebar, depth) = sidebar_scope(cx);
     super::nav_entry(cx, label, selected)
         .min_width(0.)
+        .tab_stop(in_sidebar.is_none())
+        .tree_depth(depth)
         .semantic_role(WidgetRole::TreeItem)
 }
 
@@ -188,13 +269,18 @@ pub fn sidebar_item(
     icon: Option<&crate::SvgAsset>,
 ) -> crate::Response {
     let m = cx.theme().metrics;
+    let keyboard_selection = selected
+        && sidebar_scope(cx)
+            .0
+            .is_some_and(|owner| cx.engine.focus_visible_at(owner));
     sidebar_entry(cx, label, selected)
         .children(|cx| {
             if let Some(asset) = icon {
-                let glyph = svg(cx, asset).size(16., 16.);
-                if !selected {
-                    glyph.color(Color::Accent);
-                }
+                svg(cx, asset).size(16., 16.).color(if keyboard_selection {
+                    Color::OnAccent
+                } else {
+                    Color::Accent
+                });
             }
             let _ = text(cx, label)
                 .font_size(m.font_size)
@@ -206,26 +292,45 @@ pub fn sidebar_item(
         .response
 }
 
-/// A text link (MyGO `Link`): accent-colored text with the link role that
-/// reports clicks and keyboard activation. The caller decides what the click
-/// does; Plico core cannot open URLs, so no `url` parameter is taken.
-///
-/// MyGO underlines the link while hovered; Plico's text style has no
-/// underline, so the accent color and hover background carry the affordance.
+/// An accent-colored link with a continuous underline on hover.
+/// Activate it with a click or Enter, then handle navigation in the caller.
 pub fn link(cx: &mut UiContext, label: &str) -> crate::Response {
     let m = cx.theme().metrics;
-    button_base(cx, label)
-        .padding_x(m.space(1))
-        .padding_y(m.space(1))
-        .radius(m.radius as f32)
+    link_base(cx, label)
         .color(Color::Accent)
-        .hover_background(Color::ControlHover)
-        .pressed_background(Color::ControlPressed)
-        .semantic_role(WidgetRole::Link)
         .children(|cx| {
-            let _ = text(cx, label).font_size(m.font_size).color(Color::Accent);
+            let hovered = cx.hovered();
+            let _ = text(cx, label)
+                .font_size(m.font_size)
+                .no_wrap()
+                .underline(hovered)
+                .semantic_hidden();
         })
         .response
+}
+
+/// An external link opened by the window host on activation.
+pub fn link_url(cx: &mut UiContext, label: &str, url: &str) -> crate::Response {
+    let response = link(cx, label);
+    if response.clicked() {
+        cx.open_url(url);
+    }
+    response
+}
+
+/// A link to a typed destination. Activation pushes it onto the router's history.
+pub fn route_link<Route: Copy + Eq>(
+    cx: &mut UiContext,
+    label: &str,
+    router: &mut crate::Router<Route>,
+    destination: Route,
+) -> crate::Response {
+    let response = link(cx, label);
+    if response.clicked() && router.current() != destination {
+        router.go(destination);
+        cx.request_rebuild();
+    }
+    response
 }
 
 /// Pointer and keyboard activation for a link with custom contents.

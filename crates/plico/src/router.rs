@@ -83,6 +83,7 @@ pub struct RouterView<Route> {
     generation: u64,
     direction: i8,
     transition: RouterTransition,
+    label: Option<String>,
 }
 
 fn default_limit() -> usize {
@@ -214,6 +215,7 @@ impl<Route: Copy + Eq> Router<Route> {
             generation: self.runtime.generation,
             direction: self.runtime.direction,
             transition: self.transition,
+            label: None,
         }
     }
     /// Whether this route should be declared in the current frame.
@@ -357,6 +359,13 @@ impl<Route: crate::Route> Router<Route> {
 }
 
 impl<Route: Copy + Eq + 'static> RouterView<Route> {
+    /// Name the current page for assistive technology. The name is announced
+    /// on navigation when focus stays outside the router.
+    pub fn page_label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+
     /// Declare the current page and, while navigation motion is active, the
     /// inert page leaving it. The closure may run twice during a transition;
     /// hidden history pages retain their committed trees without calling it.
@@ -373,6 +382,7 @@ impl<Route: Copy + Eq + 'static> RouterView<Route> {
         });
         let mut host = state.get();
         let switched = host.generation != self.generation || host.shown.id != current.id;
+        let outgoing = (host.shown.id != current.id).then_some(host.shown);
         if switched {
             let direction = match self.transition {
                 RouterTransition::Auto => 0,
@@ -385,7 +395,7 @@ impl<Route: Copy + Eq + 'static> RouterView<Route> {
                 }
                 RouterTransition::Fade | RouterTransition::None => 0,
             };
-            host.leaving = (host.shown.id != current.id).then_some(host.shown);
+            host.leaving = outgoing;
             host.shown = current;
             host.generation = self.generation;
             host.direction = direction;
@@ -424,8 +434,29 @@ impl<Route: Copy + Eq + 'static> RouterView<Route> {
                     1.
                 };
 
+                // Read the previous page before declaring hidden or inert pages.
+                // With reduced motion it may never be declared as an exit.
+                if let Some(page) = outgoing
+                    && let Some(entity) = route_page_entity(cx, page.id)
+                    && let Some(focused) = cx.engine.focused_within_entity(entity)
+                {
+                    remember_focus(&mut host.focus, page.id, focused);
+                }
+                let focused = cx.engine.focused();
+                let move_focus = switched
+                    && focused.is_none_or(|entity| {
+                        cx.engine.node(entity).is_none()
+                            || cx.engine.focused_within_entity(cx.parent).is_some()
+                            || std::iter::successors(Some(entity), |&entity| {
+                                cx.engine.parent(entity)
+                            })
+                            .any(|ancestor| {
+                                cx.engine
+                                    .node(ancestor)
+                                    .is_some_and(|node| node.kind == crate::Kind::Overlay)
+                            })
+                    });
                 let leaving = host.leaving;
-                let mut leaving_focus = None;
                 for page in self.kept.into_iter().flatten() {
                     if page.id == current.id
                         || leaving.is_some_and(|leaving| leaving.id == page.id)
@@ -433,27 +464,23 @@ impl<Route: Copy + Eq + 'static> RouterView<Route> {
                     {
                         continue;
                     }
-                    let mut focused = None;
                     column(cx)
                         .key(page.id)
                         .display(Display::None)
                         .children(|cx| {
-                            focused = cx.engine.focused_within_entity(cx.parent);
                             cx.engine.retain_exiting_children(cx.parent);
                         });
-                    if let Some(focused) = focused {
-                        remember_focus(&mut host.focus, page.id, focused);
-                    }
                 }
 
                 let width = cx.layout_size().map_or(cx.viewport_width(), |size| size[0]);
-                match (host.direction, leaving) {
+                let current_page = match (host.direction, leaving) {
                     // Back: the old page is the upper sheet moving right. The
                     // destination starts 30% left beneath it and loses its dim.
                     (direction, Some(leaving)) if direction < 0 => {
-                        declare_page(
+                        let entity = declare_page(
                             cx,
                             current,
+                            self.label.as_deref(),
                             PageVisual {
                                 translate: -width * 0.3 * (1. - progress),
                                 dim: 0.06 * (1. - progress),
@@ -461,9 +488,10 @@ impl<Route: Copy + Eq + 'static> RouterView<Route> {
                             },
                             &mut build,
                         );
-                        leaving_focus = declare_page(
+                        declare_page(
                             cx,
                             leaving,
+                            None,
                             PageVisual {
                                 absolute: true,
                                 translate: width * progress,
@@ -474,13 +502,15 @@ impl<Route: Copy + Eq + 'static> RouterView<Route> {
                             &mut build,
                         );
                         remember_mounted(&mut host.mounted, leaving.id);
+                        entity
                     }
                     // Push: the destination is the upper sheet entering from
                     // the right. The old page recedes 30% and gains a soft dim.
                     (direction, Some(leaving)) if direction > 0 => {
-                        leaving_focus = declare_page(
+                        declare_page(
                             cx,
                             leaving,
+                            None,
                             PageVisual {
                                 absolute: true,
                                 translate: -width * 0.3 * progress,
@@ -490,9 +520,10 @@ impl<Route: Copy + Eq + 'static> RouterView<Route> {
                             },
                             &mut build,
                         );
-                        declare_page(
+                        let entity = declare_page(
                             cx,
                             current,
+                            self.label.as_deref(),
                             PageVisual {
                                 translate: width * (1. - progress),
                                 upper: true,
@@ -501,6 +532,7 @@ impl<Route: Copy + Eq + 'static> RouterView<Route> {
                             &mut build,
                         );
                         remember_mounted(&mut host.mounted, leaving.id);
+                        entity
                     }
                     // Across/fade: retain the outgoing pixels while the new
                     // page fades over them. MyGO drops the old page at once,
@@ -508,9 +540,10 @@ impl<Route: Copy + Eq + 'static> RouterView<Route> {
                     // is expensive to build or a compatibility surface is
                     // slow to present its next frame.
                     (0, Some(leaving)) => {
-                        leaving_focus = declare_page(
+                        declare_page(
                             cx,
                             leaving,
+                            None,
                             PageVisual {
                                 opacity: 1. - progress,
                                 leaving: true,
@@ -518,9 +551,10 @@ impl<Route: Copy + Eq + 'static> RouterView<Route> {
                             },
                             &mut build,
                         );
-                        declare_page(
+                        let entity = declare_page(
                             cx,
                             current,
+                            self.label.as_deref(),
                             PageVisual {
                                 absolute: true,
                                 opacity: progress,
@@ -530,26 +564,42 @@ impl<Route: Copy + Eq + 'static> RouterView<Route> {
                             &mut build,
                         );
                         remember_mounted(&mut host.mounted, leaving.id);
+                        entity
                     }
-                    _ => {
-                        declare_page(cx, current, PageVisual::current(), &mut build);
-                    }
-                }
+                    _ => declare_page(
+                        cx,
+                        current,
+                        self.label.as_deref(),
+                        PageVisual::current(),
+                        &mut build,
+                    ),
+                };
                 remember_mounted(&mut host.mounted, current.id);
 
-                if let Some(focused) = leaving_focus
-                    && let Some(leaving) = leaving
-                {
-                    remember_focus(&mut host.focus, leaving.id, focused);
-                }
-
-                // A sidebar click keeps focus in the sidebar. Keyboard/history
-                // navigation from inside a page restores that page's old focus.
+                // Respect focus outside the page host and focus explicitly
+                // requested while constructing the incoming page.
                 if switched
-                    && leaving_focus.is_some()
-                    && let Some(focused) = recalled_focus(&host.focus, current.id)
+                    && move_focus
+                    && cx.engine.focus_request.is_none()
+                    && cx.engine.autofocus_request.is_none()
                 {
-                    cx.engine.focus_request = Some(focused);
+                    let recalled = recalled_focus(&host.focus, current.id).filter(|&entity| {
+                        cx.engine.nodes.get(entity).is_some_and(|node| {
+                            node.touched == cx.engine.epoch
+                                && !node.style.disabled
+                                && !node.style.checkbox_read_only
+                        }) && std::iter::successors(Some(entity), |&entity| {
+                            cx.engine.parent(entity)
+                        })
+                        .any(|ancestor| ancestor == current_page)
+                    });
+                    cx.engine.focus_request = Some(recalled.unwrap_or(current_page));
+                } else if switched
+                    && !move_focus
+                    && cx.engine.focus_request.is_none()
+                    && let Some(label) = self.label.as_deref()
+                {
+                    cx.announce(label);
                 }
             });
 
@@ -585,12 +635,22 @@ impl PageVisual {
     }
 }
 
+fn route_page_entity(cx: &UiContext<'_>, id: u64) -> Option<Entity> {
+    let parent = cx.engine.nodes.get(cx.parent)?;
+    parent.children.iter().copied().find(|&entity| {
+        cx.engine.nodes.get(entity).is_some_and(|node| {
+            node.identity.key == crate::Key::from(id) && node.identity.scope == cx.scope
+        })
+    })
+}
+
 fn declare_page<Route: Copy>(
     cx: &mut UiContext<'_>,
     page: PageRef<Route>,
+    label: Option<&str>,
     visual: PageVisual,
     build: &mut impl FnMut(&mut UiContext<'_>, Route),
-) -> Option<Entity> {
+) -> Entity {
     let mut layout = column(cx)
         .key(page.id)
         .width_percent(100.)
@@ -602,6 +662,14 @@ fn declare_page<Route: Copy>(
         .background(crate::Color::Surface)
         .disabled(visual.leaving)
         .semantic_hidden(visual.leaving);
+    if !visual.leaving {
+        layout = layout
+            .focus_target()
+            .semantic_role(crate::WidgetRole::Group);
+        if let Some(label) = label {
+            layout = layout.aria_label(label);
+        }
+    }
     if visual.absolute {
         layout = layout.absolute(0., 0.).height_percent(100.);
     }
@@ -615,25 +683,23 @@ fn declare_page<Route: Copy>(
             opacity: 0.15,
         });
     }
-    let mut focused = None;
-    layout.children(|cx| {
-        if visual.leaving {
-            focused = cx.engine.focused_within_entity(cx.parent);
-        }
-        build(cx, page.route);
-        if visual.dim > 0. {
-            column(cx)
-                .key("router-dim")
-                .absolute(0., 0.)
-                .width_percent(100.)
-                .height_percent(100.)
-                .background(crate::Color::Literal(0x000000))
-                .background_alpha(visual.dim)
-                .semantic_hidden(true)
-                .end();
-        }
-    });
-    focused
+    layout
+        .children(|cx| {
+            build(cx, page.route);
+            if visual.dim > 0. {
+                column(cx)
+                    .key("router-dim")
+                    .absolute(0., 0.)
+                    .width_percent(100.)
+                    .height_percent(100.)
+                    .background(crate::Color::Literal(0x000000))
+                    .background_alpha(visual.dim)
+                    .semantic_hidden(true)
+                    .end();
+            }
+            cx.parent
+        })
+        .inner
 }
 
 fn remember_mounted(mounted: &mut Vec<u64>, id: u64) {

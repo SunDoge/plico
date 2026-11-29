@@ -37,6 +37,8 @@ fn media_builders_keep_identity_and_swap_content_without_stale_nodes() {
         range: 0..3,
         weight: 600,
         italic: false,
+        font_size_percent: None,
+        strikethrough: false,
         color: Some(Color::Accent),
     }];
     engine

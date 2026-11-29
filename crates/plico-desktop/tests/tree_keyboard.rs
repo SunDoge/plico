@@ -189,22 +189,26 @@ impl HostView for SidebarDemo {
     #[component]
     fn show(&mut self, cx: &mut UiContext) {
         button(cx).text("Before");
-        sidebar(cx).width(220.).height(180.).children(|cx| {
-            sidebar_section(cx, "Mailboxes", Some(&mut self.open), |cx| {
-                if sidebar_item(cx, "Inbox", self.selected == 0, None).clicked() {
-                    self.selected = 0;
-                }
-                if sidebar_item(cx, "Archive", self.selected == 1, None).clicked() {
-                    self.selected = 1;
-                }
+        sidebar(cx)
+            .aria_label("Mailbox navigation")
+            .width(220.)
+            .height(180.)
+            .children(|cx| {
+                sidebar_section(cx, "Mailboxes", Some(&mut self.open), |cx| {
+                    if sidebar_item(cx, "Inbox", self.selected == 0, None).clicked() {
+                        self.selected = 0;
+                    }
+                    if sidebar_item(cx, "Archive", self.selected == 1, None).clicked() {
+                        self.selected = 1;
+                    }
+                });
             });
-        });
         button(cx).text("After");
     }
 }
 
 #[test]
-fn sidebar_has_one_selected_tab_stop_and_navigation_moves_selection() {
+fn sidebar_owns_one_tab_stop_and_exposes_the_active_row() {
     let mut source = Source::new(SidebarDemo::default());
     let mut text = TextContext::new();
     source.build_frame(&mut text, 400, 300);
@@ -223,7 +227,8 @@ fn sidebar_has_one_selected_tab_stop_and_navigation_moves_selection() {
     );
     source.handle_event(key("Tab"));
     let inbox = semantic(&source, SemanticRole::TreeItem, "Inbox");
-    assert_eq!(source.semantics().focus, Some(inbox));
+    let owner = semantic(&source, SemanticRole::Tree, "Mailbox navigation");
+    assert_eq!(source.semantics().focus, Some(owner));
     source.handle_event(key("Tab"));
     assert_eq!(
         source.semantics().focus,
@@ -235,11 +240,22 @@ fn sidebar_has_one_selected_tab_stop_and_navigation_moves_selection() {
     source.build_frame(&mut text, 400, 300);
     assert_eq!(source.view().selected, 1);
     let archive = semantic(&source, SemanticRole::TreeItem, "Archive");
-    assert_eq!(source.semantics().focus, Some(archive));
+    let active = |source: &Source<SidebarDemo>| {
+        source
+            .semantics()
+            .nodes
+            .iter()
+            .find(|n| n.id == owner)
+            .unwrap()
+            .active_descendant
+    };
+    assert_eq!(source.semantics().focus, Some(owner));
+    assert_eq!(active(&source), Some(archive));
     source.handle_event(key("Home"));
     source.build_frame(&mut text, 400, 300);
     assert_eq!(source.view().selected, 0);
-    assert_eq!(source.semantics().focus, Some(inbox));
+    assert_eq!(source.semantics().focus, Some(owner));
+    assert_eq!(active(&source), Some(inbox));
 }
 
 struct RadioDemo {

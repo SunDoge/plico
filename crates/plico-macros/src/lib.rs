@@ -126,7 +126,7 @@ impl VisitMut for Expand {
             self.builder_root = previous;
             for arg in &mut call.args {
                 if let Expr::Closure(closure) = arg
-                    && closure.inputs.len() == 1
+                    && closure.inputs.len() <= 2
                     && let Some(Pat::Ident(binding)) = closure.inputs.first()
                 {
                     let previous = std::mem::replace(&mut self.ui, binding.ident.clone());
@@ -165,6 +165,7 @@ impl VisitMut for Expand {
             }
         } else if let Expr::MethodCall(call) = expr
             && call.args.iter().any(|arg| self.is_ui(arg))
+            && !(self.builder_root && (call.method == "segment" || call.method == "tab"))
         {
             let site = self.site();
             let ui = &self.ui;
@@ -187,8 +188,23 @@ impl VisitMut for Expand {
                             | "popover"
                             | "tooltip"
                             | "menu"
+                            | "menu_button"
                             | "menu_item"
                             | "select"
+                            | "token_field"
+                            | "toggle_base"
+                            | "toggle_button"
+                            | "toggle_group"
+                            | "segmented_control"
+                            | "segmented_base"
+                            | "tabs_base"
+                            | "radio_base"
+                            | "radio_group_layout"
+                            | "editable_text"
+                            | "grid_view"
+                            | "outline"
+                            | "outline_table"
+                            | "table"
                             | "text_input"
                             | "text_input_string"
                             | "virtual_list"
@@ -198,6 +214,11 @@ impl VisitMut for Expand {
                             | "column"
                             | "grid"
                             | "row"
+                            | "plot"
+                            | "rect"
+                            | "point"
+                            | "rule_x"
+                            | "rule_y"
                             | "text"
                             | "text_fmt"
                             | "button"
@@ -210,6 +231,13 @@ impl VisitMut for Expand {
                             | "icon"
                             | "switch"
                             | "checkbox"
+                            | "checkbox_state"
+                            | "search_box"
+                            | "fieldset_group"
+                            | "split_pane"
+                            | "split_button"
+                            | "native_split_button"
+                            | "primary_split_button"
                     )
                 })
             } else {

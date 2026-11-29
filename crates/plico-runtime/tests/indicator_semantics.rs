@@ -3,11 +3,221 @@
 use plico::UiContext;
 use plico::widgets::text;
 use plico::widgets::{
-    MeterLevels, breadcrumbs, meter, progress, sidebar, sidebar_item, sidebar_section, split,
-    stepper,
+    MeterLevels, breadcrumbs_named, link, meter, progress, sidebar, sidebar_item, sidebar_section,
+    split, stepper,
 };
-use plico_renderer::{FrameSource, SemanticRole, TextContext};
+use plico_renderer::{FrameSource, SemanticCurrent, SemanticRole, TextContext};
 use plico_runtime::{HostView, Source};
+
+#[test]
+fn rating_previews_the_hit_star_and_keeps_one_rtl_slider_focus() {
+    use plico::prelude::*;
+    use plico_renderer::PaintCommand;
+    use plico_runtime::testing::{Command, Tester};
+
+    struct Rating {
+        value: u8,
+        changes: usize,
+    }
+    impl HostView for Rating {
+        fn show(&mut self, cx: &mut UiContext) {
+            column(cx).direction(Direction::Rtl).children(|cx| {
+                if rating_labeled(cx, "Review", &mut self.value, 5) {
+                    self.changes += 1;
+                }
+            });
+            button(cx).text("Done");
+        }
+    }
+
+    let mut ui = Tester::new(
+        Rating {
+            value: 1,
+            changes: 0,
+        },
+        320,
+        160,
+    )
+    .unwrap();
+    let rating = |ui: &Tester<Rating>| ui.get_by_role(SemanticRole::Slider, "Review").unwrap();
+    let [left, top, right, bottom] = rating(&ui).bounds;
+    let size = bottom - top;
+    let gap = ((right - left) - 5. * size) / 4.;
+    assert!(gap > 0., "rating bounds must include four star gaps");
+    let third = f64::from(right - 2. * (size + gap) - size / 2.);
+    let first_gap = f64::from(right - size - gap / 2.);
+    let y = f64::from((top + bottom) / 2.);
+    let fills = |ui: &Tester<Rating>| {
+        ui.placed_nodes()
+            .iter()
+            .find(|node| node.rect == [left, top, right, bottom] && node.paint.widget.is_some())
+            .and_then(|node| node.paint.widget.as_ref())
+            .unwrap()
+            .commands
+            .iter()
+            .filter(|command| matches!(command, PaintCommand::Fill { .. }))
+            .count()
+    };
+    assert_eq!(fills(&ui), 1);
+    ui.move_pointer(third, y).unwrap();
+    assert_eq!(fills(&ui), 3);
+    assert_eq!(rating(&ui).numeric_value, Some(1.));
+    ui.move_pointer(first_gap, y).unwrap();
+    assert_eq!(fills(&ui), 1);
+    assert_eq!(ui.view().changes, 0);
+
+    for (value, changes) in [(3, 1), (0, 2)] {
+        let snapshot = ui.press_at(third, y).unwrap();
+        assert_eq!(snapshot.focus, Some(rating(&ui).id));
+        ui.release_at(third, y).unwrap();
+        assert_eq!(ui.view().value, value);
+        assert_eq!(ui.view().changes, changes);
+    }
+    for (key, value) in [
+        ("ArrowLeft", 1),
+        ("ArrowUp", 2),
+        ("ArrowRight", 1),
+        ("End", 5),
+        ("Home", 0),
+    ] {
+        ui.key(key).unwrap();
+        assert_eq!(ui.view().value, value, "{key}");
+    }
+    ui.execute(Command::SetValue {
+        label: "Review".into(),
+        value: 4.,
+    })
+    .unwrap();
+    let node = rating(&ui);
+    assert_eq!(
+        (
+            node.min_numeric_value,
+            node.max_numeric_value,
+            node.numeric_value
+        ),
+        (Some(0.), Some(5.), Some(4.))
+    );
+    assert!(node.children.is_empty());
+    let snapshot = ui.key("Tab").unwrap();
+    assert_eq!(
+        snapshot.focus,
+        Some(ui.get_by_role(SemanticRole::Button, "Done").unwrap().id)
+    );
+}
+
+#[test]
+fn indeterminate_progress_animates_only_while_visible_without_redeclaring() {
+    use plico::VirtualClock;
+    use plico::prelude::*;
+    use plico_renderer::{PaintCommand, Scene};
+    use std::time::Duration;
+
+    struct Progress {
+        value: f32,
+        hidden: bool,
+        reverse: bool,
+        declarations: usize,
+    }
+    impl HostView for Progress {
+        fn show(&mut self, cx: &mut UiContext) {
+            self.declarations += 1;
+            column(cx)
+                .width(240.)
+                .height(64.)
+                .clip(true)
+                .children(|cx| {
+                    if self.hidden {
+                        column(cx).height(100.).shrink(0.).end();
+                    }
+                    column(cx)
+                        .width(240.)
+                        .height(40.)
+                        .shrink(0.)
+                        .direction(Direction::Rtl)
+                        .children(|cx| {
+                            progress_with(
+                                cx,
+                                "Connecting",
+                                self.value,
+                                ProgressOptions {
+                                    reverse: self.reverse,
+                                    ..ProgressOptions::default()
+                                },
+                            );
+                        });
+                });
+        }
+    }
+
+    let clock = VirtualClock::default();
+    let mut source = Source::with_clock(
+        Progress {
+            value: -1.,
+            hidden: true,
+            reverse: false,
+            declarations: 0,
+        },
+        clock.clone(),
+    );
+    let mut text_context = TextContext::new();
+    let frame = |source: &mut Source<Progress>, text: &mut TextContext| {
+        let mut scene = Scene::new();
+        source
+            .render_frame(&mut scene, text, (300, 180), 1.)
+            .unwrap();
+        scene.flattened().commands.into_iter().find_map(|command| {
+            if let PaintCommand::Shader { effect, .. } = command {
+                Some(effect.uniform_words())
+            } else {
+                None
+            }
+        })
+    };
+    assert!(frame(&mut source, &mut text_context).is_none());
+    assert!(!source.has_anim());
+    source.update(|view| view.hidden = false);
+    let first = frame(&mut source, &mut text_context).unwrap();
+    assert_eq!(first[8], 1., "RTL starts on the right");
+    assert!(source.has_anim());
+    assert!(source.shader_diagnostics().next().is_none());
+    let snapshot = source.semantics();
+    let busy = snapshot
+        .node_by_role(SemanticRole::ProgressBar, "Connecting", None)
+        .unwrap();
+    assert_eq!(busy.numeric_value, None);
+    assert!(busy.children.is_empty());
+    let declarations = source.view().declarations;
+    clock.advance(Duration::from_millis(350)).unwrap();
+    let second = frame(&mut source, &mut text_context).unwrap();
+    assert!((second[2] - first[2] - 0.35).abs() < 0.001);
+    assert_eq!(source.view().declarations, declarations);
+
+    source.update(|view| view.reverse = true);
+    let reversed = frame(&mut source, &mut text_context).unwrap();
+    assert_eq!(reversed[8], 0., "reverse cancels the RTL flip");
+    source.set_reduced_motion(true);
+    let paused = frame(&mut source, &mut text_context).unwrap();
+    clock.advance(Duration::from_millis(900)).unwrap();
+    assert_eq!(frame(&mut source, &mut text_context).unwrap()[2], paused[2]);
+    assert!(!source.has_anim());
+
+    source.set_reduced_motion(false);
+    source.update(|view| view.hidden = true);
+    frame(&mut source, &mut text_context);
+    assert!(!source.has_anim());
+    clock.advance(Duration::from_secs(10)).unwrap();
+    source.update(|view| {
+        view.hidden = false;
+        view.value = 0.25;
+    });
+    assert!(frame(&mut source, &mut text_context).is_none());
+    assert!(!source.has_anim());
+    let snapshot = source.semantics();
+    let complete = snapshot
+        .node_by_role(SemanticRole::ProgressBar, "Connecting", None)
+        .unwrap();
+    assert_eq!(complete.numeric_value, Some(0.25));
+}
 
 struct Trails {
     disk: f64,
@@ -16,7 +226,12 @@ struct Trails {
 impl HostView for Trails {
     fn show(&mut self, cx: &mut UiContext) {
         let mut chosen = 1;
-        breadcrumbs(cx, &["Home", "Users", "Documents"], &mut chosen);
+        breadcrumbs_named(
+            cx,
+            "Folder path",
+            &["Home", "Users", "Documents"],
+            &mut chosen,
+        );
         meter(
             cx,
             "Disk",
@@ -59,6 +274,20 @@ fn breadcrumbs_and_meter_project_their_semantic_roles() {
     let semantics = source.semantics();
     let count = |role: SemanticRole| semantics.nodes.iter().filter(|n| n.role == role).count();
     assert_eq!(count(SemanticRole::Navigation), 1);
+    let path = semantics
+        .nodes
+        .iter()
+        .find(|n| n.role == SemanticRole::Navigation)
+        .unwrap();
+    assert_eq!(path.label.as_deref(), Some("Folder path"));
+    assert_eq!(path.children.len(), 3, "the chevrons are decorative");
+    let current = semantics
+        .nodes
+        .iter()
+        .find(|n| n.states.current == Some(SemanticCurrent::Page))
+        .unwrap();
+    assert_eq!(current.role, SemanticRole::Label);
+    assert_eq!(current.label.as_deref(), Some("Documents"));
     assert_eq!(count(SemanticRole::Link), 2);
     assert_eq!(count(SemanticRole::Meter), 1);
     assert_eq!(count(SemanticRole::ProgressBar), 1);
@@ -113,4 +342,419 @@ fn breadcrumbs_and_meter_project_their_semantic_roles() {
         Some(25.),
         "retained semantic caches receive numeric-only updates"
     );
+}
+
+#[test]
+fn mixed_checkbox_group_projects_state_and_applies_accessible_activation() {
+    use plico::prelude::{CheckboxGroupItem, checkbox_group};
+    use plico_renderer::{SemanticAction, SemanticToggleState};
+
+    struct Choices {
+        mail: bool,
+        calendar: bool,
+        group_changed: bool,
+    }
+
+    impl HostView for Choices {
+        fn show(&mut self, cx: &mut UiContext) {
+            self.group_changed = checkbox_group(
+                cx,
+                "Notifications",
+                &mut [
+                    CheckboxGroupItem::new("mail", "Mail", &mut self.mail),
+                    CheckboxGroupItem::new("calendar", "Calendar", &mut self.calendar),
+                ],
+            );
+        }
+    }
+    let mut source = Source::new(Choices {
+        mail: true,
+        calendar: false,
+        group_changed: false,
+    });
+    let mut text = TextContext::new();
+    source.build_frame(&mut text, 320, 240);
+    let group_node = |source: &Source<Choices>| {
+        let tree = source.semantics();
+        let node = tree
+            .node_by_role(SemanticRole::CheckBox, "Notifications", None)
+            .unwrap();
+        (node.id, node.states.checked)
+    };
+    let (group, checked) = group_node(&source);
+    assert_eq!(checked, Some(SemanticToggleState::Mixed));
+    let semantics = source.semantics();
+    let children = semantics
+        .node_by_role(SemanticRole::Group, "Notifications", None)
+        .unwrap();
+    assert_eq!(children.children.len(), 2);
+
+    assert!(source.handle_semantic_action(SemanticAction::Click { target: group }));
+    source.build_frame(&mut text, 320, 240);
+    assert!(source.view().mail && source.view().calendar);
+    assert_eq!(group_node(&source).1, Some(SemanticToggleState::On));
+
+    assert!(source.handle_semantic_action(SemanticAction::Click { target: group }));
+    source.build_frame(&mut text, 320, 240);
+    assert!(!source.view().mail && !source.view().calendar);
+    assert_eq!(group_node(&source).1, Some(SemanticToggleState::Off));
+
+    let target = source
+        .semantics()
+        .node_by_role(SemanticRole::CheckBox, "Mail", None)
+        .unwrap()
+        .id;
+    assert!(source.handle_semantic_action(SemanticAction::Click { target }));
+    source.build_frame(&mut text, 320, 240);
+    assert!(source.view().mail && !source.view().calendar);
+    if group_node(&source).1 != Some(SemanticToggleState::Mixed) {
+        source.build_frame(&mut text, 320, 240);
+    }
+    assert_eq!(group_node(&source).1, Some(SemanticToggleState::Mixed));
+}
+
+struct NumericControls {
+    copies: f64,
+    amount: String,
+}
+
+impl HostView for NumericControls {
+    #[plico::component]
+    fn show(&mut self, cx: &mut UiContext) {
+        use plico::widgets::{button, decimal_input, stepper_labeled};
+
+        stepper_labeled(cx, "Copies", &mut self.copies, 0. ..=0.95, 0.1);
+        button(cx).text("Document");
+        decimal_input(
+            cx,
+            "Amount",
+            &mut self.amount,
+            "0",
+            "9007199254740993.10",
+            "0.01",
+        );
+    }
+}
+
+#[test]
+fn stepper_owns_one_focus_stop_and_repeats_on_the_injected_clock() {
+    use plico_runtime::testing::Tester;
+    use std::time::Duration;
+
+    let mut ui = Tester::new(
+        NumericControls {
+            copies: 0.2,
+            amount: "0.00".into(),
+        },
+        430,
+        240,
+    )
+    .unwrap();
+    let stepper = ui.get_by_role(SemanticRole::SpinButton, "Copies").unwrap();
+    assert!(stepper.children.is_empty());
+    assert_eq!(stepper.numeric_value, Some(0.2));
+    assert_eq!(stepper.min_numeric_value, Some(0.));
+    assert_eq!(stepper.max_numeric_value, Some(0.95));
+    ui.key("Tab").unwrap();
+    assert_eq!(ui.snapshot().focus, Some(stepper.id));
+    ui.key("ArrowRight").unwrap();
+    assert_eq!(ui.view().copies, 0.3);
+    ui.key("End").unwrap();
+    assert_eq!(ui.view().copies, 0.9);
+    ui.key("Home").unwrap();
+    assert_eq!(ui.view().copies, 0.);
+    ui.key("Tab").unwrap();
+    assert_eq!(
+        ui.snapshot().focus,
+        Some(ui.get_by_role(SemanticRole::Button, "Document").unwrap().id)
+    );
+
+    let [left, top, right, bottom] = stepper.bounds;
+    let x = f64::from((left + right) / 2.);
+    let y = f64::from(top + (bottom - top) / 4.);
+    ui.press_at(x, y).unwrap();
+    assert_eq!(ui.snapshot().focus, Some(stepper.id));
+    assert_eq!(ui.view().copies, 0.1);
+    assert!(ui.animation_deadline().is_some());
+    ui.advance(Duration::from_millis(479)).unwrap();
+    assert_eq!(ui.view().copies, 0.1);
+    ui.advance(Duration::from_millis(1)).unwrap();
+    assert_eq!(ui.view().copies, 0.2);
+    ui.advance(Duration::from_millis(160)).unwrap();
+    assert_eq!(ui.view().copies, 0.4);
+    ui.release_at(x, y).unwrap();
+    ui.advance(Duration::from_secs(1)).unwrap();
+    assert_eq!(ui.view().copies, 0.4, "release does not step twice");
+    assert!(ui.animation_deadline().is_none());
+}
+
+#[test]
+fn exact_decimal_accessibility_steps_and_relates_errors_to_the_editor() {
+    use plico_renderer::{ImeEvent, SemanticAction, UiEvent};
+    use plico_runtime::testing::Tester;
+
+    let controls = || NumericControls {
+        copies: 0.8,
+        amount: "9007199254740992.01".into(),
+    };
+    let mut source = Source::new(controls());
+    let mut text = TextContext::new();
+    source.build_frame(&mut text, 430, 240);
+    let snapshot = source.semantics();
+    let stepper = snapshot
+        .node_by_role(SemanticRole::SpinButton, "Copies", None)
+        .unwrap()
+        .id;
+    let amount = snapshot
+        .node_by_role(SemanticRole::TextInput, "Amount", None)
+        .unwrap();
+    assert!(amount.states.steppable_text);
+    assert_eq!(amount.value.as_deref(), Some("9007199254740992.01"));
+    assert_eq!(amount.min_numeric_value, Some(0.));
+    assert!(amount.max_numeric_value.is_some());
+    let amount_id = amount.id;
+    assert!(
+        source.handle_semantic_action(SemanticAction::SetNumericValue {
+            target: stepper,
+            value: 0.95,
+        })
+    );
+    for action in [
+        SemanticAction::Increment { target: amount_id },
+        SemanticAction::Increment { target: amount_id },
+        SemanticAction::Decrement { target: amount_id },
+    ] {
+        assert!(source.handle_semantic_action(action));
+    }
+    source.build_frame(&mut text, 430, 240);
+    assert_eq!(source.view().copies, 0.9);
+    assert_eq!(source.view().amount, "9007199254740992.02");
+
+    let mut ui = Tester::new(controls(), 430, 240).unwrap();
+    ui.click("Amount").unwrap();
+    ui.key("Home").unwrap();
+    ui.key("ArrowUp").unwrap();
+    assert_eq!(ui.view().amount, "9007199254740992.02");
+    ui.execute(plico_runtime::testing::Command::KeyEvent {
+        event: plico::KeyEvent {
+            phase: plico::KeyPhase::Down,
+            key: "Home".into(),
+            key_without_modifiers: "Home".into(),
+            code: "Home".into(),
+            text: None,
+            text_with_all_modifiers: None,
+            location: plico::KeyLocation::Standard,
+            modifiers: plico::Modifiers::SHIFT,
+            repeat: false,
+            synthetic: false,
+        },
+    })
+    .unwrap();
+    ui.dispatch_event(UiEvent::Ime(ImeEvent::Commit("2.001".into())))
+        .unwrap();
+    let editor = ui.get_by_role(SemanticRole::TextInput, "Amount").unwrap();
+    let error = ui
+        .get_by_role(SemanticRole::Label, "Use at most 2 decimal places.")
+        .unwrap();
+    assert!(editor.states.invalid);
+    assert_eq!(editor.described_by, [error.id]);
+    assert_eq!(editor.value.as_deref(), Some("2.001"));
+    assert_eq!(ui.view().amount, "9007199254740992.02");
+    ui.key("ArrowDown").unwrap();
+    let editor = ui.get_by_role(SemanticRole::TextInput, "Amount").unwrap();
+    assert!(!editor.states.invalid);
+    assert!(editor.described_by.is_empty());
+    assert_eq!(ui.view().amount, "9007199254740992.01");
+}
+
+#[test]
+fn link_underline_paints_without_moving_the_label_and_enter_activates() {
+    use plico::widgets::column;
+    use plico_runtime::testing::Tester;
+
+    #[derive(Default)]
+    struct Links {
+        opens: usize,
+    }
+    impl HostView for Links {
+        fn show(&mut self, cx: &mut UiContext) {
+            column(cx)
+                .width(180.)
+                .height(120.)
+                .scroll_y(true)
+                .children(|cx| {
+                    if link(cx, "guide/examples").clicked() {
+                        self.opens += 1;
+                    }
+                    column(cx).height(500.).shrink(0.).children(|_| {});
+                });
+        }
+    }
+
+    let mut ui = Tester::new(Links::default(), 280, 220).unwrap();
+    let rest = ui
+        .get_by_role(SemanticRole::Link, "guide/examples")
+        .unwrap();
+    let underline = |ui: &Tester<Links>| {
+        ui.placed_nodes()
+            .iter()
+            .find(|n| n.paint.text.as_deref() == Some("guide/examples"))
+            .unwrap()
+            .paint
+            .text_flags
+            .contains(plico_renderer::style::TextPaintFlags::UNDERLINE)
+    };
+    let scene_before = ui.scene_snapshot().unwrap();
+    assert!(!underline(&ui));
+    ui.move_to("guide/examples").unwrap();
+    assert!(underline(&ui));
+    let hovered = ui
+        .get_by_role(SemanticRole::Link, "guide/examples")
+        .unwrap();
+    assert_eq!(hovered.bounds, rest.bounds);
+    let scene_hovered = ui.scene_snapshot().unwrap();
+    assert!(scene_hovered.commands.len() > scene_before.commands.len());
+    ui.move_pointer(240., 190.).unwrap();
+    assert!(!underline(&ui));
+    ui.key("Tab").unwrap();
+    ui.key("Space").unwrap();
+    ui.settle().unwrap();
+    assert_eq!(ui.view().opens, 0);
+    assert!(
+        ui.placed_nodes()
+            .iter()
+            .any(|node| node.scroll.offset[1] > 0.)
+    );
+    ui.key("Enter").unwrap();
+    assert_eq!(ui.view().opens, 1);
+}
+
+#[test]
+fn breadcrumb_items_shrink_and_follow_rtl_direction() {
+    use plico::Direction;
+    use plico::widgets::column;
+    use plico_runtime::testing::Tester;
+
+    struct NarrowTrail;
+    impl HostView for NarrowTrail {
+        fn show(&mut self, cx: &mut UiContext) {
+            column(cx)
+                .width(250.)
+                .direction(Direction::Rtl)
+                .children(|cx| {
+                    breadcrumbs_named(
+                        cx,
+                        "Folders",
+                        &[
+                            "A very long name for the home directory",
+                            "Another very long parent directory",
+                            "The current and also very long directory",
+                        ],
+                        &mut 2,
+                    );
+                });
+        }
+    }
+
+    let ui = Tester::new(NarrowTrail, 300, 120).unwrap();
+    let track = ui.get_by_role(SemanticRole::Navigation, "Folders").unwrap();
+    let first = ui
+        .get_by_role(
+            SemanticRole::Link,
+            "A very long name for the home directory",
+        )
+        .unwrap();
+    let last = ui
+        .get_by_role(
+            SemanticRole::Label,
+            "The current and also very long directory",
+        )
+        .unwrap();
+    assert!(
+        last.bounds[0] < first.bounds[0],
+        "RTL puts the current page to the left"
+    );
+    assert!(last.bounds[0] >= track.bounds[0] - 0.5);
+    assert!(first.bounds[2] <= track.bounds[2] + 0.5);
+    assert!(
+        ui.placed_nodes()
+            .iter()
+            .filter(|n| n.paint.text_ellipsis)
+            .all(|n| n.content_size[0] < 165.)
+    );
+}
+
+#[test]
+fn links_handoff_external_urls_and_navigate_typed_routes() {
+    use plico::prelude::{Router, link_url, route_link};
+    use plico_renderer::platform::{EffectCompletion, EffectPayload, EffectResult, EffectScope};
+    use plico_runtime::testing::{Command, Tester};
+
+    const URL: &str = "https://example.com/guide";
+    #[derive(Clone, Copy, Eq, PartialEq)]
+    enum Page {
+        Home,
+        Guide,
+    }
+    struct Guide(Router<Page>);
+    impl HostView for Guide {
+        #[plico::component]
+        fn show(&mut self, cx: &mut UiContext<'_>) {
+            self.0.view().show(cx, |cx, page| match page {
+                Page::Home => {
+                    route_link(cx, "Guide page", &mut self.0, Page::Guide);
+                    link_url(cx, "External guide", URL);
+                }
+                Page::Guide => {
+                    text(cx, "Guide contents");
+                }
+            });
+        }
+    }
+
+    let mut router = Router::new(Page::Home);
+    router.transition = plico::RouterTransition::None;
+    let mut ui = Tester::new(Guide(router), 360, 160).unwrap();
+    assert!(ui.take_effect().is_none());
+    for action in [
+        Command::PointerClick {
+            role: "link".into(),
+            label: "External guide".into(),
+            occurrence: None,
+        },
+        Command::Click {
+            role: "link".into(),
+            label: "External guide".into(),
+            occurrence: None,
+        },
+        Command::Key {
+            key: "Enter".into(),
+        },
+    ] {
+        ui.execute(Command::Focus {
+            role: "link".into(),
+            label: "External guide".into(),
+            occurrence: None,
+        })
+        .unwrap();
+        ui.execute(action).unwrap();
+        let effect = ui.take_effect().unwrap();
+        assert!(matches!(effect.scope, EffectScope::Window(_)));
+        assert_eq!(effect.payload, EffectPayload::OpenUrl { url: URL.into() });
+        ui.complete_effect(EffectCompletion {
+            id: effect.id,
+            op: effect.payload.op(),
+            result: EffectResult::Unit,
+        })
+        .unwrap();
+        assert!(ui.take_effect().is_none());
+    }
+
+    ui.click("Guide page").unwrap();
+    assert!(ui.view().0.current() == Page::Guide && ui.view().0.can_back());
+    assert!(
+        ui.get_by_role(SemanticRole::Label, "Guide contents")
+            .is_ok()
+    );
+    assert!(ui.take_effect().is_none());
 }

@@ -51,7 +51,7 @@ fn placed_y(source: &Source<Demo>, sticky: bool) -> f32 {
         .iter()
         .find(|node| {
             if sticky {
-                node.paint.sticky_top == Some(8.)
+                node.paint.sticky_insets.top() == Some(8.)
             } else {
                 node.paint.text.as_deref() == Some("Header")
             }
@@ -83,7 +83,7 @@ fn header_sticks_to_the_port_top_within_its_parent() {
     let header = source
         .placed_nodes()
         .iter()
-        .find(|p| p.paint.sticky_top.is_some())
+        .find(|p| p.paint.sticky_insets.top().is_some())
         .unwrap();
     let transform = plico_renderer::scene::resolve_node_transform(header, kurbo::Affine::IDENTITY);
     assert_eq!(header.world_transform, transform);
@@ -103,7 +103,7 @@ fn header_sticks_to_the_port_top_within_its_parent() {
     let header = source
         .placed_nodes()
         .iter()
-        .find(|node| node.paint.sticky_top == Some(8.))
+        .find(|node| node.paint.sticky_insets.top() == Some(8.))
         .unwrap();
     let parent = source
         .placed_nodes()

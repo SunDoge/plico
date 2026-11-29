@@ -26,6 +26,15 @@ impl App {
         let Some(shell) = self.state.as_ref() else {
             return;
         };
+        #[cfg(all(target_os = "windows", feature = "wgpu"))]
+        if let Some(cursor) = self
+            .embedded_views
+            .as_ref()
+            .and_then(|views| views.cursor())
+        {
+            shell.window().set_cursor(Cursor::Icon(cursor));
+            return;
+        }
         let cursor = self.custom_resize_direction().map_or_else(
             || match self.source.pointer_cursor() {
                 CursorStyle::Default => CursorIcon::Default,
@@ -96,6 +105,7 @@ impl App {
         Self {
             window_key: crate::initial_window_resource_key(0),
             source,
+            embedded_views: None,
             state: None,
             window_options,
             window_metrics: WindowMetrics::default(),
@@ -105,13 +115,15 @@ impl App {
             pointer_states: HashMap::new(),
             ime_requested: false,
             ime_enabled: false,
-            file_drags: HashMap::new(),
+            outgoing_drag: None,
+            incoming_drags: HashMap::new(),
             ime_composing: false,
             ime_state: None,
             startup_error: Arc::new(Mutex::new(None)),
             frame_stats: FrameStats::default(),
             present_retry_pending: false,
             clipboard: None,
+            clipboard_formats: None,
             pending_windows: Vec::new(),
             pending_window_commands: Vec::new(),
             pending_extension_effects: Vec::new(),

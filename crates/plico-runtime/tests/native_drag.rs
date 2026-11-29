@@ -1,0 +1,262 @@
+use plico::{
+    DropAction, DropData, DropFormat, NativeDragEvent, NativeDragOffer, NativeDragOutcome,
+    NativeDrop, prelude::*,
+};
+use plico_renderer::UiEvent;
+use plico_runtime::{HostView, testing::Tester};
+
+#[derive(Default)]
+struct DropTargets {
+    nested: bool,
+    outer_over: bool,
+    inner_over: bool,
+    drops: Vec<(&'static str, NativeDrop)>,
+}
+
+impl HostView for DropTargets {
+    #[component]
+    fn show(&mut self, cx: &mut UiContext<'_>) {
+        self.inner_over = false;
+        column(cx).width(170.).height(160.).children(|cx| {
+            let outer = cx.native_drop(
+                &[DropFormat::Text, DropFormat::UriList],
+                &[DropAction::Copy],
+            );
+            self.outer_over = outer.over.is_some();
+            if let Some(drop) = outer.dropped {
+                self.drops.push(("outer", drop));
+            }
+            if self.nested {
+                column(cx).width(120.).height(80.).children(|cx| {
+                    let inner = cx.native_drop(
+                        &[DropFormat::UriList, DropFormat::UriList],
+                        &[DropAction::Move, DropAction::Copy],
+                    );
+                    self.inner_over = inner.over.is_some();
+                    if let Some(drop) = inner.dropped {
+                        self.drops.push(("inner", drop));
+                    }
+                    text(cx, "A descendant inside the target");
+                });
+            }
+        });
+    }
+}
+
+fn fixture() -> Tester<DropTargets> {
+    Tester::new(
+        DropTargets {
+            nested: true,
+            ..Default::default()
+        },
+        260,
+        240,
+    )
+    .unwrap()
+}
+
+fn offer(id: i64, formats: Vec<DropFormat>, x: f64) -> NativeDragOffer {
+    NativeDragOffer {
+        id,
+        formats,
+        position: Some([x, 30.]),
+        proposed_action: Some(DropAction::Copy),
+    }
+}
+
+#[test]
+fn external_formats_match_innermost_target_and_data_goes_to_release_owner_once() {
+    let mut ui = fixture();
+    let hover = offer(10, vec![DropFormat::Text], 30.);
+    let response = ui
+        .dispatch_event(UiEvent::NativeDrag(NativeDragEvent::Hover(hover)))
+        .unwrap();
+    assert_eq!(response.native_drop.unwrap().formats, [DropFormat::Text]);
+    assert!(ui.view().outer_over);
+    assert!(!ui.view().inner_over);
+
+    let hover = offer(10, vec![DropFormat::Text, DropFormat::UriList], 30.);
+    let response = ui
+        .dispatch_event(UiEvent::NativeDrag(NativeDragEvent::Hover(hover)))
+        .unwrap();
+    let acceptance = response.native_drop.unwrap();
+    assert_eq!(acceptance.formats, [DropFormat::UriList]);
+    assert_eq!(acceptance.actions, [DropAction::Move, DropAction::Copy]);
+    assert!(ui.view().inner_over);
+    assert!(!ui.view().outer_over);
+
+    let release = offer(10, vec![DropFormat::Text, DropFormat::UriList], 155.);
+    let response = ui
+        .dispatch_event(UiEvent::NativeDrag(NativeDragEvent::RequestDrop(release)))
+        .unwrap();
+    assert_eq!(
+        response.native_drop.unwrap().formats,
+        [DropFormat::Text, DropFormat::UriList]
+    );
+    assert!(!ui.view().inner_over && !ui.view().outer_over);
+    assert!(ui.view().drops.is_empty());
+
+    let completion = NativeDragEvent::Drop {
+        id: 10,
+        drop: Some(NativeDrop {
+            data: vec![DropData::Text("payload".into())],
+            action: Some(DropAction::Copy),
+        }),
+    };
+    ui.dispatch_event(UiEvent::NativeDrag(completion.clone()))
+        .unwrap();
+    ui.dispatch_event(UiEvent::NativeDrag(completion)).unwrap();
+    assert_eq!(ui.view().drops.len(), 1);
+    assert_eq!(ui.view().drops[0].0, "outer");
+}
+
+#[test]
+fn leaving_clears_feedback_and_unmounting_retires_pending_target() {
+    let mut ui = fixture();
+    let hover = offer(20, vec![DropFormat::UriList], 30.);
+    ui.dispatch_event(UiEvent::NativeDrag(NativeDragEvent::Hover(hover.clone())))
+        .unwrap();
+    ui.dispatch_event(UiEvent::NativeDrag(NativeDragEvent::Leave(99)))
+        .unwrap();
+    assert!(ui.view().inner_over);
+    ui.dispatch_event(UiEvent::NativeDrag(NativeDragEvent::Leave(20)))
+        .unwrap();
+    assert!(!ui.view().inner_over);
+
+    ui.dispatch_event(UiEvent::NativeDrag(NativeDragEvent::RequestDrop(hover)))
+        .unwrap();
+    ui.update_view(|view| view.nested = false).unwrap();
+    ui.dispatch_event(UiEvent::NativeDrag(NativeDragEvent::Drop {
+        id: 20,
+        drop: Some(NativeDrop {
+            data: vec![DropData::Uris(vec!["file:///tmp/example".into()].into())],
+            action: Some(DropAction::Copy),
+        }),
+    }))
+    .unwrap();
+    assert!(ui.view().drops.is_empty());
+}
+
+#[test]
+fn an_offer_outside_registered_destinations_is_rejected() {
+    let mut ui = fixture();
+    let hover = offer(30, vec![DropFormat::UriList], 230.);
+    let response = ui
+        .dispatch_event(UiEvent::NativeDrag(NativeDragEvent::Hover(hover)))
+        .unwrap();
+    assert!(response.native_drop.unwrap().formats.is_empty());
+}
+
+#[derive(Default)]
+struct NativeSource {
+    reads: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    empty: bool,
+    active: bool,
+    clicks: usize,
+    outcomes: Vec<NativeDragOutcome>,
+}
+
+impl HostView for NativeSource {
+    #[component]
+    fn show(&mut self, cx: &mut UiContext<'_>) {
+        let read = self.reads.clone();
+        let empty = self.empty;
+        if button_base(cx, "Export")
+            .width(120.)
+            .height(44.)
+            .children(|cx| {
+                let response = cx.native_drag_from(
+                    move || {
+                        read.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        if empty {
+                            Vec::new()
+                        } else {
+                            vec![DropData::Text("from plico".into())]
+                        }
+                    },
+                    &[],
+                );
+                self.active = response.dragging;
+                self.outcomes.extend(response.outcome);
+                text(cx, "Export");
+            })
+            .response
+            .clicked()
+        {
+            self.clicks += 1;
+        }
+    }
+}
+
+fn move_pressed(ui: &mut Tester<NativeSource>, x: f64) -> plico_renderer::EventResponse {
+    use plico_renderer::{Point, PointerEvent, PointerPhase, PointerProperties};
+
+    ui.dispatch_event(UiEvent::Pointer(PointerEvent {
+        phase: PointerPhase::Move,
+        position: Point { x, y: 20. },
+        button: None,
+        buttons: 1,
+        modifiers: plico_renderer::Modifiers::empty(),
+        properties: PointerProperties::default(),
+    }))
+    .unwrap()
+}
+
+#[test]
+fn native_source_is_read_at_threshold_and_reports_the_matching_result_once() {
+    use std::sync::atomic::Ordering::Relaxed;
+
+    let mut ui = Tester::new(NativeSource::default(), 200, 120).unwrap();
+    ui.press_at(20., 20.).unwrap();
+    assert!(move_pressed(&mut ui, 23.).start_native_drag.is_none());
+    assert_eq!(ui.view().reads.load(Relaxed), 0);
+    let start = move_pressed(&mut ui, 30.).start_native_drag.unwrap();
+    assert_eq!(start.data.as_ref(), &[DropData::Text("from plico".into())]);
+    assert_eq!(start.actions.as_ref(), &[DropAction::Copy]);
+    assert_eq!(start.preview.unwrap().grab, [20, 20]);
+    assert_eq!(ui.view().reads.load(Relaxed), 1);
+    assert!(ui.view().active);
+
+    ui.dispatch_event(UiEvent::Focus(false)).unwrap();
+    assert!(
+        ui.view().active,
+        "OS focus can leave the origin during a native drag"
+    );
+    ui.dispatch_event(UiEvent::NativeDrag(NativeDragEvent::Finished {
+        id: start.id + 1,
+        outcome: NativeDragOutcome::Canceled,
+    }))
+    .unwrap();
+    assert!(ui.view().active);
+    let completed = UiEvent::NativeDrag(NativeDragEvent::Finished {
+        id: start.id,
+        outcome: NativeDragOutcome::Dropped(Some(DropAction::Copy)),
+    });
+    ui.dispatch_event(completed.clone()).unwrap();
+    ui.dispatch_event(completed).unwrap();
+    ui.release_at(30., 20.).unwrap();
+    assert!(!ui.view().active);
+    assert_eq!(
+        ui.view().outcomes,
+        [NativeDragOutcome::Dropped(Some(DropAction::Copy))]
+    );
+    assert_eq!(ui.view().clicks, 0);
+}
+
+#[test]
+fn no_native_data_leaves_the_button_click_intact() {
+    let mut ui = Tester::new(
+        NativeSource {
+            empty: true,
+            ..Default::default()
+        },
+        200,
+        120,
+    )
+    .unwrap();
+    ui.press_at(20., 20.).unwrap();
+    assert!(move_pressed(&mut ui, 30.).start_native_drag.is_none());
+    ui.release_at(30., 20.).unwrap();
+    assert_eq!(ui.view().clicks, 1);
+    assert!(!ui.view().active);
+}

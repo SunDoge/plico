@@ -190,6 +190,23 @@ pub struct LayoutStyle {
     pub grid_row: [GridLine; 2],
     pub grid_column: [GridLine; 2],
     pub template_revision: u64,
+    /// Opt in to aligning scroll offsets with descendant snap points.
+    #[serde(default, skip_serializing_if = "crate::Snap::is_none")]
+    pub scroll_snap: crate::Snap,
+    /// Programmatic focus boundary skipped by sequential tab traversal.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub focus_target: bool,
+    /// Horizontal and vertical alignment in the nearest scrollport.
+    #[serde(default)]
+    pub snap_alignment: [Option<crate::Align>; 2],
+    /// Honor explicit flex shrink on a composite control.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub shrink_control: bool,
+    /// Continuous decoration on the shaped paragraph.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub text_underline: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub current_page: bool,
 }
 impl LayoutStyle {
     pub fn is_default(&self) -> bool {
@@ -222,6 +239,12 @@ impl LayoutStyle {
                 .into_iter()
                 .chain(self.grid_column)
                 .all(GridLine::valid)
+            && self.snap_alignment.iter().all(|align| {
+                matches!(
+                    align,
+                    None | Some(crate::Align::Start | crate::Align::Center | crate::Align::End)
+                )
+            })
     }
 }
 #[cfg_attr(
@@ -309,9 +332,12 @@ pub struct GridTemplate {
     pub area: Option<String>,
 }
 impl GridTemplate {
+    /// Maximum number of explicit and automatic track definitions in one grid.
+    pub const MAX_TRACKS: usize = 1024;
+
     pub fn valid(&self) -> bool {
         if self.columns.len() + self.rows.len() + self.auto_columns.len() + self.auto_rows.len()
-            > 1024
+            > Self::MAX_TRACKS
             || !self
                 .columns
                 .iter()

@@ -94,6 +94,7 @@ struct PreparedText {
 }
 enum PreparedDraw {
     Quad(usize),
+    Erase(usize),
     Layer(usize),
     Effect(usize),
     Image(usize),
@@ -123,7 +124,7 @@ fn layer_draw(payloads: &mut Payloads, layer: PreparedLayer) -> PreparedDraw {
 impl PreparedDraw {
     fn set_clip_radii(&self, payloads: &mut Payloads, radii: [f32; 4]) {
         match self {
-            Self::Quad(index) => payloads.quads[*index].clip_radii = radii,
+            Self::Quad(index) | Self::Erase(index) => payloads.quads[*index].clip_radii = radii,
             Self::Layer(index) => payloads.layers[*index].quad.clip_radii = radii,
             Self::Effect(index) => payloads.effects[*index].1.clip_radii = radii,
             Self::Image(index) => payloads.images[*index].quad.clip_radii = radii,
@@ -141,7 +142,7 @@ impl PreparedDraw {
         };
         match self {
             Self::SetMask(_) | Self::ResetMask => Rect::ZERO,
-            Self::Quad(i) => bounds(&payloads.quads[*i]),
+            Self::Quad(i) | Self::Erase(i) => bounds(&payloads.quads[*i]),
             Self::Layer(i) => bounds(&payloads.layers[*i].quad),
             Self::Effect(i) => bounds(&payloads.effects[*i].1),
             Self::Image(i) => bounds(&payloads.images[*i].quad),
@@ -239,7 +240,7 @@ impl PreparedScene {
                     mask = None;
                     continue;
                 }
-                PreparedDraw::Quad(i) => self.payloads.quads[*i].clip,
+                PreparedDraw::Quad(i) | PreparedDraw::Erase(i) => self.payloads.quads[*i].clip,
                 PreparedDraw::Layer(i) => self.payloads.layers[*i].quad.clip,
                 PreparedDraw::Effect(i) => self.payloads.effects[*i].1.clip,
                 PreparedDraw::Image(i) => self.payloads.images[*i].quad.clip,
@@ -360,6 +361,7 @@ impl PreparedScene {
         let data = &self.payloads;
         match &self.draws[index] {
             PreparedDraw::Quad(i) => Draw::Quad(&data.quads[*i]),
+            PreparedDraw::Erase(i) => Draw::Erase(&data.quads[*i]),
             PreparedDraw::Layer(i) => Draw::Layer(&data.layers[*i]),
             PreparedDraw::Effect(i) => {
                 let (effect, q) = &data.effects[*i];
@@ -476,7 +478,9 @@ fn contains_rect(outer: Rect, inner: Rect) -> bool {
 fn leaf_clip_scope(commands: &[PaintCommand], index: usize) -> bool {
     for command in &commands[index + 1..] {
         match command {
-            PaintCommand::PushClip { .. } | PaintCommand::PushLayer { .. } => return false,
+            PaintCommand::PushClip { .. }
+            | PaintCommand::PushLayer { .. }
+            | PaintCommand::Erase { .. } => return false,
             PaintCommand::PopLayer => return true,
             _ => {}
         }
@@ -988,6 +992,57 @@ impl Renderer {
                             },
                         ));
                     }
+                    PaintCommand::Erase {
+                        transform,
+                        shape,
+                        opacity,
+                    } => {
+                        if !opacity.is_finite() || !(0. ..=1.).contains(opacity) {
+                            return Err(unsupported(index, "invalid erase opacity"));
+                        }
+                        if *opacity == 0. || clip.width() <= 0. || clip.height() <= 0. {
+                            ink[index] = Some(Rect::ZERO);
+                            continue;
+                        }
+                        let colors = [[0., 0., 0., *opacity]; 2];
+                        if let Ok((rect, radii)) = geometry(shape, index)
+                            && let Ok(mut q) = quad(rect, radii, *transform, clip, index)
+                        {
+                            q.colors = colors;
+                            draws.push(PreparedDraw::Erase(stash(&mut payloads.quads, q)));
+                        } else {
+                            let fill = PaintCommand::Fill {
+                                fill: peniko::Fill::NonZero,
+                                transform: *transform,
+                                brush: peniko::Color::WHITE.into(),
+                                brush_transform: None,
+                                shape: shape.clone(),
+                            };
+                            let raster = self.paths.raster_clipped(&fill, clip).map_err(
+                                |error| match error {
+                                    Error::Unsupported { reason, .. } => unsupported(index, reason),
+                                    other => other,
+                                },
+                            )?;
+                            if let Some((image, bounds)) = raster {
+                                let parent = masks.last().unwrap();
+                                let mask =
+                                    self.masks.intersect(image, bounds, parent.as_deref())?;
+                                let bounds = mask.bounds();
+                                let mut q = quad(bounds, [0.; 4], Affine::IDENTITY, clip, index)?;
+                                q.colors = colors;
+                                ink[index] = Some(bounds);
+                                draws.push(PreparedDraw::SetMask(mask));
+                                draws.push(PreparedDraw::Erase(stash(&mut payloads.quads, q)));
+                                draws.push(match parent {
+                                    Some(mask) => PreparedDraw::SetMask(mask.clone()),
+                                    None => PreparedDraw::ResetMask,
+                                });
+                            } else {
+                                ink[index] = Some(Rect::ZERO);
+                            }
+                        }
+                    }
                     PaintCommand::Fill {
                         transform,
                         brush: paint,
@@ -1373,7 +1428,6 @@ impl Renderer {
                             });
                         }
                     }
-                    #[cfg(not(target_arch = "wasm32"))]
                     PaintCommand::GlyphRun { .. } => {
                         if let Some((image, bounds)) =
                             self.glyphs.raster(command).map_err(|error| match error {
@@ -1720,7 +1774,6 @@ impl Renderer {
                             format!(
                                 "{} command",
                                 match command {
-                                    PaintCommand::GlyphRun { .. } => "positioned glyph",
                                     PaintCommand::Fragment { .. } => "unflattened fragment",
                                     PaintCommand::ExternalSurface { .. } => "external surface",
                                     _ => "unknown",

@@ -4,7 +4,7 @@ use crate::ContextMenuItem;
 use objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained, sel,
 };
-use objc2_app_kit::{NSMenu, NSMenuItem, NSView};
+use objc2_app_kit::{NSMenu, NSMenuItem, NSUserInterfaceLayoutDirection, NSView};
 use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSString};
 use std::cell::Cell;
 use winit::window::Window;
@@ -34,6 +34,12 @@ fn build(
         match entry {
             ContextMenuItem::Separator => menu.addItem(&NSMenuItem::separatorItem(mtm)),
             ContextMenuItem::Item {
+                id,
+                label,
+                enabled,
+                checked,
+            }
+            | ContextMenuItem::Checkbox {
                 id,
                 label,
                 enabled,
@@ -75,6 +81,7 @@ pub(super) fn show(
     items: &[ContextMenuItem],
     x: f64,
     y: f64,
+    right_to_left: bool,
 ) -> Result<Option<String>, String> {
     let mtm = MainThreadMarker::new().ok_or("menu requires AppKit main thread")?;
     let RawWindowHandle::AppKit(handle) =
@@ -88,6 +95,13 @@ pub(super) fn show(
     let target: Retained<ActionTarget> = unsafe { msg_send![super(target), init] };
     let mut ids = Vec::new();
     let menu = build(mtm, items, &target, &mut ids);
+    let previous_direction = right_to_left.then(|| {
+        let previous = view.userInterfaceLayoutDirection();
+        let rtl = NSUserInterfaceLayoutDirection::RightToLeft;
+        menu.setUserInterfaceLayoutDirection(rtl);
+        view.setUserInterfaceLayoutDirection(rtl);
+        previous
+    });
     let point = NSPoint::new(
         x,
         if view.isFlipped() {
@@ -97,5 +111,8 @@ pub(super) fn show(
         },
     );
     menu.popUpMenuPositioningItem_atLocation_inView(None, point, Some(view));
+    if let Some(direction) = previous_direction {
+        view.setUserInterfaceLayoutDirection(direction);
+    }
     Ok(target.ivars().get().map(|i| ids.swap_remove(i)))
 }

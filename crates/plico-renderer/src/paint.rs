@@ -170,6 +170,12 @@ pub enum PaintCommand {
         brush_transform: Option<Affine>,
         shape: PaintShape,
     },
+    /// Remove prior premultiplied color and alpha in this shape.
+    Erase {
+        transform: Affine,
+        shape: PaintShape,
+        opacity: f32,
+    },
     /// Draw positioned glyphs.
     GlyphRun {
         font: FontData,
@@ -234,6 +240,7 @@ impl PaintCommand {
             | Self::PushClip { transform, .. }
             | Self::Stroke { transform, .. }
             | Self::Fill { transform, .. }
+            | Self::Erase { transform, .. }
             | Self::GlyphRun { transform, .. }
             | Self::BoxShadow { transform, .. }
             | Self::InsetBoxShadow { transform, .. }
@@ -368,6 +375,15 @@ impl Scene {
         }
     }
 
+    /// Reveal a surface beneath this scene at the current point in paint order.
+    pub fn erase(&mut self, transform: Affine, shape: &impl Shape, opacity: f32) {
+        self.commands.push(PaintCommand::Erase {
+            transform,
+            shape: PaintShape::record(shape, self.tolerance),
+            opacity,
+        });
+    }
+
     /// Record a fill whose compatible path and analytical primitive have
     /// already been resolved by the renderer. This avoids flattening an
     /// internal [`PaintShape`] into a second allocation through the generic
@@ -403,6 +419,20 @@ pub struct ShadowProfile {
 
 /// Minimal paint sink shared by Wabou scene construction and the Vello GPU replay.
 pub trait PaintScene {
+    /// Remove prior premultiplied color and alpha within this outline.
+    fn erase(&mut self, transform: Affine, shape: &impl Shape, opacity: f32) {
+        self.push_layer(
+            BlendMode::new(peniko::Mix::Normal, peniko::Compose::DestOut),
+            opacity,
+            transform,
+            &shape.bounding_box(),
+            None,
+            None,
+        );
+        self.fill(Fill::NonZero, transform, Color::WHITE, None, shape);
+        self.pop_layer();
+    }
+
     /// Remove every recorded operation.
     fn reset(&mut self);
     /// Push an isolated clipped layer.
@@ -617,6 +647,13 @@ pub trait PaintScene {
                     brush_transform,
                     shape,
                 } => self.fill(fill, transform * local, &brush, brush_transform, &shape),
+                PaintCommand::Erase {
+                    transform: local,
+                    shape,
+                    opacity,
+                } => {
+                    self.erase(transform * local, &shape, opacity);
+                }
                 PaintCommand::GlyphRun {
                     font,
                     font_size,
@@ -718,6 +755,10 @@ fn own_brush(brush: BrushRef<'_>) -> Brush {
 }
 
 impl PaintScene for Scene {
+    fn erase(&mut self, transform: Affine, shape: &impl Shape, opacity: f32) {
+        Scene::erase(self, transform, shape, opacity);
+    }
+
     fn draw_paragraph(
         &mut self,
         request: Arc<crate::paragraph::ParagraphRequest>,

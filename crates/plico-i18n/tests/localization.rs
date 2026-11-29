@@ -89,6 +89,7 @@ fn switching_catalog_updates_existing_nodes_without_changing_widget_identity() {
     let en = en();
     let zh = zh();
     let mut engine = Engine::default();
+    engine.set_text_edit_menu_slot("editor".into());
     let mut calendar = CalendarState::new(date());
     let draw = |engine: &mut Engine, localizer: &dyn Localizer, state: &mut CalendarState| {
         engine
@@ -97,16 +98,32 @@ fn switching_catalog_updates_existing_nodes_without_changing_widget_identity() {
                     let label = cx.tr("dialog-close", "Close dialog");
                     button(cx).text(label).key("action");
                     calendar_with(cx, state, WeekStart::Monday, Some(date()));
+                    column(cx).key("editor").end();
                 })
             })
             .unwrap();
     };
     draw(&mut engine, &en, &mut calendar);
     let id = engine.find(engine.root(), "action").unwrap();
+    let editor = engine.find(engine.root(), "editor").unwrap();
+    assert_eq!(engine.text_edit_menu_labels(editor).unwrap().cut, "Cut");
     let before = engine.node(id).unwrap().text.to_owned();
     draw(&mut engine, &zh, &mut calendar);
     assert_eq!(engine.find(engine.root(), "action"), Some(id));
     assert_ne!(engine.node(id).unwrap().text, before);
+    assert_eq!(engine.find(engine.root(), "editor"), Some(editor));
+    let menu = engine.text_edit_menu_labels(editor).unwrap();
+    assert_eq!(
+        [
+            &menu.undo,
+            &menu.cut,
+            &menu.copy,
+            &menu.paste,
+            &menu.delete,
+            &menu.select_all
+        ],
+        ["撤销", "剪切", "复制", "粘贴", "删除", "全选"],
+    );
     assert!(format!("{:?}", engine.snapshot()).contains("关闭对话框"));
     assert_eq!(calendar.month(), date().first_of_month());
 }
@@ -139,4 +156,44 @@ fn nested_scopes_portals_and_unwinding_do_not_leak_locale() {
         })
         .unwrap();
     assert!(format!("{:?}", engine.snapshot()).contains("关闭对话框"));
+}
+
+#[test]
+fn clock_format_uses_the_regional_hour_cycle_and_local_day_period_order() {
+    let us = en();
+    let english = us.time_input_format();
+    let period = english.day_periods.unwrap();
+    assert_eq!(english.separator, ":");
+    assert!(!period.first);
+    assert_eq!((period.am.as_ref(), period.pm.as_ref()), ("AM", "PM"));
+    assert_eq!(us.time_input_number(4, 2), "04");
+
+    assert!(zh().time_input_format().day_periods.is_none());
+    let zh_12 = Catalog::new("zh-CN-u-hc-h12", [widgets::ZH_CN]).unwrap();
+    let chinese = zh_12.time_input_format();
+    let period = chinese.day_periods.unwrap();
+    assert!(period.first);
+    assert_eq!(chinese.separator, ":");
+    assert_eq!((period.am.as_ref(), period.pm.as_ref()), ("上午", "下午"));
+    assert_eq!(zh_12.text("time-minutes", "minutes"), "分钟");
+
+    let us_24 = Catalog::new("en-US-u-hc-h23", [widgets::EN]).unwrap();
+    assert!(us_24.time_input_format().day_periods.is_none());
+}
+
+#[test]
+fn regional_numeric_dates_and_week_start_follow_the_locale() {
+    let day = CalendarDate::new(2026, 1, 5).unwrap();
+    let en = en();
+    let zh = zh();
+    assert_eq!(en.short_date(day), "1/5/2026");
+    assert_eq!(zh.short_date(day), "2026/1/5");
+    assert_eq!(en.full_date(day), "January 5, 2026");
+    assert_eq!(en.week_start(), WeekStart::Sunday);
+    let uk = Catalog::new("en-GB", [widgets::EN]).unwrap();
+    assert_eq!(uk.short_date(day), "05/01/2026");
+    assert_eq!(uk.week_start(), WeekStart::Monday);
+    assert_eq!(zh.week_start(), WeekStart::Monday);
+    let override_start = Catalog::new("en-US-u-fw-sat", [widgets::EN]).unwrap();
+    assert_eq!(override_start.week_start(), WeekStart::Saturday);
 }

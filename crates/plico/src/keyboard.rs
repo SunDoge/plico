@@ -147,6 +147,10 @@ pub enum StandardShortcut {
     Paste,
     /// Select all editable/selectable content.
     SelectAll,
+    /// Reverse the last editing step.
+    Undo,
+    /// Reapply the last reversed editing step.
+    Redo,
 }
 
 impl KeyEvent {
@@ -172,17 +176,23 @@ impl KeyEvent {
     /// Match a platform-standard editing shortcut. Physical combinations such
     /// as terminal Control+C should continue to inspect `modifiers` directly.
     pub fn matches_standard_shortcut(&self, shortcut: StandardShortcut) -> bool {
+        if self.phase != KeyPhase::Down || !self.modifiers.primary_shortcut() {
+            return false;
+        }
+        let matches = |key: &str| {
+            self.key_without_modifiers.eq_ignore_ascii_case(key)
+                || self.key.eq_ignore_ascii_case(key)
+        };
+        let shift = self.modifiers.shift();
         let key = match shortcut {
             StandardShortcut::Copy => "c",
             StandardShortcut::Cut => "x",
             StandardShortcut::Paste => "v",
             StandardShortcut::SelectAll => "a",
+            StandardShortcut::Undo => "z",
+            StandardShortcut::Redo => return (shift && matches("z")) || matches("y"),
         };
-        self.phase == KeyPhase::Down
-            && self.modifiers.primary_shortcut()
-            && !self.modifiers.shift()
-            && (self.key_without_modifiers.eq_ignore_ascii_case(key)
-                || self.key.eq_ignore_ascii_case(key))
+        !shift && matches(key)
     }
 }
 

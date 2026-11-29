@@ -4,7 +4,100 @@ pub(super) fn contains(engine: &Engine, root: Entity, target: Entity) -> bool {
     std::iter::successors(Some(target), |entity| engine.parent(*entity))
         .any(|entity| entity == root)
 }
+pub(super) fn find_anchor(engine: &Engine, entity: Entity, token: u64) -> Option<Entity> {
+    let node = engine.node(entity)?;
+    if node.style.anchor_id == Some(token) {
+        return Some(entity);
+    }
+    node.children
+        .iter()
+        .find_map(|&child| find_anchor(engine, child, token))
+}
+pub(super) fn highlighted_suggestion(engine: &Engine, panel: Entity) -> Option<Entity> {
+    engine.node(panel)?.children.iter().copied().find(|&item| {
+        engine.node(item).is_some_and(|n| {
+            n.style.role == Some(plico::WidgetRole::Option) && n.style.selected == Some(true)
+        })
+    })
+}
+
 impl Adapter {
+    pub(super) fn select_owner(&self, engine: &Engine) -> Option<Entity> {
+        let panel = self.select_panel?;
+        let (root, owner) = *self.modal_stack.last()?;
+        owner.filter(|_| Some(root) == engine.parent(panel) && self.departing_popup != Some(root))
+    }
+
+    pub(super) fn is_select_option(&self, engine: &Engine, entity: Entity) -> bool {
+        self.select_owner(engine).is_some()
+            && engine.parent(entity) == self.select_panel
+            && engine.node(entity).is_some_and(|node| {
+                node.style.role == Some(plico::WidgetRole::Option) && !node.style.disabled
+            })
+    }
+
+    pub(super) fn highlight_select(&mut self, option: Option<Entity>) {
+        if self.select_highlight != option {
+            self.select_highlight = option;
+            if option.is_some() {
+                self.reveal_target = option;
+            }
+        }
+    }
+
+    fn sync_select_focus(&mut self, engine: &Engine) -> bool {
+        let panel = self.modal_dialog(engine).filter(|&panel| {
+            let Some(node) = engine.node(panel) else {
+                return false;
+            };
+            node.style.role == Some(plico::WidgetRole::ListBox)
+                && !node.children.iter().any(|&child| {
+                    engine
+                        .node(child)
+                        .is_some_and(|child| child.kind == Kind::TextInput)
+                })
+                && self
+                    .modal_stack
+                    .last()
+                    .and_then(|&(_, owner)| owner)
+                    .and_then(|owner| engine.node(owner))
+                    .is_some_and(|owner| owner.style.role == Some(plico::WidgetRole::ComboBox))
+        });
+        let fresh = panel != self.select_panel;
+        self.select_panel = panel;
+        if let (Some(panel), Some(owner)) = (panel, self.select_owner(engine)) {
+            if fresh
+                || self
+                    .select_highlight
+                    .is_none_or(|e| !self.is_select_option(engine, e))
+            {
+                let options = engine.node(panel).unwrap().children;
+                let selected = options.iter().copied().find(|&e| {
+                    engine.node(e).is_some_and(|node| {
+                        node.style.role == Some(plico::WidgetRole::Option)
+                            && node.style.selected == Some(true)
+                    })
+                });
+                let active = selected.and_then(|e| {
+                    if self.is_select_option(engine, e) {
+                        Some(e)
+                    } else {
+                        options
+                            .iter()
+                            .copied()
+                            .find(|&e| self.is_select_option(engine, e))
+                    }
+                });
+                self.highlight_select(active);
+            }
+            self.focused = Some(owner);
+            self.popup_open_last = None;
+            return true;
+        }
+        self.select_highlight = None;
+        false
+    }
+
     pub(super) fn is_popup_panel(&self, engine: &Engine, entity: Entity) -> bool {
         engine
             .parent(entity)
@@ -24,7 +117,7 @@ impl Adapter {
         })
     }
 
-    fn modal_root(&self) -> Option<Entity> {
+    pub(super) fn modal_root(&self) -> Option<Entity> {
         self.modal_stack
             .iter()
             .rev()
@@ -49,8 +142,20 @@ impl Adapter {
             return false;
         }
         self.modal_root().is_none_or(|_| {
-            self.modal_dialog(engine)
-                .is_some_and(|dialog| contains(engine, dialog, entity))
+            self.select_owner(engine) == Some(entity)
+                || self.modal_dialog(engine).is_some_and(|dialog| {
+                    contains(engine, dialog, entity)
+                        || std::iter::successors(Some(entity), |&child| engine.parent(child))
+                            .find_map(|root| {
+                                let node = engine.node(root)?;
+                                (node.kind == Kind::Overlay
+                                    && node.style.popup_keeps_focus
+                                    && node.style.modal_open)
+                                    .then_some(node.style.popup_anchor)
+                                    .flatten()
+                            })
+                            .is_some_and(|anchor| find_anchor(engine, dialog, anchor).is_some())
+                })
         })
     }
     pub(super) fn sync_modal_focus(&mut self, engine: &Engine) {
@@ -69,7 +174,7 @@ impl Adapter {
                     return false;
                 };
                 if node.style.modal_open && !node.style.popup_preview {
-                    true
+                    !node.style.popup_keeps_focus
                 } else {
                     self.inactive_overlays.push(entity);
                     false
@@ -85,26 +190,26 @@ impl Adapter {
         while self.modal_stack.len() > shared {
             let (removed, restore) = self.modal_stack.pop().unwrap();
             if self.departing_popup != Some(removed) {
-                self.focused =
-                    restore.filter(|e| engine.node(*e).is_some_and(|n| !n.style.disabled));
+                self.focused = restore.filter(|e| {
+                    engine
+                        .node(*e)
+                        .is_some_and(|n| !n.style.disabled && !n.style.checkbox_read_only)
+                });
             } else {
                 self.departing_popup = None;
             }
         }
         for root in roots.iter().skip(shared) {
-            fn find_anchor(engine: &Engine, e: Entity, token: u64) -> Option<Entity> {
-                let node = engine.node(e)?;
-                if node.style.anchor_id == Some(token) {
-                    return Some(e);
-                }
-                node.children
-                    .iter()
-                    .find_map(|child| find_anchor(engine, *child, token))
-            }
             let restore = engine
                 .node(*root)
                 .and_then(|n| n.style.popup_anchor)
                 .and_then(|token| find_anchor(engine, engine.root(), token))
+                .filter(|&anchor| {
+                    engine
+                        .node(anchor)
+                        .is_some_and(|node| !node.style.pointer_keeps_focus)
+                })
+                .map(|anchor| engine.toolbar_overflow_proxy(anchor).unwrap_or(anchor))
                 .or(self.focused);
             self.modal_stack.push((*root, restore));
             self.focused = None;
@@ -115,12 +220,16 @@ impl Adapter {
         // A frozen exit can still paint after its input scope has ended.
         // MyGO ui/scope.go (MIT), revisions 16efab09 and e2674dac.
         self.departing_popup = None;
+        if self.sync_select_focus(engine) {
+            return;
+        }
         if let Some(dialog) = self.modal_dialog(engine)
             && self.focused.is_none_or(|e| !contains(engine, dialog, e))
         {
             fn first(engine: &Engine, root: Entity, input_only: bool) -> Option<Entity> {
                 let n = engine.node(root)?;
                 if !n.style.disabled
+                    && !n.style.checkbox_read_only
                     && (if input_only {
                         n.kind == Kind::TextInput
                     } else {
@@ -151,8 +260,9 @@ impl Adapter {
                     .rev()
                     .find_map(|child| last_item(engine, *child))
                     .or_else(|| {
-                        (!n.style.disabled && n.style.role == Some(plico::WidgetRole::MenuItem))
-                            .then_some(e)
+                        (!n.style.disabled
+                            && n.style.role.is_some_and(plico::WidgetRole::is_menu_item))
+                        .then_some(e)
                     })
             }
             let open_last = self
@@ -170,6 +280,97 @@ impl Adapter {
             self.reveal_focus = true;
         }
     }
+    pub(super) fn suggestion_panels<'a>(
+        &self,
+        engine: &'a Engine,
+    ) -> impl Iterator<Item = (Entity, Entity)> + 'a {
+        engine
+            .node(engine.root())
+            .into_iter()
+            .flat_map(|root| root.children.iter())
+            .filter_map(|&root| {
+                let overlay = engine.node(root)?;
+                if !overlay.style.popup_keeps_focus || !overlay.style.modal_open {
+                    return None;
+                }
+                let panel = overlay
+                    .children
+                    .iter()
+                    .copied()
+                    .find(|&e| engine.node(e).is_some_and(|n| n.kind == Kind::Dialog))?;
+                Some((root, panel))
+            })
+    }
+
+    pub(super) fn active_suggestion(&self, engine: &Engine) -> Option<Entity> {
+        let style = engine.node(self.focused?)?.style;
+        let token = style.input_suggestion_anchor.or(style.anchor_id)?;
+        self.suggestion_panels(engine).find_map(|(root, panel)| {
+            (engine.node(root)?.style.popup_anchor == Some(token))
+                .then(|| highlighted_suggestion(engine, panel))
+                .flatten()
+        })
+    }
+
+    fn select_key(&mut self, engine: &mut Engine, key: &plico::KeyEvent) -> bool {
+        if key.phase != KeyPhase::Down
+            || !key.modifiers.is_empty()
+            || self
+                .select_owner(engine)
+                .is_none_or(|owner| Some(owner) != self.focused)
+        {
+            return false;
+        }
+        let Some(node) = self.select_panel.and_then(|panel| engine.node(panel)) else {
+            return false;
+        };
+        let options = node.children;
+        let active = self.select_highlight;
+        let at = active.and_then(|active| options.iter().position(|&e| e == active));
+        let name = key.key.as_str();
+        let eligible = |&e: &Entity| self.is_select_option(engine, e);
+        let next = match name {
+            "ArrowDown" => options[at.map_or(0, |i| i + 1)..]
+                .iter()
+                .copied()
+                .find(eligible),
+            "ArrowUp" => options[..at.unwrap_or(1).min(options.len())]
+                .iter()
+                .rev()
+                .copied()
+                .find(eligible),
+            "Home" => options.iter().copied().find(eligible),
+            "End" => options.iter().rev().copied().find(eligible),
+            "Enter" | " " | "Space" => {
+                if let Some(active) = active.filter(eligible)
+                    && !key.repeat
+                {
+                    engine.queue_click(active);
+                }
+                return true;
+            }
+            value if value.chars().count() == 1 => {
+                let prefix = value.to_lowercase();
+                let (before, after) = options.split_at(at.map_or(0, |i| i + 1));
+                after
+                    .iter()
+                    .chain(before)
+                    .copied()
+                    .filter(eligible)
+                    .find(|&e| {
+                        engine
+                            .accessible_name(e)
+                            .is_some_and(|name| name.to_lowercase().starts_with(&prefix))
+                    })
+            }
+            _ => None,
+        };
+        if let Some(next) = next {
+            self.highlight_select(Some(next));
+        }
+        next.is_some() || matches!(name, "ArrowDown" | "ArrowUp" | "Home" | "End")
+    }
+
     pub(super) fn modal_event(
         &mut self,
         engine: &mut Engine,
@@ -184,6 +385,9 @@ impl Adapter {
             ..EventResponse::IGNORED
         };
         if let UiEvent::Key(key) = event {
+            if self.select_key(engine, key) {
+                return Some(consume());
+            }
             let panel = self.modal_dialog(engine);
             let role = panel.and_then(|e| engine.node(e)?.style.role);
             let input = self.focused.and_then(|e| engine.input(e));
@@ -195,18 +399,23 @@ impl Adapter {
                 && self
                     .focused
                     .and_then(|e| engine.node(e))
-                    .is_some_and(|n| n.style.input_navigation);
+                    .is_some_and(|n| n.style.input_navigation && !n.style.input_read_only);
             if matches!(
                 role,
                 Some(plico::WidgetRole::ListBox | plico::WidgetRole::Menu)
             ) && key.phase == KeyPhase::Down
                 && (input.is_none() || leave_filter)
+                && self.select_owner(engine).is_none()
             {
                 let eligible = |e: &Entity| {
                     engine.node(*e).is_some_and(|n| {
                         matches!(
                             n.style.role,
-                            Some(plico::WidgetRole::Option | plico::WidgetRole::MenuItem)
+                            Some(
+                                plico::WidgetRole::Option
+                                    | plico::WidgetRole::MenuItem
+                                    | plico::WidgetRole::MenuItemCheckBox
+                            )
                         )
                     }) && self.modal_allows(engine, *e)
                 };
@@ -262,6 +471,33 @@ impl Adapter {
                 }
             }
             if key.key == "Escape" && key.phase == KeyPhase::Down {
+                if key.modifiers.is_empty()
+                    && !key.repeat
+                    && self
+                        .focused
+                        .and_then(|entity| {
+                            Some((engine.node(entity)?.style, engine.input(entity)?.0))
+                        })
+                        .is_some_and(|(style, buffer)| {
+                            !style.input_read_only
+                                && (style.input_find_navigation
+                                    || (style.input_clear_on_escape && !buffer.is_empty()))
+                        })
+                {
+                    return None;
+                }
+                if self
+                    .focused
+                    .and_then(|e| engine.node(e))
+                    .is_some_and(|node| {
+                        node.kind == Kind::TextInput
+                            && (node.style.anchor_id.is_some()
+                                || node.style.input_suggestion_anchor.is_some())
+                            && node.style.expanded == Some(true)
+                    })
+                {
+                    return None;
+                }
                 if self
                     .focused
                     .and_then(|e| engine.input(e))
@@ -275,6 +511,35 @@ impl Adapter {
                 return Some(consume());
             }
             if key.key == "Tab" && key.phase == KeyPhase::Down && style.popup_anchor.is_some() {
+                let panel = self.modal_dialog(engine);
+                let plain = panel
+                    .and_then(|panel| engine.node(panel))
+                    .is_some_and(|node| {
+                        !matches!(
+                            node.style.role,
+                            Some(plico::WidgetRole::Menu | plico::WidgetRole::ListBox)
+                        )
+                    });
+                if plain
+                    && let Some(panel) = panel
+                    && let Some(at) = self
+                        .tab_order
+                        .iter()
+                        .position(|&candidate| Some(candidate) == self.focused)
+                {
+                    let remaining = if key.modifiers.shift() {
+                        &self.tab_order[..at]
+                    } else {
+                        &self.tab_order[at + 1..]
+                    };
+                    if remaining
+                        .iter()
+                        .any(|&candidate| contains(engine, panel, candidate))
+                    {
+                        // Let ordinary Tab traversal move between the panel's controls.
+                        return None;
+                    }
+                }
                 engine.queue_click(root);
                 self.departing_popup = Some(root);
                 // Restore the trigger before ordinary traversal. The closing popup
@@ -300,6 +565,13 @@ impl Adapter {
                 .modal_dialog(engine)
                 .and_then(|e| self.nodes.get(&e))
                 .is_some_and(|node| self.visual_contains(node.id, point.x, point.y));
+            let inside = inside
+                || self.suggestion_panels(engine).any(|(_, panel)| {
+                    self.modal_allows(engine, panel)
+                        && self
+                            .backend_id(panel)
+                            .is_some_and(|id| self.visual_contains(id, point.x, point.y))
+                });
             if let UiEvent::Pointer(pointer) = event {
                 if matches!(pointer.phase, PointerPhase::Cancel | PointerPhase::Leave) {
                     self.backdrop_pressed = None;

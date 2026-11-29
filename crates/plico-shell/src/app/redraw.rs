@@ -2,6 +2,7 @@ use super::*;
 
 impl App {
     pub(super) fn redraw(&mut self) {
+        self.drain_embedded_view_tab_exits();
         #[cfg(target_os = "linux")]
         let started = Instant::now();
         let frame_measurement = crate::telemetry::span("frame", "redraw.cpu");
@@ -33,8 +34,9 @@ impl App {
         let Some(shell) = self.state.as_mut() else {
             return;
         };
-        let semantics_enabled = self.force_semantics || shell.accessibility.prepare_frame();
-        self.source.set_semantics_enabled(semantics_enabled);
+        let platform_semantics = shell.accessibility.prepare_frame();
+        self.source
+            .set_semantics_enabled(self.force_semantics || platform_semantics);
         for action in shell.accessibility.take_actions() {
             if let Err(source) = self.source.prepare_for_event(&mut shell.tcx) {
                 crate::telemetry::report_error(
@@ -43,8 +45,16 @@ impl App {
                 );
                 break;
             }
-            self.source.handle_semantic_action(action);
+            embedded_views::dispatch_semantic_action(
+                self.source.as_mut(),
+                self.embedded_views.as_mut(),
+                action,
+            );
         }
+        let embedded_geometry = self.embedded_views.as_mut().map(|views| {
+            views.sync_registration(self.source.as_mut());
+            (shell.content_offset(), shell.scale_factor(), shell.size())
+        });
         let (node_count, build_frame_ms, scene_ms) =
             match Self::build(shell, self.source.as_mut(), frame_measurement.id()) {
                 Ok(frame) => frame,
@@ -60,6 +70,8 @@ impl App {
                     return;
                 }
             };
+        let embedded_frame =
+            embedded_geometry.map(|geometry| (geometry, self.source.composited_embedded_views()));
         let base_color = self.source.base_color();
         self.update_ime_state();
         // Immediate views may produce actions while consuming events during build.
@@ -72,6 +84,9 @@ impl App {
         shell
             .accessibility
             .set_snapshot_with_offset(self.source.semantic_snapshot(), content_offset);
+        shell
+            .accessibility
+            .queue_announcements(self.source.take_accessibility_announcements());
         if let Some(hud) = &self.inline_hud {
             let (width, height) = shell.logical_size();
             let scale = shell.scale_factor();
@@ -108,6 +123,12 @@ impl App {
         if self.lifecycle.presence() != WindowPresence::Visible
             || self.window_metrics.occluded && !shell.initial_show_pending()
         {
+            if let Some(views) = &mut self.embedded_views {
+                views.hide();
+                if views.sync_tab_stops(self.source.as_mut()) {
+                    shell.publish_semantics(self.source.semantic_snapshot());
+                }
+            }
             shell.animation_frame_ready(false);
             if captured {
                 // Explicit capture may recreate the offscreen/readback targets
@@ -117,6 +138,18 @@ impl App {
             self.present_retry_pending = false;
             self.skipped_present_deadline = None;
             return;
+        }
+        if let Some((geometry, _)) = &embedded_frame {
+            let actual = shell.window().surface_size();
+            if actual.width == 0 || actual.height == 0 {
+                return;
+            }
+            if *geometry != (content_offset, shell.scale_factor(), shell.size())
+                || (actual.width, actual.height) != geometry.2
+            {
+                shell.window().request_redraw();
+                return;
+            }
         }
         let t2 = Instant::now();
         let presented = {
@@ -128,6 +161,16 @@ impl App {
             phase.attribute("parent", frame_measurement.id());
             shell.present(base_color)
         };
+        if let Some(views) = &mut self.embedded_views
+            && let Some(((offset, scale, _), placements)) = embedded_frame
+        {
+            // An unchanged-pixels skip also accepts this geometry.
+            if views.finish_frame(presented, placements, offset, scale)
+                && views.sync_tab_stops(self.source.as_mut())
+            {
+                shell.publish_semantics(self.source.semantic_snapshot());
+            }
+        }
         if let Some(message) = shell.initial_show_error() {
             // A failed hidden startup must not become an invisible animation
             // loop continually submitting work (e.g. after a GPU wait timeout).

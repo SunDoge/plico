@@ -6,6 +6,7 @@ pub mod accessibility;
 pub use plico_platform::app_dirs;
 pub mod color;
 pub use plico_platform::effect;
+pub use plico_platform::embedded_view::{EmbeddedViewKey, EmbeddedViewPlacement};
 pub mod event;
 pub mod floating;
 pub mod service;

@@ -41,6 +41,27 @@ impl ExtensionContext<'_> {
             .map_err(|error| error.to_string())
     }
 
+    /// Attach the window's native underlay owner. The window must already have a
+    /// live alpha-capable surface. The owner is released with that surface.
+    pub fn attach_embedded_view_host(
+        &mut self,
+        window_key: WindowResourceKey,
+        host: Box<dyn EmbeddedViewHost>,
+    ) -> bool {
+        let Some(app) = find_window_by_key(self.windows.values_mut(), window_key) else {
+            return false;
+        };
+        let Some(shell) = app.state.as_ref() else {
+            return false;
+        };
+        if app.embedded_views.is_some() || !shell.renderer.supports_transparency() {
+            return false;
+        }
+        app.embedded_views = Some(embedded_views::EmbeddedViews::new(host));
+        shell.window().request_redraw();
+        true
+    }
+
     /// Return the latest logical and physical metrics for a visible window.
     pub fn window_metrics(&self, window_key: WindowResourceKey) -> Option<WindowMetrics> {
         self.windows
@@ -230,20 +251,7 @@ impl ExtensionContext<'_> {
 
     /// Route semantic focus to a node in a visible logical window.
     pub fn focus_semantic_node(&mut self, window_key: WindowResourceKey, node_id: u64) -> bool {
-        let Some(app) = find_window_by_key(self.windows.values_mut(), window_key) else {
-            return false;
-        };
-        if let Some(shell) = app.state.as_mut()
-            && let Err(source) = app.source.prepare_for_event(&mut shell.tcx)
-        {
-            crate::telemetry::report_error(
-                "semantic focus preparation rejected",
-                &crate::Error::Frame { source },
-            );
-            return false;
-        }
-        app.source
-            .handle_semantic_action(SemanticAction::Focus { target: node_id })
+        self.dispatch_semantic_action(window_key, SemanticAction::Focus { target: node_id })
     }
 
     /// Dispatch an explicit semantic action to a visible logical window.
@@ -267,7 +275,11 @@ impl ExtensionContext<'_> {
             );
             return false;
         }
-        app.source.handle_semantic_action(action)
+        embedded_views::dispatch_semantic_action(
+            app.source.as_mut(),
+            app.embedded_views.as_mut(),
+            action,
+        )
     }
 
     /// Find one uniquely matching enabled semantic node and activate it through
@@ -494,15 +506,22 @@ impl ExtensionContext<'_> {
                 self.hidden_windows.insert(window_key, app);
                 true
             }
-            Some(WindowEffect::SetVisible(false)) => self
-                .windows
-                .get_mut(&window_id)
-                .and_then(|app| app.state.as_mut())
-                .is_some_and(|shell| {
+            Some(WindowEffect::SetVisible(false)) => {
+                self.windows.get_mut(&window_id).is_some_and(|app| {
+                    let Some(shell) = app.state.as_mut() else {
+                        return false;
+                    };
+                    if let Some(views) = &mut app.embedded_views {
+                        views.hide();
+                        if views.sync_tab_stops(app.source.as_mut()) {
+                            shell.publish_semantics(app.source.semantic_snapshot());
+                        }
+                    }
                     shell.prepare_hide();
                     shell.window().set_visible(false);
                     true
-                }),
+                })
+            }
             None => true,
             _ => false,
         }

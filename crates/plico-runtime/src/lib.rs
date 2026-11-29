@@ -20,6 +20,7 @@ pub use plico_renderer::{
 
 mod adapter;
 mod button_state;
+mod embedded_view;
 mod input;
 mod layout_style;
 mod modal;
@@ -28,6 +29,8 @@ mod popup_motion;
 mod presentation;
 mod recipe;
 mod scroll_motion;
+mod scroll_reveal;
+mod scroll_snap;
 mod scrollbar_visibility;
 mod selection;
 mod shader;
@@ -37,6 +40,7 @@ mod source;
 mod style_motion;
 mod toggle;
 mod tooltip;
+mod tracked_scroll;
 mod transition;
 mod view;
 

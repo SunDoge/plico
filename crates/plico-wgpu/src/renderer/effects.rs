@@ -96,18 +96,11 @@ impl Renderer {
             &view,
         ))
     }
-    /// Native positioned-text cache: faces, unique retained source bytes,
-    /// raster entries and raster/position payload bytes. Source bytes may be
-    /// shared file mappings; this is not process RSS or newly allocated memory.
+    /// Positioned-text cache: faces, unique retained source bytes, raster
+    /// entries and raster/position payload bytes. Source bytes may be shared
+    /// file mappings; this is not process RSS or newly allocated memory.
     pub fn positioned_glyph_cache_stats(&self) -> (usize, usize, usize, usize) {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            self.glyphs.stats()
-        }
-        #[cfg(target_arch = "wasm32")]
-        {
-            (0, 0, 0, 0)
-        }
+        self.glyphs.stats()
     }
     /// Drop native positioned-font and bitmap caches; retained scenes can still
     /// own already prepared bitmap resources.

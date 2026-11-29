@@ -152,3 +152,42 @@ fn sidebar_sections_toggle_and_items_report_their_choice() {
     let header = engine.node(named(&engine, "Mailboxes")).unwrap();
     assert_eq!(header.style.expanded, Some(false));
 }
+
+#[test]
+fn rejected_declarations_discard_only_their_own_url_requests() {
+    let mut engine = Engine::default();
+    engine.request_open_url("https://example.com/previous");
+    let result = engine.frame(|cx| {
+        cx.open_url("https://example.com/rejected");
+        row(cx).key("duplicate").end();
+        row(cx).key("duplicate").end();
+    });
+    assert!(result.is_err());
+    assert_eq!(
+        engine.take_external_url().as_deref(),
+        Some("https://example.com/previous")
+    );
+    assert!(engine.take_external_url().is_none());
+}
+
+#[test]
+fn unsettled_views_do_not_dispatch_partial_url_requests() {
+    struct Unstable;
+    impl plico::View for Unstable {
+        fn theme(&self) -> plico::Theme {
+            plico::Theme::default()
+        }
+
+        fn show(&mut self, cx: &mut UiContext<'_>) {
+            cx.open_url("https://example.com/unsettled");
+            cx.request_rebuild();
+        }
+    }
+
+    let mut engine = Engine::default();
+    assert!(matches!(
+        engine.declare_until_settled(&mut Unstable),
+        Err(plico::FrameError::DidNotSettle)
+    ));
+    assert!(engine.take_external_url().is_none());
+}

@@ -653,6 +653,7 @@ mod tests {
             font_weight: 700.,
             font_italic: true,
             line_height: None,
+            strikethrough: false,
             color: declaration.color,
         };
         declaration.runs = Arc::from([run.clone()]);

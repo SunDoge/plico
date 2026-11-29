@@ -657,6 +657,14 @@ impl Animated {
     pub const fn target(&self) -> f64 {
         self.target
     }
+    /// Shift the current coordinate and destination together, preserving velocity.
+    pub fn shift(&mut self, delta: f64) {
+        self.target += delta;
+        match &mut self.flight {
+            Flight::Tween { from, .. } | Flight::Spring { from, .. } => *from += delta,
+            Flight::Rest => {}
+        }
+    }
     /// Analytic velocity at the injected instant, in units per second. Tween
     /// slopes use the exact easing derivative, so cross-mode retargets carry
     /// the visible momentum instead of restarting from zero.
