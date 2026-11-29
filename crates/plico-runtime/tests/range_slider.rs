@@ -77,6 +77,7 @@ fn pressing_picks_the_nearer_thumb_and_keys_move_it() {
         .unwrap();
     let group_id = group.id;
     assert_eq!(group.numeric_value, None);
+    assert_eq!(group.numeric_value_step, None);
     let minimum = semantics
         .node_by_role(SemanticRole::Slider, "Price minimum", None)
         .unwrap();
@@ -85,6 +86,8 @@ fn pressing_picks_the_nearer_thumb_and_keys_move_it() {
         .unwrap();
     assert_eq!(minimum.numeric_value, Some(20.));
     assert_eq!(maximum.numeric_value, Some(80.));
+    assert_eq!(minimum.numeric_value_step, Some(1.));
+    assert_eq!(maximum.numeric_value_step, Some(1.));
     assert!(minimum.bounds[2] <= maximum.bounds[0]);
     assert!(minimum.bounds[2] - minimum.bounds[0] < group.bounds[2] - group.bounds[0]);
     assert!(maximum.bounds[2] - maximum.bounds[0] < group.bounds[2] - group.bounds[0]);

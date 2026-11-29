@@ -213,6 +213,7 @@ fn vertical_split_uses_down_as_increase_and_exposes_the_numeric_step() {
     });
     let handle = divider(&ui);
     assert_eq!(handle.bounds[3] - handle.bounds[1], 6.);
+    assert_eq!(handle.numeric_value_step, Some(10.));
     ui.execute(Command::Focus {
         role: "separator".into(),
         label: "Divider".into(),

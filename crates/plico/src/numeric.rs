@@ -10,6 +10,8 @@ pub struct NumericTextRange {
     pub min: Option<f64>,
     pub max: Option<f64>,
     pub value: Option<f64>,
+    #[serde(default)]
+    pub step: Option<f64>,
 }
 
 #[cfg_attr(

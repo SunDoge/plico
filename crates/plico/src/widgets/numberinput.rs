@@ -122,6 +122,7 @@ pub fn number_input(
                     min: Some(min),
                     max: Some(max),
                     value: Some(*value),
+                    step: Some(step),
                 })
                 .response();
             for (symbol, action, direction, disabled) in [

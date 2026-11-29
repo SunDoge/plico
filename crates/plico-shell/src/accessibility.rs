@@ -174,6 +174,9 @@ fn accesskit_node_with_offset(
     if let Some(value) = semantic.max_numeric_value {
         node.set_max_numeric_value(value);
     }
+    if let Some(step) = semantic.numeric_value_step {
+        node.set_numeric_value_step(step);
+    }
     let [x0, y0, x1, y1] = semantic.bounds.map(f64::from);
     let [offset_x, offset_y] = offset;
     let [x0, y0, x1, y1] = [
@@ -922,6 +925,7 @@ mod tests {
             numeric_value: None,
             min_numeric_value: None,
             max_numeric_value: None,
+            numeric_value_step: None,
             bounds: [0., 0., 120., 40.],
             children: vec![],
             controls: vec![],
@@ -1095,6 +1099,7 @@ mod tests {
                     numeric_value: None,
                     min_numeric_value: None,
                     max_numeric_value: None,
+                    numeric_value_step: None,
                     bounds: [0.0, 0.0, 100.0, 20.0],
                     children: vec![],
                     controls: vec![],
@@ -1112,6 +1117,7 @@ mod tests {
                     numeric_value: None,
                     min_numeric_value: None,
                     max_numeric_value: None,
+                    numeric_value_step: None,
                     bounds: [0.0, 20.0, 100.0, 40.0],
                     children: vec![],
                     controls: vec![],
@@ -1150,6 +1156,7 @@ mod tests {
             numeric_value: None,
             min_numeric_value: None,
             max_numeric_value: None,
+            numeric_value_step: None,
             bounds: [0.; 4],
             children: vec![],
             controls: vec![],
@@ -1193,6 +1200,7 @@ mod tests {
             numeric_value: None,
             min_numeric_value: None,
             max_numeric_value: None,
+            numeric_value_step: None,
             bounds: [0.; 4],
             children: vec![],
             controls: vec![],
@@ -1225,6 +1233,7 @@ mod tests {
                 numeric_value: None,
                 min_numeric_value: None,
                 max_numeric_value: None,
+                numeric_value_step: None,
                 bounds: [2., 3., 42., 23.],
                 children: Vec::new(),
                 controls: Vec::new(),
@@ -1266,6 +1275,7 @@ mod tests {
             numeric_value: None,
             min_numeric_value: None,
             max_numeric_value: None,
+            numeric_value_step: None,
             bounds: [0.0, 0.0, 120.0, 44.0],
             children: vec![],
             controls: vec![],
@@ -1352,6 +1362,7 @@ mod tests {
             numeric_value: None,
             min_numeric_value: None,
             max_numeric_value: None,
+            numeric_value_step: None,
             bounds: [0.0, 0.0, 100.0, 20.0],
             children: vec![],
             controls: vec![],
@@ -1464,6 +1475,7 @@ mod tests {
             numeric_value: Some(64.0),
             min_numeric_value: Some(0.0),
             max_numeric_value: Some(100.0),
+            numeric_value_step: None,
             bounds: [0.0, 0.0, 100.0, 8.0],
             children: vec![],
             controls: vec![],
@@ -1483,8 +1495,10 @@ mod tests {
         let mut slider = semantic.clone();
         slider.role = SemanticRole::Slider;
         slider.states.slider_vertical = Some(true);
+        slider.numeric_value_step = Some(0.25);
         let node = accesskit_node(&slider, 1., None);
         assert_eq!(node.orientation(), Some(accesskit::Orientation::Vertical));
+        assert_eq!(node.numeric_value_step(), Some(0.25));
         assert!(node.supports_action(Action::SetValue));
         assert!(node.supports_action(Action::Increment));
         assert!(node.supports_action(Action::Decrement));
@@ -1505,6 +1519,7 @@ mod tests {
             numeric_value: None,
             min_numeric_value: None,
             max_numeric_value: None,
+            numeric_value_step: None,
             bounds: [0.0, 0.0, 100.0, 20.0],
             children: vec![],
             controls: vec![3, 9],
@@ -1559,6 +1574,7 @@ mod tests {
             numeric_value: None,
             min_numeric_value: None,
             max_numeric_value: None,
+            numeric_value_step: None,
             bounds: [0.0, 0.0, 100.0, 20.0],
             children: Vec::new(),
             controls: Vec::new(),
@@ -1659,6 +1675,7 @@ mod tests {
                 numeric_value: None,
                 min_numeric_value: None,
                 max_numeric_value: None,
+                numeric_value_step: None,
                 bounds: [0., id as f32, 100., id as f32 + 1.],
                 children: vec![],
                 controls: vec![],
@@ -1711,6 +1728,7 @@ mod tests {
             numeric_value: None,
             min_numeric_value: None,
             max_numeric_value: None,
+            numeric_value_step: None,
             bounds: [0.0, 0.0, 100.0, 20.0],
             children,
             controls: Vec::new(),
@@ -1798,6 +1816,7 @@ mod tests {
                 numeric_value: None,
                 min_numeric_value: None,
                 max_numeric_value: None,
+                numeric_value_step: None,
                 bounds: [0.0, index as f32 * 20.0, 100.0, index as f32 * 20.0 + 20.0],
                 children: vec![],
                 controls: vec![],
@@ -1824,6 +1843,7 @@ mod tests {
                     numeric_value: None,
                     min_numeric_value: None,
                     max_numeric_value: None,
+                    numeric_value_step: None,
                     bounds: [0.0, 0.0, 50.0, 20.0],
                     children: vec![],
                     controls: vec![],
@@ -1841,6 +1861,7 @@ mod tests {
                     numeric_value: None,
                     min_numeric_value: None,
                     max_numeric_value: None,
+                    numeric_value_step: None,
                     bounds: [10.0, 10.0, 90.0, 90.0],
                     children: vec![4],
                     controls: vec![],
@@ -1858,6 +1879,7 @@ mod tests {
                     numeric_value: None,
                     min_numeric_value: None,
                     max_numeric_value: None,
+                    numeric_value_step: None,
                     bounds: [60.0, 60.0, 80.0, 75.0],
                     children: vec![],
                     controls: vec![],

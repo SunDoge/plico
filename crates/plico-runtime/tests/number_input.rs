@@ -30,6 +30,7 @@ fn field_value(ui: &Tester<NumberField>) -> String {
 #[test]
 fn number_input_routes_arrows_and_canonicalizes_when_focus_leaves() {
     let mut ui = Tester::new(NumberField { value: 5. }, 360, 180).unwrap();
+    assert_eq!(ui.find("Count").unwrap().numeric_value_step, Some(0.5));
     ui.execute(Command::Focus {
         role: "textbox".into(),
         label: "Count".into(),

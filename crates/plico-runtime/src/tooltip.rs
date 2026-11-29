@@ -565,6 +565,7 @@ impl Adapter {
                 numeric_value: None,
                 min_numeric_value: None,
                 max_numeric_value: None,
+                numeric_value_step: None,
                 bounds: if self.tips.shown == Some(Target::Node(e)) {
                     if self.tips.component_visible {
                         engine

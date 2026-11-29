@@ -31,7 +31,7 @@
 | Link | `link`、`link_url`、`route_link`、`link_base` | 悬停连续下划线、Enter 激活、空格滚动、宿主打开 URL、类型化路由跳转 |
 | Navigation | `Router::view().show()` | 支持历史页焦点恢复、新页分组焦点、双向 Tab 和标题播报。按历史距离保留最多十个已构建的隐藏页面及其输入与滚动状态，跳过未显示过的记录。滑动沿阅读方向分层移动，使用最近祖先的背景；淡入只绘制新页。可通过 `Router::animation` 配置曲线或弹簧。 |
 | Date input | `date_input` / `date_input_with` | 地区数字格式和周首，以当前日期打开弹层，确认或取消后归还焦点 |
-| Number input | `number_input` | 有界数字框、按钮与 Up/Down 步进、失焦格式化、边界禁用 |
+| Number input | `number_input` | 有界数字框、按钮与 Up/Down 步进、失焦格式化、边界禁用。数值框、小数框、滑块和分隔条将单次增减的步长传给桌面无障碍桥接层 |
 | Range slider | `range_slider` | 双 thumb 单轨道；独立 Tab、命名、数值语义与操作 |
 | Sticky | `Layout::sticky` | 仅顶部吸附；滚动/包含块后处理 |
 | Time input | `time_input` / `TimeOfDay` | 小时、分钟和可选的上下午分段；方向键、数字连输、区域时制和 spinbutton 语义 |

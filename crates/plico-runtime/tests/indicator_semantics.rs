@@ -470,6 +470,7 @@ fn stepper_owns_one_focus_stop_and_repeats_on_the_injected_clock() {
     let stepper = ui.get_by_role(SemanticRole::SpinButton, "Copies").unwrap();
     assert!(stepper.children.is_empty());
     assert_eq!(stepper.numeric_value, Some(0.2));
+    assert_eq!(stepper.numeric_value_step, Some(0.1));
     assert_eq!(stepper.min_numeric_value, Some(0.));
     assert_eq!(stepper.max_numeric_value, Some(0.95));
     ui.key("Tab").unwrap();
@@ -526,6 +527,7 @@ fn exact_decimal_accessibility_steps_and_relates_errors_to_the_editor() {
         .node_by_role(SemanticRole::TextInput, "Amount", None)
         .unwrap();
     assert!(amount.states.steppable_text);
+    assert_eq!(amount.numeric_value_step, Some(0.01));
     assert_eq!(amount.value.as_deref(), Some("9007199254740992.01"));
     assert_eq!(amount.min_numeric_value, Some(0.));
     assert!(amount.max_numeric_value.is_some());

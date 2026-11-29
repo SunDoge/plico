@@ -312,6 +312,8 @@ pub struct SemanticNode {
     pub min_numeric_value: Option<f64>,
     /// Upper bound for a numeric value.
     pub max_numeric_value: Option<f64>,
+    /// Change applied by one accessible increment or decrement.
+    pub numeric_value_step: Option<f64>,
     /// Bounds `(x0, y0, x1, y1)` in logical window coordinates.
     pub bounds: [f32; 4],
     /// Ordered semantic child identifiers.
@@ -655,6 +657,7 @@ mod tests {
             numeric_value: None,
             min_numeric_value: None,
             max_numeric_value: None,
+            numeric_value_step: None,
             bounds: [0.0; 4],
             children: children.to_vec(),
             controls: Vec::new(),

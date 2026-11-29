@@ -71,6 +71,7 @@ impl Limits {
             min: self.min.as_ref().and_then(approximate),
             max: self.max.as_ref().and_then(approximate),
             value: value.and_then(approximate),
+            step: approximate(&self.step),
         }
     }
 

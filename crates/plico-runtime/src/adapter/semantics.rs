@@ -2,6 +2,20 @@
 use super::text_semantics::{InputDocumentVersion, utf16_to_scalar};
 use super::*;
 
+fn action_step(
+    node: &plico::NodeRef<'_>,
+    range: plico::NumericRange,
+    metrics: plico::Metrics,
+) -> f64 {
+    if let Some(axis) = node.style.split_axis {
+        axis.step(metrics)
+    } else if node.style.role == Some(plico::WidgetRole::SpinButton) {
+        range.step
+    } else {
+        range.increment()
+    }
+}
+
 impl Adapter {
     pub(crate) fn invalidate_semantics(&mut self) {
         let semantic = self.semantic.get_mut();
@@ -209,6 +223,10 @@ impl Adapter {
                         max_numeric_value: semantic_numeric
                             .map(|range| range.max)
                             .or_else(|| n.style.input_numeric_range.and_then(|range| range.max)),
+                        numeric_value_step: semantic_numeric
+                            .filter(|_| matches!(n.kind, Kind::Slider | Kind::ValueControl))
+                            .map(|range| action_step(&n, range, engine.theme().metrics))
+                            .or_else(|| n.style.input_numeric_range.and_then(|range| range.step)),
                         bounds: p.rect,
                         children: Vec::new(),
                         controls: Vec::new(),
@@ -964,16 +982,7 @@ impl Adapter {
         if let Some(range) = engine.node(e).and_then(|n| n.numeric) {
             let current = engine.pending_value(e).unwrap_or(range.value);
             let stepper = target_node.style.role == Some(plico::WidgetRole::SpinButton);
-            let step = target_node.style.split_axis.map_or_else(
-                || {
-                    if stepper {
-                        range.step
-                    } else {
-                        range.increment()
-                    }
-                },
-                |axis| axis.step(engine.theme().metrics),
-            );
+            let step = action_step(&target_node, range, engine.theme().metrics);
             let value = match action {
                 SemanticAction::SetNumericValue { value, .. } => Some(value),
                 SemanticAction::Increment { .. } => Some(current + step),
@@ -1123,6 +1132,7 @@ fn project_shared_grid_rows(
                     numeric_value: None,
                     min_numeric_value: None,
                     max_numeric_value: None,
+                    numeric_value_step: None,
                     bounds: [0.; 4],
                     children: Vec::new(),
                     controls: Vec::new(),

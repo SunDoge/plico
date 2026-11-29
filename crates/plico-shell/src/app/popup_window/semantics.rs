@@ -134,6 +134,7 @@ fn node(id: u64, role: SemanticRole, label: Option<String>, bounds: [f32; 4]) ->
         numeric_value: None,
         min_numeric_value: None,
         max_numeric_value: None,
+        numeric_value_step: None,
         children: Vec::new(),
         controls: Vec::new(),
         described_by: Vec::new(),
