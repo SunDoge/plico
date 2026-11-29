@@ -3,6 +3,7 @@
 mod computed;
 mod copy;
 mod find;
+mod highlight;
 mod layout;
 mod markup;
 mod path;
@@ -47,14 +48,18 @@ pub fn inspector<R>(
                 } else {
                     420_f32.min(width - 160.)
                 };
-                column(cx)
+                let target = column(cx)
                     .width(panel_width)
                     .shrink(0.)
                     .min_width(0.)
                     .padding(8)
                     .gap(6)
                     .background(Color::Panel)
-                    .children(|cx| panel(cx, root, &children, &layouts));
+                    .children(|cx| panel(cx, root, &children, &layouts))
+                    .inner;
+                if let Some(target) = target {
+                    highlight::show(cx, root, target);
+                }
             }
             result
         })
@@ -66,7 +71,9 @@ fn panel(
     root: Entity,
     children: &HashMap<Entity, Vec<Entity>>,
     layouts: &crate::LocalState<BTreeSet<Entity>>,
-) {
+) -> Option<Entity> {
+    let hovered = std::cell::Cell::new(None);
+    let mut tree_focus = false;
     let selected = cx.state(|| None);
     if selected.get().is_some_and(|id| {
         cx.engine
@@ -94,6 +101,7 @@ fn panel(
                 .font_family(crate::FontFamily::Monospace)
                 .aria_label("Elements")
                 .children(|cx| {
+                    tree_focus = cx.engine.focused_within_entity(cx.parent).is_some();
                     const COPY: &[crate::Shortcut] = &[crate::Shortcut::primary("c")];
                     if cx.scoped_shortcuts(COPY).is_some()
                         && let Some(id) = selected.get()
@@ -107,13 +115,14 @@ fn panel(
                         reveal: &reveal.read(),
                         expansion: &expansion,
                         layouts,
+                        hovered: &hovered,
                     }
                     .row(cx, root, 0);
                 });
         });
     reveal.commit(Vec::new());
     if let Some(entity) = selected.get()
-        && let Some(target) = path::trail(cx, root, entity)
+        && let Some(target) = path::trail(cx, root, entity, &hovered)
     {
         selected.set(Some(target));
         reveal.set(path::ancestors(cx.engine, root, target));
@@ -132,4 +141,7 @@ fn panel(
             properties::Properties::read(cx.engine, root, entity).show(cx, entity);
         }
     }
+    hovered
+        .get()
+        .or_else(|| selected.get().filter(|_| tree_focus))
 }

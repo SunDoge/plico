@@ -21,7 +21,12 @@ pub(super) fn name(root: Entity, entity: Entity, kind: Kind) -> String {
     }
 }
 
-pub(super) fn trail(cx: &mut UiContext, root: Entity, selected: Entity) -> Option<Entity> {
+pub(super) fn trail(
+    cx: &mut UiContext,
+    root: Entity,
+    selected: Entity,
+    hovered: &std::cell::Cell<Option<Entity>>,
+) -> Option<Entity> {
     let path = ancestors(cx.engine, root, selected);
     scroll_horizontal(cx)
         .height(24.)
@@ -72,6 +77,9 @@ pub(super) fn trail(cx: &mut UiContext, root: Entity, selected: Entity) -> Optio
                                 Color::ControlHover
                             })
                             .children(|cx| {
+                                if cx.hovered() {
+                                    hovered.set(Some(entity));
+                                }
                                 text(cx, &name)
                                     .font_size(11)
                                     .color(if active {

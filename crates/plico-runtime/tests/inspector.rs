@@ -513,3 +513,70 @@ fn computed_box_tracks_percentage_padding_and_copies_the_same_sides() {
         assert!(text.contains(expected), "{text}");
     }
 }
+
+#[test]
+fn tree_hover_previews_a_box_without_selecting_it_and_focus_restores_selection() {
+    use plico_runtime::testing::Command;
+    struct Page {
+        clicks: usize,
+    }
+    impl HostView for Page {
+        fn show(&mut self, cx: &mut UiContext<'_>) {
+            inspector(cx, true, |cx| {
+                row(cx)
+                    .key("box")
+                    .width(180.)
+                    .height(55.)
+                    .padding(5.)
+                    .border(2., Color::Border)
+                    .margin(3.)
+                    .children(|cx| {
+                        if button(cx).text("Activate").clicked() {
+                            self.clicks += 1;
+                        }
+                    });
+                column(cx).key("other").width(42.).height(15.).end();
+            });
+        }
+    }
+    let mut ui = Tester::new(Page { clicks: 0 }, 920, 610).unwrap();
+    let preview = |ui: &Tester<Page>| {
+        ui.placed_nodes().iter().find_map(|n| {
+            let c = n.paint.background?.to_rgba8();
+            (c.r == 111 && c.g == 168 && c.b == 220 && c.a == 168).then_some(n.rect)
+        })
+    };
+    let target = "<Row key=\"box\">";
+    let hover = |ui: &mut Tester<Page>, name: &str| {
+        let [x, y, r, b] = ui.get_by_role(SemanticRole::TreeItem, name).unwrap().bounds;
+        ui.move_pointer(((x + r) * 0.5).into(), ((y + b) * 0.5).into())
+            .unwrap();
+        ui.settle().unwrap();
+    };
+    hover(&mut ui, target);
+    let rect = preview(&ui).expect("content overlay while hovering");
+    assert_eq!([rect[2] - rect[0], rect[3] - rect[1]], [166., 41.]);
+    assert_eq!(
+        ui.get_by_role(SemanticRole::TreeItem, target)
+            .unwrap()
+            .states
+            .selected,
+        Some(false)
+    );
+    ui.click(target).unwrap();
+    hover(&mut ui, "<Column key=\"other\"></Column>");
+    let other = preview(&ui).unwrap();
+    assert_eq!(other[2] - other[0], 42.);
+    ui.move_pointer(2., 2.).unwrap();
+    ui.settle().unwrap();
+    assert_eq!(preview(&ui), Some(rect));
+    ui.execute(Command::PointerClick {
+        role: "button".into(),
+        label: "Activate".into(),
+        occurrence: None,
+    })
+    .unwrap();
+    ui.settle().unwrap();
+    assert_eq!(ui.view().clicks, 1);
+    assert!(preview(&ui).is_none());
+}

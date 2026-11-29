@@ -5,6 +5,7 @@ use std::collections::{BTreeSet, HashMap};
 
 pub(super) struct Elements<'a> {
     pub root: Entity,
+    pub hovered: &'a std::cell::Cell<Option<Entity>>,
     pub layouts: &'a LocalState<BTreeSet<Entity>>,
     pub children: &'a HashMap<Entity, Vec<Entity>>,
     pub selected: &'a LocalState<Option<Entity>>,
@@ -40,6 +41,9 @@ impl Elements<'_> {
             let selected = self.selected.get() == Some(id);
             let reveal = self.reveal.last() == Some(&id);
             let menu = |cx: &mut UiContext| {
+                if cx.hovered() {
+                    self.hovered.set(Some(id));
+                }
                 let choice = cx.context_menu(|| {
                     self.selected.set(Some(id));
                     vec![
