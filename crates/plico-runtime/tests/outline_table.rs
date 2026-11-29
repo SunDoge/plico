@@ -50,41 +50,45 @@ impl HostView for Repository {
     fn show(&mut self, cx: &mut UiContext<'_>) {
         self.mounted = 0;
         let reads = Cell::new(0);
-        let response = outline_table(cx)
-            .height(196.)
-            .row_height(32.)
-            .aria_label("Repository")
+        let response = column(cx)
             .direction(self.direction)
-            .cell_select(self.cell_select)
-            .virtual_columns(true)
-            .generation(self.generation)
-            .rows(
-                &mut self.state,
-                &COLUMNS,
-                &[1, 9],
-                |id| {
-                    reads.set(reads.get() + 1);
-                    match id {
-                        1 => Some(&self.children),
-                        2 => Some(&[3]),
-                        _ => None,
-                    }
-                },
-                |&id| Key::Number(id),
-                label,
-                |cx, id, column| match column {
-                    0 => {
-                        self.mounted += 1;
-                        text(cx, label(id)).ellipsis(true);
-                    }
-                    1 => {
-                        text!(cx, "{} KB", id * 8);
-                    }
-                    _ => {
-                        text(cx, if *id < 3 { "Folder" } else { "File" });
-                    }
-                },
-            );
+            .children(|cx| {
+                outline_table(cx)
+                    .height(196.)
+                    .row_height(32.)
+                    .aria_label("Repository")
+                    .cell_select(self.cell_select)
+                    .virtual_columns(true)
+                    .generation(self.generation)
+                    .rows(
+                        &mut self.state,
+                        &COLUMNS,
+                        &[1, 9],
+                        |id| {
+                            reads.set(reads.get() + 1);
+                            match id {
+                                1 => Some(&self.children),
+                                2 => Some(&[3]),
+                                _ => None,
+                            }
+                        },
+                        |&id| Key::Number(id),
+                        label,
+                        |cx, id, column| match column {
+                            0 => {
+                                self.mounted += 1;
+                                text(cx, label(id)).ellipsis(true);
+                            }
+                            1 => {
+                                text!(cx, "{} KB", id * 8);
+                            }
+                            _ => {
+                                text(cx, if *id < 3 { "Folder" } else { "File" });
+                            }
+                        },
+                    )
+            })
+            .inner;
         self.branches_read += reads.get();
         self.expanded_by_input += usize::from(response.expansion_changed);
         self.submitted.extend(response.submitted);

@@ -73,6 +73,7 @@ pub fn split_pane<'u, 'e, 'v>(
     cx: &'u mut UiContext<'e>,
     value: &'v mut f32,
 ) -> SplitPane<'u, 'e, 'v> {
+    let direction = cx.inherited.layout.direction;
     SplitPane {
         layout: row(cx),
         value,
@@ -82,7 +83,7 @@ pub fn split_pane<'u, 'e, 'v>(
         limits: SplitLimits::default(),
         gap: None,
         reset: None,
-        direction: Direction::Ltr,
+        direction,
     }
 }
 

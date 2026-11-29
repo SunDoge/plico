@@ -244,6 +244,7 @@ impl<K: Clone + Eq + Hash> OutlineState<K> {
 /// A vertically virtualized hierarchical list.
 pub fn outline<'u, 'e>(cx: &'u mut UiContext<'e>) -> Outline<'u, 'e> {
     let metrics = cx.theme().metrics;
+    let direction = cx.inherited.layout.direction;
     Outline {
         layout: column(cx).width_percent(100.).min_width(0.).outline_root(),
         height: 240.,
@@ -252,7 +253,7 @@ pub fn outline<'u, 'e>(cx: &'u mut UiContext<'e>) -> Outline<'u, 'e> {
         fill: false,
         selectable: true,
         generation: None,
-        direction: Direction::Ltr,
+        direction,
         prefix: None,
     }
 }
@@ -358,6 +359,7 @@ impl<'u> Outline<'u, '_> {
         self
     }
     pub fn direction(mut self, direction: Direction) -> Self {
+        self.layout = self.layout.direction(direction);
         self.direction = direction;
         self
     }

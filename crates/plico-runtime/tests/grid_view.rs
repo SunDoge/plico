@@ -22,11 +22,10 @@ struct Photos {
 impl HostView for Photos {
     #[component]
     fn show(&mut self, cx: &mut UiContext<'_>) {
-        column(cx).gap(8.).children(|cx| {
+        column(cx).gap(8.).direction(self.direction).children(|cx| {
             self.builds = 0;
             let response = grid_view(cx, self.count, 90., 58.)
                 .height(150.)
-                .direction(self.direction)
                 .aria_label("Photos")
                 .reorderable(true)
                 .multi_select(&mut self.cursor, &mut self.chosen)

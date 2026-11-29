@@ -15,6 +15,7 @@ struct Project {
     built: usize,
     opened: Vec<u64>,
     custom_prefix: bool,
+    direction: Direction,
 }
 
 fn label(id: &u64) -> String {
@@ -33,7 +34,7 @@ impl HostView for Project {
     fn show(&mut self, cx: &mut UiContext<'_>) {
         let lookups = Cell::new(0);
         self.built = 0;
-        column(cx).children(|cx| {
+        column(cx).direction(self.direction).children(|cx| {
             let tree = outline(cx)
                 .height(150.)
                 .aria_label("Project files")
@@ -87,6 +88,7 @@ fn project(files: Vec<u64>) -> Tester<Project> {
             built: 0,
             opened: vec![],
             custom_prefix: false,
+            direction: Direction::Ltr,
         },
         360,
         220,
@@ -222,4 +224,22 @@ fn recursive_keyboard_disclosure_and_range_selection_use_visible_rows() {
     ui.key("m").unwrap();
     assert_eq!(ui.view().tree.selected, Some(3));
     assert_eq!(ui.view().tree.selection, Some(HashSet::from([3])));
+}
+
+#[test]
+fn changing_the_parent_direction_reverses_disclosure_keys_on_the_focused_tree() {
+    let mut ui = project(vec![2, 4]);
+    ui.key("Tab").unwrap();
+    ui.key("ArrowDown").unwrap();
+    ui.key("ArrowRight").unwrap();
+    assert!(ui.view().tree.is_expanded(&1));
+    let focus = ui.snapshot().focus;
+    ui.update_view(|project| project.direction = Direction::Rtl)
+        .unwrap();
+    ui.key("ArrowRight").unwrap();
+    assert!(!ui.view().tree.is_expanded(&1));
+    ui.key("ArrowLeft").unwrap();
+    assert!(ui.view().tree.is_expanded(&1));
+    assert_eq!(ui.snapshot().focus, focus);
+    assert_eq!(ui.view().tree.selected, Some(1));
 }

@@ -66,6 +66,8 @@
 | Spacer / Divider | `spacer` / `divider` | 弹性空白平分主轴余量。分隔线沿交叉轴拉伸，主轴占 1 DIP，支持反向排列。 |
 | Layout / Grid / Scroll | `row` / `column` / `grid` / `scroll` / `scroll_horizontal` / `scroll_both` | 容器和虚拟列表可绑定 `ScrollState`。`scroll_into_view_with` 支持在嵌套容器中按轴对齐和动画定位，RTL 内联轴从右起算。 |
 
+Split、SplitButton、GridView、Table、Outline 和 OutlineTable 默认继承父容器的阅读方向。切换父容器方向后，分隔条移动、网格选项位置和树节点展开按键随之更新。各控件仍可用 `.direction(...)` 覆盖父容器设置。
+
 ## 可自定义外观的选择控件
 
 对照 MyGO `ui/base.go`、`ui/value_input.go`，revision

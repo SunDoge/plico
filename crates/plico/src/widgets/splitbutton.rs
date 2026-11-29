@@ -45,6 +45,7 @@ fn split_with_state<'u, 'e, 's, S>(
     let toolbar = cx.button_context == crate::ui::ButtonContext::Toolbar;
     let theme = cx.theme();
     let window_active = cx.window_active();
+    let direction = cx.inherited.layout.direction;
     SplitButton {
         layout: row(cx)
             .align(Align::Stretch)
@@ -61,7 +62,7 @@ fn split_with_state<'u, 'e, 's, S>(
         width: 240.,
         theme,
         window_active,
-        direction: Direction::Ltr,
+        direction,
     }
 }
 

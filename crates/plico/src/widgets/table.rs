@@ -408,6 +408,7 @@ impl TableState {
 
 /// A sortable virtual table with interactive column headers.
 pub fn table<'u, 'e>(cx: &'u mut UiContext<'e>) -> Table<'u, 'e> {
+    let direction = cx.inherited.layout.direction;
     Table {
         layout: column(cx).width_percent(100.).min_width(0.).table_root(),
         height: 240.,
@@ -424,7 +425,7 @@ pub fn table<'u, 'e>(cx: &'u mut UiContext<'e>) -> Table<'u, 'e> {
         cells_style: TableCellsStyle::default(),
         menu_keeps_selection: false,
         selectable: true,
-        direction: Direction::Ltr,
+        direction,
     }
 }
 

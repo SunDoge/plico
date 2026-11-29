@@ -14,6 +14,7 @@ pub fn grid_view<'u, 'e>(
     assert!(min_width.is_finite() && min_width > 0.);
     assert!(cell_height.is_finite() && cell_height > 0.);
     let gap = f32::from(cx.theme().metrics.space(2));
+    let direction = cx.inherited.layout.direction;
     GridView {
         layout: column(cx)
             .width_percent(100.)
@@ -24,7 +25,7 @@ pub fn grid_view<'u, 'e>(
         cell_height,
         viewport: 240.,
         fill: false,
-        direction: Direction::Ltr,
+        direction,
         gap,
         selection: None,
         reveal: None,
@@ -126,6 +127,7 @@ impl GridView<'_, '_, '_> {
     }
 
     pub fn direction(mut self, direction: Direction) -> Self {
+        self.layout = self.layout.direction(direction);
         self.direction = direction;
         self
     }

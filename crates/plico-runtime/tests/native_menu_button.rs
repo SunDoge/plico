@@ -154,14 +154,17 @@ struct DrawnSplit {
 impl HostView for DrawnSplit {
     #[component]
     fn show(&mut self, cx: &mut UiContext<'_>) {
-        column(cx).padding_x(160.).padding_y(20.).children(|cx| {
-            split_button(cx, &mut self.menu, "Save")
-                .direction(Direction::Rtl)
-                .menu_width(120.)
-                .children(|cx| {
-                    menu_item(cx, "Make a copy");
-                });
-        });
+        column(cx)
+            .direction(Direction::Rtl)
+            .padding_x(160.)
+            .padding_y(20.)
+            .children(|cx| {
+                split_button(cx, &mut self.menu, "Save")
+                    .menu_width(120.)
+                    .children(|cx| {
+                        menu_item(cx, "Make a copy");
+                    });
+            });
     }
 }
 

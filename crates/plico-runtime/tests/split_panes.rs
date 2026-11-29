@@ -35,46 +35,49 @@ impl HostView for PaneDemo {
     #[component]
     fn show(&mut self, cx: &mut UiContext<'_>) {
         // The containing box is intentionally much narrower than the window.
-        column(cx).width(290.).padding(16.).children(|cx| {
-            let mut split = split_pane(cx, &mut self.value)
-                .width(self.width)
-                .height(180.)
-                .direction(self.direction)
-                .limits(self.limits)
-                .reset(if self.percent { 60. } else { 115. });
-            if self.vertical {
-                split = split.vertical();
-            }
-            if self.percent {
-                split = split.percent();
-            }
-            if self.second {
-                split = split.second();
-            }
-            if let Some(gap) = self.gap {
-                split = split.gap(gap);
-            }
-            split.panes(
-                |cx| {
-                    column(cx)
-                        .width_percent(100.)
-                        .height_percent(100.)
-                        .background(Color::Accent)
-                        .children(|cx| {
-                            button(cx).text("First");
-                        });
-                },
-                |cx| {
-                    column(cx)
-                        .width_percent(100.)
-                        .height_percent(100.)
-                        .background(Color::Panel)
-                        .children(|cx| {
-                            button(cx).text("Second");
-                        });
-                },
-            );
-        });
+        column(cx)
+            .width(290.)
+            .direction(self.direction)
+            .padding(16.)
+            .children(|cx| {
+                let mut split = split_pane(cx, &mut self.value)
+                    .width(self.width)
+                    .height(180.)
+                    .limits(self.limits)
+                    .reset(if self.percent { 60. } else { 115. });
+                if self.vertical {
+                    split = split.vertical();
+                }
+                if self.percent {
+                    split = split.percent();
+                }
+                if self.second {
+                    split = split.second();
+                }
+                if let Some(gap) = self.gap {
+                    split = split.gap(gap);
+                }
+                split.panes(
+                    |cx| {
+                        column(cx)
+                            .width_percent(100.)
+                            .height_percent(100.)
+                            .background(Color::Accent)
+                            .children(|cx| {
+                                button(cx).text("First");
+                            });
+                    },
+                    |cx| {
+                        column(cx)
+                            .width_percent(100.)
+                            .height_percent(100.)
+                            .background(Color::Panel)
+                            .children(|cx| {
+                                button(cx).text("Second");
+                            });
+                    },
+                );
+            });
     }
 }
 

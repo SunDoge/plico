@@ -58,10 +58,11 @@ pub struct OutlineTableResponse<K> {
 /// A virtual table whose first data column contains an outline.
 pub fn outline_table<'u, 'e>(cx: &'u mut UiContext<'e>) -> OutlineTable<'u, 'e> {
     let indent = f32::from(cx.theme().metrics.space(4));
+    let direction = cx.inherited.layout.direction;
     OutlineTable {
         table: table(cx).outline_semantics(),
         indent,
-        direction: Direction::Ltr,
+        direction,
         generation: None,
         prefix: None,
     }
