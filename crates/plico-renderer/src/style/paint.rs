@@ -572,6 +572,7 @@ struct StickyEdges {
     top: Option<f32>,
     bottom: Option<f32>,
     inline_start: Option<f32>,
+    inline_end: Option<f32>,
 }
 
 impl StickyInsets {
@@ -582,11 +583,22 @@ impl StickyInsets {
 
     /// Create constraints for a flow child. Ordinary nodes need no storage.
     pub fn from_edges(top: Option<f32>, bottom: Option<f32>, inline_start: Option<f32>) -> Self {
+        Self::logical_edges(top, bottom, inline_start, None)
+    }
+
+    /// Constrain any combination of vertical and logical horizontal edges.
+    pub fn logical_edges(
+        top: Option<f32>,
+        bottom: Option<f32>,
+        inline_start: Option<f32>,
+        inline_end: Option<f32>,
+    ) -> Self {
         let valid = |value: Option<f32>| value.filter(|v| *v >= 0.);
         let edges = StickyEdges {
             top: valid(top),
             bottom: valid(bottom),
             inline_start: valid(inline_start),
+            inline_end: valid(inline_end),
         };
         Self((edges != StickyEdges::default()).then(|| Arc::new(edges)))
     }
@@ -609,6 +621,16 @@ impl StickyInsets {
     /// Leading inline edge, if constrained.
     pub fn inline_start(&self) -> Option<f32> {
         self.0.as_ref()?.inline_start
+    }
+
+    /// Trailing inline edge, if constrained.
+    pub fn inline_end(&self) -> Option<f32> {
+        self.0.as_ref()?.inline_end
+    }
+
+    /// Whether horizontal placement is constrained.
+    pub fn horizontal(&self) -> bool {
+        self.inline_start().is_some() || self.inline_end().is_some()
     }
 }
 

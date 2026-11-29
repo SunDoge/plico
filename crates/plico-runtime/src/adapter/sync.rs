@@ -614,7 +614,7 @@ impl Adapter {
             if old.z_index != paint.z_index
                 || old.sticky_insets != paint.sticky_insets
                 || old.sticky_push != paint.sticky_push
-                || (paint.sticky_insets.inline_start().is_some()
+                || (paint.sticky_insets.horizontal()
                     && key.style.layout.direction != retained.paint_key.style.layout.direction)
             {
                 self.geometry_dirty = true;
@@ -737,13 +737,14 @@ pub(crate) fn make_paint(
     let sticky_insets = if style.layout.position == plico::Position::Absolute {
         Default::default()
     } else {
-        plico_renderer::style::StickyInsets::from_edges(
+        plico_renderer::style::StickyInsets::logical_edges(
             style.sticky_top,
             style.sticky_bottom,
             style.sticky_inline_start,
+            style.sticky_inline_end,
         )
     };
-    let sticky = sticky_insets.vertical() || sticky_insets.inline_start().is_some();
+    let sticky = sticky_insets.vertical() || sticky_insets.horizontal();
     let mut p = Paint {
         text: (!text.is_empty()
             && style.checkbox_indicator_size.is_none()

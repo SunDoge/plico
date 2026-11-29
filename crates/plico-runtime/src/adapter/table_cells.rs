@@ -96,7 +96,9 @@ impl Adapter {
                 let Some(column) = node.style.table_size_probe else {
                     continue;
                 };
-                if node.style.sticky_inline_start.is_some() == pinned
+                if (node.style.sticky_inline_start.is_some()
+                    || node.style.sticky_inline_end.is_some())
+                    == pinned
                     && self
                         .backend_id(entity)
                         .is_some_and(|id| self.visual_contains(id, point.x, point.y))

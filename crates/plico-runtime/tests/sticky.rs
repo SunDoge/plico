@@ -161,3 +161,67 @@ fn footer_follows_its_section_and_top_wins_when_both_insets_cannot_fit() {
     check(4, 0., 100.);
     check(2, 60., 10.);
 }
+
+#[test]
+fn trailing_edge_and_conflicting_insets_mirror_in_rtl() {
+    struct Horizontal(Direction, bool);
+    impl HostView for Horizontal {
+        fn show(&mut self, cx: &mut UiContext) {
+            row(cx)
+                .direction(self.0)
+                .width(200.)
+                .height(80.)
+                .scroll_x(true)
+                .children(|cx| {
+                    row(cx).width(600.).shrink(0.).children(|cx| {
+                        column(cx).width(360.).shrink(0.).end();
+                        let cell = column(cx)
+                            .width(60.)
+                            .height(40.)
+                            .shrink(0.)
+                            .sticky_inline_end(20.);
+                        if self.1 {
+                            cell.sticky_inline_start(150.).end();
+                        } else {
+                            cell.end();
+                        }
+                    });
+                });
+        }
+    }
+    for direction in [Direction::Ltr, Direction::Rtl] {
+        for both in [false, true] {
+            let mut source = Source::new(Horizontal(direction, both));
+            let mut text = TextContext::new();
+            for step in 0..=3 {
+                source.build_frame(&mut text, 200, 80);
+                let node = source
+                    .placed_nodes()
+                    .iter()
+                    .find(|n| n.paint.sticky_insets.inline_end().is_some())
+                    .unwrap();
+                let logical = if both {
+                    150.
+                } else {
+                    (360_f32 - step as f32 * 100.).min(120.)
+                };
+                let x = if direction == Direction::Rtl {
+                    140. - logical
+                } else {
+                    logical
+                };
+                assert_eq!(node.rect[0], x, "{direction:?} both={both} step={step}");
+                let UiEvent::Wheel(mut scroll) = wheel(40.) else {
+                    unreachable!()
+                };
+                scroll.delta_x = if direction == Direction::Ltr {
+                    100.
+                } else {
+                    -100.
+                };
+                scroll.delta_y = 0.;
+                source.handle_event(UiEvent::Wheel(scroll));
+            }
+        }
+    }
+}

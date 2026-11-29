@@ -80,8 +80,7 @@ impl Adapter {
             // Sticky content covers lower siblings. Its own interactive
             // descendants were checked first. A plain cell falls back to the
             // enclosing control (for example its selectable table row).
-            if (placed.paint.sticky_insets.inline_start().is_some()
-                || placed.paint.sticky_insets.vertical())
+            if (placed.paint.sticky_insets.horizontal() || placed.paint.sticky_insets.vertical())
                 && self.modal_allows(engine, entity)
             {
                 return Some(

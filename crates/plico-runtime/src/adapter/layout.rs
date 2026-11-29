@@ -225,7 +225,7 @@ impl Adapter {
             let pinned = self
                 .tree
                 .get_node_context(child)
-                .is_some_and(|paint| paint.sticky_insets.inline_start().is_some());
+                .is_some_and(|paint| paint.sticky_insets.horizontal());
             if pinned {
                 return None;
             }
@@ -240,26 +240,33 @@ impl Adapter {
                     )
                 })
             {
-                let width = self
-                    .tree
-                    .child_ids(id)
-                    .filter_map(|cell| {
-                        let start = self
-                            .tree
-                            .get_node_context(cell)?
-                            .sticky_insets
-                            .inline_start()?;
-                        Some(start + self.tree.layout(cell).ok()?.size.width)
-                    })
-                    .fold(0., f32::max);
+                let mut leading = 0_f32;
+                let mut trailing = 0_f32;
+                for cell in self.tree.child_ids(id) {
+                    let Some(paint) = self.tree.get_node_context(cell) else {
+                        continue;
+                    };
+                    if !paint.sticky_insets.horizontal() {
+                        continue;
+                    }
+                    let Ok(layout) = self.tree.layout(cell) else {
+                        continue;
+                    };
+                    if let Some(inset) = paint.sticky_insets.inline_start() {
+                        leading = leading.max(inset + layout.size.width);
+                    }
+                    if let Some(inset) = paint.sticky_insets.inline_end() {
+                        trailing = trailing.max(inset + layout.size.width);
+                    }
+                }
                 let rtl = self
                     .tree
                     .style(id)
                     .is_ok_and(|style| style.direction == taffy::Direction::Rtl);
                 let bounds = if rtl {
-                    [left, right - width]
+                    [left + trailing, right - leading]
                 } else {
-                    [left + width, right]
+                    [left + leading, right - trailing]
                 };
                 return (bounds[0] < bounds[1]).then_some(bounds);
             }

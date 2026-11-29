@@ -815,6 +815,13 @@ impl Layout<'_, '_> {
         self
     }
 
+    /// Pin to the right edge in LTR or the left edge in RTL. If both
+    /// horizontal constraints cannot fit, the logical start takes precedence.
+    pub fn sticky_inline_end(mut self, inset: f32) -> Self {
+        self.style.sticky_inline_end = Some(inset.max(0.));
+        self
+    }
+
     /// Push this sticky node out when the next sticky sibling reaches it.
     /// Intended for section headers; ordinary sticky positioning does not
     /// enable sibling interaction.

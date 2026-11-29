@@ -520,7 +520,7 @@ pub fn flatten_subtree_with_scroll<'a>(
     let mut ancestors = ancestors.peekable();
     let parent = ancestors.peek().copied();
     let inline_port = ancestors
-        .find(|node| node.scroll.scrollable[0])
+        .find(|node| node.scroll.scrollable[0] || node.parent_node_id.is_none())
         .map(|node| [node.scroll.port[0], node.scroll.port[2]]);
     let parent_x = parent.map_or(previous.rect[0] - previous_layout.location.x, |node| {
         let rtl = node.scroll.scrollable[0]
@@ -692,17 +692,31 @@ fn walk(
     let y0 = parent_y0 + layout.location.y;
     let w = layout.size.width;
     let h = layout.size.height;
-    if let Some(inset) = paint.and_then(|paint| paint.sticky_insets.inline_start())
+    if let Some(insets) = paint
+        .map(|p| &p.sticky_insets)
+        .filter(|edges| edges.horizontal())
         && let Some([left, right]) = inherited_clip.inline_port
     {
         let [start, end] = inherited_clip.inline_content;
-        if style.direction == taffy::Direction::Rtl {
-            let bound = start.min(x0);
-            x0 = x0.min(right - inset - w).max(bound);
-        } else {
-            let bound = (end - w).max(x0);
-            x0 = x0.max(left + inset).min(bound);
+        let rtl = style.direction == taffy::Direction::Rtl;
+        let pin_left = |x: f32, inset: f32| x.max((left + inset).min((end - w).max(x0)));
+        let pin_right = |x: f32, inset: f32| x.min((right - inset - w).max(start.min(x0)));
+        let mut pinned = x0;
+        if let Some(inset) = insets.inline_end() {
+            pinned = if rtl {
+                pin_left(pinned, inset)
+            } else {
+                pin_right(pinned, inset)
+            };
         }
+        if let Some(inset) = insets.inline_start() {
+            pinned = if rtl {
+                pin_right(pinned, inset)
+            } else {
+                pin_left(pinned, inset)
+            };
+        }
+        x0 = pinned;
     }
     let rect = [x0, y0, x0 + w, y0 + h];
 
@@ -751,7 +765,7 @@ fn walk(
         )
     });
 
-    if scrollable[0] {
+    if scrollable[0] || parent_node_id.is_none() {
         child_clip.inline_port = Some([x0 + layout.border.left, x0 + w - layout.border.right]);
     }
     let content_left = cx - scroll[0] - stretch[0];

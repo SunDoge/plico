@@ -678,6 +678,10 @@ pub struct Style {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[invalidates(LAYOUT, PAINT, HIT_TEST, SEMANTICS)]
     pub sticky_inline_start: Option<f32>,
+    /// Keep this node at its scroll port's trailing inline edge.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[invalidates(LAYOUT, PAINT, HIT_TEST, SEMANTICS)]
+    pub sticky_inline_end: Option<f32>,
     /// Let a following sticky sibling push this node away. Sectioned virtual
     /// lists enable it; ordinary CSS-like sticky nodes remain independent.
     #[serde(default, skip_serializing_if = "is_false")]
@@ -1014,6 +1018,7 @@ impl Default for Style {
             sticky_top: None,
             sticky_bottom: None,
             sticky_inline_start: None,
+            sticky_inline_end: None,
             sticky_push: false,
             background_alpha: 1.,
             image_cover: false,
