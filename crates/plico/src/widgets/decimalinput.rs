@@ -1,8 +1,9 @@
 //! MyGO DecimalInput port from ui/decimal.go at 74c3f26d8725e839a611e7ce0ef38388a906db20.
 //! See third_party/mygo-LICENSE.
 
-use crate::{TextBuffer, numeric::editor_steps, prelude::*};
+use crate::{DecimalValidation, TextBuffer, numeric::editor_steps, prelude::*};
 use num_bigint::{BigInt, Sign};
+use std::borrow::Cow;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Fault {
@@ -171,19 +172,22 @@ pub fn decimal_input(
     let old_fault = entry.fault;
     let old_revision = entry.buffer.revision();
     let mut direction = 0_i32;
-    let message = old_fault.map_or_else(String::new, |fault| match fault {
-        Fault::Invalid => "Enter a decimal number.".into(),
-        Fault::Precision if limits.scale == 0 => "Enter a whole number.".into(),
-        Fault::Precision => format!("Use at most {} decimal places.", limits.scale),
-        Fault::Below => format!(
-            "Enter at least {}.",
-            format_decimal(limits.min.as_ref().unwrap(), limits.scale)
-        ),
-        Fault::Above => format!(
-            "Enter at most {}.",
-            format_decimal(limits.max.as_ref().unwrap(), limits.scale)
-        ),
-    });
+    use DecimalValidation::{AtLeast, AtMost, DecimalPlaces, InvalidNumber, WholeNumber};
+    let localizer = cx.localizer();
+    let message = match old_fault {
+        None => Cow::Borrowed(""),
+        Some(Fault::Invalid) => localizer.decimal_validation(InvalidNumber),
+        Some(Fault::Precision) if limits.scale == 0 => localizer.decimal_validation(WholeNumber),
+        Some(Fault::Precision) => localizer.decimal_validation(DecimalPlaces(limits.scale)),
+        Some(Fault::Below) => localizer.decimal_validation(AtLeast(&format_decimal(
+            limits.min.as_ref().unwrap(),
+            limits.scale,
+        ))),
+        Some(Fault::Above) => localizer.decimal_validation(AtMost(&format_decimal(
+            limits.max.as_ref().unwrap(),
+            limits.scale,
+        ))),
+    };
     let response = row(cx)
         .gap(metrics.space(1))
         .shrink(0.)
@@ -388,7 +392,7 @@ mod tests {
         frame(&mut engine, &mut value);
         assert_eq!(
             engine.standalone_validation_error(input),
-            Some("Enter at least 0.00.")
+            Some("Enter 0.00 or more")
         );
         value = "55.50".into();
         assert!(!frame(&mut engine, &mut value));
@@ -412,7 +416,7 @@ mod tests {
         assert_eq!(buffer.text().as_deref(), Some("1.005"));
         assert_eq!(
             engine.standalone_validation_error(input),
-            Some("Use at most 2 decimal places.")
+            Some("Use at most 2 decimal places")
         );
         assert_eq!(value, "9007199254740992.01");
 

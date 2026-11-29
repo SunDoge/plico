@@ -257,7 +257,7 @@ pub fn meter_with(
     levels: MeterLevels,
     options: MeterOptions,
 ) {
-    use super::composite::{bar_fill, bar_from_right, bar_heading, bar_track};
+    use super::composite::{bar_fill, bar_heading, bar_track};
     let (low, high) = (*range.start(), *range.end());
     let fraction = if value.is_finite() && high > low {
         ((value - low) / (high - low)).clamp(0., 1.)
@@ -279,7 +279,7 @@ pub fn meter_with(
                 height,
                 f32::from(metrics.space(20)),
                 options.track,
-                bar_from_right(direction, false),
+                false,
             )
             .children(|cx| {
                 bar_fill(cx, height, fraction as f32, levels.color(value, options));

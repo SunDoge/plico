@@ -17,6 +17,15 @@ time-hours = hours
 time-minutes = minutes
 time-day-period = AM/PM
 
+decimal-invalid = Enter a number
+decimal-whole = Enter a whole number
+decimal-places = { $n ->
+    [one] Use at most 1 decimal place
+   *[other] Use at most { $n } decimal places
+}
+decimal-at-least = Enter { $min } or more
+decimal-at-most = Enter { $max } or less
+
 color-saturation = Saturation and brightness
 color-brightness = Brightness
 color-hue = Hue

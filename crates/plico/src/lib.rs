@@ -49,7 +49,9 @@ mod local;
 mod localization;
 mod masonry;
 mod memo;
-pub use localization::{DayPeriods, Localizer, TextEditMenuLabels, TimeInputFormat};
+pub use localization::{
+    DayPeriods, DecimalValidation, Localizer, TextEditMenuLabels, TimeInputFormat,
+};
 pub use masonry::{MasonryLayout, MasonrySlot};
 mod storage;
 pub use calendar::{CalendarDate, CalendarMode, CalendarState, WeekStart};

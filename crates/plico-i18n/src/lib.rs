@@ -10,7 +10,7 @@ use icu_locale::fallback::LocaleFallbacker;
 use icu_locale_core::Locale;
 use icu_provider_adapters::fallback::LocaleFallbackProvider;
 use icu_provider_blob::BlobDataProvider;
-use plico::{CalendarDate, DayPeriods, Localizer, TimeInputFormat, WeekStart};
+use plico::{CalendarDate, DayPeriods, DecimalValidation, Localizer, TimeInputFormat, WeekStart};
 mod time_format;
 use snafu::Snafu;
 use std::{
@@ -226,10 +226,30 @@ impl Catalog {
             .write_to_string()
             .into_owned()
     }
-    /// Runtime errors from no-argument widget messages. Missing keys use the
+    /// Runtime errors from widget messages. Missing keys use the
     /// widget's documented English fallback; malformed messages stay observable.
     pub fn take_errors(&self) -> Vec<String> {
         std::mem::take(&mut *self.errors.lock().expect("localization errors lock"))
+    }
+
+    fn widget_text<'a>(
+        &'a self,
+        id: &str,
+        args: Option<&FluentArgs<'_>>,
+        fallback: impl FnOnce() -> Cow<'static, str>,
+    ) -> Cow<'a, str> {
+        match self.format(id, args) {
+            Ok(text) => text,
+            Err(Error::Missing { .. }) => fallback(),
+            Err(error) => {
+                let message = error.to_string();
+                let mut errors = self.errors.lock().expect("localization errors lock");
+                if errors.len() < 64 && !errors.contains(&message) {
+                    errors.push(message);
+                }
+                fallback()
+            }
+        }
     }
 }
 fn icu_date(date: CalendarDate) -> icu_calendar::Date<Gregorian> {
@@ -241,18 +261,27 @@ impl Localizer for Catalog {
         &self.locale
     }
     fn text(&self, id: &str, fallback: &'static str) -> Cow<'_, str> {
-        match self.format(id, None) {
-            Ok(text) => text,
-            Err(Error::Missing { .. }) => Cow::Borrowed(fallback),
-            Err(error) => {
-                let message = error.to_string();
-                let mut errors = self.errors.lock().expect("localization errors lock");
-                if errors.len() < 64 && !errors.contains(&message) {
-                    errors.push(message);
-                }
-                Cow::Borrowed(fallback)
+        self.widget_text(id, None, || Cow::Borrowed(fallback))
+    }
+    fn decimal_validation(&self, message: DecimalValidation<'_>) -> Cow<'_, str> {
+        let mut args = FluentArgs::new();
+        let id = match message {
+            DecimalValidation::InvalidNumber => "decimal-invalid",
+            DecimalValidation::WholeNumber => "decimal-whole",
+            DecimalValidation::DecimalPlaces(places) => {
+                args.set("n", places);
+                "decimal-places"
             }
-        }
+            DecimalValidation::AtLeast(min) => {
+                args.set("min", min);
+                "decimal-at-least"
+            }
+            DecimalValidation::AtMost(max) => {
+                args.set("max", max);
+                "decimal-at-most"
+            }
+        };
+        self.widget_text(id, Some(&args), || message.english())
     }
     fn month_year(&self, date: CalendarDate) -> String {
         self.month

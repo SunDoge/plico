@@ -1,5 +1,8 @@
 #![cfg(feature = "embedded-data")]
-use plico::{CalendarDate, CalendarState, Engine, Localizer, ModalState, WeekStart, widgets::*};
+use plico::{
+    CalendarDate, CalendarState, DecimalValidation, Engine, Localizer, ModalState, WeekStart,
+    widgets::*,
+};
 use plico_i18n::{Catalog, Error, FluentArgs, widgets};
 use std::sync::Arc;
 
@@ -55,6 +58,80 @@ fn fluent_variables_plural_rules_fallback_and_diagnostics() {
     assert!(Catalog::new("en", ["not a valid FTL resource"]).is_err());
     assert!(Catalog::new("en", ["a = one", "a = two"]).is_err());
     assert!(Catalog::new("not@a@locale", [""]).is_err());
+}
+
+#[test]
+fn decimal_validation_localizes_precision_and_preserves_exact_bounds() {
+    use DecimalValidation::{AtLeast, AtMost, DecimalPlaces, InvalidNumber, WholeNumber};
+    let en = en();
+    let zh = zh();
+    let remove_isolates = |message: &str| message.replace(['\u{2068}', '\u{2069}'], "");
+    assert_eq!(zh.decimal_validation(InvalidNumber), "请输入数字");
+    assert_eq!(zh.decimal_validation(WholeNumber), "请输入整数");
+    assert_eq!(
+        en.decimal_validation(DecimalPlaces(1)),
+        "Use at most 1 decimal place"
+    );
+    assert_eq!(
+        remove_isolates(&en.decimal_validation(DecimalPlaces(2))),
+        "Use at most 2 decimal places"
+    );
+    assert_eq!(
+        remove_isolates(&zh.decimal_validation(DecimalPlaces(2))),
+        "最多保留 2 位小数"
+    );
+    let bound = "99999999999999999999.00";
+    assert_eq!(
+        remove_isolates(&zh.decimal_validation(AtLeast(bound))),
+        format!("请输入不小于 {bound} 的值")
+    );
+    assert_eq!(
+        remove_isolates(&zh.decimal_validation(AtMost(bound))),
+        format!("请输入不大于 {bound} 的值")
+    );
+    let empty = Catalog::new("zh-CN", []).unwrap();
+    assert_eq!(
+        empty.decimal_validation(AtMost(bound)),
+        format!("Enter {bound} or less")
+    );
+}
+
+#[test]
+fn changing_catalog_relocalizes_an_existing_decimal_validation() {
+    let mut engine = Engine::default();
+    let mut value = "1.234".to_owned();
+    let en = en();
+    let zh = zh();
+    let mut draw = |engine: &mut Engine, catalog: &Catalog| {
+        engine
+            .frame_declarations(|cx| {
+                cx.localized(catalog, |cx| {
+                    decimal_input(cx, "Amount", &mut value, "0", "", "0.01");
+                })
+            })
+            .unwrap();
+    };
+    draw(&mut engine, &en);
+    let editor = engine
+        .node_changes()
+        .iter()
+        .map(|change| change.entity)
+        .find(|&entity| engine.standalone_validation_error(entity).is_some())
+        .unwrap();
+    assert!(
+        engine
+            .standalone_validation_error(editor)
+            .unwrap()
+            .starts_with("Use at most ")
+    );
+    draw(&mut engine, &zh);
+    assert!(
+        engine
+            .standalone_validation_error(editor)
+            .unwrap()
+            .starts_with("最多保留 ")
+    );
+    assert_eq!(value, "1.234");
 }
 #[test]
 fn trimmed_icu_data_formats_dates_weekdays_and_exact_integers() {

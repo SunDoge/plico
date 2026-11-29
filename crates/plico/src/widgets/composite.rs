@@ -563,7 +563,7 @@ fn progress_impl(
         if heading {
             bar_heading(cx, label, fraction.map(f64::from), direction);
         }
-        bar_track(cx, height, 0., options.track, from_right).children(|cx| {
+        bar_track(cx, height, 0., options.track, options.reverse).children(|cx| {
             if let Some(fraction) = fraction {
                 bar_fill(cx, height, fraction, options.fill);
             } else {
@@ -573,7 +573,7 @@ fn progress_impl(
     });
 }
 
-pub(super) fn bar_from_right(direction: Direction, reverse: bool) -> bool {
+fn bar_from_right(direction: Direction, reverse: bool) -> bool {
     (direction == Direction::Rtl) ^ reverse
 }
 
@@ -582,7 +582,7 @@ pub(super) fn bar_track<'u, 'e>(
     height: f32,
     min_width: f32,
     track: Color,
-    from_right: bool,
+    reverse: bool,
 ) -> Layout<'u, 'e> {
     row(cx)
         .height(height)
@@ -592,7 +592,7 @@ pub(super) fn bar_track<'u, 'e>(
         .background(track)
         .clip(true)
         .semantic_hidden(true)
-        .justify(if from_right {
+        .justify(if reverse {
             Justify::End
         } else {
             Justify::Start

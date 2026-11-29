@@ -557,10 +557,10 @@ fn exact_decimal_accessibility_steps_and_relates_errors_to_the_editor() {
     assert!(editor.described_by.is_empty());
     assert_eq!(
         editor.relations.unwrap().description.as_deref(),
-        Some("Use at most 2 decimal places.")
+        Some("Use at most 2 decimal places")
     );
     assert!(
-        ui.get_by_role(SemanticRole::Label, "Use at most 2 decimal places.")
+        ui.get_by_role(SemanticRole::Label, "Use at most 2 decimal places")
             .is_err()
     );
     assert_eq!(editor.value.as_deref(), Some("2.001"));

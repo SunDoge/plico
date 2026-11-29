@@ -17,6 +17,12 @@ time-hours = 小时
 time-minutes = 分钟
 time-day-period = 上午/下午
 
+decimal-invalid = 请输入数字
+decimal-whole = 请输入整数
+decimal-places = 最多保留 { $n } 位小数
+decimal-at-least = 请输入不小于 { $min } 的值
+decimal-at-most = 请输入不大于 { $max } 的值
+
 color-saturation = 饱和度和亮度
 color-brightness = 亮度
 color-hue = 色相

@@ -25,7 +25,7 @@
 | Tree / TreeBase | `tree` / `tree_item`、`tree_base` / `tree_item_base` | 自定义行和分组，业务 key 稳定焦点，键盘和无障碍展开。 |
 | Color picker | `color_picker` | 饱和度／亮度二维方块支持指针与方向键，色相、透明度、RGBA 十六进制编辑与色板 |
 | Color well | `color_well` | 锚定浮层、Escape／外部点击关闭、归还焦点、十六进制语义值 |
-| Form / Field / Fieldset | `form` / `field` / `fieldset` | 共用标签列、说明和校验。输入控件的校验错误由最近的 Field 显示，并关联到对应的编辑器。 |
+| Form / Field / Fieldset | `form` / `field` / `fieldset` | 标签列跟随继承的布局方向。输入控件的校验错误由最近的 Field 显示，并关联到对应的编辑器。DecimalInput 的校验文案支持本地化、单复数和精确的十进制边界。 |
 | Radio | `radio` / `radio_base` / `radio_group_layout` | 自定义 radio、分组命名与方向键选中 |
 | Link | `link`、`link_url`、`route_link`、`link_base` | 悬停连续下划线、Enter 激活、空格滚动、宿主打开 URL、类型化路由跳转 |
 | Navigation | `Router::view().page_label(...).show()` | 历史页焦点恢复、新页面分组焦点和双向 Tab；保留页外焦点并播报新页标题 |

@@ -27,6 +27,31 @@ impl Default for TimeInputFormat<'_> {
     }
 }
 
+/// Validation reported by an exact decimal editor. Bounds carry the complete
+/// displayed decimal so a translation does not lose precision.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DecimalValidation<'a> {
+    InvalidNumber,
+    WholeNumber,
+    DecimalPlaces(usize),
+    AtLeast(&'a str),
+    AtMost(&'a str),
+}
+
+impl DecimalValidation<'_> {
+    /// The default validation message when no translation is available.
+    pub fn english(self) -> Cow<'static, str> {
+        match self {
+            Self::InvalidNumber => "Enter a number".into(),
+            Self::WholeNumber => "Enter a whole number".into(),
+            Self::DecimalPlaces(1) => "Use at most 1 decimal place".into(),
+            Self::DecimalPlaces(places) => format!("Use at most {places} decimal places").into(),
+            Self::AtLeast(min) => format!("Enter {min} or more").into(),
+            Self::AtMost(max) => format!("Enter {max} or less").into(),
+        }
+    }
+}
+
 /// App-owned messages and calendar labels, inherited by ordinary child builders
 /// and portals. Implementations may use compiled messages or an external library.
 /// Formatting must not read a system clock or change the selected locale.
@@ -34,6 +59,9 @@ pub trait Localizer {
     fn locale(&self) -> &str;
     /// The fallback is the widget's English label, not its identity.
     fn text(&self, id: &str, fallback: &'static str) -> Cow<'_, str>;
+    fn decimal_validation(&self, message: DecimalValidation<'_>) -> Cow<'_, str> {
+        message.english()
+    }
     fn month_year(&self, date: CalendarDate) -> String;
     /// Sunday is zero; callers pass a value in 0..7.
     fn weekday(&self, sunday_index: usize) -> Cow<'_, str>;

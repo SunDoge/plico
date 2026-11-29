@@ -213,7 +213,7 @@ where
     }
 }
 
-/// Right-align field labels in an intrinsic-width column. Fieldsets use the
+/// Align field labels to the logical end of an intrinsic-width column. Fieldsets use the
 /// same column as their enclosing form. Nested forms measure their own.
 pub fn form(cx: &mut UiContext, content: impl FnOnce(&mut UiContext)) {
     let metrics = cx.theme().metrics;

@@ -11,11 +11,21 @@ struct Settings {
     wide_label: bool,
     hide_notifications: bool,
     mode: usize,
+    direction: Direction,
 }
 
 impl HostView for Settings {
     #[component]
     fn show(&mut self, cx: &mut UiContext) {
+        column(cx)
+            .direction(self.direction)
+            .children(|cx| self.fields(cx));
+    }
+}
+
+impl Settings {
+    #[component]
+    fn fields(&mut self, cx: &mut UiContext) {
         form(cx, |cx| {
             field(cx, self.caption)
                 .description("Used for receipts")
@@ -85,6 +95,7 @@ fn settings() -> Tester<Settings> {
             wide_label: true,
             hide_notifications: false,
             mode: 1,
+            direction: Direction::Ltr,
         },
         520,
         330,
@@ -157,7 +168,7 @@ fn fields_show_editor_validation_once_and_keep_it_bound_to_the_editor() {
 
     let amount = ui.get_by_role(SemanticRole::TextInput, "Amount").unwrap();
     let fault = ui
-        .get_by_role(SemanticRole::Label, "Use at most 2 decimal places.")
+        .get_by_role(SemanticRole::Label, "Use at most 2 decimal places")
         .unwrap();
     let hint = ui
         .get_by_role(SemanticRole::Label, "Before discounts")
@@ -187,7 +198,7 @@ fn fields_show_editor_validation_once_and_keep_it_bound_to_the_editor() {
     assert!(!amount.states.invalid);
     assert_eq!(amount.described_by, [hint.id]);
     assert!(
-        ui.get_by_role(SemanticRole::Label, "Use at most 2 decimal places.")
+        ui.get_by_role(SemanticRole::Label, "Use at most 2 decimal places")
             .is_err()
     );
 
@@ -303,4 +314,34 @@ fn fieldset_labels_share_intrinsic_column_and_shrink_after_text_changes() {
     .unwrap();
     ui.settle_for(5, std::time::Duration::ZERO).unwrap();
     assert_eq!(label_right(&ui, "Email"), narrow);
+}
+
+#[test]
+fn form_reverses_shared_label_columns_and_memoized_fields_with_direction() {
+    let mut ui = settings();
+    let label =
+        |ui: &Tester<Settings>, name| ui.get_by_role(SemanticRole::Label, name).unwrap().bounds;
+    let toggle = |ui: &Tester<Settings>| {
+        ui.get_by_role(SemanticRole::Switch, "Notify me")
+            .unwrap()
+            .bounds
+    };
+    assert!(label(&ui, "Notification preferences")[2] < toggle(&ui)[0]);
+
+    ui.update_view(|view| view.direction = Direction::Rtl)
+        .unwrap();
+    ui.settle_for(5, std::time::Duration::ZERO).unwrap();
+    let email = ui.get_by_role(SemanticRole::TextInput, "Email").unwrap();
+    let left = label(&ui, "Email")[0];
+    assert!(left > email.bounds[2]);
+    assert_eq!(left, label(&ui, "Notification preferences")[0]);
+    assert_eq!(left, label(&ui, "Delivery")[0]);
+    assert_eq!(email.bounds[2], toggle(&ui)[2]);
+    click_label(&mut ui, "Email");
+    assert_eq!(ui.snapshot().focus, Some(email.id));
+
+    ui.update_view(|view| view.direction = Direction::Ltr)
+        .unwrap();
+    ui.settle_for(5, std::time::Duration::ZERO).unwrap();
+    assert!(label(&ui, "Notification preferences")[2] < toggle(&ui)[0]);
 }

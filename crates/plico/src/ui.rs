@@ -422,6 +422,10 @@ impl<'e> UiContext<'e> {
             font_family: self.inherited.font_family,
             foreground: self.inherited.foreground,
             disabled: self.inherited.disabled,
+            layout: crate::LayoutStyle {
+                direction: self.inherited.layout.direction,
+                ..Default::default()
+            },
             ..Default::default()
         }
     }
@@ -929,6 +933,7 @@ impl<'e> UiContext<'e> {
             parent: self.parent,
             scope,
         };
+        let dependency = (self.inherited.layout.direction, dependency);
         if self.engine.try_reuse_memo(key, &dependency) {
             return;
         }
