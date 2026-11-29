@@ -333,6 +333,19 @@ impl Shortcut {
             && self.key.eq_ignore_ascii_case(other.key)
     }
 }
+
+impl From<Shortcut> for crate::MenuShortcut {
+    fn from(shortcut: Shortcut) -> Self {
+        Self {
+            label: shortcut.label(),
+            key: (!shortcut.physical).then(|| shortcut.key.to_owned()),
+            control: shortcut.modifiers.control(),
+            alt: shortcut.modifiers.alt(),
+            shift: shortcut.modifiers.shift(),
+            meta: shortcut.modifiers.meta(),
+        }
+    }
+}
 /// A binding already exists in the same scope. No registration is overwritten.
 #[derive(Debug, snafu::Snafu)]
 #[snafu(display("shortcut {key} is already registered in scope {scope}"))]

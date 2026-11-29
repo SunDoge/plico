@@ -260,12 +260,10 @@ pub fn page(ui: &mut UiContext, state: &mut Patterns, router: &mut plico::Router
         }
         let export = native_split_button(ui, "Export").items(|| {
             vec![
-                ContextMenuItem::Item {
-                    id: "pdf".into(),
-                    label: "Export as PDF…".into(),
-                    enabled: true,
-                    checked: false,
-                },
+                ContextMenuCommand::new("pdf", "Export as PDF…")
+                    .subtitle("Preserve text and vector artwork")
+                    .tooltip("Create a PDF copy")
+                    .into(),
                 ContextMenuItem::Item {
                     id: "image".into(),
                     label: "Export as image…".into(),

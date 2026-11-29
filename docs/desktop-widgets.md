@@ -195,6 +195,9 @@ macOS 使用 AppKit，Windows 和 Linux 使用独立窗口绘制的菜单。
 Windows 和 Linux 的自绘菜单通过 AccessKit 暴露菜单项、禁用状态、子菜单及当前焦点。
 `ContextMenuItem::Checkbox` 在勾选和未勾选时都保留复选菜单项语义。
 应用收到命令后更新勾选状态，下次打开时会读出新状态。
+`ContextMenuCommand::new(id, label).subtitle(...).shortcut(...).into()`
+提供带标注的命令，可与既有菜单项混用。快捷键在菜单关闭时由应用绑定。
+Windows 与 Linux 的弹出菜单会在受限宽度下对标题和副标题使用省略号，并保留快捷键栏。
 Gallery 的 **Patterns → Export** 演示了菜单和默认操作两条路径。
 
 ### 下拉选择、组合框与自动补全

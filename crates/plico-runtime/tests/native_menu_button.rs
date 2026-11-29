@@ -18,12 +18,13 @@ struct Demo {
 }
 
 fn entries() -> Vec<ContextMenuItem> {
-    vec![ContextMenuItem::Item {
-        id: "copy".into(),
-        label: "Make a copy".into(),
-        enabled: true,
-        checked: false,
-    }]
+    vec![
+        ContextMenuCommand::new("copy", "Make a copy")
+            .subtitle("Keep the original")
+            .tooltip("A new version")
+            .shortcut(Shortcut::primary("s").shift())
+            .into(),
+    ]
 }
 
 impl HostView for Demo {
@@ -358,6 +359,14 @@ fn menu_uses_visual_anchor_and_tracks_completion_and_keyboard_focus() {
         panic!("unexpected effect")
     };
     assert!(menu.right_to_left);
+    let command = menu.items[0].as_command().unwrap();
+    let details = command.details.unwrap();
+    assert_eq!(details.subtitle.as_deref(), Some("Keep the original"));
+    assert_eq!(details.tooltip.as_deref(), Some("A new version"));
+    assert_eq!(
+        details.shortcut.as_ref().unwrap().label,
+        Shortcut::primary("s").shift().label()
+    );
     assert_eq!(
         menu.position.as_ref().map(|at| [at.x, at.y]),
         Some([right.round() as i32, bottom.round() as i32])

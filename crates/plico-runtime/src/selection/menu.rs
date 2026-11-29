@@ -363,18 +363,21 @@ impl Adapter {
 
 fn encode_commands(items: &mut [ContextMenuItem], commands: &mut Vec<String>) {
     for item in items {
-        match item {
+        let (id, enabled) = match item {
             ContextMenuItem::Item { id, enabled, .. }
-            | ContextMenuItem::Checkbox { id, enabled, .. } => {
-                if *enabled {
-                    let command = std::mem::replace(id, format!("link-{}", commands.len()));
-                    commands.push(command);
-                } else {
-                    *id = "link-disabled".into();
-                }
+            | ContextMenuItem::Checkbox { id, enabled, .. } => (id, *enabled),
+            ContextMenuItem::Command(command) => (&mut command.id, command.enabled),
+            ContextMenuItem::Submenu { items, .. } => {
+                encode_commands(items, commands);
+                continue;
             }
-            ContextMenuItem::Submenu { items, .. } => encode_commands(items, commands),
-            ContextMenuItem::Separator => {}
+            ContextMenuItem::Separator => continue,
+        };
+        if enabled {
+            let command = std::mem::replace(id, format!("link-{}", commands.len()));
+            commands.push(command);
+        } else {
+            *id = "link-disabled".into();
         }
     }
 }

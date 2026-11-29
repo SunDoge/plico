@@ -1,6 +1,7 @@
 //! Window-backed command menu for hosts using the custom desktop presentation.
 use super::*;
 use crate::ContextMenuItem;
+use crate::effect::MenuMark;
 use kurbo::{Affine, BezPath, Rect, Stroke};
 use peniko::{Color, Fill};
 use plico_renderer::PaintScene;
@@ -18,6 +19,8 @@ mod semantics;
 
 const PANEL_RADIUS: u32 = 8;
 const ROW: u32 = 32;
+const SUBTITLE_HEIGHT: u32 = 16;
+const SHORTCUT_GAP: f64 = 20.;
 const PAD: u32 = 2;
 const SEPARATOR: u32 = 9;
 const TEXT_INSET: f64 = 15.;
@@ -48,37 +51,45 @@ pub(super) struct Popup {
 fn height_of(item: Option<&ContextMenuItem>) -> u32 {
     if matches!(item, Some(ContextMenuItem::Separator)) {
         SEPARATOR
+    } else if item
+        .and_then(ContextMenuItem::as_command)
+        .and_then(|item| item.details)
+        .is_some_and(|item| item.subtitle.is_some())
+    {
+        ROW + SUBTITLE_HEIGHT
     } else {
         ROW
     }
 }
 
 fn has_mark_column(items: &[ContextMenuItem]) -> bool {
-    items.iter().any(|item| {
-        matches!(
-            item,
-            ContextMenuItem::Item { checked: true, .. } | ContextMenuItem::Checkbox { .. }
-        )
-    })
+    items
+        .iter()
+        .filter_map(ContextMenuItem::as_command)
+        .any(|item| item.mark != MenuMark::None)
 }
 
 fn label_layout(
     text: &mut plico_renderer::TextContext,
     label: &str,
+    size: f32,
     shade: u8,
+    max_width: Option<f64>,
 ) -> Arc<parley::Layout<[u8; 4]>> {
-    plico_renderer::text::layout_text_styled(
+    plico_renderer::text::layout_text_styled_overflow(
         text,
         Arc::from(label),
-        14.,
+        size,
         400.,
         false,
+        0.,
         None,
         plico_renderer::style::TextAlign::Start,
         [shade, shade, shade, 255],
         Arc::from([]),
         None,
-        None,
+        max_width.map(|width| width.max(0.) as f32),
+        true,
     )
 }
 
@@ -94,24 +105,41 @@ fn dimensions(
     let left = TEXT_INSET + if marks { MARK_COLUMN } else { 0. };
     if nested {
         heights.push(ROW);
-        width = left + label_layout(text, "Back", 0).width() as f64 + TEXT_INSET + 20.;
+        width = left + label_layout(text, "Back", 14., 0, None).width() as f64 + TEXT_INSET + 20.;
     }
     for item in items {
         heights.push(height_of(Some(item)));
-        let (label, extra) = match item {
+        let (label_width, extra) = match item {
             ContextMenuItem::Separator => continue,
-            ContextMenuItem::Item { label, .. } | ContextMenuItem::Checkbox { label, .. } => {
-                (label, 0.)
-            }
             ContextMenuItem::Submenu { label, items } => {
                 let (w, h) = dimensions(text, items, true);
                 width = width.max(f64::from(w));
                 height = height.max(h);
-                (label, 36.)
+                (
+                    f64::from(label_layout(text, label, 14., 0, None).width()),
+                    36.,
+                )
+            }
+            entry => {
+                let item = entry.as_command().expect("menu command");
+                let label = label_layout(text, item.label, 14., 0, None).width();
+                let details = item.details;
+                let subtitle = details
+                    .and_then(|item| item.subtitle.as_deref())
+                    .map_or(0., |label| label_layout(text, label, 13., 0, None).width());
+                let shortcut =
+                    details
+                        .and_then(|item| item.shortcut.as_ref())
+                        .map_or(0., |shortcut| {
+                            SHORTCUT_GAP
+                                + f64::from(
+                                    label_layout(text, &shortcut.label, 13., 0, None).width(),
+                                )
+                        });
+                (f64::from(label.max(subtitle)), shortcut)
             }
         };
-        width =
-            width.max(left + f64::from(label_layout(text, label, 0).width()) + extra + TEXT_INSET);
+        width = width.max(left + label_width + extra + TEXT_INSET);
     }
     let count = heights.len().clamp(1, LIMIT);
     height = height.max(
@@ -273,14 +301,10 @@ impl Popup {
     }
     fn enabled(&self, row: usize) -> bool {
         row < self.len()
-            && !matches!(
-                self.item(row),
-                Some(
-                    ContextMenuItem::Separator
-                        | ContextMenuItem::Item { enabled: false, .. }
-                        | ContextMenuItem::Checkbox { enabled: false, .. }
-                )
-            )
+            && self.item(row).is_none_or(|item| {
+                !matches!(item, ContextMenuItem::Separator)
+                    && item.as_command().is_none_or(|command| command.enabled)
+            })
     }
     fn point(&mut self, position: PhysicalPosition<f64>) {
         self.pointer_selection = true;
@@ -331,15 +355,10 @@ impl Popup {
     }
     fn activate(&mut self, keyboard: bool) -> Option<String> {
         let i = self.selected?;
+        if let Some(command) = self.item(i).and_then(ContextMenuItem::as_command) {
+            return command.enabled.then(|| command.id.to_owned());
+        }
         match self.item(i) {
-            Some(
-                ContextMenuItem::Item {
-                    id, enabled: true, ..
-                }
-                | ContextMenuItem::Checkbox {
-                    id, enabled: true, ..
-                },
-            ) => return Some(id.clone()),
             Some(ContextMenuItem::Submenu { items, .. }) => {
                 let children = items.clone();
                 self.parent_cursors.push((self.first, i));
@@ -435,7 +454,7 @@ impl Popup {
             bottom += f64::from(height_of(self.item(row)));
             let center = (top + bottom) * 0.5;
             let enabled = self.enabled(row);
-            let (label, checked, submenu, back_row) = match self.item(row) {
+            let (label, mark_state, submenu, back_row, subtitle, shortcut) = match self.item(row) {
                 Some(ContextMenuItem::Separator) => {
                     self.shell.scene_mut().fill(
                         Fill::NonZero,
@@ -446,12 +465,26 @@ impl Popup {
                     );
                     continue;
                 }
-                Some(
-                    ContextMenuItem::Item { label, checked, .. }
-                    | ContextMenuItem::Checkbox { label, checked, .. },
-                ) => (label.clone(), *checked, false, false),
-                Some(ContextMenuItem::Submenu { label, .. }) => (label.clone(), false, true, false),
-                None => ("Back".into(), false, false, true),
+                Some(ContextMenuItem::Submenu { label, .. }) => {
+                    (label.clone(), MenuMark::None, true, false, None, None)
+                }
+                Some(item) => {
+                    let command = item.as_command().expect("menu command");
+                    let subtitle = command.details.and_then(|details| details.subtitle.clone());
+                    let shortcut = command
+                        .details
+                        .and_then(|details| details.shortcut.as_ref())
+                        .map(|shortcut| shortcut.label.clone());
+                    (
+                        command.label.to_owned(),
+                        command.mark,
+                        false,
+                        false,
+                        subtitle,
+                        shortcut,
+                    )
+                }
+                None => ("Back".into(), MenuMark::None, false, true, None, None),
             };
             if self.selected == Some(row) {
                 self.shell.scene_mut().fill(
@@ -464,7 +497,15 @@ impl Popup {
             }
             let mut mark = BezPath::new();
             let inline = |x| if self.right_to_left { width - x } else { x };
-            if checked {
+            if mark_state == MenuMark::Radio(true) {
+                self.shell.scene_mut().fill(
+                    Fill::NonZero,
+                    transform,
+                    gray(if enabled { ink } else { muted }),
+                    None,
+                    &kurbo::Circle::new((inline(TEXT_INSET + 6.), center), 2.),
+                );
+            } else if mark_state.checked() {
                 let x = if self.right_to_left {
                     width - TEXT_INSET - 12.
                 } else {
@@ -487,17 +528,52 @@ impl Popup {
             self.shell
                 .scene_mut()
                 .stroke(&Stroke::new(1.5), transform, gray(ink), None, &mark);
+            let start = TEXT_INSET + if marks || back_row { MARK_COLUMN } else { 0. };
+            let room = width - start - TEXT_INSET - if submenu { 20. } else { 0. };
             let text = self.shell.tcx_mut();
-            let layout = label_layout(text, &label, if enabled { ink } else { muted });
-            let mut x = TEXT_INSET + if marks || back_row { MARK_COLUMN } else { 0. };
-            if self.right_to_left {
-                x = width - x - f64::from(layout.width());
+            let shortcut = shortcut
+                .as_deref()
+                .map(|label| label_layout(text, label, 13., muted, Some(room * 0.5)));
+            let title_room = room
+                - shortcut
+                    .as_ref()
+                    .map_or(0., |layout| SHORTCUT_GAP + f64::from(layout.width()));
+            let title = label_layout(
+                text,
+                &label,
+                14.,
+                if enabled { ink } else { muted },
+                Some(title_room),
+            );
+            let subtitle = subtitle
+                .as_deref()
+                .map(|label| label_layout(text, label, 13., muted, Some(title_room)));
+            let subtitle_height = subtitle
+                .as_ref()
+                .map_or(0., |layout| f64::from(layout.height()));
+            let title_top = center - (f64::from(title.height()) + subtitle_height) * 0.5;
+            for (layout, x, y) in std::iter::once((title.clone(), start, title_top))
+                .chain(
+                    subtitle
+                        .into_iter()
+                        .map(|layout| (layout, start, title_top + f64::from(title.height()))),
+                )
+                .chain(shortcut.into_iter().map(|layout| {
+                    let x = width - TEXT_INSET - f64::from(layout.width());
+                    let y = center - f64::from(layout.height()) * 0.5;
+                    (layout, x, y)
+                }))
+            {
+                let x = if self.right_to_left {
+                    inline(x) - f64::from(layout.width())
+                } else {
+                    x
+                };
+                let glyphs = self.shell.tcx_mut().glyph_scene(&layout);
+                self.shell
+                    .scene_mut()
+                    .append_scene((*glyphs).clone(), transform * Affine::translate((x, y)));
             }
-            let y = center - f64::from(layout.height()) / 2.;
-            let glyphs = text.glyph_scene(&layout);
-            self.shell
-                .scene_mut()
-                .append_scene((*glyphs).clone(), transform * Affine::translate((x, y)));
         }
         #[cfg(target_os = "linux")]
         let clear = if self.x11_shape.is_none() {
@@ -700,6 +776,43 @@ impl MultiWindowApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::effect::{ContextMenuCommand, MenuShortcut};
+
+    #[test]
+    fn annotated_items_reserve_room_for_subtitles_and_shortcuts() {
+        let mut text = plico_renderer::TextContext::new();
+        let command = ContextMenuCommand::new("render", "Render")
+            .subtitle("Preserve editable text and vector drawings")
+            .shortcut(MenuShortcut {
+                label: "Ctrl+Shift+R".into(),
+                key: Some("r".into()),
+                control: true,
+                shift: true,
+                alt: false,
+                meta: false,
+            });
+        let width_without_shortcut = dimensions(
+            &mut text,
+            &[ContextMenuCommand::new("render", "Render")
+                .subtitle("Preserve editable text and vector drawings")
+                .into()],
+            false,
+        )
+        .0;
+        let (width, height) = dimensions(&mut text, &[command.into()], false);
+        assert!(width > width_without_shortcut);
+        assert_eq!(height, ROW + SUBTITLE_HEIGHT + 2 * PAD);
+
+        let layout = label_layout(
+            &mut text,
+            "Preserve editable text and vector drawings",
+            13.,
+            0,
+            Some(90.),
+        );
+        assert!(layout.width() <= 90.);
+        assert_eq!(layout.len(), 1);
+    }
 
     #[test]
     fn flyout_measures_compact_rules_and_the_largest_level() {

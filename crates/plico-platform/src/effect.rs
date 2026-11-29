@@ -106,6 +106,8 @@ pub enum ContextMenuItem {
         #[serde(default)]
         checked: bool,
     },
+    /// Command with optional presentation and accessibility details.
+    Command(Box<ContextMenuCommand>),
     /// Non-interactive visual separator.
     Separator,
     /// Nested submenu.
@@ -115,6 +117,174 @@ pub enum ContextMenuItem {
         /// Child menu items.
         items: Vec<ContextMenuItem>,
     },
+}
+
+/// The mark shown beside a command.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MenuMark {
+    /// A command with no toggle state.
+    #[default]
+    None,
+    /// A checkbox, either checked or unchecked.
+    Checkbox(bool),
+    /// A radio option, either selected or unselected.
+    Radio(bool),
+}
+
+impl MenuMark {
+    /// Whether the command's mark is on.
+    pub fn checked(self) -> bool {
+        matches!(self, Self::Checkbox(true) | Self::Radio(true))
+    }
+}
+
+/// Keyboard information for a menu presenter. The application owns its
+/// window-wide binding.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MenuShortcut {
+    /// Platform-formatted label.
+    pub label: String,
+    /// Logical key name, when available for toolkit menu tracking.
+    pub key: Option<String>,
+    /// Whether Control is required.
+    pub control: bool,
+    /// Whether Alt or Option is required.
+    pub alt: bool,
+    /// Whether Shift is required.
+    pub shift: bool,
+    /// Whether Super, Windows or Command is required.
+    pub meta: bool,
+}
+
+/// Presentation and selection information for a platform menu command.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContextMenuCommand {
+    /// Stable application identifier returned on selection.
+    pub id: String,
+    /// Accessible name and primary label.
+    pub label: String,
+    /// Whether the item accepts selection.
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    /// Optional check or radio state.
+    #[serde(default)]
+    pub mark: MenuMark,
+    /// Secondary line displayed with the label.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subtitle: Option<String>,
+    /// Contextual help.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tooltip: Option<String>,
+    /// Key shown beside the command.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shortcut: Option<MenuShortcut>,
+}
+
+impl ContextMenuCommand {
+    /// Create an enabled command; call `.into()` to use it as a menu item.
+    pub fn new(id: impl Into<String>, label: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            label: label.into(),
+            enabled: true,
+            mark: MenuMark::None,
+            subtitle: None,
+            tooltip: None,
+            shortcut: None,
+        }
+    }
+    /// Change whether this command can be chosen.
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+    /// Add a radio or checkbox state.
+    pub fn mark(mut self, mark: MenuMark) -> Self {
+        self.mark = mark;
+        self
+    }
+    /// Add a subtitle.
+    pub fn subtitle(mut self, subtitle: impl Into<String>) -> Self {
+        let subtitle = subtitle.into();
+        self.subtitle = (!subtitle.is_empty()).then_some(subtitle);
+        self
+    }
+    /// Add contextual help.
+    pub fn tooltip(mut self, tooltip: impl Into<String>) -> Self {
+        let tooltip = tooltip.into();
+        self.tooltip = (!tooltip.is_empty()).then_some(tooltip);
+        self
+    }
+    /// Display the supplied keyboard binding.
+    pub fn shortcut(mut self, shortcut: impl Into<MenuShortcut>) -> Self {
+        self.shortcut = Some(shortcut.into());
+        self
+    }
+}
+
+impl From<ContextMenuCommand> for ContextMenuItem {
+    fn from(command: ContextMenuCommand) -> Self {
+        Self::Command(Box::new(command))
+    }
+}
+
+/// Uniform borrowed view of both legacy and annotated platform commands.
+#[derive(Clone, Copy)]
+pub struct MenuCommandRef<'a> {
+    /// Stable selection identifier.
+    pub id: &'a str,
+    /// Primary label.
+    pub label: &'a str,
+    /// Whether the command accepts selection.
+    pub enabled: bool,
+    /// Optional check or radio state.
+    pub mark: MenuMark,
+    /// Optional detail carried by an annotated command.
+    pub details: Option<&'a ContextMenuCommand>,
+}
+
+impl ContextMenuItem {
+    /// Return the command data for a selectable menu item.
+    pub fn as_command(&self) -> Option<MenuCommandRef<'_>> {
+        match self {
+            Self::Item {
+                id,
+                label,
+                enabled,
+                checked,
+            }
+            | Self::Checkbox {
+                id,
+                label,
+                enabled,
+                checked,
+            } => {
+                let mark = if *checked || matches!(self, Self::Checkbox { .. }) {
+                    MenuMark::Checkbox(*checked)
+                } else {
+                    MenuMark::None
+                };
+                Some(MenuCommandRef {
+                    id,
+                    label,
+                    enabled: *enabled,
+                    mark,
+                    details: None,
+                })
+            }
+            Self::Command(command) => Some(MenuCommandRef {
+                id: &command.id,
+                label: &command.label,
+                enabled: command.enabled,
+                mark: command.mark,
+                details: Some(command),
+            }),
+            Self::Separator | Self::Submenu { .. } => None,
+        }
+    }
 }
 
 const fn default_true() -> bool {
@@ -685,6 +855,28 @@ impl EffectExecutor for ReplayEffectExecutor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn annotated_and_legacy_menu_items_are_both_valid_on_the_wire() {
+        let legacy: ContextMenuItem = serde_json::from_value(serde_json::json!({
+            "kind": "item", "id": "copy", "label": "Copy"
+        }))
+        .unwrap();
+        let plain = legacy.as_command().unwrap();
+        assert!(plain.enabled);
+        assert!(plain.details.is_none());
+        let annotated: ContextMenuItem = ContextMenuCommand::new("export", "Export")
+            .subtitle("Keep vector text")
+            .mark(MenuMark::Radio(true))
+            .into();
+        let json = serde_json::to_value(&annotated).unwrap();
+        assert_eq!(json["kind"], "command");
+        assert_eq!(json["subtitle"], "Keep vector text");
+        assert_eq!(
+            serde_json::from_value::<ContextMenuItem>(json).unwrap(),
+            annotated
+        );
+    }
 
     fn read(id: u32) -> EffectRequest {
         EffectRequest {

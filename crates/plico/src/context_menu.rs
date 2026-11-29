@@ -1,7 +1,9 @@
 //! Host-neutral declarations for the desktop context-menu effect.
 use crate::{Entity, Key, UiContext};
 
-pub use plico_platform::effect::{ContextMenuItem, MenuKeyboardFocus};
+pub use plico_platform::effect::{
+    ContextMenuCommand, ContextMenuItem, MenuKeyboardFocus, MenuMark, MenuShortcut,
+};
 
 /// Result of a menu opened by this declaration.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -29,7 +31,9 @@ pub struct ContextMenuInvocation {
 
 fn has_commands(items: &[ContextMenuItem]) -> bool {
     items.iter().any(|item| match item {
-        ContextMenuItem::Item { .. } | ContextMenuItem::Checkbox { .. } => true,
+        ContextMenuItem::Item { .. }
+        | ContextMenuItem::Checkbox { .. }
+        | ContextMenuItem::Command(_) => true,
         ContextMenuItem::Submenu { items, .. } => has_commands(items),
         ContextMenuItem::Separator => false,
     })

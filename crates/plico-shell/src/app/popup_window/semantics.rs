@@ -72,33 +72,41 @@ fn snapshot(
                 entry.states.expanded = Some(false);
                 entry
             }
-            Some(
-                ContextMenuItem::Item {
-                    label,
-                    enabled,
-                    checked,
-                    ..
-                }
-                | ContextMenuItem::Checkbox {
-                    label,
-                    enabled,
-                    checked,
-                    ..
-                },
-            ) => {
-                let toggle = *checked || matches!(item, Some(ContextMenuItem::Checkbox { .. }));
-                let role = if toggle {
-                    SemanticRole::MenuItemCheckBox
-                } else {
-                    SemanticRole::MenuItem
+            Some(item) => {
+                let command = item.as_command().expect("menu command");
+                let role = match command.mark {
+                    MenuMark::None => SemanticRole::MenuItem,
+                    MenuMark::Checkbox(_) => SemanticRole::MenuItemCheckBox,
+                    MenuMark::Radio(_) => SemanticRole::MenuItemRadio,
                 };
-                let mut entry = node(id, role, Some(label.clone()), bounds);
-                entry.disabled = !enabled;
-                entry.states.checked = toggle.then_some(if *checked {
-                    SemanticToggleState::On
-                } else {
-                    SemanticToggleState::Off
-                });
+                let mut entry = node(id, role, Some(command.label.to_owned()), bounds);
+                entry.disabled = !command.enabled;
+                entry.states.checked =
+                    (command.mark != MenuMark::None).then_some(if command.mark.checked() {
+                        SemanticToggleState::On
+                    } else {
+                        SemanticToggleState::Off
+                    });
+                if let Some(details) = command.details {
+                    let subtitle = details.subtitle.as_deref();
+                    let tooltip = details.tooltip.as_deref();
+                    let description = match (subtitle, tooltip) {
+                        (Some(subtitle), Some(tooltip)) => Some(format!("{subtitle}\n{tooltip}")),
+                        (Some(text), None) | (None, Some(text)) => Some(text.to_owned()),
+                        (None, None) => None,
+                    };
+                    let keyboard_shortcut = details
+                        .shortcut
+                        .as_ref()
+                        .map(|shortcut| shortcut.label.clone());
+                    if description.is_some() || keyboard_shortcut.is_some() {
+                        entry.relations = Some(Box::new(plico_renderer::SemanticRelations {
+                            description,
+                            keyboard_shortcut,
+                            ..Default::default()
+                        }));
+                    }
+                }
                 entry
             }
         };
@@ -251,5 +259,49 @@ mod tests {
         assert_eq!(row_for_action(4, tree.focus.unwrap()), Some(3));
         assert_eq!(row_for_action(5, tree.focus.unwrap()), None);
         assert_eq!(row_for_action(4, MENU_ID), None);
+    }
+
+    #[test]
+    fn annotated_native_radio_preserves_its_name_state_and_keyboard_description() {
+        let item = crate::effect::ContextMenuCommand::new("fit", "Fit")
+            .mark(MenuMark::Radio(true))
+            .enabled(false)
+            .subtitle("Fit the page")
+            .tooltip("Keep the aspect ratio")
+            .shortcut(crate::effect::MenuShortcut {
+                label: "Ctrl+1".into(),
+                key: Some("1".into()),
+                control: true,
+                alt: false,
+                shift: false,
+                meta: false,
+            });
+        let tree = snapshot(
+            &[item.into()],
+            false,
+            "View".into(),
+            1,
+            None,
+            Viewport {
+                first: 0,
+                visible: 1,
+                size: [180., 60.],
+            },
+        );
+        let entry = &tree.nodes[1];
+        assert_eq!(entry.role, SemanticRole::MenuItemRadio);
+        assert_eq!(entry.label.as_deref(), Some("Fit"));
+        assert!(entry.disabled);
+        assert_eq!(entry.states.checked, Some(SemanticToggleState::On));
+        let relations = entry.relations.as_ref().unwrap();
+        assert_eq!(
+            relations.description.as_deref(),
+            Some("Fit the page\nKeep the aspect ratio")
+        );
+        assert_eq!(relations.keyboard_shortcut.as_deref(), Some("Ctrl+1"));
+        assert_eq!(
+            entry.bounds[3] - entry.bounds[1],
+            (ROW + SUBTITLE_HEIGHT) as f32
+        );
     }
 }

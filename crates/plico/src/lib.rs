@@ -12,7 +12,9 @@ pub mod drawing;
 pub use context_menu::ContextMenuInvocation;
 #[doc(hidden)]
 pub use context_menu::MenuKeyboardFocus;
-pub use context_menu::{ContextMenuItem, ContextMenuSelection};
+pub use context_menu::{
+    ContextMenuCommand, ContextMenuItem, ContextMenuSelection, MenuMark, MenuShortcut,
+};
 mod drag_drop;
 mod native_drag;
 #[doc(hidden)]
@@ -280,9 +282,9 @@ pub mod prelude {
         after_previous, at_label, at_time, component, fr, minmax, percent, px, text, with_previous,
     };
     pub use crate::{
-        ContextMenuItem, ContextMenuSelection, DragResponse, DropAction, DropData, DropFormat,
-        DropResponse, NativeDragOffer, NativeDragOutcome, NativeDragResponse, NativeDrop,
-        NativeDropResponse,
+        ContextMenuCommand, ContextMenuItem, ContextMenuSelection, DragResponse, DropAction,
+        DropData, DropFormat, DropResponse, MenuMark, NativeDragOffer, NativeDragOutcome,
+        NativeDragResponse, NativeDrop, NativeDropResponse,
     };
 }
 

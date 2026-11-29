@@ -129,7 +129,10 @@ RTL、嵌套焦点和自定义下拉的键盘行为。
 标出每组及散列命令的序号和总数。Windows 对不可用命令的特定键盘策略仍待对齐。
 macOS Control-click 已接入桌面事件路径，待真机验收。
 与 MyGO 一样，`menu_item(...).shortcut(...)` 标明命令的按键，应用的键盘处理器负责执行。
-已验证在菜单关闭时，快捷键和点击菜单项可调用同一个操作。平台原生菜单的副标题和快捷键标注待接入。
+已验证在菜单关闭时，快捷键和点击菜单项可调用同一个操作。
+`ContextMenuCommand` 为平台菜单提供副标题、提示、快捷键和选中标记，返回值仍由原有命令 ID 路由。
+macOS 使用 AppKit 的副标题、提示和键等价。Windows 与 Linux 的菜单窗口绘制副标题和快捷键，
+并通过 AccessKit 发布描述与快捷键。
 
 按钮族对照同 revision 的 `ui/widgets.go`、`ui/toggle.go`、`ui/splitbutton.go`。
 
