@@ -16,22 +16,27 @@ fn rating_previews_the_hit_star_and_keeps_one_rtl_slider_focus() {
     use plico_runtime::testing::{Command, Tester};
 
     struct Rating {
+        disabled: bool,
         value: u8,
         changes: usize,
     }
     impl HostView for Rating {
         fn show(&mut self, cx: &mut UiContext) {
-            column(cx).direction(Direction::Rtl).children(|cx| {
-                if rating_labeled(cx, "Review", &mut self.value, 5) {
-                    self.changes += 1;
-                }
-            });
+            column(cx)
+                .disabled(self.disabled)
+                .direction(Direction::Rtl)
+                .children(|cx| {
+                    if rating_labeled(cx, "Review", &mut self.value, 5) {
+                        self.changes += 1;
+                    }
+                });
             button(cx).text("Done");
         }
     }
 
     let mut ui = Tester::new(
         Rating {
+            disabled: false,
             value: 1,
             changes: 0,
         },
@@ -103,6 +108,18 @@ fn rating_previews_the_hit_star_and_keeps_one_rtl_slider_focus() {
         snapshot.focus,
         Some(ui.get_by_role(SemanticRole::Button, "Done").unwrap().id)
     );
+
+    ui.move_pointer(third, y).unwrap();
+    assert_eq!(fills(&ui), 3);
+    ui.update_view(|view| view.disabled = true).unwrap();
+    assert_eq!(
+        fills(&ui),
+        4,
+        "disabling a hovered rating clears its preview"
+    );
+    ui.press_at(third, y).unwrap();
+    ui.release_at(third, y).unwrap();
+    assert_eq!(ui.view().value, 4);
 }
 
 #[test]

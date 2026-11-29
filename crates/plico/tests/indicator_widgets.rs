@@ -231,6 +231,15 @@ fn rating_sets_and_clears_the_stars() {
         changed = rating(cx, &mut stars, 5);
     });
     assert_eq!(stars, 3, "a click sets that star");
+    assert_eq!(
+        engine
+            .node(value_controls[0])
+            .unwrap()
+            .numeric
+            .unwrap()
+            .value,
+        3.
+    );
     assert!(changed);
 
     engine.queue_click(stars_nodes[2]);
@@ -258,6 +267,29 @@ fn rating_clamps_an_out_of_range_value_and_reports_the_clamp() {
     });
     assert_eq!(stars, 5);
     assert!(changed, "clamping to the maximum is a reported change");
+}
+
+#[test]
+fn zero_max_rating_has_no_stars_or_selectable_value() {
+    let mut stars = 4;
+    let mut engine = Engine::default();
+    frame(&mut engine, |cx| {
+        assert!(rating(cx, &mut stars, 0));
+    });
+    assert_eq!(stars, 0);
+    assert!(buttons(&engine).is_empty());
+    let mut ranges = Vec::new();
+    collect(
+        &engine,
+        engine.root(),
+        &mut |_, node| node.numeric,
+        &mut ranges,
+    );
+    assert_eq!(ranges.len(), 1);
+    assert_eq!(
+        (ranges[0].min, ranges[0].max, ranges[0].value),
+        (0., 0., 0.)
+    );
 }
 
 #[test]

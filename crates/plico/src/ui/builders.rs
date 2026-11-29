@@ -1916,17 +1916,18 @@ impl UiContext<'_> {
                 numeric.normalize(input)
             };
         }
+        self.engine.set_grid(entity, None);
+        let before = *value;
+        *value = numeric.value;
+        let focused = self.engine.focused() == Some(entity);
+        let inner = self.with_parent(entity, style, false, |cx| build(cx, value));
+        numeric.value = *value;
         let node = self.engine.nodes.get_mut(entity).unwrap();
         if node.numeric != Some(numeric) {
             node.numeric = Some(numeric);
             node.style.numeric_revision = node.style.numeric_revision.wrapping_add(1);
             node.pending_changes |= Changes::PAINT | Changes::SEMANTICS;
         }
-        self.engine.set_grid(entity, None);
-        let before = *value;
-        *value = numeric.value;
-        let focused = self.engine.focused() == Some(entity);
-        let inner = self.with_parent(entity, style, false, |cx| build(cx, value));
         if before != *value {
             self.request_rebuild();
         }
