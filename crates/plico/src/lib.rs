@@ -110,7 +110,7 @@ mod ui;
 pub mod widgets;
 pub use accessibility::{AccessibilityMetadata, AccessibilityRelations};
 pub use arena::{Arena, Entity};
-pub use asset::{ImageAsset, SvgAsset};
+pub use asset::{ImageAsset, ImageFit, ImagePlacement, SvgAsset};
 pub use clock::{Clock, ClockError, FrameTime, SystemClock, VirtualClock};
 #[doc(hidden)]
 pub use engine::CollectionEvent;
@@ -275,7 +275,7 @@ pub mod prelude {
     pub use crate::{
         AUTO, Align, Animation, BackdropBlur, BoxSizing, CalendarDate, CarouselMotion, CheckState,
         Color, Direction, Display, DisplayPreferences, Edges, Elevation, FlexDirection, FlexWrap,
-        FocusAxis, FontFamily, GlassStyle, GridFlow, GridLine, GridTemplate, ImplicitKey,
+        FocusAxis, FontFamily, GlassStyle, GridFlow, GridLine, GridTemplate, ImageFit, ImplicitKey,
         InnerResponse, InputNavigation, InputResponse, Justify, KeyEvent, KeyLocation, KeyPhase,
         Length, LiquidGlass, Metrics, ModalState, Modifiers, Motion, PinnedRect, Placement,
         PopoverAnchor, PopoverState, Position, Presentation, REPEAT_FOREVER, Response, Route,

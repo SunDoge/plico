@@ -954,6 +954,20 @@ impl Clone for Paint {
 }
 
 impl Paint {
+    /// Apply placement to the picture handle, sharing its decoded pixels or SVG tree.
+    pub fn set_picture_placement(&mut self, placement: plico::ImagePlacement) {
+        if let Some(svg) = &mut self.svg
+            && svg.placement != placement
+        {
+            Arc::make_mut(svg).placement = placement;
+        }
+        if let Some(image) = &mut self.image
+            && image.placement != placement
+        {
+            Arc::make_mut(image).placement = placement;
+        }
+    }
+
     /// Resolve the uncommon per-node scrollbar override without retaining the
     /// 120-byte default style in every node.
     #[must_use]

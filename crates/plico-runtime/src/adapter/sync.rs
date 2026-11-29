@@ -164,6 +164,10 @@ impl Adapter {
         } else {
             None
         };
+        let picture_size = image
+            .as_ref()
+            .map(|i| i.size())
+            .or_else(|| svg.as_ref().map(|s| s.size()));
         let is_control = interactive(n.kind);
         if recursive != SyncMode::Node
             && is_control
@@ -192,6 +196,12 @@ impl Adapter {
         // outside Copy Style, so layout_eq alone cannot validate them.
         let rebuild_layout = self.nodes.get(&e).is_none_or(|previous| {
             n.grid.is_some()
+                || (matches!(n.kind, Kind::Image | Kind::Svg)
+                    && self
+                        .tree
+                        .get_node_context(previous.id)
+                        .and_then(|paint| paint.intrinsic_size)
+                        != picture_size)
                 || previous.had_grid
                 || previous.paint_key.kind != n.kind
                 || (matches!(n.kind, Kind::Switch | Kind::Checkbox)
@@ -345,6 +355,11 @@ impl Adapter {
                 };
             }
             layout_style::apply(&mut style, visual_style, n.grid);
+            if let Some([w, h]) = picture_size
+                && h > 0.
+            {
+                style.aspect_ratio.get_or_insert(w / h);
+            }
             if visual_style.control_chrome && matches!(n.kind, Kind::Switch | Kind::Checkbox) {
                 style.padding.left =
                     length(toggle::left_padding(n.kind, visual_style, engine.theme()));
@@ -433,8 +448,10 @@ impl Adapter {
             paint
                 .flags
                 .set(PaintFlags::IMAGE_COVER, visual_style.image_cover);
+            paint.intrinsic_size = picture_size;
             paint.svg = svg.clone();
             paint.image = image.clone();
+            paint.set_picture_placement(visual_style.image_placement);
             paint.widget = key
                 .drawing
                 .as_deref()
@@ -544,8 +561,10 @@ impl Adapter {
             paint
                 .flags
                 .set(PaintFlags::IMAGE_COVER, visual_style.image_cover);
+            paint.intrinsic_size = picture_size;
             paint.svg = svg;
             paint.image = image;
+            paint.set_picture_placement(visual_style.image_placement);
             // Paint-only changes must not invalidate Taffy's text measurement cache.
             let old = self.tree.get_node_context(retained.id).unwrap();
             paint.widget = if drawing_changed || key.theme != retained.paint_key.theme {
@@ -557,7 +576,8 @@ impl Adapter {
             } else {
                 None
             };
-            let measurement_changed = old.font_family != paint.font_family
+            let measurement_changed = old.intrinsic_size != paint.intrinsic_size
+                || old.font_family != paint.font_family
                 || old.text != paint.text
                 || old.font_size != paint.font_size
                 || old.font_weight != paint.font_weight

@@ -58,6 +58,7 @@ pub(crate) fn memory_limit() -> image::ImageError {
 /// A decoded RGBA image retained by the host and shared by every node using it.
 #[derive(Clone, Debug)]
 pub struct RasterImage {
+    pub(crate) placement: plico::ImagePlacement,
     brush: ImageBrush,
     size: [f32; 2],
     byte_len: usize,
@@ -77,6 +78,14 @@ impl RasterImage {
         let image = match image::guess_format(bytes)? {
             image::ImageFormat::Png => {
                 let decoder = image::codecs::png::PngDecoder::new(std::io::Cursor::new(bytes))?;
+                Self::decode_with(decoder, limits)?
+            }
+            image::ImageFormat::Bmp => {
+                let decoder = image::codecs::bmp::BmpDecoder::new(std::io::Cursor::new(bytes))?;
+                Self::decode_with(decoder, limits)?
+            }
+            image::ImageFormat::Gif => {
+                let decoder = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(bytes))?;
                 Self::decode_with(decoder, limits)?
             }
             image::ImageFormat::Ico => {
@@ -179,6 +188,7 @@ impl RasterImage {
             height,
         };
         Self {
+            placement: Default::default(),
             brush: ImageBrush::new(data),
             size: [width as f32, height as f32],
             byte_len,
@@ -242,6 +252,31 @@ mod tests {
         assert_eq!(full.thumbnail(2000, 2000).unwrap().size(), [1140., 1140.]);
         assert_eq!(full.size(), [1140., 1140.]);
         assert!(full.thumbnail(0, 20).is_err());
+    }
+
+    #[test]
+    fn decodes_bmp_and_the_first_gif_frame() {
+        let mut bmp = Vec::new();
+        image::codecs::bmp::BmpEncoder::new(&mut bmp)
+            .write_image(&[255, 0, 0], 1, 1, image::ExtendedColorType::Rgb8)
+            .unwrap();
+        let mut gif = Vec::new();
+        {
+            let mut encoder = image::codecs::gif::GifEncoder::new(&mut gif);
+            for color in [[255, 0, 0, 255], [0, 0, 255, 255]] {
+                encoder
+                    .encode_frame(image::Frame::new(image::RgbaImage::from_pixel(
+                        1,
+                        1,
+                        image::Rgba(color),
+                    )))
+                    .unwrap();
+            }
+        }
+        for bytes in [bmp, gif] {
+            let decoded = RasterImage::decode(&bytes).unwrap();
+            assert_eq!(decoded.rgba(), &[255, 0, 0, 255]);
+        }
     }
 
     #[test]

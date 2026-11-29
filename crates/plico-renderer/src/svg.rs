@@ -86,6 +86,7 @@ pub fn parse(svg: &str, options: &usvg::Options) -> Result<usvg::Tree, Error> {
 /// every frame.
 #[derive(Clone)]
 pub struct SvgImage {
+    pub(crate) placement: plico::ImagePlacement,
     document: SvgDocument,
     size: [f32; 2],
 }
@@ -96,6 +97,7 @@ impl SvgImage {
         let tree = usvg::Tree::from_str(source, &usvg::Options::default())?;
         let size = tree.size();
         Ok(Self {
+            placement: Default::default(),
             document: SvgDocument(Arc::new(tree)),
             size: [size.width(), size.height()],
         })
@@ -110,6 +112,7 @@ impl SvgImage {
         let tree = usvg::Tree::from_str(source, &options)?;
         let size = tree.size();
         Ok(Self {
+            placement: Default::default(),
             document: SvgDocument(Arc::new(tree)),
             size: [size.width(), size.height()],
         })

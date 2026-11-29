@@ -620,16 +620,12 @@ impl<'e> UiContext<'e> {
     #[inline(always)]
     pub(crate) fn svg(&mut self, asset: &crate::SvgAsset) -> Svg<'_, 'e> {
         let mut inner = self.leaf(Kind::Svg, Cow::Borrowed(asset.source()));
-        inner.style.width = Some(24.);
-        inner.style.height = Some(24.);
         inner.style.shrink = 0.;
         Svg { inner }
     }
     /// Declare an embedded raster image; see [`crate::ImageAsset`].
     pub(crate) fn image<'u>(&'u mut self, asset: &'u crate::ImageAsset) -> Image<'u, 'e> {
         let mut inner = self.leaf(Kind::Image, Cow::Borrowed(asset.encoded_str()));
-        inner.style.width = Some(96.);
-        inner.style.height = Some(96.);
         inner.style.shrink = 0.;
         Image { inner }
     }
@@ -637,8 +633,6 @@ impl<'e> UiContext<'e> {
     #[inline(always)]
     pub(crate) fn svg_source(&mut self, source: String) -> Svg<'_, 'e> {
         let mut inner = self.leaf(Kind::Svg, Cow::Owned(source));
-        inner.style.width = Some(24.);
-        inner.style.height = Some(24.);
         inner.style.shrink = 0.;
         Svg { inner }
     }

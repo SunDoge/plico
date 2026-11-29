@@ -1061,15 +1061,45 @@ impl crate::ImplicitKey for Image<'_, '_> {
         self
     }
 }
+macro_rules! image_placement {
+    () => {
+        /// Scale and crop the image within its box. Defaults to contain.
+        pub fn fit(mut self, fit: crate::ImageFit) -> Self {
+            self.inner.style.image_placement.fit = fit;
+            self
+        }
+
+        /// Fractions of the free space, measured from the top-left.
+        pub fn object_position(mut self, x: f32, y: f32) -> Self {
+            assert!(
+                x.is_finite() && y.is_finite(),
+                "image position must be finite"
+            );
+            self.inner.style.image_placement.position = [x, y];
+            self
+        }
+
+        /// Use this aspect ratio when layout resolves an automatic axis.
+        pub fn aspect_ratio(mut self, ratio: f32) -> Self {
+            self.inner.style.layout.aspect_ratio = Some(ratio);
+            self
+        }
+        /// Round the visible picture after fitting.
+        pub fn radius(mut self, radius: f32) -> Self {
+            self.inner.style.radius = radius;
+            self
+        }
+    };
+}
 impl Image<'_, '_> {
+    image_placement!();
     pub(crate) fn semantic_hidden(mut self, hidden: bool) -> Self {
         self.inner.style.semantic_hidden = hidden;
         self
     }
     /// Fill the display box, center-cropping the image at its original aspect ratio.
-    pub fn cover(mut self) -> Self {
-        self.inner.style.image_cover = true;
-        self
+    pub fn cover(self) -> Self {
+        self.fit(crate::ImageFit::Cover)
     }
     /// Display size in logical pixels. Images are contained by default.
     #[inline(always)]
@@ -1098,6 +1128,7 @@ impl crate::ImplicitKey for Svg<'_, '_> {
     }
 }
 impl Svg<'_, '_> {
+    image_placement!();
     #[inline(always)]
     pub fn key(mut self, key: impl Into<Key>) -> Self {
         self.inner.key = key.into();

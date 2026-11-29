@@ -682,6 +682,9 @@ pub struct Style {
     #[serde(default, skip_serializing_if = "is_false")]
     #[invalidates(PAINT)]
     pub image_cover: bool,
+    #[serde(default, skip_serializing_if = "crate::ImagePlacement::is_default")]
+    #[invalidates(PAINT)]
+    pub image_placement: crate::ImagePlacement,
     #[serde(default, skip_serializing_if = "is_false")]
     #[invalidates(HIT_TEST, SEMANTICS)]
     pub component_tooltip: bool,
@@ -1006,6 +1009,7 @@ impl Default for Style {
             sticky_push: false,
             background_alpha: 1.,
             image_cover: false,
+            image_placement: Default::default(),
             component_tooltip: false,
             width: None,
             height: None,

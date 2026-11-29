@@ -129,3 +129,151 @@ fn named_avatar_center_crops_a_wide_photo_and_exposes_one_image() {
     }
     assert_eq!(img.get_pixel(9, 9), img.get_pixel(0, 0));
 }
+
+#[test]
+fn svg_and_bitmap_share_fit_position_and_clipping() {
+    use plico_desktop::{HostView, Source};
+    use plico_renderer::TextContext;
+    static SVG: plico::SvgAsset = plico::SvgAsset::new(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="8"><path fill="#ff0000" d="M0 0h8v8H0z"/><path fill="#00ff00" d="M8 0h8v8H8z"/><path fill="#0000ff" d="M16 0h8v8h-8z"/></svg>"##,
+    );
+    struct App {
+        asset: ImageAsset,
+        fit: ImageFit,
+        position: [f32; 2],
+        size: f32,
+    }
+    impl HostView for App {
+        fn show(&mut self, cx: &mut UiContext) {
+            row(cx)
+                .padding(4.)
+                .gap(4.)
+                .align(Align::Start)
+                .background(Color::Literal(0))
+                .children(|cx| {
+                    let [x, y] = self.position;
+                    let radius = if self.fit == ImageFit::Cover {
+                        self.size / 2.
+                    } else {
+                        0.
+                    };
+                    image(cx, &self.asset)
+                        .size(self.size, self.size)
+                        .fit(self.fit)
+                        .object_position(x, y)
+                        .radius(radius);
+                    svg(cx, &SVG)
+                        .size(self.size, self.size)
+                        .fit(self.fit)
+                        .object_position(x, y)
+                        .radius(radius);
+                });
+        }
+    }
+    let bitmap = image::RgbImage::from_fn(24, 8, |x, _| {
+        image::Rgb(match x {
+            0..8 => [255, 0, 0],
+            8..16 => [0, 255, 0],
+            _ => [0, 0, 255],
+        })
+    });
+    let mut png = std::io::Cursor::new(Vec::new());
+    bitmap.write_to(&mut png, image::ImageFormat::Png).unwrap();
+    let asset = ImageAsset::from_bytes(png.get_ref());
+    let black = [0, 0, 0];
+    let red = [255, 0, 0];
+    let green = [0, 255, 0];
+    let blue = [0, 0, 255];
+    for (fit, position, size, samples) in [
+        (
+            ImageFit::Contain,
+            [0.5, 0.5],
+            24,
+            [(2, 2, black), (2, 12, red), (21, 12, blue)],
+        ),
+        (
+            ImageFit::Cover,
+            [0., 0.5],
+            24,
+            [(1, 1, black), (12, 12, red), (21, 12, red)],
+        ),
+        (
+            ImageFit::FillBox,
+            [0., 0.],
+            24,
+            [(2, 2, red), (12, 12, green), (21, 21, blue)],
+        ),
+        (
+            ImageFit::ScaleDown,
+            [0., 1.],
+            32,
+            [(2, 2, black), (2, 30, red), (28, 30, black)],
+        ),
+        (
+            ImageFit::NaturalSize,
+            [1., 0.],
+            8,
+            [(1, 1, blue), (4, 4, blue), (6, 6, blue)],
+        ),
+        (
+            ImageFit::NaturalSize,
+            [2., 0.],
+            8,
+            [(1, 1, black), (4, 4, black), (6, 6, black)],
+        ),
+    ] {
+        let mut source = Source::new(App {
+            asset: asset.clone(),
+            fit,
+            position,
+            size: size as f32,
+        });
+        let mut tcx = TextContext::new();
+        let width = 2 * size + 12;
+        let height = size + 8;
+        let nodes = source.build_frame(&mut tcx, width, height);
+        let mut scene = plico_renderer::Scene::new();
+        source.paint_scene(&mut scene, &nodes, &mut tcx, (width, height), 1.);
+        let rendered =
+            plico_shell::renderer::render_to_image(&scene, width, height, source.base_color())
+                .unwrap();
+        for offset in [4, size + 8] {
+            for (x, y, expected) in samples {
+                assert_eq!(
+                    rendered.get_pixel(offset + x, 4 + y).0[..3],
+                    expected,
+                    "{fit:?} at {x},{y} (offset {offset})"
+                );
+            }
+        }
+        assert_eq!(rendered.get_pixel(size + 5, 5).0[..3], black);
+    }
+}
+
+#[test]
+fn an_unsized_picture_tracks_its_source_dimensions() {
+    use plico_desktop::{HostView, Source};
+    use plico_renderer::TextContext;
+    struct Pics {
+        wide: bool,
+    }
+    impl HostView for Pics {
+        fn show(&mut self, cx: &mut UiContext) {
+            row(cx).align(Align::Start).children(|cx| {
+                image(cx,test_png());
+                let width = if self.wide { 31 } else { 12 };
+                svg_source(cx,format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="9"><rect width="10" height="9"/></svg>"#));
+            });
+        }
+    }
+    let mut source = Source::new(Pics { wide: false });
+    let mut tcx = TextContext::new();
+    for (wide, expected) in [(false, 12.), (true, 31.)] {
+        source.update(|view| view.wide = wide);
+        let nodes = source.build_frame(&mut tcx, 120, 80);
+        let bitmap = nodes.iter().find(|n| n.paint.image.is_some()).unwrap();
+        assert_eq!(bitmap.content_size, [1., 1.]);
+        let svg = nodes.iter().find(|n| n.paint.svg.is_some()).unwrap();
+        assert_eq!(svg.content_size, [expected, 9.]);
+    }
+}

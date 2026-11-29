@@ -586,8 +586,8 @@ fn rectangular_quad(rect: Rect, transform: Affine, clip: Rect, index: usize) -> 
     q.clip = Some([
         clip.x0 as f32,
         clip.y0 as f32,
-        clip.x1 as f32,
-        clip.y1 as f32,
+        clip.width() as f32,
+        clip.height() as f32,
     ]);
     Ok(q)
 }
@@ -1528,12 +1528,10 @@ impl Renderer {
                         document,
                         transform,
                     } => {
-                        let (scale, [tx, ty]) = uniform(*transform, index)?;
                         let size = document.0.size();
-                        let mut q = quad(
+                        let mut q = rectangular_quad(
                             Rect::new(0., 0., size.width() as f64, size.height() as f64),
-                            [0.; 4],
-                            Affine::new([scale, 0., 0., scale, tx, ty]),
+                            *transform,
                             clip,
                             index,
                         )?;

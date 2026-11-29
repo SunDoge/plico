@@ -18,6 +18,9 @@ use crate::style::{
 };
 use crate::text::TextContext;
 
+mod picture;
+use picture::draw_picture;
+
 /// Resolve the node-local static CSS and runtime affine transforms separately.
 pub fn resolve_local_transforms(node: &PlacedNode) -> (Affine, Affine) {
     let [x0, y0, x1, y1] = node.rect;
@@ -784,26 +787,6 @@ fn draw_node_box(scene: &mut Scene, node: &PlacedNode, transform: Affine, device
     }
 }
 
-fn draw_svg(scene: &mut Scene, node: &PlacedNode, transform: Affine) {
-    let Some(svg) = &node.paint.svg else {
-        return;
-    };
-    let [svg_width, svg_height] = svg.size();
-    let [x0, y0, x1, y1] = node.rect;
-    let width = (x1 - x0).max(0.0);
-    let height = (y1 - y0).max(0.0);
-    if svg_width <= 0.0 || svg_height <= 0.0 || width <= 0.0 || height <= 0.0 {
-        return;
-    }
-    let scale = f64::from((width / svg_width).min(height / svg_height));
-    let dx = f64::from(x0) + (f64::from(width) - f64::from(svg_width) * scale) * 0.5;
-    let dy = f64::from(y0) + (f64::from(height) - f64::from(svg_height) * scale) * 0.5;
-    scene.draw_svg(
-        svg.document().clone(),
-        transform * Affine::translate((dx, dy)) * Affine::scale(scale),
-    );
-}
-
 fn draw_vector_path(scene: &mut Scene, node: &PlacedNode, transform: Affine) {
     let Some(vector) = &node.paint.vector_path else {
         return;
@@ -834,55 +817,6 @@ fn draw_vector_path(scene: &mut Scene, node: &PlacedNode, transform: Affine) {
             None,
             vector.path.as_ref(),
         );
-    }
-}
-
-fn draw_image(scene: &mut Scene, node: &PlacedNode, transform: Affine, device_scale: f64) {
-    let Some(image) = &node.paint.image else {
-        return;
-    };
-    let [image_width, image_height] = image.size();
-    let [x0, y0, x1, y1] = node.rect;
-    let width = (x1 - x0).max(0.0);
-    let height = (y1 - y0).max(0.0);
-    if image_width <= 0.0 || image_height <= 0.0 || width <= 0.0 || height <= 0.0 {
-        return;
-    }
-    let cover = node.paint.flags.contains(PaintFlags::IMAGE_COVER);
-    let sx = width / image_width;
-    let sy = height / image_height;
-    let scale = f64::from(if cover { sx.max(sy) } else { sx.min(sy) });
-    let dx = f64::from(x0) + (f64::from(width) - f64::from(image_width) * scale) * 0.5;
-    let dy = f64::from(y0) + (f64::from(height) - f64::from(image_height) * scale) * 0.5;
-    let destination = snap_box(
-        Rect::new(
-            dx,
-            dy,
-            dx + f64::from(image_width) * scale,
-            dy + f64::from(image_height) * scale,
-        ),
-        device_scale,
-    );
-    if destination.width() <= 0. || destination.height() <= 0. {
-        return;
-    }
-    if cover {
-        scene.push_clip_layer(
-            transform,
-            &Rect::new(x0.into(), y0.into(), x1.into(), y1.into()),
-        );
-    }
-    scene.draw_image(
-        image.brush().into(),
-        transform
-            * Affine::translate((destination.x0, destination.y0))
-            * Affine::scale_non_uniform(
-                destination.width() / f64::from(image_width),
-                destination.height() / f64::from(image_height),
-            ),
-    );
-    if cover {
-        scene.pop_layer();
     }
 }
 
@@ -1882,9 +1816,8 @@ fn encode_node(scene: &mut Scene, tcx: &mut TextContext, enc: &EncodeCtx<'_>) ->
     }
 
     if paints_node {
-        draw_svg(scene, n, *node_transform);
+        draw_picture(scene, n, *node_transform, device_scale);
         draw_vector_path(scene, n, *node_transform);
-        draw_image(scene, n, *node_transform, device_scale);
     }
 
     if paints_node && let Some(ws) = &n.paint.widget {
