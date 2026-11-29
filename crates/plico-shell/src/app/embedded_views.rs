@@ -292,9 +292,11 @@ mod tests {
     use super::*;
     use std::{cell::RefCell, rc::Rc};
 
+    type PlacementCommit = (Vec<EmbeddedViewPlacement>, f64);
+
     struct FixedHost {
         keys: Vec<EmbeddedViewKey>,
-        commits: Rc<RefCell<Vec<(Vec<EmbeddedViewPlacement>, f64)>>>,
+        commits: Rc<RefCell<Vec<PlacementCommit>>>,
     }
 
     impl EmbeddedViewHost for FixedHost {
