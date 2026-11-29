@@ -1062,8 +1062,16 @@ impl crate::ImplicitKey for Image<'_, '_> {
     }
 }
 impl Image<'_, '_> {
-    /// Display size in logical pixels; the aspect ratio is not preserved
-    /// automatically — the caller stretches or letterboxes explicitly.
+    pub(crate) fn semantic_hidden(mut self, hidden: bool) -> Self {
+        self.inner.style.semantic_hidden = hidden;
+        self
+    }
+    /// Fill the display box, center-cropping the image at its original aspect ratio.
+    pub fn cover(mut self) -> Self {
+        self.inner.style.image_cover = true;
+        self
+    }
+    /// Display size in logical pixels. Images are contained by default.
     #[inline(always)]
     pub fn size(mut self, width: f32, height: f32) -> Self {
         self.inner.style.width = Some(width);

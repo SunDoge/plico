@@ -317,3 +317,30 @@ fn badges_avatars_and_progress_use_the_mygo_reference_recipes() {
     assert_eq!(track.radius, 3.);
     assert_eq!(track.background, Some(Color::Border));
 }
+
+#[test]
+fn named_avatar_initials_and_badge_override() {
+    let mut engine = Engine::default();
+    for (name, expected) in [
+        ("  élise—von Berg", "ÉB"),
+        ("王", "王"),
+        ("a²b", "AB"),
+        ("🦀", ""),
+        ("8-bit 9", "89"),
+    ] {
+        engine
+            .frame_declarations(|cx| {
+                avatar(cx).name(name);
+                badge_colored(cx, "New", Color::Accent, Color::OnAccent);
+            })
+            .unwrap();
+        let children = engine.node(engine.root()).unwrap().children;
+        let avatar = engine.node(children[0]).unwrap();
+        assert_eq!(avatar.semantic_label, Some(name));
+        assert_eq!(engine.node(avatar.children[0]).unwrap().text, expected);
+        let badge = engine.node(children[1]).unwrap();
+        assert_eq!(badge.style.background, Some(Color::Accent));
+        assert_eq!(badge.style.background_alpha, 1.);
+        assert_eq!(badge.style.foreground, Color::OnAccent);
+    }
+}

@@ -124,6 +124,7 @@ pub fn icon<'u, 'e>(cx: &'u mut crate::UiContext<'e>, asset: &SvgAsset) -> crate
 }
 
 mod alert;
+mod avatar;
 mod calendar;
 mod checkbox;
 mod collection;
@@ -156,6 +157,7 @@ mod tokenfield;
 mod toolbar;
 mod tree;
 pub use alert::{ALERT_DISMISSED, alert_dialog};
+pub use avatar::{Avatar, avatar};
 pub use calendar::{CalendarResponse, calendar, calendar_browse, calendar_content, calendar_with};
 pub use checkbox::{
     CheckboxGroupItem, checkbox_group, checkbox_indicator, checkbox_state, checkbox_state_base,
@@ -165,7 +167,7 @@ pub use combobox::{
     ComboboxBase, ComboboxResult, SuggestionResponse, autocomplete, combobox, combobox_base,
 };
 pub use composite::{
-    NavEntryAppearance, Panel, ProgressOptions, badge, choice, nav_entry,
+    NavEntryAppearance, Panel, ProgressOptions, badge, badge_colored, choice, nav_entry,
     nav_entry_with_appearance, nav_item, nav_menu, panel, progress, progress_bar, progress_with,
     separator, stat,
 };
@@ -185,7 +187,7 @@ pub use indicators::{
     MeterLevels, MeterOptions, meter, meter_with, progress_ring, progress_ring_sized, rating,
     rating_labeled, spinner, spinner_sized, spinner_with, stepper, stepper_labeled,
 };
-pub use media::{Avatar, RubyText, avatar, ruby_text};
+pub use media::{RubyText, ruby_text};
 pub use navigation::{
     back_button, breadcrumbs, breadcrumbs_named, forward_button, link, link_base, link_url,
     route_link, sidebar, sidebar_entry, sidebar_item, sidebar_section,

@@ -87,3 +87,45 @@ fn embedded_image_reaches_offscreen_pixels() {
         "center pixel should be red: {center:?}"
     );
 }
+
+#[test]
+fn named_avatar_center_crops_a_wide_photo_and_exposes_one_image() {
+    use plico_desktop::{HostView, Source};
+    use plico_renderer::{SemanticRole, TextContext};
+    struct App(ImageAsset);
+    impl HostView for App {
+        fn show(&mut self, cx: &mut UiContext) {
+            row(cx).padding(8.).children(|cx| {
+                avatar(cx).name("Ada Lovelace").image(&self.0).size(40.);
+            });
+        }
+    }
+    // The square center is green, with red and blue outer thirds.
+    let photo = image::RgbImage::from_fn(120, 40, |x, _| {
+        image::Rgb(match x {
+            0..40 => [255, 0, 0],
+            40..80 => [0, 255, 0],
+            _ => [0, 0, 255],
+        })
+    });
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    photo.write_to(&mut bytes, image::ImageFormat::Png).unwrap();
+    let mut source = Source::new(App(ImageAsset::from_bytes(bytes.get_ref())));
+    let mut tcx = TextContext::new();
+    let nodes = source.build_frame(&mut tcx, 64, 64);
+    let semantic = source.semantics();
+    assert!(
+        semantic
+            .node_by_role(SemanticRole::Image, "Ada Lovelace", None)
+            .unwrap()
+            .children
+            .is_empty()
+    );
+    let mut scene = plico_renderer::Scene::new();
+    source.paint_scene(&mut scene, &nodes, &mut tcx, (64, 64), 1.);
+    let img = plico_shell::renderer::render_to_image(&scene, 64, 64, source.base_color()).unwrap();
+    for (x, y) in [(12, 28), (44, 28), (28, 12), (28, 44)] {
+        assert_eq!(img.get_pixel(x, y).0, [0, 255, 0, 255]);
+    }
+    assert_eq!(img.get_pixel(9, 9), img.get_pixel(0, 0));
+}

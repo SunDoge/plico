@@ -7485,6 +7485,7 @@ dependencies = [
  "slotmap",
  "snafu",
  "taffy",
+ "unicode-general-category",
  "unicode-segmentation",
  "web-time",
  "zeroize",

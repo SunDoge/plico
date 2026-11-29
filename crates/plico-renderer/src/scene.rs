@@ -848,7 +848,10 @@ fn draw_image(scene: &mut Scene, node: &PlacedNode, transform: Affine, device_sc
     if image_width <= 0.0 || image_height <= 0.0 || width <= 0.0 || height <= 0.0 {
         return;
     }
-    let scale = f64::from((width / image_width).min(height / image_height));
+    let cover = node.paint.flags.contains(PaintFlags::IMAGE_COVER);
+    let sx = width / image_width;
+    let sy = height / image_height;
+    let scale = f64::from(if cover { sx.max(sy) } else { sx.min(sy) });
     let dx = f64::from(x0) + (f64::from(width) - f64::from(image_width) * scale) * 0.5;
     let dy = f64::from(y0) + (f64::from(height) - f64::from(image_height) * scale) * 0.5;
     let destination = snap_box(
@@ -863,6 +866,12 @@ fn draw_image(scene: &mut Scene, node: &PlacedNode, transform: Affine, device_sc
     if destination.width() <= 0. || destination.height() <= 0. {
         return;
     }
+    if cover {
+        scene.push_clip_layer(
+            transform,
+            &Rect::new(x0.into(), y0.into(), x1.into(), y1.into()),
+        );
+    }
     scene.draw_image(
         image.brush().into(),
         transform
@@ -872,6 +881,9 @@ fn draw_image(scene: &mut Scene, node: &PlacedNode, transform: Affine, device_sc
                 destination.height() / f64::from(image_height),
             ),
     );
+    if cover {
+        scene.pop_layer();
+    }
 }
 
 fn draw_text_at_raster_scale(scene: &mut Scene, tcx: &mut TextContext, enc: &EncodeCtx<'_>) {

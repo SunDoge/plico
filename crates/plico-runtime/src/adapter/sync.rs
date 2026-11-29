@@ -427,6 +427,9 @@ impl Adapter {
                 .set(PaintFlags::CENTERED_BASELINE, key.centered_baseline);
             paint.raster_scale_correction = raster_correction.unwrap_or(1.);
             paint.motion_transform = motion_transform;
+            paint
+                .flags
+                .set(PaintFlags::IMAGE_COVER, visual_style.image_cover);
             paint.svg = svg.clone();
             paint.image = image.clone();
             paint.widget = key
@@ -535,6 +538,9 @@ impl Adapter {
             retained.spans = n.spans.to_vec();
             paint.raster_scale_correction = raster_correction.unwrap_or(1.);
             paint.motion_transform = motion_transform;
+            paint
+                .flags
+                .set(PaintFlags::IMAGE_COVER, visual_style.image_cover);
             paint.svg = svg;
             paint.image = image;
             // Paint-only changes must not invalidate Taffy's text measurement cache.

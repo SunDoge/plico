@@ -457,6 +457,7 @@ pub enum WidgetRole {
     TableRowHeader,
     /// A menu command with radio-button semantics.
     MenuItemRadio,
+    Image,
 }
 
 /// Pointer behavior of a table header or its resize handle.
@@ -678,6 +679,9 @@ pub struct Style {
     /// Background tint alpha, independent of child opacity.
     #[invalidates(PAINT)]
     pub background_alpha: f32,
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[invalidates(PAINT)]
+    pub image_cover: bool,
     #[invalidates(LAYOUT, HIT_TEST, SEMANTICS)]
     pub width: Option<f32>,
     #[invalidates(LAYOUT, HIT_TEST, SEMANTICS)]
@@ -995,6 +999,7 @@ impl Default for Style {
             sticky_inline_start: None,
             sticky_push: false,
             background_alpha: 1.,
+            image_cover: false,
             width: None,
             height: None,
             width_percent: None,

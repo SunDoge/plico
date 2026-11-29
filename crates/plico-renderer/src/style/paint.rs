@@ -633,6 +633,8 @@ bitflags::bitflags! {
         const JOINED_RIGHT = 1 << 3;
         /// The joined control shares a one-point border with its group.
         const JOINED_BORDERED = 1 << 4;
+        /// Fill the image box at the source aspect ratio and clip overflow.
+        const IMAGE_COVER = 1 << 5;
     }
 }
 

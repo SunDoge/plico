@@ -4,6 +4,22 @@ use crate::{Key, Layout, WidgetRole, prelude::*};
 /// A noninteractive status label. Color follows the current theme.
 #[component]
 pub fn badge(cx: &mut UiContext, label: &str) {
+    badge_face(cx, label, Color::Foreground, 0.1, None);
+}
+
+/// A badge with explicit background and lettering in the standard badge geometry.
+#[component]
+pub fn badge_colored(cx: &mut UiContext, label: &str, background: Color, foreground: Color) {
+    badge_face(cx, label, background, 1., Some(foreground));
+}
+
+fn badge_face(
+    cx: &mut UiContext,
+    label: &str,
+    background: Color,
+    alpha: f32,
+    foreground: Option<Color>,
+) {
     let m = cx.theme().metrics;
     let vertical = cx.inherited.layout.flex_direction.map_or_else(
         || {
@@ -25,8 +41,13 @@ pub fn badge(cx: &mut UiContext, label: &str) {
         .no_wrap()
         .radius(999.)
         .shrink(0.)
-        .background(Color::Foreground)
-        .background_alpha(0.1);
+        .background(background)
+        .background_alpha(alpha);
+    let badge = if let Some(color) = foreground {
+        badge.color(color)
+    } else {
+        badge
+    };
     if vertical {
         badge.align_self(Align::Start);
     }

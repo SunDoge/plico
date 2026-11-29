@@ -132,6 +132,7 @@ impl Adapter {
                         id: semantic_id(e),
                         role: match n.style.role {
                             Some(plico::WidgetRole::Group) => Role::Group,
+                            Some(plico::WidgetRole::Image) => Role::Image,
                             Some(plico::WidgetRole::Heading) => Role::Heading,
                             Some(plico::WidgetRole::Label) => Role::Label,
                             Some(plico::WidgetRole::List) => Role::List,
