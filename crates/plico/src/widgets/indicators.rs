@@ -447,24 +447,6 @@ pub fn spinner_with(cx: &mut UiContext, label: &str, size: f32, color: Color) {
         });
 }
 
-/// The chevron-up for [`stepper`]'s increment arrow (Lucide `chevron-up`).
-pub(super) const CHEVRON_UP: SvgAsset = SvgAsset::new(
-    r#"<svg
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="m18 15-6-6-6 6" />
-</svg>
-"#,
-);
-
 // Chevrons use the same proportions as the two paths in MyGO's Stepper.
 const STEP_UP: SvgAsset = SvgAsset::new(
     r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 14"><path d="M3.92 8.54 7 5.46l3.08 3.08" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/></svg>"#,

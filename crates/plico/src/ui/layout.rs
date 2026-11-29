@@ -237,6 +237,11 @@ impl Layout<'_, '_> {
         self.style.selection_follows_focus = value;
         self
     }
+    /// Keep arrow navigation inside this subtree independent of surrounding groups.
+    pub fn focus_group_boundary(mut self) -> Self {
+        self.style.layout.focus_group_boundary = true;
+        self
+    }
     pub(crate) fn accordion_items(mut self) -> Self {
         self.accordion_items = true;
         self

@@ -133,6 +133,7 @@ mod composite;
 mod dateinput;
 mod decimalinput;
 mod desktop;
+mod disclosure;
 mod editabletext;
 mod find;
 mod form;
@@ -162,7 +163,7 @@ pub use checkbox::{
 pub use colorpicker::{color_picker, color_well};
 pub use combobox::{SuggestionResponse, autocomplete, combobox};
 pub use composite::{
-    NavEntryAppearance, Panel, ProgressOptions, accordion, badge, choice, collapsible, nav_entry,
+    NavEntryAppearance, Panel, ProgressOptions, badge, choice, nav_entry,
     nav_entry_with_appearance, nav_item, nav_menu, panel, progress, progress_bar, progress_with,
     separator, stat,
 };
@@ -172,6 +173,7 @@ pub use desktop::{
     Tab, TabList, Tabs, Toast, ToastHost, ToastKind, drag_area, drag_area_content, tabs, tabs_base,
     toast_viewport, toolbar, toolbar_spacer,
 };
+pub use disclosure::{accordion, accordion_base, accordion_item, collapsible, collapsible_base};
 pub use editabletext::{EditableText, EditableTextResponse, editable_text};
 pub use find::{FindResponse, find_bar};
 pub(crate) use form::FormColumns;

@@ -37,8 +37,8 @@
 | Time input | `time_input` / `TimeOfDay` | 小时、分钟和可选的上下午分段；方向键、数字连输、区域时制和 spinbutton 语义 |
 | Find bar | `find_bar` | 匹配 status、前后/快捷键跳转、Escape/Done、打开聚焦并全选 |
 | Alert dialog | `alert_dialog` | alert 角色、Escape dismissed、外部点击无效 |
-| Accordion | `accordion` + `collapsible` | 边框容器；item 复用 collapsible |
-| Accordion item / Collapsible | `collapsible` | 200ms 测量高度裁剪、退出保留、reduced motion、expanded 状态 |
+| Accordion / AccordionBase | `accordion` / `accordion_base` | 默认边框和无样式容器共用标题导航。上下、Home、End 跳过禁用标题及面板内容，Tab 可进入面板。 |
+| AccordionItem / Collapsible / CollapsibleBase | `accordion_item` / `collapsible` / `collapsible_base` | 独立开合，Enter 和空格激活。自定义标题获得同一份 200 ms 开合进度。默认箭头按进度旋转并镜像 RTL，面板过渡时裁剪，退出时停止交互，减少动态效果时立即切换。 |
 | Segmented | `segmented` / `segmented_control` / `segmented_base` | 单一 Tab 停靠点、方向键选择、等宽与省略、自定义分段 |
 | Progress | `progress` / `progress_with` | 确定进度带百分比和无障碍数值。未知进度使用 1.4 秒循环，在可见时驱动绘制。两种状态均支持 RTL、反向和自定义颜色。 |
 | Badge / Avatar / Ruby text | `badge` / `avatar` / `ruby_text` | 主题派生样式 |
@@ -126,7 +126,7 @@ RTL、嵌套焦点和自定义下拉的键盘行为。
 
 [运行时测试](../crates/plico-runtime/tests/drawn_menu_bases.rs)验证级联、指针意图计时、位置和焦点。
 无障碍树把焦点公布为当前菜单面板，并用 active descendant 指向高亮命令，
-标出每组及散列命令的序号和总数。Windows 对不可用命令的特定键盘策略仍待对齐。
+标出每组及散列命令的序号和总数。Windows 键盘可高亮禁用命令，Linux 与 macOS 跳过它们。禁用命令可以显示悬停提示。
 macOS Control-click 已接入桌面事件路径，待真机验收。
 与 MyGO 一样，`menu_item(...).shortcut(...)` 标明命令的按键，应用的键盘处理器负责执行。
 已验证在菜单关闭时，快捷键和点击菜单项可调用同一个操作。

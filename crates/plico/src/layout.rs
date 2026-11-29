@@ -250,6 +250,9 @@ pub struct LayoutStyle {
     /// Layout node used to present a tree item next to its child group.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub tree_item_wrapper: bool,
+    /// Descendants handle directional focus separately from enclosing focus groups.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub focus_group_boundary: bool,
     /// Child group of a composed tree item.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub tree_child_group: bool,

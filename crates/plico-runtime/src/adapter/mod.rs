@@ -25,6 +25,7 @@ use web_time::Instant;
 mod collection_drag;
 mod collection_edit;
 mod event;
+mod focus;
 mod hit;
 mod layout;
 mod native_drag;
