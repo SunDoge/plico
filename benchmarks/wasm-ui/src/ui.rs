@@ -2,9 +2,9 @@
 #[cfg(any(target_arch = "wasm32", feature = "wasm-host"))]
 pub const ABI: u32 =
     16 + if cfg!(feature = "tree-patch") {
-        37
+        39
     } else if cfg!(feature = "tree") {
-        36
+        38
     } else {
         1
     } + if cfg!(feature = "reader-service") {

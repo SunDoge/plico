@@ -5,14 +5,31 @@ use crate::{Key, Layout, WidgetRole, icons, prelude::*};
 #[component]
 pub fn badge(cx: &mut UiContext, label: &str) {
     let m = cx.theme().metrics;
-    text(cx, label)
+    let vertical = cx.inherited.layout.flex_direction.map_or_else(
+        || {
+            cx.engine.node(cx.parent).is_none_or(|parent| {
+                !matches!(parent.kind, crate::Kind::Row | crate::Kind::ButtonBase)
+            })
+        },
+        |direction| {
+            matches!(
+                direction,
+                FlexDirection::Column | FlexDirection::ColumnReverse
+            )
+        },
+    );
+    let badge = text(cx, label)
         .font_size(m.font_size.saturating_sub(2))
         .padding_x(m.spacing as f32 * 1.5)
         .padding_y(0)
+        .no_wrap()
         .radius(999.)
         .shrink(0.)
         .background(Color::Foreground)
         .background_alpha(0.1);
+    if vertical {
+        badge.align_self(Align::Start);
+    }
 }
 
 /// A titled content panel: the card container repeated across applications
@@ -512,15 +529,28 @@ pub fn progress(cx: &mut UiContext, label: &str, fraction: f32) {
 }
 
 /// A labeled progress bar with explicit colors and fill direction.
-#[component]
 pub fn progress_with(cx: &mut UiContext, label: &str, fraction: f32, options: ProgressOptions) {
+    progress_impl(cx, label, fraction, options, true);
+}
+
+/// A progress track with an accessible name and no visible heading.
+pub fn progress_bar(cx: &mut UiContext, label: &str, fraction: f32, options: ProgressOptions) {
+    progress_impl(cx, label, fraction, options, false);
+}
+
+fn progress_impl(
+    cx: &mut UiContext,
+    label: &str,
+    fraction: f32,
+    options: ProgressOptions,
+    heading: bool,
+) {
     let fraction = if fraction.is_finite() { fraction } else { 0. };
     let fraction = (fraction >= 0.).then_some(fraction.min(1.));
     let direction = cx.inherited.layout.direction;
-    let from_right = options.reverse != (direction == Direction::Rtl);
+    let from_right = bar_from_right(direction, options.reverse);
     let metrics = cx.theme().metrics;
     let height = f32::from(metrics.spacing.max(1)) * 1.5;
-    let radius = height * 0.5;
     let control = column(cx).gap(metrics.space(1));
     let control = if let Some(fraction) = fraction {
         control.semantic_range(WidgetRole::ProgressBar, label, 0., 1., f64::from(fraction))
@@ -530,42 +560,75 @@ pub fn progress_with(cx: &mut UiContext, label: &str, fraction: f32, options: Pr
             .aria_label(label)
     };
     control.children(|cx| {
-        row(cx)
-            .gap(metrics.space(2))
-            .wrap(true)
-            .direction(direction)
-            .semantic_hidden(true)
-            .children(|cx| {
-                text(cx, label).font_size(metrics.label_size).grow(1.);
-                if let Some(fraction) = fraction {
-                    text!(cx, "{:.0}%", fraction * 100.)
-                        .font_size(metrics.label_size)
-                        .color(Color::Muted);
-                }
-            });
-        row(cx)
-            .height(height)
-            .width_percent(100.)
-            .radius(radius)
-            .background(options.track)
-            .clip(true)
-            .semantic_hidden(true)
-            .justify(if from_right {
-                Justify::End
+        if heading {
+            bar_heading(cx, label, fraction.map(f64::from), direction);
+        }
+        bar_track(cx, height, 0., options.track, from_right).children(|cx| {
+            if let Some(fraction) = fraction {
+                bar_fill(cx, height, fraction, options.fill);
             } else {
-                Justify::Start
-            })
-            .children(|cx| {
-                if let Some(fraction) = fraction {
-                    column(cx)
-                        .width_percent(fraction * 100.)
-                        .height_percent(100.)
-                        .radius(radius)
-                        .background(options.fill)
-                        .end();
-                } else {
-                    super::indicators::progress_sweep(cx, options.fill, from_right, height);
-                }
-            });
+                super::indicators::progress_sweep(cx, options.fill, from_right, height);
+            }
+        });
     });
+}
+
+pub(super) fn bar_from_right(direction: Direction, reverse: bool) -> bool {
+    (direction == Direction::Rtl) ^ reverse
+}
+
+pub(super) fn bar_track<'u, 'e>(
+    cx: &'u mut UiContext<'e>,
+    height: f32,
+    min_width: f32,
+    track: Color,
+    from_right: bool,
+) -> Layout<'u, 'e> {
+    row(cx)
+        .height(height)
+        .min_width(min_width)
+        .width_percent(100.)
+        .radius(height * 0.5)
+        .background(track)
+        .clip(true)
+        .semantic_hidden(true)
+        .justify(if from_right {
+            Justify::End
+        } else {
+            Justify::Start
+        })
+}
+
+pub(super) fn bar_fill(cx: &mut UiContext, height: f32, fraction: f32, fill: Color) {
+    column(cx)
+        .width_percent(fraction * 100.)
+        .height_percent(100.)
+        .radius(height * 0.5)
+        .background(fill)
+        .end();
+}
+
+pub(super) fn bar_heading(
+    cx: &mut UiContext,
+    label: &str,
+    fraction: Option<f64>,
+    direction: Direction,
+) {
+    let metrics = cx.theme().metrics;
+    row(cx)
+        .gap(metrics.space(2))
+        .wrap(true)
+        .direction(direction)
+        .semantic_hidden(true)
+        .children(|cx| {
+            text(cx, label)
+                .font_size(metrics.label_size)
+                .direction(direction)
+                .grow(1.);
+            if let Some(fraction) = fraction {
+                text!(cx, "{:.0}%", fraction * 100.)
+                    .font_size(metrics.label_size)
+                    .color(Color::Muted);
+            }
+        });
 }

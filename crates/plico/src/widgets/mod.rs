@@ -143,7 +143,8 @@ pub use colorpicker::{color_picker, color_well};
 pub use combobox::{SuggestionResponse, autocomplete, combobox};
 pub use composite::{
     NavEntryAppearance, Panel, ProgressOptions, accordion, badge, choice, collapsible, nav_entry,
-    nav_entry_with_appearance, nav_item, nav_menu, panel, progress, progress_with, separator, stat,
+    nav_entry_with_appearance, nav_item, nav_menu, panel, progress, progress_bar, progress_with,
+    separator, stat,
 };
 pub use dateinput::{date_input, date_input_with};
 pub use decimalinput::decimal_input;
@@ -157,8 +158,8 @@ pub(crate) use form::FormColumns;
 pub use form::{Field, Fieldset, field, fieldset, fieldset_group, form};
 pub use gridview::{GridReorder, GridView, GridViewResponse, grid_view};
 pub use indicators::{
-    MeterLevels, meter, progress_ring, progress_ring_sized, rating, rating_labeled, spinner,
-    spinner_sized, stepper, stepper_labeled,
+    MeterLevels, MeterOptions, meter, meter_with, progress_ring, progress_ring_sized, rating,
+    rating_labeled, spinner, spinner_sized, spinner_with, stepper, stepper_labeled,
 };
 pub use media::{Avatar, RubyText, avatar, ruby_text};
 pub use navigation::{

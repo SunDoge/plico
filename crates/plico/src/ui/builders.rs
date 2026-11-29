@@ -1838,6 +1838,11 @@ impl Shader<'_, '_, '_> {
         self.params.animated = animated;
         self
     }
+    /// Animate at a discrete interval. Zero uses the display cadence.
+    pub fn frame_interval_ms(mut self, milliseconds: u32) -> Self {
+        self.params.frame_interval_ms = milliseconds;
+        self
+    }
     #[inline(always)]
     pub fn paused(mut self, paused: bool) -> Self {
         self.params.paused = paused;

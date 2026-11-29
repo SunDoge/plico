@@ -46,7 +46,7 @@ pub(super) struct Surface {
     error: Option<String>,
     params: ShaderParams,
     values: Arc<[f32]>,
-    elapsed: f32,
+    elapsed: f64,
     transitions: HashMap<usize, ScalarTransition>,
     sampled: Duration,
     painted: Option<([f32; 4], [f32; 2], f32)>,
@@ -81,6 +81,28 @@ impl Surface {
             && !self.params.paused
             && self.params.speed > 0.
     }
+
+    fn step_seconds(&self) -> Option<f64> {
+        (self.params.frame_interval_ms != 0)
+            .then(|| f64::from(self.params.frame_interval_ms) / 1000.)
+    }
+
+    fn elapsed_for_paint(&self) -> f32 {
+        self.step_seconds().map_or(self.elapsed, |step| {
+            ((self.elapsed + 1e-9) / step).floor() * step
+        }) as f32
+    }
+
+    fn wake_deadline(&self) -> Option<Duration> {
+        if !self.visible || !self.running() {
+            return None;
+        }
+        let step = self.step_seconds()?;
+        let phase = (self.elapsed + 1e-9) / step;
+        let seconds = ((phase.floor() + 1.) * step - self.elapsed) / f64::from(self.params.speed);
+        self.sampled
+            .checked_add(Duration::try_from_secs_f64(seconds.max(0.000_001)).ok()?)
+    }
 }
 impl Adapter {
     pub fn shader_diagnostics(&self) -> impl Iterator<Item = &str> {
@@ -90,10 +112,20 @@ impl Adapter {
     }
     pub(super) fn shader_active(&self) -> bool {
         self.shader_motion_enabled
-            && self
-                .shaders
-                .values()
-                .any(|s| s.visible && (s.running() || !s.transitions.is_empty()))
+            && self.shaders.values().any(|s| {
+                s.visible
+                    && ((s.running() && s.step_seconds().is_none()) || !s.transitions.is_empty())
+            })
+    }
+    pub(super) fn shader_wake_deadline(&self) -> Option<Duration> {
+        self.shader_motion_enabled
+            .then(|| {
+                self.shaders
+                    .values()
+                    .filter_map(Surface::wake_deadline)
+                    .min()
+            })
+            .flatten()
     }
     pub(super) fn update_shaders(&mut self, engine: &Engine, tcx: &mut TextContext) -> bool {
         self.shaders
@@ -155,8 +187,8 @@ impl Adapter {
                 && !self.shader_reset_time
                 && surface.running()
             {
-                surface.elapsed +=
-                    now.saturating_sub(surface.sampled).as_secs_f32() * surface.params.speed;
+                surface.elapsed += now.saturating_sub(surface.sampled).as_secs_f64()
+                    * f64::from(surface.params.speed);
             }
             surface.sampled = now;
             surface.visible = visible;
@@ -276,7 +308,7 @@ impl Adapter {
                 origin[0] - node.content_origin[0] - outset_x,
                 origin[1] - node.content_origin[1] - outset_y,
             ];
-            let time = params.time + surface.elapsed;
+            let time = params.time + surface.elapsed_for_paint();
             let geometry = [
                 size[0] + outset_x * 2.,
                 size[1] + outset_y * 2.,

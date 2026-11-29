@@ -573,7 +573,11 @@ impl<V: HostView> Source<V> {
         {
             self.pending = true;
         }
-        let shader_active = self.adapter.shader_active();
+        let shader_active = self.adapter.shader_active()
+            || self
+                .adapter
+                .shader_wake_deadline()
+                .is_some_and(|deadline| self.engine.time().now >= deadline);
         let tooltip_active = self.adapter.tips.needs_frame(self.engine.time().now);
         let scrollbar_active = self.adapter.scrollbars.needs_frame(self.engine.time().now);
         // A surface redraw is not itself an application-state change. Native
@@ -1198,6 +1202,7 @@ impl<V: HostView> FrameSource for Source<V> {
             self.adapter.touch_press_deadline(),
             self.adapter.scroll_refresh_deadline(self.engine.time().now),
             self.adapter.scroll_snap_deadline(),
+            self.adapter.shader_wake_deadline(),
             self.adapter.tips.wake_deadline(),
             self.adapter
                 .scrollbars

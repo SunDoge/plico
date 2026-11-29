@@ -758,3 +758,163 @@ fn links_handoff_external_urls_and_navigate_typed_routes() {
     );
     assert!(ui.take_effect().is_none());
 }
+
+#[test]
+fn feedback_tracks_share_rtl_geometry_and_keep_accessible_names() {
+    use plico::prelude::*;
+
+    struct Bars;
+    impl HostView for Bars {
+        fn show(&mut self, cx: &mut UiContext) {
+            column(cx)
+                .width(200.)
+                .direction(Direction::Rtl)
+                .children(|cx| {
+                    meter_with(
+                        cx,
+                        "Quota",
+                        25.,
+                        0. ..=100.,
+                        MeterLevels {
+                            warning: Some(10.),
+                            critical: Some(10.),
+                        },
+                        MeterOptions {
+                            normal: Color::Literal(0x175e89),
+                            ..MeterOptions::default()
+                        },
+                    );
+                    progress_bar(
+                        cx,
+                        "Upload",
+                        0.25,
+                        ProgressOptions {
+                            fill: Color::Literal(0x842153),
+                            reverse: true,
+                            ..ProgressOptions::default()
+                        },
+                    );
+                    badge(cx, "12");
+                });
+        }
+    }
+    let mut source = Source::new(Bars);
+    source
+        .prepare_layout(&mut TextContext::new(), (320, 180))
+        .unwrap();
+    let bounds = |expected| {
+        source
+            .placed_nodes()
+            .iter()
+            .find_map(|node| {
+                let rgba = node.paint.background?.to_rgba8();
+                (u32::from_be_bytes([0, rgba.r, rgba.g, rgba.b]) == expected).then_some(node.rect)
+            })
+            .unwrap()
+    };
+    let meter_fill = bounds(0x175e89);
+    let progress_fill = bounds(0x842153);
+    assert_eq!([meter_fill[0], meter_fill[2]], [150., 200.]);
+    assert_eq!([progress_fill[0], progress_fill[2]], [0., 50.]);
+    let snapshot = source.semantics();
+    let badge = snapshot
+        .node_by_role(SemanticRole::Label, "12", None)
+        .unwrap();
+    assert_eq!(badge.bounds[2], 200.);
+    assert!(badge.bounds[2] - badge.bounds[0] < 40.);
+    for (role, name, value) in [
+        (SemanticRole::Meter, "Quota", 25.),
+        (SemanticRole::ProgressBar, "Upload", 0.25),
+    ] {
+        let bar = snapshot.node_by_role(role, name, None).unwrap();
+        assert_eq!(bar.numeric_value, Some(value));
+        assert!(bar.children.is_empty());
+    }
+    assert!(!source.placed_nodes().iter().any(|node| {
+        node.paint
+            .text
+            .as_ref()
+            .is_some_and(|text| text.as_ref() == "25%")
+    }));
+}
+
+#[test]
+fn named_spinner_schedules_only_the_next_visible_spoke() {
+    use plico::VirtualClock;
+    use plico::prelude::*;
+    use plico_renderer::{PaintCommand, Scene};
+    use std::time::Duration;
+
+    struct Activity {
+        hidden: bool,
+        shows: usize,
+    }
+    impl HostView for Activity {
+        fn show(&mut self, cx: &mut UiContext) {
+            self.shows += 1;
+            column(cx)
+                .width(100.)
+                .height(32.)
+                .clip(true)
+                .children(|cx| {
+                    column(cx)
+                        .height(if self.hidden { 80. } else { 0. })
+                        .shrink(0.)
+                        .end();
+                    spinner_with(cx, "Connecting", 18., Color::Accent);
+                });
+        }
+    }
+    let clock = VirtualClock::default();
+    let mut source = Source::with_clock(
+        Activity {
+            hidden: false,
+            shows: 0,
+        },
+        clock.clone(),
+    );
+    let mut text = TextContext::new();
+    let frame = |source: &mut Source<Activity>, text: &mut TextContext| {
+        let mut scene = Scene::new();
+        source
+            .render_frame(&mut scene, text, (180, 100), 1.)
+            .unwrap();
+        scene.flattened().commands.into_iter().find_map(|command| {
+            if let PaintCommand::Shader { effect, .. } = command {
+                Some(effect.uniform_words()[2])
+            } else {
+                None
+            }
+        })
+    };
+    assert_eq!(frame(&mut source, &mut text), Some(0.));
+    assert!(!source.has_anim());
+    let first = source.animation_deadline().unwrap();
+    let shows = source.view().shows;
+    clock.advance(Duration::from_millis(74)).unwrap();
+    assert_eq!(frame(&mut source, &mut text), Some(0.));
+    assert_eq!(source.animation_deadline(), Some(first));
+    clock.advance(Duration::from_millis(1)).unwrap();
+    assert_eq!(frame(&mut source, &mut text), Some(0.075));
+    assert_eq!(
+        source.animation_deadline(),
+        Some(first + Duration::from_millis(75))
+    );
+    assert_eq!(source.view().shows, shows);
+    let snapshot = source.semantics();
+    let spinner = snapshot
+        .node_by_role(SemanticRole::ProgressBar, "Connecting", None)
+        .unwrap();
+    assert_eq!(spinner.numeric_value, None);
+
+    source.update(|view| view.hidden = true);
+    frame(&mut source, &mut text);
+    assert!(source.animation_deadline().is_none());
+    clock.advance(Duration::from_secs(1)).unwrap();
+    source.update(|view| view.hidden = false);
+    assert_eq!(frame(&mut source, &mut text), Some(0.075));
+    assert!(source.animation_deadline().is_some());
+    source.set_reduced_motion(true);
+    frame(&mut source, &mut text);
+    assert!(source.animation_deadline().is_none());
+}

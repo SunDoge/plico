@@ -6,6 +6,8 @@
 
 ## 已有实现
 
+[反馈与数值控件规格](mygo-indicators.md)记录六个控件的 MyGO 源码契约和整批验收项。
+
 | MyGO | Plico | 说明 |
 |---|---|---|
 | Tabs | `tabs` / `tabs_base` | 默认与自定义外观共用选中、单一 Tab 焦点和 Tab/TabList 语义。四个方向键、Home、End 跳过禁用项，横向按 RTL 方向移动。 |
@@ -13,8 +15,8 @@
 | Toolbar | `toolbar` / `toolbar_spacer` | 左右键导航、空间不足时收起到 More 菜单，可选多行布局 |
 | Drag and drop | `drag_area` | 按下期间的逐帧位移；宿主文件拖放另由事件提供 |
 | Breadcrumbs | `breadcrumbs`、`breadcrumbs_named` | 可命名的导航区域、当前页面语义、RTL 分隔符、窄幅省略 |
-| Meter | `meter` / `MeterLevels` | 阈值着色、低值更差的降序阈值、原生数值语义 |
-| Spinner | `spinner` | 注入时钟驱动的渐隐点圈 |
+| Meter | `meter` / `meter_with` | 逻辑方向、阈值着色、自定义配色与原生数值语义 |
+| Spinner | `spinner` / `spinner_with` | 可命名的 12 辐条指示器，只有可见时按 75 ms 绘制期限唤醒 |
 | Rating | `rating` / `rating_labeled` | MyGO 矢量星形、逐星悬停预览、再次点击清除。RTL 镜像排列和横向按键，整组对外是一个整数滑块。 |
 | Stepper | `stepper` | 吸附、夹取、按住 400 ms 后每 80 ms 重复 |
 | Split | `split` / `split_vertical` / `split_percent` / `split_vertical_percent` | divider 拖动，像素或百分比 |

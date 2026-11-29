@@ -5,7 +5,6 @@
 //! drawing the widget derives from it: the meter, rating and stepper read and
 //! write caller state, and the spinner samples only the injected frame clock.
 use crate::prelude::*;
-use crate::text;
 use crate::{ShaderAsset, WidgetRole};
 use std::time::Duration;
 
@@ -99,7 +98,7 @@ static SPINNER: ShaderAsset = ShaderAsset::new(
         let inner = side * 0.22;
         let outer = side * 0.46;
         let half_width = max(side * 0.045, 0.75);
-        let phase = u32(floor(fract(plico.resolution_time_scale.z / 0.9) * 12.0)) % 12u;
+        let phase = u32(floor((plico.resolution_time_scale.z + 0.0001) / 0.075)) % 12u;
         let color = vec4<f32>(plico.values[0]);
         var alpha = 0.0;
         for (var index = 0u; index < 12u; index += 1u) {
@@ -185,62 +184,50 @@ pub struct MeterLevels {
     pub critical: Option<f64>,
 }
 
-impl MeterLevels {
-    fn color(self, value: f64) -> Color {
-        match (self.warning, self.critical) {
-            // A critical level below the warning level: low values are bad.
-            (Some(warning), Some(critical)) if critical < warning => {
-                if value <= critical {
-                    Color::Danger
-                } else if value <= warning {
-                    Color::Warning
-                } else {
-                    Color::Success
-                }
-            }
-            (Some(warning), Some(critical)) => {
-                if value >= critical {
-                    Color::Danger
-                } else if value >= warning {
-                    Color::Warning
-                } else {
-                    Color::Success
-                }
-            }
-            (Some(warning), None) => {
-                if value >= warning {
-                    Color::Warning
-                } else {
-                    Color::Success
-                }
-            }
-            (None, Some(critical)) => {
-                if value >= critical {
-                    Color::Danger
-                } else {
-                    Color::Success
-                }
-            }
-            (None, None) => Color::Success,
+/// Palette and presentation for a meter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MeterOptions {
+    pub normal: Color,
+    pub warning: Color,
+    pub critical: Color,
+    pub track: Color,
+    /// Show a visual label and percentage above the track.
+    pub show_heading: bool,
+}
+
+impl Default for MeterOptions {
+    fn default() -> Self {
+        Self {
+            normal: Color::Success,
+            warning: Color::Warning,
+            critical: Color::Danger,
+            track: Color::Border,
+            show_heading: false,
         }
     }
 }
 
-/// A bar showing `value` between the bounds of `range` (MyGO `Meter`): the
-/// label on the left, the percentage of the range on the right, and a fill
-/// colored by `levels`. Non-finite values show an empty bar.
-///
-/// MyGO draws only the bar and takes its name from `.Label(...)`; Plico's
-/// `progress` shows the label and the percentage, and this meter follows
-/// that convention so the value stays readable without assistive technology.
-/// The container carries the meter role, accessible name and bounded value.
-///
-/// ```text
-/// meter(cx, "Disk", used, 0.0..=size, MeterLevels {
-///     warning: Some(0.8 * size),
-///     critical: Some(0.95 * size),
-/// });
-/// ```
+impl MeterLevels {
+    fn color(self, value: f64, colors: MeterOptions) -> Color {
+        match (self.warning, self.critical) {
+            (Some(warning), Some(critical)) if warning == critical => colors.normal,
+            (Some(warning), Some(critical)) if critical < warning => {
+                if value <= critical {
+                    colors.critical
+                } else if value <= warning {
+                    colors.warning
+                } else {
+                    colors.normal
+                }
+            }
+            (_, Some(critical)) if value >= critical => colors.critical,
+            (Some(warning), _) if value >= warning => colors.warning,
+            _ => colors.normal,
+        }
+    }
+}
+
+/// A meter with a visible label and percentage.
 pub fn meter(
     cx: &mut UiContext,
     label: &str,
@@ -248,42 +235,55 @@ pub fn meter(
     range: std::ops::RangeInclusive<f64>,
     levels: MeterLevels,
 ) {
+    meter_with(
+        cx,
+        label,
+        value,
+        range,
+        levels,
+        MeterOptions {
+            show_heading: true,
+            ..MeterOptions::default()
+        },
+    );
+}
+
+/// A named meter with theme-aware colors. The track fills from logical start.
+pub fn meter_with(
+    cx: &mut UiContext,
+    label: &str,
+    value: f64,
+    range: std::ops::RangeInclusive<f64>,
+    levels: MeterLevels,
+    options: MeterOptions,
+) {
+    use super::composite::{bar_fill, bar_from_right, bar_heading, bar_track};
     let (low, high) = (*range.start(), *range.end());
     let fraction = if value.is_finite() && high > low {
         ((value - low) / (high - low)).clamp(0., 1.)
     } else {
         0.
     };
-    let color = levels.color(value);
-    let m = cx.theme().metrics;
+    let direction = cx.inherited.layout.direction;
+    let metrics = cx.theme().metrics;
+    let height = f32::from(metrics.spacing.max(1)) * 2.;
     column(cx)
-        .gap(m.space(1))
+        .gap(metrics.space(1))
         .semantic_range(WidgetRole::Meter, label, low, high, value)
         .children(|cx| {
-            row(cx)
-                .gap(m.space(2))
-                .wrap(true)
-                .semantic_hidden(true)
-                .children(|cx| {
-                    text(cx, label).font_size(m.label_size).grow(1.);
-                    text!(cx, "{:.0}%", fraction * 100.)
-                        .font_size(m.label_size)
-                        .color(Color::Muted);
-                });
-            row(cx)
-                .height(m.spacing.max(1) as f32 * 2.)
-                .width_percent(100.)
-                .radius(m.radius as f32)
-                .background(Color::Control)
-                .semantic_hidden(true)
-                .children(|cx| {
-                    let _ = column(cx)
-                        .width_percent(fraction as f32 * 100.)
-                        .height_percent(100.)
-                        .radius(m.radius as f32)
-                        .background(color)
-                        .children(|_cx| {});
-                });
+            if options.show_heading {
+                bar_heading(cx, label, Some(fraction), direction);
+            }
+            bar_track(
+                cx,
+                height,
+                f32::from(metrics.space(20)),
+                options.track,
+                bar_from_right(direction, false),
+            )
+            .children(|cx| {
+                bar_fill(cx, height, fraction as f32, levels.color(value, options));
+            });
         });
 }
 
@@ -403,9 +403,7 @@ fn rating_star(left: f64, size: f64) -> crate::drawing::BezPath {
 /// spin.
 ///
 /// Place the explanatory text beside the spinner; the dots are decorative
-/// and carry the progress role. MyGO strokes rotated spokes and names the
-/// control with `.Label(...)`; Plico has no per-container accessible-name
-/// API yet, so no label is attached here.
+/// and carry the progress role. Use [`spinner_with`] to supply a name.
 ///
 /// ```text
 /// row(cx).gap(8) + |cx| {
@@ -419,18 +417,24 @@ pub fn spinner(cx: &mut UiContext) {
 
 /// A spinner with an explicit logical-pixel diameter.
 pub fn spinner_sized(cx: &mut UiContext, size: f32) {
+    spinner_with(cx, "", size, Color::Muted);
+}
+
+/// An unknown-progress indicator with an accessible name, size and color.
+pub fn spinner_with(cx: &mut UiContext, label: &str, size: f32, color: Color) {
     let size = if size.is_finite() {
         size.clamp(4., 256.)
     } else {
         18.
     };
-    let color = shader_color(cx.theme(), Color::Muted);
+    let color = shader_color(cx.theme(), color);
     let reduce_motion = cx.display_preferences().reduce_motion;
     column(cx)
         .width(size)
         .height(size)
         .shrink(0.)
         .semantic_role(WidgetRole::ProgressBar)
+        .aria_label(label)
         .children(|cx| {
             shader(cx, &SPINNER)
                 .width(size)
@@ -438,6 +442,7 @@ pub fn spinner_sized(cx: &mut UiContext, size: f32) {
                 .radius(size * 0.5)
                 .values(&color)
                 .animated(!reduce_motion)
+                .frame_interval_ms(75)
                 .paused(reduce_motion);
         });
 }
@@ -533,6 +538,7 @@ pub fn stepper_labeled(
     *value = numeric.value;
     let metrics = cx.theme().metrics;
     let height = f32::from(metrics.spacing) * 3.5;
+    let direction = cx.inherited.layout.direction;
     cx.value_control_with(
         label,
         value,
@@ -542,6 +548,7 @@ pub fn stepper_labeled(
         crate::FlexDirection::Column,
         |mut style| {
             style.width = Some(metrics.space(5).into());
+            style.layout.direction = direction;
             style.shrink = 0.;
             style.radius = metrics.radius.into();
             style.border_width = 1.;
