@@ -179,7 +179,7 @@ struct InputDrag {
     initial: (usize, usize),
     value_revision: u64,
 }
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 struct GeometryKey {
     revision: u64,
     multiline: bool,
@@ -203,6 +203,7 @@ pub(super) struct Geometry {
     key: GeometryKey,
     placeholder: Arc<str>,
     layout: InputLayout,
+    document_revision: u64,
     has_text: bool,
     offset: f32,
     y: f32,
@@ -215,7 +216,64 @@ pub(super) struct Geometry {
     scroll_range: [f32; 2],
 }
 
+#[derive(PartialEq)]
+pub(super) struct AccessibleLayoutKey {
+    geometry: GeometryKey,
+    translation: [f32; 2],
+    transform: Affine,
+}
+
 impl Geometry {
+    pub(super) fn accessible_layout_key(
+        &self,
+        revision: u64,
+        placed: &plico_renderer::layout::PlacedNode,
+    ) -> Option<AccessibleLayoutKey> {
+        if self.document_revision != revision || self.composing || !self.has_text {
+            return None;
+        }
+        let mut geometry = self.key.clone();
+        geometry.revision = revision;
+        Some(AccessibleLayoutKey {
+            geometry,
+            translation: [
+                placed.content_origin[0] - self.offset,
+                placed.content_origin[1] + self.y,
+            ],
+            transform: placed.world_transform,
+        })
+    }
+
+    pub(super) fn visit_accessible_characters(
+        &self,
+        value: &str,
+        key: &AccessibleLayoutKey,
+        mut visit: impl FnMut(usize, f32, [f32; 4], bool),
+    ) {
+        let [_, top, _, bottom] = self.key.clip;
+        let [x, y] = key.translation.map(f64::from);
+        let transform = key.transform * Affine::translate((x, y));
+        let mirrored = transform.as_coeffs()[0] < 0.;
+        self.layout.visit_visible_characters(
+            value,
+            top - self.y..bottom - self.y,
+            |byte, [x0, y0, x1, y1], rtl| {
+                let bounds = transform.transform_rect_bbox(Rect::new(
+                    f64::from(x0),
+                    f64::from(y0),
+                    f64::from(x1),
+                    f64::from(y1),
+                ));
+                visit(
+                    byte,
+                    y0,
+                    [bounds.x0, bounds.y0, bounds.x1, bounds.y1].map(|v| v as f32),
+                    rtl ^ mirrored,
+                );
+            },
+        );
+    }
+
     fn paint(&self, tcx: &mut TextContext) -> Scene {
         let [left, top, right, bottom] = self.key.clip.map(f64::from);
         let transform = Affine::translate((-f64::from(self.offset), f64::from(self.y)));
@@ -786,6 +844,7 @@ impl Adapter {
             key,
             placeholder: Arc::from(placeholder),
             layout,
+            document_revision: input.layout_revision,
             has_text: !empty,
             offset,
             y,

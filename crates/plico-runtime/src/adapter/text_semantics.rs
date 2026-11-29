@@ -1,11 +1,15 @@
 use super::*;
-use plico_renderer::platform::accessibility::{SemanticText, SemanticTextRun};
+use plico_renderer::platform::accessibility::{
+    SemanticText, SemanticTextGeometry, SemanticTextLayout, SemanticTextRun,
+};
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use unicode_segmentation::UnicodeSegmentation;
 
 pub(super) struct InputDocument {
     pub(super) version: InputDocumentVersion,
     text: SemanticText,
+    layout: Option<crate::input::AccessibleLayoutKey>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -43,6 +47,7 @@ impl Adapter {
             .entry(entity)
             .or_insert_with(|| InputDocument {
                 version,
+                layout: None,
                 text: SemanticText {
                     revision: 0,
                     selection: [0, 0],
@@ -60,21 +65,129 @@ impl Adapter {
             document.text.revision =
                 SemanticText::INPUT_REVISION | NEXT.fetch_add(1, Ordering::Relaxed);
         }
-        if content_changed
+        let runs_changed = content_changed
             || document.text.runs.first().is_none_or(|run| {
                 run.font_family != template.font_family
                     || run.font_size != template.font_size
                     || run.font_weight != template.font_weight
                     || run.foreground != template.foreground
                     || run.italic != template.italic
-            })
-        {
-            document.text.runs = plain_runs(value, template).into();
+            });
+        if runs_changed {
+            document.text.runs = plain_runs(value, template.clone()).into();
         }
         document.text.selection = selection;
-        document.text.origin = placed.content_origin;
+        let geometry = match version {
+            InputDocumentVersion::Buffer(revision) => {
+                self.input_layouts.get(&entity).and_then(|geometry| {
+                    geometry
+                        .accessible_layout_key(revision, placed)
+                        .map(|key| (geometry, key))
+                })
+            }
+            InputDocumentVersion::Client { .. } => None,
+        };
+        match geometry {
+            Some((geometry, key)) if runs_changed || document.layout.as_ref() != Some(&key) => {
+                let mut characters = BTreeMap::new();
+                geometry.visit_accessible_characters(value, &key, |byte, line, bounds, rtl| {
+                    characters.insert(byte, Character { line, bounds, rtl });
+                });
+                document.text.visible = visible_runs(&document.text.runs, &template, &characters);
+                document.layout = Some(key);
+            }
+            None => {
+                document.text.visible.clear();
+                document.layout = None;
+            }
+            _ => {}
+        }
         document.text.clone()
     }
+}
+
+struct Character {
+    line: f32,
+    bounds: [f32; 4],
+    rtl: bool,
+}
+
+fn visible_runs(
+    logical: &[SemanticTextRun],
+    template: &SemanticTextRun,
+    characters: &BTreeMap<usize, Character>,
+) -> Vec<SemanticTextLayout> {
+    let mut byte = 0;
+    let mut visible = Vec::new();
+    for (index, run) in logical.iter().enumerate() {
+        let end = byte + run.value.len();
+        if characters.range(byte..end).next().is_some() {
+            visible.push(SemanticTextLayout {
+                replaces: index..index + 1,
+                runs: position_run(run, template, characters, byte),
+            });
+        }
+        byte = end;
+    }
+    visible
+}
+
+fn position_run(
+    logical: &SemanticTextRun,
+    template: &SemanticTextRun,
+    characters: &BTreeMap<usize, Character>,
+    origin: usize,
+) -> Vec<SemanticTextRun> {
+    let mut output = Vec::new();
+    let mut run = SemanticTextRun {
+        start: logical.start,
+        ..template.clone()
+    };
+    let mut rectangles = Vec::new();
+    let mut span = None::<(f32, bool)>;
+    let mut byte = 0;
+    let mut scalar = logical.start;
+    let mut words = logical.word_starts.iter().copied().peekable();
+    for (index, &length) in logical.character_lengths.iter().enumerate() {
+        let position = characters.get(&(origin + byte));
+        let key = position.map(|character| (character.line, character.rtl));
+        if key != span && !run.character_lengths.is_empty() {
+            run.ends_line = span.zip(key).is_some_and(|(old, new)| old.0 != new.0);
+            run.geometry = SemanticTextGeometry::from_rects(
+                rectangles.iter().copied(),
+                span.is_some_and(|(_, rtl)| rtl),
+            );
+            output.push(run);
+            run = SemanticTextRun {
+                start: scalar,
+                ..template.clone()
+            };
+            rectangles.clear();
+        }
+        span = key;
+        if let Some(character) = position {
+            rectangles.push(character.bounds);
+        }
+        if words.next_if_eq(&(index as u8)).is_some() {
+            run.word_starts.push(run.character_lengths.len() as u8);
+        }
+        let end = byte + usize::from(length);
+        let value = &logical.value[byte..end];
+        run.value.push_str(value);
+        run.character_lengths.push(length);
+        scalar += value.chars().count();
+        byte = end;
+    }
+    run.ends_line = logical.ends_line
+        || span
+            .zip(characters.get(&(origin + byte)))
+            .is_some_and(|((line, _), next)| line != next.line);
+    run.geometry = SemanticTextGeometry::from_rects(
+        rectangles.iter().copied(),
+        span.is_some_and(|(_, rtl)| rtl),
+    );
+    output.push(run);
+    output
 }
 
 pub(super) fn utf16_to_scalar(text: &str, offset: usize) -> usize {

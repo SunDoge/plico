@@ -93,6 +93,36 @@ pub(super) enum InputLayout {
 }
 
 impl InputLayout {
+    pub fn visit_visible_characters(
+        &self,
+        text: &str,
+        vertical: Range<f32>,
+        mut visit: impl FnMut(usize, [f32; 4], bool),
+    ) {
+        match self {
+            Self::Flat(part) => part.layout.visit_visible_characters(text, vertical, visit),
+            Self::Windowed(view) => {
+                for (&index, part) in view.parts.range(view.visible.clone()) {
+                    let range = view.range(index);
+                    let top = view.top(index);
+                    let left = view.leading(index);
+                    let visible = vertical.start - top..vertical.end - top;
+                    part.layout.visit_visible_characters(
+                        &text[range.clone()],
+                        visible,
+                        |byte, [x0, y0, x1, y1], rtl| {
+                            visit(
+                                range.start + byte,
+                                [x0 + left, y0 + top, x1 + left, y1 + top],
+                                rtl,
+                            );
+                        },
+                    );
+                }
+            }
+        }
+    }
+
     pub fn metrics(&self) -> ParagraphMetrics {
         match self {
             Self::Flat(part) => part.layout.metrics(),

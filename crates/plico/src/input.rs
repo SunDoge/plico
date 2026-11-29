@@ -87,6 +87,8 @@ pub struct InputPresentation {
     pub head: usize,
     pub anchor: usize,
     pub composing: bool,
+    #[doc(hidden)]
+    pub layout_revision: u64,
 }
 fn next_revision() -> u64 {
     static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -338,6 +340,7 @@ impl TextBuffer {
                     anchor * 3
                 },
                 composing,
+                layout_revision: s.layout_revision,
             }
         } else {
             let mut text = s.value.to_string();
@@ -352,6 +355,7 @@ impl TextBuffer {
                 head,
                 anchor: if composing { head } else { s.anchor },
                 composing,
+                layout_revision: s.layout_revision,
             }
         }
     }

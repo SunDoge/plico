@@ -174,6 +174,72 @@ fn text_ranges_keep_shared_editors_distinct_and_never_expose_passwords() {
 }
 
 #[test]
+fn accessible_text_geometry_follows_soft_wrap_and_the_windowed_editor_scroll() {
+    struct Document {
+        value: String,
+        scroll: ScrollState,
+    }
+    impl HostView for Document {
+        #[component]
+        fn show(&mut self, cx: &mut UiContext<'_>) {
+            text_area(cx, "Document", &mut self.value)
+                .width(100.)
+                .lines(3, 3)
+                .track_scroll(&self.scroll);
+        }
+    }
+    let mut value = "alpha beta gamma delta epsilon zeta eta theta\n".to_owned();
+    for line in 0..75 {
+        value.push_str(&format!("Row {line}\n"));
+    }
+    let scroll = ScrollState::default();
+    let mut ui = Source::new(Document {
+        value: value.clone(),
+        scroll: scroll.clone(),
+    });
+    let mut context = TextContext::new();
+    ui.prepare_layout(&mut context, (400, 260)).unwrap();
+    let first = ui.semantics();
+    let target = first
+        .node_by_role(SemanticRole::TextInput, "Document", None)
+        .unwrap()
+        .id;
+    let document = &first.input_text[&target];
+    assert_eq!(
+        document
+            .runs
+            .iter()
+            .map(|run| run.value.as_str())
+            .collect::<String>(),
+        value
+    );
+    let first_lines = &document.visible[0].runs;
+    assert!(first_lines[0].ends_line && !first_lines[0].value.ends_with('\n'));
+    let top = first_lines[0].geometry.as_ref().unwrap().bounds;
+    let next = first_lines[1].geometry.as_ref().unwrap().bounds;
+    assert!(next[1] > top[1] && top[2] > top[0]);
+    assert_eq!(
+        first_lines[0].geometry.as_ref().unwrap().positions.len(),
+        first_lines[0].character_lengths.len()
+    );
+
+    ui.update(|_| scroll.scroll_to(0., f32::MAX));
+    ui.prepare_layout(&mut context, (400, 260)).unwrap();
+    let after = ui.semantics();
+    let scrolled = &after.input_text[&target];
+    assert_eq!(scrolled.revision, document.revision);
+    assert!(std::sync::Arc::ptr_eq(&scrolled.runs, &document.runs));
+    assert!(scrolled.visible[0].replaces.start > 65);
+    assert!(
+        scrolled
+            .visible
+            .iter()
+            .flat_map(|layout| &layout.runs)
+            .any(|run| run.value.contains("Row 74") && run.geometry.is_some())
+    );
+}
+
+#[test]
 fn user_insertions_count_utf16_at_the_active_control_and_preserve_programmatic_text() {
     let mut ui = tester(false);
     ui.click("Limited").unwrap();

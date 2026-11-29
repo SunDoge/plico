@@ -599,6 +599,18 @@ fn update_stable_tree(
                         offset,
                         node.is_disabled(),
                     );
+                } else if old.visible != text.visible
+                    || old.origin != text.origin
+                    || old.scale != text.scale
+                {
+                    input_runs.extend(text::changed_runs(
+                        old,
+                        text,
+                        &runs,
+                        scale,
+                        offset,
+                        [node.is_disabled(); 2],
+                    ));
                 }
             }
             (NodeId(semantic.id), node)
@@ -942,6 +954,50 @@ mod tests {
         let focused = tree.state().focus().unwrap();
         assert_eq!(focused.document_range().text(), "a😀b");
         assert_eq!(focused.text_selection().unwrap().text(), "😀");
+
+        use plico_renderer::platform::accessibility::{SemanticTextGeometry, SemanticTextLayout};
+        let mut positioned = after.clone();
+        let geometry = |line, widths: Vec<f32>| SemanticTextGeometry {
+            bounds: [0., line, widths.iter().sum(), line + 10.],
+            positions: (0..widths.len()).map(|index| index as f32 * 10.).collect(),
+            widths,
+            right_to_left: false,
+        };
+        positioned
+            .input_text
+            .get_mut(&2)
+            .unwrap()
+            .visible
+            .push(SemanticTextLayout {
+                replaces: 0..1,
+                runs: vec![
+                    SemanticTextRun {
+                        value: "a😀".into(),
+                        character_lengths: vec![1, 4],
+                        ends_line: true,
+                        geometry: Some(geometry(0., vec![10., 10.])),
+                        ..Default::default()
+                    },
+                    SemanticTextRun {
+                        start: 2,
+                        value: "b".into(),
+                        character_lengths: vec![1],
+                        ends_line: true,
+                        geometry: Some(geometry(16., vec![10.])),
+                        ..Default::default()
+                    },
+                ],
+            });
+        let update = update_stable_tree(&after, &positioned, 1., [0., 0.]).unwrap();
+        assert_eq!(update.nodes.len(), 3);
+        tree.update_and_process_changes(update, &mut IgnoreChanges);
+        let focused = tree.state().focus().unwrap();
+        let second_line = focused.line_range_from_index(1).unwrap();
+        assert_eq!(second_line.text(), "b");
+        assert_eq!(
+            focused.text_position_at_point(accesskit::Point::new(2., 18.)),
+            second_line.start()
+        );
     }
 
     #[test]

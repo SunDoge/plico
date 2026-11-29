@@ -410,6 +410,35 @@ pub struct SemanticTextGeometry {
     pub right_to_left: bool,
 }
 
+impl SemanticTextGeometry {
+    /// Combine character boxes in logical order into AccessKit run coordinates.
+    pub fn from_rects(
+        rectangles: impl Iterator<Item = [f32; 4]> + Clone,
+        right_to_left: bool,
+    ) -> Option<Self> {
+        let [left, top, right, bottom] = rectangles.clone().reduce(|a, b| {
+            [
+                a[0].min(b[0]),
+                a[1].min(b[1]),
+                a[2].max(b[2]),
+                a[3].max(b[3]),
+            ]
+        })?;
+        let (positions, widths) = rectangles
+            .map(|[x0, _, x1, _]| {
+                let leading = if right_to_left { right - x1 } else { x0 - left };
+                (leading, (x1 - x0).max(0.))
+            })
+            .unzip();
+        Some(Self {
+            bounds: [left, top, right, bottom],
+            positions,
+            widths,
+            right_to_left,
+        })
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 /// One contiguous accessible text range with uniform formatting.
 pub struct SemanticTextRun {

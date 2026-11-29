@@ -328,33 +328,10 @@ impl VisualParagraph {
 }
 
 fn geometry_for_run(chars: &[CharacterRect]) -> Option<SemanticTextGeometry> {
-    let first = chars.first()?;
-    let rtl = first.right_to_left;
-    let [mut left, mut top, mut right, mut bottom] = first.bounds;
-    for &[x0, y0, x1, y1] in chars.iter().map(|rect| &rect.bounds) {
-        left = left.min(x0);
-        top = top.min(y0);
-        right = right.max(x1);
-        bottom = bottom.max(y1);
-    }
-    Some(SemanticTextGeometry {
-        bounds: [left, top, right, bottom],
-        right_to_left: rtl,
-        positions: chars
-            .iter()
-            .map(|rect| {
-                if rtl {
-                    right - rect.bounds[2]
-                } else {
-                    rect.bounds[0] - left
-                }
-            })
-            .collect(),
-        widths: chars
-            .iter()
-            .map(|rect| (rect.bounds[2] - rect.bounds[0]).max(0.))
-            .collect(),
-    })
+    SemanticTextGeometry::from_rects(
+        chars.iter().map(|rect| rect.bounds),
+        chars.first()?.right_to_left,
+    )
 }
 
 #[derive(Default)]
