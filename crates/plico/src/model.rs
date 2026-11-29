@@ -1322,6 +1322,7 @@ pub struct NodeRef<'a> {
     pub kind: Kind,
     /// Inspection text, including explicit names on composed controls.
     pub text: &'a str,
+    pub semantic_label: Option<&'a str>,
     /// Declaration payload consumed by the renderer, excluding semantic-only names.
     pub content: &'a str,
     pub spans: &'a [TextSpan],

@@ -59,6 +59,17 @@ impl Adapter {
             if eligible(entity) {
                 return Some(Some(entity));
             }
+            if !drag
+                && !self.passive_popups.is_empty()
+                && self.is_popup_panel(engine, entity)
+                && engine
+                    .parent(entity)
+                    .is_some_and(|root| self.passive_popups.contains(&root))
+                && self.modal_allows(engine, entity)
+            {
+                // Empty space in a nonmodal panel belongs to that panel.
+                return Some(None);
+            }
             // Sticky content covers lower siblings. Its own interactive
             // descendants were checked first. A plain cell falls back to the
             // enclosing control (for example its selectable table row).

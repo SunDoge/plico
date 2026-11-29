@@ -514,6 +514,11 @@ impl Engine {
         self.bump_declaration_context();
         true
     }
+    pub(crate) fn popup_highlighted_child(&self, parent: Entity) -> Option<Key> {
+        let identity = self.nodes.get(self.popup_highlight?)?.identity;
+        (identity.parent == parent).then_some(identity.key)
+    }
+
     pub(crate) fn popup_highlighted(&self, identity: Identity) -> bool {
         self.popup_highlight
             .and_then(|option| self.nodes.get(option))
@@ -785,6 +790,10 @@ impl Engine {
             node.scroll_observed.set(observed);
         }
     }
+    pub(crate) fn find_identity(&self, identity: Identity) -> Option<Entity> {
+        self.lookup.get(&identity).copied()
+    }
+
     pub(crate) fn hovered_identity(&self, identity: Identity) -> bool {
         self.lookup
             .get(&identity)
@@ -912,6 +921,7 @@ impl Engine {
             entity,
             kind: n.kind,
             text: n.semantic_label.as_deref().unwrap_or(&n.text),
+            semantic_label: n.semantic_label.as_deref(),
             content: &n.text,
             spans: &n.spans,
             grid: n.grid.as_ref(),

@@ -43,6 +43,10 @@ impl ModalState {
         self.open
     }
 }
+/// Identifies a widget that can anchor a portal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PopoverAnchor(pub(crate) u64);
+
 pub struct ModalResponse<R> {
     pub inner: Option<R>,
     dismissed: bool,
@@ -71,6 +75,15 @@ pub struct Modal<'u, 'e, 's> {
     header: bool,
     material: Option<crate::LiquidGlass>,
     scrim_opacity: Option<f32>,
+}
+
+/// Configures an application-styled dialog or anchored popup.
+pub struct ModalBase<'u, 'e, 's> {
+    modal: Modal<'u, 'e, 's>,
+    panel: Style,
+    backdrop: Style,
+    gap: Option<f32>,
+    pass_through: bool,
 }
 impl<'e> UiContext<'e> {
     pub(crate) fn modal<'u, 's>(&'u mut self, state: &'s mut ModalState) -> Modal<'u, 'e, 's> {
@@ -108,6 +121,11 @@ impl<'e> UiContext<'e> {
         popup.panel_role = Some(crate::WidgetRole::ListBox);
         popup.max_height = Some(f32::from(popup.ui.theme().metrics.space(70)));
         popup
+    }
+
+    /// Create a stable anchor in the current UI scope.
+    pub fn popover_anchor(&self, key: impl Into<Key>) -> PopoverAnchor {
+        PopoverAnchor(self.anchor_token(key.into()))
     }
 
     pub(crate) fn anchor_token(&self, key: Key) -> u64 {
@@ -162,7 +180,7 @@ impl<'s> crate::ImplicitKey for Modal<'_, '_, 's> {
         self
     }
 }
-impl<'s> Modal<'_, '_, 's> {
+impl<'u, 'e, 's> Modal<'u, 'e, 's> {
     pub fn title(mut self, title: impl Into<Cow<'s, str>>) -> Self {
         self.title = title.into();
         self
@@ -175,6 +193,28 @@ impl<'s> Modal<'_, '_, 's> {
         self.motion = motion;
         self
     }
+    pub(crate) fn bare(self) -> ModalBase<'u, 'e, 's> {
+        ModalBase {
+            modal: self.header(false).motion(Motion::None),
+            panel: Style::default(),
+            backdrop: Style::default(),
+            gap: None,
+            pass_through: false,
+        }
+    }
+
+    pub(crate) fn bare_anchored(
+        self,
+        anchor: PopoverAnchor,
+        pass_through: bool,
+    ) -> ModalBase<'u, 'e, 's> {
+        ModalBase {
+            gap: Some(0.),
+            pass_through,
+            ..self.anchored(anchor.0).bare()
+        }
+    }
+
     pub(crate) fn anchored(mut self, anchor: u64) -> Self {
         self.anchor = Some(anchor);
         self
@@ -214,6 +254,14 @@ impl<'s> Modal<'_, '_, 's> {
         self
     }
     pub fn children<R>(self, build: impl FnOnce(&mut UiContext<'_>) -> R) -> ModalResponse<R> {
+        self.show(None, build)
+    }
+
+    fn show<R>(
+        self,
+        bare: Option<(Style, Style, Option<f32>, bool)>,
+        build: impl FnOnce(&mut UiContext<'_>) -> R,
+    ) -> ModalResponse<R> {
         let Self {
             ui,
             state,
@@ -234,6 +282,11 @@ impl<'s> Modal<'_, '_, 's> {
             material,
             scrim_opacity,
         } = self;
+        let (bare_panel, bare_scrim, popup_gap, pass_through) = bare.map_or(
+            (None, None, None, false),
+            |(panel, backdrop, gap, pass_through)| (Some(panel), Some(backdrop), gap, pass_through),
+        );
+        let direction = ui.inherited.layout.direction;
         let preferences = ui.display_preferences();
         let material = material.map(|material| material.follow_preferences(preferences));
         let motion = if preferences.reduce_motion
@@ -314,6 +367,12 @@ impl<'s> Modal<'_, '_, 's> {
         let scope = hash.finish();
         let style = Style {
             overlay: true,
+            layout: crate::LayoutStyle {
+                direction,
+                popup_gap,
+                popup_pass_through: pass_through,
+                ..Default::default()
+            },
             popup_anchor: anchor,
             popup_keeps_focus: keeps_focus,
             popup_preview: anchor.is_some() && state.preview,
@@ -328,7 +387,11 @@ impl<'s> Modal<'_, '_, 's> {
             opacity: if state.open || animate_list { 1. } else { 0. },
             transition_ms: motion.duration_ms(),
             font_size: ui.theme().metrics.font_size,
-            padding: if anchor.is_some() { 0. } else { 20. },
+            padding: if anchor.is_some() || bare_panel.is_some() {
+                0.
+            } else {
+                20.
+            },
             align: Some(Align::Center),
             justify: Some(Justify::Center),
             ..Default::default()
@@ -362,15 +425,17 @@ impl<'s> Modal<'_, '_, 's> {
                     Kind::Column,
                     Style {
                         overlay: true,
-                        background: Some(Color::Literal(0)),
-                        opacity: scrim_opacity.unwrap_or(
-                            if material.is_some_and(|glass| glass.enabled) {
-                                0.18
-                            } else {
-                                0.4
-                            },
-                        ),
-                        ..Default::default()
+                        ..bare_scrim.unwrap_or_else(|| Style {
+                            background: Some(Color::Literal(0)),
+                            opacity: scrim_opacity.unwrap_or(
+                                if material.is_some_and(|glass| glass.enabled) {
+                                    0.18
+                                } else {
+                                    0.4
+                                },
+                            ),
+                            ..Default::default()
+                        })
                     },
                     "",
                     |_| {},
@@ -469,8 +534,14 @@ impl<'s> Modal<'_, '_, 's> {
                 panel.scroll_y = false;
                 panel.layout.position = crate::Position::Relative;
             }
+            if let Some(bare) = bare_panel {
+                panel = Style {
+                    role: panel_role.or(bare.role),
+                    ..bare
+                };
+            }
             let content = |cx: &mut UiContext<'_>| {
-                if anchor.is_none() && header {
+                if anchor.is_none() && header && bare_panel.is_none() {
                     let _ = crate::widgets::row(cx)
                         .gap(12)
                         .align(Align::Center)
@@ -574,6 +645,69 @@ impl<'s> Modal<'_, '_, 's> {
             state.close();
         }
         ModalResponse { inner, dismissed }
+    }
+}
+
+impl crate::ImplicitKey for ModalBase<'_, '_, '_> {
+    fn key_of(&self) -> Key {
+        self.modal.key_of()
+    }
+
+    fn set_key(mut self, key: Key) -> Self {
+        self.modal = self.modal.set_key(key);
+        self
+    }
+}
+
+impl<'s> ModalBase<'_, '_, 's> {
+    pub fn title(mut self, title: impl Into<Cow<'s, str>>) -> Self {
+        self.modal = self.modal.title(title);
+        self
+    }
+
+    /// Supply the appearance and layout of the panel.
+    pub fn panel_style(mut self, style: Style) -> Self {
+        self.panel = style;
+        self
+    }
+
+    /// Supply the appearance of the dialog's full-window backdrop.
+    pub fn backdrop_style(mut self, style: Style) -> Self {
+        self.backdrop = style;
+        self
+    }
+
+    /// Distance between a popup and its anchor, on either side.
+    pub fn anchor_gap(mut self, gap: f32) -> Self {
+        self.gap = Some(gap);
+        self
+    }
+
+    pub fn dismiss_on_backdrop(mut self, enabled: bool) -> Self {
+        self.modal = self.modal.dismiss_on_backdrop(enabled);
+        self
+    }
+
+    pub fn dismiss_on_escape(mut self, enabled: bool) -> Self {
+        self.modal = self.modal.dismiss_on_escape(enabled);
+        self
+    }
+
+    pub fn children<R>(self, build: impl FnOnce(&mut UiContext<'_>) -> R) -> ModalResponse<R> {
+        self.modal.show(
+            Some((self.panel, self.backdrop, self.gap, self.pass_through)),
+            build,
+        )
+    }
+}
+
+impl<F, R> std::ops::Add<F> for ModalBase<'_, '_, '_>
+where
+    F: FnOnce(&mut UiContext<'_>) -> R,
+{
+    type Output = ModalResponse<R>;
+    fn add(self, build: F) -> Self::Output {
+        self.children(build)
     }
 }
 

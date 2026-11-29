@@ -246,6 +246,24 @@ pub fn modal<'u, 'e, 's>(
     cx.modal(state)
 }
 
+/// Center an application-styled panel and backdrop with modal input isolation.
+pub fn dialog_base<'u, 'e, 's>(
+    cx: &'u mut UiContext<'e>,
+    state: &'s mut crate::ModalState,
+) -> crate::ModalBase<'u, 'e, 's> {
+    cx.modal(state).bare()
+}
+
+/// Show an application-styled panel beside a separate anchor. An outside
+/// press dismisses it and continues to the control beneath the pointer.
+pub fn popover_base<'u, 'e, 's>(
+    cx: &'u mut UiContext<'e>,
+    anchor: crate::PopoverAnchor,
+    state: &'s mut crate::PopoverState,
+) -> crate::ModalBase<'u, 'e, 's> {
+    cx.modal(state).title("").bare_anchored(anchor, true)
+}
+
 pub fn shader<'u, 'e>(
     cx: &'u mut UiContext<'e>,
     asset: &crate::ShaderAsset,
@@ -295,7 +313,10 @@ pub fn popover<'u, 'e, 's>(
 
 mod popup;
 mod radio;
-pub use popup::{MenuItem, Select, SelectOption, SelectResponse, menu, menu_item, select};
+pub use popup::{
+    MenuItem, Select, SelectBase, SelectOption, SelectResponse, menu, menu_item, select,
+    select_base,
+};
 pub use radio::{radio, radio_base, radio_group, radio_group_layout};
 
 mod tooltip;

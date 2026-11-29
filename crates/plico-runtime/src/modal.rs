@@ -149,7 +149,8 @@ impl Adapter {
                             .find_map(|root| {
                                 let node = engine.node(root)?;
                                 (node.kind == Kind::Overlay
-                                    && node.style.popup_keeps_focus
+                                    && (node.style.popup_keeps_focus
+                                        || node.style.layout.popup_pass_through)
                                     && node.style.modal_open)
                                     .then_some(node.style.popup_anchor)
                                     .flatten()
@@ -160,6 +161,7 @@ impl Adapter {
     }
     pub(super) fn sync_modal_focus(&mut self, engine: &Engine) {
         self.inactive_overlays.clear();
+        self.passive_popups.clear();
         let roots: Vec<_> = engine
             .node(engine.root())
             .unwrap()
@@ -174,7 +176,12 @@ impl Adapter {
                     return false;
                 };
                 if node.style.modal_open && !node.style.popup_preview {
-                    !node.style.popup_keeps_focus
+                    if node.style.layout.popup_pass_through {
+                        self.passive_popups.push(entity);
+                        false
+                    } else {
+                        !node.style.popup_keeps_focus
+                    }
                 } else {
                     self.inactive_overlays.push(entity);
                     false
@@ -224,7 +231,7 @@ impl Adapter {
             return;
         }
         if let Some(dialog) = self.modal_dialog(engine)
-            && self.focused.is_none_or(|e| !contains(engine, dialog, e))
+            && self.focused.is_none_or(|e| !self.modal_allows(engine, e))
         {
             fn first(engine: &Engine, root: Entity, input_only: bool) -> Option<Entity> {
                 let n = engine.node(root)?;
@@ -369,6 +376,68 @@ impl Adapter {
             self.highlight_select(Some(next));
         }
         next.is_some() || matches!(name, "ArrowDown" | "ArrowUp" | "Home" | "End")
+    }
+
+    fn passive_popup_panel(&self, engine: &Engine, root: Entity) -> Option<Entity> {
+        engine.node(root)?.children.iter().copied().find(|&entity| {
+            engine
+                .node(entity)
+                .is_some_and(|node| node.kind == Kind::Dialog)
+                && self.modal_allows(engine, entity)
+        })
+    }
+
+    /// Return whether a nonmodal popup handled Escape or was dismissed by a
+    /// pointer press. The caller still dispatches a pointer press normally.
+    pub(super) fn dismiss_passive_popup(&self, engine: &mut Engine, event: &UiEvent) -> bool {
+        let point = match event {
+            UiEvent::Key(key)
+                if key.phase == KeyPhase::Down
+                    && !key.repeat
+                    && key.key == "Escape"
+                    && key.modifiers.is_empty() =>
+            {
+                None
+            }
+            UiEvent::Pointer(pointer)
+                if pointer.phase == PointerPhase::Down
+                    && pointer.button == Some(PointerButton::Primary) =>
+            {
+                Some(pointer.position)
+            }
+            _ => return false,
+        };
+        for &root in self.passive_popups.iter().rev() {
+            let Some(popup) = engine.node(root) else {
+                continue;
+            };
+            let Some(panel) = self.passive_popup_panel(engine, root) else {
+                continue;
+            };
+            let style = popup.style;
+            if let Some(point) = point {
+                let anchor = style
+                    .popup_anchor
+                    .and_then(|token| find_anchor(engine, engine.root(), token));
+                if [Some(panel), anchor].into_iter().flatten().any(|entity| {
+                    self.backend_id(entity)
+                        .is_some_and(|id| self.visual_contains(id, point.x, point.y))
+                }) || !style.dismiss_on_backdrop
+                {
+                    return false;
+                }
+            } else if !style.dismiss_on_escape
+                || self
+                    .focused
+                    .and_then(|e| engine.input(e))
+                    .is_some_and(|(b, _)| b.is_composing())
+            {
+                return false;
+            }
+            engine.queue_click(root);
+            return true;
+        }
+        false
     }
 
     pub(super) fn modal_event(
@@ -571,6 +640,11 @@ impl Adapter {
                         && self
                             .backend_id(panel)
                             .is_some_and(|id| self.visual_contains(id, point.x, point.y))
+                })
+                || self.passive_popups.iter().any(|&root| {
+                    self.passive_popup_panel(engine, root)
+                        .and_then(|panel| self.backend_id(panel))
+                        .is_some_and(|id| self.visual_contains(id, point.x, point.y))
                 });
             if let UiEvent::Pointer(pointer) = event {
                 if matches!(pointer.phase, PointerPhase::Cancel | PointerPhase::Leave) {

@@ -92,6 +92,24 @@ checkbox_state_base(cx, "Select all", &mut state)
 对照测试位于 `plico-runtime/tests/selection_bases.rs`，另有主题滑块、Toggle
 与桌面 AccessKit 桥接的回归测试。默认主题控件继续使用各自的绘制和轨道尺寸。
 
+## 可自定义外观的浮层控件
+
+对照 MyGO `ui/base.go` 的 PopoverBase、DialogBase 和 SelectBase，
+revision `74c3f26d8725e839a611e7ce0ef38388a906db20`。
+
+| 入口 | 焦点和关闭 | 布局与语义 |
+|---|---|---|
+| `popover_base` | 保留当前焦点。Escape 关闭，外部按下关闭并继续派给下方控件。锚点和面板内部的按下保留浮层。 | 独立锚点，按逻辑起点对齐，空间不足时翻到上方。面板样式由应用提供。 |
+| `dialog_base` | 进入模态焦点范围。遮罩点击和 Escape 关闭，焦点回到打开前的控件。 | 全窗口遮罩和居中面板分别提供样式，使用模态 Dialog 语义。 |
+| `select_base` | 选项打开时触发器保留焦点。方向键跳过禁用项，Enter/Space 提交，Tab/Escape 关闭。接受一次按业务 key 的高亮请求。 | 应用提供触发器、弹层和选项外观。列表至少和触发器等宽，使用 ComboBox/ListBox/Option，公布选中值和高亮项。 |
+
+浮层共用 Plico 的锚点定位、翻转、输入范围和无障碍关系。自定义下拉目前使用 Plico
+现有的具名选项集合和应用持有的 `PopoverState`，对应 MyGO 的 SelectBaseOpen。
+`popover_base` 的公开定位支持上下翻转、逻辑横向对齐和间距。
+[运行时测试](../crates/plico-runtime/tests/overlay_bases.rs) 覆盖外部按下的派发、模态隔离、
+RTL、嵌套焦点和自定义下拉的键盘行为。带级联子菜单的 MenuBase / ContextMenuBase
+有独立的打开、关闭和指针意图规则。
+
 ## 从 C# 组件包补齐的 Rust 入口
 
 `chip` / `tag`、`pagination`、`alert` / `notification`、`empty_state`、`skeleton`、

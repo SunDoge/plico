@@ -64,7 +64,9 @@ pub use materials::{BackdropBlur, Elevation, GlassStyle, LiquidGlass, ScrollEdge
 mod router;
 pub use input::{InputEdit, InputNavigation, InputPresentation, TextBuffer};
 pub use layout::*;
-pub use modal::{Modal, ModalResponse, ModalState, Popover, PopoverState};
+pub use modal::{
+    Modal, ModalBase, ModalResponse, ModalState, Popover, PopoverAnchor, PopoverState,
+};
 #[doc(hidden)]
 pub use motion::OpticalSpring;
 pub use motion::{
@@ -242,22 +244,22 @@ pub mod prelude {
         calendar, calendar_browse, calendar_content, calendar_with, checkbox, checkbox_base,
         checkbox_group, checkbox_indicator, checkbox_state, checkbox_state_base, chip, choice,
         cloth_surface, collapsible, color_picker, color_well, column, combobox, date_input,
-        date_input_with, decimal_input, drag_area, drag_area_content, editable_text, empty_state,
-        field, fieldset, fieldset_group, find_bar, form, forward_button, grid, grid_view, icon,
-        image, link, link_url, menu, menu_button, menu_item, meter, meter_with, modal,
-        native_split_button, nav_entry, nav_entry_with_appearance, nav_item, nav_menu,
+        date_input_with, decimal_input, dialog_base, drag_area, drag_area_content, editable_text,
+        empty_state, field, fieldset, fieldset_group, find_bar, form, forward_button, grid,
+        grid_view, icon, image, link, link_url, menu, menu_button, menu_item, meter, meter_with,
+        modal, native_split_button, nav_entry, nav_entry_with_appearance, nav_item, nav_menu,
         notification, number_input, outline, outline_table, pagination, panel, popover,
-        primary_split_button, progress, progress_bar, progress_ring, progress_ring_sized,
-        progress_with, property_field, radio, radio_base, radio_group, radio_group_layout,
-        range_slider, rating, rating_labeled, route_link, row, ruby_text, search_box, search_field,
-        segmented, segmented_base, segmented_control, select, separator, settings_row,
-        settings_section, shader, sidebar, sidebar_item, sidebar_section, skeleton, slider,
-        slider_base, spinner, spinner_with, split, split_button, split_pane, split_percent,
-        split_vertical, split_vertical_percent, stat, stepper, stepper_labeled, svg, svg_source,
-        switch, switch_base, table, table_header, table_row, tabs, tabs_base, tag, text,
-        text_input, text_input_string, time_input, toast_viewport, toggle_base, toggle_button,
-        toggle_group, token_field, toolbar, toolbar_spacer, tooltip, tree, tree_item,
-        variable_virtual_list, virtual_list, web_view,
+        popover_base, primary_split_button, progress, progress_bar, progress_ring,
+        progress_ring_sized, progress_with, property_field, radio, radio_base, radio_group,
+        radio_group_layout, range_slider, rating, rating_labeled, route_link, row, ruby_text,
+        search_box, search_field, segmented, segmented_base, segmented_control, select,
+        select_base, separator, settings_row, settings_section, shader, sidebar, sidebar_item,
+        sidebar_section, skeleton, slider, slider_base, spinner, spinner_with, split, split_button,
+        split_pane, split_percent, split_vertical, split_vertical_percent, stat, stepper,
+        stepper_labeled, svg, svg_source, switch, switch_base, table, table_header, table_row,
+        tabs, tabs_base, tag, text, text_input, text_input_string, time_input, toast_viewport,
+        toggle_base, toggle_button, toggle_group, token_field, toolbar, toolbar_spacer, tooltip,
+        tree, tree_item, variable_virtual_list, virtual_list, web_view,
     };
     pub use crate::widgets::{SplitLimits, SplitPane};
     pub use crate::{
@@ -266,10 +268,10 @@ pub mod prelude {
         FocusAxis, FontFamily, GlassStyle, GridFlow, GridLine, GridTemplate, ImplicitKey,
         InnerResponse, InputNavigation, InputResponse, Justify, KeyEvent, KeyLocation, KeyPhase,
         Length, LiquidGlass, Metrics, ModalState, Modifiers, Motion, PinnedRect, Placement,
-        PopoverState, Position, Presentation, REPEAT_FOREVER, Response, Route, Router,
-        RouterTransition, ScrollAlign, ScrollEdgeSide, ScrollIntoViewOptions, ScrollPosition,
-        ScrollState, SelectOption, SelectResponse, ShaderAsset, Shortcut, ShortcutMap,
-        SliderResponse, Snap, SpringOptions, StandardShortcut, SvgAsset, TextBuffer,
+        PopoverAnchor, PopoverState, Position, Presentation, REPEAT_FOREVER, Response, Route,
+        Router, RouterTransition, ScrollAlign, ScrollEdgeSide, ScrollIntoViewOptions,
+        ScrollPosition, ScrollState, SelectOption, SelectResponse, ShaderAsset, Shortcut,
+        ShortcutMap, SliderResponse, Snap, SpringOptions, StandardShortcut, SvgAsset, TextBuffer,
         TextClientEdit, TextInputClient, TextInputSnapshot, Theme, TimeOfDay, Timeline,
         TimelineOffset, TimelineOptions, ToggleResponse, Track, TrackSize, Tween, UiContext,
         ValueControlResponse, VirtualList, VirtualListResponse, VisibleRegion, Widget,

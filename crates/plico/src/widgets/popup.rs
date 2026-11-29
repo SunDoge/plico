@@ -472,3 +472,177 @@ impl<T: Clone + PartialEq> Drop for Select<'_, '_, '_, T> {
         }
     }
 }
+
+/// A select with application-owned open state and custom trigger, panel and rows.
+/// It uses the same listbox, focus and keyboard behavior as the themed select.
+pub struct SelectBase<'u, 'e, 's, T> {
+    cx: &'u mut UiContext<'e>,
+    state: &'s mut PopoverState,
+    key: Key,
+    label: &'s str,
+    selected: &'s mut T,
+    options: &'s [SelectOption<'s, T>],
+    trigger: crate::Style,
+    panel: crate::Style,
+    highlight: Option<&'s mut Option<Key>>,
+}
+
+pub fn select_base<'u, 'e, 's, T>(
+    cx: &'u mut UiContext<'e>,
+    state: &'s mut PopoverState,
+    label: &'s str,
+    selected: &'s mut T,
+    options: &'s [SelectOption<'s, T>],
+) -> SelectBase<'u, 'e, 's, T> {
+    let key = cx.engine.auto_key(cx.parent);
+    SelectBase {
+        cx,
+        state,
+        key,
+        label,
+        selected,
+        options,
+        trigger: crate::Style::default(),
+        panel: crate::Style {
+            scroll_y: true,
+            ..Default::default()
+        },
+        highlight: None,
+    }
+}
+
+impl<T> crate::ImplicitKey for SelectBase<'_, '_, '_, T> {
+    fn key_of(&self) -> Key {
+        self.key
+    }
+    fn set_key(mut self, key: Key) -> Self {
+        self.key = key;
+        self
+    }
+}
+
+impl<'s, T: Clone + PartialEq> SelectBase<'_, '_, 's, T> {
+    pub fn trigger_style(mut self, style: crate::Style) -> Self {
+        self.trigger = style;
+        self
+    }
+
+    pub fn panel_style(mut self, style: crate::Style) -> Self {
+        self.panel = style;
+        self
+    }
+
+    /// Consume one request to highlight an enabled option by its business key.
+    /// A request made while closed is applied when the popup next opens.
+    pub fn highlight(mut self, request: &'s mut Option<Key>) -> Self {
+        self.highlight = Some(request);
+        self
+    }
+
+    /// Draw the trigger from the selected value and provide a face for each option.
+    /// The row builder already carries the option's identity and accessible state.
+    pub fn children(
+        self,
+        trigger: impl FnOnce(&mut UiContext<'_>, &T),
+        mut option_face: impl FnMut(crate::ButtonBase<'_, '_, '_>, &T, bool) -> crate::InnerResponse<()>,
+    ) -> SelectResponse {
+        let Self {
+            cx,
+            state,
+            key,
+            label,
+            selected,
+            options,
+            trigger: mut trigger_style,
+            panel,
+            highlight,
+        } = self;
+        let anchor = cx.popover_anchor(key);
+        trigger_style.disabled |= cx.inherited.disabled;
+        if trigger_style.disabled {
+            state.close();
+        }
+        trigger_style.anchor_id = Some(anchor.0);
+        trigger_style.role = Some(WidgetRole::ComboBox);
+        trigger_style.expanded = Some(state.is_open());
+        let shown = options
+            .iter()
+            .find(|option| option.value == *selected)
+            .map_or("", |option| option.label);
+        let (_, clicked) = cx.element(key, crate::Kind::ButtonBase, trigger_style, shown, |cx| {
+            cx.engine
+                .nodes
+                .get_mut(cx.parent)
+                .unwrap()
+                .set_semantic_label(label);
+            trigger(cx, selected);
+        });
+        if clicked {
+            if state.is_open() {
+                state.close();
+            } else {
+                state.open();
+            }
+            cx.request_rebuild();
+        }
+        let mut changed = false;
+        let response = cx
+            .modal(state)
+            .key(key)
+            .title(label)
+            .panel_role(WidgetRole::ListBox)
+            .bare_anchored(anchor, false)
+            .panel_style(panel)
+            .children(|cx| {
+                let requested = highlight.and_then(Option::take).filter(|key| {
+                    options
+                        .iter()
+                        .any(|option| option.key == *key && !option.disabled)
+                });
+                let active = requested
+                    .or_else(|| cx.engine.popup_highlighted_child(cx.parent))
+                    .or_else(|| {
+                        let chosen = options.iter().find(|option| option.value == *selected)?;
+                        if chosen.disabled {
+                            options
+                                .iter()
+                                .find(|option| !option.disabled)
+                                .map(|option| option.key)
+                        } else {
+                            Some(chosen.key)
+                        }
+                    });
+                for option in options {
+                    let identity = crate::model::Identity {
+                        parent: cx.parent,
+                        key: option.key,
+                        scope: cx.scope,
+                    };
+                    let highlighted = active == Some(option.key);
+                    let on = *selected == option.value;
+                    let row = button_base(cx, option.label)
+                        .key(option.key)
+                        .semantic_role(WidgetRole::Option)
+                        .selected(on)
+                        .tab_stop(false)
+                        .disabled(option.disabled);
+                    let response = option_face(row, &option.value, highlighted).response;
+                    if requested == Some(option.key)
+                        && let Some(entity) = cx.engine.find_identity(identity)
+                    {
+                        cx.engine.focus_request = Some(entity);
+                    }
+                    if response.clicked() {
+                        changed |= !on;
+                        *selected = option.value.clone();
+                        cx.close_popover();
+                        cx.request_rebuild();
+                    }
+                }
+            });
+        if response.dismissed() {
+            cx.request_rebuild();
+        }
+        SelectResponse { changed }
+    }
+}

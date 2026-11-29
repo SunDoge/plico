@@ -925,7 +925,19 @@ impl Adapter {
         };
         let old_link_focus = self.inline_link_focus_id(engine);
         let mut declare = true;
-        let mut response = self.event_inner(engine, event, &mut declare);
+        let passive_dismissed = self.dismiss_passive_popup(engine, &event);
+        let mut response = if passive_dismissed && matches!(&event, UiEvent::Key(_)) {
+            EventResponse {
+                consume_key_text: true,
+                ..EventResponse::handled()
+            }
+        } else {
+            self.event_inner(engine, event, &mut declare)
+        };
+        if passive_dismissed {
+            response.request_redraw = true;
+            declare = true;
+        }
         self.sync_custom_input_focus(engine);
         if old_link_focus != self.inline_link_focus_id(engine) {
             self.selection_dirty = true;

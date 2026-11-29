@@ -142,17 +142,20 @@ impl Adapter {
                     .min((width as f32 - 16.).max(0.));
             }
             let panel_height = rect[3] - rect[1];
-            let liquid = engine.node(root).unwrap().style.liquid_popup;
-            let centered = engine.node(root).unwrap().style.popup_over_anchor;
-            let gap = if liquid {
-                12.
-            } else if panel_style.role == Some(plico::WidgetRole::ListBox)
-                && !engine.node(root).unwrap().style.popup_keeps_focus
-            {
-                panel_style.padding
-            } else {
-                6.
-            };
+            let overlay = engine.node(root).unwrap().style;
+            let liquid = overlay.liquid_popup;
+            let centered = overlay.popup_over_anchor;
+            let gap = overlay.layout.popup_gap.unwrap_or_else(|| {
+                if liquid {
+                    12.
+                } else if panel_style.role == Some(plico::WidgetRole::ListBox)
+                    && !engine.node(root).unwrap().style.popup_keeps_focus
+                {
+                    panel_style.padding
+                } else {
+                    6.
+                }
+            });
             // As in MyGO ui/layout.go (MIT, d8286ea9), constrain the panel
             // itself even when an inner child owns scrolling.
             let horizontal_edge = 8f32.min(width as f32 / 2.);
@@ -176,6 +179,17 @@ impl Adapter {
                     && engine.node(*panel).unwrap().style.role == Some(plico::WidgetRole::Menu);
             let x = (if align_center {
                 (anchor[0] + anchor[2] - panel_width) * 0.5
+            } else if overlay.layout.popup_gap.is_some()
+                && (engine
+                    .node(self.reverse[&anchor_id])
+                    .unwrap()
+                    .style
+                    .layout
+                    .direction
+                    == plico::Direction::Rtl
+                    || overlay.layout.direction == plico::Direction::Rtl)
+            {
+                anchor[2] - panel_width
             } else {
                 anchor[0]
             })

@@ -272,6 +272,7 @@ pub struct Adapter {
     pub(super) requested_inline_scroll: HashMap<Entity, f32>,
     pub(super) modal_stack: Vec<(Entity, Option<Entity>)>,
     pub(super) inactive_overlays: Vec<Entity>,
+    pub(super) passive_popups: Vec<Entity>,
     pub(super) backdrop_pressed: Option<Entity>,
     pub(super) departing_popup: Option<Entity>,
     pub(super) popup_open_last: Option<Entity>,
@@ -396,6 +397,7 @@ impl Default for Adapter {
             requested_inline_scroll: HashMap::new(),
             modal_stack: Vec::new(),
             inactive_overlays: Vec::new(),
+            passive_popups: Vec::new(),
             backdrop_pressed: None,
             departing_popup: None,
             popup_open_last: None,
@@ -662,9 +664,13 @@ impl Adapter {
             })
             && self.modal_allows(engine, entity)
         {
-            self.focused = Some(Self::sidebar_owner(engine, entity).unwrap_or(entity));
-            self.focus_visible = engine.input(entity).is_none();
-            self.reveal_focus = true;
+            if self.is_select_option(engine, entity) {
+                self.highlight_select(Some(entity));
+            } else {
+                self.focused = Some(Self::sidebar_owner(engine, entity).unwrap_or(entity));
+                self.focus_visible = engine.input(entity).is_none();
+                self.reveal_focus = true;
+            }
         }
         if self
             .slider_drag

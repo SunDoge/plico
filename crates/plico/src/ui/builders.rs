@@ -1345,6 +1345,11 @@ impl ButtonBase<'_, '_, '_> {
         self
     }
 
+    /// Use this button's bounds to position a separate popup.
+    pub fn popover_anchor(self, anchor: crate::PopoverAnchor) -> Self {
+        self.anchored(anchor.0)
+    }
+
     pub(crate) fn anchored(mut self, anchor: u64) -> Self {
         self.inner.style.anchor_id = Some(anchor);
         self

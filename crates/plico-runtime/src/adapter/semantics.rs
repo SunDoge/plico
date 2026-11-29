@@ -177,11 +177,15 @@ impl Adapter {
                         {
                             engine.input(e).and_then(|(buffer, _)| buffer.text())
                         } else if n.style.role == Some(plico::WidgetRole::ComboBox) {
-                            n.children
-                                .iter()
-                                .filter_map(|e| engine.node(*e))
-                                .find(|n| n.kind == Kind::Text)
-                                .map(|n| n.text.to_owned())
+                            if n.kind == Kind::ButtonBase && n.semantic_label.is_some() {
+                                (!n.content.is_empty()).then(|| n.content.to_owned())
+                            } else {
+                                n.children
+                                    .iter()
+                                    .filter_map(|e| engine.node(*e))
+                                    .find(|n| n.kind == Kind::Text)
+                                    .map(|n| n.text.to_owned())
+                            }
                         } else {
                             semantic_numeric.map(|range| range.value.to_string())
                         },
@@ -339,6 +343,7 @@ impl Adapter {
             .modal_stack
             .iter()
             .map(|&(root, _)| root)
+            .chain(self.passive_popups.iter().copied())
             .chain(self.suggestion_panels(engine).map(|(root, _)| root));
         for root in anchored {
             let Some(token) = engine.node(root).and_then(|n| n.style.popup_anchor) else {

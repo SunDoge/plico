@@ -21,6 +21,12 @@ pub struct Layout<'u, 'e> {
     pub(super) scroll: Option<crate::ScrollState>,
 }
 impl Layout<'_, '_> {
+    /// Use this layout's bounds to position a separate popup.
+    pub fn popover_anchor(mut self, anchor: crate::PopoverAnchor) -> Self {
+        self.style.anchor_id = Some(anchor.0);
+        self
+    }
+
     /// Associate this content box with a platform view owned by the host.
     #[doc(hidden)]
     pub fn embed_native_view(mut self, view: crate::EmbeddedViewKey) -> Self {
