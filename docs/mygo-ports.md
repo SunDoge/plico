@@ -38,7 +38,7 @@
 | Find bar | `find_bar` | 匹配 status、前后/快捷键跳转、Escape/Done、打开聚焦并全选 |
 | Alert dialog | `alert_dialog` | alert 角色、Escape dismissed、外部点击无效 |
 | Accordion / AccordionBase | `accordion` / `accordion_base` | 默认边框和无样式容器共用标题导航。上下、Home、End 跳过禁用标题及面板内容，Tab 可进入面板。 |
-| AccordionItem / Collapsible / CollapsibleBase | `accordion_item` / `collapsible` / `collapsible_base` | 独立开合，Enter 和空格激活。自定义标题获得同一份 200 ms 开合进度。默认箭头按进度旋转并镜像 RTL，面板过渡时裁剪，退出时停止交互，减少动态效果时立即切换。 |
+| AccordionItem / Collapsible / CollapsibleBase | `accordion_item` / `collapsible` / `collapsible_base` | 独立开合，Enter 和空格激活。主题版可通过 `accordion_item_with_response` 和 `collapsible_with_response` 读取本次标题激活及面板返回值，标题展开语义与输入同帧更新。自定义标题获得同一份 200 ms 开合进度。默认箭头按进度旋转并镜像 RTL，面板过渡时裁剪，退出时停止交互，减少动态效果时立即切换。 |
 | Segmented | `segmented` / `segmented_control` / `segmented_base` | 单一 Tab 停靠点、方向键选择、等宽与省略、自定义分段 |
 | Progress | `progress` / `progress_with` | 确定进度带百分比和无障碍数值。未知进度使用 1.4 秒循环，在可见时驱动绘制。两种状态均支持 RTL、反向和自定义颜色。 |
 | Badge / Avatar / Ruby text | `badge` / `badge_colored` / `avatar` / `ruby_text` | 徽章支持显式底色和字色。具名头像以全名作为图片的无障碍名称，按全名生成稳定底色，以首末词的首字符作为默认缩写；照片居中裁切。 |

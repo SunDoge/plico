@@ -183,7 +183,10 @@ pub use decimalinput::decimal_input;
 pub use desktop::{
     Tab, TabList, Tabs, drag_area, drag_area_content, tabs, tabs_base, toolbar, toolbar_spacer,
 };
-pub use disclosure::{accordion, accordion_base, accordion_item, collapsible, collapsible_base};
+pub use disclosure::{
+    accordion, accordion_base, accordion_item, accordion_item_with_response, collapsible,
+    collapsible_base, collapsible_with_response,
+};
 pub use editabletext::{EditableText, EditableTextResponse, editable_text};
 pub use find::{FindResponse, find_bar};
 pub(crate) use form::FormColumns;

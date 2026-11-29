@@ -111,7 +111,7 @@ pub fn sidebar_section(
                             },
                             std::time::Duration::from_millis(150),
                         );
-                        super::outline::disclosure_chevron(
+                        super::disclosure::disclosure_chevron(
                             cx,
                             m.space(4).into(),
                             angle,

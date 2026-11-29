@@ -1,6 +1,6 @@
 //! A find bar following MyGO ui/feedback.go at
 //! 74c3f26d8725e839a611e7ce0ef38388a906db20 (third_party/mygo-LICENSE).
-use super::{outline::disclosure_chevron, search_box};
+use super::{disclosure::disclosure_chevron, search_box};
 use crate::{InputNavigation, WidgetRole, prelude::*};
 
 /// Outcome of navigating the current search results.

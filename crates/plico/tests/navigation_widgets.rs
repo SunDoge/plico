@@ -187,3 +187,36 @@ fn unsettled_views_do_not_dispatch_partial_url_requests() {
     ));
     assert!(engine.take_external_url().is_none());
 }
+
+#[test]
+fn themed_disclosures_report_activation_and_publish_expansion_in_one_declaration() {
+    for is_accordion in [false, true] {
+        let mut engine = Engine::default();
+        engine.set_display_preferences(DisplayPreferences {
+            reduce_motion: true,
+            ..Default::default()
+        });
+        let mut open = false;
+        let declare = |cx: &mut UiContext, open: &mut bool| {
+            if is_accordion {
+                accordion_item_with_response(cx, "Details", open, |_| 42)
+            } else {
+                collapsible_with_response(cx, "Details", open, |_| 42)
+            }
+        };
+        frame(&mut engine, |cx| {
+            assert!(!declare(cx, &mut open).clicked());
+        });
+        let trigger = named(&engine, "Details");
+        for expected in [true, false] {
+            engine.queue_click(trigger);
+            frame(&mut engine, |cx| {
+                let result = declare(cx, &mut open);
+                assert!(result.clicked());
+                assert_eq!(result.inner, expected.then_some(42));
+            });
+            assert_eq!(open, expected);
+            assert_eq!(engine.node(trigger).unwrap().style.expanded, Some(expected));
+        }
+    }
+}

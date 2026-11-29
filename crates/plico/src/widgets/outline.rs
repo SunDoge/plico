@@ -1,7 +1,7 @@
 //! Virtual tree based on MyGO ui/outline.go at
 //! 74c3f26d8725e839a611e7ce0ef38388a906db20 (third_party/mygo-LICENSE).
 mod outline_table;
-use super::collection::PrefixSearch;
+use super::{collection::PrefixSearch, disclosure::disclosure_chevron};
 use crate::{CollectionEvent, Key, Layout, VisibleRegion, prelude::*};
 pub use outline_table::{OutlineTable, OutlineTableResponse, OutlineTableState, outline_table};
 use std::{
@@ -643,31 +643,6 @@ fn outline_prefix(
             disclosure_chevron(cx, size, angle, direction, color, true);
         }
     });
-}
-
-/// Draw the shared MyGO disclosure path, reserving its slot while hidden.
-pub(super) fn disclosure_chevron(
-    cx: &mut UiContext<'_>,
-    size: f32,
-    angle: f32,
-    direction: Direction,
-    color: Color,
-    visible: bool,
-) {
-    let direction = if direction == Direction::Rtl { -1. } else { 1. };
-    let (sin, cos) = (angle * direction).sin_cos();
-    let mid = size * 0.5;
-    let d = size * 0.125;
-    let point = |x: f32, y: f32| {
-        let x = x * direction;
-        (mid + x * cos - y * sin, mid + x * sin + y * cos)
-    };
-    let (x0, y0) = point(-d, -2. * d);
-    let (x1, y1) = point(d, 0.);
-    let (x2, y2) = point(-d, 2. * d);
-    svg_source(cx, format!(
-                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {size} {size}"><path d="M{x0:.3} {y0:.3} L{x1:.3} {y1:.3} L{x2:.3} {y2:.3}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>"#
-            )).size(size, size).color(color).opacity(if visible { 1. } else { 0. });
 }
 
 enum HorizontalNavigation {

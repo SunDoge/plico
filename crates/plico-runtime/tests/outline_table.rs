@@ -217,27 +217,45 @@ fn large_expanded_tree_uses_the_shared_virtual_body_and_generation_cache() {
 }
 
 #[test]
-fn default_disclosure_uses_intermediate_path_geometry() {
-    fn first_svg(nodes: &[plico::ViewNode]) -> Option<&str> {
-        nodes.iter().find_map(|node| {
-            if node.kind == plico::Kind::Svg {
-                Some(node.text.as_str())
-            } else {
-                first_svg(&node.children)
-            }
-        })
+fn default_disclosure_uses_intermediate_vector_geometry() {
+    fn arrow(ui: &Tester<Repository>) -> plico::drawing::BezPath {
+        ui.placed_nodes()
+            .iter()
+            .filter_map(|node| node.paint.widget.as_ref())
+            .flat_map(|widget| &widget.commands)
+            .find_map(|command| match command {
+                plico_renderer::PaintCommand::Stroke { style, shape, .. } if style.width == 1.5 => {
+                    Some(shape.clone().into_bez_path())
+                }
+                _ => None,
+            })
+            .unwrap()
     }
 
-    let mut ui = repository(Direction::Ltr, false);
-    let closed = first_svg(&ui.declarations()).unwrap().to_owned();
-    ui.key("Tab").unwrap();
-    ui.key("ArrowDown").unwrap();
-    ui.key("ArrowRight").unwrap();
-    ui.advance(std::time::Duration::from_millis(75)).unwrap();
-    let midway = first_svg(&ui.declarations()).unwrap().to_owned();
-    ui.settle().unwrap();
-    let open = first_svg(&ui.declarations()).unwrap().to_owned();
-    assert_ne!(closed, open);
-    assert_ne!(midway, closed);
-    assert_ne!(midway, open);
+    for direction in [Direction::Ltr, Direction::Rtl] {
+        let mut ui = repository(direction, false);
+        let closed = arrow(&ui);
+        ui.key("Tab").unwrap();
+        ui.key("ArrowDown").unwrap();
+        ui.key(if direction == Direction::Rtl {
+            "ArrowLeft"
+        } else {
+            "ArrowRight"
+        })
+        .unwrap();
+        ui.advance(std::time::Duration::from_millis(75)).unwrap();
+        let midway = arrow(&ui);
+        ui.settle().unwrap();
+        let open = arrow(&ui);
+        let tip = |path: &plico::drawing::BezPath| match path.elements()[1] {
+            kurbo::PathEl::LineTo(p) => p,
+            _ => panic!("expected a chevron tip"),
+        };
+        let center = 8.;
+        let sign = if direction == Direction::Rtl { -1. } else { 1. };
+        assert_eq!(tip(&closed), kurbo::Point::new(center + sign * 2., center));
+        assert!(tip(&midway).y > center && tip(&midway).y < center + 2.);
+        assert!((tip(&open).x - center).abs() < 1e-5);
+        assert!((tip(&open).y - center - 2.).abs() < 1e-5);
+    }
 }

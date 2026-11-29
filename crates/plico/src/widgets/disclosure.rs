@@ -38,41 +38,58 @@ struct CollapsibleMeasure {
     height: f32,
 }
 
-fn disclosure_icon(cx: &mut UiContext, progress: f32, accordion: bool) {
-    // MyGO ui/collapsible.go::disclosurePath (MIT, 74c3f26d).
-    let size = cx.theme().metrics.space(4);
-    let angle = if accordion {
-        90. + 180. * progress
-    } else {
-        90. * progress
-    };
-    let sign = if cx.inherited.layout.direction == Direction::Rtl {
-        -1.
-    } else {
-        1.
-    };
-    let (sin, cos) = (sign * f64::from(angle).to_radians()).sin_cos();
-    let d = f64::from(size) / 8.;
-    let point = |x: f64, y: f64| {
-        (
-            4. * d + sign * x * cos - y * sin,
-            4. * d + sign * x * sin + y * cos,
-        )
-    };
+/// Draw MyGO's disclosurePath at the requested angle, retaining its slot while hidden.
+pub(super) fn disclosure_chevron(
+    cx: &mut UiContext,
+    size: f32,
+    angle: f32,
+    direction: Direction,
+    color: Color,
+    visible: bool,
+) {
     column(cx)
         .width(size)
         .height(size)
         .shrink(0.)
         .semantic_hidden(true)
         .children(|cx| {
+            if !visible {
+                return;
+            }
+            let sign = if direction == Direction::Rtl { -1. } else { 1. };
+            let (sin, cos) = (sign * f64::from(angle)).sin_cos();
+            let mid = f64::from(size) / 2.;
+            let d = mid / 4.;
+            let point = |x: f64, y: f64| {
+                (
+                    mid + sign * x * cos - y * sin,
+                    mid + sign * x * sin + y * cos,
+                )
+            };
             let mut path = crate::drawing::BezPath::new();
             path.move_to(point(-d, -2. * d));
             path.line_to(point(d, 0.));
             path.line_to(point(-d, 2. * d));
             let mut drawing = crate::drawing::Drawing::default();
-            drawing.stroke(path, Color::Muted, 1.5);
+            drawing.stroke(path, color, 1.5);
             cx.draw(drawing);
         });
+}
+
+fn disclosure_icon(cx: &mut UiContext, progress: f32, accordion: bool) {
+    let degrees = if accordion {
+        90. + 180. * progress
+    } else {
+        90. * progress
+    };
+    disclosure_chevron(
+        cx,
+        cx.theme().metrics.space(4).into(),
+        degrees.to_radians(),
+        cx.inherited.layout.direction,
+        Color::Muted,
+        true,
+    );
 }
 
 /// A disclosure with application-owned open state. Like MyGO, the indicator
@@ -86,8 +103,18 @@ pub fn collapsible<R>(
     open: &mut bool,
     content: impl FnOnce(&mut UiContext) -> R,
 ) -> Option<R> {
-    let accordion = cx.accordion_items;
-    themed_disclosure(cx, label, open, accordion, content)
+    collapsible_with_response(cx, label, open, content).inner
+}
+
+/// A themed disclosure returning header activation as well as the mounted panel's result.
+#[component]
+pub fn collapsible_with_response<R>(
+    cx: &mut UiContext,
+    label: &str,
+    open: &mut bool,
+    content: impl FnOnce(&mut UiContext) -> R,
+) -> crate::InnerResponse<Option<R>> {
+    themed_disclosure(cx, label, open, cx.accordion_items, content)
 }
 
 /// A full-width accordion section, also usable as a standalone section.
@@ -98,6 +125,17 @@ pub fn accordion_item<R>(
     open: &mut bool,
     content: impl FnOnce(&mut UiContext) -> R,
 ) -> Option<R> {
+    accordion_item_with_response(cx, label, open, content).inner
+}
+
+/// A themed accordion section reporting user activation, including when closing.
+#[component]
+pub fn accordion_item_with_response<R>(
+    cx: &mut UiContext,
+    label: &str,
+    open: &mut bool,
+    content: impl FnOnce(&mut UiContext) -> R,
+) -> crate::InnerResponse<Option<R>> {
     themed_disclosure(cx, label, open, true, content)
 }
 
@@ -108,10 +146,11 @@ fn themed_disclosure<R>(
     open: &mut bool,
     accordion: bool,
     content: impl FnOnce(&mut UiContext) -> R,
-) -> Option<R> {
+) -> crate::InnerResponse<Option<R>> {
     let m = cx.theme().metrics;
-    let separated = accordion && cx.accordion_index > 0;
-    if accordion {
+    let grouped = accordion && cx.accordion_items;
+    let separated = grouped && cx.accordion_index > 0;
+    if grouped {
         cx.accordion_index += 1;
     }
     let rtl = cx.inherited.layout.direction == Direction::Rtl;
@@ -127,45 +166,43 @@ fn themed_disclosure<R>(
             }
             let start = m.spacing as f32 * if accordion { 3. } else { 0.5 };
             let end = m.space(if accordion { 3 } else { 2 }) as f32;
-            disclosure(
+            let header = button_base(cx, label)
+                .shrink(0.)
+                .min_height(0.)
+                .gap(m.space(if accordion { 2 } else { 1 }))
+                .padding_y(m.spacing as f32 * if accordion { 2.5 } else { 1. })
+                .padding_left(if rtl { end } else { start })
+                .padding_right(if rtl { start } else { end })
+                .align_self(if accordion {
+                    Align::Stretch
+                } else {
+                    Align::Start
+                })
+                .radius(if accordion { 0. } else { m.radius as f32 })
+                .hover_background(Color::ControlHover)
+                .pressed_background(Color::ControlPressed)
+                .align(Align::Center)
+                .motion(Motion::Quick)
+                .disclosure_children(open, |cx, shown| {
+                    let progress = disclosure_progress(cx, shown);
+                    if !accordion {
+                        disclosure_icon(cx, progress, false);
+                    }
+                    let title = text(cx, label).weight(if accordion { 500 } else { 400 });
+                    if accordion {
+                        title
+                            .grow(1.)
+                            .text_align(if rtl { Align::End } else { Align::Start });
+                        disclosure_icon(cx, progress, true);
+                    } else {
+                        title.no_wrap();
+                    }
+                    progress
+                });
+            let inner = disclosure_panel(
                 cx,
-                label,
-                open,
-                |trigger, progress| {
-                    trigger
-                        .min_height(0.)
-                        .gap(m.space(if accordion { 2 } else { 1 }))
-                        .padding_y(m.spacing as f32 * if accordion { 2.5 } else { 1. })
-                        .padding_left(if rtl { end } else { start })
-                        .padding_right(if rtl { start } else { end })
-                        .align_self(if accordion {
-                            Align::Stretch
-                        } else {
-                            Align::Start
-                        })
-                        .radius(if accordion { 0. } else { m.radius as f32 })
-                        .hover_background(Color::ControlHover)
-                        .pressed_background(Color::ControlPressed)
-                        .align(Align::Center)
-                        .motion(Motion::Quick)
-                        .children(|cx| {
-                            if !accordion {
-                                disclosure_icon(cx, progress, false);
-                            }
-                            let title = text(cx, label).weight(if accordion { 500 } else { 400 });
-                            if accordion {
-                                title.grow(1.).text_align(if rtl {
-                                    Align::End
-                                } else {
-                                    Align::Start
-                                });
-                                disclosure_icon(cx, progress, true);
-                            } else {
-                                title.no_wrap();
-                            }
-                        })
-                        .response
-                },
+                *open,
+                header.inner,
                 |layout| {
                     let start = m.spacing as f32 * if accordion { 3. } else { 5.5 };
                     let end = if accordion { m.space(3) as f32 } else { 0. };
@@ -177,8 +214,11 @@ fn themed_disclosure<R>(
                         .gap(m.space(2))
                 },
                 content,
-            )
-            .inner
+            );
+            crate::InnerResponse {
+                response: header.response,
+                inner,
+            }
         })
         .inner
 }
@@ -197,38 +237,42 @@ pub fn collapsible_base<R>(
     if cx.accordion_items {
         cx.accordion_index += 1;
     }
-    disclosure(cx, label, open, trigger, |layout| layout, content)
-}
-
-#[component]
-fn disclosure<R>(
-    cx: &mut UiContext,
-    label: &str,
-    open: &mut bool,
-    trigger: impl FnOnce(crate::ButtonBase<'_, '_, '_>, f32) -> Response,
-    panel_style: impl for<'u, 'e> FnOnce(Layout<'u, 'e>) -> Layout<'u, 'e>,
-    content: impl FnOnce(&mut UiContext) -> R,
-) -> crate::InnerResponse<Option<R>> {
-    let reduced_motion = cx.display_preferences().reduce_motion;
-    let progress = cx.animate(
-        "collapsible.open",
-        f32::from(*open),
-        std::time::Duration::from_millis(200),
-    );
-    let measured = cx.state(CollapsibleMeasure::default);
+    let progress = disclosure_progress(cx, *open);
     let response = trigger(button_base(cx, label).expanded(*open).shrink(0.), progress);
     if response.clicked() {
         *open = !*open;
         cx.request_rebuild();
     }
-    let inner = if *open || (!reduced_motion && progress > 0.) {
+    let inner = disclosure_panel(cx, *open, progress, |layout| layout, content);
+    crate::InnerResponse { response, inner }
+}
+
+fn disclosure_progress(cx: &mut UiContext, open: bool) -> f32 {
+    cx.animate(
+        "collapsible.open",
+        f32::from(open),
+        std::time::Duration::from_millis(200),
+    )
+}
+
+#[component]
+fn disclosure_panel<R>(
+    cx: &mut UiContext,
+    open: bool,
+    progress: f32,
+    panel_style: impl for<'u, 'e> FnOnce(Layout<'u, 'e>) -> Layout<'u, 'e>,
+    content: impl FnOnce(&mut UiContext) -> R,
+) -> Option<R> {
+    let reduced_motion = cx.display_preferences().reduce_motion;
+    let measured = cx.state(CollapsibleMeasure::default);
+    if open || (!reduced_motion && progress > 0.) {
         let measured_height = measured.get().height;
         // Plico receives intrinsic geometry after the host layout pass.
         // Mount one transparent, unconstrained measurement declaration
         // before starting from zero; Source settles that feedback before
         // presenting. Later frames can keep the inner column in flow and
         // clip it to the animated outer height.
-        let measuring = !reduced_motion && *open && measured_height == 0.;
+        let measuring = !reduced_motion && open && measured_height == 0.;
         let panel = column(cx)
             .position(crate::Position::Relative)
             .width_percent(100.)
@@ -248,8 +292,8 @@ fn disclosure<R>(
                             .width_percent(100.)
                             .shrink(0.)
                             .focus_group_boundary()
-                            .disabled(!*open)
-                            .semantic_hidden(!*open),
+                            .disabled(!open)
+                            .semantic_hidden(!open),
                     )
                     .children(|cx| {
                         if !reduced_motion
@@ -271,6 +315,5 @@ fn disclosure<R>(
         )
     } else {
         None
-    };
-    crate::InnerResponse { response, inner }
+    }
 }
