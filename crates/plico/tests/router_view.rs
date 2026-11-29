@@ -207,3 +207,36 @@ fn fade_builds_only_the_destination_and_preserves_history_state() {
     assert_eq!(app.calls, [2, 3]);
     assert_eq!(app.local_initializations, 2);
 }
+
+#[test]
+fn unbuilt_history_entries_do_not_evict_a_mounted_editor() {
+    let mut router = Router::new(0usize);
+    router.transition = RouterTransition::None;
+    let mut engine = Engine::default();
+    let mut mounts = [0; 16];
+    let mut render = |router: &mut Router<usize>| {
+        engine
+            .frame_declarations(|cx| {
+                router.view().show(cx, |cx, page| {
+                    let draft = cx
+                        .state(|| {
+                            mounts[page] += 1;
+                            TextBuffer::new()
+                        })
+                        .get();
+                    text_input(cx, "Notes", &draft).response();
+                });
+            })
+            .unwrap();
+    };
+    render(&mut router);
+    for route in 1..=15 {
+        router.go(route);
+    }
+    render(&mut router);
+    router.go_by(-15);
+    render(&mut router);
+    assert_eq!(mounts[0], 1);
+    assert_eq!(mounts[15], 1);
+    assert_eq!(mounts[1..15], [0; 14]);
+}

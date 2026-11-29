@@ -22,11 +22,11 @@ mod page;
 use page::{PageVisual, declare_page, slide_backdrop};
 
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 
 use crate::{Display, Entity, KeyEvent, Modifiers, Position, Shortcut, UiContext, widgets::column};
 
 const KEPT_PAGE_COUNT: usize = 10;
-const PAGE_SLOTS: usize = KEPT_PAGE_COUNT + 1;
 const SLIDE_TIME: std::time::Duration = std::time::Duration::from_millis(250);
 const FADE_TIME: std::time::Duration = std::time::Duration::from_millis(150);
 
@@ -52,7 +52,7 @@ struct PageRef<Route> {
 
 #[derive(Debug, Clone)]
 struct RouterRuntime {
-    page_ids: Vec<u64>,
+    page_ids: Arc<Vec<u64>>,
     next_page_id: u64,
     generation: u64,
     direction: i8,
@@ -60,7 +60,7 @@ struct RouterRuntime {
 impl Default for RouterRuntime {
     fn default() -> Self {
         Self {
-            page_ids: Vec::new(),
+            page_ids: Arc::default(),
             next_page_id: 1,
             generation: 0,
             direction: 0,
@@ -83,7 +83,8 @@ struct PageHostState<Route> {
 #[must_use = "call .show(...) to declare the routed page"]
 pub struct RouterView<Route> {
     current: PageRef<Route>,
-    kept: [Option<PageRef<Route>>; PAGE_SLOTS],
+    history: Arc<Vec<u64>>,
+    cursor: usize,
     generation: u64,
     direction: i8,
     transition: RouterTransition,
@@ -192,9 +193,9 @@ impl<Route: Copy + Eq> Router<Route> {
     fn ensure_page_ids(&mut self) {
         while self.runtime.page_ids.len() < self.history.len() {
             let id = self.allocate_page_id();
-            self.runtime.page_ids.push(id);
+            Arc::make_mut(&mut self.runtime.page_ids).push(id);
         }
-        self.runtime.page_ids.truncate(self.history.len());
+        debug_assert_eq!(self.runtime.page_ids.len(), self.history.len());
     }
 
     fn navigated(&mut self, direction: i8) {
@@ -214,19 +215,10 @@ impl<Route: Copy + Eq> Router<Route> {
             id: self.runtime.page_ids[self.cursor],
             route: self.current,
         };
-        let mut kept = [None; PAGE_SLOTS];
-        let count = self.history.len().min(PAGE_SLOTS);
-        let mut start = self.cursor.saturating_sub(count / 2);
-        start = start.min(self.history.len() - count);
-        for (slot, index) in (start..start + count).enumerate() {
-            kept[slot] = Some(PageRef {
-                id: self.runtime.page_ids[index],
-                route: self.history[index],
-            });
-        }
         RouterView {
             current,
-            kept,
+            history: self.runtime.page_ids.clone(),
+            cursor: self.cursor,
             generation: self.runtime.generation,
             direction: self.runtime.direction,
             transition: self.transition,
@@ -290,7 +282,7 @@ impl<Route: Copy + Eq> Router<Route> {
         // Clamp instead of trusting a stale cursor from serialized state.
         self.cursor = saved.cursor.min(self.history.len() - 1);
         self.current = self.history[self.cursor];
-        self.runtime.page_ids.clear();
+        self.runtime.page_ids = Arc::default();
         self.navigated(0);
     }
 }
@@ -309,6 +301,21 @@ impl<Route: crate::Route> Router<Route> {
 }
 
 impl<Route: Copy + Eq + 'static> RouterView<Route> {
+    /// Keep the nearest previously declared neighbors. Prefer the earlier entry on a tie.
+    /// The two visible slide layers are declared separately from these ten hidden pages.
+    fn nearest_mounted(&self, mounted: &[u64], sliding: Option<u64>) -> Vec<u64> {
+        let mut earlier = self.history[..self.cursor].iter().rev();
+        let mut later = self.history[self.cursor + 1..].iter();
+        let distances = earlier.len().max(later.len());
+        (0..distances)
+            .flat_map(|_| [earlier.next(), later.next()])
+            .flatten()
+            .copied()
+            .filter(|id| Some(*id) != sliding && mounted.contains(id))
+            .take(KEPT_PAGE_COUNT)
+            .collect()
+    }
+
     /// Name the current page for assistive technology. The name is announced
     /// on navigation when focus stays outside the router.
     pub fn page_label(mut self, label: impl Into<String>) -> Self {
@@ -331,6 +338,7 @@ impl<Route: Copy + Eq + 'static> RouterView<Route> {
             focus: Vec::new(),
         });
         let mut host = state.get();
+        let previous_leaving = host.leaving;
         let switched = host.generation != self.generation || host.shown.id != current.id;
         let outgoing = (host.shown.id != current.id).then_some(host.shown);
         if switched {
@@ -410,19 +418,17 @@ impl<Route: Copy + Eq + 'static> RouterView<Route> {
                     });
                 let leaving = host.leaving;
                 let sliding = leaving.is_some() && host.direction != 0;
-                for page in self.kept.into_iter().flatten() {
-                    if page.id == current.id
-                        || sliding && leaving.is_some_and(|leaving| leaving.id == page.id)
-                        || !host.mounted.contains(&page.id)
-                    {
+                let sliding_id = leaving.filter(|_| sliding).map(|page| page.id);
+                if switched || previous_leaving != leaving {
+                    host.mounted = self.nearest_mounted(&host.mounted, sliding_id);
+                }
+                for &id in &host.mounted {
+                    if id == current.id || Some(id) == sliding_id {
                         continue;
                     }
-                    column(cx)
-                        .key(page.id)
-                        .display(Display::None)
-                        .children(|cx| {
-                            cx.engine.retain_exiting_children(cx.parent);
-                        });
+                    column(cx).key(id).display(Display::None).children(|cx| {
+                        cx.engine.retain_exiting_children(cx.parent);
+                    });
                 }
 
                 let width = cx.layout_size().map_or(cx.viewport_width(), |size| size[0]);
@@ -541,11 +547,6 @@ impl<Route: Copy + Eq + 'static> RouterView<Route> {
                 }
             });
 
-        host.mounted.retain(|id| {
-            *id == current.id
-                || host.leaving.is_some_and(|leaving| leaving.id == *id)
-                || self.kept.iter().flatten().any(|page| page.id == *id)
-        });
         host.focus.retain(|(id, _)| host.mounted.contains(id));
         state.commit(host);
     }

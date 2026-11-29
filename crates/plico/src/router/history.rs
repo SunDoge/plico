@@ -1,5 +1,6 @@
 //! History entries and titles, following MyGO ui/router.go at 74c3f26d.
 use super::Router;
+use std::sync::Arc;
 
 impl<Route: Copy + Eq> Router<Route> {
     /// Navigate to `route`, pushing the previous route onto the history.
@@ -10,9 +11,11 @@ impl<Route: Copy + Eq> Router<Route> {
         }
         self.ensure_page_ids();
         // A forward history exists only until the next navigation.
+        let id = self.allocate_page_id();
+        let page_ids = Arc::make_mut(&mut self.runtime.page_ids);
         self.history.truncate(self.cursor + 1);
         self.titles.truncate(self.cursor + 1);
-        self.runtime.page_ids.truncate(self.cursor + 1);
+        page_ids.truncate(self.cursor + 1);
         if self.history.len() >= self.limit {
             // Evicting the oldest entry shifts indices down by one; pushing
             // the new route at the tail shifts the current entry back up.
@@ -21,13 +24,12 @@ impl<Route: Copy + Eq> Router<Route> {
             if !self.titles.is_empty() {
                 self.titles.remove(0);
             }
-            self.runtime.page_ids.remove(0);
+            page_ids.remove(0);
         } else {
             self.cursor += 1;
         }
         self.history.push(route);
-        let id = self.allocate_page_id();
-        self.runtime.page_ids.push(id);
+        page_ids.push(id);
         self.current = route;
         self.navigated(1);
     }
@@ -44,7 +46,7 @@ impl<Route: Copy + Eq> Router<Route> {
             title.clear();
         }
         let id = self.allocate_page_id();
-        self.runtime.page_ids[self.cursor] = id;
+        Arc::make_mut(&mut self.runtime.page_ids)[self.cursor] = id;
         self.current = route;
         self.navigated(0);
     }

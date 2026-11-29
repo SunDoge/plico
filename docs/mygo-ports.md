@@ -29,7 +29,7 @@
 | Form / Field / Fieldset | `form` / `field` / `fieldset` | 标签列跟随继承的布局方向。输入控件的校验错误由最近的 Field 显示，并关联到对应的编辑器。DecimalInput 的校验文案支持本地化、单复数和精确的十进制边界。 |
 | Radio | `radio` / `radio_base` / `radio_group_layout` | 自定义 radio、分组命名与方向键选中 |
 | Link | `link`、`link_url`、`route_link`、`link_base` | 悬停连续下划线、Enter 激活、空格滚动、宿主打开 URL、类型化路由跳转 |
-| Navigation | `Router::view().show()` | 支持历史页焦点恢复、新页分组焦点、双向 Tab 和标题播报。滑动沿阅读方向分层移动，使用最近祖先的背景；淡入只绘制新页。可通过 `Router::animation` 配置曲线或弹簧。 |
+| Navigation | `Router::view().show()` | 支持历史页焦点恢复、新页分组焦点、双向 Tab 和标题播报。按历史距离保留最多十个已构建的隐藏页面及其输入与滚动状态，跳过未显示过的记录。滑动沿阅读方向分层移动，使用最近祖先的背景；淡入只绘制新页。可通过 `Router::animation` 配置曲线或弹簧。 |
 | Date input | `date_input` / `date_input_with` | 地区数字格式和周首，以当前日期打开弹层，确认或取消后归还焦点 |
 | Number input | `number_input` | 有界数字框、按钮与 Up/Down 步进、失焦格式化、边界禁用 |
 | Range slider | `range_slider` | 双 thumb 单轨道；独立 Tab、命名、数值语义与操作 |
