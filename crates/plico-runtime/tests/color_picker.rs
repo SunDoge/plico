@@ -179,6 +179,41 @@ fn square_applies_the_release_even_if_the_pointer_moves_before_the_next_frame() 
 }
 
 #[test]
+fn saturation_range_uses_whole_percent_steps_without_quantizing_the_color() {
+    // 254/255 saturation rounds to 100%, but the source still has one unit of green.
+    let original = Color::Rgba(0xff010180);
+    let mut ui = Tester::new(
+        Tint {
+            color: original,
+            open: true,
+        },
+        500,
+        450,
+    )
+    .unwrap();
+    ui.settle().unwrap();
+    let label = "Saturation and brightness";
+    let square = ui.get_by_role(SemanticRole::Slider, label).unwrap();
+    assert_eq!(square.numeric_value, Some(100.));
+    assert_eq!(square.numeric_value_step, Some(1.));
+    assert_eq!(ui.view().color, original);
+
+    ui.execute(Command::SetValue {
+        label: label.into(),
+        value: 62.,
+    })
+    .unwrap();
+    ui.settle().unwrap();
+    let square = ui.get_by_role(SemanticRole::Slider, label).unwrap();
+    assert_eq!(square.numeric_value, Some(62.));
+    assert_eq!(
+        square.value.as_deref(),
+        Some("62% saturation, 100% brightness")
+    );
+    assert_eq!(ui.view().color, Color::Rgba(0xff616180));
+}
+
+#[test]
 fn opacity_hits_follow_the_checkerboard_to_opaque_gradient_in_rtl() {
     struct Picker(Color);
     impl HostView for Picker {

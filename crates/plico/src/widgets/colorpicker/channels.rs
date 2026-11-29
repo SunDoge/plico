@@ -121,13 +121,14 @@ pub(super) fn channel_slider(
 
 pub(super) fn saturation_square(cx: &mut UiContext<'_>, hsv: &mut Hsva) {
     let m = cx.theme().metrics;
-    let mut saturation = hsv.s * 100.;
+    let reported_saturation = (hsv.s * 100.).round();
+    let mut saturation = reported_saturation;
     let label = cx.tr("color-saturation", "Saturation and brightness");
     cx.value_control_with(
         &label,
         &mut saturation,
         0. ..=100.,
-        0.,
+        1.,
         WidgetRole::Slider,
         crate::FlexDirection::Row,
         |mut style| {
@@ -143,7 +144,7 @@ pub(super) fn saturation_square(cx: &mut UiContext<'_>, hsv: &mut Hsva) {
         },
         |cx, saturation| {
             let before = *hsv;
-            if (*saturation - hsv.s * 100.).abs() > 1e-9 {
+            if *saturation != reported_saturation {
                 hsv.s = *saturation / 100.;
             }
             let position = cx.pointer_fraction();
@@ -167,7 +168,7 @@ pub(super) fn saturation_square(cx: &mut UiContext<'_>, hsv: &mut Hsva) {
             }
             hsv.s = hsv.s.clamp(0., 1.);
             hsv.v = hsv.v.clamp(0., 1.);
-            *saturation = hsv.s * 100.;
+            *saturation = (hsv.s * 100.).round();
             if *hsv != before {
                 cx.request_rebuild();
             }
@@ -180,7 +181,7 @@ pub(super) fn saturation_square(cx: &mut UiContext<'_>, hsv: &mut Hsva) {
             );
             cx.set_accessible_value(Some(
                 cx.localizer()
-                    .color_value((hsv.s * 100.).round() as u8, (hsv.v * 100.).round() as u8),
+                    .color_value(*saturation as u8, (hsv.v * 100.).round() as u8),
             ));
             let hue = Hsva {
                 h: hsv.h,
