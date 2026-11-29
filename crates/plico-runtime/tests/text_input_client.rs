@@ -1,3 +1,5 @@
+#[path = "text_input_client/queries.rs"]
+mod queries;
 use plico::prelude::*;
 use plico_renderer::{
     FrameSource, ImeEvent, Point, PointerButton, PointerEvent, PointerPhase, SemanticAction,

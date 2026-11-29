@@ -2,6 +2,10 @@ use crate::Adapter;
 use plico::{Engine, TextClientEdit, TextInputBinding};
 use plico_renderer::{EventResponse, ImeEvent, ImeState, UiEvent};
 
+pub(super) fn document_range(range: std::ops::Range<usize>) -> std::ops::Range<usize> {
+    range.start.min(range.end)..range.start.max(range.end)
+}
+
 pub(super) struct ActiveTextInput(TextInputBinding);
 
 impl Drop for ActiveTextInput {
@@ -22,6 +26,7 @@ impl Adapter {
 
     fn focused_custom_input<'a>(&self, engine: &'a Engine) -> Option<&'a TextInputBinding> {
         let entity = self.focused?;
+        self.modal_allows(engine, entity).then_some(())?;
         Self::input_takes_text(engine, entity).then_some(())?;
         let id = self.backend_id(entity)?;
         self.placed_indices.contains_key(&id).then_some(())?;
@@ -94,6 +99,47 @@ impl Adapter {
             text_input: Some(ime_enabled),
             ..EventResponse::IGNORED
         })
+    }
+
+    pub(super) fn ime_query_client<'a>(
+        &self,
+        engine: &'a Engine,
+    ) -> Option<&'a dyn plico::TextInputClient> {
+        let client = &self.focused_custom_input(engine)?.client;
+        client.input_method_enabled().then_some(client.as_ref())
+    }
+
+    pub(super) fn ime_range_bounds(
+        &self,
+        engine: &Engine,
+        range: std::ops::Range<usize>,
+    ) -> Option<[f64; 4]> {
+        let local = self.ime_query_client(engine)?.ime_bounds_for_range(range)?;
+        if !local.iter().all(|v| v.is_finite()) || local[2] < local[0] || local[3] < local[1] {
+            return None;
+        }
+        let id = self.backend_id(self.focused?)?;
+        let [x, y, ..] = self.placed[*self.placed_indices.get(&id)?]
+            .rect
+            .map(f64::from);
+        self.visual_rect(id, [x + local[0], y + local[1], x + local[2], y + local[3]])
+    }
+
+    pub(super) fn ime_index_at(
+        &self,
+        engine: &Engine,
+        point: plico_renderer::Point,
+    ) -> Option<usize> {
+        if !point.x.is_finite() || !point.y.is_finite() {
+            return None;
+        }
+        let client = self.ime_query_client(engine)?;
+        let id = self.backend_id(self.focused?)?;
+        let layout = self.layout_point(id, point.x, point.y)?;
+        let [x, y, ..] = self.placed[*self.placed_indices.get(&id)?]
+            .rect
+            .map(f64::from);
+        client.ime_character_index_for_point([layout.x - x, layout.y - y])
     }
 
     pub(super) fn custom_input_ime_state(&self, engine: &Engine) -> Option<ImeState> {

@@ -67,6 +67,23 @@ pub trait TextInputClient: Send + Sync {
     fn snapshot(&self) -> TextInputSnapshot;
     fn edit(&self, edit: TextClientEdit);
 
+    /// Text in a document UTF-16 range, including active composition. The
+    /// editor can adjust endpoints to text boundaries or decline the query.
+    fn ime_text_for_range(&self, _range: Range<usize>) -> Option<String> {
+        None
+    }
+
+    /// Visible bounds of a UTF-16 range in local border-box coordinates.
+    /// A collapsed range can return a zero-width caret.
+    fn ime_bounds_for_range(&self, _range: Range<usize>) -> Option<[f64; 4]> {
+        None
+    }
+
+    /// Document UTF-16 offset at a point in local border-box coordinates.
+    fn ime_character_index_for_point(&self, _point: [f64; 2]) -> Option<usize> {
+        None
+    }
+
     /// The committed value to expose to assistive technology.
     /// Keep the default for sensitive text or when the value is unavailable.
     fn accessible_text_value(&self) -> Option<String> {

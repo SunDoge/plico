@@ -325,6 +325,12 @@ impl<V: HostView, W: Widget> SurfaceSource<V, W> {
                         .modal_allows(&self.source.engine, entity)
             })
     }
+    fn hosted_ime_queries_allowed(&self) -> bool {
+        self.widget.accepts_text_input()
+            && self
+                .entity
+                .is_some_and(|entity| self.hosted_access_allowed(entity.raw()))
+    }
     fn local(&self, p: Point) -> Point {
         let m = self.window_to_local;
         Point {
@@ -628,6 +634,40 @@ impl<V: HostView, W: Widget> FrameSource for SurfaceSource<V, W> {
             completion: state.completion,
             spellcheck: state.spellcheck,
         })
+    }
+    fn ime_text_for_range(&self, range: std::ops::Range<usize>) -> Option<String> {
+        if !self.focused {
+            return self.source.ime_text_for_range(range);
+        }
+        self.hosted_ime_queries_allowed().then_some(())?;
+        self.widget
+            .ime_text_for_range(crate::text_input_client::document_range(range))
+    }
+    fn ime_bounds_for_range(&self, range: std::ops::Range<usize>) -> Option<[f64; 4]> {
+        if !self.focused {
+            return self.source.ime_bounds_for_range(range);
+        }
+        self.hosted_ime_queries_allowed().then_some(())?;
+        let [x0, y0, x1, y1] = self
+            .widget
+            .ime_bounds_for_range(crate::text_input_client::document_range(range))?
+            .map(f64::from);
+        let [x, y, ..] = self.rect.map(f64::from);
+        (x0.is_finite()
+            && y0.is_finite()
+            && x1.is_finite()
+            && y1.is_finite()
+            && x1 >= x0
+            && y1 >= y0)
+            .then_some([x + x0, y + y0, x + x1, y + y1])
+    }
+    fn ime_character_index_for_point(&self, point: Point) -> Option<usize> {
+        if !self.focused {
+            return self.source.ime_character_index_for_point(point);
+        }
+        (self.hosted_ime_queries_allowed() && point.x.is_finite() && point.y.is_finite())
+            .then_some(())?;
+        self.widget.ime_character_index_for_point(self.local(point))
     }
     fn set_semantics_enabled(&mut self, enabled: bool) {
         self.source.set_semantics_enabled(enabled);

@@ -1364,6 +1364,20 @@ impl<V: HostView> FrameSource for Source<V> {
             .custom_input_ime_state(&self.engine)
             .or_else(|| self.adapter.input_ime_state(&self.engine))
     }
+    fn ime_text_for_range(&self, range: std::ops::Range<usize>) -> Option<String> {
+        self.adapter
+            .ime_query_client(&self.engine)?
+            .ime_text_for_range(crate::text_input_client::document_range(range))
+    }
+    fn ime_bounds_for_range(&self, range: std::ops::Range<usize>) -> Option<[f64; 4]> {
+        self.adapter.ime_range_bounds(
+            &self.engine,
+            crate::text_input_client::document_range(range),
+        )
+    }
+    fn ime_character_index_for_point(&self, point: plico_renderer::Point) -> Option<usize> {
+        self.adapter.ime_index_at(&self.engine, point)
+    }
     fn set_semantics_enabled(&mut self, enabled: bool) {
         self.semantics_enabled = enabled;
         self.engine.enable_accessibility_announcements(enabled);
