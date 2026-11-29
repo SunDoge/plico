@@ -580,3 +580,64 @@ fn tree_hover_previews_a_box_without_selecting_it_and_focus_restores_selection()
     assert_eq!(ui.view().clicks, 1);
     assert!(preview(&ui).is_none());
 }
+
+#[test]
+fn picker_reveals_the_deepest_leaf_and_consumes_its_press_and_release() {
+    struct Page {
+        clicks: usize,
+    }
+    impl HostView for Page {
+        fn show(&mut self, cx: &mut UiContext<'_>) {
+            inspector(cx, true, |cx| {
+                column(cx).children(|cx| {
+                    row(cx).children(|cx| {
+                        column(cx).children(|cx| {
+                            if button_base(cx, "Run action")
+                                .children(|cx| {
+                                    text(cx, "Pick this label");
+                                })
+                                .response
+                                .clicked()
+                            {
+                                self.clicks += 1;
+                            }
+                        });
+                    });
+                });
+            });
+        }
+    }
+    let mut ui = Tester::new(Page { clicks: 0 }, 900, 600).unwrap();
+    let leaf = "<Text>Pick this label</Text>";
+    assert!(ui.get_by_role(SemanticRole::TreeItem, leaf).is_err());
+    ui.click("Pick element").unwrap();
+    let [x, y, r, b] = ui
+        .get_by_role(SemanticRole::Button, "Run action")
+        .unwrap()
+        .bounds;
+    let (x, y) = (f64::from((x + r) * 0.5), f64::from((y + b) * 0.5));
+    ui.move_pointer(x, y).unwrap();
+    ui.settle().unwrap();
+    assert!(
+        ui.placed_nodes()
+            .iter()
+            .any(|n| n.paint.background.is_some_and(|c| {
+                let c = c.to_rgba8();
+                (c.r, c.g, c.b, c.a) == (111, 168, 220, 168)
+            }))
+    );
+    ui.press_at(x, y).unwrap();
+    assert_eq!(
+        ui.get_by_role(SemanticRole::TreeItem, leaf)
+            .unwrap()
+            .states
+            .selected,
+        Some(true)
+    );
+    ui.release_at(x, y).unwrap();
+    assert_eq!(ui.view().clicks, 0);
+    ui.click("Pick element").unwrap();
+    ui.key("Escape").unwrap();
+    ui.click("Run action").unwrap();
+    assert_eq!(ui.view().clicks, 1);
+}

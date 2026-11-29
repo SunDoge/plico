@@ -99,6 +99,7 @@ pub(crate) struct FocusRequest {
 
 /// Single-threaded, retained storage behind an immediate declaration API.
 pub struct Engine {
+    pub(crate) picker: crate::picking::ElementPicker,
     pub(crate) nodes: Arena<Node>,
     lookup: HashMap<Identity, Entity>,
     pub(crate) root: Entity,
@@ -330,6 +331,7 @@ impl Default for Engine {
             layout_sizes: HashMap::new(),
             box_observers: Default::default(),
             resolved_boxes: Default::default(),
+            picker: Default::default(),
             grid_observers: Default::default(),
             resolved_grids: Default::default(),
             layout_size_observers: RefCell::new(HashSet::new()),
@@ -2753,6 +2755,7 @@ impl Engine {
             self.native_drag.sources.remove(&id);
             self.drag_drop.sources.remove(&id);
             self.presentation_observers.get_mut().remove(&id);
+            self.picker.remove(id);
             self.grid_observers.get_mut().remove(&id);
             self.box_observers.get_mut().remove(&id);
             self.resolved_boxes.remove(&id);

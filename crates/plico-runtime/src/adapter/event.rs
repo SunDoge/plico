@@ -485,6 +485,10 @@ impl Adapter {
             return (EventResponse::IGNORED, false);
         }
         self.semantic.get_mut().epoch = self.semantic.get_mut().epoch.wrapping_add(1);
+        let mut picker_hover_left = false;
+        if let Some(result) = self.picker_event(engine, &event, &mut picker_hover_left) {
+            return result;
+        }
         self.scrollbars.event(&event);
         if self.tooltip_event(engine, &event) {
             return (
@@ -522,7 +526,7 @@ impl Adapter {
         } else {
             self.event_inner(engine, event, &mut declare)
         };
-        if passive_dismissed {
+        if passive_dismissed || picker_hover_left {
             response.request_redraw = true;
             declare = true;
         }

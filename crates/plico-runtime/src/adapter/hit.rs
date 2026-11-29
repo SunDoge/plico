@@ -7,6 +7,7 @@ enum HitMode {
     Primary,
     Secondary,
     Surface,
+    Inspect(Entity),
     Cursor,
 }
 
@@ -30,6 +31,18 @@ impl Adapter {
 
     pub(crate) fn hit_surface(&self, engine: &Engine, point: Point) -> Option<Entity> {
         self.hit_impl(engine, point.x, point.y, HitMode::Surface)
+    }
+
+    pub(super) fn inspect_hit(
+        &self,
+        engine: &Engine,
+        root: Entity,
+        point: Point,
+    ) -> Option<Entity> {
+        if !self.visual_contains(self.backend_id(root)?, point.x, point.y) {
+            return None;
+        }
+        self.hit_impl(engine, point.x, point.y, HitMode::Inspect(root))
     }
 
     pub(super) fn cursor_hit(&self, engine: &Engine, x: f64, y: f64) -> Option<Entity> {
@@ -63,6 +76,11 @@ impl Adapter {
         };
         let target = |placed: &PlacedNode| {
             let entity = self.reverse.get(&placed.node_id).copied()?;
+            if let HitMode::Inspect(root) = mode {
+                return std::iter::successors(Some(entity), |&id| engine.parent(id))
+                    .any(|id| id == root)
+                    .then_some(Some(entity));
+            }
             if eligible(entity) {
                 return Some(Some(entity));
             }

@@ -32,6 +32,7 @@ mod engine;
 pub mod icons;
 mod inline_link;
 mod input;
+mod picking;
 mod scroll_state;
 mod text_input_client;
 pub use inline_link::{

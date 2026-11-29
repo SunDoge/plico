@@ -29,6 +29,7 @@ mod focus;
 mod hit;
 mod layout;
 mod native_drag;
+mod picking;
 mod semantics;
 mod sidebar;
 mod split;
@@ -253,6 +254,7 @@ pub struct Adapter {
     pub(super) pointer_position: Option<(f64, f64)>,
     pub(super) pressed: Option<Entity>,
     keyboard_pressed: Option<Entity>,
+    picked_pointer: Option<(plico_renderer::PointerId, Option<PointerButton>)>,
     last_activation_click: Option<event::ActivationClick>,
     native_drag: Option<plico::NativeDragOffer>,
     collection_drag: Option<collection_drag::CollectionDrag>,
@@ -379,6 +381,7 @@ impl Default for Adapter {
             pointer_position: None,
             pressed: None,
             keyboard_pressed: None,
+            picked_pointer: None,
             last_activation_click: None,
             native_drag: None,
             collection_drag: None,

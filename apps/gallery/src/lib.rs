@@ -116,7 +116,7 @@ pub struct SpringDemo {
 pub struct Gallery {
     #[cfg(feature = "inspector")]
     #[serde(skip)]
-    pub inspector_open: bool,
+    pub inspector: plico::widgets::InspectorState,
     pub language: i18n::Language,
     /// Whether the gravitational-lens overlay distorts every page.
     pub black_hole: bool,
@@ -175,11 +175,7 @@ impl App for Gallery {
     }
     fn on_key_event(&mut self, event: &plico::KeyEvent) -> bool {
         #[cfg(feature = "inspector")]
-        if event.phase == plico::KeyPhase::Down && event.key == "F12" && event.modifiers.is_empty()
-        {
-            if !event.repeat && !event.synthetic {
-                self.inspector_open = !self.inspector_open;
-            }
+        if self.inspector.handle_key(event) {
             return true;
         }
         if self.router.handle_key_event(event) {
@@ -212,7 +208,11 @@ impl App for Gallery {
     fn show(&mut self, ui: &mut UiContext) {
         ui.localized(i18n::catalog(self.language), |ui| {
             #[cfg(feature = "inspector")]
-            plico::widgets::inspector(ui, self.inspector_open, |ui| self.show_localized(ui));
+            {
+                let mut inspector = self.inspector;
+                inspector.show(ui, |ui| self.show_localized(ui));
+                self.inspector = inspector;
+            }
             #[cfg(not(feature = "inspector"))]
             self.show_localized(ui);
         });

@@ -222,3 +222,32 @@ fn f12_toggles_the_inspector_alongside_the_gallery() {
     ui.key("F12").unwrap();
     assert!(ui.get_by_role(SemanticRole::Tree, "Elements").is_err());
 }
+
+#[cfg(feature = "inspector")]
+#[test]
+fn pick_shortcut_opens_the_closed_dock_and_escape_disarms_it() {
+    use plico::{KeyEvent, KeyPhase, Modifiers};
+    let mut ui = Tester::new(Gallery::default(), 1120, 820).unwrap();
+    ui.execute(Command::KeyEvent {
+        event: KeyEvent::logical(
+            KeyPhase::Down,
+            "c",
+            Modifiers::SHIFT.union(if cfg!(target_os = "macos") {
+                Modifiers::META
+            } else {
+                Modifiers::CONTROL
+            }),
+        ),
+    })
+    .unwrap();
+    let picked = |ui: &Tester<Gallery>| {
+        ui.get_by_role(SemanticRole::Button, "Pick element")
+            .unwrap()
+            .states
+            .pressed
+    };
+    use plico_renderer::SemanticToggleState::{Off, On};
+    assert_eq!(picked(&ui), Some(On));
+    ui.key("Escape").unwrap();
+    assert_eq!(picked(&ui), Some(Off));
+}

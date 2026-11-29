@@ -12,12 +12,59 @@ mod tree;
 use crate::{Entity, prelude::*};
 use std::collections::{BTreeSet, HashMap};
 
+/// Window-owned inspector controls. Forward application key events here so a
+/// shortcut can open the dock and arm the picker even when no control has focus.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct InspectorState {
+    pub open: bool,
+    toggle_picker: bool,
+}
+
+impl InspectorState {
+    pub fn handle_key(&mut self, event: &crate::KeyEvent) -> bool {
+        use crate::{Modifiers, Shortcut};
+        let inspector_key = if cfg!(target_os = "macos") {
+            Shortcut::new("i", Modifiers::META.union(Modifiers::ALT))
+        } else {
+            Shortcut::primary("i").shift()
+        };
+        if Shortcut::new("F12", Modifiers::empty()).matches(event) || inspector_key.matches(event) {
+            self.open = !self.open;
+            self.toggle_picker = false;
+        } else if Shortcut::primary("c").shift().matches(event) {
+            self.open = true;
+            self.toggle_picker = !self.toggle_picker;
+        } else {
+            return false;
+        }
+        true
+    }
+
+    pub fn show<R>(&mut self, cx: &mut UiContext, content: impl FnOnce(&mut UiContext) -> R) -> R {
+        dock(
+            cx,
+            self.open,
+            std::mem::take(&mut self.toggle_picker),
+            content,
+        )
+    }
+}
+
 /// Declare a bounded content area with an optional element inspector docked on
 /// the right. Keeping this wrapper mounted preserves content identity as the
 /// panel opens and closes. Only the open panel indexes declaration edges.
 pub fn inspector<R>(
     cx: &mut UiContext,
     open: bool,
+    content: impl FnOnce(&mut UiContext) -> R,
+) -> R {
+    dock(cx, open, false, content)
+}
+
+fn dock<R>(
+    cx: &mut UiContext,
+    open: bool,
+    toggle_picker: bool,
     content: impl FnOnce(&mut UiContext) -> R,
 ) -> R {
     let direction = cx.inherited.layout.direction;
@@ -35,7 +82,14 @@ pub fn inspector<R>(
                 .direction(direction)
                 .children(|cx| (cx.engine.declaration_edges().len(), cx.parent, content(cx)))
                 .inner;
+            if !open {
+                cx.engine.picker.close(root);
+            }
             if open {
+                const PICK: &[crate::Shortcut] = &[crate::Shortcut::primary("c").shift()];
+                if cx.scoped_shortcuts(PICK).is_some() || toggle_picker {
+                    cx.engine.picker.toggle(root);
+                }
                 let mut children = HashMap::<Entity, Vec<Entity>>::new();
                 for &(parent, entity) in &cx.engine.declaration_edges()[start..] {
                     children.entry(parent).or_default().push(entity);
@@ -57,7 +111,7 @@ pub fn inspector<R>(
                     .background(Color::Panel)
                     .children(|cx| panel(cx, root, &children, &layouts))
                     .inner;
-                if let Some(target) = target {
+                if let Some(target) = cx.engine.picker.hover(root).or(target) {
                     highlight::show(cx, root, target);
                 }
             }
@@ -88,7 +142,14 @@ fn panel(
     if expansion.read().keys().any(|id| !children.contains_key(id)) {
         expansion.update(|entries| entries.retain(|id, _| children.contains_key(id)));
     }
-    if let Some(target) = find::show(cx, root, children) {
+    let picked = cx.engine.picker.take(root);
+    if let Some(target) = find::show(cx, root, children).or(picked)
+        && cx
+            .engine
+            .nodes
+            .get(target)
+            .is_some_and(|n| n.touched == cx.engine.epoch)
+    {
         selected.set(Some(target));
         reveal.set(path::ancestors(cx.engine, root, target));
     }
