@@ -42,6 +42,7 @@ fn dock_inspects_the_same_content_across_toggles_and_updates_on_input() {
     let tree = ui.get_by_role(SemanticRole::Tree, "Elements").unwrap();
     assert!((tree.bounds[0] - 288.).abs() <= 1., "{:?}", tree.bounds);
     ui.click("<Text>Before</Text>").unwrap();
+    ui.click("Properties").unwrap();
     assert!(ui.has_text("direction: Ltr"));
     ui.click("Increment").unwrap();
     assert_eq!(ui.view().count, 1);
@@ -335,6 +336,7 @@ fn copy_exports_the_whole_selected_subtree_from_the_tree_shortcut_and_row_menu()
     assert!(text.contains("\n  key: \"target\"\n"));
     assert!(text.contains("\nState\n  focused: false\n"));
     assert!(text.contains("\nAccessibility\n  name: \"Group\"\n"));
+    ui.click("Properties").unwrap();
     for line in text.lines() {
         assert!(ui.has_text(line.trim_start()), "{line}");
     }
@@ -640,4 +642,71 @@ fn picker_reveals_the_deepest_leaf_and_consumes_its_press_and_release() {
     ui.key("Escape").unwrap();
     ui.click("Run action").unwrap();
     assert_eq!(ui.view().clicks, 1);
+}
+
+#[test]
+fn styles_preserve_declared_units_and_copy_the_updated_rule() {
+    use plico_renderer::platform::{EffectCompletion, EffectPayload, EffectResult};
+    use plico_runtime::testing::Command;
+    struct Sample(f32);
+    impl HostView for Sample {
+        fn show(&mut self, cx: &mut UiContext<'_>) {
+            inspector(cx, true, |cx| {
+                row(cx)
+                    .key("card")
+                    .width_percent(self.0)
+                    .padding_edges(Edges::new(px(4.), percent(5.), px(4.), percent(5.)))
+                    .margin_left(AUTO)
+                    .background(Color::Literal(0x123456))
+                    .border(1., Color::Rgba(0xabcdef80))
+                    .end();
+            });
+        }
+    }
+    let mut ui = Tester::new(Sample(40.), 960, 680).unwrap();
+    let label = "<Row key=\"card\"></Row>";
+    ui.click(label).unwrap();
+    assert!(ui.has_text("width: 40%;"));
+    ui.update_view(|view| view.0 = 55.).unwrap();
+    assert!(ui.has_text("width: 55%;"));
+    ui.execute(Command::SecondaryClick {
+        role: "treeitem".into(),
+        label: label.into(),
+        occurrence: None,
+    })
+    .unwrap();
+    let menu = ui.take_effect().unwrap();
+    let EffectPayload::ContextMenuShow(request) = &menu.payload else {
+        panic!("expected context menu");
+    };
+    assert!(
+        request
+            .items
+            .iter()
+            .filter_map(|item| item.as_command())
+            .any(|command| command.label == "Copy styles")
+    );
+    ui.complete_effect(EffectCompletion {
+        id: menu.id,
+        op: menu.payload.op(),
+        result: EffectResult::ContextMenuSelection(Some("copy-styles".into())),
+    })
+    .unwrap();
+    let EffectPayload::ClipboardWrite { text } = ui.take_effect().unwrap().payload else {
+        panic!("expected CSS");
+    };
+    assert!(text.starts_with("Row#card {\n"));
+    for declaration in [
+        "width: 55%;",
+        "padding: 4px 5%;",
+        "margin: 0 0 0 auto;",
+        "background-color: #123456;",
+        "border: 1px solid #abcdef80;",
+    ] {
+        assert!(ui.has_text(declaration), "{declaration}");
+        assert!(
+            text.lines().any(|line| line.trim() == declaration),
+            "{text}"
+        );
+    }
 }

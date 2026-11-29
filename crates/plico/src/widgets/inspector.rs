@@ -8,6 +8,7 @@ mod layout;
 mod markup;
 mod path;
 mod properties;
+mod styles;
 mod tree;
 use crate::{Entity, prelude::*};
 use std::collections::{BTreeSet, HashMap};
@@ -189,13 +190,14 @@ fn panel(
         reveal.set(path::ancestors(cx.engine, root, target));
     }
     if let Some(entity) = selected.get() {
-        let choice = cx.state(|| 1usize);
+        let choice = cx.state(|| 0usize);
         let mut tab = choice.get();
-        tabs(cx, &mut tab, &["Computed", "Properties"]);
+        tabs(cx, &mut tab, &["Styles", "Computed", "Properties"]);
         choice.set(tab);
-        let model = cx.engine.resolved_box_model(entity);
         if tab == 0 {
-            if let Some(model) = model {
+            styles::Rule::read(cx.engine, root, entity).show(cx);
+        } else if tab == 1 {
+            if let Some(model) = cx.engine.resolved_box_model(entity) {
                 computed::Computed::read(cx.engine, root, entity, model).show(cx, entity);
             }
         } else {

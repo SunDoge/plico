@@ -1,7 +1,7 @@
 //! Computed details and box model from MyGO ui/inspector_panel.go at 74c3f26d.
 mod pane;
 use super::path;
-use crate::{Engine, Entity, Key, Kind, ResolvedBoxModel, prelude::*};
+use crate::{Engine, Entity, Kind, ResolvedBoxModel, prelude::*};
 use std::{collections::BTreeMap, fmt::Write};
 
 pub(super) struct Computed {
@@ -30,16 +30,7 @@ fn px(v: f32) -> String {
 impl Computed {
     pub fn read(engine: &Engine, root: Entity, id: Entity, model: ResolvedBoxModel) -> Self {
         let node = engine.nodes.get(id).expect("selected element");
-        let mut selector = path::name(root, id, node.kind);
-        match node.identity.key {
-            Key::Static(key) => {
-                write!(selector, "#{key}").unwrap();
-            }
-            Key::Number(key) => {
-                write!(selector, "#{key}").unwrap();
-            }
-            _ => {}
-        }
+        let selector = path::selector(engine, root, id);
         let s = node.style;
         let display = match (s.layout.display, node.kind) {
             (Display::None, _) => "none",

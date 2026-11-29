@@ -21,6 +21,23 @@ pub(super) fn name(root: Entity, entity: Entity, kind: Kind) -> String {
     }
 }
 
+pub(super) fn selector(engine: &Engine, root: Entity, id: Entity) -> String {
+    use crate::Key;
+    use std::fmt::Write;
+    let node = engine.nodes.get(id).expect("declared inspector element");
+    let mut selector = name(root, id, node.kind);
+    match node.identity.key {
+        Key::Static(key) => {
+            write!(selector, "#{key}").unwrap();
+        }
+        Key::Number(key) => {
+            write!(selector, "#{key}").unwrap();
+        }
+        _ => {}
+    }
+    selector
+}
+
 pub(super) fn trail(
     cx: &mut UiContext,
     root: Entity,
