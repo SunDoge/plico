@@ -27,6 +27,17 @@ impl Layout<'_, '_> {
         self
     }
 
+    pub(crate) fn drawn_menu_group(mut self) -> Self {
+        self.style.layout.drawn_menu_group = true;
+        self.semantic_role(crate::WidgetRole::Group)
+    }
+
+    /// Attach an application-styled context menu to this layout and its children.
+    pub fn context_menu_anchor(mut self, anchor: crate::PopoverAnchor) -> Self {
+        self.style.layout.drawn_context_target = true;
+        self.popover_anchor(anchor)
+    }
+
     /// Associate this content box with a platform view owned by the host.
     #[doc(hidden)]
     pub fn embed_native_view(mut self, view: crate::EmbeddedViewKey) -> Self {

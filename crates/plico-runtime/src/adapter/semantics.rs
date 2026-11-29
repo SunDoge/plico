@@ -142,6 +142,7 @@ impl Adapter {
                             Some(plico::WidgetRole::MenuButton) => Role::Button,
                             Some(plico::WidgetRole::MenuItem) => Role::MenuItem,
                             Some(plico::WidgetRole::MenuItemCheckBox) => Role::MenuItemCheckBox,
+                            Some(plico::WidgetRole::MenuItemRadio) => Role::MenuItemRadio,
                             Some(plico::WidgetRole::TabList) => Role::TabList,
                             Some(plico::WidgetRole::Tab) => Role::Tab,
                             Some(plico::WidgetRole::Navigation) => Role::Navigation,
@@ -262,6 +263,9 @@ impl Adapter {
                                 Some(plico::WidgetRole::MenuButton) => {
                                     Some(plico_renderer::SemanticPopup::Menu)
                                 }
+                                Some(role) if role.is_menu_item() && n.style.expanded.is_some() => {
+                                    Some(plico_renderer::SemanticPopup::Menu)
+                                }
                                 Some(plico::WidgetRole::ComboBox) => {
                                     Some(plico_renderer::SemanticPopup::ListBox)
                                 }
@@ -277,6 +281,7 @@ impl Adapter {
                                         plico::WidgetRole::CheckBox
                                             | plico::WidgetRole::Switch
                                             | plico::WidgetRole::MenuItemCheckBox
+                                            | plico::WidgetRole::MenuItemRadio
                                     )
                                 ))
                             .then_some(if n.style.check_mixed {
@@ -419,6 +424,7 @@ impl Adapter {
                 }
             }
         }
+        self.project_drawn_menus(engine, &mut nodes);
         self.tooltip_semantics(engine, &mut nodes);
         // Layout/presentation may omit an engine child while its parent remains
         // projected (virtualization, clipping, or a conditional unmount in the
@@ -465,7 +471,11 @@ impl Adapter {
                 .collect(),
             focus: self
                 .inline_link_focus_id(engine)
-                .or_else(|| self.focused.map(semantic_id))
+                .or_else(|| {
+                    self.drawn_menu_focused_panel(engine)
+                        .or(self.focused)
+                        .map(semantic_id)
+                })
                 .filter(|id| projected.contains(id)),
             modal_root: self
                 .accessible_modal(engine)
@@ -802,7 +812,8 @@ impl Adapter {
                 self.reveal_focus = true;
             }
             SemanticAction::Blur { .. }
-                if self.focused == Some(Self::sidebar_owner(engine, e).unwrap_or(e)) =>
+                if self.focused == Some(Self::sidebar_owner(engine, e).unwrap_or(e))
+                    || self.drawn_menu_focused_panel(engine) == Some(e) =>
             {
                 self.focused = None;
             }

@@ -84,6 +84,8 @@ pub struct ModalBase<'u, 'e, 's> {
     backdrop: Style,
     gap: Option<f32>,
     pass_through: bool,
+    after_anchor: bool,
+    context_point: Option<Option<[f32; 2]>>,
 }
 impl<'e> UiContext<'e> {
     pub(crate) fn modal<'u, 's>(&'u mut self, state: &'s mut ModalState) -> Modal<'u, 'e, 's> {
@@ -156,6 +158,36 @@ impl<'e> UiContext<'e> {
             entity = node.identity.parent;
         }
     }
+    /// Close a menu and its parent menus after command activation.
+    pub(crate) fn close_menu(&mut self) {
+        let mut entity = self.parent;
+        while entity != self.engine.root {
+            let node = self.engine.nodes.get(entity).unwrap();
+            if node.kind == Kind::Overlay {
+                let style = node.style;
+                if !style.modal_open || style.popup_anchor.is_none() {
+                    return;
+                }
+                self.engine.queue_click(entity);
+                if !style.layout.popup_after_anchor {
+                    return;
+                }
+                let Some(parent) = style
+                    .popup_anchor
+                    .and_then(|token| self.engine.declared_popup_anchor(token))
+                    .and_then(|anchor| self.engine.nodes.get(anchor))
+                    .filter(|anchor| anchor.style.layout.menu_on_press)
+                    .map(|anchor| anchor.identity.parent)
+                else {
+                    return;
+                };
+                entity = parent;
+            } else {
+                entity = node.identity.parent;
+            }
+        }
+    }
+
     /// Close the innermost modal containing this declaration.
     pub fn close_modal(&mut self) {
         let mut entity = self.parent;
@@ -200,6 +232,8 @@ impl<'u, 'e, 's> Modal<'u, 'e, 's> {
             backdrop: Style::default(),
             gap: None,
             pass_through: false,
+            after_anchor: false,
+            context_point: None,
         }
     }
 
@@ -259,7 +293,7 @@ impl<'u, 'e, 's> Modal<'u, 'e, 's> {
 
     fn show<R>(
         self,
-        bare: Option<(Style, Style, Option<f32>, bool)>,
+        bare: Option<BareOverlay>,
         build: impl FnOnce(&mut UiContext<'_>) -> R,
     ) -> ModalResponse<R> {
         let Self {
@@ -282,10 +316,8 @@ impl<'u, 'e, 's> Modal<'u, 'e, 's> {
             material,
             scrim_opacity,
         } = self;
-        let (bare_panel, bare_scrim, popup_gap, pass_through) = bare.map_or(
-            (None, None, None, false),
-            |(panel, backdrop, gap, pass_through)| (Some(panel), Some(backdrop), gap, pass_through),
-        );
+        let bare_panel = bare.as_ref().map(|bare| bare.panel);
+        let bare_scrim = bare.as_ref().map(|bare| bare.backdrop);
         let direction = ui.inherited.layout.direction;
         let preferences = ui.display_preferences();
         let material = material.map(|material| material.follow_preferences(preferences));
@@ -369,8 +401,13 @@ impl<'u, 'e, 's> Modal<'u, 'e, 's> {
             overlay: true,
             layout: crate::LayoutStyle {
                 direction,
-                popup_gap,
-                popup_pass_through: pass_through,
+                popup_gap: bare.as_ref().and_then(|bare| bare.gap),
+                popup_pass_through: bare.as_ref().is_some_and(|bare| bare.pass_through),
+                popup_after_anchor: bare.as_ref().is_some_and(|bare| bare.after_anchor),
+                drawn_context_panel: bare
+                    .as_ref()
+                    .is_some_and(|bare| bare.context_point.is_some()),
+                popup_point: bare.as_ref().and_then(|bare| bare.context_point.flatten()),
                 ..Default::default()
             },
             popup_anchor: anchor,
@@ -648,6 +685,15 @@ impl<'u, 'e, 's> Modal<'u, 'e, 's> {
     }
 }
 
+struct BareOverlay {
+    panel: Style,
+    backdrop: Style,
+    gap: Option<f32>,
+    pass_through: bool,
+    after_anchor: bool,
+    context_point: Option<Option<[f32; 2]>>,
+}
+
 impl crate::ImplicitKey for ModalBase<'_, '_, '_> {
     fn key_of(&self) -> Key {
         self.modal.key_of()
@@ -683,6 +729,18 @@ impl<'s> ModalBase<'_, '_, 's> {
         self
     }
 
+    pub(crate) fn context_position(mut self, point: Option<[f32; 2]>) -> Self {
+        self.context_point = Some(point);
+        self
+    }
+
+    /// Open beside the anchor, aligned to its top edge. Near a window edge,
+    /// the panel flips to the other side if that side has more room.
+    pub fn attach_after_anchor(mut self) -> Self {
+        self.after_anchor = true;
+        self
+    }
+
     pub fn dismiss_on_backdrop(mut self, enabled: bool) -> Self {
         self.modal = self.modal.dismiss_on_backdrop(enabled);
         self
@@ -695,7 +753,14 @@ impl<'s> ModalBase<'_, '_, 's> {
 
     pub fn children<R>(self, build: impl FnOnce(&mut UiContext<'_>) -> R) -> ModalResponse<R> {
         self.modal.show(
-            Some((self.panel, self.backdrop, self.gap, self.pass_through)),
+            Some(BareOverlay {
+                panel: self.panel,
+                backdrop: self.backdrop,
+                gap: self.gap,
+                pass_through: self.pass_through,
+                after_anchor: self.after_anchor,
+                context_point: self.context_point,
+            }),
             build,
         )
     }

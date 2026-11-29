@@ -124,8 +124,12 @@ impl Adapter {
             .find_map(|&(root, _)| (self.departing_popup != Some(root)).then_some(root))
     }
     pub(super) fn modal_dialog(&self, engine: &Engine) -> Option<Entity> {
+        Self::overlay_panel(engine, self.modal_root()?)
+    }
+
+    pub(super) fn overlay_panel(engine: &Engine, root: Entity) -> Option<Entity> {
         engine
-            .node(self.modal_root()?)?
+            .node(root)?
             .children
             .iter()
             .copied()
@@ -143,6 +147,12 @@ impl Adapter {
         }
         self.modal_root().is_none_or(|_| {
             self.select_owner(engine) == Some(entity)
+                || self.drawn_menu_start(engine).is_some_and(|start| {
+                    self.modal_stack[start..].iter().any(|&(root, _)| {
+                        Self::overlay_panel(engine, root)
+                            .is_some_and(|panel| contains(engine, panel, entity))
+                    })
+                })
                 || self.modal_dialog(engine).is_some_and(|dialog| {
                     contains(engine, dialog, entity)
                         || std::iter::successors(Some(entity), |&child| engine.parent(child))
@@ -197,7 +207,19 @@ impl Adapter {
         while self.modal_stack.len() > shared {
             let (removed, restore) = self.modal_stack.pop().unwrap();
             if self.departing_popup != Some(removed) {
-                self.focused = restore.filter(|e| {
+                let hover_in_parent = restore
+                    .filter(|&opener| {
+                        engine.node(opener).is_some_and(|n| {
+                            n.style.layout.menu_on_press
+                                && n.style.role.is_some_and(plico::WidgetRole::is_menu_item)
+                        })
+                    })
+                    .and_then(|opener| {
+                        let panel = Self::overlay_panel(engine, self.modal_stack.last()?.0)?;
+                        self.focused
+                            .filter(|&focus| focus != opener && contains(engine, panel, focus))
+                    });
+                self.focused = hover_in_parent.or(restore).filter(|e| {
                     engine
                         .node(*e)
                         .is_some_and(|n| !n.style.disabled && !n.style.checkbox_read_only)
@@ -207,14 +229,19 @@ impl Adapter {
             }
         }
         for root in roots.iter().skip(shared) {
+            let context_menu = engine
+                .node(*root)
+                .is_some_and(|n| n.style.layout.drawn_context_panel);
             let restore = engine
                 .node(*root)
                 .and_then(|n| n.style.popup_anchor)
                 .and_then(|token| find_anchor(engine, engine.root(), token))
                 .filter(|&anchor| {
-                    engine
-                        .node(anchor)
-                        .is_some_and(|node| !node.style.pointer_keeps_focus)
+                    engine.node(anchor).is_some_and(|node| {
+                        !node.style.pointer_keeps_focus
+                            && (!context_menu
+                                || node.kind.capabilities().contains(Capabilities::FOCUS))
+                    })
                 })
                 .map(|anchor| engine.toolbar_overflow_proxy(anchor).unwrap_or(anchor))
                 .or(self.focused);
@@ -278,6 +305,15 @@ impl Adapter {
                 .and_then(|(_, restore)| *restore)
                 .is_some_and(|restore| self.popup_open_last == Some(restore));
             self.popup_open_last = None;
+            if self.drawn_menu_start(engine).is_some() {
+                self.focused = if self.focus_visible {
+                    Some(crate::drawn_menu::initial_focus(engine, dialog, open_last))
+                } else {
+                    Some(dialog)
+                };
+                self.reveal_focus = true;
+                return;
+            }
             self.focused = open_last
                 .then(|| last_item(engine, dialog))
                 .flatten()
@@ -459,6 +495,52 @@ impl Adapter {
             }
             let panel = self.modal_dialog(engine);
             let role = panel.and_then(|e| engine.node(e)?.style.role);
+            if let Some(start) = self.drawn_menu_start(engine)
+                && key.phase == KeyPhase::Down
+                && (key.modifiers.is_empty()
+                    || key.key == "Tab" && key.modifiers == plico::Modifiers::SHIFT)
+            {
+                let rtl = style.layout.direction == plico::Direction::Rtl
+                    || panel
+                        .and_then(|e| engine.node(e))
+                        .is_some_and(|n| n.style.layout.direction == plico::Direction::Rtl);
+                let (into, out) = if rtl {
+                    ("ArrowLeft", "ArrowRight")
+                } else {
+                    ("ArrowRight", "ArrowLeft")
+                };
+                if let Some(panel) = panel
+                    && self.focused.and_then(|e| engine.input(e)).is_none()
+                    && self.drawn_menu_navigate(engine, panel, key.key.as_str(), into, out)
+                {
+                    return Some(consume());
+                }
+                if self.modal_stack.len() > start + 1 && key.key == out {
+                    engine.queue_click(root);
+                    return Some(consume());
+                }
+                if key.key == into
+                    && let Some(item) = self.focused
+                    && engine.node(item).is_some_and(|n| {
+                        n.style.layout.menu_on_press
+                            && n.style.expanded == Some(false)
+                            && !n.style.disabled
+                    })
+                {
+                    self.focus_visible = true;
+                    engine.queue_click(item);
+                    return Some(consume());
+                }
+                if key.key == "Tab" {
+                    let (menu, restore) = self.modal_stack[start];
+                    engine.queue_click(menu);
+                    self.inactive_overlays
+                        .extend(self.modal_stack.drain(start..).map(|(root, _)| root));
+                    self.focused = restore;
+                    self.reveal_focus = true;
+                    return None;
+                }
+            }
             let input = self.focused.and_then(|e| engine.input(e));
             let leave_filter = role == Some(plico::WidgetRole::ListBox)
                 && key.modifiers.is_empty()
@@ -484,9 +566,11 @@ impl Adapter {
                                 plico::WidgetRole::Option
                                     | plico::WidgetRole::MenuItem
                                     | plico::WidgetRole::MenuItemCheckBox
+                                    | plico::WidgetRole::MenuItemRadio
                             )
                         )
                     }) && self.modal_allows(engine, *e)
+                        && panel.is_some_and(|panel| contains(engine, panel, *e))
                 };
                 let order = &self.tab_order;
                 // Start just beyond the focused item, wrapping at either edge.
@@ -634,7 +718,15 @@ impl Adapter {
                 .modal_dialog(engine)
                 .and_then(|e| self.nodes.get(&e))
                 .is_some_and(|node| self.visual_contains(node.id, point.x, point.y));
+            let drawn_menu = self.drawn_menu_start(engine);
             let inside = inside
+                || drawn_menu.is_some_and(|start| {
+                    self.modal_stack[start..].iter().any(|&(root, _)| {
+                        Self::overlay_panel(engine, root)
+                            .and_then(|panel| self.backend_id(panel))
+                            .is_some_and(|id| self.visual_contains(id, point.x, point.y))
+                    })
+                })
                 || self.suggestion_panels(engine).any(|(_, panel)| {
                     self.modal_allows(engine, panel)
                         && self
@@ -653,6 +745,12 @@ impl Adapter {
                 if pointer.phase == PointerPhase::Down
                     && pointer.button == Some(PointerButton::Primary)
                 {
+                    if !inside && let Some(start) = drawn_menu {
+                        self.pressed = None;
+                        self.hovered = None;
+                        engine.queue_click(self.modal_stack[start].0);
+                        return Some(consume());
+                    }
                     self.backdrop_pressed = (!inside).then_some(root);
                 }
                 if pointer.phase == PointerPhase::Up

@@ -73,6 +73,12 @@ impl Adapter {
         };
         self.secondary_pressed = None;
         if Some(pressed) == hit.and_then(|hit| Self::context_menu_owner(engine, hit)) {
+            if engine
+                .node(pressed)
+                .is_some_and(|n| n.style.layout.drawn_context_target)
+            {
+                self.focus_visible = false;
+            }
             engine.queue_secondary_click(pressed);
         }
         true
@@ -401,7 +407,7 @@ impl Adapter {
         self.type_select_in(engine, container, &items, Some(at), key, now)
     }
 
-    pub(super) fn type_select_in(
+    pub(crate) fn type_select_in(
         &mut self,
         engine: &Engine,
         container: NodeId,
@@ -914,6 +920,11 @@ impl Adapter {
                 true,
             );
         }
+        if matches!(&event, UiEvent::Key(_))
+            || matches!(&event, UiEvent::Pointer(p) if matches!(p.phase, PointerPhase::Down | PointerPhase::Leave | PointerPhase::Cancel))
+        {
+            self.submenu_aim = None;
+        }
         let previous_pointer = self.pointer_position;
         let pointer_down = match &event {
             UiEvent::Pointer(p)
@@ -1090,6 +1101,25 @@ impl Adapter {
         }
         if let Some(response) = self.modal_event(engine, &event) {
             return response;
+        }
+        if let UiEvent::Key(key) = &event
+            && key.phase == KeyPhase::Down
+            && !key.repeat
+            && ((key.key == "ContextMenu" && key.modifiers.is_empty())
+                || (key.key == "F10" && key.modifiers == plico::Modifiers::SHIFT))
+            && let Some(entity) = self
+                .focused
+                .and_then(|e| Self::context_menu_owner(engine, e))
+            && engine
+                .node(entity)
+                .is_some_and(|n| n.style.layout.drawn_context_target)
+        {
+            self.focus_visible = true;
+            engine.queue_drawn_context_menu_key(entity);
+            return EventResponse {
+                consume_key_text: true,
+                ..EventResponse::handled()
+            };
         }
         if let UiEvent::Key(key) = &event
             && key.phase == KeyPhase::Down
@@ -1431,6 +1461,22 @@ impl Adapter {
                         ..EventResponse::IGNORED
                     };
                 }
+                if cfg!(target_os = "macos")
+                    && p.phase == PointerPhase::Down
+                    && p.button == Some(PointerButton::Primary)
+                    && p.modifiers == plico::Modifiers::CONTROL
+                    && let Some(owner) = self
+                        .hit_secondary(engine, p.position.x, p.position.y)
+                        .and_then(|hit| Self::context_menu_owner(engine, hit))
+                    && engine
+                        .node(owner)
+                        .is_some_and(|n| n.style.layout.drawn_context_target)
+                {
+                    self.focus_visible = false;
+                    self.pressed = None;
+                    engine.queue_secondary_click(owner);
+                    return EventResponse::handled();
+                }
                 if p.phase == PointerPhase::Down
                     && (p.button == Some(PointerButton::Secondary)
                         || (cfg!(target_os = "macos")
@@ -1488,9 +1534,9 @@ impl Adapter {
                             return EventResponse::handled();
                         }
                         if let Some(entity) = hit
-                            && engine
-                                .node(entity)
-                                .is_some_and(|n| n.style.native_menu_trigger)
+                            && engine.node(entity).is_some_and(|n| {
+                                n.style.native_menu_trigger || n.style.layout.menu_on_press
+                            })
                         {
                             self.pressed = None;
                             self.focused = Some(entity);
@@ -1594,6 +1640,9 @@ impl Adapter {
                     PointerPhase::Move | PointerPhase::Enter
                         if self.hovered != hit || previous_position != self.pointer_position =>
                     {
+                        if self.delay_submenu_hover(engine, hit, previous_position) {
+                            return EventResponse::handled();
+                        }
                         handled = self.hovered != hit;
                         self.hovered = hit;
                         if let Some(option) = hit.filter(|&e| self.is_select_option(engine, e)) {
@@ -1611,11 +1660,15 @@ impl Adapter {
                                         plico::WidgetRole::Option
                                             | plico::WidgetRole::MenuItem
                                             | plico::WidgetRole::MenuItemCheckBox
+                                            | plico::WidgetRole::MenuItemRadio
                                     )
                                 )
                         }) {
                             self.focused = hit;
                             self.focus_visible = false;
+                            if let Some(hit) = hit {
+                                handled |= self.submenu_hover(engine, hit);
+                            }
                         }
                     }
                     _ => {}

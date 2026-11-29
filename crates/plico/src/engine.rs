@@ -790,6 +790,12 @@ impl Engine {
             node.scroll_observed.set(observed);
         }
     }
+    pub(crate) fn declared_popup_anchor(&self, token: u64) -> Option<Entity> {
+        self.nodes.iter().find_map(|(entity, node)| {
+            (node.style.anchor_id == Some(token) && node.touched == self.epoch).then_some(entity)
+        })
+    }
+
     pub(crate) fn find_identity(&self, identity: Identity) -> Option<Entity> {
         self.lookup.get(&identity).copied()
     }
@@ -1589,7 +1595,9 @@ impl Engine {
     }
     #[doc(hidden)]
     pub fn has_context_menu(&self, entity: Entity) -> bool {
-        self.nodes.get(entity).is_some_and(|node| node.context_menu)
+        self.nodes
+            .get(entity)
+            .is_some_and(|node| node.context_menu || node.style.layout.drawn_context_target)
     }
 
     #[doc(hidden)]
@@ -1607,6 +1615,12 @@ impl Engine {
     pub fn queue_menu_keyboard_click(&mut self, entity: Entity, focus: crate::MenuKeyboardFocus) {
         self.menu_keyboard_focus = Some((entity, focus));
         self.queue_click(entity);
+    }
+
+    #[doc(hidden)]
+    pub fn queue_drawn_context_menu_key(&mut self, entity: Entity) {
+        self.menu_keyboard_focus = Some((entity, crate::MenuKeyboardFocus::First));
+        self.queue_secondary_click(entity);
     }
 
     #[doc(hidden)]

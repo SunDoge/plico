@@ -1350,6 +1350,12 @@ impl ButtonBase<'_, '_, '_> {
         self.anchored(anchor.0)
     }
 
+    /// Attach an application-styled context menu to this button.
+    pub fn context_menu_anchor(mut self, anchor: crate::PopoverAnchor) -> Self {
+        self.inner.style.layout.drawn_context_target = true;
+        self.popover_anchor(anchor)
+    }
+
     pub(crate) fn anchored(mut self, anchor: u64) -> Self {
         self.inner.style.anchor_id = Some(anchor);
         self

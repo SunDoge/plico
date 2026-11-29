@@ -51,7 +51,7 @@
 | Outline | `outline` / `outline_table` | 层级虚拟化、展开、选中、列布局 |
 | Chart | `plico::chart` / `plot` | 标度、坐标轴、绘制命令、指针与键盘选择 |
 | Diff viewer | `plico_editor::diff_view` | 并排与统一视图、行内差异、批注、变更块审阅 |
-| Menu / Context menu / Menu button | `menu` / `menu_item` | 命令菜单与 portal |
+| Menu / Context menu / Menu button | `menu`、`menu_base`、`submenu_base`、`context_menu_base`、`menu_button` | 自绘和平台菜单。自绘基础控件支持自定义内容、侧向子菜单、组合导航与命令语义。 |
 | Dialog | `modal` | 模态、嵌套、Escape/backdrop 可配置 |
 | Slider / SliderBase | `slider` / `slider_base` | 共用数值绑定与输入派发。Base 用带 padding 的完整内容区映射指针，支持自定义内容和无障碍方向与范围。 |
 | Switch / Checkbox / 三态 Checkbox | `switch` / `checkbox` / `checkbox_state`，以及各自的 `_base` | Base 只声明交互与语义，自定义内容读取同一帧处理完输入后的状态。 |
@@ -107,8 +107,25 @@ revision `74c3f26d8725e839a611e7ce0ef38388a906db20`。
 现有的具名选项集合和应用持有的 `PopoverState`，对应 MyGO 的 SelectBaseOpen。
 `popover_base` 的公开定位支持上下翻转、逻辑横向对齐和间距。
 [运行时测试](../crates/plico-runtime/tests/overlay_bases.rs) 覆盖外部按下的派发、模态隔离、
-RTL、嵌套焦点和自定义下拉的键盘行为。带级联子菜单的 MenuBase / ContextMenuBase
-有独立的打开、关闭和指针意图规则。
+RTL、嵌套焦点和自定义下拉的键盘行为。
+
+## 可自定义外观的菜单族
+
+对照 MyGO `ui/popovermenu.go`，revision
+`74c3f26d8725e839a611e7ce0ef38388a906db20`。
+
+| 契约 | Plico |
+|---|---|
+| 菜单触发 | `menu_base` 支持按下、Enter、Space、Up、Down，面板和触发器可以分别指定外观。 |
+| 上下文菜单 | `context_menu_anchor` 标记目标，`context_menu_base` 在次键的指针位置或键盘的目标下方打开。Context Menu 键和 Shift+F10 可由目标的后代触发。 |
+| 级联 | `submenu_base` 支持悬停、点击、方向键和激活键。RTL 交换进退方向，面板沿触发项上边对齐，空间不足时翻向对侧。跨过同级菜单项向子菜单移动时保留 300 毫秒。 |
+| 焦点和关闭 | Escape 返回上一层，Tab 离开菜单，选择普通命令关闭整条链，`keep_open` 保留菜单。触发项和各菜单公布展开关系。 |
+| 命令组 | `menu_item` 支持命令、选框、单选和自定义外观。 `menu_group` 为纵向单一停靠点，优先选中的命令，左右在组内移动。文本前缀跳转复用框架的类型搜索。 |
+
+[运行时测试](../crates/plico-runtime/tests/drawn_menu_bases.rs)验证级联、指针意图计时、位置和焦点。
+无障碍树把焦点公布为当前菜单面板，并用 active descendant 指向高亮命令，
+标出每组及散列命令的序号和总数。Windows 对不可用命令的特定键盘策略仍待对齐。
+macOS Control-click 已接入桌面事件路径，待真机验收。
 
 ## 从 C# 组件包补齐的 Rust 入口
 

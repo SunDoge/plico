@@ -20,6 +20,7 @@ pub use plico_renderer::{
 
 mod adapter;
 mod button_state;
+mod drawn_menu;
 mod embedded_view;
 mod input;
 mod layout_style;

@@ -418,6 +418,8 @@ pub enum WidgetRole {
     TableCell,
     ColumnHeader,
     TableRowHeader,
+    /// A menu command with radio-button semantics.
+    MenuItemRadio,
 }
 
 /// Pointer behavior of a table header or its resize handle.
@@ -439,7 +441,10 @@ pub enum TableColumnControl {
 
 impl WidgetRole {
     pub const fn is_menu_item(self) -> bool {
-        matches!(self, Self::MenuItem | Self::MenuItemCheckBox)
+        matches!(
+            self,
+            Self::MenuItem | Self::MenuItemCheckBox | Self::MenuItemRadio
+        )
     }
 }
 /// Logical thumb identity for a composed two-value slider.

@@ -211,6 +211,24 @@ pub struct LayoutStyle {
     /// Opt in to logical start placement and a custom attachment gap.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub popup_gap: Option<f32>,
+    /// Attach a popup to the anchor's logical trailing edge.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub popup_after_anchor: bool,
+    /// A drawn menu's trigger activates on primary press.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub menu_on_press: bool,
+    /// Treat a row of menu commands as one stop in vertical keyboard navigation.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub drawn_menu_group: bool,
+    /// Receive context-menu input on this element and its descendants.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub drawn_context_target: bool,
+    /// Use menu input policy even when the anchor is a structural element.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub drawn_context_panel: bool,
+    /// An attachment point relative to the context-menu target's box.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub popup_point: Option<[f32; 2]>,
     /// Continuous decoration on the shaped paragraph.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub text_underline: bool,
@@ -222,8 +240,11 @@ impl LayoutStyle {
         *self == Self::default()
     }
     pub fn valid(self) -> bool {
-        self.popup_gap
-            .is_none_or(|gap| gap.is_finite() && gap >= 0.)
+        self.popup_point
+            .is_none_or(|point| point.into_iter().all(f32::is_finite))
+            && self
+                .popup_gap
+                .is_none_or(|gap| gap.is_finite() && gap >= 0.)
             && self
                 .min_size
                 .into_iter()

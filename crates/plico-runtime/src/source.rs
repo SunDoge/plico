@@ -374,6 +374,7 @@ impl<V: HostView> Source<V> {
         now: Instant,
     ) -> Result<(), SourceError> {
         self.set_tick(now, false);
+        self.pending |= self.adapter.expire_submenu_aim(&mut self.engine);
         let scroll = self
             .adapter
             .advance_scroll(self.engine.time().now, &self.engine);
@@ -552,6 +553,7 @@ impl<V: HostView> Source<V> {
         self.declaration_stats = plico::FrameStats::default();
         self.frame_time = now;
         self.set_tick(now, true);
+        self.pending |= self.adapter.expire_submenu_aim(&mut self.engine);
         if self.view.snapshot_changed() {
             // External service data or explicit region state changed. The view
             // chooses between local replay and a full synchronized declaration.
@@ -1200,6 +1202,7 @@ impl<V: HostView> FrameSource for Source<V> {
             self.engine.wake_deadline(),
             self.adapter.collection_hold_deadline(),
             self.adapter.touch_press_deadline(),
+            self.adapter.submenu_aim.as_ref().map(|aim| aim.until),
             self.adapter.scroll_refresh_deadline(self.engine.time().now),
             self.adapter.scroll_snap_deadline(),
             self.adapter.shader_wake_deadline(),

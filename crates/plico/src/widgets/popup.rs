@@ -19,7 +19,9 @@ fn popup_entry<'u, 'e, 't>(
     let highlighted = cx.engine.focus_within(identity) || cx.engine.popup_highlighted(identity);
     let mut parent = cx.parent;
     let mut glass = false;
+    let mut grouped = false;
     while let Some(node) = cx.engine.nodes.get(parent) {
+        grouped |= node.style.layout.drawn_menu_group;
         if node.kind == crate::Kind::Overlay {
             glass = node.style.liquid_popup;
             break;
@@ -43,10 +45,14 @@ fn popup_entry<'u, 'e, 't>(
         .hover_background(Color::Accent)
         .pressed_background(Color::Accent);
     let control = if glass || selected.is_none() {
-        control
-            .width_percent(100.)
+        let control = control
             .min_height(f32::from(m.control_height))
-            .padding_y(m.control_padding_y())
+            .padding_y(m.control_padding_y());
+        if grouped {
+            control.grow(1.).shrink(1.).min_width(0.)
+        } else {
+            control.width_percent(100.)
+        }
     } else {
         control.padding_y(f32::from(m.spacing) * 1.5)
     };
@@ -102,6 +108,8 @@ pub struct MenuItem<'u, 'e, 's> {
     icon: Option<&'s crate::SvgAsset>,
     destructive: bool,
     checked: Option<bool>,
+    radio: bool,
+    keep_open: bool,
 }
 pub fn menu_item<'u, 'e, 's>(
     cx: &'u mut UiContext<'e>,
@@ -116,6 +124,8 @@ pub fn menu_item<'u, 'e, 's>(
         icon: None,
         destructive: false,
         checked: None,
+        radio: false,
+        keep_open: false,
     }
 }
 impl<'s> crate::ImplicitKey for MenuItem<'_, '_, 's> {
@@ -133,6 +143,19 @@ impl<'s> MenuItem<'_, '_, 's> {
         self
     }
 
+    /// Show a radio choice with the supplied checked state.
+    pub fn radio(mut self, selected: bool) -> Self {
+        self.checked = Some(selected);
+        self.radio = true;
+        self
+    }
+
+    /// Report activation while keeping the menu open.
+    pub fn keep_open(mut self) -> Self {
+        self.keep_open = true;
+        self
+    }
+
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
@@ -145,6 +168,38 @@ impl<'s> MenuItem<'_, '_, 's> {
         self.icon = Some(icon);
         self
     }
+    /// Declare a menu row with an application-supplied face.
+    pub fn face<R>(
+        mut self,
+        build: impl FnOnce(crate::ButtonBase<'_, '_, '_>, bool) -> crate::InnerResponse<R>,
+    ) -> crate::InnerResponse<R> {
+        let cx = self.cx.take().expect("one declaration");
+        let identity = crate::model::Identity {
+            parent: cx.parent,
+            key: self.key,
+            scope: cx.scope,
+        };
+        let highlighted = cx.engine.focus_within(identity) || cx.engine.popup_highlighted(identity);
+        let row = button_base(cx, self.label.as_ref())
+            .key(self.key)
+            .semantic_role(self.role())
+            .checked(self.checked.unwrap_or(false))
+            .disabled(self.disabled);
+        let result = build(row, highlighted);
+        if result.response.clicked() && !self.keep_open {
+            cx.close_menu();
+        }
+        result
+    }
+
+    fn role(&self) -> WidgetRole {
+        match self.checked {
+            Some(_) if self.radio => WidgetRole::MenuItemRadio,
+            Some(_) => WidgetRole::MenuItemCheckBox,
+            None => WidgetRole::MenuItem,
+        }
+    }
+
     pub fn response(mut self) -> Response {
         self.finish()
     }
@@ -156,9 +211,7 @@ impl<'s> MenuItem<'_, '_, 's> {
         let disabled = self.disabled || cx.inherited.disabled;
         let (control, highlighted, glass) = popup_entry(cx, self.key, self.label.as_ref(), None);
         let control = if let Some(on) = self.checked {
-            control
-                .semantic_role(WidgetRole::MenuItemCheckBox)
-                .checked(on)
+            control.semantic_role(self.role()).checked(on)
         } else {
             control
         };
@@ -187,8 +240,8 @@ impl<'s> MenuItem<'_, '_, 's> {
                     .ellipsis(true);
             })
             .response;
-        if response.clicked() {
-            cx.close_popover();
+        if response.clicked() && !self.keep_open {
+            cx.close_menu();
         }
         response
     }
@@ -645,4 +698,210 @@ impl<'s, T: Clone + PartialEq> SelectBase<'_, '_, 's, T> {
         }
         SelectResponse { changed }
     }
+}
+
+/// A horizontal group of commands. Up and Down visit it as a single stop.
+pub fn menu_group<'u, 'e>(cx: &'u mut UiContext<'e>, label: &str) -> crate::Layout<'u, 'e> {
+    row(cx).drawn_menu_group().semantic_label(label)
+}
+
+/// An application-styled drawn menu or a nested submenu.
+pub struct MenuBase<'u, 'e, 's> {
+    cx: &'u mut UiContext<'e>,
+    state: &'s mut PopoverState,
+    label: Cow<'s, str>,
+    key: Key,
+    trigger: crate::Style,
+    panel: crate::Style,
+    nested: bool,
+}
+
+pub fn menu_base<'u, 'e, 's>(
+    cx: &'u mut UiContext<'e>,
+    state: &'s mut PopoverState,
+    label: impl Into<Cow<'s, str>>,
+) -> MenuBase<'u, 'e, 's> {
+    let key = cx.engine.auto_key(cx.parent);
+    MenuBase {
+        cx,
+        state,
+        label: label.into(),
+        key,
+        trigger: crate::Style::default(),
+        panel: crate::Style {
+            scroll_y: true,
+            ..Default::default()
+        },
+        nested: false,
+    }
+}
+
+/// A submenu whose trigger is an item in the enclosing drawn menu.
+pub fn submenu_base<'u, 'e, 's>(
+    cx: &'u mut UiContext<'e>,
+    state: &'s mut PopoverState,
+    label: impl Into<Cow<'s, str>>,
+) -> MenuBase<'u, 'e, 's> {
+    MenuBase {
+        nested: true,
+        ..menu_base(cx, state, label)
+    }
+}
+
+impl crate::ImplicitKey for MenuBase<'_, '_, '_> {
+    fn key_of(&self) -> Key {
+        self.key
+    }
+
+    fn set_key(mut self, key: Key) -> Self {
+        self.key = key;
+        self
+    }
+}
+
+impl MenuBase<'_, '_, '_> {
+    pub fn trigger_style(mut self, style: crate::Style) -> Self {
+        self.trigger = style;
+        self
+    }
+
+    pub fn panel_style(mut self, style: crate::Style) -> Self {
+        self.panel = style;
+        self
+    }
+
+    pub fn children<R>(
+        self,
+        trigger_face: impl FnOnce(&mut UiContext<'_>, bool),
+        build: impl FnOnce(&mut UiContext<'_>) -> R,
+    ) -> crate::ModalResponse<R> {
+        let Self {
+            cx,
+            state,
+            label,
+            key,
+            trigger: mut style,
+            mut panel,
+            nested,
+        } = self;
+        if cx.inherited.layout.direction == crate::Direction::Rtl {
+            style.layout.direction = crate::Direction::Rtl;
+            panel.layout.direction = crate::Direction::Rtl;
+        }
+        style.pointer_keeps_focus = false;
+        style.disabled |= cx.inherited.disabled;
+        let identity = crate::model::Identity {
+            parent: cx.parent,
+            key,
+            scope: cx.scope,
+        };
+        if style.disabled || nested && cx.engine.find_identity(identity).is_none() {
+            state.close();
+        }
+        let anchor = cx.popover_anchor(key);
+        style.anchor_id = Some(anchor.0);
+        style.role = Some(if nested {
+            WidgetRole::MenuItem
+        } else {
+            WidgetRole::MenuButton
+        });
+        style.expanded = Some(state.is_open());
+        style.layout.menu_on_press = true;
+        let (_, clicked) = cx.element(key, crate::Kind::ButtonBase, style, label.as_ref(), |cx| {
+            trigger_face(cx, state.is_open());
+        });
+        if clicked {
+            if !nested && state.is_open() {
+                state.close();
+            } else {
+                state.open();
+            }
+            cx.request_rebuild();
+        }
+        let popup = cx
+            .modal(state)
+            .key(key)
+            .title(label)
+            .panel_role(WidgetRole::Menu)
+            .bare_anchored(anchor, false)
+            .panel_style(panel);
+        let popup = if nested {
+            popup.attach_after_anchor()
+        } else {
+            popup
+        };
+        let response = popup.children(build);
+        if response.dismissed() {
+            cx.request_rebuild();
+        }
+        response
+    }
+}
+
+/// Open state and the last pointer attachment for an application-styled context menu.
+#[derive(Default, Clone, Debug)]
+pub struct ContextMenuState {
+    popup: PopoverState,
+    point: Option<[f32; 2]>,
+}
+
+impl ContextMenuState {
+    pub fn is_open(&self) -> bool {
+        self.popup.is_open()
+    }
+
+    /// Open beneath the target, as when opened with the context-menu key.
+    pub fn open(&mut self) {
+        self.point = None;
+        self.popup.open();
+    }
+
+    pub fn close(&mut self) {
+        self.popup.close();
+    }
+}
+
+/// Draw a menu for an element registered with `context_menu_anchor`.
+/// Call after declaring the target so its input and position can be resolved.
+pub fn context_menu_base<'u, 'e, 's>(
+    cx: &'u mut UiContext<'e>,
+    anchor: crate::PopoverAnchor,
+    state: &'s mut ContextMenuState,
+    label: impl Into<Cow<'s, str>>,
+) -> crate::ModalBase<'u, 'e, 's> {
+    if let Some(target) = cx.engine.declared_popup_anchor(anchor.0)
+        && cx
+            .engine
+            .node(target)
+            .is_some_and(|node| !node.style.disabled)
+    {
+        let bounds = cx.engine.presentation_bounds(target);
+        if cx.engine.secondary_clicked(target) {
+            let keyboard = cx
+                .engine
+                .menu_keyboard_focus
+                .take()
+                .is_some_and(|(owner, _)| owner == target);
+            state.open();
+            if !keyboard {
+                state.point =
+                    bounds
+                        .zip(cx.pointer_position())
+                        .map(|([left, top, _, _], (x, y))| {
+                            [(x - f64::from(left)) as f32, (y - f64::from(top)) as f32]
+                        });
+            }
+        }
+    } else {
+        state.close();
+    }
+    cx.modal(&mut state.popup)
+        .title(label)
+        .panel_role(WidgetRole::Menu)
+        .bare_anchored(anchor, false)
+        .context_position(state.point)
+        .panel_style(crate::Style {
+            scroll_y: true,
+            ..Default::default()
+        })
 }

@@ -1,5 +1,27 @@
 //! Lay out anchored panels at their destination, then present the current pose.
 use super::*;
+
+fn side_attachment(
+    anchor: [f32; 4],
+    panel_width: f32,
+    gap: f32,
+    left: f32,
+    right: f32,
+    rtl: bool,
+) -> (f32, f32) {
+    let before = (anchor[0] - gap).clamp(left, right);
+    let after = (anchor[2] + gap).clamp(left, right);
+    let before_space = before - left;
+    let after_space = right - after;
+    let preferred = if rtl { before_space } else { after_space };
+    let other = if rtl { after_space } else { before_space };
+    let use_before = rtl ^ (panel_width > preferred && other > preferred);
+    if use_before {
+        (before - panel_width.min(before_space), before_space)
+    } else {
+        (after, after_space)
+    }
+}
 use crate::popup_motion::{PopupMotion, smoothstep};
 use crate::shader::{PopupOptics, SurfacePose};
 use plico_renderer::layout::PlacedNode;
@@ -118,7 +140,7 @@ impl Adapter {
         for root in roots {
             let token = engine.node(root).unwrap().style.popup_anchor.unwrap();
             let anchor = self.popup_anchor_bounds(engine, token);
-            let Some((anchor_id, anchor)) = anchor else {
+            let Some((anchor_id, mut anchor)) = anchor else {
                 continue;
             };
             let Some(panel) = engine
@@ -143,6 +165,10 @@ impl Adapter {
             }
             let panel_height = rect[3] - rect[1];
             let overlay = engine.node(root).unwrap().style;
+            if let Some([dx, dy]) = overlay.layout.popup_point {
+                let [x, y] = [anchor[0] + dx, anchor[1] + dy];
+                anchor = [x, y, x, y];
+            }
             let liquid = overlay.liquid_popup;
             let centered = overlay.popup_over_anchor;
             let gap = overlay.layout.popup_gap.unwrap_or_else(|| {
@@ -177,18 +203,17 @@ impl Adapter {
             let align_center = centered
                 || liquid
                     && engine.node(*panel).unwrap().style.role == Some(plico::WidgetRole::Menu);
+            let rtl = engine
+                .node(self.reverse[&anchor_id])
+                .unwrap()
+                .style
+                .layout
+                .direction
+                == plico::Direction::Rtl
+                || overlay.layout.direction == plico::Direction::Rtl;
             let x = (if align_center {
                 (anchor[0] + anchor[2] - panel_width) * 0.5
-            } else if overlay.layout.popup_gap.is_some()
-                && (engine
-                    .node(self.reverse[&anchor_id])
-                    .unwrap()
-                    .style
-                    .layout
-                    .direction
-                    == plico::Direction::Rtl
-                    || overlay.layout.direction == plico::Direction::Rtl)
-            {
+            } else if overlay.layout.popup_gap.is_some() && rtl {
                 anchor[2] - panel_width
             } else {
                 anchor[0]
@@ -206,6 +231,31 @@ impl Adapter {
                 lower_attachment
             };
             let mut style = self.tree.style(id).unwrap().clone();
+            let (x, y, available) =
+                if overlay.layout.popup_after_anchor || overlay.layout.popup_point.is_some() {
+                    let (x, available_width) = side_attachment(
+                        anchor,
+                        panel_width,
+                        gap,
+                        horizontal_edge,
+                        width as f32 - horizontal_edge,
+                        rtl,
+                    );
+                    style.max_size.width = length(available_width);
+                    panel_width = panel_width.min(available_width);
+                    if overlay.layout.popup_after_anchor {
+                        let available_height = bottom - top;
+                        (
+                            x,
+                            anchor[1].clamp(top, bottom - panel_height.min(available_height)),
+                            available_height,
+                        )
+                    } else {
+                        (x, y, available)
+                    }
+                } else {
+                    (x, y, available)
+                };
             if fit_select {
                 style.size.width = length(panel_width);
             }
@@ -455,6 +505,7 @@ impl Adapter {
                                     plico::WidgetRole::Option
                                         | plico::WidgetRole::MenuItem
                                         | plico::WidgetRole::MenuItemCheckBox
+                                        | plico::WidgetRole::MenuItemRadio
                                         | plico::WidgetRole::Separator
                                 )
                             )
