@@ -45,11 +45,19 @@ impl Elements<'_> {
                     vec![
                         copy_command("copy-element", "Copy element"),
                         crate::ContextMenuItem::Separator,
+                        copy_command("copy-computed", "Copy computed"),
                         copy_command("copy-properties", "Copy properties"),
                     ]
                 });
                 match choice.as_ref().map(|item| item.command.as_str()) {
                     Some("copy-element") => super::copy::element(cx, self.root, id, self.children),
+                    Some("copy-computed") => {
+                        if let Some(model) = cx.engine.resolved_box_model(id) {
+                            let data =
+                                super::computed::Computed::read(cx.engine, self.root, id, model);
+                            cx.write_clipboard(data.clipboard());
+                        }
+                    }
                     Some("copy-properties") => {
                         let props = super::properties::Properties::read(cx.engine, self.root, id);
                         cx.write_clipboard(props.clipboard());

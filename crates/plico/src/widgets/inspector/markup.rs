@@ -4,6 +4,7 @@ use crate::{Color, Key, TextSpan};
 #[derive(Clone, Copy)]
 pub(super) struct Palette {
     pub tag: Color,
+    pub property: Color,
     attr: Color,
     value: Color,
     pub text: Color,
@@ -18,6 +19,7 @@ impl Palette {
     pub fn new(dark: bool) -> Self {
         let color = |light, night| Color::Literal(if dark { night } else { light });
         Self {
+            property: color(0xc80000, 0x5cd5fb),
             tag: color(0x881280, 0x5db0d7),
             attr: color(0x994500, 0x9bbbdc),
             value: color(0x1a1aa6, 0xf29766),

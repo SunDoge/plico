@@ -1,5 +1,6 @@
 //! Docked element tree following MyGO ui/inspector.go and inspector_panel.go
 //! at 74c3f26d8725e839a611e7ce0ef38388a906db20 (third_party/mygo-LICENSE).
+mod computed;
 mod copy;
 mod find;
 mod layout;
@@ -118,6 +119,17 @@ fn panel(
         reveal.set(path::ancestors(cx.engine, root, target));
     }
     if let Some(entity) = selected.get() {
-        properties::Properties::read(cx.engine, root, entity).show(cx, entity);
+        let choice = cx.state(|| 1usize);
+        let mut tab = choice.get();
+        tabs(cx, &mut tab, &["Computed", "Properties"]);
+        choice.set(tab);
+        let model = cx.engine.resolved_box_model(entity);
+        if tab == 0 {
+            if let Some(model) = model {
+                computed::Computed::read(cx.engine, root, entity, model).show(cx, entity);
+            }
+        } else {
+            properties::Properties::read(cx.engine, root, entity).show(cx, entity);
+        }
     }
 }

@@ -305,6 +305,10 @@ impl<'e> UiContext<'e> {
         background(self.engine, self.parent, self.theme())
     }
 
+    /// Observe the current node's last computed box, including resolved per-side spacing.
+    pub fn resolved_box_model(&self) -> Option<crate::ResolvedBoxModel> {
+        self.engine.resolved_box_model(self.parent)
+    }
     /// Opt this grid into feedback about its last resolved tracks, including empty tracks.
     pub fn resolved_grid_tracks(&self) -> Option<&crate::ResolvedGridTracks> {
         self.engine.resolved_grid_tracks(self.parent)

@@ -453,3 +453,63 @@ fn grid_badge_uses_resolved_tracks_including_unoccupied_columns() {
         [[215., 245.], [145., 205.], [5., 135.]]
     );
 }
+
+#[test]
+fn computed_box_tracks_percentage_padding_and_copies_the_same_sides() {
+    use plico_renderer::platform::{EffectCompletion, EffectPayload, EffectResult};
+    use plico_runtime::testing::Command;
+    struct Layout {
+        width: f32,
+    }
+    impl HostView for Layout {
+        fn show(&mut self, cx: &mut UiContext<'_>) {
+            inspector(cx, true, |cx| {
+                column(cx).width(self.width).children(|cx| {
+                    row(cx)
+                        .key("target")
+                        .width(150.)
+                        .height(80.)
+                        .margin_edges(Edges::new(px(1.), px(2.), px(3.), AUTO))
+                        .padding_edges(Edges::new(px(5.), percent(10.), px(7.), px(3.)))
+                        .border(2., Color::Border)
+                        .end();
+                });
+            });
+        }
+    }
+    let mut ui = Tester::new(Layout { width: 200. }, 960, 600).unwrap();
+    let target = "<Row key=\"target\"></Row>";
+    ui.click(target).unwrap();
+    ui.click("Computed").unwrap();
+    ui.settle().unwrap();
+    assert!(ui.has_text("123 × 64"));
+    assert!(ui.has_text("width: 150px"));
+    ui.update_view(|view| view.width = 240.).unwrap();
+    ui.settle().unwrap();
+    assert!(ui.has_text("119 × 64"));
+    ui.execute(Command::SecondaryClick {
+        role: "treeitem".into(),
+        label: target.into(),
+        occurrence: None,
+    })
+    .unwrap();
+    let menu = ui.take_effect().unwrap();
+    ui.complete_effect(EffectCompletion {
+        id: menu.id,
+        op: menu.payload.op(),
+        result: EffectResult::ContextMenuSelection(Some("copy-computed".into())),
+    })
+    .unwrap();
+    let EffectPayload::ClipboardWrite { text } = ui.take_effect().unwrap().payload else {
+        panic!("expected computed CSS");
+    };
+    assert!(text.starts_with("Row#target {\n"));
+    for expected in [
+        "margin: 1px 2px 3px auto;",
+        "padding: 5px 24px 7px 3px;",
+        "border-width: 2px 2px 2px 2px;",
+        "width: 150px;",
+    ] {
+        assert!(text.contains(expected), "{text}");
+    }
+}

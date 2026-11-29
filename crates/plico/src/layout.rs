@@ -644,3 +644,16 @@ pub struct ResolvedGridTracks {
     pub content_box: [f32; 4],
     pub border_box_size: [f32; 2],
 }
+
+/// Computed CSS box geometry, in logical pixels. Sides are top, right, bottom, left.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ResolvedBoxModel {
+    pub margin: [f32; 4],
+    pub border: [f32; 4],
+    pub padding: [f32; 4],
+    pub position: [f32; 2],
+    pub border_size: [f32; 2],
+    pub content_size: [f32; 2],
+    /// Current offset and full scrollable extent, for scrolling containers.
+    pub scroll: Option<([f32; 2], [f32; 2])>,
+}

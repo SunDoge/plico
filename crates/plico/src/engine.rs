@@ -195,6 +195,8 @@ pub struct Engine {
     scroll_viewports: HashMap<Entity, [f32; 2]>,
     inline_scroll_viewports: HashMap<Entity, [f32; 2]>,
     layout_sizes: HashMap<Entity, [f32; 2]>,
+    box_observers: RefCell<HashSet<Entity>>,
+    resolved_boxes: HashMap<Entity, crate::ResolvedBoxModel>,
     grid_observers: RefCell<HashSet<Entity>>,
     resolved_grids: HashMap<Entity, crate::ResolvedGridTracks>,
     layout_size_observers: RefCell<HashSet<Entity>>,
@@ -326,6 +328,8 @@ impl Default for Engine {
             scroll_viewports: HashMap::new(),
             inline_scroll_viewports: HashMap::new(),
             layout_sizes: HashMap::new(),
+            box_observers: Default::default(),
+            resolved_boxes: Default::default(),
             grid_observers: Default::default(),
             resolved_grids: Default::default(),
             layout_size_observers: RefCell::new(HashSet::new()),
@@ -755,6 +759,33 @@ impl Engine {
         self.layout_sizes.insert(entity, size);
         true
     }
+    #[doc(hidden)]
+    pub fn box_model_observers(&self) -> Vec<Entity> {
+        self.box_observers.borrow().iter().copied().collect()
+    }
+    #[doc(hidden)]
+    pub fn set_resolved_box_model(
+        &mut self,
+        id: Entity,
+        model: Option<crate::ResolvedBoxModel>,
+    ) -> bool {
+        if self.resolved_boxes.get(&id) == model.as_ref() {
+            return false;
+        }
+        if let Some(model) = model {
+            self.resolved_boxes.insert(id, model);
+        } else {
+            self.resolved_boxes.remove(&id);
+        }
+        self.bump_declaration_context();
+        true
+    }
+    pub(crate) fn resolved_box_model(&self, id: Entity) -> Option<crate::ResolvedBoxModel> {
+        self.nodes.get(id)?;
+        self.box_observers.borrow_mut().insert(id);
+        self.resolved_boxes.get(&id).copied()
+    }
+
     #[doc(hidden)]
     pub fn grid_track_observers(&self) -> Vec<Entity> {
         self.grid_observers.borrow().iter().copied().collect()
@@ -2179,6 +2210,7 @@ impl Engine {
         node.order_dirty = false;
         node.scroll_observed.set([false; 2]);
         node.horizontal_pan = false;
+        self.box_observers.get_mut().remove(&entity);
         self.grid_observers.get_mut().remove(&entity);
         self.layout_size_observers.get_mut().remove(&entity);
         node.context_menu = false;
@@ -2722,6 +2754,8 @@ impl Engine {
             self.drag_drop.sources.remove(&id);
             self.presentation_observers.get_mut().remove(&id);
             self.grid_observers.get_mut().remove(&id);
+            self.box_observers.get_mut().remove(&id);
+            self.resolved_boxes.remove(&id);
             self.resolved_grids.remove(&id);
             self.layout_size_observers.get_mut().remove(&id);
             self.hover_regions.get_mut().remove(&id);

@@ -17,6 +17,7 @@ use std::{
 };
 use web_time::Instant;
 
+mod box_model;
 mod effects;
 mod grid;
 #[cfg(test)]
@@ -729,6 +730,7 @@ impl<V: HostView> Source<V> {
         observed_geometry_changed |= self.refresh_inline_scroll_viewports();
         observed_geometry_changed |= self.adapter.report_input_scroll_positions(&self.engine);
         observed_geometry_changed |= self.adapter.report_tracked_scroll_positions(&self.engine);
+        observed_geometry_changed |= self.refresh_box_models();
         observed_geometry_changed |= self.refresh_grid_tracks();
         for entity in self.engine.layout_size_observers() {
             let Some(node_id) = self.adapter.backend_id(entity) else {
