@@ -1,9 +1,13 @@
 //! Bridge desktop data-transfer offers, negotiation and deferred reads.
+mod formats;
+mod read;
 use super::*;
+use formats::{drop_format, format_hint, outgoing_transfer, read_representation};
 use plico_renderer::{
     DropAcceptance, DropAction, DropData, DropFormat, NativeDragEvent, NativeDragOffer,
     NativeDragOutcome, NativeDrop,
 };
+use read::{DropRead, PendingDrop};
 use std::ops::ControlFlow as Flow;
 use winit::data_transfer::{
     DataTransferId, DataTransferSend, DataTransferSendBuilder, SendData, TypeHint, TypedData,
@@ -13,39 +17,6 @@ use winit::event_loop::{AsyncRequestSerial, DndAction, DragIcon};
 pub(super) struct IncomingDrag {
     offer: NativeDragOffer,
     pending: Option<PendingDrop>,
-}
-
-struct PendingDrop {
-    reads: Vec<DropRead>,
-}
-
-struct DropRead {
-    format: DropFormat,
-    serial: Option<AsyncRequestSerial>,
-    data: Option<DropData>,
-}
-
-impl PendingDrop {
-    fn take_drop(&mut self, action: Option<DropAction>) -> Option<NativeDrop> {
-        if self.reads.iter().any(|read| read.serial.is_some()) {
-            return None;
-        }
-        Some(NativeDrop {
-            action,
-            data: self
-                .reads
-                .iter_mut()
-                .filter_map(|read| read.data.take())
-                .collect(),
-        })
-    }
-}
-
-fn format_hint(format: DropFormat) -> TypeHint {
-    match format {
-        DropFormat::Text => TypeHint::Plaintext,
-        DropFormat::UriList => TypeHint::UriList,
-    }
 }
 
 pub(super) fn core_action(action: DndAction) -> Option<DropAction> {
@@ -63,35 +34,6 @@ fn platform_action(action: DropAction) -> DndAction {
         DropAction::Move => DndAction::Move,
         DropAction::Link => DndAction::Link,
     }
-}
-
-fn outgoing_transfer(data: Arc<[DropData]>) -> Box<dyn DataTransferSend> {
-    let has_text = data.iter().any(|value| matches!(value, DropData::Text(_)));
-    let has_uris = data.iter().any(|value| matches!(value, DropData::Uris(_)));
-    let mut transfer = DataTransferSendBuilder::new(data);
-    if has_text {
-        transfer.add_type(TypeHint::Plaintext, |data, _| {
-            data.iter().find_map(|value| match value {
-                DropData::Text(text) => Some(text.to_string()),
-                DropData::Uris(_) => None,
-            })
-        });
-    }
-    if has_uris {
-        transfer.add_type(TypeHint::UriList, |data, _| {
-            let uris = data.iter().find_map(|value| match value {
-                DropData::Uris(uris) => Some(uris),
-                DropData::Text(_) => None,
-            })?;
-            let urls = uris
-                .iter()
-                .filter_map(|uri| url::Url::parse(uri).ok())
-                .map(String::from)
-                .collect::<Vec<_>>();
-            (!urls.is_empty()).then_some(SendData::Uris(urls))
-        });
-    }
-    transfer.build()
 }
 
 impl App {
@@ -201,11 +143,7 @@ impl App {
         let mut formats = Vec::new();
         if let Ok(offer) = event_loop.data_transfer(id) {
             offer.for_each_available_type(&mut |ty| {
-                let format = match ty.hint() {
-                    Some(TypeHint::Plaintext) => Some(DropFormat::Text),
-                    Some(TypeHint::UriList) => Some(DropFormat::UriList),
-                    _ => None,
-                };
+                let format = ty.hint().and_then(drop_format);
                 if let Some(format) = format
                     && !formats.contains(&format)
                 {
@@ -380,17 +318,7 @@ impl App {
         else {
             return;
         };
-        read.serial = None;
-        read.data = match read.format {
-            DropFormat::Text => value
-                .try_as_string()
-                .ok()
-                .map(|text| DropData::Text(text.into())),
-            DropFormat::UriList => value
-                .try_as_uris()
-                .ok()
-                .map(|uris| DropData::Uris(uris.into())),
-        };
+        read.receive(read_representation(read.format, value));
         self.finish_incoming_drag(id);
     }
 
@@ -410,7 +338,7 @@ impl App {
             DropData::Uris(uris) => {
                 Some(uris.iter().filter_map(|uri| file_uri_path(uri)).collect())
             }
-            DropData::Text(_) => None,
+            _ => None,
         });
         self.dispatch_event(UiEvent::NativeDrag(NativeDragEvent::Drop {
             id: id.into_raw(),

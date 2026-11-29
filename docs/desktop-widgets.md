@@ -382,15 +382,17 @@ Gallery 的 **Build table** 可切换单元格选择、表内重排和拖到接�
 按 Escape 取消时不会产生释放坐标。拖到滚动区边缘时，滚动会更新指针下的目标。
 Gallery 的 **Drag and drop** 展示普通控件之间的拖放。
 
-桌面组件可用 `cx.native_drop(formats, actions)` 接收系统拖入的纯文本或 URI。
+桌面组件可用 `cx.native_drop(formats, actions)` 接收系统拖入的纯文本、URI 列表、HTML 或 PNG。HTML 以字符串交付，PNG 保留编码后的字节。
 `over` 提供格式和系统建议的操作。宿主在释放后读取匹配的表示，按接收方的
-格式顺序一次交付给当时命中的控件。组件可声明允许 Copy、Move 和 Link，
+格式顺序一次交付给接收控件。分段读取会等待后续数据，任一格式读取失败会放弃整次交付。
+释放时，系统报告的操作必须被目标接受，运行时从内向外寻找匹配的控件。
+组件可声明允许 Copy、Move 和 Link，操作列表为空时默认接受 Copy，
 实际可用的操作由平台和拖动源协商。已有的窗口级文件事件仍提供从文件 URI
 解析的本地路径。Gallery 同一面板内可测试从其他应用拖入。
 
 用 `cx.native_drag(data, actions)` 发起系统拖放，或用 `native_drag_from`
 在越过拖动阈值时生成数据。操作列表为空时使用 Copy。宿主按目标请求编码
-文本和 URI，并从最近提交的画面生成拖动预览。`NativeDragResponse::outcome`
+所提供的格式，并从最近提交的画面生成拖动预览。`NativeDragResponse::outcome`
 报告投递、取消或启动失败。同窗口拖放仍可用 `cx.drag(value)`。
 Winit 在 Wayland、macOS 和 Windows 提供发起接口，X11 后端提供系统拖入。
 Wayland 使用 Winit 0.31.0-beta.4 保留到释放时的数据 offer。

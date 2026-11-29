@@ -7,6 +7,8 @@ use std::{collections::HashMap, sync::Arc};
 pub enum DropFormat {
     Text,
     UriList,
+    Html,
+    Png,
 }
 
 /// Operation negotiated by the system drag session.
@@ -39,6 +41,9 @@ pub struct DropAcceptance {
 pub enum DropData {
     Text(Arc<str>),
     Uris(Arc<[String]>),
+    Html(Arc<str>),
+    /// Encoded PNG file bytes.
+    Png(Arc<[u8]>),
 }
 
 /// One completed system drop.
@@ -172,7 +177,7 @@ impl UiContext<'_> {
     }
 
     /// Accept a system drop on this element. The innermost matching destination
-    /// takes priority. With no formats or no actions, this element accepts nothing.
+    /// takes priority. Empty formats decline the offer; empty actions default to copy.
     pub fn native_drop(
         &mut self,
         formats: &[DropFormat],
@@ -183,7 +188,11 @@ impl UiContext<'_> {
             self.parent,
             DropAcceptance {
                 formats: formats.to_vec(),
-                actions: actions.to_vec(),
+                actions: if actions.is_empty() {
+                    vec![DropAction::Copy]
+                } else {
+                    actions.to_vec()
+                },
             },
         );
         let over = native

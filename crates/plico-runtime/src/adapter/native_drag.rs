@@ -7,6 +7,7 @@ impl Adapter {
         &self,
         engine: &Engine,
         offer: &NativeDragOffer,
+        final_action: Option<plico::DropAction>,
     ) -> Option<(Entity, DropAcceptance)> {
         let [x, y] = offer.position?;
         let hit = self.hit_surface(engine, Point { x, y })?;
@@ -16,7 +17,10 @@ impl Adapter {
             {
                 engine
                     .native_drop_formats(entity, offer)
-                    .map(|formats| (entity, formats))
+                    .filter(|acceptance| {
+                        final_action.is_none_or(|action| acceptance.actions.contains(&action))
+                    })
+                    .map(|acceptance| (entity, acceptance))
             } else {
                 None
             }
@@ -28,7 +32,7 @@ impl Adapter {
             return false;
         };
         let over = self
-            .native_drag_target(engine, offer)
+            .native_drag_target(engine, offer, None)
             .map(|(entity, _)| (entity, offer.clone()));
         engine.set_native_drag_over(over)
     }
@@ -43,7 +47,7 @@ impl Adapter {
         match event {
             NativeDragEvent::Hover(offer) => {
                 let managed = engine.has_native_drop_targets();
-                let target = self.native_drag_target(engine, &offer);
+                let target = self.native_drag_target(engine, &offer, None);
                 let over = target.as_ref().map(|(entity, _)| (*entity, offer.clone()));
                 redraw = engine.set_native_drag_over(over);
                 self.native_drag = Some(offer);
@@ -68,13 +72,15 @@ impl Adapter {
                 self.native_drag = None;
                 redraw = engine.set_native_drag_over(None);
                 if engine.has_native_drop_targets() {
-                    native_drop = Some(match self.native_drag_target(engine, &offer) {
-                        Some((entity, acceptance)) => {
-                            engine.reserve_native_drop(offer.id, entity);
-                            acceptance
-                        }
-                        None => DropAcceptance::default(),
-                    });
+                    native_drop = Some(
+                        match self.native_drag_target(engine, &offer, offer.proposed_action) {
+                            Some((entity, acceptance)) => {
+                                engine.reserve_native_drop(offer.id, entity);
+                                acceptance
+                            }
+                            None => DropAcceptance::default(),
+                        },
+                    );
                 }
             }
             NativeDragEvent::Drop { id, drop } => {

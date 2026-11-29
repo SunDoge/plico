@@ -628,8 +628,13 @@ pub fn page(ui: &mut UiContext, state: &mut Patterns, router: &mut plico::Router
             };
             row(ui).width_percent(100.).gap(8.) + |ui| {
                 column(ui).padding(12.).radius(radius).background(Color::Control) + |ui| {
-                    let drag = ui.native_drag(&[DropData::Text("Release notes from Plico".into())],
-                        &[DropAction::Copy]);
+                    let drag = ui.native_drag(
+                        &[
+                            DropData::Text("Release notes from Plico".into()),
+                            DropData::Html("<p>Release notes from <strong>Plico</strong></p>".into()),
+                        ],
+                        &[DropAction::Copy],
+                    );
                     if let Some(outcome) = drag.outcome {
                         state.native_drag_result = Some(match outcome {
                             NativeDragOutcome::Dropped(_) => {
@@ -646,23 +651,32 @@ pub fn page(ui: &mut UiContext, state: &mut Patterns, router: &mut plico::Router
                     });
                 };
                 column(ui).min_width(0.).grow(1.).padding(12.).radius(radius).background(Color::Surface) + |ui| {
-                    let response = ui.native_drop(&[DropFormat::Text, DropFormat::UriList],
-                        &[DropAction::Copy]);
+                    let response = ui.native_drop(
+                        &[
+                            DropFormat::Text,
+                            DropFormat::UriList,
+                            DropFormat::Html,
+                            DropFormat::Png,
+                        ],
+                        &[DropAction::Copy],
+                    );
                     if let Some(drop) = response.dropped {
                         state.native_drop =
                             drop.data.into_iter().next().map(|data| match data {
-                                DropData::Text(text) => text.to_string(),
+                                DropData::Text(text) | DropData::Html(text) => {
+                                    text.to_string()
+                                }
+                                DropData::Png(bytes) => {
+                                    format!("PNG ({} bytes)", bytes.len())
+                                }
                                 DropData::Uris(uris) => uris.join(", "),
                             });
                     }
                     if response.over.is_some() {
                         text(ui, "Release to import").color(Color::Accent);
                     } else {
-                        text(
-                            ui,
-                            state.native_drop.as_deref()
-                                .unwrap_or("Drop text or files from another app"),
-                        ).ellipsis(true);
+                        text(ui,
+                            state.native_drop.as_deref().unwrap_or("Drop text, files, HTML or PNG")).ellipsis(true);
                     }
                 };
             };

@@ -263,3 +263,54 @@ fn no_native_data_leaves_the_button_click_intact() {
 
 #[path = "native_drag/touch.rs"]
 mod touch;
+
+#[test]
+fn release_selects_the_nearest_target_accepting_the_final_operation() {
+    struct Targets(Vec<&'static str>);
+    impl HostView for Targets {
+        fn show(&mut self, cx: &mut UiContext<'_>) {
+            column(cx).width(160.).height(120.).children(|cx| {
+                if cx.native_drop(&[DropFormat::Text], &[]).dropped.is_some() {
+                    self.0.push("copy");
+                }
+                column(cx).width(120.).height(80.).children(|cx| {
+                    if cx
+                        .native_drop(&[DropFormat::Text], &[DropAction::Move])
+                        .dropped
+                        .is_some()
+                    {
+                        self.0.push("move");
+                    }
+                });
+            });
+        }
+    }
+    let mut ui = Tester::new(Targets(Vec::new()), 200, 160).unwrap();
+    for (id, action) in [
+        (1, DropAction::Copy),
+        (2, DropAction::Move),
+        (3, DropAction::Link),
+    ] {
+        let mut drop = offer(id, vec![DropFormat::Text], 30.);
+        drop.proposed_action = Some(action);
+        let accepted = ui
+            .dispatch_event(UiEvent::NativeDrag(NativeDragEvent::RequestDrop(drop)))
+            .unwrap()
+            .native_drop
+            .unwrap();
+        if action == DropAction::Link {
+            assert!(accepted.formats.is_empty());
+        } else {
+            assert_eq!(accepted.actions, [action]);
+        }
+        ui.dispatch_event(UiEvent::NativeDrag(NativeDragEvent::Drop {
+            id,
+            drop: Some(NativeDrop {
+                data: vec![DropData::Text("test".into())],
+                action: Some(action),
+            }),
+        }))
+        .unwrap();
+    }
+    assert_eq!(ui.view().0, ["copy", "move"]);
+}
