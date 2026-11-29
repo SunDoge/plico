@@ -134,6 +134,8 @@ pub struct Engine {
     clicks: Vec<Entity>,
     deferred_clicks: Vec<Entity>,
     collection_events: HashMap<Entity, Vec<CollectionEvent>>,
+    pub(crate) scoped_shortcuts: HashMap<Entity, &'static [crate::Shortcut]>,
+    pub(crate) pending_shortcut: Option<(Entity, crate::Shortcut)>,
     pub(crate) collection_shortcuts: HashMap<Entity, CollectionShortcuts>,
     pub(crate) accessible_values: HashMap<Entity, String>,
     accessible_metadata: HashMap<Entity, crate::AccessibilityMetadata>,
@@ -260,6 +262,8 @@ impl Default for Engine {
             clicks: Vec::new(),
             deferred_clicks: Vec::new(),
             collection_events: HashMap::new(),
+            scoped_shortcuts: HashMap::new(),
+            pending_shortcut: None,
             collection_shortcuts: HashMap::new(),
             accessible_values: HashMap::new(),
             accessible_metadata: HashMap::new(),
@@ -1758,6 +1762,31 @@ impl Engine {
         self.collection_events.entry(owner).or_default().push(event);
     }
 
+    #[doc(hidden)]
+    pub fn scoped_shortcut_owner(
+        &self,
+        focused: Entity,
+        key: &crate::KeyEvent,
+    ) -> Option<(Entity, crate::Shortcut)> {
+        if self.scoped_shortcuts.is_empty() {
+            return None;
+        }
+        std::iter::successors(Some(focused), |&id| self.parent(id)).find_map(|id| {
+            self.scoped_shortcuts
+                .get(&id)?
+                .iter()
+                .copied()
+                .find(|binding| binding.matches(key))
+                .map(|binding| (id, binding))
+        })
+    }
+
+    #[doc(hidden)]
+    pub fn activate_scoped_shortcut(&mut self, owner: Entity, shortcut: crate::Shortcut) {
+        self.pending_shortcut = Some((owner, shortcut));
+        self.bump_declaration_context();
+    }
+
     /// A composed control may override the host's default key bindings.
     pub fn collection_shortcuts(&self, owner: Entity) -> Option<&'static [&'static str]> {
         self.collection_shortcuts
@@ -2109,6 +2138,7 @@ impl Engine {
         node.context_menu = false;
         self.inline_link_menus.remove(&entity);
         self.drag_drop.targets.remove(&entity);
+        self.scoped_shortcuts.remove(&entity);
         self.native_drag.targets.remove(&entity);
         self.native_drag.sources.remove(&entity);
         self.drag_drop.sources.remove(&entity);
@@ -2570,6 +2600,7 @@ impl Engine {
         self.native_drag.targets.remove(&self.root);
         self.native_drag.sources.remove(&self.root);
         self.drag_drop.sources.remove(&self.root);
+        self.scoped_shortcuts.remove(&self.root);
         root.declared_children = 0;
         root.order_dirty = false;
         self.declarations.clear();
@@ -2613,6 +2644,7 @@ impl Engine {
             }
         }
         for id in self.removed.iter().copied() {
+            self.scoped_shortcuts.remove(&id);
             self.collection_shortcuts.remove(&id);
             self.accessible_values.remove(&id);
             self.accessible_metadata.remove(&id);
@@ -2788,6 +2820,7 @@ impl Engine {
         self.theme_dirty = false;
         self.viewport_dirty = false;
         self.clicks.clear();
+        self.pending_shortcut = None;
         self.collection_events.clear();
         self.pointer_releases.clear();
         self.clicks.append(&mut self.deferred_clicks);

@@ -141,3 +141,84 @@ fn path_selects_the_exact_ancestor_and_reopens_the_tree_to_it() {
     );
     assert_eq!(path_labels(&ui), ["Root"]);
 }
+
+#[test]
+fn find_searches_collapsed_descendants_and_cycles_in_document_order() {
+    use plico::{KeyEvent, KeyPhase, Modifiers};
+    use plico_runtime::testing::Command;
+
+    struct Document;
+    impl HostView for Document {
+        fn show(&mut self, cx: &mut UiContext<'_>) {
+            inspector(cx, true, |cx| {
+                button(cx).text("Outside action");
+                column(cx).children(|cx| {
+                    row(cx).children(|cx| {
+                        column(cx).children(|cx| {
+                            text(cx, "First Needle");
+                            row(cx).key("needle-key").aria_label("Middle row").end();
+                            column(cx).aria_label("A needle label").end();
+                        });
+                    })
+                });
+            });
+        }
+    }
+
+    let mut ui = Tester::new(Document, 920, 620).unwrap();
+    let find = || Command::KeyEvent {
+        event: KeyEvent::logical(
+            KeyPhase::Down,
+            "f",
+            if cfg!(target_os = "macos") {
+                Modifiers::META
+            } else {
+                Modifiers::CONTROL
+            },
+        ),
+    };
+    ui.click("Outside action").unwrap();
+    ui.execute(find()).unwrap();
+    assert!(ui.get_by_role(SemanticRole::Toolbar, "Find").is_err());
+    ui.click("<Root>").unwrap();
+    ui.execute(find()).unwrap();
+    ui.get_by_role(SemanticRole::Toolbar, "Find").unwrap();
+    ui.type_text("nEEdLe").unwrap();
+    let hits = [
+        "<Text>First Needle",
+        "<Row key=\"needle-key\" label=\"Middle row\">",
+        "<Column label=\"A needle label\">",
+    ];
+    for (index, title) in hits.into_iter().enumerate() {
+        ui.get_by_role(SemanticRole::Status, &format!("{} of 3", index + 1))
+            .unwrap();
+        assert_eq!(
+            ui.get_by_role(SemanticRole::TreeItem, title)
+                .unwrap()
+                .states
+                .selected,
+            Some(true)
+        );
+        ui.key("Enter").unwrap();
+    }
+    ui.get_by_role(SemanticRole::Status, "1 of 3").unwrap();
+    ui.execute(Command::KeyEvent {
+        event: KeyEvent::logical(KeyPhase::Down, "Enter", Modifiers::SHIFT),
+    })
+    .unwrap();
+    ui.get_by_role(SemanticRole::Status, "3 of 3").unwrap();
+    ui.type_text("missing").unwrap();
+    ui.get_by_role(SemanticRole::Status, "No matches").unwrap();
+    ui.key("Escape").unwrap();
+    assert!(ui.get_by_role(SemanticRole::Toolbar, "Find").is_err());
+    ui.click("Find elements").unwrap();
+    ui.type_text("root").unwrap();
+    ui.get_by_role(SemanticRole::Status, "1 of 1").unwrap();
+    assert_eq!(
+        ui.get_by_role(SemanticRole::TreeItem, "<Root>")
+            .unwrap()
+            .states
+            .selected,
+        Some(true)
+    );
+}

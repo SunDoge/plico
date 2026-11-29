@@ -1,5 +1,6 @@
 //! Docked element tree following MyGO ui/inspector.go and inspector_panel.go
 //! at 74c3f26d8725e839a611e7ce0ef38388a906db20 (third_party/mygo-LICENSE).
+mod find;
 mod path;
 mod tree;
 use crate::{Entity, Kind, prelude::*};
@@ -68,7 +69,10 @@ fn panel(cx: &mut UiContext, root: Entity, children: &HashMap<Entity, Vec<Entity
     if expansion.read().keys().any(|id| !children.contains_key(id)) {
         expansion.update(|entries| entries.retain(|id, _| children.contains_key(id)));
     }
-    text(cx, "Elements").weight(600);
+    if let Some(target) = find::show(cx, root, children) {
+        selected.set(Some(target));
+        reveal.set(path::ancestors(cx.engine, root, target));
+    }
     column(cx)
         .grow(1.)
         .min_height(0.)

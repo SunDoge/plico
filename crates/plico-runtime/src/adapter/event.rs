@@ -779,6 +779,21 @@ impl Adapter {
             return response;
         }
         if let UiEvent::Key(key) = &event
+            && let Some((owner, binding)) = self
+                .focused
+                .and_then(|focused| engine.scoped_shortcut_owner(focused, key))
+            && self.modal_allows(engine, owner)
+            && engine.node(owner).is_some_and(|node| !node.style.disabled)
+        {
+            engine.activate_scoped_shortcut(owner, binding);
+            return EventResponse {
+                handled: true,
+                request_redraw: true,
+                consume_key_text: true,
+                ..EventResponse::IGNORED
+            };
+        }
+        if let UiEvent::Key(key) = &event
             && key.phase == KeyPhase::Down
             && !key.repeat
             && key.modifiers.is_empty()

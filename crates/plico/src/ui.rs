@@ -29,6 +29,22 @@ impl<'e> UiContext<'e> {
     pub fn display_preferences(&self) -> crate::DisplayPreferences {
         self.engine.display_preferences()
     }
+    /// Register the current container's shortcuts for focus inside its subtree.
+    /// Call once per container with all bindings. The nearest matching scope
+    /// receives the activation once, after focused editor input handling.
+    pub fn scoped_shortcuts(
+        &mut self,
+        bindings: &'static [crate::Shortcut],
+    ) -> Option<crate::Shortcut> {
+        self.engine.scoped_shortcuts.insert(self.parent, bindings);
+        let (owner, binding) = self.engine.pending_shortcut?;
+        if owner != self.parent {
+            return None;
+        }
+        self.engine.pending_shortcut = None;
+        bindings.contains(&binding).then_some(binding)
+    }
+
     /// Whether the window or one of its native popup menus receives input.
     pub fn window_active(&self) -> bool {
         self.engine.window_active()
