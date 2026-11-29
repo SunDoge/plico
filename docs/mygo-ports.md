@@ -1,59 +1,65 @@
 # MyGO 组件移植覆盖
 
-本文对照本机 MyGO `docs/ui` 的组件清单，记录 Plico 已移植的控件、由既有子系统覆盖的项，
-以及受当前核心能力限制而暂缓的项。判断标准是“能否用 Plico 现有的公开 immediate API
-忠实表达”，而不是逐字复制 MyGO 源码。
+本文对照本机 MyGO `docs/ui` 的组件清单，记录 Plico 已移植的控件、已知的行为差异和
+由既有子系统覆盖的项。表中的说明列记录现有行为；完整对齐还需逐项验证键盘、辅助功能、
+过渡和平台呈现。
 
-## 已移植（MyGO 对齐的控件）
+## 已有实现
 
 | MyGO | Plico | 说明 |
 |---|---|---|
-| Tabs | `tabs` | 选中态、Tab/TabList 角色；方向键/Home/End 移动焦点 |
+| Tabs | `tabs` / `tabs_base` | 默认与自定义外观共用选中、单一 Tab 焦点和 Tab/TabList 语义。四个方向键、Home、End 跳过禁用项，横向按 RTL 方向移动。 |
 | Toast | `ToastHost` / `toast_viewport` | 存在动画、悬停暂停、同 ID 续期、transient |
-| Toolbar | `toolbar` / `toolbar_spacer` | 换行与推动尾部操作 |
+| Toolbar | `toolbar` / `toolbar_spacer` | 左右键导航、空间不足时收起到 More 菜单，可选多行布局 |
 | Drag and drop | `drag_area` | 按下期间的逐帧位移；宿主文件拖放另由事件提供 |
-| Breadcrumbs | `breadcrumbs` | Navigation/Link 角色，末项为当前项 |
+| Breadcrumbs | `breadcrumbs`、`breadcrumbs_named` | 可命名的导航区域、当前页面语义、RTL 分隔符、窄幅省略 |
 | Meter | `meter` / `MeterLevels` | 阈值着色、低值更差的降序阈值、原生数值语义 |
 | Spinner | `spinner` | 注入时钟驱动的渐隐点圈 |
-| Rating | `rating` | 每星独立按钮，选中/取消与夹取 |
+| Rating | `rating` / `rating_labeled` | MyGO 矢量星形、逐星悬停预览、再次点击清除。RTL 镜像排列和横向按键，整组对外是一个整数滑块。 |
 | Stepper | `stepper` | 吸附、夹取、按住 400 ms 后每 80 ms 重复 |
 | Split | `split` / `split_vertical` / `split_percent` / `split_vertical_percent` | divider 拖动，像素或百分比 |
 | Sidebar | `sidebar` / `sidebar_section` / `sidebar_item` | tree 角色、section 展开卸载、图标与选中 |
 | Search field | `search_field` | 放大镜、清空、Enter 提交 |
 | Tree | `tree` / `tree_item` | 显式 depth、展开卸载、树角色 |
-| Color picker | `color_picker` | H/S/B 滑杆与色板；无二维方块/透明度/hex 编辑 |
-| Color well | `color_well` | 色块就地展开取色器 |
+| Color picker | `color_picker` | 饱和度／亮度二维方块支持指针与方向键，色相、透明度、RGBA 十六进制编辑与色板 |
+| Color well | `color_well` | 锚定浮层、Escape／外部点击关闭、归还焦点、十六进制语义值 |
 | Form / Field / Fieldset | `form` / `field` / `fieldset` | 标签、说明、Danger 错误 |
-| Radio | `radio` / `radio_group` | radio 角色与选中态 |
-| Link | `link` | Link 角色与行为由调用方决定 |
+| Radio | `radio` / `radio_base` / `radio_group_layout` | 自定义 radio、分组命名与方向键选中 |
+| Link | `link`、`link_url`、`route_link`、`link_base` | 悬停连续下划线、Enter 激活、空格滚动、宿主打开 URL、类型化路由跳转 |
+| Navigation | `Router::view().page_label(...).show()` | 历史页焦点恢复、新页面分组焦点和双向 Tab；保留页外焦点并播报新页标题 |
 | Back/forward buttons | `back_button` / `forward_button` | 依赖 `Router`，两端禁用 |
-| Date input | `date_input` / `date_input_with` | ISO 显示 + 日历 popover |
+| Date input | `date_input` / `date_input_with` | 地区数字格式和周首，以当前日期打开弹层，确认或取消后归还焦点 |
 | Number input | `number_input` | 有界数字框、按钮与 Up/Down 步进、失焦格式化、边界禁用 |
 | Range slider | `range_slider` | 双 thumb 单轨道；独立 Tab、命名、数值语义与操作 |
 | Sticky | `Layout::sticky` | 仅顶部吸附；滚动/包含块后处理 |
-| Time input | `time_input` / `TimeOfDay` | 校验 HH:MM 文本框；非分段/12 小时制 |
+| Time input | `time_input` / `TimeOfDay` | 小时、分钟和可选的上下午分段；方向键、数字连输、区域时制和 spinbutton 语义 |
 | Find bar | `find_bar` | 匹配 status、前后/快捷键跳转、Escape/Done、打开聚焦并全选 |
 | Alert dialog | `alert_dialog` | alert 角色、Escape dismissed、外部点击无效 |
 | Accordion | `accordion` + `collapsible` | 边框容器；item 复用 collapsible |
 | Accordion item / Collapsible | `collapsible` | 200ms 测量高度裁剪、退出保留、reduced motion、expanded 状态 |
-| Segmented | `segmented` | 选中按钮组 |
-| Progress | `progress` | 标签、百分比与原生 progressbar 数值语义 |
+| Segmented | `segmented` / `segmented_control` / `segmented_base` | 单一 Tab 停靠点、方向键选择、等宽与省略、自定义分段 |
+| Progress | `progress` / `progress_with` | 确定进度带百分比和无障碍数值。未知进度使用 1.4 秒循环，在可见时驱动绘制。两种状态均支持 RTL、反向和自定义颜色。 |
 | Badge / Avatar / Ruby text | `badge` / `avatar` / `ruby_text` | 主题派生样式 |
-| Calendar | `calendar` / `calendar_content` | 月网格、范围模式、注入 today |
+| Calendar | `calendar` / `calendar_browse` | 单一 Tab 停靠点、方向键和翻月、浏览与范围模式、当前日期语义 |
 | Tooltip / Popover | `tooltip` / `popover` | 锚定面板按窗口余量限制尺寸，内层滚动可用 |
 | Overlay focus | `modal` / `popover` | 空弹层隔离背景输入，关闭时先归还焦点，再完成退出动画 |
-| Select / Combobox / Autocomplete | `select`（可搜索） | 列表选择、过滤、稳定值 |
+| Select / Combobox / Autocomplete | `select` / `combobox` / `autocomplete` | 列表选择、过滤、键盘高亮、自动完成可保留自由文本 |
+| Token field | `token_field` | 去重、删除、输入框保留焦点、建议浮层 |
+| Decimal input | `decimal_input` | 十进制文本编辑与提交格式化 |
+| Outline | `outline` / `outline_table` | 层级虚拟化、展开、选中、列布局 |
+| Chart | `plico::chart` / `plot` | 标度、坐标轴、绘制命令、指针与键盘选择 |
+| Diff viewer | `plico_editor::diff_view` | 并排与统一视图、行内差异、批注、变更块审阅 |
 | Menu / Context menu / Menu button | `menu` / `menu_item` | 命令菜单与 portal |
 | Dialog | `modal` | 模态、嵌套、Escape/backdrop 可配置 |
 | Slider | `slider` | 单值滑杆 |
 | Switch / Checkbox / Toggle | `switch` / `checkbox` | 受控布尔控件 |
 | Moving text | 框架属性转场 / `Layout::translate_from_rest` | 原生段落平移沿用静止位置的字形像素相位 |
-| Text input / Editable text | `text_input` / `text_input_string` | 原生编辑、IME、选择 |
+| Text input / Editable text | `text_input` / `text_input_string` | 原生编辑、IME、选择。多行输入可绑定 `ScrollState`，读取位置或用 `animate_to` 滚动。手动滚动可接管，减少动态效果时直接定位。 |
 | Table / Grid view / List | `table_header` / `table_row` / `virtual_list` / `variable_virtual_list` | 固定表头；固定/可变行、稀疏测量、业务锚点、FollowEnd 和可打断的行位移动画 |
 | Image / Icon / SVG | `image` / `svg` / `icon` | 资源缓存与 currentColor |
 | Shader | `shader` | WGSL surface |
 | Inspector | `property_field` | 属性行 |
-| Layout / Grid / Scroll | `row` / `column` / `grid` / `scroll_y` | 布局原语 |
+| Layout / Grid / Scroll | `row` / `column` / `grid` / `scroll_x` / `scroll_y` | 容器和虚拟列表可绑定 `ScrollState`。`scroll_into_view_with` 支持在嵌套容器中按轴对齐和动画定位，RTL 内联轴从右起算。 |
 
 ## 从 C# 组件包补齐的 Rust 入口
 
@@ -70,32 +76,56 @@ wgpu 材质包含 Regular/Clear/Clarity、悬停／按压反馈、连续内外�
 
 ## 由既有子系统覆盖
 
-- Code editor / Rich text editor：`plico-editor`（独立 crate 与 widget 契约）。
+- Code editor / Rich text editor：`plico-editor`（独立 crate 与 widget 契约）。富文本编辑器
+  按 MyGO 的优先级粘贴 RTF，在缺少 HTML 时保留段落、列表、强调和链接。
 - Markdown：`plico-markdown`。
 - Video：`plico-video` 宿主播放器。
-- Web view / Drawing / 自定义画布：宿主 widget 契约（`plico_renderer::Widget`）与图片 surface；
-  核心不提供跨后端的即时 canvas 控件。
+- Drawing：`Drawing` / `UiContext::draw` 提供框架绘制命令。
 - Motion / Transitions / Transforms / Right-to-left / Views / Windows / Testing / Accessibility：
   由 Engine、Clock、样式动画、Direction、SemanticRole 投影与测试协议提供，不是单独控件。
 
-## 暂缓（受当前核心能力限制）
+## 已确认的缺口
 
-| MyGO | 阻塞原因 |
-|---|---|
-| Decimal input | 需要 decimal 类型与编辑结束格式化；Plico 没有 decimal，也没有公开的失焦钩子 |
-
-| Token field | 需要在输入中捕获逗号/退格并驱动建议浮层；当前 Input 只暴露 changed/submitted |
-| Outline | 带列的层级虚拟化；现有 tree 构建全部可见项，virtual_list 是扁平行 |
-| Chart | 没有坐标轴/路径/图例层；适合作为宿主 widget 或独立 crate |
-| Diff viewer | 需要 diff 算法与行内标记；可由文本行组合，但尚未确定 MyGO 对齐的算法 |
-
-
-这些项需要先补核心输入/布局/浮层能力，或作为独立 crate/宿主 widget 实现；在核心能力就位前
-不建议用近似控件冒充。
+- Web view：已接入原生子视图的布局投影，包括稳定的页面尺寸、裁剪、上层控件的输入遮挡、
+  模态隔离和切换页面时的显隐。宿主登记已创建的子视图资源后，运行时在对应声明位置生成
+  wgpu 透明开孔，并返回同一帧实际开孔的子视图列表。独立透明度层、前景滤镜和共享元素
+  转场内的视图暂时沿用原生界面背景。子视图登记期间暂停全窗口主题揭示动画。
+  桌面宿主可在支持 Alpha 的窗口登记 `EmbeddedViewHost`，由 shell 在帧提交成功后更新原生位置。
+  延迟或失败的提交保留旧位置，隐藏或销毁窗口表面时隐藏子视图。
+  macOS 通过 `macos_webview::WebViews` 接入 WKWebView。Windows 通过
+  `windows_webview::WebViews` 把 WebView2 放在 DX12 表面下方的 DirectComposition 树中。
+  Linux 可通过 `linux-webview` feature 启用 X11（包括 XWayland）下的 WebKitGTK 4.1。
+  Linux 示例使用 `env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET cargo run -p examples --example web_view --features linux-webview`。
+  三端均提供 URL 和 HTML 加载，布局入口为 `web_view(cx, key)`。macOS 和 Windows
+  的示例为 `cargo run --example web_view`。Windows 需要 WebView2 Runtime，并已接入鼠标按键、
+  拖拽期间的事件捕获、滚轮、常见系统光标和点击聚焦。触摸按指分别路由，
+  手指离开网页边界后仍会将移动和抬起送回起始网页，失焦或网页移除时取消触点。
+  Windows 通过 WebView2 的
+  `MoveFocus` 和 `MoveFocusRequested` 在网页与 Plico 控件之间交接 Tab／Shift+Tab。
+  macOS 使用 AppKit 的 key-view loop，Linux X11 让 WebKitGTK 处理网页内的 Tab／Shift+Tab，
+  并从 GTK 的焦点边界继续 Plico 的 Tab 顺序。只有已提交且可交互的网页参与。
+  X11 使用整像素窗口形状裁剪网页和避让原生控件，半透明重叠仍有合成限制。
+  无障碍树现在发布已提交的网页槽位、名称和焦点动作。Linux 已通过 AT-SPI 将
+  焦点交给网页首项。浏览器自身的原生无障碍子树接入和原生 Wayland 后端仍待完成。
+  Windows 触控以及 Windows 与 macOS 的焦点交接仍需真机验收。
 
 ## 证据
 
+- 原生子视图的定位、遮挡和切换对照 MyGO `74c3f26d8725e839a611e7ce0ef38388a906db20`
+  的 `ui/webview.go` 与 `ui/webview_test.go`，Plico 运行时测试见
+  `crates/plico-runtime/tests/embedded_view.rs`。下穿合成原语对照 `internal/scene/scene.go::OpHole`
+  和 `internal/gpu/gpu.go`，GPU 像素测试见 `crates/plico-wgpu/tests/erase.rs`。
+  桌面提交顺序参照 `ui/runtime.go` 与 `ui/window.go`，本机 X11 窗口回归入口为
+  `native_underlays_follow_acceptance_skips_and_surface_teardown`。WKWebView 的视图层级、
+  裁剪、坐标转换和键盘交接对照 `internal/darwin/webview.go`。Plico 通过 AppKit
+  的页面边界视图接收退出事件。Windows 网页的视口、裁剪与
+  合成层对照 `internal/windows/webview_embed.go`。
+- 链接及面包屑对照 MyGO `74c3f26d8725e839a611e7ce0ef38388a906db20` 的
+  `ui/widgets.go::coreLink`、`ui/feedback.go::coreBreadcrumbs`。
+  `link_url` 与 `Text::inline_links` 共用宿主 URL 请求；`route_link` 接受 Plico 的类型化路由目标。
+
 - 组件与行为测试：`crates/plico/tests/{desktop,indicator,navigation,search,tree,color,form,radio,date,find,alert,split}_widgets.rs`。
+- 导航与焦点回归：`crates/plico-desktop/tests/gallery.rs`。建议框、大纲及绘图区回归：`crates/plico-runtime/tests/{suggestion_fields,outline,outline_table,chart_plot}.rs`。
 - 语义投影：`crates/plico-runtime/tests/indicator_semantics.rs`、`alert_dialog.rs`。
 - 各控件的 API 与已知差异：`docs/components.md`、`docs/desktop-widgets.md`。
 

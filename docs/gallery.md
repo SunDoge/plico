@@ -11,6 +11,45 @@ Gallery 持有可序列化的 Page enum，通过 match 声明页面。切页卸�
 
 普通启动由 `main.rs` 构造帧源并调用 `run_source`。这个入口也解析预览截图和录制参数。开发用的 `examples/capture.rs` 和 `examples/probe.rs` 由 Plico CLI 的 render/probe 命令调用。
 
+## 彩色玻璃反光
+
+Liquid Glass Showcase 的 **Glass Reflection** 卡片用 `LiquidGlass::reflection()`
+展示动态彩色反光。点击 **Change backdrop** 会切换底色，胶囊边缘和内侧光晕会随背景变化。
+按钮和容器都可以通过 `.material(LiquidGlass::reflection())` 使用该材质。
+
+同页的 **Cloth Photo** 可拖动图片产生布料褶皱，松手后弹回原位。
+用 **Previous** 和 **Next** 可以切换样片。启用系统减少动态效果时，样片保持平整。
+
+独立的 **Cloth Gallery** 窗口将布料照片、循环滑动分页和反光按钮放在一起。
+横向拖动切换照片，分页圆点也可以直接定位。下方加号会添加仓库内的备用样片。
+
+```sh
+cargo run -p gallery --bin cloth-gallery
+```
+
+其他应用可从 `plico::prelude` 引入 `ClothMotion`、`ClothSurface` 和 `cloth_surface`。
+用 `ClothMotion::update` 传入相对布片中心的指针坐标，松手时传入 `None`。
+框架使用宿主时钟驱动弹簧网格，并遵循系统的减少动态效果设置。
+`cloth_surface` 可接收普通 UI 内容，负责裁切、变形与光照。
+场景材质需要与舞台匹配的不透明底色，命中区域沿用变形前的布局。
+
+`CarouselMotion` 也可独立使用。传入指针坐标与页间距即可得到连续页位置、
+循环索引与吸附目标。应用自行决定每页如何布局、如何显示分页指示器。
+
+## Motion Wall
+
+在 Gallery 的 **Experiments → Motion Wall** 打开。20 个示例共享宿主时钟，
+各自独立运行，可取消 **Play animations** 后操作控件。
+
+使用 Gallery 的录制入口采样同一页面。录制场景会隐藏侧栏并在 1920×1200 下以 60 fps 导出。
+
+```sh
+mkdir -p reports/motion-wall
+cargo run --locked -p gallery --bin gallery -- \
+  --scenario apps/gallery/scenarios/motion-wall-recording.json \
+  --record reports/motion-wall/plico-motion-wall.mp4 --fps 60
+```
+
 ## 基础 motion
 
 Motion::Quick（140ms）、Smooth（240ms）、Emphasized（360ms）和 None 统一时长；布局和叶子 builder 的 .motion(preset) 复用 host 属性补间。原 .transition(milliseconds) 仍可指定时长。按钮默认 Quick，hover/press 逐渐改变 opacity，键盘焦点立即显示；开关默认 Quick，thumb 位置与轨道颜色连续变化，checkbox 的标记随进度出现。

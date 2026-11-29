@@ -9,7 +9,7 @@ slider(cx, "Exposure", &mut self.exposure, -1.0..=1.0)
     .width(180.);
 ```
 
-Context 首参，直接借用应用的 f64。默认连续拖动，方向键以范围的 1/100 调整；step 指定离散步长。支持 vertical(true)、reversed(true)、disabled 和常规样式 builder。reversed 只改变填充方向，不改变数值与指针方向；垂直滑块的较大值在上方。
+Context 首参，直接借用应用的 f64。默认连续拖动，方向键以范围的 1/100 调整，step 指定离散步长。垂直滑块的较大值在上方。横向单值和双值滑块设置 `.direction(Direction::Rtl)` 后，较大值在左侧，点击位置与左右方向键都沿该方向映射。`.reversed(true)` 切换单值滑块从哪一端填充轨道。
 
 response().changed 只表示本次消费的输入改变了规范化后的值，不把程序更新或范围规范化当成用户动作。应用无需维护全局 changed。外部值会被限制到范围并按步长取整；端点可准确到达，即使最大值不在步进网格上。范围、步长和值必须有限，步长非负、上界不小于下界；无效声明返回 FrameError。
 

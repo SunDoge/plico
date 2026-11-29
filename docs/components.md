@@ -116,10 +116,20 @@ fn release(cx: &mut UiContext, channel: &mut usize, details: &mut bool) {
 - `choice(cx, label, &mut selected, value)` supports any `PartialEq` value and
   returns the normal button response. For dynamic lists, wrap each call in
   `cx.keyed(business_id, ...)`. Disable an enclosing container to disable choices.
-- `segmented` is a wrapping selected-button group, with a fixed ordered label
-  slice and an application-owned index. Empty lists leave the index alone;
-  invalid indices show no selection. Every button participates in Tab order;
-  Enter/Space select. It does not claim radio/tab semantics or arrow navigation.
+- `segmented(cx, &mut index, labels)` creates a radio group with one Tab stop
+  on the chosen enabled segment. The arrow keys, Home and End move focus and
+  select. Empty groups preserve the index. Nonempty groups clamp it.
+  Use `segmented_control(...).label(...).fill_equally().changed()` for a named
+  track that fills its parent. Call `.width(...)` after `fill_equally` to use
+  an explicit track width. Long labels are ellipsized within their share.
+- `segmented_base(cx, &mut index, count)` exposes the track and custom radio
+  segments. Call `.track(...)` to style the layout and
+  `.children(|cx, segments| ...)` to declare named segments with
+  `segments.segment(cx, index, label).children(...)`. Each segment can
+  supply its own content, styling and disabled state.
+- `radio_base` supplies radio semantics for custom contents, and
+  `radio_group_layout(cx).aria_label(...).children(...)` names and styles
+  a group while preserving its keyboard selection behavior.
 - `collapsible` accepts an application-owned bool and returns `Option<R>` from
   its immediate content callback. Enter/Space toggle its button; assistive
   technology receives `expanded`. Following MyGO, its indicator crossfades and
@@ -214,25 +224,20 @@ The split panes (`split`, `split_vertical`, `split_percent`,
 
 ### Color picker (MyGO port)
 
-`color_picker(cx, &mut Color)` ports MyGO's `ui/colorpicker.go`: a preview
-swatch with its hex value, Hue/Saturation/Brightness sliders and twelve named
-swatch buttons. It returns whether the color changed and writes
-`Color::Literal` on the first edit; theme tokens are edited from the color they
-currently resolve to. The hue of a gray is remembered in transient state, as
-MyGO does, so saturation can return to the last hue.
+`color_picker(cx, &mut Color)` provides a saturation/brightness square,
+hue and opacity sliders, editable hex and named swatches. Click or drag the
+square, or use its arrow keys. The preview and opacity track use a checkerboard.
+Hex accepts RGB, RGBA, RRGGBB and RRGGBBAA. Swatches select opaque colors.
+Edits materialize theme tokens as concrete sRGB values.
 
-MyGO's saturation/brightness square, opacity slider and editable hex field are
-not ported: Plico exposes no local pointer coordinates for a custom-painted
-square, `Color` carries no alpha, and the hex text is therefore read-only. The
-sliders are continuous rather than snapped, so deriving a color from its RGB
-does not drift it.
+`Color::rgba(r, g, b, a)` creates a color with straight alpha. `Color::Literal`
+keeps packed `0xRRGGBB`; `Theme::resolve_rgba` produces packed `0xRRGGBBAA`.
+The wgpu runtime multiplies a color's alpha by the authored paint opacity.
 
-`color_well(cx, label, &mut Color, &mut open)` adds MyGO's `ColorWell`: a
-swatch button showing the color and its hex value, with the color-well role and
-expanded state, that unfolds the picker below itself while `open`. It returns
-whether the picker changed the color. MyGO floats the picker in a popover and
-exposes the hex as the well's value; Plico has no custom popover trigger, so
-the picker unfolds in place and the hex stays visible text.
+`color_well(cx, label, &mut Color, &mut open)` opens the picker in an anchored
+popup. Click, Space or Enter opens the well. Escape and outside clicks dismiss
+it, restoring focus to the trigger. The color well exposes the canonical hex
+value and expanded state to assistive technology.
 
 ### Form fields (MyGO port)
 
@@ -298,18 +303,19 @@ later.
 
 ### Time input (MyGO port)
 
-`time_input(cx, label, &mut TimeOfDay)` ports MyGO's `TimeInput` as a
-validated `HH:MM` text field over the new `TimeOfDay` value
-(`TimeOfDay::new`/`from_minutes`/`minutes`, chronologically ordered and
-serde-validated). Typed text applies as soon as it parses (`15:04`, `9:5`,
-`1504` and `904` are accepted); Enter rewrites it in canonical form, and
-Enter with invalid text restores the current value. An application change
-rewrites the field.
+`time_input(cx, label, &mut TimeOfDay)` shows independently focusable
+hour and minute segments and a localized day-period segment in 12-hour
+formats. Click a segment or reach it with Tab, use Left and Right to move
+between segments and Up and Down to step the current one. Typing digits
+updates the value, and completing the hour moves focus to minutes.
+In 12-hour formats the day period also responds to A/P or the first
+character of its localized label. The widget returns whether a user
+action changed the value.
 
-MyGO edits hours, minutes and AM/PM as separately focused segments, follows
-the regional hour cycle and formats on blur; Plico has no per-segment focus
-or blur hook, so the port is a single 24-hour field and invalid text stays
-visible until Enter.
+The localizer supplies the hour cycle, separator, digits and day-period
+position. `TimeOfDay` remains a validated, date-independent value with
+`new`, `from_minutes` and `minutes`. See the
+[desktop widget guide](desktop-widgets.md#时间输入).
 
 ### Sticky header (core extension)
 
@@ -362,18 +368,19 @@ a declaration reads the previous frame's focus.
 ### Date input (MyGO port)
 
 
-`date_input(cx, label, &mut CalendarDate, &mut PopoverState)` ports MyGO's
-`ui/dateinput.go`: a pop-up button showing `YYYY-MM-DD` whose popover holds the
-shared `calendar_content` widget. Opening it keeps the shown month; choosing a
-day writes the date and closes the popover, and the return value reports the
-change. `date_input_with` takes the first day of the week (the plain entry
-point uses ISO Monday). The calendar's month/day state is transient and never
-enters checkpoints.
+`date_input(cx, label, &mut CalendarDate, &mut PopoverState)` shows a
+regional numeric date. The calendar popup opens on the current date.
+Use arrows, Home/End and PageUp/PageDown to browse, then Enter, Space
+or a click to choose. Escape closes the popup without editing the date.
+The trigger exposes the formatted date as its accessible value.
+`date_input_with` takes an explicit first day of the week.
 
-MyGO writes the user's regional numeric date and edits a `time.Time`, keeping
-the time of day; Plico dates carry no time and the localization layer exposes
-no numeric date order, so the field shows ISO and a time input would be
-composed separately.
+An inline `calendar` selects as its cursor moves. `calendar_browse`
+and range calendars keep cursor movement separate from selection.
+A calendar takes one Tab stop and exposes the day at the cursor as its
+active descendant. With no app localizer, date inputs use ISO dates
+and Monday-first weeks. Applications can compose a separate time input
+alongside `CalendarDate`.
 
 ### Find bar (MyGO port)
 
