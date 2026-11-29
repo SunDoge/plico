@@ -5,7 +5,7 @@
 //! the application owns the values, the widget reads and writes them each
 //! frame and reports what changed.
 use super::{button, button_base, column, row, text};
-use crate::{Align, Color, Justify, UiContext};
+use crate::{Align, Color, GridLine, Justify, UiContext};
 use std::time::Duration;
 
 /// A tab strip with the default desktop appearance.
@@ -13,7 +13,14 @@ use std::time::Duration;
 /// Arrow keys, Home and End select and focus a tab. The strip is a single
 /// sequential Tab stop, starting at the selected tab.
 pub fn tabs(cx: &mut UiContext, selected: &mut usize, labels: &[&str]) -> bool {
-    let metrics = cx.theme().metrics;
+    let theme = cx.theme();
+    let metrics = theme.metrics;
+    let spacing = f32::from(metrics.spacing);
+    let underline = if cx.window_active() {
+        Color::Accent
+    } else {
+        theme.inactive_accent.map_or(Color::Muted, Color::Literal)
+    };
     tabs_base(cx, selected, labels.len())
         .list(|layout| layout.gap(metrics.space(1)).width_percent(100.))
         .children(|cx, tabs| {
@@ -22,30 +29,41 @@ pub fn tabs(cx: &mut UiContext, selected: &mut usize, labels: &[&str]) -> bool {
                 tabs.tab(cx, index, label)
                     .style(|tab| {
                         tab.padding_x(metrics.space(3))
-                            .padding_y(metrics.control_padding_y())
-                            .min_height(metrics.control_height)
+                            .padding_y(metrics.space(2))
+                            .position(crate::Position::Relative)
                             .radius(metrics.radius as f32)
                     })
                     .children(|cx| {
                         let emphasized = on || cx.hovered();
-                        column(cx).gap(2).children(|cx| {
-                            text(cx, *label)
-                                .font_size(metrics.font_size)
-                                .weight(500)
-                                .color(if emphasized {
-                                    Color::Foreground
-                                } else {
-                                    Color::Muted
-                                });
-                            column(cx)
-                                .width_percent(100.)
-                                .height(2.)
-                                .radius(1.)
-                                .background(Color::Accent)
-                                .opacity(f32::from(on))
-                                .transition(metrics.interaction_ms)
-                                .end();
+                        crate::widgets::grid(cx).children(|cx| {
+                            for (weight, visible) in [(400, !on), (600, on)] {
+                                text(cx, *label)
+                                    .grid_row(GridLine::Line(1), GridLine::Line(2))
+                                    .grid_column(GridLine::Line(1), GridLine::Line(2))
+                                    .justify_self(Align::Center)
+                                    .no_wrap()
+                                    .weight(weight)
+                                    .color(if emphasized {
+                                        Color::Foreground
+                                    } else {
+                                        Color::Muted
+                                    })
+                                    .opacity(f32::from(visible))
+                                    .semantic_hidden();
+                            }
                         });
+                        column(cx)
+                            .position(crate::Position::Absolute)
+                            .inset_left(spacing * 1.5)
+                            .inset_right(spacing * 1.5)
+                            .inset_bottom(0.)
+                            .height(spacing * 0.5)
+                            .radius(spacing * 0.25)
+                            .background(underline)
+                            .opacity(f32::from(on))
+                            .transition(metrics.interaction_ms)
+                            .semantic_hidden(true)
+                            .end();
                     });
             }
         })
@@ -88,7 +106,8 @@ impl<'u, 'e> TabList<'u, 'e, '_> {
         self
     }
 
-    /// Declare the list and report a change to the bound index.
+    /// Declare the list and report a selection change during declaration.
+    /// An out-of-range input index is clamped before evaluating the children.
     pub fn children(self, build: impl FnOnce(&mut UiContext<'_>, &mut Tabs<'_>)) -> bool {
         let before = *self.selected;
         if self.count != 0 {
@@ -105,7 +124,7 @@ impl<'u, 'e> TabList<'u, 'e, '_> {
                 if tabs.selected() != initial {
                     cx.request_rebuild();
                 }
-                tabs.selected() != before
+                tabs.selected() != initial
             })
             .inner
     }
@@ -131,6 +150,14 @@ pub struct Tabs<'s> {
 impl Tabs<'_> {
     pub fn selected(&self) -> usize {
         *self.selected
+    }
+
+    /// Choose a tab programmatically, for example after dragging a selection
+    /// indicator. The list settles the selected styles before presentation.
+    pub fn select(&mut self, index: usize) {
+        if index < self.count {
+            *self.selected = index;
+        }
     }
 
     /// Build a tab at a valid index. The label names the tab for assistive technology.

@@ -1,8 +1,8 @@
 //! Container arrow/Home/End traversal and Response focus reporting.
 use plico::prelude::*;
 use plico_renderer::{
-    FrameSource, KeyEvent, KeyLocation, KeyPhase, Modifiers, SemanticAction, SemanticRole,
-    TextContext, UiEvent,
+    FrameSource, KeyEvent, KeyLocation, KeyPhase, Modifiers, Point, PointerButton, PointerEvent,
+    PointerPhase, SemanticAction, SemanticRole, TextContext, UiEvent, WindowMetrics,
 };
 use plico_runtime::{HostView, Source};
 
@@ -12,6 +12,149 @@ struct Demo {
     radio: usize,
     segment: usize,
     plain_focused: bool,
+}
+
+#[test]
+fn themed_tabs_draw_only_the_selected_underline_on_the_bottom_edge() {
+    let mut source = Source::new(Demo::default());
+    source.handle_event(UiEvent::WindowMetrics(WindowMetrics {
+        reduced_motion: true,
+        ..Default::default()
+    }));
+    let mut text = TextContext::new();
+    source.build_frame(&mut text, 450, 240);
+    let accent = source.theme().resolve(Color::Accent);
+    let indicator = |source: &Source<Demo>, name, color: u32| {
+        let tree = source.semantics();
+        let tab = tree.node_by_role(SemanticRole::Tab, name, None).unwrap();
+        let [left, _, right, bottom] = tab.bounds;
+        let spacing = f32::from(source.theme().metrics.spacing);
+        let rect = [
+            left + spacing * 1.5,
+            bottom - spacing * 0.5,
+            right - spacing * 1.5,
+            bottom,
+        ];
+        let underlines: Vec<_> = source
+            .placed_nodes()
+            .iter()
+            .filter(|node| {
+                node.paint.background.is_some_and(|paint| {
+                    let rgba = paint.to_rgba8();
+                    u32::from_be_bytes([0, rgba.r, rgba.g, rgba.b]) == color
+                }) && node.rect[3] == bottom
+                    && node.paint.opacity == 1.
+            })
+            .map(|node| node.rect)
+            .collect();
+        assert_eq!(
+            underlines,
+            [rect],
+            "painted bounds: {:?}",
+            source
+                .placed_nodes()
+                .iter()
+                .filter_map(|node| node
+                    .paint
+                    .background
+                    .map(|paint| (node.rect, paint.to_rgba8())))
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(tab.states.selected, Some(true));
+        tab.id
+    };
+    let first = indicator(&source, "One", accent);
+    assert!(source.handle_semantic_action(SemanticAction::Focus { target: first }));
+    source.handle_event(key("ArrowRight"));
+    source.build_frame(&mut text, 450, 240);
+    indicator(&source, "Two", accent);
+    source.handle_event(UiEvent::Focus(false));
+    source.build_frame(&mut text, 450, 240);
+    indicator(&source, "Two", source.theme().muted);
+}
+
+#[test]
+fn liquid_tabs_use_physical_drag_releases_in_both_inline_directions() {
+    struct Glass {
+        direction: Direction,
+        selected: usize,
+    }
+    impl HostView for Glass {
+        fn show(&mut self, cx: &mut UiContext<'_>) {
+            column(cx).direction(self.direction).children(|cx| {
+                plico::widgets::liquid::tabs(cx, &mut self.selected, &["A", "B", "C"], 56.);
+                button(cx).text("Next");
+            });
+        }
+    }
+    for direction in [Direction::Ltr, Direction::Rtl] {
+        let mut source = Source::new(Glass {
+            direction,
+            selected: 0,
+        });
+        source.handle_event(UiEvent::WindowMetrics(WindowMetrics {
+            reduced_motion: true,
+            reduced_transparency: true,
+            ..Default::default()
+        }));
+        let mut text = TextContext::new();
+        source.build_frame(&mut text, 450, 240);
+        let center = |source: &Source<Glass>, name| {
+            let tree = source.semantics();
+            let tab = tree.node_by_role(SemanticRole::Tab, name, None).unwrap();
+            let [left, top, right, bottom] = tab.bounds.map(f64::from);
+            Point {
+                x: (left + right) * 0.5,
+                y: (top + bottom) * 0.5,
+            }
+        };
+        let a = center(&source, "A");
+        let c = center(&source, "C");
+        assert_eq!(c.x > a.x, direction == Direction::Ltr);
+        let pointer = |source: &mut Source<Glass>, phase, position, buttons| {
+            source.handle_event(UiEvent::Pointer(PointerEvent {
+                phase,
+                position,
+                button: matches!(phase, PointerPhase::Down | PointerPhase::Up)
+                    .then_some(PointerButton::Primary),
+                buttons,
+                modifiers: Modifiers::empty(),
+                properties: Default::default(),
+            }));
+        };
+        pointer(&mut source, PointerPhase::Down, a, 1);
+        source.build_frame(&mut text, 450, 240);
+        pointer(&mut source, PointerPhase::Move, c, 1);
+        source.build_frame(&mut text, 450, 240);
+        pointer(&mut source, PointerPhase::Cancel, c, 0);
+        source.build_frame(&mut text, 450, 240);
+        assert_eq!(source.view().selected, 0);
+
+        pointer(&mut source, PointerPhase::Down, a, 1);
+        source.build_frame(&mut text, 450, 240);
+        pointer(&mut source, PointerPhase::Move, c, 1);
+        source.build_frame(&mut text, 450, 240);
+        pointer(&mut source, PointerPhase::Up, c, 0);
+        pointer(&mut source, PointerPhase::Move, a, 0);
+        source.build_frame(&mut text, 450, 240);
+        assert_eq!(source.view().selected, 2);
+        let snapshot = source.semantics();
+        let selected = snapshot.node_by_role(SemanticRole::Tab, "C", None).unwrap();
+        assert_eq!(selected.states.selected, Some(true));
+        assert!(source.placed_nodes().iter().any(|node| {
+            let [left, top, right, bottom] = node.rect.map(f64::from);
+            bottom - top == 2. && ((left + right) * 0.5 - c.x).abs() < 0.5
+        }));
+        assert!(source.handle_semantic_action(SemanticAction::Focus {
+            target: selected.id
+        }));
+        source.handle_event(key("Home"));
+        source.build_frame(&mut text, 450, 240);
+        assert_eq!(source.view().selected, 0);
+        source.handle_event(key("Tab"));
+        source.build_frame(&mut text, 450, 240);
+        assert!(focused_label(&source, SemanticRole::Button, "Next"));
+    }
 }
 
 impl HostView for Demo {
