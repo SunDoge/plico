@@ -1,4 +1,5 @@
 //! Accessibility projection and semantic actions.
+use super::text_semantics::{InputDocumentVersion, utf16_to_scalar};
 use super::*;
 
 impl Adapter {
@@ -65,6 +66,7 @@ impl Adapter {
         };
         let mut shared_grids = Vec::new();
         let mut tree_items = Vec::new();
+        let mut input_text = std::collections::BTreeMap::new();
         let select_options: Vec<_> = self
             .select_panel
             .and_then(|panel| engine.node(panel))
@@ -312,17 +314,46 @@ impl Adapter {
                 // ordinary projection; TextBuffer::text deliberately excludes secrets.
                 if n.kind == Kind::TextInput {
                     if let Some((buffer, _)) = engine.input(e) {
-                        semantic.value = buffer.text();
                         semantic.states.multiline = buffer.is_multiline();
                         semantic.states.text_editable = !n.style.input_read_only;
+                        if let Some((value, revision, selection)) =
+                            buffer.accessible_text_snapshot()
+                        {
+                            let version = InputDocumentVersion::Buffer(revision);
+                            let text = self.input_text_document(e, version, &value, selection, p);
+                            semantic.value = Some(value);
+                            input_text.insert(semantic_id(e), text);
+                        } else {
+                            semantic.value = None;
+                            self.semantic.borrow_mut().input_text.remove(&e);
+                        }
                     }
                 }
                 if let Some(binding) = engine.text_input_client(e) {
                     semantic.role = Role::TextInput;
-                    semantic.states.multiline = binding.client.snapshot().multiline;
+                    let snapshot = binding.client.snapshot();
+                    semantic.states.multiline = snapshot.multiline;
                     semantic.value = binding.client.accessible_text_value();
                     semantic.states.text_editable =
                         binding.client.supports_accessible_text_replacement();
+                    if let (Some(value), Some(revision)) = (
+                        semantic.value.as_deref(),
+                        binding.client.accessible_text_selection_revision(),
+                    ) {
+                        let mut selection = [snapshot.selection.start, snapshot.selection.end]
+                            .map(|offset| utf16_to_scalar(value, offset));
+                        if snapshot.selection_reversed {
+                            selection.swap(0, 1);
+                        }
+                        let version = InputDocumentVersion::Client {
+                            binding: binding.id,
+                            revision,
+                        };
+                        let text = self.input_text_document(e, version, value, selection, p);
+                        input_text.insert(semantic_id(e), text);
+                    } else {
+                        self.semantic.borrow_mut().input_text.remove(&e);
+                    }
                 }
                 if let Some(value) = engine.accessible_value(e) {
                     semantic.value = Some(value.to_owned());
@@ -500,6 +531,7 @@ impl Adapter {
                 .map(semantic_id)
                 .filter(|id| projected.contains(id)),
             hosted_text: None,
+            input_text,
         }
     }
 
@@ -672,13 +704,14 @@ impl Adapter {
     ) -> bool {
         use plico_renderer::SemanticAction;
         let target = match action {
-            SemanticAction::SetTextSelection { .. } | SemanticAction::ActivateTextLink { .. } => {
+            SemanticAction::ActivateTextLink { .. } => {
                 return false;
             }
             SemanticAction::Click { target }
             | SemanticAction::Focus { target }
             | SemanticAction::Blur { target }
             | SemanticAction::ReplaceText { target, .. }
+            | SemanticAction::SetTextSelection { target, .. }
             | SemanticAction::SetNumericValue { target, .. }
             | SemanticAction::Increment { target }
             | SemanticAction::Decrement { target }
@@ -727,6 +760,49 @@ impl Adapter {
         }
         if engine.node(e).is_some_and(|n| n.style.checkbox_read_only) {
             return false;
+        }
+        if let SemanticAction::SetTextSelection {
+            revision,
+            selection,
+            ..
+        } = action
+        {
+            let Some(text) = snapshot
+                .input_text
+                .get(&target)
+                .filter(|text| text.revision == revision)
+            else {
+                return false;
+            };
+            let version = self
+                .semantic
+                .borrow()
+                .input_text
+                .get(&e)
+                .map(|doc| doc.version);
+            return match version {
+                Some(InputDocumentVersion::Buffer(revision)) => engine
+                    .input(e)
+                    .is_some_and(|(buffer, _)| buffer.select_accessible(revision, selection)),
+                Some(InputDocumentVersion::Client { binding, revision }) => {
+                    let Some(client) = engine
+                        .text_input_client(e)
+                        .filter(|client| client.id == binding)
+                    else {
+                        return false;
+                    };
+                    let utf16 = selection.map(|offset| {
+                        text.runs
+                            .iter()
+                            .flat_map(|run| run.value.chars())
+                            .take(offset)
+                            .map(char::len_utf16)
+                            .sum()
+                    });
+                    client.client.set_accessible_text_selection(revision, utf16)
+                }
+                None => false,
+            };
         }
         let action = if let SemanticAction::ReplaceText { range, text, .. } = action {
             if !semantic.states.text_editable || semantic.states.read_only || semantic.disabled {

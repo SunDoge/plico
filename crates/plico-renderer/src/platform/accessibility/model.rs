@@ -359,6 +359,8 @@ pub struct SemanticSnapshot {
     pub modal_root: Option<u64>,
     /// Text ranges supplied by the hosted native widget.
     pub hosted_text: Option<(u64, SemanticText)>,
+    /// Documents of the ordinary editors, keyed by semantic owner.
+    pub input_text: std::collections::BTreeMap<u64, SemanticText>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -378,6 +380,12 @@ pub struct SemanticText {
     pub custom_links: bool,
     /// Visible paragraphs with runs split at the actual layout's line breaks.
     pub visible: Vec<SemanticTextLayout>,
+}
+
+impl SemanticText {
+    /// Internal namespace for ordinary editor revisions.
+    #[doc(hidden)]
+    pub const INPUT_REVISION: u64 = 1 << 63;
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -402,7 +410,7 @@ pub struct SemanticTextGeometry {
     pub right_to_left: bool,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 /// One contiguous accessible text range with uniform formatting.
 pub struct SemanticTextRun {
     /// Starting Unicode scalar offset in the document.

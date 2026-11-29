@@ -121,6 +121,59 @@ fn accessibility_replacements_obey_the_active_editor_limits_and_undo() {
 }
 
 #[test]
+fn text_ranges_keep_shared_editors_distinct_and_never_expose_passwords() {
+    struct Fields {
+        plain: TextBuffer,
+        password: TextBuffer,
+    }
+    impl HostView for Fields {
+        #[component]
+        fn show(&mut self, cx: &mut UiContext<'_>) {
+            text_input(cx, "Read only", &self.plain).read_only(true);
+            text_input(cx, "Editable", &self.plain);
+            text_input(cx, "Password", &self.password).password_visible(true);
+        }
+    }
+    let plain = TextBuffer::multiline();
+    plain.set("a😀e\u{301}\nNext".to_owned().into());
+    let password = TextBuffer::secret();
+    password.set("hidden".to_owned().into());
+    let mut ui = Source::new(Fields {
+        plain: plain.clone(),
+        password,
+    });
+    let mut context = TextContext::new();
+    ui.prepare_layout(&mut context, (400, 260)).unwrap();
+    let tree = ui.semantics();
+    let field = |name| {
+        tree.node_by_role(SemanticRole::TextInput, name, None)
+            .unwrap()
+            .id
+    };
+    let read_only = field("Read only");
+    let editable = field("Editable");
+    let password = field("Password");
+    let doc = &tree.input_text[&read_only];
+    assert_eq!(doc.runs[0].value, "a😀e\u{301}\n");
+    assert_eq!(doc.runs[0].character_lengths, [1, 4, 3, 1]);
+    assert_eq!(doc.runs[1].start, 5);
+    assert_ne!(doc.revision, tree.input_text[&editable].revision);
+    assert!(!tree.input_text.contains_key(&password));
+    let select = |target| SemanticAction::SetTextSelection {
+        target,
+        revision: doc.revision,
+        selection: [4, 1],
+    };
+    assert!(!ui.handle_semantic_action(select(editable)));
+    assert!(!ui.handle_semantic_action(select(password)));
+    assert!(ui.handle_semantic_action(select(read_only)));
+    assert_eq!(plain.selection_bytes(), (1, "a😀e\u{301}".len()));
+    assert_eq!(ui.semantics().input_text[&read_only].selection, [4, 1]);
+    plain.set("Changed".to_owned().into());
+    assert!(!ui.handle_semantic_action(select(read_only)));
+}
+
+#[test]
 fn user_insertions_count_utf16_at_the_active_control_and_preserve_programmatic_text() {
     let mut ui = tester(false);
     ui.click("Limited").unwrap();

@@ -675,6 +675,7 @@ impl<V: HostView, W: Widget> FrameSource for SurfaceSource<V, W> {
                     (id, text)
                 });
             }
+            snapshot_mut.input_text.remove(&id);
         }
         Some(snapshot)
     }
@@ -688,7 +689,7 @@ impl<V: HostView, W: Widget> FrameSource for SurfaceSource<V, W> {
                 target,
                 revision,
                 selection,
-            } => Some(
+            } if self.entity.map(plico::Entity::raw) == Some(target) => Some(
                 self.hosted_access_allowed(target)
                     && self
                         .widget

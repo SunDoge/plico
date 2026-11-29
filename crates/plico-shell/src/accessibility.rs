@@ -433,15 +433,28 @@ fn root_update_with_offset(
         .and_then(text::hosted)
         .filter(|(id, _)| exposed_ids.contains(id))
         .map(|(id, text)| (id, text, self::text::projected_runs(text)));
+    let mut input_runs = Vec::new();
     nodes.extend(exposed.into_iter().map(|semantic| {
         let mut node = accesskit_node_with_offset(semantic, scale, offset, Some(&exposed_ids));
         if let Some((id, text, runs)) = &hosted_text
             && *id == semantic.id
         {
             self::text::attach(&mut node, text, runs);
+        } else if let Some(text) = snapshot.and_then(|tree| text::input(tree, semantic.id)) {
+            let runs = text::projected_runs(text);
+            text::attach(&mut node, text, &runs);
+            text::append_runs(
+                &mut input_runs,
+                text,
+                &runs,
+                scale,
+                offset,
+                node.is_disabled(),
+            );
         }
         (NodeId(semantic.id), node)
     }));
+    nodes.extend(input_runs);
     if let Some((id, text, runs)) = hosted_text {
         let disabled = nodes
             .iter()
@@ -499,6 +512,7 @@ fn update_stable_tree(
     if previous.root_children != current.root_children
         || previous.modal_root != current.modal_root
         || previous.nodes.len() != current.nodes.len()
+        || previous.input_text.keys().ne(current.input_text.keys())
     {
         return None;
     }
@@ -516,6 +530,16 @@ fn update_stable_tree(
         .into_iter()
         .map(|node| node.id)
         .collect();
+    for &id in current.input_text.keys().filter(|id| exposed.contains(id)) {
+        let old = text::input(previous, id);
+        let new = text::input(current, id);
+        if old.is_some() != new.is_some() {
+            return None;
+        }
+        if old != new && !changed.iter().any(|node| node.id == id) {
+            changed.push(current.nodes.iter().find(|node| node.id == id)?);
+        }
+    }
     let hosted = match (text::hosted(previous), text::hosted(current)) {
         (Some((old_id, old)), Some((id, text)))
             if old_id == id
@@ -552,6 +576,7 @@ fn update_stable_tree(
         (None, None) => None,
         _ => return None,
     };
+    let mut input_runs = Vec::new();
     let mut nodes: Vec<_> = changed
         .into_iter()
         .filter(|node| exposed.contains(&node.id))
@@ -561,10 +586,25 @@ fn update_stable_tree(
                 && *id == semantic.id
             {
                 self::text::attach(&mut node, text, runs);
+            } else if let Some(text) = text::input(current, semantic.id) {
+                let runs = text::projected_runs(text);
+                text::attach(&mut node, text, &runs);
+                let old = &previous.input_text[&semantic.id];
+                if old.revision != text.revision || !Arc::ptr_eq(&old.runs, &text.runs) {
+                    text::append_runs(
+                        &mut input_runs,
+                        text,
+                        &runs,
+                        scale,
+                        offset,
+                        node.is_disabled(),
+                    );
+                }
             }
             (NodeId(semantic.id), node)
         })
         .collect();
+    nodes.extend(input_runs);
     if let Some((_, old, text, true, disabled, runs)) = &hosted {
         nodes.extend(self::text::changed_runs(
             old, text, runs, scale, offset, *disabled,
@@ -839,6 +879,70 @@ impl AccessibilityState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn multiple_input_documents_publish_ranges_and_incremental_selection() {
+        use plico_renderer::platform::accessibility::{SemanticText, SemanticTextRun};
+        let render = |revision| SemanticText {
+            revision: SemanticText::INPUT_REVISION | revision,
+            selection: [0, 0],
+            runs: vec![SemanticTextRun {
+                value: "a😀b".into(),
+                character_lengths: vec![1, 4, 1],
+                ends_line: true,
+                ..Default::default()
+            }]
+            .into(),
+            origin: [0., 0.],
+            scale: 1.,
+            custom_links: false,
+            visible: Vec::new(),
+        };
+        let editor = |id| SemanticNode {
+            id,
+            role: SemanticRole::TextInput,
+            label: Some(format!("Editor {id}")),
+            value: Some("a😀b".into()),
+            numeric_value: None,
+            min_numeric_value: None,
+            max_numeric_value: None,
+            bounds: [0., 0., 120., 40.],
+            children: vec![],
+            controls: vec![],
+            described_by: vec![],
+            relations: None,
+            active_descendant: None,
+            disabled: false,
+            states: crate::SemanticStates::default(),
+        };
+        let before = SemanticSnapshot {
+            nodes: vec![editor(2), editor(3)],
+            root_children: vec![2, 3],
+            focus: Some(2),
+            input_text: [(2, render(1)), (3, render(2))].into(),
+            ..Default::default()
+        };
+        let update = root_update("Text".into(), 200., 100., 1., true, Some(&before));
+        let mut tree = accesskit_consumer::Tree::new(update, true);
+        let mut after = before.clone();
+        after.input_text.get_mut(&2).unwrap().selection = [2, 1];
+        let update = update_stable_tree(&before, &after, 1., [0., 0.]).unwrap();
+        assert_eq!(update.nodes.len(), 1);
+        let range = *update.nodes[0].1.text_selection().unwrap();
+        assert_eq!(
+            text::selection_action(&after, 2, range),
+            Some(SemanticAction::SetTextSelection {
+                target: 2,
+                revision: SemanticText::INPUT_REVISION | 1,
+                selection: [2, 1],
+            })
+        );
+        assert!(text::selection_action(&after, 3, range).is_none());
+        tree.update_and_process_changes(update, &mut IgnoreChanges);
+        let focused = tree.state().focus().unwrap();
+        assert_eq!(focused.document_range().text(), "a😀b");
+        assert_eq!(focused.text_selection().unwrap().text(), "😀");
+    }
 
     #[test]
     fn text_replacement_preserves_unicode_and_empty_values() {
@@ -1409,6 +1513,7 @@ mod tests {
             focus: Some(2),
             modal_root: None,
             hosted_text: None,
+            input_text: Default::default(),
         };
         snapshot.nodes[0].described_by = vec![3];
         let opened = root_update("Gallery".into(), 600.0, 400.0, 2.0, true, Some(&snapshot));
@@ -1558,6 +1663,7 @@ mod tests {
             focus: Some(3),
             modal_root: None,
             hosted_text: None,
+            input_text: Default::default(),
         };
         let mut consumer = accesskit_consumer::Tree::new(
             root_update("Plico".into(), 600.0, 400.0, 1.0, true, Some(&initial)),
@@ -1571,6 +1677,7 @@ mod tests {
             focus: Some(stale),
             modal_root: None,
             hosted_text: None,
+            input_text: Default::default(),
         };
 
         let update = root_update("Plico".into(), 600.0, 400.0, 1.0, false, Some(&snapshot));
@@ -1700,6 +1807,7 @@ mod tests {
             focus: Some(3),
             modal_root: Some(3),
             hosted_text: None,
+            input_text: Default::default(),
         };
         let update = root_update("Gallery".into(), 200.0, 200.0, 2.0, true, Some(&snapshot));
         assert_eq!(update.focus, NodeId(3));

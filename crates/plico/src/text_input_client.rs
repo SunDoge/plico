@@ -60,6 +60,18 @@ pub trait TextInputClient: Send + Sync {
         None
     }
 
+    /// Revision of the exposed document, stable while only the selection moves.
+    /// Return a revision to publish text ranges and receive selection requests.
+    fn accessible_text_selection_revision(&self) -> Option<u64> {
+        None
+    }
+
+    /// Set anchor and head in document UTF-16 units. Return false for a
+    /// stale revision or an unsupported selection.
+    fn set_accessible_text_selection(&self, _revision: u64, _selection: [usize; 2]) -> bool {
+        false
+    }
+
     /// Whether assistive technology can replace the document or selection.
     fn supports_accessible_text_replacement(&self) -> bool {
         false

@@ -8,7 +8,11 @@ use plico_renderer::platform::accessibility::{SemanticText, SemanticTextRun};
 
 fn first_run(text: &SemanticText) -> u64 {
     // Positions from a previous document revision must not name current runs.
-    (1 << 62) | ((text.revision & 0x0fff_ffff) << 32)
+    if text.revision & SemanticText::INPUT_REVISION != 0 {
+        (1 << 63) | ((text.revision & 0x7fff_ffff) << 32)
+    } else {
+        (1 << 62) | ((text.revision & 0x0fff_ffff) << 32)
+    }
 }
 
 fn run_id(text: &SemanticText, start: usize) -> NodeId {
@@ -143,18 +147,31 @@ pub(super) fn link_action(snapshot: &SemanticSnapshot, node: NodeId) -> Option<S
 
 pub(super) fn hosted(snapshot: &SemanticSnapshot) -> Option<(u64, &SemanticText)> {
     let (id, text) = snapshot.hosted_text.as_ref()?;
+    available(snapshot, text).then_some((*id, text))
+}
+
+pub(super) fn input(snapshot: &SemanticSnapshot, id: u64) -> Option<&SemanticText> {
+    let text = snapshot.input_text.get(&id)?;
+    available(snapshot, text).then_some(text)
+}
+
+fn available(snapshot: &SemanticSnapshot, text: &SemanticText) -> bool {
     // Don't overlay a node of the application or any other synthetic node.
     let end = text
         .runs
         .last()
         .map_or(0, |run| run.start + run.value.chars().count());
     let overlaps = |id| {
-        [0, LINK, ATTACHMENT].into_iter().any(|kind| {
-            let start = first_run(text) + kind;
-            (start..=start + end as u64).contains(&id)
-        })
+        let base = first_run(text);
+        let own_run = (base..=base + end as u64).contains(&id);
+        own_run
+            || text.revision & SemanticText::INPUT_REVISION == 0
+                && [LINK, ATTACHMENT].into_iter().any(|kind| {
+                    let start = base + kind;
+                    (start..=start + end as u64).contains(&id)
+                })
     };
-    (!snapshot.nodes.iter().any(|node| overlaps(node.id))).then_some((*id, text))
+    !snapshot.nodes.iter().any(|node| overlaps(node.id))
 }
 
 fn color([red, green, blue, alpha]: [u8; 4]) -> Color {
@@ -389,12 +406,15 @@ pub(super) fn selection_action(
     target: u64,
     selection: TextSelection,
 ) -> Option<SemanticAction> {
-    let (id, text) = hosted(snapshot)?;
-    if id != target
-        || !snapshot
-            .exposed_nodes()
-            .iter()
-            .any(|node| node.id == target && !node.disabled)
+    let text = input(snapshot, target).or_else(|| {
+        hosted(snapshot)
+            .filter(|(id, _)| *id == target)
+            .map(|(_, text)| text)
+    })?;
+    if !snapshot
+        .exposed_nodes()
+        .iter()
+        .any(|node| node.id == target && !node.disabled)
     {
         return None;
     }

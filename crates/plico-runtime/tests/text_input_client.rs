@@ -24,6 +24,29 @@ fn accessibility_edits_the_application_document_and_replaces_its_utf16_selection
         fn accessible_text_value(&self) -> Option<String> {
             self.0.text()
         }
+        fn accessible_text_selection_revision(&self) -> Option<u64> {
+            Some(self.0.value_revision())
+        }
+        fn set_accessible_text_selection(&self, revision: u64, selection: [usize; 2]) -> bool {
+            if revision != self.0.value_revision() {
+                return false;
+            }
+            let [anchor, head] = self.0.with_value(|value| {
+                selection.map(|offset| {
+                    let mut utf16 = 0;
+                    value
+                        .char_indices()
+                        .find_map(|(byte, ch)| {
+                            let previous = utf16;
+                            utf16 += ch.len_utf16();
+                            (offset <= previous).then_some(byte)
+                        })
+                        .unwrap_or(value.len())
+                })
+            });
+            self.0.edit(plico::InputEdit::SelectRange(anchor, head));
+            true
+        }
         fn supports_accessible_text_replacement(&self) -> bool {
             true
         }
@@ -74,10 +97,24 @@ fn accessibility_edits_the_application_document_and_replaces_its_utf16_selection
     ui.prepare_layout(&mut text, (360, 160)).unwrap();
     assert_eq!(ui.semantics().focus, Some(field.id));
     assert_eq!(buffer.text().as_deref(), Some("你😀"));
-    buffer.edit(plico::InputEdit::SelectRange("你".len(), "你😀".len()));
+    let selection_tree = ui.semantics();
+    let revision = selection_tree.input_text[&field.id].revision;
+    assert!(ui.handle_semantic_action(SemanticAction::SetTextSelection {
+        target: field.id,
+        revision,
+        selection: [2, 1],
+    }));
     assert_eq!(buffer.selection_utf16(), 1..3);
+    assert_eq!(buffer.selection_bytes(), ("你".len(), "你😀".len()));
     assert!(ui.handle_semantic_action(replace(TextReplacement::Selection, "X")));
     assert_eq!(buffer.text().as_deref(), Some("你X"));
+    assert!(
+        !ui.handle_semantic_action(SemanticAction::SetTextSelection {
+            target: field.id,
+            revision,
+            selection: [1, 2],
+        })
+    );
 
     ui.update(|view| view.disabled = true);
     ui.prepare_layout(&mut text, (360, 160)).unwrap();

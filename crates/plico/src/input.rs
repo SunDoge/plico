@@ -206,6 +206,43 @@ impl TextBuffer {
         self.0.lock().unwrap().layout_revision
     }
 
+    /// The committed public value, layout revision and scalar anchor/head.
+    #[doc(hidden)]
+    pub fn accessible_text_snapshot(&self) -> Option<(String, u64, [usize; 2])> {
+        let state = self.0.lock().unwrap();
+        (!state.secret).then(|| {
+            let selection =
+                [state.anchor, state.head].map(|byte| state.value[..byte].chars().count());
+            (state.value.to_string(), state.layout_revision, selection)
+        })
+    }
+
+    /// Set a selection reported against a committed, non-secret text snapshot.
+    #[doc(hidden)]
+    pub fn select_accessible(&self, revision: u64, selection: [usize; 2]) -> bool {
+        let mut state = self.0.lock().unwrap();
+        if state.secret || state.layout_revision != revision {
+            return false;
+        }
+        let byte_at = |offset| {
+            state
+                .value
+                .char_indices()
+                .nth(offset)
+                .map_or(state.value.len(), |(byte, _)| byte)
+        };
+        let [anchor, head] = selection.map(|offset| state.value_position(byte_at(offset)));
+        state.history.end_typing();
+        state.anchor = anchor;
+        state.head = head;
+        state.revision = next_revision();
+        if !state.preedit.is_empty() {
+            state.preedit.zeroize();
+            state.layout_revision = state.revision;
+        }
+        true
+    }
+
     /// Transport recovery/acknowledgment; does not insert text or create repeated events.
     #[doc(hidden)]
     pub fn restore_submit_count(&self, count: u64) {

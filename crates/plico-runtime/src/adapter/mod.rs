@@ -36,6 +36,7 @@ mod table_cells;
 mod table_drag;
 #[cfg(test)]
 mod tests;
+mod text_semantics;
 mod toolbar;
 mod touch_scroll;
 
@@ -127,6 +128,7 @@ pub(super) struct SemanticCache {
     epoch: u64,
     snapshot: Option<(u64, u64, Arc<plico_renderer::SemanticSnapshot>)>,
     nodes: HashMap<Entity, plico_renderer::SemanticNode>,
+    input_text: HashMap<Entity, text_semantics::InputDocument>,
     builds: usize,
     reuses: usize,
     snapshot_reuses: usize,
@@ -822,6 +824,7 @@ impl Adapter {
                 self.toolbar_nodes.remove(&e);
                 self.reverse.remove(&n.id);
                 self.semantic.get_mut().nodes.remove(&e);
+                self.semantic.get_mut().input_text.remove(&e);
                 self.removed_node_ids.push(n.id);
                 self.scroll_offsets.remove(&n.id);
                 self.scroll_snap_rest.remove(&(n.id, 0));

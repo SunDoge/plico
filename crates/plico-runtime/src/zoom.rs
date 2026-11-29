@@ -221,7 +221,11 @@ impl FrameSource for ZoomSource {
                 *n *= self.zoom as f32;
             }
         }
-        if let Some((_, text)) = &mut snapshot.hosted_text {
+        for text in snapshot
+            .input_text
+            .values_mut()
+            .chain(snapshot.hosted_text.iter_mut().map(|(_, text)| text))
+        {
             text.origin = text.origin.map(|position| position * self.zoom as f32);
             text.scale *= self.zoom as f32;
         }
