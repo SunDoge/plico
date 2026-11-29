@@ -104,17 +104,17 @@ impl Layout<'_, '_> {
 
     /// Set the inherited font size in logical pixels.
     pub fn font_size(mut self, size: u16) -> Self {
-        self.style.font_size = size;
+        self.style.declare_font_size(size);
         self
     }
     /// Set the inherited font weight for this container.
     pub fn font_weight(mut self, weight: u16) -> Self {
-        self.style.font_weight = weight;
+        self.style.declare_font_weight(weight);
         self
     }
 
     pub(crate) fn foreground(mut self, color: Color) -> Self {
-        self.style.foreground = color;
+        self.style.declare_foreground(color);
         self
     }
 
@@ -582,7 +582,7 @@ impl Layout<'_, '_> {
     #[inline(always)]
     /// Inherit this generic family in descendant text and controls.
     pub fn font_family(mut self, family: crate::FontFamily) -> Self {
-        self.style.font_family = family;
+        self.style.declare_font_family(family);
         self
     }
     #[inline(always)]

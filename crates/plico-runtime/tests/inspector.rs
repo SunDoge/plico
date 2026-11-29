@@ -710,3 +710,72 @@ fn styles_preserve_declared_units_and_copy_the_updated_rule() {
         );
     }
 }
+
+#[test]
+fn styles_trace_each_text_property_to_its_nearest_declaration_even_if_values_match() {
+    use plico_renderer::platform::{EffectCompletion, EffectPayload, EffectResult};
+    use plico_runtime::testing::Command;
+    struct Page {
+        local: bool,
+    }
+    impl HostView for Page {
+        fn show(&mut self, cx: &mut UiContext<'_>) {
+            inspector(cx, true, |cx| {
+                column(cx)
+                    .font_family(plico::FontFamily::Serif)
+                    .font_size(24)
+                    .font_weight(700)
+                    .children(|cx| {
+                        row(cx).font_size(24).children(|cx| {
+                            let label = text(cx, "Sample").color(Color::Literal(0xaabbcc));
+                            if self.local {
+                                label.weight(700);
+                            }
+                        });
+                    });
+            });
+        }
+    }
+    let mut ui = Tester::new(Page { local: true }, 960, 720).unwrap();
+    let label = "<Text>Sample</Text>";
+    ui.click(label).unwrap();
+    let export = |ui: &mut Tester<Page>| {
+        ui.execute(Command::SecondaryClick {
+            role: "treeitem".into(),
+            label: label.into(),
+            occurrence: None,
+        })
+        .unwrap();
+        let menu = ui.take_effect().unwrap();
+        ui.complete_effect(EffectCompletion {
+            id: menu.id,
+            op: menu.payload.op(),
+            result: EffectResult::ContextMenuSelection(Some("copy-styles".into())),
+        })
+        .unwrap();
+        let EffectPayload::ClipboardWrite { text } = ui.take_effect().unwrap().payload else {
+            panic!("expected CSS");
+        };
+        text
+    };
+    assert!(ui.has_text("Inherited from Row"));
+    assert!(ui.has_text("Inherited from Column"));
+    let css = export(&mut ui);
+    let (own, rest) = css.split_once("/* Inherited from Row */").unwrap();
+    let (row, column) = rest.split_once("/* Inherited from Column */").unwrap();
+    assert!(
+        own.contains("font-weight: 700;") && own.contains("color: #aabbcc;"),
+        "{css}"
+    );
+    assert!(row.contains("font-size: 24px;"), "{css}");
+    assert!(column.contains("font-family: serif;"), "{css}");
+    assert_eq!(css.matches("font-size:").count(), 1);
+    assert_eq!(css.matches("font-weight:").count(), 1);
+    ui.update_view(|view| view.local = false).unwrap();
+    let css = export(&mut ui);
+    let (before, column) = css.split_once("/* Inherited from Column */").unwrap();
+    assert!(
+        !before.contains("font-weight:") && column.contains("font-weight: 700;"),
+        "{css}"
+    );
+}

@@ -7,7 +7,10 @@ use super::{
 use crate::{Engine, Entity, Kind, prelude::*};
 use std::fmt::Write;
 
-pub(super) struct Rule {
+mod typography;
+pub(super) struct Rules(Vec<Rule>);
+struct Rule {
+    source: Entity,
     selector: String,
     rows: Vec<(&'static str, String)>,
 }
@@ -38,19 +41,21 @@ fn sides(edges: [Length; 4]) -> String {
         .join(" ")
 }
 
+fn css_color(engine: &Engine, color: Color) -> String {
+    let rgba = engine.theme().resolve_rgba(color);
+    if rgba as u8 == 255 {
+        format!("#{:06x}", rgba >> 8)
+    } else {
+        format!("#{rgba:08x}")
+    }
+}
+
 impl Rule {
-    pub fn read(engine: &Engine, root: Entity, id: Entity) -> Self {
+    fn own(engine: &Engine, root: Entity, id: Entity) -> Self {
         let node = engine.nodes.get(id).expect("declared inspector element");
         let s = node.style;
         let mut rows = Vec::new();
-        let color = |c| {
-            let rgba = engine.theme().resolve_rgba(c);
-            if rgba as u8 == 255 {
-                format!("#{:06x}", rgba >> 8)
-            } else {
-                format!("#{rgba:08x}")
-            }
-        };
+        let color = |c| css_color(engine, c);
         match s.layout.display {
             Display::Grid => rows.push(("display", "grid".into())),
             Display::Block => rows.push(("display", "block".into())),
@@ -171,17 +176,49 @@ impl Rule {
             }
         }
         Self {
+            source: id,
             selector: path::selector(engine, root, id),
             rows,
         }
     }
+}
 
-    pub fn clipboard(&self) -> String {
-        let mut css = format!("{} {{\n", self.selector);
-        for (k, v) in &self.rows {
-            writeln!(css, "  {k}: {v};").unwrap();
+impl Rules {
+    pub fn read(engine: &Engine, root: Entity, id: Entity) -> Self {
+        let mut own = Rule::own(engine, root, id);
+        let mut taken = 0;
+        typography::append(engine, id, &mut taken, &mut own.rows);
+        let mut rules = vec![own];
+        let mut source = id;
+        while source != root && taken != typography::ALL {
+            let Some(parent) = engine.parent(source) else {
+                break;
+            };
+            source = parent;
+            let mut rows = Vec::new();
+            typography::append(engine, source, &mut taken, &mut rows);
+            if !rows.is_empty() {
+                rules.push(Rule {
+                    source,
+                    selector: path::name(root, source, engine.nodes.get(source).unwrap().kind),
+                    rows,
+                });
+            }
         }
-        css.push('}');
+        Self(rules)
+    }
+    pub fn clipboard(&self) -> String {
+        let mut css = String::new();
+        for (i, rule) in self.0.iter().enumerate() {
+            if i > 0 {
+                writeln!(css, "\n/* Inherited from {} */", rule.selector).unwrap();
+            }
+            writeln!(css, "{} {{", rule.selector).unwrap();
+            for (k, v) in &rule.rows {
+                writeln!(css, "  {k}: {v};").unwrap();
+            }
+            css.push('}');
+        }
         css
     }
 
@@ -194,21 +231,30 @@ impl Rule {
             .selectable(true)
             .font_family(crate::FontFamily::Monospace)
             .children(|cx| {
-                text(cx, format!("{} {{", self.selector)).font_size(12);
-                column(cx).padding_left(12.).shrink(0.).children(|cx| {
-                    for (key, value) in &self.rows {
-                        let mut row = Markup::default();
-                        row.push(key, palette.property);
-                        row.push(": ", palette.text);
-                        row.push(value, palette.literal);
-                        row.push(";", palette.text);
-                        text(cx, &row.label)
-                            .key(*key)
-                            .spans(&row.spans)
-                            .font_size(12);
-                    }
-                });
-                text(cx, "}").font_size(12);
+                for (i, rule) in self.0.iter().enumerate() {
+                    column(cx).key(rule.source.raw()).shrink(0.).children(|cx| {
+                        if i > 0 {
+                            text(cx, format!("Inherited from {}", rule.selector))
+                                .font_size(11)
+                                .color(palette.muted);
+                        }
+                        text(cx, format!("{} {{", rule.selector)).font_size(12);
+                        column(cx).padding_left(12.).shrink(0.).children(|cx| {
+                            for (key, value) in &rule.rows {
+                                let mut row = Markup::default();
+                                row.push(key, palette.property);
+                                row.push(": ", palette.text);
+                                row.push(value, palette.literal);
+                                row.push(";", palette.text);
+                                text(cx, &row.label)
+                                    .key(*key)
+                                    .spans(&row.spans)
+                                    .font_size(12);
+                            }
+                        });
+                        text(cx, "}").font_size(12);
+                    });
+                }
             });
     }
 }

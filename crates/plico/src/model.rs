@@ -571,6 +571,10 @@ impl BoxShadow {
 )]
 #[serde(default)]
 pub struct Style {
+    /// Explicit declarations of inheritable text properties, retained for inspection.
+    #[doc(hidden)]
+    #[serde(default, skip_serializing_if = "crate::text_style::empty_declarations")]
+    pub text_declarations: u8,
     /// Cursor requested while this control is hovered or pressed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cursor: Option<crate::CursorStyle>,
@@ -1082,6 +1086,7 @@ impl Default for Style {
             align: None,
             justify: None,
             font_weight: 400,
+            text_declarations: 0,
             font_family: FontFamily::Default,
             opacity: 1.,
             translate: [0., 0.],

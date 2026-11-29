@@ -195,7 +195,7 @@ fn panel(
         tabs(cx, &mut tab, &["Styles", "Computed", "Properties"]);
         choice.set(tab);
         if tab == 0 {
-            styles::Rule::read(cx.engine, root, entity).show(cx);
+            styles::Rules::read(cx.engine, root, entity).show(cx);
         } else if tab == 1 {
             if let Some(model) = cx.engine.resolved_box_model(entity) {
                 computed::Computed::read(cx.engine, root, entity, model).show(cx, entity);

@@ -57,7 +57,7 @@ impl Elements<'_> {
                 match choice.as_ref().map(|item| item.command.as_str()) {
                     Some("copy-element") => super::copy::element(cx, self.root, id, self.children),
                     Some("copy-styles") => {
-                        let rule = super::styles::Rule::read(cx.engine, self.root, id);
+                        let rule = super::styles::Rules::read(cx.engine, self.root, id);
                         cx.write_clipboard(rule.clipboard());
                     }
                     Some("copy-computed") => {

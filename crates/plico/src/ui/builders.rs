@@ -810,11 +810,11 @@ impl<'u, 'e, 't> Button<'u, 'e, 't> {
         } else {
             Color::ControlPressed
         });
-        style.foreground = if accented {
+        style.declare_foreground(if accented {
             Color::OnAccent
         } else {
             Color::Foreground
-        };
+        });
         style.border_width = if accented { 0. } else { 1. };
         if !accented {
             style.border_color = Color::Border;
@@ -1176,7 +1176,7 @@ impl Svg<'_, '_> {
     image_placement!();
     /// Override the font size used for the natural height of an icon.
     pub fn font_size(mut self, size: u16) -> Self {
-        self.inner.style.font_size = size;
+        self.inner.style.declare_font_size(size);
         self
     }
     /// Rotate the artwork clockwise about its center without changing layout.
@@ -1221,7 +1221,7 @@ impl Svg<'_, '_> {
     /// Set the icon foreground, or resolve currentColor in a full-color SVG.
     #[inline(always)]
     pub fn color(mut self, color: Color) -> Self {
-        self.inner.style.foreground = color;
+        self.inner.style.declare_foreground(color);
         self
     }
     #[inline(always)]
@@ -1333,7 +1333,7 @@ fn style_joined_button(style: &mut Style, face: JoinedButtonFace, arrow: bool) {
         Color::ControlPressed
     });
     if face.accented {
-        style.foreground = Color::OnAccent;
+        style.declare_foreground(Color::OnAccent);
     }
 }
 
