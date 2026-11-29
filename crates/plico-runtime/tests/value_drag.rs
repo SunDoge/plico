@@ -353,3 +353,6 @@ fn edge_scrolling_retargets_virtual_rows_under_a_stationary_pointer() {
     // Event preparation can sample a slightly different virtual viewport.
     assert!(ui.view().drop.unwrap() >= destination);
 }
+
+#[path = "value_drag/touch.rs"]
+mod touch;

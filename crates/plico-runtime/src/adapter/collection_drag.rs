@@ -1,5 +1,6 @@
 //! Pointer capture and preview for value dragging and collection reordering.
-use super::{touch_scroll::TOUCH_SLOP, *};
+mod touch;
+use super::*;
 use kurbo::{Affine, RoundedRect};
 use peniko::Fill;
 use plico::{CollectionEvent, NativeDragPreview, NativeDragRequest};
@@ -10,7 +11,14 @@ const DRAG_START: f64 = 4.;
 const HOLD_DELAY: Duration = Duration::from_millis(500);
 
 #[derive(Clone, Copy)]
-enum TouchDrag {
+struct TouchDrag {
+    down: PointerEvent,
+    target: Option<Entity>,
+    phase: TouchPhase,
+}
+
+#[derive(Clone, Copy)]
+enum TouchPhase {
     Holding { deadline: Duration, point: Point },
     Ready,
 }
@@ -291,7 +299,7 @@ impl Adapter {
             return false;
         }
         let surface =
-            if !touch && (engine.has_value_drag_sources() || engine.has_native_drag_sources()) {
+            if engine.has_value_drag_sources() || (!touch && engine.has_native_drag_sources()) {
                 self.hit_surface(engine, pointer.position)
             } else {
                 hit
@@ -305,7 +313,7 @@ impl Adapter {
                 if !touch && engine.is_native_drag_source(entity) {
                     return Some((entity, entity, DragKind::Native));
                 }
-                if !touch && engine.is_value_drag_source(entity) {
+                if engine.is_value_drag_source(entity) {
                     return Some((entity, entity, DragKind::Element));
                 }
                 if node.kind != Kind::CollectionItem {
@@ -316,7 +324,7 @@ impl Adapter {
                 if style.disabled {
                     return None;
                 }
-                if style.collection_drag_rows && !touch {
+                if style.collection_drag_rows {
                     Some((owner, entity, DragKind::Rows))
                 } else if style.collection_reorder && Some(entity) == hit {
                     Some((owner, entity, DragKind::Reorder))
@@ -350,58 +358,16 @@ impl Adapter {
             kind,
             body,
             last_scroll: engine.time().now,
-            touch: touch.then_some(TouchDrag::Holding {
-                deadline: engine.time().now.saturating_add(HOLD_DELAY),
-                point: pointer.position,
+            touch: touch.then_some(TouchDrag {
+                down: pointer,
+                target: hit,
+                phase: TouchPhase::Holding {
+                    deadline: engine.time().now.saturating_add(HOLD_DELAY),
+                    point: pointer.position,
+                },
             }),
         });
         touch
-    }
-
-    pub(crate) fn collection_hold_deadline(&self) -> Option<Duration> {
-        match self.collection_drag?.touch? {
-            TouchDrag::Holding { deadline, .. } => Some(deadline),
-            TouchDrag::Ready => None,
-        }
-    }
-
-    pub(crate) fn advance_collection_hold(&mut self, engine: &mut Engine) -> bool {
-        let Some(mut drag) = self.collection_drag else {
-            return false;
-        };
-        let Some(TouchDrag::Holding { deadline, point }) = drag.touch else {
-            return false;
-        };
-        if engine.time().now < deadline {
-            return false;
-        }
-        if !drag.is_enabled(engine) || !self.touch_source_is_current(engine, drag) {
-            self.finish_collection_drag(engine, drag, None);
-            return true;
-        }
-        drag.touch = Some(TouchDrag::Ready);
-        self.collection_drag = Some(drag);
-        self.pressed = Some(drag.source);
-        engine.set_pressed(self.pressed);
-        self.reset_activation_click();
-        if (point.x - drag.origin.x).hypot(point.y - drag.origin.y) >= DRAG_START
-            && self.begin_collection_drag(engine, drag)
-            && drag.body.is_none()
-        {
-            let position = self.collection_position(engine, drag.owner, point);
-            engine.queue_collection_event(drag.owner, CollectionEvent::ReorderMoved(position));
-        }
-        true
-    }
-
-    fn touch_source_is_current(&self, engine: &Engine, drag: CollectionDrag) -> bool {
-        engine
-            .node(drag.source)
-            .is_some_and(|node| !node.style.disabled)
-            && self.modal_allows(engine, drag.source)
-            && self
-                .backend_id(drag.source)
-                .is_some_and(|id| self.visual_contains(id, drag.origin.x, drag.origin.y))
     }
 
     fn collection_position(
@@ -661,28 +627,6 @@ impl Adapter {
         true
     }
 
-    fn collection_touch_move(
-        &mut self,
-        engine: &Engine,
-        mut drag: CollectionDrag,
-        point: Point,
-        declare: &mut bool,
-    ) -> bool {
-        let Some(TouchDrag::Holding { deadline, .. }) = drag.touch else {
-            return false;
-        };
-        *declare = false;
-        self.pointer_position = Some((point.x, point.y));
-        if (point.x - drag.origin.x).hypot(point.y - drag.origin.y) < TOUCH_SLOP {
-            drag.touch = Some(TouchDrag::Holding { deadline, point });
-            self.collection_drag = Some(drag);
-        } else {
-            self.collection_drag = None;
-            self.begin_touch_pan(engine, drag.pointer, drag.origin, point);
-        }
-        true
-    }
-
     pub(super) fn collection_drag_event(
         &mut self,
         engine: &mut Engine,
@@ -735,21 +679,8 @@ impl Adapter {
                         false
                     }
                     PointerPhase::Up if pointer.button == Some(PointerButton::Primary) => {
-                        let tapped = !drag.started
-                            && matches!(
-                                drag.touch,
-                                Some(TouchDrag::Holding { .. } | TouchDrag::Ready)
-                            )
-                            && self.touch_source_is_current(engine, drag);
-                        if tapped {
-                            // Transfer an unmoved touch to the normal row click.
-                            self.collection_drag = None;
-                            self.pressed = Some(drag.source);
-                            false
-                        } else {
-                            self.finish_collection_drag(engine, drag, Some(pointer.position));
-                            drag.started || touch
-                        }
+                        self.finish_collection_drag(engine, drag, Some(pointer.position));
+                        drag.started || touch
                     }
                     PointerPhase::Cancel => {
                         self.finish_collection_drag(engine, drag, None);

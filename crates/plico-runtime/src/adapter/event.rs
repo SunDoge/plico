@@ -566,7 +566,12 @@ impl Adapter {
         event: UiEvent,
         declare: &mut bool,
     ) -> EventResponse {
-        match self.touch_scroll_event(engine, &event, declare) {
+        let route = if let Some(down) = self.take_collection_tap(engine, &event) {
+            TouchRoute::Resume(down)
+        } else {
+            self.touch_scroll_event(engine, &event, declare)
+        };
+        match route {
             TouchRoute::Pass => {}
             TouchRoute::Consumed => return EventResponse::handled(),
             TouchRoute::Resume(down) => {
