@@ -736,6 +736,26 @@ impl Adapter {
         }
         if let UiEvent::Key(key) = &event
             && key.phase == KeyPhase::Down
+            && !key.repeat
+            && key.modifiers.is_empty()
+            && key.key == "Escape"
+            && let Some(scope) = self.focused.and_then(|focused| {
+                std::iter::successors(Some(focused), |&e| engine.parent(e)).find(|&e| {
+                    engine
+                        .node(e)
+                        .is_some_and(|n| n.style.dismiss_on_focused_escape && !n.style.disabled)
+                })
+            })
+            && self.modal_allows(engine, scope)
+        {
+            engine.queue_click(scope);
+            return EventResponse {
+                consume_key_text: true,
+                ..EventResponse::handled()
+            };
+        }
+        if let UiEvent::Key(key) = &event
+            && key.phase == KeyPhase::Down
             && self.sidebar_key(engine, key)
         {
             return EventResponse {

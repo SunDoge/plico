@@ -19,6 +19,8 @@ pub struct Metrics {
     pub title_size: u16,
     pub control_height: u16,
     pub interaction_ms: u16,
+    /// Hover delay in milliseconds. Zero uses 600 ms, negative shows immediately.
+    pub tooltip_delay_ms: i32,
 }
 impl Default for Metrics {
     fn default() -> Self {
@@ -30,6 +32,7 @@ impl Default for Metrics {
             title_size: 28,
             control_height: 36,
             interaction_ms: 140,
+            tooltip_delay_ms: 0,
         }
     }
 }

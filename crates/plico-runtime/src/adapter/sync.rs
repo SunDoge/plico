@@ -42,7 +42,10 @@ impl Adapter {
                         && n.numeric.is_some_and(|range| range.high.is_some())),
             ),
             (&mut self.shader_nodes, n.kind == Kind::Shader),
-            (&mut self.tooltip_nodes, engine.tooltip_text(e).is_some()),
+            (
+                &mut self.tooltip_nodes,
+                n.style.component_tooltip || engine.tooltip_text(e).is_some(),
+            ),
             (&mut self.toolbar_nodes, n.style.uses_toolbar_overflow()),
         ] {
             if member {

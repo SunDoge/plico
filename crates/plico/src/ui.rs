@@ -351,8 +351,7 @@ impl<'e> UiContext<'e> {
     {
         let Some(request) = self
             .engine
-            .inline_tooltip_request
-            .as_ref()
+            .inline_tooltip_request()
             .filter(|request| request.scope == self.parent)
             .cloned()
         else {
@@ -361,6 +360,17 @@ impl<'e> UiContext<'e> {
         let Some(content) = preview(&request.destination) else {
             return;
         };
+        self.tooltip_preview_portal(request.link, Key::Static("plico.inline-tooltip"), |cx| {
+            content(cx, &request.destination)
+        });
+    }
+
+    pub(crate) fn tooltip_preview_portal(
+        &mut self,
+        id: u64,
+        key: Key,
+        content: impl FnOnce(&mut UiContext<'_>),
+    ) {
         let style = Style {
             overlay: true,
             popup_preview: true,
@@ -369,13 +379,13 @@ impl<'e> UiContext<'e> {
         };
         let overlay = self.engine.declare(
             self.engine.root(),
-            Key::Static("plico.inline-tooltip"),
-            request.link,
+            key,
+            id,
             Kind::Overlay,
             style,
             Cow::Borrowed(""),
         );
-        self.engine.inline_tooltip_portal = Some((request.link, overlay));
+        self.engine.inline_tooltip_portal = Some((id, overlay));
         let [width, height] = self.viewport_size();
         self.with_parent(overlay, style, false, |cx| {
             crate::widgets::column(cx)
@@ -385,7 +395,7 @@ impl<'e> UiContext<'e> {
                 .max_width((width - 16.).max(0.))
                 .max_height((height - 16.).max(0.))
                 .clip(true)
-                .children(|cx| content(cx, &request.destination));
+                .children(content);
         });
     }
 

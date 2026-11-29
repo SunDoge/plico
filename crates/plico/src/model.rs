@@ -682,6 +682,9 @@ pub struct Style {
     #[serde(default, skip_serializing_if = "is_false")]
     #[invalidates(PAINT)]
     pub image_cover: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[invalidates(HIT_TEST, SEMANTICS)]
+    pub component_tooltip: bool,
     #[invalidates(LAYOUT, HIT_TEST, SEMANTICS)]
     pub width: Option<f32>,
     #[invalidates(LAYOUT, HIT_TEST, SEMANTICS)]
@@ -805,6 +808,9 @@ pub struct Style {
     pub modal_open: bool,
     #[invalidates(HIT_TEST)]
     pub dismiss_on_escape: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[invalidates(HIT_TEST)]
+    pub dismiss_on_focused_escape: bool,
     #[invalidates(HIT_TEST)]
     pub dismiss_on_backdrop: bool,
     /// Host wake deadline for removing an exiting modal (in injected-clock ms).
@@ -1000,6 +1006,7 @@ impl Default for Style {
             sticky_push: false,
             background_alpha: 1.,
             image_cover: false,
+            component_tooltip: false,
             width: None,
             height: None,
             width_percent: None,
@@ -1040,6 +1047,7 @@ impl Default for Style {
             native_menu_trigger: false,
             modal_open: false,
             dismiss_on_escape: true,
+            dismiss_on_focused_escape: false,
             dismiss_on_backdrop: true,
             presence_until_ms: None,
             wrap: false,

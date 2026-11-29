@@ -960,6 +960,13 @@ impl Layout<'_, '_> {
         self
     }
 
+    /// Deliver an unhandled Escape from this focus subtree as an activation
+    /// on the container response. Nested scopes dismiss innermost first.
+    pub fn dismiss_on_focused_escape(mut self) -> Self {
+        self.style.dismiss_on_focused_escape = true;
+        self
+    }
+
     /// Declare an empty container, such as a flex spacer or painted track.
     /// This is shorthand for `children(|_| {})` / `+ |_cx| {}`.
     #[inline(always)]
@@ -1036,7 +1043,8 @@ impl Layout<'_, '_> {
             node.pending_changes |= Changes::SEMANTICS;
         }
         self.ui.engine.set_grid(entity, self.grid.as_ref());
-        let refresh_requested = self.style.pull_refresh == Some(false)
+        let activated = (self.style.pull_refresh == Some(false)
+            || self.style.dismiss_on_focused_escape)
             && !self.style.disabled
             && self.ui.engine.clicked(entity);
         let inner = self.ui.with_parent(entity, self.style, false, |cx| {
@@ -1070,7 +1078,7 @@ impl Layout<'_, '_> {
         });
         InnerResponse {
             inner,
-            response: Response::new(refresh_requested, !self.style.disabled, false),
+            response: Response::new(activated, !self.style.disabled, false),
         }
     }
 }

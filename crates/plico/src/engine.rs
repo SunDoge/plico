@@ -145,7 +145,7 @@ pub struct Engine {
     inline_links: HashMap<Entity, (Vec<u32>, std::sync::Arc<[crate::InlineLink]>)>,
     next_inline_link: u32,
     inline_link_activations: HashMap<Entity, Vec<crate::InlineLinkActivation>>,
-    pub(crate) inline_tooltip_request: Option<crate::InlineTooltipRequest>,
+    pub(crate) inline_tooltip_request: Option<crate::TooltipPreviewRequest>,
     pub(crate) inline_tooltip_portal: Option<(u64, Entity)>,
     pub(crate) inline_link_menus: HashMap<Entity, crate::InlineLinkMenuBuilder>,
     pub(crate) inline_link_menu_selections: HashMap<Entity, Vec<crate::InlineLinkMenuSelection>>,
@@ -2252,6 +2252,14 @@ impl Engine {
         &mut self,
         request: Option<crate::InlineTooltipRequest>,
     ) -> bool {
+        self.set_tooltip_preview_request(request.map(crate::TooltipPreviewRequest::Inline))
+    }
+
+    #[doc(hidden)]
+    pub fn set_tooltip_preview_request(
+        &mut self,
+        request: Option<crate::TooltipPreviewRequest>,
+    ) -> bool {
         if request == self.inline_tooltip_request {
             return false;
         }
@@ -2262,6 +2270,13 @@ impl Engine {
 
     #[doc(hidden)]
     pub fn inline_tooltip_request(&self) -> Option<&crate::InlineTooltipRequest> {
+        match self.tooltip_preview_request()? {
+            crate::TooltipPreviewRequest::Inline(link) => Some(link),
+            _ => None,
+        }
+    }
+    #[doc(hidden)]
+    pub fn tooltip_preview_request(&self) -> Option<&crate::TooltipPreviewRequest> {
         self.inline_tooltip_request.as_ref()
     }
 

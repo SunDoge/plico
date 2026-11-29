@@ -134,6 +134,10 @@ mod composite;
 mod dateinput;
 mod decimalinput;
 mod desktop;
+mod toast;
+pub use toast::{
+    Toast, ToastEvent, ToastHost, ToastKind, ToastTiming, toast_viewport, toast_viewport_base,
+};
 mod disclosure;
 mod editabletext;
 mod find;
@@ -174,8 +178,7 @@ pub use composite::{
 pub use dateinput::{date_input, date_input_with};
 pub use decimalinput::decimal_input;
 pub use desktop::{
-    Tab, TabList, Tabs, Toast, ToastHost, ToastKind, drag_area, drag_area_content, tabs, tabs_base,
-    toast_viewport, toolbar, toolbar_spacer,
+    Tab, TabList, Tabs, drag_area, drag_area_content, tabs, tabs_base, toolbar, toolbar_spacer,
 };
 pub use disclosure::{accordion, accordion_base, accordion_item, collapsible, collapsible_base};
 pub use editabletext::{EditableText, EditableTextResponse, editable_text};
@@ -359,7 +362,7 @@ pub use popup::{
 pub use radio::{radio, radio_base, radio_group, radio_group_layout};
 
 mod tooltip;
-pub use tooltip::{Tooltip, tooltip};
+pub use tooltip::{Tooltip, tooltip, tooltip_base};
 
 /// Fixed-height virtual scrolling list. Only visible rows and overscan are declared.
 pub fn virtual_list<'u, 'e>(

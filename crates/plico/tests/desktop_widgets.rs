@@ -771,3 +771,28 @@ fn querying_an_unknown_motion_does_not_change_its_first_target() {
     assert_eq!(value, 240.);
     assert!(!engine.changes().contains(plico::Changes::ANIMATE));
 }
+
+#[test]
+fn hidden_toasts_expire_and_generated_ids_allow_individual_dismissal() {
+    use std::{cell::Cell, rc::Rc};
+    let mut host = ToastHost::default();
+    let mut engine = Engine::default();
+    let closed = Rc::new(Cell::new(0));
+    let counter = closed.clone();
+    let mut hidden = Toast::message("Transient").with_close(move || counter.set(counter.get() + 1));
+    hidden.timeout_ms = 50;
+    host.add(hidden);
+    let ids: Vec<_> = (0..3)
+        .map(|_| host.add_with_id(Toast::message("").sticky()))
+        .collect();
+    assert_ne!(ids[0], ids[1]);
+    assert!(!ids[0].is_empty());
+    toast_frame(&mut engine, &mut host, 0);
+    toast_frame(&mut engine, &mut host, 60);
+    assert_eq!(closed.get(), 1);
+    assert_eq!(host.len(), 3);
+    host.close(&ids[1]);
+    assert_eq!(host.len(), 2);
+    host.close("");
+    assert_eq!(closed.get(), 1);
+}

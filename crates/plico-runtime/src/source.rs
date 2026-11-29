@@ -715,7 +715,7 @@ impl<V: HostView> Source<V> {
         );
         let mut observed_geometry_changed = self
             .engine
-            .set_inline_tooltip_request(self.adapter.tips.take_preview_request());
+            .set_tooltip_preview_request(self.adapter.tips.take_preview_request());
         observed_geometry_changed |= self
             .engine
             .set_popup_highlight(self.adapter.select_highlight);
