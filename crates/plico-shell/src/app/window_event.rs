@@ -253,15 +253,10 @@ impl App {
                 self.sync_window_metrics();
             }
             WindowEvent::OutgoingDragDropped { id, action } => {
-                self.finish_outgoing_drag(
-                    id,
-                    plico_renderer::NativeDragOutcome::Dropped(
-                        action.and_then(native_drag::core_action),
-                    ),
-                );
+                self.finish_outgoing_drag(id, native_drag::OutgoingResult::Dropped(action));
             }
             WindowEvent::OutgoingDragCanceled { id } => {
-                self.finish_outgoing_drag(id, plico_renderer::NativeDragOutcome::Canceled);
+                self.finish_outgoing_drag(id, native_drag::OutgoingResult::Canceled);
             }
             WindowEvent::DragEntered { id, position } => {
                 self.incoming_drag_entered(event_loop, id, position);

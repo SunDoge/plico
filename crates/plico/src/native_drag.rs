@@ -1,5 +1,7 @@
 //! Portable control-level sources and destinations for system drag and drop.
+mod source;
 use crate::{Engine, Entity, UiContext};
+use source::{ActiveDrag, NativeDragSource};
 use std::{collections::HashMap, sync::Arc};
 
 /// Portable representations of a native drop.
@@ -117,17 +119,6 @@ pub struct NativeDragRequest {
     pub image: Option<DragImage>,
 }
 
-enum SourceData {
-    Ready(Arc<[DropData]>),
-    Deferred(Box<dyn Fn() -> Vec<DropData> + Send + Sync>),
-}
-
-pub(crate) struct NativeDragSource {
-    data: SourceData,
-    image: Option<DragImage>,
-    actions: Arc<[DropAction]>,
-}
-
 /// Current offer and a completed drop, if any, for this declaration.
 #[derive(Default)]
 pub struct NativeDropResponse {
@@ -138,7 +129,7 @@ pub struct NativeDropResponse {
 #[derive(Default)]
 pub(crate) struct NativeDrag {
     pub(crate) sources: HashMap<Entity, NativeDragSource>,
-    active: Option<(Entity, u64)>,
+    active: Option<ActiveDrag>,
     next_request: u64,
     pub(crate) outcome: Option<(Entity, NativeDragOutcome)>,
     pub(crate) targets: HashMap<Entity, DropAcceptance>,
@@ -148,83 +139,6 @@ pub(crate) struct NativeDrag {
 }
 
 impl UiContext<'_> {
-    /// Start a native drag when a held primary pointer moves four logical pixels.
-    /// An empty action list uses Copy. An empty data list preserves the click.
-    pub fn native_drag(&mut self, data: &[DropData], actions: &[DropAction]) -> NativeDragResponse {
-        self.native_drag_with(
-            data,
-            NativeDragOptions {
-                actions,
-                ..Default::default()
-            },
-        )
-    }
-
-    /// Register a system drag with an optional application-supplied image.
-    pub fn native_drag_with(
-        &mut self,
-        data: &[DropData],
-        options: NativeDragOptions<'_>,
-    ) -> NativeDragResponse {
-        self.native_drag_source(SourceData::Ready(data.into()), options)
-    }
-
-    /// Build the data snapshot only when the drag starts. The native host encodes
-    /// individual representations on demand as the destination requests them.
-    pub fn native_drag_from(
-        &mut self,
-        data: impl Fn() -> Vec<DropData> + Send + Sync + 'static,
-        actions: &[DropAction],
-    ) -> NativeDragResponse {
-        self.native_drag_from_with(
-            data,
-            NativeDragOptions {
-                actions,
-                ..Default::default()
-            },
-        )
-    }
-
-    /// Build the payload on the first drag movement and use the declared preview.
-    pub fn native_drag_from_with(
-        &mut self,
-        data: impl Fn() -> Vec<DropData> + Send + Sync + 'static,
-        options: NativeDragOptions<'_>,
-    ) -> NativeDragResponse {
-        self.native_drag_source(SourceData::Deferred(Box::new(data)), options)
-    }
-
-    fn native_drag_source(
-        &mut self,
-        data: SourceData,
-        options: NativeDragOptions<'_>,
-    ) -> NativeDragResponse {
-        let native = &mut self.engine.native_drag;
-        native.sources.insert(
-            self.parent,
-            NativeDragSource {
-                data,
-                image: options.preview.cloned(),
-                actions: if options.actions.is_empty() {
-                    [DropAction::Copy].into()
-                } else {
-                    options.actions.into()
-                },
-            },
-        );
-        let dragging = native.active.is_some_and(|(owner, _)| owner == self.parent);
-        let outcome = if native
-            .outcome
-            .as_ref()
-            .is_some_and(|(owner, _)| *owner == self.parent)
-        {
-            native.outcome.take().map(|(_, outcome)| outcome)
-        } else {
-            None
-        };
-        NativeDragResponse { dragging, outcome }
-    }
-
     /// Accept a system drop on this element. The innermost matching destination
     /// takes priority. Empty formats decline the offer; empty actions default to copy.
     pub fn native_drop(
@@ -262,59 +176,6 @@ impl UiContext<'_> {
 }
 
 impl Engine {
-    #[doc(hidden)]
-    pub fn has_native_drag_sources(&self) -> bool {
-        !self.native_drag.sources.is_empty()
-    }
-
-    #[doc(hidden)]
-    pub fn is_native_drag_source(&self, entity: Entity) -> bool {
-        self.native_drag.sources.contains_key(&entity)
-    }
-
-    #[doc(hidden)]
-    pub fn begin_native_drag(&mut self, entity: Entity) -> Option<NativeDragRequest> {
-        if self.native_drag.active.is_some() {
-            return None;
-        }
-        let source = self.native_drag.sources.get(&entity)?;
-        let data = match &source.data {
-            SourceData::Ready(data) => data.clone(),
-            SourceData::Deferred(data) => data().into(),
-        };
-        if data.is_empty() {
-            return None;
-        }
-        let id = self.native_drag.next_request;
-        self.native_drag.next_request = id.wrapping_add(1);
-        self.native_drag.active = Some((entity, id));
-        let actions = source.actions.clone();
-        let image = source.image.clone();
-        self.bump_declaration_context();
-        Some(NativeDragRequest {
-            touch: false,
-            image,
-            id,
-            data,
-            actions,
-            preview: None,
-        })
-    }
-
-    #[doc(hidden)]
-    pub fn finish_native_drag(&mut self, id: u64, outcome: NativeDragOutcome) -> bool {
-        let Some((entity, active_id)) = self.native_drag.active else {
-            return false;
-        };
-        if id != active_id {
-            return false;
-        }
-        self.native_drag.active = None;
-        self.native_drag.outcome = Some((entity, outcome));
-        self.bump_declaration_context();
-        true
-    }
-
     #[doc(hidden)]
     pub fn has_native_drop_targets(&self) -> bool {
         !self.native_drag.targets.is_empty()

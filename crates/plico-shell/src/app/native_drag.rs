@@ -4,6 +4,7 @@ mod preview;
 #[cfg(feature = "wgpu")]
 use preview::drag_icon;
 mod read;
+mod source;
 use super::*;
 use formats::{drop_format, format_hint, outgoing_transfer, read_representation};
 use plico_renderer::{
@@ -11,6 +12,7 @@ use plico_renderer::{
     NativeDragOutcome, NativeDrop,
 };
 use read::{DropRead, PendingDrop};
+pub(super) use source::{OutgoingDrag, OutgoingResult};
 use std::ops::ControlFlow as Flow;
 use winit::data_transfer::{
     DataTransferId, DataTransferSend, DataTransferSendBuilder, SendData, TypeHint, TypedData,
@@ -40,110 +42,6 @@ fn platform_action(action: DropAction) -> DndAction {
 }
 
 impl App {
-    pub(super) fn begin_outgoing_drag(
-        &mut self,
-        event_loop: &dyn ActiveEventLoop,
-        window: WindowId,
-        request: NativeDragRequest,
-    ) {
-        if self.outgoing_drag.is_some() {
-            self.report_outgoing_drag(
-                request.id,
-                NativeDragOutcome::Failed("A native drag is already active".into()),
-            );
-            return;
-        }
-        if matches!(
-            self.drag_window_handle(),
-            Some(RawWindowHandle::Xlib(_) | RawWindowHandle::Xcb(_))
-        ) {
-            self.report_outgoing_drag(
-                request.id,
-                NativeDragOutcome::Failed(
-                    "Starting a system drag requires Wayland on Linux".into(),
-                ),
-            );
-            return;
-        }
-        // winit-wayland 0.31 beta 4 starts a drag with the last pointer-button
-        // serial. A touch-down serial is required for a touch implicit grab.
-        if request.touch && matches!(self.drag_window_handle(), Some(RawWindowHandle::Wayland(_))) {
-            self.report_outgoing_drag(
-                request.id,
-                NativeDragOutcome::Failed(
-                    "The Wayland backend cannot start a system drag from touch input".into(),
-                ),
-            );
-            return;
-        }
-        let actions = self.supported_native_actions(&request.actions);
-        if actions.is_empty() {
-            self.report_outgoing_drag(
-                request.id,
-                NativeDragOutcome::Failed(
-                    "No requested operation is supported by this backend".into(),
-                ),
-            );
-            return;
-        }
-        let icon = self.outgoing_drag_icon(&request);
-        match event_loop.start_drag(window, outgoing_transfer(request.data), &actions, icon) {
-            Ok(id) => {
-                self.outgoing_drag = Some((id, request.id));
-                // The OS owns the release from here. Its drop event can arrive
-                // without a matching pointer release to this window.
-                let primary = button_mask(PointerButton::Primary);
-                self.pointer_buttons &= !primary;
-                for (_, buttons, _) in self.pointer_states.values_mut() {
-                    *buttons &= !primary;
-                }
-            }
-            Err(error) => {
-                self.report_outgoing_drag(request.id, NativeDragOutcome::Failed(error.to_string()))
-            }
-        }
-    }
-
-    pub(super) fn finish_outgoing_drag(&mut self, id: DataTransferId, outcome: NativeDragOutcome) {
-        if self.outgoing_drag.is_some_and(|(active, _)| active == id) {
-            let (_, request) = self.outgoing_drag.take().expect("matching native drag");
-            self.report_outgoing_drag(request, outcome);
-        }
-    }
-
-    fn report_outgoing_drag(&mut self, id: u64, outcome: NativeDragOutcome) {
-        self.dispatch_event(UiEvent::NativeDrag(NativeDragEvent::Finished {
-            id,
-            outcome,
-        }));
-    }
-
-    fn outgoing_drag_icon(&mut self, request: &NativeDragRequest) -> Option<DragIcon> {
-        let shell = self.state.as_mut()?;
-        // Winit passes bitmap sizes and offsets to AppKit in points and to
-        // Wayland on an unscaled wl_surface. Win32 consumes physical pixels.
-        let icon_scale = if cfg!(target_os = "windows") {
-            shell.scale_factor()
-        } else {
-            1.
-        };
-        if let Some(image) = &request.image
-            && let Some(icon) = preview::image_icon(image.image.data(), image.hotspot, icon_scale)
-        {
-            return Some(icon);
-        }
-        #[cfg(feature = "wgpu")]
-        {
-            let preview = request.preview?;
-            let scale = shell.scale_factor();
-            let offset = shell.content_offset();
-            let image = shell.renderer.read_retained_rgba()?;
-            drag_icon(&image, preview, scale, offset)
-        }
-        #[cfg(not(feature = "wgpu"))]
-        None
-    }
-
     fn logical_drag_position(&self, position: PhysicalPosition<f64>) -> [f64; 2] {
         let point = self.logical_pointer_position(position);
         [point.x, point.y]

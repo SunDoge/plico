@@ -125,7 +125,7 @@ pub struct App {
     pointer_states: HashMap<PointerId, (Point, u32, PointerProperties)>,
     ime_requested: bool,
     ime_enabled: bool,
-    outgoing_drag: Option<(winit::data_transfer::DataTransferId, u64)>,
+    outgoing_drag: Option<native_drag::OutgoingDrag>,
     incoming_drags: HashMap<winit::data_transfer::DataTransferId, native_drag::IncomingDrag>,
     ime_composing: bool,
     ime_state: Option<crate::ImeState>,

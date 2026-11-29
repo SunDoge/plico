@@ -152,6 +152,7 @@ struct NativeSource {
     reads: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     empty: bool,
     image: Option<DragImage>,
+    actions: Vec<DropAction>,
     active: bool,
     clicks: usize,
     outcomes: Vec<NativeDragOutcome>,
@@ -177,7 +178,7 @@ impl HostView for NativeSource {
                     },
                     NativeDragOptions {
                         preview: self.image.as_ref(),
-                        ..Default::default()
+                        actions: &self.actions,
                     },
                 );
                 self.active = response.dragging;
@@ -330,4 +331,43 @@ fn release_selects_the_nearest_target_accepting_the_final_operation() {
         .unwrap();
     }
     assert_eq!(ui.view().0, ["copy", "move"]);
+}
+
+#[test]
+fn native_completion_checks_the_actions_offered_at_start() {
+    use DropAction::{Copy, Link, Move};
+    for (offered, changed, selected, allowed) in [
+        (vec![], vec![Move], Some(Move), false),
+        (vec![Move], vec![Copy], Some(Move), true),
+        (vec![Copy, Link], vec![], Some(Link), true),
+        (vec![Copy], vec![], None, true),
+    ] {
+        let mut ui = Tester::new(
+            NativeSource {
+                actions: offered,
+                ..Default::default()
+            },
+            200,
+            120,
+        )
+        .unwrap();
+        ui.press_at(20., 20.).unwrap();
+        let start = move_pressed(&mut ui, 30.).start_native_drag.unwrap();
+        ui.update_view(|source| source.actions = changed).unwrap();
+        let finished = UiEvent::NativeDrag(NativeDragEvent::Finished {
+            id: start.id,
+            outcome: NativeDragOutcome::Dropped(selected),
+        });
+        ui.dispatch_event(finished.clone()).unwrap();
+        ui.dispatch_event(finished).unwrap();
+        if allowed {
+            assert_eq!(ui.view().outcomes, [NativeDragOutcome::Dropped(selected)]);
+        } else {
+            assert!(matches!(
+                &ui.view().outcomes[..],
+                [NativeDragOutcome::Failed(_)]
+            ));
+        }
+        assert!(!ui.view().active);
+    }
 }
