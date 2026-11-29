@@ -211,3 +211,14 @@ fn navigating_from_the_sidebar_announces_the_page_without_moving_focus() {
     ui.settle().unwrap();
     assert!(ui.take_accessibility_announcements().is_empty());
 }
+
+#[cfg(feature = "inspector")]
+#[test]
+fn f12_toggles_the_inspector_alongside_the_gallery() {
+    let mut ui = Tester::new(Gallery::default(), 1120, 820).unwrap();
+    assert!(ui.get_by_role(SemanticRole::Tree, "Elements").is_err());
+    ui.key("F12").unwrap();
+    assert!(ui.get_by_role(SemanticRole::Tree, "Elements").is_ok());
+    ui.key("F12").unwrap();
+    assert!(ui.get_by_role(SemanticRole::Tree, "Elements").is_err());
+}

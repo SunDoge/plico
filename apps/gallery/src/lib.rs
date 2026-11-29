@@ -114,6 +114,9 @@ pub struct SpringDemo {
 #[derive(Default, Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct Gallery {
+    #[cfg(feature = "inspector")]
+    #[serde(skip)]
+    pub inspector_open: bool,
     pub language: i18n::Language,
     /// Whether the gravitational-lens overlay distorts every page.
     pub black_hole: bool,
@@ -171,6 +174,14 @@ impl App for Gallery {
         self.mines.time = time.now;
     }
     fn on_key_event(&mut self, event: &plico::KeyEvent) -> bool {
+        #[cfg(feature = "inspector")]
+        if event.phase == plico::KeyPhase::Down && event.key == "F12" && event.modifiers.is_empty()
+        {
+            if !event.repeat && !event.synthetic {
+                self.inspector_open = !self.inspector_open;
+            }
+            return true;
+        }
         if self.router.handle_key_event(event) {
             return true;
         }
@@ -199,7 +210,12 @@ impl App for Gallery {
         theme
     }
     fn show(&mut self, ui: &mut UiContext) {
-        ui.localized(i18n::catalog(self.language), |ui| self.show_localized(ui));
+        ui.localized(i18n::catalog(self.language), |ui| {
+            #[cfg(feature = "inspector")]
+            plico::widgets::inspector(ui, self.inspector_open, |ui| self.show_localized(ui));
+            #[cfg(not(feature = "inspector"))]
+            self.show_localized(ui);
+        });
     }
 }
 

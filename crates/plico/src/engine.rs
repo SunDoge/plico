@@ -947,6 +947,11 @@ impl Engine {
         let first = matches.next()?;
         matches.next().is_none().then_some(first)
     }
+    /// Edges in declaration order, including replayed memo subtrees.
+    pub(crate) fn declaration_edges(&self) -> &[(Entity, Entity)] {
+        &self.declarations
+    }
+
     pub fn node(&self, entity: Entity) -> Option<NodeRef<'_>> {
         let n = self.nodes.get(entity)?;
         let mut style = n.style;

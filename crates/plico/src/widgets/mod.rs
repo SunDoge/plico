@@ -409,7 +409,9 @@ pub fn variable_virtual_list<'u, 'e>(
 }
 
 mod inspection;
+mod inspector;
 pub use inspection::{TableColumn, property_field, table_header, table_row};
+pub use inspector::inspector;
 
 mod settings;
 pub use settings::{SettingsRow, SettingsSection, settings_row, settings_section};

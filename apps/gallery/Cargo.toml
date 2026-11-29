@@ -23,6 +23,7 @@ serde = { workspace = true, features = ["derive"] }
 
 [features]
 default = ["desktop"]
+inspector = []
 # Library-only integration lets backend tests choose their renderer explicitly.
 host = ["dep:plico-desktop", "dep:plico-renderer", "dep:ureq", "dep:directories", "dep:chrono"]
 desktop = ["wgpu"]
