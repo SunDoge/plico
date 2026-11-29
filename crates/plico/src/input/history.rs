@@ -37,6 +37,13 @@ impl History {
         self.last_typing = None;
     }
 
+    fn push_step(&mut self, step: Step) {
+        self.undo.push_back(step);
+        if self.undo.len() > MAX_STEPS {
+            self.undo.pop_front();
+        }
+    }
+
     fn record(
         &mut self,
         change: Change,
@@ -59,14 +66,11 @@ impl History {
             }
             step.after = after;
         } else {
-            self.undo.push_back(Step {
+            self.push_step(Step {
                 changes: vec![change],
                 before,
                 after,
             });
-            if self.undo.len() > MAX_STEPS {
-                self.undo.pop_front();
-            }
         }
         self.last_typing = typing;
         self.redo.clear();
@@ -93,6 +97,47 @@ impl State {
             );
         }
         self.replace_range(range, value);
+    }
+
+    /// Winit counts the two deletions outside the selection. Record them in
+    /// right-to-left order so both ranges refer to the original document.
+    pub(super) fn delete_surrounding(&mut self, before: usize, after: usize) {
+        let selected = self.range();
+        let left = self
+            .value
+            .floor_char_boundary(selected.start.saturating_sub(before))
+            ..selected.start;
+        let right = selected.end
+            ..self
+                .value
+                .ceil_char_boundary(selected.end.saturating_add(after).min(self.value.len()));
+        if left.is_empty() && right.is_empty() {
+            return;
+        }
+        let before = [self.head, self.anchor];
+        let after = before.map(|offset| offset - left.len());
+        let mut changes = Vec::new();
+        for range in [right, left] {
+            if !range.is_empty() {
+                if !self.secret {
+                    changes.push(Change {
+                        start: range.start,
+                        removed: Zeroizing::new(self.value[range.clone()].to_owned()),
+                        inserted: Default::default(),
+                    });
+                }
+                self.replace_range(range, "");
+            }
+        }
+        [self.head, self.anchor] = after;
+        if !changes.is_empty() {
+            self.history.push_step(Step {
+                changes,
+                before,
+                after,
+            });
+            self.history.redo.clear();
+        }
     }
 
     pub(super) fn set_from_app(&mut self, value: &str) {

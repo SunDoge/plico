@@ -327,3 +327,52 @@ fn ime_ranges_read_composition_and_return_clamped_utf16_boundaries() {
     buffer.set_secret(true);
     assert!(buffer.ime_query_text(0..100).is_none());
 }
+
+#[test]
+fn native_surrounding_window_preserves_composition_and_document_selection() {
+    let buffer = TextBuffer::multiline();
+    let left = "左".repeat(2200);
+    let right = "右".repeat(1800);
+    buffer.set(format!("{left}abc{right}").into());
+    buffer.edit(InputEdit::SelectRange(left.len() + 3, left.len()));
+    let selected = buffer.ime_snapshot().unwrap();
+    assert!(selected.selection_reversed);
+    assert_eq!(selected.selection, 2200..2203);
+    assert_eq!(
+        &selected.surrounding[selected.surrounding_cursor..selected.surrounding_anchor],
+        "abc"
+    );
+    buffer.set_preedit("😀拼".to_owned().into(), Some((7, 4)));
+    let snapshot = buffer.ime_snapshot().unwrap();
+    assert!(snapshot.surrounding.len() < 4000);
+    assert!(snapshot.surrounding[..snapshot.surrounding_cursor].ends_with("左"));
+    assert!(snapshot.surrounding[snapshot.surrounding_cursor..].starts_with("右"));
+    assert_eq!(snapshot.surrounding_cursor, snapshot.surrounding_anchor);
+    assert_eq!(snapshot.marked_range, Some(2200..2203));
+    assert_eq!(snapshot.selection, 2202..2203);
+    assert!(snapshot.selection_reversed);
+    let painted = buffer.presentation();
+    assert_eq!(painted.head, left.len() + 4);
+    assert_eq!(painted.anchor, left.len() + 7);
+    buffer.set_secret(true);
+    assert!(buffer.ime_snapshot().is_none());
+}
+
+#[test]
+fn surrounding_deletion_preserves_marked_text_and_undo_restores_the_selection() {
+    let buffer = TextBuffer::new();
+    buffer.set("A😀xyz你B".to_owned().into());
+    buffer.edit(InputEdit::SelectRange(8, 5));
+    buffer.set_preedit("字".to_owned().into(), Some((0, 0)));
+    buffer.edit(InputEdit::DeleteSurrounding(4, 3));
+    assert_eq!(buffer.text().as_deref(), Some("AxyzB"));
+    assert_eq!(buffer.presentation().text, "A字B");
+    assert_eq!(buffer.ime_snapshot().unwrap().selection, 1..1);
+    buffer.edit(InputEdit::ClearPreedit);
+    buffer.edit(InputEdit::Undo);
+    assert_eq!(buffer.text().as_deref(), Some("A😀xyz你B"));
+    assert_eq!(buffer.selection_bytes(), (5, 8));
+    buffer.edit(InputEdit::Redo);
+    assert_eq!(buffer.selection_bytes(), (1, 4));
+    assert_eq!(buffer.text().as_deref(), Some("AxyzB"));
+}

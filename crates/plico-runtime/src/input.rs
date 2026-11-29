@@ -1240,8 +1240,8 @@ impl Adapter {
             UiEvent::Ime(ImeEvent::Commit(text)) => {
                 insert_user(InputEdit::Insert(Zeroizing::new(std::mem::take(text))))
             }
-            UiEvent::Ime(ImeEvent::Preedit { text, .. }) => {
-                buffer.edit(InputEdit::Preedit(Zeroizing::new(std::mem::take(text))))
+            UiEvent::Ime(ImeEvent::Preedit { text, cursor }) => {
+                buffer.set_preedit(Zeroizing::new(std::mem::take(text)), *cursor)
             }
             UiEvent::Ime(ImeEvent::Disabled) => buffer.edit(InputEdit::ClearPreedit),
             UiEvent::Ime(ImeEvent::Enabled) => {}
@@ -1526,18 +1526,18 @@ impl Adapter {
         // IME keeps the secret protections (surrounding text withheld,
         // Password purpose) even while the painted presentation reveals the
         // value: reveal is a display concern, not an input-method one.
-        let (head, anchor) = buffer.selection_bytes();
-        let text = buffer.text().unwrap_or_default();
-        let secret = buffer.is_secret();
+        let snapshot = buffer.ime_snapshot();
+        let secret = snapshot.is_none();
+        let snapshot = snapshot.unwrap_or_default();
         Some(ImeState {
             client_id: super::semantic_id(entity),
             cursor_area: self.input_cursor_area(entity)?,
-            surrounding_cursor: if secret { 0 } else { head },
-            surrounding_anchor: if secret { 0 } else { anchor },
-            surrounding_text: text,
-            selection_utf16: buffer.selection_utf16(),
-            selection_reversed: head < anchor,
-            marked_range_utf16: None,
+            surrounding_cursor: snapshot.surrounding_cursor,
+            surrounding_anchor: snapshot.surrounding_anchor,
+            surrounding_text: snapshot.surrounding,
+            selection_utf16: snapshot.selection,
+            selection_reversed: snapshot.selection_reversed,
+            marked_range_utf16: snapshot.marked_range,
             purpose: if secret {
                 WidgetImePurpose::Password
             } else {

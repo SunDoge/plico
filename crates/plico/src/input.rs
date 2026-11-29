@@ -1,5 +1,6 @@
 //! Native editor storage. Deliberately neither Debug nor Serialize.
 mod history;
+mod ime;
 use history::History;
 #[cfg(not(target_has_atomic = "64"))]
 use portable_atomic::AtomicU64;
@@ -20,6 +21,7 @@ pub struct TextBuffer(Arc<Mutex<State>>);
 struct State {
     value: Zeroizing<String>,
     preedit: Zeroizing<String>,
+    preedit_selection: (usize, usize),
     secret: bool,
     multiline: bool,
     head: usize,
@@ -119,6 +121,7 @@ impl TextBuffer {
         Self(Arc::new(Mutex::new(State {
             value: Zeroizing::new(String::new()),
             preedit: Zeroizing::new(String::new()),
+            preedit_selection: (0, 0),
             secret,
             multiline,
             head: 0,
@@ -306,45 +309,6 @@ impl TextBuffer {
         let r = s.range();
         s.value[..r.start].encode_utf16().count()..s.value[..r.end].encode_utf16().count()
     }
-    /// Query the displayed document (including preedit) in UTF-16 units.
-    /// Endpoints inside a surrogate pair round down. Secret buffers decline.
-    pub fn ime_query_text(&self, range: Range<usize>) -> Option<crate::ImeRangeResult<String>> {
-        let state = self.0.lock().unwrap();
-        if state.secret {
-            return None;
-        }
-        let selection = state.range();
-        let parts: [&str; 3] = if state.preedit.is_empty() {
-            [&state.value, "", ""]
-        } else {
-            [
-                &state.value[..selection.start],
-                &state.preedit,
-                &state.value[selection.end..],
-            ]
-        };
-        let start = range.start.min(range.end);
-        let end = range.start.max(range.end);
-        let mut actual_start = 0;
-        let mut offset = 0;
-        let mut value = String::new();
-        for ch in parts.into_iter().flat_map(str::chars) {
-            let next = offset + ch.len_utf16();
-            if next > end {
-                break;
-            }
-            if next <= start {
-                actual_start = next;
-            } else {
-                value.push(ch);
-            }
-            offset = next;
-        }
-        Some(crate::ImeRangeResult {
-            value,
-            actual_range: Some(actual_start..offset),
-        })
-    }
     pub fn presentation(&self) -> InputPresentation {
         self.presentation_with(false)
     }
@@ -383,16 +347,19 @@ impl TextBuffer {
             }
         } else {
             let mut text = s.value.to_string();
-            let head = if composing {
+            let (anchor, head) = if composing {
                 text.replace_range(range.clone(), &s.preedit);
-                range.start + s.preedit.len()
+                (
+                    range.start + s.preedit_selection.0,
+                    range.start + s.preedit_selection.1,
+                )
             } else {
-                s.head
+                (s.anchor, s.head)
             };
             InputPresentation {
                 text,
                 head,
-                anchor: if composing { head } else { s.anchor },
+                anchor,
                 composing,
                 layout_revision: s.layout_revision,
             }
@@ -429,7 +396,7 @@ impl TextBuffer {
         };
         match edit {
             InputEdit::Navigate(action) => s.navigation.push_back(action),
-            InputEdit::Preedit(value) => s.preedit = value,
+            InputEdit::Preedit(value) => s.update_preedit(value, None),
             InputEdit::ClearPreedit => s.preedit.zeroize(),
             InputEdit::Insert(value) => s.insert(&value, None, max_length),
             InputEdit::ReplaceAll(value) => {
@@ -506,17 +473,7 @@ impl TextBuffer {
                 visual_range,
                 extend_from,
             } => s.select_unit(at, true, visual_range, extend_from),
-            InputEdit::DeleteSurrounding(before, after) => {
-                let mut start = s.head.saturating_sub(before);
-                let mut end = s.head.saturating_add(after).min(s.value.len());
-                while !s.value.is_char_boundary(start) {
-                    start -= 1;
-                }
-                while !s.value.is_char_boundary(end) {
-                    end += 1;
-                }
-                s.replace_recorded(start..end, "", None);
-            }
+            InputEdit::DeleteSurrounding(before, after) => s.delete_surrounding(before, after),
             InputEdit::Submit => s.submitted = s.submitted.saturating_add(1),
         }
         s.revision = next_revision();

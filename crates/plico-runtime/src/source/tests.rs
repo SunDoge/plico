@@ -571,10 +571,16 @@ fn native_input_undo_uses_event_time_and_preserves_ime_and_paste_boundaries() {
     source.handle_event(UiEvent::TextInput("b".into()));
     source.handle_event(UiEvent::Paste("X".into()));
     source.handle_event(UiEvent::Ime(ImeEvent::Preedit {
-        text: "語".into(),
-        cursor: None,
+        text: "😀語".into(),
+        cursor: Some((4, 7)),
     }));
+    let composing = source.ime_state().unwrap();
+    assert_eq!(composing.marked_range_utf16, Some(3..6));
+    assert_eq!(composing.selection_utf16, 5..6);
+    assert_eq!(composing.surrounding_text, "abX");
+    assert_eq!(composing.surrounding_cursor, 3);
     source.handle_event(UiEvent::Ime(ImeEvent::Commit("語".into())));
+    assert_eq!(source.ime_state().unwrap().marked_range_utf16, None);
     source.handle_event(UiEvent::Ime(ImeEvent::Preedit {
         text: "canceled".into(),
         cursor: None,
