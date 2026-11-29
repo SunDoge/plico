@@ -81,7 +81,7 @@ impl Adapter {
             // descendants were checked first. A plain cell falls back to the
             // enclosing control (for example its selectable table row).
             if (placed.paint.sticky_insets.inline_start().is_some()
-                || placed.paint.sticky_insets.top().is_some())
+                || placed.paint.sticky_insets.vertical())
                 && self.modal_allows(engine, entity)
             {
                 return Some(

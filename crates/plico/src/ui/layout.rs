@@ -802,6 +802,12 @@ impl Layout<'_, '_> {
         self.style.sticky_top = Some(top.max(0.));
         self
     }
+    /// Pin the bottom edge within the vertical scrollport and parent content box.
+    /// When both vertical insets cannot fit, the top constraint takes precedence.
+    pub fn sticky_bottom(mut self, inset: f32) -> Self {
+        self.style.sticky_bottom = Some(inset.max(0.));
+        self
+    }
     /// Hold this node at the leading edge of its horizontal scrollport,
     /// inset by the specified distance, over its scrolling siblings.
     pub fn sticky_inline_start(mut self, inset: f32) -> Self {

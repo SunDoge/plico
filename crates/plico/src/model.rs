@@ -670,6 +670,10 @@ pub struct Style {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[invalidates(LAYOUT, PAINT)]
     pub sticky_top: Option<f32>,
+    /// Distance to maintain above the bottom of the vertical scroll port.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[invalidates(LAYOUT, PAINT, HIT_TEST, SEMANTICS)]
+    pub sticky_bottom: Option<f32>,
     /// Keep this node at its scroll port's leading inline edge.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[invalidates(LAYOUT, PAINT, HIT_TEST, SEMANTICS)]
@@ -1008,6 +1012,7 @@ impl Default for Style {
             ambient_shadow: None,
             inset_shadow: None,
             sticky_top: None,
+            sticky_bottom: None,
             sticky_inline_start: None,
             sticky_push: false,
             background_alpha: 1.,

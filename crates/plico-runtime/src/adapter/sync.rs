@@ -612,9 +612,8 @@ impl Adapter {
                         metrics != *new
                     });
             if old.z_index != paint.z_index
-                || old.sticky_insets.top() != paint.sticky_insets.top()
+                || old.sticky_insets != paint.sticky_insets
                 || old.sticky_push != paint.sticky_push
-                || old.sticky_insets.inline_start() != paint.sticky_insets.inline_start()
                 || (paint.sticky_insets.inline_start().is_some()
                     && key.style.layout.direction != retained.paint_key.style.layout.direction)
             {
@@ -735,6 +734,16 @@ pub(crate) fn make_paint(
         style.translate[0],
         style.translate[1],
     ];
+    let sticky_insets = if style.layout.position == plico::Position::Absolute {
+        Default::default()
+    } else {
+        plico_renderer::style::StickyInsets::from_edges(
+            style.sticky_top,
+            style.sticky_bottom,
+            style.sticky_inline_start,
+        )
+    };
+    let sticky = sticky_insets.vertical() || sticky_insets.inline_start().is_some();
     let mut p = Paint {
         text: (!text.is_empty()
             && style.checkbox_indicator_size.is_none()
@@ -748,15 +757,8 @@ pub(crate) fn make_paint(
         backdrop_blur: style.backdrop_blur,
         foreground_blur: style.foreground_blur,
         corner_smoothing: style.corner_smoothing,
-        sticky_insets: plico_renderer::style::StickyInsets::new(
-            style.sticky_top,
-            style.sticky_inline_start,
-        ),
-        z_index: i32::from(
-            style.sticky_inline_start.is_some()
-                || style.sticky_top.is_some()
-                || style.split_axis.is_some(),
-        ),
+        sticky_insets,
+        z_index: i32::from(sticky || style.split_axis.is_some()),
         sticky_push: style.sticky_push,
         background: style
             .background

@@ -32,6 +32,7 @@ mod native_drag;
 mod semantics;
 mod sidebar;
 mod split;
+mod sticky;
 mod sync;
 mod table_cells;
 mod table_drag;
@@ -341,7 +342,7 @@ pub struct Adapter {
     pub(super) control_align_indices: Vec<usize>,
     pub(super) input_align_indices: Vec<usize>,
     pub(super) geometry_dirty: bool,
-    sticky_top_shifted: bool,
+    sticky_vertical_shifted: bool,
     pub(super) geometry_roots: HashSet<Entity>,
     pub(super) topology_roots: HashSet<Entity>,
     pub(super) removed_node_ids: Vec<NodeId>,
@@ -466,7 +467,7 @@ impl Default for Adapter {
             control_align_indices: Vec::new(),
             input_align_indices: Vec::new(),
             geometry_dirty: false,
-            sticky_top_shifted: false,
+            sticky_vertical_shifted: false,
             geometry_roots: HashSet::new(),
             topology_roots: HashSet::new(),
             removed_node_ids: Vec::new(),

@@ -564,36 +564,51 @@ pub struct HostPaint {
 }
 
 /// Retained nonnegative insets for scroll-linked sticky positioning.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct StickyInsets {
-    // Insets are nonnegative; a negative value leaves that edge unconstrained.
-    top: f32,
-    inline_start: f32,
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct StickyInsets(Option<Arc<StickyEdges>>);
+
+#[derive(Clone, Debug, Default, PartialEq)]
+struct StickyEdges {
+    top: Option<f32>,
+    bottom: Option<f32>,
+    inline_start: Option<f32>,
 }
 
 impl StickyInsets {
     /// Create insets for the top and logical leading edges.
     pub fn new(top: Option<f32>, inline_start: Option<f32>) -> Self {
-        Self {
-            top: top.unwrap_or(-1.),
-            inline_start: inline_start.unwrap_or(-1.),
-        }
+        Self::from_edges(top, None, inline_start)
+    }
+
+    /// Create constraints for a flow child. Ordinary nodes need no storage.
+    pub fn from_edges(top: Option<f32>, bottom: Option<f32>, inline_start: Option<f32>) -> Self {
+        let valid = |value: Option<f32>| value.filter(|v| *v >= 0.);
+        let edges = StickyEdges {
+            top: valid(top),
+            bottom: valid(bottom),
+            inline_start: valid(inline_start),
+        };
+        Self((edges != StickyEdges::default()).then(|| Arc::new(edges)))
     }
 
     /// Top edge, if constrained.
-    pub fn top(self) -> Option<f32> {
-        (self.top >= 0.).then_some(self.top)
+    pub fn top(&self) -> Option<f32> {
+        self.0.as_ref()?.top
+    }
+
+    /// Bottom edge, if constrained.
+    pub fn bottom(&self) -> Option<f32> {
+        self.0.as_ref()?.bottom
+    }
+
+    /// Whether vertical placement is constrained.
+    pub fn vertical(&self) -> bool {
+        self.top().is_some() || self.bottom().is_some()
     }
 
     /// Leading inline edge, if constrained.
-    pub fn inline_start(self) -> Option<f32> {
-        (self.inline_start >= 0.).then_some(self.inline_start)
-    }
-}
-
-impl Default for StickyInsets {
-    fn default() -> Self {
-        Self::new(None, None)
+    pub fn inline_start(&self) -> Option<f32> {
+        self.0.as_ref()?.inline_start
     }
 }
 
@@ -758,7 +773,7 @@ impl Clone for Paint {
             backdrop_blur: self.backdrop_blur,
             foreground_blur: self.foreground_blur,
             corner_smoothing: self.corner_smoothing,
-            sticky_insets: self.sticky_insets,
+            sticky_insets: self.sticky_insets.clone(),
             sticky_push: self.sticky_push,
             background: self.background,
             opacity: self.opacity,
@@ -857,7 +872,7 @@ impl Clone for Paint {
             widget,
             intrinsic_size,
         } = self;
-        *sticky_insets = source.sticky_insets;
+        sticky_insets.clone_from(&source.sticky_insets);
         *sticky_push = source.sticky_push;
         *backdrop_blur = source.backdrop_blur;
         *foreground_blur = source.foreground_blur;

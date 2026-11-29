@@ -116,3 +116,48 @@ fn header_sticks_to_the_port_top_within_its_parent() {
         "the parent pushes the header away at the end"
     );
 }
+
+#[test]
+fn footer_follows_its_section_and_top_wins_when_both_insets_cannot_fit() {
+    struct Sections;
+    impl HostView for Sections {
+        fn show(&mut self, cx: &mut UiContext) {
+            column(cx)
+                .width(200.)
+                .height(200.)
+                .scroll_y(true)
+                .children(|cx| {
+                    column(cx).shrink(0.).children(|cx| {
+                        column(cx).height(500.).shrink(0.).end();
+                        column(cx).height(20.).shrink(0.).sticky_bottom(0.).end();
+                    });
+                    column(cx).shrink(0.).children(|cx| {
+                        column(cx)
+                            .height(150.)
+                            .shrink(0.)
+                            .sticky(10.)
+                            .sticky_bottom(60.)
+                            .end();
+                        column(cx).height(600.).shrink(0.).end();
+                    });
+                });
+        }
+    }
+    let mut source = Source::new(Sections);
+    let mut text = TextContext::new();
+    let mut check = |ticks, inset, expected: f32| {
+        for _ in 0..ticks {
+            source.handle_event(wheel(100.));
+        }
+        source.build_frame(&mut text, 200, 200);
+        let node = source
+            .placed_nodes()
+            .iter()
+            .find(|node| node.paint.sticky_insets.bottom() == Some(inset))
+            .unwrap();
+        assert!((node.rect[1] - expected).abs() < 0.1, "{:?}", node.rect);
+    };
+    check(0, 0., 180.);
+    check(4, 0., 100.);
+    check(2, 60., 10.);
+}

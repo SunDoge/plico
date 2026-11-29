@@ -61,7 +61,7 @@ impl Adapter {
     pub(super) fn patch_dirty_geometry(&mut self, engine: &Engine) -> Option<bool> {
         // A shifted top-sticky subtree is already in projected coordinates.
         // A fresh flatten recomputes its constraint after sibling layouts move.
-        if self.sticky_top_shifted {
+        if self.sticky_vertical_shifted {
             return None;
         }
         let mut candidates = HashSet::new();
@@ -184,7 +184,7 @@ impl Adapter {
             if replacement
                 .iter()
                 .chain(&self.placed[start..end])
-                .any(|node| node.paint.sticky_insets.top().is_some())
+                .any(|node| node.paint.sticky_insets.vertical())
             {
                 return None;
             }
@@ -316,86 +316,10 @@ impl Adapter {
         self.reindex_placed();
         // With every parent placed, flatten's composed transforms exactly
         // match the runtime parent chain. Sticky shifts can move a pivot.
-        self.sticky_top_shifted = self.apply_sticky();
-        !self.sticky_top_shifted && self.placed.len() == self.nodes.len()
+        self.sticky_vertical_shifted = self.apply_sticky();
+        !self.sticky_vertical_shifted && self.placed.len() == self.nodes.len()
     }
 
-    /// Shift sticky nodes within their scroll port after each fresh flatten.
-    /// Taffy lays them out in normal flow; this pass applies the CSS sticky
-    /// top constraint and its containing-block limit.
-    fn apply_sticky(&mut self) -> bool {
-        let mut shifted = false;
-        let mut index = 0;
-        while index < self.placed.len() {
-            let Some(top) = self.placed[index].paint.sticky_insets.top() else {
-                index += 1;
-                continue;
-            };
-            let parent = self.placed[index].parent_node_id;
-            let mut cursor = parent;
-            let mut port_top = None;
-            while let Some(id) = cursor {
-                let Some(&placed) = self.placed_indices.get(&id) else {
-                    break;
-                };
-                let node = &self.placed[placed];
-                if node.scroll.scrollable[1] {
-                    port_top = Some(node.scroll.port[1]);
-                    break;
-                }
-                cursor = node.parent_node_id;
-            }
-            let parent_bottom = parent
-                .and_then(|id| self.placed_indices.get(&id))
-                .map(|&placed| self.placed[placed].rect[3])
-                .unwrap_or(f32::INFINITY);
-            let node = &self.placed[index];
-            let natural = node.rect[1];
-            let height = node.rect[3] - natural;
-            let push = node.paint.sticky_push;
-            let Some(port_top) = port_top else {
-                index += 1;
-                continue;
-            };
-            let depth = node.depth;
-            let mut end = index + 1;
-            while end < self.placed.len() && self.placed[end].depth > depth {
-                end += 1;
-            }
-            let next_sticky_top = push.then(|| {
-                self.placed[end..]
-                    .iter()
-                    .take_while(|candidate| candidate.depth >= depth)
-                    .find(|candidate| {
-                        candidate.depth == depth
-                            && candidate.parent_node_id == parent
-                            && candidate.paint.sticky_insets.top().is_some()
-                    })
-                    .map(|candidate| candidate.rect[1])
-            });
-            let mut maximum = (parent_bottom - height - natural).max(0.);
-            if let Some(Some(next_top)) = next_sticky_top {
-                maximum = maximum.min((next_top - height - natural).max(0.));
-            }
-            let delta = (port_top + top - natural).clamp(0., maximum);
-            if delta > 0.01 {
-                shifted = true;
-                for node in &mut self.placed[index..end] {
-                    node.rect[1] += delta;
-                    node.rect[3] += delta;
-                    node.content_origin[1] += delta;
-                    if let Some(clip) = &mut node.own_clip {
-                        clip[1] += delta;
-                        clip[3] += delta;
-                    }
-                    node.scroll.port[1] += delta;
-                    node.scroll.port[3] += delta;
-                }
-            }
-            index = end;
-        }
-        shifted
-    }
     pub(crate) fn reindex_placed(&mut self) {
         #[cfg(feature = "profiling")]
         let _span = tracing::trace_span!(target: "plico::layout", "backend.index").entered();
