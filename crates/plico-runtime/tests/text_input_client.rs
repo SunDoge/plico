@@ -1,3 +1,5 @@
+#[path = "text_input_client/builtin_geometry.rs"]
+mod builtin_geometry;
 #[path = "text_input_client/queries.rs"]
 mod queries;
 use plico::prelude::*;

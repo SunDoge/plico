@@ -3,6 +3,7 @@ use super::*;
 use kurbo::{Affine, Rect};
 use peniko::Fill;
 use plico::{InputEdit, StandardShortcut};
+mod ime_geometry;
 mod viewport;
 use plico_renderer::{ClipboardRequest, ImeEvent, ImeState, PaintScene, Point, WidgetImePurpose};
 use viewport::{InputLayout, Shaped, Typography, Viewport};
@@ -203,6 +204,7 @@ pub(super) struct Geometry {
     key: GeometryKey,
     placeholder: Arc<str>,
     layout: InputLayout,
+    ime_text: Option<Arc<str>>,
     document_revision: u64,
     has_text: bool,
     offset: f32,
@@ -782,6 +784,7 @@ impl Adapter {
             color,
             epoch: key.epoch,
         };
+        let ime_text = (!empty && !buffer.is_secret()).then(|| text.clone());
         let mut layout =
             if key.rtl_no_wrap || multiline && text.matches('\n').take(64).count() == 64 {
                 let viewport = match previous.map(|geometry| geometry.layout) {
@@ -844,6 +847,7 @@ impl Adapter {
             key,
             placeholder: Arc::from(placeholder),
             layout,
+            ime_text,
             document_revision: input.layout_revision,
             has_text: !empty,
             offset,

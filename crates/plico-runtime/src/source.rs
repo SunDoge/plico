@@ -1390,13 +1390,19 @@ impl<V: HostView> FrameSource for Source<V> {
         &self,
         range: std::ops::Range<usize>,
     ) -> Option<plico::ImeRangeResult<[f64; 4]>> {
-        self.adapter.ime_range_bounds(
-            &self.engine,
-            crate::text_input_client::document_range(range),
-        )
+        let range = crate::text_input_client::document_range(range);
+        if self.adapter.ime_query_client(&self.engine).is_some() {
+            self.adapter.ime_range_bounds(&self.engine, range)
+        } else {
+            self.adapter.input_range_bounds(&self.engine, range)
+        }
     }
     fn ime_character_index_for_point(&self, point: plico_renderer::Point) -> Option<usize> {
-        self.adapter.ime_index_at(&self.engine, point)
+        if self.adapter.ime_query_client(&self.engine).is_some() {
+            self.adapter.ime_index_at(&self.engine, point)
+        } else {
+            self.adapter.input_index_at(&self.engine, point)
+        }
     }
     fn set_semantics_enabled(&mut self, enabled: bool) {
         self.semantics_enabled = enabled;
