@@ -14,7 +14,7 @@
 | Toast | `ToastHost` / `toast_viewport` | 默认与 `toast_viewport_base` 共用出入场、计时与关闭回调。最近三条可见，隐藏条目继续计时；前台窗口内悬停或焦点暂停，焦点内 Escape 关闭当前条目。 |
 | Toolbar | `toolbar` / `toolbar_spacer` | 左右键导航、空间不足时收起到 More 菜单，可选多行布局 |
 | Drag and drop | `drag_area` | 按下期间的逐帧位移；宿主文件拖放另由事件提供 |
-| BackButton / ForwardButton | `back_button` / `forward_button` | 主点击移动一项，右键按距离列出最多 15 个历史页面。菜单使用稳定的历史项 ID，每次访问可用 `Router::set_title` 命名；标题随历史保存和恢复，供页面无障碍名称、导航播报和前进后退菜单共用。箭头按阅读方向镜像。 |
+| BackButton / ForwardButton | `back_button` / `forward_button` | 在历史两端禁用对应按钮。主点击移动一项，右键按距离列出最多 15 个历史页面。菜单使用稳定的历史项 ID，每次访问可用 `Router::set_title` 命名；标题随历史保存和恢复，供页面无障碍名称、导航播报和前进后退菜单共用。箭头按阅读方向镜像。 |
 | Breadcrumbs | `breadcrumbs`、`breadcrumbs_named` | 可命名的导航区域、当前页面语义、RTL 分隔符、窄幅省略 |
 | Meter | `meter` / `meter_with` | 逻辑方向、阈值着色、自定义配色与原生数值语义 |
 | Spinner | `spinner` / `spinner_with` | 可命名的 12 辐条指示器，只有可见时按 75 ms 绘制期限唤醒 |
@@ -29,8 +29,7 @@
 | Form / Field / Fieldset | `form` / `field` / `fieldset` | 标签列跟随继承的布局方向。输入控件的校验错误由最近的 Field 显示，并关联到对应的编辑器。DecimalInput 的校验文案支持本地化、单复数和精确的十进制边界。 |
 | Radio | `radio` / `radio_base` / `radio_group_layout` | 自定义 radio、分组命名与方向键选中 |
 | Link | `link`、`link_url`、`route_link`、`link_base` | 悬停连续下划线、Enter 激活、空格滚动、宿主打开 URL、类型化路由跳转 |
-| Navigation | `Router::view().page_label(...).show()` | 历史页焦点恢复、新页面分组焦点和双向 Tab；保留页外焦点并播报新页标题 |
-| Back/forward buttons | `back_button` / `forward_button` | 依赖 `Router`，两端禁用 |
+| Navigation | `Router::view().show()` | 支持历史页焦点恢复、新页分组焦点、双向 Tab 和标题播报。滑动沿阅读方向分层移动，使用最近祖先的背景；淡入只绘制新页。可通过 `Router::animation` 配置曲线或弹簧。 |
 | Date input | `date_input` / `date_input_with` | 地区数字格式和周首，以当前日期打开弹层，确认或取消后归还焦点 |
 | Number input | `number_input` | 有界数字框、按钮与 Up/Down 步进、失焦格式化、边界禁用 |
 | Range slider | `range_slider` | 双 thumb 单轨道；独立 Tab、命名、数值语义与操作 |

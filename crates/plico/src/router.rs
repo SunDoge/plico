@@ -18,6 +18,8 @@
 //! }
 //! ```
 mod history;
+mod page;
+use page::{PageVisual, declare_page, slide_backdrop};
 
 use serde::{Deserialize, Serialize};
 
@@ -85,6 +87,7 @@ pub struct RouterView<Route> {
     generation: u64,
     direction: i8,
     transition: RouterTransition,
+    animation: Option<crate::Animation>,
     label: Option<String>,
 }
 
@@ -134,6 +137,9 @@ pub struct Router<Route> {
     limit: usize,
     #[serde(default)]
     pub transition: RouterTransition,
+    /// Optional curve or spring for page transitions, configured by the application.
+    #[serde(skip)]
+    pub animation: Option<crate::Animation>,
     #[serde(skip)]
     runtime: RouterRuntime,
     #[serde(skip)]
@@ -167,6 +173,7 @@ impl<Route: Copy + Eq> Router<Route> {
             cursor: 0,
             limit: limit.max(1),
             transition: RouterTransition::default(),
+            animation: None,
             runtime: RouterRuntime::default(),
             history_label: None,
         }
@@ -223,6 +230,7 @@ impl<Route: Copy + Eq> Router<Route> {
             generation: self.runtime.generation,
             direction: self.runtime.direction,
             transition: self.transition,
+            animation: self.animation,
             label: self.title().map(str::to_owned),
         }
     }
@@ -364,8 +372,10 @@ impl<Route: Copy + Eq + 'static> RouterView<Route> {
                     } else {
                         SLIDE_TIME
                     };
-                    let progress =
-                        cx.animate_with("router.page", 1., duration, crate::Easing::EaseOut);
+                    let animation = self.animation.unwrap_or_else(|| {
+                        crate::Animation::tween(duration, crate::Easing::EaseOut)
+                    });
+                    let progress = cx.animate_to("router.page", 1., animation).clamp(0., 1.);
                     if cx.settled("router.page") {
                         host.leaving = None;
                         1.
@@ -399,9 +409,10 @@ impl<Route: Copy + Eq + 'static> RouterView<Route> {
                             })
                     });
                 let leaving = host.leaving;
+                let sliding = leaving.is_some() && host.direction != 0;
                 for page in self.kept.into_iter().flatten() {
                     if page.id == current.id
-                        || leaving.is_some_and(|leaving| leaving.id == page.id)
+                        || sliding && leaving.is_some_and(|leaving| leaving.id == page.id)
                         || !host.mounted.contains(&page.id)
                     {
                         continue;
@@ -415,18 +426,26 @@ impl<Route: Copy + Eq + 'static> RouterView<Route> {
                 }
 
                 let width = cx.layout_size().map_or(cx.viewport_width(), |size| size[0]);
+                let end = if cx.inherited.layout.direction == crate::Direction::Rtl {
+                    -width
+                } else {
+                    width
+                };
+                let slide = PageVisual {
+                    backdrop: sliding.then(|| slide_backdrop(cx)),
+                    ..PageVisual::current()
+                };
                 let current_page = match (host.direction, leaving) {
-                    // Back: the old page is the upper sheet moving right. The
-                    // destination starts 30% left beneath it and loses its dim.
+                    // Back moves the outgoing page toward the logical end.
                     (direction, Some(leaving)) if direction < 0 => {
                         let entity = declare_page(
                             cx,
                             current,
                             self.label.as_deref(),
                             PageVisual {
-                                translate: -width * 0.3 * (1. - progress),
+                                translate: -end * 0.3 * (1. - progress),
                                 dim: 0.06 * (1. - progress),
-                                ..PageVisual::current()
+                                ..slide
                             },
                             &mut build,
                         );
@@ -436,60 +455,27 @@ impl<Route: Copy + Eq + 'static> RouterView<Route> {
                             None,
                             PageVisual {
                                 absolute: true,
-                                translate: width * progress,
+                                translate: end * progress,
                                 upper: true,
                                 leaving: true,
-                                ..PageVisual::current()
+                                ..slide
                             },
                             &mut build,
                         );
                         remember_mounted(&mut host.mounted, leaving.id);
                         entity
                     }
-                    // Push: the destination is the upper sheet entering from
-                    // the right. The old page recedes 30% and gains a soft dim.
+                    // Push brings the new page in from the logical end.
                     (direction, Some(leaving)) if direction > 0 => {
                         declare_page(
                             cx,
                             leaving,
                             None,
                             PageVisual {
-                                absolute: true,
-                                translate: -width * 0.3 * progress,
+                                translate: -end * 0.3 * progress,
                                 dim: 0.06 * progress,
                                 leaving: true,
-                                ..PageVisual::current()
-                            },
-                            &mut build,
-                        );
-                        let entity = declare_page(
-                            cx,
-                            current,
-                            self.label.as_deref(),
-                            PageVisual {
-                                translate: width * (1. - progress),
-                                upper: true,
-                                ..PageVisual::current()
-                            },
-                            &mut build,
-                        );
-                        remember_mounted(&mut host.mounted, leaving.id);
-                        entity
-                    }
-                    // Across/fade: retain the outgoing pixels while the new
-                    // page fades over them. MyGO drops the old page at once,
-                    // but that exposes a full blank frame when a destination
-                    // is expensive to build or a compatibility surface is
-                    // slow to present its next frame.
-                    (0, Some(leaving)) => {
-                        declare_page(
-                            cx,
-                            leaving,
-                            None,
-                            PageVisual {
-                                opacity: 1. - progress,
-                                leaving: true,
-                                ..PageVisual::current()
+                                ..slide
                             },
                             &mut build,
                         );
@@ -499,15 +485,25 @@ impl<Route: Copy + Eq + 'static> RouterView<Route> {
                             self.label.as_deref(),
                             PageVisual {
                                 absolute: true,
-                                opacity: progress,
+                                translate: end * (1. - progress),
                                 upper: true,
-                                ..PageVisual::current()
+                                ..slide
                             },
                             &mut build,
                         );
                         remember_mounted(&mut host.mounted, leaving.id);
                         entity
                     }
+                    (0, Some(_)) => declare_page(
+                        cx,
+                        current,
+                        self.label.as_deref(),
+                        PageVisual {
+                            opacity: progress,
+                            ..PageVisual::current()
+                        },
+                        &mut build,
+                    ),
                     _ => declare_page(
                         cx,
                         current,
@@ -555,28 +551,6 @@ impl<Route: Copy + Eq + 'static> RouterView<Route> {
     }
 }
 
-#[derive(Clone, Copy)]
-struct PageVisual {
-    absolute: bool,
-    translate: f32,
-    opacity: f32,
-    dim: f32,
-    upper: bool,
-    leaving: bool,
-}
-impl PageVisual {
-    const fn current() -> Self {
-        Self {
-            absolute: false,
-            translate: 0.,
-            opacity: 1.,
-            dim: 0.,
-            upper: false,
-            leaving: false,
-        }
-    }
-}
-
 fn route_page_entity(cx: &UiContext<'_>, id: u64) -> Option<Entity> {
     let parent = cx.engine.nodes.get(cx.parent)?;
     parent.children.iter().copied().find(|&entity| {
@@ -584,64 +558,6 @@ fn route_page_entity(cx: &UiContext<'_>, id: u64) -> Option<Entity> {
             node.identity.key == crate::Key::from(id) && node.identity.scope == cx.scope
         })
     })
-}
-
-fn declare_page<Route: Copy>(
-    cx: &mut UiContext<'_>,
-    page: PageRef<Route>,
-    label: Option<&str>,
-    visual: PageVisual,
-    build: &mut impl FnMut(&mut UiContext<'_>, Route),
-) -> Entity {
-    let mut layout = column(cx)
-        .key(page.id)
-        .width_percent(100.)
-        .min_width(0.)
-        .min_height(0.)
-        .grow(1.)
-        .translate(visual.translate, 0.)
-        .opacity(visual.opacity)
-        .background(crate::Color::Surface)
-        .disabled(visual.leaving)
-        .semantic_hidden(visual.leaving);
-    if !visual.leaving {
-        layout = layout
-            .focus_target()
-            .semantic_role(crate::WidgetRole::Group);
-        if let Some(label) = label {
-            layout = layout.aria_label(label);
-        }
-    }
-    if visual.absolute {
-        layout = layout.absolute(0., 0.).height_percent(100.);
-    }
-    if visual.upper {
-        layout = layout.shadow(crate::BoxShadow {
-            offset_x: 0.,
-            offset_y: 0.,
-            blur: 16.,
-            spread: 0.,
-            color: crate::Color::Literal(0x000000),
-            opacity: 0.15,
-        });
-    }
-    layout
-        .children(|cx| {
-            build(cx, page.route);
-            if visual.dim > 0. {
-                column(cx)
-                    .key("router-dim")
-                    .absolute(0., 0.)
-                    .width_percent(100.)
-                    .height_percent(100.)
-                    .background(crate::Color::Literal(0x000000))
-                    .background_alpha(visual.dim)
-                    .semantic_hidden(true)
-                    .end();
-            }
-            cx.parent
-        })
-        .inner
 }
 
 fn remember_mounted(mounted: &mut Vec<u64>, id: u64) {
