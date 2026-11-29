@@ -1111,6 +1111,7 @@ impl<'e> UiContext<'e> {
         }
         let style = self.inherited_style();
         Leaf {
+            autofocus: false,
             ui: Some(self),
             key,
             kind,

@@ -36,7 +36,7 @@
 | Sticky | `Layout::sticky` | 仅顶部吸附；滚动/包含块后处理 |
 | Time input | `time_input` / `TimeOfDay` | 小时、分钟和可选的上下午分段；方向键、数字连输、区域时制和 spinbutton 语义 |
 | Find bar | `find_bar` | 匹配 status、前后/快捷键跳转、Escape/Done、打开聚焦并全选 |
-| Alert dialog | `alert_dialog` | alert 角色、Escape dismissed、外部点击无效 |
+| Alert dialog | `alert_dialog` | 末项默认聚焦，Enter 确认，Escape 单独报告关闭，焦点返回触发按钮。正文作为无障碍描述；面板按操作按钮定宽，窄窗口自动换行。 |
 | Accordion / AccordionBase | `accordion` / `accordion_base` | 默认边框和无样式容器共用标题导航。上下、Home、End 跳过禁用标题及面板内容，Tab 可进入面板。 |
 | AccordionItem / Collapsible / CollapsibleBase | `accordion_item` / `collapsible` / `collapsible_base` | 独立开合，Enter 和空格激活。主题版可通过 `accordion_item_with_response` 和 `collapsible_with_response` 读取本次标题激活及面板返回值，标题展开语义与输入同帧更新。自定义标题获得同一份 200 ms 开合进度。默认箭头按进度旋转并镜像 RTL，面板过渡时裁剪，退出时停止交互，减少动态效果时立即切换。 |
 | Segmented | `segmented` / `segmented_control` / `segmented_base` | 单一 Tab 停靠点、方向键选择、等宽与省略、自定义分段 |

@@ -288,18 +288,15 @@ form(cx, |cx| {
 
 ### Alert dialog (MyGO port)
 
-`alert_dialog(cx, &mut ModalState, title, message, buttons)` ports MyGO's
-`AlertDialog`: while the state is open it renders a modal alert with the
-title, message and buttons, the last of which is the accent-colored default.
-It returns the clicked button's index, `ALERT_DISMISSED` (-2) in the frame
-Escape closes it, and -1 otherwise; a click outside does nothing. The panel
-carries the alert-dialog role and is named by its title.
+`alert_dialog(cx, &mut ModalState, title, message, buttons)` opens with focus
+on the last button. Enter activates the focused action, Tab moves between
+actions, and closing restores focus to the opener. Assistive technology uses
+the title as the alert's name and the message as its description.
 
-Two differences: Plico cannot move the keyboard focus onto the default button,
-so Enter only answers after Tab reaches it; and because Plico may run a
-settlement declaration pass after the modal closes, the returned index must be
-handled in the same declaration pass (`match` in the view), not stored for
-later.
+Actions determine the panel width and wrap in narrow windows. The title and
+message wrap within that width. Handle the returned button index in the
+declaration that receives it. Escape returns `ALERT_DISMISSED` (-2), and
+idle declarations return -1. Clicking the backdrop leaves the alert open.
 
 ### Time input (MyGO port)
 

@@ -7,6 +7,7 @@ pub(super) struct Leaf<'u, 'e, 't> {
     pub(super) style: Style,
     pub(super) text: Cow<'t, str>,
     pub(super) hovered: bool,
+    pub(super) autofocus: bool,
     pub(super) recycle_text: bool,
     pub(super) spans: Vec<crate::TextSpan>,
     pub(super) inline_links: Option<std::sync::Arc<[crate::InlineLink]>>,
@@ -100,6 +101,16 @@ impl Leaf<'_, '_, '_> {
         if styled && style.disabled {
             style.opacity *= 0.45;
         }
+        let autofocus = self.autofocus
+            && !style.disabled
+            && ui
+                .engine
+                .find_identity(Identity {
+                    parent: ui.parent,
+                    key: self.key,
+                    scope: ui.scope,
+                })
+                .is_none();
         let entity = ui.engine.declare(
             ui.parent,
             self.key,
@@ -108,6 +119,9 @@ impl Leaf<'_, '_, '_> {
             style,
             Cow::Borrowed(""),
         );
+        if autofocus {
+            ui.engine.autofocus_request = Some(entity);
+        }
         ui.engine
             .nodes
             .get_mut(entity)
@@ -662,6 +676,12 @@ common!(Button);
 common!(ButtonBase);
 common!(Toggle);
 impl<'u, 'e, 't> Button<'u, 'e, 't> {
+    /// Request keyboard focus when this enabled button is first mounted.
+    pub fn autofocus(mut self, enabled: bool) -> Self {
+        self.inner.autofocus = enabled;
+        self
+    }
+
     pub(crate) fn composite_item(mut self) -> Self {
         self.inner.style.tab_stop = false;
         self.inner.style.pointer_keeps_focus = true;
@@ -1418,6 +1438,12 @@ pub struct ButtonBase<'u, 'e, 't> {
     pub(super) styled: bool,
 }
 impl ButtonBase<'_, '_, '_> {
+    /// Request keyboard focus when this enabled button is first mounted.
+    pub fn autofocus(mut self, enabled: bool) -> Self {
+        self.inner.autofocus = enabled;
+        self
+    }
+
     pub(crate) fn table_column(mut self, column: u64, control: crate::TableColumnControl) -> Self {
         self.inner.style.table_column_control = Some((column, control));
         self
