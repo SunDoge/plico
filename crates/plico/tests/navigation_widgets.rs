@@ -71,25 +71,37 @@ fn breadcrumbs_link_the_parent_items_and_name_the_current_one() {
 }
 
 #[test]
-fn breadcrumbs_clamp_an_out_of_range_choice_to_the_path() {
-    let mut chosen = 99;
+fn shrinking_or_emptying_the_path_preserves_the_last_activation() {
+    let mut chosen = usize::MAX;
     let mut engine = Engine::default();
-    let mut changed = false;
+    let path = ["Home", "Users", "Documents"];
     frame(&mut engine, |cx| {
-        changed = breadcrumbs(cx, &["Home", "Users", "Documents"], &mut chosen);
+        assert!(!breadcrumbs_named(cx, "Folders", &path, &mut chosen));
     });
-    assert_eq!(chosen, 2);
-    assert!(changed, "clamping to the last item is a reported change");
-}
-
-#[test]
-fn breadcrumbs_leave_an_empty_path_alone() {
-    let mut chosen = 2;
-    let mut engine = Engine::default();
+    assert_eq!(chosen, usize::MAX);
+    engine.queue_click(named(&engine, "Users"));
     frame(&mut engine, |cx| {
-        assert!(!breadcrumbs(cx, &[], &mut chosen));
+        assert!(breadcrumbs_named(cx, "Folders", &path, &mut chosen));
     });
-    assert_eq!(chosen, 2);
+    for path in [&path[..1], &[]] {
+        frame(&mut engine, |cx| {
+            assert!(!breadcrumbs_named(cx, "Folders", path, &mut chosen));
+        });
+        assert_eq!(chosen, 1);
+        let mut landmarks = 0;
+        let mut links = 0;
+        walk(
+            &engine,
+            engine.root(),
+            &mut |_, node| match node.style.role {
+                Some(WidgetRole::Navigation) => landmarks += 1,
+                Some(WidgetRole::Link) => links += 1,
+                _ => {}
+            },
+        );
+        assert_eq!(landmarks, 1);
+        assert_eq!(links, path.len().saturating_sub(1));
+    }
 }
 
 fn optional(engine: &Engine, label: &str) -> Option<Entity> {

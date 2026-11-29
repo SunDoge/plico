@@ -15,7 +15,7 @@
 | Toolbar | `toolbar` / `toolbar_spacer` | 左右键导航、空间不足时收起到 More 菜单，可选多行布局 |
 | Drag and drop | `UiContext::drag` / `drop_target` / `drag_area` | 同窗支持类型化拖放、目标悬停、取消及未命中坐标。触屏可长按 500 ms 后拖动元素或一组已选表格行。原生数据源也可通过长按和移动请求系统拖放，默认预览热点取首次按下位置。应用也可提供自定义预览图和图内热点，宿主按窗口 DPI 缩放两者。当前 winit Wayland 后端只提供鼠标按键序列号，触屏启动系统拖放会返回失败结果。轻点保留子按钮行为，提前滑动交给滚动容器。`drag_area` 提供按下期间的位移回调。 |
 | BackButton / ForwardButton | `back_button` / `forward_button` | 在历史两端禁用对应按钮。主点击移动一项，右键按距离列出最多 15 个历史页面。菜单使用稳定的历史项 ID，每次访问可用 `Router::set_title` 命名；标题随历史保存和恢复，供页面无障碍名称、导航播报和前进后退菜单共用。箭头按阅读方向镜像。 |
-| Breadcrumbs | `breadcrumbs`、`breadcrumbs_named` | 可命名的导航区域、当前页面语义、RTL 分隔符、窄幅省略 |
+| Breadcrumbs | `breadcrumbs`、`breadcrumbs_named` | 可命名的导航区域、当前页面语义、RTL 分隔符、窄幅省略。仅激活上级链接时写入索引并报告变化。路径缩短或清空时保留上次选择，空路径保留导航区域 |
 | Meter | `meter` / `meter_with` | 逻辑方向、阈值着色、自定义配色与原生数值语义 |
 | Spinner | `spinner` / `spinner_with` | 可命名的 12 辐条指示器，只有可见时按 75 ms 绘制期限唤醒 |
 | Rating | `rating` / `rating_labeled` | MyGO 矢量星形、逐星悬停预览、再次点击清除。RTL 镜像排列和横向按键，整组对外是一个整数滑块。 |

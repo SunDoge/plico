@@ -659,14 +659,17 @@ fn breadcrumb_items_shrink_and_follow_rtl_direction() {
     use plico::widgets::column;
     use plico_runtime::testing::Tester;
 
-    struct NarrowTrail;
+    struct NarrowTrail {
+        chosen: usize,
+        activations: Vec<usize>,
+    }
     impl HostView for NarrowTrail {
         fn show(&mut self, cx: &mut UiContext) {
             column(cx)
                 .width(250.)
                 .direction(Direction::Rtl)
                 .children(|cx| {
-                    breadcrumbs_named(
+                    if breadcrumbs_named(
                         cx,
                         "Folders",
                         &[
@@ -674,13 +677,23 @@ fn breadcrumb_items_shrink_and_follow_rtl_direction() {
                             "Another very long parent directory",
                             "The current and also very long directory",
                         ],
-                        &mut 2,
-                    );
+                        &mut self.chosen,
+                    ) {
+                        self.activations.push(self.chosen);
+                    }
                 });
         }
     }
 
-    let ui = Tester::new(NarrowTrail, 300, 120).unwrap();
+    let mut ui = Tester::new(
+        NarrowTrail {
+            chosen: usize::MAX,
+            activations: Vec::new(),
+        },
+        300,
+        120,
+    )
+    .unwrap();
     let track = ui.get_by_role(SemanticRole::Navigation, "Folders").unwrap();
     let first = ui
         .get_by_role(
@@ -706,6 +719,24 @@ fn breadcrumb_items_shrink_and_follow_rtl_direction() {
             .filter(|n| n.paint.text_ellipsis)
             .all(|n| n.content_size[0] < 165.)
     );
+    assert!(ui.view().activations.is_empty());
+    for _ in 0..2 {
+        ui.key("Tab").unwrap();
+        ui.key("Enter").unwrap();
+    }
+    assert_eq!(ui.view().activations, [0, 1]);
+    let [x0, y0, x1, y1] = ui
+        .get_by_role(
+            SemanticRole::Label,
+            "The current and also very long directory",
+        )
+        .unwrap()
+        .bounds;
+    let x = f64::from((x0 + x1) / 2.);
+    let y = f64::from((y0 + y1) / 2.);
+    ui.press_at(x, y).unwrap();
+    ui.release_at(x, y).unwrap();
+    assert_eq!(ui.view().activations, [0, 1]);
 }
 
 #[test]
