@@ -2,8 +2,11 @@ use crate::{Entity, Theme, engine::Engine, model::*, motion::ValueChannel};
 use std::borrow::Cow;
 
 mod builders;
+mod input;
 mod layout;
 pub use builders::*;
+use input::StringBinding;
+pub use input::{Input, InputResponse};
 pub use layout::*;
 
 /// Context borrowed while declaring one UI tree. Widget constructors live in `widgets`.

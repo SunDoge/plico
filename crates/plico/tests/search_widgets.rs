@@ -35,12 +35,24 @@ fn search_field_clears_the_text_and_reports_the_change() {
     assert!(!response.submitted());
     assert_eq!(value, "invoice");
     let clear = find(&engine, "Clear search").expect("a filled field shows the clear button");
+    let editor = find(&engine, "Search mail").unwrap();
     engine.queue_click(clear);
     frame(&mut engine, |cx| {
         response = search_field(cx, "Search mail", "Search", &mut value);
     });
     assert!(value.is_empty(), "the clear button empties the field");
     assert!(response.changed(), "clearing is reported like typing");
+    let buffer = engine.input(editor).unwrap().0;
+    assert!(
+        buffer.is_empty(),
+        "the editor clears in the click declaration"
+    );
+    let revision = buffer.revision();
+    frame(&mut engine, |cx| {
+        response = search_field(cx, "Search mail", "Search", &mut value);
+    });
+    assert!(!response.changed());
+    assert_eq!(engine.input(editor).unwrap().0.revision(), revision);
 }
 
 #[test]

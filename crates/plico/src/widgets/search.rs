@@ -161,7 +161,7 @@ impl<'s> SearchField<'_, '_, 's> {
                     || cx.tr("search-placeholder", "Search"),
                     std::borrow::Cow::Borrowed,
                 );
-                let (editor, response) = text_input_string(cx, label, value)
+                let (mut editor, response) = text_input_string(cx, label, value)
                     .placeholder(placeholder)
                     .search(true)
                     .clear_search_on_escape(!find)
@@ -174,10 +174,10 @@ impl<'s> SearchField<'_, '_, 's> {
                     .width(0.)
                     .min_width(m.space(if find { 25 } else { 15 }))
                     .grow(1.)
-                    .response_with_entity();
+                    .bound_response();
 
                 let mut changed = response.changed();
-                if !find && !value.is_empty() {
+                if !find && !editor.value.is_empty() {
                     let clear_label = cx.tr("search-clear", "Clear search");
                     let size = f32::from(m.space(4));
                     if button_base(cx, clear_label)
@@ -194,16 +194,23 @@ impl<'s> SearchField<'_, '_, 's> {
                         .background(Color::Muted)
                         .background_alpha(0.5)
                         .children(|cx| {
-                            svg(cx, &crate::icons::X)
-                                .size(size * 0.65, size * 0.65)
-                                .color(Color::Surface);
+                            let inset = f64::from(size) * 0.3;
+                            let end = f64::from(size) - inset;
+                            let mut cross = crate::drawing::BezPath::new();
+                            cross.move_to((inset, inset));
+                            cross.line_to((end, end));
+                            cross.move_to((end, inset));
+                            cross.line_to((inset, end));
+                            let mut drawing = crate::drawing::Drawing::default();
+                            drawing.stroke(cross, Color::Surface, 1.5);
+                            cx.draw(drawing);
                         })
                         .response
                         .clicked()
                     {
-                        value.clear();
+                        editor.clear(cx);
                         changed = true;
-                        cx.engine.request_focus(editor);
+                        cx.engine.request_focus(editor.entity);
                         cx.request_rebuild();
                     }
                 }
