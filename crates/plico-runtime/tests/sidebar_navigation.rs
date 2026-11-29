@@ -157,3 +157,66 @@ fn assistive_collapse_preserves_sidebar_focus_and_clears_an_unmounted_active_ite
     assert!(ui.view().open);
     assert_eq!(ui.snapshot().focus, Some(tree_id));
 }
+
+#[test]
+fn bound_choices_keep_identity_after_reordering_and_badges_activate_the_row() {
+    struct Accounts {
+        ids: Vec<String>,
+        selected: String,
+        changes: usize,
+    }
+    impl HostView for Accounts {
+        #[component]
+        fn show(&mut self, cx: &mut UiContext) {
+            sidebar(cx)
+                .aria_label("Accounts")
+                .width(200.)
+                .height(150.)
+                .children(|cx| {
+                    for id in &self.ids {
+                        let changed =
+                            sidebar_choice_with(cx, id, &mut self.selected, "Inbox", None, |cx| {
+                                badge(cx, if id == "personal" { "7" } else { "12" });
+                            });
+                        self.changes += usize::from(changed);
+                    }
+                });
+        }
+    }
+    let mut ui = Tester::new(
+        Accounts {
+            ids: vec!["personal".into(), "work".into()],
+            selected: "personal".into(),
+            changes: 0,
+        },
+        240,
+        180,
+    )
+    .unwrap();
+    let tree = |ui: &Tester<Accounts>| ui.get_by_role(SemanticRole::Tree, "Accounts").unwrap();
+    let personal = tree(&ui).active_descendant.unwrap();
+    let work_badge = ui
+        .placed_nodes()
+        .iter()
+        .find(|n| n.paint.text.as_deref() == Some("12"))
+        .unwrap()
+        .rect;
+    let x = f64::from(work_badge[0] + work_badge[2]) / 2.;
+    let y = f64::from(work_badge[1] + work_badge[3]) / 2.;
+    for _ in 0..2 {
+        ui.press_at(x, y).unwrap();
+        ui.release_at(x, y).unwrap();
+        ui.settle().unwrap();
+        assert_eq!(ui.view().selected, "work");
+        assert_eq!(ui.view().changes, 1);
+    }
+    let work = tree(&ui).active_descendant.unwrap();
+    assert_ne!(personal, work);
+    ui.update_view(|view| view.ids.reverse()).unwrap();
+    ui.settle().unwrap();
+    assert_eq!(tree(&ui).active_descendant, Some(work));
+    ui.key("ArrowDown").unwrap();
+    ui.settle().unwrap();
+    assert_eq!(tree(&ui).active_descendant, Some(personal));
+    assert_eq!(ui.view().changes, 2);
+}

@@ -20,7 +20,7 @@
 | Rating | `rating` / `rating_labeled` | MyGO 矢量星形、逐星悬停预览、再次点击清除。RTL 镜像排列和横向按键，整组对外是一个整数滑块。 |
 | Stepper | `stepper` | 吸附、夹取、按住 400 ms 后每 80 ms 重复 |
 | Split | `split` / `split_vertical` / `split_percent` / `split_vertical_percent` | divider 拖动，像素或百分比 |
-| Sidebar | `sidebar` / `sidebar_section` / `sidebar_item` | tree 角色、section 展开卸载、图标与选中 |
+| Sidebar | `sidebar` / `sidebar_section` / `sidebar_item` | 单个 Tab 停靠点、分组折叠、方向键和前缀搜索。`sidebar_choice` 按业务 ID 绑定选择，`sidebar_choice_with` 可在标签后追加徽章。 |
 | Search field | `search_field` | 放大镜、清空、Enter 提交 |
 | Tree / TreeBase | `tree` / `tree_item`、`tree_base` / `tree_item_base` | 自定义行和分组，业务 key 稳定焦点，键盘和无障碍展开。 |
 | Color picker | `color_picker` | 饱和度／亮度二维方块支持指针与方向键，色相、透明度、RGBA 十六进制编辑与色板 |

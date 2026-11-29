@@ -153,6 +153,7 @@ mod numberinput;
 mod outline;
 mod search;
 mod segmented;
+mod sidebar;
 mod split;
 mod splitbutton;
 pub use menubutton::{MenuButton, menu_button};
@@ -195,7 +196,7 @@ pub use indicators::{
 pub use media::{RubyText, ruby_text};
 pub use navigation::{
     back_button, breadcrumbs, breadcrumbs_named, forward_button, link, link_base, link_url,
-    route_link, sidebar, sidebar_entry, sidebar_item, sidebar_section,
+    route_link,
 };
 pub use numberinput::number_input;
 pub use outline::{
@@ -205,6 +206,9 @@ pub use outline::{
 pub use search::{SearchField, SearchResponse, search_box, search_field};
 pub use segmented::{
     Segment, Segmented, SegmentedTrack, Segments, segmented, segmented_base, segmented_control,
+};
+pub use sidebar::{
+    sidebar, sidebar_choice, sidebar_choice_with, sidebar_entry, sidebar_item, sidebar_section,
 };
 #[doc(hidden)]
 pub use split::SplitAxis;

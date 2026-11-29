@@ -144,11 +144,7 @@ fn sidebar_sections_toggle_and_items_report_their_choice() {
         optional(&engine, "Inbox").is_none(),
         "closed sections unmount their items"
     );
-    // The toggle lands through clicked(), evaluated after the header is
-    // declared, so the expanded state appears on the next declaration.
-    frame(&mut engine, |cx| {
-        section(cx, &mut chosen, &mut open);
-    });
+    // The header and mounted content reflect the same input declaration.
     let header = engine.node(named(&engine, "Mailboxes")).unwrap();
     assert_eq!(header.style.expanded, Some(false));
 }

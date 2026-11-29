@@ -1563,6 +1563,30 @@ impl ButtonBase<'_, '_, '_> {
         self
     }
 
+    /// Bind disclosure state and build the button face with the result of this frame's input.
+    pub fn disclosure_children<R>(
+        mut self,
+        open: &mut bool,
+        build: impl FnOnce(&mut UiContext<'_>, bool) -> R,
+    ) -> InnerResponse<R> {
+        self.inner.style.expanded = Some(*open);
+        let name = std::mem::take(&mut self.inner.text);
+        self.inner
+            .children_with_response(&name, self.styled, |cx, response| {
+                if response.clicked() {
+                    *open = !*open;
+                    let node = cx
+                        .engine
+                        .nodes
+                        .get_mut(cx.parent)
+                        .expect("mounted disclosure");
+                    node.style.expanded = Some(*open);
+                    node.pending_changes |= Changes::SEMANTICS;
+                }
+                build(cx, *open)
+            })
+    }
+
     /// Expose disclosure state to assistive technology.
     #[inline(always)]
     pub fn expanded(mut self, value: bool) -> Self {

@@ -785,30 +785,25 @@ pub fn page(ui: &mut UiContext, state: &mut Patterns, router: &mut plico::Router
                         "Mailboxes",
                         Some(&mut state.mail_open),
                         |ui| {
-                            if sidebar_item(ui, "Inbox", state.mailbox == "inbox",
-                                Some(&crate::icons::FOLDER)).clicked()
-                            {
-                                state.mailbox = "inbox".into();
-                            }
-                            if sidebar_item(ui, "Sent", state.mailbox == "sent",
-                                Some(&crate::icons::MESSAGE_SQUARE)).clicked()
-                            {
-                                state.mailbox = "sent".into();
-                            }
-                            if sidebar_item(ui, "Archive", state.mailbox == "archive",
-                                Some(&crate::icons::ARCHIVE)).clicked()
-                            {
-                                state.mailbox = "archive".into();
-                            }
+                            sidebar_choice_with(
+                                ui,
+                                "inbox",
+                                &mut state.mailbox,
+                                "Inbox",
+                                Some(&crate::icons::FOLDER),
+                                |ui| {
+                                    badge(ui, "12");
+                                },
+                            );
+                            sidebar_choice(ui, "sent", &mut state.mailbox, "Sent",
+                                Some(&crate::icons::MESSAGE_SQUARE));
+                            sidebar_choice(ui, "archive", &mut state.mailbox, "Archive",
+                                Some(&crate::icons::ARCHIVE));
                         },
                     );
                     sidebar_section(ui, "Tags", None, |ui| {
-                        if sidebar_item(ui, "Work", state.mailbox == "work", None).clicked() {
-                            state.mailbox = "work".into();
-                        }
-                        if sidebar_item(ui, "Receipts", state.mailbox == "receipts", None).clicked() {
-                            state.mailbox = "receipts".into();
-                        }
+                        sidebar_choice(ui, "work", &mut state.mailbox, "Work", None);
+                        sidebar_choice(ui, "receipts", &mut state.mailbox, "Receipts", None);
                     });
                 };
                 column(ui).gap(8.).grow(1.) + |ui| {
