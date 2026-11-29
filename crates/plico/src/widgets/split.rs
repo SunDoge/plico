@@ -241,6 +241,10 @@ impl SplitPane<'_, '_, '_> {
                     },
                     |mut style| {
                         style.split_axis = Some(axis);
+                        style.cursor = Some(match axis {
+                            SplitAxis::Horizontal => CursorStyle::EwResize,
+                            SplitAxis::Vertical => CursorStyle::NsResize,
+                        });
                         style.control_chrome = true;
                         style.double_click_activation = reset.is_some();
                         style.layout.direction = direction;

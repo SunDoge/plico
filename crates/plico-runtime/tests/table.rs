@@ -184,11 +184,15 @@ fn resizing_keeps_previous_flexible_columns_and_commits_once() {
     let size = header(&ui, "Size").bounds;
     let x = f64::from(size[2] - 3.);
     let y = center(size).1;
+    ui.move_pointer(x, y).unwrap();
+    assert_eq!(ui.pointer_cursor(), CursorStyle::EwResize);
     ui.press_at(x, y).unwrap();
     ui.move_pointer(x + 15., y).unwrap();
     assert_eq!(ui.view().changes, 0);
     ui.move_pointer(x + 90., y).unwrap();
+    assert_eq!(ui.pointer_cursor(), CursorStyle::EwResize);
     ui.release_at(x + 90., y).unwrap();
+    assert_ne!(ui.pointer_cursor(), CursorStyle::EwResize);
     assert_eq!(ui.view().changes, 1);
     assert_eq!(ui.view().state.columns.widths.get("size"), Some(&130.));
     assert_eq!(header(&ui, "Name").bounds, name);

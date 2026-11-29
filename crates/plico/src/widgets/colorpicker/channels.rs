@@ -137,6 +137,7 @@ pub(super) fn saturation_square(cx: &mut UiContext<'_>, hsv: &mut Hsva) {
             style.radius = f32::from(m.radius);
             style.clip = true;
             style.control_chrome = true;
+            style.cursor = Some(crate::CursorStyle::Crosshair);
             style.layout.position = crate::Position::Relative;
             style.layout.direction = crate::Direction::Ltr;
             style.tracks_pointer_drag = true;

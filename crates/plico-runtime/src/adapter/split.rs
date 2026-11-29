@@ -184,16 +184,4 @@ impl Adapter {
         self.pressed = None;
         self.reset_activation_click();
     }
-
-    pub(super) fn split_cursor(&self, engine: &Engine) -> Option<CursorStyle> {
-        let axis = if let Some(drag) = self.split_drag {
-            drag.axis
-        } else {
-            engine.node(self.hovered?)?.style.split_axis?
-        };
-        Some(match axis {
-            SplitAxis::Horizontal => CursorStyle::EwResize,
-            SplitAxis::Vertical => CursorStyle::NsResize,
-        })
-    }
 }

@@ -740,8 +740,14 @@ impl Adapter {
         }
     }
     pub fn cursor(&self, engine: &Engine) -> CursorStyle {
-        if let Some(cursor) = self.split_cursor(engine) {
-            return cursor;
+        for entity in [self.pressed, self.hovered].into_iter().flatten() {
+            if let Some(cursor) = engine
+                .node(entity)
+                .filter(|n| !n.style.disabled)
+                .and_then(|n| n.style.cursor)
+            {
+                return cursor;
+            }
         }
         if self.inline_link_cursor(engine) {
             return CursorStyle::Pointer;

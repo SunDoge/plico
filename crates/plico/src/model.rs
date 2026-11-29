@@ -571,6 +571,9 @@ impl BoxShadow {
 )]
 #[serde(default)]
 pub struct Style {
+    /// Cursor requested while this control is hovered or pressed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<crate::CursorStyle>,
     /// One-based item position, full collection size, and active cursor.
     pub collection_item: Option<(usize, usize, bool)>,
     /// In-place editor hosted by a selectable collection row.
@@ -1089,6 +1092,7 @@ impl Default for Style {
             disabled: false,
             styled_button: false,
             material_background: false,
+            cursor: None,
             control_chrome: true,
             slider_grab_width: None,
             checked: false,

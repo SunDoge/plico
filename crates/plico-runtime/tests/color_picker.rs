@@ -46,6 +46,10 @@ fn color_well_anchors_its_picker_and_restores_focus_on_close() {
         .get_by_role(SemanticRole::Slider, "Saturation and brightness")
         .unwrap();
     assert!(square.bounds[1] >= well.bounds[3]);
+    ui.move_to("Saturation and brightness").unwrap();
+    assert_eq!(ui.pointer_cursor(), CursorStyle::Crosshair);
+    ui.move_to("Hex").unwrap();
+    assert_eq!(ui.pointer_cursor(), CursorStyle::Text);
     assert_eq!(
         square.value.as_deref(),
         Some("100% saturation, 100% brightness")

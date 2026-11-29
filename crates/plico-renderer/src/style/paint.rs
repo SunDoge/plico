@@ -109,29 +109,7 @@ pub struct VectorPath {
     pub stroke_style: kurbo::Stroke,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-/// Platform cursor requested by the hovered retained node.
-pub enum CursorStyle {
-    /// Platform default arrow.
-    #[default]
-    Default,
-    /// Link or button pointer.
-    Pointer,
-    /// Editable text caret.
-    Text,
-    /// Precise crosshair.
-    Crosshair,
-    /// Movable content.
-    Move,
-    /// Busy cursor.
-    Wait,
-    /// Operation is unavailable.
-    NotAllowed,
-    /// Horizontal resize.
-    EwResize,
-    /// Vertical resize.
-    NsResize,
-}
+pub use plico::CursorStyle;
 
 #[derive(Clone, Debug, PartialEq)]
 /// One affine transform operation in authored order.

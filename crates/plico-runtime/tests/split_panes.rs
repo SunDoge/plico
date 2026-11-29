@@ -147,6 +147,7 @@ fn grip_overlaps_both_panes_and_drag_keeps_overshoot_until_the_pointer_returns()
     let y = coordinate(handle.bounds, 1);
     ui.press_at(x, y).unwrap();
     ui.move_pointer(x + 200., y).unwrap();
+    assert_eq!(ui.pointer_cursor(), CursorStyle::EwResize);
     assert_eq!(ui.view().value, 199.);
     ui.execute(Command::PointerLeave).unwrap();
     ui.move_pointer(x + 100., y).unwrap();
@@ -214,6 +215,8 @@ fn vertical_split_uses_down_as_increase_and_exposes_the_numeric_step() {
     let handle = divider(&ui);
     assert_eq!(handle.bounds[3] - handle.bounds[1], 6.);
     assert_eq!(handle.numeric_value_step, Some(10.));
+    ui.move_to("Divider").unwrap();
+    assert_eq!(ui.pointer_cursor(), CursorStyle::NsResize);
     ui.execute(Command::Focus {
         role: "separator".into(),
         label: "Divider".into(),

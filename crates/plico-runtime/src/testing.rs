@@ -597,6 +597,11 @@ impl<V: HostView> Tester<V> {
         self.source.animation_deadline()
     }
 
+    /// Cursor the desktop host would display at the current pointer position.
+    pub fn pointer_cursor(&self) -> plico::CursorStyle {
+        self.source.pointer_cursor()
+    }
+
     /// Shader validation messages produced by the latest settled frame.
     pub fn shader_diagnostics(&self) -> impl Iterator<Item = &str> {
         self.source.shader_diagnostics()

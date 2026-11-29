@@ -7,6 +7,8 @@ mod asset;
 pub mod chart;
 mod clock;
 mod context_menu;
+mod cursor;
+pub use cursor::CursorStyle;
 pub mod drawing;
 #[doc(hidden)]
 pub use context_menu::ContextMenuInvocation;
@@ -277,19 +279,19 @@ pub mod prelude {
     pub use crate::widgets::{MenuItemContent, SplitLimits, SplitPane};
     pub use crate::{
         AUTO, Align, Animation, BackdropBlur, BoxSizing, CalendarDate, CarouselMotion, CheckState,
-        Color, Direction, Display, DisplayPreferences, Edges, Elevation, FlexDirection, FlexWrap,
-        FocusAxis, FontFamily, GlassStyle, GridFlow, GridLine, GridTemplate, ImageFit, ImplicitKey,
-        InnerResponse, InputNavigation, InputResponse, Justify, KeyEvent, KeyLocation, KeyPhase,
-        Length, LiquidGlass, Metrics, ModalState, Modifiers, Motion, PinnedRect, Placement,
-        PopoverAnchor, PopoverState, Position, Presentation, REPEAT_FOREVER, Response, Route,
-        Router, RouterTransition, ScrollAlign, ScrollEdgeSide, ScrollIntoViewOptions,
-        ScrollPosition, ScrollState, SelectOption, SelectResponse, ShaderAsset, Shortcut,
-        ShortcutMap, SliderResponse, Snap, SpringOptions, StandardShortcut, SvgAsset, TextBuffer,
-        TextClientEdit, TextInputCharacterRect, TextInputClient, TextInputSnapshot,
-        TextReplacement, Theme, TimeOfDay, Timeline, TimelineOffset, TimelineOptions,
-        ToggleResponse, Track, TrackSize, Tween, UiContext, ValueControlResponse, VirtualList,
-        VirtualListResponse, VisibleRegion, Widget, after_previous, at_label, at_time, component,
-        fr, minmax, percent, px, text, with_previous,
+        Color, CursorStyle, Direction, Display, DisplayPreferences, Edges, Elevation,
+        FlexDirection, FlexWrap, FocusAxis, FontFamily, GlassStyle, GridFlow, GridLine,
+        GridTemplate, ImageFit, ImplicitKey, InnerResponse, InputNavigation, InputResponse,
+        Justify, KeyEvent, KeyLocation, KeyPhase, Length, LiquidGlass, Metrics, ModalState,
+        Modifiers, Motion, PinnedRect, Placement, PopoverAnchor, PopoverState, Position,
+        Presentation, REPEAT_FOREVER, Response, Route, Router, RouterTransition, ScrollAlign,
+        ScrollEdgeSide, ScrollIntoViewOptions, ScrollPosition, ScrollState, SelectOption,
+        SelectResponse, ShaderAsset, Shortcut, ShortcutMap, SliderResponse, Snap, SpringOptions,
+        StandardShortcut, SvgAsset, TextBuffer, TextClientEdit, TextInputCharacterRect,
+        TextInputClient, TextInputSnapshot, TextReplacement, Theme, TimeOfDay, Timeline,
+        TimelineOffset, TimelineOptions, ToggleResponse, Track, TrackSize, Tween, UiContext,
+        ValueControlResponse, VirtualList, VirtualListResponse, VisibleRegion, Widget,
+        after_previous, at_label, at_time, component, fr, minmax, percent, px, text, with_previous,
     };
     pub use crate::{
         ContextMenuCommand, ContextMenuItem, ContextMenuSelection, DragResponse, DropAction,

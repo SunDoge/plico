@@ -591,6 +591,11 @@ macro_rules! common {
                 self.inner.style.scale = [x, y];
                 self
             }
+            /// Override the platform cursor while this control is hovered or pressed.
+            pub fn cursor(mut self, cursor: crate::CursorStyle) -> Self {
+                self.inner.style.cursor = Some(cursor);
+                self
+            }
             #[inline(always)]
             pub fn corner_smoothing(mut self, value: f32) -> Self {
                 self.inner.style.corner_smoothing = value;

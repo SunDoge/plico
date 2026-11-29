@@ -1281,6 +1281,7 @@ fn header(
                             .keep_pointer_focus()
                             .tab_stop(false)
                             .semantic_hidden(true)
+                            .cursor(crate::CursorStyle::EwResize)
                             .table_column(column_key(spec.id), TableColumnControl::Resize)
                             .hover_background(Color::ControlHover);
                         let handle = if direction == Direction::Rtl {
