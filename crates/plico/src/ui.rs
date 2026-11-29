@@ -525,7 +525,10 @@ impl<'e> UiContext<'e> {
         let theme = self.theme();
         let mut field = self.row();
         style_input(&mut field.style, theme);
-        field.focus_within_border(1., Color::Accent)
+        field
+            .focus_editor_on_click()
+            .align(Align::Center)
+            .focus_within_border(1., Color::Accent)
     }
 
     /// Backend text-editing surface with caller-owned appearance. Retains only

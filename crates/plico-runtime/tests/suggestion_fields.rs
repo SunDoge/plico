@@ -2,6 +2,9 @@ use plico::prelude::*;
 use plico_renderer::SemanticRole;
 use plico_runtime::{HostView, testing::Tester};
 
+#[path = "suggestion_fields/token_field.rs"]
+mod token_field;
+
 struct Form {
     choice: String,
     query: String,
@@ -224,140 +227,6 @@ fn suggestion_lists_reveal_keyboard_selection_and_respect_the_parent_dialog() {
     );
     ui.key("Escape").unwrap();
     assert!(!ui.view().dialog.is_open());
-}
-
-#[derive(Default)]
-struct Tokens {
-    tokens: Vec<String>,
-    query: String,
-    bind: bool,
-    changes: usize,
-    queries: usize,
-}
-
-impl HostView for Tokens {
-    fn show(&mut self, cx: &mut UiContext<'_>) {
-        column(cx).width(238.).children(|cx| {
-            let options = if self.bind {
-                &["Émile", "Amélie"][..]
-            } else {
-                &["Print", "Proof"][..]
-            };
-            let field = token_field(cx, "Recipients", &mut self.tokens, options)
-                .placeholder("Add recipient");
-            let response = if self.bind {
-                field.query(&mut self.query).response()
-            } else {
-                field.response()
-            };
-            self.changes += usize::from(response.tokens_changed());
-            self.queries += usize::from(response.query_changed());
-        });
-    }
-}
-
-#[test]
-fn token_field_adds_unique_values_removes_and_keeps_the_editor_focused() {
-    let mut ui = Tester::new(Tokens::default(), 500, 450).unwrap();
-    ui.key("Tab").unwrap();
-    ui.type_text(" Print, Print, Proof,  ").unwrap();
-    assert_eq!(ui.view().tokens, ["Print", "Proof"]);
-    assert_eq!(ui.view().changes, 1);
-    ui.type_text("Pri").unwrap();
-    assert!(ui.all_by_role(SemanticRole::Option).is_empty());
-    for _ in 0..3 {
-        ui.key("Backspace").unwrap();
-    }
-    // The earlier paste left two spaces in the editor after its final comma.
-    for _ in 0..2 {
-        ui.key("Backspace").unwrap();
-    }
-    assert_eq!(ui.view().tokens, ["Print", "Proof"]);
-    ui.key("Backspace").unwrap();
-    assert_eq!(ui.view().tokens, ["Print"]);
-    let editor = ui
-        .get_by_role(SemanticRole::ComboBox, "Recipients")
-        .unwrap();
-    ui.move_to("Remove Print").unwrap();
-    ui.click("Remove Print").unwrap();
-    assert!(ui.view().tokens.is_empty());
-    assert_eq!(ui.snapshot().focus, Some(editor.id));
-
-    ui.type_text("Pro").unwrap();
-    ui.key("ArrowDown").unwrap();
-    ui.key("Enter").unwrap();
-    assert_eq!(ui.view().tokens, ["Proof"]);
-    assert_eq!(ui.snapshot().focus, Some(editor.id));
-    ui.type_text("Free-form").unwrap();
-    ui.key("Enter").unwrap();
-    assert_eq!(ui.view().tokens, ["Proof", "Free-form"]);
-}
-
-#[test]
-fn bound_query_preserves_application_order_and_the_popup_spans_the_wrapping_field() {
-    let mut ui = Tester::new(
-        Tokens {
-            tokens: vec![
-                "A long recipient name".into(),
-                "Another recipient name".into(),
-            ],
-            bind: true,
-            ..Tokens::default()
-        },
-        500,
-        510,
-    )
-    .unwrap();
-    let first = ui
-        .get_by_role(SemanticRole::Button, "Remove A long recipient name")
-        .unwrap();
-    let second = ui
-        .get_by_role(SemanticRole::Button, "Remove Another recipient name")
-        .unwrap();
-    assert!(second.bounds[1] > first.bounds[1], "chips should wrap");
-    ui.key("Tab").unwrap();
-    ui.type_text("emile").unwrap();
-    assert_eq!(ui.view().query, "emile");
-    assert_eq!(ui.view().queries, 1);
-    let tree = ui.snapshot();
-    let editor = ui
-        .get_by_role(SemanticRole::ComboBox, "Recipients")
-        .unwrap();
-    let group = ui.get_by_role(SemanticRole::Group, "Recipients").unwrap();
-    let options = ui.all_by_role(SemanticRole::Option);
-    assert_eq!(
-        options
-            .iter()
-            .map(|node| node.label.as_deref().unwrap())
-            .collect::<Vec<_>>(),
-        ["Émile", "Amélie"]
-    );
-    let popup = tree
-        .nodes
-        .iter()
-        .find(|node| node.role == SemanticRole::ListBox)
-        .unwrap();
-    assert_eq!(editor.controls, vec![popup.id]);
-    assert!(
-        ((group.bounds[2] - group.bounds[0]) - (popup.bounds[2] - popup.bounds[0])).abs() <= 1.
-    );
-    ui.click("Émile").unwrap();
-    assert_eq!(ui.view().tokens.last().map(String::as_str), Some("Émile"));
-    assert_eq!(ui.view().query, "");
-    assert_eq!(ui.snapshot().focus, Some(editor.id));
-    let reported = ui.view().queries;
-    ui.update_view(|view| view.query = "remote".into()).unwrap();
-    assert_eq!(ui.view().queries, reported);
-    assert_eq!(
-        ui.get_by_role(SemanticRole::ComboBox, "Recipients")
-            .unwrap()
-            .value
-            .as_deref(),
-        Some("remote")
-    );
-    let options = ui.all_by_role(SemanticRole::Option);
-    assert_eq!(options.len(), 1);
-    assert_eq!(options[0].label.as_deref(), Some("Amélie"));
 }
 
 #[derive(Default)]

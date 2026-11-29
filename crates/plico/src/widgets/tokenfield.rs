@@ -60,6 +60,8 @@ pub fn token_field<'u, 'e, 't>(
         suggestions,
         query: None,
         placeholder: "",
+        autofocus: false,
+        focus: false,
     }
 }
 
@@ -71,6 +73,8 @@ pub struct TokenField<'u, 'e, 't> {
     suggestions: &'t [&'t str],
     query: Option<&'t mut String>,
     placeholder: &'t str,
+    autofocus: bool,
+    focus: bool,
 }
 
 impl ImplicitKey for TokenField<'_, '_, '_> {
@@ -86,6 +90,18 @@ impl ImplicitKey for TokenField<'_, '_, '_> {
 impl<'t> TokenField<'_, '_, 't> {
     pub fn placeholder(mut self, placeholder: &'t str) -> Self {
         self.placeholder = placeholder;
+        self
+    }
+
+    /// Focus the draft editor when the field first mounts.
+    pub fn autofocus(mut self, enabled: bool) -> Self {
+        self.autofocus = enabled;
+        self
+    }
+
+    /// Request focus for the draft editor on this declaration.
+    pub fn request_focus(mut self, requested: bool) -> Self {
+        self.focus = requested;
         self
     }
 
@@ -141,6 +157,8 @@ impl<'t> TokenField<'_, '_, 't> {
                 let accept_suggestions = bound.is_some() || !self.suggestions.is_empty();
                 let input = text_input(cx, self.label, &buffer)
                     .key("token-editor")
+                    .autofocus(self.autofocus)
+                    .request_focus(self.focus)
                     .placeholder(self.placeholder)
                     .unstyled()
                     .grow(1.)
@@ -255,15 +273,19 @@ fn add(tokens: &mut Vec<String>, value: &str) -> bool {
 fn chip(cx: &mut UiContext<'_>, key: u64, token: &str) -> bool {
     let metrics = cx.theme().metrics;
     let spacing = f32::from(metrics.spacing);
+    let (left, right) = match cx.inherited.layout.direction {
+        Direction::Ltr => (metrics.space(2), metrics.space(1)),
+        Direction::Rtl => (metrics.space(1), metrics.space(2)),
+    };
     row(cx).key(key).align(Align::Center).gap(spacing).shrink(0.).max_width(percent(100.)).padding_y(spacing * 0.25)
-        .padding_left(metrics.space(2)).padding_right(spacing).radius(f32::from(metrics.radius))
-        .background(Color::ControlPressed).children(|cx| {
+        .padding_left(left).padding_right(right).radius(f32::from(metrics.radius)).background(Color::ControlPressed)
+        .children(|cx| {
         text(cx, token).min_width(0.).ellipsis(true);
         let side = spacing * 3.5;
         button_base(cx, format!("{} {token}", cx.tr("token-remove", "Remove"))).width(side).height(side)
             .min_height(0.).padding(0.).shrink(0.).align(Align::Center).justify(Justify::Center).tab_stop(false)
             .keep_pointer_focus().radius(spacing).hover_background(Color::ControlHover).children(|cx| {
-            svg(cx, &crate::icons::X).size(side * 0.6, side * 0.6).color(Color::Muted);
+            super::field_mark::draw_cross(cx, side, Color::Muted, 1.25);
         }).response.clicked()
     }).inner
 }

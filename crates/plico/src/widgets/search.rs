@@ -51,12 +51,7 @@ pub fn search_box<'u, 'e, 's>(
     value: &'s mut String,
 ) -> SearchField<'u, 'e, 's> {
     let spacing = f32::from(cx.theme().metrics.spacing);
-    let layout = cx
-        .input_field()
-        .focus_editor_on_click()
-        .align(Align::Center)
-        .padding_x(spacing * 2.)
-        .gap(spacing * 1.5);
+    let layout = cx.input_field().padding_x(spacing * 2.).gap(spacing * 1.5);
     SearchField {
         layout,
         label,
@@ -194,16 +189,7 @@ impl<'s> SearchField<'_, '_, 's> {
                         .background(Color::Muted)
                         .background_alpha(0.5)
                         .children(|cx| {
-                            let inset = f64::from(size) * 0.3;
-                            let end = f64::from(size) - inset;
-                            let mut cross = crate::drawing::BezPath::new();
-                            cross.move_to((inset, inset));
-                            cross.line_to((end, end));
-                            cross.move_to((end, inset));
-                            cross.line_to((inset, end));
-                            let mut drawing = crate::drawing::Drawing::default();
-                            drawing.stroke(cross, Color::Surface, 1.5);
-                            cx.draw(drawing);
+                            super::field_mark::draw_cross(cx, size, Color::Surface, 1.5);
                         })
                         .response
                         .clicked()
