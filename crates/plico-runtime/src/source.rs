@@ -1058,12 +1058,18 @@ impl<V: HostView> FrameSource for Source<V> {
             if !request.anchored {
                 return Some(self.effects.menu(request));
             }
-            if self.adapter.modal_allows(&self.engine, request.owner)
+            // An overflow command still belongs to the original control, while
+            // its popup is placed at the visible toolbar trigger.
+            let anchor = self
+                .engine
+                .toolbar_overflow_proxy(request.owner)
+                .unwrap_or(request.owner);
+            if self.adapter.modal_allows(&self.engine, anchor)
                 && self
                     .engine
                     .node(request.owner)
                     .is_some_and(|node| node.style.native_menu_trigger && !node.style.disabled)
-                && let Some(id) = self.adapter.backend_id(request.owner)
+                && let Some(id) = self.adapter.backend_id(anchor)
                 && let Some([left, _, right, bottom]) = self.adapter.visual_bounds(id)
             {
                 let leading = if request.right_to_left { right } else { left };

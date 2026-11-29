@@ -109,6 +109,12 @@ impl<'s, S> SplitButton<'_, '_, 's, S> {
         self
     }
 
+    /// Give the group a name independently of its two segments.
+    pub fn aria_label(mut self, label: &str) -> Self {
+        self.layout = self.layout.aria_label(label);
+        self
+    }
+
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.layout = self.layout.disabled(disabled);
         self
@@ -128,7 +134,24 @@ impl<'s, S> SplitButton<'_, '_, 's, S> {
 
 impl SplitButton<'_, '_, '_, ()> {
     pub fn items(self, items: impl FnOnce() -> Vec<ContextMenuItem>) -> NativeSplitButtonResponse {
-        let (action, menu) = self.build(None::<fn(&mut UiContext<'_>)>, |cx, (), label, face| {
+        self.native_items(None::<fn(&mut UiContext<'_>)>, items)
+    }
+
+    /// Supply custom action content while keeping its accessible label.
+    pub fn items_with_action(
+        self,
+        action: impl FnOnce(&mut UiContext<'_>),
+        items: impl FnOnce() -> Vec<ContextMenuItem>,
+    ) -> NativeSplitButtonResponse {
+        self.native_items(Some(action), items)
+    }
+
+    fn native_items(
+        self,
+        action: Option<impl FnOnce(&mut UiContext<'_>)>,
+        items: impl FnOnce() -> Vec<ContextMenuItem>,
+    ) -> NativeSplitButtonResponse {
+        let (action, menu) = self.build(action, |cx, (), label, face| {
             menu_button(cx, label)
                 .key("split-menu")
                 .direction(face.direction)
@@ -170,6 +193,7 @@ impl SplitButton<'_, '_, '_> {
         let (action, menu) = self.build(action, |cx, state, label, face| {
             menu(cx, state, label)
                 .key("split-menu")
+                .direction(face.direction)
                 .width(face.width)
                 .joined_trigger(face.primary, face.toolbar)
                 .children(content)

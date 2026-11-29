@@ -13,6 +13,44 @@ pub(super) struct Leaf<'u, 'e, 't> {
     pub(super) material: Option<crate::LiquidGlass>,
 }
 impl Leaf<'_, '_, '_> {
+    fn native_menu(
+        &mut self,
+        label: &str,
+        styled: bool,
+        build: impl FnOnce(&mut UiContext<'_>),
+        items: impl FnOnce() -> Vec<crate::ContextMenuItem>,
+    ) -> Option<crate::ContextMenuSelection> {
+        let ui = self.ui.as_ref().expect("one declaration");
+        self.style.native_menu_trigger = true;
+        self.style.role = Some(crate::WidgetRole::MenuButton);
+        self.style.expanded = Some(
+            ui.engine
+                .anchored_menu_owner
+                .and_then(|entity| ui.engine.nodes.get(entity))
+                .is_some_and(|node| {
+                    node.identity
+                        == Identity {
+                            parent: ui.parent,
+                            key: self.key,
+                            scope: ui.scope,
+                        }
+                }),
+        );
+        self.children_with_response(label, styled, |cx, response| {
+            build(cx);
+            if response.clicked() {
+                cx.open_button_menu(items());
+                if cx.engine.anchored_menu_owner == Some(cx.parent) {
+                    let node = cx.engine.nodes.get_mut(cx.parent).unwrap();
+                    node.style.expanded = Some(true);
+                    node.pending_changes |= Changes::SEMANTICS;
+                }
+            }
+            cx.context_menu_selection()
+        })
+        .inner
+    }
+
     #[inline(always)]
     fn children<R>(
         &mut self,
@@ -640,42 +678,14 @@ impl<'u, 'e, 't> Button<'u, 'e, 't> {
         self
     }
 
-    pub(crate) fn native_menu(
+    /// Attach a native menu to a themed button with custom content.
+    pub fn native_menu(
         mut self,
         label: &str,
         build: impl FnOnce(&mut UiContext<'_>),
         items: impl FnOnce() -> Vec<crate::ContextMenuItem>,
     ) -> Option<crate::ContextMenuSelection> {
-        let ui = self.inner.ui.as_ref().expect("one declaration");
-        self.inner.style.native_menu_trigger = true;
-        self.inner.style.role = Some(crate::WidgetRole::MenuButton);
-        self.inner.style.expanded = Some(
-            ui.engine
-                .anchored_menu_owner
-                .and_then(|entity| ui.engine.nodes.get(entity))
-                .is_some_and(|node| {
-                    node.identity
-                        == Identity {
-                            parent: ui.parent,
-                            key: self.inner.key,
-                            scope: ui.scope,
-                        }
-                }),
-        );
-        self.inner
-            .children_with_response(label, true, |cx, response| {
-                build(cx);
-                if response.clicked() {
-                    cx.open_button_menu(items());
-                    if cx.engine.anchored_menu_owner == Some(cx.parent) {
-                        let node = cx.engine.nodes.get_mut(cx.parent).unwrap();
-                        node.style.expanded = Some(true);
-                        node.pending_changes |= Changes::SEMANTICS;
-                    }
-                }
-                cx.context_menu_selection()
-            })
-            .inner
+        self.inner.native_menu(label, true, build, items)
     }
 
     /// Paint scene-backed glass beneath sharp button content. Primary buttons
@@ -698,6 +708,18 @@ impl<'u, 'e, 't> Button<'u, 'e, 't> {
     }
     pub(crate) fn joined_face(mut self, primary: bool, toolbar: bool) -> Self {
         style_joined_button(&mut self.inner.style, primary, toolbar);
+        self
+    }
+
+    pub(crate) fn joined_menu_arrow(mut self, primary: bool, toolbar: bool) -> Self {
+        let metrics = self
+            .inner
+            .ui
+            .as_ref()
+            .expect("button context")
+            .theme()
+            .metrics;
+        style_joined_menu_arrow(&mut self.inner.style, metrics, primary, toolbar);
         self
     }
     /// Decorative leading icon, sized to match the button's text.
@@ -1124,6 +1146,10 @@ pub(crate) fn style_joined_button(style: &mut Style, primary: bool, toolbar: boo
     style.background = None;
     style.border_width = 0.;
     style.radius = 0.;
+    if !primary && !toolbar {
+        // The shared one-point border belongs to the outer control.
+        style.min_height = style.min_height.map(|height| (height - 2.).max(0.));
+    }
     style.hover_background = Some(if primary {
         Color::AccentHover
     } else if toolbar {
@@ -1139,6 +1165,18 @@ pub(crate) fn style_joined_button(style: &mut Style, primary: bool, toolbar: boo
     if primary {
         style.foreground = Color::OnAccent;
     }
+}
+
+pub(crate) fn style_joined_menu_arrow(
+    style: &mut Style,
+    metrics: crate::Metrics,
+    primary: bool,
+    toolbar: bool,
+) {
+    style_joined_button(style, primary, toolbar);
+    style.width = None;
+    style.height = None;
+    style.padding_x = Some(f32::from(metrics.space(2)));
 }
 
 pub(super) fn style_input(style: &mut Style, theme: Theme) {
@@ -1417,6 +1455,17 @@ impl ButtonBase<'_, '_, '_> {
         self.inner.style.disabled |= value;
         self
     }
+    /// Attach a native menu to an unstyled button with the supplied content.
+    /// The items are built on activation. Read the chosen command on a later frame.
+    pub fn native_menu(
+        mut self,
+        build: impl FnOnce(&mut UiContext<'_>),
+        items: impl FnOnce() -> Vec<crate::ContextMenuItem>,
+    ) -> Option<crate::ContextMenuSelection> {
+        let name = std::mem::take(&mut self.inner.text);
+        self.inner.native_menu(&name, self.styled, build, items)
+    }
+
     #[inline(always)]
     pub fn children<R>(mut self, build: impl FnOnce(&mut UiContext<'_>) -> R) -> InnerResponse<R> {
         let name = std::mem::take(&mut self.inner.text);

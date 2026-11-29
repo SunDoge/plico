@@ -43,7 +43,7 @@ impl MenuButton<'_, '_, '_> {
     }
 
     pub(crate) fn joined(mut self, primary: bool, toolbar: bool) -> Self {
-        self.button = self.button.joined_face(primary, toolbar);
+        self.button = self.button.joined_menu_arrow(primary, toolbar);
         self.arrow_only = true;
         self.ink = if primary {
             Color::OnAccent

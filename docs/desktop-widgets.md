@@ -178,10 +178,14 @@ Escape 或点击完成会关闭查找栏，并保留查询。
 
 两个区段共用一个 Tab 停留点，并记住上次聚焦的区段。方向键切换区段，
 Alt+Down 从主区段打开菜单，辅助功能会报告菜单及其展开状态。
-默认使用 Plico 窗口内浮层。工具栏溢出和分段焦点描边的视觉对齐仍待验收。
+窗口内菜单在按下箭头时打开，RTL 从箭头右边缘定位。进入工具栏溢出后，
+主操作和菜单箭头各保留一个命令。原生菜单从可见的 More 按钮定位，选择结果仍交给原控件。
+分段焦点描边与 MyGO 的绘制边界仍有差异。
 
 `menu_button(cx, label).items(build)` 和
 `native_split_button(cx, label).items(build)` 通过桌面宿主在按钮下方打开菜单。
+主题按钮与 `button_base` 也可用 `.native_menu` 自定义触发面的内容。
+拆分按钮可通过 `.aria_label` 独立命名整组，原生版本的 `.items_with_action` 支持图标等主操作内容。
 菜单构建器在激活时运行，返回的命令通过 `ContextMenuSelection` 读取。
 macOS 使用 AppKit，Windows 和 Linux 使用独立窗口绘制的菜单。
 自绘菜单打开后可直接用方向键选择，Home 和 End 跳到首尾可用项。

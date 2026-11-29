@@ -52,6 +52,7 @@
 | Chart | `plico::chart` / `plot` | 标度、坐标轴、绘制命令、指针与键盘选择 |
 | Diff viewer | `plico_editor::diff_view` | 并排与统一视图、行内差异、批注、变更块审阅 |
 | Menu / Context menu / Menu button | `menu`、`menu_base`、`submenu_base`、`context_menu_base`、`menu_button` | 自绘和平台菜单。自绘基础控件支持自定义内容、侧向子菜单、组合导航与命令语义。 |
+| Button / Toggle / Split button | `button` / `button_base`、`toggle_button` / `toggle_base` / `toggle_group`、`split_button` / `native_split_button` | 自定义按钮面可附原生菜单。拆分按钮共用单一 Tab 停靠点、RTL 定位和溢出命令。 |
 | Dialog | `modal` | 模态、嵌套、Escape/backdrop 可配置 |
 | Slider / SliderBase | `slider` / `slider_base` | 共用数值绑定与输入派发。Base 用带 padding 的完整内容区映射指针，支持自定义内容和无障碍方向与范围。 |
 | Switch / Checkbox / 三态 Checkbox | `switch` / `checkbox` / `checkbox_state`，以及各自的 `_base` | Base 只声明交互与语义，自定义内容读取同一帧处理完输入后的状态。 |
@@ -126,6 +127,18 @@ RTL、嵌套焦点和自定义下拉的键盘行为。
 无障碍树把焦点公布为当前菜单面板，并用 active descendant 指向高亮命令，
 标出每组及散列命令的序号和总数。Windows 对不可用命令的特定键盘策略仍待对齐。
 macOS Control-click 已接入桌面事件路径，待真机验收。
+
+按钮族对照同 revision 的 `ui/widgets.go`、`ui/toggle.go`、`ui/splitbutton.go`。
+
+| 组件 | 布局与绘制 | 输入与语义 |
+|---|---|---|
+| Button / Primary / Base | 内容横排。普通、主操作和工具栏样式共用按钮外观规则，工具栏在悬停前透明。Base 可完全由应用绘制。 | Enter、Space、指针和辅助功能可激活。禁用时跳过焦点；可独立提供无障碍名称。 |
+| Toggle / ToggleGroup | 开启时保留按下外观。组内按钮共用分段外观，可等宽分配。 | Space 切换并报告按下状态。Tab 进入组，方向键移动焦点。 |
+| Menu button | 自绘与原生菜单从触发器逻辑起始边打开。自定义按钮可附原生菜单。 | 指针按下打开，Enter、Space、Up 和 Down 可从键盘打开，公布菜单关系与展开状态。 |
+| Split button | 主区段与箭头共用底色、外边框和分隔线。与普通按钮等高，自绘与原生箭头等宽，RTL 时交换区段。 | 单一 Tab 停靠点记住焦点，方向键切换区段，Alt+Down 从主区段打开菜单。溢出保留两条命令。 |
+
+[按钮菜单测试](../crates/plico-runtime/tests/native_menu_button.rs)覆盖自定义触发面、按下开合、
+RTL 对齐、按钮高度、箭头宽度和溢出路由。分段焦点描边和窗口失活时的主按钮外观仍待对齐。
 
 ## 文本输入基础控件
 

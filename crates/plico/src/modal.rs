@@ -1,5 +1,5 @@
 //! Immediate modal declarations with portable presence state and host-owned motion.
-use crate::ui::{ButtonAppearance, style_button, style_joined_button};
+use crate::ui::{ButtonAppearance, style_button, style_joined_menu_arrow};
 use crate::{Align, Color, Justify, Key, Kind, Motion, Style, UiContext};
 use std::borrow::Cow;
 
@@ -788,6 +788,7 @@ pub struct Popover<'u, 'e, 's> {
     trigger_text: Option<Cow<'s, str>>,
     trigger_icon: Option<(crate::SvgAsset, bool)>,
     joined_trigger: Option<(bool, bool)>,
+    direction: crate::Direction,
 }
 impl<'e> UiContext<'e> {
     pub(crate) fn popover<'u, 's>(
@@ -803,6 +804,7 @@ impl<'e> UiContext<'e> {
             trigger_text: None,
             trigger_icon: None,
             joined_trigger: None,
+            direction: crate::Direction::default(),
         }
     }
 }
@@ -832,6 +834,12 @@ impl<'s> Popover<'_, '_, 's> {
     pub(crate) fn joined_trigger(mut self, primary: bool, toolbar: bool) -> Self {
         self.joined_trigger = Some((primary, toolbar));
         self.trigger_icon(&crate::icons::CHEVRON_DOWN, true)
+    }
+
+    /// Set the trigger's inline direction and anchor the panel at its leading edge.
+    pub fn direction(mut self, direction: crate::Direction) -> Self {
+        self.direction = direction;
+        self
     }
     /// Use a toolbar-style trigger with a fill only on hover or press.
     /// An attached material still paints the panel and its opening animation.
@@ -915,6 +923,7 @@ impl<'s> Popover<'_, '_, 's> {
             font_size: metrics.font_size,
             ..Default::default()
         };
+        style.layout.direction = self.direction;
         let appearance = if self.ghost_trigger {
             ButtonAppearance::Toolbar
         } else {
@@ -995,10 +1004,7 @@ impl<'s> Popover<'_, '_, 's> {
             });
         }
         if let Some((primary, toolbar)) = self.joined_trigger {
-            style_joined_button(&mut style, primary, toolbar);
-            style.width = None;
-            style.height = None;
-            style.padding_x = Some(f32::from(metrics.space(2)));
+            style_joined_menu_arrow(&mut style, metrics, primary, toolbar);
         }
         let icon_size = if toolbar_more {
             f32::from(metrics.space(3))

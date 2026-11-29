@@ -213,7 +213,7 @@ impl Adapter {
                 || overlay.layout.direction == plico::Direction::Rtl;
             let x = (if align_center {
                 (anchor[0] + anchor[2] - panel_width) * 0.5
-            } else if overlay.layout.popup_gap.is_some() && rtl {
+            } else if rtl {
                 anchor[2] - panel_width
             } else {
                 anchor[0]

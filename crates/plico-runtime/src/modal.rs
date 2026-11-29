@@ -714,8 +714,8 @@ impl Adapter {
             _ => None,
         };
         if let Some(point) = point {
-            let inside = self
-                .modal_dialog(engine)
+            let panel = self.modal_dialog(engine);
+            let inside = panel
                 .and_then(|e| self.nodes.get(&e))
                 .is_some_and(|node| self.visual_contains(node.id, point.x, point.y));
             let drawn_menu = self.drawn_menu_start(engine);
@@ -749,6 +749,18 @@ impl Adapter {
                         self.pressed = None;
                         self.hovered = None;
                         engine.queue_click(self.modal_stack[start].0);
+                        return Some(consume());
+                    }
+                    if !inside
+                        && style.modal_open
+                        && style.dismiss_on_backdrop
+                        && panel.and_then(|panel| engine.node(panel)?.style.role)
+                            == Some(plico::WidgetRole::Menu)
+                    {
+                        self.backdrop_pressed = None;
+                        self.pressed = None;
+                        self.hovered = None;
+                        engine.queue_click(root);
                         return Some(consume());
                     }
                     self.backdrop_pressed = (!inside).then_some(root);

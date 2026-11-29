@@ -1610,16 +1610,20 @@ impl Adapter {
                             return EventResponse::handled();
                         }
                         if let Some(entity) = hit
-                            && engine.node(entity).is_some_and(|n| {
-                                n.style.native_menu_trigger || n.style.layout.menu_on_press
-                            })
+                            && let Some(node) = engine.node(entity)
+                            && (node.style.native_menu_trigger
+                                || node.style.layout.menu_on_press
+                                || (node.style.role == Some(plico::WidgetRole::MenuButton)
+                                    && node.style.anchor_id.is_some()))
                         {
                             self.pressed = None;
-                            self.focused = Some(entity);
+                            if !node.style.pointer_keeps_focus {
+                                self.focused = Some(entity);
+                                self.remember_roving_focus(engine);
+                            }
                             self.focus_visible = false;
-                            self.remember_roving_focus(engine);
                             if let Some((buffer, _)) = old_focus
-                                .filter(|&old| old != entity)
+                                .filter(|&old| Some(old) != self.focused)
                                 .and_then(|old| engine.input(old))
                                 && buffer.is_composing()
                             {
@@ -1627,7 +1631,9 @@ impl Adapter {
                             }
                             engine.queue_click(entity);
                             return EventResponse {
-                                text_input: Some(false),
+                                text_input: Some(self.focused.is_some_and(|focused| {
+                                    Self::input_takes_text(engine, focused)
+                                })),
                                 ..EventResponse::handled()
                             };
                         }
