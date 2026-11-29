@@ -1855,7 +1855,7 @@ impl<'t> Input<'_, '_, 't> {
                 }),
         );
         if self.focus && !self.inner.style.disabled {
-            ui.engine.focus_request = Some(entity);
+            ui.engine.request_focus(entity);
         }
         ui.engine.bind_scroll(entity, self.scroll.take());
         if let Some(handler) = self.paste_handler.take() {

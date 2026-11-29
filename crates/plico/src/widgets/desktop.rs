@@ -160,6 +160,18 @@ impl Tabs<'_> {
         }
     }
 
+    pub(super) fn select_from_pointer(&mut self, cx: &mut UiContext<'_>, index: usize) {
+        if index < self.count
+            && let Some(tab) = cx.engine.find(cx.parent, index)
+            && cx.engine.node(tab).is_some_and(|node| {
+                node.style.role == Some(crate::WidgetRole::Tab) && !node.style.disabled
+            })
+        {
+            self.select(index);
+            cx.engine.request_pointer_focus(tab);
+        }
+    }
+
     /// Build a tab at a valid index. The label names the tab for assistive technology.
     pub fn tab<'a, 'u, 'e, 't>(
         &'a mut self,

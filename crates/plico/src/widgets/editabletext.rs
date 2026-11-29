@@ -205,10 +205,9 @@ impl EditableText<'_, '_, '_> {
                 let cancelled = input.navigation() == Some(InputNavigation::Cancel);
                 // A settle pass can run again before the host applies the focus
                 // request. That is still entry into editing, not a blur.
-                let focus_pending = cx
-                    .engine
-                    .focus_request
-                    .is_some_and(|entity| cx.engine.find(cx.parent, editor_key) == Some(entity));
+                let focus_pending = cx.engine.focus_request.as_ref().is_some_and(|request| {
+                    cx.engine.find(cx.parent, editor_key) == Some(request.target)
+                });
                 if (start || focus_pending || input.focused()) && !input.submitted() && !cancelled {
                     if let Some((row, owner)) = collection {
                         cx.engine.collection_edits.insert(owner, (row, cx.parent));
@@ -234,7 +233,7 @@ impl EditableText<'_, '_, '_> {
                         cx.engine.collection_edits.remove(&owner);
                     }
                     if restore {
-                        cx.engine.focus_request = Some(owner);
+                        cx.engine.request_focus(owner);
                     }
                 }
                 state.set(if restore && collection.is_none() {

@@ -267,7 +267,7 @@ pub struct Adapter {
     pub(super) anchor_motion_dirty: bool,
     pub(super) shared_matches: crate::shared_match::SharedMatches,
     pub(super) focused: Option<Entity>,
-    pub(super) requested_focus: Option<Entity>,
+    pub(super) requested_focus: Option<(Entity, bool)>,
     pub(super) requested_autofocus: Option<Entity>,
     pub(super) blurred_focus: Option<Entity>,
     pub(super) requested_scroll: HashMap<Entity, f32>,
@@ -686,7 +686,10 @@ impl Adapter {
                     .is_some_and(|node| node.style.sidebar_owner)
             })
         });
-        if let Some(entity) = self.requested_focus.take().or(autofocus)
+        if let Some((entity, from_pointer)) = self
+            .requested_focus
+            .take()
+            .or(autofocus.map(|entity| (entity, false)))
             && engine.node(entity).is_some_and(|n| {
                 (n.kind.capabilities().contains(Capabilities::FOCUS) || n.style.layout.focus_target)
                     && !n.style.disabled
@@ -698,7 +701,7 @@ impl Adapter {
                 self.highlight_select(Some(entity));
             } else {
                 self.focused = Some(Self::sidebar_owner(engine, entity).unwrap_or(entity));
-                self.focus_visible = engine.input(entity).is_none();
+                self.focus_visible = !from_pointer && engine.input(entity).is_none();
                 self.reveal_focus = true;
             }
         }

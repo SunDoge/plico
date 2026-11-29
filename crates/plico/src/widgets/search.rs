@@ -203,7 +203,7 @@ impl<'s> SearchField<'_, '_, 's> {
                     {
                         value.clear();
                         changed = true;
-                        cx.engine.focus_request = Some(editor);
+                        cx.engine.request_focus(editor);
                         cx.request_rebuild();
                     }
                 }

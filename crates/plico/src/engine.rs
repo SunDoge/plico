@@ -90,6 +90,11 @@ pub trait View {
     fn theme(&self) -> crate::Theme;
     fn show(&mut self, ui: &mut crate::UiContext<'_>);
 }
+pub(crate) struct FocusRequest {
+    pub(crate) target: Entity,
+    from_pointer: bool,
+}
+
 /// Single-threaded, retained storage behind an immediate declaration API.
 pub struct Engine {
     pub(crate) nodes: Arena<Node>,
@@ -170,7 +175,7 @@ pub struct Engine {
     pub(crate) validation_errors: HashMap<Entity, ValidationError>,
     text_input_clients: HashMap<Entity, crate::TextInputBinding>,
     next_text_client_id: u64,
-    pub(crate) focus_request: Option<Entity>,
+    pub(crate) focus_request: Option<FocusRequest>,
     pub(crate) autofocus_request: Option<Entity>,
     reveal_requests: Vec<(Entity, crate::ScrollIntoViewOptions)>,
     focused: Option<Entity>,
@@ -543,9 +548,30 @@ impl Engine {
     }
     /// Consume a one-shot native focus request. Invalid/unmounted targets are ignored.
     pub fn take_focus_request(&mut self) -> Option<Entity> {
-        self.focus_request
-            .take()
-            .filter(|e| self.nodes.get(*e).is_some())
+        self.take_focus_request_with_origin()
+            .map(|(target, _)| target)
+    }
+
+    /// Consume the focus target and whether it came from a pointer gesture.
+    #[doc(hidden)]
+    pub fn take_focus_request_with_origin(&mut self) -> Option<(Entity, bool)> {
+        let request = self.focus_request.take()?;
+        self.nodes.get(request.target)?;
+        Some((request.target, request.from_pointer))
+    }
+
+    pub(crate) fn request_focus(&mut self, target: Entity) {
+        self.focus_request = Some(FocusRequest {
+            target,
+            from_pointer: false,
+        });
+    }
+
+    pub(crate) fn request_pointer_focus(&mut self, target: Entity) {
+        self.focus_request = Some(FocusRequest {
+            target,
+            from_pointer: true,
+        });
     }
 
     /// Consume a mount-time focus suggestion separately from an explicit request.

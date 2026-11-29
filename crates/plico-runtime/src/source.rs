@@ -701,7 +701,7 @@ impl<V: HostView> Source<V> {
                 self.target_scene = None;
             }
         }
-        self.adapter.requested_focus = self.engine.take_focus_request();
+        self.adapter.requested_focus = self.engine.take_focus_request_with_origin();
         self.adapter.requested_autofocus = self.engine.take_autofocus_request();
         self.adapter.requested_scroll = self.engine.take_scroll_requests();
         self.adapter.requested_inline_scroll = self.engine.take_inline_scroll_requests();

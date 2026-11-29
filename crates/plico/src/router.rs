@@ -593,7 +593,7 @@ impl<Route: Copy + Eq + 'static> RouterView<Route> {
                         })
                         .any(|ancestor| ancestor == current_page)
                     });
-                    cx.engine.focus_request = Some(recalled.unwrap_or(current_page));
+                    cx.engine.request_focus(recalled.unwrap_or(current_page));
                 } else if switched
                     && !move_focus
                     && cx.engine.focus_request.is_none()

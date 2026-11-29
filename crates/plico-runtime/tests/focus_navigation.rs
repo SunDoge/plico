@@ -74,6 +74,48 @@ fn themed_tabs_draw_only_the_selected_underline_on_the_bottom_edge() {
 }
 
 #[test]
+fn explicit_pointer_focus_hides_the_keyboard_ring_on_the_same_control() {
+    #[derive(Default)]
+    struct FocusDemo {
+        request: Option<bool>,
+        visible: bool,
+    }
+    impl HostView for FocusDemo {
+        fn show(&mut self, cx: &mut UiContext<'_>) {
+            self.visible = button_base(cx, "Control")
+                .children(|cx| {
+                    if let Some(from_pointer) = self.request.take() {
+                        if from_pointer {
+                            cx.request_pointer_focus();
+                        } else {
+                            cx.request_focus();
+                        }
+                    }
+                    text(cx, "Control");
+                    cx.focus_visible()
+                })
+                .inner;
+        }
+    }
+    let mut source = Source::new(FocusDemo::default());
+    let mut text = TextContext::new();
+    source.build_frame(&mut text, 450, 240);
+    let id = source
+        .semantics()
+        .node_by_role(SemanticRole::Button, "Control", None)
+        .unwrap()
+        .id;
+    for from_pointer in [false, true] {
+        source.update(|view| view.request = Some(from_pointer));
+        source.build_frame(&mut text, 450, 240);
+        // The declaration reads the backend focus from the previous frame.
+        source.build_frame(&mut text, 450, 240);
+        assert_eq!(source.semantics().focus, Some(id));
+        assert_eq!(source.view().visible, !from_pointer);
+    }
+}
+
+#[test]
 fn liquid_tabs_use_physical_drag_releases_in_both_inline_directions() {
     struct Glass {
         direction: Direction,
@@ -141,13 +183,21 @@ fn liquid_tabs_use_physical_drag_releases_in_both_inline_directions() {
         let snapshot = source.semantics();
         let selected = snapshot.node_by_role(SemanticRole::Tab, "C", None).unwrap();
         assert_eq!(selected.states.selected, Some(true));
+        assert_eq!(snapshot.focus, Some(selected.id));
+        let selected_face = source
+            .placed_nodes()
+            .iter()
+            .find(|node| node.rect == selected.bounds)
+            .expect("selected tab face");
+        assert_eq!(selected_face.paint.outline_width, 0.);
         assert!(source.placed_nodes().iter().any(|node| {
             let [left, top, right, bottom] = node.rect.map(f64::from);
             bottom - top == 2. && ((left + right) * 0.5 - c.x).abs() < 0.5
         }));
-        assert!(source.handle_semantic_action(SemanticAction::Focus {
-            target: selected.id
-        }));
+        source.handle_event(key("ArrowUp"));
+        source.build_frame(&mut text, 450, 240);
+        assert_eq!(source.view().selected, 1);
+        assert!(focused_label(&source, SemanticRole::Tab, "B"));
         source.handle_event(key("Home"));
         source.build_frame(&mut text, 450, 240);
         assert_eq!(source.view().selected, 0);

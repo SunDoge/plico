@@ -657,10 +657,10 @@ pub fn tabs(cx: &mut UiContext, selected: &mut usize, labels: &[&str], tab_width
                     drag_target = Some(target);
                 } else if dragging && release.is_some() {
                     let slot = ((target - 4.) / stride).round() as usize;
-                    tabs.select(physical_index(slot.min(labels.len() - 1)));
+                    tabs.select_from_pointer(cx, physical_index(slot.min(labels.len() - 1)));
                 }
                 drag.commit(held.then_some((origin, dragging)));
-            } else {
+            } else if !held {
                 drag.commit(None);
             }
             let presentation = |cx: &mut UiContext, key, target, omega, damping| {

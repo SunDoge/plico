@@ -880,7 +880,7 @@ impl<'s, T: Clone + PartialEq> SelectBase<'_, '_, 's, T> {
                     if requested == Some(option.key)
                         && let Some(entity) = cx.engine.find_identity(identity)
                     {
-                        cx.engine.focus_request = Some(entity);
+                        cx.engine.request_focus(entity);
                     }
                     if response.clicked() {
                         changed |= !on;

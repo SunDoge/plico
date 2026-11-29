@@ -852,7 +852,14 @@ impl<'e> UiContext<'e> {
     /// to an application action (for example, grid arrow-key navigation).
     pub fn request_focus(&mut self) {
         if !self.inherited.disabled {
-            self.engine.focus_request = Some(self.parent);
+            self.engine.request_focus(self.parent);
+        }
+    }
+
+    /// Move focus to this control in response to a pointer gesture.
+    pub fn request_pointer_focus(&mut self) {
+        if !self.inherited.disabled {
+            self.engine.request_pointer_focus(self.parent);
         }
     }
     /// Whether the current table cell is in the selected block.
