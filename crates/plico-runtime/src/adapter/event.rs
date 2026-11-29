@@ -12,6 +12,7 @@ pub(super) struct ActivationClick {
 enum TreeKeyAction {
     Focus(Entity),
     Toggle(Entity),
+    Expand(Entity, bool),
 }
 
 impl Adapter {
@@ -155,6 +156,20 @@ impl Adapter {
             }
             return;
         }
+        if node.style.layout.tree_disclosure_button {
+            let owner = std::iter::successors(engine.parent(entity), |&id| engine.parent(id))
+                .find_map(|id| {
+                    let row = engine.node(id)?;
+                    let open = row.style.expanded?;
+                    (row.style.layout.tree_managed_disclosure && !row.style.disabled)
+                        .then_some((id, open))
+                });
+            if let Some((owner, open)) = owner {
+                engine.queue_collection_event(owner, plico::CollectionEvent::TreeExpansion(!open));
+                engine.queue_click(entity);
+            }
+            return;
+        }
         if node.style.collection_disclosure {
             if let Some(item) =
                 std::iter::successors(engine.parent(entity), |&parent| engine.parent(parent)).find(
@@ -203,7 +218,7 @@ impl Adapter {
         }
     }
 
-    fn role_container_of(
+    pub(super) fn role_container_of(
         &self,
         engine: &Engine,
         entity: Entity,
@@ -252,6 +267,10 @@ impl Adapter {
             .filter(|entity| {
                 if role == Some(plico::WidgetRole::TabList) {
                     return self.tab_list_of(engine, *entity) == Some(container);
+                }
+                if role == Some(plico::WidgetRole::Tree) {
+                    return self.role_container_of(engine, *entity)
+                        == Some((container, plico::WidgetRole::Tree));
                 }
                 let Some(node) = self.nodes.get(entity) else {
                     return false;
@@ -337,6 +356,35 @@ impl Adapter {
         })
     }
 
+    pub(super) fn tree_focus_after_removal(&self, engine: &Engine, item: Entity) -> Option<Entity> {
+        let id = self.nodes.get(&item)?.id;
+        std::iter::successors(self.tree.parent(id), |&parent| self.tree.parent(parent))
+            .filter_map(|group| {
+                let retained = self.nodes.get(self.reverse.get(&group)?)?;
+                retained
+                    .paint_key
+                    .style
+                    .layout
+                    .tree_child_group
+                    .then_some(group)
+            })
+            .find_map(|group| {
+                let wrapper = self.tree.parent(group)?;
+                self.tree
+                    .children(wrapper)
+                    .ok()?
+                    .into_iter()
+                    .find_map(|child| {
+                        let entity = *self.reverse.get(&child)?;
+                        let node = engine.node(entity)?;
+                        (node.style.role == Some(plico::WidgetRole::TreeItem)
+                            && node.style.expanded == Some(false)
+                            && !node.style.disabled)
+                            .then_some(entity)
+                    })
+            })
+    }
+
     fn tree_key_action(&self, engine: &Engine, key: &str) -> Option<TreeKeyAction> {
         let focused = self.focused?;
         let focused_node = engine.node(focused)?;
@@ -351,13 +399,31 @@ impl Adapter {
         let at = items.iter().position(|entity| *entity == focused)?;
         let depth = focused_node.style.tree_depth.unwrap_or(0);
         let focus = |index| items.get(index).copied().map(TreeKeyAction::Focus);
+        let toggle = |expanded| {
+            if focused_node.style.layout.tree_managed_disclosure {
+                Some(TreeKeyAction::Expand(focused, expanded))
+            } else {
+                self.tree_toggle(engine, focused).map(TreeKeyAction::Toggle)
+            }
+        };
+        let rtl = focused_node.style.layout.direction == plico::Direction::Rtl
+            || self
+                .reverse
+                .get(&container)
+                .and_then(|&id| engine.node(id))
+                .is_some_and(|node| node.style.layout.direction == plico::Direction::Rtl);
+        let (into, out) = if rtl {
+            ("ArrowLeft", "ArrowRight")
+        } else {
+            ("ArrowRight", "ArrowLeft")
+        };
         match key {
             "ArrowDown" => focus((at + 1).min(items.len() - 1)),
             "ArrowUp" => focus(at.saturating_sub(1)),
             "Home" => focus(0),
             "End" => focus(items.len() - 1),
-            "ArrowRight" => match focused_node.style.expanded {
-                Some(false) => self.tree_toggle(engine, focused).map(TreeKeyAction::Toggle),
+            key if key == into => match focused_node.style.expanded {
+                Some(false) => toggle(true),
                 Some(true) => items
                     .get(at + 1)
                     .filter(|child| {
@@ -370,8 +436,8 @@ impl Adapter {
                     .map(TreeKeyAction::Focus),
                 None => None,
             },
-            "ArrowLeft" => match focused_node.style.expanded {
-                Some(true) => self.tree_toggle(engine, focused).map(TreeKeyAction::Toggle),
+            key if key == out => match focused_node.style.expanded {
+                Some(true) => toggle(false),
                 _ => items[..at]
                     .iter()
                     .rev()
@@ -487,7 +553,9 @@ impl Adapter {
         let focused = self.focused == Some(entity);
         let priority = match (role, node.style.role) {
             (plico::WidgetRole::Tree, Some(plico::WidgetRole::TreeItem)) => {
-                2 * u8::from(focused) + u8::from(selected)
+                4 * u8::from(focused)
+                    + 2 * u8::from(self.roving_focus.get(&container) == Some(&entity))
+                    + u8::from(selected)
             }
             (plico::WidgetRole::RadioGroup, Some(plico::WidgetRole::RadioButton)) => {
                 2 * u8::from(selected) + u8::from(focused)
@@ -692,9 +760,16 @@ impl Adapter {
         let Some(focused) = self.focused else {
             return;
         };
-        let Some((group, axis)) = self
+        let Some(group) = self
             .focus_group_of(engine, focused, true)
             .filter(|(_, axis)| axis.is_roving())
+            .map(|(group, _)| group)
+            .or_else(|| {
+                let (group, role) = self.role_container_of(engine, focused)?;
+                (role == plico::WidgetRole::Tree
+                    && engine.node(focused)?.style.role == Some(plico::WidgetRole::TreeItem))
+                .then_some(group)
+            })
         else {
             return;
         };
@@ -709,7 +784,8 @@ impl Adapter {
         }
         if self.roving_focus.insert(group, focused) != Some(focused) {
             let slot = self.tab_order.iter().position(|&entity| {
-                self.focus_group_of(engine, entity, true) == Some((group, axis))
+                self.roving_container_of(engine, entity)
+                    .is_some_and(|(container, _)| container == group)
             });
             if let Some(slot) = slot {
                 self.tab_order[slot] = focused;
@@ -1820,10 +1896,12 @@ impl Adapter {
                         engine.queue_click(trigger);
                     }
                     handled = true;
-                } else if matches!(
-                    k.key.as_str(),
-                    "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown" | "Home" | "End"
-                ) && let Some(action) = self.tree_key_action(engine, k.key.as_str())
+                } else if k.modifiers.is_empty()
+                    && matches!(
+                        k.key.as_str(),
+                        "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown" | "Home" | "End"
+                    )
+                    && let Some(action) = self.tree_key_action(engine, k.key.as_str())
                 {
                     match action {
                         TreeKeyAction::Focus(entity) => {
@@ -1836,11 +1914,18 @@ impl Adapter {
                             self.reveal_focus = true;
                         }
                         TreeKeyAction::Toggle(entity) => engine.queue_click(entity),
+                        TreeKeyAction::Expand(entity, open) => {
+                            engine.queue_collection_event(
+                                entity,
+                                plico::CollectionEvent::TreeExpansion(open),
+                            );
+                        }
                     }
                     self.focus_visible = true;
                     handled = true;
-                } else if let Some(next) =
-                    self.tree_type_select(engine, k.key.as_str(), engine.time().now)
+                } else if (k.modifiers.is_empty() || k.modifiers == plico::Modifiers::SHIFT)
+                    && let Some(next) =
+                        self.tree_type_select(engine, k.key.as_str(), engine.time().now)
                 {
                     if self.focused != Some(next) && self.selection_follows_focus(engine, next) {
                         engine.queue_click(next);

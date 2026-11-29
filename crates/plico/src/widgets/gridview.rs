@@ -622,6 +622,7 @@ fn apply_event<'label>(
         | CollectionEvent::TableHeaderMenu { .. }
         | CollectionEvent::TableCellMenu { .. }
         | CollectionEvent::Disclosure { .. }
+        | CollectionEvent::TreeExpansion(_)
         | CollectionEvent::DragRows(_)
         | CollectionEvent::ReorderStarted(_)
         | CollectionEvent::ReorderMoved(_)

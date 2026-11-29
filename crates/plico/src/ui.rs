@@ -831,6 +831,11 @@ impl<'e> UiContext<'e> {
     pub fn is_focused(&self) -> bool {
         self.engine.focused() == Some(self.parent)
     }
+    /// Whether the current control owns focus that the host marks as visible.
+    pub fn focus_visible(&self) -> bool {
+        self.engine.focus_visible_at(self.parent)
+    }
+
     /// Request keyboard focus for the current composed control once in response
     /// to an application action (for example, grid arrow-key navigation).
     pub fn request_focus(&mut self) {
@@ -1043,8 +1048,34 @@ impl<'e> UiContext<'e> {
     }
     #[inline(always)]
     fn leaf<'u, 't>(&'u mut self, kind: Kind, text: Cow<'t, str>) -> Leaf<'u, 'e, 't> {
+        self.leaf_with_nested(kind, text, false)
+    }
+
+    pub(crate) fn tree_disclosure_button<'u, 't>(
+        &'u mut self,
+        label: Cow<'t, str>,
+        has_branch: bool,
+    ) -> ButtonBase<'u, 'e, 't> {
+        let mut inner = self.leaf_with_nested(Kind::ButtonBase, label, has_branch);
+        inner.style.layout.tree_disclosure_button = true;
+        ButtonBase {
+            inner,
+            styled: false,
+        }
+        .disabled(!has_branch)
+        .keep_pointer_focus()
+        .tab_stop(false)
+        .semantic_hidden(true)
+    }
+
+    fn leaf_with_nested<'u, 't>(
+        &'u mut self,
+        kind: Kind,
+        text: Cow<'t, str>,
+        allow_nested: bool,
+    ) -> Leaf<'u, 'e, 't> {
         let key = self.engine.auto_key(self.parent);
-        if kind.interactive() && self.in_button {
+        if kind.interactive() && self.in_button && !allow_nested {
             self.engine.error.get_or_insert(FrameError::NestedControl);
         }
         let style = self.inherited_style();

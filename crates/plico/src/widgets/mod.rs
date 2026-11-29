@@ -215,7 +215,9 @@ pub use togglebutton::{
 };
 pub use tokenfield::{TokenField, TokenFieldResponse, token_field};
 pub(crate) use toolbar::toolbar_overflow;
-pub use tree::{tree, tree_item};
+pub use tree::{
+    TreeItemBase, TreeItemState, tree, tree_base, tree_disclosure, tree_item, tree_item_base,
+};
 
 /// A native editor. `TextBuffer::multiline()` enables wrapped, top-aligned text;
 /// ordinary and secret buffers remain single-line.

@@ -28,6 +28,7 @@ pub enum CollectionEvent {
         expanded: Option<bool>,
         recursive: bool,
     },
+    TreeExpansion(bool),
     TableColumn {
         column: u64,
         input: TableColumnInput,
@@ -1775,6 +1776,7 @@ impl Engine {
                     | CollectionEvent::ReorderFinished(Some(_))
                     | CollectionEvent::ReorderRowsFinished(Some(_))
                     | CollectionEvent::Disclosure { .. }
+                    | CollectionEvent::TreeExpansion(_)
                     | CollectionEvent::TableCell {
                         input: TableCellInput::Select { .. }
                             | TableCellInput::Submit

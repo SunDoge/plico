@@ -237,6 +237,8 @@ impl VisitMut for Expand {
                             | "checkbox_state"
                             | "search_box"
                             | "fieldset_group"
+                            | "tree_base"
+                            | "tree_item_base"
                             | "split_pane"
                             | "split_button"
                             | "native_split_button"

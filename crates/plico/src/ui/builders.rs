@@ -1340,6 +1340,26 @@ impl ButtonBase<'_, '_, '_> {
     }
 
     #[inline(always)]
+    pub(crate) fn tree_branch(mut self, open: &mut bool) -> Self {
+        let ui = self.inner.ui.as_deref_mut().expect("tree row context");
+        if !self.inner.style.disabled
+            && !ui.inherited.disabled
+            && let Some(entity) = ui.engine.find_identity(Identity {
+                parent: ui.parent,
+                key: self.inner.key,
+                scope: ui.scope,
+            })
+        {
+            for event in ui.engine.take_collection_events(entity) {
+                if let crate::CollectionEvent::TreeExpansion(expanded) = event {
+                    *open = expanded;
+                }
+            }
+        }
+        self.inner.style.layout.tree_managed_disclosure = true;
+        self.expanded(*open)
+    }
+
     pub(crate) fn tree_depth(mut self, depth: usize) -> Self {
         self.inner.style.tree_depth = Some(depth.min(u16::MAX as usize) as u16);
         self

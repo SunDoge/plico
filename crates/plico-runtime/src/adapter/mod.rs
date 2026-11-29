@@ -655,6 +655,13 @@ impl Adapter {
                 *state = None;
             }
         }
+        if let Some(focused) = self.focused
+            && engine.node(focused).is_none()
+            && let Some(branch) = self.tree_focus_after_removal(engine, focused)
+        {
+            self.focused = Some(branch);
+            self.reveal_focus = true;
+        }
         if self.focused.is_some_and(|e| {
             engine.node(e).is_none_or(|n| {
                 (!n.kind.capabilities().contains(Capabilities::FOCUS)

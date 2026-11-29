@@ -22,7 +22,7 @@
 | Split | `split` / `split_vertical` / `split_percent` / `split_vertical_percent` | divider 拖动，像素或百分比 |
 | Sidebar | `sidebar` / `sidebar_section` / `sidebar_item` | tree 角色、section 展开卸载、图标与选中 |
 | Search field | `search_field` | 放大镜、清空、Enter 提交 |
-| Tree | `tree` / `tree_item` | 显式 depth、展开卸载、树角色 |
+| Tree / TreeBase | `tree` / `tree_item`、`tree_base` / `tree_item_base` | 自定义行和分组，业务 key 稳定焦点，键盘和无障碍展开。 |
 | Color picker | `color_picker` | 饱和度／亮度二维方块支持指针与方向键，色相、透明度、RGBA 十六进制编辑与色板 |
 | Color well | `color_well` | 锚定浮层、Escape／外部点击关闭、归还焦点、十六进制语义值 |
 | Form / Field / Fieldset | `form` / `field` / `fieldset` | 标签、说明、Danger 错误 |
@@ -144,6 +144,24 @@ revision `74c3f26d8725e839a611e7ce0ef38388a906db20`。
 [运行时测试](../crates/plico-runtime/tests/text_input_bases.rs)覆盖折行、长文滚动、
 预编辑、只读语义和无外观编辑控件。MyGO 的 UTF-16 长度限制、粘贴拦截与编辑器富文本范围
 仍是后续编辑能力。
+
+## 树控件基础
+
+对照 MyGO `ui/tree.go` 与 `ui/treebase_test.go`，
+revision `74c3f26d8725e839a611e7ce0ef38388a906db20`。
+
+- `tree_base` 允许应用设置树容器布局。`tree_item_base` 接收独立的行和子组声明，
+  行获得自动推导的深度和展开状态。子组只在分支展开时挂载，动态条目使用业务 key。
+- 树占用一个 Tab 停靠点。重新进入时优先恢复上次的焦点项，没有记录时优先选中的项。
+  方向键穿过可见行，RTL 交换进入与退出方向，Home、End 和前缀搜索复用现有运行时。
+  关闭含焦点的分支后，焦点回到仍显示的父项。
+- `tree_disclosure` 为自定义行提供指针展开区域，键盘和无障碍展开直达同一个布尔绑定。
+  无障碍树以 TreeItem 和 Group 表达层级，公布可见条目的位置、总数和展开状态。
+  主题版也共用展开派发和序号投影。
+- `UiContext::focus_visible()` 让应用控制自定义行的键盘焦点外观。
+
+[运行时测试](../crates/plico-runtime/tests/tree_base.rs)覆盖展开重排、Tab 焦点恢复、
+嵌套语义、指针展开、RTL 和主题版披露动作。大规模树的虚拟化由现有 Outline 承担。
 
 ## 从 C# 组件包补齐的 Rust 入口
 

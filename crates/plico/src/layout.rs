@@ -241,6 +241,18 @@ pub struct LayoutStyle {
     /// Paint-only override for an empty editor's placeholder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input_placeholder_color: Option<crate::Color>,
+    /// Layout node used to present a tree item next to its child group.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub tree_item_wrapper: bool,
+    /// Child group of a composed tree item.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub tree_child_group: bool,
+    /// Tree row carrying an application-owned expanded binding.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub tree_managed_disclosure: bool,
+    /// Pointer-only child control for managing its enclosing tree row.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub tree_disclosure_button: bool,
     /// Continuous decoration on the shaped paragraph.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub text_underline: bool,

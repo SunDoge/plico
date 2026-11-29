@@ -260,7 +260,8 @@ pub mod prelude {
         switch, switch_base, table, table_header, table_row, tabs, tabs_base, tag, text, text_area,
         text_area_base, text_input, text_input_base, text_input_string, time_input, toast_viewport,
         toggle_base, toggle_button, toggle_group, token_field, toolbar, toolbar_spacer, tooltip,
-        tree, tree_item, variable_virtual_list, virtual_list, web_view,
+        tree, tree_base, tree_disclosure, tree_item, tree_item_base, variable_virtual_list,
+        virtual_list, web_view,
     };
     pub use crate::widgets::{SplitLimits, SplitPane};
     pub use crate::{

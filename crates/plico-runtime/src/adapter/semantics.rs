@@ -64,6 +64,7 @@ impl Adapter {
                 .collect::<HashMap<_, _>>()
         };
         let mut shared_grids = Vec::new();
+        let mut tree_items = Vec::new();
         let select_options: Vec<_> = self
             .select_panel
             .and_then(|panel| engine.node(panel))
@@ -95,6 +96,12 @@ impl Adapter {
                         return None;
                     }
                     cursor = self.tree.parent(id);
+                }
+                if n.kind == Kind::ButtonBase
+                    && n.style.role == Some(plico::WidgetRole::TreeItem)
+                    && n.style.tree_depth.is_some()
+                {
+                    tree_items.push(e);
                 }
                 if n.style.role == Some(plico::WidgetRole::Table)
                     && n.style.layout.display == plico::Display::Grid
@@ -425,6 +432,7 @@ impl Adapter {
             }
         }
         self.project_drawn_menus(engine, &mut nodes);
+        self.project_tree_rows(engine, &tree_items, &mut nodes);
         self.tooltip_semantics(engine, &mut nodes);
         // Layout/presentation may omit an engine child while its parent remains
         // projected (virtualization, clipping, or a conditional unmount in the
@@ -482,6 +490,72 @@ impl Adapter {
                 .map(semantic_id)
                 .filter(|id| projected.contains(id)),
             hosted_text: None,
+        }
+    }
+
+    fn project_tree_rows(
+        &self,
+        engine: &Engine,
+        items: &[Entity],
+        nodes: &mut Vec<plico_renderer::SemanticNode>,
+    ) {
+        if items.is_empty() {
+            return;
+        }
+        let mut counts = HashMap::new();
+        let rows: Vec<_> = items
+            .iter()
+            .filter_map(|&row| {
+                let (tree, _) = self
+                    .role_container_of(engine, row)
+                    .filter(|&(_, role)| role == plico::WidgetRole::Tree)?;
+                if engine.node(*self.reverse.get(&tree)?)?.style.sidebar_owner {
+                    return None;
+                }
+                let wrapper = engine.parent(row).and_then(|parent| {
+                    let node = engine.node(parent)?;
+                    node.style.layout.tree_item_wrapper.then_some(node)
+                });
+                let group = wrapper.as_ref().and_then(|node| {
+                    node.children.iter().copied().find(|&child| {
+                        engine
+                            .node(child)
+                            .is_some_and(|child| child.style.layout.tree_child_group)
+                    })
+                });
+                let ordinal = counts.entry(tree).or_insert(0);
+                *ordinal += 1;
+                Some((
+                    wrapper.map(|node| semantic_id(node.entity)),
+                    semantic_id(row),
+                    group.map(semantic_id),
+                    tree,
+                    *ordinal,
+                ))
+            })
+            .collect();
+        let indices: HashMap<_, _> = nodes.iter().enumerate().map(|(i, n)| (n.id, i)).collect();
+        let mut flattened = HashMap::new();
+        for (wrapper, row, group, tree, ordinal) in rows {
+            let Some(&i) = indices.get(&row) else {
+                continue;
+            };
+            nodes[i].states.set_position = Some(ordinal);
+            nodes[i].states.set_size = Some(counts[&tree]);
+            if let Some(group) = group.filter(|group| indices.contains_key(group)) {
+                nodes[i].children.push(group);
+            }
+            if let Some(wrapper) = wrapper {
+                flattened.insert(wrapper, row);
+            }
+        }
+        nodes.retain(|node| !flattened.contains_key(&node.id));
+        for node in nodes {
+            for child in &mut node.children {
+                if let Some(row) = flattened.get(child) {
+                    *child = *row;
+                }
+            }
         }
     }
 
@@ -642,6 +716,12 @@ impl Adapter {
                 })
             {
                 engine.queue_click(e);
+                return true;
+            }
+            if engine.node(e).is_some_and(|node| {
+                node.style.layout.tree_managed_disclosure && node.style.expanded.is_some()
+            }) {
+                engine.queue_collection_event(e, plico::CollectionEvent::TreeExpansion(expanded));
                 return true;
             }
             return Self::disclose_collection_item(engine, e, Some(expanded), false);

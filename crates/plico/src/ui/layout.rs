@@ -69,6 +69,16 @@ impl Layout<'_, '_> {
         self
     }
 
+    pub(crate) fn tree_item_wrapper(mut self) -> Self {
+        self.style.layout.tree_item_wrapper = true;
+        self
+    }
+
+    pub(crate) fn tree_child_group(mut self) -> Self {
+        self.style.layout.tree_child_group = true;
+        self.semantic_role(WidgetRole::Group)
+    }
+
     pub(crate) fn tree_depth(mut self, depth: usize) -> Self {
         self.style.tree_depth = Some(depth.min(u16::MAX as usize) as u16);
         self
