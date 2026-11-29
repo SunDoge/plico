@@ -1190,7 +1190,7 @@ impl Svg<'_, '_> {
         self.label = named.then_some(label);
         self
     }
-    pub(crate) fn as_icon(mut self) -> Self {
+    pub(crate) fn into_icon(mut self) -> Self {
         self.inner.style.image_placement.icon_mask = true;
         self.inner.style.semantic_hidden = true;
         self

@@ -141,8 +141,8 @@ impl Adapter {
                 || (moved[1] && engine.observes_scroll_axis(entity, 1));
             if !active && !motion.is_bound() {
                 // Animated element reveals rest at the nearest snap target.
-                for axis in 0..2 {
-                    if position.maximum[axis] > 0. {
+                for (axis, maximum) in position.maximum.into_iter().enumerate() {
+                    if maximum > 0. {
                         self.schedule_scroll_snap_at(engine, id, axis, now);
                     }
                 }

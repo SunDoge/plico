@@ -136,9 +136,7 @@ impl Adapter {
     }
 
     pub(crate) fn unavailable_menu_row(&self, engine: &Engine, entity: Entity) -> Option<Entity> {
-        if self.drawn_menu_start(engine).is_none() {
-            return None;
-        }
+        self.drawn_menu_start(engine)?;
         let row = std::iter::successors(Some(entity), |&id| engine.parent(id)).find(|&id| {
             engine
                 .node(id)

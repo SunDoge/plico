@@ -122,7 +122,7 @@ pub fn text_fmt<'u, 'e>(
 
 /// An SVG alpha mask in the inherited text color, one em high by default.
 pub fn icon<'u, 'e>(cx: &'u mut crate::UiContext<'e>, asset: &SvgAsset) -> crate::Svg<'u, 'e> {
-    cx.svg(asset).as_icon()
+    cx.svg(asset).into_icon()
 }
 
 mod alert;

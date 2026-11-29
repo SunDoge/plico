@@ -15,6 +15,10 @@ pub(super) struct InputDocument {
 }
 
 #[derive(PartialEq)]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "Compare the geometry key inline on each snapshot without allocating on a cache hit."
+)]
 enum DocumentLayout {
     Buffer(crate::input::AccessibleLayoutKey),
     Client {
