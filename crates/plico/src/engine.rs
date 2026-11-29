@@ -156,6 +156,8 @@ pub struct Engine {
     pub(crate) range_thumbs: HashMap<Entity, [Entity; 2]>,
     value_paths: Vec<(Vec<crate::PathKey>, f64)>,
     pub(crate) inputs: HashMap<Entity, (crate::TextBuffer, String, (u64, u64))>,
+    text_input_clients: HashMap<Entity, crate::TextInputBinding>,
+    next_text_client_id: u64,
     pub(crate) focus_request: Option<Entity>,
     pub(crate) autofocus_request: Option<Entity>,
     reveal_requests: Vec<(Entity, crate::ScrollIntoViewOptions)>,
@@ -276,6 +278,8 @@ impl Default for Engine {
             range_thumbs: HashMap::new(),
             value_paths: Vec::new(),
             inputs: HashMap::new(),
+            text_input_clients: HashMap::new(),
+            next_text_client_id: u64::MAX,
             focus_request: None,
             autofocus_request: None,
             reveal_requests: Vec::new(),
@@ -1253,6 +1257,33 @@ impl Engine {
         self.changes
     }
     /// Native bindings are deliberately excluded from snapshot()/ViewNode.
+    pub(crate) fn bind_text_input_client(
+        &mut self,
+        entity: Entity,
+        client: Option<std::sync::Arc<dyn crate::TextInputClient>>,
+    ) {
+        if let Some(client) = client {
+            if self
+                .text_input_clients
+                .get(&entity)
+                .is_some_and(|old| std::sync::Arc::ptr_eq(&old.client, &client))
+            {
+                return;
+            }
+            let id = self.next_text_client_id;
+            self.next_text_client_id -= 1;
+            self.text_input_clients
+                .insert(entity, crate::TextInputBinding { id, client });
+        } else if !self.text_input_clients.is_empty() {
+            self.text_input_clients.remove(&entity);
+        }
+    }
+
+    #[doc(hidden)]
+    pub fn text_input_client(&self, entity: Entity) -> Option<&crate::TextInputBinding> {
+        self.text_input_clients.get(&entity)
+    }
+
     pub fn input(&self, entity: Entity) -> Option<(&crate::TextBuffer, &str)> {
         self.inputs
             .get(&entity)
@@ -1965,6 +1996,7 @@ impl Engine {
         if node.kind != kind {
             self.inline_links.remove(&entity);
             self.inputs.remove(&entity);
+            self.text_input_clients.remove(&entity);
             self.scroll_states.remove(&entity);
             self.collection_shortcuts.remove(&entity);
             self.accessible_values.remove(&entity);
@@ -2458,6 +2490,7 @@ impl Engine {
             let node = self.nodes.remove(id).unwrap();
             self.lookup.remove(&node.identity);
             self.inputs.remove(&id);
+            self.text_input_clients.remove(&id);
             self.scroll_states.remove(&id);
             self.range_thumbs.remove(&id);
             self.stats.removed += 1;

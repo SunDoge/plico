@@ -1,0 +1,269 @@
+use plico::prelude::*;
+use plico_renderer::{
+    FrameSource, ImeEvent, Point, PointerButton, PointerEvent, PointerPhase, SemanticAction,
+    SemanticRole, TextContext, UiEvent,
+};
+use plico_runtime::{HostView, Source};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+#[derive(Default)]
+struct Editor {
+    edits: Mutex<Vec<TextClientEdit>>,
+    keys: Mutex<Vec<String>>,
+    no_ime: AtomicBool,
+    caret: Option<[f64; 4]>,
+}
+
+impl TextInputClient for Editor {
+    fn snapshot(&self) -> TextInputSnapshot {
+        let marked = match self.edits.lock().unwrap().last() {
+            Some(TextClientEdit::Preedit { text, .. }) if !text.is_empty() => {
+                Some(3..3 + text.encode_utf16().count())
+            }
+            _ => None,
+        };
+        TextInputSnapshot {
+            selection: 1..3,
+            surrounding: "a💡".into(),
+            surrounding_cursor: 5,
+            surrounding_anchor: 1,
+            marked_range: marked,
+            caret: self.caret.or(Some([8., 5., 9., 22.])),
+            multiline: true,
+            ..TextInputSnapshot::default()
+        }
+    }
+
+    fn edit(&self, edit: TextClientEdit) {
+        self.edits.lock().unwrap().push(edit);
+    }
+
+    fn key(&self, key: &KeyEvent) -> bool {
+        self.keys.lock().unwrap().push(key.key.to_string());
+        key.key == "ArrowLeft"
+    }
+
+    fn input_method_enabled(&self) -> bool {
+        !self.no_ime.load(Ordering::Relaxed)
+    }
+}
+
+#[test]
+fn composition_can_be_disabled_without_losing_direct_input() {
+    let editor = Arc::new(Editor::default());
+    let mut source = Source::new(Demo {
+        editor: editor.clone(),
+        mounted: true,
+    });
+    let mut text = TextContext::new();
+    source.prepare_layout(&mut text, (360, 160)).unwrap();
+    let target = source
+        .semantics()
+        .node_by_role(SemanticRole::TextInput, "Custom editor", None)
+        .unwrap()
+        .id;
+    assert!(source.handle_semantic_action(SemanticAction::Focus { target }));
+    preedit(&mut source);
+    source.update(|view| view.editor.no_ime.store(true, Ordering::Relaxed));
+    source.prepare_layout(&mut text, (360, 160)).unwrap();
+    assert!(source.ime_state().is_none());
+    assert_eq!(
+        editor.edits.lock().unwrap().last(),
+        Some(&TextClientEdit::Unmark)
+    );
+    assert_eq!(
+        source
+            .handle_event(UiEvent::Ime(ImeEvent::Commit("stale".into())))
+            .text_input,
+        Some(false)
+    );
+    assert_eq!(
+        editor.edits.lock().unwrap().last(),
+        Some(&TextClientEdit::Unmark)
+    );
+    assert!(source.handle_event(UiEvent::TextInput("j".into())).handled);
+    assert_eq!(
+        editor.edits.lock().unwrap().last(),
+        Some(&TextClientEdit::Commit("j".into()))
+    );
+    source.update(|view| view.editor.no_ime.store(false, Ordering::Relaxed));
+    source.prepare_layout(&mut text, (360, 160)).unwrap();
+    assert!(source.ime_state().is_some());
+}
+
+#[test]
+fn focus_reveals_the_application_caret_instead_of_the_document_box() {
+    struct ScrollDemo(Arc<Editor>);
+    impl HostView for ScrollDemo {
+        fn show(&mut self, cx: &mut UiContext<'_>) {
+            column(cx)
+                .width(184.)
+                .height(80.)
+                .scroll_y(true)
+                .children(|cx| {
+                    column(cx)
+                        .height(300.)
+                        .shrink(0.)
+                        .text_input_client("Document", self.0.clone())
+                        .end();
+                });
+        }
+    }
+    let editor = Editor {
+        caret: Some([8., 205., 8., 222.]),
+        ..Editor::default()
+    };
+    let mut source = Source::new(ScrollDemo(Arc::new(editor)));
+    let mut text = TextContext::new();
+    source.prepare_layout(&mut text, (360, 160)).unwrap();
+    let target = source
+        .semantics()
+        .node_by_role(SemanticRole::TextInput, "Document", None)
+        .unwrap()
+        .id;
+    assert!(source.handle_semantic_action(SemanticAction::Focus { target }));
+    source.prepare_layout(&mut text, (360, 160)).unwrap();
+    assert_eq!(source.ime_state().unwrap().cursor_area, [8., 63., 9., 80.]);
+}
+
+struct Demo {
+    editor: Arc<Editor>,
+    mounted: bool,
+}
+
+impl HostView for Demo {
+    #[component]
+    fn show(&mut self, cx: &mut UiContext<'_>) {
+        if self.mounted {
+            column(cx)
+                .key("editor")
+                .width(184.)
+                .height(45.)
+                .translate(20., 4.)
+                .text_input_client("Custom editor", self.editor.clone())
+                .children(|cx| {
+                    text(cx, "Custom drawing");
+                });
+        }
+        button(cx).text("Next");
+    }
+}
+
+fn preedit(source: &mut Source<Demo>) {
+    assert!(
+        source
+            .handle_event(UiEvent::Ime(ImeEvent::Preedit {
+                text: "😀x".into(),
+                cursor: Some((4, 5)),
+            }))
+            .handled
+    );
+}
+
+#[test]
+fn custom_client_routes_native_input_and_restarts_composition_on_rebinding() {
+    let first = Arc::new(Editor::default());
+    let second = Arc::new(Editor::default());
+    let mut source = Source::new(Demo {
+        editor: first.clone(),
+        mounted: true,
+    });
+    let mut text = TextContext::new();
+    source.prepare_layout(&mut text, (360, 160)).unwrap();
+    assert!(source.ime_state().is_none());
+
+    let snapshot = source.semantics();
+    let editor = snapshot
+        .node_by_role(SemanticRole::TextInput, "Custom editor", None)
+        .unwrap();
+    assert!(editor.states.multiline);
+    let point = Point {
+        x: f64::from(editor.bounds[0] + 12.),
+        y: f64::from(editor.bounds[1] + 12.),
+    };
+    let down = source.handle_event(UiEvent::Pointer(PointerEvent {
+        phase: PointerPhase::Down,
+        position: point,
+        button: Some(PointerButton::Primary),
+        buttons: 1,
+        modifiers: Modifiers::empty(),
+        properties: Default::default(),
+    }));
+    assert!(down.handled);
+    assert_eq!(down.text_input, Some(true));
+    source.prepare_layout(&mut text, (360, 160)).unwrap();
+    assert_eq!(
+        source.pointer_cursor(),
+        plico_renderer::style::CursorStyle::Text
+    );
+    let state = source.ime_state().unwrap();
+    assert_eq!(state.cursor_area, [28., 9., 29., 26.]);
+    assert_eq!(state.selection_utf16, 1..3);
+    assert_eq!(state.surrounding_text, "a💡");
+    assert_eq!((state.surrounding_cursor, state.surrounding_anchor), (5, 1));
+
+    preedit(&mut source);
+    assert_eq!(
+        first.edits.lock().unwrap().last(),
+        Some(&TextClientEdit::Preedit {
+            text: "😀x".into(),
+            selection: Some(2..3),
+        })
+    );
+    assert_eq!(source.ime_state().unwrap().marked_range_utf16, Some(3..6));
+    let left = || {
+        UiEvent::Key(KeyEvent::logical(
+            KeyPhase::Down,
+            "ArrowLeft",
+            Modifiers::empty(),
+        ))
+    };
+    assert!(source.handle_event(left()).consume_key_text);
+    assert!(first.keys.lock().unwrap().is_empty());
+    assert!(
+        source
+            .handle_event(UiEvent::Ime(ImeEvent::Commit("文".into())))
+            .handled
+    );
+    assert!(source.handle_event(left()).consume_key_text);
+    assert_eq!(&*first.keys.lock().unwrap(), &["ArrowLeft"]);
+    assert!(source.handle_event(UiEvent::Paste("paste".into())).handled);
+    assert!(
+        source
+            .handle_event(UiEvent::Ime(ImeEvent::DeleteSurrounding {
+                before_bytes: 4,
+                after_bytes: 0,
+            }))
+            .handled
+    );
+    assert!(first.edits.lock().unwrap().ends_with(&[
+        TextClientEdit::Commit("文".into()),
+        TextClientEdit::Paste("paste".into()),
+        TextClientEdit::DeleteSurrounding {
+            before_bytes: 4,
+            after_bytes: 0
+        },
+    ]));
+
+    preedit(&mut source);
+    source.prepare_layout(&mut text, (360, 160)).unwrap();
+    assert_eq!(source.ime_state().unwrap().client_id, state.client_id);
+    source.update(|view| view.editor = second.clone());
+    source.prepare_layout(&mut text, (360, 160)).unwrap();
+    assert_ne!(source.ime_state().unwrap().client_id, state.client_id);
+    assert_eq!(
+        first.edits.lock().unwrap().last(),
+        Some(&TextClientEdit::Unmark)
+    );
+    assert!(second.edits.lock().unwrap().is_empty());
+
+    preedit(&mut source);
+    source.update(|view| view.mounted = false);
+    source.prepare_layout(&mut text, (360, 160)).unwrap();
+    assert!(source.ime_state().is_none());
+    assert_eq!(
+        second.edits.lock().unwrap().last(),
+        Some(&TextClientEdit::Unmark)
+    );
+}

@@ -58,6 +58,7 @@ impl Adapter {
             let scroll = self.placed[self.placed_indices[&id]].scroll;
             let target_bounds = self
                 .inline_focus_bounds(engine, target)
+                .or_else(|| self.custom_input_caret(engine, target))
                 .unwrap_or(self.placed[self.placed_indices[&target_id]].rect);
             let mut next = scroll.offset;
             for (axis, offset) in next.iter_mut().enumerate() {

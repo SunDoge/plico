@@ -57,6 +57,7 @@
 | Switch / Checkbox / Toggle | `switch` / `checkbox` | 受控布尔控件 |
 | Moving text | 框架属性转场 / `Layout::translate_from_rest` | 原生段落平移沿用静止位置的字形像素相位 |
 | Text input / Editable text | `text_input` / `text_input_string` | 原生编辑、IME、选择。多行输入可绑定 `ScrollState`，读取位置或用 `animate_to` 滚动。手动滚动可接管，减少动态效果时直接定位。 |
+| Text input client | `Layout::text_input_client` / `TextInputClient` | 应用持有文档、选区和绘制。桌面运行时桥接文本提交、预编辑、粘贴及周围文本删除，焦点切换清除旧预编辑。 |
 | Table / Grid view / List | `table_header` / `table_row` / `virtual_list` / `variable_virtual_list` | 固定表头；固定/可变行、稀疏测量、业务锚点、FollowEnd 和可打断的行位移动画 |
 | Image / Icon / SVG | `image` / `svg` / `icon` | 资源缓存与 currentColor |
 | Shader | `shader` | WGSL surface |
@@ -87,6 +88,9 @@ wgpu 材质包含 Regular/Clear/Clarity、悬停／按压反馈、连续内外�
   由 Engine、Clock、样式动画、Direction、SemanticRole 投影与测试协议提供，不是单独控件。
 
 ## 已确认的缺口
+
+- 自定义文本输入客户端使用桌面宿主现有的有界 IME 快照协议。任意文档范围的原生同步查询、
+  文本点位查询和自定义客户端的无障碍编辑动作仍待接入。
 
 - Web view：已接入原生子视图的布局投影，包括稳定的页面尺寸、裁剪、上层控件的输入遮挡、
   模态隔离和切换页面时的显隐。宿主登记已创建的子视图资源后，运行时在对应声明位置生成

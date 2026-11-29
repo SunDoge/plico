@@ -615,6 +615,7 @@ impl Adapter {
                 && node.style.tab_stop
                 && (node.kind.capabilities().contains(Capabilities::TAB_STOP)
                     || self.embedded_focus_key(engine, entity).is_some()
+                    || engine.text_input_client(entity).is_some()
                     || self.hosted_focus_target == Some(entity)
                     || engine.has_activatable_inline_links(entity))
                 && self
@@ -925,6 +926,7 @@ impl Adapter {
         let old_link_focus = self.inline_link_focus_id(engine);
         let mut declare = true;
         let mut response = self.event_inner(engine, event, &mut declare);
+        self.sync_custom_input_focus(engine);
         if old_link_focus != self.inline_link_focus_id(engine) {
             self.selection_dirty = true;
             response.request_redraw = true;
@@ -1146,7 +1148,10 @@ impl Adapter {
                 ..EventResponse::handled()
             };
         }
-        if let Some(response) = self.input_event(engine, &mut event) {
+        if let Some(response) = self
+            .custom_input_event(engine, &mut event)
+            .or_else(|| self.input_event(engine, &mut event))
+        {
             return response;
         }
         if let UiEvent::Key(key) = &event
@@ -1852,7 +1857,7 @@ impl Adapter {
             request_redraw: handled,
             text_input: Some(
                 self.focused
-                    .is_some_and(|e| Self::input_takes_text(engine, e)),
+                    .is_some_and(|e| Self::input_enables_ime(engine, e)),
             ),
             embedded_view_focus: tab_direction.and_then(|backwards| {
                 Some(plico_renderer::platform::EmbeddedViewFocus {

@@ -29,10 +29,14 @@ pub mod icons;
 mod inline_link;
 mod input;
 mod scroll_state;
+mod text_input_client;
 pub use inline_link::{
     InlineLink, InlineLinkActivation, InlineLinkMenuBuilder, InlineLinkMenuSelection,
     InlineTooltipRequest,
 };
+#[doc(hidden)]
+pub use text_input_client::TextInputBinding;
+pub use text_input_client::{TextClientEdit, TextInputClient, TextInputSnapshot};
 mod keyboard;
 pub use keyboard::{
     KeyEvent, KeyLocation, KeyPhase, Modifiers, Shortcut, ShortcutConflict, ShortcutMap,
@@ -264,11 +268,11 @@ pub mod prelude {
         PopoverState, Position, Presentation, REPEAT_FOREVER, Response, Route, Router,
         RouterTransition, ScrollAlign, ScrollEdgeSide, ScrollIntoViewOptions, ScrollPosition,
         ScrollState, SelectOption, SelectResponse, ShaderAsset, Shortcut, ShortcutMap,
-        SliderResponse, Snap, SpringOptions, StandardShortcut, SvgAsset, TextBuffer, Theme,
-        TimeOfDay, Timeline, TimelineOffset, TimelineOptions, ToggleResponse, Track, TrackSize,
-        Tween, UiContext, ValueControlResponse, VirtualList, VirtualListResponse, VisibleRegion,
-        Widget, after_previous, at_label, at_time, component, fr, minmax, percent, px, text,
-        with_previous,
+        SliderResponse, Snap, SpringOptions, StandardShortcut, SvgAsset, TextBuffer,
+        TextClientEdit, TextInputClient, TextInputSnapshot, Theme, TimeOfDay, Timeline,
+        TimelineOffset, TimelineOptions, ToggleResponse, Track, TrackSize, Tween, UiContext,
+        ValueControlResponse, VirtualList, VirtualListResponse, VisibleRegion, Widget,
+        after_previous, at_label, at_time, component, fr, minmax, percent, px, text, with_previous,
     };
     pub use crate::{
         ContextMenuItem, ContextMenuSelection, DragResponse, DropAction, DropData, DropFormat,

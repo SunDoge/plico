@@ -1,0 +1,67 @@
+use std::{ops::Range, sync::Arc};
+
+/// State supplied by an application-owned editor for native text input.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TextInputSnapshot {
+    /// Document selection in UTF-16 code units, in document order.
+    pub selection: Range<usize>,
+    pub selection_reversed: bool,
+    /// Document range of active composition, in UTF-16 code units.
+    pub marked_range: Option<Range<usize>>,
+    /// Committed text near the caret, with UTF-8 byte offsets into the string.
+    pub surrounding: String,
+    pub surrounding_cursor: usize,
+    pub surrounding_anchor: usize,
+    /// Candidate window anchor in local border-box coordinates.
+    pub caret: Option<[f64; 4]>,
+    pub multiline: bool,
+}
+
+/// Native text input forwarded to an application-owned editor.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TextClientEdit {
+    /// Replace the composition or selection with committed input.
+    Commit(String),
+    /// Insert pasted text according to the application's editing policy.
+    Paste(String),
+    /// Update composition. The optional selection uses UTF-16 offsets within the text.
+    Preedit {
+        text: String,
+        selection: Option<Range<usize>>,
+    },
+    /// Clear composition when the platform disables it or the editor loses focus.
+    Unmark,
+    /// Delete committed UTF-8 bytes before and after the insertion point.
+    DeleteSurrounding {
+        before_bytes: usize,
+        after_bytes: usize,
+    },
+}
+
+/// The native text input bridge for an application-owned editor.
+///
+/// Retain the same `Arc` across declarations. The host calls these methods
+/// synchronously on the UI thread. The client owns storage, selection, drawing
+/// and editing policy. A bounded surrounding-text window is sufficient.
+pub trait TextInputClient: Send + Sync {
+    fn snapshot(&self) -> TextInputSnapshot;
+    fn edit(&self, edit: TextClientEdit);
+
+    /// Return true to consume an editor key before normal focus navigation.
+    fn key(&self, _key: &crate::KeyEvent) -> bool {
+        false
+    }
+
+    /// Whether the desktop should start a composition session for this editor.
+    /// Direct text input and paste still reach the client when this is false.
+    fn input_method_enabled(&self) -> bool {
+        true
+    }
+}
+
+#[doc(hidden)]
+#[derive(Clone)]
+pub struct TextInputBinding {
+    pub id: u64,
+    pub client: Arc<dyn TextInputClient>,
+}

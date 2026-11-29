@@ -357,7 +357,7 @@ impl Adapter {
     }
 
     pub(super) fn input_takes_text(engine: &Engine, entity: Entity) -> bool {
-        engine.input(entity).is_some()
+        (engine.input(entity).is_some() || engine.text_input_client(entity).is_some())
             && engine
                 .node(entity)
                 .is_some_and(|node| !node.style.disabled && !node.style.input_read_only)

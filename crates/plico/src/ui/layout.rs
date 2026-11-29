@@ -1,6 +1,7 @@
 use super::*;
 
 pub struct Layout<'u, 'e> {
+    pub(super) text_input_client: Option<std::sync::Arc<dyn crate::TextInputClient>>,
     pub(super) ui: &'u mut UiContext<'e>,
     pub(super) key: Key,
     pub(super) kind: Kind,
@@ -834,6 +835,18 @@ impl Layout<'_, '_> {
         self
     }
 
+    /// Attach native text input to this layout and make it a single Tab stop.
+    pub fn text_input_client(
+        mut self,
+        label: &str,
+        client: std::sync::Arc<dyn crate::TextInputClient>,
+    ) -> Self {
+        self.text_input_client = Some(client);
+        self.style.layout.focus_target = true;
+        self.style.tab_stop = true;
+        self.aria_label(label)
+    }
+
     /// Expose a semantic role for a composed widget. Interactive roles belong
     /// on the control that handles the input.
     #[inline(always)]
@@ -937,6 +950,9 @@ impl Layout<'_, '_> {
             Cow::Borrowed(""),
         );
         self.ui.engine.bind_scroll(entity, self.scroll);
+        self.ui
+            .engine
+            .bind_text_input_client(entity, self.text_input_client);
         if let Some(view) = self.embedded_view {
             self.ui.engine.embedded_views.insert(entity, view);
         }

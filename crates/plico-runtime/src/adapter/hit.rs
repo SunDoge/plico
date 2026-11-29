@@ -41,6 +41,9 @@ impl Adapter {
                     || interactive(node.kind)
                     || node.label_target.is_some()
                     || node.style.input_field_focus
+                    || (node.style.layout.focus_target
+                        && node.style.tab_stop
+                        && engine.text_input_client(entity).is_some())
                     || (secondary
                         && (node.style.table_header_menu
                             || (node.style.table_size_probe.is_some()

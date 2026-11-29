@@ -53,7 +53,7 @@ Plico 的两个重点是宏减轻静态 key 的负担，以及常驻宿主下的
 | --- | --- | --- |
 | 动作与浮层 | 按钮、ToggleButton、ToggleGroup、MenuButton、拆分按钮（窗口内菜单与桌面宿主菜单）、链接、菜单、右键菜单、分段控件、工具栏（含溢出菜单）、对话框、警告对话框、Popover、Tooltip、Toast | 窗口级菜单配置、桌面菜单的跨平台实机验收 |
 | 选择与反馈 | 复选框（含混合态和分组全选）、开关、单选、Select、单值和双值滑块（触屏方向识别、RTL 命中与键盘交互）、步进器、评分、进度、Spinner、Meter、徽标 | 各组件的键盘导航、状态和尺寸逐项验收 |
-| 文本输入 | TextInput、SearchField、NumberInput、DecimalInput（精确步进与错误关联）、FindBar、Combobox、Autocomplete、TokenField、EditableText（独立及集合内联编辑）、Field 与独立的标签、描述、错误关联 | 自定义文本输入客户端（IME 与几何） |
+| 文本输入 | TextInput、SearchField、NumberInput、DecimalInput（精确步进与错误关联）、FindBar、Combobox、Autocomplete、TokenField、EditableText（独立及集合内联编辑）、Field 与独立的标签、描述、错误关联、自定义文本输入客户端（有界 IME 快照、光标定位与滚动） | 自定义文本客户端的原生同步范围查询、点位查询和无障碍编辑 |
 | 集合与导航 | 虚拟列表、GridView（虚拟化、多选、跨行保留编辑状态、触屏长按重排与惯性滚动）、Outline（含虚拟化、选择及自定义行首）、Table 与 OutlineTable（横向滚动、冻结列、单元格范围选择和菜单）、Tree、Tabs、Sidebar、面包屑、路由历史 | 各集合的选择和键盘导航逐项验收 |
 | 日期、颜色、容器 | Calendar、DateInput、TimeInput、ColorPicker、滚动布局（嵌套轴向选择、双轴惯性、滑块交接、可选回弹与下拉刷新）、Grid、Split、Collapsible、Accordion、Form、Fieldset | Android 式拉伸和刷新指示器、触觉反馈、其余容器的源码尺寸及键盘交互 |
 | 编辑器、图表和媒体 | 编辑器、DiffViewer（左右对照与统一视图、可展开上下文、行内差异、变更块导航及保留／还原、行级批注、逐行选择、新文档原生行内编辑、软折行光标导航、横向光标跟随与手动左右联动、实时编辑增量比较、桌面大文档后台比较）、图表数据 API（五类标度、堆叠、直接及索引降采样）、图表绘图区、坐标轴、矢量绘制、标记、路径和指针／键盘选择、Gallery Charts、富文本文档与原生编辑视图（可见段落排版、格式命令、IME、内联图片、Tab 导航、Markdown 输入与文档交换、Plico 富文本／HTML／Markdown 剪贴板）、Markdown 预览（选区复制 HTML／Markdown／纯文本、仅复制源码、桌面右键编辑菜单、GFM 表格排版、行级无障碍与跨格复制（含引用和列表）、段落和表格中的 HTTP、HTTPS 与邮件链接、应用路由与自定义链接处理、链接专属右键菜单、链接提示与自定义组件预览、标题和自定义块锚点（含嵌套块）、源码控制的任务列表、GitHub 提示块、脚注编号与导航）和视频 crate、图片、图标、头像 | 富文本的 RTF、Markdown 预览的其余排版、格式级无障碍和跨平台验收、WebView 宿主合成 |

@@ -462,6 +462,7 @@ impl<'e> UiContext<'e> {
         let key = self.engine.auto_key(self.parent);
         let style = self.inherited_style();
         Layout {
+            text_input_client: None,
             ui: self,
             key,
             kind,

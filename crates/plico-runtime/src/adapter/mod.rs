@@ -303,6 +303,7 @@ pub struct Adapter {
     pub(super) scrollbars: scrollbar_visibility::Scrollbars,
     pub(super) scrollbar_drag: Option<(NodeId, plico_renderer::scrollbar::ScrollAxis, f64, f32)>,
     pub(super) input_layouts: HashMap<Entity, input::Geometry>,
+    pub(super) active_custom_input: Option<crate::text_input_client::ActiveTextInput>,
     pub(super) input_scroll_dirty: Vec<NodeId>,
     pub(super) input_scroll_motions: HashMap<Entity, plico::TrackedScrollMotion>,
     pub(super) control_metrics: HashMap<Entity, ControlMetrics>,
@@ -425,6 +426,7 @@ impl Default for Adapter {
             scrollbars: Default::default(),
             scrollbar_drag: None,
             input_layouts: HashMap::new(),
+            active_custom_input: None,
             input_scroll_dirty: Vec::new(),
             input_scroll_motions: HashMap::new(),
             control_metrics: HashMap::new(),
@@ -623,6 +625,7 @@ impl Adapter {
                         || n.style.checkbox_read_only
                         || (!interactive(n.kind)
                             && !n.style.input_field_focus
+                            && engine.text_input_client(e).is_none()
                             && n.label_target.is_none())
                 })
             }) {
@@ -1101,6 +1104,7 @@ impl Adapter {
             self.position_popovers(engine, tcx, width, height);
         }
         self.update_scrollbars(engine);
+        self.sync_custom_input_focus(engine);
         self.sync_scroll_refresh(engine);
         // Layout/structure can move selection geometry. Paint-only leaf
         // controls must not rebuild unrelated read-only paragraphs.

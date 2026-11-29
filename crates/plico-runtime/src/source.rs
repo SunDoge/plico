@@ -1286,6 +1286,13 @@ impl<V: HostView> FrameSource for Source<V> {
                 if key.phase == KeyPhase::Down
                     && !key.synthetic
                     && self.adapter.modal_stack.is_empty()
+                    && !(self.adapter.focused.is_some_and(|entity| {
+                        self.engine.text_input_client(entity).is_some()
+                            && Adapter::input_takes_text(&self.engine, entity)
+                    }) && key.key.chars().count() == 1
+                        && !key.modifiers.control()
+                        && !key.modifiers.meta()
+                        && !key.modifiers.alt())
                     && !self
                         .adapter
                         .focused
@@ -1324,7 +1331,9 @@ impl<V: HostView> FrameSource for Source<V> {
         r
     }
     fn ime_state(&self) -> Option<plico_renderer::ImeState> {
-        self.adapter.input_ime_state(&self.engine)
+        self.adapter
+            .custom_input_ime_state(&self.engine)
+            .or_else(|| self.adapter.input_ime_state(&self.engine))
     }
     fn set_semantics_enabled(&mut self, enabled: bool) {
         self.semantics_enabled = enabled;
@@ -1352,6 +1361,7 @@ impl<V: HostView> FrameSource for Source<V> {
         let handled = self
             .adapter
             .semantic_action(&mut self.engine, action, self.revision);
+        self.adapter.sync_custom_input_focus(&self.engine);
         self.adapter.selection_dirty |=
             old_link_focus != self.adapter.inline_link_focus_id(&self.engine);
         self.adapter.invalidate_semantics();

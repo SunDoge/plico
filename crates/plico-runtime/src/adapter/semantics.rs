@@ -294,6 +294,10 @@ impl Adapter {
                         semantic.states.multiline = buffer.is_multiline();
                     }
                 }
+                if let Some(binding) = engine.text_input_client(e) {
+                    semantic.role = Role::TextInput;
+                    semantic.states.multiline = binding.client.snapshot().multiline;
+                }
                 if let Some(value) = engine.accessible_value(e) {
                     semantic.value = Some(value.to_owned());
                 }
@@ -811,7 +815,9 @@ impl Adapter {
             return CursorStyle::Text;
         }
         if self.hovered.is_some_and(|e| {
-            self.input_layouts.contains_key(&e) || Self::field_focus_editor(engine, e).is_some()
+            self.input_layouts.contains_key(&e)
+                || engine.text_input_client(e).is_some()
+                || Self::field_focus_editor(engine, e).is_some()
         }) {
             CursorStyle::Text
         } else if self.hovered.is_some() {

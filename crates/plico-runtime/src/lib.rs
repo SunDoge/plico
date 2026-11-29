@@ -38,6 +38,7 @@ mod shared_match;
 mod slider;
 mod source;
 mod style_motion;
+mod text_input_client;
 mod toggle;
 mod tooltip;
 mod tracked_scroll;
