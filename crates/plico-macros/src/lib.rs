@@ -192,6 +192,7 @@ impl VisitMut for Expand {
                             | "menu_item"
                             | "select"
                             | "token_field"
+                            | "combobox_base"
                             | "toggle_base"
                             | "toggle_button"
                             | "toggle_group"

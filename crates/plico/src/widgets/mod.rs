@@ -161,7 +161,9 @@ pub use checkbox::{
     CheckboxGroupItem, checkbox_group, checkbox_indicator, checkbox_state, checkbox_state_base,
 };
 pub use colorpicker::{color_picker, color_well};
-pub use combobox::{SuggestionResponse, autocomplete, combobox};
+pub use combobox::{
+    ComboboxBase, ComboboxResult, SuggestionResponse, autocomplete, combobox, combobox_base,
+};
 pub use composite::{
     NavEntryAppearance, Panel, ProgressOptions, badge, choice, nav_entry,
     nav_entry_with_appearance, nav_item, nav_menu, panel, progress, progress_bar, progress_with,

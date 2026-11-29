@@ -191,9 +191,12 @@ impl<'t> TokenField<'_, '_, 't> {
                     visit_matches(&options, &draft, |option| matches.push(option));
                 }
                 entry.highlight = entry.highlight.filter(|&index| index < matches.len());
-                if let Some(next) =
-                    move_highlight(entry.highlight, input.navigation(), matches.len())
-                {
+                if let Some(next) = move_highlight(
+                    entry.highlight,
+                    input.navigation(),
+                    matches.len(),
+                    entry.list.is_open(),
+                ) {
                     entry.highlight = Some(next);
                 }
                 let (picked, pointed) = entry.list.show(

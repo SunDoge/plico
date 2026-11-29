@@ -395,6 +395,7 @@ impl Adapter {
         // Portals remain independent in layout. In the accessibility tree, an
         // anchored popup belongs to the dialog containing its trigger, otherwise
         // modal projection would hide the newly opened panel from assistive tech.
+        let mut suggestion_positions = HashMap::new();
         let anchored = self
             .modal_stack
             .iter()
@@ -428,6 +429,19 @@ impl Adapter {
                     .then_some(entity)
                 })
                 .unwrap_or(anchor);
+            if engine.node(root).is_some_and(|n| n.style.popup_keeps_focus)
+                && let Some(panel) = panel.and_then(|id| engine.node(id))
+            {
+                let options = panel.children.iter().filter(|&&id| {
+                    engine
+                        .node(id)
+                        .is_some_and(|n| n.style.role == Some(plico::WidgetRole::Option))
+                });
+                let size = options.clone().count();
+                for (index, &id) in options.enumerate() {
+                    suggestion_positions.insert(semantic_id(id), (index + 1, size));
+                }
+            }
             if let Some(trigger) = nodes.iter_mut().find(|n| n.id == semantic_id(editor)) {
                 trigger.controls = panel.map(semantic_id).into_iter().collect();
                 if panel.is_some() && panel == self.select_panel {
@@ -457,6 +471,14 @@ impl Adapter {
                 }
                 if let Some(parent) = nodes.iter_mut().find(|n| n.id == semantic_id(enclosing)) {
                     parent.children.push(root_id);
+                }
+            }
+        }
+        if !suggestion_positions.is_empty() {
+            for node in &mut nodes {
+                if let Some(&(position, size)) = suggestion_positions.get(&node.id) {
+                    node.states.set_position = Some(position);
+                    node.states.set_size = Some(size);
                 }
             }
         }

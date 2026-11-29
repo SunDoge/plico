@@ -3,6 +3,10 @@
 use crate::{Key, prelude::*};
 
 use super::popup::visit_matches;
+mod list;
+pub(super) use list::{SuggestionList, move_highlight};
+mod base;
+pub use base::{ComboboxBase, ComboboxResult, combobox_base};
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct SuggestionResponse {
@@ -119,28 +123,44 @@ fn suggestions(
                 }
                 entry.seen.clone_from(value);
             }
+            let was_open = entry.open;
             let before_expanded = entry.list.is_open();
             let mut rebuild = false;
             let anchor = cx.anchor_token(label_key);
             let focus = std::mem::take(&mut entry.focus_next);
             let arrow_width = size.space(7);
+            let rtl = cx.inherited.layout.direction == Direction::Rtl;
             let input = text_input(cx, label, &buffer)
                 .key(label_key)
                 .width_percent(100.)
                 .request_focus(focus)
                 .suggestion_anchor(anchor, before_expanded);
             let input = if mode == Mode::Choose {
-                input.padding_right(arrow_width)
+                if rtl {
+                    input.padding_left(arrow_width)
+                } else {
+                    input.padding_right(arrow_width)
+                }
             } else {
                 input
             };
-            let input = input.response();
-            let arrow = mode == Mode::Choose
-                && button_base(cx, "Show options")
+            let input = if entry.open {
+                input.cancel_on_escape()
+            } else {
+                input
+            }
+            .response();
+            let arrow = mode == Mode::Choose && {
+                let arrow = button_base(cx, "Show options")
                     .key("suggestion-arrow")
                     .position(Position::Absolute)
-                    .inset_top(1.)
-                    .inset_right(1.)
+                    .inset_top(1.);
+                let arrow = if rtl {
+                    arrow.inset_left(1.)
+                } else {
+                    arrow.inset_right(1.)
+                };
+                arrow
                     .width(arrow_width)
                     .height(size.control_height.saturating_sub(2))
                     .min_height(0.)
@@ -150,10 +170,26 @@ fn suggestions(
                     .tab_stop(false)
                     .keep_pointer_focus()
                     .children(|cx| {
-                        icon(cx, &crate::icons::CHEVRON_DOWN).color(Color::Muted);
+                        // MyGO ui/combobox.go::chevronDown, in logical pixels.
+                        let side = f32::from(size.spacing) * 2.5;
+                        column(cx)
+                            .width(side)
+                            .height(side)
+                            .semantic_hidden(true)
+                            .children(|cx| {
+                                let side = f64::from(side);
+                                let mut path = crate::drawing::BezPath::new();
+                                path.move_to((side * 0.1, side * 0.3));
+                                path.line_to((side * 0.5, side * 0.7));
+                                path.line_to((side * 0.9, side * 0.3));
+                                let mut drawing = crate::drawing::Drawing::default();
+                                drawing.stroke(path, Color::Muted, 1.5);
+                                cx.draw(drawing);
+                            });
                     })
                     .response
-                    .clicked();
+                    .clicked()
+            };
             let query = buffer.text().unwrap_or_default();
             if !input.focused() && !arrow && !focus {
                 entry.close();
@@ -206,13 +242,19 @@ fn suggestions(
             }
             if input.navigation() == Some(InputNavigation::Cancel) {
                 entry.close();
-            } else if let Some(next) =
-                move_highlight(entry.highlight, input.navigation(), matches.len())
-            {
+            } else if let Some(next) = move_highlight(
+                entry.highlight,
+                input.navigation(),
+                matches.len(),
+                entry.open,
+            ) {
                 entry.open = true;
                 entry.highlight = Some(next);
             }
-            entry.highlight = entry.highlight.filter(|&index| index < matches.len());
+            entry.highlight = entry
+                .highlight
+                .zip(matches.len().checked_sub(1))
+                .map(|(i, last)| i.min(last));
             let options = if entry.open { matches.as_slice() } else { &[] };
             let visible = !options.is_empty();
             let (picked, pointed) = entry.list.show(
@@ -243,7 +285,7 @@ fn suggestions(
                 }
             }
             entry.seen.clone_from(value);
-            rebuild |= before_expanded != visible;
+            rebuild |= before_expanded != visible || was_open != entry.open;
             if rebuild {
                 cx.request_rebuild();
             }
@@ -252,101 +294,4 @@ fn suggestions(
             result
         })
         .inner
-}
-
-#[derive(Default, Clone, PartialEq)]
-pub(super) struct SuggestionList {
-    popup: PopoverState,
-    pointer: Option<(f64, f64)>,
-}
-
-impl SuggestionList {
-    pub(super) fn is_open(&self) -> bool {
-        self.popup.is_open()
-    }
-
-    pub(super) fn show<'a>(
-        &mut self,
-        cx: &mut UiContext<'_>,
-        anchor: u64,
-        width: f32,
-        matches: &[&SelectOption<'a, ()>],
-        highlight: Option<usize>,
-        submit: bool,
-    ) -> (Option<&'a str>, Option<usize>) {
-        let visible = !matches.is_empty();
-        let mut picked = if visible && submit {
-            highlight.and_then(|index| matches.get(index).map(|option| option.label))
-        } else {
-            None
-        };
-        if visible {
-            self.popup.open();
-        } else {
-            self.popup.close();
-        }
-        let pointer = if visible { cx.pointer_position() } else { None };
-        let moved = pointer != self.pointer;
-        self.pointer = pointer;
-        let highlighted = highlight;
-        let mut pointed = None;
-        let size = cx.theme().metrics;
-        let row_height = f32::from(size.control_height);
-        cx.input_suggestions(&mut self.popup, anchor, width)
-            .children(|cx| {
-                for (index, option) in matches.iter().enumerate() {
-                    let on = highlighted == Some(index);
-                    let item = button_base(cx, option.label)
-                        .key(option.key)
-                        .semantic_role(crate::WidgetRole::Option)
-                        .selected(on)
-                        .tab_stop(false)
-                        .keep_pointer_focus()
-                        .width_percent(100.)
-                        .height(row_height)
-                        .align(Align::Center)
-                        .padding_x(f32::from(size.spacing) * 2.5)
-                        .padding_y(f32::from(size.spacing) * 1.5)
-                        .radius(f32::from(size.radius));
-                    let item = if on {
-                        item.background(Color::Accent)
-                    } else {
-                        item
-                    };
-                    let response = item
-                        .children(|cx| {
-                            text(cx, option.label)
-                                .color(if on {
-                                    Color::OnAccent
-                                } else {
-                                    Color::Foreground
-                                })
-                                .ellipsis(true);
-                        })
-                        .response;
-                    if response.clicked() {
-                        picked = Some(option.label);
-                    }
-                    if moved && response.hovered() {
-                        pointed = Some(index);
-                    }
-                }
-            });
-        (picked, pointed)
-    }
-}
-
-pub(super) fn move_highlight(
-    highlighted: Option<usize>,
-    navigation: Option<InputNavigation>,
-    count: usize,
-) -> Option<usize> {
-    let last = count.checked_sub(1)?;
-    match navigation {
-        Some(InputNavigation::Next) => Some(highlighted.map_or(0, |index| (index + 1).min(last))),
-        Some(InputNavigation::Previous) => {
-            Some(highlighted.map_or(last, |index| index.saturating_sub(1).min(last)))
-        }
-        _ => None,
-    }
 }

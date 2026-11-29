@@ -101,6 +101,7 @@ fn accesskit_node_with_offset(
         SemanticRole::CheckBox => Role::CheckBox,
         SemanticRole::RadioButton => Role::RadioButton,
         SemanticRole::Switch => Role::Switch,
+        SemanticRole::ComboBox if semantic.states.text_editable => Role::EditableComboBox,
         SemanticRole::ComboBox => Role::ComboBox,
         SemanticRole::ListBox => Role::ListBox,
         SemanticRole::Option => Role::ListBoxOption,
@@ -132,6 +133,9 @@ fn accesskit_node_with_offset(
         SemanticRole::WebView => Role::WebView,
     };
     let mut node = Node::new(role);
+    if role == Role::EditableComboBox {
+        node.set_auto_complete(accesskit::AutoComplete::List);
+    }
     if semantic.role == SemanticRole::Status {
         node.set_live(accesskit::Live::Polite);
     }
@@ -1519,6 +1523,11 @@ mod tests {
             },
         };
 
+        let mut editable = semantic.clone();
+        editable.states.text_editable = true;
+        let editor = accesskit_node(&editable, 1., None);
+        assert_eq!(editor.role(), Role::EditableComboBox);
+        assert_eq!(editor.auto_complete(), Some(accesskit::AutoComplete::List));
         let node = accesskit_node(&semantic, 1.0, None);
         assert_eq!(node.controls(), &[NodeId(3), NodeId(9)]);
         assert_eq!(node.described_by(), &[NodeId(3), NodeId(9)]);

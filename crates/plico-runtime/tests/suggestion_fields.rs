@@ -215,6 +215,13 @@ fn suggestion_lists_reveal_keyboard_selection_and_respect_the_parent_dialog() {
     ui.key("Escape").unwrap();
     assert!(ui.all_by_role(SemanticRole::Option).is_empty());
     assert!(ui.view().dialog.is_open());
+    ui.type_text("no such font").unwrap();
+    assert!(ui.all_by_role(SemanticRole::ListBox).is_empty());
+    ui.key("Escape").unwrap();
+    assert!(
+        ui.view().dialog.is_open(),
+        "Escape first clears the unmatched query's popup state"
+    );
     ui.key("Escape").unwrap();
     assert!(!ui.view().dialog.is_open());
 }
@@ -351,4 +358,105 @@ fn bound_query_preserves_application_order_and_the_popup_spans_the_wrapping_fiel
     let options = ui.all_by_role(SemanticRole::Option);
     assert_eq!(options.len(), 1);
     assert_eq!(options[0].label.as_deref(), Some("Amélie"));
+}
+
+#[derive(Default)]
+struct CustomSuggestions {
+    query: String,
+    open: bool,
+    choice: String,
+    submitted: usize,
+}
+impl HostView for CustomSuggestions {
+    #[component]
+    fn show(&mut self, cx: &mut UiContext) {
+        column(cx).width(230.).children(|cx| {
+            let result = combobox_base(cx, "Recipient", &mut self.query)
+                .open(&mut self.open)
+                .empty_message("No recipients")
+                .panel_style(plico::Style {
+                    padding: 4.,
+                    scroll_y: true,
+                    ..Default::default()
+                })
+                .show(
+                    |input| input.width(200.).padding(4.).response(),
+                    |query, filtering| {
+                        ["Ada", "Alan", "Grace"]
+                            .into_iter()
+                            .filter(|s| !filtering || s.starts_with(query))
+                            .collect()
+                    },
+                    |item, label, on| {
+                        item.height(32.)
+                            .children(|cx| {
+                                text!(cx, "{label} {}", if on { "selected" } else { "" });
+                            })
+                            .response
+                    },
+                );
+            if let Some(choice) = result.chosen {
+                self.choice = choice.to_owned();
+            }
+            self.submitted += usize::from(result.submitted);
+            button(cx).text("Elsewhere");
+        });
+    }
+}
+
+#[test]
+fn custom_combobox_preserves_the_query_and_announces_an_empty_list_once() {
+    let mut ui = Tester::new(CustomSuggestions::default(), 400, 320).unwrap();
+    ui.set_accessibility_enabled(true);
+    ui.update_view(|app| app.open = true).unwrap();
+    let editor = ui.get_by_role(SemanticRole::ComboBox, "Recipient").unwrap();
+    let panel = ui.all_by_role(SemanticRole::ListBox);
+    assert_eq!(panel.len(), 1);
+    assert_eq!(editor.controls, [panel[0].id]);
+    assert_eq!(ui.snapshot().focus, Some(editor.id));
+    assert!(panel[0].bounds[2] - panel[0].bounds[0] >= 200.);
+    ui.key("ArrowUp").unwrap();
+    let first = ui.get_by_role(SemanticRole::Option, "Ada").unwrap();
+    assert_eq!(first.states.set_position, Some(1));
+    assert_eq!(first.states.set_size, Some(3));
+    assert_eq!(
+        ui.find("Recipient").unwrap().active_descendant,
+        Some(first.id)
+    );
+    ui.key("Escape").unwrap();
+    assert!(!ui.view().open);
+    ui.key("ArrowUp").unwrap();
+    ui.key("Enter").unwrap();
+    assert_eq!(ui.view().choice, "Grace");
+    assert!(ui.view().query.is_empty());
+    ui.type_text("Z").unwrap();
+    assert!(ui.find("No recipients").is_ok());
+    assert_eq!(ui.take_accessibility_announcements(), ["No recipients"]);
+    ui.type_text("z").unwrap();
+    assert!(ui.take_accessibility_announcements().is_empty());
+    ui.key("Enter").unwrap();
+    assert_eq!(ui.view().submitted, 1);
+    ui.click("Elsewhere").unwrap();
+    assert!(!ui.view().open);
+    assert!(ui.all_by_role(SemanticRole::ListBox).is_empty());
+}
+
+#[test]
+fn rtl_combobox_opener_uses_the_trailing_edge() {
+    struct Rtl(String);
+    impl HostView for Rtl {
+        fn show(&mut self, cx: &mut UiContext) {
+            column(cx).direction(Direction::Rtl).children(|cx| {
+                combobox(cx, "Language", &mut self.0, &["Arabic", "Hebrew"]);
+            });
+        }
+    }
+    let mut ui = Tester::new(Rtl("Arabic".into()), 400, 320).unwrap();
+    let editor = ui.find("Language").unwrap();
+    let opener = ui.find("Show options").unwrap();
+    assert!((opener.bounds[0] - editor.bounds[0]).abs() <= 2.);
+    ui.click("Show options").unwrap();
+    assert_eq!(ui.snapshot().focus, Some(editor.id));
+    ui.click("Hebrew").unwrap();
+    assert_eq!(ui.view().0, "Hebrew");
 }

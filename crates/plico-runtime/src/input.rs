@@ -1325,6 +1325,7 @@ impl Adapter {
                             if !buffer.is_composing()
                                 && !key.repeat
                                 && (style.role != Some(plico::WidgetRole::ComboBox)
+                                    || style.input_cancel_on_escape
                                     || style.expanded == Some(true)) =>
                         {
                             Some(plico::InputNavigation::Cancel)

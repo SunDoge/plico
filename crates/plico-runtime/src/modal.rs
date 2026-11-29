@@ -646,7 +646,8 @@ impl Adapter {
                         node.kind == Kind::TextInput
                             && (node.style.anchor_id.is_some()
                                 || node.style.input_suggestion_anchor.is_some())
-                            && node.style.expanded == Some(true)
+                            && (node.style.expanded == Some(true)
+                                || node.style.input_cancel_on_escape)
                     })
                 {
                     return None;
