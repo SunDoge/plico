@@ -83,3 +83,30 @@ fn range_endpoints_extreme_steps_and_invalid_configuration_are_defined() {
             .is_err()
     );
 }
+
+#[test]
+fn discrete_sliders_snap_both_thumbs_from_one_range_snapshot() {
+    let mut engine = Engine::default();
+    let (mut low, mut high) = (0.26, 0.27);
+    engine
+        .frame_declarations(|cx| {
+            range_slider(cx, "Range", &mut low, &mut high, -0.3..=0.3).step(0.1);
+        })
+        .unwrap();
+    assert_eq!((low, high), (0.3, 0.3));
+    let range = engine
+        .node(engine.node(engine.root()).unwrap().children[0])
+        .unwrap()
+        .numeric
+        .unwrap();
+    assert_eq!(range.snap_to_grid(0.19999999999999998), 0.2);
+    assert_eq!(
+        NumericRange {
+            max: 0.29999999999999,
+            high: None,
+            ..range
+        }
+        .snap_to_grid(0.3),
+        0.29999999999999
+    );
+}

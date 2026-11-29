@@ -2336,7 +2336,6 @@ impl<'e> UiContext<'e> {
         let style = &mut slider.inner.style;
         style.control_chrome = true;
         style.layout.slider_content_box = false;
-        style.layout.direction = crate::Direction::default();
         style.width = Some(240.);
         style.height = Some(height);
         style.min_height = Some(height);
@@ -2409,10 +2408,9 @@ impl<'e> UiContext<'e> {
         if !range.valid() {
             self.engine.error.get_or_insert(FrameError::InvalidStyle);
         } else {
-            range.value = range.normalize(range.value);
-            if let Some(high) = range.high {
-                range.high = Some(range.normalize(high).max(range.value));
-            }
+            let snapshot = *range;
+            range.value = snapshot.snap_to_grid(snapshot.value);
+            range.high = snapshot.high.map(|high| snapshot.snap_to_grid(high));
         }
         let identity = Identity {
             parent: self.parent,
@@ -2443,12 +2441,12 @@ impl<'e> UiContext<'e> {
         if let Some(value) = input
             && range.valid()
         {
-            range.value = range.normalize(value);
+            range.value = range.snap_to_grid(value);
         }
         if let Some(high) = high_input
             && range.valid()
         {
-            let high = range.normalize(high).max(range.value);
+            let high = range.snap_to_grid(high).max(range.value);
             range.value = range.value.min(high);
             range.high = Some(high);
         }
@@ -2478,10 +2476,9 @@ impl<'e> UiContext<'e> {
         if !range.valid() || range.high.is_none() {
             self.engine.error.get_or_insert(FrameError::InvalidStyle);
         } else {
-            range.value = range.normalize(range.value);
-            range.high = range
-                .high
-                .map(|high| range.normalize(high).max(range.value));
+            let snapshot = *range;
+            range.value = snapshot.snap_to_grid(snapshot.value);
+            range.high = snapshot.high.map(|high| snapshot.snap_to_grid(high));
         }
         let identity = Identity {
             parent: self.parent,
@@ -2509,12 +2506,12 @@ impl<'e> UiContext<'e> {
             && range.valid()
         {
             let high = high_input.or(range.high).unwrap_or(range.max);
-            range.value = range.normalize(value).min(high);
+            range.value = range.snap_to_grid(value).min(high);
         }
         if let Some(high) = high_input
             && range.valid()
         {
-            range.high = Some(range.normalize(high).max(range.value));
+            range.high = Some(range.snap_to_grid(high).max(range.value));
         }
         let node = self.engine.nodes.get_mut(entity).unwrap();
         if node.numeric != Some(*range) {
@@ -2604,6 +2601,14 @@ impl crate::ImplicitKey for Slider<'_, '_, '_> {
     }
 }
 impl Slider<'_, '_, '_> {
+    pub(crate) fn with_step_geometry(mut self, metrics: crate::Metrics) -> Self {
+        let height = metrics.space(if self.range.tick_count() > 0 { 7 } else { 5 });
+        self.inner.style.width = None;
+        self.min_width(metrics.space(20))
+            .height(height)
+            .min_height(height)
+    }
+
     /// Keep native slider input, keyboard handling and semantics while a
     /// composed parent supplies the track and thumb visuals.
     #[inline(always)]
@@ -2652,11 +2657,10 @@ impl Slider<'_, '_, '_> {
             *self.value = *high;
         }
         if self.range.valid() {
-            *self.value = self.range.normalize(*self.value);
+            let snapshot = self.range;
+            *self.value = snapshot.snap_to_grid(*self.value);
             self.range.value = *self.value;
-            if let Some(high) = self.range.high {
-                self.range.high = Some(self.range.normalize(high).max(*self.value));
-            }
+            self.range.high = snapshot.high.map(|high| snapshot.snap_to_grid(high));
         }
         let normalized = *self.value;
         let normalized_high = self.range.high;
@@ -2678,7 +2682,7 @@ impl Slider<'_, '_, '_> {
         if let Some(value) = input
             && self.range.valid()
         {
-            *self.value = self.range.normalize(value);
+            *self.value = self.range.snap_to_grid(value);
         }
         if let Some(high) = self.high.as_deref_mut()
             && let Some(current) = self.range.high

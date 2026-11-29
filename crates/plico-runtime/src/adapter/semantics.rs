@@ -954,9 +954,9 @@ impl Adapter {
                     return false;
                 }
                 if thumb == plico::SliderThumb::Minimum {
-                    engine.queue_value(owner, range.normalize(value).min(high));
+                    engine.queue_value(owner, range.snap_to_grid(value).min(high));
                 } else {
-                    engine.queue_high_value(owner, range.normalize(value).max(low));
+                    engine.queue_high_value(owner, range.snap_to_grid(value).max(low));
                 }
                 return true;
             }
@@ -984,8 +984,8 @@ impl Adapter {
                 if !value.is_finite() {
                     return false;
                 }
-                let normalized = if stepper {
-                    range.normalize_stepper(value)
+                let normalized = if stepper || target_node.kind == Kind::Slider {
+                    range.snap_to_grid(value)
                 } else {
                     range.normalize(value)
                 };

@@ -99,7 +99,13 @@ impl Adapter {
             let track = SliderTrack::new(theme, length, from_end);
             let at = track.position(range.fraction());
             let high_at = range.high.map(|v| track.position(range.fraction_of(v)));
-            let center = cross / 2.;
+            let unit = theme.metrics.spacing.max(1) as f32;
+            let ticks = range.tick_count();
+            let center = if ticks > 0 {
+                (cross / 2.).min(2.5 * unit)
+            } else {
+                cross / 2.
+            };
             let thickness = (1.5 * theme.metrics.spacing.max(1) as f32).min(cross);
             let radius = thickness / 2.;
             let held = self.motions.checked(entity, false).clamp(0., 1.);
@@ -136,6 +142,24 @@ impl Adapter {
                 )
             };
             let mut scene = Scene::default();
+            for i in 0..ticks {
+                let pos =
+                    f64::from(track.position(i as f64 / ticks.saturating_sub(1).max(1) as f64));
+                let start = f64::from(center + track.knob_height / 2. + unit);
+                let end = start + f64::from(1.5 * unit);
+                let tick = if vertical {
+                    Rect::new(start, pos - 0.5, end, pos + 0.5)
+                } else {
+                    Rect::new(pos - 0.5, start, pos + 0.5, end)
+                };
+                scene.fill(
+                    Fill::NonZero,
+                    Affine::IDENTITY,
+                    paint_color(theme.muted, 0.6),
+                    None,
+                    &tick,
+                );
+            }
             // Held, the knob becomes a lens: the track shows through it, so
             // the lightening layer sits under the track (MyGO paintKnob).
             if held > 0. {
@@ -478,12 +502,17 @@ impl Adapter {
                             self.focus_visible = false;
                         }
                         if self.slider_thumbs.get(&entity).copied().unwrap_or(0) == 0 {
-                            engine
-                                .queue_value(entity, range.normalize(value).clamp(range.min, high));
+                            engine.queue_value(
+                                entity,
+                                range.snap_to_grid(value).clamp(range.min, high),
+                            );
                         } else {
                             engine.queue_high_value(
                                 entity,
-                                range.normalize(value).max(low).clamp(range.min, range.max),
+                                range
+                                    .snap_to_grid(value)
+                                    .max(low)
+                                    .clamp(range.min, range.max),
                             );
                         }
                     } else {
@@ -491,7 +520,14 @@ impl Adapter {
                             self.focused = Some(entity);
                             self.focus_visible = false;
                         }
-                        engine.queue_value(entity, range.normalize(value));
+                        engine.queue_value(
+                            entity,
+                            if node.kind == Kind::Slider {
+                                range.snap_to_grid(value)
+                            } else {
+                                range.normalize(value)
+                            },
+                        );
                     }
                 }
                 if pointer.phase == PointerPhase::Up {
@@ -535,7 +571,8 @@ impl Adapter {
                     engine.queue_value(entity, range.normalize_stepper(raw));
                     return Some(response());
                 }
-                if node.style.layout.slider_content_box && !key.modifiers.is_empty() {
+                if (node.kind == Kind::Slider || range.high.is_some()) && !key.modifiers.is_empty()
+                {
                     return None;
                 }
                 let high = engine.pending_high_value(entity).or(range.high);
@@ -552,13 +589,14 @@ impl Adapter {
                 }
                 let value = if thumb == 0 { low } else { high.unwrap_or(low) };
                 let delta = range.increment();
-                let large_step = if node.style.layout.slider_content_box {
-                    delta.max((range.max - range.min) / 10.)
-                } else if node.style.slider_grab_width.is_some() {
-                    (range.max - range.min) / 10.
-                } else {
-                    delta * 10.
-                };
+                let large_step =
+                    if node.kind == Kind::Slider && node.style.slider_grab_width.is_none() {
+                        delta.max((range.max - range.min) / 10.)
+                    } else if node.style.slider_grab_width.is_some() {
+                        (range.max - range.min) / 10.
+                    } else {
+                        delta * 10.
+                    };
                 let horizontal_rtl =
                     !range.vertical && grows_from_end(false, node.style.layout.direction);
                 let value = match key.key.as_str() {
@@ -576,15 +614,26 @@ impl Adapter {
                 self.focus_visible = true;
                 if let Some(high) = high {
                     if thumb == 0 {
-                        engine.queue_value(entity, range.normalize(value).clamp(range.min, high));
+                        engine
+                            .queue_value(entity, range.snap_to_grid(value).clamp(range.min, high));
                     } else {
                         engine.queue_high_value(
                             entity,
-                            range.normalize(value).max(low).clamp(range.min, range.max),
+                            range
+                                .snap_to_grid(value)
+                                .max(low)
+                                .clamp(range.min, range.max),
                         );
                     }
                 } else {
-                    engine.queue_value(entity, range.normalize(value));
+                    engine.queue_value(
+                        entity,
+                        if node.kind == Kind::Slider {
+                            range.snap_to_grid(value)
+                        } else {
+                            range.normalize(value)
+                        },
+                    );
                 }
                 Some(response())
             }

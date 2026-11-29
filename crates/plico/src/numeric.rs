@@ -81,7 +81,12 @@ impl NumericRange {
 
     /// Normalize a discrete stepper to its grid, including at an off-grid maximum.
     pub fn normalize_stepper(self, value: f64) -> f64 {
-        if !self.valid() || value.is_nan() {
+        self.snap_to_grid(value)
+    }
+
+    /// Snap to a reachable step, including at the upper endpoint (MyGO ui/widgets.go).
+    pub fn snap_to_grid(self, value: f64) -> f64 {
+        if self.step == 0. || !self.valid() || value.is_nan() {
             return self.normalize(value);
         }
         let value = value.clamp(self.min, self.max);
@@ -89,9 +94,15 @@ impl NumericRange {
         if !ticks.is_finite() {
             return value;
         }
-        let mut snapped = self.min + ticks.round() * self.step;
-        if snapped > self.max + self.step * 1e-9 {
-            snapped -= self.step;
+        if ticks == 0. {
+            return self.min;
+        }
+        let mut snapped = ticks.round().mul_add(self.step, self.min);
+        if snapped - self.max > self.step * 1e-9 {
+            snapped = (ticks.round() - 1.).mul_add(self.step, self.min);
+        }
+        if self.min.fract() == 0. && self.step.fract() == 0. {
+            return snapped.clamp(self.min, self.max);
         }
         let places = decimal_places(self.min).max(decimal_places(self.step));
         if places < 15 {
@@ -102,6 +113,19 @@ impl NumericRange {
             }
         }
         snapped.clamp(self.min, self.max)
+    }
+
+    /// Number of visible ticks, including endpoints. Dense grids omit the marks.
+    pub fn tick_count(self) -> usize {
+        if self.step <= 0. || self.max <= self.min {
+            return 0;
+        }
+        let intervals = ((self.max - self.min) / self.step + 1e-9).floor();
+        if (0.0..61.0).contains(&intervals) {
+            intervals as usize + 1
+        } else {
+            0
+        }
     }
 }
 

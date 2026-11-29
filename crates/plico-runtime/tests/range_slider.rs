@@ -287,11 +287,10 @@ fn rtl_slider_knobs_clicks_and_direction_keys_agree() {
     impl HostView for Rtl {
         #[component]
         fn show(&mut self, cx: &mut UiContext) {
-            column(cx).children(|cx| {
+            column(cx).direction(Direction::Rtl).children(|cx| {
                 slider(cx, "Level", &mut self.level, 0.0..=100.0)
                     .width(200.)
-                    .step(1.)
-                    .direction(Direction::Rtl);
+                    .step(1.);
                 range_slider(
                     cx,
                     "Price",
@@ -300,8 +299,7 @@ fn rtl_slider_knobs_clicks_and_direction_keys_agree() {
                     0.0..=100.0,
                 )
                 .width(200.)
-                .step(1.)
-                .direction(Direction::Rtl);
+                .step(1.);
             });
         }
     }
@@ -355,4 +353,93 @@ fn rtl_slider_knobs_clicks_and_direction_keys_agree() {
         (source.view().range.low, source.view().range.high),
         (20., 81.)
     );
+}
+
+#[test]
+fn step_slider_ticks_and_reachable_values_follow_the_same_step_setting() {
+    use plico_renderer::{PaintCommand, PrimitiveShape};
+    struct Stepped {
+        value: f64,
+        max: f64,
+        step: f64,
+    }
+    impl HostView for Stepped {
+        #[component]
+        fn show(&mut self, cx: &mut UiContext) {
+            step_slider(cx, "Quality", &mut self.value, 0.0..=self.max, self.step).width(220.);
+        }
+    }
+    let mut source = Source::new(Stepped {
+        value: 0.,
+        max: 0.3,
+        step: 0.1,
+    });
+    let mut text = TextContext::new();
+    source.set_reduced_motion(true);
+    for (max, step, reachable, count) in [
+        (0.3, 0.1, 0.3, 4),
+        (0.2999999, 0.1, 0.2, 3),
+        (0.25, 0.1, 0.2, 3),
+        (10., 4., 8., 3),
+        (60., 1., 60., 61),
+        (61., 1., 61., 0),
+    ] {
+        source.update(|v| {
+            v.max = max;
+            v.step = step;
+            v.value = 0.;
+        });
+        let nodes = source.build_frame(&mut text, 300, 100);
+        let face = nodes.iter().find_map(|n| n.paint.widget.as_ref()).unwrap();
+        let ticks: Vec<_> = face
+            .commands
+            .iter()
+            .filter_map(|cmd| {
+                if let PaintCommand::Fill { shape, .. } = cmd
+                    && let Some(PrimitiveShape::Rect(rect)) = shape.primitive()
+                    && rect.width() == 1.
+                    && rect.height() == 6.
+                {
+                    Some(rect)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert_eq!(ticks.len(), count);
+        if count > 0 {
+            assert_eq!(ticks[0].x0, 9.5);
+            assert_eq!(ticks[count - 1].x0, 209.5);
+        }
+        let tree = source.semantics();
+        let quality = tree
+            .node_by_role(SemanticRole::Slider, "Quality", None)
+            .unwrap();
+        let [_, y0, x1, y1] = quality.bounds;
+        assert_eq!(y1 - y0, if count > 0 { 28. } else { 20. });
+        for phase in [PointerPhase::Down, PointerPhase::Up] {
+            source.handle_event(pointer(phase, f64::from(x1 - 1.), f64::from(y0 + 10.)));
+        }
+        source.build_frame(&mut text, 300, 100);
+        assert_eq!(source.view().value, reachable);
+        source.handle_event(key("Home"));
+        source.handle_event(key("End"));
+        source.build_frame(&mut text, 300, 100);
+        assert_eq!(source.view().value, reachable);
+        source.handle_event(key("Home"));
+        source.build_frame(&mut text, 300, 100);
+        assert_eq!(source.view().value, 0.);
+        source.handle_event(key("PageUp"));
+        source.build_frame(&mut text, 300, 100);
+        let expected_page = ((max / 10.).max(step) / step).round() * step;
+        assert_eq!(source.view().value, expected_page);
+        assert!(
+            source.handle_semantic_action(SemanticAction::SetNumericValue {
+                target: quality.id,
+                value: max
+            })
+        );
+        source.build_frame(&mut text, 300, 100);
+        assert_eq!(source.view().value, reachable);
+    }
 }

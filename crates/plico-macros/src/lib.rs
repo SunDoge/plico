@@ -179,6 +179,7 @@ impl VisitMut for Expand {
                     matches!(
                         segment.ident.to_string().as_str(),
                         "slider"
+                            | "step_slider"
                             | "range_slider"
                             | "shader"
                             | "skeleton"

@@ -323,6 +323,20 @@ pub fn slider<'u, 'e, 't>(
     cx.slider(label, value, range)
 }
 
+/// A slider with discrete values and visible ticks for grids of up to 61 positions.
+pub fn step_slider<'u, 'e, 't>(
+    cx: &'u mut UiContext<'e>,
+    label: impl Into<Cow<'t, str>>,
+    value: &'t mut f64,
+    range: std::ops::RangeInclusive<f64>,
+    step: f64,
+) -> crate::Slider<'u, 'e, 't> {
+    let metrics = cx.theme().metrics;
+    cx.slider(label, value, range)
+        .step(step)
+        .with_step_geometry(metrics)
+}
+
 /// A slider for a custom face. Pointer input spans its padded content box.
 pub fn slider_base<'u, 'e, 't>(
     cx: &'u mut UiContext<'e>,

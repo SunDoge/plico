@@ -54,7 +54,7 @@
 | Menu / Context menu / Menu button | `menu`、`menu_base`、`submenu_base`、`context_menu_base`、`menu_button` | 自绘和平台菜单。自绘基础控件支持自定义内容、侧向子菜单、组合导航与命令语义。 |
 | Button / Toggle / Split button | `button` / `button_base`、`toggle_button` / `toggle_base` / `toggle_group`、`split_button` / `native_split_button` | 自定义按钮面可附原生菜单。拆分按钮共用单一 Tab 停靠点、RTL 定位和溢出命令。 |
 | Dialog | `modal` | 模态、嵌套、Escape/backdrop 可配置 |
-| Slider / SliderBase | `slider` / `slider_base` | 共用数值绑定与输入派发。Base 用带 padding 的完整内容区映射指针，支持自定义内容和无障碍方向与范围。 |
+| Slider / StepSlider / SliderBase | `slider` / `step_slider` / `slider_base` | 单滑块与双滑块共用小数步进和可达端点规则。步进滑块最多显示 61 个刻度。共用数值绑定与输入派发。Base 用带 padding 的完整内容区映射指针，支持自定义内容和无障碍方向与范围。 |
 | Switch / Checkbox / 三态 Checkbox | `switch` / `checkbox` / `checkbox_state`，以及各自的 `_base` | Base 只声明交互与语义，自定义内容读取同一帧处理完输入后的状态。 |
 | Moving text | 框架属性转场 / `Layout::translate_from_rest` | 原生段落平移沿用静止位置的字形像素相位 |
 | Text input / Text area | `text_input`、`text_input_string`、`text_input_base`、`text_area`、`text_area_base` | 原生编辑、IME、选择。文本区按行测高并可绑定 `ScrollState`。 |

@@ -264,13 +264,13 @@ pub mod prelude {
         search_field, segmented, segmented_base, segmented_control, select, select_base, separator,
         settings_row, settings_section, shader, sidebar, sidebar_item, sidebar_section, skeleton,
         slider, slider_base, spacer, spinner, spinner_with, split, split_button, split_pane,
-        split_percent, split_vertical, split_vertical_percent, stat, stepper, stepper_labeled,
-        submenu_base, svg, svg_source, switch, switch_base, table, table_header, table_row, tabs,
-        tabs_base, tag, text, text_area, text_area_base, text_input, text_input_base,
-        text_input_string, time_input, toast_viewport, toast_viewport_base, toggle_base,
-        toggle_button, toggle_group, token_field, toolbar, toolbar_spacer, tooltip, tooltip_base,
-        tree, tree_base, tree_disclosure, tree_item, tree_item_base, variable_virtual_list,
-        virtual_list, web_view,
+        split_percent, split_vertical, split_vertical_percent, stat, step_slider, stepper,
+        stepper_labeled, submenu_base, svg, svg_source, switch, switch_base, table, table_header,
+        table_row, tabs, tabs_base, tag, text, text_area, text_area_base, text_input,
+        text_input_base, text_input_string, time_input, toast_viewport, toast_viewport_base,
+        toggle_base, toggle_button, toggle_group, token_field, toolbar, toolbar_spacer, tooltip,
+        tooltip_base, tree, tree_base, tree_disclosure, tree_item, tree_item_base,
+        variable_virtual_list, virtual_list, web_view,
     };
     pub use crate::widgets::{MenuItemContent, SplitLimits, SplitPane};
     pub use crate::{
