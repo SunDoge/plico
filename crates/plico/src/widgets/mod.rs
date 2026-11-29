@@ -172,7 +172,8 @@ pub use checkbox::{
 };
 pub use colorpicker::{color_picker, color_well};
 pub use combobox::{
-    ComboboxBase, ComboboxResult, SuggestionResponse, autocomplete, combobox, combobox_base,
+    ComboboxBase, ComboboxResult, SuggestionFieldOptions, SuggestionResponse, autocomplete,
+    autocomplete_with, combobox, combobox_base, combobox_with,
 };
 pub use composite::{
     NavEntryAppearance, Panel, ProgressOptions, badge, badge_colored, choice, nav_entry,

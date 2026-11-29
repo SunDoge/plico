@@ -329,3 +329,66 @@ fn rtl_combobox_opener_uses_the_trailing_edge() {
     ui.click("Hebrew").unwrap();
     assert_eq!(ui.view().0, "Hebrew");
 }
+
+#[test]
+fn suggestion_fields_route_focus_and_fit_the_popup_to_the_editor() {
+    #[derive(Default)]
+    struct FocusForm {
+        font: String,
+        city: String,
+        request_city: bool,
+        submits: usize,
+    }
+
+    impl HostView for FocusForm {
+        fn show(&mut self, cx: &mut UiContext<'_>) {
+            column(cx).width(360.).children(|cx| {
+                button(cx).text("Other");
+                combobox_with(
+                    cx,
+                    "Typeface",
+                    &mut self.font,
+                    &["Times", "Courier"],
+                    SuggestionFieldOptions {
+                        width: Some(percent(75.)),
+                        autofocus: true,
+                        ..Default::default()
+                    },
+                );
+                let city = autocomplete_with(
+                    cx,
+                    "Destination",
+                    &mut self.city,
+                    &["London"],
+                    SuggestionFieldOptions {
+                        width: Some(px(210.)),
+                        request_focus: std::mem::take(&mut self.request_city),
+                        ..Default::default()
+                    },
+                );
+                self.submits += usize::from(city.submitted());
+            });
+        }
+    }
+
+    let mut ui = Tester::new(FocusForm::default(), 500, 360).unwrap();
+    let font = ui.find("Typeface").unwrap();
+    assert_eq!(ui.snapshot().focus, Some(font.id));
+    assert!((font.bounds[2] - font.bounds[0] - 270.).abs() <= 1.);
+    ui.type_text("ti").unwrap();
+    let list = &ui.all_by_role(SemanticRole::ListBox)[0];
+    assert!((list.bounds[2] - list.bounds[0] - 270.).abs() <= 1.);
+    ui.key("Enter").unwrap();
+    assert_eq!(ui.view().font, "Times");
+
+    ui.click("Other").unwrap();
+    ui.update_view(|form| form.request_city = true).unwrap();
+    let city = ui.find("Destination").unwrap();
+    assert_eq!(ui.snapshot().focus, Some(city.id));
+    assert!((city.bounds[2] - city.bounds[0] - 210.).abs() <= 1.);
+    ui.type_text("Lo").unwrap();
+    let list = &ui.all_by_role(SemanticRole::ListBox)[0];
+    assert!((list.bounds[2] - list.bounds[0] - 210.).abs() <= 1.);
+    ui.key("Enter").unwrap();
+    assert_eq!((ui.view().city.as_str(), ui.view().submits), ("Lo", 1));
+}

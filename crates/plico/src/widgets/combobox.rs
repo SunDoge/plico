@@ -3,6 +3,8 @@
 use crate::{Key, prelude::*};
 
 use super::popup::visit_matches;
+mod field;
+pub use field::{SuggestionFieldOptions, autocomplete, autocomplete_with, combobox, combobox_with};
 mod list;
 pub(super) use list::{SuggestionList, move_highlight};
 mod base;
@@ -25,30 +27,6 @@ impl SuggestionResponse {
     pub const fn chosen(self) -> bool {
         self.chosen
     }
-}
-
-/// A selection field with a transient query. Input that is not chosen is
-/// discarded when the editor loses focus.
-#[track_caller]
-pub fn combobox(
-    cx: &mut UiContext<'_>,
-    label: &str,
-    selected: &mut String,
-    options: &[&str],
-) -> SuggestionResponse {
-    suggestions(cx, label, selected, options, Mode::Choose)
-}
-
-/// A free-text field that suggests matching strings. Enter without a
-/// highlighted option submits the user's text.
-#[track_caller]
-pub fn autocomplete(
-    cx: &mut UiContext<'_>,
-    label: &str,
-    value: &mut String,
-    options: &[&str],
-) -> SuggestionResponse {
-    suggestions(cx, label, value, options, Mode::Complete)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -89,9 +67,13 @@ fn suggestions(
     value: &mut String,
     options: &[&str],
     mode: Mode,
+    field: SuggestionFieldOptions<'_>,
 ) -> SuggestionResponse {
     let size = cx.theme().metrics;
-    let width = size.space(if mode == Mode::Choose { 36 } else { 32 });
+    let width = field.width.unwrap_or_else(|| {
+        size.space(if mode == Mode::Choose { 36 } else { 32 })
+            .into()
+    });
     column(cx)
         .width(width)
         .position(Position::Relative)
@@ -127,12 +109,14 @@ fn suggestions(
             let before_expanded = entry.list.is_open();
             let mut rebuild = false;
             let anchor = cx.anchor_token(label_key);
-            let focus = std::mem::take(&mut entry.focus_next);
+            let focus = std::mem::take(&mut entry.focus_next) || field.request_focus;
             let arrow_width = size.space(7);
             let rtl = cx.inherited.layout.direction == Direction::Rtl;
             let input = text_input(cx, label, &buffer)
                 .key(label_key)
                 .width_percent(100.)
+                .placeholder(field.placeholder)
+                .autofocus(field.autofocus)
                 .request_focus(focus)
                 .suggestion_anchor(anchor, before_expanded);
             let input = if mode == Mode::Choose {
@@ -260,7 +244,7 @@ fn suggestions(
             let (picked, pointed) = entry.list.show(
                 cx,
                 anchor,
-                f32::from(width),
+                cx.viewport_width(),
                 options,
                 entry.highlight,
                 input.submitted(),

@@ -878,12 +878,29 @@ pub fn page(ui: &mut UiContext, state: &mut Patterns, router: &mut plico::Router
                     decimal_input(ui, "Amount", &mut state.amount, "0", "", "0.01");
                 };
                 let _ = field(ui, "Font") + |ui| {
-                    combobox(ui, "Font", &mut state.font,
-                        &["Inter", "Instrument Sans", "IBM Plex Mono", "Manrope"]);
+                    combobox_with(
+                        ui,
+                        "Font",
+                        &mut state.font,
+                        &["Inter", "Instrument Sans", "IBM Plex Mono", "Manrope"],
+                        SuggestionFieldOptions {
+                            width: Some(px(200.)),
+                            ..Default::default()
+                        },
+                    );
                 };
                 let _ = field(ui, "City") + |ui| {
-                    autocomplete(ui, "City", &mut state.city,
-                        &["Hong Kong", "New York", "York", "Tokyo", "Taipei"]);
+                    autocomplete_with(
+                        ui,
+                        "City",
+                        &mut state.city,
+                        &["Hong Kong", "New York", "York", "Tokyo", "Taipei"],
+                        SuggestionFieldOptions {
+                            width: Some(px(200.)),
+                            placeholder: "City",
+                            ..Default::default()
+                        },
+                    );
                 };
                 let _ = field(ui, "Tags") + |ui| {
                     token_field(ui, "Tags", &mut state.tags, &["Print", "Proof", "Layout", "Archive"]).placeholder("Add a tag…").response();
