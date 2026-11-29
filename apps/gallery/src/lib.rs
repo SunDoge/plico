@@ -1,5 +1,6 @@
 mod black_hole;
 mod calendar;
+mod charts;
 mod color_icons;
 pub mod data_table;
 mod effects;
@@ -16,15 +17,19 @@ use plico::{
 };
 use plico_dev::App;
 use std::time::Duration;
+pub mod cloth;
 mod component_kit;
 mod components;
 mod cui_showcase;
+#[cfg(not(target_arch = "wasm32"))]
+mod diff_viewer;
 pub mod game2048;
 pub mod glass;
 mod layout_demo;
 mod liquid_showcase;
 pub mod markdown_chat;
 pub mod mines;
+mod motion_wall;
 mod node_editor_demo;
 mod patterns;
 mod sidebar;
@@ -57,6 +62,8 @@ pub enum Page {
     Lists,
     #[route(label = "Data table", icon = color_icons::TEXT_BULLET_LIST_SQUARE)]
     DataTable,
+    #[route(label = "Charts", icon = color_icons::DESIGN_IDEAS)]
+    Charts,
     #[route(label = "Tree navigation", icon = color_icons::HOME)]
     TreeView,
     #[route(label = "2048", icon = color_icons::PUZZLE_PIECE)]
@@ -81,6 +88,8 @@ pub enum Page {
     LiquidGlass,
     #[route(label = "Liquid Glass Showcase", icon = color_icons::DESIGN_IDEAS)]
     LiquidGlassShowcase,
+    #[route(label = "Motion Wall", icon = color_icons::DESIGN_IDEAS)]
+    MotionWall,
     #[route(label = "Effects", icon = color_icons::DESIGN_IDEAS)]
     Effects,
     #[route(label = "Shader playground", icon = color_icons::DESIGN_IDEAS)]
@@ -91,6 +100,8 @@ pub enum Page {
     CuiShowcase,
     #[route(label = "Node editor", icon = color_icons::DESIGN_IDEAS)]
     NodeEditor,
+    #[route(label = "Diff viewer", icon = color_icons::CHAT)]
+    DiffViewer,
 }
 
 /// A spring-driven demo chip on the Motion page. The framework owns the
@@ -111,10 +122,16 @@ pub struct Gallery {
     pub effects: effects::Effects,
     #[serde(default)]
     pub liquid_showcase: liquid_showcase::Showcase,
+    pub motion_wall: motion_wall::MotionWall,
     pub shader_playground: shader_playground::Playground,
     pub component_kit: component_kit::ComponentKit,
+    #[serde(skip)]
+    pub charts: charts::Charts,
     pub cui_showcase: cui_showcase::CuiShowcase,
     pub node_editor: node_editor_demo::NodeEditorDemo,
+    #[serde(skip)]
+    #[cfg(not(target_arch = "wasm32"))]
+    pub diff_viewer: diff_viewer::DiffViewer,
     #[serde(skip)]
     pub spring: SpringDemo,
     #[cfg(all(feature = "host", not(target_arch = "wasm32")))]
@@ -187,9 +204,23 @@ impl App for Gallery {
 }
 
 impl Gallery {
+    #[cfg(not(target_arch = "wasm32"))]
+    fn diff_page(&mut self, ui: &mut UiContext<'_>) {
+        diff_viewer::page(ui, &mut self.diff_viewer);
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn diff_page(&mut self, ui: &mut UiContext<'_>) {
+        heading(ui, "Diff viewer", "Available in the desktop Gallery.");
+    }
+
     #[component]
     #[rustfmt::skip]
     fn show_localized(&mut self, ui: &mut UiContext) {
+        if self.motion_wall.presentation && self.router.show(Page::MotionWall) {
+            motion_wall::page(ui, &mut self.motion_wall, self.dark, self.sidebar_collapsed);
+            return;
+        }
         let l = ui.localizer();
         let m = ui.theme().metrics;
         row(ui).width_percent(100.).height_percent(100.).align(Align::Stretch) + |ui| {
@@ -202,13 +233,17 @@ impl Gallery {
                     switch(ui, l.text("dark-theme", "Dark theme"), &mut self.dark);
                     checkbox(ui, l.text("large-text", "Large text"), &mut self.large);
                 };
-                self.router.view().show(ui, |ui, page| match page {
+                let route = self.router.current();
+                let page_label =
+                    l.text(plico::Route::id(&route), plico::Route::label(&route));
+                self.router.view().page_label(page_label).show(ui, |ui, page| match page {
                     Page::Workspace => self.workspace.show(ui),
                     Page::Layout => self.layout_page(ui),
                     Page::Controls => self.controls_page(ui),
                     Page::Motion => self.motion_page(ui),
                     Page::Lists => self.lists_page(ui),
                     Page::DataTable => data_table::page(ui),
+                    Page::Charts => charts::page(ui, &mut self.charts),
                     Page::TreeView => tree_view::page(ui),
                     Page::Game2048 => self.game2048.show(ui),
                     Page::Mines => self.mines.show(ui, self.sidebar_collapsed),
@@ -225,13 +260,20 @@ impl Gallery {
                         self.sidebar_collapsed),
                     Page::LiquidGlassShowcase => liquid_showcase::wall(ui, &mut self.liquid_showcase,
                         self.dark, self.sidebar_collapsed),
+                    Page::MotionWall => motion_wall::page(ui, &mut self.motion_wall, self.dark,
+                        self.sidebar_collapsed),
                     Page::Effects => effects::page(ui, &mut self.effects),
                     Page::ShaderPlayground => {
                         shader_playground::page(ui, &mut self.shader_playground)
                     }
-                    Page::ComponentKit => component_kit::page(ui, &mut self.component_kit),
+                    Page::ComponentKit => {
+                        component_kit::page(ui, &mut self.component_kit)
+                    }
                     Page::CuiShowcase => cui_showcase::page(ui, &mut self.cui_showcase),
-                    Page::NodeEditor => node_editor_demo::page(ui, &mut self.node_editor),
+                    Page::NodeEditor => {
+                        node_editor_demo::page(ui, &mut self.node_editor)
+                    }
+                    Page::DiffViewer => self.diff_page(ui),
                 });
             })
         };

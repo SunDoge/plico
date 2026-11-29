@@ -343,7 +343,8 @@ fn reviewer(cx: &mut UiContext, initials: &str, name: &str, email: &str, role: &
 fn release_card(cx: &mut UiContext, state: &mut CuiShowcase) {
     panel(cx, Some("Release candidate")).description("Builds for all three platforms, signed.") + |cx| {
         text_input_string(cx, "Release URL", &mut state.release_url).width_percent(100.);
-        segmented(cx, &mut state.release_access, &["Public", "Team only"]);
+        segmented_control(cx, &mut state.release_access, &["Public", "Team only"]).label("Release visibility")
+            .fill_equally().changed();
     };
 }
 

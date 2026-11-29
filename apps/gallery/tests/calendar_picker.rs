@@ -1,6 +1,6 @@
 #![cfg(feature = "desktop")]
 use gallery::{Gallery, Page};
-use plico::{Router, VirtualClock};
+use plico::{CalendarDate, Localizer, Router, VirtualClock};
 use plico_desktop::Source;
 use plico_renderer::{FrameSource, SemanticAction, SemanticRole, TextContext};
 use std::time::Duration;
@@ -18,6 +18,9 @@ fn picker_closes_on_selection_and_on_reselecting_the_same_date() {
     let mut text = TextContext::new();
     source.build_frame(&mut text, 1120, 820);
     let mut label = "Pick a date".to_owned();
+    let catalog = gallery::i18n::catalog(gallery::i18n::Language::English);
+    let selected = CalendarDate::new(2026, 10, 15).unwrap();
+    let day_label = catalog.full_date(selected);
     for _ in 0..2 {
         let trigger = source
             .semantics()
@@ -34,7 +37,9 @@ fn picker_closes_on_selection_and_on_reselecting_the_same_date() {
         let mut target = None;
         while let Some(id) = pending.pop() {
             let node = tree.nodes.iter().find(|n| n.id == id).unwrap();
-            if node.role == SemanticRole::Button && node.label.as_deref() == Some("15") {
+            if node.role == SemanticRole::Button
+                && node.label.as_deref() == Some(day_label.as_str())
+            {
                 target = Some(id);
                 break;
             }
@@ -45,8 +50,7 @@ fn picker_closes_on_selection_and_on_reselecting_the_same_date() {
         source.build_frame(&mut text, 1120, 820);
         clock.advance(Duration::from_secs(1)).unwrap();
         source.build_frame(&mut text, 1120, 820);
-        label = gallery::i18n::catalog(gallery::i18n::Language::English)
-            .date(plico::CalendarDate::new(2026, 10, 15).unwrap());
+        label = catalog.date(selected);
         let tree = source.semantics();
         assert!(
             tree.node_by_role(SemanticRole::Button, &label, None)

@@ -79,7 +79,7 @@ fn selected_segment_click_keeps_text_metrics_and_layout() {
     source.build_frame(&mut text, 1600, 1000);
     let target = source
         .semantics()
-        .node_by_role(SemanticRole::Button, "Team only", None)
+        .node_by_role(SemanticRole::RadioButton, "Team only", None)
         .expect("Team only segment")
         .id;
 

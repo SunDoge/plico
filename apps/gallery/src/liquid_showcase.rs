@@ -935,7 +935,54 @@ pub fn page(cx: &mut UiContext, s: &mut Showcase, dark: bool, collapsed: bool) {
         });
 }
 
-const PANELS: [&str; 12] = [
+#[component]
+fn reflection_buttons(cx: &mut UiContext) {
+    let palette = cx.state(|| false);
+    let reversed = palette.get();
+    let colors = if reversed {
+        [0x255ca7, 0x9248bb, 0xd06469, 0xc28437, 0x4e9168]
+    } else {
+        [0xb44573, 0xcf7040, 0xdb9949, 0x427f76, 0x345aa8]
+    };
+    row(cx)
+        .absolute(0., 0.)
+        .width_percent(100.)
+        .height_percent(100.)
+        .radius(28.)
+        .clip(true)
+        .children(|cx| {
+            for (index, color) in colors.into_iter().enumerate() {
+                cx.keyed(index as u64, |cx| {
+                    column(cx)
+                        .width(0.)
+                        .grow(1.)
+                        .height_percent(100.)
+                        .background(Color::Literal(color))
+                        .motion(Motion::Smooth)
+                        .end();
+                });
+            }
+        });
+    column(cx).gap(12).align(Align::Center).children(|cx| {
+        if button(cx)
+            .text("Change backdrop")
+            .height(48.)
+            .radius(24.)
+            .color(Color::Literal(0xffffff))
+            .material(LiquidGlass {
+                tint: Color::Literal(0x111218),
+                tint_opacity: 0.68,
+                fallback: Color::Literal(0x22242b),
+                ..LiquidGlass::reflection()
+            })
+            .clicked()
+        {
+            palette.set(!reversed);
+        }
+    });
+}
+
+const PANELS: [&str; 14] = [
     "Button",
     "Action Button",
     "Tabs",
@@ -948,6 +995,8 @@ const PANELS: [&str; 12] = [
     "Button Group",
     "Dropdown Menu",
     "Popover",
+    "Glass Reflection",
+    "Cloth Photo",
 ];
 const PANEL_GAP: u16 = 16;
 const PANEL_HEIGHT: f32 = 280.;
@@ -1050,6 +1099,8 @@ pub fn wall(cx: &mut UiContext, s: &mut Showcase, dark: bool, collapsed: bool) {
                                                             true,
                                                         );
                                                     }
+                                                    "Glass Reflection" => reflection_buttons(cx),
+                                                    "Cloth Photo" => crate::cloth::demo(cx, stage),
                                                     _ => {
                                                         if matches!(
                                                             title,

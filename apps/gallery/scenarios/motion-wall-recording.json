@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "viewport": { "width": 1440, "height": 900, "scale": 1.3333333333333333 },
+  "state": {
+    "router": { "current": "MotionWall" },
+    "motion_wall": { "presentation": true }
+  },
+  "time_ms": 11983
+}

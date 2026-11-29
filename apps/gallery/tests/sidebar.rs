@@ -187,3 +187,27 @@ fn gallery_navigation_matches_a_cold_replay() {
             .is_some()
     );
 }
+
+#[test]
+fn navigating_from_the_sidebar_announces_the_page_without_moving_focus() {
+    let mut ui = Tester::new(Gallery::default(), 1120, 820).unwrap();
+    ui.set_accessibility_enabled(true);
+    ui.execute(Command::Focus {
+        role: "tree".into(),
+        label: "Navigation".into(),
+        occurrence: None,
+    })
+    .unwrap();
+    let sidebar = ui.snapshot().focus.expect("sidebar focus");
+    ui.execute(Command::PointerClick {
+        role: "treeitem".into(),
+        label: "Controls".into(),
+        occurrence: None,
+    })
+    .unwrap();
+    assert_eq!(ui.view().router.current(), Page::Controls);
+    assert_eq!(ui.snapshot().focus, Some(sidebar));
+    assert_eq!(ui.take_accessibility_announcements(), ["Controls"]);
+    ui.settle().unwrap();
+    assert!(ui.take_accessibility_announcements().is_empty());
+}

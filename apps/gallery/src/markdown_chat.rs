@@ -1,9 +1,12 @@
 //! A deterministic incoming reply: no network connection or async runtime required.
 use plico::prelude::*;
-use plico_markdown::{RevealUnit, Stream};
+use plico_markdown::{
+    AnchorBlock, BlockKind, Document, LinkHandlers, LinkPreviewContent, RevealUnit, Stream,
+    ViewOptions,
+};
 use std::time::Duration;
 
-pub const REPLY: &str = "# A small interface, in motion\n\nA good streaming reply should feel **calm and readable**, even when the network delivers a sudden burst. This paragraph keeps *emphasis* and `inline code` inside one shaped text node.\n\n## Built for real text\n\n中文也可以逐步显示。组合字符 e\u{301} 和 emoji 👩‍💻 会以完整的字素显示，而不是拆成几个闪烁的字符。\n\n- Keep earlier paragraphs in place.\n- Let new content arrive at a steady pace.\n- Stop following when the reader scrolls up.\n\n```rust\nfn reply(cx: &mut UiContext, message: &mut Stream) {\n    message.show(cx);\n}\n```\n\n## When the stream ends\n\nThe remaining text keeps revealing until it catches up. The interface then rests: no background animation loop.\n\nYou can replay this answer, pause its arrival, or deliver the rest in one burst.\n";
+pub const REPLY: &str = "# A small interface, in motion\n\n> [!NOTE]\n> A good streaming reply should feel **calm and readable**, even when the network delivers a sudden burst. This paragraph keeps *emphasis* and `inline code` inside one shaped text node. [^reveal]\n\n[Go to the end](#%5Estream-end) · [Email example](mailto:hello@example.org?subject=Markdown)\n\n## Built for real text\n\n中文也可以逐步显示。组合字符 e\u{301} 和 emoji 👩‍💻 会以完整的字素显示，而不是拆成几个闪烁的字符。\n\n| [Check](https://commonmark.org/ \"CommonMark specification\") | During reveal | Samples |\n| :--- | :---: | ---: |\n| Paragraph layout | Stable | 6 |\n| **Unicode** boundaries | Preserved | 128 |\n| `inline code` | Preserved | 42 |\n\n- [x] Keep earlier paragraphs in place.\n- [ ] Let new content arrive at a steady pace.\n- Stop following when the reader scrolls up.\n\n```rust\nfn reply(cx: &mut UiContext, message: &mut Stream) {\n    message.show(cx);\n}\n```\n\n> ## When the stream ends\n>\n> The ~~first draft~~ edited reply keeps revealing until it catches up. The interface then rests: no background animation loop.\n\nYou can replay this answer, pause its arrival, or deliver the rest in one burst.\n\n[^reveal]: The host clock delivers complete graphemes.\n";
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -117,7 +120,21 @@ impl Chat {
                         } else if self.stream.is_revealing() { "Revealing" } else { "Complete" },
                     );
                 };
-                self.stream.show(cx);
+                let mut task_changes = Vec::new();
+                self.stream.show_with_options(
+                    cx,
+                    ViewOptions {
+                        links: LinkHandlers {
+                            preview_content: Some(&reference_preview),
+                            ..LinkHandlers::default()
+                        },
+                        on_task: Some(&mut |change| task_changes.push(change)),
+                        anchor_block: Some(&reply_anchor),
+                    },
+                );
+                for change in task_changes {
+                    self.stream.apply_task(change);
+                }
             };
             let shown = self.stream.shown().len();
             if self.follow && (shown != self.previous_shown || resume_follow) {
@@ -129,4 +146,40 @@ impl Chat {
             cx.request_animation_frame();
         }
     }
+}
+
+fn reference_preview(destination: &str) -> Option<LinkPreviewContent<'static>> {
+    if destination != "https://commonmark.org/" {
+        return None;
+    }
+    Some(Box::new(|cx, url| {
+        let radius = f32::from(cx.theme().metrics.radius);
+        column(cx)
+            .padding(12)
+            .gap(4)
+            .radius(radius)
+            .background(Color::Panel)
+            .border(1., Color::Border)
+            .children(|cx| {
+                text(cx, "CommonMark specification").weight(700);
+                text(cx, url).color(Color::Muted);
+            });
+    }))
+}
+
+fn reply_anchor<'doc>(document: &'doc Document, name: &str) -> Option<AnchorBlock<'doc>> {
+    if name != "^stream-end" {
+        return None;
+    }
+    document
+        .blocks()
+        .iter()
+        .find(|block| {
+            block.kind == BlockKind::Quote
+                && block
+                    .children
+                    .first()
+                    .is_some_and(|heading| heading.text == "When the stream ends")
+        })
+        .map(AnchorBlock::from)
 }
