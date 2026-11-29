@@ -220,7 +220,9 @@ impl HostView for Demo {
                                         text(cx, "More actions");
                                     },
                                     |cx| {
-                                        menu_item(cx, "Unavailable").disabled(true);
+                                        menu_item(cx, "Unavailable")
+                                            .disabled(true)
+                                            .tooltip("Choose a document first");
                                         if menu_item(cx, "Duplicate")
                                             .face(|item, highlighted| {
                                                 item.padding(4.).children(|cx| {
@@ -302,6 +304,13 @@ fn keyboard_opens_submenu_and_restores_each_focus_level() {
     assert!(child.bounds[0] >= more.bounds[2]);
     assert_eq!(child.bounds[1], more.bounds[1]);
     let duplicate = ui.get_by_role(SemanticRole::MenuItem, "Duplicate").unwrap();
+    if cfg!(target_os = "windows") {
+        let unavailable = ui.find("Unavailable").unwrap();
+        assert_menu_focus(&ui, "More", unavailable.id);
+        ui.key("Enter").unwrap();
+        assert!(ui.view().nested.is_open());
+        ui.key("ArrowDown").unwrap();
+    }
     assert_menu_focus(&ui, "More", duplicate.id);
     assert_eq!(
         (duplicate.states.set_position, duplicate.states.set_size),
@@ -316,6 +325,7 @@ fn keyboard_opens_submenu_and_restores_each_focus_level() {
     ui.key("ArrowLeft").unwrap();
     assert!(!ui.view().nested.is_open());
     ui.key("ArrowRight").unwrap();
+    ui.key("End").unwrap();
     ui.key("Enter").unwrap();
     assert_eq!(ui.view().actions, 1);
     assert!(!ui.view().nested.is_open());
@@ -496,8 +506,45 @@ fn drawn_context_menu_supports_pointer_and_keyboard_opening() {
         .unwrap();
     assert_eq!(menu.bounds[0], left);
     assert_eq!(menu.bounds[1], bottom);
+    if cfg!(target_os = "windows") {
+        assert_menu_focus(
+            &ui,
+            "Context actions",
+            ui.find("Unavailable action").unwrap().id,
+        );
+        ui.key("ArrowDown").unwrap();
+    }
     assert_menu_focus(&ui, "Context actions", ui.find("Copy target").unwrap().id);
     ui.key("Enter").unwrap();
     assert_eq!(ui.view().context_actions, 2);
     assert_eq!(ui.snapshot().focus, Some(target.id));
+}
+
+#[test]
+fn unavailable_command_explains_itself_without_activating() {
+    let mut ui = Tester::new(Demo::default(), 500, 340).unwrap();
+    ui.key("Tab").unwrap();
+    ui.key("ArrowDown").unwrap();
+    ui.key("ArrowRight").unwrap();
+    ui.key("End").unwrap();
+    let row = ui
+        .get_by_role(SemanticRole::MenuItem, "Unavailable")
+        .unwrap();
+    assert!(row.disabled);
+    let (x, y) = center(&row);
+    ui.move_pointer(x, y).unwrap();
+    ui.advance(std::time::Duration::from_millis(601)).unwrap();
+    let tip = ui
+        .get_by_role(SemanticRole::Tooltip, "Choose a document first")
+        .unwrap();
+    assert!(tip.bounds[2] > tip.bounds[0]);
+    let panel = ui.get_by_role(SemanticRole::Menu, "More").unwrap();
+    assert_eq!(
+        panel.active_descendant,
+        cfg!(target_os = "windows").then_some(row.id)
+    );
+    ui.press_at(x, y).unwrap();
+    ui.release_at(x, y).unwrap();
+    assert!(ui.view().nested.is_open());
+    assert_eq!(ui.view().actions, 0);
 }

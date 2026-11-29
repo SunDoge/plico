@@ -5,6 +5,7 @@ use std::time::Duration;
 
 // MyGO ui/popovermenu.go, menuAimGrace and towardSubmenu (MIT,
 // 74c3f26d8725e839a611e7ce0ef38388a906db20).
+pub(super) const REACH_UNAVAILABLE: bool = cfg!(target_os = "windows");
 const SUBMENU_AIM_GRACE: Duration = Duration::from_millis(300);
 
 pub(crate) struct SubmenuAim {
@@ -94,7 +95,7 @@ fn menu_stops(choices: &[MenuChoice]) -> Vec<usize> {
 }
 
 pub(super) fn initial_focus(engine: &Engine, panel: Entity, last: bool) -> Entity {
-    let choices = menu_choices(engine, panel, false);
+    let choices = menu_choices(engine, panel, REACH_UNAVAILABLE);
     let stops = menu_stops(&choices);
     let stop = if last { stops.last() } else { stops.first() };
     stop.map_or(panel, |&at| choices[at].item)
@@ -132,6 +133,19 @@ impl Adapter {
             index -= 1;
         }
         Some(index)
+    }
+
+    pub(crate) fn unavailable_menu_row(&self, engine: &Engine, entity: Entity) -> Option<Entity> {
+        if self.drawn_menu_start(engine).is_none() {
+            return None;
+        }
+        let row = std::iter::successors(Some(entity), |&id| engine.parent(id)).find(|&id| {
+            engine
+                .node(id)
+                .is_some_and(|node| node.style.role.is_some_and(plico::WidgetRole::is_menu_item))
+        })?;
+        (engine.node(row)?.style.disabled && self.drawn_menu_level(engine, row).is_some())
+            .then_some(row)
     }
 
     pub(crate) fn drawn_menu_focused_panel(&self, engine: &Engine) -> Option<Entity> {
@@ -254,9 +268,21 @@ impl Adapter {
         let Some((x, y)) = self.pointer_position else {
             return false;
         };
-        if self.hit(engine, x, y) != Some(aim.target)
-            || !self.modal_stack.iter().any(|&(root, _)| root == aim.child)
-        {
+        if !self.modal_stack.iter().any(|&(root, _)| root == aim.child) {
+            return false;
+        }
+        if engine.node(aim.target).is_some_and(|n| n.style.disabled) {
+            if self
+                .hit_surface(engine, plico_renderer::Point { x, y })
+                .and_then(|id| self.unavailable_menu_row(engine, id))
+                != Some(aim.target)
+            {
+                return false;
+            }
+            self.hover_unavailable_menu_row(engine, aim.target);
+            return true;
+        }
+        if self.hit(engine, x, y) != Some(aim.target) {
             return false;
         }
         self.hovered = Some(aim.target);
@@ -265,6 +291,20 @@ impl Adapter {
         engine.set_hovered(self.hovered);
         engine.set_focus_state(self.focused, false);
         self.submenu_hover(engine, aim.target)
+    }
+
+    pub(super) fn hover_unavailable_menu_row(&mut self, engine: &mut Engine, row: Entity) {
+        self.hovered = None;
+        self.focus_visible = false;
+        self.focused = if REACH_UNAVAILABLE {
+            Some(row)
+        } else {
+            self.drawn_menu_level(engine, row)
+                .and_then(|level| Self::overlay_panel(engine, self.modal_stack[level].0))
+        };
+        engine.set_hovered(None);
+        engine.set_focus_state(self.focused, false);
+        self.submenu_hover(engine, row);
     }
 
     pub(super) fn submenu_hover(&mut self, engine: &mut Engine, hit: Entity) -> bool {
@@ -285,7 +325,7 @@ impl Adapter {
             engine.queue_click(child);
             changed = true;
         }
-        if style.layout.menu_on_press && style.expanded == Some(false) {
+        if !style.disabled && style.layout.menu_on_press && style.expanded == Some(false) {
             engine.queue_click(hit);
             changed = true;
         }
@@ -306,7 +346,7 @@ impl Adapter {
         if !(vertical || horizontal || typing) {
             return false;
         }
-        let choices = menu_choices(engine, panel, false);
+        let choices = menu_choices(engine, panel, REACH_UNAVAILABLE);
         let at = choices
             .iter()
             .position(|choice| Some(choice.item) == self.focused);

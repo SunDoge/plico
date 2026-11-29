@@ -20,7 +20,7 @@ impl Adapter {
         })
     }
 
-    pub(super) fn hit_surface(&self, engine: &Engine, point: Point) -> Option<Entity> {
+    pub(crate) fn hit_surface(&self, engine: &Engine, point: Point) -> Option<Entity> {
         self.hit_impl(engine, point.x, point.y, false, true)
     }
 

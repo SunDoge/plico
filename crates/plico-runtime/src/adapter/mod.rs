@@ -670,7 +670,9 @@ impl Adapter {
                     && self.hosted_focus_target != Some(e)
                     && !n.style.layout.focus_target
                     && !engine.has_activatable_inline_links(e))
-                    || n.style.disabled
+                    || (n.style.disabled
+                        && !(crate::drawn_menu::REACH_UNAVAILABLE
+                            && self.unavailable_menu_row(engine, e) == Some(e)))
                     || n.style.checkbox_read_only
             })
         }) {

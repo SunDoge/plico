@@ -306,6 +306,14 @@ impl Popup {
                     && item.as_command().is_none_or(|command| command.enabled)
             })
     }
+    fn reachable(&self, row: usize) -> bool {
+        self.enabled(row)
+            || (cfg!(target_os = "windows")
+                && self
+                    .item(row)
+                    .and_then(ContextMenuItem::as_command)
+                    .is_some())
+    }
     fn point(&mut self, position: PhysicalPosition<f64>) {
         self.pointer_selection = true;
         let p = position.to_logical::<f64>(self.shell.scale_factor());
@@ -316,7 +324,7 @@ impl Popup {
                 && p.x < self.width as f64 - 4.
                 && p.y >= top
                 && p.y < bottom
-                && self.enabled(row);
+                && self.reachable(row);
             top = bottom;
             hit
         });
@@ -324,7 +332,9 @@ impl Popup {
     fn step(&mut self, forward: bool) {
         self.pointer_selection = false;
         let n = self.len();
-        let start = self.selected.unwrap_or(if forward { n - 1 } else { 0 });
+        let start = self
+            .selected
+            .unwrap_or(if forward { n.saturating_sub(1) } else { 0 });
         self.selected = (1..=n)
             .map(|i| {
                 if forward {
@@ -333,7 +343,7 @@ impl Popup {
                     (start + n - i) % n
                 }
             })
-            .find(|&i| i >= self.back() && self.enabled(i));
+            .find(|&i| i >= self.back() && self.reachable(i));
         if let Some(i) = self.selected {
             self.reveal(i);
         }

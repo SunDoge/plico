@@ -1586,6 +1586,28 @@ impl Adapter {
                         };
                     }
                 }
+                if self.drawn_menu_start(engine).is_some()
+                    && matches!(
+                        p.phase,
+                        PointerPhase::Move
+                            | PointerPhase::Enter
+                            | PointerPhase::Down
+                            | PointerPhase::Up
+                    )
+                    && let Some(row) = self
+                        .hit_surface(engine, p.position)
+                        .and_then(|id| self.unavailable_menu_row(engine, id))
+                {
+                    if matches!(p.phase, PointerPhase::Move | PointerPhase::Enter)
+                        && self.delay_submenu_hover(engine, Some(row), previous_position)
+                    {
+                        return EventResponse::handled();
+                    }
+                    self.submenu_aim = None;
+                    self.pressed = None;
+                    self.hover_unavailable_menu_row(engine, row);
+                    return EventResponse::handled();
+                }
                 match p.phase {
                     PointerPhase::Down if p.button == Some(PointerButton::Primary) => {
                         self.table_cell_click = None;

@@ -79,7 +79,13 @@ impl Adapter {
         nodes
     }
     fn tooltip_owner(&self, engine: &Engine, entity: Entity) -> Option<Entity> {
-        if engine.node(entity)?.style.disabled || !self.modal_allows(engine, entity) {
+        if !self.modal_allows(engine, entity) {
+            return None;
+        }
+        if let Some(row) = self.unavailable_menu_row(engine, entity) {
+            return engine.tooltip_text(row).map(|_| row);
+        }
+        if engine.node(entity)?.style.disabled {
             return None;
         }
         let start = self.nodes.get(&entity)?.id;
