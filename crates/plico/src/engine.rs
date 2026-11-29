@@ -7,6 +7,12 @@ use std::{
 
 pub(crate) type PasteHandler = std::rc::Rc<dyn Fn(&str) -> bool>;
 
+#[derive(PartialEq, Eq)]
+pub(crate) struct ValidationError {
+    pub field: Option<Entity>,
+    pub message: String,
+}
+
 /// Host input routed to a collection independently of its mounted items.
 #[doc(hidden)]
 pub enum CollectionEvent {
@@ -161,6 +167,7 @@ pub struct Engine {
     value_paths: Vec<(Vec<crate::PathKey>, f64)>,
     pub(crate) inputs: HashMap<Entity, (crate::TextBuffer, String, (u64, u64))>,
     pub(crate) input_paste_handlers: HashMap<Entity, PasteHandler>,
+    pub(crate) validation_errors: HashMap<Entity, ValidationError>,
     text_input_clients: HashMap<Entity, crate::TextInputBinding>,
     next_text_client_id: u64,
     pub(crate) focus_request: Option<Entity>,
@@ -286,6 +293,7 @@ impl Default for Engine {
             value_paths: Vec::new(),
             inputs: HashMap::new(),
             input_paste_handlers: HashMap::new(),
+            validation_errors: HashMap::new(),
             text_input_clients: HashMap::new(),
             next_text_client_id: u64::MAX,
             focus_request: None,
@@ -1008,13 +1016,22 @@ impl Engine {
     pub(crate) fn declarations_since(&self, start: usize) -> impl Iterator<Item = Entity> + '_ {
         self.declarations[start..].iter().map(|&(_, entity)| entity)
     }
-    pub(crate) fn set_semantic_description(&mut self, entity: Entity, description: Option<Entity>) {
-        if let Some(node) = self.nodes.get_mut(entity)
-            && node.semantic_description != description
-        {
-            node.semantic_description = description;
-            node.pending_changes |= Changes::SEMANTICS;
+    pub(crate) fn set_validation_error(&mut self, entity: Entity, error: Option<ValidationError>) {
+        if self.validation_errors.get(&entity) == error.as_ref() {
+            return;
         }
+        if let Some(error) = error {
+            self.validation_errors.insert(entity, error);
+        } else {
+            self.validation_errors.remove(&entity);
+        }
+        self.nodes.get_mut(entity).unwrap().pending_changes |= Changes::SEMANTICS;
+    }
+
+    /// Validation of an editor that has no enclosing field to display it.
+    pub fn standalone_validation_error(&self, entity: Entity) -> Option<&str> {
+        let error = self.validation_errors.get(&entity)?;
+        error.field.is_none().then_some(error.message.as_str())
     }
     pub fn time(&self) -> crate::FrameTime {
         self.time
@@ -2081,6 +2098,7 @@ impl Engine {
             self.inline_links.remove(&entity);
             self.inputs.remove(&entity);
             self.input_paste_handlers.remove(&entity);
+            self.validation_errors.remove(&entity);
             self.text_input_clients.remove(&entity);
             self.scroll_states.remove(&entity);
             self.collection_shortcuts.remove(&entity);
@@ -2524,6 +2542,7 @@ impl Engine {
             accordion_items: false,
             accordion_index: 0,
             form_columns: None,
+            validation_field: None,
         });
         if let Some(error) = self.error.take() {
             self.accessibility_announcements
@@ -2578,6 +2597,7 @@ impl Engine {
             self.lookup.remove(&node.identity);
             self.inputs.remove(&id);
             self.input_paste_handlers.remove(&id);
+            self.validation_errors.remove(&id);
             self.text_input_clients.remove(&id);
             self.scroll_states.remove(&id);
             self.range_thumbs.remove(&id);

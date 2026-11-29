@@ -171,74 +171,57 @@ pub fn decimal_input(
     let old_fault = entry.fault;
     let old_revision = entry.buffer.revision();
     let mut direction = 0_i32;
-    let response = column(cx)
+    let message = old_fault.map_or_else(String::new, |fault| match fault {
+        Fault::Invalid => "Enter a decimal number.".into(),
+        Fault::Precision if limits.scale == 0 => "Enter a whole number.".into(),
+        Fault::Precision => format!("Use at most {} decimal places.", limits.scale),
+        Fault::Below => format!(
+            "Enter at least {}.",
+            format_decimal(limits.min.as_ref().unwrap(), limits.scale)
+        ),
+        Fault::Above => format!(
+            "Enter at most {}.",
+            format_decimal(limits.max.as_ref().unwrap(), limits.scale)
+        ),
+    });
+    let response = row(cx)
         .gap(metrics.space(1))
+        .shrink(0.)
+        .align(Align::Center)
         .children(|cx| {
-            let (editor, input) =
-                row(cx)
-                    .gap(metrics.space(1))
-                    .shrink(0.)
-                    .align(Align::Center)
-                    .children(|cx| {
-                        let input = text_input(cx, label, &entry.buffer)
-                            .width(metrics.space(20))
-                            .min_width(0.)
-                            .shrink(1.)
-                            .numeric_editor(limits.semantic_range(before.as_ref()));
-                        let response = if old_fault.is_some() {
-                            input.invalid()
+            let response = text_input(cx, label, &entry.buffer)
+                .width(metrics.space(20))
+                .min_width(0.)
+                .shrink(1.)
+                .numeric_editor(limits.semantic_range(before.as_ref()))
+                .validation_error(message)
+                .response();
+            for (symbol, action, sign, bound) in [
+                ("−", "Decrease", -1, &limits.min),
+                ("+", "Increase", 1, &limits.max),
+            ] {
+                let at_limit = before
+                    .as_ref()
+                    .zip(bound.as_ref())
+                    .is_some_and(|(value, bound)| {
+                        if sign < 0 {
+                            value <= bound
                         } else {
-                            input
+                            value >= bound
                         }
-                        .response_with_entity();
-                        for (symbol, action, sign, bound) in [
-                            ("−", "Decrease", -1, &limits.min),
-                            ("+", "Increase", 1, &limits.max),
-                        ] {
-                            let at_limit = before.as_ref().zip(bound.as_ref()).is_some_and(
-                                |(value, bound)| {
-                                    if sign < 0 {
-                                        value <= bound
-                                    } else {
-                                        value >= bound
-                                    }
-                                },
-                            );
-                            if button(cx)
-                                .text(symbol)
-                                .aria_label(format!("{action} {label}"))
-                                .padding_y(metrics.space(1))
-                                .padding_x(metrics.space(2))
-                                .disabled(at_limit)
-                                .clicked()
-                            {
-                                direction = sign;
-                            }
-                        }
-                        response
-                    })
-                    .inner;
-            let error = old_fault.map(|fault| {
-                let message = match fault {
-                    Fault::Invalid => "Enter a decimal number.".into(),
-                    Fault::Precision if limits.scale == 0 => "Enter a whole number.".into(),
-                    Fault::Precision => format!("Use at most {} decimal places.", limits.scale),
-                    Fault::Below => format!(
-                        "Enter at least {}.",
-                        format_decimal(limits.min.as_ref().unwrap(), limits.scale)
-                    ),
-                    Fault::Above => format!(
-                        "Enter at most {}.",
-                        format_decimal(limits.max.as_ref().unwrap(), limits.scale)
-                    ),
-                };
-                text(cx, message)
-                    .color(Color::Danger)
-                    .font_size(metrics.label_size)
-                    .finish_entity()
-            });
-            cx.engine.set_semantic_description(editor, error);
-            input
+                    });
+                if button(cx)
+                    .text(symbol)
+                    .aria_label(format!("{action} {label}"))
+                    .padding_y(metrics.space(1))
+                    .padding_x(metrics.space(2))
+                    .disabled(at_limit)
+                    .clicked()
+                {
+                    direction = sign;
+                }
+            }
+            response
         })
         .inner;
     let mut current = before.clone();
@@ -403,11 +386,14 @@ mod tests {
         buffer.set("-2".to_owned().into());
         assert!(!frame(&mut engine, &mut value));
         frame(&mut engine, &mut value);
-        assert!(named(&engine, engine.root(), "Enter at least 0.00.").is_some());
+        assert_eq!(
+            engine.standalone_validation_error(input),
+            Some("Enter at least 0.00.")
+        );
         value = "55.50".into();
         assert!(!frame(&mut engine, &mut value));
         assert_eq!(buffer.text().as_deref(), Some("55.50"));
-        assert!(named(&engine, engine.root(), "Enter at least 0.00.").is_none());
+        assert!(engine.standalone_validation_error(input).is_none());
     }
 
     #[test]
@@ -424,7 +410,10 @@ mod tests {
         engine.set_focused(None);
         assert!(!frame(&mut engine, &mut value));
         assert_eq!(buffer.text().as_deref(), Some("1.005"));
-        assert!(named(&engine, engine.root(), "Use at most 2 decimal places.").is_some());
+        assert_eq!(
+            engine.standalone_validation_error(input),
+            Some("Use at most 2 decimal places.")
+        );
         assert_eq!(value, "9007199254740992.01");
 
         let increase = named(&engine, engine.root(), "Increase Amount").unwrap();

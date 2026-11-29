@@ -553,11 +553,16 @@ fn exact_decimal_accessibility_steps_and_relates_errors_to_the_editor() {
     ui.dispatch_event(UiEvent::Ime(ImeEvent::Commit("2.001".into())))
         .unwrap();
     let editor = ui.get_by_role(SemanticRole::TextInput, "Amount").unwrap();
-    let error = ui
-        .get_by_role(SemanticRole::Label, "Use at most 2 decimal places.")
-        .unwrap();
     assert!(editor.states.invalid);
-    assert_eq!(editor.described_by, [error.id]);
+    assert!(editor.described_by.is_empty());
+    assert_eq!(
+        editor.relations.unwrap().description.as_deref(),
+        Some("Use at most 2 decimal places.")
+    );
+    assert!(
+        ui.get_by_role(SemanticRole::Label, "Use at most 2 decimal places.")
+            .is_err()
+    );
     assert_eq!(editor.value.as_deref(), Some("2.001"));
     assert_eq!(ui.view().amount, "9007199254740992.02");
     ui.key("ArrowDown").unwrap();

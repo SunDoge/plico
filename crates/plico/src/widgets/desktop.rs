@@ -508,6 +508,7 @@ pub fn toast_viewport(cx: &mut UiContext, host: &mut ToastHost) -> bool {
         accordion_items: false,
         accordion_index: 0,
         form_columns: None,
+        validation_field: None,
         engine: &mut *cx.engine,
     };
     let cx = &mut portal;

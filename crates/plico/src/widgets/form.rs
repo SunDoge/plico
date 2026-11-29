@@ -97,8 +97,11 @@ impl<'t> Field<'_, '_, 't> {
             let (result, target, hint, error_node) = body
                 .children(|cx| {
                     let start = cx.engine.declaration_count();
+                    let previous_field = cx.validation_field.replace(field);
                     let result = control(cx);
+                    cx.validation_field = previous_field;
                     let target = cx.first_accessible_control(start);
+                    show_validation_errors(cx, field, start, metrics.font_size.saturating_sub(1));
                     let hint = description.map(|hint| {
                         text(cx, hint)
                             .color(Color::Muted)
@@ -154,6 +157,39 @@ impl<'t> Field<'_, '_, 't> {
                 .set_semantic_label(if names_itself { label } else { "" });
             result
         })
+    }
+}
+
+fn show_validation_errors(cx: &mut UiContext<'_>, field: Entity, start: usize, font_size: u16) {
+    if cx.engine.validation_errors.is_empty() {
+        return;
+    }
+    let errors: Vec<_> = cx
+        .engine
+        .declarations_since(start)
+        .filter_map(|editor| {
+            let error = cx.engine.validation_errors.get(&editor)?;
+            (error.field == Some(field)).then_some((editor, error))
+        })
+        .filter(|(editor, _)| {
+            std::iter::successors(Some(*editor), |&entity| cx.engine.parent(entity))
+                .take_while(|&entity| entity != cx.parent)
+                .all(|entity| {
+                    cx.engine
+                        .node(entity)
+                        .is_some_and(|node| node.style.layout.display != Display::None)
+                })
+        })
+        .map(|(editor, error)| (editor, error.message.clone()))
+        .collect();
+    for (editor, message) in errors {
+        let description = cx.keyed(editor.raw(), |cx| {
+            text(cx, message)
+                .color(Color::Danger)
+                .font_size(font_size)
+                .finish_entity()
+        });
+        cx.error_message(editor, description);
     }
 }
 

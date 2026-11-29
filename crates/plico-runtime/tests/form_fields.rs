@@ -94,6 +94,120 @@ fn settings() -> Tester<Settings> {
     ui
 }
 
+struct ValidationForm {
+    amount: String,
+    tax: String,
+    invoice: String,
+    notes: String,
+    hide_tax: bool,
+    invalid_only: bool,
+}
+
+impl HostView for ValidationForm {
+    #[component]
+    fn show(&mut self, cx: &mut UiContext<'_>) {
+        form(cx, |cx| {
+            field(cx, "Amount")
+                .description("Before discounts")
+                .children(|cx| {
+                    decimal_input(cx, "", &mut self.amount, "0", "", "0.01");
+                    cx.memo(self.hide_tax, |cx| {
+                        column(cx)
+                            .display(if self.hide_tax {
+                                Display::None
+                            } else {
+                                Display::Flex
+                            })
+                            .children(|cx| {
+                                text_input_string(cx, "Tax", &mut self.tax)
+                                    .validation_error("Enter a tax code");
+                            });
+                    });
+                    field(cx, "Invoice").children(|cx| {
+                        text_input_string(cx, "", &mut self.invoice)
+                            .validation_error("Invoice number is missing");
+                    });
+                });
+            field(cx, "Notes").children(|cx| {
+                text_input_string(cx, "", &mut self.notes).invalid(self.invalid_only);
+            });
+        });
+    }
+}
+
+#[test]
+fn fields_show_editor_validation_once_and_keep_it_bound_to_the_editor() {
+    let mut ui = Tester::new(
+        ValidationForm {
+            amount: "1.00".into(),
+            tax: String::new(),
+            invoice: String::new(),
+            notes: String::new(),
+            hide_tax: false,
+            invalid_only: true,
+        },
+        670,
+        440,
+    )
+    .unwrap();
+    ui.settle_for(6, std::time::Duration::ZERO).unwrap();
+    ui.click("Amount").unwrap();
+    ui.key("End").unwrap();
+    ui.type_text("1").unwrap();
+
+    let amount = ui.get_by_role(SemanticRole::TextInput, "Amount").unwrap();
+    let fault = ui
+        .get_by_role(SemanticRole::Label, "Use at most 2 decimal places.")
+        .unwrap();
+    let hint = ui
+        .get_by_role(SemanticRole::Label, "Before discounts")
+        .unwrap();
+    let tax = ui.get_by_role(SemanticRole::TextInput, "Tax").unwrap();
+    let tax_fault = ui
+        .get_by_role(SemanticRole::Label, "Enter a tax code")
+        .unwrap();
+    let invoice = ui.get_by_role(SemanticRole::TextInput, "Invoice").unwrap();
+    let invoice_fault = ui
+        .get_by_role(SemanticRole::Label, "Invoice number is missing")
+        .unwrap();
+    let notes = ui.get_by_role(SemanticRole::TextInput, "Notes").unwrap();
+    assert_eq!(ui.view().amount, "1.00");
+    assert!(amount.states.invalid && tax.states.invalid && invoice.states.invalid);
+    assert!(notes.states.invalid && notes.described_by.is_empty());
+    assert_eq!(amount.described_by, [fault.id, hint.id]);
+    assert_eq!(tax.described_by, [tax_fault.id]);
+    assert_eq!(invoice.described_by, [invoice_fault.id]);
+    assert!(fault.bounds[1] >= tax.bounds[3]);
+    assert!(fault.bounds[1] < hint.bounds[1]);
+    assert!(invoice_fault.bounds[1] >= invoice.bounds[3]);
+    assert!(invoice_fault.bounds[1] < fault.bounds[1]);
+
+    ui.key("Backspace").unwrap();
+    let amount = ui.get_by_role(SemanticRole::TextInput, "Amount").unwrap();
+    assert!(!amount.states.invalid);
+    assert_eq!(amount.described_by, [hint.id]);
+    assert!(
+        ui.get_by_role(SemanticRole::Label, "Use at most 2 decimal places.")
+            .is_err()
+    );
+
+    ui.update_view(|view| {
+        view.hide_tax = true;
+        view.invalid_only = false;
+    })
+    .unwrap();
+    assert!(
+        ui.get_by_role(SemanticRole::Label, "Enter a tax code")
+            .is_err()
+    );
+    assert!(
+        !ui.get_by_role(SemanticRole::TextInput, "Notes")
+            .unwrap()
+            .states
+            .invalid
+    );
+}
+
 fn click_label(ui: &mut Tester<Settings>, label: &str) {
     let caption = ui.get_by_role(SemanticRole::Label, label).unwrap();
     let [left, top, right, bottom] = caption.bounds;

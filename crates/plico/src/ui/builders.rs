@@ -1560,6 +1560,7 @@ pub struct Input<'u, 'e, 't> {
     pub(super) string: Option<(crate::LocalState<StringBinding>, &'t mut String)>,
     pub(super) placeholder: Cow<'t, str>,
     paste_handler: Option<crate::engine::PasteHandler>,
+    validation_error: Option<Cow<'t, str>>,
     pub(super) autofocus: bool,
     pub(super) select_all_on_autofocus: bool,
     pub(super) focus: bool,
@@ -1573,6 +1574,7 @@ impl<'u, 'e, 't> Input<'u, 'e, 't> {
             string: None,
             placeholder: Cow::Borrowed(""),
             paste_handler: None,
+            validation_error: None,
             autofocus: false,
             select_all_on_autofocus: false,
             focus: false,
@@ -1626,9 +1628,18 @@ impl<'t> Input<'_, '_, 't> {
         self
     }
 
-    pub(crate) fn invalid(mut self) -> Self {
-        self.inner.style.input_invalid = true;
-        self.border(1., crate::Color::Danger)
+    /// Mark this editor invalid, independently of any error message.
+    pub fn invalid(mut self, invalid: bool) -> Self {
+        self.inner.style.input_invalid = invalid;
+        self
+    }
+
+    /// Mark the value invalid and describe why. An enclosing field displays
+    /// the message below its controls. An empty message clears this error.
+    pub fn validation_error(mut self, message: impl Into<Cow<'t, str>>) -> Self {
+        let message = message.into();
+        self.validation_error = (!message.is_empty()).then_some(message);
+        self
     }
 
     pub(crate) fn clear_search_on_escape(mut self, enabled: bool) -> Self {
@@ -1825,6 +1836,7 @@ impl<'t> Input<'_, '_, 't> {
             }
         }
         self.inner.style.disabled |= ui.inherited.disabled;
+        self.inner.style.input_invalid |= self.validation_error.is_some();
         let entity = ui.engine.declare(
             ui.parent,
             self.inner.key,
@@ -1832,6 +1844,15 @@ impl<'t> Input<'_, '_, 't> {
             Kind::TextInput,
             self.inner.style,
             std::mem::take(&mut self.inner.text),
+        );
+        ui.engine.set_validation_error(
+            entity,
+            self.validation_error
+                .take()
+                .map(|message| crate::engine::ValidationError {
+                    field: ui.validation_field,
+                    message: message.into_owned(),
+                }),
         );
         if self.focus && !self.inner.style.disabled {
             ui.engine.focus_request = Some(entity);

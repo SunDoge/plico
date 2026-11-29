@@ -454,6 +454,7 @@ impl<'u, 'e, 's> Modal<'u, 'e, 's> {
             accordion_items: false,
             accordion_index: 0,
             form_columns: None,
+            validation_field: None,
         };
         let entity = portal.engine.declare(
             portal.parent,

@@ -18,6 +18,7 @@ pub struct UiContext<'e> {
     pub(crate) accordion_items: bool,
     pub(crate) accordion_index: usize,
     pub(crate) form_columns: Option<crate::widgets::FormColumns>,
+    pub(crate) validation_field: Option<Entity>,
 }
 impl<'e> UiContext<'e> {
     /// Native accessibility preferences. Custom drawing can follow the same
@@ -57,6 +58,7 @@ impl<'e> UiContext<'e> {
                 accordion_items: self.accordion_items,
                 accordion_index: self.accordion_index,
                 form_columns: self.form_columns,
+                validation_field: self.validation_field,
             };
             let result = build(&mut ui);
             (result, ui.accordion_index)
@@ -189,6 +191,7 @@ impl<'e> UiContext<'e> {
             accordion_items: false,
             accordion_index: 0,
             form_columns: None,
+            validation_field: None,
         };
         portal.element(key, kind, style, text, children)
     }
@@ -959,6 +962,7 @@ impl<'e> UiContext<'e> {
                 accordion_items: self.accordion_items,
                 accordion_index: self.accordion_index,
                 form_columns: self.form_columns,
+                validation_field: self.validation_field,
             };
             let result = build(&mut ui);
             (result, ui.accordion_index)

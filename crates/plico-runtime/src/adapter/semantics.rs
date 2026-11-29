@@ -616,7 +616,9 @@ impl Adapter {
                 node.semantic_description
                     .filter(|_| !node.style.input_invalid),
             );
-        let mut description = String::new();
+        let mut description = engine
+            .standalone_validation_error(node.entity)
+            .map_or_else(String::new, str::to_owned);
         let mut error_messages = Vec::new();
         for (source, error) in errors
             .map(|source| (source, true))
