@@ -1,3 +1,5 @@
+#[path = "richtext_view/ime_geometry.rs"]
+mod ime_geometry;
 use plico::{
     KeyEvent, KeyPhase, Modifiers, Theme,
     prelude::{UiContext, button_base, column},
@@ -1592,7 +1594,7 @@ fn accessible_inline_objects_preserve_text_positions_and_share_link_activation()
 #[test]
 fn rich_ime_queries_use_absolute_offsets_across_paragraphs_and_bounded_context() {
     let prefix = "左😀\n".repeat(1800);
-    let text = Text::new(&format!("{prefix}选中右"));
+    let text = Text::new(format!("{prefix}选中右"));
     let start = prefix.chars().count();
     let base = prefix.encode_utf16().count();
     let document = Document::new(text);

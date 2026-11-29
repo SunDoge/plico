@@ -41,6 +41,7 @@ struct Composition {
 }
 
 struct View {
+    composition_base: Option<(Text, [usize; 2])>,
     text: Text,
     selection: [usize; 2],
     caret: usize,
@@ -66,6 +67,7 @@ pub struct RichTextEditor {
     measured: BTreeMap<usize, Measured>,
     shaped_indices: BTreeSet<usize>,
     shown: Option<Text>,
+    prepared_composition: Option<(Text, [usize; 2], String)>,
     font_generation: Option<usize>,
     visible: Range<usize>,
     scroll: f64,
@@ -101,6 +103,7 @@ impl RichTextEditor {
             measured: BTreeMap::new(),
             shaped_indices: BTreeSet::new(),
             shown: None,
+            prepared_composition: None,
             font_generation: None,
             visible: 0..0,
             scroll: 0.,
@@ -180,6 +183,7 @@ impl RichTextEditor {
         let (text, selection, attributes) = self.document.view_snapshot();
         if self.composition.text.is_empty() || !self.focused {
             return View {
+                composition_base: None,
                 text,
                 selection,
                 caret: selection[1],
@@ -189,8 +193,10 @@ impl RichTextEditor {
         let range = ordered(selection);
         let marked = range.start..range.start + self.composition.text.chars().count();
         let caret = marked.start + self.composition.cursor;
+        let base = text.clone();
         let text = text.replace_string(range, self.composition.text.as_str(), attributes);
         View {
+            composition_base: Some((base, selection)),
             text,
             selection: [caret; 2],
             caret,
@@ -200,6 +206,10 @@ impl RichTextEditor {
 
     fn prepare(&mut self, tcx: &mut TextContext, view: &View) {
         let text = &view.text;
+        self.prepared_composition = view
+            .composition_base
+            .as_ref()
+            .map(|(base, selection)| (base.clone(), *selection, self.composition.text.clone()));
         if self.font_generation != Some(tcx.cache_generation()) {
             self.font_generation = Some(tcx.cache_generation());
             self.shown = None;
@@ -510,6 +520,19 @@ impl Widget for RichTextEditor {
     }
     fn ime_text_for_range(&self, range: Range<usize>) -> Option<String> {
         self.query_document(range).map(|result| result.value)
+    }
+    fn ime_query_bounds(&self, range: Range<usize>) -> Option<plico::ImeRangeResult<[f32; 4]>> {
+        self.query_bounds(range)
+    }
+    fn ime_bounds_for_range(&self, range: Range<usize>) -> Option<[f32; 4]> {
+        self.query_bounds(range).map(|result| result.value)
+    }
+    fn ime_character_index_for_point(&self, point: Point) -> Option<usize> {
+        let text = self.query_layout()?;
+        if !point.x.is_finite() || !point.y.is_finite() {
+            return None;
+        }
+        Some(text.utf16_offset(self.hit(point)?.0))
     }
     fn ime_state(&self) -> Option<WidgetImeState> {
         self.input_method_state()

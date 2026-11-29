@@ -19,6 +19,65 @@ impl RichTextEditor {
         })
     }
 
+    /// The shaped document includes the virtual replacement during preedit.
+    /// Native queries can arrive between an edit and the next layout.
+    pub(super) fn query_layout(&self) -> Option<&super::Text> {
+        if self.read_only || !self.focused || self.size[0] <= 0. {
+            return None;
+        }
+        let shown = self.shown.as_ref()?;
+        let (current, _, selection) = self.document.accessibility_snapshot();
+        let matches = match &self.prepared_composition {
+            Some((base, replaced, mark)) => {
+                base.same(&current) && *replaced == selection && *mark == self.composition.text
+            }
+            None => self.composition.text.is_empty() && shown.same(&current),
+        };
+        matches.then_some(shown)
+    }
+
+    pub(super) fn query_bounds(
+        &self,
+        range: Range<usize>,
+    ) -> Option<plico::ImeRangeResult<[f32; 4]>> {
+        use parley::Affinity;
+        let text = self.query_layout()?;
+        let (a, start) = text.utf16_boundary(range.start.min(range.end));
+        let (b, end) = text.utf16_boundary(range.start.max(range.end));
+        let (index, base, _) = text.locate(a);
+        let shaped = self.shaped(index)?;
+        let affinity =
+            if a == b && self.composition.text.is_empty() && self.document.selection()[1] == a {
+                self.affinity
+            } else {
+                Affinity::Downstream
+            };
+        let cursor = shaped.cursor(a - base, affinity);
+        let rect = cursor.geometry(&shaped.layout, 1.);
+        let x = shaped.left + rect.x0 as f32;
+        let origin = self.vertical_origin(index, shaped);
+        let y = origin + rect.y0 as f32;
+        let bottom = origin + rect.y1 as f32;
+        if bottom <= 0. || y >= self.size[1] {
+            return None;
+        }
+        let mut right = x + 1.;
+        let mut actual = start..start;
+        if b > a && text.locate(b).0 == index {
+            let last = shaped
+                .cursor(b - base, Affinity::Upstream)
+                .geometry(&shaped.layout, 1.);
+            if last.y0 == rect.y0 {
+                right = right.max(shaped.left + last.x0 as f32);
+                actual.end = end;
+            }
+        }
+        Some(plico::ImeRangeResult {
+            value: [x, y, right, bottom],
+            actual_range: Some(actual),
+        })
+    }
+
     pub(super) fn input_method_state(&self) -> Option<WidgetImeState> {
         if self.read_only || !self.focused {
             return None;
