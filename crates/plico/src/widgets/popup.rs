@@ -20,8 +20,10 @@ fn popup_entry<'u, 'e, 't>(
     let mut parent = cx.parent;
     let mut glass = false;
     let mut grouped = false;
+    let mut rtl = false;
     while let Some(node) = cx.engine.nodes.get(parent) {
         grouped |= node.style.layout.drawn_menu_group;
+        rtl |= node.style.layout.direction == Direction::Rtl;
         if node.kind == crate::Kind::Overlay {
             glass = node.style.liquid_popup;
             break;
@@ -33,6 +35,7 @@ fn popup_entry<'u, 'e, 't>(
     }
     let control = button_base(cx, label)
         .key(key)
+        .direction(if rtl { Direction::Rtl } else { Direction::Ltr })
         .semantic_role(if selected.is_some() {
             WidgetRole::Option
         } else {
@@ -110,6 +113,19 @@ pub struct MenuItem<'u, 'e, 's> {
     checked: Option<bool>,
     radio: bool,
     keep_open: bool,
+    subtitle: Cow<'s, str>,
+    trailing: Cow<'s, str>,
+    shortcut: Option<Shortcut>,
+    tooltip: Cow<'s, str>,
+}
+
+/// The current presentation of a menu item's custom label.
+#[derive(Clone, Copy, Debug)]
+pub struct MenuItemContent {
+    pub highlighted: bool,
+    pub disabled: bool,
+    pub color: Color,
+    pub muted: Color,
 }
 pub fn menu_item<'u, 'e, 's>(
     cx: &'u mut UiContext<'e>,
@@ -126,6 +142,10 @@ pub fn menu_item<'u, 'e, 's>(
         checked: None,
         radio: false,
         keep_open: false,
+        subtitle: Cow::Borrowed(""),
+        trailing: Cow::Borrowed(""),
+        shortcut: None,
+        tooltip: Cow::Borrowed(""),
     }
 }
 impl<'s> crate::ImplicitKey for MenuItem<'_, '_, 's> {
@@ -168,17 +188,95 @@ impl<'s> MenuItem<'_, '_, 's> {
         self.icon = Some(icon);
         self
     }
+    /// Put a secondary line below the command label.
+    pub fn subtitle(mut self, text: impl Into<Cow<'s, str>>) -> Self {
+        self.subtitle = text.into();
+        self
+    }
+
+    /// Show a value in the trailing column, before the shortcut.
+    pub fn trailing(mut self, text: impl Into<Cow<'s, str>>) -> Self {
+        self.trailing = text.into();
+        self
+    }
+
+    /// Show a shortcut beside the command. Register the key in the view's
+    /// keyboard handler so it can also run while the menu is closed.
+    pub fn shortcut(mut self, shortcut: Shortcut) -> Self {
+        self.shortcut = Some(shortcut);
+        self
+    }
+
+    /// Show help on hover and include it in the accessible description.
+    pub fn tooltip(mut self, text: impl Into<Cow<'s, str>>) -> Self {
+        self.tooltip = text.into();
+        self
+    }
+
+    /// Replace the label block while retaining the command's name, icon,
+    /// marks, trailing value, and shortcut.
+    pub fn content<R>(
+        mut self,
+        build: impl FnOnce(&mut UiContext<'_>, MenuItemContent) -> R,
+    ) -> crate::InnerResponse<R> {
+        let result = self.styled(Some(build));
+        crate::InnerResponse {
+            response: result.response,
+            inner: result.inner.expect("custom menu content is declared"),
+        }
+    }
+
+    fn identity(&self, cx: &UiContext<'_>) -> crate::model::Identity {
+        crate::model::Identity {
+            parent: cx.parent,
+            key: self.key,
+            scope: cx.scope,
+        }
+    }
+
+    fn annotate(
+        &self,
+        cx: &mut UiContext<'_>,
+        identity: crate::model::Identity,
+        shortcut: Option<String>,
+    ) {
+        let Some(entity) = cx.engine.find_identity(identity) else {
+            return;
+        };
+        let mut description = String::new();
+        for text in [&self.subtitle, &self.trailing, &self.tooltip] {
+            if !text.is_empty() {
+                if !description.is_empty() {
+                    description.push('\n');
+                }
+                description.push_str(text);
+            }
+        }
+        cx.engine.set_accessibility_metadata(
+            entity,
+            crate::AccessibilityMetadata {
+                description: (!description.is_empty()).then_some(description),
+                keyboard_shortcut: shortcut,
+            },
+        );
+        let next_tooltip = (!self.tooltip.is_empty()).then_some(self.tooltip.as_ref());
+        if cx.engine.tooltips.get(&entity).map(String::as_str) != next_tooltip {
+            if let Some(text) = next_tooltip {
+                cx.engine.tooltips.insert(entity, text.to_owned());
+            } else {
+                cx.engine.tooltips.remove(&entity);
+            }
+            cx.engine.nodes.get_mut(entity).unwrap().pending_changes |= crate::Changes::SEMANTICS;
+        }
+    }
+
     /// Declare a menu row with an application-supplied face.
     pub fn face<R>(
         mut self,
         build: impl FnOnce(crate::ButtonBase<'_, '_, '_>, bool) -> crate::InnerResponse<R>,
     ) -> crate::InnerResponse<R> {
         let cx = self.cx.take().expect("one declaration");
-        let identity = crate::model::Identity {
-            parent: cx.parent,
-            key: self.key,
-            scope: cx.scope,
-        };
+        let identity = self.identity(cx);
         let highlighted = cx.engine.focus_within(identity) || cx.engine.popup_highlighted(identity);
         let row = button_base(cx, self.label.as_ref())
             .key(self.key)
@@ -186,6 +284,7 @@ impl<'s> MenuItem<'_, '_, 's> {
             .checked(self.checked.unwrap_or(false))
             .disabled(self.disabled);
         let result = build(row, highlighted);
+        self.annotate(cx, identity, self.shortcut.map(Shortcut::label));
         if result.response.clicked() && !self.keep_open {
             cx.close_menu();
         }
@@ -207,43 +306,141 @@ impl<'s> MenuItem<'_, '_, 's> {
         self.response().clicked()
     }
     fn finish(&mut self) -> Response {
+        self.styled(None::<fn(&mut UiContext<'_>, MenuItemContent)>)
+            .response
+    }
+
+    fn styled<R>(
+        &mut self,
+        build: Option<impl FnOnce(&mut UiContext<'_>, MenuItemContent) -> R>,
+    ) -> crate::InnerResponse<Option<R>> {
         let cx = self.cx.take().expect("one declaration");
+        let identity = self.identity(cx);
         let disabled = self.disabled || cx.inherited.disabled;
+        let metrics = cx.theme().metrics;
+        let shortcut = self.shortcut.map(Shortcut::label);
         let (control, highlighted, glass) = popup_entry(cx, self.key, self.label.as_ref(), None);
         let control = if let Some(on) = self.checked {
             control.semantic_role(self.role()).checked(on)
         } else {
             control
         };
-        let response = control
+        // Let a secondary line increase the row's intrinsic height, including
+        // in a glass panel where ordinary single-line items have a fixed height.
+        let control = if self.subtitle.is_empty() || !glass {
+            control
+        } else {
+            control.height(crate::AUTO).padding_y(4.)
+        };
+        let result = control
             .disabled(disabled)
             .opacity(if disabled { 0.45 } else { 1. })
             .children(|cx| {
-                let color = if !glass && (highlighted || cx.hovered()) {
+                let highlighted = highlighted || cx.hovered();
+                let accent = !glass && highlighted && !disabled;
+                let color = if accent {
                     Color::OnAccent
                 } else if self.destructive {
                     Color::Danger
                 } else {
                     Color::Foreground
                 };
+                let muted = if accent {
+                    Color::OnAccent
+                } else {
+                    Color::Muted
+                };
+                if let Some(on) = self.checked {
+                    let size = metrics.space(4);
+                    row(cx)
+                        .width(size)
+                        .height(size)
+                        .shrink(0.)
+                        .align(Align::Center)
+                        .justify(Justify::Center)
+                        .opacity(if on { 1. } else { 0. })
+                        .children(|cx| {
+                            if self.radio {
+                                let dot = f32::from(size) * 0.25;
+                                column(cx)
+                                    .width(dot)
+                                    .height(dot)
+                                    .radius(dot * 0.5)
+                                    .background(color)
+                                    .end();
+                            } else {
+                                crate::widgets::icon(cx, &crate::icons::CHECK).color(color);
+                            }
+                        });
+                }
                 if let Some(icon) = self.icon {
                     crate::widgets::icon(cx, icon).color(color);
                 }
-                if let Some(on) = self.checked {
-                    crate::widgets::icon(cx, &crate::icons::CHECK)
+                let content = if build.is_none() && self.subtitle.is_empty() {
+                    text(cx, self.label.as_ref())
                         .color(color)
-                        .opacity(if on { 1. } else { 0. });
+                        .grow(1.)
+                        .min_width(0.)
+                        .ellipsis(true);
+                    None
+                } else {
+                    column(cx)
+                        .grow(1.)
+                        .shrink(1.)
+                        .min_width(0.)
+                        .foreground(color)
+                        .semantic_hidden(true)
+                        .children(|cx| {
+                            if let Some(build) = build {
+                                return Some(build(
+                                    cx,
+                                    MenuItemContent {
+                                        highlighted,
+                                        disabled,
+                                        color,
+                                        muted,
+                                    },
+                                ));
+                            }
+                            text(cx, self.label.as_ref())
+                                .color(color)
+                                .min_width(0.)
+                                .ellipsis(true);
+                            if !self.subtitle.is_empty() {
+                                text(cx, self.subtitle.as_ref())
+                                    .color(muted)
+                                    .font_size(metrics.font_size.saturating_sub(1))
+                                    .min_width(0.)
+                                    .ellipsis(true);
+                            }
+                            None
+                        })
+                        .inner
+                };
+                for label in [Some(self.trailing.as_ref()), shortcut.as_deref()]
+                    .into_iter()
+                    .flatten()
+                    .filter(|label| !label.is_empty())
+                {
+                    let rtl = cx.inherited.layout.direction == Direction::Rtl;
+                    let field = text(cx, label)
+                        .color(muted)
+                        .shrink(0.)
+                        .ellipsis(true)
+                        .semantic_hidden();
+                    if rtl {
+                        field.margin_right(metrics.space(4));
+                    } else {
+                        field.margin_left(metrics.space(4));
+                    }
                 }
-                text(cx, self.label.as_ref())
-                    .color(color)
-                    .grow(1.)
-                    .ellipsis(true);
-            })
-            .response;
-        if response.clicked() && !self.keep_open {
+                content
+            });
+        self.annotate(cx, identity, shortcut);
+        if result.response.clicked() && !self.keep_open {
             cx.close_menu();
         }
-        response
+        result
     }
 }
 impl Drop for MenuItem<'_, '_, '_> {

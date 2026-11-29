@@ -123,6 +123,7 @@ pub struct Engine {
     collection_events: HashMap<Entity, Vec<CollectionEvent>>,
     pub(crate) collection_shortcuts: HashMap<Entity, CollectionShortcuts>,
     pub(crate) accessible_values: HashMap<Entity, String>,
+    accessible_metadata: HashMap<Entity, crate::AccessibilityMetadata>,
     pub(crate) active_descendants: HashMap<Entity, Entity>,
     announcements_enabled: bool,
     accessibility_announcements: Vec<String>,
@@ -247,6 +248,7 @@ impl Default for Engine {
             collection_events: HashMap::new(),
             collection_shortcuts: HashMap::new(),
             accessible_values: HashMap::new(),
+            accessible_metadata: HashMap::new(),
             active_descendants: HashMap::new(),
             announcements_enabled: false,
             accessibility_announcements: Vec::new(),
@@ -1759,6 +1761,30 @@ impl Engine {
         self.accessible_values.get(&entity).map(String::as_str)
     }
 
+    /// Descriptive text and keyboard bindings authored on the control itself.
+    pub fn accessibility_metadata(&self, entity: Entity) -> Option<&crate::AccessibilityMetadata> {
+        self.accessible_metadata.get(&entity)
+    }
+
+    pub(crate) fn set_accessibility_metadata(
+        &mut self,
+        entity: Entity,
+        metadata: crate::AccessibilityMetadata,
+    ) {
+        let metadata = (metadata != crate::AccessibilityMetadata::default()).then_some(metadata);
+        if self.accessible_metadata.get(&entity) == metadata.as_ref() {
+            return;
+        }
+        if let Some(metadata) = metadata {
+            self.accessible_metadata.insert(entity, metadata);
+        } else {
+            self.accessible_metadata.remove(&entity);
+        }
+        if let Some(node) = self.nodes.get_mut(entity) {
+            node.pending_changes |= Changes::SEMANTICS;
+        }
+    }
+
     #[doc(hidden)]
     pub fn active_descendant(&self, owner: Entity) -> Option<Entity> {
         self.active_descendants.get(&owner).copied()
@@ -2059,6 +2085,7 @@ impl Engine {
             self.scroll_states.remove(&entity);
             self.collection_shortcuts.remove(&entity);
             self.accessible_values.remove(&entity);
+            self.accessible_metadata.remove(&entity);
             self.active_descendants.remove(&entity);
             self.tooltips.remove(&entity);
             node.pending_changes |= Changes::STRUCTURE
@@ -2521,6 +2548,7 @@ impl Engine {
         for id in self.removed.iter().copied() {
             self.collection_shortcuts.remove(&id);
             self.accessible_values.remove(&id);
+            self.accessible_metadata.remove(&id);
             self.active_descendants.remove(&id);
             self.drawings.remove(&id);
             self.tooltips.remove(&id);

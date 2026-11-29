@@ -179,6 +179,9 @@ fn accesskit_node_with_offset(
         if let Some(description) = &relations.description {
             node.set_description(description.clone());
         }
+        if let Some(shortcut) = &relations.keyboard_shortcut {
+            node.set_keyboard_shortcut(shortcut.clone());
+        }
     }
     node.set_children(
         semantic
@@ -1289,6 +1292,7 @@ mod tests {
                 labelled_by: Some(3),
                 error_messages: vec![9, 3],
                 description: Some("Check the workspace.\nUse the team name.".into()),
+                keyboard_shortcut: Some("Ctrl+R".into()),
             })),
             active_descendant: Some(4),
             disabled: false,
@@ -1304,6 +1308,7 @@ mod tests {
         assert_eq!(node.active_descendant(), Some(NodeId(4)));
         assert_eq!(node.labelled_by(), &[NodeId(3)]);
         assert_eq!(node.error_message(), Some(NodeId(9)));
+        assert_eq!(node.keyboard_shortcut(), Some("Ctrl+R"));
         assert_eq!(
             node.description(),
             Some("Check the workspace.\nUse the team name.")

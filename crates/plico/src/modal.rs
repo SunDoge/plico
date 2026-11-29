@@ -69,6 +69,7 @@ pub struct Modal<'u, 'e, 's> {
     anchor: Option<u64>,
     keeps_focus: bool,
     panel_role: Option<crate::WidgetRole>,
+    direction: Option<crate::Direction>,
     over_anchor: bool,
     max_height: Option<f32>,
     panel_padding: Option<f32>,
@@ -103,6 +104,7 @@ impl<'e> UiContext<'e> {
             anchor: None,
             keeps_focus: false,
             panel_role: None,
+            direction: None,
             over_anchor: false,
             max_height: None,
             panel_padding: None,
@@ -309,6 +311,7 @@ impl<'u, 'e, 's> Modal<'u, 'e, 's> {
             anchor,
             keeps_focus,
             panel_role,
+            direction,
             over_anchor,
             max_height,
             panel_padding,
@@ -318,7 +321,13 @@ impl<'u, 'e, 's> Modal<'u, 'e, 's> {
         } = self;
         let bare_panel = bare.as_ref().map(|bare| bare.panel);
         let bare_scrim = bare.as_ref().map(|bare| bare.backdrop);
-        let direction = ui.inherited.layout.direction;
+        let direction = direction.unwrap_or_else(|| {
+            if bare_panel.is_some_and(|panel| panel.layout.direction == crate::Direction::Rtl) {
+                crate::Direction::Rtl
+            } else {
+                ui.inherited.layout.direction
+            }
+        });
         let preferences = ui.display_preferences();
         let material = material.map(|material| material.follow_preferences(preferences));
         let motion = if preferences.reduce_motion
@@ -526,6 +535,7 @@ impl<'u, 'e, 's> Modal<'u, 'e, 's> {
                 font_size: cx.theme().metrics.font_size,
                 ..Default::default()
             };
+            panel.layout.direction = direction;
             if liquid_list {
                 crate::Elevation::LIQUID_POPUP.apply(&mut panel);
             } else if anchor.is_some() {
@@ -788,7 +798,6 @@ pub struct Popover<'u, 'e, 's> {
     trigger_text: Option<Cow<'s, str>>,
     trigger_icon: Option<(crate::SvgAsset, bool)>,
     joined_trigger: Option<JoinedButtonFace>,
-    direction: crate::Direction,
 }
 impl<'e> UiContext<'e> {
     pub(crate) fn popover<'u, 's>(
@@ -804,7 +813,6 @@ impl<'e> UiContext<'e> {
             trigger_text: None,
             trigger_icon: None,
             joined_trigger: None,
-            direction: crate::Direction::default(),
         }
     }
 }
@@ -838,7 +846,7 @@ impl<'s> Popover<'_, '_, 's> {
 
     /// Set the trigger's inline direction and anchor the panel at its leading edge.
     pub fn direction(mut self, direction: crate::Direction) -> Self {
-        self.direction = direction;
+        self.modal.direction = Some(direction);
         self
     }
     /// Use a toolbar-style trigger with a fill only on hover or press.
@@ -923,7 +931,10 @@ impl<'s> Popover<'_, '_, 's> {
             font_size: metrics.font_size,
             ..Default::default()
         };
-        style.layout.direction = self.direction;
+        style.layout.direction = self
+            .modal
+            .direction
+            .unwrap_or(ui.inherited.layout.direction);
         let appearance = if self.ghost_trigger {
             ButtonAppearance::Toolbar
         } else {

@@ -4,6 +4,151 @@ use plico::prelude::*;
 use plico_renderer::{SemanticNode, SemanticRole, SemanticToggleState};
 use plico_runtime::{HostView, testing::Tester};
 
+const RENAME: Shortcut = Shortcut::primary("r").shift();
+
+#[derive(Default)]
+struct AnnotatedMenu {
+    menu: PopoverState,
+    annotated: bool,
+    rtl: bool,
+    renames: usize,
+}
+
+impl HostView for AnnotatedMenu {
+    fn on_unhandled_key(&mut self, key: &KeyEvent) -> bool {
+        if RENAME.matches(key) {
+            self.renames += 1;
+            return true;
+        }
+        false
+    }
+
+    #[component]
+    fn show(&mut self, cx: &mut UiContext<'_>) {
+        column(cx).padding(32.).children(|cx| {
+            menu(cx, &mut self.menu, "File")
+                .direction(if self.rtl {
+                    Direction::Rtl
+                } else {
+                    Direction::Ltr
+                })
+                .width(245.)
+                .children(|cx| {
+                    let rename = menu_item(cx, "Rename document");
+                    let rename = if self.annotated {
+                        rename
+                            .subtitle("Change the displayed file name")
+                            .trailing("Draft")
+                            .shortcut(RENAME)
+                            .tooltip("Keeps the extension")
+                    } else {
+                        rename
+                    };
+                    if rename.clicked() {
+                        self.renames += 1;
+                    }
+                    menu_item(cx, "Downloads")
+                        .trailing("40%")
+                        .radio(true)
+                        .content(|cx, state| {
+                            text(cx, "Downloading").color(state.color);
+                        });
+                });
+        });
+    }
+}
+
+#[test]
+fn menu_annotations_keep_label_shortcut_and_help_independent() {
+    let mut ui = Tester::new(
+        AnnotatedMenu {
+            annotated: true,
+            ..Default::default()
+        },
+        500,
+        320,
+    )
+    .unwrap();
+    let key = KeyEvent::logical(
+        KeyPhase::Down,
+        "r",
+        if cfg!(target_os = "macos") {
+            Modifiers::META | Modifiers::SHIFT
+        } else {
+            Modifiers::CONTROL | Modifiers::SHIFT
+        },
+    );
+    ui.dispatch_event(plico_renderer::UiEvent::Key(key))
+        .unwrap();
+    assert_eq!(ui.view().renames, 1);
+    ui.click("File").unwrap();
+    ui.settle().unwrap();
+    let entry = ui
+        .get_by_role(SemanticRole::MenuItem, "Rename document")
+        .unwrap();
+    let details = entry.relations.unwrap();
+    assert_eq!(
+        details.keyboard_shortcut.as_deref(),
+        Some(RENAME.label().as_str())
+    );
+    assert_eq!(
+        details.description.as_deref(),
+        Some("Change the displayed file name\nDraft\nKeeps the extension")
+    );
+    let custom = ui
+        .get_by_role(SemanticRole::MenuItemRadio, "Downloads")
+        .unwrap();
+    assert_eq!(custom.states.checked, Some(SemanticToggleState::On));
+    assert_eq!(
+        custom.relations.unwrap().description.as_deref(),
+        Some("40%")
+    );
+
+    ui.update_view(|view| view.annotated = false).unwrap();
+    let entry = ui
+        .get_by_role(SemanticRole::MenuItem, "Rename document")
+        .unwrap();
+    assert!(entry.relations.is_none());
+    ui.click("Rename document").unwrap();
+    assert_eq!(ui.view().renames, 2);
+}
+
+#[test]
+fn menu_accessory_columns_are_preserved_in_both_directions() {
+    for rtl in [false, true] {
+        let mut ui = Tester::new(
+            AnnotatedMenu {
+                annotated: true,
+                rtl,
+                ..Default::default()
+            },
+            500,
+            320,
+        )
+        .unwrap();
+        ui.click("File").unwrap();
+        ui.settle().unwrap();
+        let bounds = |label: &str| {
+            ui.placed_nodes()
+                .iter()
+                .find(|node| node.paint.text.as_deref() == Some(label))
+                .unwrap()
+                .rect
+        };
+        let title = bounds("Rename document");
+        let subtitle = bounds("Change the displayed file name");
+        let trailing = bounds("Draft");
+        let shortcut = bounds(&RENAME.label());
+        assert!(subtitle[1] >= title[3]);
+        if rtl {
+            assert!(shortcut[2] <= trailing[0] && trailing[2] <= title[0]);
+        } else {
+            assert!(title[2] <= trailing[0] && trailing[2] <= shortcut[0]);
+        }
+        assert!(shortcut[2] - shortcut[0] > 20.);
+    }
+}
+
 #[derive(Default)]
 struct Demo {
     menu: PopoverState,

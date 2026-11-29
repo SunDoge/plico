@@ -21,6 +21,13 @@ pub struct AccessibilityRelations {
     pub invalid: bool,
 }
 
+/// Text annotations attached directly to an accessible control.
+#[derive(Default, PartialEq, Eq)]
+pub struct AccessibilityMetadata {
+    pub description: Option<String>,
+    pub keyboard_shortcut: Option<String>,
+}
+
 #[derive(Default, PartialEq, Eq)]
 struct Entry {
     relations: AccessibilityRelations,

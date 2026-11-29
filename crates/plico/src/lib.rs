@@ -102,7 +102,7 @@ pub use preferences::DisplayPreferences;
 mod theme;
 mod ui;
 pub mod widgets;
-pub use accessibility::AccessibilityRelations;
+pub use accessibility::{AccessibilityMetadata, AccessibilityRelations};
 pub use arena::{Arena, Entity};
 pub use asset::{ImageAsset, SvgAsset};
 pub use clock::{Clock, ClockError, FrameTime, SystemClock, VirtualClock};
@@ -263,7 +263,7 @@ pub mod prelude {
         tree, tree_base, tree_disclosure, tree_item, tree_item_base, variable_virtual_list,
         virtual_list, web_view,
     };
-    pub use crate::widgets::{SplitLimits, SplitPane};
+    pub use crate::widgets::{MenuItemContent, SplitLimits, SplitPane};
     pub use crate::{
         AUTO, Align, Animation, BackdropBlur, BoxSizing, CalendarDate, CarouselMotion, CheckState,
         Color, Direction, Display, DisplayPreferences, Edges, Elevation, FlexDirection, FlexWrap,

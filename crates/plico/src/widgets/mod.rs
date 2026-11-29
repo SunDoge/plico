@@ -346,8 +346,9 @@ pub fn popover<'u, 'e, 's>(
 mod popup;
 mod radio;
 pub use popup::{
-    ContextMenuState, MenuBase, MenuItem, Select, SelectBase, SelectOption, SelectResponse,
-    context_menu_base, menu, menu_base, menu_group, menu_item, select, select_base, submenu_base,
+    ContextMenuState, MenuBase, MenuItem, MenuItemContent, Select, SelectBase, SelectOption,
+    SelectResponse, context_menu_base, menu, menu_base, menu_group, menu_item, select, select_base,
+    submenu_base,
 };
 pub use radio::{radio, radio_base, radio_group, radio_group_layout};
 

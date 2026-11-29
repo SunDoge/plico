@@ -334,9 +334,15 @@ impl Adapter {
                         .label
                         .get_or_insert_with(|| "Web content".to_owned());
                 }
-                semantic
-                    .described_by
-                    .extend(self.tooltip_description(engine, e));
+                if engine
+                    .accessibility_metadata(e)
+                    .and_then(|meta| meta.description.as_ref())
+                    .is_none()
+                {
+                    semantic
+                        .described_by
+                        .extend(self.tooltip_description(engine, e));
+                }
                 semantic.disabled |=
                     interactive(n.kind) && n.kind != Kind::Overlay && !self.modal_allows(engine, e);
                 semantic.states.current = n
@@ -631,11 +637,24 @@ impl Adapter {
                 description.push_str(&text);
             }
         }
-        if caption.is_some() || !error_messages.is_empty() || !description.is_empty() {
+        let metadata = engine.accessibility_metadata(node.entity);
+        if let Some(extra) = metadata.and_then(|meta| meta.description.as_deref()) {
+            if !description.is_empty() {
+                description.push('\n');
+            }
+            description.push_str(extra);
+        }
+        let shortcut = metadata.and_then(|meta| meta.keyboard_shortcut.clone());
+        if caption.is_some()
+            || !error_messages.is_empty()
+            || !description.is_empty()
+            || shortcut.is_some()
+        {
             semantic.relations = Some(Box::new(plico_renderer::SemanticRelations {
                 labelled_by: caption.map(semantic_id),
                 error_messages,
                 description: (!description.is_empty()).then_some(description),
+                keyboard_shortcut: shortcut,
             }));
         }
     }

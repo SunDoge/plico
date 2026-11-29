@@ -338,6 +338,8 @@ pub struct SemanticRelations {
     /// Text fallback for platform adapters and references outside the
     /// projected tree. Errors precede ordinary help text.
     pub description: Option<String>,
+    /// Platform-formatted keyboard shortcut announced independently of the label.
+    pub keyboard_shortcut: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]

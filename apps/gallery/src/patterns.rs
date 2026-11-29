@@ -251,7 +251,7 @@ pub fn page(ui: &mut UiContext, state: &mut Patterns, router: &mut plico::Router
     };
     row(ui).gap(8).align(Align::Center) + |ui| {
         let save = primary_split_button(ui, &mut state.save_menu, "Save") + |ui| {
-            if menu_item(ui, "Save a copy").clicked() {
+            if menu_item(ui, "Save a copy").subtitle("Keep the original unchanged").clicked() {
                 state.toasts.add(Toast::message("Copy saved"));
             }
         };
