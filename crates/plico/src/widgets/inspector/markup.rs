@@ -3,10 +3,12 @@ use crate::{Color, Key, TextSpan};
 
 #[derive(Clone, Copy)]
 pub(super) struct Palette {
-    tag: Color,
+    pub tag: Color,
     attr: Color,
     value: Color,
-    text: Color,
+    pub text: Color,
+    pub string: Color,
+    pub literal: Color,
     pub muted: Color,
     pub hover: Color,
     pub selected: Color,
@@ -20,6 +22,8 @@ impl Palette {
             attr: color(0x994500, 0x9bbbdc),
             value: color(0x1a1aa6, 0xf29766),
             text: color(0x202124, 0xe8eaed),
+            string: color(0xc41a16, 0xf28b54),
+            literal: color(0x1a1aa6, 0x9980ff),
             muted: color(0x5f6368, 0x9aa0a6),
             hover: color(0xebf1fb, 0x2f3237),
             selected: color(0xcfe8fc, 0x0f3a66),
@@ -34,7 +38,7 @@ pub(super) struct Markup {
 }
 
 impl Markup {
-    fn push(&mut self, s: &str, color: Color) {
+    pub fn push(&mut self, s: &str, color: Color) {
         if s.is_empty() {
             return;
         }
@@ -57,7 +61,7 @@ impl Markup {
     }
 }
 
-fn clip(value: &str, limit: usize) -> String {
+pub(super) fn clip(value: &str, limit: usize) -> String {
     let (line, multiline) = value
         .split_once('\n')
         .map_or((value, false), |(first, _)| (first, true));

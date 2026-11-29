@@ -41,15 +41,19 @@ impl Elements<'_> {
             let menu = |cx: &mut UiContext| {
                 let choice = cx.context_menu(|| {
                     self.selected.set(Some(id));
-                    vec![crate::ContextMenuItem::Item {
-                        id: "copy-element".into(),
-                        label: "Copy element".into(),
-                        enabled: true,
-                        checked: false,
-                    }]
+                    vec![
+                        copy_command("copy-element", "Copy element"),
+                        crate::ContextMenuItem::Separator,
+                        copy_command("copy-properties", "Copy properties"),
+                    ]
                 });
-                if choice.is_some_and(|item| item.command == "copy-element") {
-                    super::copy::element(cx, self.root, id, self.children);
+                match choice.as_ref().map(|item| item.command.as_str()) {
+                    Some("copy-element") => super::copy::element(cx, self.root, id, self.children),
+                    Some("copy-properties") => {
+                        let props = super::properties::Properties::read(cx.engine, self.root, id);
+                        cx.write_clipboard(props.clipboard());
+                    }
+                    _ => {}
                 }
             };
             let item = tree_item_base(cx, title.label.as_str(), descendants.map(|_| &mut open))
@@ -157,4 +161,13 @@ fn face(
             .ellipsis(true)
             .min_width(0.);
     })
+}
+
+fn copy_command(id: &str, label: &str) -> crate::ContextMenuItem {
+    crate::ContextMenuItem::Item {
+        id: id.into(),
+        label: label.into(),
+        enabled: true,
+        checked: false,
+    }
 }

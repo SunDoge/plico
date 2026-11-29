@@ -4,8 +4,9 @@ mod copy;
 mod find;
 mod markup;
 mod path;
+mod properties;
 mod tree;
-use crate::{Entity, Kind, prelude::*};
+use crate::{Entity, prelude::*};
 use std::collections::HashMap;
 
 /// Declare a bounded content area with an optional element inspector docked on
@@ -107,28 +108,7 @@ fn panel(cx: &mut UiContext, root: Entity, children: &HashMap<Entity, Vec<Entity
         selected.set(Some(target));
         reveal.set(path::ancestors(cx.engine, root, target));
     }
-    if let Some(entity) = selected.get()
-        && let Some(node) = cx.engine.node(entity)
-    {
-        let kind = path::name(root, entity, node.kind);
-        let label = node.semantic_label.map(str::to_owned);
-        let text_value = (node.kind == Kind::Text).then(|| node.content.to_owned());
-        let direction = format!("{:?}", node.style.layout.direction);
-        column(cx)
-            .key(entity.raw())
-            .max_height(Length::Percent(45.))
-            .scroll_y(true)
-            .children(|cx| {
-                for (name, value) in [
-                    ("Element", Some(kind)),
-                    ("Label", label),
-                    ("Text", text_value),
-                    ("Direction", Some(direction)),
-                ] {
-                    if let Some(value) = value {
-                        cx.keyed(name, |cx| property_field(cx, name, &value));
-                    }
-                }
-            });
+    if let Some(entity) = selected.get() {
+        properties::Properties::read(cx.engine, root, entity).show(cx, entity);
     }
 }

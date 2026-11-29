@@ -42,7 +42,7 @@ fn dock_inspects_the_same_content_across_toggles_and_updates_on_input() {
     let tree = ui.get_by_role(SemanticRole::Tree, "Elements").unwrap();
     assert!((tree.bounds[0] - 288.).abs() <= 1., "{:?}", tree.bounds);
     ui.click("<Text>Before</Text>").unwrap();
-    assert!(ui.has_text("Direction"));
+    assert!(ui.has_text("direction: Ltr"));
     ui.click("Increment").unwrap();
     assert_eq!(ui.view().count, 1);
     assert!(
@@ -310,4 +310,32 @@ fn copy_exports_the_whole_selected_subtree_from_the_tree_shortcut_and_row_menu()
     })
     .unwrap();
     assert_write(&mut ui);
+
+    ui.execute(Command::SecondaryClick {
+        role: "treeitem".into(),
+        label: folded,
+        occurrence: None,
+    })
+    .unwrap();
+    let menu = ui.take_effect().unwrap();
+    assert!(
+        matches!(&menu.payload, EffectPayload::ContextMenuShow(request)
+        if request.items.iter().any(|i| i.as_command().is_some_and(|cmd| cmd.label == "Copy properties")))
+    );
+    ui.complete_effect(EffectCompletion {
+        id: menu.id,
+        op: menu.payload.op(),
+        result: EffectResult::ContextMenuSelection(Some("copy-properties".into())),
+    })
+    .unwrap();
+    let EffectPayload::ClipboardWrite { text } = ui.take_effect().unwrap().payload else {
+        panic!("expected copied properties");
+    };
+    assert!(text.starts_with("Element\n  type: Column\n  id: "));
+    assert!(text.contains("\n  key: \"target\"\n"));
+    assert!(text.contains("\nState\n  focused: false\n"));
+    assert!(text.contains("\nAccessibility\n  name: \"Group\"\n"));
+    for line in text.lines() {
+        assert!(ui.has_text(line.trim_start()), "{line}");
+    }
 }
