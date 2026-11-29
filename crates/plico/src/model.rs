@@ -885,7 +885,7 @@ pub struct Style {
     #[invalidates(input_revision as input_read_only, PAINT, SEMANTICS)]
     #[invalidates(input_revision as input_no_wrap, PAINT)]
     pub input_revision: u64,
-    #[invalidates(HIT_TEST)]
+    #[invalidates(input_navigation as input_navigation, HIT_TEST)]
     pub input_navigation: bool,
     /// Route find-field traversal and dismissal keys through InputResponse.
     #[serde(default, skip_serializing_if = "is_false")]
@@ -1057,6 +1057,10 @@ impl Default for Style {
     }
 }
 impl Style {
+    fn input_navigation(self) -> (bool, usize) {
+        (self.input_navigation, self.layout.input_max_length)
+    }
+
     fn input_read_only(self) -> bool {
         self.input_read_only
     }
@@ -1085,6 +1089,7 @@ impl Style {
             current_page: false,
             input_caret_width: None,
             input_placeholder_color: None,
+            input_max_length: 0,
             ..self.layout
         }
     }

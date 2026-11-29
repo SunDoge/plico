@@ -195,12 +195,12 @@ impl Effects {
                 false
             }
             Some(Route::InputPaste(target)) => {
-                if let EffectResult::ClipboardText(Some(text)) = completion.result {
+                if let EffectResult::ClipboardText(text) = completion.result {
+                    let text = zeroize::Zeroizing::new(text.unwrap_or_default());
                     if target.current(adapter, engine) && target.accepts(engine, "paste") {
-                        target.paste(text);
+                        target.paste(adapter, engine, text);
                         return true;
                     }
-                    drop(zeroize::Zeroizing::new(text));
                 }
                 false
             }

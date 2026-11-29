@@ -317,15 +317,22 @@ impl TextBuffer {
         }
     }
     pub fn edit(&self, edit: InputEdit) {
-        self.edit_with_time(edit, None);
+        self.edit_with_time(edit, None, 0);
     }
 
     /// Apply native input at the host clock's timestamp for typing history.
     pub fn edit_at(&self, edit: InputEdit, now: Duration) {
-        self.edit_with_time(edit, Some(now));
+        self.edit_with_time(edit, Some(now), 0);
     }
 
-    fn edit_with_time(&self, edit: InputEdit, now: Option<Duration>) {
+    /// Apply an insertion as authored by the active control. The limit is
+    /// local to this edit, so other controls may share the same buffer.
+    #[doc(hidden)]
+    pub fn edit_user(&self, edit: InputEdit, now: Duration, max_length: usize) {
+        self.edit_with_time(edit, Some(now), max_length);
+    }
+
+    fn edit_with_time(&self, edit: InputEdit, now: Option<Duration>, max_length: usize) {
         let mut s = self.0.lock().unwrap();
         let before = s.value_revision;
         let had_preedit = !s.preedit.is_empty();
@@ -342,8 +349,8 @@ impl TextBuffer {
             InputEdit::Navigate(action) => s.navigation.push_back(action),
             InputEdit::Preedit(value) => s.preedit = value,
             InputEdit::ClearPreedit => s.preedit.zeroize(),
-            InputEdit::Insert(value) => s.insert(&value, None),
-            InputEdit::Type(value) => s.insert(&value, now),
+            InputEdit::Insert(value) => s.insert(&value, None, max_length),
+            InputEdit::Type(value) => s.insert(&value, now, max_length),
             InputEdit::Backspace => {
                 let (range, typing) = if s.head == s.anchor {
                     (s.previous()..s.head, now)
@@ -432,11 +439,29 @@ impl TextBuffer {
     }
 }
 impl State {
-    fn insert(&mut self, value: &str, time: Option<Duration>) {
-        let value = filter_input(value, self.multiline);
+    fn insert(&mut self, value: &str, time: Option<Duration>, max_length: usize) {
+        let filtered = filter_input(value, self.multiline);
         let range = self.range();
-        let typing = time.filter(|_| range.is_empty() && value.chars().count() == 1);
-        self.replace_recorded(range, &value, typing);
+        let value = if max_length == 0 {
+            filtered.as_str()
+        } else {
+            let occupied = self.value[..range.start].encode_utf16().count()
+                + self.value[range.end..].encode_utf16().count();
+            let mut available = max_length.saturating_sub(occupied);
+            let end = filtered
+                .char_indices()
+                .find_map(|(offset, ch)| match available.checked_sub(ch.len_utf16()) {
+                    Some(left) => {
+                        available = left;
+                        None
+                    }
+                    None => Some(offset),
+                })
+                .unwrap_or(filtered.len());
+            &filtered[..end]
+        };
+        let typing = time.filter(|_| range.is_empty() && filtered.chars().count() == 1);
+        self.replace_recorded(range, value, typing);
         self.preedit.zeroize();
     }
 

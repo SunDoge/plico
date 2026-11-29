@@ -1451,6 +1451,7 @@ pub struct Input<'u, 'e, 't> {
     pub(super) buffer: crate::TextBuffer,
     pub(super) string: Option<(crate::LocalState<StringBinding>, &'t mut String)>,
     pub(super) placeholder: Cow<'t, str>,
+    paste_handler: Option<crate::engine::PasteHandler>,
     pub(super) autofocus: bool,
     pub(super) select_all_on_autofocus: bool,
     pub(super) focus: bool,
@@ -1463,6 +1464,7 @@ impl<'u, 'e, 't> Input<'u, 'e, 't> {
             buffer: buffer.clone(),
             string: None,
             placeholder: Cow::Borrowed(""),
+            paste_handler: None,
             autofocus: false,
             select_all_on_autofocus: false,
             focus: false,
@@ -1604,6 +1606,22 @@ impl<'t> Input<'_, '_, 't> {
         self
     }
 
+    /// Maximum user-entered length in UTF-16 code units. Zero is unlimited.
+    /// Programmatic updates and undo are unchanged.
+    pub fn max_length(mut self, units: usize) -> Self {
+        self.inner.style.layout.input_max_length = units;
+        self
+    }
+
+    /// Handle pasted text before the editor inserts it. Returning true takes
+    /// the paste and leaves the editor's value, selection and history intact.
+    /// The text is empty if the clipboard has no textual representation.
+    /// The owned handler runs only while this declaration is mounted.
+    pub fn on_paste(mut self, handler: impl Fn(&str) -> bool + 'static) -> Self {
+        self.paste_handler = Some(std::rc::Rc::new(handler));
+        self
+    }
+
     /// Set the placeholder's ink without changing the entered value's color.
     pub fn placeholder_color(mut self, color: Color) -> Self {
         self.inner.style.layout.input_placeholder_color = Some(color);
@@ -1711,6 +1729,11 @@ impl<'t> Input<'_, '_, 't> {
             ui.engine.focus_request = Some(entity);
         }
         ui.engine.bind_scroll(entity, self.scroll.take());
+        if let Some(handler) = self.paste_handler.take() {
+            ui.engine.input_paste_handlers.insert(entity, handler);
+        } else {
+            ui.engine.input_paste_handlers.remove(&entity);
+        }
         let counters = self.buffer.counters();
         ui.engine
             .text_edit_menu_labels

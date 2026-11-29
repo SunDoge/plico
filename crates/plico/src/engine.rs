@@ -5,6 +5,8 @@ use std::{
     collections::{HashMap, HashSet, VecDeque},
 };
 
+pub(crate) type PasteHandler = std::rc::Rc<dyn Fn(&str) -> bool>;
+
 /// Host input routed to a collection independently of its mounted items.
 #[doc(hidden)]
 pub enum CollectionEvent {
@@ -157,6 +159,7 @@ pub struct Engine {
     pub(crate) range_thumbs: HashMap<Entity, [Entity; 2]>,
     value_paths: Vec<(Vec<crate::PathKey>, f64)>,
     pub(crate) inputs: HashMap<Entity, (crate::TextBuffer, String, (u64, u64))>,
+    pub(crate) input_paste_handlers: HashMap<Entity, PasteHandler>,
     text_input_clients: HashMap<Entity, crate::TextInputBinding>,
     next_text_client_id: u64,
     pub(crate) focus_request: Option<Entity>,
@@ -279,6 +282,7 @@ impl Default for Engine {
             range_thumbs: HashMap::new(),
             value_paths: Vec::new(),
             inputs: HashMap::new(),
+            input_paste_handlers: HashMap::new(),
             text_input_clients: HashMap::new(),
             next_text_client_id: u64::MAX,
             focus_request: None,
@@ -1301,6 +1305,19 @@ impl Engine {
         self.text_input_clients.get(&entity)
     }
 
+    /// Allow an editor's optional paste callback to consume text before insertion.
+    #[doc(hidden)]
+    pub fn input_paste_consumed(&self, entity: Entity, text: &str) -> bool {
+        self.input_paste_handlers
+            .get(&entity)
+            .is_some_and(|handler| handler(text))
+    }
+
+    #[doc(hidden)]
+    pub fn has_input_paste_handler(&self, entity: Entity) -> bool {
+        self.input_paste_handlers.contains_key(&entity)
+    }
+
     pub fn input(&self, entity: Entity) -> Option<(&crate::TextBuffer, &str)> {
         self.inputs
             .get(&entity)
@@ -2022,6 +2039,7 @@ impl Engine {
         if node.kind != kind {
             self.inline_links.remove(&entity);
             self.inputs.remove(&entity);
+            self.input_paste_handlers.remove(&entity);
             self.text_input_clients.remove(&entity);
             self.scroll_states.remove(&entity);
             self.collection_shortcuts.remove(&entity);
@@ -2516,6 +2534,7 @@ impl Engine {
             let node = self.nodes.remove(id).unwrap();
             self.lookup.remove(&node.identity);
             self.inputs.remove(&id);
+            self.input_paste_handlers.remove(&id);
             self.text_input_clients.remove(&id);
             self.scroll_states.remove(&id);
             self.range_thumbs.remove(&id);

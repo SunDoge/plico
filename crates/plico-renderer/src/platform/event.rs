@@ -479,6 +479,8 @@ pub enum ClipboardRequest {
     WriteContent(Box<crate::platform::ClipboardContent>),
     /// Read text and later deliver it as [`UiEvent::Paste`].
     Read,
+    /// Deliver an empty paste event when the clipboard has no text.
+    ReadIncludingEmpty,
 }
 
 /// Thread-safe callback used by asynchronous producers to wake the native

@@ -241,6 +241,9 @@ pub struct LayoutStyle {
     /// Paint-only override for an empty editor's placeholder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input_placeholder_color: Option<crate::Color>,
+    /// Limit user edits to this many UTF-16 code units. Zero is unlimited.
+    #[serde(default, skip_serializing_if = "crate::layout::is_zero_usize")]
+    pub input_max_length: usize,
     /// Layout node used to present a tree item next to its child group.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub tree_item_wrapper: bool,
@@ -599,4 +602,8 @@ impl crate::Style {
             self.set_edge("padding", side, value);
         }
     }
+}
+
+fn is_zero_usize(value: &usize) -> bool {
+    *value == 0
 }

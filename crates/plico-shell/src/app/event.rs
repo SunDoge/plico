@@ -29,9 +29,9 @@ impl App {
                         tracing::warn!(%error, "cannot write selection to clipboard");
                     }
                 }
-                ClipboardRequest::Read => {
-                    let text = self.read_clipboard_text();
-                    if let Some(text) = text.filter(|text| !text.is_empty()) {
+                ClipboardRequest::Read | ClipboardRequest::ReadIncludingEmpty => {
+                    let text = self.read_clipboard_text().unwrap_or_default();
+                    if !text.is_empty() || request == ClipboardRequest::ReadIncludingEmpty {
                         let pasted = self.route_event(UiEvent::Paste(text));
                         response.handled |= pasted.handled;
                         response.request_redraw |= pasted.request_redraw;

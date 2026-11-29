@@ -128,9 +128,27 @@ impl InputMenuTarget {
             })
     }
 
-    pub(super) fn paste(&self, text: String) {
-        self.buffer.edit(InputEdit::Insert(Zeroizing::new(text)));
+    pub(super) fn paste(&self, adapter: &mut Adapter, engine: &Engine, text: Zeroizing<String>) {
+        if paste_into_editor(engine, self.entity, &self.buffer, text) {
+            adapter.reveal_input_caret(self.entity);
+        }
     }
+}
+
+fn paste_into_editor(
+    engine: &Engine,
+    entity: Entity,
+    buffer: &plico::TextBuffer,
+    text: Zeroizing<String>,
+) -> bool {
+    if engine.input_paste_consumed(entity, &text) || text.is_empty() {
+        return false;
+    }
+    let max_length = engine
+        .node(entity)
+        .map_or(0, |node| node.style.layout.input_max_length);
+    buffer.edit_user(InputEdit::Insert(text), engine.time().now, max_length);
+    true
 }
 
 #[derive(Default)]
@@ -1148,16 +1166,20 @@ impl Adapter {
             text_input: Some(!style.input_read_only),
             ..EventResponse::IGNORED
         };
+        let max_length = style.layout.input_max_length;
+        let insert_user = |edit| buffer.edit_user(edit, engine.time().now, max_length);
         match event {
-            UiEvent::TextInput(text) => buffer.edit_at(
-                InputEdit::Type(Zeroizing::new(std::mem::take(text))),
-                engine.time().now,
-            ),
+            UiEvent::TextInput(text) => {
+                insert_user(InputEdit::Type(Zeroizing::new(std::mem::take(text))))
+            }
             UiEvent::Paste(text) => {
-                buffer.edit(InputEdit::Insert(Zeroizing::new(std::mem::take(text))))
+                if !paste_into_editor(engine, entity, buffer, Zeroizing::new(std::mem::take(text)))
+                {
+                    return Some(response);
+                }
             }
             UiEvent::Ime(ImeEvent::Commit(text)) => {
-                buffer.edit(InputEdit::Insert(Zeroizing::new(std::mem::take(text))))
+                insert_user(InputEdit::Insert(Zeroizing::new(std::mem::take(text))))
             }
             UiEvent::Ime(ImeEvent::Preedit { text, .. }) => {
                 buffer.edit(InputEdit::Preedit(Zeroizing::new(std::mem::take(text))))
@@ -1278,7 +1300,12 @@ impl Adapter {
                         Self::edit_input_selection(buffer, "selectAll");
                     }
                     "v" | "V" if command => {
-                        response.clipboard = Self::edit_input_selection(buffer, "paste")
+                        let request = if engine.has_input_paste_handler(entity) {
+                            ClipboardRequest::ReadIncludingEmpty
+                        } else {
+                            ClipboardRequest::Read
+                        };
+                        response.clipboard = Some(request);
                     }
                     "c" | "C" if command => {
                         response.clipboard = Self::edit_input_selection(buffer, "copy")
@@ -1333,7 +1360,7 @@ impl Adapter {
                     "Home" => buffer.edit(InputEdit::Home(shift)),
                     "End" => buffer.edit(InputEdit::End(shift)),
                     "Enter" if buffer.is_multiline() && !command => {
-                        buffer.edit(InputEdit::Insert(Zeroizing::new("\n".into())));
+                        insert_user(InputEdit::Insert(Zeroizing::new("\n".into())));
                     }
                     "ArrowUp" | "ArrowDown"
                         if buffer.is_multiline() && cfg!(target_os = "macos") && command =>

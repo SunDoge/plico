@@ -234,9 +234,16 @@ impl<S: FrameSource> ApplicationHandler for Host<S> {
                             let _ = clipboard::text(&self.app, Some(text));
                         }
                     }
-                    Some(plico_renderer::ClipboardRequest::Read) => {
-                        if let Ok(Some(value)) = clipboard::text(&self.app, None) {
-                            self.source.handle_event(UiEvent::Paste(value));
+                    Some(
+                        request @ (plico_renderer::ClipboardRequest::Read
+                        | plico_renderer::ClipboardRequest::ReadIncludingEmpty),
+                    ) => {
+                        let value = clipboard::text(&self.app, None).ok().flatten();
+                        if value.is_some()
+                            || request == plico_renderer::ClipboardRequest::ReadIncludingEmpty
+                        {
+                            self.source
+                                .handle_event(UiEvent::Paste(value.unwrap_or_default()));
                         }
                     }
                     None => {}

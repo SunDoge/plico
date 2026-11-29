@@ -38,7 +38,7 @@ pub(crate) struct InputState {
     keys: HashSet<KeyCode>,
     composing: bool,
     #[cfg(feature = "clipboard")]
-    clipboard_read: Option<(u64, bevy::clipboard::ClipboardRead)>,
+    clipboard_read: Option<(u64, bool, bevy::clipboard::ClipboardRead)>,
 }
 impl InputState {
     fn modifiers(&self) -> Modifiers {
@@ -310,9 +310,12 @@ pub(crate) fn handle_clipboard<V: plico::View + 'static>(
 ) {
     for request in requests.read() {
         match &request.0 {
-            plico_renderer::ClipboardRequest::Read => {
+            plico_renderer::ClipboardRequest::Read
+            | plico_renderer::ClipboardRequest::ReadIncludingEmpty => {
                 if let Some(client) = ui.source.ime_state().map(|state| state.client_id) {
-                    ui.input.clipboard_read = Some((client, clipboard.fetch_text()));
+                    let include_empty =
+                        request.0 == plico_renderer::ClipboardRequest::ReadIncludingEmpty;
+                    ui.input.clipboard_read = Some((client, include_empty, clipboard.fetch_text()));
                 }
             }
             plico_renderer::ClipboardRequest::Write(text) => {
@@ -329,22 +332,22 @@ pub(crate) fn handle_clipboard<V: plico::View + 'static>(
             }
         }
     }
-    if let Some((client, read)) = &mut ui.input.clipboard_read
+    if let Some((client, include_empty, read)) = &mut ui.input.clipboard_read
         && let Some(result) = read.poll_result()
     {
         let client = *client;
+        let include_empty = *include_empty;
         ui.input.clipboard_read = None;
-        match result {
-            Ok(text)
-                if ui
-                    .source
-                    .ime_state()
-                    .is_some_and(|state| state.client_id == client) =>
-            {
-                ui.send_event(UiEvent::Paste(text));
-            }
-            Err(error) => tracing::warn!(%error, "Plico Bevy clipboard read failed"),
-            _ => {}
+        if let Err(error) = &result {
+            tracing::warn!(%error, "Plico Bevy clipboard read failed");
+        }
+        if ui
+            .source
+            .ime_state()
+            .is_some_and(|state| state.client_id == client)
+            && (result.is_ok() || include_empty)
+        {
+            ui.send_event(UiEvent::Paste(result.unwrap_or_default()));
         }
     }
 }
