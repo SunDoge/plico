@@ -22,7 +22,7 @@ exclude = ["crates/plico-desktop/reference", "vendor/global-hotkey"]
 default-members = [".", "apps/gallery", "crates/plico", "crates/plico-cli"]
 
 [workspace.package]
-version = "0.4.6"
+version = "0.5.0"
 edition = "2024"
 license = "Apache-2.0"
 

@@ -7,6 +7,113 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0](https://github.com/SunDoge/plico/compare/v0.4.6...v0.5.0) - 2026-11-30
+
+### Added
+
+- *(editor)* map code editor IME geometry through diff rows
+- *(editor)* expose rich text IME range and point geometry
+- *(editor)* serve UTF-16 document queries across composition
+- *(a11y)* project shaped input geometry to accessibility ranges
+- *(framework)* expand MyGO component coverage and desktop integration
+- *(widgets)* align stepped slider ticks and reachable values with MyGO
+- *(widgets)* add flow dividers, spacers and scroll containers
+- *(ui)* support named avatars, cover-fit photos and colored badges
+- *(ui)* add customizable combobox and share suggestion navigation
+- *(ui)* add composable tree base controls
+- *(ui)* add text input bases and adaptive text areas
+- *(input)* hand native touch drags to the desktop event loop
+- *(layout)* resolve sticky percentages against each scrollport
+- *(layout)* pin sticky content to the logical trailing edge
+- *(layout)* support sticky footers and opposing vertical insets
+- *(input)* report actual UTF-16 ranges for IME queries
+- *(widgets)* share cursor declarations across interactive controls
+- *(a11y)* expose numeric control steps to native accessibility
+- *(widgets)* align SVG icon sizing, masking and rotation with MyGO
+- *(renderer)* support grayscale sampling for images and icons
+- *(media)* share image fitting and intrinsic sizing across bitmaps and SVG
+- *(a11y)* publish editor text ranges and accept accessible selections
+- *(a11y)* route accessibility text replacements to editors
+- *(ui)* add accessible annotations to drawn menu commands
+- *(ui)* draw split button focus above joined segments
+- *(input)* align MyGO text input length and paste policies
+- *(ui)* add composable selection control bases
+- *(desktop)* add Signal Desk and refine reusable controls
+- *(inspector)* trace inherited typography to its declaring element
+- *(inspector)* inspect and copy declared style rules
+- *(inspector)* pick live elements without activating controls
+- *(inspector)* highlight hovered element boxes over live content
+- *(inspector)* inspect and copy computed box geometry
+- *(inspector)* overlay resolved grid tracks and gaps
+- *(inspector)* visualize flex gaps over live content
+- *(inspector)* inspect and copy grouped element properties
+- *(inspector)* copy selected element subtrees to the clipboard
+- *(inspector)* render compact syntax-colored element rows
+- *(inspector)* show folded markup and selectable closing tags
+- *(inspector)* find and reveal elements with scoped keyboard shortcuts
+- *(inspector)* navigate and reveal the selected element ancestry
+- *(widgets)* dock a live element inspector alongside application content
+- *(input)* support custom native drag images and hotspots
+- *(input)* negotiate native drops and transfer HTML and PNG
+- *(input)* support touch holds for in-window value drags
+- *(input)* resolve IME geometry from the displayed editor layout
+- *(runtime)* route IME document queries to focused editors
+- *(runtime)* resolve layout cursors independently of click targets
+- *(widgets)* configure suggestion field focus and sizing
+- *(widgets)* route token field focus to its draft editor
+- *(widgets)* synchronize themed disclosure state and share chevron drawing
+- *(widgets)* bind sidebar choices to stable item IDs
+- *(ui)* share toast lifecycle and support custom tooltip content
+- *(ui)* share disclosure motion and isolate accordion header navigation
+- *(ui)* align tab underline and share glass tab selection
+- *(a11y)* project custom editor character geometry
+- *(ui)* align form direction and decimal validation with MyGO
+- *(ui)* route editor validation through form fields
+- *(ui)* present annotated commands in native menus
+- *(ui)* follow window appearance in primary buttons
+- *(ui)* align button menu activation and split controls with MyGO
+- *(ui)* add composable cascading menus
+- *(ui)* add composable overlay control bases
+- *(input)* bridge native IME to application-owned editors
+- *(ui)* align MyGO feedback indicator family
+- *(motion)* add reusable demo motion primitives
+- *(desktop)* report session lock and suspend events
+- *(desktop)* add opt-in window diagnostics recording
+
+### Fixed
+
+- *(layout)* account for margins when pinning sticky content
+- *(input)* anchor IME and focus scrolling to the selection head
+- *(wgpu)* smooth liquid glass capsule edges
+- *(runtime)* gate native surface helpers on native targets
+- *(ci)* restore Markdown, Android and workspace checks
+- *(widgets)* report breadcrumb choices only on activation
+- *(widgets)* inherit reading direction in split and collection controls
+- *(input)* validate completed drags against the offered operations
+- *(input)* preserve composition in bounded native IME snapshots
+- *(widgets)* expose discrete saturation percentages to accessibility
+- *(widgets)* align color channel input with gradient tracks
+- *(a11y)* route time segment adjustments through their step handlers
+- *(widgets)* discard unconfirmed calendar navigation on close
+- *(forms)* activate toggles and focus custom editors from captions
+- *(widgets)* tokenize bound drafts and localize tag removal
+- *(widgets)* publish composed numeric values in the interaction frame
+- *(widgets)* focus find on open and localize match status
+- *(widgets)* align alert sizing and default action focus with MyGO
+- *(router)* retain nearest mounted history pages
+- *(widgets)* preserve keyboard interaction for empty suggestion lists
+- *(menu)* align navigation and hints for unavailable commands
+- *(ui)* move pointer focus to the dropped glass tab
+- *(shell)* use backend drag image coordinate units
+
+### Other
+
+- *(framework)* [**breaking**] unify authoring and host APIs
+- update Cargo.toml dependencies
+- *(framework)* improve showcase rendering and desktop components
+- resolve clippy warnings in widget and runtime code
+- *(shell)* name the recorded placement commit type
+
 ## [0.4.6](https://github.com/SunDoge/plico/compare/v0.4.5...v0.4.6) - 2026-11-24
 
 ### Added
