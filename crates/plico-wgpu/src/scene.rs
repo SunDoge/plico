@@ -1627,9 +1627,16 @@ impl Renderer {
                     | PaintCommand::MovingParagraph {
                         request, transform, ..
                     } => {
-                        #[cfg(all(
-                            any(target_os = "linux", target_os = "windows", target_os = "macos"),
-                            feature = "system-text"
+                        #[cfg(any(
+                            all(target_arch = "wasm32", feature = "web"),
+                            all(
+                                any(
+                                    target_os = "linux",
+                                    target_os = "windows",
+                                    target_os = "macos"
+                                ),
+                                feature = "system-text"
+                            )
                         ))]
                         let text_offset = match command {
                             PaintCommand::MovingParagraph { offset, .. } => *offset,
@@ -1794,14 +1801,24 @@ impl Renderer {
                             let (request, density) = paragraph_raster(request, scale, index)?;
                             let ratio = scale / density;
                             let ry = sy / density;
+                            let (base_x, phase) = if ratio == 1. {
+                                crate::text_phase::horizontal(x, text_offset[0])
+                            } else {
+                                (x, 0)
+                            };
+                            let base_y = if ry == 1. {
+                                crate::text_phase::vertical(y, text_offset[1])
+                            } else {
+                                y
+                            };
                             if let Some((image, offset)) =
-                                self.web_paragraph_image(request.clone(), density)?
+                                self.web_paragraph_image(request.clone(), density, phase)?
                             {
                                 let rect = Rect::new(
-                                    x + offset[0] * ratio,
-                                    y + offset[1] * ry,
-                                    x + (offset[0] + f64::from(image.width)) * ratio,
-                                    y + (offset[1] + f64::from(image.height)) * ry,
+                                    base_x + offset[0] * ratio,
+                                    base_y + offset[1] * ry,
+                                    base_x + (offset[0] + f64::from(image.width)) * ratio,
+                                    base_y + (offset[1] + f64::from(image.height)) * ry,
                                 );
                                 let q = quad(rect, [0.; 4], Affine::IDENTITY, clip, index)?;
                                 draws.push(image_draw(

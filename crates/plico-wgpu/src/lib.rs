@@ -274,6 +274,7 @@ pub(crate) fn instance_descriptor() -> wgpu::InstanceDescriptor {
 
 #[cfg(any(
     test,
+    all(target_arch = "wasm32", feature = "web"),
     all(
         any(target_os = "linux", target_os = "windows", target_os = "macos"),
         feature = "system-text"
