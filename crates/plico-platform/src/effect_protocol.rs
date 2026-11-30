@@ -9,7 +9,7 @@ pub const EFFECT_PROTOCOL_VERSION: u16 = 9;
 pub const CLIPBOARD_READ: crate::effect::EffectOp = crate::effect::EffectOp::new(1, 1);
 /// Write text to the system clipboard.
 pub const CLIPBOARD_WRITE: crate::effect::EffectOp = crate::effect::EffectOp::new(1, 2);
-/// Read text, HTML, image, and file-list clipboard representations.
+/// Read text, HTML, image, file-list and requested named clipboard formats.
 pub const CLIPBOARD_READ_CONTENT: crate::effect::EffectOp = crate::effect::EffectOp::new(1, 3);
 /// Write a rich clipboard payload.
 pub const CLIPBOARD_WRITE_CONTENT: crate::effect::EffectOp = crate::effect::EffectOp::new(1, 4);

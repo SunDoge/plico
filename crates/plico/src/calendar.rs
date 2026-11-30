@@ -136,6 +136,16 @@ pub enum WeekStart {
     #[default]
     Sunday,
     Monday,
+    Tuesday,
+    Wednesday,
+    Thursday,
+    Friday,
+    Saturday,
+}
+impl WeekStart {
+    pub(crate) const fn sunday_index(self) -> usize {
+        self as usize
+    }
 }
 
 /// Controlled, serializable presentation state. It contains no theme or host data.

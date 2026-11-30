@@ -2,12 +2,28 @@
 package main
 import (
     "image/png"
+    "fmt"
     "os"
     "time"
     "path/filepath"
     "github.com/egoist/mygo/ui"
 )
 func main() {
+    for _, height := range []int{100, 200} {
+        sheet := ui.NewTester(func(c *ui.Context) {
+            ui.Scroll(c).Fill().Background(ui.Hex("#ffffff")).Children(func() {
+                ui.Column(c).Height(500).Shrink(0).WidthPercent(100).Children(func() {
+                    ui.Box(c).Size(40, 20).Margin(8).Sticky().TopPercent(10).Background(ui.Hex("#ff0000"))
+                    ui.Box(c).Height(360).Shrink(0)
+                    ui.Box(c).Size(60, 24).Margin(7).Sticky().BottomPercent(20).Background(ui.Hex("#0000ff"))
+                })
+            })
+        }, 240, height)
+        file, err := os.Create(filepath.Join(os.Getenv("PLICO_STYLE_OUTPUT"), fmt.Sprintf("mygo-sticky-%d.png", height)))
+        if err != nil { panic(err) }
+        if err := png.Encode(file, sheet.Image()); err != nil { panic(err) }
+        if err := file.Close(); err != nil { panic(err) }
+    }
     for _, dark := range []bool{false, true} {
         name := "light"
         if dark { name = "dark" }

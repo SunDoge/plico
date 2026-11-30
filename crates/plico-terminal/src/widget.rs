@@ -38,9 +38,15 @@ impl TerminalInputResult {
             Self::Ignored => WidgetEventResult::IGNORED,
             Self::Handled => WidgetEventResult::HANDLED,
             Self::HandledConsumingText => WidgetEventResult::handled_consuming_key_text(),
-            Self::Clipboard(plico_renderer::ClipboardRequest::Read) => WidgetEventResult::paste(),
+            Self::Clipboard(
+                plico_renderer::ClipboardRequest::Read
+                | plico_renderer::ClipboardRequest::ReadIncludingEmpty,
+            ) => WidgetEventResult::paste(),
             Self::Clipboard(plico_renderer::ClipboardRequest::Write(text)) => {
                 WidgetEventResult::copy(text)
+            }
+            Self::Clipboard(plico_renderer::ClipboardRequest::WriteContent(content)) => {
+                WidgetEventResult::copy_content(content)
             }
         }
     }

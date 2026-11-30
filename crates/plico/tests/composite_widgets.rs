@@ -80,7 +80,8 @@ fn empty_selection_and_invalid_progress_values_are_safe() {
     }
     let mut widths = Vec::new();
     fills(&e, e.root(), &mut widths);
-    assert_eq!(widths, [0., 0., 0., 100.]);
+    // The finite negative value uses the indeterminate shader.
+    assert_eq!(widths, [0., 0., 100.]);
 }
 
 #[component]

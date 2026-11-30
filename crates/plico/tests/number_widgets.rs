@@ -115,7 +115,7 @@ fn number_input_formats_fractional_steps() {
         *changed = number_input(cx, "Opacity", value, 0., 1., 0.05);
     };
     frame(&mut engine, |cx| view(cx, &mut value, &mut changed));
-    assert_eq!(text(&engine, "Opacity"), "0.5");
+    assert_eq!(text(&engine, "Opacity"), "0.50");
     engine.queue_click(button(&engine, "+"));
     frame(&mut engine, |cx| view(cx, &mut value, &mut changed));
     assert_eq!(text(&engine, "Opacity"), "0.55");
@@ -129,6 +129,26 @@ fn number_input_formats_fractional_steps() {
     buffer.edit(InputEdit::Submit);
     frame(&mut engine, |cx| view(cx, &mut value, &mut changed));
     assert_eq!(text(&engine, "Opacity"), "0.03");
+}
+
+#[test]
+fn number_input_steps_to_a_displayable_value_at_an_off_grid_bound() {
+    let mut value = 1.;
+    let mut engine = Engine::default();
+    frame(&mut engine, |cx| {
+        number_input(cx, "Copies", &mut value, 0., 2.7, 1.);
+    });
+    engine.queue_click(button(&engine, "+"));
+    frame(&mut engine, |cx| {
+        number_input(cx, "Copies", &mut value, 0., 2.7, 1.);
+    });
+    frame(&mut engine, |cx| {
+        number_input(cx, "Copies", &mut value, 0., 2.7, 1.);
+    });
+
+    assert_eq!(value, 2.);
+    assert_eq!(text(&engine, "Copies"), "2");
+    assert!(engine.node(button(&engine, "+")).unwrap().style.disabled);
 }
 
 #[test]

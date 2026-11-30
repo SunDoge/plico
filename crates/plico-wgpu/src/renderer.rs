@@ -21,6 +21,15 @@ struct Instance {
     radii: [f32; 4],
 }
 
+impl Instance {
+    // This slot is otherwise only used by the image branch of the quad shader.
+    const ERASE: f32 = 2.;
+
+    fn erases(&self) -> bool {
+        self.clip_params[3] == Self::ERASE
+    }
+}
+
 /// CPU-only draw metadata. Scissors are target-relative `[x, y, width,
 /// height]`; keeping them out of `Instance` avoids charging every GPU draw
 /// for the uncommon split-ring path.
@@ -202,7 +211,7 @@ fn draw_intersects(draw: &crate::Draw<'_>, regions: &[[u32; 4]]) -> bool {
         )
     };
     match draw {
-        crate::Draw::Quad(q) => quad(q),
+        crate::Draw::Quad(q) | crate::Draw::Erase(q) => quad(q),
         crate::Draw::Image(image) => quad(&image.quad),
         crate::Draw::ExternalImage(image) => quad(&image.quad),
         crate::Draw::Layer(layer) => quad(&layer.quad),
@@ -255,6 +264,7 @@ pub struct Renderer {
     bind: wgpu::BindGroup,
     pipeline: Option<wgpu::RenderPipeline>,
     plus_pipeline: Option<wgpu::RenderPipeline>,
+    erase_pipeline: Option<wgpu::RenderPipeline>,
     /// Static specialized pipelines indexed by `PipelineClass::slot`. They
     /// never recompile and are not part of `pipeline_compilations`.
     class_pipelines: [Option<wgpu::RenderPipeline>; PipelineClass::COUNT],
@@ -317,7 +327,6 @@ pub struct Renderer {
     images: crate::image::ImageCache,
     pub(crate) svgs: crate::svg::SvgCache,
     pub(crate) paths: crate::path::PathCache,
-    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) glyphs: crate::glyphs::GlyphCache,
     pub(crate) masks: crate::mask::MaskCache,
     pub(crate) scene_prepare_depth: u8,
@@ -715,6 +724,7 @@ struct ImageVertex {
     } else {
         pixel=textureSampleLevel(glyph_atlas,glyph_sampler,uv,select(lod,0.,input.clip_params.w< -0.5));
     }
+    pixel=image_color(pixel,input.color2.y,input.color2.z,input.color.rgb);
     return pixel*input.color.a*coverage(input.local,input.size,input.radii)*clip_alpha;
 }
 "#;
@@ -740,6 +750,7 @@ struct RunFlush {
     end: usize,
     class: PipelineClass,
     plus: bool,
+    erase: bool,
     texture: Option<usize>,
     mask: u32,
     scissor: Option<[u32; 4]>,

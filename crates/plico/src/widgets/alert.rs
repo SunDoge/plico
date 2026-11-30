@@ -11,13 +11,10 @@ pub const ALERT_DISMISSED: i32 = -2;
 /// the alert, [`ALERT_DISMISSED`] in the frame Escape closes it, and -1
 /// otherwise. A click outside does nothing.
 ///
-/// The panel carries the alert-dialog role and is named by its title; the
-/// message is visible text rather than a described-by relation. MyGO also puts
-/// the keyboard focus on the default button so Enter answers the alert; Plico
-/// has no general button focus request yet, so the first Tab reaches the
-/// buttons.
+/// The panel is named by its title and described by its message. The last
+/// button receives focus on opening, so Enter activates the default action.
 ///
-/// ```text
+////// ```text
 /// match alert_dialog(cx, &mut asking, "Delete \u{201c}Notes\u{201d}?", "You can't undo this.", &["Cancel", "Delete"]) {
 ///     1 => delete(),
 ///     ALERT_DISMISSED => asking.open(),
@@ -41,27 +38,68 @@ pub fn alert_dialog(
         return -1;
     }
     let m = cx.theme().metrics;
+    let room = (cx.viewport_width() - f32::from(m.space(10))).max(0.);
+    let panel = crate::Style {
+        min_width: Some(f32::from(m.space(75)).min(room)),
+        max_width: Some(room),
+        padding: f32::from(m.space(5)),
+        gap: f32::from(m.space(3)),
+        radius: f32::from(m.spacing) * 2.5,
+        background: Some(Color::Surface),
+        scroll_y: true,
+        font_size: m.font_size,
+        layout: crate::LayoutStyle {
+            direction: cx.inherited.layout.direction,
+            ..Default::default()
+        },
+        shadow: Some(crate::BoxShadow {
+            offset_x: 0.,
+            offset_y: 10.,
+            blur: 30.,
+            spread: 0.,
+            color: Color::Literal(0),
+            opacity: 0.3,
+        }),
+        ..Default::default()
+    };
     let mut chosen = None;
     let response = modal(cx, state)
         .title(title)
-        .width(380.)
         .dismiss_on_backdrop(false)
-        .header(false)
         .panel_role(WidgetRole::AlertDialog)
+        .bare()
+        .panel_style(panel)
+        .backdrop_style(crate::Style {
+            background: Some(Color::Literal(0)),
+            opacity: 0.4,
+            ..Default::default()
+        })
         .children(|cx| {
-            let _ = text(cx, title).font_size(m.font_size + 3).weight(650);
+            let _ = text(cx, title)
+                .width(0.)
+                .min_width(percent(100.))
+                .font_size(m.font_size + 1)
+                .weight(700);
             if !message.is_empty() {
-                let _ = text(cx, message).font_size(m.font_size).color(Color::Muted);
+                let (source, ()) = cx.capture_element(|cx| {
+                    text(cx, message)
+                        .width(0.)
+                        .min_width(percent(100.))
+                        .font_size(m.font_size)
+                        .color(Color::Muted);
+                });
+                cx.described_by(cx.parent, source);
             }
             let _ = row(cx)
                 .justify(Justify::End)
                 .gap(m.space(2))
-                .width_percent(100.)
+                .wrap(true)
+                .margin_top(m.space(2))
                 .children(|cx| {
                     for (index, label) in buttons.iter().enumerate() {
-                        let mut button = button(cx).text(*label).ghost();
+                        let mut button = button(cx).text(*label).max_width(percent(100.));
                         if index + 1 == buttons.len() {
-                            button = button.primary();
+                            button = button.primary().autofocus(true);
                         }
                         if button.clicked() {
                             chosen = Some(i32::try_from(index).unwrap_or(i32::MAX));

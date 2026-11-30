@@ -1,9 +1,11 @@
 //! Window-backed command menu for hosts using the custom desktop presentation.
 use super::*;
 use crate::ContextMenuItem;
+use crate::effect::MenuMark;
 use kurbo::{Affine, BezPath, Rect, Stroke};
 use peniko::{Color, Fill};
 use plico_renderer::PaintScene;
+use std::time::Duration;
 use winit::{
     dpi::LogicalPosition,
     keyboard::{Key, NamedKey},
@@ -13,8 +15,12 @@ use winit::{
     },
 };
 
+mod semantics;
+
 const PANEL_RADIUS: u32 = 8;
 const ROW: u32 = 32;
+const SUBTITLE_HEIGHT: u32 = 16;
+const SHORTCUT_GAP: f64 = 20.;
 const PAD: u32 = 2;
 const SEPARATOR: u32 = 9;
 const TEXT_INSET: f64 = 15.;
@@ -29,38 +35,61 @@ pub(super) struct Popup {
     requester: WindowResourceKey,
     id: crate::EffectId,
     levels: Vec<Vec<ContextMenuItem>>,
+    parent_cursors: Vec<(usize, usize)>,
+    semantic_level: u32,
+    semantic_snapshot: Option<Arc<crate::SemanticSnapshot>>,
     selected: Option<usize>,
+    pointer_selection: bool,
     first: usize,
     first_frame: bool,
     focused: bool,
+    focus_loss_deadline: Option<Instant>,
     visible: usize,
     width: u32,
+    right_to_left: bool,
 }
 fn height_of(item: Option<&ContextMenuItem>) -> u32 {
     if matches!(item, Some(ContextMenuItem::Separator)) {
         SEPARATOR
+    } else if item
+        .and_then(ContextMenuItem::as_command)
+        .and_then(|item| item.details)
+        .is_some_and(|item| item.subtitle.is_some())
+    {
+        ROW + SUBTITLE_HEIGHT
     } else {
         ROW
     }
 }
 
+fn has_mark_column(items: &[ContextMenuItem]) -> bool {
+    items
+        .iter()
+        .filter_map(ContextMenuItem::as_command)
+        .any(|item| item.mark != MenuMark::None)
+}
+
 fn label_layout(
     text: &mut plico_renderer::TextContext,
     label: &str,
+    size: f32,
     shade: u8,
+    max_width: Option<f64>,
 ) -> Arc<parley::Layout<[u8; 4]>> {
-    plico_renderer::text::layout_text_styled(
+    plico_renderer::text::layout_text_styled_overflow(
         text,
         Arc::from(label),
-        14.,
+        size,
         400.,
         false,
+        0.,
         None,
         plico_renderer::style::TextAlign::Start,
         [shade, shade, shade, 255],
         Arc::from([]),
         None,
-        None,
+        max_width.map(|width| width.max(0.) as f32),
+        true,
     )
 }
 
@@ -72,28 +101,45 @@ fn dimensions(
     let mut heights = Vec::new();
     let mut width = 0.;
     let mut height = 0;
-    let marks = items
-        .iter()
-        .any(|item| matches!(item, ContextMenuItem::Item { checked: true, .. }));
+    let marks = has_mark_column(items);
     let left = TEXT_INSET + if marks { MARK_COLUMN } else { 0. };
     if nested {
         heights.push(ROW);
-        width = left + label_layout(text, "Back", 0).width() as f64 + TEXT_INSET + 20.;
+        width = left + label_layout(text, "Back", 14., 0, None).width() as f64 + TEXT_INSET + 20.;
     }
     for item in items {
         heights.push(height_of(Some(item)));
-        let (label, extra) = match item {
+        let (label_width, extra) = match item {
             ContextMenuItem::Separator => continue,
-            ContextMenuItem::Item { label, .. } => (label, 0.),
             ContextMenuItem::Submenu { label, items } => {
                 let (w, h) = dimensions(text, items, true);
                 width = width.max(f64::from(w));
                 height = height.max(h);
-                (label, 36.)
+                (
+                    f64::from(label_layout(text, label, 14., 0, None).width()),
+                    36.,
+                )
+            }
+            entry => {
+                let item = entry.as_command().expect("menu command");
+                let label = label_layout(text, item.label, 14., 0, None).width();
+                let details = item.details;
+                let subtitle = details
+                    .and_then(|item| item.subtitle.as_deref())
+                    .map_or(0., |label| label_layout(text, label, 13., 0, None).width());
+                let shortcut =
+                    details
+                        .and_then(|item| item.shortcut.as_ref())
+                        .map_or(0., |shortcut| {
+                            SHORTCUT_GAP
+                                + f64::from(
+                                    label_layout(text, &shortcut.label, 13., 0, None).width(),
+                                )
+                        });
+                (f64::from(label.max(subtitle)), shortcut)
             }
         };
-        width =
-            width.max(left + f64::from(label_layout(text, label, 0).width()) + extra + TEXT_INSET);
+        width = width.max(left + label_width + extra + TEXT_INSET);
     }
     let count = heights.len().clamp(1, LIMIT);
     height = height.max(
@@ -128,7 +174,7 @@ impl Popup {
         y: f64,
     ) -> Result<Self, String> {
         let (width, height) = dimensions(parent.tcx_mut(), &menu.items, false);
-        let owner = parent.window();
+        let owner = parent.window().clone();
         let raw = owner.window_handle().map_err(|e| e.to_string())?.as_raw();
         let options = WindowOptions::new()
             .title("Menu")
@@ -146,7 +192,7 @@ impl Popup {
         } else {
             options
         };
-        let shell = Shell::create_with_attributes(events, &options, |attrs| {
+        let mut shell = Shell::create_with_attributes(events, &options, |attrs| {
             #[cfg(target_os = "linux")]
             if matches!(raw, RawWindowHandle::Xlib(_) | RawWindowHandle::Xcb(_)) {
                 use winit::platform::x11::{WindowAttributesX11, WindowType as XType};
@@ -168,12 +214,12 @@ impl Popup {
                     if (origin.x..right).contains(&position.x)
                         && (origin.y..bottom).contains(&position.y)
                     {
-                        position.x = fit_axis(
-                            position.x,
-                            (f64::from(width) * scale).ceil() as i32,
-                            origin.x,
-                            right,
-                        );
+                        let menu_width = (f64::from(width) * scale).ceil() as i32;
+                        position.x = if menu.right_to_left {
+                            position.x.saturating_sub(menu_width).max(origin.x)
+                        } else {
+                            fit_axis(position.x, menu_width, origin.x, right)
+                        };
                         position.y = fit_axis(
                             position.y,
                             (f64::from(height) * scale).ceil() as i32,
@@ -196,7 +242,11 @@ impl Popup {
                     LogicalSize::new(1, 1).into(),
                 ),
                 LogicalPosition::new(0, 0).into(),
-                WindowGravity::BottomRight,
+                if menu.right_to_left {
+                    WindowGravity::BottomLeft
+                } else {
+                    WindowGravity::BottomRight
+                },
                 Adjust::FLIP_X | Adjust::FLIP_Y | Adjust::SLIDE_X | Adjust::SLIDE_Y,
             );
             // Popup keeps its parent alive until after the child Shell drops.
@@ -208,22 +258,37 @@ impl Popup {
 
         #[cfg(target_os = "linux")]
         let x11_shape = x11_shape::PopupShape::new(shell.window().as_ref())?;
+        let has_keyboard = owner.has_focus() || shell.window().has_focus();
+        if has_keyboard {
+            parent.accessibility.set_focus(false);
+        }
+        shell.accessibility.set_focus(has_keyboard);
         shell.window().request_redraw();
-        Ok(Self {
+        let mut popup = Self {
             shell,
             #[cfg(target_os = "linux")]
             x11_shape,
-            owner: owner.clone(),
+            owner,
             requester,
             id,
             levels: vec![menu.items.clone()],
+            parent_cursors: Vec::new(),
+            semantic_level: 1,
+            semantic_snapshot: None,
             selected: None,
+            pointer_selection: false,
             first: 0,
             focused: false,
+            focus_loss_deadline: None,
             first_frame: true,
             visible: LIMIT,
             width,
-        })
+            right_to_left: menu.right_to_left,
+        };
+        if let Some(focus) = menu.keyboard_focus {
+            popup.step(focus == crate::effect::MenuKeyboardFocus::First);
+        }
+        Ok(popup)
     }
     fn back(&self) -> usize {
         usize::from(self.levels.len() > 1)
@@ -236,12 +301,21 @@ impl Popup {
     }
     fn enabled(&self, row: usize) -> bool {
         row < self.len()
-            && !matches!(
-                self.item(row),
-                Some(ContextMenuItem::Separator | ContextMenuItem::Item { enabled: false, .. })
-            )
+            && self.item(row).is_none_or(|item| {
+                !matches!(item, ContextMenuItem::Separator)
+                    && item.as_command().is_none_or(|command| command.enabled)
+            })
+    }
+    fn reachable(&self, row: usize) -> bool {
+        self.enabled(row)
+            || (cfg!(target_os = "windows")
+                && self
+                    .item(row)
+                    .and_then(ContextMenuItem::as_command)
+                    .is_some())
     }
     fn point(&mut self, position: PhysicalPosition<f64>) {
+        self.pointer_selection = true;
         let p = position.to_logical::<f64>(self.shell.scale_factor());
         let mut top = f64::from(PAD);
         self.selected = (self.first..self.len().min(self.first + self.visible)).find(|&row| {
@@ -250,14 +324,17 @@ impl Popup {
                 && p.x < self.width as f64 - 4.
                 && p.y >= top
                 && p.y < bottom
-                && self.enabled(row);
+                && self.reachable(row);
             top = bottom;
             hit
         });
     }
     fn step(&mut self, forward: bool) {
+        self.pointer_selection = false;
         let n = self.len();
-        let start = self.selected.unwrap_or(if forward { n - 1 } else { 0 });
+        let start = self
+            .selected
+            .unwrap_or(if forward { n.saturating_sub(1) } else { 0 });
         self.selected = (1..=n)
             .map(|i| {
                 if forward {
@@ -266,34 +343,86 @@ impl Popup {
                     (start + n - i) % n
                 }
             })
-            .find(|&i| self.enabled(i));
+            .find(|&i| i >= self.back() && self.reachable(i));
         if let Some(i) = self.selected {
-            self.first = self.first.min(i).max((i + 1).saturating_sub(self.visible));
+            self.reveal(i);
         }
+    }
+    fn reveal(&mut self, row: usize) {
+        self.first = self
+            .first
+            .min(row)
+            .max((row + 1).saturating_sub(self.visible));
     }
     fn ascend(&mut self) {
-        if self.back() > 0 {
+        if let Some((first, selected)) = self.parent_cursors.pop() {
             self.levels.pop();
-            self.first = 0;
-            self.selected = None;
+            self.semantic_level = self.semantic_level.wrapping_add(1);
+            self.first = first;
+            self.selected = Some(selected);
+            self.pointer_selection = false;
         }
     }
-    fn activate(&mut self) -> Option<String> {
+    fn activate(&mut self, keyboard: bool) -> Option<String> {
         let i = self.selected?;
+        if let Some(command) = self.item(i).and_then(ContextMenuItem::as_command) {
+            return command.enabled.then(|| command.id.to_owned());
+        }
         match self.item(i) {
-            Some(ContextMenuItem::Item {
-                id, enabled: true, ..
-            }) => return Some(id.clone()),
             Some(ContextMenuItem::Submenu { items, .. }) => {
                 let children = items.clone();
+                self.parent_cursors.push((self.first, i));
                 self.levels.push(children);
+                self.semantic_level = self.semantic_level.wrapping_add(1);
                 self.first = 0;
                 self.selected = None;
+                if keyboard {
+                    self.step(true);
+                }
             }
             None => self.ascend(),
             _ => {}
         }
         None
+    }
+
+    fn key(&mut self, key: &Key, repeat: bool) -> PopupKeyResult {
+        match key {
+            Key::Named(NamedKey::Escape) if !repeat => {
+                if self.back() == 0 {
+                    return PopupKeyResult::Dismiss;
+                }
+                self.ascend();
+            }
+            Key::Named(NamedKey::ArrowUp) => self.step(false),
+            Key::Named(NamedKey::ArrowDown) => self.step(true),
+            Key::Named(edge @ (NamedKey::Home | NamedKey::End)) => {
+                self.selected = None;
+                self.step(*edge == NamedKey::Home);
+            }
+            Key::Named(horizontal @ (NamedKey::ArrowRight | NamedKey::ArrowLeft)) if !repeat => {
+                let inward = (*horizontal == NamedKey::ArrowRight) != self.right_to_left;
+                if inward {
+                    if self.selected.is_some_and(|i| {
+                        matches!(self.item(i), Some(ContextMenuItem::Submenu { .. }))
+                    }) {
+                        self.activate(true);
+                    }
+                } else {
+                    self.ascend();
+                }
+            }
+            key if !repeat
+                && (key == &Key::Named(NamedKey::Enter)
+                    || matches!(key, Key::Character(value) if value.as_str() == " ")) =>
+            {
+                if let Some(command) = self.activate(true) {
+                    return PopupKeyResult::Select(command);
+                }
+            }
+            _ => {}
+        }
+        PopupKeyResult::KeepOpen
     }
     fn paint(&mut self) {
         self.shell.sync_surface_size();
@@ -328,19 +457,14 @@ impl Popup {
             None,
             &panel,
         );
-        let marks = self
-            .levels
-            .last()
-            .unwrap()
-            .iter()
-            .any(|item| matches!(item, ContextMenuItem::Item { checked: true, .. }));
+        let marks = has_mark_column(self.levels.last().unwrap());
         let mut bottom = f64::from(PAD);
         for row in self.first..self.len().min(self.first + self.visible) {
             let top = bottom;
             bottom += f64::from(height_of(self.item(row)));
             let center = (top + bottom) * 0.5;
             let enabled = self.enabled(row);
-            let (label, checked, submenu, back_row) = match self.item(row) {
+            let (label, mark_state, submenu, back_row, subtitle, shortcut) = match self.item(row) {
                 Some(ContextMenuItem::Separator) => {
                     self.shell.scene_mut().fill(
                         Fill::NonZero,
@@ -351,11 +475,26 @@ impl Popup {
                     );
                     continue;
                 }
-                Some(ContextMenuItem::Item { label, checked, .. }) => {
-                    (label.clone(), *checked, false, false)
+                Some(ContextMenuItem::Submenu { label, .. }) => {
+                    (label.clone(), MenuMark::None, true, false, None, None)
                 }
-                Some(ContextMenuItem::Submenu { label, .. }) => (label.clone(), false, true, false),
-                None => ("Back".into(), false, false, true),
+                Some(item) => {
+                    let command = item.as_command().expect("menu command");
+                    let subtitle = command.details.and_then(|details| details.subtitle.clone());
+                    let shortcut = command
+                        .details
+                        .and_then(|details| details.shortcut.as_ref())
+                        .map(|shortcut| shortcut.label.clone());
+                    (
+                        command.label.to_owned(),
+                        command.mark,
+                        false,
+                        false,
+                        subtitle,
+                        shortcut,
+                    )
+                }
+                None => ("Back".into(), MenuMark::None, false, true, None, None),
             };
             if self.selected == Some(row) {
                 self.shell.scene_mut().fill(
@@ -367,10 +506,24 @@ impl Popup {
                 );
             }
             let mut mark = BezPath::new();
-            if checked {
-                mark.move_to((TEXT_INSET + 1., center));
-                mark.line_to((TEXT_INSET + 4., center + 3.));
-                mark.line_to((TEXT_INSET + 11., center - 4.));
+            let inline = |x| if self.right_to_left { width - x } else { x };
+            if mark_state == MenuMark::Radio(true) {
+                self.shell.scene_mut().fill(
+                    Fill::NonZero,
+                    transform,
+                    gray(if enabled { ink } else { muted }),
+                    None,
+                    &kurbo::Circle::new((inline(TEXT_INSET + 6.), center), 2.),
+                );
+            } else if mark_state.checked() {
+                let x = if self.right_to_left {
+                    width - TEXT_INSET - 12.
+                } else {
+                    TEXT_INSET
+                };
+                mark.move_to((x + 1., center));
+                mark.line_to((x + 4., center + 3.));
+                mark.line_to((x + 11., center - 4.));
             } else if submenu || back_row {
                 let x = if submenu {
                     width - TEXT_INSET - 7.
@@ -378,21 +531,59 @@ impl Popup {
                     TEXT_INSET + 7.
                 };
                 let dx = if submenu { 4. } else { -4. };
-                mark.move_to((x, center - 4.));
-                mark.line_to((x + dx, center));
-                mark.line_to((x, center + 4.));
+                mark.move_to((inline(x), center - 4.));
+                mark.line_to((inline(x + dx), center));
+                mark.line_to((inline(x), center + 4.));
             }
             self.shell
                 .scene_mut()
                 .stroke(&Stroke::new(1.5), transform, gray(ink), None, &mark);
+            let start = TEXT_INSET + if marks || back_row { MARK_COLUMN } else { 0. };
+            let room = width - start - TEXT_INSET - if submenu { 20. } else { 0. };
             let text = self.shell.tcx_mut();
-            let layout = label_layout(text, &label, if enabled { ink } else { muted });
-            let x = TEXT_INSET + if marks || back_row { MARK_COLUMN } else { 0. };
-            let y = center - f64::from(layout.height()) / 2.;
-            let glyphs = text.glyph_scene(&layout);
-            self.shell
-                .scene_mut()
-                .append_scene((*glyphs).clone(), transform * Affine::translate((x, y)));
+            let shortcut = shortcut
+                .as_deref()
+                .map(|label| label_layout(text, label, 13., muted, Some(room * 0.5)));
+            let title_room = room
+                - shortcut
+                    .as_ref()
+                    .map_or(0., |layout| SHORTCUT_GAP + f64::from(layout.width()));
+            let title = label_layout(
+                text,
+                &label,
+                14.,
+                if enabled { ink } else { muted },
+                Some(title_room),
+            );
+            let subtitle = subtitle
+                .as_deref()
+                .map(|label| label_layout(text, label, 13., muted, Some(title_room)));
+            let subtitle_height = subtitle
+                .as_ref()
+                .map_or(0., |layout| f64::from(layout.height()));
+            let title_top = center - (f64::from(title.height()) + subtitle_height) * 0.5;
+            for (layout, x, y) in std::iter::once((title.clone(), start, title_top))
+                .chain(
+                    subtitle
+                        .into_iter()
+                        .map(|layout| (layout, start, title_top + f64::from(title.height()))),
+                )
+                .chain(shortcut.into_iter().map(|layout| {
+                    let x = width - TEXT_INSET - f64::from(layout.width());
+                    let y = center - f64::from(layout.height()) * 0.5;
+                    (layout, x, y)
+                }))
+            {
+                let x = if self.right_to_left {
+                    inline(x) - f64::from(layout.width())
+                } else {
+                    x
+                };
+                let glyphs = self.shell.tcx_mut().glyph_scene(&layout);
+                self.shell
+                    .scene_mut()
+                    .append_scene((*glyphs).clone(), transform * Affine::translate((x, y)));
+            }
         }
         #[cfg(target_os = "linux")]
         let clear = if self.x11_shape.is_none() {
@@ -416,7 +607,27 @@ impl Popup {
         }
     }
 }
+
+enum PopupKeyResult {
+    KeepOpen,
+    Select(String),
+    Dismiss,
+}
+
 impl MultiWindowApp {
+    pub(super) fn poll_popup_focus(&mut self, now: Instant) -> Option<Instant> {
+        let popup = self.popup.as_mut()?;
+        let deadline = popup.focus_loss_deadline?;
+        if now < deadline {
+            return Some(deadline);
+        }
+        popup.focus_loss_deadline = None;
+        if !popup.owner.has_focus() && !popup.shell.window().has_focus() {
+            self.dismiss_popup(None, false);
+        }
+        None
+    }
+
     pub(super) fn dismiss_popup(&mut self, value: Option<String>, focus: bool) {
         let Some(popup) = self.popup.take() else {
             return;
@@ -425,12 +636,20 @@ impl MultiWindowApp {
             requester,
             id,
             owner,
-            shell,
+            mut shell,
             ..
         } = popup;
+        shell.accessibility.set_focus(false);
         drop(shell);
-        if focus {
+        if focus && !owner.has_focus() {
             owner.focus_window();
+        }
+        if let Some(shell) = self
+            .windows
+            .get_mut(&owner.id())
+            .and_then(|app| app.state.as_mut())
+        {
+            shell.accessibility.set_focus(owner.has_focus());
         }
         if let Some(app) = find_window_by_key(self.windows.values_mut(), requester)
             .or_else(|| self.hidden_windows.get_mut(&requester))
@@ -449,7 +668,45 @@ impl MultiWindowApp {
         let Some(p) = &mut self.popup else {
             return false;
         };
-        if id != p.shell.window().id() {
+        let is_popup = id == p.shell.window().id();
+        let is_owner = id == p.owner.id();
+        if is_popup || is_owner {
+            match event {
+                // Some compositors retain keyboard focus in the owner. Both
+                // delivery paths must take part in the same menu tracking.
+                WindowEvent::KeyboardInput {
+                    event,
+                    is_synthetic,
+                    ..
+                } => {
+                    if event.state == ElementState::Pressed && !is_synthetic {
+                        match p.key(&event.logical_key, event.repeat) {
+                            PopupKeyResult::Dismiss => self.dismiss_popup(None, true),
+                            PopupKeyResult::Select(value) => self.dismiss_popup(Some(value), true),
+                            _ => p.shell.window().request_redraw(),
+                        }
+                    }
+                    return true;
+                }
+                WindowEvent::Ime(_) => return true,
+                _ => {}
+            }
+        }
+        if !is_popup {
+            if is_owner {
+                match event {
+                    // The owner can blur before the popup receives its focus
+                    // event. Check both windows once the transfer has settled.
+                    WindowEvent::Focused(false) if !p.focused => {
+                        p.focus_loss_deadline = Some(Instant::now() + Duration::from_millis(40));
+                    }
+                    WindowEvent::Focused(true) => {
+                        p.focus_loss_deadline = None;
+                        p.shell.accessibility.set_focus(true);
+                    }
+                    _ => {}
+                }
+            }
             if matches!(
                 event,
                 WindowEvent::PointerButton {
@@ -460,8 +717,8 @@ impl MultiWindowApp {
                 self.dismiss_popup(None, false);
                 return true;
             }
-            if id == p.owner.id()
-                && matches!(event, WindowEvent::CloseRequested | WindowEvent::Destroyed)
+            if matches!(event, WindowEvent::Focused(true)) && !is_owner
+                || is_owner && matches!(event, WindowEvent::CloseRequested | WindowEvent::Destroyed)
             {
                 self.dismiss_popup(None, false);
             }
@@ -470,11 +727,18 @@ impl MultiWindowApp {
         let mut selection = None;
         match event {
             WindowEvent::RedrawRequested => {
+                if let Some(command) = p.accessibility_actions() {
+                    self.dismiss_popup(Some(command), true);
+                    return true;
+                }
                 p.paint();
+                p.publish_accessibility();
                 return true;
             }
             WindowEvent::Focused(true) => {
                 p.focused = true;
+                p.focus_loss_deadline = None;
+                p.shell.accessibility.set_focus(true);
                 return true;
             }
             WindowEvent::Focused(false) if !p.focused => return true,
@@ -483,7 +747,7 @@ impl MultiWindowApp {
                 return true;
             }
             WindowEvent::PointerMoved { position, .. } => p.point(*position),
-            WindowEvent::PointerLeft { .. } => p.selected = None,
+            WindowEvent::PointerLeft { .. } if p.pointer_selection => p.selected = None,
             WindowEvent::PointerButton {
                 state: ElementState::Released,
                 button,
@@ -491,7 +755,7 @@ impl MultiWindowApp {
                 ..
             } if pointer_button(button) == PointerButton::Primary => {
                 p.point(*position);
-                selection = p.activate();
+                selection = p.activate(false);
             }
             WindowEvent::MouseWheel { delta, .. } => {
                 let y = match delta {
@@ -505,28 +769,9 @@ impl MultiWindowApp {
                     .min(p.len().saturating_sub(p.visible));
                 p.selected = None;
             }
-            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
-                match &event.logical_key {
-                    Key::Named(NamedKey::Escape) => {
-                        self.dismiss_popup(None, true);
-                        return true;
-                    }
-                    Key::Named(NamedKey::ArrowUp) => p.step(false),
-                    Key::Named(NamedKey::ArrowDown) => p.step(true),
-                    Key::Named(NamedKey::ArrowLeft) => p.ascend(),
-                    Key::Named(NamedKey::ArrowRight)
-                        if p.selected.is_some_and(|i| {
-                            matches!(p.item(i), Some(ContextMenuItem::Submenu { .. }))
-                        }) =>
-                    {
-                        p.activate();
-                    }
-                    Key::Character(s) if s.as_str() == " " => selection = p.activate(),
-                    Key::Named(NamedKey::Enter) => selection = p.activate(),
-                    _ => {}
-                }
-            }
-            WindowEvent::SurfaceResized(_) => {}
+            WindowEvent::Moved(_)
+            | WindowEvent::SurfaceResized(_)
+            | WindowEvent::ScaleFactorChanged { .. } => {}
             _ => return true,
         }
         if selection.is_some() {
@@ -541,6 +786,43 @@ impl MultiWindowApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::effect::{ContextMenuCommand, MenuShortcut};
+
+    #[test]
+    fn annotated_items_reserve_room_for_subtitles_and_shortcuts() {
+        let mut text = plico_renderer::TextContext::new();
+        let command = ContextMenuCommand::new("render", "Render")
+            .subtitle("Preserve editable text and vector drawings")
+            .shortcut(MenuShortcut {
+                label: "Ctrl+Shift+R".into(),
+                key: Some("r".into()),
+                control: true,
+                shift: true,
+                alt: false,
+                meta: false,
+            });
+        let width_without_shortcut = dimensions(
+            &mut text,
+            &[ContextMenuCommand::new("render", "Render")
+                .subtitle("Preserve editable text and vector drawings")
+                .into()],
+            false,
+        )
+        .0;
+        let (width, height) = dimensions(&mut text, &[command.into()], false);
+        assert!(width > width_without_shortcut);
+        assert_eq!(height, ROW + SUBTITLE_HEIGHT + 2 * PAD);
+
+        let layout = label_layout(
+            &mut text,
+            "Preserve editable text and vector drawings",
+            13.,
+            0,
+            Some(90.),
+        );
+        assert!(layout.width() <= 90.);
+        assert_eq!(layout.len(), 1);
+    }
 
     #[test]
     fn flyout_measures_compact_rules_and_the_largest_level() {

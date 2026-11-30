@@ -53,3 +53,48 @@ fn router_remains_independent_of_metadata() {
     assert_eq!(router.back(), Page::Home);
     assert_eq!(router.forward(), Page::Settings);
 }
+
+#[test]
+fn titles_belong_to_each_visit_and_follow_history_edits_and_restoration() {
+    let mut router = Router::with_limit(1u32, 3);
+    router.set_title("First visit");
+    router.go(2);
+    router.set_title("Second page");
+    router.go(1);
+    assert_eq!(router.title(), None);
+    router.set_title("Return visit");
+    assert_eq!(router.go_by(isize::MIN), 1);
+    assert!(!router.can_back());
+    assert_eq!(router.title(), Some("First visit"));
+    assert_eq!(router.go_by(isize::MAX), 1);
+    assert!(!router.can_forward());
+    assert_eq!(router.title(), Some("Return visit"));
+    router.go(3);
+    router.back();
+    assert_eq!(router.title(), Some("Return visit"));
+    router.back();
+    assert_eq!(router.title(), Some("Second page"));
+    router.forward();
+    router.replace(7);
+    assert_eq!(router.title(), None);
+    router.set_title("Replacement");
+    router.go(8);
+    assert_eq!(router.title(), None);
+    router.back();
+
+    let saved = serde_json::to_value(&router).unwrap();
+    let mut restored = Router::new(0u32);
+    restored.restore(serde_json::from_value(saved.clone()).unwrap());
+    assert_eq!(restored.title(), Some("Replacement"));
+    restored.forward();
+    assert_eq!(restored.title(), None);
+    restored.back();
+    restored.set_title("");
+    assert_eq!(restored.title(), None);
+
+    let mut legacy = saved;
+    legacy.as_object_mut().unwrap().remove("titles");
+    restored.restore(serde_json::from_value(legacy).unwrap());
+    assert_eq!(restored.current(), 7);
+    assert_eq!(restored.title(), None);
+}

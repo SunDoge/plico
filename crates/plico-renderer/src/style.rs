@@ -1012,7 +1012,9 @@ fn ir_overflow(value: &IrValue) -> Option<taffy::Overflow> {
 }
 
 mod paint;
+mod sticky;
 pub use paint::*;
+pub use sticky::StickyInsets;
 
 #[cfg(test)]
 mod tests;

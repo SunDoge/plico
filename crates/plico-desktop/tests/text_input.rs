@@ -44,6 +44,42 @@ fn focus(s: &mut Source<Form>, label: &str) {
         .id;
     assert!(s.handle_semantic_action(SemanticAction::Focus { target: id }));
 }
+
+#[cfg(all(feature = "wgpu", target_os = "linux"))]
+#[test]
+#[ignore = "requires a working wgpu adapter and the Linux system text provider"]
+fn native_paragraph_geometry_reaches_accessibility_for_wrapped_bidi_text() {
+    struct Note(String);
+    impl HostView for Note {
+        fn show(&mut self, cx: &mut UiContext<'_>) {
+            text_area(cx, "Note", &mut self.0).width(112.).lines(3, 3);
+        }
+    }
+    let mut renderer = pollster::block_on(plico_wgpu::Renderer::new()).unwrap();
+    let mut text = TextContext::new();
+    renderer.configure_text(&mut text, 1.).unwrap();
+    let mut source = Source::new(Note("abc שלום alpha beta gamma delta epsilon".into()));
+    source.prepare_layout(&mut text, (300, 200)).unwrap();
+    assert!(text.take_native_paragraph_error().is_none());
+    let tree = source.semantics();
+    let editor = tree
+        .node_by_role(SemanticRole::TextInput, "Note", None)
+        .unwrap();
+    let document = &tree.input_text[&editor.id];
+    let runs = document.visible.iter().flat_map(|range| &range.runs);
+    assert!(runs.clone().any(|run| run.ends_line && run.start > 0));
+    assert!(runs.clone().any(|run| {
+        run.value.contains("שלום")
+            && run
+                .geometry
+                .as_ref()
+                .is_some_and(|shape| shape.right_to_left)
+    }));
+    let mut lines = runs.filter_map(|run| run.geometry.as_ref().map(|shape| shape.bounds[1]));
+    let first = lines.next().unwrap();
+    assert!(lines.any(|top| top > first));
+}
+
 #[test]
 fn native_events_mask_secret_ime_and_clipboard_and_submit_from_enter() {
     let mut s = Source::new(Form::default());

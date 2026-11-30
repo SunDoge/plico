@@ -78,7 +78,7 @@ impl<S: FrameSource> ApplicationHandler for Host<S> {
                         }
                         Some(_) => EffectResult::Error {
                             code: EffectErrorCode::PlatformFailure,
-                            message: "Android could not open the browser".into(),
+                            message: "Android could not open the URL".into(),
                         },
                         None => EffectResult::Error {
                             code: EffectErrorCode::InvalidRequest,
@@ -229,9 +229,21 @@ impl<S: FrameSource> ApplicationHandler for Host<S> {
                     Some(plico_renderer::ClipboardRequest::Write(value)) => {
                         let _ = clipboard::text(&self.app, Some(&value));
                     }
-                    Some(plico_renderer::ClipboardRequest::Read) => {
-                        if let Ok(Some(value)) = clipboard::text(&self.app, None) {
-                            self.source.handle_event(UiEvent::Paste(value));
+                    Some(plico_renderer::ClipboardRequest::WriteContent(content)) => {
+                        if let Some(text) = content.text.as_deref() {
+                            let _ = clipboard::text(&self.app, Some(text));
+                        }
+                    }
+                    Some(
+                        request @ (plico_renderer::ClipboardRequest::Read
+                        | plico_renderer::ClipboardRequest::ReadIncludingEmpty),
+                    ) => {
+                        let value = clipboard::text(&self.app, None).ok().flatten();
+                        if value.is_some()
+                            || request == plico_renderer::ClipboardRequest::ReadIncludingEmpty
+                        {
+                            self.source
+                                .handle_event(UiEvent::Paste(value.unwrap_or_default()));
                         }
                     }
                     None => {}
@@ -263,7 +275,6 @@ impl<S: FrameSource> ApplicationHandler for Host<S> {
                         before_bytes,
                         after_bytes,
                     },
-                    _ => return,
                 };
                 self.source.handle_event(UiEvent::Ime(event));
                 window.request_redraw();

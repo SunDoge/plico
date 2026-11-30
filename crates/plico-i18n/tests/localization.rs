@@ -1,5 +1,8 @@
 #![cfg(feature = "embedded-data")]
-use plico::{CalendarDate, CalendarState, Engine, Localizer, ModalState, WeekStart, widgets::*};
+use plico::{
+    CalendarDate, CalendarState, DecimalValidation, Engine, Localizer, ModalState, WeekStart,
+    widgets::*,
+};
 use plico_i18n::{Catalog, Error, FluentArgs, widgets};
 use std::sync::Arc;
 
@@ -56,6 +59,80 @@ fn fluent_variables_plural_rules_fallback_and_diagnostics() {
     assert!(Catalog::new("en", ["a = one", "a = two"]).is_err());
     assert!(Catalog::new("not@a@locale", [""]).is_err());
 }
+
+#[test]
+fn decimal_validation_localizes_precision_and_preserves_exact_bounds() {
+    use DecimalValidation::{AtLeast, AtMost, DecimalPlaces, InvalidNumber, WholeNumber};
+    let en = en();
+    let zh = zh();
+    let remove_isolates = |message: &str| message.replace(['\u{2068}', '\u{2069}'], "");
+    assert_eq!(zh.decimal_validation(InvalidNumber), "请输入数字");
+    assert_eq!(zh.decimal_validation(WholeNumber), "请输入整数");
+    assert_eq!(
+        en.decimal_validation(DecimalPlaces(1)),
+        "Use at most 1 decimal place"
+    );
+    assert_eq!(
+        remove_isolates(&en.decimal_validation(DecimalPlaces(2))),
+        "Use at most 2 decimal places"
+    );
+    assert_eq!(
+        remove_isolates(&zh.decimal_validation(DecimalPlaces(2))),
+        "最多保留 2 位小数"
+    );
+    let bound = "99999999999999999999.00";
+    assert_eq!(
+        remove_isolates(&zh.decimal_validation(AtLeast(bound))),
+        format!("请输入不小于 {bound} 的值")
+    );
+    assert_eq!(
+        remove_isolates(&zh.decimal_validation(AtMost(bound))),
+        format!("请输入不大于 {bound} 的值")
+    );
+    let empty = Catalog::new("zh-CN", []).unwrap();
+    assert_eq!(
+        empty.decimal_validation(AtMost(bound)),
+        format!("Enter {bound} or less")
+    );
+}
+
+#[test]
+fn changing_catalog_relocalizes_an_existing_decimal_validation() {
+    let mut engine = Engine::default();
+    let mut value = "1.234".to_owned();
+    let en = en();
+    let zh = zh();
+    let mut draw = |engine: &mut Engine, catalog: &Catalog| {
+        engine
+            .frame_declarations(|cx| {
+                cx.localized(catalog, |cx| {
+                    decimal_input(cx, "Amount", &mut value, "0", "", "0.01");
+                })
+            })
+            .unwrap();
+    };
+    draw(&mut engine, &en);
+    let editor = engine
+        .node_changes()
+        .iter()
+        .map(|change| change.entity)
+        .find(|&entity| engine.standalone_validation_error(entity).is_some())
+        .unwrap();
+    assert!(
+        engine
+            .standalone_validation_error(editor)
+            .unwrap()
+            .starts_with("Use at most ")
+    );
+    draw(&mut engine, &zh);
+    assert!(
+        engine
+            .standalone_validation_error(editor)
+            .unwrap()
+            .starts_with("最多保留 ")
+    );
+    assert_eq!(value, "1.234");
+}
 #[test]
 fn trimmed_icu_data_formats_dates_weekdays_and_exact_integers() {
     let en = en();
@@ -89,6 +166,7 @@ fn switching_catalog_updates_existing_nodes_without_changing_widget_identity() {
     let en = en();
     let zh = zh();
     let mut engine = Engine::default();
+    engine.set_text_edit_menu_slot("editor".into());
     let mut calendar = CalendarState::new(date());
     let draw = |engine: &mut Engine, localizer: &dyn Localizer, state: &mut CalendarState| {
         engine
@@ -97,16 +175,32 @@ fn switching_catalog_updates_existing_nodes_without_changing_widget_identity() {
                     let label = cx.tr("dialog-close", "Close dialog");
                     button(cx).text(label).key("action");
                     calendar_with(cx, state, WeekStart::Monday, Some(date()));
+                    column(cx).key("editor").end();
                 })
             })
             .unwrap();
     };
     draw(&mut engine, &en, &mut calendar);
     let id = engine.find(engine.root(), "action").unwrap();
+    let editor = engine.find(engine.root(), "editor").unwrap();
+    assert_eq!(engine.text_edit_menu_labels(editor).unwrap().cut, "Cut");
     let before = engine.node(id).unwrap().text.to_owned();
     draw(&mut engine, &zh, &mut calendar);
     assert_eq!(engine.find(engine.root(), "action"), Some(id));
     assert_ne!(engine.node(id).unwrap().text, before);
+    assert_eq!(engine.find(engine.root(), "editor"), Some(editor));
+    let menu = engine.text_edit_menu_labels(editor).unwrap();
+    assert_eq!(
+        [
+            &menu.undo,
+            &menu.cut,
+            &menu.copy,
+            &menu.paste,
+            &menu.delete,
+            &menu.select_all
+        ],
+        ["撤销", "剪切", "复制", "粘贴", "删除", "全选"],
+    );
     assert!(format!("{:?}", engine.snapshot()).contains("关闭对话框"));
     assert_eq!(calendar.month(), date().first_of_month());
 }
@@ -139,4 +233,133 @@ fn nested_scopes_portals_and_unwinding_do_not_leak_locale() {
         })
         .unwrap();
     assert!(format!("{:?}", engine.snapshot()).contains("关闭对话框"));
+}
+
+#[test]
+fn clock_format_uses_the_regional_hour_cycle_and_local_day_period_order() {
+    let us = en();
+    let english = us.time_input_format();
+    let period = english.day_periods.unwrap();
+    assert_eq!(english.separator, ":");
+    assert!(!period.first);
+    assert_eq!((period.am.as_ref(), period.pm.as_ref()), ("AM", "PM"));
+    assert_eq!(us.time_input_number(4, 2), "04");
+
+    assert!(zh().time_input_format().day_periods.is_none());
+    let zh_12 = Catalog::new("zh-CN-u-hc-h12", [widgets::ZH_CN]).unwrap();
+    let chinese = zh_12.time_input_format();
+    let period = chinese.day_periods.unwrap();
+    assert!(period.first);
+    assert_eq!(chinese.separator, ":");
+    assert_eq!((period.am.as_ref(), period.pm.as_ref()), ("上午", "下午"));
+    assert_eq!(zh_12.text("time-minutes", "minutes"), "分钟");
+
+    let us_24 = Catalog::new("en-US-u-hc-h23", [widgets::EN]).unwrap();
+    assert!(us_24.time_input_format().day_periods.is_none());
+}
+
+#[test]
+fn regional_numeric_dates_and_week_start_follow_the_locale() {
+    let day = CalendarDate::new(2026, 1, 5).unwrap();
+    let en = en();
+    let zh = zh();
+    assert_eq!(en.short_date(day), "1/5/2026");
+    assert_eq!(zh.short_date(day), "2026/1/5");
+    assert_eq!(en.full_date(day), "January 5, 2026");
+    assert_eq!(en.week_start(), WeekStart::Sunday);
+    let uk = Catalog::new("en-GB", [widgets::EN]).unwrap();
+    assert_eq!(uk.short_date(day), "05/01/2026");
+    assert_eq!(uk.week_start(), WeekStart::Monday);
+    assert_eq!(zh.week_start(), WeekStart::Monday);
+    let override_start = Catalog::new("en-US-u-fw-sat", [widgets::EN]).unwrap();
+    assert_eq!(override_start.week_start(), WeekStart::Saturday);
+}
+
+#[test]
+fn find_status_and_search_controls_follow_the_active_widget_catalog() {
+    let mut engine = Engine::default();
+    let mut open = true;
+    let mut query = String::from("needle");
+    let mut current = 2;
+    let en = en();
+    let zh = zh();
+    for (catalog, status, action, clear) in [
+        (&en, "3 of 12", "Previous match", "Clear search"),
+        (&zh, "第 3 项，共 12 项", "上一个匹配项", "清空搜索"),
+    ] {
+        engine
+            .frame_declarations(|cx| {
+                cx.localized(catalog, |cx| {
+                    find_bar(cx, &mut open, &mut query, 12, &mut current);
+                    search_field(cx, "Filter", "Filter", &mut query);
+                })
+            })
+            .unwrap();
+        fn contains(
+            nodes: &[plico::ViewNode],
+            role: Option<plico::WidgetRole>,
+            text: &str,
+        ) -> bool {
+            nodes.iter().any(|node| {
+                (node.text == text && role.is_none_or(|r| node.style.role == Some(r)))
+                    || contains(&node.children, role, text)
+            })
+        }
+        let tree = engine.snapshot();
+        let label = catalog.find_matches(3, 12);
+        assert_eq!(label.replace(['\u{2068}', '\u{2069}'], ""), status);
+        assert!(contains(&tree, Some(plico::WidgetRole::Status), &label));
+        assert!(contains(&tree, None, action) && contains(&tree, None, clear));
+        assert!(catalog.take_errors().is_empty());
+    }
+}
+
+#[test]
+fn removal_buttons_format_the_entire_action_with_the_token_name() {
+    let trailing = Catalog::new("en", ["remove-token-label = { $token } — remove"]).unwrap();
+    let mut engine = Engine::default();
+    let mut recipients = vec!["Ada".to_string()];
+    for (catalog, expected) in [
+        (en(), "Remove Ada"),
+        (zh(), "移除Ada"),
+        (trailing, "Ada — remove"),
+    ] {
+        engine
+            .frame_declarations(|cx| {
+                cx.localized(&catalog, |cx| {
+                    token_field(cx, "Recipients", &mut recipients, &[]).response();
+                    tag(cx, "Ada");
+                })
+            })
+            .unwrap();
+        fn count(nodes: &[plico::ViewNode], expected: &str) -> usize {
+            nodes
+                .iter()
+                .map(|n| {
+                    usize::from(
+                        n.kind == plico::Kind::ButtonBase
+                            && n.text.replace(['\u{2068}', '\u{2069}'], "") == expected,
+                    ) + count(&n.children, expected)
+                })
+                .sum()
+        }
+        assert_eq!(count(&engine.snapshot(), expected), 2);
+        assert!(catalog.take_errors().is_empty());
+    }
+}
+
+#[test]
+fn color_value_names_both_axes_in_catalog_order() {
+    for (catalog, expected) in [
+        (en(), "40% saturation, 75% brightness"),
+        (zh(), "饱和度 40%，亮度 75%"),
+    ] {
+        assert_eq!(
+            catalog
+                .color_value(40, 75)
+                .replace(['\u{2068}', '\u{2069}'], ""),
+            expected
+        );
+        assert!(catalog.take_errors().is_empty());
+    }
 }

@@ -1,20 +1,196 @@
 use super::*;
 
 pub struct Layout<'u, 'e> {
+    pub(super) text_input_client: Option<std::sync::Arc<dyn crate::TextInputClient>>,
     pub(super) ui: &'u mut UiContext<'e>,
     pub(super) key: Key,
     pub(super) kind: Kind,
     pub(super) style: Style,
     pub(super) grid: Option<crate::GridTemplate>,
     pub(super) semantic_label: Option<String>,
+    pub(super) tooltip: Option<String>,
     pub(super) numeric: Option<crate::NumericRange>,
-    pub(super) toolbar_buttons: bool,
+    pub(super) button_context: Option<ButtonContext>,
     pub(super) accordion_items: bool,
     pub(super) material: Option<crate::LiquidGlass>,
     pub(super) glass_group: bool,
     pub(super) shared_element: Option<(Key, crate::Animation)>,
+    pub(super) selection_copy: Option<crate::selection::SelectionCopy>,
+    pub(super) copy_source_label: Option<String>,
+    pub(super) embedded_view: Option<crate::EmbeddedViewKey>,
+    pub(super) scroll: Option<crate::ScrollState>,
 }
 impl Layout<'_, '_> {
+    /// Use this layout's bounds to position a separate popup.
+    pub fn popover_anchor(mut self, anchor: crate::PopoverAnchor) -> Self {
+        self.style.anchor_id = Some(anchor.0);
+        self
+    }
+
+    pub(crate) fn drawn_menu_group(mut self) -> Self {
+        self.style.layout.drawn_menu_group = true;
+        self.semantic_role(crate::WidgetRole::Group)
+    }
+
+    /// Attach an application-styled context menu to this layout and its children.
+    pub fn context_menu_anchor(mut self, anchor: crate::PopoverAnchor) -> Self {
+        self.style.layout.drawn_context_target = true;
+        self.popover_anchor(anchor)
+    }
+
+    /// Associate this content box with a platform view owned by the host.
+    #[doc(hidden)]
+    pub fn embed_native_view(mut self, view: crate::EmbeddedViewKey) -> Self {
+        self.embedded_view = Some(view);
+        self.style.tab_stop = true;
+        self.align_self(Align::Stretch)
+    }
+
+    pub(crate) fn collection_editor(mut self, enabled: bool) -> Self {
+        self.style.collection_editor = enabled;
+        self
+    }
+
+    pub(crate) fn collection_drag_rows(mut self, enabled: bool) -> Self {
+        self.style.collection_drag_rows = enabled;
+        self
+    }
+
+    pub(crate) fn focus_editor_on_click(mut self) -> Self {
+        self.style.input_field_focus = true;
+        self
+    }
+
+    pub(crate) fn sidebar_root(mut self) -> Self {
+        self.kind = Kind::Collection;
+        self.style.sidebar_owner = true;
+        self.style.control_chrome = false;
+        self.style.role = Some(crate::WidgetRole::Tree);
+        self
+    }
+
+    pub(crate) fn tree_item_wrapper(mut self) -> Self {
+        self.style.layout.tree_item_wrapper = true;
+        self
+    }
+
+    pub(crate) fn tree_child_group(mut self) -> Self {
+        self.style.layout.tree_child_group = true;
+        self.semantic_role(WidgetRole::Group)
+    }
+
+    pub(crate) fn tree_depth(mut self, depth: usize) -> Self {
+        self.style.tree_depth = Some(depth.min(u16::MAX as usize) as u16);
+        self
+    }
+
+    pub(crate) fn outline_root(mut self) -> Self {
+        self.kind = Kind::Collection;
+        self.style.role = Some(crate::WidgetRole::Tree);
+        self
+    }
+
+    pub(crate) fn outline_item(mut self, depth: usize, expanded: Option<bool>) -> Self {
+        self.kind = Kind::CollectionItem;
+        self.style.role = Some(crate::WidgetRole::TreeItem);
+        self.style.tree_depth = Some(depth.min(u16::MAX as usize) as u16);
+        self.style.expanded = expanded;
+        self
+    }
+    pub(crate) fn table_row_scope(self) -> Self {
+        self.flex_direction(crate::FlexDirection::Row)
+            .semantic_role(crate::WidgetRole::TableRow)
+    }
+
+    /// Set the inherited font size in logical pixels.
+    pub fn font_size(mut self, size: u16) -> Self {
+        self.style.declare_font_size(size);
+        self
+    }
+    /// Set the inherited font weight for this container.
+    pub fn font_weight(mut self, weight: u16) -> Self {
+        self.style.declare_font_weight(weight);
+        self
+    }
+
+    pub(crate) fn foreground(mut self, color: Color) -> Self {
+        self.style.declare_foreground(color);
+        self
+    }
+
+    pub(crate) fn table_root(mut self) -> Self {
+        self.kind = Kind::Collection;
+        self.semantic_role(crate::WidgetRole::Table)
+    }
+
+    pub(crate) fn table_column_count(mut self, count: usize) -> Self {
+        self.style.table_column_count = Some(count);
+        self
+    }
+
+    pub(crate) fn table_column_index(mut self, index: usize) -> Self {
+        self.style.table_column_index = Some(index);
+        self
+    }
+
+    pub(crate) fn table_header_menu(mut self, enabled: bool) -> Self {
+        self.style.table_header_menu = enabled;
+        self
+    }
+
+    pub(crate) fn table_cell_menu(mut self, enabled: bool) -> Self {
+        self.style.table_cell_menu = enabled;
+        self
+    }
+
+    pub(crate) fn table_cell_select(mut self, enabled: bool, menu_keeps_selection: bool) -> Self {
+        self.style.table_cell_select = enabled;
+        self.style.table_menu_keeps_selection = menu_keeps_selection;
+        self
+    }
+
+    pub(crate) fn table_cell_selection(mut self, selected: bool, cursor: Option<Color>) -> Self {
+        self.style.selected = Some(selected);
+        self.style.table_cell_cursor = cursor;
+        self
+    }
+
+    pub(crate) fn table_size_probe(mut self, column: u64) -> Self {
+        self.style.table_size_probe = Some(column);
+        self
+    }
+    pub(crate) fn collection(
+        mut self,
+        selectable: bool,
+        searchable: bool,
+        multi: bool,
+        reorder: bool,
+    ) -> Self {
+        if selectable || reorder {
+            self.kind = Kind::Collection;
+        }
+        self.style.tab_stop = selectable;
+        self.style.collection_search = searchable;
+        self.style.collection_multi = multi;
+        self.style.collection_reorder = reorder;
+        self
+    }
+
+    pub(crate) fn collection_item(
+        mut self,
+        position: usize,
+        size: usize,
+        chosen: Option<bool>,
+        cursor: bool,
+        reorder: bool,
+    ) -> Self {
+        if chosen.is_some() || reorder {
+            self.kind = Kind::CollectionItem;
+        }
+        self.style.collection_item = Some((position, size, cursor));
+        self.style.selected = chosen;
+        self
+    }
     /// Attach a read-only numeric range and its accessible name to a composed
     /// container. Meter/progress visuals remain ordinary children while the
     /// semantic value stays on their shared root.
@@ -44,6 +220,20 @@ impl Layout<'_, '_> {
         self
     }
 
+    pub(crate) fn popup_anchor(mut self) -> (Self, u64) {
+        let anchor = self.ui.anchor_token(self.key);
+        self.style.anchor_id = Some(anchor);
+        (self, anchor)
+    }
+
+    pub(crate) fn previous_hovered_within(&self) -> bool {
+        self.ui.engine.hovered_identity(crate::model::Identity {
+            parent: self.ui.parent,
+            key: self.key,
+            scope: self.ui.scope,
+        })
+    }
+
     pub(crate) fn focus_group(mut self, axis: crate::FocusAxis) -> Self {
         self.style.focus_axis = Some(axis);
         self
@@ -52,12 +242,17 @@ impl Layout<'_, '_> {
         self.style.selection_follows_focus = value;
         self
     }
+    /// Keep arrow navigation inside this subtree independent of surrounding groups.
+    pub fn focus_group_boundary(mut self) -> Self {
+        self.style.layout.focus_group_boundary = true;
+        self
+    }
     pub(crate) fn accordion_items(mut self) -> Self {
         self.accordion_items = true;
         self
     }
-    pub(crate) fn toolbar_buttons(mut self) -> Self {
-        self.toolbar_buttons = true;
+    pub(crate) fn button_context(mut self, context: ButtonContext) -> Self {
+        self.button_context = Some(context);
         self
     }
 
@@ -387,7 +582,7 @@ impl Layout<'_, '_> {
     #[inline(always)]
     /// Inherit this generic family in descendant text and controls.
     pub fn font_family(mut self, family: crate::FontFamily) -> Self {
-        self.style.font_family = family;
+        self.style.declare_font_family(family);
         self
     }
     #[inline(always)]
@@ -458,16 +653,87 @@ impl Layout<'_, '_> {
         self.style.shrink = value;
         self
     }
-    /// A bounded vertical viewport. Its children keep their intrinsic height.
-    /// Animate wheel scrolling and scrollbar track paging (160ms ease-out).
+    /// Allow read-only text in this container to be selected.
     #[inline(always)]
     pub fn selectable(mut self, value: bool) -> Self {
         self.style.selectable = value;
+        if !value {
+            self.selection_copy = None;
+        }
+        self
+    }
+    /// Provide rich clipboard content for this container's read-only selection.
+    /// Return `None` to use the default plain-text copy behavior.
+    pub fn copy_selection(
+        mut self,
+        copy: impl Fn(
+            &[crate::SelectedText<'_>],
+            crate::SelectionCopyMode,
+        ) -> Option<crate::ClipboardContent>
+        + Send
+        + Sync
+        + 'static,
+    ) -> Self {
+        self.style.selectable = true;
+        self.selection_copy = Some(std::sync::Arc::new(copy));
+        self
+    }
+
+    /// Add a localized source-copy command to this selectable container's context menu.
+    /// Use with `copy_selection` to handle `SelectionCopyMode::Source`.
+    pub fn copy_source_menu_label(mut self, label: impl Into<String>) -> Self {
+        let label = label.into();
+        self.copy_source_label = (!label.is_empty()).then_some(label);
+        self
+    }
+
+    #[inline(always)]
+    pub fn scroll_x(mut self, value: bool) -> Self {
+        self.style.scroll_x = value;
         self
     }
     #[inline(always)]
     pub fn scroll_y(mut self, value: bool) -> Self {
         self.style.scroll_y = value;
+        self
+    }
+    /// Read and control the offset of this layout's enabled scrolling axes.
+    pub fn track_scroll(mut self, state: &crate::ScrollState) -> Self {
+        self.scroll = Some(state.clone());
+        self
+    }
+    /// Rest at positions marked by descendants in this scrollport.
+    pub fn scroll_snap(mut self, snap: crate::Snap) -> Self {
+        self.style.layout.scroll_snap = snap;
+        self
+    }
+    /// Mark this layout as a snap target on both scrolling axes.
+    pub fn snap_align(mut self, align: crate::Align) -> Self {
+        self.style.layout.snap_alignment = [Some(align); 2];
+        self
+    }
+    /// Mark this layout as a horizontal snap target.
+    pub fn snap_align_x(mut self, align: crate::Align) -> Self {
+        self.style.layout.snap_alignment[0] = Some(align);
+        self
+    }
+    /// Mark this layout as a vertical snap target.
+    pub fn snap_align_y(mut self, align: crate::Align) -> Self {
+        self.style.layout.snap_alignment[1] = Some(align);
+        self
+    }
+    /// Enable touch-driven rubber-band motion at the edges of this viewport.
+    #[inline(always)]
+    pub fn scroll_overscroll(mut self, value: bool) -> Self {
+        self.style.scroll_overscroll = value;
+        self
+    }
+    /// Enable pull-to-refresh and show its active state. The container's
+    /// response reports a click once when the gesture requests a refresh.
+    #[inline(always)]
+    pub fn pull_to_refresh(mut self, refreshing: bool) -> Self {
+        self.style.scroll_y = true;
+        self.style.pull_refresh = Some(refreshing);
         self
     }
     #[inline(always)]
@@ -534,8 +800,56 @@ impl Layout<'_, '_> {
     #[inline(always)]
     pub fn sticky(mut self, top: f32) -> Self {
         self.style.sticky_top = Some(top.max(0.));
+        self.style.sticky_percent.top = false;
         self
     }
+    /// Set the top inset as a percentage of the nearest vertical scrollport.
+    pub fn sticky_percent(mut self, percent: f32) -> Self {
+        self.style.sticky_top = Some(percent.max(0.));
+        self.style.sticky_percent.top = true;
+        self
+    }
+    /// Pin the bottom edge within the vertical scrollport and parent content box.
+    /// When both vertical insets cannot fit, the top constraint takes precedence.
+    pub fn sticky_bottom(mut self, inset: f32) -> Self {
+        self.style.sticky_bottom = Some(inset.max(0.));
+        self.style.sticky_percent.bottom = false;
+        self
+    }
+    /// Set the bottom inset as a percentage of the nearest vertical scrollport.
+    pub fn sticky_bottom_percent(mut self, percent: f32) -> Self {
+        self.style.sticky_bottom = Some(percent.max(0.));
+        self.style.sticky_percent.bottom = true;
+        self
+    }
+    /// Hold this node at the leading edge of its horizontal scrollport,
+    /// inset by the specified distance, over its scrolling siblings.
+    pub fn sticky_inline_start(mut self, inset: f32) -> Self {
+        self.style.sticky_inline_start = Some(inset.max(0.));
+        self.style.sticky_percent.inline_start = false;
+        self
+    }
+    /// Set the inline start inset as a percentage of the nearest horizontal scrollport.
+    pub fn sticky_inline_start_percent(mut self, percent: f32) -> Self {
+        self.style.sticky_inline_start = Some(percent.max(0.));
+        self.style.sticky_percent.inline_start = true;
+        self
+    }
+
+    /// Pin to the right edge in LTR or the left edge in RTL. If both
+    /// horizontal constraints cannot fit, the logical start takes precedence.
+    pub fn sticky_inline_end(mut self, inset: f32) -> Self {
+        self.style.sticky_inline_end = Some(inset.max(0.));
+        self.style.sticky_percent.inline_end = false;
+        self
+    }
+    /// Set the inline end inset as a percentage of the nearest horizontal scrollport.
+    pub fn sticky_inline_end_percent(mut self, percent: f32) -> Self {
+        self.style.sticky_inline_end = Some(percent.max(0.));
+        self.style.sticky_percent.inline_end = true;
+        self
+    }
+
     /// Push this sticky node out when the next sticky sibling reaches it.
     /// Intended for section headers; ordinary sticky positioning does not
     /// enable sibling interaction.
@@ -548,6 +862,11 @@ impl Layout<'_, '_> {
     #[inline(always)]
     pub fn background_alpha(mut self, alpha: f32) -> Self {
         self.style.background_alpha = alpha;
+        self
+    }
+    /// Request a pointer cursor over this layout without making it clickable.
+    pub fn cursor(mut self, cursor: crate::CursorStyle) -> Self {
+        self.style.cursor = Some(cursor);
         self
     }
     #[inline(always)]
@@ -591,19 +910,111 @@ impl Layout<'_, '_> {
         self.style.disabled |= value;
         self
     }
-    /// Expose a semantic role for this container, such as a navigation
-    /// landmark, a meter bar or a progress indicator. Composed widgets use
-    /// it; interactive roles belong on the control that handles the input.
+    /// Allow focus to land on this container without adding a Tab stop.
+    /// Tab from the boundary goes to its first focusable child.
+    pub fn focus_target(mut self) -> Self {
+        self.style.layout.focus_target = true;
+        self.style.tab_stop = false;
+        self
+    }
+
+    /// Attach native text input to this layout and make it a single Tab stop.
+    pub fn text_input_client(
+        mut self,
+        label: &str,
+        client: std::sync::Arc<dyn crate::TextInputClient>,
+    ) -> Self {
+        self.text_input_client = Some(client);
+        self.style.layout.focus_target = true;
+        self.style.tab_stop = true;
+        self.aria_label(label)
+    }
+
+    /// Expose a semantic role for a composed widget. Interactive roles belong
+    /// on the control that handles the input.
     #[inline(always)]
     pub(crate) fn semantic_role(mut self, role: crate::WidgetRole) -> Self {
         self.style.role = Some(role);
         self
     }
+    pub(crate) fn semantic_label(mut self, label: &str) -> Self {
+        self.semantic_label = Some(label.to_owned());
+        self
+    }
+
+    /// Identify the container of a read-only list.
+    pub fn aria_list(self) -> Self {
+        self.semantic_role(crate::WidgetRole::List)
+    }
+
+    /// Identify an item within a read-only list.
+    pub fn aria_list_item(self) -> Self {
+        self.semantic_role(crate::WidgetRole::ListItem)
+    }
+
+    /// Expose the semantics of a read-only table or one of its parts.
+    pub fn aria_table_role(self, role: crate::TableRole) -> Self {
+        self.semantic_role(match role {
+            crate::TableRole::Table => crate::WidgetRole::Table,
+            crate::TableRole::Row => crate::WidgetRole::TableRow,
+            crate::TableRole::Cell => crate::WidgetRole::TableCell,
+            crate::TableRole::ColumnHeader => crate::WidgetRole::ColumnHeader,
+        })
+    }
+
+    /// Declare the dimensions of a read-only table.
+    pub fn aria_table_dimensions(mut self, rows: usize, columns: usize) -> Self {
+        self.style.table_row_count = Some(rows);
+        self.style.table_column_count = Some(columns);
+        self.aria_table_role(crate::TableRole::Table)
+    }
+
+    /// Give a row or cell its zero-based row index.
+    pub fn aria_table_row_index(mut self, index: usize) -> Self {
+        self.style.table_row_index = Some(index);
+        self
+    }
+
+    /// Give a cell or column header its zero-based column index.
+    pub fn aria_table_column_index(self, index: usize) -> Self {
+        self.table_column_index(index)
+    }
+
+    /// Start an accessibility row inside a read-only table with shared grid
+    /// tracks. Declare this empty marker immediately before its sibling cells.
+    /// It does not occupy a grid track.
+    pub fn aria_grid_row(mut self, index: usize) -> Self {
+        self.style.table_grid_row = true;
+        self.aria_table_role(crate::TableRole::Row)
+            .aria_table_row_index(index)
+            .display(crate::Display::None)
+    }
+
+    /// Set the accessible name of a composed container such as a toolbar.
+    pub fn aria_label(self, label: &str) -> Self {
+        self.semantic_label(label)
+    }
+
+    /// Show a tooltip when the pointer rests over this container or one
+    /// of its children. The tooltip does not affect the container's size.
+    pub fn tooltip(mut self, text: impl Into<String>) -> Self {
+        let text = text.into();
+        self.tooltip = (!text.is_empty()).then_some(text);
+        self
+    }
+
     /// Hide an implementation subtree from accessibility while retaining its
     /// visual tree. Framework page transitions and composed controls use it.
     #[inline(always)]
     pub(crate) fn semantic_hidden(mut self, value: bool) -> Self {
         self.style.semantic_hidden = value;
+        self
+    }
+
+    /// Deliver an unhandled Escape from this focus subtree as an activation
+    /// on the container response. Nested scopes dismiss innermost first.
+    pub fn dismiss_on_focused_escape(mut self) -> Self {
+        self.style.dismiss_on_focused_escape = true;
         self
     }
 
@@ -628,17 +1039,65 @@ impl Layout<'_, '_> {
             self.style,
             Cow::Borrowed(""),
         );
+        self.ui.engine.bind_scroll(entity, self.scroll);
+        self.ui
+            .engine
+            .bind_text_input_client(entity, self.text_input_client);
+        if let Some(view) = self.embedded_view {
+            self.ui.engine.embedded_views.insert(entity, view);
+        }
         if let Some(spec) = self.shared_element {
             self.ui.engine.shared_elements.insert(entity, spec);
         }
+        if self.ui.engine.text_edit_menu_slot == Some(self.key) {
+            self.ui
+                .engine
+                .text_edit_menu_labels
+                .entry(entity)
+                .or_default()
+                .translate(self.ui.localizer);
+        }
+        if self.style.selectable {
+            let copy = self.ui.tr("selection-copy", "Copy");
+            let select_all = self.ui.tr("selection-select-all", "Select All");
+            let labels = self
+                .ui
+                .engine
+                .selection_menu_labels
+                .entry(entity)
+                .or_default();
+            if labels.copy != copy {
+                labels.copy = copy.into_owned();
+            }
+            if labels.select_all != select_all {
+                labels.select_all = select_all.into_owned();
+            }
+            labels.copy_source = self.selection_copy.as_ref().and(self.copy_source_label);
+            if let Some(copy) = self.selection_copy {
+                self.ui.engine.selection_copy.insert(entity, copy);
+            }
+        }
         let node = self.ui.engine.nodes.get_mut(entity).unwrap();
         node.set_semantic_label(self.semantic_label.as_deref().unwrap_or(""));
+        let tooltips = &mut self.ui.engine.tooltips;
+        if tooltips.get(&entity) != self.tooltip.as_ref() {
+            if let Some(tooltip) = self.tooltip {
+                tooltips.insert(entity, tooltip);
+            } else {
+                tooltips.remove(&entity);
+            }
+            node.pending_changes |= Changes::SEMANTICS;
+        }
         if node.numeric != self.numeric {
             node.numeric = self.numeric;
             node.style.numeric_revision = node.style.numeric_revision.wrapping_add(1);
             node.pending_changes |= Changes::SEMANTICS;
         }
         self.ui.engine.set_grid(entity, self.grid.as_ref());
+        let activated = (self.style.pull_refresh == Some(false)
+            || self.style.dismiss_on_focused_escape)
+            && !self.style.disabled
+            && self.ui.engine.clicked(entity);
         let inner = self.ui.with_parent(entity, self.style, false, |cx| {
             if let Some(material) = self.material {
                 if self.glass_group {
@@ -657,17 +1116,20 @@ impl Layout<'_, '_> {
                 cx.accordion_items = true;
                 cx.accordion_index = 0;
             }
-            let previous = cx.toolbar_buttons;
-            cx.toolbar_buttons |= self.toolbar_buttons;
+            let previous = cx.button_context;
+            cx.button_context = self.button_context.unwrap_or(previous);
             let result = build(cx);
-            cx.toolbar_buttons = previous;
+            if self.style.uses_toolbar_overflow() {
+                crate::widgets::toolbar_overflow(cx, self.style.layout.direction);
+            }
+            cx.button_context = previous;
             cx.accordion_items = previous_accordion;
             cx.accordion_index = previous_accordion_index;
             result
         });
         InnerResponse {
             inner,
-            response: Response::new(false, !self.style.disabled, false),
+            response: Response::new(activated, !self.style.disabled, false),
         }
     }
 }

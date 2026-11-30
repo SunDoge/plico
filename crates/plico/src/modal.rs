@@ -1,10 +1,17 @@
 //! Immediate modal declarations with portable presence state and host-owned motion.
-use crate::ui::{ButtonAppearance, style_button};
+use crate::ui::{ButtonAppearance, JoinedButtonFace, style_button, style_joined_menu_arrow};
 use crate::{Align, Color, Justify, Key, Kind, Motion, Style, UiContext};
 use std::borrow::Cow;
 
 static POPUP_NECK: crate::ShaderAsset =
     crate::shader_asset!("../assets/materials/popup_neck.wgsl").read_backdrop();
+
+// MyGO ui/widgets.go, chevron (MIT).
+static SELECT_CHEVRON: crate::SvgAsset = crate::SvgAsset::new(
+    r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 10 10">
+  <path d="M1 3 L5 7 L9 3" fill="none" stroke="currentColor" stroke-width="1.5"/>
+</svg>"#,
+);
 
 #[derive(Default, Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -36,6 +43,10 @@ impl ModalState {
         self.open
     }
 }
+/// Identifies a widget that can anchor a portal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PopoverAnchor(pub(crate) u64);
+
 pub struct ModalResponse<R> {
     pub inner: Option<R>,
     dismissed: bool,
@@ -51,16 +62,31 @@ pub struct Modal<'u, 'e, 's> {
     key: Key,
     title: Cow<'s, str>,
     width: f32,
+    fit_content: bool,
     motion: Motion,
     backdrop: bool,
     escape: bool,
     anchor: Option<u64>,
+    keeps_focus: bool,
     panel_role: Option<crate::WidgetRole>,
+    direction: Option<crate::Direction>,
     over_anchor: bool,
     max_height: Option<f32>,
+    panel_padding: Option<f32>,
     header: bool,
     material: Option<crate::LiquidGlass>,
     scrim_opacity: Option<f32>,
+}
+
+/// Configures an application-styled dialog or anchored popup.
+pub struct ModalBase<'u, 'e, 's> {
+    modal: Modal<'u, 'e, 's>,
+    panel: Style,
+    backdrop: Style,
+    gap: Option<f32>,
+    pass_through: bool,
+    after_anchor: bool,
+    context_point: Option<Option<[f32; 2]>>,
 }
 impl<'e> UiContext<'e> {
     pub(crate) fn modal<'u, 's>(&'u mut self, state: &'s mut ModalState) -> Modal<'u, 'e, 's> {
@@ -71,17 +97,54 @@ impl<'e> UiContext<'e> {
             key,
             title: Cow::Borrowed("Dialog"),
             width: 440.,
+            fit_content: false,
             motion: Motion::Quick,
             backdrop: true,
             escape: true,
             anchor: None,
+            keeps_focus: false,
             panel_role: None,
+            direction: None,
             over_anchor: false,
             max_height: None,
+            panel_padding: None,
             header: true,
             material: None,
             scrim_opacity: None,
         }
+    }
+    pub(crate) fn input_suggestions<'u, 's>(
+        &'u mut self,
+        state: &'s mut ModalState,
+        anchor: u64,
+        width: f32,
+    ) -> Modal<'u, 'e, 's> {
+        let mut popup = self.modal(state).width(width).motion(Motion::None);
+        popup.anchor = Some(anchor);
+        popup.keeps_focus = true;
+        popup.panel_role = Some(crate::WidgetRole::ListBox);
+        popup.max_height = Some(f32::from(popup.ui.theme().metrics.space(70)));
+        popup
+    }
+
+    /// Create a stable anchor in the current UI scope.
+    pub fn popover_anchor(&self, key: impl Into<Key>) -> PopoverAnchor {
+        PopoverAnchor(self.anchor_token(key.into()))
+    }
+
+    pub(crate) fn anchor_token(&self, key: Key) -> u64 {
+        let mut hash = crate::macro_support::StableHasher::new();
+        hash.write(b"plico.popover.anchor");
+        hash.write_u64(crate::macro_support::key_seed(key));
+        hash.write_u64(self.scope);
+        let mut ancestor = self.parent;
+        while ancestor != self.engine.root {
+            let identity = self.engine.nodes.get(ancestor).unwrap().identity;
+            hash.write_u64(crate::macro_support::key_seed(identity.key));
+            hash.write_u64(identity.scope);
+            ancestor = identity.parent;
+        }
+        hash.finish()
     }
     /// Close the innermost popover containing this declaration.
     pub fn close_popover(&mut self) {
@@ -97,6 +160,36 @@ impl<'e> UiContext<'e> {
             entity = node.identity.parent;
         }
     }
+    /// Close a menu and its parent menus after command activation.
+    pub(crate) fn close_menu(&mut self) {
+        let mut entity = self.parent;
+        while entity != self.engine.root {
+            let node = self.engine.nodes.get(entity).unwrap();
+            if node.kind == Kind::Overlay {
+                let style = node.style;
+                if !style.modal_open || style.popup_anchor.is_none() {
+                    return;
+                }
+                self.engine.queue_click(entity);
+                if !style.layout.popup_after_anchor {
+                    return;
+                }
+                let Some(parent) = style
+                    .popup_anchor
+                    .and_then(|token| self.engine.declared_popup_anchor(token))
+                    .and_then(|anchor| self.engine.nodes.get(anchor))
+                    .filter(|anchor| anchor.style.layout.menu_on_press)
+                    .map(|anchor| anchor.identity.parent)
+                else {
+                    return;
+                };
+                entity = parent;
+            } else {
+                entity = node.identity.parent;
+            }
+        }
+    }
+
     /// Close the innermost modal containing this declaration.
     pub fn close_modal(&mut self) {
         let mut entity = self.parent;
@@ -121,7 +214,7 @@ impl<'s> crate::ImplicitKey for Modal<'_, '_, 's> {
         self
     }
 }
-impl<'s> Modal<'_, '_, 's> {
+impl<'u, 'e, 's> Modal<'u, 'e, 's> {
     pub fn title(mut self, title: impl Into<Cow<'s, str>>) -> Self {
         self.title = title.into();
         self
@@ -132,6 +225,38 @@ impl<'s> Modal<'_, '_, 's> {
     }
     pub fn motion(mut self, motion: Motion) -> Self {
         self.motion = motion;
+        self
+    }
+    pub(crate) fn bare(self) -> ModalBase<'u, 'e, 's> {
+        ModalBase {
+            modal: self.header(false).motion(Motion::None),
+            panel: Style::default(),
+            backdrop: Style::default(),
+            gap: None,
+            pass_through: false,
+            after_anchor: false,
+            context_point: None,
+        }
+    }
+
+    pub(crate) fn bare_anchored(
+        self,
+        anchor: PopoverAnchor,
+        pass_through: bool,
+    ) -> ModalBase<'u, 'e, 's> {
+        ModalBase {
+            gap: Some(0.),
+            pass_through,
+            ..self.anchored(anchor.0).bare()
+        }
+    }
+
+    pub(crate) fn anchored(mut self, anchor: u64) -> Self {
+        self.anchor = Some(anchor);
+        self
+    }
+    pub(crate) fn panel_padding(mut self, padding: f32) -> Self {
+        self.panel_padding = Some(padding);
         self
     }
     pub fn dismiss_on_backdrop(mut self, enabled: bool) -> Self {
@@ -165,23 +290,44 @@ impl<'s> Modal<'_, '_, 's> {
         self
     }
     pub fn children<R>(self, build: impl FnOnce(&mut UiContext<'_>) -> R) -> ModalResponse<R> {
+        self.show(None, build)
+    }
+
+    fn show<R>(
+        self,
+        bare: Option<BareOverlay>,
+        build: impl FnOnce(&mut UiContext<'_>) -> R,
+    ) -> ModalResponse<R> {
         let Self {
             ui,
             state,
             key,
             title,
             width,
+            fit_content,
             motion,
             backdrop,
             escape,
             anchor,
+            keeps_focus,
             panel_role,
+            direction,
             over_anchor,
             max_height,
+            panel_padding,
             header,
             material,
             scrim_opacity,
         } = self;
+        let bare_panel = bare.as_ref().map(|bare| bare.panel);
+        let bare_scrim = bare.as_ref().map(|bare| bare.backdrop);
+        let direction = direction.unwrap_or_else(|| {
+            if bare_panel.is_some_and(|panel| panel.layout.direction == crate::Direction::Rtl) {
+                crate::Direction::Rtl
+            } else {
+                ui.inherited.layout.direction
+            }
+        });
         let preferences = ui.display_preferences();
         let material = material.map(|material| material.follow_preferences(preferences));
         let motion = if preferences.reduce_motion
@@ -262,7 +408,19 @@ impl<'s> Modal<'_, '_, 's> {
         let scope = hash.finish();
         let style = Style {
             overlay: true,
+            layout: crate::LayoutStyle {
+                direction,
+                popup_gap: bare.as_ref().and_then(|bare| bare.gap),
+                popup_pass_through: bare.as_ref().is_some_and(|bare| bare.pass_through),
+                popup_after_anchor: bare.as_ref().is_some_and(|bare| bare.after_anchor),
+                drawn_context_panel: bare
+                    .as_ref()
+                    .is_some_and(|bare| bare.context_point.is_some()),
+                popup_point: bare.as_ref().and_then(|bare| bare.context_point.flatten()),
+                ..Default::default()
+            },
             popup_anchor: anchor,
+            popup_keeps_focus: keeps_focus,
             popup_preview: anchor.is_some() && state.preview,
             semantic_hidden: anchor.is_some() && state.preview,
             liquid_popup: liquid_list,
@@ -275,7 +433,11 @@ impl<'s> Modal<'_, '_, 's> {
             opacity: if state.open || animate_list { 1. } else { 0. },
             transition_ms: motion.duration_ms(),
             font_size: ui.theme().metrics.font_size,
-            padding: if anchor.is_some() { 0. } else { 20. },
+            padding: if anchor.is_some() || bare_panel.is_some() {
+                0.
+            } else {
+                20.
+            },
             align: Some(Align::Center),
             justify: Some(Justify::Center),
             ..Default::default()
@@ -288,9 +450,11 @@ impl<'s> Modal<'_, '_, 's> {
             scope,
             inherited: Style::default(),
             in_button: false,
-            toolbar_buttons: false,
+            button_context: crate::ui::ButtonContext::Ordinary,
             accordion_items: false,
             accordion_index: 0,
+            form_columns: None,
+            validation_field: None,
         };
         let entity = portal.engine.declare(
             portal.parent,
@@ -308,15 +472,17 @@ impl<'s> Modal<'_, '_, 's> {
                     Kind::Column,
                     Style {
                         overlay: true,
-                        background: Some(Color::Literal(0)),
-                        opacity: scrim_opacity.unwrap_or(
-                            if material.is_some_and(|glass| glass.enabled) {
-                                0.18
-                            } else {
-                                0.4
-                            },
-                        ),
-                        ..Default::default()
+                        ..bare_scrim.unwrap_or_else(|| Style {
+                            background: Some(Color::Literal(0)),
+                            opacity: scrim_opacity.unwrap_or(
+                                if material.is_some_and(|glass| glass.enabled) {
+                                    0.18
+                                } else {
+                                    0.4
+                                },
+                            ),
+                            ..Default::default()
+                        })
                     },
                     "",
                     |_| {},
@@ -330,12 +496,17 @@ impl<'s> Modal<'_, '_, 's> {
                     .values(&[opening, -1.]);
             }
             let metrics = cx.theme().metrics;
+            let plain_select = anchor.is_some()
+                && material.is_none()
+                && !keeps_focus
+                && panel_role == Some(crate::WidgetRole::ListBox);
+            let fixed_width = (!fit_content).then_some(width);
             let mut panel = Style {
                 width_percent: anchor.is_none().then_some(100.),
-                width: anchor.map(|_| width),
-                max_width: Some(width),
+                width: anchor.and(fixed_width),
+                max_width: fixed_width,
                 shrink: 1.,
-                padding: if anchor.is_some() { 4. } else { 24. },
+                padding: panel_padding.unwrap_or(if anchor.is_some() { 4. } else { 24. }),
                 gap: if anchor.is_some() { 4. } else { 16. },
                 radius: if anchor.is_some() {
                     metrics.panel_radius() as f32
@@ -365,12 +536,29 @@ impl<'s> Modal<'_, '_, 's> {
                 font_size: cx.theme().metrics.font_size,
                 ..Default::default()
             };
+            panel.layout.direction = direction;
             if liquid_list {
                 crate::Elevation::LIQUID_POPUP.apply(&mut panel);
             } else if anchor.is_some() {
                 crate::Elevation::FLOATING.apply(&mut panel);
             } else {
                 crate::Elevation::OVERLAY.apply(&mut panel);
+            }
+            if plain_select {
+                panel.align = Some(Align::Stretch);
+                panel.padding = f32::from(metrics.spacing);
+                panel.gap = 0.;
+                panel.radius = f32::from(metrics.radius) + 2.;
+                panel.background = Some(Color::Surface);
+                panel.ambient_shadow = None;
+                panel.shadow = Some(crate::BoxShadow {
+                    offset_x: 0.,
+                    offset_y: 6.,
+                    blur: 20.,
+                    spread: 0.,
+                    color: Color::Literal(0),
+                    opacity: 0.18,
+                });
             }
             if animate_morph {
                 panel.shadow = None;
@@ -394,8 +582,14 @@ impl<'s> Modal<'_, '_, 's> {
                 panel.scroll_y = false;
                 panel.layout.position = crate::Position::Relative;
             }
+            if let Some(bare) = bare_panel {
+                panel = Style {
+                    role: panel_role.or(bare.role),
+                    ..bare
+                };
+            }
             let content = |cx: &mut UiContext<'_>| {
-                if anchor.is_none() && header {
+                if anchor.is_none() && header && bare_panel.is_none() {
                     let _ = crate::widgets::row(cx)
                         .gap(12)
                         .align(Align::Center)
@@ -502,6 +696,97 @@ impl<'s> Modal<'_, '_, 's> {
     }
 }
 
+struct BareOverlay {
+    panel: Style,
+    backdrop: Style,
+    gap: Option<f32>,
+    pass_through: bool,
+    after_anchor: bool,
+    context_point: Option<Option<[f32; 2]>>,
+}
+
+impl crate::ImplicitKey for ModalBase<'_, '_, '_> {
+    fn key_of(&self) -> Key {
+        self.modal.key_of()
+    }
+
+    fn set_key(mut self, key: Key) -> Self {
+        self.modal = self.modal.set_key(key);
+        self
+    }
+}
+
+impl<'s> ModalBase<'_, '_, 's> {
+    pub fn title(mut self, title: impl Into<Cow<'s, str>>) -> Self {
+        self.modal = self.modal.title(title);
+        self
+    }
+
+    /// Supply the appearance and layout of the panel.
+    pub fn panel_style(mut self, style: Style) -> Self {
+        self.panel = style;
+        self
+    }
+
+    /// Supply the appearance of the dialog's full-window backdrop.
+    pub fn backdrop_style(mut self, style: Style) -> Self {
+        self.backdrop = style;
+        self
+    }
+
+    /// Distance between a popup and its anchor, on either side.
+    pub fn anchor_gap(mut self, gap: f32) -> Self {
+        self.gap = Some(gap);
+        self
+    }
+
+    pub(crate) fn context_position(mut self, point: Option<[f32; 2]>) -> Self {
+        self.context_point = Some(point);
+        self
+    }
+
+    /// Open beside the anchor, aligned to its top edge. Near a window edge,
+    /// the panel flips to the other side if that side has more room.
+    pub fn attach_after_anchor(mut self) -> Self {
+        self.after_anchor = true;
+        self
+    }
+
+    pub fn dismiss_on_backdrop(mut self, enabled: bool) -> Self {
+        self.modal = self.modal.dismiss_on_backdrop(enabled);
+        self
+    }
+
+    pub fn dismiss_on_escape(mut self, enabled: bool) -> Self {
+        self.modal = self.modal.dismiss_on_escape(enabled);
+        self
+    }
+
+    pub fn children<R>(self, build: impl FnOnce(&mut UiContext<'_>) -> R) -> ModalResponse<R> {
+        self.modal.show(
+            Some(BareOverlay {
+                panel: self.panel,
+                backdrop: self.backdrop,
+                gap: self.gap,
+                pass_through: self.pass_through,
+                after_anchor: self.after_anchor,
+                context_point: self.context_point,
+            }),
+            build,
+        )
+    }
+}
+
+impl<F, R> std::ops::Add<F> for ModalBase<'_, '_, '_>
+where
+    F: FnOnce(&mut UiContext<'_>) -> R,
+{
+    type Output = ModalResponse<R>;
+    fn add(self, build: F) -> Self::Output {
+        self.children(build)
+    }
+}
+
 /// Portable state for a dismissible anchored panel.
 pub type PopoverState = ModalState;
 
@@ -510,8 +795,10 @@ pub struct Popover<'u, 'e, 's> {
     modal: Modal<'u, 'e, 's>,
     disabled: bool,
     ghost_trigger: bool,
+    pointer_keeps_focus: bool,
     trigger_text: Option<Cow<'s, str>>,
     trigger_icon: Option<(crate::SvgAsset, bool)>,
+    joined_trigger: Option<JoinedButtonFace>,
 }
 impl<'e> UiContext<'e> {
     pub(crate) fn popover<'u, 's>(
@@ -523,8 +810,10 @@ impl<'e> UiContext<'e> {
             modal: self.modal(state).title(label).width(240.),
             disabled: false,
             ghost_trigger: false,
+            pointer_keeps_focus: false,
             trigger_text: None,
             trigger_icon: None,
+            joined_trigger: None,
         }
     }
 }
@@ -540,8 +829,25 @@ impl<'s> crate::ImplicitKey for Popover<'_, '_, 's> {
     }
 }
 impl<'s> Popover<'_, '_, 's> {
+    /// Leave the current focus in place on a pointer press and restore it
+    /// when the panel closes. Useful for tools acting on an editor selection.
+    pub fn keep_pointer_focus(mut self) -> Self {
+        self.pointer_keeps_focus = true;
+        self
+    }
+
     pub fn trigger_icon(mut self, icon: &crate::SvgAsset, icon_only: bool) -> Self {
         self.trigger_icon = Some((*icon, icon_only));
+        self
+    }
+    pub(crate) fn joined_trigger(mut self, face: JoinedButtonFace) -> Self {
+        self.joined_trigger = Some(face);
+        self.trigger_icon(&crate::icons::CHEVRON_DOWN, true)
+    }
+
+    /// Set the trigger's inline direction and anchor the panel at its leading edge.
+    pub fn direction(mut self, direction: crate::Direction) -> Self {
+        self.modal.direction = Some(direction);
         self
     }
     /// Use a toolbar-style trigger with a fill only on hover or press.
@@ -584,19 +890,12 @@ impl<'s> Popover<'_, '_, 's> {
         self.modal.panel_role = Some(role);
         self
     }
+    pub(crate) fn fit_content(mut self) -> Self {
+        self.modal.fit_content = true;
+        self
+    }
     pub fn children<R>(mut self, build: impl FnOnce(&mut UiContext<'_>) -> R) -> ModalResponse<R> {
-        let mut hash = crate::macro_support::StableHasher::new();
-        hash.write(b"plico.popover.anchor");
-        hash.write_u64(crate::macro_support::key_seed(self.modal.key));
-        hash.write_u64(self.modal.ui.scope);
-        let mut ancestor = self.modal.ui.parent;
-        while ancestor != self.modal.ui.engine.root {
-            let identity = self.modal.ui.engine.nodes.get(ancestor).unwrap().identity;
-            hash.write_u64(crate::macro_support::key_seed(identity.key));
-            hash.write_u64(identity.scope);
-            ancestor = identity.parent;
-        }
-        let anchor = hash.finish();
+        let anchor = self.modal.ui.anchor_token(self.modal.key);
         let ui = &mut self.modal.ui;
         let disabled = self.disabled || ui.inherited.disabled;
         if disabled {
@@ -607,7 +906,10 @@ impl<'s> Popover<'_, '_, 's> {
         let glass = self.modal.material;
         let trigger_icon = self.trigger_icon;
         let icon_only = trigger_icon.is_some_and(|(_, only)| only);
+        let toolbar_more = self.modal.key == crate::Engine::TOOLBAR_MORE_KEY;
         let menu_trigger = self.modal.panel_role == Some(crate::WidgetRole::Menu);
+        let plain_select =
+            glass.is_none() && self.modal.panel_role == Some(crate::WidgetRole::ListBox);
         let custom_trigger =
             glass.is_some() || trigger_icon.is_some() || self.ghost_trigger || menu_trigger;
         let tinted_icon_trigger = !self.ghost_trigger
@@ -615,9 +917,13 @@ impl<'s> Popover<'_, '_, 's> {
             && glass.is_some_and(|material| material.tint_opacity > 0.);
         let mut style = Style {
             anchor_id: Some(anchor),
-            width: trigger_text.as_ref().map(|_| self.modal.width),
-            role: (self.modal.panel_role == Some(crate::WidgetRole::ListBox))
-                .then_some(crate::WidgetRole::ComboBox),
+            pointer_keeps_focus: self.pointer_keeps_focus,
+            width: (!self.modal.fit_content && trigger_text.is_some()).then_some(self.modal.width),
+            role: match self.modal.panel_role {
+                Some(crate::WidgetRole::ListBox) => Some(crate::WidgetRole::ComboBox),
+                Some(crate::WidgetRole::Menu) => Some(crate::WidgetRole::MenuButton),
+                _ => None,
+            },
             expanded: Some(self.modal.state.is_open() && !self.modal.state.is_preview()),
             disabled,
             styled_button: trigger_text.is_some()
@@ -626,12 +932,23 @@ impl<'s> Popover<'_, '_, 's> {
             font_size: metrics.font_size,
             ..Default::default()
         };
+        style.layout.direction = self
+            .modal
+            .direction
+            .unwrap_or(ui.inherited.layout.direction);
         let appearance = if self.ghost_trigger {
             ButtonAppearance::Toolbar
         } else {
             ButtonAppearance::Ordinary
         };
         style_button(&mut style, ui.theme(), appearance);
+        if plain_select {
+            style.justify = Some(Justify::SpaceBetween);
+        }
+        if self.modal.fit_content {
+            style.min_width = Some(f32::from(metrics.space(35)));
+            style.set_dimension("max_width", crate::percent(100.));
+        }
         let liquid_list = glass.is_some()
             && (self.modal.over_anchor
                 || matches!(
@@ -661,7 +978,7 @@ impl<'s> Popover<'_, '_, 's> {
             style.padding_x = Some(if trigger_text.is_some() { 20. } else { 24. });
             style.padding_y = Some(0.);
         }
-        if icon_only {
+        if icon_only && !toolbar_more {
             let height = if glass.is_some() && !self.ghost_trigger {
                 style.min_height = None;
                 40.
@@ -686,7 +1003,9 @@ impl<'s> Popover<'_, '_, 's> {
             style.align = Some(Align::Center);
             if icon_only {
                 style.justify = Some(Justify::Center);
-                style.padding_y = Some(0.);
+                if !toolbar_more {
+                    style.padding_y = Some(0.);
+                }
             }
         }
         if self.ghost_trigger {
@@ -696,7 +1015,12 @@ impl<'s> Popover<'_, '_, 's> {
                 Justify::Start
             });
         }
-        let icon_size = if glass.is_some() && !self.ghost_trigger {
+        if let Some(face) = self.joined_trigger {
+            style_joined_menu_arrow(&mut style, metrics, face);
+        }
+        let icon_size = if toolbar_more {
+            f32::from(metrics.space(3))
+        } else if glass.is_some() && !self.ghost_trigger {
             16.
         } else {
             f32::from(metrics.control_icon())
@@ -740,6 +1064,12 @@ impl<'s> Popover<'_, '_, 's> {
                             .size(icon_size, icon_size)
                             .color(if tinted_icon_trigger {
                                 Color::Literal(0x171717)
+                            } else if let Some(face) = self.joined_trigger {
+                                if face.accented {
+                                    Color::OnAccent
+                                } else {
+                                    Color::Muted
+                                }
                             } else {
                                 Color::Foreground
                             })
@@ -766,8 +1096,13 @@ impl<'s> Popover<'_, '_, 's> {
                 }
                 if let Some(shown) = trigger_text.as_deref() {
                     crate::widgets::text(cx, shown).grow(1.).ellipsis(true);
-                    crate::widgets::svg(cx, &crate::icons::CHEVRON_DOWN)
-                        .size(icon_size, icon_size)
+                    let (asset, side) = if plain_select {
+                        (&SELECT_CHEVRON, f32::from(metrics.spacing) * 2.5)
+                    } else {
+                        (&crate::icons::CHEVRON_DOWN, icon_size)
+                    };
+                    crate::widgets::svg(cx, asset)
+                        .size(side, side)
                         .color(chevron_color);
                 }
             },

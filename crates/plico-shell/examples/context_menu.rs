@@ -41,6 +41,8 @@ impl FrameSource for Demo {
                 id: EffectId(self.sequence),
                 scope: EffectScope::Window(owner),
                 payload: EffectPayload::ContextMenuShow(ContextMenuRequest {
+                    right_to_left: false,
+                    keyboard_focus: None,
                     window_id: owner,
                     position: None,
                     items: vec![

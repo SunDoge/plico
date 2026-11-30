@@ -15,7 +15,7 @@ mod external;
 mod frame_pass;
 #[cfg(all(target_os = "linux", feature = "system-text"))]
 mod glyphs;
-#[cfg(all(not(target_os = "linux"), not(target_arch = "wasm32")))]
+#[cfg(not(target_os = "linux"))]
 #[path = "portable_glyphs.rs"]
 mod glyphs;
 #[cfg(all(target_os = "macos", feature = "surface"))]
@@ -42,6 +42,8 @@ pub mod web;
 mod web_text;
 #[cfg(feature = "surface")]
 mod window;
+#[cfg(all(feature = "surface", target_os = "windows"))]
+pub use window::WindowsUnderlay;
 #[cfg(feature = "surface")]
 pub use window::{SurfaceHost, WgpuWindow};
 /// An observed host display-link callback, in the host's monotonic clock domain.
@@ -237,6 +239,8 @@ pub const MATERIAL_INTERFACE: &str = include_str!("material_interface.wgsl");
 #[derive(Clone, Copy)]
 pub enum Draw<'a> {
     Quad(&'a Quad),
+    /// A quad whose alpha removes destination coverage.
+    Erase(&'a Quad),
     Image(&'a image::ImageQuad),
     ExternalImage(&'a image::ExternalImageQuad),
     Layer(&'a scene::PreparedLayer),

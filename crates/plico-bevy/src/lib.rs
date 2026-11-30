@@ -320,10 +320,7 @@ fn prepare<V: plico::View + 'static>(
         let ime = ui.source.ime_state();
         window.ime_enabled = ime.is_some();
         if let Some(ime) = ime {
-            window.ime_position = Vec2::new(
-                ime.cursor_area[0] as f32,
-                (ime.cursor_area[1] + ime.cursor_area[3]) as f32,
-            );
+            window.ime_position = Vec2::new(ime.cursor_area[0] as f32, ime.cursor_area[3] as f32);
         }
         Ok(())
     })();

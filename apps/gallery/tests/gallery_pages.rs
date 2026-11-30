@@ -24,6 +24,63 @@ fn click(driver: &mut Tester<Gallery>, role: &str, label: &str) {
         })
         .unwrap();
 }
+
+#[test]
+fn charts_are_interactive_on_the_gallery_page() {
+    let mut d = driver(Page::Charts);
+    let jan = d
+        .snapshot()
+        .node_by_role(SemanticRole::Button, "Jan", None)
+        .unwrap()
+        .clone();
+    assert!(jan.bounds[2] - jan.bounds[0] > 8.);
+    assert!(jan.bounds[3] - jan.bounds[1] > 16.);
+    assert_eq!(jan.described_by.len(), 1);
+    d.execute(Command::PointerClick {
+        role: "button".into(),
+        label: "Jan".into(),
+        occurrence: None,
+    })
+    .unwrap();
+    assert!(d.snapshot().exposed_nodes().iter().any(|node| {
+        node.role == SemanticRole::Label
+            && node
+                .label
+                .as_deref()
+                .is_some_and(|label| label.starts_with("Jan: $"))
+    }));
+
+    d.execute(Command::Focus {
+        role: "group".into(),
+        label: "Live samples".into(),
+        occurrence: None,
+    })
+    .unwrap();
+    d.execute(Command::Key { key: "End".into() }).unwrap();
+    let snapshot = d.snapshot();
+    let chart = snapshot
+        .node_by_role(SemanticRole::Group, "Live samples", None)
+        .unwrap();
+    assert!(chart.value.as_deref().unwrap().starts_with("0 s ago"));
+    d.execute(Command::Key {
+        key: "Escape".into(),
+    })
+    .unwrap();
+    assert!(
+        d.snapshot()
+            .node_by_role(SemanticRole::Group, "Live samples", None)
+            .unwrap()
+            .value
+            .is_none()
+    );
+
+    click(&mut d, "radio", "Shares");
+    assert!(
+        d.snapshot()
+            .node_by_role(SemanticRole::Label, "100%", Some(1))
+            .is_some()
+    );
+}
 #[test]
 fn table_selection_survives_sort_filter_navigation_and_empty_results() {
     let mut d = driver(Page::DataTable);

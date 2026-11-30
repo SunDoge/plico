@@ -9,8 +9,10 @@
     "chevron-down.svg": "66ea878e72ed3488bb3b464c39dfdccee8d1f78e560dccea40e5e12da0e87e87",
     "chevron-left.svg": "83b0681aa38bf55e9d52a1e4b4cced624abe1fe7678ecafda133a574f1161d93",
     "chevron-right.svg": "2758143d7b2434e4aa7307dfd34405c87909ff4052f21b5f3f40d45224b4f19b",
+    "chevrons-left.svg": "ec966bce841337a305fc7fbc0dab04c650dc9fb7f313d78645ea33378bef06e7",
+    "chevrons-right.svg": "3491f9fe180bf75a058d480f32a0d26ff6a97c6c9a70315c77df7c6b75329d91",
     "x.svg": "4a9cdab38fbb96162e7dace28e33f4ca0e49d8963a6162abc3d4691b7d675117"
   },
-  "rust_sha256": "aca2b6471ea9eb662c7e8dc18483c35a28cbd444f2735b4d56ff3091e809a8eb",
+  "rust_sha256": "ea842cb85a8a503d3a82b6893ee6eb75b2c60f10f977da900be14f5c9ddfe0f4",
   "license_sha256": "b495047bd93a9b06913511076f504daba17d5bbeb3e0650f3bb53a4220329c57"
 }

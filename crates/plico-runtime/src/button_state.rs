@@ -125,28 +125,23 @@ impl ButtonStates {
             Some(Color::Accent) => (Some(Color::AccentHover), Some(Color::AccentPressed)),
             _ => (None, None),
         };
-        let rgb = |color| {
-            let v = theme.resolve(color);
-            [
-                (v >> 16 & 255) as f32,
-                (v >> 8 & 255) as f32,
-                (v & 255) as f32,
-            ]
+        let rgba = |color| {
+            let [r, g, b, alpha] = theme.resolve_rgba(color).to_be_bytes();
+            let alpha = f32::from(alpha) / 255.;
+            ([r, g, b].map(|channel| f32::from(channel) * alpha), alpha)
         };
-        // Composite interaction faces over a possibly transparent base. MyGO
-        // toolbar buttons have no face until hover; opacity belongs to the
-        // background, never the icon or label.
-        let mut alpha = if style.background.is_some() { 1. } else { 0. };
-        let mut color = style.background.map(rgb).unwrap_or([0.; 3]);
+        // Composite interaction faces over a possibly transparent base.
+        let (mut color, mut alpha) = style.background.map_or(([0.; 3], 0.), rgba);
         for (over, weight) in [
             (style.hover_background.or(inferred.0), weights[0]),
             (style.pressed_background.or(inferred.1), weights[1]),
         ] {
             if let Some(over) = over {
-                for (channel, target) in color.iter_mut().zip(rgb(over)) {
-                    *channel = *channel * (1. - weight) + target * weight;
+                let (target, over_alpha) = rgba(over);
+                for (channel, target) in color.iter_mut().zip(target) {
+                    *channel = *channel * (1. - over_alpha * weight) + target * weight;
                 }
-                alpha = alpha * (1. - weight) + weight;
+                alpha = alpha * (1. - over_alpha * weight) + over_alpha * weight;
             }
         }
         if alpha > 0. {

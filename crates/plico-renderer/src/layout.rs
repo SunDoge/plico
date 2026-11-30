@@ -101,6 +101,10 @@ struct ClipState {
     rect: Option<[f32; 4]>,
     radii: CornerRadii,
     depth: Option<usize>,
+    /// Nearest horizontal scrollport and the immediate parent's content
+    /// bounds, in the same layout coordinates as the clip.
+    inline_port: Option<[f32; 2]>,
+    inline_content: [f32; 2],
 }
 
 /// Compute layout and flatten it without native-widget intrinsic measurement.
@@ -217,7 +221,7 @@ pub fn compute_layout_with_widgets(
                                 height: content_known(known.height, avail.height),
                             };
                             let wraps = paint.wrap_text || paint.text_max_lines > 0;
-                            if measure.text().has_native_paragraphs() {
+                            if measure.text().uses_native_paragraph(paint) {
                                 let request =
                                     measure.text().paragraph_request(paint, None).unwrap();
                                 let mut intrinsic_request = request.clone();
@@ -317,7 +321,10 @@ pub fn compute_layout_with_widgets(
             // skip the intrinsic measurement callback. Use the painted
             // paragraph and resolve CSS percentage padding against parent width.
             if let Some(paint) = ctx.as_deref()
-                && let Some(text) = &paint.text
+                && (paint.text.is_some()
+                    || paint
+                        .flags
+                        .contains(crate::style::PaintFlags::CENTERED_BASELINE))
             {
                 use taffy::util::ResolveOrZero;
                 let padding = style
@@ -329,7 +336,36 @@ pub fn compute_layout_with_widgets(
                 let width =
                     (result.size.width - padding.left - padding.right - border.left - border.right)
                         .max(0.);
-                let native_metrics = if tcx.has_native_paragraphs() {
+                let line_top = |height: f32| {
+                    let top = padding.top + border.top;
+                    if paint
+                        .flags
+                        .contains(crate::style::PaintFlags::CENTERED_BASELINE)
+                    {
+                        let bottom = padding.bottom + border.bottom;
+                        top + (result.size.height - top - bottom - height).max(0.) / 2.
+                    } else {
+                        top
+                    }
+                };
+                static SAMPLE_LINE: std::sync::OnceLock<std::sync::Arc<str>> =
+                    std::sync::OnceLock::new();
+                let text = paint
+                    .text
+                    .as_ref()
+                    .unwrap_or_else(|| SAMPLE_LINE.get_or_init(|| "Mg".into()));
+                let native_metrics = if tcx.uses_native_paragraph(paint) {
+                    let sample;
+                    let paint = if paint.text.is_none() {
+                        sample = Paint {
+                            text: Some(text.clone()),
+                            wrap_text: false,
+                            ..paint.clone()
+                        };
+                        &sample
+                    } else {
+                        paint
+                    };
                     let request = tcx
                         .paragraph_request(
                             paint,
@@ -343,7 +379,7 @@ pub fn compute_layout_with_widgets(
                     None
                 };
                 if let Some(metrics) = native_metrics {
-                    let top = padding.top + border.top;
+                    let top = line_top(metrics.height);
                     result.baselines = taffy::tree::Baselines {
                         first: metrics.baselines[0].map(|b| top + b),
                         last: metrics.baselines[1].map(|b| top + b),
@@ -361,11 +397,11 @@ pub fn compute_layout_with_widgets(
                         crate::text::brush_for_color(paint.text_color),
                         paint.text_runs.clone(),
                         paint.font_family.as_ref(),
-                        paint.wrap_text.then_some(width),
+                        (paint.text.is_some() && paint.wrap_text).then_some(width),
                         paint.text_max_lines,
                         !paint.text_clip_lines,
                     );
-                    let top = padding.top + border.top;
+                    let top = line_top(layout.height());
                     result.baselines = taffy::tree::Baselines {
                         first: layout
                             .lines()
@@ -403,6 +439,18 @@ pub fn flatten_with_scroll_into(
     scroll_offsets: &HashMap<NodeId, [f32; 2]>,
     out: &mut Vec<PlacedNode>,
 ) {
+    flatten_with_elastic_scroll_into(tree, root, scroll_offsets, None, out);
+}
+
+/// Project a touch displacement onto a scrollport's descendants while keeping
+/// logical offsets, the port clip, and the scroll indicators bounded.
+pub fn flatten_with_elastic_scroll_into(
+    tree: &TaffyTree<Paint>,
+    root: NodeId,
+    scroll_offsets: &HashMap<NodeId, [f32; 2]>,
+    elastic: Option<(NodeId, [f32; 2])>,
+    out: &mut Vec<PlacedNode>,
+) {
     #[cfg(feature = "profiling")]
     let _span = tracing::trace_span!(target: "plico::layout", "layout.flatten").entered();
     let mut output = FlattenOutput {
@@ -419,6 +467,7 @@ pub fn flatten_with_scroll_into(
         ClipState::default(),
         Some((kurbo::Affine::IDENTITY, 1.)),
         scroll_offsets,
+        elastic,
         &mut output,
     );
     output.nodes.truncate(output.used);
@@ -452,13 +501,15 @@ pub fn refresh_presentations(nodes: &mut [PlacedNode]) {
 
 /// Re-encode one previously placed subtree after a structure-stable layout.
 ///
-/// `previous` and `previous_layout` supply the unchanged parent's absolute
-/// origin and inherited clip. The caller must patch every changed ancestor;
-/// otherwise the old parent origin would produce stale absolute coordinates.
-pub fn flatten_subtree_with_scroll(
+/// `previous` and `previous_layout` supply the inherited clip and vertical
+/// origin. Pass placed ancestors from immediate parent to root to recover the
+/// natural horizontal origin and nearest scrollport. The caller must patch
+/// every changed ancestor so the old origin does not produce stale geometry.
+pub fn flatten_subtree_with_scroll<'a>(
     tree: &TaffyTree<Paint>,
     previous: &PlacedNode,
     previous_layout: &taffy::Layout,
+    ancestors: impl Iterator<Item = &'a PlacedNode>,
     scroll_offsets: &HashMap<NodeId, [f32; 2]>,
 ) -> Vec<PlacedNode> {
     let mut nodes = Vec::new();
@@ -466,20 +517,45 @@ pub fn flatten_subtree_with_scroll(
         nodes: &mut nodes,
         used: 0,
     };
+    let mut ancestors = ancestors.peekable();
+    let parent = ancestors.peek().copied();
+    let inline_port = ancestors
+        .find(|node| node.scroll.scrollable[0] || node.parent_node_id.is_none())
+        .map(|node| [node.scroll.port[0], node.scroll.port[2]]);
+    let parent_x = parent.map_or(previous.rect[0] - previous_layout.location.x, |node| {
+        let rtl = node.scroll.scrollable[0]
+            && tree
+                .style(node.node_id)
+                .is_ok_and(|style| style.direction == taffy::Direction::Rtl);
+        node.rect[0] - node.scroll.offset[0] + if rtl { node.scroll.range[0] } else { 0. }
+    });
+    let inline_content = parent.map_or([0.; 2], |node| {
+        let start = node.content_origin[0] - node.scroll.offset[0];
+        let width = node.content_size[0]
+            + if node.scroll.scrollable[0] {
+                node.scroll.range[0]
+            } else {
+                0.
+            };
+        [start, start + width]
+    });
     walk(
         tree,
         previous.node_id,
         previous.parent_node_id,
         previous.depth,
-        previous.rect[0] - previous_layout.location.x,
+        parent_x,
         previous.rect[1] - previous_layout.location.y,
         ClipState {
             rect: previous.clip,
             radii: previous.clip_radii,
             depth: previous.clip_depth,
+            inline_port,
+            inline_content,
         },
         None, // The host composes a subtree patch after inserting it under its parent.
         scroll_offsets,
+        None,
         &mut output,
     );
     nodes
@@ -548,6 +624,7 @@ fn node_clip(
         rect: Some(own),
         radii,
         depth: Some(depth),
+        ..ClipState::default()
     })
 }
 
@@ -567,6 +644,7 @@ fn intersect_clip(own: ClipState, inherited: ClipState, clips_both_axes: bool) -
         rect: Some(rect),
         radii,
         depth: own.depth,
+        ..inherited
     }
 }
 
@@ -597,6 +675,7 @@ fn walk(
     inherited_clip: ClipState,
     mut presentation: Option<(kurbo::Affine, f32)>,
     scroll_offsets: &HashMap<NodeId, [f32; 2]>,
+    elastic: Option<(NodeId, [f32; 2])>,
     out: &mut FlattenOutput<'_>,
 ) {
     let layout = match tree.layout(node) {
@@ -609,10 +688,23 @@ fn walk(
     };
     let paint = tree.get_node_context(node);
 
-    let x0 = parent_x0 + layout.location.x;
+    let mut x0 = parent_x0 + layout.location.x;
     let y0 = parent_y0 + layout.location.y;
     let w = layout.size.width;
     let h = layout.size.height;
+    if let Some(insets) = paint
+        .map(|p| &p.sticky_insets)
+        .filter(|edges| edges.horizontal())
+        && let Some([left, right]) = inherited_clip.inline_port
+    {
+        x0 += insets.horizontal_shift(
+            [x0, x0 + w],
+            [layout.margin.left, layout.margin.right],
+            inherited_clip.inline_content,
+            [left, right],
+            style.direction == taffy::Direction::Rtl,
+        );
+    }
     let rect = [x0, y0, x0 + w, y0 + h];
 
     let cx = x0 + layout.border.left + layout.padding.left;
@@ -623,15 +715,35 @@ fn walk(
     let content_height =
         (h - layout.border.top - layout.border.bottom - layout.padding.top - layout.padding.bottom)
             .max(0.0);
-    let scroll = scroll_offsets.get(&node).copied().unwrap_or([0.0, 0.0]);
     let scrollable = [
         style.overflow.x == taffy::Overflow::Scroll,
         style.overflow.y == taffy::Overflow::Scroll,
     ];
+    let content_range = if scrollable[0] {
+        layout.scroll_width()
+    } else {
+        0.
+    };
+    // Taffy lays out RTL overflow to the left of the port. Retained input
+    // offsets are physical, measured from the leftmost reachable position.
+    let from_right = if style.direction == taffy::Direction::Rtl {
+        content_range
+    } else {
+        0.
+    };
+    let scroll = scroll_offsets
+        .get(&node)
+        .copied()
+        .unwrap_or([from_right, 0.]);
+    let stretch = elastic
+        .filter(|(port, _)| *port == node)
+        .map_or([0.; 2], |(_, offset)| offset);
+    let scroll_left = scroll[0] - from_right + stretch[0];
+    let scroll_top = scroll[1] + stretch[1];
     // Compute the local boundary once. Its ancestor intersection is only a
     // projection: presentation transforms still need the un-intersected clip.
     let own_clip = node_clip(style, paint, layout, rect, depth);
-    let child_clip = own_clip.map_or(inherited_clip, |own| {
+    let mut child_clip = own_clip.map_or(inherited_clip, |own| {
         intersect_clip(
             own,
             inherited_clip,
@@ -639,6 +751,12 @@ fn walk(
                 && style.overflow.y != taffy::Overflow::Visible,
         )
     });
+
+    if scrollable[0] || parent_node_id.is_none() {
+        child_clip.inline_port = Some([x0 + layout.border.left, x0 + w - layout.border.right]);
+    }
+    let content_left = cx - scroll[0] - stretch[0];
+    child_clip.inline_content = [content_left, content_left + content_width + content_range];
 
     if let Some(paint) = paint
         && w > 0.0
@@ -726,11 +844,12 @@ fn walk(
                 child,
                 Some(node),
                 depth + 1,
-                x0 - scroll[0],
-                y0 - scroll[1],
+                x0 - scroll_left,
+                y0 - scroll_top,
                 child_clip,
                 presentation,
                 scroll_offsets,
+                elastic,
                 out,
             );
         }
@@ -757,11 +876,12 @@ fn walk(
             child,
             Some(node),
             depth + 1,
-            x0 - scroll[0],
-            y0 - scroll[1],
+            x0 - scroll_left,
+            y0 - scroll_top,
             child_clip,
             presentation,
             scroll_offsets,
+            elastic,
             out,
         );
     };

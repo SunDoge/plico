@@ -318,11 +318,11 @@ fn prepare_event_commits_new_geometry_before_next_pointer_event() {
     });
     let mut tcx = TextContext::new();
     frame(&mut s, &mut tcx, 920);
-    let before = named(&s, SemanticRole::Label, "Nightly").bounds;
+    let before = named(&s, SemanticRole::RadioButton, "Nightly").bounds;
     let target = named(&s, SemanticRole::CheckBox, "Large text").id;
     s.handle_semantic_action(SemanticAction::Click { target });
     s.prepare_for_event(&mut tcx).unwrap();
-    let after = named(&s, SemanticRole::Label, "Nightly").bounds;
+    let after = named(&s, SemanticRole::RadioButton, "Nightly").bounds;
     assert!(after[3] - after[1] > before[3] - before[1]);
 }
 
@@ -420,9 +420,22 @@ fn typed_routes_unmount_pages_and_keep_application_state() {
     navigate(&mut s, &mut tcx, "Controls");
     assert_eq!(s.view().count, 1);
     assert!(s.view().notifications);
-    let restored: Gallery =
-        serde_json::from_value(serde_json::to_value(s.view()).unwrap()).unwrap();
-    assert_eq!(&restored, s.view());
+    let snapshot = serde_json::to_value(s.view()).unwrap();
+    let mut restored: Gallery = serde_json::from_value(snapshot.clone()).unwrap();
+    assert_eq!(serde_json::to_value(&restored).unwrap(), snapshot);
+    assert_eq!(
+        restored.router.history(),
+        &[
+            Page::Workspace,
+            Page::Controls,
+            Page::Motion,
+            Page::Controls
+        ]
+    );
+    assert_eq!(restored.router.back(), Page::Motion);
+    assert_eq!(restored.router.forward(), Page::Controls);
+    assert_eq!(restored.count, 1);
+    assert!(restored.notifications);
 }
 
 #[test]
@@ -492,6 +505,16 @@ fn workspace_preserves_drafts_across_selection_and_commits_or_resets_explicitly(
     assert!(s.view().workspace.projects[1].draft.notifications);
     click(&mut s, &mut tcx, SemanticRole::Button, "Plico");
     assert!(!s.view().workspace.projects[0].draft.notifications);
+    let app_state = serde_json::to_value(s.view()).unwrap();
+    let mut restored = Source::new(serde_json::from_value::<Gallery>(app_state).unwrap());
+    frame(&mut restored, &mut tcx, 920);
+    let project = &restored.view().workspace.projects[0];
+    assert!(!project.draft.notifications);
+    assert!(project.saved.notifications);
+    let save = named(&restored, SemanticRole::Button, "Save changes").id;
+    assert!(restored.handle_semantic_action(SemanticAction::Click { target: save }));
+    frame(&mut restored, &mut tcx, 920);
+    assert!(!restored.view().workspace.projects[0].saved.notifications);
     click(&mut s, &mut tcx, SemanticRole::Button, "Save changes");
     assert!(!s.view().workspace.projects[0].saved.notifications);
     click(
@@ -502,9 +525,10 @@ fn workspace_preserves_drafts_across_selection_and_commits_or_resets_explicitly(
     );
     click(&mut s, &mut tcx, SemanticRole::Button, "Reset changes");
     assert!(!s.view().workspace.projects[0].draft.autosave);
-    let restored: Gallery =
-        serde_json::from_value(serde_json::to_value(s.view()).unwrap()).unwrap();
-    assert_eq!(&restored, s.view());
+    let snapshot = serde_json::to_value(s.view()).unwrap();
+    let restored: Gallery = serde_json::from_value(snapshot.clone()).unwrap();
+    assert_eq!(serde_json::to_value(&restored).unwrap(), snapshot);
+    assert_eq!(restored.workspace, s.view().workspace);
 }
 #[test]
 fn workspace_archive_empty_state_and_restore_keep_project_data() {
@@ -543,9 +567,9 @@ fn release_choices_and_disclosure_work_with_pointer_keyboard_and_semantics() {
     });
     let mut tcx = TextContext::new();
     frame(&mut s, &mut tcx, 920);
-    click(&mut s, &mut tcx, SemanticRole::Button, "Beta");
+    click(&mut s, &mut tcx, SemanticRole::RadioButton, "Beta");
     assert_eq!(
-        named(&s, SemanticRole::Button, "Beta").states.selected,
+        named(&s, SemanticRole::RadioButton, "Beta").states.selected,
         Some(true)
     );
     // The channel now lives in component-local persisted state; it must
@@ -555,7 +579,18 @@ fn release_choices_and_disclosure_work_with_pointer_keyboard_and_semantics() {
     s.update(|view| view.router.back());
     frame(&mut s, &mut tcx, 920);
     assert_eq!(
-        named(&s, SemanticRole::Button, "Beta").states.selected,
+        named(&s, SemanticRole::RadioButton, "Beta").states.selected,
+        Some(true)
+    );
+    let app_state = serde_json::to_value(s.view()).unwrap();
+    let local_state = s.persisted_snapshot().unwrap();
+    let mut restored = Source::new(serde_json::from_value::<Gallery>(app_state).unwrap());
+    restored.restore_persisted(&local_state);
+    frame(&mut restored, &mut tcx, 920);
+    assert_eq!(
+        named(&restored, SemanticRole::RadioButton, "Beta")
+            .states
+            .selected,
         Some(true)
     );
     let details = named(&s, SemanticRole::Button, "Channel details");
@@ -579,7 +614,8 @@ fn release_choices_and_disclosure_work_with_pointer_keyboard_and_semantics() {
             .abs()
             < 1e-6
     );
-    click(&mut s, &mut tcx, SemanticRole::Button, "Nightly");
+    click(&mut s, &mut tcx, SemanticRole::ComboBox, "Channel");
+    click(&mut s, &mut tcx, SemanticRole::Option, "Nightly");
     assert!(
         (named(&s, SemanticRole::ProgressBar, "Validation coverage")
             .numeric_value
@@ -643,4 +679,202 @@ fn motion_page_spring_overshoots_settles_and_returns_to_idle() {
     clock.set(Duration::from_secs(3)).unwrap();
     frame(&mut s, &mut tcx, 920);
     assert_eq!(chip_width(&s), 320.);
+}
+
+#[test]
+fn route_history_recalls_focus_with_and_without_page_transitions() {
+    use plico::prelude::*;
+
+    struct Routes(plico::Router<u8>);
+    impl HostView for Routes {
+        fn show(&mut self, cx: &mut UiContext<'_>) {
+            column(cx)
+                .width_percent(100.)
+                .height_percent(100.)
+                .children(|cx| {
+                    button(cx).text("Outside");
+                    let title = if self.0.current() == 0 {
+                        "First"
+                    } else {
+                        "Second"
+                    };
+                    self.0.set_title(title);
+                    self.0.view().show(cx, |cx, page| {
+                        button(cx).text(if page == 0 {
+                            "First page"
+                        } else {
+                            "Second page"
+                        });
+                    });
+                    button(cx).text("After pages");
+                });
+        }
+    }
+
+    for (transition, reduced_motion) in [
+        (plico::RouterTransition::None, false),
+        (plico::RouterTransition::Slide, true),
+        (plico::RouterTransition::Fade, false),
+    ] {
+        let mut router = plico::Router::new(0);
+        router.transition = transition;
+        let mut source = Source::new(Routes(router));
+        source.set_reduced_motion(reduced_motion);
+        source.set_semantics_enabled(true);
+        let mut text = TextContext::new();
+        source.build_frame(&mut text, 400, 300);
+        assert!(source.take_accessibility_announcements().is_empty());
+        let find = |source: &Source<Routes>, label: &str| {
+            source
+                .semantics()
+                .node_by_role(SemanticRole::Button, label, None)
+                .unwrap()
+                .id
+        };
+        let first = find(&source, "First page");
+        assert!(source.handle_semantic_action(SemanticAction::Focus { target: first }));
+        source.build_frame(&mut text, 400, 300);
+        assert_eq!(source.semantics().focus, Some(first));
+
+        source.update(|view| view.0.go(1));
+        source.build_frame(&mut text, 400, 300);
+        assert!(source.take_accessibility_announcements().is_empty());
+        let semantics = source.semantics();
+        let group = semantics
+            .node_by_role(SemanticRole::Group, "Second", None)
+            .unwrap();
+        assert!(group.states.focus_target);
+        assert_eq!(semantics.focus, Some(group.id));
+        let outside = find(&source, "Outside");
+        let second = find(&source, "Second page");
+        let after = find(&source, "After pages");
+        source.handle_event(key("Tab", true));
+        source.build_frame(&mut text, 400, 300);
+        assert_eq!(source.semantics().focus, Some(outside));
+        source.handle_event(key("Tab", false));
+        source.build_frame(&mut text, 400, 300);
+        assert_eq!(source.semantics().focus, Some(second));
+        assert!(source.handle_semantic_action(SemanticAction::Focus { target: group.id }));
+        source.handle_event(key("Tab", false));
+        source.build_frame(&mut text, 400, 300);
+        assert_eq!(source.semantics().focus, Some(second));
+        source.handle_event(key("Tab", false));
+        source.build_frame(&mut text, 400, 300);
+        assert_eq!(source.semantics().focus, Some(after));
+        source.handle_event(key("Tab", true));
+        source.build_frame(&mut text, 400, 300);
+        assert_eq!(source.semantics().focus, Some(second));
+        source.update(|view| {
+            view.0.back();
+        });
+        source.build_frame(&mut text, 400, 300);
+        assert_eq!(
+            source.semantics().focus,
+            Some(first),
+            "{transition:?}, reduced {reduced_motion}"
+        );
+
+        source.update(|view| {
+            view.0.forward();
+        });
+        source.build_frame(&mut text, 400, 300);
+        assert_eq!(source.semantics().focus, Some(second));
+        assert!(source.handle_semantic_action(SemanticAction::Focus { target: outside }));
+        source.update(|view| {
+            view.0.back();
+        });
+        source.build_frame(&mut text, 400, 300);
+        assert_eq!(source.semantics().focus, Some(outside));
+        assert_eq!(source.take_accessibility_announcements(), ["First"]);
+
+        source.update(|view| view.0.go(1));
+        source.build_frame(&mut text, 400, 300);
+        assert_eq!(source.semantics().focus, Some(outside));
+        assert_eq!(source.take_accessibility_announcements(), ["Second"]);
+
+        // Distinct destinations can intentionally have the same accessible name.
+        source.update(|view| view.0.go(2));
+        source.build_frame(&mut text, 400, 300);
+        assert_eq!(source.take_accessibility_announcements(), ["Second"]);
+        source.build_frame(&mut text, 400, 300);
+        assert!(source.take_accessibility_announcements().is_empty());
+
+        source.set_semantics_enabled(false);
+        source.update(|view| view.0.go(0));
+        source.build_frame(&mut text, 400, 300);
+        source.set_semantics_enabled(true);
+        source.build_frame(&mut text, 400, 300);
+        assert!(source.take_accessibility_announcements().is_empty());
+    }
+}
+
+#[test]
+fn navigation_from_a_popup_focuses_the_destination_without_a_title_announcement() {
+    use plico::prelude::*;
+
+    struct Routes {
+        menu: plico::PopoverState,
+        router: plico::Router<bool>,
+    }
+    impl HostView for Routes {
+        fn show(&mut self, cx: &mut UiContext<'_>) {
+            column(cx).height_percent(100.).children(|cx| {
+                popover(cx, &mut self.menu, "Go to").children(|cx| {
+                    if button(cx).text("Open details").clicked() {
+                        cx.close_popover();
+                        self.router.go(true);
+                    }
+                });
+                let label = if self.router.current() {
+                    "Details"
+                } else {
+                    "Home"
+                };
+                self.router
+                    .view()
+                    .page_label(label)
+                    .show(cx, |cx, detailed| {
+                        text(
+                            cx,
+                            if detailed {
+                                "Detailed view"
+                            } else {
+                                "Home view"
+                            },
+                        );
+                    });
+            });
+        }
+    }
+
+    let mut source = Source::new(Routes {
+        menu: plico::PopoverState::default(),
+        router: plico::Router::new(false),
+    });
+    source.set_reduced_motion(true);
+    source.set_semantics_enabled(true);
+    let mut text = TextContext::new();
+    source.build_frame(&mut text, 400, 300);
+    let trigger = source
+        .semantics()
+        .node_by_role(SemanticRole::Button, "Go to", None)
+        .unwrap()
+        .id;
+    assert!(source.handle_semantic_action(SemanticAction::Click { target: trigger }));
+    source.build_frame(&mut text, 400, 300);
+    let item = source
+        .semantics()
+        .node_by_role(SemanticRole::Button, "Open details", None)
+        .unwrap()
+        .id;
+    assert!(source.handle_semantic_action(SemanticAction::Focus { target: item }));
+    assert!(source.handle_semantic_action(SemanticAction::Click { target: item }));
+    source.build_frame(&mut text, 400, 300);
+    let snapshot = source.semantics();
+    let page = snapshot
+        .node_by_role(SemanticRole::Group, "Details", None)
+        .unwrap()
+        .id;
+    assert_eq!(snapshot.focus, Some(page));
+    assert!(source.take_accessibility_announcements().is_empty());
 }

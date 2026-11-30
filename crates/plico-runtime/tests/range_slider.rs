@@ -77,6 +77,7 @@ fn pressing_picks_the_nearer_thumb_and_keys_move_it() {
         .unwrap();
     let group_id = group.id;
     assert_eq!(group.numeric_value, None);
+    assert_eq!(group.numeric_value_step, None);
     let minimum = semantics
         .node_by_role(SemanticRole::Slider, "Price minimum", None)
         .unwrap();
@@ -85,6 +86,8 @@ fn pressing_picks_the_nearer_thumb_and_keys_move_it() {
         .unwrap();
     assert_eq!(minimum.numeric_value, Some(20.));
     assert_eq!(maximum.numeric_value, Some(80.));
+    assert_eq!(minimum.numeric_value_step, Some(1.));
+    assert_eq!(maximum.numeric_value_step, Some(1.));
     assert!(minimum.bounds[2] <= maximum.bounds[0]);
     assert!(minimum.bounds[2] - minimum.bounds[0] < group.bounds[2] - group.bounds[0]);
     assert!(maximum.bounds[2] - maximum.bounds[0] < group.bounds[2] - group.bounds[0]);
@@ -275,5 +278,171 @@ fn compact_vertical_range_thumb_centers_select_the_displayed_values() {
         source.build_frame(&mut text, 120, 240);
         assert_eq!(source.semantics().focus, Some(thumb.id));
         assert_eq!((source.view().0.low, source.view().0.high), expected);
+    }
+}
+
+#[test]
+fn rtl_slider_knobs_clicks_and_direction_keys_agree() {
+    struct Rtl {
+        range: Demo,
+        level: f64,
+    }
+    impl HostView for Rtl {
+        #[component]
+        fn show(&mut self, cx: &mut UiContext) {
+            column(cx).direction(Direction::Rtl).children(|cx| {
+                slider(cx, "Level", &mut self.level, 0.0..=100.0)
+                    .width(200.)
+                    .step(1.);
+                range_slider(
+                    cx,
+                    "Price",
+                    &mut self.range.low,
+                    &mut self.range.high,
+                    0.0..=100.0,
+                )
+                .width(200.)
+                .step(1.);
+            });
+        }
+    }
+    let mut source = Source::new(Rtl {
+        range: Demo {
+            low: 20.,
+            high: 80.,
+        },
+        level: 30.,
+    });
+    let mut text = TextContext::new();
+    source.build_frame(&mut text, 240, 120);
+    let tree = source.semantics();
+    let minimum = tree
+        .node_by_role(SemanticRole::Slider, "Price minimum", None)
+        .unwrap();
+    let maximum = tree
+        .node_by_role(SemanticRole::Slider, "Price maximum", None)
+        .unwrap();
+    let level = tree
+        .node_by_role(SemanticRole::Slider, "Level", None)
+        .unwrap();
+    let [x0, y0, x1, y1] = level.bounds;
+    assert!(maximum.bounds[2] < minimum.bounds[0]);
+    for phase in [PointerPhase::Down, PointerPhase::Up] {
+        source.handle_event(pointer(
+            phase,
+            f64::from(x0 + (x1 - x0) * 0.25),
+            f64::from((y0 + y1) / 2.),
+        ));
+    }
+    source.build_frame(&mut text, 240, 120);
+    let level = source.view().level;
+    assert!(level > 50.);
+    source.handle_event(key("ArrowRight"));
+    source.build_frame(&mut text, 240, 120);
+    assert_eq!(source.view().level, level - 1.);
+
+    let [x0, y0, x1, y1] = maximum.bounds;
+    for phase in [PointerPhase::Down, PointerPhase::Up] {
+        source.handle_event(pointer(
+            phase,
+            f64::from((x0 + x1) / 2.),
+            f64::from((y0 + y1) / 2.),
+        ));
+    }
+    source.handle_event(key("ArrowLeft"));
+    source.build_frame(&mut text, 240, 120);
+    assert_eq!(source.semantics().focus, Some(maximum.id));
+    assert_eq!(
+        (source.view().range.low, source.view().range.high),
+        (20., 81.)
+    );
+}
+
+#[test]
+fn step_slider_ticks_and_reachable_values_follow_the_same_step_setting() {
+    use plico_renderer::{PaintCommand, PrimitiveShape};
+    struct Stepped {
+        value: f64,
+        max: f64,
+        step: f64,
+    }
+    impl HostView for Stepped {
+        #[component]
+        fn show(&mut self, cx: &mut UiContext) {
+            step_slider(cx, "Quality", &mut self.value, 0.0..=self.max, self.step).width(220.);
+        }
+    }
+    let mut source = Source::new(Stepped {
+        value: 0.,
+        max: 0.3,
+        step: 0.1,
+    });
+    let mut text = TextContext::new();
+    source.set_reduced_motion(true);
+    for (max, step, reachable, count) in [
+        (0.3, 0.1, 0.3, 4),
+        (0.2999999, 0.1, 0.2, 3),
+        (0.25, 0.1, 0.2, 3),
+        (10., 4., 8., 3),
+        (60., 1., 60., 61),
+        (61., 1., 61., 0),
+    ] {
+        source.update(|v| {
+            v.max = max;
+            v.step = step;
+            v.value = 0.;
+        });
+        let nodes = source.build_frame(&mut text, 300, 100);
+        let face = nodes.iter().find_map(|n| n.paint.widget.as_ref()).unwrap();
+        let ticks: Vec<_> = face
+            .commands
+            .iter()
+            .filter_map(|cmd| {
+                if let PaintCommand::Fill { shape, .. } = cmd
+                    && let Some(PrimitiveShape::Rect(rect)) = shape.primitive()
+                    && rect.width() == 1.
+                    && rect.height() == 6.
+                {
+                    Some(rect)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert_eq!(ticks.len(), count);
+        if count > 0 {
+            assert_eq!(ticks[0].x0, 9.5);
+            assert_eq!(ticks[count - 1].x0, 209.5);
+        }
+        let tree = source.semantics();
+        let quality = tree
+            .node_by_role(SemanticRole::Slider, "Quality", None)
+            .unwrap();
+        let [_, y0, x1, y1] = quality.bounds;
+        assert_eq!(y1 - y0, if count > 0 { 28. } else { 20. });
+        for phase in [PointerPhase::Down, PointerPhase::Up] {
+            source.handle_event(pointer(phase, f64::from(x1 - 1.), f64::from(y0 + 10.)));
+        }
+        source.build_frame(&mut text, 300, 100);
+        assert_eq!(source.view().value, reachable);
+        source.handle_event(key("Home"));
+        source.handle_event(key("End"));
+        source.build_frame(&mut text, 300, 100);
+        assert_eq!(source.view().value, reachable);
+        source.handle_event(key("Home"));
+        source.build_frame(&mut text, 300, 100);
+        assert_eq!(source.view().value, 0.);
+        source.handle_event(key("PageUp"));
+        source.build_frame(&mut text, 300, 100);
+        let expected_page = ((max / 10.).max(step) / step).round() * step;
+        assert_eq!(source.view().value, expected_page);
+        assert!(
+            source.handle_semantic_action(SemanticAction::SetNumericValue {
+                target: quality.id,
+                value: max
+            })
+        );
+        source.build_frame(&mut text, 300, 100);
+        assert_eq!(source.view().value, reachable);
     }
 }

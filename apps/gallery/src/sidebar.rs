@@ -32,8 +32,9 @@ pub fn show(cx: &mut UiContext, app: &mut Gallery) {
             };
             // Let the scrollbar's hit lane reach the panel edge while keeping
             // source-list content aligned to the sidebar's ten-DIP inset.
-            plico::widgets::sidebar(cx).padding(0).background(Color::Panel).height(0.).grow(1.).scroll_y(true)
-                .gap(16).min_width(0.).margin_left(-10).margin_right(-10).padding_left(10).padding_right(10) + |cx|
+            plico::widgets::sidebar(cx).aria_label(&l.text("sidebar-navigation", "Navigation")).padding(0)
+                .background(Color::Panel).height(0.).grow(1.).scroll_y(true).gap(16).min_width(0.)
+                .margin_left(-10).margin_right(-10).padding_left(10).padding_right(10) + |cx|
             {
                 for (section, title, routes) in [
                     ("sidebar-workspace", "Workspace", &[Page::Workspace][..]),
@@ -43,6 +44,7 @@ pub fn show(cx: &mut UiContext, app: &mut Gallery) {
                         &[
                             Page::LiquidGlass,
                             Page::LiquidGlassShowcase,
+                            Page::MotionWall,
                             Page::Effects,
                             Page::Glass,
                             Page::ShaderPlayground,
@@ -58,11 +60,14 @@ pub fn show(cx: &mut UiContext, app: &mut Gallery) {
                             Page::CuiShowcase,
                             Page::Lists,
                             Page::DataTable,
+                            Page::Charts,
                             Page::TreeView,
                             Page::Calendar,
                             Page::Localization,
                             Page::Patterns,
                             Page::NodeEditor,
+                            #[cfg(not(target_arch = "wasm32"))]
+                            Page::DiffViewer,
                         ][..],
                     ),
                     (
@@ -154,15 +159,18 @@ fn route_icon(page: Page) -> &'static SvgAsset {
         Page::Layout | Page::Game2048 | Page::Mines => &icons::LAYOUT_GRID,
         Page::Controls | Page::Localization => &icons::SLIDERS_HORIZONTAL,
         Page::Lists | Page::DataTable | Page::TreeView => &icons::LIST,
+        Page::Charts => &icons::LAYERS,
         Page::Calendar => &icons::LAYOUT_GRID,
         Page::Patterns | Page::ComponentKit | Page::CuiShowcase | Page::NodeEditor => {
             &icons::LAYERS
         }
-        Page::LiquidGlass | Page::LiquidGlassShowcase | Page::Effects | Page::ShaderPlayground => {
-            &icons::SPARKLES
-        }
+        Page::LiquidGlass
+        | Page::LiquidGlassShowcase
+        | Page::MotionWall
+        | Page::Effects
+        | Page::ShaderPlayground => &icons::SPARKLES,
         Page::Motion | Page::Glass | Page::BlackHole => &icons::SPARKLES,
         Page::Images => &icons::LAYERS,
-        Page::Markdown => &icons::MESSAGE_SQUARE,
+        Page::Markdown | Page::DiffViewer => &icons::MESSAGE_SQUARE,
     }
 }

@@ -17,7 +17,6 @@ use std::task::{Context, Poll, Wake, Waker};
 use std::time::Instant;
 use winit::application::ApplicationHandler;
 use winit::cursor::{Cursor, CursorIcon};
-use winit::data_transfer::TypeHint;
 use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
 use winit::event::{ButtonSource, ElementState, MouseScrollDelta, TouchPhase, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
@@ -40,23 +39,33 @@ use plico_renderer::source::{
     SemanticRole, UiEvent, WakeCallback, WheelDeltaMode, WheelEvent, WindowCommand, WindowMetrics,
     WindowOptions,
 };
-use plico_renderer::style::CursorStyle;
+use plico_renderer::{NativeDragRequest, style::CursorStyle};
 
 #[cfg(target_os = "macos")]
 mod appkit_menu;
+mod clipboard;
 mod effects;
+mod embedded_views;
 mod event;
 mod event_translate;
+pub use embedded_views::EmbeddedViewHost;
 mod extension_context;
 mod extensions;
 mod ime;
 mod input;
 mod lifecycle;
+#[cfg(all(target_os = "linux", feature = "linux-webview"))]
+pub mod linux_webview;
+#[cfg(target_os = "macos")]
+pub mod macos_webview;
 mod multi_window;
+mod native_drag;
 #[cfg(any(target_os = "windows", target_os = "linux"))]
 mod popup_window;
 mod redraw;
 mod window_event;
+#[cfg(all(target_os = "windows", feature = "wgpu"))]
+pub mod windows_webview;
 
 pub use extensions::ShellExtension;
 
@@ -80,25 +89,6 @@ slotmap::new_key_type! {
 /// into a native path, percent-decoding escapes. Non-file URIs are dropped.
 fn file_uri_path(uri: &str) -> Option<std::path::PathBuf> {
     url::Url::parse(uri).ok()?.to_file_path().ok()
-}
-
-struct IncomingFileDrag {
-    serial: winit::event_loop::AsyncRequestSerial,
-    paths: Option<Vec<std::path::PathBuf>>,
-    position: Option<Point>,
-    dropped: bool,
-}
-impl IncomingFileDrag {
-    fn drop_event(&mut self) -> Option<FileDropEvent> {
-        if !self.dropped {
-            return None;
-        }
-        Some(FileDropEvent {
-            phase: FileDropPhase::Dropped,
-            paths: self.paths.take()?,
-            position: self.position,
-        })
-    }
 }
 
 struct PendingWindowEffect {
@@ -125,6 +115,7 @@ impl Wake for CallbackWaker {
 pub struct App {
     window_key: WindowResourceKey,
     source: Box<dyn FrameSource>,
+    embedded_views: Option<embedded_views::EmbeddedViews>,
     state: Option<Shell>,
     window_options: WindowOptions,
     window_metrics: WindowMetrics,
@@ -134,8 +125,8 @@ pub struct App {
     pointer_states: HashMap<PointerId, (Point, u32, PointerProperties)>,
     ime_requested: bool,
     ime_enabled: bool,
-    /// Keep dropped transfers until their asynchronous URI data arrives.
-    file_drags: HashMap<winit::data_transfer::DataTransferId, IncomingFileDrag>,
+    outgoing_drag: Option<native_drag::OutgoingDrag>,
+    incoming_drags: HashMap<winit::data_transfer::DataTransferId, native_drag::IncomingDrag>,
     ime_composing: bool,
     ime_state: Option<crate::ImeState>,
     startup_error: Arc<Mutex<Option<crate::Error>>>,
@@ -146,6 +137,7 @@ pub struct App {
     /// redraw without spinning forever while a window is occluded.
     present_retry_pending: bool,
     clipboard: Option<arboard::Clipboard>,
+    clipboard_formats: Option<clipboard_rs::ClipboardContext>,
     pending_windows: Vec<PendingWindowEffect>,
     pending_window_commands: Vec<(crate::WindowResourceKey, WindowCommand)>,
     pending_extension_effects: Vec<crate::EffectRequest>,
@@ -176,11 +168,22 @@ impl ApplicationHandler for App {
         self.wayland_clock.reset();
         if let Some(shell) = self.state.as_mut() {
             shell.invalidate_presentation();
+            if self.embedded_views.is_some() {
+                shell.window().request_redraw();
+            }
         }
         self.dispatch_event(UiEvent::AppLifecycle(AppLifecycleEvent::Resumed));
     }
 
     fn suspended(&mut self, _event_loop: &dyn ActiveEventLoop) {
+        if let Some(views) = &mut self.embedded_views {
+            views.hide();
+            if views.sync_tab_stops(self.source.as_mut())
+                && let Some(shell) = self.state.as_mut()
+            {
+                shell.publish_semantics(self.source.semantic_snapshot());
+            }
+        }
         if let Some(shell) = self.state.as_mut() {
             shell.trim_gpu_cache();
         }
@@ -212,6 +215,10 @@ impl ApplicationHandler for App {
     }
 
     fn destroy_surfaces(&mut self, _event_loop: &dyn ActiveEventLoop) {
+        if self.embedded_views.take().is_some() {
+            self.source.set_embedded_view_underlays(&[]);
+            self.source.set_embedded_view_tab_stops(&[]);
+        }
         self.source.set_gpu_context(None);
         self.state = None;
     }
@@ -233,7 +240,7 @@ impl ApplicationHandler for App {
 
     fn about_to_wait(&mut self, event_loop: &dyn ActiveEventLoop) {
         if std::mem::take(&mut self.close_requested) && !self.source.close_requested() {
-            self.state = None;
+            self.destroy_surfaces(event_loop);
             event_loop.exit();
             return;
         }
@@ -244,7 +251,7 @@ impl ApplicationHandler for App {
         // A reactive source keeps the redraw loop spinning at vsync while it has
         // pending rAF work; a static source idles (ControlFlow::Wait) until a
         // resize/close.
-        match self.service_frame_wake(Instant::now()) {
+        match self.service_frame_wake(event_loop, Instant::now()) {
             FrameWake::Deadline(deadline) => {
                 event_loop.set_control_flow(ControlFlow::WaitUntil(deadline));
             }

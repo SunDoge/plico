@@ -28,7 +28,16 @@ impl crate::ImplicitKey for Tooltip<'_, '_, '_> {
 }
 impl Tooltip<'_, '_, '_> {
     pub fn children<R>(self, build: impl FnOnce(&mut UiContext<'_>) -> R) -> InnerResponse<R> {
+        self.declare(build, None::<fn(&mut UiContext)>)
+    }
+
+    fn declare<R>(
+        self,
+        build: impl FnOnce(&mut UiContext<'_>) -> R,
+        face: Option<impl FnOnce(&mut UiContext<'_>)>,
+    ) -> InnerResponse<R> {
         let style = Style {
+            component_tooltip: face.is_some(),
             font_size: self.cx.inherited.font_size,
             foreground: self.cx.inherited.foreground,
             font_weight: self.cx.inherited.font_weight,
@@ -43,7 +52,18 @@ impl Tooltip<'_, '_, '_> {
             self.description.as_ref(),
             |cx| {
                 hovered = cx.hovered();
-                build(cx)
+                let result = build(cx);
+                if let Some(face) = face
+                    && cx.engine.tooltip_preview_request()
+                        == Some(&crate::TooltipPreviewRequest::Anchor(cx.parent))
+                {
+                    cx.tooltip_preview_portal(
+                        cx.parent.raw(),
+                        Key::Static("plico.anchor-tooltip"),
+                        face,
+                    );
+                }
+                result
             },
         );
         InnerResponse {
@@ -51,6 +71,18 @@ impl Tooltip<'_, '_, '_> {
             response: crate::Response::new(clicked, !style.disabled, hovered),
         }
     }
+}
+
+/// Draw custom tooltip content only while its anchor is active. The host owns
+/// hover delay, keyboard dismissal, positioning and pointer transparency.
+#[crate::component]
+pub fn tooltip_base<R>(
+    cx: &mut UiContext,
+    description: &str,
+    anchor: impl FnOnce(&mut UiContext) -> R,
+    face: impl FnOnce(&mut UiContext),
+) -> InnerResponse<R> {
+    tooltip(cx, description).declare(anchor, Some(face))
 }
 
 /// Native addition spelling for the consuming children operation.

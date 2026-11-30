@@ -335,7 +335,7 @@ fn wayland_windows_report_that_visibility_requires_surface_recreation() {
 }
 
 #[test]
-fn external_url_actions_only_allow_web_schemes() {
+fn external_url_actions_allow_only_web_and_mail_schemes() {
     assert_eq!(
         allowed_external_url("https://example.com/path")
             .as_ref()
@@ -348,10 +348,17 @@ fn external_url_actions_only_allow_web_schemes() {
             .map(url::Url::scheme),
         Some("http")
     );
+    assert_eq!(
+        allowed_external_url("mailto:user@example.com?subject=Hello")
+            .as_ref()
+            .map(url::Url::scheme),
+        Some("mailto")
+    );
     for unsafe_url in [
         "file:///etc/passwd",
         "javascript:alert(1)",
-        "mailto:user@example.com",
+        "mailto:user@example.com\n",
+        r"https://example.com\bad",
         "not a url",
     ] {
         assert_eq!(allowed_external_url(unsafe_url), None, "{unsafe_url}");
@@ -669,33 +676,6 @@ fn file_uris_preserve_unicode_and_reject_non_file_resources() {
     // Windows supports file://server/share as a native UNC path.
     #[cfg(not(target_os = "windows"))]
     assert!(file_uri_path("file://localhost.evil/tmp/file").is_none());
-}
-
-#[test]
-fn dropped_files_wait_for_data_in_either_arrival_order() {
-    for data_first in [true, false] {
-        let mut drag = IncomingFileDrag {
-            serial: winit::event_loop::AsyncRequestSerial::get(),
-            paths: None,
-            position: Some(Point { x: 10., y: 20. }),
-            dropped: false,
-        };
-        if data_first {
-            drag.paths = Some(vec!["file.txt".into()]);
-        } else {
-            drag.dropped = true;
-        }
-        assert!(drag.drop_event().is_none());
-        if data_first {
-            drag.dropped = true;
-        } else {
-            drag.paths = Some(vec!["file.txt".into()]);
-        }
-        let event = drag.drop_event().unwrap();
-        assert_eq!(event.paths, vec![std::path::PathBuf::from("file.txt")]);
-        assert_eq!(event.position, Some(Point { x: 10., y: 20. }));
-        assert!(drag.drop_event().is_none(), "deliver only once");
-    }
 }
 
 #[test]
@@ -1105,4 +1085,228 @@ fn drawable_wait_suspends_only_continuous_animation_and_preserves_timer_work() {
         scheduled_frame_wake(false, true, None, None, &mut scheduled, deadline, true),
         FrameWake::Idle
     );
+}
+
+#[test]
+#[ignore = "writes the system clipboard; run against an isolated display"]
+fn native_clipboard_round_trips_named_formats_with_standard_fallbacks() {
+    let mut writer = App::new(Box::new(EffectRecordingSource(Arc::default())));
+    let mut reader = App::new(Box::new(EffectRecordingSource(Arc::default())));
+    let content = crate::ClipboardContent {
+        text: Some("hello 日本".into()),
+        html: Some("<b>hello 日本</b>".into()),
+        formats: [
+            ("text/markdown".into(), "**hello 日本**".as_bytes().to_vec()),
+            (
+                "application/x-plico-rich-text".into(),
+                vec![0, 1, 255, 0, 95],
+            ),
+        ]
+        .into(),
+        ..Default::default()
+    };
+    let requested = content.formats.keys().cloned().collect::<Vec<_>>();
+    writer.write_clipboard_content(content.clone()).unwrap();
+    let result = reader.read_clipboard_content(&requested);
+    assert_eq!(result.text, content.text);
+    assert!(result.html.unwrap().contains("<b>hello 日本</b>"));
+    assert_eq!(result.formats, content.formats);
+    assert!(reader.read_clipboard_content(&[]).formats.is_empty());
+
+    reader
+        .clipboard_mut()
+        .unwrap()
+        .set_text("replaced")
+        .unwrap();
+    let result = writer.read_clipboard_content(&requested);
+    assert_eq!(result.text.as_deref(), Some("replaced"));
+    assert!(result.html.is_none());
+    assert!(result.formats.is_empty());
+}
+
+#[cfg(all(target_os = "linux", feature = "wgpu"))]
+#[test]
+#[ignore = "requires an alpha-capable X11 surface and a working wgpu adapter"]
+fn native_underlays_follow_acceptance_skips_and_surface_teardown() {
+    use plico_renderer::Scene;
+    use plico_renderer::platform::{EmbeddedViewKey, EmbeddedViewPlacement};
+    use std::cell::Cell;
+    use winit::platform::x11::EventLoopBuilderExtX11;
+
+    struct SourceProbe {
+        key: EmbeddedViewKey,
+        mounted: bool,
+        invalid: Rc<Cell<bool>>,
+        cover_x: Rc<Cell<f64>>,
+    }
+    impl FrameSource for SourceProbe {
+        fn build_frame(&mut self, _: &mut TextContext, _: u32, _: u32) -> Vec<PlacedNode> {
+            Vec::new()
+        }
+
+        fn set_embedded_view_underlays(&mut self, views: &[EmbeddedViewKey]) {
+            self.mounted = views.contains(&self.key);
+        }
+
+        fn composited_embedded_views(&self) -> Vec<EmbeddedViewPlacement> {
+            if !self.mounted {
+                return Vec::new();
+            }
+            vec![EmbeddedViewPlacement {
+                key: self.key,
+                frame: [20., 20., 100., 80.],
+                clip: [20., 20., 100., 80.],
+                layout_size: [80., 60.],
+                radii: [0.; 4],
+                corner_smoothing: 1.,
+                covers: vec![[self.cover_x.get(), 20., 100., 80.]],
+                opacity: 1.,
+                interactive: true,
+            }]
+        }
+
+        fn paint_scene(
+            &mut self,
+            scene: &mut Scene,
+            _: &[PlacedNode],
+            _: &mut TextContext,
+            _: (u32, u32),
+            scale: f64,
+        ) {
+            *scene = Scene::new();
+            if self.mounted || self.invalid.get() {
+                scene.erase(
+                    kurbo::Affine::scale(scale),
+                    &kurbo::Rect::new(20., 20., 100., 80.),
+                    if self.invalid.get() { -1. } else { 1. },
+                );
+            }
+        }
+
+        fn base_color(&self) -> Color {
+            Color::WHITE
+        }
+    }
+
+    struct RecordingHost {
+        key: EmbeddedViewKey,
+        ready: Rc<Cell<bool>>,
+        updates: Rc<RefCell<Vec<Vec<EmbeddedViewPlacement>>>>,
+    }
+    impl EmbeddedViewHost for RecordingHost {
+        fn mounted_views(&self) -> Vec<EmbeddedViewKey> {
+            self.ready.get().then_some(self.key).into_iter().collect()
+        }
+
+        fn place_views(&mut self, placements: &[EmbeddedViewPlacement], _: f64) {
+            self.updates.borrow_mut().push(placements.to_vec());
+        }
+    }
+
+    struct Probe {
+        key: EmbeddedViewKey,
+        invalid: Rc<Cell<bool>>,
+        ready: Rc<Cell<bool>>,
+        cover_x: Rc<Cell<f64>>,
+        checked: Arc<AtomicBool>,
+    }
+    impl ApplicationHandler for Probe {
+        fn can_create_surfaces(&mut self, event_loop: &dyn ActiveEventLoop) {
+            let mut app = App::with_options(
+                Box::new(SourceProbe {
+                    key: self.key,
+                    mounted: false,
+                    invalid: self.invalid.clone(),
+                    cover_x: self.cover_x.clone(),
+                }),
+                WindowOptions::new()
+                    .initial_inner_size(160, 120)
+                    .background(plico_renderer::platform::WindowBackground::Transparent),
+            );
+            app.create_surface(event_loop).unwrap();
+            let window_id = app.state.as_ref().unwrap().window().id();
+            let window_key = app.window_key;
+            let updates = Rc::new(RefCell::new(Vec::new()));
+            let mut windows = HashMap::from([(window_id, app)]);
+            let mut hidden = HashMap::new();
+            let mut context = ExtensionContext {
+                windows: &mut windows,
+                hidden_windows: &mut hidden,
+                event_loop,
+            };
+            assert!(context.attach_embedded_view_host(
+                window_key,
+                Box::new(RecordingHost {
+                    key: self.key,
+                    ready: self.ready.clone(),
+                    updates: updates.clone(),
+                }),
+            ));
+
+            let app = windows.get_mut(&window_id).unwrap();
+            app.redraw();
+            assert_eq!(updates.borrow().len(), 1);
+
+            self.cover_x.set(45.);
+            self.invalid.set(true);
+            app.redraw();
+            assert_eq!(
+                updates.borrow().len(),
+                1,
+                "rejected scene never changes placement"
+            );
+
+            self.invalid.set(false);
+            app.redraw();
+            assert_eq!(updates.borrow().len(), 2);
+            let [inset_x, _] = app.state.as_ref().unwrap().content_offset();
+            assert_eq!(updates.borrow()[1][0].covers[0][0], 45. + inset_x);
+
+            self.cover_x.set(55.);
+            app.redraw();
+            assert!(app.state.as_ref().unwrap().present_skipped());
+            assert_eq!(updates.borrow().len(), 3);
+            assert_eq!(updates.borrow()[2][0].covers[0][0], 55. + inset_x);
+            app.redraw();
+            assert_eq!(
+                updates.borrow().len(),
+                3,
+                "equal accepted geometry is coalesced"
+            );
+
+            self.ready.set(false);
+            assert!(
+                app.poll_background_work(),
+                "withdrawal wakes a static source"
+            );
+            app.redraw();
+            assert!(updates.borrow()[3].is_empty());
+
+            self.ready.set(true);
+            app.redraw();
+            app.destroy_surfaces(event_loop);
+            assert_eq!(updates.borrow().len(), 6);
+            assert!(updates.borrow()[5].is_empty());
+            self.checked.store(true, Ordering::SeqCst);
+            event_loop.exit();
+        }
+
+        fn window_event(&mut self, _: &dyn ActiveEventLoop, _: WindowId, _: WindowEvent) {}
+    }
+
+    let checked = Arc::new(AtomicBool::new(false));
+    let mut builder = EventLoop::builder();
+    builder.with_x11().with_any_thread(true);
+    builder
+        .build()
+        .unwrap()
+        .run_app(Probe {
+            key: EmbeddedViewKey::from_parts(1, 1).unwrap(),
+            invalid: Rc::new(Cell::new(false)),
+            ready: Rc::new(Cell::new(true)),
+            cover_x: Rc::new(Cell::new(40.)),
+            checked: checked.clone(),
+        })
+        .unwrap();
+    assert!(checked.load(Ordering::SeqCst));
 }

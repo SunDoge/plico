@@ -1,12 +1,50 @@
 //! Immediate API over a generational retained arena. Renderer-free foundation.
 #![forbid(unsafe_code)]
 extern crate self as plico;
+mod accessibility;
 mod arena;
 mod asset;
+pub mod chart;
 mod clock;
+mod context_menu;
+mod cursor;
+pub use cursor::CursorStyle;
+pub mod drawing;
+#[doc(hidden)]
+pub use context_menu::ContextMenuInvocation;
+#[doc(hidden)]
+pub use context_menu::MenuKeyboardFocus;
+pub use context_menu::{
+    ContextMenuCommand, ContextMenuItem, ContextMenuSelection, MenuMark, MenuShortcut,
+};
+mod drag_drop;
+mod native_drag;
+#[doc(hidden)]
+pub use drag_drop::DragValue;
+pub use drag_drop::{DragResponse, DropResponse};
+pub use native_drag::{
+    DragImage, DropAction, DropData, DropFormat, NativeDragOffer, NativeDragOptions,
+    NativeDragOutcome, NativeDragResponse, NativeDrop, NativeDropResponse,
+};
+#[doc(hidden)]
+pub use native_drag::{DropAcceptance, NativeDragEvent, NativeDragPreview, NativeDragRequest};
 mod engine;
 pub mod icons;
+mod inline_link;
 mod input;
+mod picking;
+mod scroll_state;
+mod text_input_client;
+pub use inline_link::{
+    InlineLink, InlineLinkActivation, InlineLinkMenuBuilder, InlineLinkMenuSelection,
+    InlineTooltipRequest, TooltipPreviewRequest,
+};
+#[doc(hidden)]
+pub use text_input_client::TextInputBinding;
+pub use text_input_client::{
+    ImeRangeResult, TextClientEdit, TextInputCharacterRect, TextInputClient, TextInputSnapshot,
+    TextReplacement,
+};
 mod keyboard;
 pub use keyboard::{
     KeyEvent, KeyLocation, KeyPhase, Modifiers, Shortcut, ShortcutConflict, ShortcutMap,
@@ -17,7 +55,9 @@ mod local;
 mod localization;
 mod masonry;
 mod memo;
-pub use localization::Localizer;
+pub use localization::{
+    DayPeriods, DecimalValidation, Localizer, TextEditMenuLabels, TimeInputFormat,
+};
 pub use masonry::{MasonryLayout, MasonrySlot};
 mod storage;
 pub use calendar::{CalendarDate, CalendarMode, CalendarState, WeekStart};
@@ -34,13 +74,18 @@ pub use materials::{BackdropBlur, Elevation, GlassStyle, LiquidGlass, ScrollEdge
 mod router;
 pub use input::{InputEdit, InputNavigation, InputPresentation, TextBuffer};
 pub use layout::*;
-pub use modal::{Modal, ModalResponse, ModalState, Popover, PopoverState};
+pub use modal::{
+    Modal, ModalBase, ModalResponse, ModalState, Popover, PopoverAnchor, PopoverState,
+};
 #[doc(hidden)]
 pub use motion::OpticalSpring;
 pub use motion::{
-    Animation, ContentTransition, ContentTransitionFrame, PinnedRect, SharedElementFrame,
-    SharedElementGeometry, SharedElementMotion, SpringOptions, SpringPhysics,
+    Animation, CarouselMotion, ContentTransition, ContentTransitionFrame, PinnedRect,
+    SharedElementFrame, SharedElementGeometry, SharedElementMotion, SpringOptions, SpringPhysics,
 };
+pub use scroll_state::{ScrollAlign, ScrollIntoViewOptions, ScrollPosition, ScrollState};
+#[doc(hidden)]
+pub use scroll_state::{ScrollRequest, TrackedScrollMotion};
 pub use timeline::{
     LoopPhase, Placement, Pulse, REPEAT_FOREVER, Timeline, TimelineOffset, TimelineOptions, Tween,
     after_previous, at_label, at_time, with_previous,
@@ -50,9 +95,14 @@ pub use visibility::VisibleRegion;
 mod virtual_list;
 pub use virtual_list::{VariableVirtualList, VirtualList, VirtualListResponse};
 mod numeric;
-pub use numeric::{NumericRange, SliderResponse, ValueControlResponse};
+pub use numeric::{NumericRange, NumericTextRange, SliderResponse, ValueControlResponse};
 mod shader;
 pub use shader::{ShaderAsset, ShaderBuiltin, ShaderParams, ShaderTransition, ShaderValue};
+mod selection;
+pub use plico_platform::document_link;
+#[doc(hidden)]
+pub use plico_platform::embedded_view::EmbeddedViewKey;
+pub use selection::{ClipboardContent, SelectedText, SelectionCopyMode};
 mod snapshot;
 mod text_style;
 mod time;
@@ -62,20 +112,37 @@ pub use preferences::DisplayPreferences;
 mod theme;
 mod ui;
 pub mod widgets;
+pub use accessibility::{AccessibilityMetadata, AccessibilityRelations};
 pub use arena::{Arena, Entity};
-pub use asset::{ImageAsset, SvgAsset};
+pub use asset::{ImageAsset, ImageFit, ImagePlacement, SvgAsset};
 pub use clock::{Clock, ClockError, FrameTime, SystemClock, VirtualClock};
+#[doc(hidden)]
+pub use engine::CollectionEvent;
 pub use engine::Engine;
+#[doc(hidden)]
+pub use engine::{TableCellInput, TableColumnInput};
 pub use model::{
     Align, BoxShadow, Changes, Color, Easing, FocusAxis, FontFamily, FrameDelta, FrameError,
     FrameStats, ImplicitKey, Justify, Key, Kind, Motion, NodeChange, NodeRef, Presentation, Size,
-    SliderSpec, SliderThumb, Style, StyleDiff, StyleProperties, TextSpan, UnmatchedPaths,
+    SliderSpec, SliderThumb, Snap, Style, StyleDiff, StyleProperties, TextSpan, UnmatchedPaths,
     WidgetRole,
 };
+#[doc(hidden)]
+pub use model::{JoinedEdge, TableColumnControl};
 pub use plico_macros::{Route, component, text};
 pub use router::{DEFAULT_HISTORY_LIMIT, Route, Router, RouterTransition, RouterView};
 pub use snapshot::{PathKey, ViewNode};
 pub use theme::{Metrics, Theme};
+#[doc(hidden)]
+pub use widgets::SplitAxis;
+/// Semantic roles for a read-only table assembled from ordinary layouts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TableRole {
+    Table,
+    Row,
+    Cell,
+    ColumnHeader,
+}
 pub use widgets::{SelectOption, SelectResponse};
 /// A widget builds immediately. Its data and callbacks never enter the retained node arena.
 pub trait Widget {
@@ -93,8 +160,8 @@ where
 }
 pub use engine::View;
 pub use ui::{
-    Button, ButtonBase, Image, InnerResponse, Input, InputResponse, Layout, Response, Shader,
-    Slider, Svg, Text, Toggle, ToggleResponse, UiContext,
+    Button, ButtonBase, CheckState, CheckboxIndicator, Image, InnerResponse, Input, InputResponse,
+    Layout, Response, Shader, Slider, Svg, Text, Toggle, ToggleResponse, UiContext,
 };
 /// Implementation surface that `plico-macros` generated code links against.
 ///
@@ -173,35 +240,65 @@ pub mod macro_support {
 pub mod prelude {
     pub use crate::materials::{backdrop_blur, scroll_edge};
     pub use crate::widgets::{
-        ALERT_DISMISSED, Avatar, CalendarResponse, Field, FindResponse, MeterLevels,
-        NavEntryAppearance, Panel, RubyText, SearchResponse, TableColumn, Toast, ToastHost,
-        ToastKind, Tone, accordion, alert, alert_dialog, avatar, back_button, badge, badge_tone,
-        breadcrumbs, button, button_base, calendar, calendar_content, calendar_with, checkbox,
-        chip, choice, collapsible, color_picker, color_well, column, date_input, date_input_with,
-        drag_area, drag_area_content, empty_state, field, fieldset, find_bar, form, forward_button,
-        grid, icon, image, link, menu, menu_item, meter, modal, nav_entry,
-        nav_entry_with_appearance, nav_item, nav_menu, notification, number_input, pagination,
-        panel, popover, progress, progress_ring, progress_ring_sized, property_field, radio,
-        radio_group, range_slider, rating, rating_labeled, row, ruby_text, search_field, segmented,
-        select, separator, settings_row, settings_section, shader, sidebar, sidebar_item,
-        sidebar_section, skeleton, slider, spinner, split, split_percent, split_vertical,
-        split_vertical_percent, stat, stepper, stepper_labeled, svg, svg_source, switch,
-        table_header, table_row, tabs, tag, text, text_input, text_input_string, time_input,
-        toast_viewport, toolbar, toolbar_spacer, tooltip, tree, tree_item, variable_virtual_list,
-        virtual_list,
+        ALERT_DISMISSED, Avatar, CalendarResponse, CheckboxGroupItem, ClothMotion, ClothSurface,
+        ComboboxBase, ComboboxResult, ContextMenuState, EditableText, EditableTextResponse, Field,
+        FindResponse, GridReorder, GridView, GridViewResponse, MeterLevels, MeterOptions,
+        NavEntryAppearance, Outline, OutlineResponse, OutlineRow, OutlineState, OutlineTable,
+        OutlineTableResponse, OutlineTableState, Panel, ProgressOptions, RubyText, SearchResponse,
+        Segment, Segmented, SegmentedTrack, Segments, SplitButton, SplitButtonResponse,
+        SuggestionFieldOptions, SuggestionResponse, Tab, TabList, Table, TableCellCommand,
+        TableCellRange, TableCellsStyle, TableColumn, TableColumnSpec, TableHeaderCommand,
+        TableLayout, TableReorder, TableResponse, TableSort, TableState, Tabs, Toast, ToastEvent,
+        ToastHost, ToastKind, ToastTiming, ToggleButton, ToggleButtonResponse, ToggleGroup,
+        TokenField, TokenFieldResponse, Tone, accordion, accordion_base, accordion_item,
+        accordion_item_with_response, alert, alert_dialog, autocomplete, autocomplete_with, avatar,
+        back_button, badge, badge_colored, badge_tone, breadcrumbs, breadcrumbs_named, button,
+        button_base, calendar, calendar_browse, calendar_content, calendar_with, checkbox,
+        checkbox_base, checkbox_group, checkbox_indicator, checkbox_state, checkbox_state_base,
+        chip, choice, cloth_surface, collapsible, collapsible_base, collapsible_with_response,
+        color_picker, color_well, column, combobox, combobox_base, combobox_with,
+        context_menu_base, date_input, date_input_with, decimal_input, dialog_base, divider,
+        drag_area, drag_area_content, editable_text, empty_state, field, fieldset, fieldset_group,
+        find_bar, form, forward_button, grid, grid_view, icon, image, link, link_url, menu,
+        menu_base, menu_button, menu_group, menu_item, meter, meter_with, modal,
+        native_split_button, nav_entry, nav_entry_with_appearance, nav_item, nav_menu,
+        notification, number_input, outline, outline_table, pagination, panel, popover,
+        popover_base, primary_split_button, progress, progress_bar, progress_ring,
+        progress_ring_sized, progress_with, property_field, radio, radio_base, radio_group,
+        radio_group_layout, range_slider, rating, rating_labeled, route_link, row, ruby_text,
+        scroll, scroll_both, scroll_horizontal, search_box, search_field, segmented,
+        segmented_base, segmented_control, select, select_base, separator, settings_row,
+        settings_section, shader, sidebar, sidebar_choice, sidebar_choice_with, sidebar_item,
+        sidebar_section, skeleton, slider, slider_base, spacer, spinner, spinner_with, split,
+        split_button, split_pane, split_percent, split_vertical, split_vertical_percent, stat,
+        step_slider, stepper, stepper_labeled, submenu_base, svg, svg_source, switch, switch_base,
+        table, table_header, table_row, tabs, tabs_base, tag, text, text_area, text_area_base,
+        text_input, text_input_base, text_input_string, time_input, toast_viewport,
+        toast_viewport_base, toggle_base, toggle_button, toggle_group, token_field, toolbar,
+        toolbar_spacer, tooltip, tooltip_base, tree, tree_base, tree_disclosure, tree_item,
+        tree_item_base, variable_virtual_list, virtual_list, web_view,
+    };
+    pub use crate::widgets::{MenuItemContent, SplitLimits, SplitPane};
+    pub use crate::{
+        AUTO, Align, Animation, BackdropBlur, BoxSizing, CalendarDate, CarouselMotion, CheckState,
+        Color, CursorStyle, Direction, Display, DisplayPreferences, Edges, Elevation,
+        FlexDirection, FlexWrap, FocusAxis, FontFamily, GlassStyle, GridFlow, GridLine,
+        GridTemplate, ImageFit, ImplicitKey, InnerResponse, InputNavigation, InputResponse,
+        Justify, KeyEvent, KeyLocation, KeyPhase, Length, LiquidGlass, Metrics, ModalState,
+        Modifiers, Motion, PinnedRect, Placement, PopoverAnchor, PopoverState, Position,
+        Presentation, REPEAT_FOREVER, Response, Route, Router, RouterTransition, ScrollAlign,
+        ScrollEdgeSide, ScrollIntoViewOptions, ScrollPosition, ScrollState, SelectOption,
+        SelectResponse, ShaderAsset, Shortcut, ShortcutMap, SliderResponse, Snap, SpringOptions,
+        StandardShortcut, SvgAsset, TextBuffer, TextClientEdit, TextInputCharacterRect,
+        TextInputClient, TextInputSnapshot, TextReplacement, Theme, TimeOfDay, Timeline,
+        TimelineOffset, TimelineOptions, ToggleResponse, Track, TrackSize, Tween, UiContext,
+        ValueControlResponse, VirtualList, VirtualListResponse, VisibleRegion, Widget,
+        after_previous, at_label, at_time, component, fr, minmax, percent, px, text, with_previous,
     };
     pub use crate::{
-        AUTO, Align, Animation, BackdropBlur, BoxSizing, CalendarDate, Color, Direction, Display,
-        DisplayPreferences, Edges, Elevation, FlexDirection, FlexWrap, FocusAxis, FontFamily,
-        GlassStyle, GridFlow, GridLine, GridTemplate, ImplicitKey, InnerResponse, InputNavigation,
-        InputResponse, Justify, KeyEvent, KeyLocation, KeyPhase, Length, LiquidGlass, Metrics,
-        ModalState, Modifiers, Motion, PinnedRect, Placement, PopoverState, Position, Presentation,
-        REPEAT_FOREVER, Response, Route, Router, RouterTransition, ScrollEdgeSide, SelectOption,
-        SelectResponse, ShaderAsset, Shortcut, ShortcutMap, SliderResponse, SpringOptions,
-        StandardShortcut, SvgAsset, TextBuffer, Theme, TimeOfDay, Timeline, TimelineOffset,
-        TimelineOptions, ToggleResponse, Track, TrackSize, Tween, UiContext, ValueControlResponse,
-        VirtualList, VirtualListResponse, VisibleRegion, Widget, after_previous, at_label, at_time,
-        component, fr, minmax, percent, px, text, with_previous,
+        ContextMenuCommand, ContextMenuItem, ContextMenuSelection, DragImage, DragResponse,
+        DropAction, DropData, DropFormat, DropResponse, MenuMark, NativeDragOffer,
+        NativeDragOptions, NativeDragOutcome, NativeDragResponse, NativeDrop, NativeDropResponse,
     };
 }
 

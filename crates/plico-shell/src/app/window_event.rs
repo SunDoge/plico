@@ -4,14 +4,25 @@ impl App {
     pub(super) fn handle_window_event(
         &mut self,
         event_loop: &dyn ActiveEventLoop,
-        _window_id: WindowId,
+        window_id: WindowId,
         event: WindowEvent,
     ) -> bool {
+        if matches!(event, WindowEvent::KeyboardInput { .. }) {
+            self.drain_embedded_view_tab_exits();
+        }
         let mut geometry_changed = false;
         if let Some(shell) = self.state.as_mut() {
             shell
                 .accessibility
                 .process_window_event(shell.window.as_ref(), &event);
+        }
+        #[cfg(all(target_os = "windows", feature = "wgpu"))]
+        if self
+            .embedded_views
+            .as_mut()
+            .is_some_and(|views| views.window_event(&event, self.modifiers, self.pointer_buttons))
+        {
+            return false;
         }
         match event {
             WindowEvent::CloseRequested => {
@@ -83,19 +94,29 @@ impl App {
                 position,
                 primary,
                 source,
-            } => self.handle_pointer_moved(
-                position,
-                pointer_source_properties(device_id, primary, &source),
-            ),
+            } => {
+                let request = self.handle_pointer_moved(
+                    position,
+                    pointer_source_properties(device_id, primary, &source),
+                );
+                if let Some(request) = request {
+                    self.begin_outgoing_drag(event_loop, window_id, request);
+                }
+            }
             WindowEvent::PointerEntered {
                 device_id,
                 position,
                 primary,
                 kind,
-            } => self.handle_pointer_entered(
-                position,
-                pointer_kind_properties(device_id, primary, kind),
-            ),
+            } => {
+                let request = self.handle_pointer_entered(
+                    position,
+                    pointer_kind_properties(device_id, primary, kind),
+                );
+                if let Some(request) = request {
+                    self.begin_outgoing_drag(event_loop, window_id, request);
+                }
+            }
             WindowEvent::PointerLeft {
                 device_id,
                 position,
@@ -224,9 +245,6 @@ impl App {
                         after_bytes,
                     },
                     winit::event::Ime::Disabled => ImeEvent::Disabled,
-                    // `Ime` is non-exhaustive upstream; unknown IME lifecycle
-                    // events carry no text and do not change composition state.
-                    _ => return false,
                 };
                 self.dispatch_event(UiEvent::Ime(event));
             }
@@ -234,82 +252,31 @@ impl App {
                 self.dispatch_focus_change(focused);
                 self.sync_window_metrics();
             }
+            WindowEvent::OutgoingDragDropped { id, action } => {
+                self.finish_outgoing_drag(id, native_drag::OutgoingResult::Dropped(action));
+            }
+            WindowEvent::OutgoingDragCanceled { id } => {
+                self.finish_outgoing_drag(id, native_drag::OutgoingResult::Canceled);
+            }
             WindowEvent::DragEntered { id, position } => {
-                let position = position.map(|p| self.logical_pointer_position(p));
-                match event_loop.fetch_data_transfer(id, &TypeHint::UriList) {
-                    Ok(serial) => {
-                        self.file_drags.insert(
-                            id,
-                            IncomingFileDrag {
-                                serial,
-                                paths: None,
-                                position,
-                                dropped: false,
-                            },
-                        );
-                        let _ = event_loop
-                            .set_valid_dnd_actions(id, &[winit::event_loop::DndAction::Copy]);
-                    }
-                    Err(error) => tracing::warn!(%error, "could not request dropped file URIs"),
-                }
-                self.dispatch_event(UiEvent::FileDrop(FileDropEvent {
-                    phase: FileDropPhase::Entered,
-                    paths: Vec::new(),
-                    position,
-                }));
+                self.incoming_drag_entered(event_loop, id, position);
             }
-            WindowEvent::DragPosition { id, position, .. } => {
-                let position = self.logical_pointer_position(position);
-                if let Some(drag) = self.file_drags.get_mut(&id) {
-                    drag.position = Some(position);
-                }
-                self.dispatch_event(UiEvent::FileDrop(FileDropEvent {
-                    phase: FileDropPhase::Moved,
-                    paths: Vec::new(),
-                    position: Some(position),
-                }));
+            WindowEvent::DragPosition {
+                id,
+                position,
+                proposed_action,
+            } => {
+                self.incoming_drag_moved(event_loop, id, position, proposed_action);
             }
-            WindowEvent::DragLeft { id } => {
-                if let Some(drag) = self.file_drags.remove(&id) {
-                    self.dispatch_event(UiEvent::FileDrop(FileDropEvent {
-                        phase: FileDropPhase::Left,
-                        paths: Vec::new(),
-                        position: drag.position,
-                    }));
-                }
-            }
-            WindowEvent::DragDropped { id, .. } => {
-                let event = self.file_drags.get_mut(&id).and_then(|drag| {
-                    drag.dropped = true;
-                    drag.drop_event()
-                });
-                if let Some(event) = event {
-                    self.file_drags.remove(&id);
-                    self.dispatch_event(UiEvent::FileDrop(event));
-                }
+            WindowEvent::DragLeft { id } => self.incoming_drag_left(id),
+            WindowEvent::DragDropped {
+                id,
+                proposed_action,
+            } => {
+                self.incoming_drag_dropped(event_loop, id, proposed_action);
             }
             WindowEvent::DataTransferReceived { id, serial, value } => {
-                let event = self
-                    .file_drags
-                    .get_mut(&id)
-                    .filter(|drag| drag.serial == serial)
-                    .and_then(|drag| {
-                        // A failed/unsupported URI decode completes with no paths,
-                        // rather than leaving a dropped transfer pending forever.
-                        drag.paths = Some(
-                            value
-                                .try_as_uris()
-                                .map(|uris| {
-                                    uris.iter().filter_map(|uri| file_uri_path(uri)).collect()
-                                })
-                                .unwrap_or_default(),
-                        );
-                        drag.drop_event()
-                    });
-                if let Some(event) = event {
-                    self.file_drags.remove(&id);
-                    self.dispatch_event(UiEvent::FileDrop(event));
-                }
+                self.incoming_drag_data(id, serial, value.as_ref());
             }
             _ => {}
         }
@@ -333,7 +300,24 @@ impl App {
                 .is_some_and(|deadline| deadline > now)
     }
 
-    pub(super) fn service_frame_wake(&mut self, now: Instant) -> FrameWake {
+    pub(super) fn service_frame_wake(
+        &mut self,
+        event_loop: &dyn ActiveEventLoop,
+        now: Instant,
+    ) -> FrameWake {
+        let wake = self.service_frame_deadline(now);
+        if let Some(window) = self.state.as_ref().map(|shell| shell.window().id())
+            && let Some(request) = self.source.take_native_drag()
+        {
+            self.begin_outgoing_drag(event_loop, window, request);
+            if let Some(shell) = &self.state {
+                shell.window().request_redraw();
+            }
+        }
+        wake
+    }
+
+    fn service_frame_deadline(&mut self, now: Instant) -> FrameWake {
         let wake = self.next_frame_wake(now);
         if wake != FrameWake::Redraw {
             return wake;

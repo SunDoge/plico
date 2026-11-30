@@ -48,6 +48,43 @@ impl HostView for Demo {
 }
 
 #[test]
+fn centered_reveal_scrolls_to_the_middle_and_respects_both_edges() {
+    #[derive(Default)]
+    struct Centered(Option<usize>);
+
+    impl HostView for Centered {
+        fn show(&mut self, cx: &mut UiContext<'_>) {
+            variable_virtual_list(cx, 100, 24.)
+                .height(100.)
+                .reveal_centered(self.0.take())
+                .rows(
+                    |index| index,
+                    |cx, _| {
+                        column(cx).height(24.).end();
+                    },
+                );
+        }
+    }
+
+    let mut source = Source::new(Centered::default());
+    let mut text = TextContext::new();
+    source.build_frame(&mut text, 300, 160);
+    for (target, expected) in [(50, 1162.), (0, 0.), (99, 2300.)] {
+        source.update(|view| view.0 = Some(target));
+        for _ in 0..3 {
+            source.build_frame(&mut text, 300, 160);
+        }
+        let scroll = source
+            .placed_nodes()
+            .iter()
+            .find(|node| node.scroll.scrollable[1])
+            .unwrap()
+            .scroll;
+        assert_eq!(scroll.offset[1], expected);
+    }
+}
+
+#[test]
 fn variable_list_redeclares_from_sparse_host_measurements() {
     let mut source = Source::new(Demo {
         base: 0,
@@ -452,7 +489,7 @@ fn fixed_list_keeps_the_section_header_and_the_next_one_pushes_it() {
     let sticky: Vec<_> = source
         .placed_nodes()
         .iter()
-        .filter(|node| node.paint.sticky_top.is_some())
+        .filter(|node| node.paint.sticky_insets.top().is_some())
         .collect();
     assert_eq!(sticky.len(), 2);
     assert!((sticky[0].rect[3] - sticky[1].rect[1]).abs() < 0.5);

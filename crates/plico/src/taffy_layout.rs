@@ -273,14 +273,16 @@ pub fn style(kind: Kind, s: NodeStyle, grid: Option<&crate::GridTemplate>) -> ta
             height: length(s.gap),
         },
         overflow: taffy::Point {
-            x: if s.clip {
+            x: if s.scroll_x {
+                taffy::Overflow::Scroll
+            } else if s.clip || s.scroll_y {
                 taffy::Overflow::Hidden
             } else {
                 taffy::Overflow::Visible
             },
             y: if s.scroll_y {
                 taffy::Overflow::Scroll
-            } else if s.clip {
+            } else if s.clip || s.scroll_x {
                 taffy::Overflow::Hidden
             } else {
                 taffy::Overflow::Visible

@@ -10,6 +10,7 @@ pub(crate) struct MemoKey {
 pub(crate) struct MemoSlot {
     pub dependency: Box<dyn Any>,
     pub roots: Vec<(Entity, Entity)>,
+    pub relations: Vec<crate::accessibility::Relation>,
     pub epoch: u64,
     pub context_revision: u64,
     pub animated: bool,
@@ -19,6 +20,7 @@ pub(crate) struct MemoSlot {
 
 pub(crate) struct MemoHit {
     pub roots: Vec<(Entity, Entity)>,
+    pub relations: Vec<crate::accessibility::Relation>,
     pub locals: Vec<crate::local::LocalKey>,
     pub wake_at: Option<std::time::Duration>,
 }
@@ -41,6 +43,7 @@ impl MemoStore {
             && slot.dependency.downcast_ref::<D>() == Some(dependency))
         .then(|| MemoHit {
             roots: slot.roots.clone(),
+            relations: slot.relations.clone(),
             locals: slot.locals.clone(),
             wake_at: slot.wake_at,
         })

@@ -2,11 +2,12 @@
 //! The widget is never serialized into a UI checkpoint.
 use super::{HostView, Source};
 use plico::Engine;
-use plico_renderer::platform::effect::EffectId;
+use plico_renderer::platform::effect::{EffectId, EffectPayload, EffectScope};
 use plico_renderer::{
     EffectCompletion, EffectRequest, EventResponse, FrameSource, FrameStats, ImeState,
     MeasureContext, PaintContext, Point, PointerPhase, Scene, TextContext, UiEvent, WakeCallback,
-    Widget, WidgetAvailableSpace, WidgetGeometry, WidgetNodeEvent, layout::PlacedNode,
+    Widget, WidgetAvailableSpace, WidgetChanges, WidgetGeometry, WidgetNodeEvent,
+    layout::PlacedNode,
 };
 use std::{collections::HashMap, sync::Arc, time::Instant};
 
@@ -33,6 +34,7 @@ pub struct SurfaceSource<V: HostView, W: Widget> {
     visible: bool,
     mounted: bool,
     event_dirty: bool,
+    layout_pending: bool,
     entity: Option<plico::Entity>,
     scale: f64,
     pending_effects: HashMap<EffectId, EffectOrigin>,
@@ -49,8 +51,12 @@ impl<V: HostView, W: Widget> SurfaceSource<V, W> {
         slot: &'static str,
         clock: impl plico::Clock + 'static,
     ) -> Self {
+        let mut source = Source::with_clock(view, clock);
+        if widget.has_text_edit_menu() {
+            source.engine.set_text_edit_menu_slot(slot.into());
+        }
         Self {
-            source: Source::with_clock(view, clock),
+            source,
             widget,
             slot,
             node: None,
@@ -63,6 +69,7 @@ impl<V: HostView, W: Widget> SurfaceSource<V, W> {
             visible: false,
             mounted: false,
             event_dirty: false,
+            layout_pending: false,
             entity: None,
             scale: 1.,
             pending_effects: HashMap::new(),
@@ -97,8 +104,19 @@ impl<V: HostView, W: Widget> SurfaceSource<V, W> {
             })
     }
     fn layout_surface(&mut self, text: &mut TextContext, nodes: &[PlacedNode]) {
+        self.layout_pending = false;
         self.widget.set_frame_time(self.source.engine.time());
         self.entity = Self::locate(&self.source.engine, self.source.engine.root(), self.slot);
+        if let Some(entity) = self.entity
+            && let Some(labels) = self.source.engine.text_edit_menu_labels(entity)
+        {
+            let rtl = self
+                .source
+                .engine
+                .node(entity)
+                .is_some_and(|node| node.style.layout.direction == plico::Direction::Rtl);
+            self.widget.set_text_edit_menu(labels, rtl);
+        }
         self.node = self.entity.and_then(|e| self.source.adapter.backend_id(e));
         let slot = self
             .node
@@ -136,6 +154,15 @@ impl<V: HostView, W: Widget> SurfaceSource<V, W> {
                 local_to_window: self.local_to_window,
                 window_to_local: self.window_to_local,
             });
+            if visible
+                && self
+                    .widget
+                    .layout_feedback(text)
+                    .contains(WidgetChanges::LAYOUT)
+            {
+                self.source.request_rebuild();
+                self.layout_pending = true;
+            }
             // Actual device scale is supplied by paint_scene, below.
         } else {
             if self.visible {
@@ -144,6 +171,22 @@ impl<V: HostView, W: Widget> SurfaceSource<V, W> {
             self.visible = false;
             self.focus(false);
             self.captured = false;
+        }
+        let target = self.entity.filter(|&entity| {
+            self.visible
+                && self.widget.accepts_focus()
+                && self.widget.accepts_input()
+                && self
+                    .source
+                    .engine
+                    .node(entity)
+                    .is_some_and(|node| !node.style.disabled)
+        });
+        self.source
+            .adapter
+            .set_hosted_focus_target(&mut self.source.engine, target);
+        if self.widget.accepts_focus() {
+            self.sync_hosted_focus();
         }
     }
 
@@ -218,6 +261,45 @@ impl<V: HostView, W: Widget> SurfaceSource<V, W> {
             self.widget.focus_changed(focused && self.window_focused);
         }
     }
+    fn sync_hosted_focus(&mut self) {
+        let focused = self.visible
+            && self.widget.accepts_input()
+            && self.entity.is_some_and(|entity| {
+                self.source.adapter.focused() == Some(entity)
+                    && self
+                        .source
+                        .adapter
+                        .modal_allows(&self.source.engine, entity)
+            });
+        self.focus(focused);
+    }
+
+    fn host_event(&mut self, event: UiEvent) -> EventResponse {
+        let was_focused = self.focused;
+        let mut response = self.source.handle_event(event);
+        if self.widget.accepts_focus() {
+            self.sync_hosted_focus();
+        }
+        if self.focused {
+            response.text_input = Some(self.widget.accepts_text_input());
+        } else if was_focused && response.text_input.is_none() {
+            response.text_input = Some(false);
+        }
+        response.request_redraw |= was_focused != self.focused;
+        response
+    }
+    fn poll_widget_changes(&mut self) -> WidgetChanges {
+        let changed = self.widget.poll_async_changes();
+        if changed.intersects(
+            WidgetChanges::LAYOUT
+                | WidgetChanges::VALUE
+                | WidgetChanges::SELECTION
+                | WidgetChanges::HOST_VIEW,
+        ) {
+            self.source.request_rebuild();
+        }
+        changed
+    }
     fn drain(&mut self) {
         while let Some(event) = self.widget.take_node_event() {
             if let Some(handler) = self.on_event
@@ -227,6 +309,27 @@ impl<V: HostView, W: Widget> SurfaceSource<V, W> {
                 self.event_dirty = true;
             }
         }
+    }
+    fn hosted_access_allowed(&self, target: u64) -> bool {
+        self.visible
+            && self.entity.is_some_and(|entity| {
+                entity.raw() == target
+                    && self
+                        .source
+                        .engine
+                        .node(entity)
+                        .is_some_and(|node| !node.style.disabled)
+                    && self
+                        .source
+                        .adapter
+                        .modal_allows(&self.source.engine, entity)
+            })
+    }
+    fn hosted_ime_queries_allowed(&self) -> bool {
+        self.widget.accepts_text_input()
+            && self
+                .entity
+                .is_some_and(|entity| self.hosted_access_allowed(entity.raw()))
     }
     fn local(&self, p: Point) -> Point {
         let m = self.window_to_local;
@@ -252,6 +355,7 @@ impl<V: HostView, W: Widget> SurfaceSource<V, W> {
             && p.y >= 0.
             && p.x < self.rect[2] as f64
             && p.y < self.rect[3] as f64
+            && self.widget.pointer_hit_test(p)
     }
 }
 impl<V: HostView, W: Widget> Drop for SurfaceSource<V, W> {
@@ -262,6 +366,25 @@ impl<V: HostView, W: Widget> Drop for SurfaceSource<V, W> {
     }
 }
 impl<V: HostView, W: Widget> FrameSource for SurfaceSource<V, W> {
+    fn set_embedded_view_underlays(&mut self, views: &[plico::EmbeddedViewKey]) {
+        self.source.set_embedded_view_underlays(views);
+    }
+
+    fn set_embedded_view_tab_stops(&mut self, views: &[plico::EmbeddedViewKey]) {
+        self.source.set_embedded_view_tab_stops(views);
+    }
+
+    fn composited_embedded_views(&self) -> Vec<plico_renderer::platform::EmbeddedViewPlacement> {
+        self.source.composited_embedded_views()
+    }
+
+    fn embedded_view_placements(
+        &self,
+        scale: f64,
+    ) -> Vec<plico_renderer::platform::EmbeddedViewPlacement> {
+        self.source.embedded_view_placements(scale)
+    }
+
     fn set_gpu_context(&mut self, context: Option<plico_renderer::source::GpuContext>) {
         self.source.set_gpu_context(context.clone());
         self.widget.set_gpu_context(context);
@@ -269,20 +392,29 @@ impl<V: HostView, W: Widget> FrameSource for SurfaceSource<V, W> {
 
     fn set_multi_click_settings(&mut self, settings: plico_renderer::MultiClickSettings) {
         self.source.set_multi_click_settings(settings);
-        self.widget.set_multi_click_interval(settings.interval);
+        self.widget.set_multi_click_settings(settings);
     }
     fn set_wake_callback(&mut self, wake: WakeCallback) {
         self.source.set_wake_callback(wake.clone());
         self.widget.set_wake_callback(wake);
     }
     fn poll_async(&mut self) -> bool {
-        let changed = self.widget.poll_async_changes();
+        let changed = self.poll_widget_changes();
         self.drain();
         self.source.poll_async() | !changed.is_empty() | std::mem::take(&mut self.event_dirty)
     }
+    fn take_native_drag(&mut self) -> Option<plico_renderer::NativeDragRequest> {
+        self.source.take_native_drag()
+    }
+
     fn take_effect(&mut self) -> Option<EffectRequest> {
         self.drain();
-        let (mut request, origin) = if let Some(request) = self.widget.take_effect() {
+        let (mut request, origin) = if let Some(mut request) = self.widget.take_effect() {
+            if let EffectPayload::ContextMenuShow(menu) = &mut request.payload {
+                let owner = self.source.window_resource_key();
+                menu.window_id = owner;
+                request.scope = EffectScope::Window(owner);
+            }
             let id = request.id;
             (request, EffectOrigin::Widget(id))
         } else {
@@ -304,6 +436,7 @@ impl<V: HostView, W: Widget> FrameSource for SurfaceSource<V, W> {
             Some(EffectOrigin::Widget(id)) => {
                 completion.id = id;
                 self.widget.complete_effect(completion);
+                self.event_dirty |= !self.poll_widget_changes().is_empty();
             }
             Some(EffectOrigin::View(id)) => {
                 completion.id = id;
@@ -318,6 +451,20 @@ impl<V: HostView, W: Widget> FrameSource for SurfaceSource<V, W> {
     ) -> Result<(), plico_renderer::FrameSourceError> {
         self.source.prepare_for_event(text)?;
         self.widget.prepare_for_event(text);
+        Ok(())
+    }
+    fn prepare_for_input(
+        &mut self,
+        text: &mut TextContext,
+        event: &UiEvent,
+    ) -> Result<(), plico_renderer::FrameSourceError> {
+        self.prepare_for_event(text)?;
+        if self.focused
+            && self.visible
+            && let UiEvent::Key(key) = event
+        {
+            self.widget.prepare_for_key_event(text, key);
+        }
         Ok(())
     }
     fn build_frame(&mut self, text: &mut TextContext, width: u32, height: u32) -> Vec<PlacedNode> {
@@ -387,7 +534,19 @@ impl<V: HostView, W: Widget> FrameSource for SurfaceSource<V, W> {
             UiEvent::Pointer(pointer) => {
                 let inside = self.visible && self.contains(pointer.position);
                 if pointer.phase == PointerPhase::Down {
-                    self.focus(inside);
+                    let keep_focus = !inside
+                        && self.focused
+                        && self
+                            .source
+                            .hit_test(pointer.position)
+                            .and_then(|entity| self.source.engine.node(entity))
+                            .is_some_and(|node| node.style.pointer_keeps_focus);
+                    if !keep_focus {
+                        self.source
+                            .adapter
+                            .focus_hosted_target(&mut self.source.engine, inside);
+                        self.focus(inside);
+                    }
                     self.captured = inside;
                 }
                 let route = (inside || self.captured) && self.source.adapter.pressed.is_none();
@@ -400,7 +559,8 @@ impl<V: HostView, W: Widget> FrameSource for SurfaceSource<V, W> {
                 route
             }
             UiEvent::Wheel(wheel) => {
-                let inside = self.visible && self.contains(wheel.position);
+                let inside =
+                    self.visible && self.widget.accepts_wheel() && self.contains(wheel.position);
                 if inside {
                     wheel.position = self.local(wheel.position);
                 }
@@ -412,7 +572,17 @@ impl<V: HostView, W: Widget> FrameSource for SurfaceSource<V, W> {
             _ => false,
         };
         if route {
+            self.widget.set_frame_time(self.source.event_frame_time());
             let result = self.widget.handle_event(&event);
+            if !result.is_handled()
+                && self.widget.accepts_focus()
+                && matches!(&event, UiEvent::Key(key)
+                    if key.phase == plico_renderer::KeyPhase::Down
+                    && key.key == "Tab"
+                    && (key.modifiers - plico::Modifiers::SHIFT).is_empty())
+            {
+                return self.host_event(event);
+            }
             self.drain();
             // Non-text surfaces can decline window shortcuts without sending
             // localized pointer coordinates through the ordinary UI adapter.
@@ -421,20 +591,27 @@ impl<V: HostView, W: Widget> FrameSource for SurfaceSource<V, W> {
                 && matches!(&event, UiEvent::Key(key)
                     if key.phase == plico_renderer::KeyPhase::Down && !key.synthetic
                     && self.source.view.on_unhandled_key(key));
-            if fallback {
+            if fallback
+                || result.changes().intersects(
+                    WidgetChanges::VALUE | WidgetChanges::SELECTION | WidgetChanges::HOST_VIEW,
+                )
+            {
                 self.source.request_rebuild();
             }
             // Localized events belong to the surface even if the widget has
             // declined them; do not forward local coordinates to the outer UI.
             return EventResponse {
                 handled: result.is_handled() || fallback,
-                request_redraw: result.requests_redraw() || fallback,
+                request_redraw: result.requests_redraw()
+                    || result.changes().contains(WidgetChanges::HOST_VIEW)
+                    || fallback,
                 consume_key_text: result.consumes_key_text() || fallback,
                 text_input: Some(self.focused && self.widget.accepts_text_input()),
                 clipboard: result.clipboard_request().cloned(),
+                ..EventResponse::IGNORED
             };
         }
-        self.source.handle_event(event)
+        self.host_event(event)
     }
     fn ime_state(&self) -> Option<ImeState> {
         if !self.focused {
@@ -462,16 +639,142 @@ impl<V: HostView, W: Widget> FrameSource for SurfaceSource<V, W> {
             spellcheck: state.spellcheck,
         })
     }
+    fn ime_text_for_range(&self, range: std::ops::Range<usize>) -> Option<String> {
+        self.ime_query_text(range).map(|result| result.value)
+    }
+    fn ime_bounds_for_range(&self, range: std::ops::Range<usize>) -> Option<[f64; 4]> {
+        self.ime_query_bounds(range).map(|result| result.value)
+    }
+    fn ime_query_text(
+        &self,
+        range: std::ops::Range<usize>,
+    ) -> Option<plico::ImeRangeResult<String>> {
+        if !self.focused {
+            return self.source.ime_query_text(range);
+        }
+        self.hosted_ime_queries_allowed().then_some(())?;
+        self.widget
+            .ime_query_text(crate::text_input_client::document_range(range))
+    }
+    fn ime_query_bounds(
+        &self,
+        range: std::ops::Range<usize>,
+    ) -> Option<plico::ImeRangeResult<[f64; 4]>> {
+        if !self.focused {
+            return self.source.ime_query_bounds(range);
+        }
+        self.hosted_ime_queries_allowed().then_some(())?;
+        let result = self
+            .widget
+            .ime_query_bounds(crate::text_input_client::document_range(range))?;
+        let [x0, y0, x1, y1] = result.value.map(f64::from);
+        let [x, y, ..] = self.rect.map(f64::from);
+        (x0.is_finite()
+            && y0.is_finite()
+            && x1.is_finite()
+            && y1.is_finite()
+            && x1 >= x0
+            && y1 >= y0)
+            .then(|| result.map(|_| [x + x0, y + y0, x + x1, y + y1]))
+    }
+    fn ime_character_index_for_point(&self, point: Point) -> Option<usize> {
+        if !self.focused {
+            return self.source.ime_character_index_for_point(point);
+        }
+        (self.hosted_ime_queries_allowed() && point.x.is_finite() && point.y.is_finite())
+            .then_some(())?;
+        self.widget.ime_character_index_for_point(self.local(point))
+    }
     fn set_semantics_enabled(&mut self, enabled: bool) {
         self.source.set_semantics_enabled(enabled);
     }
+    fn take_accessibility_announcements(&mut self) -> Vec<String> {
+        self.source.take_accessibility_announcements()
+    }
     fn semantic_snapshot(&self) -> Option<Arc<plico_renderer::SemanticSnapshot>> {
-        self.source.semantic_snapshot()
+        let mut snapshot = self.source.semantic_snapshot()?;
+        if !self.visible {
+            return Some(snapshot);
+        }
+        let Some(id) = self.entity.map(plico::Entity::raw) else {
+            return Some(snapshot);
+        };
+        let semantics = self.widget.accessibility();
+        if semantics == plico_renderer::WidgetAccessibility::default() {
+            return Some(snapshot);
+        }
+        let snapshot_mut = Arc::make_mut(&mut snapshot);
+        if let Some(node) = snapshot_mut.nodes.iter_mut().find(|node| node.id == id) {
+            if let Some(role) = semantics.role
+                && matches!(
+                    node.role,
+                    plico_renderer::SemanticRole::Group | plico_renderer::SemanticRole::Generic
+                )
+            {
+                node.role = role;
+            }
+            node.label = node.label.take().or(semantics.label);
+            node.value = if semantics.value_is_sensitive {
+                None
+            } else {
+                node.value.take().or(semantics.value)
+            };
+            node.disabled |= semantics.disabled.unwrap_or(false);
+            node.states.read_only |= semantics.read_only;
+            node.states.multiline |= semantics.multiline;
+            if self.focused && self.window_focused && !node.disabled {
+                snapshot_mut.focus = Some(id);
+            }
+            if !semantics.value_is_sensitive {
+                snapshot_mut.hosted_text = self.widget.accessible_text().map(|mut text| {
+                    text.origin = [self.rect[0], self.rect[1]];
+                    (id, text)
+                });
+            }
+            snapshot_mut.input_text.remove(&id);
+        }
+        Some(snapshot)
+    }
+
+    fn embedded_view_for_semantic_focus(&self, target: u64) -> Option<plico::EmbeddedViewKey> {
+        self.source.embedded_view_for_semantic_focus(target)
     }
     fn handle_semantic_action(&mut self, action: plico_renderer::SemanticAction) -> bool {
+        let hosted = match action {
+            plico_renderer::SemanticAction::SetTextSelection {
+                target,
+                revision,
+                selection,
+            } if self.entity.map(plico::Entity::raw) == Some(target) => Some(
+                self.hosted_access_allowed(target)
+                    && self
+                        .widget
+                        .set_accessible_text_selection(revision, selection),
+            ),
+            plico_renderer::SemanticAction::ActivateTextLink {
+                target,
+                revision,
+                start,
+            } => Some(
+                self.hosted_access_allowed(target)
+                    && self.widget.activate_accessible_text_link(revision, start),
+            ),
+            _ => None,
+        };
+        if let Some(handled) = hosted {
+            if handled {
+                self.event_dirty = true;
+                self.source.request_rebuild();
+            }
+            return handled;
+        }
         let handled = self.source.handle_semantic_action(action);
         if handled {
-            self.focus(false);
+            if self.widget.accepts_focus() {
+                self.sync_hosted_focus();
+            } else {
+                self.focus(false);
+            }
         }
         handled
     }
@@ -487,7 +790,7 @@ impl<V: HostView, W: Widget> FrameSource for SurfaceSource<V, W> {
         }
     }
     fn has_anim(&self) -> bool {
-        self.source.has_anim() || self.event_dirty
+        self.source.has_anim() || self.event_dirty || self.layout_pending
     }
     fn animation_deadline(&self) -> Option<Instant> {
         [
@@ -509,6 +812,45 @@ mod tests {
     struct EmptyWidget;
     impl plico_renderer::Widget for EmptyWidget {
         fn paint(&mut self, _: &mut PaintContext<'_>) {}
+    }
+
+    #[test]
+    fn layout_feedback_schedules_one_frame_without_an_input_event() {
+        use std::cell::Cell;
+        use std::rc::Rc;
+
+        struct View(Rc<Cell<bool>>);
+        impl HostView for View {
+            fn show(&mut self, ui: &mut UiContext<'_>) {
+                column(ui)
+                    .key("surface")
+                    .width(if self.0.get() { 200 } else { 100 })
+                    .height(32)
+                    .end();
+            }
+        }
+        struct Resize(Rc<Cell<bool>>);
+        impl plico_renderer::Widget for Resize {
+            fn paint(&mut self, _: &mut PaintContext<'_>) {}
+            fn layout_feedback(&mut self, _: &mut TextContext) -> WidgetChanges {
+                if self.0.replace(true) {
+                    WidgetChanges::empty()
+                } else {
+                    WidgetChanges::LAYOUT
+                }
+            }
+        }
+        let shared = Rc::new(Cell::new(false));
+        let mut source = SurfaceSource::new(View(shared.clone()), Resize(shared), "surface");
+        let mut text = TextContext::new();
+        source.build_frame(&mut text, 320, 200);
+        assert_eq!(source.viewport_rect().unwrap()[2], 100.);
+        assert!(source.has_anim());
+        source.poll_async();
+        assert!(source.has_anim());
+        source.build_frame(&mut text, 320, 200);
+        assert_eq!(source.viewport_rect().unwrap()[2], 200.);
+        assert!(!source.has_anim());
     }
 
     #[test]

@@ -473,3 +473,74 @@ fn primary_glass_buttons_keep_default_theme_label_contrast() {
         }
     }
 }
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn glass_reflection_tracks_colors_outside_the_pane() {
+    use plico_desktop::HostView;
+    use plico_renderer::{Scene, TextContext};
+
+    struct Reflection(u32);
+    impl HostView for Reflection {
+        fn show(&mut self, cx: &mut UiContext) {
+            column(cx)
+                .width(140)
+                .height(80)
+                .background(Color::Literal(0x101014))
+                .children(|cx| {
+                    column(cx)
+                        .absolute(0., 0.)
+                        .width(140)
+                        .height(20)
+                        .background(Color::Literal(self.0))
+                        .end();
+                    column(cx)
+                        .absolute(0., 60.)
+                        .width(140)
+                        .height(20)
+                        .background(Color::Literal(0x438aff))
+                        .end();
+                    column(cx)
+                        .absolute(10., 20.)
+                        .width(120)
+                        .height(40)
+                        .radius(20.)
+                        .material(LiquidGlass::reflection())
+                        .end();
+                });
+        }
+    }
+
+    let mut renderer = pollster::block_on(plico_wgpu::Renderer::new()).unwrap();
+    let mut source = Source::with_clock(Reflection(0), plico::VirtualClock::default());
+    let mut scene = Scene::new();
+    let mut text = TextContext::new();
+    let size = [900, 700];
+    let mut render = |color| {
+        source.update(|view| view.0 = color);
+        source
+            .render_frame(&mut scene, &mut text, (size[0], size[1]), 1.)
+            .unwrap();
+        renderer.render_scene(&scene, size, [0.; 4], true).unwrap()
+    };
+    let red = render(0xff5544);
+    let green = render(0x44ff55);
+    assert!(renderer.scene_damage_coverage(size) < 0.5);
+    assert_eq!(
+        green,
+        renderer.render_scene(&scene, size, [0.; 4], false).unwrap()
+    );
+    let pixel = |pixels: &[u8], y: usize| {
+        <[u8; 4]>::try_from(&pixels[(size[0] as usize * y + 70) * 4..][..4]).unwrap()
+    };
+    let a = pixel(&red, 21);
+    let b = pixel(&green, 21);
+    assert!(a[0] > a[1] && b[1] > b[0], "top reflection {a:?} / {b:?}");
+    let bottom = pixel(&red, 58);
+    assert!(bottom[2] > bottom[0], "bottom reflection {bottom:?}");
+    assert_eq!(bottom, pixel(&green, 58));
+    assert!(
+        pixel(&red, 40)[0] < a[0],
+        "inner glow must fade toward center"
+    );
+}

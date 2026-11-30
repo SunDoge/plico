@@ -319,17 +319,17 @@ fn legend(cx: &mut UiContext, label: &str, color: Color) {
 #[rustfmt::skip]
 fn reviewers_card(cx: &mut UiContext) {
     panel(cx, Some("Reviewers")) + |cx| {
-        reviewer(cx, "JB", "Jonas Berg", "jonas@northlight.io", "Required");
-        reviewer(cx, "PN", "Priya Nair", "priya@harbor.dev", "Required");
-        reviewer(cx, "TR", "Tomas Rivera", "tomas@kiln.app", "Optional");
+        reviewer(cx, "Jonas Berg", "jonas@northlight.io", "Required");
+        reviewer(cx, "Priya Nair", "priya@harbor.dev", "Required");
+        reviewer(cx, "Tomas Rivera", "tomas@kiln.app", "Optional");
     };
 }
 
 #[component]
 #[rustfmt::skip]
-fn reviewer(cx: &mut UiContext, initials: &str, name: &str, email: &str, role: &str) {
+fn reviewer(cx: &mut UiContext, name: &str, email: &str, role: &str) {
     row(cx).gap(10).align(Align::Center) + |cx| {
-        avatar(cx).fallback(initials).size(34.);
+        avatar(cx).name(name).size(34.);
         column(cx).gap(1).grow(1.).min_width(0.) + |cx| {
             text(cx, name).weight(600).ellipsis(true);
             text(cx, email).font_size(11).color(Color::Muted).ellipsis(true);
@@ -343,7 +343,8 @@ fn reviewer(cx: &mut UiContext, initials: &str, name: &str, email: &str, role: &
 fn release_card(cx: &mut UiContext, state: &mut CuiShowcase) {
     panel(cx, Some("Release candidate")).description("Builds for all three platforms, signed.") + |cx| {
         text_input_string(cx, "Release URL", &mut state.release_url).width_percent(100.);
-        segmented(cx, &mut state.release_access, &["Public", "Team only"]);
+        segmented_control(cx, &mut state.release_access, &["Public", "Team only"]).label("Release visibility")
+            .fill_equally().changed();
     };
 }
 

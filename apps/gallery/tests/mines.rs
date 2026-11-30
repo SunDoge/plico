@@ -390,11 +390,15 @@ mod ui {
         app.mines.reduced_motion = true;
         app.mines.configure(9, 9, 0);
         app.mines.reveal(40);
-        let mut s = Source::new(app);
+        let mut s = Source::with_clock(app, VirtualClock::default());
         let mut text = TextContext::new();
         let mut scene = plico_renderer::Scene::new();
         s.render_frame(&mut scene, &mut text, (1120, 820), 1.)
             .unwrap();
+        // Settle initial presentation at the same timestamp.
+        s.render_frame(&mut scene, &mut text, (1120, 820), 1.)
+            .unwrap();
         assert!(!s.has_anim());
+        assert!(s.animation_deadline().is_none());
     }
 }

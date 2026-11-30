@@ -708,12 +708,16 @@ impl ShaderEffect {
             (sigma.mul_add(sigma, -((down * down) as f32) / 12.).max(0.)).sqrt() / down as f32
         };
         let radius = (3. * reduced_sigma).ceil() as u32;
+        let mut reach = (radius * down + down) as f32;
+        if self.values.get(13) == Some(&8.) {
+            reach = reach.max((180. * self.device_scale).ceil());
+        }
         Some(BackdropGaussian {
             sigma,
             down,
             reduced_sigma,
             radius,
-            reach: (radius * down + down) as f32,
+            reach,
         })
     }
 
@@ -729,6 +733,10 @@ impl ShaderEffect {
         let short_side = (self.logical_size[0] - 2. * inset_x)
             .min(self.logical_size[1] - 2. * inset_y)
             .max(0.);
+        if style == 8. {
+            // Keep the frosted face soft while the rim reads the original.
+            return 6.;
+        }
         if (4.5..5.5).contains(&style) || value(39, 0.).abs() > 0.5 {
             return 5.;
         }

@@ -1,9 +1,10 @@
+// Tree formats include the archived ViewNode payload.
 #[cfg(any(target_arch = "wasm32", feature = "wasm-host"))]
 pub const ABI: u32 =
     16 + if cfg!(feature = "tree-patch") {
-        3
+        39
     } else if cfg!(feature = "tree") {
-        2
+        38
     } else {
         1
     } + if cfg!(feature = "reader-service") {

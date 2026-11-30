@@ -9,7 +9,7 @@ use plico_renderer::{
     EventResponse, KeyPhase, PointerButton, PointerPhase, TextContext, UiEvent,
     layout::{
         PlacedNode, compute_layout_with_widgets, flatten_subtree_with_scroll,
-        flatten_with_scroll_into,
+        flatten_with_elastic_scroll_into,
     },
     style::{CornerRadii, CursorStyle, Paint},
 };
@@ -22,22 +22,36 @@ use std::{
 use taffy::{geometry::Rect, prelude::*};
 use web_time::Instant;
 
+mod collection_drag;
+mod collection_edit;
 mod event;
+mod focus;
 mod hit;
 mod layout;
+mod native_drag;
+mod picking;
 mod semantics;
+mod sidebar;
+mod split;
+mod sticky;
 mod sync;
+mod table_cells;
+mod table_drag;
 #[cfg(test)]
 mod tests;
+mod text_semantics;
+mod toolbar;
+mod touch_scroll;
 
 pub(crate) use semantics::semantic_id;
-pub(crate) use sync::make_paint;
+pub(crate) use sync::{make_paint, resolve_font_family};
 
 pub(crate) fn rgb(n: u32) -> Color {
     Color::from_rgb8((n >> 16) as u8, (n >> 8) as u8, n as u8)
 }
 fn resolve(c: Token, t: Theme) -> Color {
-    rgb(t.resolve(c))
+    let rgba = t.resolve_rgba(c);
+    rgb(rgba >> 8).with_alpha((rgba & 255) as f32 / 255.)
 }
 pub(crate) fn interactive(k: Kind) -> bool {
     k.interactive()
@@ -117,6 +131,7 @@ pub(super) struct SemanticCache {
     epoch: u64,
     snapshot: Option<(u64, u64, Arc<plico_renderer::SemanticSnapshot>)>,
     nodes: HashMap<Entity, plico_renderer::SemanticNode>,
+    input_text: HashMap<Entity, text_semantics::InputDocument>,
     builds: usize,
     reuses: usize,
     snapshot_reuses: usize,
@@ -150,6 +165,8 @@ pub(super) struct PaintKey {
     focus_progress: f32,
     raster_correction: Option<f32>,
     motion_transform: plico_renderer::style::MotionTransform,
+    centered_baseline: bool,
+    drawing: Option<Arc<plico::drawing::Drawing>>,
 }
 
 pub(super) type SvgResult = Result<Arc<plico_renderer::svg::SvgImage>, Arc<str>>;
@@ -159,8 +176,7 @@ pub(super) struct CachedSvg {
 }
 pub(super) type SvgCache = HashMap<Arc<str>, HashMap<Option<u32>, CachedSvg>>;
 fn svg_color(source: &str, style: plico::Style, theme: Theme) -> Option<u32> {
-    source
-        .contains("currentColor")
+    (!style.image_placement.icon_mask && source.contains("currentColor"))
         .then(|| theme.resolve(style.foreground))
 }
 pub(super) struct CachedImage {
@@ -224,6 +240,8 @@ pub struct Adapter {
     pub(super) font_dirty: bool,
     pub(super) selection: selection::TextSelection,
     pub(super) input_pointers: input::InputPointers,
+    pub(super) input_menu: Option<(plico::ContextMenuInvocation, input::InputMenuTarget)>,
+    pub(super) input_menu_sequence: u64,
     /// Selection state changed outside a frame; the next update must refresh
     /// paragraphs and rects even when the backend otherwise did no work.
     pub(super) selection_dirty: bool,
@@ -235,40 +253,73 @@ pub struct Adapter {
     /// Latest pointer position in window logical pixels; None outside.
     pub(super) pointer_position: Option<(f64, f64)>,
     pub(super) pressed: Option<Entity>,
+    keyboard_pressed: Option<Entity>,
+    picked_pointer: Option<(plico_renderer::PointerId, Option<PointerButton>)>,
+    last_activation_click: Option<event::ActivationClick>,
+    native_drag: Option<plico::NativeDragOffer>,
+    collection_drag: Option<collection_drag::CollectionDrag>,
+    collection_drag_preview: Option<collection_drag::CollectionPreview>,
+    table_drag: Option<table_drag::TableDrag>,
+    table_cell_capture: Option<table_cells::CellCapture>,
+    table_cell_click: Option<table_cells::CellClick>,
+    table_resize_click: Option<table_drag::ResizeClick>,
+    table_fit: Option<(Entity, u64)>,
     pub(super) secondary_pressed: Option<Entity>,
     pub(super) presentation_dirty: bool,
     pub(super) presentation_roots: HashSet<NodeId>,
     pub(super) anchor_motion_dirty: bool,
     pub(super) shared_matches: crate::shared_match::SharedMatches,
     pub(super) focused: Option<Entity>,
-    pub(super) requested_focus: Option<Entity>,
+    pub(super) requested_focus: Option<(Entity, bool)>,
+    pub(super) requested_autofocus: Option<Entity>,
     pub(super) blurred_focus: Option<Entity>,
     pub(super) requested_scroll: HashMap<Entity, f32>,
+    pub(super) requested_inline_scroll: HashMap<Entity, f32>,
     pub(super) modal_stack: Vec<(Entity, Option<Entity>)>,
     pub(super) inactive_overlays: Vec<Entity>,
+    pub(super) passive_popups: Vec<Entity>,
+    pub(super) submenu_aim: Option<crate::drawn_menu::SubmenuAim>,
     pub(super) backdrop_pressed: Option<Entity>,
     pub(super) departing_popup: Option<Entity>,
     pub(super) popup_open_last: Option<Entity>,
+    pub(super) select_panel: Option<Entity>,
+    pub(crate) select_highlight: Option<Entity>,
     pub(super) tips: tooltip::Tooltips,
-    pub(super) slider_drag: Option<Entity>,
+    pub(super) slider_drag: Option<(Entity, plico_renderer::PointerId)>,
+    split_drag: Option<split::SplitDrag>,
     pub(super) slider_pointer_anchor: Option<(f64, f64, f64)>,
     /// Which thumb of a range slider the pointer/keyboard edits (0 low, 1 high).
     pub(super) slider_thumbs: HashMap<Entity, usize>,
     pub(super) focus_visible: bool,
     pub(super) scroll_offsets: HashMap<NodeId, [f32; 2]>,
     pub(super) scroll_dirty: bool,
-    pub(super) scroll_motions: HashMap<NodeId, scroll_motion::ScrollMotion>,
+    pub(super) scroll_snap_rest: HashMap<(NodeId, usize), Option<crate::scroll_snap::SnapMarker>>,
+    pub(super) scroll_snap_quiet: HashMap<(NodeId, usize), Duration>,
+    pub(super) scroll_motions: HashMap<(NodeId, usize), scroll_motion::ScrollMotion>,
+    pub(super) tracked_scroll_motions: HashMap<NodeId, plico::TrackedScrollMotion>,
+    pub(super) scroll_replay: bool,
+    pub(super) scroll_fling: Option<scroll_motion::ScrollFling>,
+    pub(super) scroll_elastic: Option<scroll_motion::ScrollElastic>,
+    pub(super) refresh_nodes: HashSet<Entity>,
+    pub(super) touch_scroll_samples: scroll_motion::TouchSamples,
+    touch_scroll: Option<touch_scroll::TouchScroll>,
     pub(super) smooth_scroll_enabled: bool,
     pub(super) reveal_focus: bool,
     pub(super) reveal_target: Option<Entity>,
+    active_suggestion: Option<Entity>,
     pub(super) scrollbars: scrollbar_visibility::Scrollbars,
-    pub(super) scrollbar_drag: Option<(NodeId, f64, f32)>,
+    pub(super) scrollbar_drag: Option<(NodeId, plico_renderer::scrollbar::ScrollAxis, f64, f32)>,
     pub(super) input_layouts: HashMap<Entity, input::Geometry>,
+    pub(super) active_custom_input: Option<crate::text_input_client::ActiveTextInput>,
+    pub(super) input_scroll_dirty: Vec<NodeId>,
+    pub(super) input_scroll_motions: HashMap<Entity, plico::TrackedScrollMotion>,
     pub(super) control_metrics: HashMap<Entity, ControlMetrics>,
     pub(super) selectable_nodes: HashSet<Entity>,
     pub(super) slider_nodes: HashSet<Entity>,
     pub(super) shader_nodes: HashSet<Entity>,
     pub(super) tooltip_nodes: HashSet<Entity>,
+    toolbar_nodes: HashSet<Entity>,
+    pub(crate) toolbar_overflow_changed: bool,
     pub(super) popup_motions: HashMap<Entity, crate::popup_motion::PopupMotion>,
     pub(super) popup_motion_active: bool,
     pub(super) popup_painted: HashSet<NodeId>,
@@ -279,6 +330,9 @@ pub struct Adapter {
     pub(super) shader_motion_enabled: bool,
     pub(super) shader_reset_time: bool,
     pub(super) tab_order: Vec<Entity>,
+    pub(super) embedded_tab_stops: std::collections::HashSet<plico::EmbeddedViewKey>,
+    hosted_focus_target: Option<Entity>,
+    roving_focus: HashMap<NodeId, Entity>,
     pub(super) tree_typeahead: (Option<NodeId>, String, Duration),
     pub(super) motions: style_motion::StyleMotions,
     pub(super) reverse: HashMap<NodeId, Entity>,
@@ -286,9 +340,11 @@ pub struct Adapter {
     pub(super) scroll_indices: Vec<usize>,
     pub(super) control_align_nodes: HashSet<Entity>,
     pub(super) input_align_nodes: HashSet<Entity>,
+    pub(super) collection_editors: HashSet<Entity>,
     pub(super) control_align_indices: Vec<usize>,
     pub(super) input_align_indices: Vec<usize>,
     pub(super) geometry_dirty: bool,
+    sticky_vertical_shifted: bool,
     pub(super) geometry_roots: HashSet<Entity>,
     pub(super) topology_roots: HashSet<Entity>,
     pub(super) removed_node_ids: Vec<NodeId>,
@@ -314,6 +370,8 @@ impl Default for Adapter {
             font_dirty: false,
             selection: Default::default(),
             input_pointers: Default::default(),
+            input_menu: None,
+            input_menu_sequence: 0,
             selection_dirty: true,
             tree: TaffyTree::new(),
             nodes: HashMap::new(),
@@ -322,6 +380,17 @@ impl Default for Adapter {
             hovered: None,
             pointer_position: None,
             pressed: None,
+            keyboard_pressed: None,
+            picked_pointer: None,
+            last_activation_click: None,
+            native_drag: None,
+            collection_drag: None,
+            collection_drag_preview: None,
+            table_drag: None,
+            table_cell_capture: None,
+            table_cell_click: None,
+            table_resize_click: None,
+            table_fit: None,
             secondary_pressed: None,
             presentation_dirty: false,
             presentation_roots: HashSet::new(),
@@ -329,32 +398,54 @@ impl Default for Adapter {
             shared_matches: Default::default(),
             focused: None,
             requested_focus: None,
+            requested_autofocus: None,
             blurred_focus: None,
             requested_scroll: HashMap::new(),
+            requested_inline_scroll: HashMap::new(),
             modal_stack: Vec::new(),
             inactive_overlays: Vec::new(),
+            passive_popups: Vec::new(),
+            submenu_aim: None,
             backdrop_pressed: None,
             departing_popup: None,
             popup_open_last: None,
+            select_panel: None,
+            select_highlight: None,
             tips: Default::default(),
             slider_drag: None,
+            split_drag: None,
             slider_pointer_anchor: None,
             slider_thumbs: HashMap::new(),
             focus_visible: false,
             scroll_offsets: HashMap::new(),
             scroll_dirty: false,
             scroll_motions: HashMap::new(),
+            tracked_scroll_motions: HashMap::new(),
+            scroll_replay: false,
+            scroll_snap_quiet: HashMap::new(),
+            scroll_snap_rest: HashMap::new(),
+            scroll_fling: None,
+            scroll_elastic: None,
+            refresh_nodes: HashSet::new(),
+            touch_scroll_samples: scroll_motion::TouchSamples::default(),
+            touch_scroll: None,
             smooth_scroll_enabled: true,
             reveal_focus: false,
             reveal_target: None,
+            active_suggestion: None,
             scrollbars: Default::default(),
             scrollbar_drag: None,
             input_layouts: HashMap::new(),
+            active_custom_input: None,
+            input_scroll_dirty: Vec::new(),
+            input_scroll_motions: HashMap::new(),
             control_metrics: HashMap::new(),
             selectable_nodes: HashSet::new(),
             slider_nodes: HashSet::new(),
             shader_nodes: HashSet::new(),
             tooltip_nodes: HashSet::new(),
+            toolbar_nodes: HashSet::new(),
+            toolbar_overflow_changed: false,
             popup_motions: HashMap::new(),
             popup_motion_active: false,
             popup_painted: HashSet::new(),
@@ -365,6 +456,9 @@ impl Default for Adapter {
             shader_motion_enabled: true,
             shader_reset_time: false,
             tab_order: Vec::new(),
+            embedded_tab_stops: Default::default(),
+            hosted_focus_target: None,
+            roving_focus: HashMap::new(),
             tree_typeahead: (None, String::new(), Duration::ZERO),
             motions: Default::default(),
             reverse: HashMap::new(),
@@ -372,9 +466,11 @@ impl Default for Adapter {
             scroll_indices: Vec::new(),
             control_align_nodes: HashSet::new(),
             input_align_nodes: HashSet::new(),
+            collection_editors: HashSet::new(),
             control_align_indices: Vec::new(),
             input_align_indices: Vec::new(),
             geometry_dirty: false,
+            sticky_vertical_shifted: false,
             geometry_roots: HashSet::new(),
             topology_roots: HashSet::new(),
             removed_node_ids: Vec::new(),
@@ -396,6 +492,25 @@ impl Default for Adapter {
     }
 }
 impl Adapter {
+    pub(super) fn compute_engine_layout(
+        &mut self,
+        engine: &Engine,
+        tcx: &mut TextContext,
+        viewport: [f32; 2],
+    ) {
+        let root = self.nodes[&engine.root()].id;
+        let reverse = &self.reverse;
+        let family = &self.font_family;
+        let has_editors = !self.input_align_nodes.is_empty();
+        compute_layout_with_widgets(&mut self.tree, root, viewport, tcx, 1., |id, context| {
+            if has_editors {
+                crate::input::measure_editor(engine, *reverse.get(&id)?, family, context)
+            } else {
+                None
+            }
+        });
+    }
+
     fn prune_asset_caches(&mut self) {
         const GRACE_GENERATIONS: u64 = 30;
 
@@ -441,6 +556,40 @@ impl Adapter {
 
     pub fn focused(&self) -> Option<Entity> {
         self.focused
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn set_hosted_focus_target(&mut self, engine: &mut Engine, target: Option<Entity>) {
+        if self.hosted_focus_target != target {
+            if self.focused.is_some() && self.focused == self.hosted_focus_target {
+                self.focus_hosted_target(engine, false);
+            }
+            self.hosted_focus_target = target;
+            self.tab_order = self.roving_tab_order(engine, self.logical_tab_candidates(engine));
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn focus_hosted_target(&mut self, engine: &mut Engine, focused: bool) {
+        let Some(target) = self.hosted_focus_target else {
+            return;
+        };
+        if !focused && self.focused != Some(target) {
+            return;
+        }
+        if focused && self.focused == Some(target) && !self.focus_visible {
+            return;
+        }
+        if focused
+            && let Some((buffer, _)) = self.focused.and_then(|entity| engine.input(entity))
+            && buffer.is_composing()
+        {
+            buffer.edit(plico::InputEdit::ClearPreedit);
+        }
+        self.focused = focused.then_some(target);
+        self.focus_visible = false;
+        engine.set_focus_state(self.focused, false);
+        self.invalidate_semantics();
     }
     pub fn backend_id(&self, e: Entity) -> Option<NodeId> {
         self.nodes.get(&e).map(|n| n.id)
@@ -502,37 +651,75 @@ impl Adapter {
         let previous_focus = self.focused;
         for state in [&mut self.hovered, &mut self.pressed] {
             if state.is_some_and(|e| {
-                engine
-                    .node(e)
-                    .is_none_or(|n| !interactive(n.kind) || n.style.disabled)
+                engine.node(e).is_none_or(|n| {
+                    n.style.disabled
+                        || n.style.checkbox_read_only
+                        || (!interactive(n.kind)
+                            && !n.style.input_field_focus
+                            && engine.text_input_client(e).is_none()
+                            && n.label_target.is_none())
+                })
             }) {
                 *state = None;
             }
         }
+        if let Some(focused) = self.focused
+            && engine.node(focused).is_none()
+            && let Some(branch) = self.tree_focus_after_removal(engine, focused)
+        {
+            self.focused = Some(branch);
+            self.reveal_focus = true;
+        }
         if self.focused.is_some_and(|e| {
             engine.node(e).is_none_or(|n| {
-                !n.kind.capabilities().contains(Capabilities::FOCUS) || n.style.disabled
+                (!n.kind.capabilities().contains(Capabilities::FOCUS)
+                    && self.hosted_focus_target != Some(e)
+                    && !n.style.layout.focus_target
+                    && !engine.has_activatable_inline_links(e))
+                    || (n.style.disabled
+                        && !(crate::drawn_menu::REACH_UNAVAILABLE
+                            && self.unavailable_menu_row(engine, e) == Some(e)))
+                    || n.style.checkbox_read_only
             })
         }) {
             self.focused = None;
         }
         self.sync_modal_focus(engine);
-        if let Some(entity) = self.requested_focus.take()
-            && engine.input(entity).is_some()
-            && engine.node(entity).is_some_and(|n| !n.style.disabled)
+        let autofocus = self.requested_autofocus.take().filter(|_| {
+            // Mounting content must not interrupt navigation from a retained
+            // sidebar. Modal focus changes were resolved just above.
+            !self.focused.is_some_and(|owner| {
+                engine
+                    .node(owner)
+                    .is_some_and(|node| node.style.sidebar_owner)
+            })
+        });
+        if let Some((entity, from_pointer)) = self
+            .requested_focus
+            .take()
+            .or(autofocus.map(|entity| (entity, false)))
+            && engine.node(entity).is_some_and(|n| {
+                (n.kind.capabilities().contains(Capabilities::FOCUS) || n.style.layout.focus_target)
+                    && !n.style.disabled
+                    && !n.style.checkbox_read_only
+            })
             && self.modal_allows(engine, entity)
         {
-            self.focused = Some(entity);
-            self.focus_visible = false;
-            self.reveal_focus = true;
+            if self.is_select_option(engine, entity) {
+                self.highlight_select(Some(entity));
+            } else {
+                self.focused = Some(Self::sidebar_owner(engine, entity).unwrap_or(entity));
+                self.focus_visible = !from_pointer && engine.input(entity).is_none();
+                self.reveal_focus = true;
+            }
         }
-        if self.slider_drag.is_some_and(|e| {
-            !self.modal_allows(engine, e)
-                || engine
-                    .node(e)
-                    .is_none_or(|n| n.kind != Kind::Slider || n.style.disabled)
-        }) {
+        if self
+            .slider_drag
+            .is_some_and(|(entity, _)| !self.slider_is_live(engine, entity))
+        {
             self.slider_drag = None;
+            self.slider_pointer_anchor = None;
+            self.pressed = None;
         }
         if previous_focus != self.focused
             && let Some((buffer, _)) = previous_focus.and_then(|e| engine.input(e))
@@ -540,9 +727,12 @@ impl Adapter {
         {
             buffer.edit(plico::InputEdit::ClearPreedit);
         }
+        if self.keyboard_pressed != self.focused {
+            self.keyboard_pressed = None;
+        }
         let interaction = [
             self.hovered,
-            self.pressed,
+            self.pressed.or(self.keyboard_pressed),
             self.focused.filter(|_| self.focus_visible),
             self.focused,
         ];
@@ -593,6 +783,7 @@ impl Adapter {
                             || previous.paint_key.style.tab_stop != node.style.tab_stop
                             || previous.paint_key.style.selected != node.style.selected
                             || previous.paint_key.style.role != node.style.role
+                            || previous.paint_key.style.focus_axis != node.style.focus_axis
                             || previous.paint_key.kind != node.kind;
                     }
                     self.sync(
@@ -631,20 +822,31 @@ impl Adapter {
                 };
                 self.motions.remove(e);
                 self.input_layouts.remove(&e);
+                self.input_scroll_motions.remove(&e);
                 self.control_metrics.remove(&e);
                 self.control_align_nodes.remove(&e);
                 self.input_align_nodes.remove(&e);
+                self.collection_editors.remove(&e);
                 self.selection_dirty |= self.selectable_nodes.remove(&e);
                 self.slider_nodes.remove(&e);
                 self.slider_thumbs.remove(&e);
                 self.shader_nodes.remove(&e);
                 self.tooltip_nodes.remove(&e);
+                self.toolbar_nodes.remove(&e);
                 self.reverse.remove(&n.id);
                 self.semantic.get_mut().nodes.remove(&e);
+                self.semantic.get_mut().input_text.remove(&e);
                 self.removed_node_ids.push(n.id);
                 self.scroll_offsets.remove(&n.id);
-                self.scroll_motions.remove(&n.id);
+                self.scroll_snap_rest.remove(&(n.id, 0));
+                self.scroll_snap_rest.remove(&(n.id, 1));
+                self.scroll_snap_quiet.remove(&(n.id, 0));
+                self.scroll_snap_quiet.remove(&(n.id, 1));
+                self.scroll_motions.remove(&(n.id, 0));
+                self.scroll_motions.remove(&(n.id, 1));
+                self.tracked_scroll_motions.remove(&n.id);
                 self.scrollbars.states.remove(&n.id);
+                self.refresh_nodes.remove(&e);
                 if self.scrollbar_drag.is_some_and(|(id, ..)| id == n.id) {
                     self.scrollbar_drag = None;
                 }
@@ -667,36 +869,76 @@ impl Adapter {
         self.viewport = Some((width, height));
         self.interaction_synced = interaction;
         self.stats.sync_micros = start.elapsed().as_micros();
-        self.scroll_motions.retain(|id, _| {
+        self.scroll_motions.retain(|(id, axis), _| {
             self.reverse
                 .get(id)
                 .and_then(|e| engine.node(*e))
-                .is_some_and(|n| n.style.scroll_y)
+                .is_some_and(|n| [n.style.scroll_x, n.style.scroll_y][*axis])
         });
-        for (entity, offset) in std::mem::take(&mut self.requested_scroll) {
-            if engine.node(entity).is_some_and(|n| n.style.scroll_y)
-                && let Some(node) = self.nodes.get(&entity)
-            {
-                // Immediate reveal must mount and display the same virtual rows.
-                self.scroll_to(node.id, offset, false, engine.time().now);
+        if self
+            .scroll_elastic
+            .as_ref()
+            .is_some_and(|elastic| !self.elastic_allowed(engine, elastic.port))
+        {
+            self.clear_scroll_elastic();
+        }
+        for (axis, requests) in [
+            std::mem::take(&mut self.requested_inline_scroll),
+            std::mem::take(&mut self.requested_scroll),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            for (entity, offset) in requests {
+                if engine
+                    .node(entity)
+                    .is_some_and(|n| [n.style.scroll_x, n.style.scroll_y][axis])
+                    && let Some(node) = self.nodes.get(&entity)
+                {
+                    if axis == 1
+                        && engine.take_virtual_snap_rebase(entity)
+                        && self
+                            .scroll_snap_rest
+                            .get(&(node.id, axis))
+                            .is_some_and(Option::is_some)
+                    {
+                        let current = &mut self.scroll_offsets.entry(node.id).or_default()[axis];
+                        if let Some(motion) = self.scroll_motions.get_mut(&(node.id, axis)) {
+                            motion.rebase_snap(offset - *current);
+                        }
+                        self.scroll_dirty |= *current != offset;
+                        *current = offset;
+                        continue;
+                    }
+                    // Immediate reveal must mount and display the same virtual rows.
+                    if engine.node(entity).unwrap().style.layout.scroll_snap != plico::Snap::None {
+                        self.scroll_snap_rest.insert((node.id, axis), None);
+                    }
+                    self.scroll_to(node.id, axis, offset, false, engine.time().now);
+                }
             }
         }
+        let snap_targets_changed = engine.take_virtual_snap_targets_changed();
+        self.scroll_dirty |= snap_targets_changed;
         let start = Instant::now();
         let mut presentation_composed = false;
         if self.geometry_dirty {
             let root = self.nodes[&engine.root()].id;
-            compute_layout_with_widgets(
-                &mut self.tree,
-                root,
-                [width as f32, height as f32],
-                tcx,
-                1.,
-                |_node, _cx| None,
-            );
+            let probes = self.prepare_toolbar_probes(engine);
+            self.compute_engine_layout(engine, tcx, [width as f32, height as f32]);
             self.stats.layout_runs = 1;
+            let (relayout, overflow_changed) = self.finish_toolbar_probes(engine, probes);
+            self.toolbar_overflow_changed |= overflow_changed;
+            tab_dirty |= overflow_changed;
+            if relayout {
+                self.compute_engine_layout(engine, tcx, [width as f32, height as f32]);
+                self.stats.layout_runs += 1;
+            }
+            self.rebase_rtl_scroll();
             let wide_structure = self.placed.len() >= 32
                 && (self.stats.created + self.stats.removed) * 4 >= self.placed.len();
             let attempt_patch = !full
+                && !overflow_changed
                 && !resized
                 && !theme_changed
                 // Layout candidates only describe Taffy box changes. A
@@ -704,6 +946,7 @@ impl Adapter {
                 // boxes did not change; patching candidates alone leaves its
                 // placed offset stale and writes it back below, freezing scroll.
                 && !self.scroll_dirty
+                && self.scroll_elastic.is_none()
                 && !wide_structure
                 && !self.geometry_roots.is_empty();
             let patch = attempt_patch.then(|| self.patch_dirty_geometry(engine));
@@ -741,6 +984,10 @@ impl Adapter {
                 }
             }
         }
+        if self.apply_tracked_scroll_requests(engine) {
+            presentation_composed = self.rebuild_placed(self.nodes[&engine.root()].id);
+            self.scroll_dirty = true;
+        }
         if resized || theme_changed || self.scroll_dirty {
             self.scene_full_dirty = true;
         }
@@ -758,7 +1005,7 @@ impl Adapter {
                     return true;
                 };
                 let node = &self.placed[index];
-                if !node.scroll.scrollable[1] {
+                if !node.scroll.scrollable.contains(&true) {
                     clamped |= node.scroll.offset != [0., 0.];
                     return false;
                 }
@@ -766,16 +1013,33 @@ impl Adapter {
             });
             for &index in &self.scroll_indices {
                 let p = &self.placed[index];
-                if self
-                    .scroll_motions
-                    .get(&p.node_id)
-                    .is_some_and(|m| m.target > p.scroll.range[1])
-                {
-                    self.scroll_motions.remove(&p.node_id);
-                }
-                let offset = [0., p.scroll.offset[1].clamp(0., p.scroll.range[1])];
+                let offset = std::array::from_fn(|axis| {
+                    let key = (p.node_id, axis);
+                    if self
+                        .scroll_motions
+                        .get(&key)
+                        .is_some_and(|m| m.target > p.scroll.range[axis])
+                        && !matches!(
+                            self.scroll_snap_rest.get(&key),
+                            Some(Some(
+                                crate::scroll_snap::SnapMarker::Row(_)
+                                    | crate::scroll_snap::SnapMarker::VirtualEnd
+                            ))
+                        )
+                    {
+                        self.scroll_motions.remove(&key);
+                    }
+                    if p.scroll.scrollable[axis] {
+                        p.scroll.offset[axis].clamp(0., p.scroll.range[axis])
+                    } else {
+                        0.
+                    }
+                });
                 clamped |= offset != p.scroll.offset;
                 self.scroll_offsets.insert(p.node_id, offset);
+            }
+            if self.geometry_dirty || snap_targets_changed {
+                clamped |= self.sync_scroll_snap_layout(engine);
             }
             if clamped {
                 presentation_composed = self.rebuild_placed(self.nodes[&engine.root()].id);
@@ -797,72 +1061,60 @@ impl Adapter {
                 }
             }
         }
+        self.apply_input_scroll_requests(engine);
+        while let Some(id) = self.input_scroll_dirty.pop() {
+            if let Some(&index) = self.placed_indices.get(&id) {
+                self.align_input(index, tcx, engine);
+                self.scene_dirty_nodes.insert(id);
+                self.stats.paint_writes += 1;
+            }
+        }
         if tab_dirty {
-            let candidates = self
-                .placed
-                .iter()
-                .filter_map(|n| self.reverse.get(&n.node_id).copied())
-                .filter(|e| {
-                    engine.node(*e).is_some_and(|n| {
-                        n.kind.capabilities().contains(Capabilities::TAB_STOP)
-                            && !n.style.disabled
-                            && n.style.tab_stop
-                    })
-                })
-                .collect();
+            if let Some(proxy) = self.focused.and_then(|e| engine.toolbar_overflow_proxy(e)) {
+                self.focused = Some(proxy);
+            }
+            self.roving_focus.retain(|group, entity| {
+                self.reverse.contains_key(group) && self.nodes.contains_key(entity)
+            });
+            let candidates = self.logical_tab_candidates(engine);
             self.tab_order = self.roving_tab_order(engine, candidates);
         }
+        self.remember_roving_focus(engine);
         if self.focused.is_some_and(|e| {
-            !self.tab_order.contains(&e) && engine.node(e).is_none_or(|n| n.kind != Kind::Dialog)
+            !self.tab_order.contains(&e)
+                && engine.node(e).is_none_or(|n| {
+                    n.kind != Kind::Dialog
+                        && !((n.style.layout.focus_target
+                            || (n.style.tab_stop
+                                && n.kind.capabilities().contains(Capabilities::TAB_STOP)
+                                && self.roving_container_of(engine, e).is_some()))
+                            && self
+                                .backend_id(e)
+                                .is_some_and(|id| self.placed_indices.contains_key(&id)))
+                })
         }) {
             self.focused = None;
         }
-        let mut revealed = false;
-        let focus = std::mem::take(&mut self.reveal_focus)
-            .then_some(self.focused)
-            .flatten();
-        if let Some(target_id) = self
-            .reveal_target
-            .take()
-            .or(focus)
-            .and_then(|e| self.backend_id(e))
-            && self.placed_indices.contains_key(&target_id)
-        {
-            // The chain is collected first: revealing may re-flatten and
-            // reindex `placed`, which the lazy iterator borrows.
-            let chain: Vec<NodeId> = self
-                .placed_ancestors(target_id)
-                .map(|p| p.node_id)
-                .collect();
-            for id in chain {
-                let Some(scroll) = self
-                    .placed_indices
-                    .get(&id)
-                    .map(|&index| &self.placed[index])
-                    .filter(|p| p.scroll.scrollable[1])
-                    .map(|p| p.scroll)
-                else {
-                    continue;
-                };
-                self.scroll_motions.remove(&id);
-                let target = self.placed[self.placed_indices[&target_id]].rect;
-                let delta = if target[1] < scroll.port[1] {
-                    target[1] - scroll.port[1]
-                } else if target[3] > scroll.port[3] {
-                    // MyGO scroll.go nearest: anchor an oversized item at its start.
-                    (target[3] - scroll.port[3]).min(target[1] - scroll.port[1])
-                } else {
-                    0.
-                };
-                let next = (scroll.offset[1] + delta).clamp(0., scroll.range[1]);
-                if next != scroll.offset[1] {
-                    revealed = true;
-                    self.scroll_offsets.insert(id, [scroll.offset[0], next]);
-                    presentation_composed = self.rebuild_placed(self.nodes[&engine.root()].id);
-                }
+        let active_suggestion = self.active_suggestion(engine);
+        if self.active_suggestion != active_suggestion {
+            self.active_suggestion = active_suggestion;
+            if self.reveal_target.is_none() {
+                self.reveal_target = active_suggestion;
             }
         }
-        if revealed {
+        let focus = std::mem::take(&mut self.reveal_focus)
+            .then_some(self.focused)
+            .flatten()
+            .map(|owner| {
+                self.select_owner(engine)
+                    .filter(|&trigger| trigger == owner)
+                    .and(self.select_highlight)
+                    .or_else(|| self.sidebar_selection(engine, owner))
+                    .unwrap_or(owner)
+            });
+        let fallback = self.reveal_target.take().or(focus);
+        if let Some(composed) = self.reveal_scroll_targets(engine, fallback) {
+            presentation_composed = composed;
             self.scene_full_dirty = true;
             self.position_popovers(engine, tcx, width, height);
             #[cfg(feature = "profiling")]
@@ -886,6 +1138,8 @@ impl Adapter {
             self.position_popovers(engine, tcx, width, height);
         }
         self.update_scrollbars(engine);
+        self.sync_custom_input_focus(engine);
+        self.sync_scroll_refresh(engine);
         // Layout/structure can move selection geometry. Paint-only leaf
         // controls must not rebuild unrelated read-only paragraphs.
         let selection_geometry_changed = self.stats.flatten_visits > 0
@@ -893,6 +1147,7 @@ impl Adapter {
             || self.stats.created > 0
             || self.stats.removed > 0
             || self.stats.text_measure_invalidations > 0;
+        self.reconcile_inline_focus(engine);
         if self.selection_work_needed(engine, selection_geometry_changed) {
             self.refresh_selection(engine, tcx);
             self.selection_dirty = false;

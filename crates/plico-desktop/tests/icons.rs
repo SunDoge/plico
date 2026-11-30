@@ -106,41 +106,74 @@ fn representative_lucide_icons_parse_and_current_color_preserves_explicit_paints
     assert_eq!(stroke(fixed.document().0.root()), Some(0xabcdef));
 }
 #[test]
-fn icons_inherit_primary_foreground_and_share_only_matching_color_variants() {
-    let mut s = Source::new(Demo {
+fn icons_inherit_foreground_and_share_one_document_across_colors_and_themes() {
+    let mut source = Source::new(Demo {
         visible: true,
         ..Default::default()
     });
-    let mut tcx = TextContext::new();
-    s.build_frame(&mut tcx, 480, 400);
-    let images: Vec<_> = s
-        .placed_nodes()
-        .iter()
-        .filter_map(|n| n.paint.svg.as_ref())
-        .collect();
-    assert_eq!(images.len(), 3);
-    assert!(Arc::ptr_eq(images[0], images[1]));
-    assert!(!Arc::ptr_eq(images[0], images[2]));
-    assert_eq!(
-        stroke(images[0].document().0.root()),
-        Some(Theme::light().on_accent)
+    let mut text = TextContext::new();
+    for dark in [false, true] {
+        source.update(|view| view.dark = dark);
+        let nodes = source.build_frame(&mut text, 480, 400);
+        let theme = if dark { Theme::dark() } else { Theme::light() };
+        let icons: Vec<_> = nodes
+            .iter()
+            .filter_map(|n| Some((n.paint.svg.as_ref()?.document(), n.paint.text_color)))
+            .collect();
+        assert_eq!(icons.len(), 3);
+        for ((document, tint), expected) in
+            icons
+                .iter()
+                .zip([theme.on_accent, theme.on_accent, theme.accent])
+        {
+            assert!(Arc::ptr_eq(&icons[0].0.0, &document.0));
+            let [r, g, b, _] = tint.to_rgba8().to_u8_array();
+            assert_eq!(u32::from_be_bytes([0, r, g, b]), expected);
+        }
+        assert_eq!(
+            source.frame_diagnostics().backend.svg_parses,
+            if dark { 0 } else { 1 }
+        );
+    }
+}
+#[test]
+fn icons_follow_font_size_and_keep_the_artwork_aspect_in_a_stretched_column() {
+    static WIDE: plico::SvgAsset = plico::SvgAsset::new(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 4"><rect width="8" height="4"/></svg>"#,
     );
-    assert_eq!(
-        stroke(images[2].document().0.root()),
-        Some(Theme::light().accent)
-    );
-    assert_eq!(s.frame_diagnostics().backend.svg_parses, 2);
-    s.update(|view| view.dark = true);
-    s.build_frame(&mut tcx, 480, 400);
-    let image = s
-        .placed_nodes()
-        .iter()
-        .find_map(|n| n.paint.svg.as_ref())
-        .unwrap();
-    assert_eq!(
-        stroke(image.document().0.root()),
-        Some(Theme::dark().on_accent)
-    );
+    struct Demo(u16);
+    impl HostView for Demo {
+        #[component]
+        fn show(&mut self, cx: &mut UiContext) {
+            column(cx).width(180.).font_size(self.0).children(|cx| {
+                icon(cx, &WIDE);
+                let name = if self.0 == 13 { "Save" } else { "" };
+                icon(cx, &WIDE).size(25., 16.).aria_label(name);
+                svg(cx, &WIDE).size(8., 4.);
+                icon(cx, &WIDE).font_size(7);
+            });
+        }
+    }
+    let mut source = Source::new(Demo(13));
+    let mut text = TextContext::new();
+    for em in [13, 21] {
+        source.update(|view| view.0 = em);
+        let nodes = source.build_frame(&mut text, 200, 120);
+        let sizes: Vec<_> = nodes
+            .iter()
+            .filter(|n| n.paint.svg.is_some())
+            .map(|n| n.content_size)
+            .collect();
+        let h = f32::from(em);
+        assert_eq!(sizes, [[2. * h, h], [25., 16.], [8., 4.], [14., 7.]]);
+        let semantics = source.semantics();
+        assert_eq!(
+            semantics
+                .node_by_role(plico_renderer::SemanticRole::Image, "Save", None)
+                .is_some(),
+            em == 13
+        );
+    }
 }
 #[test]
 fn checkbox_animates_vector_check_with_theme_color_and_keeps_layout() {
@@ -207,4 +240,48 @@ fn generated_control_icons_parse_without_a_runtime_registry() {
         count += 1;
     }
     assert_eq!(count, source["files"].as_object().unwrap().len());
+}
+
+#[cfg(feature = "wgpu")]
+#[test]
+fn rotating_a_wide_icon_keeps_its_center_and_reuses_equivalent_angles() {
+    static BAR: plico::SvgAsset = plico::SvgAsset::new(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 4"><rect width="20" height="4" fill="blue"/></svg>"#,
+    );
+    struct Bar(f32);
+    impl HostView for Bar {
+        fn show(&mut self, cx: &mut UiContext) {
+            column(cx).padding(12.).children(|cx| {
+                icon(cx, &BAR)
+                    .size(20., 4.)
+                    .color(Color::Literal(0xff0000))
+                    .rotate(self.0);
+            });
+        }
+    }
+    let mut source = Source::new(Bar(0.)).with_background(peniko::Color::TRANSPARENT);
+    let mut text = TextContext::new();
+    let mut gpu = pollster::block_on(plico_wgpu::Renderer::new()).unwrap();
+    let mut uploads = None;
+    for angle in [0., 90., -270., 450.01, 0.] {
+        source.update(|bar| bar.0 = angle);
+        let nodes = source.build_frame(&mut text, 44, 32);
+        let bar = nodes.iter().find(|n| n.paint.svg.is_some()).unwrap();
+        assert_eq!(bar.content_size, [20., 4.]);
+        let mut scene = plico_renderer::Scene::new();
+        source.paint_scene(&mut scene, &nodes, &mut text, (44, 32), 1.);
+        let pixels = gpu.render_scene(&scene, [44, 32], [0.; 4], true).unwrap();
+        for (x, y, visible) in [(22, 14, true), (14, 14, angle == 0.), (22, 6, angle != 0.)] {
+            let i = 4 * (44 * y + x);
+            assert_eq!(
+                &pixels[i..i + 4],
+                if visible { &[255, 0, 0, 255] } else { &[0; 4] },
+                "angle={angle} at {x},{y}"
+            );
+        }
+        if angle != 0. {
+            let count = gpu.image_cache_stats().2;
+            assert_eq!(count, *uploads.get_or_insert(count));
+        }
+    }
 }

@@ -2,7 +2,7 @@
 //!
 //! Parley already selected the exact font, glyph IDs and positions. Native
 //! paragraph APIs cannot reconstruct that run without reshaping it, so the
-//! non-Linux desktop backends raster the retained run directly from its font
+//! non-Linux backends raster the retained run directly from its font
 //! bytes. This is also independent of fonts installed on the host machine.
 
 use crate::{Error, Result};

@@ -8,8 +8,16 @@ license.workspace = true
 peniko.workspace = true
 kurbo.workspace = true
 floem-editor-core = { git = "https://github.com/lapce/floem", rev = "1351ffb162faeb8be983f1301d718a0d5fb59c27" }
+imara-diff = { version = "0.2", default-features = false }
+html5ever = "0.27"
+markup5ever_rcdom = "0.3"
 parley.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+plico.workspace = true
 plico-renderer.workspace = true
+plico-runtime.workspace = true
+pulldown-cmark = { version = "0.13", default-features = false }
 syntect = { version = "5.3", default-features = false, features = ["default-fancy"] }
-
-[dev-dependencies]
+unicode-segmentation = "1.12"
+unicode-script = "0.5"

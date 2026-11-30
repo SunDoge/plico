@@ -3,14 +3,15 @@
 use fluent_bundle::FluentResource;
 use fluent_bundle::concurrent::FluentBundle;
 pub use fluent_bundle::{FluentArgs, FluentValue};
-use icu_calendar::Gregorian;
-use icu_datetime::{FixedCalendarDateTimeFormatter, fieldsets};
+use icu_calendar::{Gregorian, types::Weekday, week::WeekInformation};
+use icu_datetime::{FixedCalendarDateTimeFormatter, fieldsets, options::YearStyle};
 pub use icu_decimal::input::Decimal;
 use icu_locale::fallback::LocaleFallbacker;
 use icu_locale_core::Locale;
 use icu_provider_adapters::fallback::LocaleFallbackProvider;
 use icu_provider_blob::BlobDataProvider;
-use plico::{CalendarDate, Localizer};
+use plico::{CalendarDate, DayPeriods, DecimalValidation, Localizer, TimeInputFormat, WeekStart};
+mod time_format;
 use snafu::Snafu;
 use std::{
     borrow::Cow,
@@ -49,7 +50,11 @@ pub struct Catalog {
     number: icu_decimal::DecimalFormatter,
     month: FixedCalendarDateTimeFormatter<Gregorian, fieldsets::YM>,
     date: FixedCalendarDateTimeFormatter<Gregorian, fieldsets::YMD>,
+    short_date: FixedCalendarDateTimeFormatter<Gregorian, fieldsets::YMD>,
+    full_date: FixedCalendarDateTimeFormatter<Gregorian, fieldsets::YMD>,
+    week_start: WeekStart,
     weekdays: [String; 7],
+    time: TimeInputFormat<'static>,
     errors: Mutex<Vec<String>>,
 }
 impl Catalog {
@@ -108,6 +113,36 @@ impl Catalog {
             fieldsets::YMD::medium(),
         )
         .map_err(|e| fail(e.to_string()))?;
+        let format_date = |style| {
+            FixedCalendarDateTimeFormatter::try_new_with_buffer_provider(
+                &provider,
+                icu_locale.clone().into(),
+                style,
+            )
+            .map_err(|e| fail(e.to_string()))
+        };
+        let short_date = format_date(fieldsets::YMD::short().with_year_style(YearStyle::Full))?;
+        let full_date = format_date(fieldsets::YMD::long())?;
+        let week_start =
+            WeekInformation::try_new_with_buffer_provider(&provider, icu_locale.clone().into())
+                .map_or(WeekStart::Monday, |week| match week.first_weekday {
+                    Weekday::Sunday => WeekStart::Sunday,
+                    Weekday::Monday => WeekStart::Monday,
+                    Weekday::Tuesday => WeekStart::Tuesday,
+                    Weekday::Wednesday => WeekStart::Wednesday,
+                    Weekday::Thursday => WeekStart::Thursday,
+                    Weekday::Friday => WeekStart::Friday,
+                    Weekday::Saturday => WeekStart::Saturday,
+                });
+        let time = FixedCalendarDateTimeFormatter::try_new_with_buffer_provider(
+            &provider,
+            icu_locale.clone().into(),
+            fieldsets::T::hm(),
+        )
+        .map_or_else(
+            |_| TimeInputFormat::default(),
+            |formatter| time_format::resolve(&formatter),
+        );
         let weekday = FixedCalendarDateTimeFormatter::<Gregorian, _>::try_new_with_buffer_provider(
             &provider,
             icu_locale.into(),
@@ -139,7 +174,11 @@ impl Catalog {
             number,
             month,
             date,
+            short_date,
+            full_date,
+            week_start,
             weekdays,
+            time,
             errors: Mutex::new(Vec::new()),
         })
     }
@@ -187,10 +226,30 @@ impl Catalog {
             .write_to_string()
             .into_owned()
     }
-    /// Runtime errors from no-argument widget messages. Missing keys use the
+    /// Runtime errors from widget messages. Missing keys use the
     /// widget's documented English fallback; malformed messages stay observable.
     pub fn take_errors(&self) -> Vec<String> {
         std::mem::take(&mut *self.errors.lock().expect("localization errors lock"))
+    }
+
+    fn widget_text<'a>(
+        &'a self,
+        id: &str,
+        args: Option<&FluentArgs<'_>>,
+        fallback: impl FnOnce() -> Cow<'static, str>,
+    ) -> Cow<'a, str> {
+        match self.format(id, args) {
+            Ok(text) => text,
+            Err(Error::Missing { .. }) => fallback(),
+            Err(error) => {
+                let message = error.to_string();
+                let mut errors = self.errors.lock().expect("localization errors lock");
+                if errors.len() < 64 && !errors.contains(&message) {
+                    errors.push(message);
+                }
+                fallback()
+            }
+        }
     }
 }
 fn icu_date(date: CalendarDate) -> icu_calendar::Date<Gregorian> {
@@ -202,24 +261,89 @@ impl Localizer for Catalog {
         &self.locale
     }
     fn text(&self, id: &str, fallback: &'static str) -> Cow<'_, str> {
-        match self.format(id, None) {
-            Ok(text) => text,
-            Err(Error::Missing { .. }) => Cow::Borrowed(fallback),
-            Err(error) => {
-                let message = error.to_string();
-                let mut errors = self.errors.lock().expect("localization errors lock");
-                if errors.len() < 64 && !errors.contains(&message) {
-                    errors.push(message);
-                }
-                Cow::Borrowed(fallback)
+        self.widget_text(id, None, || Cow::Borrowed(fallback))
+    }
+    fn remove_token(&self, token: &str) -> String {
+        let mut args = FluentArgs::new();
+        args.set("token", token);
+        self.widget_text("remove-token-label", Some(&args), || {
+            format!("{} {token}", self.text("token-remove", "Remove")).into()
+        })
+        .into_owned()
+    }
+    fn color_value(&self, saturation: u8, brightness: u8) -> String {
+        let mut args = FluentArgs::new();
+        args.set("saturation", self.number(saturation));
+        args.set("brightness", self.number(brightness));
+        self.widget_text("color-value", Some(&args), || {
+            format!("{saturation}% saturation, {brightness}% brightness").into()
+        })
+        .into_owned()
+    }
+    fn find_matches(&self, current: usize, total: usize) -> String {
+        let mut args = FluentArgs::new();
+        args.set("current", self.number(current as u64));
+        args.set("total", self.number(total as u64));
+        self.widget_text("find-matches", Some(&args), || {
+            format!("{current} of {total}").into()
+        })
+        .into_owned()
+    }
+    fn decimal_validation(&self, message: DecimalValidation<'_>) -> Cow<'_, str> {
+        let mut args = FluentArgs::new();
+        let id = match message {
+            DecimalValidation::InvalidNumber => "decimal-invalid",
+            DecimalValidation::WholeNumber => "decimal-whole",
+            DecimalValidation::DecimalPlaces(places) => {
+                args.set("n", places);
+                "decimal-places"
             }
-        }
+            DecimalValidation::AtLeast(min) => {
+                args.set("min", min);
+                "decimal-at-least"
+            }
+            DecimalValidation::AtMost(max) => {
+                args.set("max", max);
+                "decimal-at-most"
+            }
+        };
+        self.widget_text(id, Some(&args), || message.english())
     }
     fn month_year(&self, date: CalendarDate) -> String {
         self.month
             .format(&icu_date(date))
             .write_to_string()
             .into_owned()
+    }
+    fn short_date(&self, date: CalendarDate) -> String {
+        self.short_date
+            .format(&icu_date(date))
+            .write_to_string()
+            .into_owned()
+    }
+    fn full_date(&self, date: CalendarDate) -> String {
+        self.full_date
+            .format(&icu_date(date))
+            .write_to_string()
+            .into_owned()
+    }
+    fn week_start(&self) -> WeekStart {
+        self.week_start
+    }
+    fn time_input_format(&self) -> TimeInputFormat<'_> {
+        TimeInputFormat {
+            separator: Cow::Borrowed(&self.time.separator),
+            day_periods: self.time.day_periods.as_ref().map(|periods| DayPeriods {
+                am: Cow::Borrowed(&periods.am),
+                pm: Cow::Borrowed(&periods.pm),
+                first: periods.first,
+            }),
+        }
+    }
+    fn time_input_number(&self, value: u8, width: usize) -> String {
+        let mut number = Decimal::from(value);
+        number.pad_start(width.min(i16::MAX as usize) as i16);
+        self.number.format_to_string(&number)
     }
     fn weekday(&self, sunday_index: usize) -> Cow<'_, str> {
         Cow::Borrowed(&self.weekdays[sunday_index % 7])

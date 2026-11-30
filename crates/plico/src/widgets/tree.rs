@@ -1,11 +1,8 @@
-//! Hierarchical tree items ported from MyGO's `ui/tree.go` (the looked
-//! `Tree`/`TreeItem` pair, not the look-less `TreeBase`).
-//!
-//! The application owns the disclosure and selection values; the widgets only
-//! declare rows and report their clicks. Depth is explicit because Plico's
-//! immediate API has no tree builder state to carry it.
+//! Hierarchical tree rows and child groups, following MyGO ui/tree.go
+//! at 74c3f26d8725e839a611e7ce0ef38388a906db20.
 use crate::prelude::*;
-use crate::{WidgetRole, icons};
+use crate::{Key, WidgetRole, icons};
+use std::borrow::Cow;
 
 /// A tree (MyGO `Tree`): a column with the tree role holding the items
 /// `content` declares, flush with the left edge. Items report their clicks;
@@ -19,11 +16,7 @@ use crate::{WidgetRole, icons};
 /// });
 /// ```
 pub fn tree(cx: &mut UiContext, content: impl FnOnce(&mut UiContext)) {
-    column(cx)
-        .gap(0.)
-        .width_percent(100.)
-        .semantic_role(WidgetRole::Tree)
-        .children(|cx| content(cx));
+    tree_base(cx).gap(0.).width_percent(100.).children(content);
 }
 
 /// One row of a [`tree`] (MyGO `TreeItem`): a disclosure arrow for branches,
@@ -107,7 +100,6 @@ pub fn tree_item(
                     .children(|_cx| {});
             }
         }
-        let expanded = open.as_deref().copied().unwrap_or(false);
         let item = button_base(cx, label)
             .grow(1.)
             .min_width(0.)
@@ -132,8 +124,8 @@ pub fn tree_item(
                 .hover_background(Color::Accent)
                 .pressed_background(Color::Accent);
         }
-        if open.is_some() {
-            item = item.expanded(expanded);
+        if let Some(open) = open.as_deref_mut() {
+            item = item.tree_branch(open);
         }
         response = Some(
             item.children(|cx| {
@@ -150,4 +142,152 @@ pub fn tree_item(
         content(cx);
     }
     response.expect("tree item declaration")
+}
+
+/// A tree container with an application-directed layout and one keyboard tab stop.
+pub fn tree_base<'u, 'e>(cx: &'u mut UiContext<'e>) -> crate::Layout<'u, 'e> {
+    column(cx).semantic_role(WidgetRole::Tree)
+}
+
+/// The visual row's position and disclosure state in a composed tree.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TreeItemState {
+    pub depth: usize,
+    pub expanded: Option<bool>,
+}
+
+/// A tree row and its optional group, with application-owned disclosure state.
+pub struct TreeItemBase<'u, 'e, 's> {
+    cx: &'u mut UiContext<'e>,
+    key: Key,
+    label: Cow<'s, str>,
+    open: Option<&'s mut bool>,
+    selected: Option<bool>,
+    disabled: bool,
+}
+
+pub fn tree_item_base<'u, 'e, 's>(
+    cx: &'u mut UiContext<'e>,
+    label: impl Into<Cow<'s, str>>,
+    open: Option<&'s mut bool>,
+) -> TreeItemBase<'u, 'e, 's> {
+    let key = cx.engine.auto_key(cx.parent);
+    TreeItemBase {
+        cx,
+        key,
+        label: label.into(),
+        open,
+        selected: None,
+        disabled: false,
+    }
+}
+
+impl crate::ImplicitKey for TreeItemBase<'_, '_, '_> {
+    fn key_of(&self) -> Key {
+        self.key
+    }
+
+    fn set_key(mut self, key: Key) -> Self {
+        self.key = key;
+        self
+    }
+}
+
+impl TreeItemBase<'_, '_, '_> {
+    pub fn selected(mut self, selected: bool) -> Self {
+        self.selected = Some(selected);
+        self
+    }
+
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    /// Supply the tree row face and, for an expanded branch, the child group.
+    /// The row receives the retained level and post-input expansion state.
+    pub fn children<R>(
+        self,
+        face: impl FnOnce(crate::ButtonBase<'_, '_, '_>, TreeItemState) -> crate::InnerResponse<R>,
+        group: impl FnOnce(crate::Layout<'_, '_>),
+    ) -> crate::InnerResponse<R> {
+        let Self {
+            cx,
+            key,
+            label,
+            mut open,
+            selected,
+            disabled,
+        } = self;
+        let mut depth = 0;
+        let mut direction = cx.inherited.layout.direction;
+        for entity in std::iter::successors(Some(cx.parent), |&id| cx.engine.parent(id)) {
+            let Some(node) = cx.engine.node(entity) else {
+                break;
+            };
+            if node.style.role == Some(WidgetRole::Tree) {
+                direction = node.style.layout.direction;
+                break;
+            }
+            if node.style.layout.tree_child_group {
+                depth += 1;
+            }
+        }
+
+        column(cx)
+            .key(key)
+            .shrink(0.)
+            .direction(direction)
+            .tree_item_wrapper()
+            .children(|cx| {
+                let mut row = button_base(cx, label)
+                    .key(Key::Static("__tree_row"))
+                    .direction(direction)
+                    .shrink(0.)
+                    .semantic_role(WidgetRole::TreeItem)
+                    .tree_depth(depth)
+                    .disabled(disabled);
+                if let Some(selected) = selected {
+                    row = row.selected(selected);
+                }
+                if let Some(open) = open.as_deref_mut() {
+                    row = row.tree_branch(open);
+                }
+                let result = face(
+                    row,
+                    TreeItemState {
+                        depth,
+                        expanded: open.as_deref().copied(),
+                    },
+                );
+                if open.as_deref() == Some(&true) {
+                    group(
+                        column(cx)
+                            .key(Key::Static("__tree_group"))
+                            .tree_child_group()
+                            .direction(direction)
+                            .shrink(0.),
+                    );
+                }
+                result
+            })
+            .inner
+    }
+}
+
+/// Draw a pointer disclosure affordance inside a composed tree row.
+/// Its activation changes the row's expanded binding without adding a tab stop.
+pub fn tree_disclosure<'s, R>(
+    cx: &mut UiContext<'_>,
+    label: impl Into<Cow<'s, str>>,
+    face: impl FnOnce(crate::ButtonBase<'_, '_, '_>) -> crate::InnerResponse<R>,
+) -> crate::InnerResponse<R> {
+    let has_branch = std::iter::successors(Some(cx.parent), |&id| cx.engine.parent(id))
+        .find_map(|entity| {
+            let node = cx.engine.node(entity)?;
+            (node.kind == crate::Kind::ButtonBase)
+                .then_some(node.style.layout.tree_managed_disclosure)
+        })
+        .unwrap_or(false);
+    face(cx.tree_disclosure_button(label.into(), has_branch))
 }

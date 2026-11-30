@@ -25,6 +25,17 @@ impl CornerRadii {
         }
     }
 
+    /// Round only the two corners on the outside of a joined segment.
+    pub const fn outside(radius: f32, right: bool) -> Self {
+        let (left, right) = if right { (0., radius) } else { (radius, 0.) };
+        Self {
+            top_left: left,
+            top_right: right,
+            bottom_right: right,
+            bottom_left: left,
+        }
+    }
+
     /// Return the largest corner radius.
     #[must_use]
     pub fn max(self) -> f32 {
@@ -98,29 +109,7 @@ pub struct VectorPath {
     pub stroke_style: kurbo::Stroke,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-/// Platform cursor requested by the hovered retained node.
-pub enum CursorStyle {
-    /// Platform default arrow.
-    #[default]
-    Default,
-    /// Link or button pointer.
-    Pointer,
-    /// Editable text caret.
-    Text,
-    /// Precise crosshair.
-    Crosshair,
-    /// Movable content.
-    Move,
-    /// Busy cursor.
-    Wait,
-    /// Operation is unavailable.
-    NotAllowed,
-    /// Horizontal resize.
-    EwResize,
-    /// Vertical resize.
-    NsResize,
-}
+pub use plico::CursorStyle;
 
 #[derive(Clone, Debug, PartialEq)]
 /// One affine transform operation in authored order.
@@ -417,9 +406,10 @@ impl DeclaredPaint {
             // platform. Fully rounded circles and capsules clamp back to
             // exact circular arcs in `corner_shape`.
             corner_smoothing: 1.,
-            sticky_top: None,
+            sticky_insets: StickyInsets::default(),
             sticky_push: false,
             text: host.text,
+            flags: PaintFlags::empty(),
             text_runs: host.text_runs,
             selection_rects: host.selection_rects,
             text_color: inherited.text_color,
@@ -573,6 +563,51 @@ pub struct HostPaint {
     pub scrollbar: Option<Arc<ScrollbarStyle>>,
 }
 
+bitflags::bitflags! {
+    /// Compact presentation flags shared by text and control chrome.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct PaintFlags: u8 {
+        /// Report a single-line baseline centered in the control's content box.
+        const CENTERED_BASELINE = 1 << 0;
+        /// Draw a continuous underline from the shaped text geometry.
+        const UNDERLINE = 1 << 1;
+        /// The outline projects above the other children of the same group.
+        const JOINED = 1 << 2;
+        /// The joined control has its outside corners on the right.
+        const JOINED_RIGHT = 1 << 3;
+        /// The joined control shares a one-point border with its group.
+        const JOINED_BORDERED = 1 << 4;
+        /// Fill the image box at the source aspect ratio and clip overflow.
+        const IMAGE_COVER = 1 << 5;
+    }
+}
+
+impl PaintFlags {
+    /// Set the three flags describing a joined control, independently of text.
+    pub fn with_joined_edge(mut self, edge: Option<plico::JoinedEdge>) -> Self {
+        self.set(Self::JOINED, edge.is_some());
+        self.set(
+            Self::JOINED_RIGHT,
+            edge.is_some_and(plico::JoinedEdge::outer_right),
+        );
+        self.set(
+            Self::JOINED_BORDERED,
+            edge.is_some_and(|edge| edge.border_width() > 0.),
+        );
+        self
+    }
+
+    /// The outline's outer edge and whether it includes the group's border.
+    pub fn joined_edge(self) -> Option<plico::JoinedEdge> {
+        self.contains(Self::JOINED).then(|| {
+            plico::JoinedEdge::new(
+                self.contains(Self::JOINED_RIGHT),
+                self.contains(Self::JOINED_BORDERED),
+            )
+        })
+    }
+}
+
 /// Fully resolved paint used by layout and rendering.
 ///
 /// Inherited properties are concrete values — no `Option` meaning "inherit"
@@ -585,8 +620,8 @@ pub struct Paint {
     pub foreground_blur: f32,
     /// Continuous-corner easing, shared by fill/stroke/clip geometry.
     pub corner_smoothing: f32,
-    /// Top inset for a sticky-scroll node; `None` is not sticky.
-    pub sticky_top: Option<f32>,
+    /// Insets relative to the nearest scrollport on each axis.
+    pub sticky_insets: StickyInsets,
     /// Whether the next sticky sibling pushes this node away.
     pub sticky_push: bool,
     /// Resolved background fill.
@@ -625,6 +660,8 @@ pub struct Paint {
     pub cursor: CursorStyle,
     /// Host-owned plain text content.
     pub text: Option<Arc<str>>,
+    /// Presentation flags for text and control chrome.
+    pub flags: PaintFlags,
     /// Styled byte ranges within [`Self::text`].
     pub text_runs: Arc<[crate::text::TextRun]>,
     /// Selection highlight rectangles in text-layout-local coordinates.
@@ -687,7 +724,7 @@ impl Clone for Paint {
             backdrop_blur: self.backdrop_blur,
             foreground_blur: self.foreground_blur,
             corner_smoothing: self.corner_smoothing,
-            sticky_top: self.sticky_top,
+            sticky_insets: self.sticky_insets.clone(),
             sticky_push: self.sticky_push,
             background: self.background,
             opacity: self.opacity,
@@ -707,6 +744,7 @@ impl Clone for Paint {
             outline_color: self.outline_color,
             cursor: self.cursor,
             text: self.text.clone(),
+            flags: self.flags,
             text_runs: self.text_runs.clone(),
             selection_rects: self.selection_rects.clone(),
             text_color: self.text_color,
@@ -740,7 +778,7 @@ impl Clone for Paint {
             backdrop_blur,
             foreground_blur,
             corner_smoothing,
-            sticky_top,
+            sticky_insets,
             sticky_push,
             background,
             opacity,
@@ -760,6 +798,7 @@ impl Clone for Paint {
             outline_color,
             cursor,
             text,
+            flags,
             text_runs,
             selection_rects,
             text_color,
@@ -784,7 +823,7 @@ impl Clone for Paint {
             widget,
             intrinsic_size,
         } = self;
-        *sticky_top = source.sticky_top;
+        sticky_insets.clone_from(&source.sticky_insets);
         *sticky_push = source.sticky_push;
         *backdrop_blur = source.backdrop_blur;
         *foreground_blur = source.foreground_blur;
@@ -809,6 +848,7 @@ impl Clone for Paint {
         *outline_offset = source.outline_offset;
         *outline_color = source.outline_color;
         *cursor = source.cursor;
+        *flags = source.flags;
         if !matches!((text.as_ref(), source.text.as_ref()), (Some(a), Some(b)) if Arc::ptr_eq(a, b))
         {
             text.clone_from(&source.text);
@@ -858,6 +898,20 @@ impl Clone for Paint {
 }
 
 impl Paint {
+    /// Apply placement to the picture handle, sharing its decoded pixels or SVG tree.
+    pub fn set_picture_placement(&mut self, placement: plico::ImagePlacement) {
+        if let Some(svg) = &mut self.svg
+            && svg.placement != placement
+        {
+            Arc::make_mut(svg).placement = placement;
+        }
+        if let Some(image) = &mut self.image
+            && image.placement != placement
+        {
+            Arc::make_mut(image).placement = placement;
+        }
+    }
+
     /// Resolve the uncommon per-node scrollbar override without retaining the
     /// 120-byte default style in every node.
     #[must_use]
@@ -996,24 +1050,24 @@ fn named_color(name: &str) -> Option<Color> {
 
 #[cfg(test)]
 mod tests {
-    use super::Paint;
+    use super::{Paint, StickyInsets};
 
     #[test]
     fn clone_from_copies_retained_sticky_state() {
         let mut target = Paint {
-            sticky_top: Some(12.),
+            sticky_insets: StickyInsets::new(Some(12.), None),
             sticky_push: false,
             ..Paint::default()
         };
         let source = Paint {
-            sticky_top: Some(3.),
+            sticky_insets: StickyInsets::new(Some(3.), Some(40.)),
             sticky_push: true,
             ..Paint::default()
         };
 
         target.clone_from(&source);
 
-        assert_eq!(target.sticky_top, Some(3.));
+        assert_eq!(target.sticky_insets, source.sticky_insets);
         assert!(target.sticky_push);
     }
 }

@@ -1,24 +1,119 @@
 //! Cached subtree hit testing.
 use super::*;
+use plico_renderer::Point;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HitMode {
+    Primary,
+    Secondary,
+    Surface,
+    Inspect(Entity),
+    Cursor,
+}
 
 impl Adapter {
     pub(crate) fn hit(&self, engine: &Engine, x: f64, y: f64) -> Option<Entity> {
+        self.hit_impl(engine, x, y, HitMode::Primary)
+    }
+
+    pub(super) fn hit_secondary(&self, engine: &Engine, x: f64, y: f64) -> Option<Entity> {
+        self.hit_impl(engine, x, y, HitMode::Secondary)
+    }
+
+    pub(super) fn value_drop_target(&self, engine: &Engine, point: Point) -> Option<Entity> {
+        let hit = self.hit_surface(engine, point)?;
+        std::iter::successors(Some(hit), |&entity| engine.parent(entity)).find(|&entity| {
+            self.modal_allows(engine, entity)
+                && engine.node(entity).is_some_and(|node| !node.style.disabled)
+                && engine.accepts_drag_value(entity)
+        })
+    }
+
+    pub(crate) fn hit_surface(&self, engine: &Engine, point: Point) -> Option<Entity> {
+        self.hit_impl(engine, point.x, point.y, HitMode::Surface)
+    }
+
+    pub(super) fn inspect_hit(
+        &self,
+        engine: &Engine,
+        root: Entity,
+        point: Point,
+    ) -> Option<Entity> {
+        if !self.visual_contains(self.backend_id(root)?, point.x, point.y) {
+            return None;
+        }
+        self.hit_impl(engine, point.x, point.y, HitMode::Inspect(root))
+    }
+
+    pub(super) fn cursor_hit(&self, engine: &Engine, x: f64, y: f64) -> Option<Entity> {
+        self.hit_impl(engine, x, y, HitMode::Cursor)
+    }
+
+    fn hit_impl(&self, engine: &Engine, x: f64, y: f64, mode: HitMode) -> Option<Entity> {
         if self.placed.is_empty() {
             return None;
         }
+        let eligible = |entity| {
+            engine.node(entity).is_some_and(|node| {
+                (mode == HitMode::Surface
+                    || (mode == HitMode::Cursor && node.style.cursor.is_some())
+                    || interactive(node.kind)
+                    || node.label_target.is_some()
+                    || node.style.input_field_focus
+                    || (node.style.layout.focus_target
+                        && node.style.tab_stop
+                        && engine.text_input_client(entity).is_some())
+                    || (mode == HitMode::Secondary
+                        && (node.style.table_header_menu
+                            || (node.style.table_size_probe.is_some()
+                                && node.style.table_cell_menu)
+                            || engine.has_context_menu(entity))))
+                    && node.kind != Kind::Overlay
+                    && (mode == HitMode::Surface
+                        || !(node.style.disabled || node.style.checkbox_read_only))
+                    && self.modal_allows(engine, entity)
+            })
+        };
+        let target = |placed: &PlacedNode| {
+            let entity = self.reverse.get(&placed.node_id).copied()?;
+            if let HitMode::Inspect(root) = mode {
+                return std::iter::successors(Some(entity), |&id| engine.parent(id))
+                    .any(|id| id == root)
+                    .then_some(Some(entity));
+            }
+            if eligible(entity) {
+                return Some(Some(entity));
+            }
+            if mode != HitMode::Surface
+                && !self.passive_popups.is_empty()
+                && self.is_popup_panel(engine, entity)
+                && engine
+                    .parent(entity)
+                    .is_some_and(|root| self.passive_popups.contains(&root))
+                && self.modal_allows(engine, entity)
+            {
+                // Empty space in a nonmodal panel belongs to that panel.
+                return Some(None);
+            }
+            // Sticky content covers lower siblings. Its own interactive
+            // descendants were checked first. A plain cell falls back to the
+            // enclosing control (for example its selectable table row).
+            if (placed.paint.sticky_insets.horizontal() || placed.paint.sticky_insets.vertical())
+                && self.modal_allows(engine, entity)
+            {
+                return Some(
+                    std::iter::successors(engine.parent(entity), |&id| engine.parent(id))
+                        .find(|&id| eligible(id)),
+                );
+            }
+            None
+        };
         for flight in self.shared_matches.flights.iter().rev() {
             for node in self.placed[flight.start..flight.end].iter().rev() {
-                let Some(entity) = self.reverse.get(&node.node_id).copied() else {
-                    continue;
-                };
-                if engine.node(entity).is_some_and(|n| {
-                    interactive(n.kind)
-                        && n.kind != Kind::Overlay
-                        && !n.style.disabled
-                        && self.modal_allows(engine, entity)
-                }) && self.visual_contains(node.node_id, x, y)
+                if self.visual_contains(node.node_id, x, y)
+                    && let Some(hit) = target(node)
                 {
-                    return Some(entity);
+                    return hit;
                 }
             }
         }
@@ -59,16 +154,8 @@ impl Adapter {
             if !self.visual_contains(placed.node_id, x, y) {
                 continue;
             }
-            let Some(entity) = self.reverse.get(&placed.node_id).copied() else {
-                continue;
-            };
-            if engine.node(entity).is_some_and(|node| {
-                interactive(node.kind)
-                    && node.kind != Kind::Overlay
-                    && !node.style.disabled
-                    && self.modal_allows(engine, entity)
-            }) {
-                result = Some(entity);
+            if let Some(hit) = target(placed) {
+                result = hit;
                 break;
             }
         }

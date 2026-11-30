@@ -31,14 +31,14 @@ impl App {
         &mut self,
         position: PhysicalPosition<f64>,
         properties: PointerProperties,
-    ) {
+    ) -> Option<NativeDragRequest> {
         let position = self.logical_pointer_position(position);
         let buttons = self
             .pointer_states
             .get(&properties.id)
             .map_or(0, |state| state.1);
         self.update_pointer_state(position, buttons, properties);
-        self.dispatch_event(UiEvent::Pointer(PointerEvent {
+        let response = self.dispatch_event(UiEvent::Pointer(PointerEvent {
             phase: PointerPhase::Move,
             position,
             button: None,
@@ -47,20 +47,21 @@ impl App {
             properties,
         }));
         self.sync_pointer_cursor();
+        response.start_native_drag
     }
 
     pub(super) fn handle_pointer_entered(
         &mut self,
         position: PhysicalPosition<f64>,
         properties: PointerProperties,
-    ) {
+    ) -> Option<NativeDragRequest> {
         let position = self.logical_pointer_position(position);
         let buttons = self
             .pointer_states
             .get(&properties.id)
             .map_or(0, |state| state.1);
         self.update_pointer_state(position, buttons, properties);
-        self.dispatch_event(UiEvent::Pointer(PointerEvent {
+        let response = self.dispatch_event(UiEvent::Pointer(PointerEvent {
             phase: PointerPhase::Enter,
             position,
             button: None,
@@ -69,6 +70,7 @@ impl App {
             properties,
         }));
         self.sync_pointer_cursor();
+        response.start_native_drag
     }
 
     pub(super) fn handle_pointer_left(
@@ -224,8 +226,13 @@ impl App {
             .state
             .as_ref()
             .is_some_and(|shell| shell.take_surface_ready());
+        let underlays_changed = self
+            .embedded_views
+            .as_mut()
+            .is_some_and(|views| views.sync_registration(self.source.as_mut()));
         preferences_changed
             | surface_ready
+            | underlays_changed
             | self.poll_modal_effects()
             | self.poll_effect_completions()
             | self.source.poll_async()

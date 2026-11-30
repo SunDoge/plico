@@ -147,6 +147,10 @@ pub enum StandardShortcut {
     Paste,
     /// Select all editable/selectable content.
     SelectAll,
+    /// Reverse the last editing step.
+    Undo,
+    /// Reapply the last reversed editing step.
+    Redo,
 }
 
 impl KeyEvent {
@@ -172,17 +176,23 @@ impl KeyEvent {
     /// Match a platform-standard editing shortcut. Physical combinations such
     /// as terminal Control+C should continue to inspect `modifiers` directly.
     pub fn matches_standard_shortcut(&self, shortcut: StandardShortcut) -> bool {
+        if self.phase != KeyPhase::Down || !self.modifiers.primary_shortcut() {
+            return false;
+        }
+        let matches = |key: &str| {
+            self.key_without_modifiers.eq_ignore_ascii_case(key)
+                || self.key.eq_ignore_ascii_case(key)
+        };
+        let shift = self.modifiers.shift();
         let key = match shortcut {
             StandardShortcut::Copy => "c",
             StandardShortcut::Cut => "x",
             StandardShortcut::Paste => "v",
             StandardShortcut::SelectAll => "a",
+            StandardShortcut::Undo => "z",
+            StandardShortcut::Redo => return (shift && matches("z")) || matches("y"),
         };
-        self.phase == KeyPhase::Down
-            && self.modifiers.primary_shortcut()
-            && !self.modifiers.shift()
-            && (self.key_without_modifiers.eq_ignore_ascii_case(key)
-                || self.key.eq_ignore_ascii_case(key))
+        !shift && matches(key)
     }
 }
 
@@ -233,6 +243,73 @@ impl Shortcut {
         self.repeat = true;
         self
     }
+    /// Format this binding as it appears beside a desktop menu command.
+    pub fn label(self) -> String {
+        let key = if self.physical {
+            self.key
+                .strip_prefix("Key")
+                .or_else(|| self.key.strip_prefix("Digit"))
+                .filter(|key| key.len() == 1)
+                .unwrap_or(self.key)
+        } else {
+            self.key
+        };
+        let mac = cfg!(target_os = "macos");
+        let mut label = String::new();
+        let modifiers = if mac {
+            [
+                (Modifiers::CONTROL, "⌃"),
+                (Modifiers::ALT, "⌥"),
+                (Modifiers::SHIFT, "⇧"),
+                (Modifiers::META, "⌘"),
+            ]
+        } else {
+            [
+                (
+                    Modifiers::META,
+                    if cfg!(target_os = "windows") {
+                        "Win"
+                    } else {
+                        "Super"
+                    },
+                ),
+                (Modifiers::CONTROL, "Ctrl"),
+                (Modifiers::ALT, "Alt"),
+                (Modifiers::SHIFT, "Shift"),
+            ]
+        };
+        for (modifier, name) in modifiers {
+            if self.modifiers.contains(modifier) {
+                label.push_str(name);
+                if !mac {
+                    label.push('+');
+                }
+            }
+        }
+        let key = match (mac, key) {
+            (true, "Enter") => "↩",
+            (true, "Escape") => "⎋",
+            (true, "Backspace") => "⌫",
+            (true, "Delete") => "⌦",
+            (true, "Tab") => "⇥",
+            (true, "ArrowLeft") => "←",
+            (true, "ArrowRight") => "→",
+            (true, "ArrowUp") => "↑",
+            (true, "ArrowDown") => "↓",
+            (_, "ArrowLeft") => "Left",
+            (_, "ArrowRight") => "Right",
+            (_, "ArrowUp") => "Up",
+            (_, "ArrowDown") => "Down",
+            (_, " " | "Space") => "Space",
+            (_, key) => key,
+        };
+        if key.len() == 1 {
+            label.push(char::from(key.as_bytes()[0].to_ascii_uppercase()));
+        } else {
+            label.push_str(key);
+        }
+        label
+    }
     /// Match initial presses; never match synthetic focus-recovery events.
     pub fn matches(self, event: &KeyEvent) -> bool {
         let key = if self.physical {
@@ -254,6 +331,19 @@ impl Shortcut {
         self.physical == other.physical
             && self.modifiers == other.modifiers
             && self.key.eq_ignore_ascii_case(other.key)
+    }
+}
+
+impl From<Shortcut> for crate::MenuShortcut {
+    fn from(shortcut: Shortcut) -> Self {
+        Self {
+            label: shortcut.label(),
+            key: (!shortcut.physical).then(|| shortcut.key.to_owned()),
+            control: shortcut.modifiers.control(),
+            alt: shortcut.modifiers.alt(),
+            shift: shortcut.modifiers.shift(),
+            meta: shortcut.modifiers.meta(),
+        }
     }
 }
 /// A binding already exists in the same scope. No registration is overwritten.

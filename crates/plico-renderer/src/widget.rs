@@ -568,7 +568,7 @@ bitflags::bitflags! {
     /// Precise flags avoid performing layout when a change only requires
     /// repainting or accessibility publication.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-    pub struct WidgetChanges: u8 {
+    pub struct WidgetChanges: u16 {
         /// The widget consumed the input event.
         const HANDLED = 1 << 0;
         /// [`Widget::current_value`] changed and must be synchronized to JS.
@@ -585,6 +585,8 @@ bitflags::bitflags! {
         const SEMANTICS = 1 << 6;
         /// [`Widget::text_selection`] changed and must be synchronized to JS.
         const SELECTION = 1 << 7;
+        /// Rebuild the declarative host after a callback updates its view state.
+        const HOST_VIEW = 1 << 8;
     }
 }
 
@@ -699,6 +701,14 @@ impl WidgetEventResult {
         }
     }
 
+    /// Write multiple representations of a clipboard item.
+    pub fn copy_content(content: Box<crate::platform::ClipboardContent>) -> Self {
+        Self {
+            changes: WidgetChanges::HANDLED,
+            clipboard: Some(ClipboardRequest::WriteContent(content)),
+        }
+    }
+
     /// Write `text` to the clipboard and synchronize a changed value.
     pub fn copy_with_value_change(text: String) -> Self {
         Self {
@@ -760,6 +770,16 @@ pub trait Widget {
         true
     }
 
+    /// Limit pointer input to specific content-local regions of a hosted surface.
+    fn pointer_hit_test(&self, _point: crate::Point) -> bool {
+        true
+    }
+
+    /// Return false to let the enclosing UI route wheel events to its scrollports.
+    fn accepts_wheel(&self) -> bool {
+        true
+    }
+
     /// Handle an event targeted at this widget's node.
     fn handle_event(&mut self, _event: &UiEvent) -> WidgetEventResult {
         WidgetEventResult::IGNORED
@@ -775,9 +795,26 @@ pub trait Widget {
         WidgetChanges::empty()
     }
 
+    /// Prepare data needed only by a particular key, such as offscreen text layout.
+    fn prepare_for_key_event(&mut self, _text: &mut TextContext, _key: &crate::KeyEvent) {}
+
     /// Layout geometry changed. This is delivered atomically after layout and
     /// before painting or dispatching subsequent input to the widget.
     fn layout_changed(&mut self, _geometry: WidgetGeometry) {}
+
+    /// Whether the native surface uses the hosting layout's localized edit menu.
+    fn has_text_edit_menu(&self) -> bool {
+        false
+    }
+
+    /// Update the native edit menu's labels and direction from the hosting slot.
+    fn set_text_edit_menu(&mut self, _labels: &plico::TextEditMenuLabels, _right_to_left: bool) {}
+
+    /// Synchronize a hosted widget after the enclosing view resolves its geometry.
+    /// Returning `LAYOUT` requests another declaration if the widget updated shared state.
+    fn layout_feedback(&mut self, _text: &mut TextContext) -> WidgetChanges {
+        WidgetChanges::empty()
+    }
 
     /// The widget has been attached to a live host node.
     fn mounted(&mut self) -> WidgetChanges {
@@ -851,6 +888,21 @@ pub trait Widget {
         WidgetAccessibility::default()
     }
 
+    /// Supply navigable text ranges for the native accessibility adapter.
+    fn accessible_text(&self) -> Option<crate::platform::accessibility::SemanticText> {
+        None
+    }
+
+    /// Apply a native selection to the document revision that was published.
+    fn set_accessible_text_selection(&mut self, _revision: u64, _selection: [usize; 2]) -> bool {
+        false
+    }
+
+    /// Activate an accessible link from a published document revision.
+    fn activate_accessible_text_link(&mut self, _revision: u64, _start: usize) -> bool {
+        false
+    }
+
     /// Most recently painted single-line text geometry for diagnostics.
     ///
     /// Text-backed widgets should return metrics produced by
@@ -860,7 +912,8 @@ pub trait Widget {
         None
     }
 
-    /// Whether this widget wants focus on pointer down. Default: false.
+    /// Whether this widget can receive native focus through pointer input,
+    /// keyboard traversal, or accessibility. Default: false.
     fn accepts_focus(&self) -> bool {
         false
     }
@@ -929,6 +982,30 @@ pub trait Widget {
         None
     }
 
+    /// Query text together with the UTF-16 range actually represented.
+    fn ime_query_text(
+        &self,
+        range: std::ops::Range<usize>,
+    ) -> Option<plico::ImeRangeResult<String>> {
+        self.ime_text_for_range(range)
+            .map(|value| plico::ImeRangeResult {
+                value,
+                actual_range: None,
+            })
+    }
+
+    /// Query geometry together with the UTF-16 range actually represented.
+    fn ime_query_bounds(
+        &self,
+        range: std::ops::Range<usize>,
+    ) -> Option<plico::ImeRangeResult<[f32; 4]>> {
+        self.ime_bounds_for_range(range)
+            .map(|value| plico::ImeRangeResult {
+                value,
+                actual_range: None,
+            })
+    }
+
     /// Resolve a widget-local point to a UTF-16 text offset.
     fn ime_character_index_for_point(&self, _point: crate::Point) -> Option<usize> {
         None
@@ -937,6 +1014,11 @@ pub trait Widget {
     /// Install the host's multi-click interval. Widgets keep their own local
     /// spatial/selection rules; changing this must not erase visible selection.
     fn set_multi_click_interval(&mut self, _interval: std::time::Duration) {}
+
+    /// Install both the host interval and its pointer movement threshold.
+    fn set_multi_click_settings(&mut self, settings: crate::MultiClickSettings) {
+        self.set_multi_click_interval(settings.interval);
+    }
 
     /// Install the event-loop wake callback for a background producer.
     fn set_wake_callback(&mut self, _wake: WakeCallback) {}

@@ -51,7 +51,21 @@ pub fn resolve(node: &PlacedNode, axis: ScrollAxis) -> Option<ResolvedScrollbarG
     if node.scroll.range[index] <= 0.5 || !node.scroll.scrollable[index] {
         return None;
     }
-    let [x0, y0, x1, y1] = node.scroll.port;
+    let [mut x0, mut y0, mut x1, mut y1] = node.scroll.port;
+    // A scrollbar stays on the visible cross-axis edge when a nested
+    // scrollport extends past the clip of an ancestor on the other axis.
+    if let Some([left, top, right, bottom]) = node.clip {
+        match axis {
+            ScrollAxis::Horizontal => {
+                y0 = y0.max(top);
+                y1 = y1.min(bottom);
+            }
+            ScrollAxis::Vertical => {
+                x0 = x0.max(left);
+                x1 = x1.min(right);
+            }
+        }
+    }
     let port = Rect::new(x0.into(), y0.into(), x1.into(), y1.into());
     let main = match axis {
         ScrollAxis::Horizontal => port.width(),
@@ -257,6 +271,20 @@ mod tests {
                 part: ScrollbarPart::Thumb
             })
         );
+    }
+
+    #[test]
+    fn nested_scrollbar_stays_at_the_visible_cross_axis_edge() {
+        let mut node = node(450.);
+        node.clip = Some([0., 0., 60., 100.]);
+        let bar = resolve(&node, ScrollAxis::Vertical).unwrap();
+        assert_eq!(bar.track.x1, 60.);
+        assert_eq!(bar.thumb.center().y, 50.);
+        assert_eq!(
+            hit(&node, bar.thumb.center()).unwrap().part,
+            ScrollbarPart::Thumb
+        );
+        assert!(hit(&node, Point::new(95., 50.)).is_none());
     }
 
     #[test]

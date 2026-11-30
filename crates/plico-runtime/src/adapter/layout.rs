@@ -59,6 +59,11 @@ impl Adapter {
     /// necessary because Taffy's clean cache does not mean that a child's new
     /// intrinsic size left its parent's other children in the same position.
     pub(super) fn patch_dirty_geometry(&mut self, engine: &Engine) -> Option<bool> {
+        // A shifted top-sticky subtree is already in projected coordinates.
+        // A fresh flatten recomputes its constraint after sibling layouts move.
+        if self.sticky_vertical_shifted {
+            return None;
+        }
         let mut candidates = HashSet::new();
         for &root in &self.topology_roots {
             if !self.nodes.contains_key(&root) {
@@ -159,12 +164,30 @@ impl Adapter {
         for (start, end, id) in patches.into_iter().rev() {
             let entity = self.reverse.get(&id).copied()?;
             let previous_layout = self.nodes[&entity].layout?;
+            let ancestors = std::iter::successors(self.placed[start].parent_node_id, |id| {
+                self.placed_indices
+                    .get(id)
+                    .and_then(|&index| self.placed[index].parent_node_id)
+            })
+            .map_while(|id| {
+                self.placed_indices
+                    .get(&id)
+                    .map(|&index| &self.placed[index])
+            });
             let replacement = flatten_subtree_with_scroll(
                 &self.tree,
                 &self.placed[start],
                 &previous_layout,
+                ancestors,
                 &self.scroll_offsets,
             );
+            if replacement
+                .iter()
+                .chain(&self.placed[start..end])
+                .any(|node| node.paint.sticky_insets.vertical())
+            {
+                return None;
+            }
             self.stats.flatten_visits += replacement.len();
             self.stats.flatten_patches += 1;
             self.placed.splice(start..end, replacement);
@@ -179,92 +202,132 @@ impl Adapter {
         Some(true)
     }
 
+    /// Exclude a table row's frozen strip from the useful part of its
+    /// horizontal port. A target in the strip does not need to scroll.
+    pub(crate) fn inline_reveal_port(
+        &self,
+        engine: &Engine,
+        target: NodeId,
+        ancestors: &[NodeId],
+        port: [f32; 4],
+    ) -> Option<[f32; 2]> {
+        let [left, _, right, _] = port;
+        // An inner horizontal port owns the sticky descendants it contains.
+        let nested = ancestors.iter().rposition(|id| {
+            self.placed_indices
+                .get(id)
+                .is_some_and(|&index| self.placed[index].scroll.scrollable[0])
+        });
+        let (mut child, ancestors) = nested.map_or((target, ancestors), |inner| {
+            (ancestors[inner], &ancestors[inner + 1..])
+        });
+        for &id in ancestors {
+            let pinned = self
+                .tree
+                .get_node_context(child)
+                .is_some_and(|paint| paint.sticky_insets.horizontal());
+            if pinned {
+                return None;
+            }
+            if self
+                .reverse
+                .get(&id)
+                .and_then(|&entity| engine.node(entity))
+                .is_some_and(|node| {
+                    matches!(
+                        node.style.role,
+                        Some(plico::WidgetRole::TableRow | plico::WidgetRole::TreeItem)
+                    )
+                })
+            {
+                let mut leading = 0_f32;
+                let mut trailing = 0_f32;
+                for cell in self.tree.child_ids(id) {
+                    let Some(paint) = self.tree.get_node_context(cell) else {
+                        continue;
+                    };
+                    if !paint.sticky_insets.horizontal() {
+                        continue;
+                    }
+                    let Ok(layout) = self.tree.layout(cell) else {
+                        continue;
+                    };
+                    let [start, end] = paint.sticky_insets.resolve_horizontal(right - left);
+                    if let Some(inset) = start {
+                        leading = leading.max(inset + layout.size.width);
+                    }
+                    if let Some(inset) = end {
+                        trailing = trailing.max(inset + layout.size.width);
+                    }
+                }
+                let rtl = self
+                    .tree
+                    .style(id)
+                    .is_ok_and(|style| style.direction == taffy::Direction::Rtl);
+                let bounds = if rtl {
+                    [left + trailing, right - leading]
+                } else {
+                    [left + leading, right - trailing]
+                };
+                return (bounds[0] < bounds[1]).then_some(bounds);
+            }
+            child = id;
+        }
+        Some([left, right])
+    }
+
+    /// Preserve distance from the right edge as RTL content or its port resizes.
+    pub(super) fn rebase_rtl_scroll(&mut self) {
+        for &index in &self.scroll_indices {
+            let node = &self.placed[index];
+            if !node.scroll.scrollable[0] {
+                continue;
+            }
+            let id = node.node_id;
+            // The previous placed snapshot can still contain scrollports removed
+            // by this declaration (such as a horizontal bar after an edit).
+            if !self.reverse.contains_key(&id) {
+                continue;
+            }
+            let rtl = self.tree.style(id).is_ok_and(|style| {
+                style.direction == taffy::Direction::Rtl
+                    && style.overflow.x == taffy::Overflow::Scroll
+            });
+            if !rtl {
+                continue;
+            }
+            let Ok(layout) = self.tree.layout(id) else {
+                continue;
+            };
+            let range = layout.scroll_width();
+            let change = range - node.scroll.range[0];
+            if change != 0. {
+                let offset = self.scroll_offsets.entry(id).or_insert(node.scroll.offset);
+                offset[0] = (offset[0] + change).clamp(0., range);
+                self.scroll_motions.remove(&(id, 0));
+                self.scroll_dirty = true;
+            }
+        }
+    }
+
     pub(crate) fn rebuild_placed(&mut self, root: NodeId) -> bool {
-        flatten_with_scroll_into(&self.tree, root, &self.scroll_offsets, &mut self.placed);
+        flatten_with_elastic_scroll_into(
+            &self.tree,
+            root,
+            &self.scroll_offsets,
+            self.scroll_elastic
+                .as_ref()
+                .and_then(scroll_motion::ScrollElastic::projection),
+            &mut self.placed,
+        );
         self.stats.flatten_visits += self.placed.len();
         self.reindex_placed();
         // With every parent placed, flatten's composed transforms exactly
         // match the runtime parent chain. Sticky shifts can move a pivot.
-        let shifted = self.apply_sticky();
-        !shifted && self.placed.len() == self.nodes.len()
+        self.sticky_vertical_shifted = self.apply_sticky();
+        !self.sticky_vertical_shifted && self.placed.len() == self.nodes.len()
     }
 
-    /// Shift sticky nodes within their scroll port after each fresh flatten.
-    /// Taffy lays them out in normal flow; this pass applies the CSS sticky
-    /// top constraint and its containing-block limit.
-    fn apply_sticky(&mut self) -> bool {
-        let mut shifted = false;
-        let mut index = 0;
-        while index < self.placed.len() {
-            let Some(top) = self.placed[index].paint.sticky_top else {
-                index += 1;
-                continue;
-            };
-            let parent = self.placed[index].parent_node_id;
-            let mut cursor = parent;
-            let mut port_top = None;
-            while let Some(id) = cursor {
-                let Some(&placed) = self.placed_indices.get(&id) else {
-                    break;
-                };
-                let node = &self.placed[placed];
-                if node.scroll.scrollable[1] {
-                    port_top = Some(node.scroll.port[1]);
-                    break;
-                }
-                cursor = node.parent_node_id;
-            }
-            let parent_bottom = parent
-                .and_then(|id| self.placed_indices.get(&id))
-                .map(|&placed| self.placed[placed].rect[3])
-                .unwrap_or(f32::INFINITY);
-            let node = &self.placed[index];
-            let natural = node.rect[1];
-            let height = node.rect[3] - natural;
-            let push = node.paint.sticky_push;
-            let Some(port_top) = port_top else {
-                index += 1;
-                continue;
-            };
-            let depth = node.depth;
-            let mut end = index + 1;
-            while end < self.placed.len() && self.placed[end].depth > depth {
-                end += 1;
-            }
-            let next_sticky_top = push.then(|| {
-                self.placed[end..]
-                    .iter()
-                    .take_while(|candidate| candidate.depth >= depth)
-                    .find(|candidate| {
-                        candidate.depth == depth
-                            && candidate.parent_node_id == parent
-                            && candidate.paint.sticky_top.is_some()
-                    })
-                    .map(|candidate| candidate.rect[1])
-            });
-            let mut maximum = (parent_bottom - height - natural).max(0.);
-            if let Some(Some(next_top)) = next_sticky_top {
-                maximum = maximum.min((next_top - height - natural).max(0.));
-            }
-            let delta = (port_top + top - natural).clamp(0., maximum);
-            if delta > 0.01 {
-                shifted = true;
-                for node in &mut self.placed[index..end] {
-                    node.rect[1] += delta;
-                    node.rect[3] += delta;
-                    node.content_origin[1] += delta;
-                    if let Some(clip) = &mut node.own_clip {
-                        clip[1] += delta;
-                        clip[3] += delta;
-                    }
-                    node.scroll.port[1] += delta;
-                    node.scroll.port[3] += delta;
-                }
-            }
-            index = end;
-        }
-        shifted
-    }
     pub(crate) fn reindex_placed(&mut self) {
         #[cfg(feature = "profiling")]
         let _span = tracing::trace_span!(target: "plico::layout", "backend.index").entered();
@@ -286,14 +349,23 @@ impl Adapter {
             } else {
                 0
             };
-            if node.scroll.scrollable[1] {
+            if node.scroll.scrollable.contains(&true)
+                && !self
+                    .reverse
+                    .get(&node.node_id)
+                    .is_some_and(|entity| self.input_align_nodes.contains(entity))
+            {
                 self.scroll_indices.push(index);
             }
         }
         self.scrollbars.states.retain(|id, _| {
-            self.placed_indices
-                .get(id)
-                .is_some_and(|&index| self.placed[index].scroll.scrollable[1])
+            self.placed_indices.get(id).is_some_and(|&index| {
+                self.placed[index].scroll.scrollable.contains(&true)
+                    || self
+                        .reverse
+                        .get(id)
+                        .is_some_and(|entity| self.input_align_nodes.contains(entity))
+            })
         });
         // Membership is maintained by targeted sync. Do not fetch the large
         // retained record for every placed label/container just to classify it.

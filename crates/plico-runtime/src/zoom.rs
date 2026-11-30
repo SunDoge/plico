@@ -87,6 +87,30 @@ impl ZoomSource {
             (f64::from(size.1) / self.zoom).round().max(1.) as u32,
         )
     }
+    fn scale_drag_preview(&self, request: &mut plico_renderer::NativeDragRequest) {
+        if let Some(preview) = &mut request.preview {
+            let scale = |value| (f64::from(value) * self.zoom).round() as i32;
+            preview.bounds = preview.bounds.map(scale);
+            preview.grab = preview.grab.map(scale);
+        }
+    }
+
+    fn scale_embedded_views(
+        &self,
+        mut placements: Vec<plico_renderer::platform::EmbeddedViewPlacement>,
+    ) -> Vec<plico_renderer::platform::EmbeddedViewPlacement> {
+        for placement in &mut placements {
+            for value in placement
+                .frame
+                .iter_mut()
+                .chain(&mut placement.clip)
+                .chain(placement.covers.iter_mut().flatten())
+            {
+                *value *= self.zoom;
+            }
+        }
+        placements
+    }
 }
 impl FrameSource for ZoomSource {
     fn set_multi_click_settings(&mut self, settings: plico_renderer::MultiClickSettings) {
@@ -106,6 +130,13 @@ impl FrameSource for ZoomSource {
         text: &mut TextContext,
     ) -> Result<(), plico_renderer::FrameSourceError> {
         self.inner.prepare_for_event(text)
+    }
+    fn prepare_for_input(
+        &mut self,
+        text: &mut TextContext,
+        event: &UiEvent,
+    ) -> Result<(), plico_renderer::FrameSourceError> {
+        self.inner.prepare_for_input(text, event)
     }
     fn build_frame(&mut self, text: &mut TextContext, width: u32, height: u32) -> Vec<PlacedNode> {
         self.sync();
@@ -144,6 +175,24 @@ impl FrameSource for ZoomSource {
         self.inner
             .render_frame(scene, text, self.viewport(size), scale * self.zoom)
     }
+    fn set_embedded_view_underlays(&mut self, views: &[plico::EmbeddedViewKey]) {
+        self.inner.set_embedded_view_underlays(views);
+    }
+
+    fn set_embedded_view_tab_stops(&mut self, views: &[plico::EmbeddedViewKey]) {
+        self.inner.set_embedded_view_tab_stops(views);
+    }
+
+    fn composited_embedded_views(&self) -> Vec<plico_renderer::platform::EmbeddedViewPlacement> {
+        self.scale_embedded_views(self.inner.composited_embedded_views())
+    }
+
+    fn embedded_view_placements(
+        &self,
+        scale: f64,
+    ) -> Vec<plico_renderer::platform::EmbeddedViewPlacement> {
+        self.scale_embedded_views(self.inner.embedded_view_placements(scale * self.zoom))
+    }
     fn base_color(&self) -> peniko::Color {
         self.inner.base_color()
     }
@@ -166,6 +215,9 @@ impl FrameSource for ZoomSource {
     fn set_semantics_enabled(&mut self, e: bool) {
         self.inner.set_semantics_enabled(e)
     }
+    fn take_accessibility_announcements(&mut self) -> Vec<String> {
+        self.inner.take_accessibility_announcements()
+    }
     fn semantic_snapshot(&self) -> Option<Arc<SemanticSnapshot>> {
         let snapshot = self.inner.semantic_snapshot()?;
         if self.zoom == 1. {
@@ -177,7 +229,19 @@ impl FrameSource for ZoomSource {
                 *n *= self.zoom as f32;
             }
         }
+        for text in snapshot
+            .input_text
+            .values_mut()
+            .chain(snapshot.hosted_text.iter_mut().map(|(_, text)| text))
+        {
+            text.origin = text.origin.map(|position| position * self.zoom as f32);
+            text.scale *= self.zoom as f32;
+        }
         Some(Arc::new(snapshot))
+    }
+
+    fn embedded_view_for_semantic_focus(&self, target: u64) -> Option<plico::EmbeddedViewKey> {
+        self.inner.embedded_view_for_semantic_focus(target)
     }
     fn handle_semantic_action(&mut self, a: plico_renderer::SemanticAction) -> bool {
         self.inner.handle_semantic_action(a)
@@ -203,6 +267,14 @@ impl FrameSource for ZoomSource {
             }
         }
         match &mut event {
+            UiEvent::NativeDrag(
+                plico::NativeDragEvent::Hover(offer) | plico::NativeDragEvent::RequestDrop(offer),
+            ) => {
+                if let Some([x, y]) = &mut offer.position {
+                    *x /= self.zoom;
+                    *y /= self.zoom;
+                }
+            }
             UiEvent::Pointer(p) => {
                 p.position.x /= self.zoom;
                 p.position.y /= self.zoom;
@@ -221,7 +293,11 @@ impl FrameSource for ZoomSource {
             }
             _ => {}
         }
-        self.inner.handle_event(event)
+        let mut response = self.inner.handle_event(event);
+        if let Some(request) = &mut response.start_native_drag {
+            self.scale_drag_preview(request);
+        }
+        response
     }
     fn ime_state(&self) -> Option<plico_renderer::ImeState> {
         let mut state = self.inner.ime_state()?;
@@ -231,12 +307,24 @@ impl FrameSource for ZoomSource {
         Some(state)
     }
     fn ime_text_for_range(&self, range: std::ops::Range<usize>) -> Option<String> {
-        self.inner.ime_text_for_range(range)
+        self.ime_query_text(range).map(|result| result.value)
     }
     fn ime_bounds_for_range(&self, range: std::ops::Range<usize>) -> Option<[f64; 4]> {
+        self.ime_query_bounds(range).map(|result| result.value)
+    }
+    fn ime_query_text(
+        &self,
+        range: std::ops::Range<usize>,
+    ) -> Option<plico::ImeRangeResult<String>> {
+        self.inner.ime_query_text(range)
+    }
+    fn ime_query_bounds(
+        &self,
+        range: std::ops::Range<usize>,
+    ) -> Option<plico::ImeRangeResult<[f64; 4]>> {
         self.inner
-            .ime_bounds_for_range(range)
-            .map(|rect| rect.map(|v| v * self.zoom))
+            .ime_query_bounds(range)
+            .map(|result| result.map(|rect| rect.map(|v| v * self.zoom)))
     }
     fn ime_character_index_for_point(&self, point: plico_renderer::Point) -> Option<usize> {
         self.inner
@@ -255,8 +343,21 @@ impl FrameSource for ZoomSource {
         self.inner
             .paint_debug_overlay(scene, nodes, text, scale * self.zoom)
     }
+    fn take_native_drag(&mut self) -> Option<plico_renderer::NativeDragRequest> {
+        let mut request = self.inner.take_native_drag()?;
+        self.scale_drag_preview(&mut request);
+        Some(request)
+    }
+
     fn take_effect(&mut self) -> Option<plico_renderer::EffectRequest> {
-        self.inner.take_effect()
+        let mut request = self.inner.take_effect()?;
+        if let crate::EffectPayload::ContextMenuShow(menu) = &mut request.payload
+            && let Some(position) = &mut menu.position
+        {
+            position.x = (f64::from(position.x) * self.zoom).round() as i32;
+            position.y = (f64::from(position.y) * self.zoom).round() as i32;
+        }
+        Some(request)
     }
     fn complete_effect(&mut self, e: plico_renderer::EffectCompletion) {
         self.inner.complete_effect(e)
@@ -408,9 +509,10 @@ mod tests {
         assert_eq!(projected.cursor_area, inner.cursor_area.map(|n| n * 1.5));
         assert_eq!(projected.selection_utf16, inner.selection_utf16);
         assert_eq!(projected.surrounding_text, "abc");
+        assert_eq!(source.ime_text_for_range(0..3), Some("abc".into()));
         assert_eq!(
-            source.ime_text_for_range(0..3),
-            source.inner.ime_text_for_range(0..3)
+            source.ime_query_text(1..100).unwrap().actual_range,
+            Some(1..3)
         );
         assert_eq!(
             source.ime_bounds_for_range(0..2),

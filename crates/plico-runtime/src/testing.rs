@@ -33,6 +33,9 @@ fn is_control_role(role: SemanticRole) -> bool {
             | SemanticRole::SpinButton
             | SemanticRole::Tab
             | SemanticRole::GridCell
+            | SemanticRole::ListItem
+            | SemanticRole::Row
+            | SemanticRole::ColumnHeader
             | SemanticRole::ColorWell
     )
 }
@@ -90,6 +93,10 @@ pub enum Command {
     SetValue {
         label: String,
         value: f64,
+    },
+    SetExpanded {
+        label: String,
+        expanded: bool,
     },
     Text {
         text: String,
@@ -263,6 +270,8 @@ pub fn dispatch<V: HostView>(
                 button: None,
                 buttons: u32::from(
                     source.adapter.pressed.is_some()
+                        || source.adapter.has_collection_pointer_capture()
+                        || source.adapter.has_table_pointer_capture()
                         || source.adapter.slider_drag.is_some()
                         || source.adapter.scrollbar_drag.is_some()
                         || source.adapter.backdrop_pressed.is_some(),
@@ -336,10 +345,29 @@ pub fn dispatch<V: HostView>(
             }
         }
         Command::SetValue { label, value } => {
-            let target = find_target(&source.shared_semantics(), "slider", label, None)?.id;
+            let tree = source.shared_semantics();
+            let mut target = find_by_role(&tree, SemanticRole::Slider, label, None);
+            for role in [SemanticRole::Separator, SemanticRole::SpinButton] {
+                if !matches!(target, Err(Error::Target { matches: 0, .. })) {
+                    break;
+                }
+                target = find_by_role(&tree, role, label, None);
+            }
+            let target = target?.id;
             if !source.handle_semantic_action(SemanticAction::SetNumericValue {
                 target,
                 value: *value,
+            }) {
+                return Err(Error::Rejected {
+                    label: label.clone(),
+                });
+            }
+        }
+        Command::SetExpanded { label, expanded } => {
+            let target = find_target(&source.shared_semantics(), "treeitem", label, None)?.id;
+            if !source.handle_semantic_action(SemanticAction::SetExpanded {
+                target,
+                expanded: *expanded,
             }) {
                 return Err(Error::Rejected {
                     label: label.clone(),
@@ -353,11 +381,13 @@ pub fn dispatch<V: HostView>(
             source.handle_event(UiEvent::Key(event.clone()));
         }
         Command::Key { key } => {
-            source.handle_event(UiEvent::Key(KeyEvent::logical(
-                KeyPhase::Down,
-                key.clone(),
-                Modifiers::empty(),
-            )));
+            for phase in [KeyPhase::Down, KeyPhase::Up] {
+                source.handle_event(UiEvent::Key(KeyEvent::logical(
+                    phase,
+                    key.clone(),
+                    Modifiers::empty(),
+                )));
+            }
         }
     }
     Ok(())
@@ -476,6 +506,16 @@ impl<V: HostView> Tester<V> {
             })?;
         Ok(())
     }
+    /// Enable the window's accessibility announcement channel.
+    pub fn set_accessibility_enabled(&mut self, enabled: bool) {
+        self.source.set_semantics_enabled(enabled);
+    }
+
+    /// Drain the messages produced since the last read.
+    pub fn take_accessibility_announcements(&mut self) -> Vec<String> {
+        self.source.take_accessibility_announcements()
+    }
+
     /// Current application/host view state after the latest settled frame.
     pub fn view(&self) -> &V {
         self.source.view()
@@ -528,9 +568,23 @@ impl<V: HostView> Tester<V> {
         Ok(changed)
     }
 
+    /// Poll the same deadline-driven drag request as the desktop event loop.
+    pub fn take_native_drag(&mut self) -> Option<plico_renderer::NativeDragRequest> {
+        self.source.take_native_drag()
+    }
+
     /// Drain one native host action emitted by the application under test.
     pub fn take_effect(&mut self) -> Option<plico_renderer::EffectRequest> {
         self.source.take_effect()
+    }
+
+    /// Deliver a simulated host result and settle the resulting declaration.
+    pub fn complete_effect(
+        &mut self,
+        completion: plico_renderer::EffectCompletion,
+    ) -> Result<(), Error> {
+        self.source.complete_effect(completion);
+        self.frame()
     }
 
     /// Theme used by the latest settled declaration.
@@ -546,6 +600,11 @@ impl<V: HostView> Tester<V> {
     /// Earliest deterministic repaint requested by motion or deferred UI work.
     pub fn animation_deadline(&self) -> Option<web_time::Instant> {
         self.source.animation_deadline()
+    }
+
+    /// Cursor the desktop host would display at the current pointer position.
+    pub fn pointer_cursor(&self) -> plico::CursorStyle {
+        self.source.pointer_cursor()
     }
 
     /// Shader validation messages produced by the latest settled frame.

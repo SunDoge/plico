@@ -418,3 +418,88 @@ fn long_description_wraps_flips_and_repositions_on_resize() {
         assert_eq!(s.semantics().focus, Some(target));
     }
 }
+
+#[test]
+fn custom_tooltip_builds_on_theme_deadline_and_keeps_children_out_of_tab_order() {
+    struct Custom {
+        builds: usize,
+    }
+    impl HostView for Custom {
+        fn theme(&self) -> Theme {
+            let mut theme = Theme::default();
+            theme.metrics.tooltip_delay_ms = 30;
+            theme
+        }
+        #[component]
+        fn show(&mut self, cx: &mut UiContext) {
+            tooltip_base(
+                cx,
+                "Details",
+                |cx| {
+                    button(cx).text("Anchor");
+                },
+                |cx| {
+                    self.builds += 1;
+                    column(cx)
+                        .padding(6.)
+                        .background(Color::Panel)
+                        .children(|cx| {
+                            text(cx, "Preview title");
+                            button(cx).text("Decorative");
+                        });
+                },
+            );
+        }
+    }
+    let clock = plico::VirtualClock::default();
+    let mut source = Source::with_clock(Custom { builds: 0 }, clock.clone());
+    let mut tcx = TextContext::new();
+    source.build_frame(&mut tcx, 320, 160);
+    let anchor = source
+        .semantics()
+        .node_by_role(SemanticRole::Button, "Anchor", None)
+        .unwrap()
+        .bounds;
+    source.handle_event(pointer(PointerPhase::Move, anchor));
+    source.build_frame(&mut tcx, 320, 160);
+    clock.advance(Duration::from_millis(29)).unwrap();
+    source.build_frame(&mut tcx, 320, 160);
+    assert_eq!(source.view().builds, 0);
+    clock.advance(Duration::from_millis(1)).unwrap();
+    source.build_frame(&mut tcx, 320, 160);
+    assert!(
+        source.has_anim(),
+        "custom content must schedule a declaration"
+    );
+    let nodes = source.try_build_frame(&mut tcx, 320, 160).unwrap();
+    assert!(visible(&nodes, "Preview title"));
+    let snapshot = source.semantics();
+    let tip = snapshot
+        .node_by_role(SemanticRole::Tooltip, "Details", None)
+        .unwrap();
+    assert!(tip.bounds[1] >= anchor[3]);
+    assert!(tip.bounds[2] > tip.bounds[0]);
+    assert!(
+        snapshot
+            .node_by_role(SemanticRole::Button, "Decorative", None)
+            .is_none()
+    );
+    source.handle_event(key("Tab"));
+    source.build_frame(&mut tcx, 320, 160);
+    assert_eq!(
+        source.semantics().focus,
+        Some(
+            snapshot
+                .node_by_role(SemanticRole::Button, "Anchor", None)
+                .unwrap()
+                .id
+        )
+    );
+    source.handle_event(key("Escape"));
+    let nodes = source.build_frame(&mut tcx, 320, 160);
+    assert!(
+        nodes
+            .iter()
+            .all(|n| n.paint.text.as_deref() != Some("Preview title") || n.world_opacity == 0.)
+    );
+}

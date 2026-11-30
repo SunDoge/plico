@@ -134,6 +134,8 @@ fn validate_node(node: &NodeRef<'_>) -> Result<(), Error> {
         || style.input_revision != 0
         || style.input_navigation
         || style.input_find_navigation
+        || style.input_read_only
+        || style.input_no_wrap
         || style.input_password_visible
         || style.shader_revision != 0
         || style.numeric_revision != 0

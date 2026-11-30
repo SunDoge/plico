@@ -205,6 +205,64 @@ fn card_frost(p: vec2f, uv: vec2f, dip_to_uv: vec2f, size: vec2f, radius: f32, d
     return glass_sample(uv + card_bend(p, distance, half_short) * dip_to_uv);
 }
 
+// Luminance-weighted edge colors inspired by ReflectionCapture.kt in
+// rit3zh/glass-reflection-android (MIT), e0eeeedb1cd0d2767265d65e5ef8174eb8c93f01.
+fn reflection_row(x: f32, y: f32, step_uv: f32) -> vec3f {
+    var color = vec3f(0.);
+    var light = 0.;
+    var total = 0.;
+    for(var i = 0u; i < 8u; i++) {
+        let distances = array<f32, 8>(0., 3., 6., 9., 35., 65., 105., 159.);
+        let near = 1. - distances[i] / 180.;
+        let weight = 1. + 1.5 * near;
+        let uv = vec2f(x, y + distances[i] * step_uv);
+        var sample: vec3f;
+        if i < 4u {
+            sample = backdrop_original_mapped_at_lod(uv, 0.).rgb;
+        } else {
+            sample = backdrop_mapped_at_lod(uv, 0.).rgb;
+        }
+        let luminance = dot(sample, vec3f(0.2126, 0.7152, 0.0722));
+        let lit_weight = weight * luminance * luminance;
+        color += sample * lit_weight;
+        light += lit_weight;
+        total += weight;
+    }
+    let hue = color / max(light, 0.00001);
+    let peak = max(max(hue.r, hue.g), max(hue.b, 0.0001));
+    let reflected = mix(hue, hue / peak, 0.6) * min(1., 2. * sqrt(light / total));
+    let luma = dot(reflected, vec3f(0.2126, 0.7152, 0.0722));
+    return clamp(mix(vec3f(luma), reflected, plico.values[1].y), vec3f(0.), vec3f(1.));
+}
+
+fn reflection_glass(uv: vec2f, size: vec2f, inset: vec2f, normal: vec2f, depth: f32, coverage: f32) -> vec4f {
+    let original = glass_backdrop(uv);
+    if coverage <= 0. {
+        return original;
+    }
+    let bevel = max(1., min(plico.values[1].w, (size.y - 2. * inset.y) * 0.5));
+    let bend = pow(1. - smoothstep(0., bevel, depth), 1.5) * min(16., bevel * plico.values[1].x);
+    let bent_uv = uv - normal * bend / size;
+    let bent = backdrop_original_mapped_at_lod(bent_uv, 0.);
+    let frosted = plico_backdrop_at(clamp(bent_uv, vec2f(0.), vec2f(1.)));
+    let tint = plico.values[2].xyz;
+    var color = mix(bent.rgb, frosted.rgb, plico.values[0].y * 0.4);
+    color = mix(color, tint, plico.values[0].z);
+    let edge_y = inset.y / size.y;
+    let y = clamp((uv.y - edge_y) / max(0.01, 1. - 2. * edge_y), 0., 1.);
+    let top = reflection_row(uv.x, edge_y - 1. / size.y, -1. / size.y);
+    let bottom = reflection_row(uv.x, 1. - edge_y + 1. / size.y, 1. / size.y);
+    let rim = exp(-depth * depth * 0.55);
+    let wash = exp(-depth / bevel);
+    let glow = top * (0.64 * rim + 0.36 * wash) * (1. - smoothstep(0.08, 0.75, y))
+        + bottom * (0.56 * rim + 0.26 * wash) * smoothstep(0.4, 0.92, y);
+    let inner_shine = top * (1. - smoothstep(0., 0.9, y)) * 0.12;
+    let sheen = (0.065 * exp(-depth * 0.27) + 0.018) * (1. - smoothstep(0., 0.48, y));
+    let reflection = clamp((glow + inner_shine + vec3f(sheen)) * plico.values[1].z, vec3f(0.), vec3f(1.));
+    color = vec3f(1.) - (vec3f(1.) - color) * (vec3f(1.) - reflection);
+    return mix(original, vec4f(clamp(color, vec3f(0.), vec3f(1.)), 1.), coverage);
+}
+
 fn plico_effect(uv: vec2<f32>) -> vec4<f32> {
     let resolution = max(plico.resolution_time_scale.xy, vec2<f32>(1.0));
     let scale = max(plico.resolution_time_scale.w, 0.01);
@@ -216,7 +274,8 @@ fn plico_effect(uv: vec2<f32>) -> vec4<f32> {
     let hover = clamp(plico.values[4].x, 0.0, 1.0);
     let pressed = clamp(plico.values[4].y, 0.0, 1.0);
     let clear_button = plico.values[3].y > 5.5 && plico.values[3].y < 6.5;
-    let control_lens = plico.values[3].y > 6.5;
+    let reflection = plico.values[3].y == 8.;
+    let control_lens = plico.values[3].y > 6.5 && !reflection;
     let group = clear_button && plico.values[5].w < -0.5;
     var grow = select(
             vec2f(1.1, 0.45) * pressed,
@@ -241,7 +300,7 @@ fn plico_effect(uv: vec2<f32>) -> vec4<f32> {
     let smoothing = clamp(plico.values[3].x, 0.0, 1.0) * corner_weight;
     let material = plico.values[3].y;
     let action = plico.values[6].x > 0.5;
-    let use_web_direction = material > 2.5 || action;
+    let use_web_direction = (material > 2.5 && !reflection) || action;
     var distance = glass_contour_field(p, pane_size, radius, smoothing);
     var normal = glass_normal(p, pane_size * 0.5, radius);
     // Only curved continuous corners need the field gradient. Flat edges retain
@@ -288,6 +347,9 @@ fn plico_effect(uv: vec2<f32>) -> vec4<f32> {
         coverage = web_glass_coverage(distance);
     }
     let depth = max(-distance, 0.0);
+    if reflection {
+        return reflection_glass(uv, size, inset, normal, depth, coverage);
+    }
     let clarity = clamp(plico.values[3].z, 0.0, 1.0);
     let dark = plico.values[3].w > 0.5;
     let short_side = min(pane_size.x, pane_size.y);

@@ -224,6 +224,7 @@ workspace-editing = Editing
 workspace-editing-description = Allow this project to save automatically.
 notification-delivery = Delivery
 saving = Saving
+sidebar-navigation = Navigation
 sidebar-workspace = Workspace
 sidebar-components = Components
 sidebar-experiments = Experiments

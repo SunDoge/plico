@@ -51,7 +51,7 @@ fn placed_y(source: &Source<Demo>, sticky: bool) -> f32 {
         .iter()
         .find(|node| {
             if sticky {
-                node.paint.sticky_top == Some(8.)
+                node.paint.sticky_insets.top() == Some(8.)
             } else {
                 node.paint.text.as_deref() == Some("Header")
             }
@@ -83,7 +83,7 @@ fn header_sticks_to_the_port_top_within_its_parent() {
     let header = source
         .placed_nodes()
         .iter()
-        .find(|p| p.paint.sticky_top.is_some())
+        .find(|p| p.paint.sticky_insets.top().is_some())
         .unwrap();
     let transform = plico_renderer::scene::resolve_node_transform(header, kurbo::Affine::IDENTITY);
     assert_eq!(header.world_transform, transform);
@@ -103,7 +103,7 @@ fn header_sticks_to_the_port_top_within_its_parent() {
     let header = source
         .placed_nodes()
         .iter()
-        .find(|node| node.paint.sticky_top == Some(8.))
+        .find(|node| node.paint.sticky_insets.top() == Some(8.))
         .unwrap();
     let parent = source
         .placed_nodes()
@@ -115,4 +115,270 @@ fn header_sticks_to_the_port_top_within_its_parent() {
         header.rect[3] <= parent.rect[3] + 0.1,
         "the parent pushes the header away at the end"
     );
+}
+
+#[test]
+fn footer_follows_its_section_and_top_wins_when_both_insets_cannot_fit() {
+    struct Sections;
+    impl HostView for Sections {
+        fn show(&mut self, cx: &mut UiContext) {
+            column(cx)
+                .width(200.)
+                .height(200.)
+                .scroll_y(true)
+                .children(|cx| {
+                    column(cx).shrink(0.).children(|cx| {
+                        column(cx).height(500.).shrink(0.).end();
+                        column(cx).height(20.).shrink(0.).sticky_bottom(0.).end();
+                    });
+                    column(cx).shrink(0.).children(|cx| {
+                        column(cx)
+                            .height(150.)
+                            .shrink(0.)
+                            .sticky(10.)
+                            .sticky_bottom(60.)
+                            .end();
+                        column(cx).height(600.).shrink(0.).end();
+                    });
+                });
+        }
+    }
+    let mut source = Source::new(Sections);
+    let mut text = TextContext::new();
+    let mut check = |ticks, inset, expected: f32| {
+        for _ in 0..ticks {
+            source.handle_event(wheel(100.));
+        }
+        source.build_frame(&mut text, 200, 200);
+        let node = source
+            .placed_nodes()
+            .iter()
+            .find(|node| node.paint.sticky_insets.bottom() == Some(inset))
+            .unwrap();
+        assert!((node.rect[1] - expected).abs() < 0.1, "{:?}", node.rect);
+    };
+    check(0, 0., 180.);
+    check(4, 0., 100.);
+    check(2, 60., 10.);
+}
+
+#[test]
+fn trailing_edge_and_conflicting_insets_mirror_in_rtl() {
+    struct Horizontal(Direction, bool);
+    impl HostView for Horizontal {
+        fn show(&mut self, cx: &mut UiContext) {
+            row(cx)
+                .direction(self.0)
+                .width(200.)
+                .height(80.)
+                .scroll_x(true)
+                .children(|cx| {
+                    row(cx).width(600.).shrink(0.).children(|cx| {
+                        column(cx).width(360.).shrink(0.).end();
+                        let cell = column(cx)
+                            .width(60.)
+                            .height(40.)
+                            .shrink(0.)
+                            .sticky_inline_end(20.);
+                        if self.1 {
+                            cell.sticky_inline_start(150.).end();
+                        } else {
+                            cell.end();
+                        }
+                    });
+                });
+        }
+    }
+    for direction in [Direction::Ltr, Direction::Rtl] {
+        for both in [false, true] {
+            let mut source = Source::new(Horizontal(direction, both));
+            let mut text = TextContext::new();
+            for step in 0..=3 {
+                source.build_frame(&mut text, 200, 80);
+                let node = source
+                    .placed_nodes()
+                    .iter()
+                    .find(|n| n.paint.sticky_insets.inline_end().is_some())
+                    .unwrap();
+                let logical = if both {
+                    150.
+                } else {
+                    (360_f32 - step as f32 * 100.).min(120.)
+                };
+                let x = if direction == Direction::Rtl {
+                    140. - logical
+                } else {
+                    logical
+                };
+                assert_eq!(node.rect[0], x, "{direction:?} both={both} step={step}");
+                let UiEvent::Wheel(mut scroll) = wheel(40.) else {
+                    unreachable!()
+                };
+                scroll.delta_x = if direction == Direction::Ltr {
+                    100.
+                } else {
+                    -100.
+                };
+                scroll.delta_y = 0.;
+                source.handle_event(UiEvent::Wheel(scroll));
+            }
+        }
+    }
+}
+
+#[test]
+fn percentage_constraints_follow_the_resized_scrollport_on_each_axis() {
+    struct Percent(Direction);
+    impl HostView for Percent {
+        fn show(&mut self, cx: &mut UiContext) {
+            column(cx)
+                .direction(self.0)
+                .width_percent(100.)
+                .height_percent(100.)
+                .scroll_x(true)
+                .scroll_y(true)
+                .children(|cx| {
+                    column(cx)
+                        .width(600.)
+                        .height(500.)
+                        .shrink(0.)
+                        .children(|cx| {
+                            column(cx)
+                                .width(30.)
+                                .height(20.)
+                                .shrink(0.)
+                                .sticky_percent(10.)
+                                .sticky_inline_start_percent(25.)
+                                .end();
+                            column(cx).height(400.).shrink(0.).end();
+                            row(cx).sticky_bottom_percent(20.).children(|cx| {
+                                column(cx).width(450.).shrink(0.).end();
+                                column(cx)
+                                    .width(30.)
+                                    .height(20.)
+                                    .shrink(0.)
+                                    .sticky_inline_end_percent(15.)
+                                    .end();
+                            });
+                        });
+                });
+        }
+    }
+    for direction in [Direction::Ltr, Direction::Rtl] {
+        let mut source = Source::new(Percent(direction));
+        let mut text = TextContext::new();
+        for (w, h) in [(200, 100), (320, 200)] {
+            source.build_frame(&mut text, w, h);
+            let (w, h) = (w as f32, h as f32);
+            let nodes = source.placed_nodes();
+            let head = nodes
+                .iter()
+                .find(|n| n.paint.sticky_insets.top().is_some())
+                .unwrap();
+            let foot = nodes
+                .iter()
+                .find(|n| n.paint.sticky_insets.inline_end().is_some())
+                .unwrap();
+            let reflect = |x| {
+                if direction == Direction::Rtl {
+                    w - x - 30.
+                } else {
+                    x
+                }
+            };
+            for (node, x, y) in [
+                (head, reflect(w * 0.25), h * 0.1),
+                (foot, reflect(w * 0.85 - 30.), h * 0.8 - 20.),
+            ] {
+                assert!(
+                    (node.rect[0] - x).abs() < 0.001 && (node.rect[1] - y).abs() < 0.001,
+                    "{direction:?} at {w}×{h}: {:?}, expected ({x}, {y})",
+                    node.rect
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn pinned_boxes_retain_their_physical_margins_in_both_directions() {
+    struct Margins(Direction);
+    impl HostView for Margins {
+        fn show(&mut self, cx: &mut UiContext) {
+            column(cx)
+                .width(200.)
+                .height(100.)
+                .direction(self.0)
+                .scroll_x(true)
+                .scroll_y(true)
+                .children(|cx| {
+                    column(cx)
+                        .width(600.)
+                        .height(500.)
+                        .shrink(0.)
+                        .children(|cx| {
+                            column(cx)
+                                .width(30.)
+                                .height(20.)
+                                .margin_top(8.)
+                                .margin_left(6.)
+                                .margin_right(12.)
+                                .sticky(5.)
+                                .sticky_inline_start(10.)
+                                .end();
+                            column(cx).height(400.).shrink(0.).end();
+                            row(cx).margin_bottom(7.).sticky_bottom(4.).children(|cx| {
+                                column(cx).width(450.).shrink(0.).end();
+                                column(cx)
+                                    .width(30.)
+                                    .height(20.)
+                                    .margin_left(6.)
+                                    .margin_right(12.)
+                                    .sticky_inline_end(10.)
+                                    .end();
+                            });
+                        });
+                });
+        }
+    }
+    for direction in [Direction::Ltr, Direction::Rtl] {
+        let mut source = Source::new(Margins(direction));
+        let mut text = TextContext::new();
+        for step in 0..2 {
+            source.build_frame(&mut text, 200, 100);
+            let nodes = source.placed_nodes();
+            let head = nodes
+                .iter()
+                .find(|n| n.paint.sticky_insets.top().is_some())
+                .unwrap();
+            let foot = nodes
+                .iter()
+                .find(|n| n.paint.sticky_insets.inline_end().is_some())
+                .unwrap();
+            let [head_x, foot_x] = if direction == Direction::Ltr {
+                [16., 148.]
+            } else {
+                [148., 16.]
+            };
+            assert_eq!(
+                [head.rect[0], head.rect[1]],
+                [head_x, 13.],
+                "{direction:?} step {step}"
+            );
+            assert_eq!(
+                [foot.rect[0], foot.rect[1]],
+                [foot_x, 69.],
+                "{direction:?} step {step}"
+            );
+            let UiEvent::Wheel(mut scroll) = wheel(40.) else {
+                unreachable!()
+            };
+            scroll.delta_x = if direction == Direction::Ltr {
+                60.
+            } else {
+                -60.
+            };
+            source.handle_event(UiEvent::Wheel(scroll));
+        }
+    }
 }

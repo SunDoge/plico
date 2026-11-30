@@ -178,6 +178,9 @@ pub struct ShaderParams {
     pub time: f32,
     pub speed: f32,
     pub animated: bool,
+    /// Milliseconds between animation samples. Zero uses the display cadence.
+    #[serde(default)]
+    pub frame_interval_ms: u32,
     pub paused: bool,
     pub module: bool,
     /// The effect samples its backdrop through `plico.backdrop_at`.
@@ -200,6 +203,7 @@ impl Default for ShaderParams {
             time: 0.,
             speed: 1.,
             animated: false,
+            frame_interval_ms: 0,
             paused: false,
             module: false,
             reads_backdrop: false,

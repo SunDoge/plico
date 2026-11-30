@@ -69,6 +69,43 @@ pub(crate) struct Identity {
     pub key: Key,
     pub scope: u64,
 }
+/// The outer edge of a segment that shares its parent's border.
+#[doc(hidden)]
+#[cfg_attr(
+    feature = "archive",
+    derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)
+)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum JoinedEdge {
+    Left,
+    Right,
+    BorderedLeft,
+    BorderedRight,
+}
+
+impl JoinedEdge {
+    pub const fn new(outer_right: bool, bordered: bool) -> Self {
+        match (outer_right, bordered) {
+            (false, false) => Self::Left,
+            (true, false) => Self::Right,
+            (false, true) => Self::BorderedLeft,
+            (true, true) => Self::BorderedRight,
+        }
+    }
+
+    pub const fn outer_right(self) -> bool {
+        matches!(self, Self::Right | Self::BorderedRight)
+    }
+
+    pub const fn border_width(self) -> f32 {
+        if matches!(self, Self::BorderedLeft | Self::BorderedRight) {
+            1.
+        } else {
+            0.
+        }
+    }
+}
+
 /// Each variant's interaction and leaf classification lives in its
 /// `#[kind(...)]` annotation, so a new kind cannot silently miss either
 /// classification. Append kinds at the end
@@ -119,6 +156,12 @@ pub enum Kind {
     Switch,
     #[kind(interactive, leaf)]
     Checkbox,
+    /// Scrollable composite with a single keyboard focus owner.
+    #[kind(interactive)]
+    Collection,
+    /// An activatable collection item; nested controls remain independent.
+    #[kind(interactive)]
+    CollectionItem,
 }
 #[cfg_attr(
     feature = "archive",
@@ -149,6 +192,19 @@ pub enum Color {
     Danger,
     /// Informational state, independent of the interactive accent.
     Info,
+    /// Straight-alpha sRGB literal in CSS `0xRRGGBBAA` order.
+    Rgba(u32),
+}
+impl Color {
+    /// Create a straight-alpha sRGB color from 8-bit channels.
+    pub const fn rgba(red: u8, green: u8, blue: u8, alpha: u8) -> Self {
+        let rgba = u32::from_be_bytes([red, green, blue, alpha]);
+        if alpha == 255 {
+            Self::Literal(rgba >> 8)
+        } else {
+            Self::Rgba(rgba)
+        }
+    }
 }
 /// Initial presentation for a newly mounted group. Geometry is laid out at
 /// its target size; the host samples these paint-only channels as one timeline.
@@ -251,6 +307,25 @@ pub enum Align {
     Stretch,
     Baseline,
 }
+
+/// How a scrollport comes to rest at its descendants' marked positions.
+#[cfg_attr(
+    feature = "archive",
+    derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)
+)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Snap {
+    #[default]
+    None,
+    Mandatory,
+    Proximity,
+}
+
+impl Snap {
+    pub(crate) fn is_none(&self) -> bool {
+        *self == Self::None
+    }
+}
 #[cfg_attr(
     feature = "archive",
     derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)
@@ -275,6 +350,25 @@ pub enum Justify {
 pub enum FocusAxis {
     Horizontal,
     Vertical,
+    /// Two joined actions that share one Tab stop.
+    HorizontalRoving,
+    /// One Tab stop with arrow traversal on both axes.
+    BothRoving,
+    /// One Tab stop with wrapping horizontal navigation.
+    HorizontalWrapRoving,
+}
+
+impl FocusAxis {
+    pub const fn is_roving(self) -> bool {
+        matches!(
+            self,
+            Self::HorizontalRoving | Self::BothRoving | Self::HorizontalWrapRoving
+        )
+    }
+
+    pub const fn wraps(self) -> bool {
+        matches!(self, Self::BothRoving | Self::HorizontalWrapRoving)
+    }
 }
 /// Specialized semantics for composed popup controls, independent of a backend.
 /// Portable generic font choice; Default uses the configured window family.
@@ -303,6 +397,8 @@ impl FontFamily {
 pub enum WidgetRole {
     /// A noninteractive semantic container for related controls.
     Group,
+    /// A document section heading.
+    Heading,
     /// Toggle semantics independent of the visual primitive.
     CheckBox,
     Switch,
@@ -346,6 +442,48 @@ pub enum WidgetRole {
     ColorWell,
     /// A modal alert that needs an explicit answer (mygo AlertDialog).
     AlertDialog,
+    /// Static text rendered with a composed control's interaction.
+    Label,
+    /// A button with a persistent pressed state.
+    ToggleButton,
+    /// A menu command that displays a persistent checked state.
+    MenuItemCheckBox,
+    List,
+    ListItem,
+    Table,
+    TableRow,
+    TableCell,
+    ColumnHeader,
+    TableRowHeader,
+    /// A menu command with radio-button semantics.
+    MenuItemRadio,
+    Image,
+}
+
+/// Pointer behavior of a table header or its resize handle.
+#[doc(hidden)]
+#[cfg_attr(
+    feature = "archive",
+    derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)
+)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum TableColumnControl {
+    Header {
+        sortable: bool,
+        movable: bool,
+        #[serde(default)]
+        select_all: bool,
+    },
+    Resize,
+}
+
+impl WidgetRole {
+    pub const fn is_menu_item(self) -> bool {
+        matches!(
+            self,
+            Self::MenuItem | Self::MenuItemCheckBox | Self::MenuItemRadio
+        )
+    }
 }
 /// Logical thumb identity for a composed two-value slider.
 #[cfg_attr(
@@ -433,12 +571,84 @@ impl BoxShadow {
 )]
 #[serde(default)]
 pub struct Style {
+    /// Explicit declarations of inheritable text properties, retained for inspection.
+    #[doc(hidden)]
+    #[serde(default, skip_serializing_if = "crate::text_style::empty_declarations")]
+    pub text_declarations: u8,
+    /// Cursor requested while this control is hovered or pressed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<crate::CursorStyle>,
+    /// One-based item position, full collection size, and active cursor.
+    pub collection_item: Option<(usize, usize, bool)>,
+    /// In-place editor hosted by a selectable collection row.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub collection_editor: bool,
+    pub collection_search: bool,
+    pub collection_multi: bool,
+    pub collection_reorder: bool,
+    pub collection_drag_rows: bool,
+    pub collection_disclosure: bool,
+    #[invalidates(SEMANTICS)]
+    pub table_column_control: Option<(u64, TableColumnControl)>,
+    pub table_size_probe: Option<u64>,
+    /// None for unsorted, Some(false) for ascending, Some(true) for descending.
+    #[invalidates(SEMANTICS)]
+    pub table_sort_descending: Option<bool>,
+    /// Full table column count, including virtual columns.
+    #[invalidates(SEMANTICS)]
+    pub table_column_count: Option<usize>,
+    /// Full row count, including the header when present.
+    #[invalidates(SEMANTICS)]
+    pub table_row_count: Option<usize>,
+    /// Zero-based position of a row or cell in its table.
+    #[invalidates(SEMANTICS)]
+    pub table_row_index: Option<usize>,
+    /// A semantic row whose cells are siblings in a shared visual grid.
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[invalidates(SEMANTICS)]
+    pub table_grid_row: bool,
+    /// Zero-based display index of a table cell or header.
+    #[invalidates(SEMANTICS)]
+    pub table_column_index: Option<usize>,
+    /// Route table body interactions to the cell-selection controller.
+    #[serde(default)]
+    #[invalidates(HIT_TEST, SEMANTICS)]
+    pub table_cell_select: bool,
+    /// This header row accepts context clicks, including outside the columns.
+    #[serde(default)]
+    #[invalidates(HIT_TEST)]
+    pub table_header_menu: bool,
+    /// This table or body cell accepts a secondary click for its shared menu.
+    #[serde(default)]
+    #[invalidates(HIT_TEST)]
+    pub table_cell_menu: bool,
+    /// Keep the existing table cell selection when opening a context menu.
+    #[serde(default)]
+    #[invalidates(HIT_TEST)]
+    pub table_menu_keeps_selection: bool,
+    /// Non-layout focus ring of the current table cell.
+    #[invalidates(PAINT)]
+    pub table_cell_cursor: Option<Color>,
+    /// Axis of a focusable pane divider's resize grip.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[invalidates(PAINT, HIT_TEST, SEMANTICS)]
+    pub split_axis: Option<crate::SplitAxis>,
     #[serde(default, skip_serializing_if = "crate::LayoutStyle::is_default")]
-    #[invalidates(LAYOUT, HIT_TEST, SEMANTICS)]
+    #[invalidates(layout as geometry_style, LAYOUT, HIT_TEST, SEMANTICS)]
+    #[invalidates(layout as text_underline, PAINT)]
+    #[invalidates(layout as current_page, SEMANTICS)]
     pub layout: crate::LayoutStyle,
     /// Starts a read-only text selection scope for descendant paragraphs.
     #[invalidates(HIT_TEST)]
     pub selectable: bool,
+    /// Read-only text decoration excluded from ancestor selection scopes.
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[invalidates(HIT_TEST, SEMANTICS)]
+    pub selection_excluded: bool,
+    /// One-based level of a semantic heading.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[invalidates(SEMANTICS)]
+    pub heading_level: Option<u8>,
     /// Gaussian backdrop sigma in logical pixels, capped at 64.
     #[invalidates(PAINT)]
     pub backdrop_blur: f32,
@@ -464,6 +674,22 @@ pub struct Style {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[invalidates(LAYOUT, PAINT)]
     pub sticky_top: Option<f32>,
+    /// Distance to maintain above the bottom of the vertical scroll port.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[invalidates(LAYOUT, PAINT, HIT_TEST, SEMANTICS)]
+    pub sticky_bottom: Option<f32>,
+    /// Keep this node at its scroll port's leading inline edge.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[invalidates(LAYOUT, PAINT, HIT_TEST, SEMANTICS)]
+    pub sticky_inline_start: Option<f32>,
+    /// Keep this node at its scroll port's trailing inline edge.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[invalidates(LAYOUT, PAINT, HIT_TEST, SEMANTICS)]
+    pub sticky_inline_end: Option<f32>,
+    /// Units for the four sticky distances. Unmarked edges use logical pixels.
+    #[serde(default, skip_serializing_if = "crate::StickyPercent::is_empty")]
+    #[invalidates(LAYOUT, PAINT, HIT_TEST, SEMANTICS)]
+    pub sticky_percent: crate::StickyPercent,
     /// Let a following sticky sibling push this node away. Sectioned virtual
     /// lists enable it; ordinary CSS-like sticky nodes remain independent.
     #[serde(default, skip_serializing_if = "is_false")]
@@ -472,6 +698,15 @@ pub struct Style {
     /// Background tint alpha, independent of child opacity.
     #[invalidates(PAINT)]
     pub background_alpha: f32,
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[invalidates(PAINT)]
+    pub image_cover: bool,
+    #[serde(default, skip_serializing_if = "crate::ImagePlacement::is_default")]
+    #[invalidates(PAINT)]
+    pub image_placement: crate::ImagePlacement,
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[invalidates(HIT_TEST, SEMANTICS)]
+    pub component_tooltip: bool,
     #[invalidates(LAYOUT, HIT_TEST, SEMANTICS)]
     pub width: Option<f32>,
     #[invalidates(LAYOUT, HIT_TEST, SEMANTICS)]
@@ -528,9 +763,51 @@ pub struct Style {
     #[serde(default)]
     #[invalidates(SEMANTICS)]
     pub selection_follows_focus: bool,
+    /// A sidebar's tree container owns focus for its selected item.
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[invalidates(HIT_TEST, SEMANTICS)]
+    pub sidebar_owner: bool,
     /// Position this overlay beside the corresponding trigger.
     #[invalidates(LAYOUT, HIT_TEST, SEMANTICS)]
     pub popup_anchor: Option<u64>,
+    /// An anchored suggestion list shares its editor's focus and input scope.
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[invalidates(HIT_TEST, SEMANTICS)]
+    pub popup_keeps_focus: bool,
+    /// Suggestion owner when the popup is positioned against a surrounding field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[invalidates(HIT_TEST, SEMANTICS)]
+    pub input_suggestion_anchor: Option<u64>,
+    /// Surface Backspace as input navigation if the editor is empty.
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[invalidates(HIT_TEST)]
+    pub input_empty_backspace: bool,
+    pub input_cancel_on_escape: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[invalidates(SEMANTICS)]
+    pub input_search: bool,
+    /// Approximate numeric metadata for a text editor that applies its own steps.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[invalidates(SEMANTICS)]
+    pub input_numeric_range: Option<crate::NumericTextRange>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[invalidates(SEMANTICS)]
+    pub input_invalid: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub input_clear_on_escape: bool,
+    /// Clicking this composite field's frame focuses its editor child.
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[invalidates(HIT_TEST)]
+    pub input_field_focus: bool,
+    /// Pressing this control preserves the current keyboard editor.
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[invalidates(HIT_TEST)]
+    pub pointer_keeps_focus: bool,
+    /// This control handles held pointer motion itself.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub tracks_pointer_drag: bool,
+    /// Use a completed pointer double click or unmodified Enter for activation.
+    pub double_click_activation: bool,
     /// A visible anchored panel that does not participate in input.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[invalidates(HIT_TEST, SEMANTICS)]
@@ -546,10 +823,16 @@ pub struct Style {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[invalidates(PAINT)]
     pub popup_motion: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[invalidates(HIT_TEST)]
+    pub native_menu_trigger: bool,
     #[invalidates(SEMANTICS, HIT_TEST)]
     pub modal_open: bool,
     #[invalidates(HIT_TEST)]
     pub dismiss_on_escape: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[invalidates(HIT_TEST)]
+    pub dismiss_on_focused_escape: bool,
     #[invalidates(HIT_TEST)]
     pub dismiss_on_backdrop: bool,
     /// Host wake deadline for removing an exiting modal (in injected-clock ms).
@@ -560,6 +843,16 @@ pub struct Style {
     pub clip: bool,
     #[invalidates(LAYOUT, HIT_TEST, SEMANTICS)]
     pub scroll_y: bool,
+    #[invalidates(LAYOUT, HIT_TEST, SEMANTICS)]
+    pub scroll_x: bool,
+    /// Allow direct touch to pull beyond this scrollport's edges.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[invalidates(HIT_TEST)]
+    pub scroll_overscroll: bool,
+    /// Whether the app is processing a pull-to-refresh request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[invalidates(HIT_TEST, PAINT)]
+    pub pull_refresh: Option<bool>,
     /// Follow growing content while the host scroll position remains at its end.
     #[invalidates(HIT_TEST)]
     pub follow_end: bool,
@@ -584,7 +877,7 @@ pub struct Style {
     /// Paint-only scale around the center of the border box.
     #[invalidates(TRANSFORM, HIT_TEST, PAINT, SEMANTICS)]
     pub scale: [f32; 2],
-    #[invalidates(PAINT)]
+    #[invalidates(radius as corner_recipe, PAINT)]
     pub radius: f32,
     /// Tween explicit dimensions, spacing and paint properties; zero snaps.
     #[invalidates(PAINT)]
@@ -618,6 +911,10 @@ pub struct Style {
     #[serde(default, skip_serializing_if = "is_false")]
     #[invalidates(MEASURE, LAYOUT, PAINT, SEMANTICS)]
     pub text_no_wrap: bool,
+    /// Horizontal alignment of each shaped line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[invalidates(PAINT)]
+    pub text_align: Option<Align>,
     #[invalidates(PAINT)]
     pub foreground: Color,
     #[invalidates(PAINT)]
@@ -634,7 +931,7 @@ pub struct Style {
     /// Retain native input semantics without built-in control painting.
     /// Frontends can supply their own visuals around a range editing surface.
     #[serde(default = "control_chrome_default")]
-    #[invalidates(PAINT)]
+    #[invalidates(LAYOUT, PAINT)]
     pub control_chrome: bool,
     /// Width of a custom thumb that preserves its grab offset. The track spans the full control.
     #[serde(default)]
@@ -642,9 +939,22 @@ pub struct Style {
     pub slider_grab_width: Option<f32>,
     #[invalidates(PAINT, SEMANTICS)]
     pub checked: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
     #[invalidates(PAINT, SEMANTICS)]
+    pub check_mixed: bool,
+    /// Width and height of a square checkbox without a painted label.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[invalidates(LAYOUT, PAINT, HIT_TEST)]
+    pub checkbox_indicator_size: Option<f32>,
+    /// A checkbox that reports its state without accepting activation.
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[invalidates(HIT_TEST, SEMANTICS)]
+    pub checkbox_read_only: bool,
+    #[invalidates(PAINT, SEMANTICS)]
+    #[invalidates(input_revision as input_read_only, PAINT, SEMANTICS)]
+    #[invalidates(input_revision as input_no_wrap, PAINT)]
     pub input_revision: u64,
-    #[invalidates(HIT_TEST)]
+    #[invalidates(input_navigation as input_navigation, HIT_TEST)]
     pub input_navigation: bool,
     /// Route find-field traversal and dismissal keys through InputResponse.
     #[serde(default, skip_serializing_if = "is_false")]
@@ -669,6 +979,12 @@ pub struct Style {
     pub selected: Option<bool>,
     #[invalidates(SEMANTICS)]
     pub expanded: Option<bool>,
+    /// A text editor that remains selectable. Shares the input revision's invalidation.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub input_read_only: bool,
+    /// Preserve hard line breaks while disabling soft wrapping in a text area.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub input_no_wrap: bool,
 }
 fn control_chrome_default() -> bool {
     true
@@ -676,8 +992,31 @@ fn control_chrome_default() -> bool {
 impl Default for Style {
     fn default() -> Self {
         Self {
+            collection_item: None,
+            collection_editor: false,
+            collection_search: false,
+            collection_multi: false,
+            collection_reorder: false,
+            collection_drag_rows: false,
+            collection_disclosure: false,
+            table_column_control: None,
+            table_size_probe: None,
+            table_sort_descending: None,
+            table_column_count: None,
+            table_row_count: None,
+            table_row_index: None,
+            table_grid_row: false,
+            table_column_index: None,
+            table_cell_select: false,
+            table_header_menu: false,
+            table_cell_menu: false,
+            table_menu_keeps_selection: false,
+            table_cell_cursor: None,
+            split_axis: None,
             layout: Default::default(),
             selectable: false,
+            selection_excluded: false,
+            heading_level: None,
             backdrop_blur: 0.,
             foreground_blur: 0.,
             corner_smoothing: 1.,
@@ -685,8 +1024,15 @@ impl Default for Style {
             ambient_shadow: None,
             inset_shadow: None,
             sticky_top: None,
+            sticky_bottom: None,
+            sticky_inline_start: None,
+            sticky_inline_end: None,
+            sticky_percent: Default::default(),
             sticky_push: false,
             background_alpha: 1.,
+            image_cover: false,
+            image_placement: Default::default(),
+            component_tooltip: false,
             width: None,
             height: None,
             width_percent: None,
@@ -706,22 +1052,41 @@ impl Default for Style {
             tree_depth: None,
             focus_axis: None,
             selection_follows_focus: false,
+            sidebar_owner: false,
             popup_anchor: None,
+            popup_keeps_focus: false,
+            input_suggestion_anchor: None,
+            input_empty_backspace: false,
+            input_cancel_on_escape: false,
+            input_search: false,
+            input_numeric_range: None,
+            input_invalid: false,
+            input_clear_on_escape: false,
+            input_field_focus: false,
+            pointer_keeps_focus: false,
+            tracks_pointer_drag: false,
+            double_click_activation: false,
             popup_preview: false,
             liquid_popup: false,
             popup_over_anchor: false,
             popup_motion: false,
+            native_menu_trigger: false,
             modal_open: false,
             dismiss_on_escape: true,
+            dismiss_on_focused_escape: false,
             dismiss_on_backdrop: true,
             presence_until_ms: None,
             wrap: false,
             clip: false,
             scroll_y: false,
+            scroll_x: false,
+            scroll_overscroll: false,
+            pull_refresh: None,
             follow_end: false,
             align: None,
             justify: None,
             font_weight: 400,
+            text_declarations: 0,
             font_family: FontFamily::Default,
             opacity: 1.,
             translate: [0., 0.],
@@ -741,15 +1106,22 @@ impl Default for Style {
             font_size: 16,
             text_ellipsis: false,
             text_no_wrap: false,
+            text_align: None,
             foreground: Color::Foreground,
             background: None,
             disabled: false,
             styled_button: false,
             material_background: false,
+            cursor: None,
             control_chrome: true,
             slider_grab_width: None,
             checked: false,
+            check_mixed: false,
+            checkbox_indicator_size: None,
+            checkbox_read_only: false,
             input_revision: 0,
+            input_read_only: false,
+            input_no_wrap: false,
             input_navigation: false,
             input_find_navigation: false,
             input_password_visible: false,
@@ -763,6 +1135,58 @@ impl Default for Style {
     }
 }
 impl Style {
+    fn input_navigation(self) -> (bool, usize) {
+        (self.input_navigation, self.layout.input_max_length)
+    }
+
+    fn input_read_only(self) -> bool {
+        self.input_read_only
+    }
+
+    fn input_no_wrap(self) -> (bool, Option<f32>, Option<Color>) {
+        (
+            self.input_no_wrap,
+            self.layout.input_caret_width,
+            self.layout.input_placeholder_color,
+        )
+    }
+
+    #[doc(hidden)]
+    pub fn uses_toolbar_overflow(self) -> bool {
+        self.role == Some(WidgetRole::Toolbar)
+            && self.focus_axis == Some(FocusAxis::HorizontalWrapRoving)
+            && self
+                .layout
+                .flex_wrap
+                .map_or(!self.wrap, |wrap| wrap == crate::FlexWrap::NoWrap)
+    }
+
+    fn geometry_style(self) -> crate::LayoutStyle {
+        crate::LayoutStyle {
+            text_underline: false,
+            current_page: false,
+            input_caret_width: None,
+            input_placeholder_color: None,
+            input_max_length: 0,
+            joined_edge: None,
+            ..self.layout
+        }
+    }
+
+    fn corner_recipe(self) -> (f32, Option<JoinedEdge>) {
+        (self.radius, self.layout.joined_edge)
+    }
+
+    /// Whether the paragraph has a continuous underline.
+    pub fn text_underline(self) -> bool {
+        self.layout.text_underline
+    }
+
+    /// Whether this node represents the current page in a navigation group.
+    pub fn current_page(self) -> bool {
+        self.layout.current_page
+    }
+
     pub fn horizontal_padding(self) -> f32 {
         self.padding_x.unwrap_or(self.padding)
     }
@@ -893,6 +1317,12 @@ pub struct TextSpan {
     pub range: std::ops::Range<usize>,
     pub weight: u16,
     pub italic: bool,
+    /// Font size as a percentage of the paragraph size. None inherits the paragraph size.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_size_percent: Option<u16>,
+    /// Draw a line through the glyphs in this span.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub strikethrough: bool,
     pub color: Option<Color>,
 }
 impl TextSpan {
@@ -902,6 +1332,7 @@ impl TextSpan {
             && text.is_char_boundary(self.range.start)
             && text.is_char_boundary(self.range.end)
             && (1..=1000).contains(&self.weight)
+            && self.font_size_percent != Some(0)
     }
 }
 pub(crate) struct Node {
@@ -912,6 +1343,8 @@ pub(crate) struct Node {
     pub style_valid: bool,
     pub text: String,
     pub semantic_label: Option<Box<str>>,
+    pub semantic_description: Option<Entity>,
+    pub field_binding: Option<Box<FieldBinding>>,
     pub text_revision: u64,
     pub spans: Vec<TextSpan>,
     pub grid: Option<crate::GridTemplate>,
@@ -921,7 +1354,9 @@ pub(crate) struct Node {
     pub declared_children: usize,
     pub touched: u64,
     pub auto: u32,
-    pub scroll_observed: std::cell::Cell<bool>,
+    pub scroll_observed: std::cell::Cell<[bool; 2]>,
+    pub horizontal_pan: bool,
+    pub context_menu: bool,
     pub wake_at: Option<std::time::Duration>,
     pub retained_exit: bool,
     pub order_dirty: bool,
@@ -950,6 +1385,8 @@ impl Node {
             style_valid: true,
             text: String::new(),
             semantic_label: None,
+            semantic_description: None,
+            field_binding: None,
             text_revision: 0,
             spans: Vec::new(),
             grid: None,
@@ -959,7 +1396,9 @@ impl Node {
             declared_children: 0,
             touched: 0,
             auto: 0,
-            scroll_observed: std::cell::Cell::new(false),
+            scroll_observed: std::cell::Cell::new([false; 2]),
+            horizontal_pan: false,
+            context_menu: false,
             wake_at: None,
             retained_exit: false,
             order_dirty: true,
@@ -982,15 +1421,37 @@ pub struct NodeRef<'a> {
     pub kind: Kind,
     /// Inspection text, including explicit names on composed controls.
     pub text: &'a str,
+    pub semantic_label: Option<&'a str>,
     /// Declaration payload consumed by the renderer, excluding semantic-only names.
     pub content: &'a str,
     pub spans: &'a [TextSpan],
     pub grid: Option<&'a crate::GridTemplate>,
     pub shader: Option<&'a crate::ShaderParams>,
     pub numeric: Option<crate::NumericRange>,
+    pub semantic_description: Option<Entity>,
+    /// A caption activates this field control when clicked.
+    pub label_target: Option<Entity>,
+    pub field_control: bool,
+    pub field_error: Option<Entity>,
+    pub field_hint: Option<Entity>,
     pub style: Style,
     pub size: Size,
     pub children: &'a [Entity],
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FieldBinding {
+    Caption {
+        control: Option<Entity>,
+        disabled: bool,
+        form: Option<Entity>,
+    },
+    Control {
+        name_from: Option<Entity>,
+        error: Option<Entity>,
+        hint: Option<Entity>,
+        invalid: bool,
+    },
 }
 
 bitflags::bitflags! {

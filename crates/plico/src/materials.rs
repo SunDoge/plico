@@ -29,6 +29,8 @@ pub enum GlassStyle {
     Clear,
     /// Magnifying lens with a dispersive bevel and directional rim light.
     Lens,
+    /// Clear glass with colored reflections sampled from above and below the pane.
+    Reflection,
 }
 
 /// A scene-backed liquid glass material. Surface content is painted afterward,
@@ -151,6 +153,18 @@ impl LiquidGlass {
         }
     }
 
+    /// Glass with a colored rim and inner glow that follow the live backdrop.
+    pub fn reflection() -> Self {
+        Self {
+            style: GlassStyle::Reflection,
+            refraction: 1.25,
+            saturation: 1.35,
+            rim: 0.9,
+            bevel: 10.,
+            ..Self::clear()
+        }
+    }
+
     /// Clamp finite values to supported ranges; non-finite values use defaults.
     pub fn validated(self) -> Self {
         let defaults = Self::default();
@@ -261,6 +275,7 @@ impl LiquidGlass {
                     GlassStyle::Regular => 1.,
                     GlassStyle::Clear => 2.,
                     GlassStyle::Lens => 3.,
+                    GlassStyle::Reflection => 8.,
                 },
             };
             let feedback = feedback.filter(|_| options.interactive);
@@ -306,6 +321,7 @@ impl LiquidGlass {
                     GlassStyle::Custom => 0.6 + options.frost * 5.,
                     GlassStyle::Regular => 10. * options.frost / 0.42,
                     GlassStyle::Clear | GlassStyle::Lens => options.frost / 0.42,
+                    GlassStyle::Reflection => 6.,
                 }
             };
             let face_geometry = match face {

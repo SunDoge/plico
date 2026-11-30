@@ -21,6 +21,12 @@ pub struct WidgetAccessibility {
     pub value_is_sensitive: bool,
     /// Disabled state when it cannot be inferred from the host element.
     pub disabled: Option<bool>,
+    /// Text remains selectable and copyable without accepting edits.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub read_only: bool,
+    /// This text control spans multiple lines.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub multiline: bool,
 }
 
 /// Selection owned by a native widget but synchronized to its JavaScript owner.

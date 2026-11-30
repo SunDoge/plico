@@ -221,6 +221,7 @@ workspace-editing = 编辑与保存
 workspace-editing-description = 允许此项目自动保存编辑内容。
 notification-delivery = 通知发送
 saving = 保存
+sidebar-navigation = 导航
 sidebar-workspace = 工作区
 sidebar-components = 组件
 sidebar-experiments = 实验

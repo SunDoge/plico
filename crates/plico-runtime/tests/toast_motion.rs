@@ -201,3 +201,92 @@ fn settled_toast_sleeps_until_expiration_then_animates_its_exit() {
     assert!(!source.has_anim());
     assert_eq!(source.animation_deadline(), None);
 }
+
+#[test]
+fn adding_or_renewing_a_toast_announces_its_text_once() {
+    let mut source = Source::new(View::default());
+    source.set_semantics_enabled(true);
+    let mut text = TextContext::new();
+    source.build_frame(&mut text, 500, 300);
+    assert!(source.take_accessibility_announcements().is_empty());
+
+    let show = |source: &mut Source<View>, description: &str| {
+        source.update(|view| {
+            let mut toast = Toast::message("Saved");
+            toast.description = Some(description.into());
+            view.toasts.add(toast);
+        });
+    };
+    show(&mut source, "Three files");
+    source.build_frame(&mut text, 500, 300);
+    assert_eq!(
+        source.take_accessibility_announcements(),
+        ["Saved", "Three files"]
+    );
+
+    show(&mut source, "Four files");
+    source.build_frame(&mut text, 500, 300);
+    assert_eq!(
+        source.take_accessibility_announcements(),
+        ["Saved", "Four files"]
+    );
+    source.build_frame(&mut text, 500, 300);
+    assert!(source.take_accessibility_announcements().is_empty());
+}
+
+#[test]
+fn custom_toasts_pause_on_keyboard_focus_and_escape_closes_only_the_focused_card() {
+    use plico::prelude::*;
+    use plico_runtime::testing::Tester;
+    use std::{cell::Cell, rc::Rc};
+
+    struct Cards {
+        host: ToastHost,
+    }
+    impl HostView for Cards {
+        fn show(&mut self, cx: &mut UiContext) {
+            toast_viewport_base(
+                cx,
+                &mut self.host,
+                |v| v.gap(4.),
+                |card| card.padding(5.),
+                |cx, toast, _| {
+                    if button(cx).text(toast.title.as_str()).clicked() {
+                        ToastEvent::Action
+                    } else {
+                        ToastEvent::None
+                    }
+                },
+            );
+        }
+    }
+    let mut host = ToastHost::default();
+    let closed = Rc::new(Cell::new(0));
+    let actions = Rc::new(Cell::new(0));
+    for title in ["First", "Second"] {
+        let counter = closed.clone();
+        let runs = actions.clone();
+        host.add(
+            Toast::message(title)
+                .with_action(title, move || runs.set(runs.get() + 1))
+                .with_close(move || counter.set(counter.get() + 1)),
+        );
+    }
+    let mut ui = Tester::new(Cards { host }, 400, 300).unwrap();
+    ui.advance(Duration::from_millis(200)).unwrap();
+    assert_eq!(
+        ui.all_by_role(plico_renderer::SemanticRole::Status).len(),
+        2
+    );
+    ui.key("Tab").unwrap();
+    ui.advance(Duration::from_secs(6)).unwrap();
+    assert_eq!(ui.view().host.len(), 2);
+    ui.key("Escape").unwrap();
+    assert_eq!(ui.view().host.len(), 1);
+    assert_eq!(closed.get(), 1);
+    assert_eq!(actions.get(), 0);
+    ui.click("Second").unwrap();
+    assert_eq!(ui.view().host.len(), 0);
+    assert_eq!(closed.get(), 2);
+    assert_eq!(actions.get(), 1);
+}

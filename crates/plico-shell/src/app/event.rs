@@ -8,7 +8,7 @@ impl App {
     pub(super) fn dispatch_event(&mut self, event: UiEvent) -> EventResponse {
         self.observe_ime_event(&event);
         if let Some(shell) = self.state.as_mut()
-            && let Err(source) = self.source.prepare_for_event(&mut shell.tcx)
+            && let Err(source) = self.source.prepare_for_input(&mut shell.tcx, &event)
         {
             crate::telemetry::report_error(
                 "event preparation rejected",
@@ -24,9 +24,14 @@ impl App {
                         let _ = clipboard.set_text(text);
                     }
                 }
-                ClipboardRequest::Read => {
-                    let text = self.read_clipboard_text();
-                    if let Some(text) = text.filter(|text| !text.is_empty()) {
+                ClipboardRequest::WriteContent(content) => {
+                    if let Err(error) = self.write_clipboard_content(*content) {
+                        tracing::warn!(%error, "cannot write selection to clipboard");
+                    }
+                }
+                ClipboardRequest::Read | ClipboardRequest::ReadIncludingEmpty => {
+                    let text = self.read_clipboard_text().unwrap_or_default();
+                    if !text.is_empty() || request == ClipboardRequest::ReadIncludingEmpty {
                         let pasted = self.route_event(UiEvent::Paste(text));
                         response.handled |= pasted.handled;
                         response.request_redraw |= pasted.request_redraw;
@@ -52,6 +57,11 @@ impl App {
             {
                 self.ime_enabled = false;
             }
+        }
+        if let Some(focus) = response.embedded_view_focus.take()
+            && let Some(views) = &mut self.embedded_views
+        {
+            views.enter_view(focus);
         }
         if response.request_redraw
             && let Some(shell) = self.state.as_ref()

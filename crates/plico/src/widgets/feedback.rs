@@ -100,7 +100,7 @@ pub fn tag(cx: &mut UiContext, label: &str) -> bool {
         .border(1., Color::Border)
         .children(|cx| {
             text(cx, label);
-            (button_base(cx, format!("Remove {label}"))
+            (button_base(cx, cx.localizer().remove_token(label))
                 .width(28.)
                 .height(28.)
                 .padding(6.)

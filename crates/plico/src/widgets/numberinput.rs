@@ -1,18 +1,23 @@
-//! A bounded number field ported from MyGO's `ui/numberinput.go`.
-use crate::TextBuffer;
+//! A bounded number field ported from MyGO's `ui/number.go`.
 use crate::prelude::*;
+use crate::{
+    NumericTextRange, TextBuffer,
+    numeric::{decimal_places, editor_steps},
+};
 
 #[derive(Clone)]
 struct NumberEntry {
     buffer: TextBuffer,
     last: f64,
     focused: bool,
+    decimals: usize,
 }
 
 impl PartialEq for NumberEntry {
     fn eq(&self, other: &Self) -> bool {
         self.last.to_bits() == other.last.to_bits()
             && self.focused == other.focused
+            && self.decimals == other.decimals
             && self.buffer.revision() == other.buffer.revision()
     }
 }
@@ -37,8 +42,8 @@ impl std::fmt::Debug for NumberEntry {
 /// Non-finite bounds skip the control without changing the value. Non-finite
 /// values reset to the lower bound; reversed finite bounds are accepted.
 ///
-/// Values are formatted with the decimals implied by `step` (at most six
-/// decimals); a zero step leaves the buttons at one whole unit.
+/// Values use the decimal places implied by `step`. A zero step leaves the
+/// buttons at one whole unit.
 ///
 /// ```text
 /// if number_input(cx, "Copies", &mut copies, 1., 99., 1.) {
@@ -64,7 +69,22 @@ pub fn number_input(
     } else {
         1.
     };
-    let decimals = decimals(step);
+    let decimals = decimal_places(step) as usize;
+    let base_scale = 10_f64.powi(decimals as i32);
+    let lower = display_bound(min, base_scale, true);
+    let upper = display_bound(max, base_scale, false);
+    let (bottom, top, decimals) = if lower <= upper {
+        (lower, upper, decimals)
+    } else {
+        // A range narrower than a display unit still needs legible bounds.
+        (
+            min,
+            max,
+            decimals.max(decimal_places(min).max(decimal_places(max)) as usize),
+        )
+    };
+    let scale = 10_f64.powi(decimals as i32);
+    let display = |value: f64| format_number(value.clamp(bottom, top), decimals);
     *value = if value.is_finite() {
         value.clamp(min, max)
     } else {
@@ -72,89 +92,110 @@ pub fn number_input(
     };
     let state = cx.state(|| {
         let buffer = TextBuffer::new();
-        buffer.set(format_number(*value, decimals).into());
+        buffer.set(display(*value).into());
         NumberEntry {
             buffer,
             last: *value,
             focused: false,
+            decimals,
         }
     });
     let mut entry = state.get();
-    if entry.last != *value {
-        entry.buffer.set(format_number(*value, decimals).into());
+    if entry.last != *value || entry.decimals != decimals {
+        entry.buffer.set(display(*value).into());
         entry.last = *value;
+        entry.decimals = decimals;
     }
-    let response = row(cx).gap(4).align(Align::Center).children(|cx| {
-        let response = text_input(cx, label, &entry.buffer)
-            .width(0.)
-            .grow(1.)
-            .min_width(64.)
-            .navigation(true)
-            .response();
-        if button(cx)
-            .text("−")
-            .aria_label(format!("Decrease {label}"))
-            .ghost()
-            .disabled(*value <= min)
-            .clicked()
-        {
-            *value = stepped(*value, -step, min, max, decimals);
-            entry.buffer.set(format_number(*value, decimals).into());
-            entry.last = *value;
+    let revision = entry.buffer.revision();
+    let metrics = cx.theme().metrics;
+    let mut button_direction = 0;
+    let response = row(cx)
+        .gap(metrics.space(1))
+        .shrink(0.)
+        .align(Align::Center)
+        .children(|cx| {
+            let response = text_input(cx, label, &entry.buffer)
+                .width(metrics.space(20))
+                .min_width(0.)
+                .shrink(1.)
+                .numeric_editor(NumericTextRange {
+                    min: Some(min),
+                    max: Some(max),
+                    value: Some(*value),
+                    step: Some(step),
+                })
+                .response();
+            for (symbol, action, direction, disabled) in [
+                ("−", "Decrease", -1, *value <= bottom),
+                ("+", "Increase", 1, *value >= top),
+            ] {
+                if button(cx)
+                    .text(symbol)
+                    .aria_label(format!("{action} {label}"))
+                    .padding_y(metrics.space(1))
+                    .padding_x(metrics.space(2))
+                    .disabled(disabled)
+                    .clicked()
+                {
+                    button_direction = direction;
+                }
+            }
+            response
+        })
+        .inner;
+
+    let normalize = |number: f64| {
+        let number = number.clamp(min, max);
+        let scaled = number * scale;
+        if scaled.is_finite() && scale.is_finite() {
+            (scaled.round() / scale).clamp(bottom, top)
+        } else {
+            number.clamp(bottom, top)
         }
-        if button(cx)
-            .text("+")
-            .aria_label(format!("Increase {label}"))
-            .ghost()
-            .disabled(*value >= max)
-            .clicked()
-        {
-            *value = stepped(*value, step, min, max, decimals);
-            entry.buffer.set(format_number(*value, decimals).into());
-            entry.last = *value;
-        }
-        response
-    });
-    let response = response.inner;
-    if response.changed() || response.submitted() {
-        if let Some(parsed) = entry
+    };
+    if (response.changed() || response.submitted())
+        && let Some(parsed) = entry
             .buffer
             .with_value(parse_number)
             .filter(|v| (min..=max).contains(v))
-            && (response.submitted() || parsed != *value)
-        {
-            *value = parsed;
-            entry.last = parsed;
-        }
-        if response.submitted() {
-            entry.buffer.set(format_number(*value, decimals).into());
+    {
+        *value = normalize(parsed);
+    }
+    let mut stepped = false;
+    for direction in editor_steps(&entry.buffer, response)
+        .chain((button_direction != 0).then_some(button_direction))
+    {
+        *value = normalize(*value + f64::from(direction) * step);
+        stepped = true;
+    }
+    if stepped || response.submitted() || entry.focused && !response.focused() {
+        let formatted = display(*value);
+        if !entry.buffer.with_value(|text| text == formatted) {
+            entry.buffer.set(formatted.into());
         }
     }
-    match response.navigation() {
-        Some(crate::InputNavigation::Previous) => {
-            *value = stepped(*value, step, min, max, decimals);
-            entry.last = *value;
-            entry.buffer.set(format_number(*value, decimals).into());
-        }
-        Some(crate::InputNavigation::Next) => {
-            *value = stepped(*value, -step, min, max, decimals);
-            entry.last = *value;
-            entry.buffer.set(format_number(*value, decimals).into());
-        }
-        _ => {}
-    }
-    if entry.focused && !response.focused() {
-        entry.buffer.set(format_number(*value, decimals).into());
-    }
+    entry.last = *value;
     entry.focused = response.focused();
+    if *value != before || revision != entry.buffer.revision() {
+        cx.request_rebuild();
+    }
     state.set(entry);
     *value != before
 }
 
-fn stepped(value: f64, delta: f64, min: f64, max: f64, decimals: usize) -> f64 {
-    let value = (value + delta).clamp(min, max);
-    let scale = 10_f64.powi(decimals as i32);
-    ((value * scale).round() / scale).clamp(min, max)
+fn display_bound(bound: f64, scale: f64, lower: bool) -> f64 {
+    let scaled = bound * scale;
+    if !scaled.is_finite() {
+        return bound;
+    }
+    let nearest = scaled.round() / scale;
+    if lower && nearest < bound {
+        scaled.ceil() / scale
+    } else if !lower && nearest > bound {
+        scaled.floor() / scale
+    } else {
+        nearest
+    }
 }
 
 fn parse_number(text: &str) -> Option<f64> {
@@ -164,23 +205,8 @@ fn parse_number(text: &str) -> Option<f64> {
         .filter(|value| value.is_finite())
 }
 
-fn decimals(step: f64) -> usize {
-    let mut decimals = 0;
-    let mut scaled = step;
-    while decimals < 6 && (scaled - scaled.round()).abs() > 1e-9 {
-        scaled *= 10.;
-        decimals += 1;
-    }
-    decimals
-}
-
 fn format_number(value: f64, decimals: usize) -> String {
-    if decimals == 0 {
-        format!("{value:.0}")
-    } else {
-        let text = format!("{value:.decimals$}");
-        text.trim_end_matches('0').trim_end_matches('.').to_owned()
-    }
+    format!("{value:.decimals$}")
 }
 
 #[cfg(test)]
@@ -188,12 +214,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn formats_decimals_from_the_step() {
+    fn formats_to_the_steps_precision_and_keeps_display_bounds_inside_the_range() {
         assert_eq!(format_number(3., 0), "3");
         assert_eq!(format_number(2.5, 1), "2.5");
-        assert_eq!(format_number(2.50, 2), "2.5");
-        assert_eq!(decimals(1.), 0);
-        assert_eq!(decimals(0.05), 2);
-        assert_eq!(decimals(0.1), 1);
+        assert_eq!(format_number(2.50, 2), "2.50");
+        assert_eq!(decimal_places(1.), 0);
+        assert_eq!(decimal_places(0.05), 2);
+        assert_eq!(decimal_places(0.1), 1);
+        assert_eq!(display_bound(0.29, 100., true), 0.29);
+        assert_eq!(display_bound(0.29, 100., false), 0.29);
+        assert_eq!(display_bound(0.29, 10., true), 0.3);
+        assert_eq!(display_bound(2.5, 1., false), 2.);
     }
 }

@@ -4,9 +4,11 @@
 use crate::Easing;
 use std::time::Duration;
 
+mod carousel;
 mod content;
 mod placement;
 mod shared_element;
+pub use carousel::CarouselMotion;
 pub use content::{ContentTransition, ContentTransitionFrame};
 pub use placement::PinnedRect;
 pub use shared_element::{SharedElementFrame, SharedElementGeometry, SharedElementMotion};

@@ -1,10 +1,13 @@
 //! AppKit menu tracking at a point in the owning view, as in MyGO's Darwin host.
 use super::*;
 use crate::ContextMenuItem;
+use crate::effect::MenuShortcut;
 use objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained, sel,
 };
-use objc2_app_kit::{NSMenu, NSMenuItem, NSView};
+use objc2_app_kit::{
+    NSEventModifierFlags, NSMenu, NSMenuItem, NSUserInterfaceLayoutDirection, NSView,
+};
 use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSString};
 use std::cell::Cell;
 use winit::window::Window;
@@ -22,6 +25,49 @@ define_class!(
     }
 );
 
+fn key_equivalent(shortcut: &MenuShortcut) -> Option<(String, NSEventModifierFlags)> {
+    let key = shortcut.key.as_deref()?;
+    let key = match key {
+        "Enter" => '\r',
+        "Tab" => '\t',
+        "Space" | " " => ' ',
+        "Backspace" => '\u{0008}',
+        "Escape" => '\u{001b}',
+        "Delete" => '\u{f728}',
+        "ArrowUp" => '\u{f700}',
+        "ArrowDown" => '\u{f701}',
+        "ArrowLeft" => '\u{f702}',
+        "ArrowRight" => '\u{f703}',
+        "Home" => '\u{f729}',
+        "End" => '\u{f72b}',
+        "PageUp" => '\u{f72c}',
+        "PageDown" => '\u{f72d}',
+        "Insert" => '\u{f727}',
+        "PrintScreen" => '\u{f72e}',
+        key if key.chars().count() == 1 => {
+            let key = key.chars().next()?;
+            if shortcut.shift {
+                key.to_ascii_uppercase()
+            } else {
+                key.to_ascii_lowercase()
+            }
+        }
+        key => {
+            let function = key.strip_prefix('F')?.parse::<u32>().ok()?;
+            (1..=35)
+                .contains(&function)
+                .then(|| char::from_u32(0xf704 + function - 1))
+                .flatten()?
+        }
+    };
+    let mut modifiers = NSEventModifierFlags::empty();
+    modifiers.set(NSEventModifierFlags::Control, shortcut.control);
+    modifiers.set(NSEventModifierFlags::Option, shortcut.alt);
+    modifiers.set(NSEventModifierFlags::Shift, shortcut.shift);
+    modifiers.set(NSEventModifierFlags::Command, shortcut.meta);
+    Some((key.to_string(), modifiers))
+}
+
 fn build(
     mtm: MainThreadMarker,
     entries: &[ContextMenuItem],
@@ -33,28 +79,6 @@ fn build(
     for entry in entries {
         match entry {
             ContextMenuItem::Separator => menu.addItem(&NSMenuItem::separatorItem(mtm)),
-            ContextMenuItem::Item {
-                id,
-                label,
-                enabled,
-                checked,
-            } => {
-                // The target lives throughout synchronous tracking and implements this selector.
-                let item = unsafe {
-                    menu.addItemWithTitle_action_keyEquivalent(
-                        &NSString::from_str(label),
-                        Some(sel!(plicoPick:)),
-                        &NSString::new(),
-                    )
-                };
-                unsafe {
-                    item.setTarget(Some(target));
-                }
-                item.setTag(ids.len() as isize);
-                ids.push(id.clone());
-                item.setEnabled(*enabled);
-                item.setState(isize::from(*checked));
-            }
             ContextMenuItem::Submenu { label, items } => {
                 let item = unsafe {
                     menu.addItemWithTitle_action_keyEquivalent(
@@ -64,6 +88,44 @@ fn build(
                     )
                 };
                 item.setSubmenu(Some(&build(mtm, items, target, ids)));
+            }
+            entry => {
+                let command = entry.as_command().expect("menu command");
+                let details = command.details;
+                let subtitle = details.and_then(|item| item.subtitle.as_deref());
+                let tooltip = details.and_then(|item| item.tooltip.as_deref());
+                let shortcut = details
+                    .and_then(|item| item.shortcut.as_ref())
+                    .and_then(key_equivalent);
+                // The target lives throughout synchronous tracking and implements this selector.
+                let item = unsafe {
+                    menu.addItemWithTitle_action_keyEquivalent(
+                        &NSString::from_str(command.label),
+                        Some(sel!(plicoPick:)),
+                        &NSString::from_str(shortcut.as_ref().map_or("", |(key, _)| key)),
+                    )
+                };
+                unsafe { item.setTarget(Some(target)) };
+                if let Some((_, modifiers)) = shortcut {
+                    item.setKeyEquivalentModifierMask(modifiers);
+                }
+                if let Some(subtitle) = subtitle {
+                    if item.respondsToSelector(sel!(setSubtitle:)) {
+                        item.setSubtitle(Some(&NSString::from_str(subtitle)));
+                    } else {
+                        item.setTitle(&NSString::from_str(&format!(
+                            "{} — {}",
+                            command.label, subtitle
+                        )));
+                    }
+                }
+                if let Some(tooltip) = tooltip {
+                    item.setToolTip(Some(&NSString::from_str(tooltip)));
+                }
+                item.setTag(ids.len() as isize);
+                ids.push(command.id.to_owned());
+                item.setEnabled(command.enabled);
+                item.setState(isize::from(command.mark.checked()));
             }
         }
     }
@@ -75,6 +137,7 @@ pub(super) fn show(
     items: &[ContextMenuItem],
     x: f64,
     y: f64,
+    right_to_left: bool,
 ) -> Result<Option<String>, String> {
     let mtm = MainThreadMarker::new().ok_or("menu requires AppKit main thread")?;
     let RawWindowHandle::AppKit(handle) =
@@ -88,6 +151,13 @@ pub(super) fn show(
     let target: Retained<ActionTarget> = unsafe { msg_send![super(target), init] };
     let mut ids = Vec::new();
     let menu = build(mtm, items, &target, &mut ids);
+    let previous_direction = right_to_left.then(|| {
+        let previous = view.userInterfaceLayoutDirection();
+        let rtl = NSUserInterfaceLayoutDirection::RightToLeft;
+        menu.setUserInterfaceLayoutDirection(rtl);
+        view.setUserInterfaceLayoutDirection(rtl);
+        previous
+    });
     let point = NSPoint::new(
         x,
         if view.isFlipped() {
@@ -97,5 +167,8 @@ pub(super) fn show(
         },
     );
     menu.popUpMenuPositioningItem_atLocation_inView(None, point, Some(view));
+    if let Some(direction) = previous_direction {
+        view.setUserInterfaceLayoutDirection(direction);
+    }
     Ok(target.ivars().get().map(|i| ids.swap_remove(i)))
 }

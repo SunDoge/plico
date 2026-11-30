@@ -13,8 +13,13 @@ use peniko::{BlendMode, Color, Fill};
 
 use crate::layout::PlacedNode;
 use crate::scrollbar::{ScrollAxis, thumb as scrollbar_thumb, track as scrollbar_track};
-use crate::style::{CornerRadii, IrLength, MotionTransform, PaintTransform, Shadow};
+use crate::style::{
+    CornerRadii, IrLength, MotionTransform, Paint, PaintFlags, PaintTransform, Shadow,
+};
 use crate::text::TextContext;
+
+mod picture;
+use picture::draw_picture;
 
 /// Resolve the node-local static CSS and runtime affine transforms separately.
 pub fn resolve_local_transforms(node: &PlacedNode) -> (Affine, Affine) {
@@ -150,7 +155,13 @@ fn visual_bounds(node: &PlacedNode) -> Rect {
     let [x0, y0, x1, y1] = node.rect;
     let border_box = Rect::new(x0 as f64, y0 as f64, x1 as f64, y1 as f64);
     let outline = f64::from((node.paint.outline_width + node.paint.outline_offset.abs()).max(0.0));
-    let mut bounds = border_box.inflate(outline, outline);
+    let joined_border = node
+        .paint
+        .flags
+        .joined_edge()
+        .filter(|_| outline > 0.)
+        .map_or(0., |edge| f64::from(edge.border_width()));
+    let mut bounds = border_box.inflate(outline + joined_border, outline + joined_border);
     if let Some(widget) = &node.paint.widget
         && let Some(crate::PaintCommand::PushClip { transform, clip }) = widget.commands.first()
     {
@@ -221,6 +232,15 @@ struct SubtreeInk {
     cullable: bool,
 }
 
+/// An opening synchronized to the native platform view's window coordinates.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EmbeddedViewOpening {
+    pub frame: [f64; 4],
+    pub layout_size: [f64; 2],
+    pub radii: [f64; 4],
+}
+
 /// Reusable allocation for presented scene encoding.
 ///
 /// Hosts should keep one per retained scene source. The contents are transient
@@ -230,9 +250,23 @@ pub struct SceneScratch {
     subtree_ink: Vec<SubtreeInk>,
     subtree_stack: Vec<usize>,
     text_raster: TextRasterWatch,
+    embedded_view_openings: HashMap<NodeId, EmbeddedViewOpening>,
 }
 
 impl SceneScratch {
+    /// Install the openings for this frame. Changed openings invalidate cached fragments.
+    #[doc(hidden)]
+    pub fn set_embedded_view_openings(
+        &mut self,
+        openings: HashMap<NodeId, EmbeddedViewOpening>,
+    ) -> bool {
+        if self.embedded_view_openings == openings {
+            return false;
+        }
+        self.embedded_view_openings = openings;
+        true
+    }
+
     /// The next frame restores the exact text density if the scale has settled.
     pub fn text_raster_needs_frame(&self) -> bool {
         self.text_raster.bucketed != 0
@@ -475,6 +509,80 @@ fn draw_scrollbars(scene: &mut Scene, node: &PlacedNode, transform: Affine, devi
     }
 }
 
+fn draw_outline(
+    scene: &mut Scene,
+    paint: &Paint,
+    rect: Rect,
+    radii: CornerRadii,
+    transform: Affine,
+    device_scale: f64,
+    opacity: f32,
+) {
+    if paint.outline_width > 0.0
+        && let Some(color) = paint.outline_color
+    {
+        let width = f64::from(snap_border_width(paint.outline_width, device_scale));
+        let expansion = f64::from(paint.outline_offset + paint.outline_width);
+        let outer = snap_box(rect.inflate(expansion, expansion), device_scale);
+        if outer.width() > 0. && outer.height() > 0. {
+            let outer_radii = radii.expand(expansion as f32);
+            let mut ring = corner_shape(outer, outer_radii, paint.corner_smoothing).into_bez_path();
+            let inner = Rect::new(
+                outer.x0 + width,
+                outer.y0 + width,
+                outer.x1 - width,
+                outer.y1 - width,
+            );
+            if inner.width() > 0. && inner.height() > 0. {
+                ring.extend(
+                    corner_shape(
+                        inner,
+                        outer_radii.inset(width as f32),
+                        paint.corner_smoothing,
+                    )
+                    .into_bez_path()
+                    .elements()
+                    .iter()
+                    .copied(),
+                );
+            }
+            scene.fill(
+                Fill::EvenOdd,
+                transform,
+                color.multiply_alpha(opacity),
+                None,
+                &ring,
+            );
+        }
+    }
+}
+
+/// Project a focused segment out of its parent's clip and over its siblings.
+/// The reference box includes the parent's border along the outside edges.
+fn draw_joined_outline(scene: &mut Scene, node: &PlacedNode, transform: Affine, device_scale: f64) {
+    let paint = &node.paint;
+    let Some(edge) = paint.flags.joined_edge() else {
+        return;
+    };
+    let [left, top, right, bottom] = node.rect.map(f64::from);
+    let border = f64::from(edge.border_width());
+    let rect = snap_box(
+        Rect::new(
+            left - if edge.outer_right() { 0. } else { border },
+            top - border,
+            right + if edge.outer_right() { border } else { 0. },
+            bottom + border,
+        ),
+        device_scale,
+    );
+    let radii = CornerRadii::outside(
+        paint.border_radii.max() + edge.border_width(),
+        edge.outer_right(),
+    );
+    let opacity = paint.opacity * paint.motion_opacity.unwrap_or(1.).clamp(0., 1.);
+    draw_outline(scene, paint, rect, radii, transform, device_scale, opacity);
+}
+
 fn draw_node_box(scene: &mut Scene, node: &PlacedNode, transform: Affine, device_scale: f64) {
     let [x0, y0, x1, y1] = node.rect;
     // MyGO snaps the two physical edges independently, preserving layout in
@@ -592,37 +700,8 @@ fn draw_node_box(scene: &mut Scene, node: &PlacedNode, transform: Affine, device
         );
         scene.pop_layer();
     }
-    if node.paint.outline_width > 0.0
-        && let Some(color) = node.paint.outline_color
-    {
-        let width = f64::from(snap_border_width(node.paint.outline_width, device_scale));
-        let expansion = f64::from(node.paint.outline_offset + node.paint.outline_width);
-        let outer = snap_box(rect.inflate(expansion, expansion), device_scale);
-        if outer.width() > 0. && outer.height() > 0. {
-            let outer_radii = radii.expand(expansion as f32);
-            let mut ring =
-                corner_shape(outer, outer_radii, node.paint.corner_smoothing).into_bez_path();
-            let inner = Rect::new(
-                outer.x0 + width,
-                outer.y0 + width,
-                outer.x1 - width,
-                outer.y1 - width,
-            );
-            if inner.width() > 0. && inner.height() > 0. {
-                ring.extend(
-                    corner_shape(
-                        inner,
-                        outer_radii.inset(width as f32),
-                        node.paint.corner_smoothing,
-                    )
-                    .into_bez_path()
-                    .elements()
-                    .iter()
-                    .copied(),
-                );
-            }
-            scene.fill(Fill::EvenOdd, transform, color, None, &ring);
-        }
+    if node.paint.flags.joined_edge().is_none() {
+        draw_outline(scene, &node.paint, rect, radii, transform, device_scale, 1.);
     }
     let Some((_, border_color)) = node.paint.border else {
         return;
@@ -708,26 +787,6 @@ fn draw_node_box(scene: &mut Scene, node: &PlacedNode, transform: Affine, device
     }
 }
 
-fn draw_svg(scene: &mut Scene, node: &PlacedNode, transform: Affine) {
-    let Some(svg) = &node.paint.svg else {
-        return;
-    };
-    let [svg_width, svg_height] = svg.size();
-    let [x0, y0, x1, y1] = node.rect;
-    let width = (x1 - x0).max(0.0);
-    let height = (y1 - y0).max(0.0);
-    if svg_width <= 0.0 || svg_height <= 0.0 || width <= 0.0 || height <= 0.0 {
-        return;
-    }
-    let scale = f64::from((width / svg_width).min(height / svg_height));
-    let dx = f64::from(x0) + (f64::from(width) - f64::from(svg_width) * scale) * 0.5;
-    let dy = f64::from(y0) + (f64::from(height) - f64::from(svg_height) * scale) * 0.5;
-    scene.draw_svg(
-        svg.document().clone(),
-        transform * Affine::translate((dx, dy)) * Affine::scale(scale),
-    );
-}
-
 fn draw_vector_path(scene: &mut Scene, node: &PlacedNode, transform: Affine) {
     let Some(vector) = &node.paint.vector_path else {
         return;
@@ -761,43 +820,6 @@ fn draw_vector_path(scene: &mut Scene, node: &PlacedNode, transform: Affine) {
     }
 }
 
-fn draw_image(scene: &mut Scene, node: &PlacedNode, transform: Affine, device_scale: f64) {
-    let Some(image) = &node.paint.image else {
-        return;
-    };
-    let [image_width, image_height] = image.size();
-    let [x0, y0, x1, y1] = node.rect;
-    let width = (x1 - x0).max(0.0);
-    let height = (y1 - y0).max(0.0);
-    if image_width <= 0.0 || image_height <= 0.0 || width <= 0.0 || height <= 0.0 {
-        return;
-    }
-    let scale = f64::from((width / image_width).min(height / image_height));
-    let dx = f64::from(x0) + (f64::from(width) - f64::from(image_width) * scale) * 0.5;
-    let dy = f64::from(y0) + (f64::from(height) - f64::from(image_height) * scale) * 0.5;
-    let destination = snap_box(
-        Rect::new(
-            dx,
-            dy,
-            dx + f64::from(image_width) * scale,
-            dy + f64::from(image_height) * scale,
-        ),
-        device_scale,
-    );
-    if destination.width() <= 0. || destination.height() <= 0. {
-        return;
-    }
-    scene.draw_image(
-        image.brush().into(),
-        transform
-            * Affine::translate((destination.x0, destination.y0))
-            * Affine::scale_non_uniform(
-                destination.width() / f64::from(image_width),
-                destination.height() / f64::from(image_height),
-            ),
-    );
-}
-
 fn draw_text_at_raster_scale(scene: &mut Scene, tcx: &mut TextContext, enc: &EncodeCtx<'_>) {
     let &EncodeCtx {
         node,
@@ -808,7 +830,7 @@ fn draw_text_at_raster_scale(scene: &mut Scene, tcx: &mut TextContext, enc: &Enc
         raster_density,
         ..
     } = enc;
-    if tcx.has_native_paragraphs() {
+    if tcx.uses_native_paragraph(&node.paint) {
         let Some(request) = node_paragraph_request(tcx, node) else {
             return;
         };
@@ -829,7 +851,21 @@ fn draw_text_at_raster_scale(scene: &mut Scene, tcx: &mut TextContext, enc: &Enc
             );
         }
         // Measurements and hit-testing populate the host's shared paragraph cache.
-        tcx.native_paragraph(request.clone());
+        let paragraph = tcx.native_paragraph(request.clone());
+        if node.paint.flags.contains(PaintFlags::UNDERLINE)
+            && let Some(paragraph) = paragraph
+        {
+            let metrics = paragraph.metrics();
+            for [x0, y0, x1, y1] in paragraph.selection_rects(0..request.text.len()) {
+                let baseline = metrics
+                    .baselines
+                    .into_iter()
+                    .flatten()
+                    .find(|baseline| (y0..y1).contains(baseline))
+                    .unwrap_or(y1 - request.font_size * 0.2);
+                draw_underline(scene, node, origin, x0, x1, baseline);
+            }
+        }
         let raster_density = raster_density.or_else(|| {
             if raster_factor == 1. {
                 return None;
@@ -879,6 +915,19 @@ fn draw_text_at_raster_scale(scene: &mut Scene, tcx: &mut TextContext, enc: &Enc
         );
     }
     let text_transform = transform * origin;
+    if node.paint.flags.contains(PaintFlags::UNDERLINE) {
+        for line in layout.lines() {
+            let metrics = line.metrics();
+            draw_underline(
+                scene,
+                node,
+                text_transform,
+                metrics.offset,
+                metrics.offset + metrics.advance - metrics.hanging_advance,
+                metrics.baseline,
+            );
+        }
+    }
     draw_text_layout_into(
         scene,
         tcx,
@@ -904,7 +953,7 @@ pub fn layout_node_paragraph(
     tcx: &mut TextContext,
     node: &PlacedNode,
 ) -> Option<crate::paragraph::ParagraphLayout> {
-    if tcx.has_native_paragraphs() {
+    if tcx.uses_native_paragraph(&node.paint) {
         let request = node_paragraph_request(tcx, node)?;
         Some(crate::paragraph::ParagraphLayout::Native(
             tcx.native_paragraph(request)?,
@@ -977,6 +1026,29 @@ pub fn layout_node_text(
             node.paint.text_ellipsis,
         )
     })
+}
+
+fn draw_underline(
+    scene: &mut Scene,
+    node: &PlacedNode,
+    transform: Affine,
+    start: f32,
+    end: f32,
+    baseline: f32,
+) {
+    let x0 = start.max(0.);
+    let x1 = end.min(node.content_size[0]);
+    if x1 <= x0 {
+        return;
+    }
+    let y = baseline + node.paint.font_size * 0.07;
+    let rect = Rect::new(
+        f64::from(x0),
+        f64::from(y),
+        f64::from(x1),
+        f64::from(y + (node.paint.font_size * 0.05).max(1.)),
+    );
+    scene.fill(Fill::NonZero, transform, node.paint.text_color, None, &rect);
 }
 
 fn draw_outline_text(
@@ -1211,6 +1283,7 @@ pub fn patch_presented_scene(
         parts: Some(parts),
         flights,
         text_raster: Some(&mut scratch.text_raster),
+        openings: &scratch.embedded_view_openings,
     };
     encoder.encode_nodes::<false>(scene, nodes, &[], Affine::IDENTITY, bg, TextRaster::RESTING);
     encoder.encode_flights_at(scene, nodes, nodes.len());
@@ -1262,6 +1335,7 @@ fn build_scene_scaled_layers_impl(
         parts: None,
         flights: &[],
         text_raster: use_presentations.then_some(&mut scratch.text_raster),
+        openings: &scratch.embedded_view_openings,
     };
     for nodes in roots {
         let subtree_ink = (use_presentations && should_prepare_subtree_ink(nodes, bg)).then(|| {
@@ -1303,6 +1377,7 @@ struct Encoder<'a> {
     parts: Option<&'a mut SceneParts>,
     flights: &'a [PresentedFlight],
     text_raster: Option<&'a mut TextRasterWatch>,
+    openings: &'a HashMap<NodeId, EmbeddedViewOpening>,
 }
 
 #[derive(Clone, Copy)]
@@ -1362,6 +1437,17 @@ impl Encoder<'_> {
                     phase: flight.text_phase,
                 },
             );
+            let root = &nodes[flight.start];
+            if root.paint.flags.joined_edge().is_some()
+                && paints_viewport(root, root.world_transform, clip)
+            {
+                draw_joined_outline(
+                    scene,
+                    root,
+                    self.device * root.world_transform,
+                    self.device_scale,
+                );
+            }
             scene.pop_layer();
         }
     }
@@ -1525,7 +1611,7 @@ impl Encoder<'_> {
             && d > 0.
             && b == 0.
             && c == 0.
-            && self.tcx.has_native_paragraphs()
+            && self.tcx.uses_native_paragraph(&n.paint)
         {
             self.text_raster.as_mut().and_then(|watch| {
                 watch.density(
@@ -1550,10 +1636,26 @@ impl Encoder<'_> {
             raster_factor,
             text_phase,
             raster_density,
+            opening: (!self.openings.is_empty())
+                .then(|| self.openings.get(&n.node_id))
+                .flatten(),
         };
-        let layers = encode_node(scene, self.tcx, &enc);
+        let mut layers = encode_node(scene, self.tcx, &enc);
+        let mut joined_outlines = Vec::new();
         *cursor += 1;
         while *cursor < batch.nodes.len() && batch.nodes[*cursor].depth > depth {
+            let child = &batch.nodes[*cursor];
+            if child.paint.flags.joined_edge().is_some()
+                && child.paint.outline_width > 0.
+                && child.paint.outline_color.is_some()
+                && child.paint.opacity > 0.
+                && self
+                    .flights
+                    .binary_search_by_key(cursor, |flight| flight.start)
+                    .is_err()
+            {
+                joined_outlines.push(child);
+            }
             self.encode_subtree::<SUBTREE_CULL>(
                 scene,
                 batch,
@@ -1572,6 +1674,24 @@ impl Encoder<'_> {
         // them a second time for those nodes.
         if paints_node && n.scroll.opacity > 0.0 {
             draw_scrollbars(scene, n, node_transform, self.device_scale);
+        }
+        if !joined_outlines.is_empty() {
+            // The own clip is the innermost persistent layer. Keep this
+            // group's opacity/filter and all ancestor clips in effect.
+            if n.own_clip.is_some() {
+                scene.pop_layer();
+                layers -= 1;
+            }
+            for child in joined_outlines {
+                let transform = if self.use_presentations {
+                    child.world_transform
+                } else {
+                    resolve_node_transform(child, css_transform)
+                };
+                if paints_viewport(child, transform, inherited_clip) {
+                    draw_joined_outline(scene, child, self.device * transform, self.device_scale);
+                }
+            }
         }
         for _ in 0..layers {
             scene.pop_layer();
@@ -1592,6 +1712,7 @@ struct EncodeCtx<'a> {
     raster_factor: f64,
     text_phase: [f64; 2],
     raster_density: Option<f64>,
+    opening: Option<&'a EmbeddedViewOpening>,
 }
 fn encode_node(scene: &mut Scene, tcx: &mut TextContext, enc: &EncodeCtx<'_>) -> usize {
     let EncodeCtx {
@@ -1671,10 +1792,32 @@ fn encode_node(scene: &mut Scene, tcx: &mut TextContext, enc: &EncodeCtx<'_>) ->
         layers += 1;
     }
 
+    if let Some(opening) = enc.opening {
+        let [x0, y0, x1, y1] = opening.frame;
+        let [width, height] = opening.layout_size;
+        let [top_left, top_right, bottom_right, bottom_left] = opening.radii.map(|r| r as f32);
+        let shape = corner_shape(
+            Rect::new(0., 0., width, height),
+            CornerRadii {
+                top_left,
+                top_right,
+                bottom_right,
+                bottom_left,
+            },
+            n.paint.corner_smoothing,
+        );
+        scene.erase(
+            device
+                * Affine::translate((x0, y0))
+                * Affine::scale_non_uniform((x1 - x0) / width, (y1 - y0) / height),
+            &shape,
+            1.,
+        );
+    }
+
     if paints_node {
-        draw_svg(scene, n, *node_transform);
+        draw_picture(scene, n, *node_transform, device_scale);
         draw_vector_path(scene, n, *node_transform);
-        draw_image(scene, n, *node_transform, device_scale);
     }
 
     if paints_node && let Some(ws) = &n.paint.widget {
@@ -1743,6 +1886,67 @@ mod tests {
 
     use super::*;
     use crate::style::Shadow;
+
+    #[test]
+    fn joined_outline_is_above_its_siblings_and_outside_the_shared_clip() {
+        let mut parent = test_node(0, [20., 20., 81., 45.]);
+        parent.own_clip = Some(parent.rect);
+        parent.paint.opacity = 0.5;
+        let mut leading = test_node(1, [21., 21., 50., 44.]);
+        leading.paint.background = None;
+        leading.paint.border_radii = CornerRadii::outside(7., false);
+        leading.paint.flags = leading
+            .paint
+            .flags
+            .with_joined_edge(Some(plico::JoinedEdge::BorderedLeft));
+        leading.paint.outline_width = 2.;
+        leading.paint.outline_offset = 1.;
+        let focus = Color::from_rgb8(0, 0, 255);
+        leading.paint.outline_color = Some(focus);
+        let mut trailing = test_node(1, [51., 21., 80., 44.]);
+        let sibling = Color::from_rgb8(255, 0, 0);
+        trailing.paint.background = Some(sibling);
+
+        let mut scene = Scene::new();
+        build_scene(
+            &mut scene,
+            &[parent, leading, trailing],
+            &mut TextContext::new(),
+            100,
+            80,
+            Color::WHITE,
+        );
+        let fill = |color| {
+            scene
+                .commands
+                .iter()
+                .enumerate()
+                .find_map(|(index, command)| {
+                    let crate::PaintCommand::Fill {
+                        brush: peniko::Brush::Solid(ink),
+                        shape,
+                        ..
+                    } = command
+                    else {
+                        return None;
+                    };
+                    (*ink == color).then_some((index, shape.bounding_box()))
+                })
+                .unwrap()
+        };
+        let (index, bounds) = fill(focus);
+        assert!(index > fill(sibling).0);
+        assert!((bounds.x0 - 17.).abs() < 0.02);
+        assert_eq!([bounds.y0, bounds.x1, bounds.y1], [17., 53., 48.]);
+        assert!(matches!(
+            scene.commands[index - 1],
+            crate::PaintCommand::PopLayer
+        ));
+        assert!(matches!(
+            scene.commands[index + 1],
+            crate::PaintCommand::PopLayer
+        ));
+    }
 
     #[test]
     fn static_node_boxes_and_continuous_borders_snap_at_fractional_dpi() {
@@ -2282,6 +2486,7 @@ mod tests {
                 parts: None,
                 flights: &[],
                 text_raster: None,
+                openings: &scratch.embedded_view_openings,
             }
             .encode_nodes::<SUBTREE_CULL>(
                 scene,

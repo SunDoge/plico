@@ -19,6 +19,8 @@ pub struct Metrics {
     pub title_size: u16,
     pub control_height: u16,
     pub interaction_ms: u16,
+    /// Hover delay in milliseconds. Zero uses 600 ms, negative shows immediately.
+    pub tooltip_delay_ms: i32,
 }
 impl Default for Metrics {
     fn default() -> Self {
@@ -30,6 +32,7 @@ impl Default for Metrics {
             title_size: 28,
             control_height: 36,
             interaction_ms: 140,
+            tooltip_delay_ms: 0,
         }
     }
 }
@@ -114,6 +117,10 @@ pub struct Theme {
     pub foreground: u32,
     pub surface: u32,
     pub accent: u32,
+    /// Accent for an inactive window. Set it equal to `accent` to keep
+    /// primary buttons emphasized when the window is inactive.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub inactive_accent: Option<u32>,
     pub on_accent: u32,
     pub muted: u32,
     pub panel: u32,
@@ -141,6 +148,7 @@ impl Default for Theme {
             foreground: 0x18181b,
             surface: 0xf8f8fa,
             accent: 0x2563eb,
+            inactive_accent: None,
             on_accent: 0xffffff,
             muted: 0x686870,
             panel: 0xffffff,
@@ -161,6 +169,10 @@ impl Default for Theme {
     }
 }
 impl Theme {
+    pub(crate) fn emphasizes_primary(self, window_active: bool) -> bool {
+        window_active || self.inactive_accent == Some(self.accent)
+    }
+
     /// Follow native contrast preferences without accumulating adjustments.
     /// MyGO ui/preferences.go uses 45% foreground for borders and 40% for
     /// secondary text. Plico's focus token is already opaque.
@@ -191,6 +203,7 @@ impl Theme {
             foreground: 0xf4f4f5,
             surface: 0x171719,
             accent: 0x3b82f6,
+            inactive_accent: None,
             on_accent: 0x0b1020,
             muted: 0xa1a1aa,
             panel: 0x202023,
@@ -218,17 +231,26 @@ impl Theme {
     /// borders without adding another theme token.
     pub fn blend(self, from: Color, to: Color, amount: f32) -> Color {
         let amount = amount.clamp(0., 1.);
-        let (from, to) = (self.resolve(from), self.resolve(to));
+        let (from, to) = (self.resolve_rgba(from), self.resolve_rgba(to));
         let mix = |shift: u32| {
             let from = ((from >> shift) & 255) as f32;
             let to = ((to >> shift) & 255) as f32;
             (from + (to - from) * amount).round().clamp(0., 255.) as u32
         };
-        Color::Literal((mix(16) << 16) | (mix(8) << 8) | mix(0))
+        Color::rgba(mix(24) as u8, mix(16) as u8, mix(8) as u8, mix(0) as u8)
     }
+    /// Resolve an sRGB color to packed `0xRRGGBBAA`.
+    pub const fn resolve_rgba(self, color: Color) -> u32 {
+        match color {
+            Color::Rgba(value) => value,
+            _ => (self.resolve(color) << 8) | 255,
+        }
+    }
+    /// Resolve the RGB channels to packed `0xRRGGBB`.
     pub const fn resolve(self, color: Color) -> u32 {
         match color {
             Color::Literal(v) => v,
+            Color::Rgba(v) => v >> 8,
             Color::Foreground => self.foreground,
             Color::Surface => self.surface,
             Color::Accent => self.accent,

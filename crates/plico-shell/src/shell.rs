@@ -199,12 +199,14 @@ impl Shell {
         }
         #[cfg(target_os = "windows")]
         {
-            attrs =
-                attrs.with_platform_attributes(Box::new(crate::windows_window_frame::attributes(
+            attrs = attrs.with_platform_attributes(Box::new(
+                crate::windows_window_frame::attributes(
                     options.decorations,
                     options.has_shadow,
                     options.corner_radius,
-                )));
+                )
+                .with_no_redirection_bitmap(transparent),
+            ));
         }
         if let Some((x, y)) = options.initial_position {
             attrs = attrs.with_position(winit::dpi::LogicalPosition::new(x, y));
@@ -548,6 +550,16 @@ impl Shell {
             radius,
             base_color,
         )
+    }
+
+    pub(crate) fn publish_semantics(
+        &mut self,
+        snapshot: Option<Arc<plico_renderer::SemanticSnapshot>>,
+    ) {
+        let offset = self.content_offset();
+        self.accessibility
+            .set_snapshot_with_offset(snapshot, offset);
+        self.accessibility.publish_root(self.window.as_ref());
     }
 
     /// Accept [`Self::scene`], returning true for presentation or an unchanged-frame skip.

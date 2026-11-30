@@ -82,6 +82,7 @@ fn run() -> Result<(), Error> {
         "controls" => Page::Controls,
         "motion" => Page::Motion,
         "lists" => Page::Lists,
+        "charts" => Page::Charts,
         "2048" => Page::Game2048,
         "mines" => Page::Mines,
         "markdown" => Page::Markdown,
@@ -92,7 +93,7 @@ fn run() -> Result<(), Error> {
         _ => {
             return Err(Error::Input {
                 message:
-                    "page must be workspace, layout, controls, motion, lists, 2048, markdown, glass, calendar, images or effects"
+                    "page must be workspace, layout, controls, motion, lists, charts, 2048, mines, markdown, glass, calendar, images or effects"
                         .into(),
             });
         }

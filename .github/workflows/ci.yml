@@ -83,7 +83,7 @@ jobs:
       - name: Guard runtime source boundaries
         run: python3 scripts/check-runtime-boundary.py
       - name: Test the renderer-independent packages
-        run: cargo test --locked --profile ci -p plico -p plico-macros -p plico-motion -p plico-dev -p plico-cli -p plico-markdown -p plico-i18n --all-targets --all-features
+        run: cargo test --locked --profile ci -p plico -p plico-macros -p plico-motion -p plico-dev -p plico-cli -p plico-i18n --all-targets --all-features
       - name: Check native and WASM module interoperability
         run: |
           cargo build --locked --profile ci -p plico-wasm --example roundtrip --target wasm32-unknown-unknown
@@ -103,7 +103,7 @@ jobs:
         timeout-minutes: 12
         run: |
           packages=(
-            pkg-config libfontconfig1-dev libpango1.0-dev libwayland-dev libxkbcommon-dev
+            pkg-config libfontconfig1-dev libfreetype6-dev libpango1.0-dev libwayland-dev libxkbcommon-dev
             libx11-dev libxi-dev libxcursor-dev libxrandr-dev libxinerama-dev
             libgtk-4-dev libvulkan1 mesa-vulkan-drivers
             libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
@@ -152,6 +152,8 @@ jobs:
         with:
           path: ${{ runner.temp }}/plico-apt-cache/*.deb
           key: ${{ steps.apt-cache.outputs.cache-primary-key }}
+      - name: Test Markdown with the native text stack
+        run: cargo test --locked --profile ci -p plico-markdown --all-targets --all-features
       - name: Test the renderer application
         run: cargo test --locked --profile ci -p plico-render --all-targets --all-features
       - name: Lint the mainline without optional backend SDKs

@@ -1,0 +1,96 @@
+use crate::Key;
+use std::{collections::HashSet, sync::Arc, time::Duration};
+
+/// A timed prefix shared by keyboard-navigable virtual collections.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct PrefixSearch {
+    typed: String,
+    last: Duration,
+}
+
+impl PrefixSearch {
+    pub(super) fn find(
+        &mut self,
+        typed: &str,
+        now: Duration,
+        at: Option<usize>,
+        count: usize,
+        matches: impl Fn(usize, &str) -> bool,
+    ) -> Option<usize> {
+        if count == 0 {
+            return None;
+        }
+        if now.saturating_sub(self.last) > Duration::from_millis(650) {
+            self.typed.clear();
+        }
+        self.last = now;
+        self.typed
+            .extend(typed.chars().flat_map(char::to_lowercase));
+        let first = self.typed.chars().next()?;
+        let cycle = self.typed.chars().all(|ch| ch == first);
+        let prefix = if cycle {
+            &self.typed[..first.len_utf8()]
+        } else {
+            &self.typed
+        };
+        let start = at.map_or(0, |index| (index + usize::from(cycle)) % count);
+        (start..count)
+            .chain(0..start)
+            .find(|&index| matches(index, prefix))
+    }
+}
+
+/// The item identities captured when a pointer drag begins. A selected item
+/// carries the selection as a group; an unselected item moves on its own.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct DraggedItems {
+    pub(super) source: Key,
+    index: usize,
+    keys: Option<Arc<HashSet<Key>>>,
+}
+
+impl DraggedItems {
+    pub(super) fn new(index: usize, source: Key, selection: Option<&HashSet<Key>>) -> Self {
+        let keys = selection
+            .filter(|keys| keys.len() > 1 && keys.contains(&source))
+            .map(|keys| Arc::new(keys.clone()));
+        Self {
+            source,
+            index,
+            keys,
+        }
+    }
+
+    pub(super) fn count(&self) -> usize {
+        self.keys.as_ref().map_or(1, |keys| keys.len())
+    }
+
+    pub(super) fn rows(&self, count: usize, key: impl Fn(usize) -> Option<Key>) -> Vec<usize> {
+        if self.keys.is_none() && self.index < count && key(self.index) == Some(self.source) {
+            vec![self.index]
+        } else {
+            (0..count)
+                .filter(|&i| {
+                    key(i).is_some_and(|id| {
+                        self.keys
+                            .as_ref()
+                            .map_or(id == self.source, |keys| keys.contains(&id))
+                    })
+                })
+                .collect::<Vec<_>>()
+        }
+    }
+
+    pub(super) fn finish(
+        self,
+        count: usize,
+        before: usize,
+        key: impl Fn(usize) -> Option<Key>,
+    ) -> Option<Vec<usize>> {
+        let items = self.rows(count, key);
+        if items.is_empty() || (items.len() == 1 && (items[0]..=items[0] + 1).contains(&before)) {
+            return None;
+        }
+        Some(items)
+    }
+}

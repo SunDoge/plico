@@ -1319,6 +1319,7 @@ fn rich_paragraph_colors_typography_and_damage_share_native_geometry() {
             font_weight: 400.,
             font_italic: false,
             line_height: None,
+            strikethrough: false,
             color: [255, 0, 0, 255],
         },
         TextRun {
@@ -1327,6 +1328,7 @@ fn rich_paragraph_colors_typography_and_damage_share_native_geometry() {
             font_weight: 700.,
             font_italic: false,
             line_height: Some((1.5, true)),
+            strikethrough: false,
             color: [0, 255, 0, 255],
         },
         TextRun {
@@ -1335,6 +1337,7 @@ fn rich_paragraph_colors_typography_and_damage_share_native_geometry() {
             font_weight: 400.,
             font_italic: true,
             line_height: None,
+            strikethrough: false,
             color: [0, 0, 255, 128],
         },
     ]

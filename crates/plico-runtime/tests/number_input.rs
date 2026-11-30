@@ -30,6 +30,7 @@ fn field_value(ui: &Tester<NumberField>) -> String {
 #[test]
 fn number_input_routes_arrows_and_canonicalizes_when_focus_leaves() {
     let mut ui = Tester::new(NumberField { value: 5. }, 360, 180).unwrap();
+    assert_eq!(ui.find("Count").unwrap().numeric_value_step, Some(0.5));
     ui.execute(Command::Focus {
         role: "textbox".into(),
         label: "Count".into(),
@@ -67,7 +68,7 @@ fn number_input_routes_arrows_and_canonicalizes_when_focus_leaves() {
         .unwrap();
     }
     assert_eq!(ui.view().value, 0.);
-    assert_eq!(field_value(&ui), "0");
+    assert_eq!(field_value(&ui), "0.0");
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -96,7 +97,7 @@ fn short_edit_sequences_match_the_number_field_contract() {
 fn check_sequence(initial: f64, sequence: [Edit; 3]) {
     let mut ui = Tester::new(NumberField { value: initial }, 360, 180).unwrap();
     let mut value = initial;
-    let mut draft = value.to_string();
+    let mut draft = format!("{value:.1}");
     for (step, edit) in sequence.iter().enumerate() {
         let context = || format!("initial {initial}, actions {:?}", &sequence[..=step]);
         let result = match edit {
@@ -109,7 +110,7 @@ fn check_sequence(initial: f64, sequence: [Edit; 3]) {
                 .unwrap_or_else(|e| panic!("{}: {e}", context()));
                 if matches!(edit, Edit::Up) {
                     value = (value + 0.5).min(10.);
-                    draft = value.to_string();
+                    draft = format!("{value:.1}");
                     ui.key("ArrowUp")
                 } else {
                     ui.key("End")
@@ -120,7 +121,7 @@ fn check_sequence(initial: f64, sequence: [Edit; 3]) {
             }
             Edit::Decrease if value > 0. => {
                 value -= 0.5;
-                draft = value.to_string();
+                draft = format!("{value:.1}");
                 ui.click("Decrease Count")
             }
             Edit::Decrease => {
@@ -129,7 +130,7 @@ fn check_sequence(initial: f64, sequence: [Edit; 3]) {
                 continue;
             }
             Edit::Blur => {
-                draft = value.to_string();
+                draft = format!("{value:.1}");
                 ui.click("Outside")
             }
         };

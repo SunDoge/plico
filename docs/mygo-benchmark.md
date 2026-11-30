@@ -1,6 +1,6 @@
 # 下一阶段：对标 MyGo 的完整 UI 体验
 
-目标项目是 [egoist/mygo](https://github.com/egoist/mygo)，重点对照原生 UI，而非 webview。对标目标不是复刻全部控件名称，而是用正常应用代码实现好看、可组合、能持续演进的界面。
+目标项目是 [egoist/mygo](https://github.com/egoist/mygo)。早期跑通工作台的记录见下文，完整组件迁移以文末清单为准。
 
 MyGo 的公开文档将 flex/grid 约束、主题颜色和度量、无外观的交互 base 与默认外观组件组织为完整体系。[布局](https://github.com/egoist/mygo/blob/main/docs/ui/layout.md)、[主题](https://github.com/egoist/mygo/blob/main/docs/ui/styling.md)、[自定义组件](https://github.com/egoist/mygo/blob/main/docs/ui/custom-widgets.md)。其 transition 文档还明确位置/尺寸/颜色、进出和共享元素的语义；Plico 目前的属性 tween 只覆盖其中一部分。[Transitions](https://github.com/egoist/mygo/blob/main/docs/ui/transitions.md)。这些是文档所述能力，不是本仓库已实测的完成度或性能比较。
 
@@ -40,4 +40,33 @@ Rust 类型、children、编译期身份与 host 动画是 Plico 可以发挥的
 
 Plico 的两个重点是宏减轻静态 key 的负担，以及常驻宿主下的 best effort 应用模块热重载。后者已验证 schema 不兼容时重置，不把“Rust 天生更容易热重载”当作已证实结论；编译时间、ABI/宿主边界和状态迁移仍需要持续测量。
 
-后续优先顺序是受控输入与文本编辑、滚动容器及裁剪、popover/dialog 的焦点和关闭规则，再据实际用法提取更多行为基础；不先复制完整控件名单。text! 已先解决动态文字临时 String 分配，详见 [文字格式化](text-formatting.md)。
+早期工作台优先覆盖受控输入与文本编辑、滚动容器及裁剪、popover/dialog 的焦点和关闭规则。text! 已先解决动态文字临时 String 分配，详见 [文字格式化](text-formatting.md)。
+
+## 完整组件迁移
+
+组件清单以本地 MyGO `74c3f26d8725e839a611e7ce0ef38388a906db20` 的
+`docs-zh/ui/README.md`、各组件文档和 `ui/` 对应实现为准。
+上面的工作台是早期阶段的验收样例。完整迁移需要逐项验证组件的结构、
+外观、输入、辅助功能和动效。Plico 已有同名入口时仍需核对实现。
+
+| 组件族 | Plico 现有入口 | 后续源码比对范围 |
+| --- | --- | --- |
+| 动作与浮层 | 按钮、ToggleButton、ToggleGroup、MenuButton、拆分按钮（窗口内菜单与桌面宿主菜单）、链接、菜单、右键菜单、分段控件、工具栏（含溢出菜单）、对话框、警告对话框、Popover、Tooltip、Toast | 窗口级菜单配置、桌面菜单的跨平台实机验收 |
+| 选择与反馈 | 复选框（含混合态和分组全选）、开关、单选、Select、单值和双值滑块（触屏方向识别、RTL 命中与键盘交互）、步进器、评分、进度、Spinner、Meter、徽标 | 各组件的键盘导航、状态和尺寸逐项验收 |
+| 文本输入 | TextInput、SearchField、NumberInput、DecimalInput（精确步进与错误关联）、FindBar、Combobox、Autocomplete、TokenField、EditableText（独立及集合内联编辑）、Field 与独立的标签、描述、错误关联、自定义文本输入客户端（有界 IME 快照、光标定位与滚动） | 自定义文本客户端的原生同步范围查询、点位查询和无障碍编辑 |
+| 集合与导航 | 虚拟列表、GridView（虚拟化、多选、跨行保留编辑状态、触屏长按重排与惯性滚动）、Outline（含虚拟化、选择及自定义行首）、Table 与 OutlineTable（横向滚动、冻结列、单元格范围选择和菜单）、Tree、Tabs、Sidebar、面包屑、路由历史 | 各集合的选择和键盘导航逐项验收 |
+| 日期、颜色、容器 | Calendar、DateInput、TimeInput、ColorPicker、滚动布局（嵌套轴向选择、双轴惯性、滑块交接、可选回弹与下拉刷新）、Grid、Split、Collapsible、Accordion、Form、Fieldset | Android 式拉伸和刷新指示器、触觉反馈、其余容器的源码尺寸及键盘交互 |
+| 编辑器、图表和媒体 | 编辑器、DiffViewer（左右对照与统一视图、可展开上下文、行内差异、变更块导航及保留／还原、行级批注、逐行选择、新文档原生行内编辑、软折行光标导航、横向光标跟随与手动左右联动、实时编辑增量比较、桌面大文档后台比较）、图表数据 API（五类标度、堆叠、直接及索引降采样）、图表绘图区、坐标轴、矢量绘制、标记、路径和指针／键盘选择、Gallery Charts、富文本文档与原生编辑视图（可见段落排版、格式命令、IME、内联图片、Tab 导航、Markdown 输入与文档交换、Plico 富文本／HTML／Markdown 剪贴板）、Markdown 预览（选区复制 HTML／Markdown／纯文本、仅复制源码、桌面右键编辑菜单、GFM 表格排版、行级无障碍与跨格复制（含引用和列表）、段落和表格中的 HTTP、HTTPS 与邮件链接、应用路由与自定义链接处理、链接专属右键菜单、链接提示与自定义组件预览、标题和自定义块锚点（含嵌套块）、源码控制的任务列表、GitHub 提示块、脚注编号与导航）和视频 crate、图片、图标、头像 | 富文本的 RTF、Markdown 预览的其余排版、格式级无障碍和跨平台验收、WebView 宿主合成 |
+
+搜索框与查找栏已按 `ui/combobox.go`、`ui/feedback.go` 核对了焦点和按键契约。
+运行时测试覆盖搜索框的清空、IME 与外层 Escape 优先级，以及查找栏的匹配切换、
+保留查询和跨焦点快捷键。桌面桥接测试覆盖原生搜索框角色和匹配状态播报属性。
+
+普通 Select 按 `ui/base.go` 和 `ui/widgets.go` 保留触发按钮焦点，以活动选项
+报告当前高亮。方向键跳过禁用项并停在边界，Home 和 End 定位首尾可用项。
+指针实际移动时才接管高亮，Enter 或 Space 提交，Escape 与 Tab 关闭且保留原值。
+选项位置和总数由辅助功能树提供，高亮移动后滚动到可见位置。
+
+`decimal_input(cx, label, value, min, max, step)` 已在框架和 Gallery Patterns
+接通。以任意精度整数计算，可保留无效的输入文本并在失焦后继续显示
+错误。直接翻译部分的来源 revision 和 MIT 许可随实现记录。

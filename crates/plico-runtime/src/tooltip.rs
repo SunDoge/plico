@@ -1,21 +1,28 @@
 //! Host-clock tooltip presentation; no application state or retained callbacks.
 use super::*;
+use crate::selection::link::LinkTarget;
+use plico::{InlineTooltipRequest, TooltipPreviewRequest};
 use plico_renderer::Point;
 use std::time::Duration;
 // Match MyGO's desktop tooltip cadence: a deliberate first reveal, followed
 // by a shorter warm window while moving between neighboring controls.
-const DELAY: Duration = Duration::from_millis(600);
-const WARM: Duration = Duration::from_millis(400);
-type VisualKey = (Entity, Arc<str>, Theme, [f32; 4], u32, u32);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Target {
+    Node(Entity),
+    Link(LinkTarget),
+}
+
+type VisualKey = (Target, Arc<str>, Theme, [f32; 4], u32, u32);
 pub(super) struct Tooltips {
     pointer: Option<Point>,
     window_active: bool,
-    hover: Option<Entity>,
+    hover: Option<Target>,
     since: Duration,
-    focus: Option<Entity>,
+    focus: Option<Target>,
     pub prefer_hover: bool,
-    shown: Option<Entity>,
-    dismissed: Option<Entity>,
+    shown: Option<Target>,
+    dismissed: Option<Target>,
     last_visible: Option<Duration>,
     deadline: Option<Duration>,
     dirty: bool,
@@ -23,6 +30,8 @@ pub(super) struct Tooltips {
     layout_node: Option<NodeId>,
     visual: Option<VisualKey>,
     layer: Vec<PlacedNode>,
+    preview_request: Option<TooltipPreviewRequest>,
+    component_visible: bool,
 }
 impl Default for Tooltips {
     fn default() -> Self {
@@ -42,6 +51,8 @@ impl Default for Tooltips {
             layout_node: None,
             visual: None,
             layer: Vec::new(),
+            preview_request: None,
+            component_visible: false,
         }
     }
 }
@@ -51,6 +62,9 @@ impl Tooltips {
     }
     pub(super) fn needs_frame(&self, now: Duration) -> bool {
         self.dirty || self.deadline.is_some_and(|deadline| deadline <= now)
+    }
+    pub(super) fn take_preview_request(&mut self) -> Option<TooltipPreviewRequest> {
+        self.preview_request.take()
     }
     pub(super) fn wake_deadline(&self) -> Option<Duration> {
         self.deadline
@@ -64,14 +78,22 @@ impl Adapter {
         nodes
     }
     fn tooltip_owner(&self, engine: &Engine, entity: Entity) -> Option<Entity> {
-        if engine.node(entity)?.style.disabled || !self.modal_allows(engine, entity) {
+        if !self.modal_allows(engine, entity) {
+            return None;
+        }
+        if let Some(row) = self.unavailable_menu_row(engine, entity) {
+            return engine.tooltip_text(row).map(|_| row);
+        }
+        if engine.node(entity)?.style.disabled {
             return None;
         }
         let start = self.nodes.get(&entity)?.id;
         for placed in self.placed_chain(start) {
             let entity = *self.reverse.get(&placed.node_id)?;
             let node = engine.node(entity)?;
-            if node.kind == Kind::TooltipAnchor && !node.text.is_empty() && !node.style.disabled {
+            if (node.style.component_tooltip || engine.tooltip_text(entity).is_some())
+                && !node.style.disabled
+            {
                 return Some(entity);
             }
         }
@@ -94,21 +116,85 @@ impl Adapter {
                 && rect[1].max(0.) < rect[3].min(height as f32)
         })
     }
-    fn tooltip_hover(&self, engine: &Engine) -> Option<Entity> {
+    fn tooltip_hover(&self, engine: &Engine) -> Option<Target> {
         let point = self.tips.pointer?;
-        let node = self
-            .placed
-            .iter()
-            .rev()
-            .find(|p| self.visual_contains(p.node_id, point.x, point.y))?;
-        self.tooltip_owner(engine, *self.reverse.get(&node.node_id)?)
+        let node = self.placed.iter().rev().find(|p| {
+            self.visual_contains(p.node_id, point.x, point.y)
+                && engine.inline_tooltip_portal().is_none_or(|(_, root)| {
+                    self.reverse
+                        .get(&p.node_id)
+                        .is_none_or(|&entity| !modal::contains(engine, root, entity))
+                })
+        })?;
+        let entity = *self.reverse.get(&node.node_id)?;
+        if let Some(link) = self.link_at(engine, entity, point)
+            && self
+                .tooltip_link(engine, link)
+                .is_some_and(|link| link.tooltip().is_some() || link.has_component_preview())
+        {
+            return Some(Target::Link(link));
+        }
+        self.tooltip_owner(engine, entity).map(Target::Node)
     }
+
+    fn tooltip_link<'a>(
+        &self,
+        engine: &'a Engine,
+        link: LinkTarget,
+    ) -> Option<&'a plico::InlineLink> {
+        if engine.node(link.owner)?.style.disabled || !self.modal_allows(engine, link.owner) {
+            return None;
+        }
+        link.link(engine)
+    }
+
+    fn tooltip_focus(&self, engine: &Engine) -> Option<Target> {
+        if let Some(link) = self.focused_inline_link(engine)
+            && self
+                .tooltip_link(engine, link)
+                .is_some_and(|link| link.tooltip().is_some() || link.has_component_preview())
+        {
+            return Some(Target::Link(link));
+        }
+        self.tooltip_owner(engine, self.focused?).map(Target::Node)
+    }
+
+    fn tooltip_rect(
+        &self,
+        engine: &Engine,
+        target: Target,
+        pointer: Option<Point>,
+    ) -> Option<[f32; 4]> {
+        match target {
+            Target::Node(entity) => {
+                if !self.tooltip_anchor_visible(entity) {
+                    return None;
+                }
+                let id = self.backend_id(entity)?;
+                let node = self.placed.get(*self.placed_indices.get(&id)?)?;
+                Some(self.visual_bounds(id).unwrap_or(node.rect))
+            }
+            Target::Link(link) => {
+                let id = self.backend_id(link.owner)?;
+                let rect = self.inline_tooltip_bounds(engine, link, pointer)?;
+                let [left, top, right, bottom] = self.visible_bounds(id)?;
+                let rect = [
+                    rect[0].max(left),
+                    rect[1].max(top),
+                    rect[2].min(right),
+                    rect[3].min(bottom),
+                ];
+                (rect[0] < rect[2] && rect[1] < rect[3]).then_some(rect)
+            }
+        }
+    }
+
     pub(super) fn dismiss_tooltip(&mut self) {
         self.tips.dismissed = self.tips.shown.or(self.tips.hover).or(self.tips.focus);
         self.tips.dirty = true;
     }
     pub(super) fn tooltip_event(&mut self, engine: &Engine, event: &UiEvent) -> bool {
-        if self.tips.ids.is_empty() {
+        if self.tips.ids.is_empty() && !engine.has_inline_links() {
             return false;
         }
         match event {
@@ -140,11 +226,13 @@ impl Adapter {
                     {
                         return false;
                     }
-                    let visible = self.tips.shown.is_some();
+                    let visible = self.tips.component_visible || !self.tips.layer.is_empty();
                     self.dismiss_tooltip();
                     return visible;
                 }
-                if matches!(key.key.as_str(), "Enter" | " " | "Space") {
+                if matches!(key.key.as_str(), "Enter" | " " | "Space" | "ContextMenu")
+                    || key.key == "F10" && key.modifiers == plico::Modifiers::SHIFT
+                {
                     self.dismiss_tooltip();
                 }
                 self.tips.dirty = true;
@@ -168,6 +256,7 @@ impl Adapter {
         height: u32,
     ) {
         let now = engine.time().now;
+        self.tips.preview_request = None;
         // Description ids are stable for surviving entities and disjoint from all
         // actual semantic ids, including on future arena generation rollover.
         self.tips.ids.retain(|e, _| self.tooltip_nodes.contains(e));
@@ -208,11 +297,12 @@ impl Adapter {
                 }
             }
         }
-        if self.tips.ids.is_empty() {
+        if self.tips.ids.is_empty() && !engine.has_inline_links() {
             if self.tips.shown.take().is_some() {
                 self.stats.paint_writes += 1;
                 self.stats.changes |= plico::Changes::PAINT | plico::Changes::SEMANTICS;
             }
+            self.position_tooltip_preview(engine, None, width, height);
             self.tips.layer.clear();
             self.tips.visual = None;
             self.tips.deadline = None;
@@ -231,7 +321,7 @@ impl Adapter {
             self.tips.since = now;
         }
         let focus = if self.focus_visible && self.tips.window_active {
-            self.focused.and_then(|e| self.tooltip_owner(engine, e))
+            self.tooltip_focus(engine)
         } else {
             None
         };
@@ -248,21 +338,35 @@ impl Adapter {
         }
         let keyboard = focus.filter(|e| Some(*e) != self.tips.dismissed);
         let hover = hover.filter(|e| Some(*e) != self.tips.dismissed);
-        let warm = self.tips.shown.is_some()
+        let was_visible = self.tips.component_visible || !self.tips.layer.is_empty();
+        let delay = match engine.theme().metrics.tooltip_delay_ms {
+            0 => Duration::from_millis(600),
+            value => Duration::from_millis(value.max(0) as u64),
+        };
+        let warm_time = delay * 2 / 3;
+        let warm = was_visible
             || self
                 .tips
                 .last_visible
-                .is_some_and(|last| now.saturating_sub(last) <= WARM);
-        let ready = warm || now.saturating_sub(self.tips.since) >= DELAY;
-        let shown = (if !self.tips.prefer_hover && keyboard.is_some() {
-            keyboard
+                .is_some_and(|last| now.saturating_sub(last) <= warm_time);
+        let ready = warm || now.saturating_sub(self.tips.since) >= delay;
+        let hover_target = hover.filter(|_| ready).and_then(|target| {
+            self.tooltip_rect(engine, target, self.tips.pointer)
+                .map(|rect| (target, rect))
+        });
+        let keyboard_target = keyboard.and_then(|target| {
+            self.tooltip_rect(engine, target, None)
+                .map(|rect| (target, rect))
+        });
+        let visual = if self.tips.prefer_hover {
+            hover_target.or(keyboard_target)
         } else {
-            hover.filter(|_| ready).or(keyboard)
-        })
-        .filter(|e| self.tooltip_anchor_visible(*e));
-        self.tips.deadline =
-            (shown.is_none() && hover.is_some()).then(|| self.tips.since.saturating_add(DELAY));
-        if self.tips.shown.is_some() {
+            keyboard_target.or(hover_target)
+        };
+        let shown = visual.map(|(target, _)| target);
+        self.tips.deadline = (shown.is_none() && hover.is_some() && !ready)
+            .then(|| self.tips.since.saturating_add(delay));
+        if was_visible {
             self.tips.last_visible = Some(now);
         }
         if shown != self.tips.shown {
@@ -271,15 +375,50 @@ impl Adapter {
         }
         self.tips.shown = shown;
         self.tips.dirty = false;
-        let Some(entity) = shown else {
+        let component = visual.and_then(|(target, rect)| {
+            let Target::Link(link) = target else {
+                if let Target::Node(e) = target
+                    && engine.node(e)?.style.component_tooltip
+                {
+                    self.tips.preview_request = Some(TooltipPreviewRequest::Anchor(e));
+                    return Some((e.raw(), rect));
+                }
+                return None;
+            };
+            let inline = self.tooltip_link(engine, link)?;
+            if !inline.has_component_preview() {
+                return None;
+            }
+            self.tips.preview_request = Some(TooltipPreviewRequest::Inline(InlineTooltipRequest {
+                scope: self.inline_link_scope(link)?,
+                link: link.id,
+                destination: inline.url().to_owned(),
+            }));
+            Some((link.id, rect))
+        });
+        self.position_tooltip_preview(engine, component, width, height);
+        let waiting_for_preview = self.tips.preview_request.is_some()
+            && self.tips.preview_request.as_ref() != engine.tooltip_preview_request();
+        let text = visual.and_then(|(target, rect)| {
+            let text = match target {
+                Target::Node(entity) => engine.tooltip_text(entity),
+                Target::Link(link) => self.tooltip_link(engine, link)?.tooltip(),
+            }?;
+            Some((target, rect, text))
+        });
+        let Some((target, rect, text)) =
+            text.filter(|_| !self.tips.component_visible && !waiting_for_preview)
+        else {
+            if !self.tips.layer.is_empty() {
+                self.stats.paint_writes += 1;
+                self.stats.changes |= plico::Changes::PAINT | plico::Changes::SEMANTICS;
+            }
             self.tips.layer.clear();
             self.tips.visual = None;
             return;
         };
-        let anchor = &self.placed[self.placed_indices[&self.nodes[&entity].id]];
-        let rect = self.visual_bounds(anchor.node_id).unwrap_or(anchor.rect);
-        let text = self.nodes[&entity].text.clone();
-        let key = (entity, text.clone(), engine.theme(), rect, width, height);
+        let text: Arc<str> = Arc::from(text);
+        let key = (target, text.clone(), engine.theme(), rect, width, height);
         if self.tips.visual.as_ref() == Some(&key) {
             return;
         }
@@ -343,15 +482,7 @@ impl Adapter {
         if let Some(p) = layer.first_mut() {
             let w = p.rect[2] - p.rect[0];
             let h = p.rect[3] - p.rect[1];
-            let margin = 8f32.min(width as f32 / 2.);
-            let x = ((rect[0] + rect[2] - w) / 2.)
-                .clamp(margin, (width as f32 - margin - w).max(margin));
-            let y = if rect[1] >= h + 14. {
-                rect[1] - h - 6.
-            } else {
-                rect[3] + 6.
-            };
-            let y = y.clamp(0., (height as f32 - h).max(0.));
+            let [x, y] = tooltip_position(rect, [w, h], width, height);
             p.rect = [x, y, x + w, y + h];
             p.content_origin[0] += x;
             p.content_origin[1] += y;
@@ -362,6 +493,45 @@ impl Adapter {
         self.stats.paint_writes += 1;
         self.stats.changes |= plico::Changes::PAINT | plico::Changes::SEMANTICS;
     }
+    fn position_tooltip_preview(
+        &mut self,
+        engine: &Engine,
+        active: Option<(u64, [f32; 4])>,
+        width: u32,
+        height: u32,
+    ) {
+        self.tips.component_visible = false;
+        let Some((link, root)) = engine.inline_tooltip_portal() else {
+            return;
+        };
+        let Some(id) = engine
+            .node(root)
+            .and_then(|node| node.children.first())
+            .and_then(|&pane| self.backend_id(pane))
+        else {
+            return;
+        };
+        let Some(&index) = self.placed_indices.get(&id) else {
+            return;
+        };
+        let visible = active.filter(|(active, _)| {
+            link == *active
+                && self.tips.preview_request.as_ref() == engine.tooltip_preview_request()
+        });
+        let translation = visible.map_or([0.; 2], |(_, anchor)| {
+            let [l, t, r, b] = self.placed[index].rect;
+            let [x, y] = tooltip_position(anchor, [r - l, b - t], width, height);
+            [x - l, y - t]
+        });
+        self.tips.component_visible = visible.is_some();
+        if self.project_overlay_child(id, f32::from(visible.is_some()), translation) {
+            self.scene_dirty_nodes.insert(id);
+            self.stats.paint_writes += 1;
+            self.stats.changes |= plico::Changes::PAINT | plico::Changes::TRANSFORM;
+            self.update_presentation_subtree(id);
+        }
+    }
+
     pub(super) fn tooltip_description(&self, engine: &Engine, e: Entity) -> Option<u64> {
         let n = engine.node(e)?;
         if !n.kind.interactive() || n.kind == Kind::Overlay {
@@ -383,26 +553,36 @@ impl Adapter {
             let Some(id) = self.tips.ids.get(&e).copied() else {
                 continue;
             };
-            let label = engine.node(e).unwrap().text.to_owned();
+            let label = engine.tooltip_text(e).map(str::to_owned);
             if let Some(group) = nodes.get_mut(index).filter(|n| n.id == semantic_id(e)) {
                 group.children.push(id);
             }
             descriptions.push(SemanticNode {
                 id,
                 role: SemanticRole::Tooltip,
-                label: Some(label),
+                label,
                 value: None,
                 numeric_value: None,
                 min_numeric_value: None,
                 max_numeric_value: None,
-                bounds: if self.tips.shown == Some(e) {
-                    self.tips.layer.first().map_or([0.; 4], |p| p.rect)
+                numeric_value_step: None,
+                bounds: if self.tips.shown == Some(Target::Node(e)) {
+                    if self.tips.component_visible {
+                        engine
+                            .inline_tooltip_portal()
+                            .and_then(|(_, root)| engine.node(root)?.children.first().copied())
+                            .and_then(|pane| self.visual_bounds(self.backend_id(pane)?))
+                            .unwrap_or([0.; 4])
+                    } else {
+                        self.tips.layer.first().map_or([0.; 4], |p| p.rect)
+                    }
                 } else {
                     [0.; 4]
                 },
                 children: Vec::new(),
                 controls: Vec::new(),
                 described_by: Vec::new(),
+                relations: None,
                 active_descendant: None,
                 disabled: false,
                 states: SemanticStates::default(),
@@ -410,4 +590,15 @@ impl Adapter {
         }
         nodes.extend(descriptions);
     }
+}
+
+fn tooltip_position(rect: [f32; 4], [w, h]: [f32; 2], width: u32, height: u32) -> [f32; 2] {
+    let margin = 8f32.min(width as f32 / 2.);
+    let x = ((rect[0] + rect[2] - w) / 2.).clamp(margin, (width as f32 - margin - w).max(margin));
+    let y = if rect[1] >= h + 14. {
+        rect[1] - h - 6.
+    } else {
+        rect[3] + 6.
+    };
+    [x, y.clamp(0., (height as f32 - h).max(0.))]
 }

@@ -1,127 +1,212 @@
-//! Search field ported from MyGO's `ui/search.go`.
-use crate::prelude::*;
+//! Search field following MyGO ui/combobox.go at
+//! 74c3f26d8725e839a611e7ce0ef38388a906db20 (third_party/mygo-LICENSE).
+use crate::{InputNavigation, Key, Layout, prelude::*};
 
-/// The magnifier that opens a search field (Lucide `search`).
 const SEARCH: SvgAsset = SvgAsset::new(
-    r#"<svg
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="m21 21-4.34-4.34" />
-  <circle cx="11" cy="11" r="8" />
-</svg>
-"#,
+    r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>"#,
 );
 
-/// What a [`search_field`] reported this frame.
+/// Events and focus from a search field.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SearchResponse {
     changed: bool,
     submitted: bool,
-    navigation: Option<crate::InputNavigation>,
+    focused: bool,
+    navigation: Option<InputNavigation>,
 }
 
 impl SearchResponse {
-    /// The text changed, whether typed, composed or cleared.
     pub const fn changed(self) -> bool {
         self.changed
     }
-    /// Enter was pressed in the field.
     pub const fn submitted(self) -> bool {
         self.submitted
     }
-    pub(crate) const fn navigation(self) -> Option<crate::InputNavigation> {
+    pub const fn focused(self) -> bool {
+        self.focused
+    }
+    pub const fn navigation(self) -> Option<InputNavigation> {
         self.navigation
     }
 }
 
-/// A search field (MyGO `SearchField`): a magnifier, the editable text and a
-/// clear button while the text is not empty. The label names the field for
-/// assistive technology. `placeholder` shows while the field is empty.
-///
-/// Clearing reports `changed`, so a filter can run from the same frame; Escape
-/// does not clear yet, and the field is a normal text input to assistive
-/// technology rather than a dedicated search-box role.
-///
-/// ```text
-/// if search_field(cx, "Search mail", "Search", &mut query).changed() {
-///     filter(&query);
-/// }
-/// ```
+/// A search field with a label, placeholder, and native editing.
 pub fn search_field(
     cx: &mut UiContext,
     label: &str,
     placeholder: &str,
     value: &mut String,
 ) -> SearchResponse {
-    search_field_with(cx, label, placeholder, value, false, false)
+    search_box(cx, label, value)
+        .placeholder(placeholder)
+        .response()
 }
 
-/// [`search_field`] with a one-shot focus request when the field mounts, for
-/// bars that open on demand (MyGO's find bar focuses its field).
-pub(crate) fn search_field_with(
-    cx: &mut UiContext,
-    label: &str,
-    placeholder: &str,
-    value: &mut String,
+/// Configure a search field with a controlled query.
+pub fn search_box<'u, 'e, 's>(
+    cx: &'u mut UiContext<'e>,
+    label: &'s str,
+    value: &'s mut String,
+) -> SearchField<'u, 'e, 's> {
+    let spacing = f32::from(cx.theme().metrics.spacing);
+    let layout = cx.input_field().padding_x(spacing * 2.).gap(spacing * 1.5);
+    SearchField {
+        layout,
+        label,
+        placeholder: None,
+        value,
+        autofocus: false,
+        focus: false,
+        navigation: false,
+        find: false,
+    }
+}
+
+#[must_use = "call response to declare the search field"]
+pub struct SearchField<'u, 'e, 's> {
+    layout: Layout<'u, 'e>,
+    label: &'s str,
+    placeholder: Option<&'s str>,
+    value: &'s mut String,
     autofocus: bool,
-    find_navigation: bool,
-) -> SearchResponse {
-    let m = cx.theme().metrics;
-    let mut changed = false;
-    let mut submitted = false;
-    let mut navigation = None;
-    cx.input_field()
-        .align(Align::Center)
-        .gap(m.spacing as f32 * 1.5)
-        .children(|cx| {
-            let _ = icon(cx, &SEARCH).color(Color::Muted);
-            let response = text_input_string(cx, label, value)
-                .placeholder(placeholder)
-                .autofocus(autofocus)
-                .select_all_on_autofocus(autofocus)
-                .find_navigation(find_navigation)
-                .unstyled()
-                .width(0.)
-                .min_width(m.space(15))
-                .grow(1.)
-                .response();
-            changed |= response.changed();
-            submitted |= response.submitted();
-            navigation = response.navigation();
-            if value.is_empty() {
-                column(cx).width(m.control_icon()).shrink(0.).end();
-            } else if button_base(cx, "Clear search")
-                .width(m.control_icon())
-                .height(m.control_icon())
-                .shrink(0.)
-                .min_height(0.)
-                .padding(0.)
-                .radius(m.radius as f32)
-                .hover_background(Color::ControlHover)
-                .pressed_background(Color::ControlPressed)
-                .children(|cx| {
-                    let _ = svg(cx, &crate::icons::X)
-                        .size(m.label_size as f32, m.label_size as f32)
-                        .color(Color::Muted);
-                })
-                .response
-                .clicked()
-            {
-                value.clear();
-                changed = true;
-            }
-        });
-    SearchResponse {
-        changed,
-        submitted,
-        navigation,
+    focus: bool,
+    navigation: bool,
+    find: bool,
+}
+
+impl ImplicitKey for SearchField<'_, '_, '_> {
+    fn key_of(&self) -> Key {
+        self.layout.key_of()
+    }
+
+    fn set_key(mut self, key: Key) -> Self {
+        self.layout = self.layout.set_key(key);
+        self
+    }
+}
+
+impl<'s> SearchField<'_, '_, 's> {
+    /// Text shown when the query is empty.
+    pub fn placeholder(mut self, placeholder: &'s str) -> Self {
+        self.placeholder = Some(placeholder);
+        self
+    }
+
+    pub fn width(mut self, width: impl Into<Length>) -> Self {
+        self.layout = self.layout.width(width);
+        self
+    }
+
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.layout = self.layout.disabled(disabled);
+        self
+    }
+
+    /// Focus the editor when it first mounts.
+    pub fn autofocus(mut self, enabled: bool) -> Self {
+        self.autofocus = enabled;
+        self
+    }
+
+    /// Request focus explicitly for this declaration.
+    pub fn request_focus(mut self, requested: bool) -> Self {
+        self.focus = requested;
+        self
+    }
+
+    /// Route arrows and page navigation into the search response.
+    pub fn navigation(mut self, enabled: bool) -> Self {
+        self.navigation = enabled;
+        self
+    }
+
+    pub(crate) fn for_find(mut self) -> Self {
+        self.find = true;
+        self.autofocus = true;
+        self
+    }
+
+    pub fn response(self) -> SearchResponse {
+        let Self {
+            layout,
+            label,
+            placeholder,
+            value,
+            autofocus,
+            focus,
+            navigation,
+            find,
+        } = self;
+        layout
+            .children(|cx| {
+                let m = cx.theme().metrics;
+                let magnifier = f32::from(m.spacing) * 3.75;
+                column(cx)
+                    .width(magnifier)
+                    .height(magnifier)
+                    .shrink(0.)
+                    .children(|cx| {
+                        svg(cx, &SEARCH)
+                            .size(magnifier, magnifier)
+                            .color(Color::Muted);
+                    });
+                let placeholder = placeholder.map_or_else(
+                    || cx.tr("search-placeholder", "Search"),
+                    std::borrow::Cow::Borrowed,
+                );
+                let (mut editor, response) = text_input_string(cx, label, value)
+                    .placeholder(placeholder)
+                    .search(true)
+                    .clear_search_on_escape(!find)
+                    .autofocus(autofocus)
+                    .request_focus(focus)
+                    .select_all_on_autofocus(find)
+                    .find_navigation(find)
+                    .navigation(navigation)
+                    .unstyled()
+                    .width(0.)
+                    .min_width(m.space(if find { 25 } else { 15 }))
+                    .grow(1.)
+                    .bound_response();
+
+                let mut changed = response.changed();
+                if !find && !editor.value.is_empty() {
+                    let clear_label = cx.tr("search-clear", "Clear search");
+                    let size = f32::from(m.space(4));
+                    if button_base(cx, clear_label)
+                        .keep_pointer_focus()
+                        .tab_stop(false)
+                        .width(size)
+                        .height(size)
+                        .shrink(0.)
+                        .min_height(0.)
+                        .padding(0.)
+                        .align(Align::Center)
+                        .justify(Justify::Center)
+                        .radius(size * 0.5)
+                        .background(Color::Muted)
+                        .background_alpha(0.5)
+                        .children(|cx| {
+                            super::field_mark::draw_cross(cx, size, Color::Surface, 1.5);
+                        })
+                        .response
+                        .clicked()
+                    {
+                        editor.clear(cx);
+                        changed = true;
+                        cx.engine.request_focus(editor.entity);
+                        cx.request_rebuild();
+                    }
+                }
+                SearchResponse {
+                    changed,
+                    submitted: response.submitted(),
+                    focused: response.focused(),
+                    navigation: response.navigation(),
+                }
+            })
+            .inner
     }
 }

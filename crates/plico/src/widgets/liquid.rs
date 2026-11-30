@@ -570,31 +570,33 @@ pub fn lens<'u, 'e>(
 }
 
 pub fn tabs(cx: &mut UiContext, selected: &mut usize, labels: &[&str], tab_width: f32) -> bool {
-    let before = *selected;
     if labels.is_empty() {
         return false;
     }
-    *selected = (*selected).min(labels.len() - 1);
     let w = tab_width.max(32.);
     let stride = w + 4.;
     let width = stride * labels.len() as f32 + 4.;
+    let rtl = cx.inherited.layout.direction == Direction::Rtl;
+    let physical_index = |index| if rtl { labels.len() - 1 - index } else { index };
+    let left = |index| 4. + physical_index(index) as f32 * stride;
     let track_alpha = if cx.theme().resolve(Color::Surface) & 255 < 128 {
         0.08
     } else {
         0.05
     };
-    row(cx)
-        .width(width)
-        .height(48.)
-        .padding(4)
-        .gap(4)
-        .position(Position::Relative)
-        .radius(24.)
-        .background(Color::Foreground)
-        .background_alpha(track_alpha)
-        .semantic_role(crate::WidgetRole::TabList)
-        .selection_follows_focus(true)
-        .children(|cx| {
+    tabs_base(cx, selected, labels.len())
+        .list(|track| {
+            track
+                .width(width)
+                .height(48.)
+                .padding(4)
+                .gap(4)
+                .position(Position::Relative)
+                .radius(24.)
+                .background(Color::Foreground)
+                .background_alpha(track_alpha)
+        })
+        .children(|cx, tabs| {
             let pointer = cx.pointer_fraction().map(|fraction| fraction[0] * width);
             let drag = cx.state(|| None::<(f32, bool)>);
             let old_drag = drag.get();
@@ -603,7 +605,7 @@ pub fn tabs(cx: &mut UiContext, selected: &mut usize, labels: &[&str], tab_width
             let previous_press = lens_open.get();
             if !preferences.reduce_transparency {
                 column(cx)
-                    .absolute(*selected as f32 * stride + 4., 4.)
+                    .absolute(left(tabs.selected()), 4.)
                     .width(w)
                     .height(40.)
                     .radius(20.)
@@ -616,52 +618,50 @@ pub fn tabs(cx: &mut UiContext, selected: &mut usize, labels: &[&str], tab_width
                     .end();
             }
             let mut held = false;
-            let mut clicked = None;
+            let mut release = None;
             for (i, label) in labels.iter().enumerate() {
-                cx.keyed(i as u64, |cx| {
-                    let item = button_base(cx, *label)
-                        .width(w)
-                        .height(40.)
-                        .shrink(0.)
-                        .justify(Justify::Center)
-                        .selected(*selected == i)
-                        .semantic_role(crate::WidgetRole::Tab)
-                        .children(|cx| {
-                            text(cx, *label).font_size(14).weight(600).color(
-                                if *selected == i && previous_press < 0.2 {
-                                    Color::Foreground
-                                } else {
-                                    Color::Muted
-                                },
-                            );
-                            cx.pressed()
-                        });
-                    held |= item.inner;
-                    if item.response.clicked() {
-                        clicked = Some(i);
-                    }
-                });
+                let on = tabs.selected() == i;
+                let item = tabs
+                    .tab(cx, i, label)
+                    .style(|item| {
+                        item.width(w)
+                            .height(40.)
+                            .justify(Justify::Center)
+                            .track_pointer_drag()
+                    })
+                    .children(|cx| {
+                        text(cx, *label)
+                            .font_size(14)
+                            .weight(600)
+                            .color(if on && previous_press < 0.2 {
+                                Color::Foreground
+                            } else {
+                                Color::Muted
+                            })
+                            .no_wrap()
+                            .semantic_hidden();
+                        (cx.pressed(), cx.take_pointer_release())
+                    });
+                held |= item.inner.0;
+                if let Some([fraction, _]) = item.inner.1 {
+                    release = Some(left(i) + fraction * w);
+                }
             }
             let mut drag_target = None;
             let mut dragging = false;
-            if let Some(pointer) = pointer {
+            if let Some(pointer) = release.or(pointer.filter(|_| held)) {
                 let (origin, moved) = old_drag.unwrap_or((pointer, false));
                 dragging = moved || (pointer - origin).abs() >= 4.;
                 let target = (pointer - w * 0.5).clamp(4., width - w - 4.);
                 if dragging && held {
                     drag_target = Some(target);
-                } else if dragging && old_drag.is_some() {
-                    clicked = Some(((target - 4.) / stride).round() as usize);
+                } else if dragging && release.is_some() {
+                    let slot = ((target - 4.) / stride).round() as usize;
+                    tabs.select_from_pointer(cx, physical_index(slot.min(labels.len() - 1)));
                 }
                 drag.commit(held.then_some((origin, dragging)));
-            } else {
+            } else if !held {
                 drag.commit(None);
-            }
-            if let Some(index) = clicked.filter(|i| *i != *selected) {
-                *selected = index.min(labels.len() - 1);
-                // Tab labels were already declared above. Refresh their selected
-                // state now, including a drag release that generates no click.
-                cx.request_rebuild();
             }
             let presentation = |cx: &mut UiContext, key, target, omega, damping| {
                 if preferences.reduce_motion {
@@ -671,7 +671,7 @@ pub fn tabs(cx: &mut UiContext, selected: &mut usize, labels: &[&str], tab_width
                 }
             };
             let following = held && dragging;
-            let x = drag_target.unwrap_or(*selected as f32 * stride + 4.);
+            let x = drag_target.unwrap_or_else(|| left(tabs.selected()));
             let shown = presentation(
                 cx,
                 "selection",
@@ -704,8 +704,7 @@ pub fn tabs(cx: &mut UiContext, selected: &mut usize, labels: &[&str], tab_width
                     })
                     .end();
             }
-        });
-    before != *selected
+        })
 }
 
 pub fn popover<'u, 'e, 's>(

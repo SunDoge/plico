@@ -23,6 +23,7 @@ serde = { workspace = true, features = ["derive"] }
 
 [features]
 default = ["desktop"]
+inspector = []
 # Library-only integration lets backend tests choose their renderer explicitly.
 host = ["dep:plico-desktop", "dep:plico-renderer", "dep:ureq", "dep:directories", "dep:chrono"]
 desktop = ["wgpu"]
@@ -34,6 +35,11 @@ name = "gallery"
 path = "src/main.rs"
 required-features = ["host"]
 
+[[bin]]
+name = "cloth-gallery"
+path = "src/bin/cloth-gallery.rs"
+required-features = ["desktop"]
+
 [[example]]
 name = "probe"
 path = "examples/probe.rs"
@@ -41,6 +47,10 @@ required-features = ["desktop"]
 
 [[example]]
 name = "capture"
+required-features = ["desktop"]
+
+[[example]]
+name = "diff_editor"
 required-features = ["desktop"]
 
 [dev-dependencies]
@@ -69,7 +79,7 @@ required-features = ["desktop"]
 name = "code_editor"
 required-features = ["host"]
 
-[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 plico-editor = { path = "../../crates/plico-editor" }
 
 [[example]]
@@ -98,4 +108,8 @@ optional = true
 
 [[example]]
 name = "mines_probe"
+required-features = ["desktop"]
+
+[[example]]
+name = "rich_text"
 required-features = ["desktop"]

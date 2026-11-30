@@ -1,8 +1,13 @@
 //! Read-only paragraph selection uses the exact shaped layouts used for painting.
 use super::*;
+use plico::{SelectedText, SelectionCopyMode};
 use plico_renderer::{ClipboardRequest, Point, PointerId, PointerType};
 use std::{ops::Range, time::Duration};
 use unicode_segmentation::UnicodeSegmentation;
+
+pub(super) mod link;
+mod menu;
+pub(crate) use menu::MenuTarget;
 
 struct Paragraph {
     entity: Entity,
@@ -10,7 +15,7 @@ struct Paragraph {
     text: Arc<str>,
     layout: plico_renderer::paragraph::ParagraphLayout,
 }
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct Endpoint {
     entity: Entity,
     byte: usize,
@@ -34,6 +39,8 @@ pub(super) struct TextSelection {
     unit: u8,
     start: Option<(Endpoint, Endpoint)>,
     pub(super) hovered: bool,
+    menus: menu::Menus,
+    links: link::Links,
 }
 fn grapheme_floor(text: &str, byte: usize) -> usize {
     if byte >= text.len() {
@@ -95,6 +102,7 @@ impl Adapter {
             self.selection.click_settings = settings;
             self.selection.last_press = None;
             self.input_pointers.clear_streak();
+            self.reset_activation_click();
         }
     }
     pub(super) fn multi_click_settings(&self) -> plico_renderer::MultiClickSettings {
@@ -105,7 +113,7 @@ impl Adapter {
         for placed in self.placed_chain(id) {
             let entity = self.reverse[&placed.node_id];
             let n = engine.node(entity)?;
-            if n.style.disabled || n.kind.interactive() {
+            if n.style.disabled || n.style.selection_excluded || n.kind.interactive() {
                 return None;
             }
             if n.style.selectable {
@@ -198,7 +206,13 @@ impl Adapter {
             self.selection.start = None;
         }
         self.selection.paragraphs = paragraphs;
-        let ranges = self.selected_ranges();
+        let mut ranges = self.selected_ranges();
+        if let Some(focused) = self.inline_link_focus_range(engine) {
+            ranges.retain(|range| range.1 != range.2);
+            if !ranges.iter().any(|range| range.0 == focused.0) {
+                ranges.push(focused);
+            }
+        }
         if ranges.is_empty() {
             // No selection anywhere: only stale rects need clearing, and the
             // common case is that there are none to clear.
@@ -291,6 +305,63 @@ impl Adapter {
         let text = parts.join("\n\n");
         (!text.is_empty()).then_some(text)
     }
+    fn selection_owner(&self) -> Option<Entity> {
+        let anchor = self.selection.anchor?;
+        self.selection
+            .paragraphs
+            .iter()
+            .find(|p| p.entity == anchor.entity)
+            .map(|p| p.group)
+    }
+
+    fn select_all_text(&mut self, owner: Entity) {
+        let mut paragraphs = self
+            .selection
+            .paragraphs
+            .iter()
+            .filter(|p| p.group == owner);
+        if let Some(first) = paragraphs.next() {
+            let last = paragraphs.next_back().unwrap_or(first);
+            self.selection.anchor = Some(Endpoint {
+                entity: first.entity,
+                byte: 0,
+            });
+            self.selection.head = Some(Endpoint {
+                entity: last.entity,
+                byte: last.text.len(),
+            });
+            self.selection_dirty = true;
+        }
+    }
+
+    fn copy_selection(&self, engine: &Engine, mode: SelectionCopyMode) -> Option<ClipboardRequest> {
+        let group = self.selection_owner();
+        if let Some(group) = group
+            && let Some(copy) = engine.selection_copy(group)
+        {
+            let mut ranges = self.selected_ranges().into_iter().peekable();
+            let parts: Vec<_> = self
+                .selection
+                .paragraphs
+                .iter()
+                .filter(|p| p.group == group)
+                .enumerate()
+                .filter_map(|(index, p)| {
+                    let (_, start, end) = ranges.next_if(|(entity, _, _)| *entity == p.entity)?;
+                    (start < end).then_some(SelectedText {
+                        index,
+                        text: &p.text,
+                        range: start..end,
+                    })
+                })
+                .collect();
+            if let Some(content) = copy(&parts, mode) {
+                return Some(ClipboardRequest::WriteContent(Box::new(content)));
+            }
+        }
+        self.selected_text().map(ClipboardRequest::Write)
+    }
+
     fn selection_point(&self, engine: &Engine, point: Point, dragging: bool) -> Option<Endpoint> {
         let group = self.selection.anchor.and_then(|a| {
             self.selection
@@ -398,7 +469,7 @@ impl Adapter {
     }
     pub(super) fn selection_event(
         &mut self,
-        engine: &Engine,
+        engine: &mut Engine,
         event: &UiEvent,
     ) -> Option<EventResponse> {
         let mut handled = false;
@@ -408,6 +479,21 @@ impl Adapter {
                 let hit = self.hit(engine, p.position.x, p.position.y);
                 let point = self.selection_point(engine, p.position, self.selection.dragging);
                 self.selection.hovered = point.is_some() && hit.is_none();
+                let link = point
+                    .filter(|_| hit.is_none())
+                    .and_then(|point| self.link_at(engine, point.entity, p.position));
+                self.selection.links.hovered = link;
+                if self
+                    .selection
+                    .links
+                    .press
+                    .is_some_and(|(_, from, pointer)| {
+                        pointer == p.properties.id
+                            && (p.position.x - from.x).hypot(p.position.y - from.y) >= 4.
+                    })
+                {
+                    self.selection.links.press = None;
+                }
                 if self.selection.dragging
                     && matches!(p.phase, PointerPhase::Move | PointerPhase::Up)
                     && self.selection.last_press.as_ref().is_some_and(|last| {
@@ -420,6 +506,8 @@ impl Adapter {
                 }
                 match p.phase {
                     PointerPhase::Down if p.button == Some(PointerButton::Primary) => {
+                        self.selection.menus.cancel_press();
+                        self.selection.links.press = None;
                         if let Some(point) = point.filter(|_| hit.is_none()) {
                             let same_group = self.selection.anchor.is_some_and(|a| {
                                 let group = |entity| {
@@ -465,6 +553,10 @@ impl Adapter {
                                 time: engine.time().now,
                                 count,
                             });
+                            if count == 1 && p.modifiers.is_empty() {
+                                self.selection.links.press =
+                                    link.map(|link| (link, p.position, p.properties.id));
+                            }
                             self.selection.unit = count;
                             if count > 1 {
                                 let (a, b) = self.selection_unit(point, count);
@@ -503,47 +595,60 @@ impl Adapter {
                         if let Some(point) = point {
                             self.drag_selection(point);
                         }
+                        if let Some((pressed, _, pointer)) = self.selection.links.press.take()
+                            && pointer == p.properties.id
+                            && link == Some(pressed)
+                            && self.selection.anchor == self.selection.head
+                        {
+                            self.activate_inline_link(engine, pressed);
+                        }
                         self.selection.dragging = false;
                         handled = true;
                     }
                     PointerPhase::Cancel => {
+                        self.selection.links.press = None;
+                        self.selection.menus.cancel_press();
                         self.selection.dragging = false;
                         self.selection.last_press = None;
                         self.selection.start = None;
                     }
                     PointerPhase::Leave => {
+                        self.selection.links.press = None;
+                        self.selection.links.hovered = None;
+                        self.selection.menus.cancel_press();
                         self.selection.hovered = false;
                     }
                     _ => {}
                 }
             }
+            UiEvent::Key(k)
+                if k.phase == KeyPhase::Down
+                    && k.key == "Enter"
+                    && k.modifiers.is_empty()
+                    && !k.repeat
+                    && self.activate_focused_inline_link(engine) =>
+            {
+                handled = true;
+            }
+            UiEvent::Key(k)
+                if k.phase == KeyPhase::Down
+                    && ((k.key == "ContextMenu" && k.modifiers.is_empty())
+                        || (k.key == "F10" && k.modifiers == plico::Modifiers::SHIFT)) =>
+            {
+                handled = self.selection_menu_at_caret(engine);
+            }
             UiEvent::Key(k) if k.phase == KeyPhase::Down && self.selection.anchor.is_some() => {
                 if k.modifiers.primary_shortcut() && matches!(k.key.as_str(), "c" | "C") {
-                    clipboard = self.selected_text().map(ClipboardRequest::Write);
+                    let mode = if k.modifiers.shift() {
+                        SelectionCopyMode::Source
+                    } else {
+                        SelectionCopyMode::Display
+                    };
+                    clipboard = self.copy_selection(engine, mode);
                     handled = true;
                 } else if k.modifiers.primary_shortcut() && matches!(k.key.as_str(), "a" | "A") {
-                    let group = self.selection.anchor.and_then(|a| {
-                        self.selection
-                            .paragraphs
-                            .iter()
-                            .find(|p| p.entity == a.entity)
-                            .map(|p| p.group)
-                    });
-                    let mut paras = self
-                        .selection
-                        .paragraphs
-                        .iter()
-                        .filter(|p| Some(p.group) == group);
-                    if let Some(first) = paras.next() {
-                        let last = paras.next_back().unwrap_or(first);
-                        self.selection.anchor = Some(Endpoint {
-                            entity: first.entity,
-                            byte: 0,
-                        });
-                        self.selection.head = Some(Endpoint {
-                            entity: last.entity,
-                            byte: last.text.len(),
-                        });
+                    if let Some(owner) = self.selection_owner() {
+                        self.select_all_text(owner);
                     }
                     handled = true;
                 } else if k.key == "Escape" {
@@ -553,6 +658,9 @@ impl Adapter {
                 }
             }
             UiEvent::Focus(false) => {
+                self.selection.links.press = None;
+                self.selection.links.hovered = None;
+                self.selection.menus.cancel_press();
                 self.selection.dragging = false;
                 self.selection.last_press = None;
                 self.selection.start = None;
@@ -568,6 +676,7 @@ impl Adapter {
             consume_key_text: true,
             text_input: Some(false),
             clipboard,
+            ..EventResponse::IGNORED
         })
     }
 }
@@ -716,6 +825,43 @@ mod tests {
         click(&mut source, one);
         assert!(source.adapter.selected_text().is_none());
     }
+    #[test]
+    fn read_only_text_context_menu_writes_plain_text_when_no_provider_is_declared() {
+        use plico_renderer::platform::{EffectCompletion, EffectPayload, EffectResult};
+
+        let (mut source, clock, _) = setup();
+        let at = point(&source, 5);
+        click(&mut source, at);
+        clock.advance(Duration::from_millis(80)).unwrap();
+        click(&mut source, at);
+        assert_eq!(source.selected_text().as_deref(), Some("two"));
+        let menu_trigger = |phase| {
+            UiEvent::Pointer(PointerEvent {
+                phase,
+                position: at,
+                button: Some(PointerButton::Secondary),
+                buttons: 2,
+                modifiers: Modifiers::empty(),
+                properties: PointerProperties::default(),
+            })
+        };
+        source.handle_event(menu_trigger(PointerPhase::Down));
+        if cfg!(target_os = "windows") {
+            source.handle_event(menu_trigger(PointerPhase::Up));
+        }
+        let menu = source.take_effect().unwrap();
+        assert!(
+            matches!(&menu.payload, EffectPayload::ContextMenuShow(menu) if menu.items.len() == 3)
+        );
+        source.complete_effect(EffectCompletion {
+            id: menu.id,
+            op: menu.payload.op(),
+            result: EffectResult::ContextMenuSelection(Some("copy".into())),
+        });
+        let write = source.take_effect().unwrap();
+        assert!(matches!(write.payload, EffectPayload::ClipboardWrite { text } if text == "two"));
+    }
+
     #[test]
     fn unicode_units_do_not_split_combining_sequences_emoji_or_crlf() {
         let text = "e\u{301} 👩‍👩‍👧‍👧 next";

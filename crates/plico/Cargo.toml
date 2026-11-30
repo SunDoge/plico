@@ -20,9 +20,14 @@ snafu.workspace = true
 serde = { workspace = true, features = ["derive"] }
 slotmap.workspace = true
 plico-macros = { path = "../plico-macros" }
+plico-platform = { path = "../plico-platform" }
 bitflags = { workspace = true, features = ["serde"] }
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+kurbo.workspace = true
 
 zeroize = "1.9"
+num-bigint = "0.4"
+unicode-general-category = "1.1"
 unicode-segmentation = "1.12"
 
 [target.'cfg(not(target_has_atomic = "64"))'.dependencies]

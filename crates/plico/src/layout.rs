@@ -1,5 +1,25 @@
 //! Renderer-independent layout values. Percentages use 0–100 units.
 use serde::{Deserialize, Serialize};
+/// Which sticky distances use the corresponding scrollport dimension as a percentage basis.
+#[cfg_attr(
+    feature = "archive",
+    derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)
+)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StickyPercent {
+    pub top: bool,
+    pub bottom: bool,
+    pub inline_start: bool,
+    pub inline_end: bool,
+}
+
+impl StickyPercent {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 #[cfg_attr(
     feature = "archive",
     derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)
@@ -167,6 +187,9 @@ impl GridLine {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LayoutStyle {
+    /// Segment geometry for rounded outer corners and an overlaid focus outline.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub joined_edge: Option<crate::JoinedEdge>,
     pub display: Display,
     pub min_size: [Option<Length>; 2],
     pub max_size: [Option<Length>; 2],
@@ -190,17 +213,129 @@ pub struct LayoutStyle {
     pub grid_row: [GridLine; 2],
     pub grid_column: [GridLine; 2],
     pub template_revision: u64,
+    /// Opt in to aligning scroll offsets with descendant snap points.
+    #[serde(default, skip_serializing_if = "crate::Snap::is_none")]
+    pub scroll_snap: crate::Snap,
+    /// Programmatic focus boundary skipped by sequential tab traversal.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub focus_target: bool,
+    /// Horizontal and vertical alignment in the nearest scrollport.
+    #[serde(default)]
+    pub snap_alignment: [Option<crate::Align>; 2],
+    /// Honor explicit flex shrink on a composite control.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub shrink_control: bool,
+    /// Map a bare slider to its padded content box, with no theme thumb inset.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub slider_content_box: bool,
+    /// Dismiss on an outside press while preserving input to the underlying surface.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub popup_pass_through: bool,
+    /// Opt in to logical start placement and a custom attachment gap.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub popup_gap: Option<f32>,
+    /// Attach a popup to the anchor's logical trailing edge.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub popup_after_anchor: bool,
+    /// A drawn menu's trigger activates on primary press.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub menu_on_press: bool,
+    /// Treat a row of menu commands as one stop in vertical keyboard navigation.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub drawn_menu_group: bool,
+    /// Receive context-menu input on this element and its descendants.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub drawn_context_target: bool,
+    /// Use menu input policy even when the anchor is a structural element.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub drawn_context_panel: bool,
+    /// An attachment point relative to the context-menu target's box.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub popup_point: Option<[f32; 2]>,
+    /// Intrinsic text editor height, optionally bounded by wrapped line count.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_line_limits: Option<InputLineLimits>,
+    /// Fixed editor line height in logical pixels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_line_height: Option<f32>,
+    /// Paint-only editor caret width; zero hides it without affecting IME bounds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_caret_width: Option<f32>,
+    /// Paint-only override for an empty editor's placeholder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_placeholder_color: Option<crate::Color>,
+    /// Limit user edits to this many UTF-16 code units. Zero is unlimited.
+    #[serde(default, skip_serializing_if = "crate::layout::is_zero_usize")]
+    pub input_max_length: usize,
+    /// Layout node used to present a tree item next to its child group.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub tree_item_wrapper: bool,
+    /// Descendants handle directional focus separately from enclosing focus groups.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub focus_group_boundary: bool,
+    /// Child group of a composed tree item.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub tree_child_group: bool,
+    /// Tree row carrying an application-owned expanded binding.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub tree_managed_disclosure: bool,
+    /// Pointer-only child control for managing its enclosing tree row.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub tree_disclosure_button: bool,
+    /// Continuous decoration on the shaped paragraph.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub text_underline: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub current_page: bool,
 }
+/// Retained layout inputs for editors that opt in to intrinsic height.
+#[doc(hidden)]
+#[cfg_attr(
+    feature = "archive",
+    derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)
+)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InputLineLimits {
+    pub minimum: u16,
+    /// Zero measures hard paragraphs without wrapping.
+    pub maximum: u16,
+    pub content_revision: u64,
+    pub no_wrap: bool,
+}
+
+impl InputLineLimits {
+    pub(crate) const fn new(minimum: u16, maximum: u16) -> Self {
+        Self {
+            minimum,
+            maximum,
+            content_revision: 0,
+            no_wrap: false,
+        }
+    }
+}
+
 impl LayoutStyle {
     pub fn is_default(&self) -> bool {
         *self == Self::default()
     }
     pub fn valid(self) -> bool {
-        self.min_size
-            .into_iter()
-            .chain(self.max_size)
-            .flatten()
-            .all(|v| v.valid(true, false))
+        self.input_caret_width
+            .is_none_or(|width| width.is_finite() && width >= 0.)
+            && self
+                .input_line_height
+                .is_none_or(|height| height.is_finite() && height > 0.)
+            && self
+                .popup_point
+                .is_none_or(|point| point.into_iter().all(f32::is_finite))
+            && self
+                .popup_gap
+                .is_none_or(|gap| gap.is_finite() && gap >= 0.)
+            && self
+                .min_size
+                .into_iter()
+                .chain(self.max_size)
+                .flatten()
+                .all(|v| v.valid(true, false))
             && self
                 .margin
                 .is_none_or(|e| e.values().into_iter().all(|v| v.valid(true, true)))
@@ -222,6 +357,12 @@ impl LayoutStyle {
                 .into_iter()
                 .chain(self.grid_column)
                 .all(GridLine::valid)
+            && self.snap_alignment.iter().all(|align| {
+                matches!(
+                    align,
+                    None | Some(crate::Align::Start | crate::Align::Center | crate::Align::End)
+                )
+            })
     }
 }
 #[cfg_attr(
@@ -309,9 +450,12 @@ pub struct GridTemplate {
     pub area: Option<String>,
 }
 impl GridTemplate {
+    /// Maximum number of explicit and automatic track definitions in one grid.
+    pub const MAX_TRACKS: usize = 1024;
+
     pub fn valid(&self) -> bool {
         if self.columns.len() + self.rows.len() + self.auto_columns.len() + self.auto_rows.len()
-            > 1024
+            > Self::MAX_TRACKS
             || !self
                 .columns
                 .iter()
@@ -409,7 +553,7 @@ impl crate::Style {
             }
         }
     }
-    fn resolved_edges(self, name: &str) -> Edges<Length> {
+    pub(crate) fn resolved_edges(self, name: &str) -> Edges<Length> {
         match name {
             "margin" => self.layout.margin.unwrap_or(Edges::all(px(0.))),
             "padding" => self.layout.padding.unwrap_or(Edges::new(
@@ -484,4 +628,32 @@ impl crate::Style {
             self.set_edge("padding", side, value);
         }
     }
+}
+
+fn is_zero_usize(value: &usize) -> bool {
+    *value == 0
+}
+
+/// Grid layout feedback in logical pixels, relative to the container's border box.
+/// Each pair is a track's physical start and end, in declaration order.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ResolvedGridTracks {
+    pub columns: Vec<[f32; 2]>,
+    pub rows: Vec<[f32; 2]>,
+    pub scroll_offset: [f32; 2],
+    pub content_box: [f32; 4],
+    pub border_box_size: [f32; 2],
+}
+
+/// Computed CSS box geometry, in logical pixels. Sides are top, right, bottom, left.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ResolvedBoxModel {
+    pub margin: [f32; 4],
+    pub border: [f32; 4],
+    pub padding: [f32; 4],
+    pub position: [f32; 2],
+    pub border_size: [f32; 2],
+    pub content_size: [f32; 2],
+    /// Current offset and full scrollable extent, for scrolling containers.
+    pub scroll: Option<([f32; 2], [f32; 2])>,
 }

@@ -7,8 +7,13 @@ fn incremental_parse_matches_full_parse_at_every_utf8_boundary() {
     for input in [
         "# Heading\n\nA **bold** and *italic* 中文 paragraph.\n\n```rust\nlet a = 2;\n\nlet b = 3;\n```\n\nLast.",
         "- first\n\n  continuation\n\n- second\n\nAfter list\n---\n\nend",
+        "| Name | Center | Value |\n| :--- | :---: | ---: |\n| **中文** | a | 12 |\n| next | | 5 |\n\nAfter",
         "[example][id]\n\n[id]: https://example.com\n",
         "> quote\n>\n> more\n\nnew\n\n![alt](image.png)",
+        "> - **Private**\n>   \n>   ## 部\n>   \n>   | Left | Right |\n>   | --- | ---: |\n>   | one | two |\n>   \n>   - inner\n\noutside\n",
+        "2) first\n   - nested\n   - [x] task\n3) ### next\n\nend",
+        "> [!Warning]\r\n> Watch **中文**.\r\n> - nested\r\n\r\nOutside.",
+        "A ~~**中文** [link](https://example.com)~~ stays.\n\n| Change |\n| --- |\n| ~~Old~~ |",
     ] {
         let mut cached = Document::default();
         for end in input.char_indices().map(|(i, _)| i).chain([input.len()]) {
@@ -19,6 +24,31 @@ fn incremental_parse_matches_full_parse_at_every_utf8_boundary() {
             assert_eq!(cached.blocks(), full.blocks(), "prefix: {prefix:?}");
         }
     }
+}
+#[test]
+fn strikethrough_preserves_nested_styles_and_stops_at_the_delimiter() {
+    let mut doc = Document::default();
+    doc.update(
+        "A ~~**中文** [link](https://example.com)~~ stays.",
+        Duration::ZERO,
+    );
+    let block = &doc.blocks()[0];
+    assert_eq!(block.text, "A 中文 link stays.");
+    let bold = &block.spans[0];
+    assert_eq!(&block.text[bold.range.clone()], "中文");
+    assert_eq!(bold.weight, 700);
+    assert!(bold.strikethrough);
+    let link = &block.links[0];
+    assert!(
+        block
+            .spans
+            .iter()
+            .any(|span| span.range == link.range() && span.strikethrough)
+    );
+    assert_eq!(
+        block.spans.last().unwrap().range.end,
+        block.text.find(" stays").unwrap()
+    );
 }
 #[test]
 fn cache_keeps_prefix_and_skips_idle_work_and_handles_replacement() {
@@ -92,4 +122,32 @@ fn stable_blocks_reuse_nodes_and_animations_eventually_sleep() {
     assert_eq!(stats.created, 0);
     assert!(!e.changes().contains(plico::Changes::ANIMATE));
     assert_eq!(first[0].children[0].key, e.snapshot()[0].children[0].key);
+}
+
+#[test]
+fn tables_wider_than_the_grid_track_budget_still_declare_every_cell() {
+    let n = plico::GridTemplate::MAX_TRACKS + 1;
+    let mut s = Stream::default();
+    s.reduced_motion = true;
+    s.push(&format!("{}|\n{}|\n", "| X ".repeat(n), "| --- ".repeat(n)));
+    s.finish();
+    let mut engine = Engine::default();
+    engine.frame_declarations(|cx| s.show(cx)).unwrap();
+    let table = s.document().blocks()[0].table.as_ref().unwrap();
+    assert_eq!(table.rows[0].cells.len(), n);
+}
+
+#[test]
+fn excess_quote_nesting_remains_text_in_a_bounded_tree() {
+    let mut doc = Document::default();
+    let markdown = format!("{}## Deeply quoted\n", "> ".repeat(256));
+    doc.update(&markdown, Duration::ZERO);
+    let mut depth = 0;
+    let mut block = &doc.blocks()[0];
+    while let Some(child) = block.children.first() {
+        depth += 1;
+        block = child;
+    }
+    assert_eq!(depth, 100);
+    assert!(block.text.trim_end().ends_with("## Deeply quoted"));
 }

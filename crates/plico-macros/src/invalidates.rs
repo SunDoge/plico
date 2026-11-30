@@ -85,7 +85,7 @@ pub fn expand_derive(input: TokenStream) -> TokenStream {
     let mut rows: Vec<(Expr, Vec<Ident>, bool, Ident)> = Vec::new(); // (expr self, channels, in_layout)
     let mut errors = Vec::new();
     let mut property_constants = Vec::new();
-    for (index, field) in fields.named.iter().enumerate() {
+    for field in &fields.named {
         // Several marks on one field are allowed; plain-field channels union,
         // and each getter mark contributes its own comparison row.
         let attrs: Vec<&syn::Attribute> = field
@@ -97,6 +97,7 @@ pub fn expand_derive(input: TokenStream) -> TokenStream {
             continue; // state-only field: no invalidation
         }
         let field_name = field.ident.as_ref().unwrap();
+        let index = property_constants.len();
         if index >= 128 {
             return syn::Error::new(field.span(), "property masks support up to 128 fields")
                 .into_compile_error()

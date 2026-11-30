@@ -3,6 +3,55 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
+/// Bitmap and SVG fitting modes from MyGO ui/element.go.
+#[cfg_attr(
+    feature = "archive",
+    derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)
+)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum ImageFit {
+    #[default]
+    Contain,
+    Cover,
+    FillBox,
+    ScaleDown,
+    NaturalSize,
+}
+
+/// Place an image in the space available around it. Positions outside 0..=1
+/// are allowed; the portion outside the content box is clipped.
+#[cfg_attr(
+    feature = "archive",
+    derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)
+)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct ImagePlacement {
+    pub fit: ImageFit,
+    pub position: [f32; 2],
+    pub grayscale: bool,
+    /// Sample SVG alpha in the inherited foreground color at the font size.
+    pub icon_mask: bool,
+    /// Clockwise artwork rotation in sixteenths of a degree.
+    pub rotation_ticks: u16,
+}
+impl Default for ImagePlacement {
+    fn default() -> Self {
+        Self {
+            fit: ImageFit::Contain,
+            position: [0.5; 2],
+            grayscale: false,
+            icon_mask: false,
+            rotation_ticks: 0,
+        }
+    }
+}
+impl ImagePlacement {
+    pub(crate) fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 /// An explicitly embedded SVG. No asset directory scan or global registry is required.
 #[derive(Clone, Copy, Debug)]
 pub struct SvgAsset {
@@ -24,7 +73,7 @@ macro_rules! svg_asset {
     };
 }
 
-/// A raster image embedded in the binary: PNG, JPEG, ICO or WebP, decoded by
+/// A raster image embedded in the binary: PNG, JPEG, GIF, BMP, ICO or WebP, decoded by
 /// the backend and cached by content. The declaration carries the asset's
 /// bytes hex-encoded in the node's text channel — every byte maps to two
 /// ASCII characters, so the encoding is lossless, UTF-8-safe and comparable

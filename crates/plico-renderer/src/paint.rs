@@ -120,6 +120,17 @@ impl PartialEq for SvgDocument {
     }
 }
 
+/// A sampled picture that can be desaturated at draw time.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PictureSource {
+    /// An immutable bitmap and its sampler.
+    Bitmap(peniko::ImageBrush),
+    /// A retained vector document.
+    Svg(SvgDocument),
+    /// A vector document rotated around its center in sixteenths of a degree.
+    RotatedSvg(SvgDocument, u16),
+}
+
 /// One retained drawing operation.
 #[derive(Clone, Debug, PartialEq)]
 #[allow(missing_docs)]
@@ -170,6 +181,12 @@ pub enum PaintCommand {
         brush_transform: Option<Affine>,
         shape: PaintShape,
     },
+    /// Remove prior premultiplied color and alpha in this shape.
+    Erase {
+        transform: Affine,
+        shape: PaintShape,
+        opacity: f32,
+    },
     /// Draw positioned glyphs.
     GlyphRun {
         font: FontData,
@@ -203,6 +220,13 @@ pub enum PaintCommand {
         std_dev: f64,
         corner_smoothing: f32,
     },
+    /// Apply per-instance color operations after sampling the source.
+    FilteredPicture {
+        source: PictureSource,
+        tint: Option<Color>,
+        grayscale: bool,
+        transform: Affine,
+    },
     /// Draw an already parsed SVG document.
     Svg {
         document: SvgDocument,
@@ -234,9 +258,11 @@ impl PaintCommand {
             | Self::PushClip { transform, .. }
             | Self::Stroke { transform, .. }
             | Self::Fill { transform, .. }
+            | Self::Erase { transform, .. }
             | Self::GlyphRun { transform, .. }
             | Self::BoxShadow { transform, .. }
             | Self::InsetBoxShadow { transform, .. }
+            | Self::FilteredPicture { transform, .. }
             | Self::Svg { transform, .. }
             | Self::Shader { transform, .. }
             | Self::ExternalSurface { transform, .. }
@@ -368,6 +394,15 @@ impl Scene {
         }
     }
 
+    /// Reveal a surface beneath this scene at the current point in paint order.
+    pub fn erase(&mut self, transform: Affine, shape: &impl Shape, opacity: f32) {
+        self.commands.push(PaintCommand::Erase {
+            transform,
+            shape: PaintShape::record(shape, self.tolerance),
+            opacity,
+        });
+    }
+
     /// Record a fill whose compatible path and analytical primitive have
     /// already been resolved by the renderer. This avoids flattening an
     /// internal [`PaintShape`] into a second allocation through the generic
@@ -403,6 +438,20 @@ pub struct ShadowProfile {
 
 /// Minimal paint sink shared by Wabou scene construction and the Vello GPU replay.
 pub trait PaintScene {
+    /// Remove prior premultiplied color and alpha within this outline.
+    fn erase(&mut self, transform: Affine, shape: &impl Shape, opacity: f32) {
+        self.push_layer(
+            BlendMode::new(peniko::Mix::Normal, peniko::Compose::DestOut),
+            opacity,
+            transform,
+            &shape.bounding_box(),
+            None,
+            None,
+        );
+        self.fill(Fill::NonZero, transform, Color::WHITE, None, shape);
+        self.pop_layer();
+    }
+
     /// Remove every recorded operation.
     fn reset(&mut self);
     /// Push an isolated clipped layer.
@@ -546,6 +595,18 @@ pub trait PaintScene {
         brush: Color,
         profile: ShadowProfile,
     );
+    /// Draw an image or SVG with grayscale sampling.
+    fn draw_grayscale_picture(&mut self, source: PictureSource, transform: Affine) {
+        self.draw_filtered_picture(source, transform, None, true);
+    }
+    /// Use the source alpha as a tint mask, optionally desaturating the result.
+    fn draw_filtered_picture(
+        &mut self,
+        source: PictureSource,
+        transform: Affine,
+        tint: Option<Color>,
+        grayscale: bool,
+    );
     /// Draw a retained SVG document.
     fn draw_svg(&mut self, document: SvgDocument, transform: Affine);
     /// Draw a retained custom WGSL effect.
@@ -617,6 +678,13 @@ pub trait PaintScene {
                     brush_transform,
                     shape,
                 } => self.fill(fill, transform * local, &brush, brush_transform, &shape),
+                PaintCommand::Erase {
+                    transform: local,
+                    shape,
+                    opacity,
+                } => {
+                    self.erase(transform * local, &shape, opacity);
+                }
                 PaintCommand::GlyphRun {
                     font,
                     font_size,
@@ -680,6 +748,12 @@ pub trait PaintScene {
                         },
                     );
                 }
+                PaintCommand::FilteredPicture {
+                    source,
+                    tint,
+                    grayscale,
+                    transform: local,
+                } => self.draw_filtered_picture(source, transform * local, tint, grayscale),
                 PaintCommand::Svg {
                     document,
                     transform: local,
@@ -718,6 +792,10 @@ fn own_brush(brush: BrushRef<'_>) -> Brush {
 }
 
 impl PaintScene for Scene {
+    fn erase(&mut self, transform: Affine, shape: &impl Shape, opacity: f32) {
+        Scene::erase(self, transform, shape, opacity);
+    }
+
     fn draw_paragraph(
         &mut self,
         request: Arc<crate::paragraph::ParagraphRequest>,
@@ -882,6 +960,21 @@ impl PaintScene for Scene {
             radius: profile.radius,
             std_dev: profile.std_dev,
             corner_smoothing: profile.corner_smoothing,
+        });
+    }
+
+    fn draw_filtered_picture(
+        &mut self,
+        source: PictureSource,
+        transform: Affine,
+        tint: Option<Color>,
+        grayscale: bool,
+    ) {
+        self.commands.push(PaintCommand::FilteredPicture {
+            source,
+            transform,
+            tint,
+            grayscale,
         });
     }
 

@@ -16,12 +16,19 @@ pub use capture::{
     CaptureError, CaptureOptions, CaptureProfile, CaptureSession, CapturedFrame, capture,
 };
 
+#[cfg(all(target_os = "linux", feature = "linux-webview"))]
+pub use plico_shell::app::linux_webview;
+#[cfg(target_os = "macos")]
+pub use plico_shell::app::macos_webview;
+#[cfg(all(target_os = "windows", feature = "wgpu"))]
+pub use plico_shell::app::windows_webview;
 #[cfg(not(target_arch = "wasm32"))]
-pub use plico_shell::Error as DesktopError;
+pub use plico_shell::{EmbeddedViewHost, Error as DesktopError};
 
 pub use plico_renderer::platform::{
     ClipboardContent, ClipboardImage, EffectCompletion, EffectPayload, EffectQueue, EffectRequest,
-    NotificationRequest, WindowResourceKey, initial_window_resource_key,
+    EmbeddedViewKey, EmbeddedViewPlacement, NotificationRequest, WindowBackground,
+    WindowResourceKey, initial_window_resource_key,
 };
 
 pub use plico_renderer::{

@@ -79,6 +79,19 @@ fn key(name: &str) -> UiEvent {
 fn id(s: &Source<Demo>, role: SemanticRole, label: &str) -> u64 {
     s.semantics().node_by_role(role, label, None).unwrap().id
 }
+fn assert_active_option(s: &Source<Demo>, label: &str) {
+    let snapshot = s.semantics();
+    let trigger = snapshot
+        .node_by_role(SemanticRole::ComboBox, "Release channel", None)
+        .unwrap();
+    let option = snapshot
+        .node_by_role(SemanticRole::Option, label, None)
+        .unwrap();
+    assert_eq!(snapshot.focus, Some(trigger.id));
+    assert_eq!(trigger.active_descendant, Some(option.id));
+    assert_eq!(option.states.selected, Some(true));
+}
+
 fn focus(s: &mut Source<Demo>, role: SemanticRole, label: &str) {
     let target = id(s, role, label);
     assert!(s.handle_semantic_action(SemanticAction::Focus { target }));
@@ -104,16 +117,23 @@ fn select_keyboard_skips_disabled_cancels_then_commits_once() {
     s.handle_event(key("ArrowDown"));
     frame(&mut s, &mut tcx);
     assert!(s.view().select_state.is_open());
-    assert_eq!(
-        s.semantics().focus,
-        Some(id(&s, SemanticRole::Option, "Stable"))
-    );
+    assert_active_option(&s, "Stable");
+    s.handle_event(key("ArrowUp"));
+    frame(&mut s, &mut tcx);
+    assert_active_option(&s, "Stable");
     s.handle_event(key("ArrowDown"));
     frame(&mut s, &mut tcx);
-    assert_eq!(
-        s.semantics().focus,
-        Some(id(&s, SemanticRole::Option, "Nightly"))
-    );
+    assert_active_option(&s, "Nightly");
+    s.handle_event(key("ArrowDown"));
+    frame(&mut s, &mut tcx);
+    assert_active_option(&s, "Nightly");
+    let snapshot = s.semantics();
+    let nightly = snapshot
+        .node_by_role(SemanticRole::Option, "Nightly", None)
+        .unwrap();
+    assert_eq!(nightly.states.set_position, Some(3));
+    assert_eq!(nightly.states.set_size, Some(3));
+    assert_eq!(s.view().value, 0);
     s.handle_event(key("Escape"));
     frame(&mut s, &mut tcx);
     assert_eq!(s.view().value, 0);
@@ -122,7 +142,7 @@ fn select_keyboard_skips_disabled_cancels_then_commits_once() {
     s.handle_event(key("Enter"));
     frame(&mut s, &mut tcx);
     s.handle_event(key("End"));
-    s.handle_event(key("Enter"));
+    s.handle_event(key("Space"));
     frame(&mut s, &mut tcx);
     assert_eq!(s.view().value, 2);
     assert_eq!(s.view().changes, 1);
@@ -141,11 +161,11 @@ fn option_keys_preserve_focus_across_reorder_and_first_letter_search() {
     s.handle_event(key("n"));
     frame(&mut s, &mut tcx);
     let nightly = id(&s, SemanticRole::Option, "Nightly");
-    assert_eq!(s.semantics().focus, Some(nightly));
+    assert_active_option(&s, "Nightly");
     s.update(|view| view.reverse = true);
     frame(&mut s, &mut tcx);
     assert_eq!(id(&s, SemanticRole::Option, "Nightly"), nightly);
-    assert_eq!(s.semantics().focus, Some(nightly));
+    assert_active_option(&s, "Nightly");
     s.handle_event(key("Enter"));
     frame(&mut s, &mut tcx);
     assert_eq!(s.view().value, 2);
@@ -199,6 +219,98 @@ fn empty_options_disable_trigger_and_unknown_value_is_preserved() {
 }
 
 #[derive(Default)]
+struct SelectSizing {
+    popup: PopoverState,
+    value: u8,
+    width: Option<f32>,
+}
+
+const LONG_OPTION: &str = "An option that extends well beyond the trigger's minimum width";
+
+impl HostView for SelectSizing {
+    #[component]
+    fn show(&mut self, cx: &mut UiContext) {
+        let options = [
+            SelectOption::new("short", 0, "Short"),
+            SelectOption::new("long", 1, LONG_OPTION),
+        ];
+        column(cx).align(Align::End).padding(16).children(|cx| {
+            let select =
+                select(cx, &mut self.popup, "Size", &mut self.value, &options).motion(Motion::None);
+            if let Some(width) = self.width {
+                select.width(width);
+            }
+        });
+    }
+}
+
+#[test]
+fn intrinsic_select_sizes_trigger_to_value_and_fits_popup_to_options() {
+    let mut s = Source::new(SelectSizing::default());
+    let mut tcx = TextContext::new();
+    s.build_frame(&mut tcx, 580, 400);
+    let snapshot = s.semantics();
+    let trigger = snapshot
+        .node_by_role(SemanticRole::ComboBox, "Size", None)
+        .unwrap();
+    assert_eq!(trigger.bounds[2] - trigger.bounds[0], 140.);
+    assert!(s.handle_semantic_action(SemanticAction::Click { target: trigger.id }));
+    s.build_frame(&mut tcx, 580, 400);
+    let snapshot = s.semantics();
+    let panel = snapshot
+        .node_by_role(SemanticRole::ListBox, "Size", None)
+        .unwrap();
+    let option = snapshot
+        .node_by_role(SemanticRole::Option, LONG_OPTION, None)
+        .unwrap();
+    assert!(panel.bounds[2] - panel.bounds[0] > 140.);
+    assert_eq!(panel.bounds[1] - trigger.bounds[3], 4.);
+    assert_eq!(option.bounds[0] - panel.bounds[0], 5.);
+    assert_eq!(panel.bounds[2] - option.bounds[2], 5.);
+    assert!(panel.bounds[2] <= 572.);
+
+    s.build_frame(&mut tcx, 234, 400);
+    let snapshot = s.semantics();
+    let panel = snapshot
+        .node_by_role(SemanticRole::ListBox, "Size", None)
+        .unwrap();
+    assert!(panel.bounds[0] >= 8. && panel.bounds[2] <= 226.);
+    let option = snapshot
+        .node_by_role(SemanticRole::Option, LONG_OPTION, None)
+        .unwrap();
+    assert!(s.handle_semantic_action(SemanticAction::Click { target: option.id }));
+    s.build_frame(&mut tcx, 234, 400);
+    let snapshot = s.semantics();
+    let trigger = snapshot
+        .node_by_role(SemanticRole::ComboBox, "Size", None)
+        .unwrap();
+    assert_eq!(trigger.value.as_deref(), Some(LONG_OPTION));
+    assert!(trigger.bounds[0] >= 16. && trigger.bounds[2] <= 218.);
+    s.build_frame(&mut tcx, 580, 400);
+    let snapshot = s.semantics();
+    let trigger = snapshot
+        .node_by_role(SemanticRole::ComboBox, "Size", None)
+        .unwrap();
+    assert_eq!(trigger.value.as_deref(), Some(LONG_OPTION));
+    assert!(trigger.bounds[2] - trigger.bounds[0] > 140.);
+
+    s.update(|view| {
+        view.width = Some(180.);
+        view.popup.open();
+    });
+    s.build_frame(&mut tcx, 580, 400);
+    let snapshot = s.semantics();
+    let trigger = snapshot
+        .node_by_role(SemanticRole::ComboBox, "Size", None)
+        .unwrap();
+    let panel = snapshot
+        .node_by_role(SemanticRole::ListBox, "Size", None)
+        .unwrap();
+    assert_eq!(trigger.bounds[2] - trigger.bounds[0], 180.);
+    assert_eq!(panel.bounds[2] - panel.bounds[0], 180.);
+}
+
+#[derive(Default)]
 struct LongList {
     popup: PopoverState,
     value: usize,
@@ -237,7 +349,8 @@ fn selected_option_and_keyboard_navigation_scroll_into_the_constrained_panel() {
     let panel = roomy
         .node_by_role(SemanticRole::ListBox, "Long list", None)
         .unwrap();
-    assert!(panel.bounds[3] - panel.bounds[1] <= 280.);
+    assert!(panel.bounds[3] - panel.bounds[1] > 280.);
+    assert!(panel.bounds[3] <= 892.);
     s.build_frame(&mut tcx, 400, 260);
     let snapshot = s.semantics();
     let chosen = snapshot
@@ -246,7 +359,11 @@ fn selected_option_and_keyboard_navigation_scroll_into_the_constrained_panel() {
     let panel = snapshot
         .node_by_role(SemanticRole::ListBox, "Long list", None)
         .unwrap();
-    assert_eq!(snapshot.focus, Some(chosen.id));
+    let trigger = snapshot
+        .node_by_role(SemanticRole::ComboBox, "Long list", None)
+        .unwrap();
+    assert_eq!(snapshot.focus, Some(trigger.id));
+    assert_eq!(trigger.active_descendant, Some(chosen.id));
     assert!(chosen.bounds[1] >= panel.bounds[1] && chosen.bounds[3] <= panel.bounds[3]);
     assert!(panel.bounds[3] <= 252.);
     s.handle_event(key("Home"));
@@ -255,7 +372,11 @@ fn selected_option_and_keyboard_navigation_scroll_into_the_constrained_panel() {
     let first = snapshot
         .node_by_role(SemanticRole::Option, "Option 0", None)
         .unwrap();
-    assert_eq!(snapshot.focus, Some(first.id));
+    let trigger = snapshot
+        .node_by_role(SemanticRole::ComboBox, "Long list", None)
+        .unwrap();
+    assert_eq!(snapshot.focus, Some(trigger.id));
+    assert_eq!(trigger.active_descendant, Some(first.id));
     assert!(first.bounds[1] >= panel.bounds[1]);
     s.handle_event(key("Enter"));
     s.build_frame(&mut tcx, 400, 260);
@@ -296,7 +417,7 @@ fn pointer_highlight_can_be_activated_by_keyboard_without_changing_value_on_hove
         .node_by_role(SemanticRole::Option, "Nightly", None)
         .unwrap()
         .bounds;
-    s.handle_event(UiEvent::Pointer(PointerEvent {
+    let pointer = UiEvent::Pointer(PointerEvent {
         phase: PointerPhase::Move,
         position: Point {
             x: (bounds[0] + bounds[2]) as f64 / 2.,
@@ -306,16 +427,38 @@ fn pointer_highlight_can_be_activated_by_keyboard_without_changing_value_on_hove
         buttons: 0,
         modifiers: Modifiers::empty(),
         properties: Default::default(),
-    }));
+    });
+    s.handle_event(pointer.clone());
     assert_eq!(s.view().value, 0);
-    assert_eq!(
-        s.semantics().focus,
-        Some(id(&s, SemanticRole::Option, "Nightly"))
-    );
+    assert_active_option(&s, "Nightly");
+    s.handle_event(key("Home"));
+    frame(&mut s, &mut tcx);
+    s.handle_event(pointer);
+    assert_active_option(&s, "Stable");
+    s.handle_event(key("End"));
     s.handle_event(key("Enter"));
     frame(&mut s, &mut tcx);
     assert_eq!(s.view().value, 2);
     assert_eq!(s.view().changes, 1);
+}
+
+#[test]
+fn tab_closes_select_and_moves_past_the_trigger() {
+    let mut s = Source::new(Demo::default());
+    let mut tcx = TextContext::new();
+    frame(&mut s, &mut tcx);
+    focus(&mut s, SemanticRole::ComboBox, "Release channel");
+    s.handle_event(key("Enter"));
+    frame(&mut s, &mut tcx);
+    assert_active_option(&s, "Stable");
+    s.handle_event(key("Tab"));
+    frame(&mut s, &mut tcx);
+    assert!(!s.view().select_state.is_open());
+    assert_eq!(
+        s.semantics().focus,
+        Some(id(&s, SemanticRole::Button, "Actions"))
+    );
+    assert_eq!(s.view().changes, 0);
 }
 
 #[test]
