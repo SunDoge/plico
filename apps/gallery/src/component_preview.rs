@@ -1,47 +1,25 @@
 //! Focused examples shared by the Gallery browser host and component documentation.
+//! Every Rust file in `component_preview/` supplies one `preview` function.
 use plico::prelude::*;
 
-mod badge;
-mod button;
-mod checkbox;
-mod liquid_glass;
-mod select;
-mod slider;
-mod switch;
-mod table;
-mod tabs;
+type PreviewFn = fn(&mut UiContext<'_>);
+
+include!(concat!(env!("OUT_DIR"), "/component_previews.rs"));
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ComponentPreview {
-    Badge,
-    Button,
-    Checkbox,
-    LiquidGlass,
-    Select,
-    Slider,
-    Switch,
-    Table,
-    Tabs,
-}
+pub struct ComponentPreview(usize);
 
 impl ComponentPreview {
     pub fn from_slug(slug: &str) -> Option<Self> {
-        Some(match slug {
-            "badge" => Self::Badge,
-            "button" => Self::Button,
-            "checkbox" => Self::Checkbox,
-            "liquid-glass" => Self::LiquidGlass,
-            "select" => Self::Select,
-            "slider" => Self::Slider,
-            "switch" => Self::Switch,
-            "table" => Self::Table,
-            "tabs" => Self::Tabs,
-            _ => return None,
-        })
+        PREVIEWS
+            .iter()
+            .position(|(name, _)| *name == slug)
+            .map(Self)
     }
 
     #[component]
     pub fn show(self, cx: &mut UiContext) {
+        let (_, preview) = PREVIEWS[self.0];
         column(cx)
             .width_percent(100.)
             .height_percent(100.)
@@ -49,16 +27,6 @@ impl ComponentPreview {
             .align(Align::Center)
             .justify(Justify::Center)
             .background(Color::Surface)
-            .children(|cx| match self {
-                Self::Badge => badge::preview(cx),
-                Self::Button => button::preview(cx),
-                Self::Checkbox => checkbox::preview(cx),
-                Self::LiquidGlass => liquid_glass::preview(cx),
-                Self::Select => select::preview(cx),
-                Self::Slider => slider::preview(cx),
-                Self::Switch => switch::preview(cx),
-                Self::Table => table::preview(cx),
-                Self::Tabs => tabs::preview(cx),
-            });
+            .children(preview);
     }
 }

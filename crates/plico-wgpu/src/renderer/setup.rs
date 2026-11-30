@@ -218,11 +218,9 @@ impl Renderer {
             backdrop_batch_prefilter: None,
             backdrop_gaussian: None,
             backdrop_read_keys: Default::default(),
-            force_backdrop_refresh: std::env::var_os("PLICO_FORCE_BACKDROP_REFRESH").is_some(),
             backdrop_pool: Default::default(),
             force_separate_backdrops: false,
-            force_generic_backdrop: std::env::var_os("PLICO_FORCE_GENERIC_BACKDROP")
-                .is_some_and(|value| value != "0"),
+            force_generic_backdrop: false,
             frame_layout: group,
             layout,
             frame,
@@ -270,6 +268,7 @@ impl Renderer {
             scene_cache_hits: 0,
             scene_damage: Default::default(),
             scene_background: None,
+            scroll_reuse: Default::default(),
             images: Default::default(),
             svgs: Default::default(),
             paths: Default::default(),
@@ -295,8 +294,6 @@ impl Renderer {
             gpu_timer,
             pending_gpu_slot: None,
             frame_prefix_commands: Vec::new(),
-            split_submits: std::env::var_os("PLICO_SPLIT_SUBMITS")
-                .is_some_and(|value| value != "0"),
             atlas_texture,
             #[cfg(all(target_os = "linux", feature = "system-text"))]
             atlas: None,
@@ -340,7 +337,7 @@ impl Renderer {
         if self.force_no_analytic_clip_reduction != force {
             self.force_no_analytic_clip_reduction = force;
             self.prepared_cache.clear();
-            self.scene_damage.invalidate();
+            self.invalidate_scene_damage();
         }
     }
     /// Publish class pipelines completed by the native background warmer.

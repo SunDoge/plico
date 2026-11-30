@@ -1,4 +1,5 @@
 //! Supported shared paint replay. Unsupported operations are errors, never omissions.
+use crate::renderer::scroll_reuse::{ScrollFrame, ScrollShift};
 use crate::{Draw, Error, Quad, Renderer, Result};
 use kurbo::{Affine, Rect, Shape};
 use peniko::Brush;
@@ -1626,9 +1627,16 @@ impl Renderer {
                     | PaintCommand::MovingParagraph {
                         request, transform, ..
                     } => {
-                        #[cfg(all(
-                            any(target_os = "linux", target_os = "windows", target_os = "macos"),
-                            feature = "system-text"
+                        #[cfg(any(
+                            all(target_arch = "wasm32", feature = "web"),
+                            all(
+                                any(
+                                    target_os = "linux",
+                                    target_os = "windows",
+                                    target_os = "macos"
+                                ),
+                                feature = "system-text"
+                            )
                         ))]
                         let text_offset = match command {
                             PaintCommand::MovingParagraph { offset, .. } => *offset,
@@ -1793,14 +1801,24 @@ impl Renderer {
                             let (request, density) = paragraph_raster(request, scale, index)?;
                             let ratio = scale / density;
                             let ry = sy / density;
+                            let (base_x, phase) = if ratio == 1. {
+                                crate::text_phase::horizontal(x, text_offset[0])
+                            } else {
+                                (x, 0)
+                            };
+                            let base_y = if ry == 1. {
+                                crate::text_phase::vertical(y, text_offset[1])
+                            } else {
+                                y
+                            };
                             if let Some((image, offset)) =
-                                self.web_paragraph_image(request.clone(), density)?
+                                self.web_paragraph_image(request.clone(), density, phase)?
                             {
                                 let rect = Rect::new(
-                                    x + offset[0] * ratio,
-                                    y + offset[1] * ry,
-                                    x + (offset[0] + f64::from(image.width)) * ratio,
-                                    y + (offset[1] + f64::from(image.height)) * ry,
+                                    base_x + offset[0] * ratio,
+                                    base_y + offset[1] * ry,
+                                    base_x + (offset[0] + f64::from(image.width)) * ratio,
+                                    base_y + (offset[1] + f64::from(image.height)) * ry,
                                 );
                                 let q = quad(rect, [0.; 4], Affine::IDENTITY, clip, index)?;
                                 draws.push(image_draw(
@@ -1926,6 +1944,8 @@ pub(crate) struct SceneFramePlan {
     size: [u32; 2],
     background: [f32; 4],
     regions: Option<Vec<[u32; 4]>>,
+    scroll_frame: Option<ScrollFrame>,
+    shift: Option<ScrollShift>,
 }
 impl SceneFramePlan {
     pub(crate) fn unchanged(&self) -> bool {
@@ -1961,7 +1981,6 @@ impl Renderer {
                 .commands
                 .iter()
                 .any(|cmd| matches!(cmd, PaintCommand::ExternalSurface { .. }))
-            && !self.force_backdrop_refresh
         {
             let clean = self.scene_damage.unchanged_backdrop_inputs();
             for &(index, id, _) in &prepared.backdrop_shaders {
@@ -2080,12 +2099,33 @@ impl Renderer {
             size,
             background,
         } = frame;
-        let regions = self.scene_regions(&prepared, size, background, damage);
+        let mut regions = self.scene_regions(&prepared, size, background, damage);
+        let scroll_frame = if damage && self.scroll_reuse.enabled {
+            ScrollFrame::new(&prepared.source, size, background)
+        } else {
+            None
+        };
+        let shift = scroll_frame
+            .as_ref()
+            .and_then(|frame| {
+                self.scroll_reuse
+                    .submitted
+                    .as_ref()
+                    .and_then(|previous| frame.shift_from(previous))
+            })
+            .filter(|_| {
+                self.can_copy_scroll_target(size) && regions.as_ref().is_none_or(|r| !r.is_empty())
+            });
+        if let Some(shift) = shift {
+            regions = Some(shift.repaint_regions());
+        }
         SceneFramePlan {
             prepared,
             size,
             background,
             regions,
+            scroll_frame,
+            shift,
         }
     }
     /// Encode before acquiring a scarce swapchain drawable. The encoder keeps
@@ -2094,15 +2134,18 @@ impl Renderer {
         &mut self,
         plan: SceneFramePlan,
     ) -> Result<wgpu::CommandEncoder> {
-        let result = self.encode_frame_regions(
+        let result = self.encode_frame_with_shift(
             DrawSource::Prepared(&plan.prepared),
             plan.size,
             plan.background,
             0.,
             plan.regions.as_deref(),
+            plan.shift,
         );
-        if result.is_err() {
-            self.scene_damage.invalidate();
+        if result.is_ok() {
+            self.scroll_reuse.pending = plan.scroll_frame;
+        } else {
+            self.invalidate_scene_damage();
         }
         result
     }
@@ -2116,13 +2159,14 @@ impl Renderer {
             .encode_scene_plan(plan)
             .and_then(|encoder| self.submit_to_view(encoder, destination, format));
         if result.is_err() {
-            self.scene_damage.invalidate();
+            self.invalidate_scene_damage();
         }
         result
     }
     /// Forget retained presentation after target loss, external replacement or resource changes.
     pub fn invalidate_scene_damage(&mut self) {
         self.scene_damage.invalidate();
+        self.scroll_reuse.invalidate();
     }
     pub fn scene_damage_coverage(&self, size: [u32; 2]) -> f64 {
         self.scene_damage.damage_rects().coverage(size[0], size[1])
@@ -2137,20 +2181,12 @@ impl Renderer {
         background: [f32; 4],
         damage: bool,
     ) -> Result<Vec<u8>> {
-        self.validate_frame(0, size, background, 0.)?;
-        let prepared = self.prepare_scene(scene, size)?;
-        let regions = self.scene_regions(&prepared, size, background, damage);
+        let plan = self.plan_scene_frame(scene, size, background, damage)?;
         let result = self
-            .encode_frame_regions(
-                DrawSource::Prepared(&prepared),
-                size,
-                background,
-                0.,
-                regions.as_deref(),
-            )
+            .encode_scene_plan(plan)
             .and_then(|encoder| self.read_frame(encoder, size));
         if result.is_err() {
-            self.scene_damage.invalidate();
+            self.invalidate_scene_damage();
         }
         result
     }
@@ -2310,3 +2346,7 @@ mod storage_profile {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "scroll_reuse_tests.rs"]
+pub(crate) mod scroll_reuse_tests;

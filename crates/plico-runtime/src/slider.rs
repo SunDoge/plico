@@ -2,7 +2,7 @@ use super::recipe;
 use super::*;
 use kurbo::{Affine, Rect, RoundedRect, Stroke};
 use peniko::{Color as PaintColor, Fill};
-use plico_renderer::{PaintScene, Point};
+use plico_renderer::{PaintScene, Point, style::PaintFlags};
 
 /// MyGO's slider proportions: a 5x4-unit capsule knob on a 1.5-unit track.
 /// The 5-unit axis follows the track, so the knob's centre stops half that
@@ -238,8 +238,12 @@ impl Adapter {
                 }
             }
             let fragment = Arc::new(scene);
+            // The pressed lens grows past the slider box at either end.
+            node.paint.flags.insert(PaintFlags::WIDGET_OVERFLOW);
             node.paint.widget = Some(fragment.clone());
-            self.tree.get_node_context_mut(node.node_id).unwrap().widget = Some(fragment);
+            let paint = self.tree.get_node_context_mut(node.node_id).unwrap();
+            paint.flags.insert(PaintFlags::WIDGET_OVERFLOW);
+            paint.widget = Some(fragment);
         }
         self.align_range_thumb_bounds(engine);
     }

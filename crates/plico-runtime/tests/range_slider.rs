@@ -446,3 +446,32 @@ fn step_slider_ticks_and_reachable_values_follow_the_same_step_setting() {
         assert_eq!(source.view().value, reachable);
     }
 }
+
+#[test]
+fn slider_thumbs_are_not_clipped_to_the_control_frame_at_endpoints() {
+    struct Endpoints(f64);
+    impl HostView for Endpoints {
+        fn show(&mut self, cx: &mut UiContext) {
+            column(cx).padding(16).children(|cx| {
+                slider(cx, "Volume", &mut self.0, 0.0..=100.0).width(220.);
+            });
+        }
+    }
+
+    for value in [0., 100.] {
+        let mut source = Source::new(Endpoints(value));
+        let mut text = TextContext::new();
+        let mut scene = plico_renderer::Scene::new();
+        source
+            .render_frame(&mut scene, &mut text, (280, 100), 1.)
+            .unwrap();
+
+        assert!(
+            !scene
+                .commands
+                .iter()
+                .any(|command| matches!(command, plico_renderer::PaintCommand::PushClip { .. })),
+            "the rounded slider box must not clip its painted thumb at {value}"
+        );
+    }
+}

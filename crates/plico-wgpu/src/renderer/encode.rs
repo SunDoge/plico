@@ -71,6 +71,19 @@ impl Renderer {
         time: f32,
         regions: Option<&[[u32; 4]]>,
     ) -> Result<wgpu::CommandEncoder> {
+        self.encode_frame_with_shift(items, size, background, time, regions, None)
+    }
+
+    pub(crate) fn encode_frame_with_shift(
+        &mut self,
+        items: DrawSource<'_>,
+        size: [u32; 2],
+        background: [f32; 4],
+        time: f32,
+        regions: Option<&[[u32; 4]]>,
+        shift: Option<super::scroll_reuse::ScrollShift>,
+    ) -> Result<wgpu::CommandEncoder> {
+        self.scroll_reuse.invalidate();
         self.batch_stats = FrameBatchStats::default();
         self.frame_budget = plico_renderer::FrameBudgetSample::default();
         if self.layer_depth == 0 {
@@ -94,7 +107,7 @@ impl Renderer {
             visit_images(items, &mut |image| self.images.retain_source(image));
             self.prepare_effect_frame(items)?;
         }
-        let result = self.encode_frame_at(items, size, background, time, regions, [0.; 2]);
+        let result = self.encode_frame_at(items, size, background, time, regions, shift);
         if result.is_ok()
             && let Some(mips) = self.images.pending_mip_commands(&self.device)
         {
@@ -194,11 +207,22 @@ impl Renderer {
         background: [f32; 4],
         time: f32,
         regions: Option<&[[u32; 4]]>,
-        origin: [f32; 2],
+        shift: Option<super::scroll_reuse::ScrollShift>,
     ) -> Result<wgpu::CommandEncoder> {
         let mut encoder = self.device.create_command_encoder(&Default::default());
         self.begin_gpu_budget(&mut encoder);
-        self.encode_frame_into(items, size, background, time, regions, origin, &mut encoder)?;
+        if let Some(shift) = shift {
+            self.encode_scroll_shift(shift, &mut encoder);
+        }
+        self.encode_frame_into(
+            items,
+            size,
+            background,
+            time,
+            regions,
+            [0.; 2],
+            &mut encoder,
+        )?;
         Ok(encoder)
     }
 

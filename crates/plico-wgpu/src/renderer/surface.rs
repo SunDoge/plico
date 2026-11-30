@@ -70,7 +70,7 @@ impl Renderer {
                 }))
         })();
         if result.is_err() {
-            self.scene_damage.invalidate();
+            self.invalidate_scene_damage();
         }
         result
     }

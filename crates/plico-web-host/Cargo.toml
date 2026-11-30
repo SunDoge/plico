@@ -16,6 +16,7 @@ crate-type = ["rlib", "cdylib"]
 default = ["wgpu"]
 wgpu = ["dep:js-sys", "dep:plico-wgpu", "dep:wasm-bindgen-futures"]
 gallery = ["dep:gallery", "dep:plico-app-host", "wgpu"]
+component-previews = ["dep:gallery", "wgpu"]
 split = ["dep:rkyv", "dep:web-demo", "wgpu"]
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

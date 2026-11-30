@@ -231,12 +231,12 @@ HUD 自身的绘制会进入 scene，正式测量时关闭 HUD 或使用 trace�
 离屏场景可打印同一份预算：
 
 ```sh
-PLICO_GPU_TIMER=1 PLICO_FRAME_BUDGET=1 target/release/gallery \
+PLICO_GPU_TIMER=1 target/release/gallery \
   --scenario apps/gallery/scenarios/controls.json \
-  --capture reports/controls.png --frames 8
+  --capture reports/controls.png --frames 8 --frame-budget
 ```
 
-`--frames` 重复渲染并在最后一帧打印，使 pipeline 和缓存预热。该数字只覆盖
+`--frames` 重复渲染，使 pipeline 和缓存预热。`--frame-budget` 打印最后一帧的数据。该数字只覆盖
 渲染器阶段，不含应用声明与 scene 构建（这两项在窗口 path 由 build/scene
 统计）；capture 中的 settle pass 也不属于单帧成本。结论应使用同一机器、
 同一 backend 的对照，而不是跨设备比较绝对值。本机样例（默认 low-power
@@ -922,7 +922,6 @@ XWayland 验证了持续窗口 workload，没有把该结果推广到 Wayland �
 递归编码不会让后续 `write_buffer` 改写父层已经引用的数据。只有遍历场景时新发现的图片
 mip 链保留一个必须先执行的前缀 command buffer：普通帧一个 command buffer，冷图片帧
 最多两个，仍由一次 `queue.submit` 提交。`FrameBudgetSample::command_buffers` 明确报告这个数。
-`PLICO_SPLIT_SUBMITS=1` 仅用于把这些 buffer 分开提交的诊断 A/B。
 
 本机 `effects-glass-hover` 场景中，实际提交次数从 6 降到 1。Intel iGPU 离屏 capture
 的 `submit_ms` 噪声较大，三组交错样本的中位数约为 1.71ms（合并）与 1.75ms（拆分），
@@ -943,9 +942,9 @@ The desktop renderer keeps `LowPower` as its default. For repeatable adapter
 comparisons, select explicitly before renderer creation:
 
 ```sh
-PLICO_POWER_PREFERENCE=high PLICO_GPU_TIMER=1 PLICO_FRAME_BUDGET=1 \
+PLICO_POWER_PREFERENCE=high PLICO_GPU_TIMER=1 \
   target/release/gallery --scenario apps/gallery/scenarios/controls.json \
-  --capture /tmp/controls.png --frames 10
+  --capture /tmp/controls.png --frames 10 --frame-budget
 ```
 
 Accepted values are `high`/`high-performance`, `low` (the default), and

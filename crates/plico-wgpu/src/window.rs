@@ -959,6 +959,17 @@ impl WgpuWindow {
         }
         self.damage_enabled = enabled;
     }
+    /// Opt into experimental scroll pixel reuse for this window.
+    ///
+    /// Unsupported frames use normal damage replay. Changing the policy
+    /// discards any queued frame and forces a fresh baseline.
+    pub fn set_experimental_scroll_reuse(&mut self, enabled: bool) {
+        if self.renderer.scroll_reuse.enabled != enabled {
+            self.invalidate_presentation();
+            self.renderer.scroll_reuse.enabled = enabled;
+        }
+    }
+
     /// Submit a GPU copy of the last retained frame without repainting or waiting
     /// for pixels. Reuse a completed readback from this window when available.
     #[cfg(all(feature = "recording", not(target_arch = "wasm32")))]
@@ -1017,6 +1028,10 @@ impl Drop for WgpuWindow {
         }
     }
 }
+
+#[cfg(all(test, target_os = "linux", feature = "window"))]
+#[path = "window_scroll_reuse_tests.rs"]
+mod scroll_reuse_tests;
 
 #[cfg(test)]
 mod tests {

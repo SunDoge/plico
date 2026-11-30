@@ -80,8 +80,8 @@ source-distribution compliance; this experiment does not bundle native binaries.
 The opt-in `mpv-wgpu-gl` path integrates libmpv's OpenGL render API with the
 normal Plico scene compositor on Linux EGL. libmpv performs decode, color
 conversion and scaling directly into a GL texture imported by wgpu. The
-staging implementation remains available behind `PLICO_VIDEO_ZERO_COPY=0` as
-an A/B reference and compatibility fallback.
+staging implementation remains available through `PlayerOptions::prefer_zero_copy`
+for A/B comparisons and compatibility.
 
 ```sh
 ffmpeg -f lavfi -i testsrc2=size=1280x720:rate=30 -t 4 \
@@ -108,9 +108,9 @@ Windows D3D sharing and macOS IOSurface remain separate follow-up backends.
 ### HAL-imported GL texture experiment
 
 The default GPU path replaces the staging bridge with a native GL texture
-imported through `wgpu-hal`. Set `PLICO_VIDEO_ZERO_COPY=0` to force the staging
-reference path for A/B comparison. The texture is allocated and initialized
-in the wgpu EGL context, wrapped with
+imported through `wgpu-hal`. Set `PlayerOptions::prefer_zero_copy` to `false`
+to use the staging reference path for A/B comparison. The texture is allocated
+and initialized in the wgpu EGL context, wrapped with
 `Device::create_texture_from_hal(..., TextureUses::RESOURCE)`, rendered into by
 libmpv, and sampled directly by Plico. This path allocates no CPU frame buffer
 and performs neither `glReadPixels` nor a per-frame `Queue::write_texture`.

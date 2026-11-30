@@ -579,6 +579,8 @@ bitflags::bitflags! {
         const JOINED_BORDERED = 1 << 4;
         /// Fill the image box at the source aspect ratio and clip overflow.
         const IMAGE_COVER = 1 << 5;
+        /// Built-in widget chrome may extend past the node's rounded border.
+        const WIDGET_OVERFLOW = 1 << 6;
     }
 }
 

@@ -11,10 +11,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         record: Option<std::path::PathBuf>,
         #[usage(long, default = "60")]
         fps: u32,
-        /// Capture the scenario repeatedly and keep the last frame, so caches
-        /// and pipelines are warm when `PLICO_FRAME_BUDGET` is printed.
+        /// Capture repeatedly and keep the last frame after warming caches and pipelines.
         #[usage(long)]
         frames: Option<u32>,
+        /// Print renderer timings and counters for the last captured frame.
+        #[usage(long)]
+        frame_budget: bool,
         /// Draw every wgpu quad class through the general shader for A/B profiles.
         #[usage(long)]
         general_classes: bool,
@@ -64,7 +66,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         captured
             .expect("at least one frame was captured")
             .write_png(output)?;
-        if std::env::var_os("PLICO_FRAME_BUDGET").is_some()
+        if options.frame_budget
             && let Some(budget) = session.last_frame_budget()
         {
             println!("adapter: {}", session.adapter_name().unwrap_or("unknown"));
