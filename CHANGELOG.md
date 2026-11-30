@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0](https://github.com/SunDoge/plico/compare/v0.5.0...v0.6.0) - 2026-11-30
+
+### Added
+
+- *(web)* publish the complete WASM component preview catalog
+- *(gallery)* expose focused component previews in the browser
+
+### Fixed
+
+- *(ui)* keep slider thumbs whole at track endpoints
+- *(web)* render Gallery shader effects on browser backends
+
+### Other
+
+- *(backend)* experiment with reusing scroll viewport pixels
+- *(backend)* [**breaking**] remove redundant runtime environment flags
+- *(web)* keep Gallery smoke scrolling on the sidebar
+
 ## [0.5.0](https://github.com/SunDoge/plico/compare/v0.4.6...v0.5.0) - 2026-11-30
 
 ### Added
