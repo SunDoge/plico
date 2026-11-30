@@ -38,8 +38,8 @@ pub struct PlayerOptions {
     /// Use a null audio device for probes.
     pub muted: bool,
     /// Prefer rendering libmpv directly into the texture sampled by wgpu.
-    /// The Linux GL backend enables this by default; set
-    /// `PLICO_VIDEO_ZERO_COPY=0` to force its staging reference path.
+    /// The Linux GL backend uses it by default. Set this to false to use
+    /// the staging reference path.
     pub prefer_zero_copy: bool,
     pub referrer: Option<String>,
     pub user_agent: Option<String>,

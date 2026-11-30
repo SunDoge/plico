@@ -255,9 +255,9 @@ renderer 选择 1／2／4／8 倍面积降采样，扣除 box filter 已贡献�
 因此圆角抗锯齿以外的像素不会被模糊背景污染。
 
 快路径只允许框架嵌入的 Liquid Glass 源码使用；自定义 WGSL 不能声明内置语义。
-设备不支持 compute、区域无法满足降采样尺寸约束，或设置
-`PLICO_FORCE_GENERIC_BACKDROP=1` / `Renderer::force_generic_backdrop(true)` 时，会自动退回
-通用路径。固定滤波 workspace 按帧序号与规格跨帧复用，并纳入 layer-pool 统计和 idle trim。
+设备不支持 compute 或区域无法满足降采样尺寸约束时，自动退回通用路径。
+A/B 测试可调用 `Renderer::force_generic_backdrop(true)` 强制走通用路径。
+固定滤波 workspace 按帧序号与规格跨帧复用，并纳入 layer-pool 统计和 idle trim。
 
 Gallery `effects-regular.json` 在 Intel ARL/Vulkan、同一 release binary 的交替测量中，
 三次 GPU timestamp 中位约从 9.62 ms 降至 8.22 ms，背景滤波 pass 从 27 降至 16，约减少

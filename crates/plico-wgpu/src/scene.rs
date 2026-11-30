@@ -1961,7 +1961,6 @@ impl Renderer {
                 .commands
                 .iter()
                 .any(|cmd| matches!(cmd, PaintCommand::ExternalSurface { .. }))
-            && !self.force_backdrop_refresh
         {
             let clean = self.scene_damage.unchanged_backdrop_inputs();
             for &(index, id, _) in &prepared.backdrop_shaders {

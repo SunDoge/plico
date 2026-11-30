@@ -369,9 +369,7 @@ impl Engine {
             height: options.height,
             depth_or_array_layers: 1,
         };
-        let zero_copy = std::env::var("PLICO_VIDEO_ZERO_COPY")
-            .map(|value| !matches!(value.as_str(), "0" | "false" | "off"))
-            .unwrap_or(options.prefer_zero_copy);
+        let zero_copy = options.prefer_zero_copy;
         let descriptor = wgpu::TextureDescriptor {
             label: Some("libmpv external video"),
             size,

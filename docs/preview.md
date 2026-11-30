@@ -136,8 +136,8 @@ cargo run --locked -p gallery --no-default-features --features wgpu -- \
   --capture reports/gallery-wgpu.png
 ```
 
-加 `--frames N` 可重复渲染并在最后一帧读取渲染器预算；`PLICO_FRAME_BUDGET=1`
-打印 prepare/upload/encode/submit/wait/GPU、instance、draw 与上传字节，
+加 `--frames N` 可重复渲染。`--frame-budget` 打印最后一帧的
+prepare/upload/encode/submit/wait/GPU、instance、draw 与上传字节。
 `PLICO_GPU_TIMER=1` 请求 timestamp query。两者只用于本机测量，字段含义见
 [性能](performance.md)。
 

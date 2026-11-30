@@ -171,8 +171,7 @@ Intel ARL 在 3360×1890 的诊断样本中，保留全部效果时 GPU P95 为
 在 3360×1890、60 Hz 的两轮同一构建对照中，360 帧的背板拷贝从
 4,550 降到 3,672，预滤波 pass 从 6,161 降到 5,723。集显 GPU P95
 从 15.3–15.5 ms 降到 14.7–14.8 ms，串行完成 P95 为 24.1–24.3 ms，
-仍有超过 16.67 ms 的帧。设置 `PLICO_FORCE_BACKDROP_REFRESH=1` 可关掉
-跨帧复用，方便复现对照。
+仍有超过 16.67 ms 的帧。背板跨帧复用已成为符合条件时的默认路径。
 
 100% 和 175% 缩放各取 150 帧，局部重绘加跨帧缓存的输出与强制全量
 重绘逐像素相同。GPU 回归测试还分别覆盖输入区内的变化、区外的变化、
@@ -559,9 +558,9 @@ cargo test --locked -p plico-wgpu \
   --test gradients --test render --test scene --test shadows \
   --test inset_shadows --test continuous_shadows --test batching --test join \
   -- --ignored --test-threads=1
-PLICO_GPU_TIMER=1 PLICO_FRAME_BUDGET=1 target/release/gallery \
+PLICO_GPU_TIMER=1 target/release/gallery \
   --scenario apps/gallery/scenarios/controls.json \
-  --capture /tmp/controls.png --frames 10
+  --capture /tmp/controls.png --frames 10 --frame-budget
 # Add --general-classes for the same-binary NoClasses comparison.
 ```
 

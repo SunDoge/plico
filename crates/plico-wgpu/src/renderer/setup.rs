@@ -218,11 +218,9 @@ impl Renderer {
             backdrop_batch_prefilter: None,
             backdrop_gaussian: None,
             backdrop_read_keys: Default::default(),
-            force_backdrop_refresh: std::env::var_os("PLICO_FORCE_BACKDROP_REFRESH").is_some(),
             backdrop_pool: Default::default(),
             force_separate_backdrops: false,
-            force_generic_backdrop: std::env::var_os("PLICO_FORCE_GENERIC_BACKDROP")
-                .is_some_and(|value| value != "0"),
+            force_generic_backdrop: false,
             frame_layout: group,
             layout,
             frame,
@@ -295,8 +293,6 @@ impl Renderer {
             gpu_timer,
             pending_gpu_slot: None,
             frame_prefix_commands: Vec::new(),
-            split_submits: std::env::var_os("PLICO_SPLIT_SUBMITS")
-                .is_some_and(|value| value != "0"),
             atlas_texture,
             #[cfg(all(target_os = "linux", feature = "system-text"))]
             atlas: None,
