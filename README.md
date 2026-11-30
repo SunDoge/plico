@@ -69,6 +69,8 @@ and [local state and tasks](docs/local-state-and-tasks.md).
 
 ## Try it
 
+Try the interactive component gallery in a browser using the [Web Gallery build and preview instructions](docs/web.md#运行-gallery).
+
 From this checkout:
 
 ```sh

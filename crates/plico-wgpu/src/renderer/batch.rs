@@ -645,15 +645,6 @@ impl Renderer {
                             clip_params: [if q.clip_antialias { 1. } else { 0. }, 0., 0., 0.],
                         });
                     }
-                    #[cfg(target_arch = "wasm32")]
-                    {
-                        let _ = (effect, q);
-                        return Err(Error::Unsupported {
-                            command: 0,
-                            reason: "WGSL surface compilation currently requires the native host"
-                                .into(),
-                        });
-                    }
                 }
                 crate::Draw::Layer(layer) => {
                     if layer.alpha == 0.

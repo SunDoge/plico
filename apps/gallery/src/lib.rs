@@ -40,7 +40,6 @@ use plico::widgets::{
     segmented, separator, settings_row, settings_section, switch, text, virtual_list,
 };
 
-#[cfg(not(target_arch = "wasm32"))]
 static AURORA: plico::ShaderAsset = plico::shader_asset!("../assets/shaders/aurora.wgsl");
 
 static LOGO: plico::SvgAsset = plico::svg_asset!("../assets/plico.svg");
@@ -774,11 +773,8 @@ fn shader_demo(ui: &mut UiContext) {
             }
         };
         exposure.set(current_exposure);
-        #[cfg(not(target_arch = "wasm32"))]
         plico::widgets::shader(ui, &AURORA).width_percent(100.).height(110.)
             .values(&[(0.8 + current_exposure * 0.7) as f32]).animated(true).paused(paused.get());
-        #[cfg(target_arch = "wasm32")]
-        text(ui, "Custom WGSL shaders require WebGPU; this browser host uses WebGL2.").color(Color::Muted);
         text(
             ui,
             l.text("native-gpu-surface-injected-clock-retained-resources",

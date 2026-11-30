@@ -3,14 +3,10 @@
 use crate::heading;
 use plico::prelude::*;
 
-#[cfg(not(target_arch = "wasm32"))]
 static ORB: plico::ShaderAsset = plico::shader_asset!("../assets/shaders/orb.wgsl");
-#[cfg(not(target_arch = "wasm32"))]
 static WIND: plico::ShaderAsset = plico::shader_asset!("../assets/shaders/wind.wgsl");
 
-#[cfg(not(target_arch = "wasm32"))]
 static STRIPES: plico::ShaderAsset = plico::shader_asset!("../assets/shaders/stripes.wgsl");
-#[cfg(not(target_arch = "wasm32"))]
 static BLUR_DETAIL: plico::ShaderAsset =
     plico::shader_asset!("../assets/shaders/blur-detail.wgsl").prefilter_backdrop(8.);
 
@@ -189,7 +185,6 @@ pub fn page(ui: &mut UiContext, state: &mut Effects) {
             text(ui, "Pane clarity").font_size(12).color(Color::Muted);
             slider(ui, "Pane clarity", &mut state.clarity, 0.0..=1.0).step(0.05).width(140.);
         };
-        #[cfg(not(target_arch = "wasm32"))]
         {
             let material = match state.glass_style.as_str() {
                 "regular" => LiquidGlass {
@@ -342,8 +337,6 @@ pub fn page(ui: &mut UiContext, state: &mut Effects) {
             text(ui, "WGSL · injected clock · read_backdrop for the pane · MyGO liquid-glass, chat-glow and wind")
                 .font_size(11).color(Color::Muted);
         }
-        #[cfg(target_arch = "wasm32")]
-        text(ui, "WGSL effect surfaces require the desktop wgpu host.").color(Color::Muted);
     };
 }
 
