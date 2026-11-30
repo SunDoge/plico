@@ -617,7 +617,10 @@ fn select_cell(ui: &mut Tester<Files>, row: usize, title: &str, modifiers: Modif
 fn assert_rows(ui: &Tester<Files>, rows: &[u64]) {
     assert_eq!(
         *ui.view().state.selection.as_ref().unwrap(),
-        rows.iter().copied().map(Key::Number).collect()
+        rows.iter()
+            .copied()
+            .map(Key::Number)
+            .collect::<std::collections::HashSet<_>>()
     );
 }
 

@@ -275,7 +275,6 @@ impl<S: FrameSource> ApplicationHandler for Host<S> {
                         before_bytes,
                         after_bytes,
                     },
-                    _ => return,
                 };
                 self.source.handle_event(UiEvent::Ime(event));
                 window.request_redraw();

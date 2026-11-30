@@ -223,7 +223,10 @@ fn grid_supports_range_selection_typeahead_and_stable_cell_width_after_resize() 
     ui.click("Photo 1").unwrap();
     key(&mut ui, "ArrowDown", Modifiers::SHIFT);
     assert_eq!(ui.view().cursor, Some(4));
-    assert_eq!(ui.view().chosen, (101_u64..=104).map(Key::Number).collect());
+    assert_eq!(
+        ui.view().chosen,
+        (101_u64..=104).map(Key::Number).collect::<HashSet<_>>()
+    );
     ui.key("b").unwrap();
     assert_eq!(ui.view().cursor, Some(8));
     ui.key("b").unwrap();
