@@ -85,7 +85,7 @@ fn widget_clip(node: &PlacedNode) -> Option<([f32; 4], CornerRadii)> {
     let [x0, y0, x1, y1] = node.rect;
     let [top, right, bottom, left] = node.border_widths;
     let radii = node.paint.border_radii;
-    if radii.max() > 0.0 {
+    if radii.max() > 0.0 && !node.paint.flags.contains(PaintFlags::WIDGET_OVERFLOW) {
         let border_inset = top.max(right).max(bottom).max(left);
         return Some((
             [x0 + left, y0 + top, x1 - right, y1 - bottom],
