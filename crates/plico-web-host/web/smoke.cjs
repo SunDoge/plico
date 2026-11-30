@@ -160,6 +160,7 @@ const { chromium } = require("playwright");
       await page.waitForFunction(() => window.plico.state.router.current === "Motion");
       await healthy();
       await click("Pause shader");
+      await page.mouse.move(listPoint[0]+40,listPoint[1]+10);
       await page.mouse.wheel(0,-600);
       await page.waitForFunction(()=>window.plico.semantics().find(n=>n.label==="Layout").bounds[1]>50);
       await page.waitForFunction(() => window.plico.nextFrameDelay === undefined);
