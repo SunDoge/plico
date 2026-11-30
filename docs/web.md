@@ -20,6 +20,8 @@ python3 -m http.server 8080 --directory target/plico-web-host
 `?renderer=webgpu` 强制 WebGPU。显式指定的后端
 不可用时会显示错误；默认 `auto` 会先检测 WebGPU adapter，再选择 WebGL2。build.sh 可以通过 WASM_BINDGEN 环境变量指定 CLI 路径。
 生成的 WASM、JS、字体和 HTML 全部放在已忽略的 target/plico-web-host，不提交生成文件。
+带 `?component=<slug>` 的页面只加载预览专用 WASM，独立打开 Gallery
+时才加载完整应用。预览之间共享同一份可缓存的 WASM。
 wgpu 路径使用浏览器可用的系统/CSS 字体，初始化前等待 document.fonts.ready。
 
 只检查核心和浏览器目标：

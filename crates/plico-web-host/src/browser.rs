@@ -342,13 +342,26 @@ pub struct InputAnchor {
     pub secret: bool,
 }
 
-/// Optional gallery binding; applications can wrap WebHost with their own wasm-bindgen API.
 #[cfg(feature = "gallery")]
+type GalleryView = plico_app_host::NativeApp<gallery::Gallery>;
+
+#[cfg(all(feature = "component-previews", not(feature = "gallery")))]
+struct GalleryView(gallery::component_preview::ComponentPreview);
+
+#[cfg(all(feature = "component-previews", not(feature = "gallery")))]
+impl HostView for GalleryView {
+    fn show(&mut self, cx: &mut plico::UiContext<'_>) {
+        self.0.show(cx);
+    }
+}
+
+/// Optional gallery binding; applications can wrap WebHost with their own wasm-bindgen API.
+#[cfg(any(feature = "gallery", feature = "component-previews"))]
 #[wasm_bindgen]
 pub struct Gallery {
-    host: WebHost<plico_app_host::NativeApp<gallery::Gallery>>,
+    host: WebHost<GalleryView>,
 }
-#[cfg(feature = "gallery")]
+#[cfg(any(feature = "gallery", feature = "component-previews"))]
 #[wasm_bindgen]
 impl Gallery {
     #[cfg(feature = "wgpu")]
@@ -370,12 +383,16 @@ impl Gallery {
                     .ok_or_else(|| error("unknown component preview"))
             })
             .transpose()?;
-        let view = gallery::Gallery {
+        #[cfg(feature = "gallery")]
+        let view = plico_app_host::NativeApp(gallery::Gallery {
             component_preview,
             ..Default::default()
-        };
+        });
+        #[cfg(not(feature = "gallery"))]
+        let view = GalleryView(component_preview.ok_or_else(|| error("missing component slug"))?);
+
         Ok(Self {
-            host: WebHost::new_wgpu(canvas, plico_app_host::NativeApp(view), backend).await?,
+            host: WebHost::new_wgpu(canvas, view, backend).await?,
         })
     }
     pub fn renderer_name(&self) -> String {
@@ -454,8 +471,32 @@ impl Gallery {
         self.host.focus(time, focused)
     }
     pub fn debug_state(&self) -> String {
-        serde_json::to_string(&self.host.source.view().0).unwrap()
+        #[cfg(feature = "gallery")]
+        return serde_json::to_string(&self.host.source.view().0).unwrap();
+        #[cfg(not(feature = "gallery"))]
+        "{}".to_owned()
     }
+    /// Layout positions for DOM content owned by the browser host.
+    pub fn embedded_views(&self, scale: f64) -> String {
+        let views: Vec<_> = self
+            .host
+            .source
+            .embedded_view_placements(scale)
+            .into_iter()
+            .map(|view| {
+                serde_json::json!({
+                    "key": view.key,
+                    "frame": view.frame,
+                    "clip": view.clip,
+                    "radii": view.radii,
+                    "opacity": view.opacity,
+                    "interactive": view.interactive,
+                })
+            })
+            .collect();
+        serde_json::to_string(&views).expect("embedded view positions can be serialized")
+    }
+
     pub fn semantics(&self) -> String {
         let snapshot = self.host.source.semantics();
         let nodes: Vec<_> = snapshot

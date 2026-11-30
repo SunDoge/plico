@@ -1,11 +1,12 @@
+import { initPreviewRuntime } from "./preview-runtime.js";
+import { mountEmbeddedDocument } from "./embedded-document.js";
 import { bindTextInput } from "./text-input.js";
 import { frameScheduler } from "./frames.js";
 import { bindCanvasInput } from "./input.js";
-import init, { Gallery } from "./pkg/plico_web_host.js";
 
 const canvas = document.querySelector("canvas");
 const error = document.querySelector("#error");
-let app, editor, failed = false;
+let app, editor, embeddedDocument, failed = false;
 function fail(e) {
   failed = true;
   error.hidden = false;
@@ -19,6 +20,7 @@ const schedule = frameScheduler(time => {
     const pending = app.frame(time, Math.max(1, Math.floor(rect.width)),
       Math.max(1, Math.floor(rect.height)), devicePixelRatio);
     editor.sync(rect);
+    embeddedDocument?.(app, rect);
     window.plico.frames++;
     window.plico.nextFrameDelay = pending ? app.next_frame_delay_ms() : undefined;
     return window.plico.nextFrameDelay;
@@ -26,15 +28,21 @@ const schedule = frameScheduler(time => {
 });
 function invoke(fn) { try { fn(); schedule(); } catch(e) { fail(e); } }
 try {
-  await init();
-  window.addEventListener("plico-wake", schedule);
   const params = new URL(location.href).searchParams;
+  const component = params.get("component");
+  const { default: init, Gallery, runtimeAsset } = await (component
+    ? import("./previews/plico_web_host.js")
+    : import("./pkg/plico_web_host.js"));
+  if (runtimeAsset) await initPreviewRuntime(init, runtimeAsset);
+  else await init();
+  window.addEventListener("plico-wake", schedule);
   const renderer = params.get("renderer") || "auto";
   await document.fonts.ready;
-  app = await Gallery.create_wgpu(canvas, renderer, params.get("component") ?? undefined);
+  app = await Gallery.create_wgpu(canvas, renderer, component ?? undefined);
   window.plico = { backend: app.renderer_name(), frames: 0,
     get state() { return this.frames ? JSON.parse(app.debug_state()) : null; },
     semantics: () => JSON.parse(app.semantics()), schedule };
+  if (component === "web-view") embeddedDocument = mountEmbeddedDocument();
   editor = bindTextInput(canvas, app, invoke);
   bindCanvasInput(canvas, app, invoke, editor);
   for (const target of [canvas, editor.element]) {

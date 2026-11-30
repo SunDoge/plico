@@ -20,6 +20,27 @@ UiContext 是当前声明过程的上下文，借用 Engine，管理当前父节
 
 当前 Rust builder 在配置完成后提交：叶子在读取 response/clicked 或 Drop 时提交，容器在 children 时提交。它没有 `.show(cx)` / `add` 收尾，也不是 MyGO 那种构造时就注册、随后任意修改的通用 Element。借用期间不能再独立使用 Context；`+ |cx| { ... }` 显式重新借用 child context，原生 children 仍可用。`plico::Widget` 仅用于可组合的 immediate 辅助类型；应用组件优先使用普通函数。
 
+## 浏览器 Gallery 预览
+
+官网的独立预览使用真实 Plico 控件。新增预览只需添加
+`apps/gallery/src/component_preview/<name>.rs`，实现
+`pub(super) fn preview(cx: &mut UiContext)`。用本地状态和示例数据组合控件。
+文件名使用 snake_case。页首的 `//!` 可以提供简述，`//! @family Collections`
+指定目录分类，`//! @tall` 为较高的内容保留空间。
+
+Cargo 根据文件生成注册表。例如 `progress_ring.rs` 自动获得
+`/gallery/?component=progress-ring`。用 `plico-web-host` 的 `gallery` feature
+构建并把产物交给官网后，同一示例自动生成官网组件页和可复制的 Rust 代码。
+官网可以为它补写详细 API 说明。
+
+现有预览覆盖输入控件、选择与导航、弹层、状态反馈、布局、虚拟集合、绘制与
+Liquid Glass。共享实现的公开变体可以在同一个例子里展示，例如固定与可变高度
+分别是两个虚拟列表，`scroll` 页同时包含横向和纵向容器。
+
+`native-menu` 页展示桌面菜单触发器的外观和浏览器中可操作的 Plico 菜单。
+`web-view` 页由浏览器托管一份本地 HTML 示例，Plico 负责布局和裁剪位置。
+系统窗口、托盘和系统拖放等服务由宿主负责。
+
 ## 用户组件和可配置容器
 
 行为组件是普通函数：
