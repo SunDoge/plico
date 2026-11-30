@@ -28,9 +28,10 @@ function invoke(fn) { try { fn(); schedule(); } catch(e) { fail(e); } }
 try {
   await init();
   window.addEventListener("plico-wake", schedule);
-  const renderer = new URL(location.href).searchParams.get("renderer") || "auto";
+  const params = new URL(location.href).searchParams;
+  const renderer = params.get("renderer") || "auto";
   await document.fonts.ready;
-  app = await Gallery.create_wgpu(canvas, renderer);
+  app = await Gallery.create_wgpu(canvas, renderer, params.get("component") ?? undefined);
   window.plico = { backend: app.renderer_name(), frames: 0,
     get state() { return this.frames ? JSON.parse(app.debug_state()) : null; },
     semantics: () => JSON.parse(app.semantics()), schedule };

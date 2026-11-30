@@ -19,6 +19,7 @@ use plico_dev::App;
 use std::time::Duration;
 pub mod cloth;
 mod component_kit;
+pub mod component_preview;
 mod components;
 mod cui_showcase;
 #[cfg(not(target_arch = "wasm32"))]
@@ -113,6 +114,8 @@ pub struct SpringDemo {
 #[derive(Default, Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct Gallery {
+    #[serde(skip)]
+    pub component_preview: Option<component_preview::ComponentPreview>,
     #[cfg(feature = "inspector")]
     #[serde(skip)]
     pub inspector: plico::widgets::InspectorState,
@@ -205,6 +208,10 @@ impl App for Gallery {
         theme
     }
     fn show(&mut self, ui: &mut UiContext) {
+        if let Some(preview) = self.component_preview {
+            preview.show(ui);
+            return;
+        }
         ui.localized(i18n::catalog(self.language), |ui| {
             #[cfg(feature = "inspector")]
             {

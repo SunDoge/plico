@@ -355,6 +355,7 @@ impl Gallery {
     pub async fn create_wgpu(
         canvas: web_sys::HtmlCanvasElement,
         backend: String,
+        preview: Option<String>,
     ) -> Result<Self, JsValue> {
         use plico_wgpu::web::BrowserBackend;
         let backend = match backend.as_str() {
@@ -363,13 +364,18 @@ impl Gallery {
             "webgl" | "webgl2" => BrowserBackend::WebGl,
             _ => return Err(error("unknown browser renderer")),
         };
+        let component_preview = preview
+            .map(|slug| {
+                gallery::component_preview::ComponentPreview::from_slug(&slug)
+                    .ok_or_else(|| error("unknown component preview"))
+            })
+            .transpose()?;
+        let view = gallery::Gallery {
+            component_preview,
+            ..Default::default()
+        };
         Ok(Self {
-            host: WebHost::new_wgpu(
-                canvas,
-                plico_app_host::NativeApp(gallery::Gallery::default()),
-                backend,
-            )
-            .await?,
+            host: WebHost::new_wgpu(canvas, plico_app_host::NativeApp(view), backend).await?,
         })
     }
     pub fn renderer_name(&self) -> String {

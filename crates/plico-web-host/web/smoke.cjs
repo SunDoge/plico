@@ -215,6 +215,14 @@ const { chromium } = require("playwright");
       assert.equal(await page.evaluate(()=>window.plico.frames), frames+1, "wake burst rAF");
       await healthy();
       console.log(JSON.stringify({scale,backend,frames,page:"Controls",counter:3,checks:["pointer","theme","text-input","ime","clipboard","keyboard2048","virtual-scroll","wgsl-effects",...(backend === "webgl2" ? ["backdrop-blur"] : []),"grid-layout","resize","idle"]}));
+      const preview = new URL(page.url());
+      preview.searchParams.set("component", "button");
+      await page.goto(preview.href);
+      await page.waitForFunction(() => window.plico?.frames > 0 || document.querySelector("#error")?.hidden === false);
+      await healthy();
+      assert.equal(await page.evaluate(() => window.plico.semantics().some(n => n.label === "Navigation")), false);
+      await click("Add one");
+      await page.waitForFunction(() => window.plico.semantics().some(n => n.label === "Count: 1"));
       await context.close();
     }
   } finally { await browser.close(); }
