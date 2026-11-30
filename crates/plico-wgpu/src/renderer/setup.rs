@@ -589,10 +589,11 @@ impl Renderer {
         }
     }
     pub(super) fn instance_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {
-        device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("Plico quad instances"),
-            contents: &vec![0; capacity * std::mem::size_of::<Instance>()],
+            size: (capacity * std::mem::size_of::<Instance>()) as u64,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
         })
     }
     pub(super) fn target(&mut self, size: [u32; 2]) {

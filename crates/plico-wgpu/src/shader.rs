@@ -12,7 +12,7 @@ use wgpu::{
 
 const UNIFORM_FLOAT_COUNT: usize = 260;
 const EFFECT_UNIFORM_BYTES: u64 = (UNIFORM_FLOAT_COUNT * std::mem::size_of::<f32>()) as u64;
-const MAPPING_BYTES: u64 = 16;
+const MAPPING_BYTES: u64 = 32;
 const PIPELINE_CACHE_SIZE: usize = 16;
 const EFFECT_TEXTURE_FORMAT: TextureFormat = TextureFormat::Rgba8Unorm;
 const DIRECT_COMPOSITE_SUFFIX: &str = include_str!("direct_backdrop.wgsl");
@@ -281,8 +281,14 @@ impl ShaderRenderer {
         frame_size: [u32; 2],
         scissor: [u32; 4],
     ) {
+        let mip_limits = [
+            (backdrop.texture().mip_level_count() - 1) as f32,
+            (original_backdrop.texture().mip_level_count() - 1) as f32,
+            0.,
+            0.,
+        ];
         let (uniforms, effect_bind, composite_bind) =
-            self.direct_uniform(effect, mapping, composite, mix, device, queue);
+            self.direct_uniform(effect, [mapping, mip_limits], composite, mix, device, queue);
         let pipeline = Self::direct_backdrop_pipeline(
             &mut self.direct_backdrop_pipelines,
             &self.layout,
@@ -425,7 +431,7 @@ impl ShaderRenderer {
     fn direct_uniform(
         &mut self,
         effect: &ShaderEffect,
-        mapping: [f32; 4],
+        mapping: [[f32; 4]; 2],
         composite: [[f32; 4]; 4],
         mix: [f32; 4],
         device: &Device,

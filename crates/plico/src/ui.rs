@@ -314,6 +314,12 @@ impl<'e> UiContext<'e> {
         self.engine.resolved_grid_tracks(self.parent)
     }
 
+    /// Current declaration scope for a backend attaching its own widget.
+    #[doc(hidden)]
+    pub fn layout_entity(&self) -> Entity {
+        self.parent
+    }
+
     /// Border-box size resolved by the host on the preceding layout pass.
     /// Reading it registers this node for sparse geometry feedback; nodes that
     /// do not read it incur no declaration invalidation when their size changes.

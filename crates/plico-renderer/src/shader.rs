@@ -101,14 +101,19 @@ const SHADER_BACKDROP_PREFIX: &str = r#"
 var plico_backdrop: texture_2d<f32>;
 @group(1) @binding(1)
 var plico_backdrop_sampler: sampler;
+struct PlicoBackdropMapping {
+    uv: vec4f,
+    // Last available mip level of the filtered and original textures.
+    max_lod: vec4f,
+};
 @group(1) @binding(2)
-var<uniform> plico_backdrop_mapping: vec4f;
+var<uniform> plico_backdrop_mapping: PlicoBackdropMapping;
 @group(1) @binding(3)
 var plico_backdrop_original: texture_2d<f32>;
 
 fn backdrop_mapped_at_lod(uv: vec2<f32>, lod: f32) -> vec4<f32> {
-    let mapped = uv * plico_backdrop_mapping.zw + plico_backdrop_mapping.xy;
-    let level = u32(clamp(lod,0.0,f32(textureNumLevels(plico_backdrop)-1u)));
+    let mapped = uv * plico_backdrop_mapping.uv.zw + plico_backdrop_mapping.uv.xy;
+    let level = u32(clamp(lod,0.0,plico_backdrop_mapping.max_lod.x));
     let half_pixel = 0.5/vec2f(textureDimensions(plico_backdrop,level));
     return textureSampleLevel(
         plico_backdrop,
@@ -126,8 +131,8 @@ fn backdrop_at_lod(uv: vec2<f32>, lod: f32) -> vec4<f32> {
 }
 
 fn backdrop_original_mapped_at_lod(uv: vec2<f32>, lod: f32) -> vec4<f32> {
-    let mapped = uv * plico_backdrop_mapping.zw + plico_backdrop_mapping.xy;
-    let level = u32(clamp(lod,0.0,f32(textureNumLevels(plico_backdrop_original)-1u)));
+    let mapped = uv * plico_backdrop_mapping.uv.zw + plico_backdrop_mapping.uv.xy;
+    let level = u32(clamp(lod,0.0,plico_backdrop_mapping.max_lod.y));
     let half_pixel = 0.5/vec2f(textureDimensions(plico_backdrop_original,level));
     return textureSampleLevel(
         plico_backdrop_original,
@@ -149,7 +154,7 @@ fn plico_backdrop_blur(uv: vec2<f32>, sigma: f32) -> vec4<f32> {
     let resolution = max(plico.resolution_time_scale.xy,vec2f(1.));
     let pixel = 0.5/resolution;
     if sigma <= 0.01 { return backdrop_at(clamp(uv,pixel,vec2f(1.)-pixel)); }
-    let lod = clamp(log2(max(sigma,1.)),0.,f32(textureNumLevels(plico_backdrop)-1u));
+    let lod = clamp(log2(max(sigma,1.)),0.,plico_backdrop_mapping.max_lod.x);
     let lower = floor(lod);
     let width = exp2(lower);
     let variance = (mix(width*width,4.*width*width,fract(lod))-1.)/12.;
@@ -357,7 +362,10 @@ impl ShaderEffectSource {
                     .binding
                     .as_ref()
                     .is_some_and(|b| b.group == 1 && b.binding == 2)
-                && matches!(&module.types[variable.ty].inner, naga::TypeInner::Vector {size: naga::VectorSize::Quad,scalar} if scalar.kind == naga::ScalarKind::Float && scalar.width == 4)
+                && matches!(
+                    &module.types[variable.ty].inner,
+                    naga::TypeInner::Struct { span: 32, .. }
+                )
             {
                 continue;
             }

@@ -75,15 +75,15 @@ Glass 页的模糊与移动背景交互在 WebGL2 上实测通过；CPU path/cli
 不包括宿主保留的段落、GPU 纹理和浏览器内部开销。插入光标位置按需测量，避免
 布局时对长行的每个前缀都重新整形。
 
+浏览器宿主通过同一套 wgpu 路径绘制经过校验的 WGSL effect，包括动画、背景采样和 Liquid Glass。
+WebGL2 通过 uniform 获取背景纹理的 mip 上限，避免 GLSL ES 3.00 不支持的层数查询。
+浏览器 GPU 对着色器的后端校验仍受设备与驱动支持范围限制。
+
 这是 Canvas 宿主的第一版，以下能力没有宣称完成：
 
 - 新 wgpu 路径暂不支持 rich text spans、双向文字编辑、positioned glyph runs
   或自定义 widget 的字形绘制（如 editor/terminal）；普通段落支持换行、基础省略、
   对齐和 LTR 选区几何。
-- 新 wgpu 浏览器路径尚未开放自定义 WGSL widget effects。
-
-- WebGL2 不执行 custom WGSL shader；gallery 的 Motion 页显示限制提示。
-  其他应用发送 Shader paint command 时 renderer 明确报错。
 - 画布支持普通按键、基础字符输入和浏览器纯文本剪贴板事件。输入框复用 Rust 编辑选区，
   粘贴可以一次替换选中的多字符文本。Gallery 的 DOM 输入框跟随 Rust 光标，转发 IME 组字、提交和取消。
   Linux Chrome + Fcitx5 拼音已验证候选词提交。分离式插件协议的文本输入、移动软键盘和原生无障碍 DOM 映射仍待验证或接入。

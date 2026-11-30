@@ -83,8 +83,12 @@ impl Renderer {
             effects.begin_frame();
             effects
         });
+        // A browser WebGPU error scope resolves asynchronously. The authored
+        // shader interface has already been validated before reaching this pass.
+        #[cfg(not(target_arch = "wasm32"))]
         let scope = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
         let view = effects.render_view(effect, &self.device, &self.queue, encoder);
+        #[cfg(not(target_arch = "wasm32"))]
         if let Some(error) = pollster::block_on(scope.pop()) {
             return Err(Error::Shader {
                 message: error.to_string(),

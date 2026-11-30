@@ -2,7 +2,6 @@
 use crate::heading;
 use plico::prelude::*;
 
-#[cfg(not(target_arch = "wasm32"))]
 static SEARCH_ICON: plico::SvgAsset = plico::SvgAsset::new(
     r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>"#,
 );
@@ -46,7 +45,6 @@ impl PartialEq for DropMotion {
         self.target == other.target && self.drag == other.drag
     }
 }
-#[cfg(not(target_arch = "wasm32"))]
 impl DropMotion {
     fn sample(&mut self, cx: &mut UiContext, target: f64, paused: bool) -> (f32, bool) {
         let target = target as f32;
@@ -116,7 +114,6 @@ pub fn page(cx: &mut UiContext, state: &mut Playground) {
                 slider(cx, "Drop progress", &mut state.drop, 0.0..=1.0).width(130.);
             }
         };
-        #[cfg(not(target_arch = "wasm32"))]
         {
             let (drop_progress, drop_active) = if state.study == "search" {
                 state.motion.sample(cx, state.drop, state.paused)
@@ -250,8 +247,6 @@ pub fn page(cx: &mut UiContext, state: &mut Playground) {
                 }
             };
         }
-        #[cfg(target_arch = "wasm32")]
-        text(cx, "These WGSL studies require the native wgpu host.").color(Color::Muted);
         text(cx, match state.study.as_str() {
             "dots" => "Six dots merge in pairs, gather and burst using damped spring equations.",
             "lens" => "Curved refraction, spectral separation, a dark upper mirror and an equatorial highlight.",

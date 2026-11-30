@@ -58,6 +58,8 @@ fn counter(cx: &mut UiContext, count: &mut u32) {
 
 ## 运行与开发
 
+浏览器也能运行交互式组件 Gallery，见 [Web Gallery 构建与预览](docs/web.md#运行-gallery)。
+
 在本仓库目录运行：
 
 ```sh
