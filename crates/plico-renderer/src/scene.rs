@@ -1641,6 +1641,17 @@ impl Encoder<'_> {
                 .flatten(),
         };
         let mut layers = encode_node(scene, self.tcx, &enc);
+        let scroll_clip = (layers == 1
+            && self.parts.is_none()
+            && n.own_clip.is_some()
+            && n.scroll.scrollable == [false, true]
+            && n.scroll.range[1] > 0.
+            && css_transform == Affine::IDENTITY
+            && matches!(
+                scene.commands.last(),
+                Some(crate::PaintCommand::PushClip { .. })
+            ))
+        .then(|| scene.commands.len() - 1);
         let mut joined_outlines = Vec::new();
         *cursor += 1;
         while *cursor < batch.nodes.len() && batch.nodes[*cursor].depth > depth {
@@ -1672,8 +1683,17 @@ impl Encoder<'_> {
         // existing visibility result also covers it. Most nodes have no live
         // overlay scrollbar; do not recompute visual bounds and transform
         // them a second time for those nodes.
+        let overlay = scene.commands.len();
         if paints_node && n.scroll.opacity > 0.0 {
             draw_scrollbars(scene, n, node_transform, self.device_scale);
+        }
+        if let Some(clip) = scroll_clip.filter(|_| joined_outlines.is_empty()) {
+            scene.scroll_paint = Some(crate::paint::ScrollPaint {
+                clip,
+                overlay,
+                close: scene.commands.len(),
+                offset: -f64::from(n.scroll.offset[1]) * self.device_scale,
+            });
         }
         if !joined_outlines.is_empty() {
             // The own clip is the innermost persistent layer. Keep this

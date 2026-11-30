@@ -394,6 +394,7 @@ impl Renderer {
             blitter.clear_source();
         }
         self.target = None;
+        self.scroll_reuse.trim();
         self.invalidate_scene_damage();
     }
     /// Release derived frame caches and process already completed GPU work.
@@ -401,6 +402,7 @@ impl Renderer {
     /// or schedule more polling; pending work keeps its own resource references.
     /// Like device polling/readback, this may run queued completion callbacks.
     pub fn trim_caches(&mut self) -> Result<()> {
+        self.scroll_reuse.trim();
         self.trim_readback_buffer();
         self.trim_geometry_buffers();
         self.trim_raster_cache();

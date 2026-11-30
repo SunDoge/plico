@@ -321,10 +321,21 @@ impl<'a> IntoIterator for &'a CommandBuffer {
     }
 }
 
+/// Paint spans of a regular vertical scrollport, before fragment expansion.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ScrollPaint {
+    pub clip: usize,
+    pub overlay: usize,
+    pub close: usize,
+    pub offset: f64,
+}
+
 /// Cloneable, backend-specific retained scene fragment used by Wabou widgets.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Scene {
     tolerance: f64,
+    pub(crate) scroll_paint: Option<ScrollPaint>,
     /// Recorded paint commands.
     pub commands: CommandBuffer,
 }
@@ -333,12 +344,18 @@ impl Default for Scene {
     fn default() -> Self {
         Self {
             tolerance: 0.1,
+            scroll_paint: None,
             commands: CommandBuffer::default(),
         }
     }
 }
 
 impl Scene {
+    #[doc(hidden)]
+    pub fn scroll_paint(&self) -> Option<ScrollPaint> {
+        self.scroll_paint
+    }
+
     /// Whether two retained snapshots share the immutable command storage.
     /// Retain the snapshot itself when caching: a bare pointer is not a version.
     pub fn shares_commands_with(&self, other: &Self) -> bool {
@@ -390,6 +407,7 @@ impl Scene {
     pub fn with_tolerance(tolerance: f64) -> Self {
         Self {
             tolerance,
+            scroll_paint: None,
             commands: CommandBuffer::default(),
         }
     }
@@ -806,6 +824,7 @@ impl PaintScene for Scene {
     }
     fn reset(&mut self) {
         self.commands.clear();
+        self.scroll_paint = None;
     }
 
     fn push_layer(

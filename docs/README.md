@@ -80,6 +80,7 @@
 | [动态文字格式化](text-formatting.md) | text!、复用缓冲与分配计数边界 |
 | [wgpu 背景依赖与分组](experiments/wgpu-backdrop-architecture.md) | 玻璃局部失效、纹理数组分组、像素一致性及同进程性能 A/B |
 | [wgpu damage 收益验证](experiments/wgpu-damage.md) | 像素一致性、Intel GPU 时间、窗口 CPU 及滚动回退 |
+| [wgpu 滚动复用实验](experiments/wgpu-scroll-tiles.md) | GPU tile、视口移位、按行裁剪与分数像素回放 |
 | [历史 C# batch frontend 实验](experiments/csharp-batch.md) | 已退役 ABI 的批量提交、事件回传与编辑反馈数据 |
 | [Gallery 开发编译配置实验](experiments/dev-builds.md) | 应用 opt 0/1、调试信息、真实增量链接和 CPU 声明代价 |
 | [Cargo 构建性能指南实测](experiments/rust-build-latency.md) | wgpu Gallery 的调试信息、Cranelift、并行前端、Wild 与运行时代价 |

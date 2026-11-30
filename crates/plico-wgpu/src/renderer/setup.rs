@@ -268,6 +268,7 @@ impl Renderer {
             scene_cache_hits: 0,
             scene_damage: Default::default(),
             scene_background: None,
+            scroll_reuse: Default::default(),
             images: Default::default(),
             svgs: Default::default(),
             paths: Default::default(),
@@ -336,7 +337,7 @@ impl Renderer {
         if self.force_no_analytic_clip_reduction != force {
             self.force_no_analytic_clip_reduction = force;
             self.prepared_cache.clear();
-            self.scene_damage.invalidate();
+            self.invalidate_scene_damage();
         }
     }
     /// Publish class pipelines completed by the native background warmer.

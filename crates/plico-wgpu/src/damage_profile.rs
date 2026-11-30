@@ -6,7 +6,7 @@ use peniko::{Color, Fill};
 use plico_renderer::{PaintCommand, PaintScene, Scene, paragraph::ParagraphRequest, style::Paint};
 use std::{sync::Arc, time::Instant};
 
-fn label(scene: &mut Scene, text: String, x: f64, y: f64) {
+pub(super) fn label(scene: &mut Scene, text: String, x: f64, y: f64) {
     let request = ParagraphRequest::from_paint(
         &Paint {
             text: Some(text.into()),
@@ -21,7 +21,7 @@ fn label(scene: &mut Scene, text: String, x: f64, y: f64) {
         transform: Affine::translate((x, y)),
     });
 }
-fn fixtures(workload: &str, scale: f64) -> Vec<Scene> {
+pub(super) fn dashboard_body() -> Scene {
     let mut body = Scene::new();
     for row in 0..18 {
         for col in 0..4 {
@@ -42,6 +42,11 @@ fn fixtures(workload: &str, scale: f64) -> Vec<Scene> {
             );
         }
     }
+    body
+}
+
+fn fixtures(workload: &str, scale: f64) -> Vec<Scene> {
+    let body = dashboard_body();
     (0..24)
         .map(|frame| {
             let mut root = Scene::new();
@@ -113,13 +118,13 @@ fn fixtures(workload: &str, scale: f64) -> Vec<Scene> {
         })
         .collect()
 }
-struct Timer {
+pub(super) struct Timer {
     queries: wgpu::QuerySet,
     resolve: wgpu::Buffer,
     readback: wgpu::Buffer,
 }
 impl Timer {
-    fn new(device: &wgpu::Device) -> Self {
+    pub(super) fn new(device: &wgpu::Device) -> Self {
         assert!(device.features().contains(wgpu::Features::TIMESTAMP_QUERY));
         Self {
             queries: device.create_query_set(&wgpu::QuerySetDescriptor {
@@ -141,7 +146,7 @@ impl Timer {
             }),
         }
     }
-    fn stamp(&self, device: &wgpu::Device, index: u32) -> wgpu::CommandEncoder {
+    pub(super) fn stamp(&self, device: &wgpu::Device, index: u32) -> wgpu::CommandEncoder {
         let mut encoder = device.create_command_encoder(&Default::default());
         {
             let _pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
@@ -159,7 +164,7 @@ impl Timer {
         }
         encoder
     }
-    fn read_ms(&self, renderer: &Renderer) -> f64 {
+    pub(super) fn read_ms(&self, renderer: &Renderer) -> f64 {
         let (tx, rx) = std::sync::mpsc::channel();
         self.readback
             .slice(..)
@@ -179,7 +184,7 @@ impl Timer {
         last.wrapping_sub(first) as f64 * f64::from(renderer.queue.get_timestamp_period()) / 1e6
     }
 }
-fn percentile(samples: &mut [f64], p: usize) -> f64 {
+pub(super) fn percentile(samples: &mut [f64], p: usize) -> f64 {
     samples.sort_by(f64::total_cmp);
     samples[(samples.len() * p / 100).min(samples.len() - 1)]
 }

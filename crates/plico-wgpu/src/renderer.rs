@@ -164,6 +164,8 @@ pub struct FrameBatchStats {
     pub passes: u64,
     /// Explicit partial-damage replacement clears (not load-op clears).
     pub clears: u64,
+    /// Retained viewport pixels moved before repainting its newly exposed strip.
+    pub scroll_copy_pixels: u64,
     /// Backdrop snapshots encoded, including snapshots in child layers.
     pub backdrop_copies: u64,
     /// Area-reduction and Gaussian passes encoded for backdrop filters.
@@ -322,6 +324,7 @@ pub struct Renderer {
     pub(crate) scene_cache_hits: u64,
     pub(crate) scene_damage: plico_renderer::damage::SceneDamageTracker,
     pub(crate) scene_background: Option<[f32; 4]>,
+    pub(crate) scroll_reuse: scroll_reuse::ScrollReuse,
     images: crate::image::ImageCache,
     pub(crate) svgs: crate::svg::SvgCache,
     pub(crate) paths: crate::path::PathCache,
@@ -373,6 +376,9 @@ impl Renderer {
             .queue
             .submit(prefixes.into_iter().chain(std::iter::once(final_command)));
         drop(submit_guard);
+        if let Some(frame) = self.scroll_reuse.pending.take() {
+            self.scroll_reuse.submitted = Some(frame);
+        }
         self.images.commit_pending_mips();
         if let Some(gaussian) = &mut self.backdrop_gaussian {
             gaussian.commit_frame();
@@ -834,6 +840,8 @@ mod gpu_timer;
 mod layers;
 mod render;
 mod ring;
+mod scroll_compare;
+pub(crate) mod scroll_reuse;
 mod setup;
 mod surface;
 mod text;
@@ -847,3 +855,11 @@ mod atlas_tests;
 #[cfg(all(test, target_os = "linux", feature = "system-text"))]
 #[path = "damage_profile.rs"]
 mod damage_profile;
+
+#[cfg(all(test, target_os = "linux", feature = "system-text"))]
+#[path = "scroll_tile_profile.rs"]
+mod scroll_tile_profile;
+
+#[cfg(all(test, target_os = "linux", feature = "system-text"))]
+#[path = "scroll_shift_profile.rs"]
+mod scroll_shift_profile;

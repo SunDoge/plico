@@ -71,19 +71,28 @@ impl Renderer {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("Plico retained frame snapshot"),
             });
-        let pixels = self.read_frame(encoder, size)?;
+        let pixels = self.read_pixels(encoder, size, false)?;
         Ok(Some((size, pixels)))
     }
+    pub(crate) fn read_frame(
+        &mut self,
+        encoder: wgpu::CommandEncoder,
+        size: [u32; 2],
+    ) -> Result<Vec<u8>> {
+        self.read_pixels(encoder, size, true)
+    }
+
     #[tracing::instrument(
         level = "debug",
         target = "plico::perf",
         name = "wgpu.readback_including_gpu_wait",
         skip_all
     )]
-    pub(crate) fn read_frame(
+    fn read_pixels(
         &mut self,
         mut encoder: wgpu::CommandEncoder,
         size: [u32; 2],
+        includes_frame: bool,
     ) -> Result<Vec<u8>> {
         let [width, height] = size;
         let (texture, pitch, readback) = {
@@ -120,10 +129,15 @@ impl Renderer {
             },
         );
         let submit_started = Instant::now();
-        let slot = self.end_gpu_budget(&mut encoder);
-        self.submit_frame_commands(encoder);
-        self.arm_gpu_budget(slot);
-        self.frame_budget.submit_ms += submit_started.elapsed().as_secs_f64() * 1e3;
+        if includes_frame {
+            let slot = self.end_gpu_budget(&mut encoder);
+            self.submit_frame_commands(encoder);
+            self.arm_gpu_budget(slot);
+            self.frame_budget.submit_ms += submit_started.elapsed().as_secs_f64() * 1e3;
+        } else {
+            // A retained snapshot must not submit or commit a deferred window frame.
+            self.queue.submit([encoder.finish()]);
+        }
         let (tx, rx) = std::sync::mpsc::channel();
         readback
             .slice(..)
@@ -134,8 +148,10 @@ impl Renderer {
         self.device
             .poll(wgpu::PollType::wait_indefinitely())
             .context(crate::PollSnafu)?;
-        self.frame_budget.wait_ms += wait_started.elapsed().as_secs_f64() * 1e3;
-        self.poll_gpu_budget();
+        if includes_frame {
+            self.frame_budget.wait_ms += wait_started.elapsed().as_secs_f64() * 1e3;
+            self.poll_gpu_budget();
+        }
         rx.recv()
             .map_err(|e| Error::Readback {
                 message: e.to_string(),
