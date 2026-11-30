@@ -211,10 +211,12 @@ impl<V: HostView> Source<V> {
                 }),
         }
     }
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn event_frame_time(&self) -> plico::FrameTime {
         self.clock_instant()
             .map_or_else(|| self.engine.time(), |now| self.frame_time_at(now))
     }
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn window_resource_key(&self) -> plico_renderer::platform::WindowResourceKey {
         self.effects.window
     }

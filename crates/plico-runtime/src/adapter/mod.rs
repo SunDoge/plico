@@ -558,6 +558,7 @@ impl Adapter {
         self.focused
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn set_hosted_focus_target(&mut self, engine: &mut Engine, target: Option<Entity>) {
         if self.hosted_focus_target != target {
             if self.focused.is_some() && self.focused == self.hosted_focus_target {
@@ -568,6 +569,7 @@ impl Adapter {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn focus_hosted_target(&mut self, engine: &mut Engine, focused: bool) {
         let Some(target) = self.hosted_focus_target else {
             return;
