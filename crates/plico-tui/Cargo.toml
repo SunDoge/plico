@@ -1,0 +1,18 @@
+[package]
+name = "plico-tui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Experimental Ratatui widgets in Plico layouts"
+
+[dependencies]
+plico = { workspace = true, features = ["taffy"] }
+ratatui = { version = "0.30.2", default-features = false, features = ["std"] }
+snafu.workspace = true
+taffy.workspace = true
+unicode-width = "0.2.2"
+
+[dev-dependencies]
+crossterm = "0.29"
+ratatui = { version = "0.30.2", default-features = false, features = ["crossterm_0_29"] }
