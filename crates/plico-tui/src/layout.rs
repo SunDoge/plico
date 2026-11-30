@@ -125,6 +125,9 @@ impl Region {
                 .render(content, buffer);
         }
         if let Some(widget) = widgets.painters.remove(&self.entity) {
+            if widgets.focusable.contains(&self.entity) {
+                widgets.visible_focus.push(self.entity);
+            }
             widget(area, buffer);
         }
         for child in self.children {
@@ -160,7 +163,7 @@ pub(super) fn paint(
     engine: &Engine,
     viewport: CellRect,
     buffer: &mut Buffer,
-    mut widgets: Widgets<'_>,
+    widgets: &mut Widgets<'_>,
 ) -> Result<()> {
     let mut tree = TaffyTree::new();
     let root = Region::build(
@@ -195,7 +198,7 @@ pub(super) fn paint(
         engine,
         &tree,
         buffer,
-        &mut widgets,
+        widgets,
         [viewport.x.into(), viewport.y.into()],
         viewport,
     )

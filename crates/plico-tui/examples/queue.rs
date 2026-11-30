@@ -1,6 +1,6 @@
-use crossterm::event::{self, Event, KeyCode, KeyEventKind};
-use plico::prelude::*;
-use plico_tui::{TerminalUi, Widgets};
+use crossterm::event::{self, Event};
+use plico::{KeyPhase, prelude::*};
+use plico_tui::{TerminalUi, Widgets, crossterm::key_event};
 use ratatui::{
     DefaultTerminal,
     layout::Constraint,
@@ -37,26 +37,52 @@ fn queue<'frame>(cx: &mut UiContext, widgets: &mut Widgets<'frame>, app: &'frame
     let gap = if cx.viewport_size()[1] < 16. { 0 } else { 1 };
     column(cx).height_percent(100.).padding(1).gap(gap) + |cx| {
         text(cx, "Job queue").weight(700);
-        widgets.widget(
-            column(cx).height(3),
-            Tabs::new(["Jobs", "Progress"]).select(app.tab).block(Block::bordered())
+        let tabs = widgets.focusable(column(cx).height(3).shrink(0.));
+        for key in tabs.keys().iter().filter(|key| key.phase == KeyPhase::Down && key.modifiers.is_empty())
+        {
+            if matches!(key.key.as_str(), "ArrowLeft" | "ArrowRight") {
+                app.tab = 1 - app.tab;
+            }
+        }
+        let frame = focus_border(tabs.focused());
+        tabs.render(
+            Tabs::new(["Jobs", "Progress"]).select(app.tab).block(frame)
                 .highlight_style(Style::default().fg(Ink::Cyan)),
         );
         if app.tab == 0 {
+            let slot = widgets.focusable(column(cx).grow(1.).min_height(0));
+            for key in slot.keys().iter().filter(|key| key.phase == KeyPhase::Down && key.modifiers.is_empty())
+            {
+                let selected = app.table.selected().unwrap_or(0);
+                match key.key.as_str() {
+                    "ArrowUp" => app.table.select(Some(selected.saturating_sub(1))),
+                    "ArrowDown" => app.table.select(Some((selected + 1).min(JOBS.len() - 1))),
+                    _ => {}
+                }
+            }
             let rows = JOBS.iter().map(|&(name, status)| Row::new([name, status]));
             let table = Table::new(rows, [Constraint::Percentage(66), Constraint::Fill(1)]).header(
                 Row::new(["Job", "State"]).style(Style::default().add_modifier(Modifier::BOLD)),
-            ).block(Block::bordered()).row_highlight_style(
+            ).block(focus_border(slot.focused())).row_highlight_style(
                     Style::default().fg(Ink::Cyan).add_modifier(Modifier::REVERSED)).highlight_symbol("› ");
-            widgets.stateful(column(cx).grow(1.).min_height(0), table, &mut app.table);
+            slot.render_stateful(table, &mut app.table);
         } else {
             let gauge = Gauge::default().block(Block::bordered().title(label)).percent(65)
                 .gauge_style(Style::default().fg(Ink::Cyan));
             widgets.widget(column(cx).height(3).shrink(0.), gauge);
             column(cx).grow(1.).end();
         }
-        text(cx, "Tab views  ↑↓ select  Esc quit").color(Color::Muted);
+        text(cx, "Tab focus  ←→ views  ↑↓ rows  Esc quit").color(Color::Muted);
     };
+}
+
+fn focus_border(focused: bool) -> Block<'static> {
+    let block = Block::bordered();
+    if focused {
+        block.border_style(Style::default().fg(Ink::Cyan))
+    } else {
+        block
+    }
 }
 
 fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
@@ -68,14 +94,16 @@ fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
                 .map_err(io::Error::other)
         })?;
         match event::read()? {
-            Event::Key(key) if matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) => {
-                let selected = app.table.selected().unwrap_or(0);
-                match key.code {
-                    KeyCode::Esc | KeyCode::Char('q') => return Ok(()),
-                    KeyCode::Tab => app.tab = 1 - app.tab,
-                    KeyCode::Up => app.table.select(Some(selected.saturating_sub(1))),
-                    KeyCode::Down => app.table.select(Some((selected + 1).min(JOBS.len() - 1))),
-                    _ => continue,
+            Event::Key(raw) => {
+                let Some(key) = key_event(raw) else { continue };
+                if key.phase == KeyPhase::Down
+                    && key.modifiers.is_empty()
+                    && matches!(key.key.as_str(), "Escape" | "q")
+                {
+                    return Ok(());
+                }
+                if !ui.dispatch_key(key) {
+                    continue;
                 }
             }
             Event::Resize(_, _) => {}
