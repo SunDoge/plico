@@ -60,3 +60,7 @@ web-sys = { version = "0.3", features = ["ImageData"] }
 [[example]]
 name = "browser_probe"
 crate-type = ["cdylib"]
+
+[[test]]
+name = "mpv_memory"
+required-features = ["mpv"]
