@@ -4,6 +4,8 @@
 //! Run blocking waits on a host worker. Call [`Cancellation::cancel`] when
 //! the owning window closes or the user cancels the guide.
 
+#[cfg(target_os = "android")]
+pub mod android;
 mod copy;
 #[cfg(any(target_os = "macos", test))]
 mod geometry;
@@ -37,6 +39,14 @@ pub enum Status {
 pub enum Error {
     #[snafu(display("the system does not provide this permission"))]
     Unsupported,
+    #[snafu(display(
+        "AndroidManifest.xml does not declare all system permissions for {permission}"
+    ))]
+    MissingDeclaration { permission: Permission },
+    #[snafu(display("permission Activity is unavailable"))]
+    ActivityUnavailable,
+    #[snafu(display("system permission request failed"))]
+    System,
     #[snafu(display("Info.plist lacks the permission description {key}"))]
     UsageDescription { key: &'static str },
     #[snafu(display("permission wait cancelled while {status:?}"))]
@@ -119,9 +129,11 @@ use windows::native as platform;
 
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(target_os = "android")]
+use android as platform;
 #[cfg(target_os = "macos")]
 use macos as platform;
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(not(any(windows, target_os = "macos", target_os = "android")))]
 mod platform {
     use super::*;
     pub(super) fn check(_: Permission) -> Result<Status, Error> {

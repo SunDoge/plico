@@ -8,7 +8,7 @@ apk="$(cargo metadata --format-version 1 --no-deps | python3 -c 'import json,sys
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/classes"
-javac --release 8 -classpath "$platform" -d "$tmp/classes" crates/plico-android/java/dev/plico/PlicoActivity.java
+javac --release 8 -classpath "$platform" -d "$tmp/classes" crates/plico-android/java/dev/plico/*.java
 jar cf "$tmp/bridge.jar" -C "$tmp/classes" .
 "$tools/d8" --min-api 28 --lib "$platform" --output "$tmp" "$tmp/bridge.jar"
 cp "$apk/android-counter-unaligned.apk" "$tmp/native.apk"

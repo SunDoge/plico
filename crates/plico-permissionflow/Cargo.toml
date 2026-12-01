@@ -33,3 +33,11 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 version = "0.3"
 default-features = false
 features = ["std", "CALayer", "objc2-core-foundation", "objc2-core-graphics"]
+
+[target.'cfg(target_os = "android")'.dependencies]
+android-activity = { version = "0.6.1", features = ["native-activity"] }
+jni = "0.22.4"
+
+[[example]]
+name = "android_probe"
+crate-type = ["cdylib"]

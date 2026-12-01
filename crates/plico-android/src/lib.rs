@@ -491,6 +491,7 @@ pub fn run(
     app: AndroidApp,
     mut source: impl FrameSource + 'static,
 ) -> Result<(), winit::error::EventLoopError> {
+    let _permissions = plico_permissionflow::android::install(app.clone());
     let events = EventLoop::builder().with_android_app(app.clone()).build()?;
     let proxy = events.create_proxy();
     let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(move || proxy.wake_up());

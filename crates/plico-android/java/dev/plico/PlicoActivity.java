@@ -17,6 +17,17 @@ import android.widget.FrameLayout;
 
 /** The surface keeps rendering Plico; this non-drawing view serves Android's IME. */
 public class PlicoActivity extends NativeActivity {
+    private final PlicoPermissions permissions = new PlicoPermissions(this);
+
+    public int plicoCheckPermission(String permission) { return permissions.check(permission); }
+    public PlicoPermissions.Call plicoRequestPermission(String permission) { return permissions.request(permission); }
+    public int plicoOpenPermissionSettings() { return permissions.openSettings(); }
+
+    @Override public void onRequestPermissionsResult(int code, String[] names, int[] results) {
+        super.onRequestPermissionsResult(code, names, results);
+        permissions.result(code);
+    }
+
     private long activityToken;
     private Runnable removeBack;
     private ContentObserver motionObserver;
@@ -75,6 +86,7 @@ public class PlicoActivity extends NativeActivity {
     @Override public void onBackPressed() { commitBack(); }
 
     @Override protected void onDestroy() {
+        permissions.close();
         if (removeBack != null) removeBack.run();
         if (motionObserver != null) getContentResolver().unregisterContentObserver(motionObserver);
         activityToken = 0;

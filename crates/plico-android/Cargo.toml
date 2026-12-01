@@ -6,6 +6,7 @@ license.workspace = true
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.22.4"
+plico-permissionflow = { path = "../plico-permissionflow" }
 plico-renderer.workspace = true
 plico-wgpu = { path = "../plico-wgpu", default-features = false, features = ["window"] }
 winit = { workspace = true, features = ["android-native-activity"] }

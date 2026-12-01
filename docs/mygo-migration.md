@@ -46,6 +46,8 @@ Gallery 的 `game-view` 展示固定频率模拟和逐显示帧插值。Linux GP
 
 `plico-permissionflow` 提供权限检查、请求、打开系统设置与可取消的等待。Windows 检查摄像头和麦克风的设备、用户与桌面应用三级 ConsentStore 开关，Linux 桌面遵循上游未设门禁的语义。等待使用 250 ms 间隔，取消会唤醒工作线程并返回最后状态。Windows 已交叉编译，真实设置跳转待 Windows 宿主验收。Gallery 的 Permissions 页使用相同 API，控件按状态显示 Request、Guide，工作线程完成后唤醒页面，卸载时取消等待。已用真实指针点击验证已获授权和等待中的按钮会禁用。macOS 已接入辅助功能、录屏、输入监测、完全磁盘访问、音视频、日历、提醒与蓝牙的系统检查和授权，按系统可用的 API 返回状态；请求媒体与个人数据前检查 Info.plist 用途说明。macOS 的非激活面板跟随设置窗口，支持拖拽 App 文件、关闭、替换旧引导与失焦隐藏；多显示器定位、中文和日文文案与强调区间在 Linux 上执行确定性回归。AppKit 代码已在 Apple Silicon 目标交叉编译，真实系统授权和拖放仍待 macOS 宿主验收，iOS 与 Android 权限桥接尚未接入。[权限 API](../crates/plico-permissionflow/src/lib.rs)
 
+Android 宿主按系统版本映射移动端的八类权限。应用将需要的系统授权写入自身 AndroidManifest.xml，通过宿主 worker 调用 `request`。同一 Activity 按序处理弹窗；系统回调重新查询授权，Activity 销毁会唤醒等待中的请求。连接 x86_64 模拟器后，运行 `ANDROID_SERIAL=emulator-5554 scripts/test-android-permissions.sh` 验证系统弹窗的拒绝、允许、打开应用详情和销毁。
+
 ## plugins/watch
 
 `plico_desktop::watch::Service` 为原生应用提供命名目录与文件订阅，变更路径相对订阅位置，支持过滤、递归、配额和主动关闭。Linux 实际文件操作覆盖原子替换、目录改名、符号链接与消费积压时的关闭。精确写入通知只检查命名条目，目录提示只列举直接子项，通知丢失时重新扫描。64 个目录各含 64 个文件的回归分别检查 1、65、4160 个候选条目。macOS 与 Windows 的真实文件通知仍需各自宿主验收，WebView 页面绑定尚未接入。[API 和示例](../crates/plico-shell/src/watch.rs)

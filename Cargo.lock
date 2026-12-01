@@ -8088,6 +8088,7 @@ name = "plico-android"
 version = "0.6.0"
 dependencies = [
  "jni",
+ "plico-permissionflow",
  "plico-renderer",
  "plico-wgpu",
  "winit 0.31.0-beta.4",
@@ -8392,8 +8393,10 @@ dependencies = [
 name = "plico-permissionflow"
 version = "0.6.0"
 dependencies = [
+ "android-activity",
  "block2 0.6.2",
  "dispatch2",
+ "jni",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",

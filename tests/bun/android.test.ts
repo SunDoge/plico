@@ -48,3 +48,9 @@ for (const target of ["aarch64-linux-android", "x86_64-linux-android"]) {
     ).not.toMatch(/^winit /m);
   }, 60_000);
 }
+
+if (process.env.ANDROID_SERIAL) {
+  commandTest("Android system permission dialogs and Activity teardown", [
+    "bash", "scripts/test-android-permissions.sh",
+  ]);
+}
