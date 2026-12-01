@@ -2,7 +2,7 @@
 mod actions;
 use super::{
     Look,
-    drag::{DragAxis, DragMotion},
+    drag::{DragAxis, DragBounds, DragMotion},
 };
 use crate::{BoxShadow, Edges, LayoutStyle, Position, Style, prelude::*};
 pub use actions::{ActionSheetOptions, SheetAction, action_sheet};
@@ -116,7 +116,7 @@ pub fn sheet(
                 DragAxis::Vertical,
                 &mut target,
                 [0., height],
-                win_h,
+                DragBounds::Elastic(win_h),
                 |point| {
                     let nearest = (0..detents.len())
                         .min_by(|a, b| {

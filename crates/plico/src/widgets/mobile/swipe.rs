@@ -1,5 +1,5 @@
 //! Revealable row actions from MyGO ui/mobile/swipe.go (MIT, 2b2ff53d).
-use super::drag::{DragAxis, DragMotion};
+use super::drag::{DragAxis, DragBounds, DragMotion};
 use crate::{GridLine, prelude::*};
 
 /// Description of an 80-point action on one side of the row.
@@ -126,7 +126,7 @@ pub fn swipe_row(
                         DragAxis::Horizontal,
                         &mut state.offset,
                         [lo, hi],
-                        dimension,
+                        DragBounds::Elastic(dimension),
                         |projected| {
                             [0., lo, hi]
                                 .into_iter()

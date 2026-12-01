@@ -9,6 +9,14 @@ pub(super) enum DragAxis {
     Vertical,
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum DragBounds {
+    /// Stop at the bounds while dragged and while the release spring settles.
+    Rigid,
+    /// Rubber-band relative to the container's dimension.
+    Elastic(f32),
+}
+
 impl DragAxis {
     fn component(self, [x, y]: [f32; 2]) -> f32 {
         match self {
@@ -98,7 +106,7 @@ impl DragMotion {
         axis: DragAxis,
         target: &mut f32,
         [lo, hi]: [f32; 2],
-        dimension: f32,
+        bounds: DragBounds,
         snap: impl FnOnce(f32) -> f32,
     ) -> f32 {
         const KEY: &str = "drag offset";
@@ -133,7 +141,9 @@ impl DragMotion {
                         press.offset + axis.component(point) - axis.component(press.origin.point);
                     let clamped = raw.clamp(lo, hi);
                     let over = raw - clamped;
-                    let band = if dimension > 0. {
+                    let band = if let DragBounds::Elastic(dimension) = bounds
+                        && dimension > 0.
+                    {
                         dimension * (1. - 1. / (over.abs() * 0.55 / dimension + 1.))
                     } else {
                         0.
@@ -166,6 +176,9 @@ impl DragMotion {
                 ..Default::default()
             },
         );
+        if matches!(bounds, DragBounds::Rigid) {
+            self.shown = self.shown.clamp(lo, hi);
+        }
         self.moving = !cx.settled(KEY);
         self.shown
     }

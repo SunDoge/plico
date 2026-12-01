@@ -1,4 +1,5 @@
 //! Sliding navigation panel from MyGO ui/mobile/bars.go (MIT, 2b2ff53d).
+use super::drag::{DragAxis, DragBounds, DragMotion};
 use crate::{BoxShadow, Edges, LayoutStyle, Position, Style, prelude::*};
 
 #[derive(Clone, Copy, Default)]
@@ -8,12 +9,6 @@ pub struct DrawerOptions {
     pub end: bool,
     pub top_inset: f32,
     pub bottom_inset: f32,
-}
-
-#[derive(Clone, Copy, PartialEq)]
-struct Drag {
-    x: f32,
-    shown: f32,
 }
 
 /// Declare each frame, including while closed, so the panel can finish sliding out.
@@ -30,34 +25,26 @@ pub fn drawer(
     } else {
         300.
     };
-    let direction = if options.end { 1. } else { -1. };
+    let closed = if options.end { width } else { -width };
     let mounted = cx.state(|| false);
-    let drag = cx.state(|| None::<Drag>);
-    if !*open && !mounted.get() {
-        return;
-    }
-    let pointer = drag
-        .get()
-        .and_then(|_| cx.pointer_position())
-        .map(|(x, _)| x as f32);
-    let shown = if !mounted.get() {
+    let motion = cx.state(DragMotion::default);
+    let offset = cx.state(|| closed);
+    let born = !mounted.get();
+    if born {
+        if !*open {
+            return;
+        }
         mounted.set(true);
+        let mut drag = DragMotion::default();
+        drag.reset(closed);
+        motion.commit(drag);
+        offset.commit(closed);
         cx.request_animation_frame();
-        cx.jump("drawer", 0.)
-    } else if *open && let (Some(start), Some(x)) = (drag.get(), pointer) {
-        cx.jump(
-            "drawer",
-            (start.shown - direction * (x - start.x) / width).clamp(0., 1.),
-        )
-    } else {
-        cx.spring("drawer", f32::from(*open), Default::default())
-            .clamp(0., 1.)
-    };
-    if !*open && shown * width <= 0.5 {
+    } else if !*open && (offset.get() - closed).abs() <= 0.5 {
         mounted.set(false);
-        drag.commit(None);
         return;
     }
+    let shown = offset.get();
     let zero = px(0.);
     let (left, right) = if options.end {
         (AUTO, zero)
@@ -69,7 +56,8 @@ pub fn drawer(
         height_percent: Some(100.),
         background: Some(Color::Surface),
         tracks_pointer_drag: true,
-        translate: [direction * (1. - shown) * width, 0.],
+        pointer_drag_axis: Some(crate::SplitAxis::Horizontal),
+        translate: [shown, 0.],
         layout: LayoutStyle {
             position: Position::Absolute,
             inset: Some(Edges::new(zero, right, zero, left)),
@@ -98,23 +86,29 @@ pub fn drawer(
         .panel_style(panel)
         .backdrop_style(Style {
             background: Some(Color::Literal(0)),
-            opacity: 0.4 * shown,
+            opacity: 0.4 * (1. - (shown / width).abs()).clamp(0., 1.),
             ..Default::default()
         })
         .children(|cx| {
-            if *open && cx.pressed() {
-                if drag.get().is_none()
-                    && let Some((x, _)) = cx.pointer_position()
-                {
-                    drag.set(Some(Drag { x: x as f32, shown }));
-                }
-            } else if drag.get().is_some() {
-                if shown < 0.5 {
-                    *open = false;
-                }
-                drag.set(None);
-                cx.request_animation_frame();
-            }
+            let mut drag = motion.get();
+            let mut target = if born || !*open { closed } else { 0. };
+            let shown = drag.update(
+                cx,
+                DragAxis::Horizontal,
+                &mut target,
+                [closed.min(0.), closed.max(0.)],
+                DragBounds::Rigid,
+                |projected| {
+                    if (projected - closed).abs() < projected.abs() {
+                        *open = false;
+                        closed
+                    } else {
+                        0.
+                    }
+                },
+            );
+            motion.commit(drag);
+            offset.set(shown);
             content(cx);
         });
     if response.dismissed() {

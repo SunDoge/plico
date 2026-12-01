@@ -1,7 +1,7 @@
 //! MyGO ui/mobile/wheel.go (MIT, 2b2ff53d).
 use super::{
     Look,
-    drag::{DragAxis, DragMotion},
+    drag::{DragAxis, DragBounds, DragMotion},
 };
 use crate::{CalendarState, WidgetRole, prelude::*};
 use std::borrow::Cow;
@@ -82,7 +82,7 @@ fn wheel_with<'a>(
                 DragAxis::Vertical,
                 &mut s.target,
                 [-(max as f32) * ROW, 0.],
-                HEIGHT,
+                DragBounds::Elastic(HEIGHT),
                 |projected| -((-projected / ROW - 0.5).ceil().clamp(0., max as f32)) * ROW,
             );
             let center = (-shown / ROW + 0.5).floor().clamp(0., max as f32) as usize;

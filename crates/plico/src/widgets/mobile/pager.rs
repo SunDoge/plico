@@ -1,5 +1,5 @@
 //! MyGO ui/mobile/pager.go (MIT, 2b2ff53d).
-use super::drag::{DragAxis, DragMotion};
+use super::drag::{DragAxis, DragBounds, DragMotion};
 use crate::prelude::*;
 
 /// Only the visible page and its two neighbours declare their contents.
@@ -44,7 +44,7 @@ pub fn page_view(
                 DragAxis::Horizontal,
                 &mut target,
                 [-((count - 1) as f32) * width, 0.],
-                width,
+                DragBounds::Elastic(width),
                 |x| {
                     let to = index(x).clamp(
                         page.saturating_sub(1),
