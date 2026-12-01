@@ -3,6 +3,7 @@
 //! Frame and composition semantics are adapted from MyGO's MIT-licensed
 //! `plugins/render`; see `SOURCES.md` and `licenses/mygo-MIT.txt`.
 
+mod audio;
 mod frame;
 mod image_pattern;
 mod images;
@@ -17,3 +18,6 @@ pub use output::{
 };
 
 pub use images::{ImageOptions, images, images_with_options};
+
+pub use audio::AudioOptions;
+pub use plico_audio::Sound;

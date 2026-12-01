@@ -7,14 +7,15 @@ pub(crate) const DEFAULT_FPS: f64 = 30.;
 
 /// One deterministic frame of a composition or sequence.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Frame {
+pub struct Frame<'a> {
+    pub(crate) recording: Option<crate::audio::Recording<'a>>,
     pub index: i64,
     pub count: u64,
     pub fps: f64,
     subframe: f64,
 }
 
-impl Frame {
+impl Frame<'_> {
     pub fn new(index: i64, count: u64, fps: f64) -> Self {
         Self {
             index,
@@ -25,6 +26,7 @@ impl Frame {
                 DEFAULT_FPS
             },
             subframe: 0.,
+            recording: None,
         }
     }
 

@@ -30,11 +30,13 @@ cargoTest(
 );
 
 cargoTest(
-  "PNG/JPEG capture sequence pixels",
+  "PNG/JPEG sequence pixels and AAC/Opus soundtracks",
   "-p",
   "plico-render",
   "--test",
   "image_sequence",
+  "--test",
+  "soundtrack",
   "--",
   "--ignored",
 );

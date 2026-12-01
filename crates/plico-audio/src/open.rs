@@ -41,6 +41,12 @@ pub fn open_decoder_with_format(
 }
 
 impl Sound {
+    /// Open a local audio file and decode it completely for random access.
+    pub fn open(path: impl AsRef<std::path::Path>) -> Result<Self> {
+        let mut decoder = open_decoder(std::fs::File::open(path)?)?;
+        Self::read(&mut decoder)
+    }
+
     /// Decode registered audio into memory.
     pub fn decode(data: impl Into<Arc<[u8]>>) -> Result<Self> {
         let mut decoder = open_decoder(Cursor::new(data.into()))?;

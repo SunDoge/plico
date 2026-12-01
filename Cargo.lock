@@ -8278,6 +8278,7 @@ dependencies = [
  "image",
  "peniko",
  "plico",
+ "plico-audio",
  "plico-desktop",
  "plico-runtime",
  "snafu",

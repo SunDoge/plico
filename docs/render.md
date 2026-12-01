@@ -47,3 +47,18 @@ This version performs one GPU-to-CPU readback per sample before writing raw
 RGBA to FFmpeg. Platform encoders and direct IOSurface/D3D shared-texture/
 DMA-BUF sinks are future optional backends; public wgpu APIs do not currently
 provide a portable external-memory path.
+
+### Audio in video exports
+
+Decode a WAV with `Sound::open(path)` or `Sound::decode(bytes)`, or use `Sound::new(rate, channels, samples)` for generated audio. Enable `plico-render/audio-codecs` to also decode MP3, Vorbis, FLAC and AAC. Keep a shared sound outside the view so successive declarations identify the same voice.
+
+```rust,ignore
+let cue = std::sync::Arc::new(plico_render::Sound::open("cue.wav")?);
+let mut composition = Composition::new(640, 360, 90, |ui, frame| {
+    frame.sequence(ui, 30, 45, |_, local| {
+        local.audio(&cue, plico_render::AudioOptions::default());
+    });
+});
+```
+
+This cue begins at frame 30, plays from its beginning, and stops when the sequence ends. `AudioOptions::start` trims the clip. Set `looping` to repeat from the trim point, and vary `volume` per frame for a smooth gain ramp. Zero volume selects unity gain, following MyGO. Omit the audio declaration for silent frames. The mixer uses the encoded frame rate and resamples each sound to stereo at 48 kHz. MP4 carries AAC, WebM carries Opus, and `VideoOptions::audio_bitrate` defaults to 192 kbps. A composition with no declared audio exports a video-only stream.

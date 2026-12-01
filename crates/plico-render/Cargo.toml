@@ -6,7 +6,11 @@ license.workspace = true
 publish = false
 description = "Deterministic Plico compositions rendered to images and video"
 
+[features]
+audio-codecs = ["plico-audio/codecs"]
+
 [dependencies]
+plico-audio = { path = "../plico-audio" }
 image = { workspace = true, features = ["png", "jpeg"] }
 crossbeam-channel = "0.5"
 peniko.workspace = true

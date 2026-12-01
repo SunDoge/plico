@@ -139,6 +139,8 @@ pub struct VideoOptions {
     pub frames: FrameOptions,
     pub codec: Codec,
     pub bitrate: Option<u64>,
+    /// Audio encoding rate in bits/s. Defaults to 192 kbps.
+    pub audio_bitrate: Option<u64>,
     pub ffmpeg: Option<PathBuf>,
     pub overwrite: bool,
 }
@@ -193,7 +195,8 @@ struct Dimensions {
 }
 
 struct CompositionView<'a, F> {
-    frame: Frame,
+    frame: Frame<'static>,
+    plays: Option<std::sync::Mutex<Vec<crate::audio::Play>>>,
     theme: Theme,
     view: &'a mut F,
 }
@@ -203,7 +206,12 @@ where
     F: FnMut(&mut UiContext<'_>, Frame),
 {
     fn show(&mut self, ui: &mut UiContext<'_>) {
-        (self.view)(ui, self.frame);
+        let mut frame = self.frame;
+        if let Some(plays) = &mut self.plays {
+            plays.get_mut().unwrap().clear();
+            frame.recording = Some(crate::audio::Recording::new(frame.index, plays));
+        }
+        (self.view)(ui, frame);
     }
 
     fn theme(&self) -> Theme {
@@ -230,12 +238,13 @@ impl<'a, F> Runner<'a, F>
 where
     F: FnMut(&mut UiContext<'_>, Frame),
 {
-    fn new(comp: &'a mut Composition<F>) -> Result<Self, Error> {
+    fn new(comp: &'a mut Composition<F>, audio: bool) -> Result<Self, Error> {
         let dimensions = comp.validate()?;
         let clock = VirtualClock::default();
         let (numerator, denominator) = frame_rate(comp.fps);
         let fps = numerator as f64 / denominator as f64;
         let view = CompositionView {
+            plays: audio.then(Default::default),
             frame: Frame::new(0, comp.frame_count, fps),
             theme: comp.theme,
             view: &mut comp.view,
@@ -315,8 +324,22 @@ where
 
 pub fn frames<F>(
     comp: &mut Composition<F>,
-    mut options: FrameOptions,
+    options: FrameOptions,
     mut consume: impl FnMut(u64, CapturedFrame) -> Result<(), Error>,
+) -> Result<(), Error>
+where
+    F: FnMut(&mut UiContext<'_>, Frame),
+{
+    frames_with_audio(comp, options, false, |index, frame, _| {
+        consume(index, frame)
+    })
+}
+
+fn frames_with_audio<F>(
+    comp: &mut Composition<F>,
+    mut options: FrameOptions,
+    audio: bool,
+    mut consume: impl FnMut(u64, CapturedFrame, &[crate::audio::Play]) -> Result<(), Error>,
 ) -> Result<(), Error>
 where
     F: FnMut(&mut UiContext<'_>, Frame),
@@ -332,11 +355,17 @@ where
     }
     let started = Instant::now();
     let total = to - from;
-    let mut runner = Runner::new(comp)?;
+    let mut runner = Runner::new(comp, audio)?;
     runner.prepare_before(from)?;
     for index in from..to {
         let image = runner.render(index)?;
-        consume(index, image)?;
+        let plays = runner
+            .source
+            .view()
+            .plays
+            .as_ref()
+            .map(|plays| plays.lock().unwrap());
+        consume(index, image, plays.as_deref().map_or(&[], Vec::as_slice))?;
         if let Some(progress) = &mut options.progress {
             progress(Progress {
                 frame: index,
@@ -428,7 +457,7 @@ where
         .unwrap_or_else(|| std::ffi::OsStr::new("ffmpeg"))
         .to_owned();
     let (rate_num, rate_den) = frame_rate(comp.fps);
-    let mut command = FfmpegCommand::new_with_path(binary);
+    let mut command = FfmpegCommand::new_with_path(binary.clone());
     command.args([
         "-hide_banner".into(),
         "-loglevel".into(),
@@ -483,7 +512,10 @@ where
         let _ = stderr.read_to_string(&mut message);
         message
     });
-    let render_result = frames(comp, options.frames, |_, image| {
+    let mut soundtrack = crate::audio::Track::new(rate_num, rate_den, options.frames.from);
+    let render_result = frames_with_audio(comp, options.frames, true, |index, image, plays| {
+        soundtrack.write(directory, index, plays)?;
+
         stdin.write_all(image.rgba()).map_err(|source| Error::Io {
             operation: "write ffmpeg frame",
             path: temporary.to_path_buf(),
@@ -506,6 +538,7 @@ where
             message: stderr.trim().to_owned(),
         });
     }
+    let temporary = soundtrack.mux(&binary, temporary, container, options.audio_bitrate)?;
     let published = if options.overwrite {
         temporary.persist(path)
     } else {
@@ -567,7 +600,7 @@ mod tests {
             samples: 4,
             shutter_degrees: 180.,
         });
-        let mut runner = Runner::new(&mut composition).unwrap();
+        let mut runner = Runner::new(&mut composition, false).unwrap();
         runner.prepare_before(6).unwrap();
         // Duplicate declarations may settle layout at the same time.
         let mut unique = observed.take();
