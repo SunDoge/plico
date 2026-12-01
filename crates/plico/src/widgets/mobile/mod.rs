@@ -5,8 +5,10 @@ mod drawer;
 pub use drawer::{DrawerOptions, drawer};
 mod ink;
 mod list;
+mod switch;
 pub use ink::ink;
 pub use list::{RowOptions, list_row, section};
+pub use switch::mobile_switch;
 
 pub use bars::{
     BottomBarOptions, Destination, TopBarOptions, bottom_bar, floating_button, top_bar,
