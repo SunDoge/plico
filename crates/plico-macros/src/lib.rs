@@ -233,6 +233,7 @@ impl VisitMut for Expand {
                             | "button_base"
                             | "svg"
                             | "image"
+                            | "bitmap"
                             | "net_image"
                             | "avatar"
                             | "ruby_text"

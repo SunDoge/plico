@@ -17,7 +17,8 @@ taffy = { workspace = true, optional = true }
 rmp-serde.workspace = true
 web-time = "1.1"
 snafu.workspace = true
-serde = { workspace = true, features = ["derive"] }
+serde = { workspace = true, features = ["derive", "rc"] }
+linebender_resource_handle = "0.1.1"
 slotmap.workspace = true
 plico-macros = { path = "../plico-macros" }
 plico-platform = { path = "../plico-platform" }

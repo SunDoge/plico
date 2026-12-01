@@ -202,6 +202,9 @@ impl<'e> UiContext<'e> {
             style,
             Cow::Borrowed(text),
         );
+        if kind == Kind::Image {
+            self.engine.set_bitmap(entity, None);
+        }
         self.engine.set_spans(entity, &[]);
         self.engine.set_grid(entity, grid);
         let clicked = interactive && !style.disabled && self.engine.clicked(entity);
@@ -209,6 +212,28 @@ impl<'e> UiContext<'e> {
         (result, clicked)
     }
 
+    /// Replay a decoded image together with its accessible label and placement.
+    #[doc(hidden)]
+    pub fn bitmap_element(&mut self, key: Key, style: Style, label: &str, bitmap: &crate::Bitmap) {
+        let entity = self.engine.declare(
+            self.parent,
+            key,
+            self.scope,
+            Kind::Image,
+            style,
+            Cow::Borrowed(""),
+        );
+        self.engine.set_spans(entity, &[]);
+        self.engine.set_grid(entity, None);
+        if self.engine.bitmap(entity) != Some(bitmap) {
+            self.engine.set_bitmap(entity, Some(bitmap.clone()));
+        }
+        self.engine
+            .nodes
+            .get_mut(entity)
+            .unwrap()
+            .set_semantic_label(label);
+    }
     /// Low-level backend entry point for a root portal. Widget composition and
     /// open/close policy stay with the caller; IDs must be globally namespaced.
     pub fn portal_element<R>(
@@ -700,7 +725,11 @@ impl<'e> UiContext<'e> {
             Cow::Borrowed(asset.map_or("", |asset| asset.encoded_str())),
         );
         inner.style.shrink = 0.;
-        Image { inner, label: None }
+        Image {
+            inner,
+            label: None,
+            bitmap: None,
+        }
     }
     /// Declare generated SVG markup without requiring a leaked static asset.
     #[inline(always)]

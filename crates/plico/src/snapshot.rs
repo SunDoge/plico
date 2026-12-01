@@ -80,6 +80,8 @@ pub struct ViewNode {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub spans: Vec<crate::TextSpan>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bitmap: Option<crate::Bitmap>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grid: Option<crate::GridTemplate>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shader: Option<crate::ShaderParams>,

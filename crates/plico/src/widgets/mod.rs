@@ -79,6 +79,15 @@ pub fn image<'u, 'e>(
 ) -> crate::Image<'u, 'e> {
     cx.image(asset)
 }
+/// Declare decoded RGBA pixels with the same placement and accessibility as an image asset.
+pub fn bitmap<'u, 'e>(
+    cx: &'u mut crate::UiContext<'e>,
+    frame: &crate::Bitmap,
+) -> crate::Image<'u, 'e> {
+    let mut image = cx.image_leaf(None);
+    image.bitmap = Some(frame.clone());
+    image
+}
 /// Declare and configure a controlled switch. Dropping it submits the declaration.
 pub fn switch<'u, 'e, 't>(
     cx: &'u mut crate::UiContext<'e>,

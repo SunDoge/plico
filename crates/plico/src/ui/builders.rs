@@ -1075,6 +1075,7 @@ pub struct Svg<'u, 'e> {
 /// A decoded raster image. The asset's encoded bytes are carried hex-encoded
 /// in the node's text; the backend decodes and caches by content.
 pub struct Image<'u, 'e> {
+    pub(crate) bitmap: Option<crate::Bitmap>,
     pub(super) label: Option<String>,
     pub(super) inner: Leaf<'u, 'e, 'u>,
 }
@@ -1131,6 +1132,7 @@ impl Drop for Image<'_, '_> {
         };
         let label = self.label.as_deref().unwrap_or("");
         let (entity, _) = self.inner.finish_controlled(ui, None);
+        ui.engine.set_bitmap(entity, self.bitmap.take());
         ui.engine
             .nodes
             .get_mut(entity)

@@ -4,7 +4,7 @@ use plico_dev::StateSnapshot;
 use rkyv::{Archive, Deserialize, Serialize};
 
 // The guest archives ViewNode, including semantic widget roles.
-pub const ABI: u32 = 16;
+pub const ABI: u32 = 17;
 pub const CAPACITY: usize = 1 << 20;
 
 #[derive(Clone, Default, Archive, Serialize, Deserialize, serde::Serialize, serde::Deserialize)]

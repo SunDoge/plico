@@ -151,6 +151,7 @@ pub struct Engine {
     pub(crate) haptics: VecDeque<crate::HapticFeedback>,
     external_urls: VecDeque<String>,
     pub(crate) clipboard_writes: VecDeque<String>,
+    bitmaps: HashMap<Entity, crate::Bitmap>,
     pub(crate) drawings: HashMap<Entity, crate::drawing::RetainedDrawing>,
     pub(crate) tooltips: HashMap<Entity, String>,
     pub(crate) embedded_views: HashMap<Entity, crate::EmbeddedViewKey>,
@@ -293,6 +294,7 @@ impl Default for Engine {
             haptics: VecDeque::new(),
             external_urls: VecDeque::new(),
             clipboard_writes: VecDeque::new(),
+            bitmaps: HashMap::new(),
             drawings: HashMap::new(),
             tooltips: HashMap::new(),
             embedded_views: HashMap::new(),
@@ -2235,6 +2237,7 @@ impl Engine {
                 kind: n.kind,
                 style: n.style,
                 text: n.semantic_label.as_deref().unwrap_or(&n.text).to_owned(),
+                bitmap: engine.bitmap(e).cloned(),
                 spans: n.spans.clone(),
                 grid: n.grid.clone(),
                 shader: n.shader.clone(),
@@ -2363,6 +2366,7 @@ impl Engine {
         node.wake_at = None;
         node.retained_exit = false;
         if node.kind != kind {
+            self.bitmaps.remove(&entity);
             self.inline_links.remove(&entity);
             self.inputs.remove(&entity);
             self.input_paste_handlers.remove(&entity);
@@ -2424,6 +2428,35 @@ impl Engine {
         parent_node.declared_children += 1;
         self.declarations.push((parent, entity));
         entity
+    }
+    #[doc(hidden)]
+    pub fn bitmap(&self, entity: Entity) -> Option<&crate::Bitmap> {
+        self.bitmaps.get(&entity)
+    }
+    pub(crate) fn set_bitmap(&mut self, entity: Entity, bitmap: Option<crate::Bitmap>) {
+        if bitmap.as_ref().is_some_and(|b| !b.valid()) {
+            self.error.get_or_insert(FrameError::InvalidStyle);
+            return;
+        }
+        let previous = self.bitmaps.get(&entity);
+        if previous
+            .zip(bitmap.as_ref())
+            .is_some_and(|(a, b)| a.same_frame(b))
+            || previous.is_none() && bitmap.is_none()
+        {
+            return;
+        }
+        let node = self.nodes.get_mut(entity).unwrap();
+        if previous.map(crate::Bitmap::dimensions) != bitmap.as_ref().map(crate::Bitmap::dimensions)
+        {
+            node.pending_changes |= Changes::MEASURE | Changes::LAYOUT;
+        }
+        node.pending_changes |= Changes::PAINT;
+        if let Some(bitmap) = bitmap {
+            self.bitmaps.insert(entity, bitmap);
+        } else {
+            self.bitmaps.remove(&entity);
+        }
     }
     pub(crate) fn set_grid(&mut self, entity: Entity, grid: Option<&crate::GridTemplate>) {
         if grid.is_some_and(|g| !g.valid()) {
@@ -2865,6 +2898,7 @@ impl Engine {
             self.accessible_values.remove(&id);
             self.accessible_metadata.remove(&id);
             self.active_descendants.remove(&id);
+            self.bitmaps.remove(&id);
             self.drawings.remove(&id);
             self.tooltips.remove(&id);
             self.embedded_views.remove(&id);

@@ -348,3 +348,48 @@ fn grayscale_preserves_alpha_and_reuses_the_color_texture() {
         }
     }
 }
+
+#[cfg(feature = "wgpu")]
+#[test]
+fn streaming_bitmap_updates_pixels_and_reuses_unchanged_uploads() {
+    use plico_desktop::{HostView, Source};
+    struct Video {
+        picture: Bitmap,
+    }
+    impl HostView for Video {
+        fn show(&mut self, cx: &mut UiContext) {
+            bitmap(cx, &self.picture).size(8., 8.).aria_label("Camera");
+        }
+    }
+    let mut source = Source::new(Video {
+        picture: Bitmap::from_rgba(1, 1, vec![255, 0, 0, 255]).unwrap(),
+    });
+    let mut text = plico_renderer::TextContext::new();
+    let mut renderer = pollster::block_on(plico_wgpu::Renderer::new()).unwrap();
+    let mut bindings = 0;
+    for (i, color) in [
+        [255, 0, 0, 255],
+        [255, 0, 0, 255],
+        [0, 255, 0, 255],
+        [0, 0, 255, 255],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        if i >= 2 {
+            source.update(|app| app.picture.update_rgba(1, 1, color.to_vec()).unwrap());
+        }
+        let nodes = source.build_frame(&mut text, 8, 8);
+        let mut scene = plico_renderer::Scene::new();
+        source.paint_scene(&mut scene, &nodes, &mut text, (8, 8), 1.);
+        let pixels = renderer
+            .render_scene(&scene, [8, 8], [0.; 4], false)
+            .unwrap();
+        assert_eq!(&pixels[4 * 36..4 * 37], &color);
+        assert_eq!(renderer.image_cache_stats().2, [1, 1, 2, 3][i]);
+        if i == 0 {
+            bindings = renderer.image_binding_stats().1;
+        }
+        assert_eq!(renderer.image_binding_stats().1, bindings);
+    }
+}

@@ -4,6 +4,8 @@ extern crate self as plico;
 mod accessibility;
 mod arena;
 mod asset;
+mod bitmap;
+pub use bitmap::{Bitmap, BitmapError};
 pub mod chart;
 mod clock;
 mod context_menu;
@@ -243,6 +245,7 @@ pub mod macro_support {
 
 /// Recommended imports for application and custom widget modules.
 pub mod prelude {
+    pub use crate::Bitmap;
     pub use crate::materials::{backdrop_blur, scroll_edge};
     pub use crate::widgets::command::{CommandItem, CommandPalette, command_palette};
     pub use crate::widgets::{
@@ -258,31 +261,31 @@ pub mod prelude {
         Toast, ToastEvent, ToastHost, ToastKind, ToastTiming, ToggleButton, ToggleButtonResponse,
         ToggleGroup, TokenField, TokenFieldResponse, Tone, accordion, accordion_base,
         accordion_item, accordion_item_with_response, alert, alert_dialog, autocomplete,
-        autocomplete_with, avatar, back_button, badge, badge_colored, badge_tone, breadcrumbs,
-        breadcrumbs_named, button, button_base, calendar, calendar_browse, calendar_content,
-        calendar_with, checkbox, checkbox_base, checkbox_group, checkbox_indicator, checkbox_state,
-        checkbox_state_base, chip, choice, cloth_surface, collapsible, collapsible_base,
-        collapsible_with_response, color_picker, color_well, column, combobox, combobox_base,
-        combobox_with, context_menu_base, date_input, date_input_with, decimal_input, dialog_base,
-        divider, drag_area, drag_area_content, editable_text, empty_state, field, fieldset,
-        fieldset_group, find_bar, form, forward_button, grid, grid_view, icon, image, link,
-        link_url, menu, menu_base, menu_button, menu_group, menu_item, meter, meter_with, modal,
-        native_split_button, nav_entry, nav_entry_with_appearance, nav_item, nav_menu, net_image,
-        notification, number_input, outline, outline_table, pagination, panel, popover,
-        popover_base, primary_split_button, progress, progress_bar, progress_ring,
-        progress_ring_sized, progress_with, property_field, radio, radio_base, radio_group,
-        radio_group_layout, range_slider, rating, rating_labeled, route_link, row, ruby_text,
-        scroll, scroll_both, scroll_horizontal, search_box, search_field, segmented,
-        segmented_base, segmented_control, select, select_base, separator, settings_row,
-        settings_section, shader, sidebar, sidebar_choice, sidebar_choice_with, sidebar_item,
-        sidebar_section, skeleton, slider, slider_base, spacer, spinner, spinner_with, split,
-        split_button, split_pane, split_percent, split_vertical, split_vertical_percent, stat,
-        step_slider, stepper, stepper_labeled, submenu_base, svg, svg_source, switch, switch_base,
-        table, table_header, table_row, tabs, tabs_base, tag, text, text_area, text_area_base,
-        text_input, text_input_base, text_input_string, time_input, toast_viewport,
-        toast_viewport_base, toggle_base, toggle_button, toggle_group, token_field, toolbar,
-        toolbar_spacer, tooltip, tooltip_base, tree, tree_base, tree_disclosure, tree_item,
-        tree_item_base, variable_virtual_list, virtual_list, web_view,
+        autocomplete_with, avatar, back_button, badge, badge_colored, badge_tone, bitmap,
+        breadcrumbs, breadcrumbs_named, button, button_base, calendar, calendar_browse,
+        calendar_content, calendar_with, checkbox, checkbox_base, checkbox_group,
+        checkbox_indicator, checkbox_state, checkbox_state_base, chip, choice, cloth_surface,
+        collapsible, collapsible_base, collapsible_with_response, color_picker, color_well, column,
+        combobox, combobox_base, combobox_with, context_menu_base, date_input, date_input_with,
+        decimal_input, dialog_base, divider, drag_area, drag_area_content, editable_text,
+        empty_state, field, fieldset, fieldset_group, find_bar, form, forward_button, grid,
+        grid_view, icon, image, link, link_url, menu, menu_base, menu_button, menu_group,
+        menu_item, meter, meter_with, modal, native_split_button, nav_entry,
+        nav_entry_with_appearance, nav_item, nav_menu, net_image, notification, number_input,
+        outline, outline_table, pagination, panel, popover, popover_base, primary_split_button,
+        progress, progress_bar, progress_ring, progress_ring_sized, progress_with, property_field,
+        radio, radio_base, radio_group, radio_group_layout, range_slider, rating, rating_labeled,
+        route_link, row, ruby_text, scroll, scroll_both, scroll_horizontal, search_box,
+        search_field, segmented, segmented_base, segmented_control, select, select_base, separator,
+        settings_row, settings_section, shader, sidebar, sidebar_choice, sidebar_choice_with,
+        sidebar_item, sidebar_section, skeleton, slider, slider_base, spacer, spinner,
+        spinner_with, split, split_button, split_pane, split_percent, split_vertical,
+        split_vertical_percent, stat, step_slider, stepper, stepper_labeled, submenu_base, svg,
+        svg_source, switch, switch_base, table, table_header, table_row, tabs, tabs_base, tag,
+        text, text_area, text_area_base, text_input, text_input_base, text_input_string,
+        time_input, toast_viewport, toast_viewport_base, toggle_base, toggle_button, toggle_group,
+        token_field, toolbar, toolbar_spacer, tooltip, tooltip_base, tree, tree_base,
+        tree_disclosure, tree_item, tree_item_base, variable_virtual_list, virtual_list, web_view,
     };
     pub use crate::widgets::{MenuItemContent, SplitLimits, SplitPane};
     pub use crate::{

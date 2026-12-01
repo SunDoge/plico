@@ -194,6 +194,27 @@ impl RasterImage {
         self.brush.image.data.data()
     }
 
+    /// Share an immutable framework RGBA8 frame without decoding or copying it.
+    pub fn from_bitmap(bitmap: &plico::Bitmap) -> Self {
+        let [width, height] = bitmap.dimensions();
+        let data = ImageData {
+            data: bitmap.pixel_blob(),
+            format: ImageFormat::Rgba8,
+            alpha_type: if bitmap.opaque() {
+                ImageAlphaType::AlphaPremultiplied
+            } else {
+                ImageAlphaType::Alpha
+            },
+            width,
+            height,
+        };
+        Self {
+            placement: Default::default(),
+            brush: ImageBrush::new(data),
+            size: [width as f32, height as f32],
+            byte_len: bitmap.pixels().len(),
+        }
+    }
     /// Build a renderer image from already decoded RGBA pixels.
     pub fn from_rgba(rgba: image::RgbaImage) -> Self {
         let (width, height) = rgba.dimensions();

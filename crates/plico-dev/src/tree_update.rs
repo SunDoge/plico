@@ -34,6 +34,7 @@ impl TextPatch {
                         text,
                         spans,
                         grid,
+                        bitmap,
                         shader,
                         numeric,
                         children,
@@ -42,6 +43,7 @@ impl TextPatch {
                         || kind != &b.kind
                         || style != &b.style
                         || spans != &b.spans
+                        || bitmap != &b.bitmap
                         || grid != &b.grid
                         || shader != &b.shader
                         || numeric != &b.numeric
@@ -146,5 +148,55 @@ mod tests {
         assert_eq!(original, updated);
         updated[0].children.swap(0, 1);
         assert!(TextPatch::between(&original, &updated).is_none());
+    }
+}
+
+#[cfg(test)]
+mod bitmap_tests {
+    use super::*;
+    use plico::{Engine, prelude::*};
+
+    #[test]
+    fn archived_rgba_frame_replays_pixels_fit_and_accessible_label() {
+        let mut engine = Engine::default();
+        let frame = Bitmap::from_rgba(2, 1, vec![255, 0, 0, 128, 0, 255, 0, 255]).unwrap();
+        engine
+            .frame_declarations(|cx| {
+                bitmap(cx, &frame)
+                    .size(8., 4.)
+                    .fit(plico::ImageFit::FillBox)
+                    .aria_label("Video");
+            })
+            .unwrap();
+        let nodes = engine.snapshot();
+        let archive =
+            rkyv::to_bytes::<rkyv::rancor::Error>(&TreeUpdate::Full(nodes.clone())).unwrap();
+        let message = rkyv::from_bytes::<TreeUpdate, rkyv::rancor::Error>(&archive).unwrap();
+        let decoded = message.resolve(&mut vec![]).unwrap();
+        assert!(TextPatch::between(&nodes, &decoded).is_some());
+        let node = &decoded[0];
+        let bitmap = node.bitmap.as_ref().unwrap();
+        assert_eq!(bitmap.pixels(), frame.pixels());
+        assert_eq!(bitmap.dimensions(), frame.dimensions());
+        engine
+            .frame_declarations(|cx| {
+                cx.bitmap_element(plico::Key::Number(33), node.style, &node.text, bitmap)
+            })
+            .unwrap();
+        let replay = engine.snapshot();
+        assert_eq!(replay[0].bitmap.as_ref(), Some(&frame));
+        assert_eq!(replay[0].text, "Video");
+        assert_eq!(
+            replay[0].style.image_placement.fit,
+            plico::ImageFit::FillBox
+        );
+        let mut change = decoded;
+        change[0]
+            .bitmap
+            .as_mut()
+            .unwrap()
+            .update_rgba(2, 1, vec![128; 8])
+            .unwrap();
+        assert!(TextPatch::between(&nodes, &change).is_none());
     }
 }

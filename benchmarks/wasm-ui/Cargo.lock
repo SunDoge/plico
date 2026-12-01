@@ -3140,6 +3140,7 @@ dependencies = [
  "gif",
  "image",
  "kurbo",
+ "linebender_resource_handle",
  "lru",
  "naga",
  "parley",

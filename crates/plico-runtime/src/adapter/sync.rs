@@ -143,7 +143,19 @@ impl Adapter {
             })
             .map(|scale| (scale / f64::from(visual_style.scale[0])) as f32)
             .filter(|correction| (*correction - 1.).abs() > 1e-6);
-        let picture = if n.kind == Kind::Svg {
+        let bitmap = (n.kind == Kind::Image).then(|| engine.bitmap(e)).flatten();
+        let bitmap_id = bitmap.map(|b| b.pixel_blob().id());
+        let picture = if let Some(bitmap) = bitmap {
+            let previous = self
+                .nodes
+                .get(&e)
+                .filter(|r| r.paint_key.bitmap_id == bitmap_id)
+                .and_then(|r| self.tree.get_node_context(r.id))
+                .and_then(|p| p.image.clone());
+            Some(Picture::Bitmap(previous.unwrap_or_else(|| {
+                Arc::new(plico_renderer::image::RasterImage::from_bitmap(bitmap))
+            })))
+        } else if n.kind == Kind::Svg {
             cached_svg(
                 &mut self.svg_cache,
                 &mut self.stats,
@@ -397,6 +409,7 @@ impl Adapter {
             MotionTransform::None
         };
         let key = PaintKey {
+            bitmap_id,
             style: visual_style,
             kind: n.kind,
             theme: engine.theme(),
@@ -519,6 +532,7 @@ impl Adapter {
             || retained.paint_key.kind != key.kind
             || retained.paint_key.theme != key.theme
             || drawing_changed
+            || retained.paint_key.bitmap_id != bitmap_id
             || retained.paint_key.focus_progress != key.focus_progress
             || (
                 retained.paint_key.hovered,

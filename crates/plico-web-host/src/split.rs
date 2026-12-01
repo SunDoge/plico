@@ -168,7 +168,9 @@ impl RemoteView {
                             .insert(path.clone(), ReplayKey { id, visited: true });
                         id
                     };
-                    if n.kind == plico::Kind::Shader {
+                    if let Some(bitmap) = &n.bitmap {
+                        ui.bitmap_element(Key::Number(key), n.style, &n.text, bitmap);
+                    } else if n.kind == plico::Kind::Shader {
                         if let Some(params) = &n.shader {
                             ui.shader_element(Key::Number(key), n.style, &n.text, params);
                         }

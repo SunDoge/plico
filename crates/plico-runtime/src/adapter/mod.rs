@@ -156,6 +156,7 @@ pub(super) struct Retained {
 /// the "same interpolated value" check, not an epsilon test.
 #[derive(Clone, PartialEq)]
 pub(super) struct PaintKey {
+    bitmap_id: Option<u64>,
     style: plico::Style,
     kind: Kind,
     theme: Theme,

@@ -81,7 +81,7 @@ macro_rules! svg_asset {
 /// bytes hex-encoded in the node's text channel — every byte maps to two
 /// ASCII characters, so the encoding is lossless, UTF-8-safe and comparable
 /// for change detection, at 2× the encoded size. Static icons and thumbnails
-/// dominate; runtime-generated images should go through a host widget scene.
+/// dominate; decoded pixels can be shown directly using [`crate::Bitmap`].
 #[derive(Debug, Clone)]
 pub struct ImageAsset {
     data: ImageData,

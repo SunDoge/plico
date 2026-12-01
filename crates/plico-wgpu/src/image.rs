@@ -258,30 +258,47 @@ impl ImageCache {
         let allocation = tracing::debug_span!(target: "plico::perf", "wgpu.allocate_image",
             levels=sizes.len(), texture_bytes, gpu_mips)
         .entered();
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("Plico immutable image"),
-            size: wgpu::Extent3d {
-                width: image.width,
-                height: image.height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: sizes.len() as u32,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: if alpha_only {
-                wgpu::TextureFormat::R8Unorm
-            } else {
-                wgpu::TextureFormat::Rgba8Unorm
-            },
-            usage: wgpu::TextureUsages::TEXTURE_BINDING
-                | wgpu::TextureUsages::COPY_DST
-                | if gpu_mips {
-                    wgpu::TextureUsages::STORAGE_BINDING
-                } else {
-                    wgpu::TextureUsages::empty()
-                },
-            view_formats: &[],
+        // A retired frame of the same shape can donate its allocation and
+        // sampler bindings. Its CPU blob and every scene using it have dropped.
+        let donor = self.entries.iter().find_map(|(old, entry)| {
+            (old.1 == key.1
+                && old.2 == key.2
+                && old.3 == key.3
+                && entry.used != self.frame
+                && entry.source.upgrade().is_none()
+                && !self.frame_sources.contains(&old.0))
+            .then_some(*old)
         });
+        let previous = donor.and_then(|old| self.entries.pop(&old));
+        let texture = previous
+            .as_ref()
+            .map(|entry| entry.texture.clone())
+            .unwrap_or_else(|| {
+                device.create_texture(&wgpu::TextureDescriptor {
+                    label: Some("Plico immutable image"),
+                    size: wgpu::Extent3d {
+                        width: image.width,
+                        height: image.height,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: sizes.len() as u32,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: if alpha_only {
+                        wgpu::TextureFormat::R8Unorm
+                    } else {
+                        wgpu::TextureFormat::Rgba8Unorm
+                    },
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING
+                        | wgpu::TextureUsages::COPY_DST
+                        | if gpu_mips {
+                            wgpu::TextureUsages::STORAGE_BINDING
+                        } else {
+                            wgpu::TextureUsages::empty()
+                        },
+                    view_formats: &[],
+                })
+            });
         drop(allocation);
         let mut previous_size = sizes[0];
         for (level, &[width, height]) in sizes.iter().enumerate() {
@@ -327,7 +344,8 @@ impl ImageCache {
             self.pending_mips.push(texture.clone());
         }
         let bytes = texture_bytes;
-        while self.bytes + bytes > 128 * 1024 * 1024
+        let additional_bytes = if previous.is_none() { bytes } else { 0 };
+        while self.bytes + additional_bytes > 128 * 1024 * 1024
             || self.entries.len() == self.entries.cap().get()
         {
             let Some((_, evicted)) = self.entries.pop_lru() else {
@@ -336,19 +354,25 @@ impl ImageCache {
             self.bytes -= evicted.bytes;
             self.bindings -= usize::from(evicted.primary.is_some()) + evicted.additional.len();
         }
-        let mut entry = TextureEntry {
-            texture,
-            source: image.data.downgrade(),
-            used: self.frame,
-            bytes,
-            primary: None,
-            additional: HashMap::new(),
+        let mut entry = if let Some(mut previous) = previous {
+            previous.source = image.data.downgrade();
+            previous.used = self.frame;
+            previous
+        } else {
+            self.bytes += bytes;
+            TextureEntry {
+                texture,
+                source: image.data.downgrade(),
+                used: self.frame,
+                bytes,
+                primary: None,
+                additional: HashMap::new(),
+            }
         };
-        let (binding, _) = entry.binding(device, layout, quality, extend);
+        let (binding, created) = entry.binding(device, layout, quality, extend);
         self.entries.put(key, entry);
-        self.bindings += 1;
-        self.binding_creations += 1;
-        self.bytes += bytes;
+        self.bindings += usize::from(created);
+        self.binding_creations += u64::from(created);
         self.uploads += 1;
         Ok(binding)
     }
