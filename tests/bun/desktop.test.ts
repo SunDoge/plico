@@ -26,9 +26,10 @@ cargoTest(
   "native_surface",
 );
 cargoTest(
-  "desktop Gallery navigation and sidebar motion",
+  "desktop Gallery host, navigation and sidebar motion",
   "-p",
   "gallery",
+  "--lib",
   "--test",
   "sidebar",
   "--test",

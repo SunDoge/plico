@@ -27,6 +27,12 @@ cargoTest(
   "plico-cli",
   "-p",
   "plico-i18n",
+  "-p",
+  "plico-platform",
+  "-p",
+  "plico-netimage",
+  "-p",
+  "plico-app-host",
   "--all-targets",
   "--all-features",
 );

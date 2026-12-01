@@ -26,7 +26,7 @@ serde = { workspace = true, features = ["derive"] }
 default = ["desktop"]
 inspector = []
 # Library-only integration lets backend tests choose their renderer explicitly.
-host = ["dep:plico-desktop", "dep:plico-renderer", "dep:ureq", "dep:directories", "chrono/clock", "dep:usage-rs"]
+host = ["dep:plico-desktop", "dep:plico-renderer", "dep:ureq", "dep:plico-netimage", "dep:directories", "chrono/clock", "dep:usage-rs"]
 desktop = ["wgpu"]
 wgpu = ["host", "plico-desktop/wgpu", "dep:plico-wgpu", "dep:pollster"]
 profiling = ["plico-desktop/profiling"]
@@ -85,6 +85,10 @@ plico-editor = { path = "../../crates/plico-editor" }
 [[example]]
 name = "zoom"
 required-features = ["desktop"]
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies.plico-netimage]
+path = "../../crates/plico-netimage"
+optional = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies.ureq]
 version = "3.5"

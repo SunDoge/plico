@@ -3875,6 +3875,7 @@ dependencies = [
  "plico-editor",
  "plico-i18n",
  "plico-markdown",
+ "plico-netimage",
  "plico-node-editor",
  "plico-renderer",
  "plico-shell",

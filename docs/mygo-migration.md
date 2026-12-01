@@ -32,3 +32,25 @@
 ## ui/golden
 
 Rust 端可用 `CapturedFrame::match_golden` 验证参考 PNG，Bun 的 GPU addon 暴露相同的比较。覆盖通道容差、超差像素占比、不同尺寸、半透明像素、显式更新和失败图。Gallery 的 Skeleton 有固定时钟、无文字的参考图。[用法与测试](testing.md)
+
+## plugins/preferences
+
+原生应用可通过 `plico_desktop::Preferences` 保存可序列化的设置。它在 `AppDirectories::data_dir` 下创建 `preferences.json`。多个线程共享同一实例的读缓存，各写入者在替换文件前加锁合并最新数据。首次读取遇到 I/O 错误会在下次访问时重试。无窗口应用可以直接启用 `plico-platform/preferences`。
+
+```rust
+use plico_desktop::{AppDirectories, AppDirectoryConfig, Preferences};
+
+let app = AppDirectoryConfig::new("dev", "Example", "Reader");
+if let Some(dirs) = AppDirectories::resolve(&app, "resources") {
+    let settings = Preferences::new(&dirs);
+    let mut recent = settings.get::<Vec<String>>("recent").unwrap_or_default();
+    recent.push("chapter-1".to_owned());
+    settings.set("recent", &recent)?;
+}
+```
+
+## ui/netimage
+
+- 原生 `plico-netimage` 负责有界 HTTP 下载、条件请求、磁盘缓存和离线回退。已解码图片由宿主的 `ImageLoader` 在窗口间复用。六个工作线程优先取最近入队的图片，跳过离屏超时任务。系统发出内存警告时，Gallery 宿主按最近使用顺序将缓存缩减到原字节数的四分之一。[HTTP 用例](../crates/plico-netimage/tests/http.rs)
+- `net_image` 接收宿主提供的位图和到达时间。占位图与完成图共享语义节点；默认 Cover，淡入 180 毫秒。图库动画页沿用 WebP/GIF 多帧播放，依据实际下载来源和等待时间决定是否淡入。组件预览用虚拟时钟控制到图、缓存命中和缩略图尺寸。[组件交互](../apps/gallery-bun-tests/tests/net-image.test.ts) · [GPU 回归](../apps/gallery-bun-tests/gpu/net-image.test.ts)
+- 尚未移植 MyGO 的磁盘预取 `Preload`。网络 SVG 需要独立的解析入口与嵌入资源限制；当前网络控件支持位图。
