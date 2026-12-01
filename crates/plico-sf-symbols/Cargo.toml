@@ -1,0 +1,23 @@
+[package]
+name = "plico-sf-symbols"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "System SF Symbols for Plico with portable icon fallback"
+
+[dependencies]
+plico.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+lru = "0.19"
+plist = "1"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSImage", "NSImageRep", "NSGraphicsContext", "NSFontDescriptor", "objc2-core-graphics", "objc2-core-foundation"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString"] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["CFCGTypes"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["CGBitmapContext", "CGColorSpace", "CGContext", "CGImage"] }
+
+[dev-dependencies]
+plist = "1"
+lru = "0.19"

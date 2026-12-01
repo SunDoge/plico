@@ -89,3 +89,7 @@ if let Some(dirs) = AppDirectories::resolve(&app, "resources") {
 ## ui/access_live
 
 桌面 AccessKit 宿主与 Bun 测试驱动共用窗口级播报历史。读屏器接入时，已有内容保持安静。之后按帧合并日志新增分支，读出状态区的新文本，并将新出现或文本发生变化的警告送到高优先级通道。模态窗口只暴露其可访问子树。Linux 已在隔离会话中验证 AT-SPI 事件的文本、优先级及重复告警去重。[桌面复验与 Bun API](testing.md#linux-screen-reader-announcements)
+
+### SF Symbols
+
+`plico-sf-symbols` 对照 MyGO `2b2ff53d` 的 `plugins/sfsymbols` 实现。应用通过 `names()` 查询本机目录，通过 `image()` 获取共享 RGBA 位图，或直接用 `symbol()` 声明带语义名称的控件。macOS 11 及以上由 AppKit 绘制，支持九档笔画粗细、填充变体和自然比例。其他平台及本机缺少指定符号时使用调用方提供的 SVG，也可保留空白图标位。Gallery 的 Icons → SF Symbols 同时展示三种配置。Linux 可通过 `bun run test:rust -- -p plico-sf-symbols` 验证回退与缓存，macOS 原生笔画、居中及透明度检查已接入 `bun run test:macos`。

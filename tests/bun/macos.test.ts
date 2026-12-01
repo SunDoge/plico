@@ -27,6 +27,7 @@ beforeAll(() => {
 });
 
 const stages: [string, string[]][] = [
+  ["sf-symbols", ["cargo", "test", "--locked", "-p", "plico-sf-symbols", "--lib"]],
   ["coretext", nativeTests("plico-native", "macos-text", "macos_text::")],
   ["vertical", nativeTests("plico-native", "vertical-text", "vertical::")],
   [

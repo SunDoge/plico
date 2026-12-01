@@ -3963,6 +3963,7 @@ dependencies = [
  "plico-netimage",
  "plico-node-editor",
  "plico-renderer",
+ "plico-sf-symbols",
  "plico-shell",
  "plico-video",
  "plico-wgpu",
@@ -8317,6 +8318,20 @@ dependencies = [
  "unicode-segmentation",
  "web-time",
  "zeroize",
+]
+
+[[package]]
+name = "plico-sf-symbols"
+version = "0.6.0"
+dependencies = [
+ "lru 0.19.0",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-foundation 0.3.2",
+ "plico",
+ "plist",
 ]
 
 [[package]]
