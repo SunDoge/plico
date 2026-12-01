@@ -27,10 +27,10 @@ libloading = { version = "0.8", optional = true }
 wgpu = { workspace = true, optional = true }
 
 [dependencies]
+plico.workspace = true
 snafu.workspace = true
 
 [dev-dependencies]
-plico.workspace = true
 plico-desktop = { path = "../plico-desktop", default-features = false, features = ["wgpu"] }
 pollster = "1.0"
 

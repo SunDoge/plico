@@ -3964,6 +3964,7 @@ dependencies = [
  "plico-node-editor",
  "plico-renderer",
  "plico-shell",
+ "plico-video",
  "plico-wgpu",
  "pollster 1.0.1",
  "serde",

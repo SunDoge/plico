@@ -14,3 +14,6 @@ mod frames;
 pub use frames::{
     DecodeContext, DecodeResult, FrameDecoder, FramePlayer, FramePlayerError, VideoFrame,
 };
+
+mod view;
+pub use view::video;
