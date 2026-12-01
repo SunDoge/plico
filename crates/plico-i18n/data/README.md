@@ -8,6 +8,8 @@ day periods, and locale fallback markers.
 
 `parents.txt` (2,532 bytes) contains CLDR's explicit message-parent overrides. `language-scripts.bin` (5,794 bytes) records the default script of 7,208 languages to prevent text fallback across writing systems. Both tables are generated from the same CLDR release and are used by the message-inheritance API.
 
+`plural-rules.postcard` (7,082 bytes) holds the full CLDR cardinal and ordinal rules. It includes locale aliases in the lookup index so the plural API can drop subtags without applying message-parent rules. Applications can use it independently of a formatting catalog.
+
 No ICU `compiled_data` feature is enabled by this crate.
 
 Rebuild from the repository root:

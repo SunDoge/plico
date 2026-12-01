@@ -21,3 +21,8 @@ if [ "$#" -eq 0 ]; then set -- en en-US en-GB ja zh zh-CN zh-Hant zh-Hant-TW; fi
   --markers LocaleAliasesV1 LocaleLikelySubtagsLanguageV1 LocaleLikelySubtagsScriptRegionV1 \
   --locales und --format blob --out "$repo_root/crates/plico-i18n/data/locale-rules.postcard" --overwrite
 python3 "$repo_root/scripts/generate-i18n-locale.py" "$cldr" "$repo_root/crates/plico-i18n/data"
+# Plural selection is independent of the app's installed message catalogs.
+"$datagen" --cldr-tag "$cldr" --unicode-tag 17.0.0 \
+  --markers PluralsCardinalV1 PluralsOrdinalV1 --locales full \
+  --deduplication none --format blob \
+  --out "$repo_root/crates/plico-i18n/data/plural-rules.postcard" --overwrite

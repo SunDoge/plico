@@ -69,3 +69,7 @@ if let Some(dirs) = AppDirectories::resolve(&app, "resources") {
 ## plugins/sqlite
 
 原生宿主可用 `plico-sqlite` 的独立连接执行参数化查询、原子批处理和只读访问。等待同一连接、SQL 执行中和跨连接锁竞争均支持取消。已验证 SQLite 扩展错误码、回滚、关闭、FTS5、RTree 和 JSON；Linux 运行测试，Windows GNU 交叉编译链接。捆绑 SQLite 3.53.2，上游固定 3.53.4。WebView IPC 绑定尚未迁移。[数据库行为](../crates/plico-sqlite/tests/database.rs) · [取消测试](../crates/plico-sqlite/tests/cancellation.rs)
+
+## i18n/plural
+
+`plico_i18n::plural_rules(locale, kind)` 提供 CLDR 基数和序数规则，支持查询该语言使用的类别。应用可以直接传整数，或用 `plural_operands("1.00")` 保留小数末尾的零。紧凑写法 `1.2c6` 会保留指数。规则数据为 7,082 字节，独立于应用安装的消息语言。回归复用上游 ICU 对照数据，每次执行 65,670 次分类比较。[接口和十进制解析](../crates/plico-i18n/src/plural.rs) · [对照测试](../crates/plico-i18n/tests/locale/plurals.rs)

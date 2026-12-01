@@ -81,3 +81,6 @@ fn custom_formatting_data_accepts_posix_and_preserves_preferences() {
         Err(Error::Locale { .. })
     ));
 }
+
+#[path = "locale/plurals.rs"]
+mod plurals;

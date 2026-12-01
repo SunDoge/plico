@@ -8,6 +8,8 @@ use icu_locale::fallback::LocaleFallbacker;
 mod locale;
 mod messages;
 mod parent;
+mod plural;
+pub use plural::{PluralCategory, PluralRuleType, PluralRules, plural_operands, plural_rules};
 mod pseudo;
 pub use pseudo::{PSEUDO_ACCENTS, PSEUDO_BIDI, is_pseudo};
 mod region;
@@ -36,6 +38,8 @@ pub mod widgets {
 
 #[derive(Debug, Snafu)]
 pub enum Error {
+    #[snafu(display("invalid decimal plural operand {input:?}"))]
+    PluralOperand { input: String },
     #[snafu(display("invalid locale {locale}: {details}"))]
     Locale { locale: String, details: String },
     #[snafu(display("invalid Fluent resource: {details}"))]
