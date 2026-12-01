@@ -556,7 +556,7 @@ impl Adapter {
             return false;
         };
         let point = if let Some(point) = pointer {
-            if let Some((byte, _)) = self.input_position(entity, point)
+            if let Some(byte) = self.input_position(entity, point)
                 && !buffer.selection_contains(byte, node.style.input_password_visible)
             {
                 Self::select_input_position(engine, entity, buffer, byte, false);
@@ -931,20 +931,13 @@ impl Adapter {
             .unwrap()
             .widget = Some(fragment);
     }
-    fn input_position(
-        &self,
-        entity: Entity,
-        point: Point,
-    ) -> Option<(usize, Option<(usize, usize)>)> {
+    fn input_position(&self, entity: Entity, point: Point) -> Option<usize> {
         let geometry = self.input_layouts.get(&entity)?;
         let placed = &self.placed[*self.placed_indices.get(&self.nodes.get(&entity)?.id)?];
         let point = self.layout_point(placed.node_id, point.x, point.y)?;
         let x = point.x as f32 - placed.content_origin[0] + geometry.offset;
         let y = point.y as f32 - placed.content_origin[1] - geometry.y;
-        Some((
-            geometry.layout.hit_test(x, y),
-            geometry.layout.line_range_at(y).map(|r| (r.start, r.end)),
-        ))
+        Some(geometry.layout.hit_test(x, y))
     }
     pub(super) fn input_pointer(
         &mut self,
@@ -960,7 +953,7 @@ impl Adapter {
             self.input_pointers.last = None;
             return;
         };
-        let Some((byte, visual_range)) = self.input_position(entity, p.position) else {
+        let Some(byte) = self.input_position(entity, p.position) else {
             return;
         };
         let now = engine.time().now;
@@ -997,9 +990,8 @@ impl Adapter {
                 at: byte,
                 extend_from: None,
             }),
-            3 => buffer.edit(InputEdit::SelectLine {
+            3 => buffer.edit(InputEdit::SelectParagraph {
                 at: byte,
-                visual_range,
                 extend_from: None,
             }),
             _ => Self::select_input_position(engine, entity, buffer, byte, p.modifiers.shift()),
@@ -1136,16 +1128,14 @@ impl Adapter {
                     }) {
                         self.input_pointers.last = None;
                     }
-                    if let Some((byte, visual_range)) = self.input_position(drag.entity, p.position)
-                    {
+                    if let Some(byte) = self.input_position(drag.entity, p.position) {
                         match drag.unit {
                             2 => buffer.edit(InputEdit::SelectWord {
                                 at: byte,
                                 extend_from: Some(drag.initial),
                             }),
-                            3 => buffer.edit(InputEdit::SelectLine {
+                            3 => buffer.edit(InputEdit::SelectParagraph {
                                 at: byte,
-                                visual_range,
                                 extend_from: Some(drag.initial),
                             }),
                             _ => {
@@ -1796,18 +1786,18 @@ mod multiline_tests {
         assert!(source.adapter.input_pointers.last.is_none());
     }
     #[test]
-    fn editor_triple_click_uses_wrapped_visual_line() {
+    fn editor_triple_click_and_drag_select_logical_paragraphs_across_soft_wraps() {
         use plico_renderer::PointerPhase::*;
         let buffer = plico::TextBuffer::multiline();
-        buffer.set("alpha beta gamma delta epsilon zeta".to_owned().into());
+        let first = "alpha beta gamma delta epsilon zeta\n";
+        buffer.set(format!("{first}last").into());
         let clock = plico::VirtualClock::default();
         let mut source = crate::Source::with_clock(View(buffer.clone()), clock.clone());
         source.build_frame(&mut TextContext::new(), 240, 180);
         let entity = source.engine.find(source.engine.root(), "editor").unwrap();
         let at = point(&source, entity, 2);
-        let (_, range) = source.adapter.input_position(entity, at).unwrap();
-        let (start, end) = range.unwrap();
-        assert!(end < buffer.text().unwrap().len());
+        let layout = &source.adapter.input_layouts[&entity].layout;
+        assert!(layout.line_range_at(0.).unwrap().end < first.len());
         for _ in 0..3 {
             pointer(&mut source, Down, at);
             pointer(&mut source, Up, at);
@@ -1815,10 +1805,14 @@ mod multiline_tests {
                 .advance(std::time::Duration::from_millis(100))
                 .unwrap();
         }
-        assert_eq!(
-            buffer.selected_text().as_deref(),
-            Some(&buffer.text().unwrap()[start..end])
-        );
+        assert_eq!(buffer.selected_text().as_deref(), Some(first));
+        pointer(&mut source, Down, at);
+        let last = point(&source, entity, first.len() + 2);
+        pointer(&mut source, Move, last);
+        assert_eq!(buffer.selected_text(), buffer.text());
+        pointer(&mut source, Move, at);
+        assert_eq!(buffer.selected_text().as_deref(), Some(first));
+        pointer(&mut source, Up, at);
     }
     #[test]
     fn multiline_wraps_at_top_and_enter_inserts_without_submitting() {
@@ -2167,7 +2161,7 @@ mod multiline_tests {
         };
         let scroll = |source: &crate::Source<View>| -source.adapter.input_layouts[&entity].y;
 
-        let expected = source.adapter.input_position(entity, point(42.)).unwrap().0;
+        let expected = source.adapter.input_position(entity, point(42.)).unwrap();
         assert_ne!(expected, 0);
         touch(&mut source, PointerPhase::Down, 42.);
         assert_eq!(buffer.selection_bytes(), (0, 0));

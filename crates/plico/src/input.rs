@@ -85,10 +85,9 @@ pub enum InputEdit {
         at: usize,
         extend_from: Option<(usize, usize)>,
     },
-    /// Logical-line fallback when a host cannot expose visual line geometry.
-    SelectLine {
+    /// Select the logical paragraph, including its terminating hard separator.
+    SelectParagraph {
         at: usize,
-        visual_range: Option<(usize, usize)>,
         extend_from: Option<(usize, usize)>,
     },
     DeleteSurrounding(usize, usize),
@@ -512,14 +511,8 @@ impl TextBuffer {
                 s.head = s.display_position(head);
                 s.preedit.zeroize();
             }
-            InputEdit::SelectWord { at, extend_from } => {
-                s.select_unit(at, false, None, extend_from)
-            }
-            InputEdit::SelectLine {
-                at,
-                visual_range,
-                extend_from,
-            } => s.select_unit(at, true, visual_range, extend_from),
+            InputEdit::SelectWord { at, extend_from } => s.select_unit(at, false, extend_from),
+            InputEdit::SelectParagraph { at, extend_from } => s.select_unit(at, true, extend_from),
             InputEdit::DeleteSurrounding(before, after) => s.delete_surrounding(before, after),
             InputEdit::Submit => s.submitted = s.submitted.saturating_add(1),
         }
@@ -556,33 +549,26 @@ impl State {
         self.preedit.zeroize();
     }
 
-    fn select_unit(
-        &mut self,
-        at: usize,
-        line: bool,
-        visual: Option<(usize, usize)>,
-        extend_from: Option<(usize, usize)>,
-    ) {
+    fn select_unit(&mut self, at: usize, paragraph: bool, extend_from: Option<(usize, usize)>) {
         let at = self.display_position(at);
-        let mut range = if self.secret {
+        let range = if self.secret {
             0..self.value.len()
-        } else if let Some((start, end)) = visual {
-            let start = self.display_position(start);
-            let end = self.display_position(end);
-            start.min(end)..start.max(end)
+        } else if paragraph {
+            let mut start = 0;
+            let mut end = self.value.len();
+            for (byte, grapheme) in self.value.grapheme_indices(true) {
+                if hard_separator(grapheme) {
+                    if byte >= at {
+                        end = byte + grapheme.len();
+                        break;
+                    }
+                    start = byte + grapheme.len();
+                }
+            }
+            start..end
         } else {
-            self.unit_range(at, line)
+            self.word_at(at)
         };
-        // Some shapers include a hard separator in their visual line range.
-        // Selection semantics match providers whose line range excludes it.
-        if line
-            && !self.secret
-            && let Some((i, separator)) =
-                self.value[range.clone()].grapheme_indices(true).next_back()
-            && hard_separator(separator)
-        {
-            range.end = range.start + i;
-        }
         if let Some((start, end)) = extend_from {
             let start = self.display_position(start);
             let end = self.display_position(end);
@@ -623,30 +609,6 @@ impl State {
                 .unwrap_or(0)
         }
     }
-    fn unit_range(&self, at: usize, line: bool) -> Range<usize> {
-        if self.secret {
-            return 0..self.value.len();
-        }
-        if line {
-            let mut start = 0;
-            for (i, grapheme) in self.value.grapheme_indices(true) {
-                if hard_separator(grapheme) {
-                    if i >= at {
-                        return start..i;
-                    }
-                    start = i + grapheme.len();
-                }
-            }
-            start..self.value.len()
-        } else {
-            self.value
-                .split_word_bound_indices()
-                .find(|(i, word)| at < i + word.len())
-                .or_else(|| self.value.split_word_bound_indices().next_back())
-                .map_or(0..0, |(i, word)| i..i + word.len())
-        }
-    }
-
     fn range(&self) -> Range<usize> {
         self.head.min(self.anchor)..self.head.max(self.anchor)
     }

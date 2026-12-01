@@ -59,6 +59,38 @@ fn distance<'a>(graphemes: impl Iterator<Item = &'a str>) -> usize {
 }
 
 impl State {
+    pub(super) fn word_at(&self, byte: usize) -> std::ops::Range<usize> {
+        let text = self.value.as_str();
+        let at = if byte == text.len() {
+            text.grapheme_indices(true)
+                .next_back()
+                .map_or(0, |(i, _)| i)
+        } else {
+            byte
+        };
+        let mut after = text[at..].graphemes(true);
+        let Some(hit) = after.next() else {
+            return at..at;
+        };
+        let kind = class(hit);
+        if kind == Class::Standalone {
+            return at..at + hit.len();
+        }
+        let same_run = |g: &&str| !super::hard_separator(g) && class(g) == kind;
+        let before: usize = text[..at]
+            .graphemes(true)
+            .rev()
+            .take_while(same_run)
+            .map(str::len)
+            .sum();
+        let length = if super::hard_separator(hit) {
+            0
+        } else {
+            hit.len() + after.take_while(same_run).map(str::len).sum::<usize>()
+        };
+        at - before..at + length
+    }
+
     pub(super) fn word_edge(&self, forward: bool) -> usize {
         if self.secret {
             return if forward { self.value.len() } else { 0 };

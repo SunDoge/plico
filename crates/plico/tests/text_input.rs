@@ -248,18 +248,16 @@ fn word_selection_reverses_from_original_word_without_editing_value() {
 }
 
 #[test]
-fn visual_line_selection_trims_separators_and_secret_selection_stays_masked() {
+fn paragraph_selection_includes_its_separator_and_secret_selection_stays_masked() {
     let buffer = TextBuffer::multiline();
     buffer.set("first\nsecond".to_owned().into());
-    buffer.edit(InputEdit::SelectLine {
+    buffer.edit(InputEdit::SelectParagraph {
         at: 2,
-        visual_range: Some((0, 6)),
         extend_from: None,
     });
-    assert_eq!(buffer.selected_text().as_deref(), Some("first"));
-    buffer.edit(InputEdit::SelectLine {
+    assert_eq!(buffer.selected_text().as_deref(), Some("first\n"));
+    buffer.edit(InputEdit::SelectParagraph {
         at: 8,
-        visual_range: None,
         extend_from: None,
     });
     assert_eq!(buffer.selected_text().as_deref(), Some("second"));
@@ -375,4 +373,33 @@ fn surrounding_deletion_preserves_marked_text_and_undo_restores_the_selection() 
     buffer.edit(InputEdit::Redo);
     assert_eq!(buffer.selection_bytes(), (1, 4));
     assert_eq!(buffer.text().as_deref(), Some("AxyzB"));
+}
+
+#[test]
+fn pointer_selection_at_newlines_eof_and_empty_paragraphs() {
+    let buffer = TextBuffer::multiline();
+    buffer.set("好 -!\n\nカ\n".to_owned().into());
+    for (at, expected) in [
+        ("好 -!".len(), " -!"),
+        ("好 -!\n".len(), ""),
+        ("好 -!\n\n".len(), "カ"),
+        ("好 -!\n\nカ\n".len(), ""),
+    ] {
+        buffer.edit(InputEdit::SelectWord {
+            at,
+            extend_from: None,
+        });
+        assert_eq!(buffer.selected_text().unwrap_or_default(), expected);
+    }
+    for (at, expected) in [
+        ("好 -!".len(), "好 -!\n"),
+        ("好 -!\n".len(), "\n"),
+        ("好 -!\n\nカ\n".len(), ""),
+    ] {
+        buffer.edit(InputEdit::SelectParagraph {
+            at,
+            extend_from: None,
+        });
+        assert_eq!(buffer.selected_text().unwrap_or_default(), expected);
+    }
 }

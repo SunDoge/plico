@@ -22,7 +22,7 @@ impl Adapter {
         if !point.x.is_finite() || !point.y.is_finite() {
             return None;
         }
-        let (byte, _) = self.input_position(entity, point)?;
+        let byte = self.input_position(entity, point)?;
         // The empty editor shapes its placeholder, but its only document offset is zero.
         Some(text.get(..byte.min(text.len()))?.encode_utf16().count())
     }
