@@ -84,12 +84,6 @@ jobs:
         with:
           install_args: bun
       - run: bun install --frozen-lockfile
-      - name: Run core Rust and recipe tests with Bun
-        run: |
-          bun run test:core
-          bun run test:recipes
-      - name: Check native and WASM module interoperability
-        run: bun run test:wasm
       - name: Prepare apt archive cache
         id: apt-cache-key
         run: |
@@ -154,6 +148,12 @@ jobs:
         with:
           path: ${{ runner.temp }}/plico-apt-cache/*.deb
           key: ${{ steps.apt-cache.outputs.cache-primary-key }}
+      - name: Run core Rust and recipe tests with Bun
+        run: |
+          bun run test:core
+          bun run test:recipes
+      - name: Check native and WASM module interoperability
+        run: bun run test:wasm
       - name: Run desktop integration tests with Bun
         run: bun run test:desktop
       - name: Lint the mainline without optional backend SDKs
