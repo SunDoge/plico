@@ -8,11 +8,13 @@ use icu_locale::fallback::LocaleFallbacker;
 mod locale;
 mod messages;
 mod parent;
+mod region;
 use icu_provider_adapters::fallback::LocaleFallbackProvider;
 use icu_provider_blob::BlobDataProvider;
 pub use locale::{direction, normalize};
 pub use parent::{chain, parent};
 use plico::{CalendarDate, DayPeriods, DecimalValidation, Localizer, TimeInputFormat, WeekStart};
+pub use region::{HourCycle, Region};
 mod time_format;
 use snafu::Snafu;
 use std::{
@@ -79,6 +81,40 @@ impl Catalog {
         resources: impl IntoIterator<Item = &'a str>,
         data: &'static [u8],
     ) -> Result<Self, Error> {
+        Self::build(locale, resources, data, None)
+    }
+
+    /// Load resources in the reader's language and apply independent regional settings.
+    #[cfg(feature = "embedded-data")]
+    pub fn with_region<'a>(
+        locale: &str,
+        resources: impl IntoIterator<Item = &'a str>,
+        region: Region<'_>,
+    ) -> Result<Self, Error> {
+        Self::with_data_and_region(
+            locale,
+            resources,
+            include_bytes!("../data/icu4x.postcard"),
+            region,
+        )
+    }
+
+    /// Apply regional settings using app-supplied ICU data.
+    pub fn with_data_and_region<'a>(
+        locale: &str,
+        resources: impl IntoIterator<Item = &'a str>,
+        data: &'static [u8],
+        region: Region<'_>,
+    ) -> Result<Self, Error> {
+        Self::build(locale, resources, data, Some(region))
+    }
+
+    fn build<'a>(
+        locale: &str,
+        resources: impl IntoIterator<Item = &'a str>,
+        data: &'static [u8],
+        region: Option<Region<'_>>,
+    ) -> Result<Self, Error> {
         let invalid = |details: String| Error::Locale {
             locale: locale.into(),
             details,
@@ -92,6 +128,10 @@ impl Catalog {
             .to_string()
             .parse()
             .map_err(|e: unic_langid::LanguageIdentifierError| invalid(e.to_string()))?;
+        let icu_locale = match region {
+            Some(region) => locale::parse(&region.format_locale(&canonical_tag))?,
+            None => icu_locale,
+        };
         let fail = |details: String| Error::Data {
             locale: locale.into(),
             details,

@@ -14,3 +14,16 @@ test.each([
   ui.click(radio("English"));
   expect(ui.visible(target("table", "December 2026"))).toBe(true);
 });
+
+test("changing regional settings reorders the week and keeps the selected month", () => {
+  const ui = mountPreview("calendar");
+  const settings = target("checkbox", "Use British regional settings");
+  const sunday = button("November 1, 2026");
+  const monday = button("November 2, 2026");
+  expect(ui.control(sunday).bounds.left).toBeLessThan(ui.control(monday).bounds.left);
+  ui.click(settings);
+  expect(ui.control(button("1 November 2026")).bounds.left)
+    .toBeGreaterThan(ui.control(button("2 November 2026")).bounds.left);
+  ui.click(settings);
+  expect(ui.control(sunday).bounds.left).toBeLessThan(ui.control(monday).bounds.left);
+});

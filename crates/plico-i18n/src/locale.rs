@@ -36,6 +36,12 @@ pub fn normalize(locale: &str) -> Option<String> {
     parse(locale).ok().map(|tag| tag.to_string())
 }
 
+pub(super) fn likely_script(id: &icu_locale_core::LanguageIdentifier) -> Option<Script> {
+    let mut expanded = id.clone();
+    RULES.expander.maximize(&mut expanded);
+    expanded.script
+}
+
 /// Writing direction of the explicit or CLDR-inferred script; defaults to LTR.
 pub fn direction(locale: &str) -> Direction {
     parse(locale).map_or(Direction::Ltr, |tag| tag_direction(&tag))
