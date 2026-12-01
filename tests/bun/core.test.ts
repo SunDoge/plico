@@ -34,6 +34,8 @@ cargoTest(
   "-p",
   "plico-sqlite",
   "-p",
+  "plico-permissionflow",
+  "-p",
   "plico-sf-symbols",
   "-p",
   "plico-netimage",

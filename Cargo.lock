@@ -8357,6 +8357,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "plico-permissionflow"
+version = "0.6.0"
+dependencies = [
+ "snafu",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "plico-platform"
 version = "0.6.0"
 dependencies = [

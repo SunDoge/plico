@@ -1,0 +1,52 @@
+use plico_permissionflow::Permission;
+#[cfg(windows)]
+use plico_permissionflow::Status;
+#[cfg(target_os = "linux")]
+use plico_permissionflow::{Cancellation, guide, open_settings, wait};
+#[cfg(any(target_os = "linux", windows))]
+use plico_permissionflow::{Error, allowed, check, request};
+
+#[test]
+fn permission_catalogs_preserve_system_order_and_unique_identifiers() {
+    let ids = |items: &[Permission]| items.iter().map(|p| p.id()).collect::<Vec<_>>().join(",");
+    assert_eq!(
+        ids(&Permission::DESKTOP),
+        "accessibility,screen-recording,input-monitoring,full-disk-access,app-management,developer-tools,microphone,camera,calendars,reminders,bluetooth,media-apple-music"
+    );
+    assert_eq!(
+        ids(&Permission::MOBILE),
+        "camera,microphone,photos,contacts,notifications,location,bluetooth,calendars"
+    );
+    for p in Permission::DESKTOP.into_iter().chain(Permission::MOBILE) {
+        assert!(!p.title().is_empty());
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_permissions_are_ungated_and_system_requests_do_not_launch_any_ui() {
+    for p in Permission::DESKTOP {
+        assert!(allowed(p));
+        let cancel = Cancellation::default();
+        for result in [check(p), request(p), wait(p, &cancel), guide(p, &cancel)] {
+            assert!(matches!(result, Err(Error::Unsupported)));
+        }
+        assert!(matches!(open_settings(p), Err(Error::Unsupported)));
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_checks_real_consent_switches_without_requesting_device_access() {
+    for p in [Permission::Camera, Permission::Microphone] {
+        let s = check(p).unwrap();
+        assert!(matches!(s, Status::Granted | Status::Denied));
+        assert_eq!(request(p).unwrap(), s);
+        assert_eq!(allowed(p), s == Status::Granted);
+    }
+    assert!(matches!(
+        check(Permission::Accessibility),
+        Err(Error::Unsupported)
+    ));
+    assert!(allowed(Permission::Accessibility));
+}

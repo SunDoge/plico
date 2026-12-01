@@ -40,6 +40,10 @@ Rust 端可用 `CapturedFrame::match_golden` 验证参考 PNG，Bun 的 GPU addo
 
 `plico_game::Camera` 将世界坐标映射到视口，提供指针逆变换、可见世界范围及裁切绘制。`integer_fit` 按物理像素计算画布放大倍数，视口小于画布时保留一倍像素并裁切。在 2× 密度下，通过 wgpu 实际读回验证了移动视角的 96×96 像素色块没有半覆盖边缘，旋转视角保持视口裁切。[摄像机与像素回归](../crates/plico-game/tests/camera.rs)
 
+## plugins/permissionflow
+
+`plico-permissionflow` 提供权限检查、请求、打开系统设置与可取消的等待。Windows 检查摄像头和麦克风的设备、用户与桌面应用三级 ConsentStore 开关，Linux 桌面遵循上游未设门禁的语义。等待使用 250 ms 间隔，取消会唤醒工作线程并返回最后状态。Windows 已交叉编译，真实设置跳转待 Windows 宿主验收。macOS 系统授权、跟随设置窗口的拖放面板与手机权限桥接仍待接入。[权限 API](../crates/plico-permissionflow/src/lib.rs)
+
 ## plugins/watch
 
 `plico_desktop::watch::Service` 为原生应用提供命名目录与文件订阅，变更路径相对订阅位置，支持过滤、递归、配额和主动关闭。Linux 实际文件操作覆盖原子替换、目录改名、符号链接与消费积压时的关闭。精确写入通知只检查命名条目，目录提示只列举直接子项，通知丢失时重新扫描。64 个目录各含 64 个文件的回归分别检查 1、65、4160 个候选条目。macOS 与 Windows 的真实文件通知仍需各自宿主验收，WebView 页面绑定尚未接入。[API 和示例](../crates/plico-shell/src/watch.rs)
