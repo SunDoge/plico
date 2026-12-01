@@ -9,6 +9,7 @@ default-run = "gallery"
 crate-type = ["rlib"]
 
 [dependencies]
+chrono = { version = "0.4", default-features = false, features = ["std"] }
 usage-rs = { workspace = true, optional = true }
 snafu.workspace = true
 plico-desktop = { path = "../../crates/plico-desktop", optional = true, default-features = false }
@@ -25,7 +26,7 @@ serde = { workspace = true, features = ["derive"] }
 default = ["desktop"]
 inspector = []
 # Library-only integration lets backend tests choose their renderer explicitly.
-host = ["dep:plico-desktop", "dep:plico-renderer", "dep:ureq", "dep:directories", "dep:chrono", "dep:usage-rs"]
+host = ["dep:plico-desktop", "dep:plico-renderer", "dep:ureq", "dep:directories", "chrono/clock", "dep:usage-rs"]
 desktop = ["wgpu"]
 wgpu = ["host", "plico-desktop/wgpu", "dep:plico-wgpu", "dep:pollster"]
 profiling = ["plico-desktop/profiling"]
@@ -74,7 +75,6 @@ required-features = ["desktop"]
 name = "showcase_profile"
 required-features = ["desktop"]
 
-
 [[example]]
 name = "code_editor"
 required-features = ["host"]
@@ -85,12 +85,6 @@ plico-editor = { path = "../../crates/plico-editor" }
 [[example]]
 name = "zoom"
 required-features = ["desktop"]
-
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies.chrono]
-version = "0.4"
-default-features = false
-features = ["clock"]
-optional = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies.ureq]
 version = "3.5"

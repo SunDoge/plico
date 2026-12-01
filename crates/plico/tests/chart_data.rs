@@ -1,3 +1,6 @@
+#[path = "chart_data/time_nice.rs"]
+mod time_nice;
+
 use chrono::{FixedOffset, LocalResult, NaiveDate, NaiveDateTime, TimeDelta, TimeZone, Utc};
 use plico::chart::{
     Band, Linear, Log, MinMaxIndex, Segment, Stacking, SymLog, Time, extent, min_max, stack,

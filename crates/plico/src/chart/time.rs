@@ -61,6 +61,32 @@ impl<Tz: TimeZone> Time<Tz> {
         }
     }
 
+    /// Extend both ends to calendar boundaries, keeping the order and local
+    /// time zones. If rounding exceeds the representable dates, keep the domain.
+    pub fn nice(self, count: usize) -> Self {
+        if count == 0 || self.from == self.to {
+            return self;
+        }
+        let reversed = self.from > self.to;
+        let (lo, hi) = if reversed {
+            (&self.to, &self.from)
+        } else {
+            (&self.from, &self.to)
+        };
+        let interval = interval(lo, hi, count);
+        let Some(start) = interval.floor(lo.clone()) else {
+            return self;
+        };
+        let Some(end) = interval.ceil(hi.clone()) else {
+            return self;
+        };
+        if reversed {
+            Self::new(end, start)
+        } else {
+            Self::new(start, end)
+        }
+    }
+
     pub fn ticks(&self, count: usize) -> Vec<Tick> {
         self.ticks_with(count, default_label)
     }
@@ -137,17 +163,18 @@ const INTERVALS: &[(u32, Interval)] = &[
 ];
 
 fn interval<Tz: TimeZone>(lo: &DateTime<Tz>, hi: &DateTime<Tz>, count: usize) -> Interval {
-    let span = hi.naive_utc().signed_duration_since(lo.naive_utc());
-    let target = span.as_seconds_f64() / count as f64;
+    let lo_ms = lo.timestamp_millis();
+    let hi_ms = hi.timestamp_millis();
+    let target = (hi_ms - lo_ms) as f64 / 1000. / count as f64;
     let i = INTERVALS.partition_point(|&(seconds, _)| f64::from(seconds) <= target);
     if i == 0 {
         Interval::Millis(
-            (tick_step(0., span.as_seconds_f64() * 1000., count as f64).round() as u32).max(1),
+            (tick_step(lo_ms as f64, hi_ms as f64, count as f64).round() as u32).max(1),
         )
     } else if i == INTERVALS.len() {
         let n = tick_step(
-            f64::from(lo.year()),
-            f64::from(hi.year()) + f64::from(hi.ordinal()) / 366.,
+            lo_ms as f64 / (365. * f64::from(DAY) * 1000.),
+            hi_ms as f64 / (365. * f64::from(DAY) * 1000.),
             count as f64,
         );
         Interval::Years((n.round() as i32).max(1))
@@ -194,6 +221,15 @@ impl Interval {
                 };
                 day_start(&zone, start)
             }
+        }
+    }
+
+    fn ceil<Tz: TimeZone>(self, t: DateTime<Tz>) -> Option<DateTime<Tz>> {
+        let floor = self.floor(t.clone())?;
+        if floor == t {
+            Some(t)
+        } else {
+            self.next(&floor)
         }
     }
 
