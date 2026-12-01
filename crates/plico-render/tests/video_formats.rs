@@ -159,7 +159,7 @@ fn publication_respects_a_concurrent_writer_after_the_last_frame() {
 }
 
 #[test]
-#[cfg(not(all(target_os = "linux", feature = "linux-gstreamer")))]
+#[cfg(not(any(windows, all(target_os = "linux", feature = "linux-gstreamer"))))]
 fn system_encoder_is_explicitly_unavailable_in_ffmpeg_only_builds() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("test.mp4");

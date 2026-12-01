@@ -8389,6 +8389,7 @@ dependencies = [
  "gstreamer",
  "gstreamer-app",
  "image",
+ "libloading 0.8.9",
  "peniko",
  "plico",
  "plico-audio",
@@ -8397,6 +8398,7 @@ dependencies = [
  "plico-video",
  "snafu",
  "tempfile",
+ "windows 0.62.2",
 ]
 
 [[package]]

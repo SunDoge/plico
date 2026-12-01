@@ -135,6 +135,10 @@ mod gstreamer;
 mod player;
 #[cfg(not(target_arch = "wasm32"))]
 pub use player::new_player;
+#[cfg(windows)]
+mod media_foundation;
+#[cfg(any(windows, test))]
+mod nv12;
 mod video;
 pub use video::{Codec, video};
 

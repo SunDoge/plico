@@ -41,6 +41,7 @@ commandTest("Bevy plugin builds for Windows MSVC", [
 ]);
 
 if (process.platform === "win32") {
+  cargoTest("Media Foundation encodes and decodes real MP4 streams", "-p", "plico-render", "--lib", "output::media_foundation::tests::");
   cargoTest(
     "native SQLite locking and audio output contracts",
     "-p", "plico-sqlite",

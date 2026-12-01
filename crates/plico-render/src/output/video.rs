@@ -104,9 +104,23 @@ where
             cancellation.check()?;
             return publish_video(temporary, path, options.overwrite);
         }
-        #[cfg(not(all(target_os="linux",feature="linux-gstreamer")))]
+        #[cfg(windows)]
+        {
+            super::media_foundation::encode(
+                comp,
+                &temporary,
+                container,
+                codec,
+                options.frames,
+                options.bitrate,
+                options.audio_bitrate,
+            )?;
+            cancellation.check()?;
+            return publish_video(temporary, path, options.overwrite);
+        }
+        #[cfg(not(any(windows,all(target_os="linux",feature="linux-gstreamer"))))]
         return Err(Error::UnsupportedEncoder {
-            message: "system video encoding requires Linux and the linux-gstreamer feature; select Encoder::Ffmpeg for this build".into(),
+            message: "system video encoding requires Windows or Linux with the linux-gstreamer feature; select Encoder::Ffmpeg for this build".into(),
         });
     }
     let binary: OsString = options

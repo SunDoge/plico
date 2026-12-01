@@ -57,7 +57,7 @@ impl Track {
             .map_err(io)
     }
 
-    #[cfg(all(target_os = "linux", feature = "linux-gstreamer"))]
+    #[cfg(any(windows, all(target_os = "linux", feature = "linux-gstreamer")))]
     pub(crate) fn into_pcm(self) -> Option<TempPath> {
         self.file.map(NamedTempFile::into_temp_path)
     }
