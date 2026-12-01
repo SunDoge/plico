@@ -1,8 +1,6 @@
 import { expect, test } from "bun:test";
 import { mountWorkspace } from "../generated";
-import { target } from "./fixtures";
-
-const button = (label: string) => target("button", label);
+import { button, target } from "./fixtures";
 
 test("workspace keeps preferences project-local through save, archive and restore", () => {
   const ui = mountWorkspace();

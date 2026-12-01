@@ -1,12 +1,12 @@
+import { expectFocus, keyTo } from "../support/interaction";
 import { expect, test } from "bun:test";
 import {
   mountCalendarBrowse,
   mountCalendarKeyboard,
   mountDateField,
 } from "../generated";
-import { target } from "./fixtures";
+import { button, target } from "./fixtures";
 
-const button = (label: string) => target("button", label);
 const january = target("table", "January 2026");
 const february = target("table", "February 2026");
 const birthday = button("Birthday");
@@ -33,8 +33,7 @@ test("calendar keyboard clamps February selection and uses one tab stop", () => 
     ui.key(key);
     expect(ui.calendarSelection()).toBe(selected);
   }
-  ui.key("Tab");
-  expect(ui.control(button("After calendar")).focused).toBe(true);
+  keyTo(ui, "Tab", button("After calendar"));
 });
 
 test("calendar arrows follow the visual direction in RTL", () => {
@@ -57,7 +56,7 @@ test("date input browses without mutation and restores focus on commit or Escape
   ui.key("Tab");
   ui.key("Enter");
   expect(ui.dateFieldState().open).toBe(true);
-  expect(ui.control(january).focused).toBe(true);
+  expectFocus(ui, january);
   ui.key("PageDown");
   expect(ui.dateFieldState().day).toBe("2026-01-31");
   expect(ui.control(february).activeDescendant).toBe(

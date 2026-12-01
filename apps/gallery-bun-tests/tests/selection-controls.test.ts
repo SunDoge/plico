@@ -1,96 +1,85 @@
+import { widthOf } from "../support/geometry";
+import { expectFocus, keyTo } from "../support/interaction";
 import { expect, test } from "bun:test";
 import {
   mountSegments,
   mountToggleGroup,
-  type ControlState,
-  type Session,
 } from "../generated";
-import { target } from "./fixtures";
-
-const radio = (label: string) => target("radio", label);
-const button = (label: string) => target("button", label);
-const width = ({ bounds }: ControlState) => bounds.right - bounds.left;
-const focused = (ui: Session, label: string) =>
-  expect(ui.control(button(label)).focused, label).toBe(true);
+import { button, radio, target } from "./fixtures";
 
 test("equal segments distribute width and preserve hit targets on resize", () => {
   const ui = mountSegments(true, false);
   const track = ui.control(target("radiogroup", "Appearance"));
-  expect(width(track)).toBe(480);
+  expect(widthOf(track)).toBe(480);
   const light = ui.control(radio("Light"));
   const dark = ui.control(radio("Dark"));
   const system = ui.control(radio("System settings"));
-  expect(Math.abs(width(light) - width(dark))).toBeLessThanOrEqual(1);
-  expect(Math.abs(width(light) - width(system))).toBeLessThanOrEqual(1);
+  expect(Math.abs(widthOf(light) - widthOf(dark))).toBeLessThanOrEqual(1);
+  expect(Math.abs(widthOf(light) - widthOf(system))).toBeLessThanOrEqual(1);
   expect(track.bounds.right - system.bounds.right).toBeLessThanOrEqual(4);
 
   const x = dark.bounds.right - 6;
-  const y = dark.bounds.top + Math.min(width(dark), 12);
+  const y = dark.bounds.top + Math.min(widthOf(dark), 12);
   ui.pressAt(x, y);
   ui.releaseAt(x, y);
   expect(ui.selectedSegments().appearance).toBe(1);
   ui.key("ArrowRight");
   expect(ui.selectedSegments().appearance).toBe(2);
-  expect(ui.control(radio("System settings")).focused).toBe(true);
+  expectFocus(ui, radio("System settings"));
 
   ui.resize(180, 260);
   const narrow = ui.control(radio("System settings"));
   expect(narrow.id).toBe(system.id);
   expect(
-    Math.abs(width(ui.control(radio("Light"))) - width(narrow)),
+    Math.abs(widthOf(ui.control(radio("Light"))) - widthOf(narrow)),
   ).toBeLessThanOrEqual(1);
   expect(narrow.bounds.right).toBeLessThanOrEqual(160);
 
   ui.resize(520, 260);
   ui.setEqualSegments(false);
-  expect(width(ui.control(radio("System settings")))).toBeGreaterThan(
-    width(ui.control(radio("Dark"))) + 20,
+  expect(widthOf(ui.control(radio("System settings")))).toBeGreaterThan(
+    widthOf(ui.control(radio("Dark"))) + 20,
   );
 });
 
 test("custom segments skip a disabled item and retain a single tab stop in RTL", () => {
   const ui = mountSegments(false, true);
-  expect(width(ui.control(target("radiogroup", "View")))).toBe(120);
+  expect(widthOf(ui.control(target("radiogroup", "View")))).toBe(120);
   const list = ui.control(radio("List"));
   const grid = ui.control(radio("Grid"));
   const columns = ui.control(radio("Columns"));
   expect(grid.disabled).toBe(true);
-  expect(Math.abs(width(list) - width(grid))).toBeLessThanOrEqual(1);
-  expect(Math.abs(width(list) - width(columns))).toBeLessThanOrEqual(1);
+  expect(Math.abs(widthOf(list) - widthOf(grid))).toBeLessThanOrEqual(1);
+  expect(Math.abs(widthOf(list) - widthOf(columns))).toBeLessThanOrEqual(1);
   ui.focus(radio("Light"));
   expect(ui.control(radio("Dark")).bounds.left).toBeLessThan(
     ui.control(radio("Light")).bounds.left,
   );
   ui.key("ArrowLeft");
   expect(ui.selectedSegments().appearance).toBe(1);
-  ui.key("Tab");
-  expect(ui.control(radio("List")).focused).toBe(true);
+  keyTo(ui, "Tab", radio("List"));
   ui.key("ArrowRight");
   expect(ui.selectedSegments().custom).toBe(2);
-  expect(ui.control(radio("Columns")).focused).toBe(true);
-  ui.key("Tab");
-  focused(ui, "After");
+  expectFocus(ui, radio("Columns"));
+  keyTo(ui, "Tab", button("After"));
   ui.focus(radio("List"));
-  expect(ui.control(radio("List")).focused).toBe(true);
+  expectFocus(ui, radio("List"));
   expect(ui.selectedSegments().custom).toBe(2);
-  ui.key("Tab");
-  focused(ui, "After");
+  keyTo(ui, "Tab", button("After"));
   ui.keyDown("Tab", ["shift"]);
-  expect(ui.control(radio("Columns")).focused).toBe(true);
+  expectFocus(ui, radio("Columns"));
 });
 
 test("toolbar owns the tab stop for a nested toggle group", () => {
   const ui = mountToggleGroup();
   for (let i = 0; i < 4; i++) ui.key("Tab");
-  focused(ui, "Fit");
+  expectFocus(ui, button("Fit"));
   for (const label of ["Guides", "Preview", "Fit", "Guides"]) {
-    ui.key("ArrowRight");
-    focused(ui, label);
+    keyTo(ui, "ArrowRight", button(label));
   }
-  ui.key("Tab");
-  focused(ui, "Close");
+  keyTo(ui, "Tab", button("Close"));
   ui.keyDown("Tab", ["shift"]);
-  focused(ui, "Guides");
+  expectFocus(ui, button("Guides"));
   expect(ui.toggleGroupState()).toMatchObject({
     guides: false,
     preview: false,
@@ -102,31 +91,24 @@ test("toolbar owns the tab stop for a nested toggle group", () => {
 
 test("toggle group remembers focus and keeps bound values independent", () => {
   const ui = mountToggleGroup();
-  ui.key("Tab");
-  focused(ui, "Before");
-  ui.key("Tab");
-  focused(ui, "Bold");
-  ui.key("ArrowUp");
-  focused(ui, "Reset");
-  ui.key("ArrowRight");
-  focused(ui, "Bold");
+  keyTo(ui, "Tab", button("Before"));
+  keyTo(ui, "Tab", button("Bold"));
+  keyTo(ui, "ArrowUp", button("Reset"));
+  keyTo(ui, "ArrowRight", button("Bold"));
   ui.key("Space");
-  ui.key("ArrowDown");
-  focused(ui, "Italic style");
+  keyTo(ui, "ArrowDown", button("Italic style"));
   ui.key("Space");
   expect(ui.toggleGroupState()).toMatchObject({
     bold: true,
     italics: true,
     changes: 2,
   });
-  ui.key("Tab");
-  focused(ui, "After");
+  keyTo(ui, "Tab", button("After"));
   ui.keyDown("Tab", ["shift"]);
-  focused(ui, "Italic style");
+  expectFocus(ui, button("Italic style"));
   ui.disableItalicToggle();
   ui.click(button("Bold"));
-  ui.key("ArrowRight");
-  focused(ui, "Reset");
+  keyTo(ui, "ArrowRight", button("Reset"));
   ui.key("Enter");
   expect(ui.toggleGroupState()).toMatchObject({
     actions: 1,
@@ -154,8 +136,8 @@ test("toggle activates on release and exposes persistent pressed state", () => {
   expect(bold.pressed).toBe("on");
   expect(italics.pressed).toBe("off");
   expect(action.pressed).toBeUndefined();
-  expect(Math.abs(width(bold) - width(italics))).toBeLessThan(1);
-  expect(Math.abs(width(bold) - width(action))).toBeLessThan(1);
+  expect(Math.abs(widthOf(bold) - widthOf(italics))).toBeLessThan(1);
+  expect(Math.abs(widthOf(bold) - widthOf(action))).toBeLessThan(1);
   ui.click(button("Preview"));
   expect(ui.toggleGroupState().preview).toBe(true);
   expect(ui.control(button("Preview")).pressed).toBe("on");

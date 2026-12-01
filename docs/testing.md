@@ -159,6 +159,34 @@ bun run build:test-addon
 bun run test:gallery:quick -t 'number input'
 ```
 
+Use `combinations` with Bun's `test.each` to run every value of each independent
+parameter. Name the axes in the test title so a failed combination can be
+rerun with `-t`. Mount a fresh session inside the callback. For keyboard
+navigation, `keyTo` sends one key and checks focus immediately; `expectFocus`
+checks focus after another interaction.
+
+```ts
+import { test } from "bun:test";
+import { mountCalendarKeyboard } from "../generated";
+import { combinations } from "../support/cases";
+import { keyTo } from "../support/interaction";
+import { target } from "./fixtures";
+
+test.each(combinations({ day: [1, 31], rtl: [false, true] }))(
+  "calendar tab stop (day $day, RTL $rtl)",
+  ({ day, rtl }) => {
+    const ui = mountCalendarKeyboard(day, rtl);
+    keyTo(ui, "Tab", target("table", "January 2026"));
+  },
+);
+```
+
+For layout assertions, `widthOf`, `heightOf` and `centerOf` accept either a
+control snapshot or bounds from `ui.placedTextBounds(...)`. To test whether a
+caption or badge forwards a tap, use `tapCenter(ui, ui.placedTextBounds("12"))`.
+It presses and releases at the same window coordinates. To inspect the
+pressed state or move during a gesture, use the individual pointer methods.
+
 Number Input runs all 128 three-step edit sequences as separate Bun cases.
 Calendar, date input, alert dialogs, segmented controls, toggle groups,
 toolbar overflow, Sidebar, accessibility relations, pointer cursors, scoped

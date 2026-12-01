@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { mountNumberField } from "../generated";
+import { combinations } from "../support/cases";
 import { target } from "./fixtures";
 
 const count = target("textbox", "Count");
@@ -27,51 +28,46 @@ test("number input routes arrows and canonicalizes when focus leaves", () => {
 
 const edits = ["up", "decrease", "append-invalid", "blur"] as const;
 
-for (const initial of [0.5, 9.5]) {
-  for (const first of edits) {
-    for (const second of edits) {
-      for (const third of edits) {
-        const sequence = [first, second, third];
-        test(`number input for ${initial}: ${sequence.join(", ")}`, () => {
-          const ui = mountNumberField(initial);
-          let value = initial;
-          let draft = value.toFixed(1);
-          for (const [step, edit] of sequence.entries()) {
-            const context = `step ${step + 1} (${edit})`;
-            switch (edit) {
-              case "up":
-                ui.focus(count);
-                ui.key("ArrowUp");
-                value = Math.min(value + 0.5, 10);
-                draft = value.toFixed(1);
-                break;
-              case "append-invalid":
-                ui.focus(count);
-                ui.key("End");
-                ui.typeText("x");
-                draft += "x";
-                break;
-              case "decrease":
-                if (value === 0) {
-                  expect(ui.control(decrease).disabled, context).toBe(true);
-                  continue;
-                }
-                ui.click(decrease);
-                value -= 0.5;
-                draft = value.toFixed(1);
-                break;
-              case "blur":
-                ui.click(outside);
-                draft = value.toFixed(1);
-                break;
-            }
-            expect(ui.numberFieldValue(), context).toBe(value);
-            expect(ui.control(count).value, context).toBe(draft);
-            expect(ui.control(decrease).disabled, context).toBe(value === 0);
-            expect(ui.control(increase).disabled, context).toBe(value === 10);
+test.each(combinations({ initial: [0.5, 9.5], first: edits, second: edits, third: edits }))(
+  "number input for $initial: $first, $second, $third",
+  ({ initial, first, second, third }) => {
+    const sequence = [first, second, third];
+    const ui = mountNumberField(initial);
+    let value: number = initial;
+    let draft = value.toFixed(1);
+    for (const [step, edit] of sequence.entries()) {
+      const context = `step ${step + 1} (${edit})`;
+      switch (edit) {
+        case "up":
+          ui.focus(count);
+          ui.key("ArrowUp");
+          value = Math.min(value + 0.5, 10);
+          draft = value.toFixed(1);
+          break;
+        case "append-invalid":
+          ui.focus(count);
+          ui.key("End");
+          ui.typeText("x");
+          draft += "x";
+          break;
+        case "decrease":
+          if (value === 0) {
+            expect(ui.control(decrease).disabled, context).toBe(true);
+            continue;
           }
-        });
+          ui.click(decrease);
+          value -= 0.5;
+          draft = value.toFixed(1);
+          break;
+        case "blur":
+          ui.click(outside);
+          draft = value.toFixed(1);
+          break;
       }
+      expect(ui.numberFieldValue(), context).toBe(value);
+      expect(ui.control(count).value, context).toBe(draft);
+      expect(ui.control(decrease).disabled, context).toBe(value === 0);
+      expect(ui.control(increase).disabled, context).toBe(value === 10);
     }
-  }
-}
+  },
+);

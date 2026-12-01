@@ -1,3 +1,4 @@
+import { widthOf } from "../support/geometry";
 import { expect, test } from "bun:test";
 import { mountAlert } from "../generated";
 import { target } from "./fixtures";
@@ -71,7 +72,7 @@ for (const [width, buttons] of [
       height: 520,
     });
     const panel = ui.control(target("alertdialog", title)).bounds;
-    const panelWidth = panel.right - panel.left;
+    const panelWidth = widthOf(panel);
     const bounds = buttons.map(
       (button) => ui.control(target("button", button)).bounds,
     );

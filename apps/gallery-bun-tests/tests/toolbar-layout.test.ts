@@ -1,12 +1,12 @@
+import { widthOf } from "../support/geometry";
 import { expect, test } from "bun:test";
 import {
   mountToolbarCommands,
   mountToolbarSpacer,
   type Session,
 } from "../generated";
-import { target } from "./fixtures";
+import { button, target } from "./fixtures";
 
-const button = (label: string) => target("button", label);
 const menu = (label: string) => target("menuitem", label);
 const checkbox = (label: string) => target("menuitemcheckbox", label);
 const pinned = checkbox("Keep pinned");
@@ -62,7 +62,7 @@ test("toolbar forwards overflow actions and restores command identity after resi
   expect(ui.toolbarState().menuOpen).toBe(true);
   const pdf = menu("Export as PDF");
   const bounds = ui.control(pdf).bounds;
-  expect(bounds.right - bounds.left).toBeGreaterThan(0);
+  expect(widthOf(bounds)).toBeGreaterThan(0);
   ui.click(pdf);
   expect(ui.toolbarState()).toMatchObject({ exported: 1, menuOpen: false });
   openMore(ui);

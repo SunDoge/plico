@@ -1,3 +1,4 @@
+import { heightOf } from "../support/geometry";
 import { expect, test } from "bun:test";
 import { mountEditableFilename } from "../generated";
 import { target } from "./fixtures";
@@ -17,7 +18,7 @@ test("double-click edits only the filename stem and Tab commits without stealing
   ui.click(label(name));
   const input = ui.control(editor);
   expect(input.focused).toBe(true);
-  expect(input.bounds.bottom - input.bounds.top).toBeGreaterThanOrEqual(20);
+  expect(heightOf(input.bounds)).toBeGreaterThanOrEqual(20);
   ui.typeText("封面");
   expect(ui.filenameState().name).toBe(name);
   ui.key("Tab");

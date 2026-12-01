@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { mountMailSidebar, mountSidebarChoices } from "../generated";
+import { tapCenter } from "../support/interaction";
 import { target } from "./fixtures";
 
 const tree = target("tree", "Mail");
@@ -79,12 +80,9 @@ test("bound sidebar choices retain identity after reordering and badges activate
   const accounts = target("tree", "Accounts");
   const original = ui.control(accounts).activeDescendant;
   expect(original).toBeDefined();
-  const { left, right, top, bottom } = ui.placedTextBounds("12");
-  const x = (left + right) / 2;
-  const y = (top + bottom) / 2;
+  const badge = ui.placedTextBounds("12");
   for (let i = 0; i < 2; i++) {
-    ui.pressAt(x, y);
-    ui.releaseAt(x, y);
+    tapCenter(ui, badge);
     ui.settle();
     expect(ui.sidebarChoiceState()).toEqual({ selected: "work", changes: 1 });
   }

@@ -1,8 +1,7 @@
 import { expect, test } from "bun:test";
 import { mountCalendarCard, mountCalendarCards } from "../generated";
-import { target } from "./fixtures";
+import { button } from "./fixtures";
 
-const button = (label: string) => target("button", label);
 
 test("calendar range selection completes, reorders then restarts", () => {
   const ui = mountCalendarCard(2026, 10, true);
