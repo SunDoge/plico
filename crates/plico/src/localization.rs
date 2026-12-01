@@ -75,6 +75,24 @@ pub trait Localizer {
     fn decimal_validation(&self, message: DecimalValidation<'_>) -> Cow<'_, str> {
         message.english()
     }
+    /// Standalone wide month name for a picker.
+    fn month_name(&self, date: CalendarDate) -> Cow<'_, str> {
+        const MONTHS: [&str; 12] = [
+            "January",
+            "February",
+            "March",
+            "April",
+            "May",
+            "June",
+            "July",
+            "August",
+            "September",
+            "October",
+            "November",
+            "December",
+        ];
+        Cow::Borrowed(MONTHS[usize::from(date.month() - 1)])
+    }
     fn month_year(&self, date: CalendarDate) -> String;
     /// Sunday is zero; callers pass a value in 0..7.
     fn weekday(&self, sunday_index: usize) -> Cow<'_, str>;
@@ -187,21 +205,7 @@ impl Localizer for English {
         Cow::Borrowed(fallback)
     }
     fn month_year(&self, date: CalendarDate) -> String {
-        const MONTHS: [&str; 12] = [
-            "January",
-            "February",
-            "March",
-            "April",
-            "May",
-            "June",
-            "July",
-            "August",
-            "September",
-            "October",
-            "November",
-            "December",
-        ];
-        format!("{} {}", MONTHS[usize::from(date.month() - 1)], date.year())
+        format!("{} {}", self.month_name(date), date.year())
     }
     fn weekday(&self, sunday_index: usize) -> Cow<'_, str> {
         Cow::Borrowed(["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"][sunday_index % 7])

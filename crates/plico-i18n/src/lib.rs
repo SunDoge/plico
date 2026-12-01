@@ -54,6 +54,7 @@ pub struct Catalog {
     full_date: FixedCalendarDateTimeFormatter<Gregorian, fieldsets::YMD>,
     week_start: WeekStart,
     weekdays: [String; 7],
+    months: [String; 12],
     time: TimeInputFormat<'static>,
     errors: Mutex<Vec<String>>,
 }
@@ -143,6 +144,18 @@ impl Catalog {
             |_| TimeInputFormat::default(),
             |formatter| time_format::resolve(&formatter),
         );
+        let standalone =
+            FixedCalendarDateTimeFormatter::<Gregorian, _>::try_new_with_buffer_provider(
+                &provider,
+                icu_locale.clone().into(),
+                fieldsets::M::long(),
+            )
+            .map_err(|e| fail(e.to_string()))?;
+        let months = std::array::from_fn(|month| {
+            let date = icu_calendar::Date::try_new_gregorian(2026, month as u8 + 1, 1)
+                .expect("valid reference month");
+            standalone.format(&date).write_to_string().into_owned()
+        });
         let weekday = FixedCalendarDateTimeFormatter::<Gregorian, _>::try_new_with_buffer_provider(
             &provider,
             icu_locale.into(),
@@ -178,6 +191,7 @@ impl Catalog {
             full_date,
             week_start,
             weekdays,
+            months,
             time,
             errors: Mutex::new(Vec::new()),
         })
@@ -308,6 +322,9 @@ impl Localizer for Catalog {
             }
         };
         self.widget_text(id, Some(&args), || message.english())
+    }
+    fn month_name(&self, date: CalendarDate) -> Cow<'_, str> {
+        Cow::Borrowed(&self.months[usize::from(date.month() - 1)])
     }
     fn month_year(&self, date: CalendarDate) -> String {
         self.month
