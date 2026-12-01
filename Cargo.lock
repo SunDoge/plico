@@ -7777,6 +7777,7 @@ dependencies = [
  "plico-macros",
  "plico-platform",
  "portable-atomic",
+ "regex-syntax",
  "rkyv",
  "rmp-serde",
  "serde",

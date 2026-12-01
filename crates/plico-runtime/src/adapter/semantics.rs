@@ -719,6 +719,13 @@ impl Adapter {
             }
         }
         let metadata = engine.accessibility_metadata(node.entity);
+        if let Some(id) = metadata.and_then(|m| m.controls) {
+            semantic.controls.push(semantic_id(id));
+        }
+        if let Some((position, size)) = metadata.and_then(|m| m.set_membership) {
+            semantic.states.set_position = Some(position);
+            semantic.states.set_size = Some(size);
+        }
         if let Some(extra) = metadata.and_then(|meta| meta.description.as_deref()) {
             if !description.is_empty() {
                 description.push('\n');

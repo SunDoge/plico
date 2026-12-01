@@ -257,6 +257,7 @@ impl<'s> MenuItem<'_, '_, 's> {
             crate::AccessibilityMetadata {
                 description: (!description.is_empty()).then_some(description),
                 keyboard_shortcut: shortcut,
+                ..Default::default()
             },
         );
         let next_tooltip = (!self.tooltip.is_empty()).then_some(self.tooltip.as_ref());

@@ -243,6 +243,7 @@ pub mod macro_support {
 /// Recommended imports for application and custom widget modules.
 pub mod prelude {
     pub use crate::materials::{backdrop_blur, scroll_edge};
+    pub use crate::widgets::command::{CommandItem, CommandPalette, command_palette};
     pub use crate::widgets::{
         ALERT_DISMISSED, Avatar, CalendarResponse, CheckboxGroupItem, ClothMotion, ClothSurface,
         ComboboxBase, ComboboxResult, ContextMenuState, EditableText, EditableTextResponse, Field,
