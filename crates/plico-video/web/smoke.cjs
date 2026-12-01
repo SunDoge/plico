@@ -1,11 +1,11 @@
 // Run after building the browser_probe example with wasm-bindgen --target web.
-// args: wasm-bindgen output directory, optional Chrome executable.
+// args: wasm-bindgen output directory, optional browser name or Chrome executable.
 // The local fixture contains red/green/blue half-second VP9 shots and a 440 Hz Opus tone.
 const assert = require("node:assert/strict");
 const http = require("node:http");
 const fs = require("node:fs/promises");
 const path = require("node:path");
-const { chromium } = require("playwright");
+const { chromium, firefox, webkit } = require("playwright");
 
 async function main() {
   const pkg = path.resolve(process.argv[2]);
@@ -51,7 +51,13 @@ async function main() {
   await Promise.all([server, origin].map(s => new Promise(resolve => s.listen(0, "127.0.0.1", resolve))));
   let browser;
   try {
-    browser = await chromium.launch({ executablePath: process.argv[3], headless: true, args: ["--no-sandbox"] });
+    const selection = process.argv[3] || "chromium";
+    const engines = { chromium, firefox, webkit };
+    const engine = engines[selection] || chromium;
+    browser = await engine.launch({
+      executablePath: engines[selection] ? undefined : selection,
+      headless: true,
+    });
     const page = await browser.newPage();
     const errors = [];
     page.on("pageerror", e => errors.push(String(e)));

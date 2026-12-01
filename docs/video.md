@@ -37,6 +37,18 @@ bun run test:browser-video
 
 The test selects the wasm-bindgen CLI matching Cargo.lock. Set `CHROMIUM_PATH`
 to use a different Chromium installation, or install Playwright's Chromium.
+The same built module can run under Playwright's Firefox:
+
+```sh
+node crates/plico-video/web/smoke.cjs target/browser-video-probe firefox
+```
+
+## Desktop memory input
+
+`Player::from_bytes(bytes, options)` opens an in-memory file through a seekable
+libmpv stream. Use `load_bytes(bytes)` to replace it in the same player.
+`GpuPlayer::load_bytes` uses the same input path. Passing an `Arc<[u8]>`
+shares the encoded bytes and keeps them alive until mpv releases the stream.
 
 ## Run
 
