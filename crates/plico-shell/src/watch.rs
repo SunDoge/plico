@@ -24,7 +24,8 @@
 //! # }
 //! ```
 //!
-//! A native notification schedules a comparison of the covered tree. Repeated
+//! Named native notifications refresh the affected entry. A changed directory
+//! is listed when needed. Lost or unidentified notifications rescan the tree. Repeated
 //! writes within the quiet period coalesce. A slow reader can leave one batch
 //! queued while further notifications coalesce. The entry limit bounds the
 //! snapshot size. Ignored directories are skipped before listing their contents.
@@ -33,6 +34,7 @@
 //! 2b2ff53df70eea8fe5edf74e05b941e6e44cb4dc (MIT, see
 //! crates/plico/third_party/mygo-LICENSE).
 
+mod hints;
 mod paths;
 mod snapshot;
 mod stream;

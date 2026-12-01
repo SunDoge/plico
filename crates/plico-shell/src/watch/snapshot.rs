@@ -1,3 +1,4 @@
+mod incremental;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -91,6 +92,15 @@ impl Scanner {
         }
         Ok(entries)
     }
+    fn ignored(&self, path: &str, is_dir: bool) -> bool {
+        self.target.ignore.as_ref().is_some_and(|ignore| {
+            if self.target.prefix == "." {
+                ignore(path, is_dir)
+            } else {
+                ignore(&format!("{}/{}", self.target.prefix, path), is_dir)
+            }
+        })
+    }
     fn visit(
         &mut self,
         root: File,
@@ -117,14 +127,7 @@ impl Scanner {
                 result => result?,
             };
             let is_dir = ordinary(&info) && info.is_dir();
-            let ignored = self.target.ignore.as_ref().is_some_and(|ignore| {
-                if self.target.prefix == "." {
-                    ignore(&rel, is_dir)
-                } else {
-                    ignore(&format!("{}/{}", self.target.prefix, rel), is_dir)
-                }
-            });
-            if ignored {
+            if self.ignored(&rel, is_dir) {
                 continue;
             }
             if entries.len() >= self.limit {

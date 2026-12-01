@@ -1,5 +1,3 @@
-use std::collections::HashSet;
-use std::path::PathBuf;
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, Ordering},
@@ -9,9 +7,9 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use cap_primitives::fs::Metadata;
-use notify::event::ModifyKind;
-use notify::{Config, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
+use notify::{Config, Event, RecommendedWatcher, RecursiveMode, Watcher};
 
+use super::hints::Pending;
 use super::paths::{Target, directory, identity};
 use super::snapshot::{Scanner, Snapshot, changes};
 use super::{Change, Operation, Quota, WatchError};
@@ -46,26 +44,8 @@ impl Subscription {
             move |result: notify::Result<Event>| {
                 match result {
                     Ok(event) => {
-                        if !event.need_rescan()
-                            && (matches!(event.kind, EventKind::Access(_))
-                                || !event.paths.is_empty()
-                                    && !event
-                                        .paths
-                                        .iter()
-                                        .any(|p| p.starts_with(&scope) || scope.starts_with(p)))
-                        {
+                        if !ingress.lock().unwrap().notice(event, &scope, limit) {
                             return;
-                        }
-                        if matches!(event.kind, EventKind::Modify(ModifyKind::Data(_))) {
-                            let mut state = ingress.lock().unwrap();
-                            for path in event.paths {
-                                if state.writes.len() >= limit {
-                                    break;
-                                }
-                                if path.starts_with(&scope) {
-                                    state.writes.insert(path);
-                                }
-                            }
                         }
                     }
                     Err(e) => ingress.lock().unwrap().failure = Some(e.into()),
@@ -165,13 +145,7 @@ fn present(scanner: &Scanner) -> Result<bool, WatchError> {
     }
 }
 
-#[derive(Default)]
-struct Pending {
-    failure: Option<WatchError>,
-    writes: HashSet<PathBuf>,
-}
-
-fn update(
+pub(super) fn update(
     scanner: &mut Scanner,
     before: &mut Snapshot,
     pending: &Mutex<Pending>,
@@ -194,23 +168,13 @@ fn update(
     if let Some(e) = pending.failure {
         return Err(e);
     }
-    let after = scanner.scan()?;
-    let writes = pending
-        .writes
-        .into_iter()
-        .filter_map(|p| {
-            if scanner.target.file.is_some() {
-                return Some(".".to_owned());
-            }
-            let relative = p.strip_prefix(&scanner.target.base).ok()?;
-            relative
-                .iter()
-                .map(|s| s.to_str())
-                .collect::<Option<Vec<_>>>()
-                .map(|parts| parts.join("/"))
-        })
-        .collect();
-    let events = changes(before, &after, &writes);
-    *before = after;
+    let events = if pending.full || scanner.target.file.is_some() {
+        let after = scanner.scan()?;
+        let events = changes(before, &after, &pending.writes);
+        *before = after;
+        events
+    } else {
+        scanner.incremental(before, pending.paths, &pending.writes)?
+    };
     Ok((events, false))
 }

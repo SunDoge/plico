@@ -1,3 +1,4 @@
+mod scan;
 use super::*;
 use std::fs;
 use std::path::Path;
