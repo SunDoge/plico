@@ -8,9 +8,9 @@ machine. Linux was tested; Windows/macOS linking and playback remain unverified.
 ## Run
 
 ```sh
-cargo run -p plico-video --features mpv --example player -- /path/to/video.mp4
+cargo run -p plico-video --features desktop-player --example player -- /path/to/video.mp4
 # Vello reference path (not yet visually validated):
-cargo run -p plico-video --features mpv --example player -- /path/to/video.mp4
+cargo run -p plico-video --features desktop-player --example player -- /path/to/video.mp4
 ```
 
 The example takes one file path or URL. It offers play/pause and ±10-second
