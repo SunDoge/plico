@@ -3,7 +3,7 @@
 set -eu
 repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 datagen=${ICU4X_DATAGEN:-icu4x-datagen}
-if [ "$#" -eq 0 ]; then set -- en en-US en-GB zh zh-CN; fi
+if [ "$#" -eq 0 ]; then set -- en en-US en-GB ja zh zh-CN zh-Hant zh-Hant-TW; fi
 "$datagen" \
   --cldr-tag 48.2.1 --unicode-tag 17.0.0 \
   --markers DecimalDigitsV1 DecimalSymbolsV1 \

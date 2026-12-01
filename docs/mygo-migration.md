@@ -12,7 +12,7 @@
 | ui 及 chart、command、editor、golden、markdown/parser、mobile、netimage、richtext、shader、video | [已有组件和差异](mygo-ports.md)。逐族验证布局、输入、焦点、动效、渲染和无障碍；另外核对专项包与主包的集成。 |
 | transfer | 数据模型已有实现和回归，见下节。系统剪贴板与原生拖放尚未全面接入。 |
 | audio 及 aac、flac、mp3、mp4、vorbis | 待核对解码、流、音频输出及平台行为。 |
-| i18n、locales/ja、locales/zh-Hans、locales/zh-Hant | 已有 plico-i18n；待逐项核对消息格式、地区规则、内置资源、工具链。 |
+| i18n、locales/ja、locales/zh-Hans、locales/zh-Hant | plico-i18n 已随库提供英语、日语、简体及繁体中文的 Plico 控件消息和裁剪后的 ICU 数据。日历预览可切换四种语言，Bun 验证月份导航与星期名。MyGO 编辑器等专用词条、消息格式、地区规则与工具链仍需逐项核对。 |
 | ffi、JS bridge/runtime、绑定生成 | 待核对动态库、类型生成、IPC、权限及生命周期。 |
 | cmd/mygo、packages/cli、项目模板、打包与分发 | 待按产物和目标平台核对创建、开发、构建、签名、打包与发布。 |
 | plugins | 按 automation（含 CLI）、background、biometrics、camera、fetch、game（含 gamepad）、glass、imagepicker、loading、location、maps、permissionflow、preferences、purchases、push、render、sensors、sfsymbols、sqlite、terminal、updater（含 native）、videoplayer、watch、websocket 分开验证。已有同类控件的插件仍需核对宿主、权限、事件与清理。 |

@@ -1,7 +1,7 @@
 # ICU4X locale data
 
-`icu4x.postcard` is a generated ICU4X 2.3.0 blob (24,393 bytes), restricted to
-English (`en`, `en-US`, `en-GB`) and Simplified Chinese (`zh`, `zh-CN`), with only decimal
+`icu4x.postcard` is a generated ICU4X 2.3.0 blob (27,091 bytes), restricted to
+English (`en`, `en-US`, `en-GB`), Japanese (`ja`), Simplified Chinese (`zh`, `zh-CN`) and Traditional Chinese (`zh-Hant`, `zh-Hant-TW`), with only decimal
 formatting, Gregorian date/month/weekday labels, regional week starts, time patterns and
 day periods, and locale fallback markers.
 No ICU `compiled_data` feature is enabled by this crate.

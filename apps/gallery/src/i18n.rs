@@ -1,4 +1,4 @@
-//! The gallery embeds only its own message files and the en/zh ICU4X subset.
+//! The gallery uses its own Fluent messages alongside the framework widget catalog.
 use plico::prelude::*;
 use plico::{CalendarDate, CalendarState, WeekStart};
 use plico_i18n::{Catalog, FluentArgs};

@@ -23,6 +23,8 @@ use writeable::Writeable;
 /// languages they ship, alongside their own resources.
 pub mod widgets {
     pub const EN: &str = include_str!("../locales/en.ftl");
+    pub const JA: &str = include_str!("../locales/ja.ftl");
+    pub const ZH_HANT: &str = include_str!("../locales/zh-Hant.ftl");
     pub const ZH_CN: &str = include_str!("../locales/zh-CN.ftl");
 }
 
@@ -59,7 +61,7 @@ pub struct Catalog {
     errors: Mutex<Vec<String>>,
 }
 impl Catalog {
-    /// Use the bundled, trimmed English/Chinese ICU4X data. Resources are parsed
+    /// Use the bundled, trimmed English, Japanese and Chinese ICU4X data. Resources are parsed
     /// here, never during `show`. This constructor never guesses a system locale.
     #[cfg(feature = "embedded-data")]
     pub fn new<'a>(
