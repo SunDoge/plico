@@ -184,20 +184,32 @@ pub(super) struct CachedImage {
     value: Option<Arc<plico_renderer::image::RasterImage>>,
     used: u64,
 }
-pub(super) type ImageCache = HashMap<Arc<str>, CachedImage>;
+pub(super) type ImageCache = HashMap<u32, HashMap<Arc<str>, CachedImage>>;
 fn cached_image(
     cache: &mut ImageCache,
     stats: &mut BackendStats,
     generation: u64,
     encoded: &str,
+    max_side: u32,
 ) -> Option<Arc<plico_renderer::image::RasterImage>> {
+    if encoded.is_empty() {
+        return None;
+    }
+    let cache = cache.entry(max_side).or_default();
     if let Some(image) = cache.get_mut(encoded) {
         image.used = generation;
         return image.value.clone();
     }
     stats.svg_parses += 1;
     let image = plico::ImageAsset::decode(encoded)
-        .and_then(|bytes| plico_renderer::image::RasterImage::decode(&bytes).ok())
+        .and_then(|bytes| {
+            plico_renderer::image::RasterImage::decode_scaled_with_limits(
+                &bytes,
+                Default::default(),
+                max_side,
+            )
+            .ok()
+        })
         .map(Arc::new);
     cache.insert(
         Arc::from(encoded),
@@ -527,7 +539,11 @@ impl Adapter {
         for retained in self.nodes.values() {
             match retained.paint_key.kind {
                 Kind::Image => {
-                    if let Some(entry) = self.image_cache.get_mut(retained.text.as_ref()) {
+                    if let Some(entry) = self
+                        .image_cache
+                        .get_mut(&retained.paint_key.style.image_placement.max_side)
+                        .and_then(|images| images.get_mut(retained.text.as_ref()))
+                    {
                         entry.used = generation;
                     }
                 }
@@ -549,16 +565,18 @@ impl Adapter {
             }
         }
 
-        let before =
-            self.image_cache.len() + self.svg_cache.values().map(HashMap::len).sum::<usize>();
-        self.image_cache
-            .retain(|_, entry| generation.wrapping_sub(entry.used) <= GRACE_GENERATIONS);
+        let before = self.image_cache.values().map(HashMap::len).sum::<usize>()
+            + self.svg_cache.values().map(HashMap::len).sum::<usize>();
+        self.image_cache.retain(|_, images| {
+            images.retain(|_, entry| generation.wrapping_sub(entry.used) <= GRACE_GENERATIONS);
+            !images.is_empty()
+        });
         self.svg_cache.retain(|_, variants| {
             variants.retain(|_, entry| generation.wrapping_sub(entry.used) <= GRACE_GENERATIONS);
             !variants.is_empty()
         });
-        let after =
-            self.image_cache.len() + self.svg_cache.values().map(HashMap::len).sum::<usize>();
+        let after = self.image_cache.values().map(HashMap::len).sum::<usize>()
+            + self.svg_cache.values().map(HashMap::len).sum::<usize>();
         self.stats.resource_prune_visits += self.nodes.len();
         self.stats.resource_evictions += before - after;
     }

@@ -28,6 +28,8 @@ pub enum ImageFit {
 #[serde(default)]
 pub struct ImagePlacement {
     pub fit: ImageFit,
+    /// Longest decoded bitmap side to retain, or zero for the original size.
+    pub max_side: u32,
     pub position: [f32; 2],
     pub grayscale: bool,
     /// Sample SVG alpha in the inherited foreground color at the font size.
@@ -39,6 +41,7 @@ impl Default for ImagePlacement {
     fn default() -> Self {
         Self {
             fit: ImageFit::Contain,
+            max_side: 0,
             position: [0.5; 2],
             grayscale: false,
             icon_mask: false,

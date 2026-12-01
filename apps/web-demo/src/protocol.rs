@@ -3,7 +3,8 @@ use plico::{FrameTime, PathKey, Theme, ViewNode};
 use plico_dev::StateSnapshot;
 use rkyv::{Archive, Deserialize, Serialize};
 
-pub const ABI: u32 = 10;
+// The guest archives ViewNode styles, including ImagePlacement::max_side.
+pub const ABI: u32 = 11;
 pub const CAPACITY: usize = 1 << 20;
 
 #[derive(Clone, Default, Archive, Serialize, Deserialize, serde::Serialize, serde::Deserialize)]

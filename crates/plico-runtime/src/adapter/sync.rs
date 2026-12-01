@@ -160,6 +160,7 @@ impl Adapter {
                 &mut self.stats,
                 self.resource_generation,
                 n.content,
+                visual_style.image_placement.max_side,
             )
         } else {
             None

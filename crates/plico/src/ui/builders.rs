@@ -1075,6 +1075,7 @@ pub struct Svg<'u, 'e> {
 /// A decoded raster image. The asset's encoded bytes are carried hex-encoded
 /// in the node's text; the backend decodes and caches by content.
 pub struct Image<'u, 'e> {
+    pub(super) label: Option<String>,
     pub(super) inner: Leaf<'u, 'e, 'u>,
 }
 impl crate::ImplicitKey for Image<'_, '_> {
@@ -1123,8 +1124,40 @@ macro_rules! image_placement {
         }
     };
 }
+impl Drop for Image<'_, '_> {
+    fn drop(&mut self) {
+        let Some(ui) = self.inner.ui.take() else {
+            return;
+        };
+        let label = self.label.as_deref().unwrap_or("");
+        let (entity, _) = self.inner.finish_controlled(ui, None);
+        ui.engine
+            .nodes
+            .get_mut(entity)
+            .unwrap()
+            .set_semantic_label(label);
+    }
+}
 impl Image<'_, '_> {
     image_placement!();
+    /// Give assistive technology a name for this picture.
+    pub fn aria_label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
+        self.inner.style.role = Some(crate::WidgetRole::Image);
+        self
+    }
+    pub(crate) fn network_style(
+        mut self,
+        opacity: f32,
+        placeholder: Option<Color>,
+        max_side: u32,
+    ) -> Self {
+        self.inner.style.role = Some(crate::WidgetRole::Image);
+        self.inner.style.opacity = opacity;
+        self.inner.style.background = placeholder;
+        self.inner.style.image_placement.max_side = if max_side == 0 { 2048 } else { max_side };
+        self
+    }
     pub(crate) fn semantic_hidden(mut self, hidden: bool) -> Self {
         self.inner.style.semantic_hidden = hidden;
         self

@@ -138,6 +138,7 @@ mod composite;
 mod dateinput;
 mod decimalinput;
 mod desktop;
+mod net_image;
 mod toast;
 pub use toast::{
     Toast, ToastEvent, ToastHost, ToastKind, ToastTiming, toast_viewport, toast_viewport_base,
@@ -204,6 +205,9 @@ pub use media::{RubyText, ruby_text};
 pub use navigation::{
     back_button, breadcrumbs, breadcrumbs_named, forward_button, link, link_base, link_url,
     route_link,
+};
+pub use net_image::{
+    IMAGE_FADE_DURATION, NetImageOptions, NetImageSource, image_fade_opacity, net_image,
 };
 pub use numberinput::number_input;
 pub use outline::{

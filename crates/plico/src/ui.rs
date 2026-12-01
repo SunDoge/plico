@@ -667,9 +667,18 @@ impl<'e> UiContext<'e> {
     }
     /// Declare an embedded raster image; see [`crate::ImageAsset`].
     pub(crate) fn image<'u>(&'u mut self, asset: &'u crate::ImageAsset) -> Image<'u, 'e> {
-        let mut inner = self.leaf(Kind::Image, Cow::Borrowed(asset.encoded_str()));
+        self.image_leaf(Some(asset))
+    }
+    pub(crate) fn image_leaf<'u>(
+        &'u mut self,
+        asset: Option<&'u crate::ImageAsset>,
+    ) -> Image<'u, 'e> {
+        let mut inner = self.leaf(
+            Kind::Image,
+            Cow::Borrowed(asset.map_or("", |asset| asset.encoded_str())),
+        );
         inner.style.shrink = 0.;
-        Image { inner }
+        Image { inner, label: None }
     }
     /// Declare generated SVG markup without requiring a leaked static asset.
     #[inline(always)]
