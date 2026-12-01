@@ -11,6 +11,8 @@ use std::{
 
 use crate::frame::DEFAULT_FPS;
 
+type SharedLocalizer = std::sync::Arc<dyn plico::Localizer + Send + Sync>;
+
 pub struct Composition<F> {
     pub width: u32,
     pub height: u32,
@@ -24,6 +26,7 @@ pub struct Composition<F> {
     pub motion_blur: MotionBlur,
     /// Leave the unpainted backdrop transparent for alpha-preserving exports.
     pub transparent: bool,
+    localizer: Option<SharedLocalizer>,
     view: F,
 }
 
@@ -43,6 +46,7 @@ where
             preferences: Default::default(),
             motion_blur: MotionBlur::default(),
             transparent: false,
+            localizer: None,
             view,
         }
     }
@@ -59,6 +63,15 @@ where
 
     pub fn theme(mut self, theme: Theme) -> Self {
         self.theme = theme;
+        self
+    }
+
+    /// Inherit this catalog in the view, its child widgets and portals.
+    pub fn localized(
+        mut self,
+        catalog: std::sync::Arc<dyn plico::Localizer + Send + Sync>,
+    ) -> Self {
+        self.localizer = Some(catalog);
         self
     }
 
@@ -257,6 +270,7 @@ struct Dimensions {
 }
 
 struct CompositionView<F> {
+    localizer: Option<SharedLocalizer>,
     frame: Frame<'static>,
     plays: Option<std::sync::Mutex<Vec<crate::audio::Play>>>,
     theme: Theme,
@@ -273,7 +287,11 @@ where
             plays.get_mut().unwrap().clear();
             frame.recording = Some(crate::audio::Recording::new(frame.index, plays));
         }
-        (self.view)(ui, frame);
+        if let Some(catalog) = &self.localizer {
+            ui.localized(catalog.as_ref(), |ui| (self.view)(ui, frame));
+        } else {
+            (self.view)(ui, frame);
+        }
     }
 
     fn theme(&self) -> Theme {
@@ -358,7 +376,12 @@ where
 impl<'a, F: FnMut(&mut UiContext<'_>, Frame)> Runner<&'a mut F> {
     fn new(comp: &'a mut Composition<F>, audio: bool) -> Result<Self, Error> {
         let settings = Settings::from_composition(comp)?;
-        Ok(Self::from_view(settings, &mut comp.view, audio))
+        Ok(Self::from_view(
+            settings,
+            &mut comp.view,
+            audio,
+            comp.localizer.clone(),
+        ))
     }
 }
 
@@ -366,9 +389,15 @@ impl<F> Runner<F>
 where
     F: FnMut(&mut UiContext<'_>, Frame),
 {
-    fn from_view(settings: Settings, view: F, audio: bool) -> Self {
+    fn from_view(
+        settings: Settings,
+        view: F,
+        audio: bool,
+        localizer: Option<SharedLocalizer>,
+    ) -> Self {
         let clock = VirtualClock::default();
         let view = CompositionView {
+            localizer,
             plays: audio.then(Default::default),
             frame: Frame::new(0, settings.frame_count, settings.fps),
             theme: settings.theme,

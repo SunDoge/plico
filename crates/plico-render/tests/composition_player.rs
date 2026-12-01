@@ -14,9 +14,12 @@ use std::{
 
 fn seek(player: &mut FramePlayer<Bitmap>, wake: &Receiver<()>, time: Duration) {
     player.seek(time);
-    wake.recv_timeout(Duration::from_secs(10))
-        .expect("decoder wake");
-    player.advance(Duration::ZERO, true, false);
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while player.waiting_for_frame() {
+        wake.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
+            .expect("decoder wake for requested seek");
+        player.advance(Duration::ZERO, true, false);
+    }
     assert!(player.error().is_none(), "{:?}", player.error());
 }
 
@@ -216,4 +219,35 @@ fn exports_and_previews_reject_durations_outside_the_virtual_clock_before_drawin
         Err(plico_render::Error::InvalidComposition { .. })
     ));
     assert!(new_player(build(), || {}).is_err());
+}
+
+#[test]
+fn export_and_preview_share_the_catalog_across_nested_views_and_seeks() {
+    let catalog = Arc::new(plico_i18n::Catalog::new("ja", ["record-label = 録画"]).unwrap());
+    let build = || {
+        Composition::new(16, 16, 3, |cx, _| {
+            layer(cx).children(|cx| {
+                assert_eq!(cx.localizer().locale(), "ja");
+                let color = if cx.tr("record-label", "Record") == "録画" {
+                    Color::Literal(0x214678)
+                } else {
+                    Color::Literal(0xffffff)
+                };
+                layer(cx).background(color).end();
+            });
+        })
+        .localized(catalog.clone())
+        .fps(10.)
+    };
+    let expected = [33, 70, 120, 255];
+    assert_eq!(&still(&mut build(), 2).unwrap().rgba()[..4], &expected);
+    let (tx, rx) = mpsc::channel();
+    let mut player = new_player(build(), move || {
+        let _ = tx.send(());
+    })
+    .unwrap();
+    player.pause();
+    seek(&mut player, &rx, Duration::from_millis(200));
+    seek(&mut player, &rx, Duration::ZERO);
+    assert_eq!(&player.image().pixels()[..4], &expected);
 }

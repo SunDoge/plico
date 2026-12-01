@@ -31,7 +31,7 @@ where
             let draw =
                 move |ui: &mut UiContext<'_>, frame: Frame<'_>| (view.borrow_mut())(ui, frame);
             Ok(Decoder {
-                runner: Runner::from_view(settings, draw, false),
+                runner: Runner::from_view(settings, draw, false, composition.localizer),
                 timeline,
                 next: 0,
             })
@@ -88,6 +88,7 @@ impl<F: FnMut(&mut UiContext<'_>, Frame) + Clone + 'static> FrameDecoder for Dec
     fn rewind(&mut self, _: &DecodeContext) -> DecodeResult<()> {
         let clock = VirtualClock::default();
         let view = CompositionView {
+            localizer: self.runner.source.view().localizer.clone(),
             frame: Frame::new(
                 0,
                 self.runner.settings.frame_count,

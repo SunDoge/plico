@@ -8399,6 +8399,7 @@ dependencies = [
  "plico",
  "plico-audio",
  "plico-desktop",
+ "plico-i18n",
  "plico-runtime",
  "plico-video",
  "snafu",

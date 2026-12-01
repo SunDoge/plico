@@ -13,7 +13,7 @@ builds earlier whole frames at their virtual times. GPU rendering, shutter
 sampling and pixel readback begin with the requested output range. Numeric and sRGB color keyframes accept a
 built-in easing or a closure, and color mixing resolves the current theme.
 
-Use `.background(Color::Accent)` for a themed backdrop or pass an explicit RGB color. `.transparent(true)` takes precedence. Set `.preferences(DisplayPreferences { .. })` to record a specific reduced-motion, transparency or contrast setting. Stills, video and the live composition preview use the same settings.
+Use `.background(Color::Accent)` for a themed backdrop or pass an explicit RGB color. `.transparent(true)` takes precedence. Set `.preferences(DisplayPreferences { .. })` to record a specific reduced-motion, transparency or contrast setting. Use `.localized(catalog.clone())` with an `Arc<plico_i18n::Catalog>` or an application localizer to record translated controls. Stills, video and the live composition preview use the same settings, including after a backward seek.
 
 Run `cargo run -p plico-render --example composition_player` to play, pause, scrub and loop a composition in a desktop window. The preview plays its frames silently. Run `cargo run -p plico-render --example timeline` to write `timeline.png`
 from a 24 FPS composition. It uses a full-frame color layer and a timed text
