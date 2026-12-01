@@ -16,6 +16,7 @@
 | Toast | `ToastHost` / `toast_viewport` | 默认与 `toast_viewport_base` 共用出入场、计时与关闭回调。最近三条可见，隐藏条目继续计时；前台窗口内悬停或焦点暂停，焦点内 Escape 关闭当前条目。 |
 | Mobile PageView / PageDots | `page_view`, `page_dots` | 页宽变化保留选择，每次滑动最多跨一页，只构建可见页及相邻页。 |
 | Mobile SwipeRow | `swipe_row` | 双向操作、投影吸附、触摸取消。固定版本的实现通过点击操作按钮触发回调。 |
+| Mobile Look | `mobile::with_look` / `mobile::current` | 对照 MyGO `ui/mobile/mobile.go`。在根视图设置可覆盖整页，也可局部切换；覆盖传入弹层。同进程两个窗口可选择不同外观。[Bun 用例](../apps/gallery-bun-tests/tests/mobile-appearance.test.ts) |
 | Mobile Sheet / ActionSheet | `sheet`, `action_sheet` | 多段停靠、禁止关闭、旋转、Cupertino / Material 操作与取消。Bun 触摸回归覆盖从子按钮起拖、横向滑块与面板分轴、纵向列表滚到边界及取消复位。移动真机上的嵌套滚动仍待验收。 |
 | Mobile Wheel / TimePicker / DatePicker | `wheel`, `wheel_time_picker`, `wheel_date_picker` | 共享单轴拖动、局部行构建、停稳提交、地区小时制、独立月份名与日期边界。Android 上跨越选项时触发刻度反馈。 |
 | Mobile Zoomable | `widgets::mobile::zoomable` | 支持以触点为中心的捏合缩放、放大后的平移、双击放大与复位。Bun 覆盖双指输入，GPU 回归验证照片的过渡帧。任意内容旋转仍待渲染器支持。 |
@@ -189,6 +190,10 @@ revision `74c3f26d8725e839a611e7ce0ef38388a906db20`。
   用剩余文本计算空余容量，保留能放入的完整字符前缀。应用赋值与撤销保留原文。
 - `.on_paste` 在插入前收到剪贴板文本，非文本内容传入空字符串。快捷键和文本上下文
   菜单共用这个入口。回调返回 `true` 时保留值、选区和撤销历史。
+
+上下键和翻页在连续移动时记住排版后的水平位置，经过短行再到长行会恢复原列。双击按词选，三击选中含换行的整个段落。[光标回归](../apps/gallery-bun-tests/tests/text-vertical-navigation.test.ts) · [指针选区回归](../apps/gallery-bun-tests/tests/text-pointer-selection.test.ts)
+
+已在 Linux Gallery 复现两个待修差异：希伯来文输入框的左右键按逻辑字符顺序移动；有 IME 预编辑时点击同一文本框会清除预编辑内容。后者经宿主事件复现，仍需用系统输入法核对。
 
 [运行时测试](../crates/plico-runtime/tests/text_input_bases.rs)覆盖折行、长文滚动、
 预编辑、只读语义和无外观编辑控件。[编辑规则测试](../crates/plico-runtime/tests/text_input_edit_policy.rs)
