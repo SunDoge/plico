@@ -30,6 +30,10 @@ cargoTest(
 );
 
 cargoTest(
+  "capture reuses static GPU readbacks and invalidates mutable surfaces",
+  "-p", "plico-desktop", "--lib", "capture::retained", "--", "--ignored",
+);
+cargoTest(
   "image sequences, video formats and soundtracks",
   "-p",
   "plico-render",

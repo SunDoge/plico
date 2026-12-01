@@ -16,6 +16,7 @@ serde = { workspace = true, features = ["derive"] }
 snafu.workspace = true
 
 [dev-dependencies]
+wgpu.workspace = true
 tempfile.workspace = true
 usage-rs.workspace = true
 kurbo.workspace = true

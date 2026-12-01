@@ -125,7 +125,7 @@ impl CapturedFrame {
             &Self {
                 width,
                 height,
-                rgba,
+                rgba: rgba.into(),
             },
             tolerance.channel,
         );
@@ -154,7 +154,7 @@ mod tests {
         let reference =
             CapturedFrame::from_premultiplied_rgba(2, 2, [90, 20, 45, 128].repeat(4)).unwrap();
         let mut actual = reference.clone();
-        actual.rgba[1] += 10;
+        std::sync::Arc::make_mut(&mut actual.rgba)[1] += 10;
         assert_eq!(
             reference.pixel_diff(&actual, 9),
             PixelDiff {

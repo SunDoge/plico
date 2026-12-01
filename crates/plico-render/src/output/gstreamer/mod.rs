@@ -136,7 +136,7 @@ where
         };
         frames_with_audio(comp, frames, true, |index, frame, plays| {
             track.write(dir, index, plays)?;
-            held.frame(index - first, frame.into_rgba(), &mut push)
+            held.frame(index - first, frame, &mut push)
         })?;
         held.finish(&mut push)?;
         source.end_of_stream().map_err(failed)?;

@@ -1,9 +1,12 @@
 //! Offscreen capture for tests, documentation, and offline exports.
 mod golden;
+mod retained;
 pub use golden::{GoldenError, GoldenTolerance, PixelDiff};
 use plico_renderer::{FrameSource, Scene, TextContext};
+pub use retained::CaptureReuseStats;
+use retained::RetainedCapture;
 use snafu::Snafu;
-use std::time::Instant;
+use std::{sync::Arc, time::Instant};
 
 /// Exact CPU and renderer stages for the final pass of an offscreen capture.
 ///
@@ -45,12 +48,17 @@ pub struct CaptureProfile {
 pub struct CapturedFrame {
     width: u32,
     height: u32,
-    rgba: Vec<u8>,
+    rgba: Arc<Vec<u8>>,
+}
+impl AsRef<[u8]> for CapturedFrame {
+    fn as_ref(&self) -> &[u8] {
+        self.rgba()
+    }
 }
 impl CapturedFrame {
     /// PNG files use straight alpha; captured pixels remain premultiplied.
     pub fn write_png(&self, path: impl AsRef<std::path::Path>) -> Result<(), CaptureError> {
-        let mut pixels = self.rgba.clone();
+        let mut pixels = self.rgba().to_vec();
         unpremultiply(&mut pixels);
         image::save_buffer_with_format(
             path,
@@ -72,7 +80,7 @@ impl CapturedFrame {
         &self.rgba
     }
     pub fn into_rgba(self) -> Vec<u8> {
-        self.rgba
+        Arc::unwrap_or_clone(self.rgba)
     }
 
     /// Convert captured pixels to straight alpha in place, reusing the readback allocation.
@@ -102,7 +110,7 @@ impl CapturedFrame {
         Ok(Self {
             width,
             height,
-            rgba,
+            rgba: rgba.into(),
         })
     }
 }
@@ -221,6 +229,8 @@ pub fn capture(
 pub struct CaptureSession {
     renderer: Option<Box<plico_wgpu::Renderer>>,
     text: Option<(f64, TextContext)>,
+    retained: Option<RetainedCapture>,
+    reuse_stats: CaptureReuseStats,
     force_general_pipelines: bool,
     force_no_occlusion_culling: bool,
     force_no_ring_splitting: bool,
@@ -228,6 +238,7 @@ pub struct CaptureSession {
 impl CaptureSession {
     /// Compare captures with every quad class drawn by the general shader.
     pub fn force_general_pipelines(&mut self, force: bool) {
+        self.retained = None;
         self.force_general_pipelines = force;
         if let Some(renderer) = &mut self.renderer {
             renderer.force_general_pipelines(force);
@@ -235,6 +246,7 @@ impl CaptureSession {
     }
     /// Disable conservative painter-order culling for pixel/performance A/Bs.
     pub fn force_no_occlusion_culling(&mut self, force: bool) {
+        self.retained = None;
         self.force_no_occlusion_culling = force;
         if let Some(renderer) = &mut self.renderer {
             renderer.force_no_occlusion_culling(force);
@@ -242,6 +254,7 @@ impl CaptureSession {
     }
     /// Disable large border-only scissor splitting for pixel/performance A/Bs.
     pub fn force_no_ring_splitting(&mut self, force: bool) {
+        self.retained = None;
         self.force_no_ring_splitting = force;
         if let Some(renderer) = &mut self.renderer {
             renderer.force_no_ring_splitting(force);
@@ -363,7 +376,7 @@ pub(crate) fn render_with_text(
         CapturedFrame {
             width,
             height,
-            rgba,
+            rgba: rgba.into(),
         },
         profile,
     ))

@@ -470,7 +470,7 @@ where
     fn render_sample(&mut self, index: u64, subframe: f64) -> Result<CapturedFrame, Error> {
         self.set_frame(index, subframe)?;
         self.capture
-            .render(&mut self.source, self.settings.capture_options)
+            .render_retained(&mut self.source, self.settings.capture_options)
             .map_err(|source| Error::Capture { source })
     }
 }

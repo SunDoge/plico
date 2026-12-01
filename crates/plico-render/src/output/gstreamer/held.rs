@@ -1,5 +1,6 @@
 // MyGO plugins/render/sink_linux.go at 2b2ff53d (MIT).
 use gstreamer::Buffer;
+use plico_desktop::CapturedFrame;
 
 /// Only the last distinct image is retained. Its duration is known when the next
 /// image arrives. Keep its pixels shared while timestamping the final copies.
@@ -21,22 +22,19 @@ impl HeldFrames {
     pub(super) fn frame<E>(
         &mut self,
         index: u64,
-        pixels: Vec<u8>,
+        pixels: CapturedFrame,
         push: &mut impl FnMut(Buffer, u64, u64) -> Result<(), E>,
     ) -> Result<(), E> {
         self.end = index + 1;
         if self.constant_rate {
-            return push(Buffer::from_mut_slice(pixels), index, self.end);
+            return push(Buffer::from_slice(pixels), index, self.end);
         }
         if let Some((_, last)) = &self.pending
-            && last.map_readable().expect("owned RAM buffer").as_slice() == pixels
+            && last.map_readable().expect("owned RAM buffer").as_slice() == pixels.rgba()
         {
             return Ok(());
         }
-        if let Some((start, last)) = self
-            .pending
-            .replace((index, Buffer::from_mut_slice(pixels)))
-        {
+        if let Some((start, last)) = self.pending.replace((index, Buffer::from_slice(pixels))) {
             push(last, start, index)?;
         }
         Ok(())

@@ -53,3 +53,31 @@ fn real_wgpu_composition_layers_follow_the_same_ntsc_rate_as_the_file() {
         pixels[1]
     );
 }
+
+#[test]
+fn held_composition_returns_the_same_readback_while_still_declaring_each_frame() {
+    let mut declarations = Vec::new();
+    let mut comp = Composition::new(32, 24, 12, |cx, frame| {
+        declarations.push(frame.index);
+        let color = if frame.index < 6 {
+            Color::Literal(0xff0000)
+        } else {
+            Color::Literal(0x0000ff)
+        };
+        column(cx).width(16.).height(16.).background(color).end();
+    });
+    let mut groups: Vec<plico_desktop::CapturedFrame> = Vec::new();
+    frames(&mut comp, FrameOptions::default(), |_, image| {
+        if groups
+            .last()
+            .is_none_or(|previous| previous.rgba().as_ptr() != image.rgba().as_ptr())
+        {
+            groups.push(image);
+        }
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(declarations, (0..12).collect::<Vec<_>>());
+    assert_eq!(groups.len(), 2);
+    assert_ne!(groups[0], groups[1]);
+}

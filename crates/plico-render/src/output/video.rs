@@ -225,12 +225,12 @@ where
     let render_result = frames_with_audio(comp, options.frames, true, |index, image, plays| {
         soundtrack.write(directory, index, plays)?;
 
-        let pixels = if alpha {
-            image.into_straight_rgba()
+        let write = if alpha {
+            stdin.write_all(&image.into_straight_rgba())
         } else {
-            image.into_rgba()
+            stdin.write_all(image.rgba())
         };
-        stdin.write_all(&pixels).map_err(|source| Error::Io {
+        write.map_err(|source| Error::Io {
             operation: "write ffmpeg frame",
             path: temporary.to_path_buf(),
             source,
