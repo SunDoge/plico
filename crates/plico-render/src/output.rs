@@ -114,6 +114,8 @@ where
 
 pub use plico_desktop::MotionBlur;
 
+#[cfg(all(target_os = "linux", feature = "linux-gstreamer"))]
+mod gstreamer;
 mod video;
 pub use video::{Codec, video};
 
@@ -126,9 +128,20 @@ pub struct FrameOptions {
     pub progress: Option<Box<dyn FnMut(Progress)>>,
 }
 
+/// Backend that compresses and multiplexes the video.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Encoder {
+    /// Use the FFmpeg executable selected by VideoOptions.
+    #[default]
+    Ffmpeg,
+    /// Use the platform media framework. Linux requires the linux-gstreamer feature.
+    System,
+}
+
 /// Encode a frame range to a compressed video file.
 #[derive(Default)]
 pub struct VideoOptions {
+    pub encoder: Encoder,
     pub frames: FrameOptions,
     pub codec: Codec,
     pub bitrate: Option<u64>,
@@ -149,6 +162,10 @@ pub struct Progress {
 
 #[derive(Debug, Snafu)]
 pub enum Error {
+    #[snafu(display("unsupported encoder: {message}"))]
+    UnsupportedEncoder { message: String },
+    #[snafu(display("system encoder: {message}"))]
+    SystemEncoder { message: String },
     #[snafu(display("invalid composition: {message}"))]
     InvalidComposition { message: String },
     #[snafu(display("invalid frame range {from}..{to} for {frames} frames"))]

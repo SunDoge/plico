@@ -157,3 +157,24 @@ fn publication_respects_a_concurrent_writer_after_the_last_frame() {
         assert_eq!(dir.path().read_dir().unwrap().count(), 1);
     }
 }
+
+#[test]
+#[cfg(not(all(target_os = "linux", feature = "linux-gstreamer")))]
+fn system_encoder_is_explicitly_unavailable_in_ffmpeg_only_builds() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("test.mp4");
+    let mut comp = Composition::new(32, 32, 1, |_, _| panic!("drew without a system encoder"));
+    let result = video(
+        &mut comp,
+        &path,
+        VideoOptions {
+            encoder: plico_render::Encoder::System,
+            ..Default::default()
+        },
+    );
+    assert!(matches!(
+        result,
+        Err(plico_render::Error::UnsupportedEncoder { .. })
+    ));
+    assert!(!path.exists());
+}

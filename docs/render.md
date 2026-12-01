@@ -63,3 +63,9 @@ let mut composition = Composition::new(640, 360, 90, |ui, frame| {
 ```
 
 This cue begins at frame 30, plays from its beginning, and stops when the sequence ends. `AudioOptions::start` trims the clip. Set `looping` to repeat from the trim point, and vary `volume` per frame for a smooth gain ramp. Zero volume selects unity gain, following MyGO. Omit the audio declaration for silent frames. The mixer uses the encoded frame rate and resamples each sound to stereo at 48 kHz. MP4 carries AAC, WebM carries Opus, and `VideoOptions::audio_bitrate` defaults to 192 kbps. A composition with no declared audio exports a video-only stream.
+
+### Linux system video encoder
+
+Build `plico-render` with the `linux-gstreamer` feature and set `VideoOptions::encoder` to `Encoder::System` to use installed GStreamer plugins. The backend tests candidate encoders at the output resolution. H.264 and HEVC try VA-API and NVIDIA before software encoders. VP9 tries VA-API and then libvpx. MP4 and MOV use AAC for declared audio, and WebM uses Opus. Audio and video use the same rational timeline as the FFmpeg backend.
+
+Linux builds of this feature require the GStreamer core and app development libraries. A typical Debian/Ubuntu installation uses `libgstreamer1.0-dev`, `libgstreamer-plugins-base1.0-dev`, and the good, bad, ugly and libav plugin packages. `Error::UnsupportedEncoder` reports a missing encoder, parser or muxer. Use `Encoder::Ffmpeg` (the default) for ProRes and transparent VP9. `bun run test:rust -- -p plico-render --features linux-gstreamer --test linux_encoder -- --include-ignored` exercises real codecs and reads back the resulting streams with FFmpeg.

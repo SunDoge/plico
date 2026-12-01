@@ -8375,6 +8375,8 @@ version = "0.6.0"
 dependencies = [
  "crossbeam-channel",
  "ffmpeg-sidecar",
+ "gstreamer",
+ "gstreamer-app",
  "image",
  "peniko",
  "plico",

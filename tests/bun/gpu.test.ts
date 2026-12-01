@@ -47,3 +47,17 @@ cargoTest(
   "game loop, player input, camera geometry and pixel-aligned tiles",
   "-p", "plico-game", "--lib", "--test", "camera", "--", "--include-ignored",
 );
+
+if (process.platform === "linux") {
+  cargoTest(
+    "GStreamer system video encoders and audio tracks",
+    "-p",
+    "plico-render",
+    "--features",
+    "linux-gstreamer",
+    "--test",
+    "linux_encoder",
+    "--",
+    "--include-ignored",
+  );
+}

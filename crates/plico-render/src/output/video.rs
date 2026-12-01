@@ -86,6 +86,25 @@ where
             source,
         })?
         .into_temp_path();
+    if options.encoder == super::Encoder::System {
+        #[cfg(all(target_os = "linux", feature = "linux-gstreamer"))]
+        {
+            super::gstreamer::encode(
+                comp,
+                &temporary,
+                container,
+                codec,
+                options.frames,
+                options.bitrate,
+                options.audio_bitrate,
+            )?;
+            return publish_video(temporary, path, options.overwrite);
+        }
+        #[cfg(not(all(target_os="linux",feature="linux-gstreamer")))]
+        return Err(Error::UnsupportedEncoder {
+            message: "system video encoding requires Linux and the linux-gstreamer feature; select Encoder::Ffmpeg for this build".into(),
+        });
+    }
     let binary: OsString = options
         .ffmpeg
         .as_deref()

@@ -13,8 +13,8 @@ mod output;
 pub use frame::{Frame, layer};
 pub use interpolate::{Curve, Extrapolate, Interpolation, interpolate, interpolate_color};
 pub use output::{
-    Codec, Composition, Error, FrameOptions, MotionBlur, Progress, VideoOptions, frames, still,
-    video,
+    Codec, Composition, Encoder, Error, FrameOptions, MotionBlur, Progress, VideoOptions, frames,
+    still, video,
 };
 
 pub use images::{ImageOptions, images, images_with_options};
