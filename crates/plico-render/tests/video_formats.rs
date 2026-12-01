@@ -121,3 +121,39 @@ fn exports_the_codec_matrix_and_preserves_straight_alpha() {
         }
     }
 }
+
+#[test]
+#[ignore = "requires wgpu and FFmpeg with x264"]
+fn publication_respects_a_concurrent_writer_after_the_last_frame() {
+    use plico_render::{Error, FrameOptions};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("publish.mp4");
+    for overwrite in [false, true] {
+        let other_writer = path.clone();
+        let result = video(
+            &mut Composition::new(32, 32, 1, |_, _| {}),
+            &path,
+            VideoOptions {
+                overwrite,
+                frames: FrameOptions {
+                    progress: Some(Box::new(move |_| {
+                        std::fs::write(&other_writer, b"other writer").unwrap();
+                    })),
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+        );
+        let contents = std::fs::read(&path).unwrap();
+        if overwrite {
+            result.unwrap();
+            assert_eq!(&contents[4..8], b"ftyp");
+        } else {
+            assert!(
+                matches!(result, Err(Error::OutputExists { path: existing }) if existing == path)
+            );
+            assert_eq!(contents, b"other writer");
+        }
+        assert_eq!(dir.path().read_dir().unwrap().count(), 1);
+    }
+}

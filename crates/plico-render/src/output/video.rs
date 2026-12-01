@@ -223,7 +223,11 @@ where
         });
     }
     let temporary = soundtrack.mux(&binary, temporary, container, options.audio_bitrate)?;
-    let published = if options.overwrite {
+    publish_video(temporary, path, options.overwrite)
+}
+
+fn publish_video(temporary: tempfile::TempPath, path: &Path, overwrite: bool) -> Result<(), Error> {
+    let published = if overwrite {
         temporary.persist(path)
     } else {
         temporary.persist_noclobber(path)
