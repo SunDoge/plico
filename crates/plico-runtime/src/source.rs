@@ -775,6 +775,16 @@ impl<V: HostView> Source<V> {
                 .and_then(|id| self.adapter.visual_bounds(id));
             observed_geometry_changed |= self.engine.set_presentation_bounds(entity, bounds);
         }
+        for entity in self.engine.visibility_observers() {
+            let visible = self
+                .adapter
+                .backend_id(entity)
+                .and_then(|id| self.adapter.visible_bounds(id))
+                .is_some_and(|[l, t, r, b]| {
+                    r > 0. && b > 0. && l < width as f32 && t < height as f32
+                });
+            observed_geometry_changed |= self.engine.set_presentation_visible(entity, visible);
+        }
         if observed_geometry_changed {
             self.pending = true;
             self.requests.insert(plico::Changes::VIEW);

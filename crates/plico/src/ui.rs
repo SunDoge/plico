@@ -394,6 +394,14 @@ impl<'e> UiContext<'e> {
         self.engine.presentation_bounds(self.parent)
     }
 
+    /// Whether this container can currently draw inside the window and its
+    /// ancestor clips. The first declaration assumes visibility until the host
+    /// resolves layout. The host requests a declaration on entry or exit,
+    /// including when scrolling only updates presentation.
+    pub fn presentation_visible(&self) -> bool {
+        self.engine.presentation_visible(self.parent)
+    }
+
     /// Reveal this layout in its enclosing scrollports after layout commits.
     pub fn scroll_into_view(&mut self) {
         self.scroll_into_view_with(crate::ScrollIntoViewOptions::default());

@@ -135,7 +135,10 @@ impl LoadingKind {
         let elapsed = state.elapsed(now, options.paused);
         timer.set(state);
         let still = cx.display_preferences().reduce_motion;
-        if !options.paused && !still && !cx.window_occluded() {
+        if !cx.presentation_visible() {
+            return;
+        }
+        if !options.paused && !still {
             cx.request_animation_frame();
         }
         let h = options.height();

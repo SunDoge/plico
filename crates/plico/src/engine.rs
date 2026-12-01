@@ -212,6 +212,8 @@ pub struct Engine {
     presentation_bounds: HashMap<Entity, [f32; 4]>,
     pub(crate) shared_elements: HashMap<Entity, (Key, crate::Animation)>,
     presentation_observers: RefCell<HashSet<Entity>>,
+    visibility_observers: RefCell<HashSet<Entity>>,
+    clipped_observers: HashSet<Entity>,
     scroll_paths: Vec<(Vec<crate::PathKey>, [f32; 2])>,
     width: f32,
     height: f32,
@@ -357,6 +359,8 @@ impl Default for Engine {
             presentation_bounds: HashMap::new(),
             shared_elements: HashMap::new(),
             presentation_observers: RefCell::new(HashSet::new()),
+            visibility_observers: Default::default(),
+            clipped_observers: Default::default(),
             scroll_paths: Vec::new(),
             width: 720.,
             height: 820.,
@@ -857,6 +861,32 @@ impl Engine {
             .iter()
             .copied()
             .collect()
+    }
+
+    /// Visibility-only observers are invalidated when crossing a clip edge,
+    /// independently of declarations that observe the full moving rectangle.
+    #[doc(hidden)]
+    pub fn visibility_observers(&self) -> Vec<Entity> {
+        self.visibility_observers.borrow().iter().copied().collect()
+    }
+
+    #[doc(hidden)]
+    pub fn set_presentation_visible(&mut self, entity: Entity, visible: bool) -> bool {
+        let changed = if visible {
+            self.clipped_observers.remove(&entity)
+        } else {
+            self.clipped_observers.insert(entity)
+        };
+        if !changed {
+            return false;
+        }
+        self.bump_declaration_context();
+        true
+    }
+
+    pub(crate) fn presentation_visible(&self, entity: Entity) -> bool {
+        self.visibility_observers.borrow_mut().insert(entity);
+        !self.window_occluded() && !self.clipped_observers.contains(&entity)
     }
 
     #[doc(hidden)]
@@ -2353,6 +2383,7 @@ impl Engine {
         self.native_drag.sources.remove(&entity);
         self.drag_drop.sources.remove(&entity);
         self.presentation_observers.get_mut().remove(&entity);
+        self.visibility_observers.get_mut().remove(&entity);
         self.shared_elements.remove(&entity);
         if !self.embedded_views.is_empty() {
             self.embedded_views.remove(&entity);
@@ -2939,6 +2970,8 @@ impl Engine {
             self.native_drag.sources.remove(&id);
             self.drag_drop.sources.remove(&id);
             self.presentation_observers.get_mut().remove(&id);
+            self.visibility_observers.get_mut().remove(&id);
+            self.clipped_observers.remove(&id);
             self.picker.remove(id);
             self.grid_observers.get_mut().remove(&id);
             self.box_observers.get_mut().remove(&id);
