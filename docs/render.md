@@ -6,6 +6,16 @@ and pipes premultiplied RGBA frames to an FFmpeg sidecar for H.264 MP4 or VP9
 WebM. It keeps one wgpu renderer, glyph cache and offscreen target warm for the
 whole composition.
 
+A composition declaring 29.97 FPS passes the same 30000/1001 rate to its
+view, virtual clock and encoder. A zero FPS selects 30. Sequence indices
+are local to their clips. Inactive sequence layers stay mounted so later
+siblings keep their identity. Numeric and sRGB color keyframes accept a
+built-in easing or a closure, and color mixing resolves the current theme.
+
+Run `cargo run -p plico-render --example timeline` to write `timeline.png`
+from a 24 FPS composition. It uses a full-frame color layer and a timed text
+layer. `still` and `frames` use the same wgpu capture path.
+
 ```rust,ignore
 let mut composition = Composition::new(1920, 1080, 180, |ui, frame| {
     text(ui, "Hello")

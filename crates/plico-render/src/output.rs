@@ -12,7 +12,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const DEFAULT_FPS: f64 = 30.;
+use crate::frame::DEFAULT_FPS;
 
 pub struct Composition<F> {
     pub width: u32,
@@ -73,7 +73,7 @@ where
                 message: "a composition needs at least one frame".into(),
             });
         }
-        if !self.fps.is_finite() || !(0.01..=1000.).contains(&self.fps) {
+        if self.fps != 0. && !(0.01..=1000.).contains(&self.fps) {
             return Err(Error::InvalidComposition {
                 message: "fps must be finite and in 0.01..=1000".into(),
             });
@@ -214,8 +214,10 @@ where
     fn new(comp: &'a mut Composition<F>) -> Result<Self, Error> {
         let dimensions = comp.validate()?;
         let clock = VirtualClock::default();
+        let (numerator, denominator) = frame_rate(comp.fps);
+        let fps = numerator as f64 / denominator as f64;
         let view = CompositionView {
-            frame: Frame::new(0, comp.frame_count, comp.fps),
+            frame: Frame::new(0, comp.frame_count, fps),
             theme: comp.theme,
             view: &mut comp.view,
         };
@@ -227,7 +229,7 @@ where
         };
         Ok(Self {
             frame_count: comp.frame_count,
-            fps: comp.fps,
+            fps,
             motion_blur: comp.motion_blur,
             clock,
             source,
@@ -565,6 +567,7 @@ where
 }
 
 fn frame_rate(fps: f64) -> (u64, u64) {
+    let fps = if fps == 0. { DEFAULT_FPS } else { fps };
     if fps.fract() == 0. {
         return (fps as u64, 1);
     }
