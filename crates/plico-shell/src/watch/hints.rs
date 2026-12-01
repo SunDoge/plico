@@ -1,6 +1,9 @@
 //! Translate notify's absolute-path notices to MyGO's named stat/list hints.
 use super::WatchError;
-use notify::{Event, EventKind, event::ModifyKind};
+use notify::{
+    Event, EventKind,
+    event::{CreateKind, ModifyKind, RemoveKind},
+};
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Component, Path};
 
@@ -11,6 +14,8 @@ pub(super) struct Pending {
     /// True if the backend might only know which directory changed.
     pub paths: BTreeMap<String, bool>,
     pub writes: HashSet<String>,
+    pub coarse: bool,
+    pub membership: HashSet<String>,
 }
 impl Pending {
     pub fn notice(&mut self, event: Event, scope: &Path, limit: usize) -> bool {
@@ -60,7 +65,23 @@ impl Pending {
             if key.is_empty() {
                 key.push('.');
             }
-            if write {
+            if self.coarse
+                && !self.full
+                && matches!(
+                    event.kind,
+                    EventKind::Create(CreateKind::Folder | CreateKind::Any | CreateKind::Other)
+                        | EventKind::Remove(
+                            RemoveKind::Folder | RemoveKind::Any | RemoveKind::Other
+                        )
+                        | EventKind::Modify(ModifyKind::Name(_))
+                        | EventKind::Any
+                        | EventKind::Other
+                        | EventKind::Modify(ModifyKind::Any | ModifyKind::Other)
+                )
+            {
+                self.membership.insert(key.clone());
+            }
+            if write && !self.coarse {
                 self.writes.insert(key.clone());
             }
             if !self.full {
@@ -79,5 +100,6 @@ impl Pending {
         self.full = true;
         self.paths.clear();
         self.writes.clear();
+        self.membership.clear();
     }
 }

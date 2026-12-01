@@ -1,3 +1,4 @@
+mod modes;
 mod scan;
 use super::*;
 use std::fs;

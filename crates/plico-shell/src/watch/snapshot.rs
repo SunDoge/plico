@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use cap_primitives::fs::{FollowSymlinks, Metadata, open_dir_nofollow, read_base_dir, stat};
-use notify::{RecommendedWatcher, RecursiveMode, Watcher};
+use notify::{RecursiveMode, Watcher};
 
 use super::paths::{Id, Target, identity, ordinary};
 use super::{Change, Operation, WatchError};
@@ -38,20 +38,20 @@ pub(super) type Snapshot = BTreeMap<String, Entry>;
 
 pub(super) struct Scanner {
     pub target: Target,
-    pub native: RecommendedWatcher,
-    enrolled: HashMap<PathBuf, Id>,
+    pub native: Box<dyn Watcher + Send>,
+    pub(super) enrolled: HashMap<PathBuf, Id>,
     limit: usize,
 }
 impl Scanner {
-    pub fn new(target: Target, native: RecommendedWatcher, limit: usize) -> Self {
+    pub fn new(target: Target, native: impl Watcher + Send + 'static, limit: usize) -> Self {
         Self {
             target,
-            native,
+            native: Box::new(native),
             enrolled: HashMap::new(),
             limit,
         }
     }
-    fn enroll(&mut self, path: PathBuf, id: Id) -> Result<(), WatchError> {
+    pub(super) fn enroll(&mut self, path: PathBuf, id: Id) -> Result<(), WatchError> {
         if self.enrolled.get(&path) != Some(&id) {
             if self.enrolled.contains_key(&path) {
                 let _ = self.native.unwatch(&path);
@@ -92,7 +92,7 @@ impl Scanner {
         }
         Ok(entries)
     }
-    fn ignored(&self, path: &str, is_dir: bool) -> bool {
+    pub(super) fn ignored(&self, path: &str, is_dir: bool) -> bool {
         self.target.ignore.as_ref().is_some_and(|ignore| {
             if self.target.prefix == "." {
                 ignore(path, is_dir)

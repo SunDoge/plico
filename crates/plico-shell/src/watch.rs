@@ -30,11 +30,17 @@
 //! queued while further notifications coalesce. The entry limit bounds the
 //! snapshot size. Ignored directories are skipped before listing their contents.
 //!
-//! Based on MyGO plugins/watch/watch.go and watch_scan.go at
+//! [`Service::watch_with_mode`] also accepts directory-only [`WatchMode::HintsOnly`]
+//! or precise polling. Native fallback polling is opt-in and is used only
+//! when native file watching is unsupported.
+//!
+//! Based on MyGO plugins/watch/watch.go, watch_scan.go and watch_hints.go at
 //! 2b2ff53df70eea8fe5edf74e05b941e6e44cb4dc (MIT, see
 //! crates/plico/third_party/mygo-LICENSE).
 
+mod coarse;
 mod hints;
+mod mode;
 mod paths;
 mod snapshot;
 mod stream;
@@ -48,6 +54,7 @@ use std::time::Duration;
 
 use snafu::Snafu;
 
+pub use mode::WatchMode;
 use paths::Grant;
 pub use stream::Subscription;
 
@@ -162,6 +169,8 @@ impl From<notify::Error> for WatchError {
 /// A filesystem change after coalescing a burst.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Operation {
+    /// Something in or below this directory changed (or the watched file changed).
+    Hint,
     /// Entry appeared.
     Create,
     /// Contents changed, including an atomic file replacement.
@@ -205,10 +214,16 @@ impl Service {
     }
 
     /// Start a watch. On success the native registration and baseline are ready.
-    pub fn watch(
+    pub fn watch(&self, client: ClientId, request: Request) -> Result<Subscription, WatchError> {
+        self.watch_with_mode(client, request, WatchMode::Native)
+    }
+
+    /// Start an independent subscription using the selected detection strategy.
+    pub fn watch_with_mode(
         &self,
         client: ClientId,
         mut request: Request,
+        mode: WatchMode,
     ) -> Result<Subscription, WatchError> {
         if request.path.is_empty() {
             request.path = ".".into();
@@ -253,7 +268,7 @@ impl Service {
             counts: self.counts.clone(),
             client,
         };
-        Subscription::start(target, quiet, self.options.max_entries, quota)
+        Subscription::start(target, quiet, self.options.max_entries, quota, mode)
     }
 }
 

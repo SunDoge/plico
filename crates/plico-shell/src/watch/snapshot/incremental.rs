@@ -4,7 +4,6 @@ use std::ops::Bound::{Excluded, Included, Unbounded};
 use std::path::Path;
 
 use cap_primitives::fs::{FollowSymlinks, Metadata, open_dir_nofollow, read_base_dir, stat};
-use notify::Watcher;
 
 use super::{Entry, Scanner, Snapshot, changes};
 use crate::watch::paths::{identity, ordinary};
