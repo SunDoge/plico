@@ -1,4 +1,6 @@
+mod row_selection;
 use crate::Key;
+pub(crate) use row_selection::RowSpan;
 use std::{collections::HashSet, sync::Arc, time::Duration};
 
 /// Type-to-select for collections, following MyGO ui/input.go and ui/list.go.

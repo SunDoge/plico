@@ -6,7 +6,11 @@ use plico::prelude::*;
 #[component]
 #[rustfmt::skip]
 pub(super) fn preview(cx: &mut UiContext) {
-    let source = cx.state(TableState::default);
+    let source = cx.state(|| {
+        let mut state = TableState::default();
+        state.selection = Some(Default::default());
+        state
+    });
     let mut state = source.get();
     let mut columns = [
         TableColumnSpec::new("project", "Project"),

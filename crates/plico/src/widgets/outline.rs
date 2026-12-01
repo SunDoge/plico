@@ -1,7 +1,10 @@
 //! Virtual tree based on MyGO ui/outline.go at
 //! 74c3f26d8725e839a611e7ce0ef38388a906db20 (third_party/mygo-LICENSE).
 mod outline_table;
-use super::{collection::PrefixSearch, disclosure::disclosure_chevron};
+use super::{
+    collection::{PrefixSearch, RowSpan},
+    disclosure::disclosure_chevron,
+};
 use crate::{CollectionEvent, Key, Layout, VisibleRegion, prelude::*};
 pub use outline_table::{OutlineTable, OutlineTableResponse, OutlineTableState, outline_table};
 use std::{
@@ -12,7 +15,7 @@ use std::{
     time::Duration,
 };
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 struct Item<K> {
     key: K,
     depth: usize,
@@ -31,6 +34,7 @@ pub struct OutlineState<K> {
     cached_roots: Vec<K>,
     cached_generation: Option<u64>,
     pivot: Option<K>,
+    span: RowSpan,
     search: PrefixSearch,
 }
 
@@ -39,6 +43,15 @@ impl<K: Eq + Hash> PartialEq for OutlineState<K> {
         self.selected == other.selected
             && self.selection == other.selection
             && self.opened == other.opened
+            && self.pivot == other.pivot
+            && self.span == other.span
+            && self.search == other.search
+            && self.cached_generation == other.cached_generation
+            && if self.cached_generation.is_some() {
+                self.cached_roots == other.cached_roots
+            } else {
+                self.flattened == other.flattened
+            }
     }
 }
 
@@ -62,6 +75,7 @@ impl<K> Default for OutlineState<K> {
             cached_roots: Vec::new(),
             cached_generation: None,
             pivot: None,
+            span: RowSpan::default(),
             search: PrefixSearch::default(),
         }
     }
@@ -170,6 +184,7 @@ impl<K: Clone + Eq + Hash> OutlineState<K> {
                 selection.insert(parent.clone());
             }
             self.pivot = Some(parent.clone());
+            self.span = RowSpan::default();
             self.selected = Some(parent);
             return true;
         }
@@ -210,22 +225,25 @@ impl<K: Clone + Eq + Hash> OutlineState<K> {
     fn select(&mut self, index: usize, modifiers: Modifiers) -> bool {
         let item = self.flattened[index].key.clone();
         let mut changed = self.selected.as_ref() != Some(&item);
+        let anchor = self
+            .pivot
+            .as_ref()
+            .or(self.selected.as_ref())
+            .and_then(|pivot| self.indices.get(pivot).copied());
         if let Some(keys) = &mut self.selection {
-            if modifiers.shift() {
-                let pivot = self
-                    .pivot
-                    .as_ref()
-                    .or(self.selected.as_ref())
-                    .and_then(|pivot| self.indices.get(pivot).copied())
-                    .unwrap_or(index);
+            if modifiers.shift()
+                && let Some(pivot) = anchor
+            {
                 self.pivot = Some(self.flattened[pivot].key.clone());
-                let next: HashSet<_> = self.flattened[pivot.min(index)..=pivot.max(index)]
-                    .iter()
-                    .map(|row| row.key.clone())
-                    .collect();
-                changed |= next != *keys;
-                *keys = next;
-            } else if modifiers.primary_shortcut() {
+                changed |= self.span.extend(
+                    keys,
+                    pivot,
+                    index,
+                    |i| self.flattened.get(i).map(|row| row.key.clone()),
+                    modifiers.primary_shortcut(),
+                    cfg!(target_os = "macos"),
+                );
+            } else if !modifiers.shift() && modifiers.primary_shortcut() {
                 if !keys.remove(&item) {
                     keys.insert(item.clone());
                 }
@@ -236,7 +254,8 @@ impl<K: Clone + Eq + Hash> OutlineState<K> {
                 changed = true;
             }
         }
-        if !modifiers.shift() {
+        if !modifiers.shift() || anchor.is_none() {
+            self.span = RowSpan::default();
             self.pivot = Some(item.clone());
         }
         self.selected = Some(item);
@@ -457,13 +476,28 @@ impl<'u> Outline<'u, '_> {
                         };
                         *index = *new_index;
                     }
+                    let page = crate::virtual_list::ListPage::fixed(
+                        cx.parent,
+                        state.row_count(),
+                        row_height,
+                        scroll,
+                        viewport,
+                    );
+                    if cfg!(target_os = "macos")
+                        && let CollectionEvent::Key(key) = &event
+                        && key.modifiers.is_empty()
+                        && matches!(key.key.as_str(), "PageDown" | "PageUp")
+                    {
+                        page.scroll(cx, key.key == "PageDown");
+                        continue;
+                    }
                     let expanded = handle_event(
                         state,
                         event,
                         &children,
                         &label,
                         direction,
-                        cx.time().now,
+                        (cx.time().now, &page),
                         &mut response,
                     );
                     if expanded {
@@ -702,7 +736,7 @@ fn handle_event<'a, 'label, K: Clone + Eq + Hash + 'a>(
     children: &impl Fn(&K) -> Option<&'a [K]>,
     label: &impl Fn(&K) -> Cow<'label, str>,
     direction: Direction,
-    now: Duration,
+    (now, page): (Duration, &crate::virtual_list::ListPage),
     response: &mut OutlineResponse<K>,
 ) -> bool {
     let count = state.row_count();
@@ -751,13 +785,28 @@ fn handle_event<'a, 'label, K: Clone + Eq + Hash + 'a>(
                 }
                 "ArrowUp" => at.map_or(0, |index| index.saturating_sub(1)),
                 "ArrowDown" => at.map_or(0, |index| (index + 1).min(count - 1)),
+                "PageDown" | "PageUp" => page
+                    .target(at, event.key == "PageDown", count, |_| true)
+                    .expect("nonempty outline"),
                 "Home" => 0,
                 "End" => count - 1,
                 "Enter" => {
                     response.submitted = at.and_then(|index| state.item(index)).cloned();
                     return false;
                 }
-                _ if modifiers.primary_shortcut() => {
+                " " | "Space"
+                    if state.selection.is_some()
+                        && !cfg!(target_os = "macos")
+                        && modifiers == Modifiers::CONTROL =>
+                {
+                    let Some(i) = at else {
+                        return false;
+                    };
+                    i
+                }
+                _ if modifiers.primary_shortcut()
+                    && event.key_without_modifiers.eq_ignore_ascii_case("a") =>
+                {
                     if let Some(keys) = &mut state.selection {
                         let old = keys.len();
                         keys.extend(state.flattened.iter().map(|row| row.key.clone()));
@@ -777,6 +826,19 @@ fn handle_event<'a, 'label, K: Clone + Eq + Hash + 'a>(
                     target
                 }
             };
+            if state.selection.is_some()
+                && !cfg!(target_os = "macos")
+                && modifiers == Modifiers::CONTROL
+                && matches!(
+                    event.key.as_str(),
+                    "ArrowUp" | "ArrowDown" | "Home" | "End" | "PageUp" | "PageDown"
+                )
+            {
+                let item = state.flattened[target].key.clone();
+                response.changed |= state.selected.as_ref() != Some(&item);
+                state.selected = Some(item);
+                return false;
+            }
             (target, modifiers, false)
         }
         _ => return false,

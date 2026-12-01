@@ -1,6 +1,8 @@
 use crate::{Animation, Key, Motion, UiContext, widgets::column};
 use std::ops::Range;
 
+mod page;
+pub(crate) use page::ListPage;
 mod row_snap;
 pub(crate) use row_snap::VirtualSnapRows;
 use row_snap::{SnapGeometry, SnapTargets};
@@ -453,6 +455,7 @@ pub struct VirtualList<'u, 'e> {
     snap: crate::Snap,
     snap_align: crate::Align,
     snap_targets: Option<SnapTargets>,
+    pub(crate) page: Option<crate::LocalState<Option<ListPage>>>,
 }
 #[derive(Debug, Clone)]
 pub struct VirtualListResponse {
@@ -499,6 +502,7 @@ impl<'u, 'e> VirtualList<'u, 'e> {
             snap: crate::Snap::None,
             snap_align: crate::Align::Start,
             snap_targets: None,
+            page: None,
         }
     }
     pub fn height(mut self, height: f32) -> Self {
@@ -633,6 +637,7 @@ impl<'u, 'e> VirtualList<'u, 'e> {
             snap,
             snap_align,
             snap_targets,
+            page,
         } = self;
         layout
             .height(if fill { 0. } else { height })
@@ -840,6 +845,11 @@ impl<'u, 'e> VirtualList<'u, 'e> {
                     .height((count - end) as f32 * row_height)
                     .shrink(0.)
                     .children(|_| {});
+                if let Some(page) = page {
+                    *page.value.borrow_mut() = Some(ListPage::fixed(
+                        cx.parent, count, row_height, offset, height,
+                    ));
+                }
                 VirtualListResponse {
                     rendered: start..end,
                     offset,
@@ -873,6 +883,7 @@ pub struct VariableVirtualList<'u, 'e> {
     snap: crate::Snap,
     snap_align: crate::Align,
     snap_targets: Option<SnapTargets>,
+    pub(crate) page: Option<crate::LocalState<Option<ListPage>>>,
 }
 
 impl<'u, 'e> crate::ImplicitKey for VariableVirtualList<'u, 'e> {
@@ -916,6 +927,7 @@ impl<'u, 'e> VariableVirtualList<'u, 'e> {
             snap: crate::Snap::None,
             snap_align: crate::Align::Start,
             snap_targets: None,
+            page: None,
         }
     }
 
@@ -1079,6 +1091,7 @@ impl<'u, 'e> VariableVirtualList<'u, 'e> {
             snap,
             snap_align,
             snap_targets,
+            page,
         } = self;
         layout
             .height(if fill { 0. } else { height })
@@ -1352,6 +1365,14 @@ impl<'u, 'e> VariableVirtualList<'u, 'e> {
                     state.changed.set(true);
                 }
 
+                if let Some(page) = page {
+                    *page.value.borrow_mut() = Some(ListPage::variable(
+                        cx.parent,
+                        state.value.clone(),
+                        offset,
+                        viewport_height,
+                    ));
+                }
                 VirtualListResponse {
                     rendered: start..end,
                     offset,

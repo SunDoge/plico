@@ -8,6 +8,7 @@ use plico::prelude::*;
 pub(super) fn preview(cx: &mut UiContext) {
     let source = cx.state(|| {
         let mut state = OutlineTableState::default();
+        state.table.selection = Some(Default::default());
         state.set_expanded(1, true);
         state
     });

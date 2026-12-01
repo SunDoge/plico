@@ -884,7 +884,22 @@ impl Adapter {
                 && key.modifiers.primary_shortcut()
                 && !key.modifiers.shift()
                 && key.key_without_modifiers.eq_ignore_ascii_case("a");
+            let rows = matches!(
+                style.role,
+                Some(plico::WidgetRole::Table | plico::WidgetRole::Tree)
+            );
+            let multi_rows = style.collection_multi && rows;
+            let page_key = rows && matches!(key.key.as_str(), "PageDown" | "PageUp");
+            let row_move = page_key && !cfg!(target_os = "macos")
+                || matches!(key.key.as_str(), "ArrowUp" | "ArrowDown" | "Home" | "End");
+            let row_shortcut = multi_rows
+                && (row_move && key.modifiers == plico::Modifiers::SHIFT
+                    || !cfg!(target_os = "macos")
+                        && key.modifiers == plico::Modifiers::CONTROL
+                        && (row_move || matches!(key.key.as_str(), " " | "Space")));
             if recursive
+                || page_key && plain
+                || row_shortcut
                 || navigation
                     && (plain
                         || !disclosure_key

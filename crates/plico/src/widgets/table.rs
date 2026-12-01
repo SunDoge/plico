@@ -1,7 +1,7 @@
 //! Virtual table based on MyGO ui/table.go at
 //! 74c3f26d8725e839a611e7ce0ef38388a906db20 (third_party/mygo-LICENSE).
 mod cell_selection;
-use super::collection::{DraggedItems, PrefixSearch};
+use super::collection::{DraggedItems, PrefixSearch, RowSpan};
 use crate::{
     CollectionEvent, Key, Layout, TableColumnControl, TableColumnInput, WidgetRole, prelude::*,
 };
@@ -230,6 +230,8 @@ pub struct TableState {
     pub columns: TableLayout,
     cursor: Option<usize>,
     pivot: Option<usize>,
+    pivot_key: Option<Key>,
+    span: RowSpan,
     search: PrefixSearch,
     drag: Option<Drag>,
     cell_drag: Option<CellDrag>,
@@ -240,6 +242,11 @@ impl PartialEq for TableState {
     fn eq(&self, other: &Self) -> bool {
         self.selected == other.selected
             && self.selection == other.selection
+            && self.cursor == other.cursor
+            && self.pivot == other.pivot
+            && self.pivot_key == other.pivot_key
+            && self.span == other.span
+            && self.search == other.search
             && self.cells == other.cells
             && self.sort == other.sort
             && self.columns == other.columns
@@ -283,12 +290,17 @@ impl TableState {
         let mut changed = self.selected != Some(item);
         let mut pivot = to;
         if let Some(selection) = &mut self.selection {
-            if modifiers.shift() {
-                pivot = self.pivot.or(self.cursor).unwrap_or(to);
-                let next: HashSet<_> = (pivot.min(to)..=pivot.max(to)).filter_map(key).collect();
-                changed |= *selection != next;
-                *selection = next;
-            } else if modifiers.primary_shortcut() {
+            if modifiers.shift() && self.pivot.is_some() {
+                pivot = self.pivot.unwrap_or(to);
+                changed |= self.span.extend(
+                    selection,
+                    pivot,
+                    to,
+                    key,
+                    modifiers.primary_shortcut(),
+                    cfg!(target_os = "macos"),
+                );
+            } else if !modifiers.shift() && modifiers.primary_shortcut() {
                 if !selection.remove(&item) {
                     selection.insert(item);
                 }
@@ -301,7 +313,11 @@ impl TableState {
         }
         self.selected = Some(item);
         self.cursor = Some(to);
+        if !modifiers.shift() || self.pivot.is_none() {
+            self.span = RowSpan::default();
+        }
         self.pivot = Some(pivot);
+        self.pivot_key = key(pivot);
         changed
     }
 
@@ -550,14 +566,22 @@ where
 
 impl TableState {
     pub(super) fn sync_cursor(&mut self, count: usize, key: impl Fn(usize) -> Option<Key>) {
+        let locate = |id, at: Option<usize>| {
+            at.filter(|&i| i < count && key(i) == Some(id))
+                .or_else(|| (0..count).find(|&i| key(i) == Some(id)))
+        };
         let previous = self.cursor;
-        self.cursor = self.selected.and_then(|id| {
-            previous
-                .filter(|&index| index < count && key(index) == Some(id))
-                .or_else(|| (0..count).find(|&index| key(index) == Some(id)))
-        });
-        if self.cursor != previous {
+        self.cursor = self.selected.and_then(|id| locate(id, self.cursor));
+        if let Some(id) = self.pivot_key {
+            self.pivot = locate(id, self.pivot);
+            if self.pivot.is_none() {
+                self.pivot_key = None;
+                self.span = RowSpan::default();
+            }
+        } else if self.cursor != previous {
             self.pivot = self.cursor;
+            self.pivot_key = self.cursor.and(self.selected);
+            self.span = RowSpan::default();
         }
     }
 
@@ -757,6 +781,7 @@ impl<'u> Table<'u, '_> {
                 let metric = cx.theme().metrics;
                 let estimated = f32::from(metric.space(8));
                 let header_height = estimated;
+                let page = cx.state(|| None::<crate::virtual_list::ListPage>);
                 let available = cx
                     .layout_size()
                     .map_or(cx.viewport_size()[0], |size| size[0]);
@@ -899,9 +924,14 @@ impl<'u> Table<'u, '_> {
                             && event.key_without_modifiers.eq_ignore_ascii_case("a") => {
                             response.selection_changed |= state.choose_all_cells(count, &key);
                         }
+                        CollectionEvent::Key(ref key) if cfg!(target_os = "macos") && key.modifiers.is_empty() && matches!(key.key.as_str(), "PageDown" | "PageUp") => {
+                            if let Some(page) = page.read().as_ref() {
+                                page.scroll(cx, key.key == "PageDown");
+                            }
+                        }
                         event if selectable && count > 0 => {
                             let extend = matches!(&event, CollectionEvent::Key(event) if event.modifiers.shift());
-                            let next = row_input(cx, state, event, count, &key, &label, &mut response);
+                            let next = row_input(state, event, (cx.time().now, page.read().as_ref()), count, &key, &label, &mut response);
                             if cell_select && !extend && next.is_some() {
                                 let before = state.cells;
                                 state.cells.anchor = state.cells.cursor;
@@ -1060,24 +1090,26 @@ impl<'u> Table<'u, '_> {
                         };
                         let body_height = (height - header_height).max(1.);
                         response.rendered = if let Some(height) = row_height {
-                            let list = virtual_list(cx, count, height)
+                            let mut list = virtual_list(cx, count, height)
                                 .height(body_height)
                                 .fill()
                                 .width_percent(100.)
                                 .keep_row(keep_row)
                                 .reveal(reveal);
+                            list.page = Some(page.clone());
                             if section_headers.is_some() {
                                 list.rows_with_headers(&key, is_header, &mut row).rendered
                             } else {
                                 list.rows(&key, &mut row).rendered
                             }
                         } else {
-                            let list = variable_virtual_list(cx, count, estimated)
+                            let mut list = variable_virtual_list(cx, count, estimated)
                                 .height(body_height)
                                 .fill()
                                 .width_percent(100.)
                                 .keep_row(keep_row)
                                 .reveal(reveal);
+                            list.page = Some(page.clone());
                             if section_headers.is_some() {
                                 list.rows_with_headers(&key, is_header, &mut row).rendered
                             } else {
@@ -1304,9 +1336,9 @@ fn header(
 }
 
 fn row_input<'a>(
-    cx: &mut UiContext<'_>,
     state: &mut TableState,
     event: CollectionEvent,
+    (now, page): (std::time::Duration, Option<&crate::virtual_list::ListPage>),
     count: usize,
     key: &impl Fn(usize) -> Option<Key>,
     label: &impl Fn(usize) -> Cow<'a, str>,
@@ -1327,6 +1359,12 @@ fn row_input<'a>(
                 "ArrowDown" => (current.map_or(0, |i| i + 1)..count)
                     .find(|&i| key(i).is_some())
                     .or(current)?,
+                "PageDown" | "PageUp" => match page {
+                    Some(page) => page.target(current, event.key == "PageDown", count, |i| {
+                        key(i).is_some()
+                    })?,
+                    None => (0..count).find(|&i| key(i).is_some())?,
+                },
                 "Home" => (0..count).find(|&i| key(i).is_some())?,
                 "End" => (0..count).rfind(|&i| key(i).is_some())?,
                 "Enter" => {
@@ -1334,7 +1372,16 @@ fn row_input<'a>(
                     return None;
                 }
                 "ArrowLeft" | "ArrowRight" => return None,
-                _ if event.modifiers.primary_shortcut() => {
+                " " | "Space"
+                    if state.selection.is_some()
+                        && !cfg!(target_os = "macos")
+                        && event.modifiers == Modifiers::CONTROL =>
+                {
+                    current?
+                }
+                _ if event.modifiers.primary_shortcut()
+                    && event.key_without_modifiers.eq_ignore_ascii_case("a") =>
+                {
                     if let Some(selection) = &mut state.selection {
                         let previous = selection.len();
                         selection.extend((0..count).filter_map(key));
@@ -1342,12 +1389,23 @@ fn row_input<'a>(
                     }
                     return None;
                 }
-                typed => state
-                    .search
-                    .find(typed, cx.time().now, current, count, |i, prefix| {
-                        key(i).is_some() && label(i).to_lowercase().starts_with(prefix)
-                    })?,
+                typed => state.search.find(typed, now, current, count, |i, prefix| {
+                    key(i).is_some() && label(i).to_lowercase().starts_with(prefix)
+                })?,
             };
+            if state.selection.is_some()
+                && !cfg!(target_os = "macos")
+                && event.modifiers == Modifiers::CONTROL
+                && matches!(
+                    event.key.as_str(),
+                    "ArrowUp" | "ArrowDown" | "Home" | "End" | "PageUp" | "PageDown"
+                )
+            {
+                response.selection_changed |= state.cursor != Some(to);
+                state.selected = key(to);
+                state.cursor = Some(to);
+                return Some(to);
+            }
             (to, event.modifiers, false)
         }
         _ => return None,
