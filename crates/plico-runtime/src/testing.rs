@@ -694,6 +694,11 @@ impl<V: HostView> Tester<V> {
         self.source.theme()
     }
 
+    /// The focused text client's platform IME request in window-logical coordinates.
+    pub fn ime_state(&self) -> Option<plico_renderer::ImeState> {
+        self.source.ime_state()
+    }
+
     /// Whether the real runtime currently requests further animation frames.
     pub fn has_animation(&self) -> bool {
         self.source.has_anim()

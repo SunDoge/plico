@@ -6,5 +6,6 @@ mod capture;
 mod components;
 mod fixtures;
 mod gestures;
+mod ime;
 mod input;
 mod session;

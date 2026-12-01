@@ -3,9 +3,7 @@ use std::time::Duration;
 use napi::bindgen_prelude::{Error, Result};
 use napi_derive::napi;
 use plico::{KeyEvent, KeyPhase, Modifiers};
-use plico_renderer::platform::event::{
-    GesturePhase, ImeEvent, Point, UiEvent, WheelDeltaMode, WheelEvent,
-};
+use plico_renderer::platform::event::{GesturePhase, Point, UiEvent, WheelDeltaMode, WheelEvent};
 use plico_runtime::testing::Command;
 
 use crate::session::{Session, Target, test_error};
@@ -193,14 +191,6 @@ impl Session {
             modifier_flags(modifiers.unwrap_or_default()),
             false,
         )
-    }
-
-    #[napi]
-    pub fn ime_preedit(&mut self, text: String) -> Result<()> {
-        self.tester
-            .dispatch_event(UiEvent::Ime(ImeEvent::Preedit { text, cursor: None }))
-            .map(drop)
-            .map_err(test_error)
     }
 
     #[napi]
