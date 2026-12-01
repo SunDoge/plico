@@ -49,8 +49,9 @@ for (const target of ["aarch64-linux-android", "x86_64-linux-android"]) {
   }, 60_000);
 }
 
-if (process.env.ANDROID_SERIAL) {
-  commandTest("Android system permission dialogs and Activity teardown", [
-    "bash", "scripts/test-android-permissions.sh",
-  ]);
-}
+commandTest(
+  process.env.ANDROID_SERIAL
+    ? "Android permission mapping, system dialogs and Activity teardown"
+    : "Android Activity compiles and permission mapping follows SDK boundaries",
+  ["bash", "scripts/test-android-permissions.sh", ...(process.env.ANDROID_SERIAL ? [] : ["--host-only"])],
+);

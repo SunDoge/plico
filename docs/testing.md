@@ -30,7 +30,7 @@ point as TypeScript component tests.
 | `bun run test:gallery` | Build the native addon, then exercise registered previews and parameter matrices |
 | `bun run test:gpu` | Renderer pixel tests and Gallery screenshots on a working wgpu adapter |
 | `bun run test:wasm` | Build a `wasm32-unknown-unknown` guest and exercise it through the native host |
-| `bun run test:android` | Host tests, both Android Rust targets, and dependency boundaries |
+| `bun run test:android` | Host tests, both Android Rust targets, dependency boundaries, and JVM permission-mapping tests (Android SDK 35 and JDK required) |
 | `bun run test:linux` | Native surfaces, isolated X11 clipboard ownership (requires Xvfb, xclip and GTK3 development headers), GPU regressions, and a live window; use `xvfb-run -a bun run test:linux` on a headless runner |
 | `bun run test:macos` | Native text, Metal, and live windows; set `PLICO_MACOS_CHECK_MODE=cpu` for the CPU suite |
 | `bun run test:windows` | MSVC build checks on Windows or with `cargo-xwin`, the Windows SDK, and LLVM |
