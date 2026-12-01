@@ -101,7 +101,7 @@ jobs:
           packages=(
             pkg-config libfontconfig1-dev libfreetype6-dev libpango1.0-dev libwayland-dev libxkbcommon-dev
             libx11-dev libxi-dev libxcursor-dev libxrandr-dev libxinerama-dev
-            libgtk-4-dev libvulkan1 mesa-vulkan-drivers
+            libgtk-4-dev libasound2-dev libvulkan1 mesa-vulkan-drivers
             libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
           )
 
@@ -152,6 +152,10 @@ jobs:
         run: |
           bun run test:core
           bun run test:recipes
+      - name: Exercise native audio callbacks on an ALSA null device
+        run: |
+          echo 'pcm.!default { type null }' > "$RUNNER_TEMP/plico-null-asound.conf"
+          ALSA_CONFIG_PATH="$RUNNER_TEMP/plico-null-asound.conf" bun run test:rust -p plico-audio --all-features --test output -- --ignored
       - name: Check native and WASM module interoperability
         run: bun run test:wasm
       - name: Run desktop integration tests with Bun

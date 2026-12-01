@@ -1,0 +1,85 @@
+use super::{BATCH, Shared};
+use crate::Decoder;
+
+pub(super) fn run(
+    shared: &Shared,
+    mut decoder: impl Decoder,
+    channels: usize,
+    decoded: &mut [f32],
+) {
+    let mut rewound = false;
+    let mut b = shared.buffer.lock().unwrap();
+    while !b.closed {
+        if b.seek.is_none() {
+            if b.full || (b.eof && b.looping.is_none()) {
+                b = shared.wake.wait(b).unwrap();
+                continue;
+            }
+            if shared.limit - b.samples.len() < BATCH * shared.channels {
+                b.full = true;
+                continue;
+            }
+            if let Some(range) = b.looping {
+                b.wrap |= b.eof || range.end.is_some_and(|end| b.frame >= end);
+            }
+        }
+        let generation = b.generation;
+        let requested = b.seek.take();
+        if let Some(frame) = requested.or_else(|| b.looping.filter(|_| b.wrap).map(|r| r.start)) {
+            drop(b);
+            let ok = decoder.seek_frame(frame).is_ok();
+            b = shared.buffer.lock().unwrap();
+            if generation == b.generation {
+                b.wrap = false;
+                b.eof = !ok;
+                b.frame = frame;
+                rewound = requested.is_none();
+                if !ok {
+                    b.looping = None;
+                }
+            }
+            continue;
+        }
+
+        drop(b);
+        let batch = decoder.read_samples(decoded);
+        if let Ok(count) = &batch
+            && channels > shared.channels
+            && *count <= decoded.len()
+        {
+            for i in 1..*count / channels {
+                decoded.copy_within(
+                    i * channels..i * channels + shared.channels,
+                    i * shared.channels,
+                );
+            }
+        }
+        b = shared.buffer.lock().unwrap();
+        if b.closed || generation != b.generation {
+            continue;
+        }
+        let Ok(count) = batch else {
+            b.eof = true;
+            b.looping = None;
+            continue;
+        };
+        if count == 0 || count > decoded.len() || !count.is_multiple_of(channels) {
+            b.eof = true;
+            if count != 0 || rewound {
+                // Malformed samples or an empty loop cannot make progress.
+                b.looping = None;
+            }
+            continue;
+        }
+        rewound = false;
+        let end = b.looping.and_then(|r| r.end).unwrap_or(u64::MAX);
+        let frames = (count / channels)
+            .min(usize::try_from(end.saturating_sub(b.frame)).unwrap_or(usize::MAX));
+        b.samples.extend(&decoded[..frames * shared.channels]);
+        b.frame = b.frame.saturating_add(frames as u64);
+        b.wrap = b
+            .looping
+            .and_then(|r| r.end)
+            .is_some_and(|end| b.frame >= end);
+    }
+}

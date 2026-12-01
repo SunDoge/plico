@@ -355,3 +355,21 @@ Invalid non-finite coordinates from Rust callers return `Error::PointerPosition`
 
 The runtime redeclares on pointer movement only when the current UI declaration reads
 `cx.pointer_position()`. Removing that read restores idle behavior for otherwise unchanged views.
+
+## Native audio output
+
+Run `cargo run -p plico-audio --features output --example play-tone` to play a
+half-second 440 Hz tone on the default desktop device. On Debian or Ubuntu the
+feature requires `pkg-config` and `libasound2-dev`. The default crate build
+keeps decoding and mixing independent of the system audio libraries.
+
+For a silent Linux device test, run the following in a shell. ALSA's null PCM
+executes the real output callback while the test checks that player position
+advances, stays fixed after stopping, and advances again after reopening.
+
+```sh
+alsa_config=$(mktemp)
+printf 'pcm.!default { type null }\n' > "$alsa_config"
+ALSA_CONFIG_PATH="$alsa_config" bun run test:rust -p plico-audio --features output --test output -- --ignored
+unlink "$alsa_config"
+```
