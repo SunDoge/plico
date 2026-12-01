@@ -99,3 +99,46 @@ test("tooltip precedence follows anchor changes across keyboard and pointer inpu
   expect(other.visible(exportTip)).toBe(true);
   expect(other.visible(publishTip)).toBe(false);
 });
+
+test.each([
+  { name: "Settings", hint: "Workspace preferences", role: "button", child: "Appearance", key: "Enter" },
+  { name: "Actions", hint: "Available commands", role: "menuitem", child: "Duplicate", key: "ArrowDown" },
+])("$name suppresses its tooltip until focus or hover returns after closing", ({ name, hint, role, child, key }) => {
+  const ui = mountPreview("tooltip--popup");
+  const anchor = button(name);
+  const tip = target("tooltip", hint);
+  const item = target(role, child);
+  ui.focus(anchor);
+  expect(ui.visible(tip)).toBe(true);
+  ui.key(key);
+  ui.settle();
+  expect(ui.visible(item)).toBe(true);
+  expect(ui.visible(tip)).toBe(false);
+  ui.key("Escape");
+  ui.settle();
+  expect(ui.control(anchor).focused).toBe(true);
+  expect(ui.visible(tip)).toBe(false);
+  ui.focus(button("First"));
+  ui.focus(anchor);
+  expect(ui.visible(tip)).toBe(true);
+
+  const pointer = mountPreview("tooltip--popup");
+  const anchorPoint = centerOf(pointer.control(anchor));
+  pointer.movePointer(...anchorPoint);
+  pointer.advance(600_000_000);
+  expect(pointer.visible(tip)).toBe(true);
+  pointer.clickAt(...anchorPoint);
+  pointer.settle();
+  pointer.movePointer(...centerOf(pointer.control(item)));
+  pointer.movePointer(...anchorPoint);
+  pointer.advance(700_000_000);
+  expect(pointer.visible(tip)).toBe(false);
+  pointer.key("Escape");
+  pointer.settle();
+  pointer.advance(700_000_000);
+  expect(pointer.visible(tip)).toBe(false);
+  pointer.movePointer(0, 0);
+  pointer.movePointer(...anchorPoint);
+  pointer.advance(600_000_000);
+  expect(pointer.visible(tip)).toBe(true);
+});

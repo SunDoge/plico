@@ -212,6 +212,7 @@ impl Adapter {
         self.restore_passive_popup_focus(engine, previous_focus);
         self.inactive_overlays.clear();
         self.passive_popups.clear();
+        self.tips.open_tooltip_popups.clear();
         let roots: Vec<_> = engine
             .node(engine.root())
             .unwrap()
@@ -226,6 +227,9 @@ impl Adapter {
                     return false;
                 };
                 if node.style.modal_open && !node.style.popup_preview {
+                    if let Some(token) = node.style.popup_anchor {
+                        self.tips.open_tooltip_popups.push((entity, token));
+                    }
                     if node.style.layout.popup_pass_through {
                         self.passive_popups.push(entity);
                         self.passive_popup_restore

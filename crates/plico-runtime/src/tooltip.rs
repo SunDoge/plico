@@ -1,4 +1,5 @@
 //! Host-clock tooltip presentation; no application state or retained callbacks.
+mod popups;
 use super::*;
 use crate::selection::link::LinkTarget;
 use plico::{InlineTooltipRequest, TooltipPreviewRequest};
@@ -23,6 +24,8 @@ pub(super) struct Tooltips {
     focus_since: Duration,
     shown: Option<Target>,
     dismissed: Option<Target>,
+    pub(super) open_tooltip_popups: Vec<(Entity, u64)>,
+    popup_tips: Vec<popups::PopupTip>,
     tap_down: Option<(plico_renderer::PointerId, Entity)>,
     tapped: Option<Entity>,
     closing: Option<(Entity, Duration)>,
@@ -47,6 +50,8 @@ impl Default for Tooltips {
             focus_since: Duration::ZERO,
             shown: None,
             dismissed: None,
+            open_tooltip_popups: Vec::new(),
+            popup_tips: Vec::new(),
             tap_down: None,
             tapped: None,
             closing: None,
@@ -394,6 +399,7 @@ impl Adapter {
             self.tips.dirty = false;
             self.tips.hover = None;
             self.tips.focus = None;
+            self.tips.popup_tips.clear();
             self.tips.closing = None;
             self.tips.tapped = None;
             return;
@@ -423,8 +429,17 @@ impl Adapter {
         {
             self.tips.dismissed = None;
         }
-        let keyboard = focus.filter(|e| Some(*e) != self.tips.dismissed);
-        let hover = hover.filter(|e| Some(*e) != self.tips.dismissed);
+        self.sync_popup_tooltips(engine, hover, focus);
+        let available = |target: &Target| {
+            Some(*target) != self.tips.dismissed
+                && !self
+                    .tips
+                    .popup_tips
+                    .iter()
+                    .any(|tip| tip.owner.map(Target::Node) == Some(*target))
+        };
+        let keyboard = focus.filter(available);
+        let hover = hover.filter(available);
         let was_visible = self.tips.component_visible || !self.tips.layer.is_empty();
         let delay = match engine.theme().metrics.tooltip_delay_ms {
             0 => Duration::from_millis(600),
