@@ -13,7 +13,8 @@ pub use plico_runtime::{SurfaceSource, ZoomController, ZoomSource};
 mod capture;
 #[cfg(all(not(target_arch = "wasm32"), feature = "wgpu"))]
 pub use capture::{
-    CaptureError, CaptureOptions, CaptureProfile, CaptureSession, CapturedFrame, capture,
+    CaptureError, CaptureOptions, CaptureProfile, CaptureSession, CapturedFrame, GoldenError,
+    GoldenTolerance, PixelDiff, capture,
 };
 
 #[cfg(all(target_os = "linux", feature = "linux-webview"))]

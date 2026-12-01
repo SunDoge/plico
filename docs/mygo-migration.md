@@ -28,3 +28,7 @@
 ## device.haptics
 
 七种反馈已接入平台效果协议。Android 宿主调用系统触觉 API，桌面宿主按 MyGO 行为忽略该效果。运行时测试覆盖开关和滚轮的实际输入与去重。Android 已通过编译与协议测试，真机振感仍待验收，iOS 尚无对应宿主。
+
+## ui/golden
+
+Rust 端可用 `CapturedFrame::match_golden` 验证参考 PNG，Bun 的 GPU addon 暴露相同的比较。覆盖通道容差、超差像素占比、不同尺寸、半透明像素、显式更新和失败图。Gallery 的 Skeleton 有固定时钟、无文字的参考图。[用法与测试](testing.md)

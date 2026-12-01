@@ -84,6 +84,26 @@ combinations of initial value, step, orientation, disabled state, and length
 using one addon. `advance(nanoseconds)` and `settle(frameNs)` drive virtual
 time for transitions. See the [Bun screenshot test](../apps/gallery-bun-tests/gpu/capture.test.ts) for pixel and PNG assertions.
 
+With the GPU addon, `ui.matchGolden(path)` compares the current frame to a
+reference PNG at the same virtual time. It compares premultiplied RGBA8 at
+physical pixel resolution. A mismatch reports the differing pixel count and
+saves the actual frame beside the reference as `*.got.png`. Update a reference
+explicitly with `ui.writeGolden(path)`. A missing reference fails the test.
+
+```ts
+const ui = mountPreview("skeleton");
+ui.resize(280, 120);
+ui.matchGolden(referencePath, { channel: 2, perMille: 1 });
+```
+
+Here a pixel differs when any channel differs by more than 2. At most one
+pixel per thousand may differ. Both tolerances default to zero. Use `scale`
+when comparing a high-DPI frame and keep separate references for platforms
+whose fonts render differently. Rust callers can compare an existing
+`CapturedFrame` using `match_golden`, or inspect counts with `pixel_diff`.
+The [regression tests](../apps/gallery-bun-tests/gpu/golden.test.ts) cover a
+checked-in reference, missing files, mismatches, and intentional updates.
+
 For an animation, trigger the action and use `checkFrames` to compare consecutive
 samples. Frame zero captures the state immediately after the action. The first
 failure reports the contract, frame number, elapsed virtual time, and original

@@ -1,4 +1,6 @@
 //! Offscreen capture for tests, documentation, and offline exports.
+mod golden;
+pub use golden::{GoldenError, GoldenTolerance, PixelDiff};
 use plico_renderer::{FrameSource, Scene, TextContext};
 use snafu::Snafu;
 use std::time::Instant;

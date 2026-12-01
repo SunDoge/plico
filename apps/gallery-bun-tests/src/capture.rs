@@ -1,6 +1,6 @@
 use napi::bindgen_prelude::{Error, Result, Uint8Array};
 use napi_derive::napi;
-use plico_desktop::CaptureOptions;
+use plico_desktop::{CaptureOptions, CapturedFrame, GoldenTolerance};
 
 use crate::session::Session;
 
@@ -18,16 +18,16 @@ pub struct Screenshot {
     pub rgba: Uint8Array,
 }
 
-#[napi]
+#[napi(object)]
+pub struct GoldenOptions {
+    pub scale: Option<f64>,
+    pub channel: Option<u32>,
+    pub per_mille: Option<u32>,
+}
+
 impl Session {
-    /// Capture the current virtual frame using the offscreen wgpu renderer.
-    #[napi]
-    pub fn screenshot(&mut self, options: Option<ScreenshotOptions>) -> Result<Screenshot> {
-        let (scale, png_path) = options
-            .map(|options| (options.scale.unwrap_or(1.), options.png_path))
-            .unwrap_or((1., None));
-        let frame = self
-            .tester
+    fn capture_frame(&mut self, scale: f64) -> Result<CapturedFrame> {
+        self.tester
             .with_capture_source(|source, (width, height)| {
                 self.capture.render(
                     source,
@@ -39,7 +39,19 @@ impl Session {
                     },
                 )
             })
-            .map_err(|error| Error::from_reason(error.to_string()))?;
+            .map_err(|error| Error::from_reason(error.to_string()))
+    }
+}
+
+#[napi]
+impl Session {
+    /// Capture the current virtual frame using the offscreen wgpu renderer.
+    #[napi]
+    pub fn screenshot(&mut self, options: Option<ScreenshotOptions>) -> Result<Screenshot> {
+        let (scale, png_path) = options
+            .map(|options| (options.scale.unwrap_or(1.), options.png_path))
+            .unwrap_or((1., None));
+        let frame = self.capture_frame(scale)?;
         if let Some(path) = png_path {
             frame
                 .write_png(path)
@@ -50,5 +62,32 @@ impl Session {
             height: frame.height(),
             rgba: frame.into_rgba().into(),
         })
+    }
+
+    /// Explicitly create or update a PNG reference for the current virtual frame.
+    #[napi]
+    pub fn write_golden(&mut self, path: String, scale: Option<f64>) -> Result<()> {
+        self.capture_frame(scale.unwrap_or(1.))?
+            .write_golden(path)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Compare against a PNG without transferring RGBA bytes to JavaScript.
+    #[napi]
+    pub fn match_golden(&mut self, path: String, options: Option<GoldenOptions>) -> Result<()> {
+        let options = options.unwrap_or(GoldenOptions {
+            scale: None,
+            channel: None,
+            per_mille: None,
+        });
+        let tolerance = GoldenTolerance {
+            channel: u8::try_from(options.channel.unwrap_or(0))
+                .map_err(|_| Error::from_reason("channel must be in 0..255"))?,
+            per_mille: u16::try_from(options.per_mille.unwrap_or(0))
+                .map_err(|_| Error::from_reason("perMille must be in 0..1000"))?,
+        };
+        self.capture_frame(options.scale.unwrap_or(1.))?
+            .match_golden(path, tolerance)
+            .map_err(|e| Error::from_reason(e.to_string()))
     }
 }
