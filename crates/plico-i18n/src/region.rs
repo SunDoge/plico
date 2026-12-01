@@ -24,7 +24,7 @@ impl Region<'_> {
         let mut id = parse(language)
             .ok()
             .map(|tag| tag.id)
-            .filter(|id| *id != langid!("en-XA") && *id != langid!("ar-XB"))
+            .filter(|id| crate::pseudo::Method::for_id(id).is_none())
             .unwrap_or(langid!("en"));
         if let Some(region) = parse(self.locale).ok().and_then(|tag| tag.id.region) {
             let mut regional = LanguageIdentifier::from(id.language);

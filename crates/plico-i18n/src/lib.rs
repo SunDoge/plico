@@ -8,6 +8,8 @@ use icu_locale::fallback::LocaleFallbacker;
 mod locale;
 mod messages;
 mod parent;
+mod pseudo;
+pub use pseudo::{PSEUDO_ACCENTS, PSEUDO_BIDI, is_pseudo};
 mod region;
 use icu_provider_adapters::fallback::LocaleFallbackProvider;
 use icu_provider_blob::BlobDataProvider;
@@ -52,6 +54,7 @@ pub enum Error {
 pub struct Catalog {
     locale: String,
     messages: messages::Messages,
+    pseudo: Option<pseudo::Method>,
     fallback: Option<Arc<Catalog>>,
     number: icu_decimal::DecimalFormatter,
     month: FixedCalendarDateTimeFormatter<Gregorian, fieldsets::YM>,
@@ -121,6 +124,12 @@ impl Catalog {
         };
         let icu_locale = locale::parse(locale)?;
         let canonical_tag = icu_locale.to_string();
+        let pseudo = pseudo::Method::for_id(&icu_locale.id);
+        let icu_locale = if pseudo.is_some() {
+            locale::parse("en")?
+        } else {
+            icu_locale
+        };
         // Fluent needs the language identifier; Unicode formatting preferences
         // remain on the full ICU locale (e.g. en-US-u-nu-latn).
         let lang = icu_locale
@@ -215,6 +224,7 @@ impl Catalog {
         let messages = messages::Messages::new(lang, resources)?;
         Ok(Self {
             locale: canonical_tag,
+            pseudo,
             messages,
             fallback: None,
             number,
@@ -237,7 +247,14 @@ impl Catalog {
         mut self,
         resources: impl IntoIterator<Item = (&'a str, &'a str)>,
     ) -> Result<Self, Error> {
-        self.messages.inherit(&self.locale, resources)?;
+        self.messages.inherit(
+            if self.pseudo.is_some() {
+                "en"
+            } else {
+                &self.locale
+            },
+            resources,
+        )?;
         Ok(self)
     }
     /// Fallbacks are immutable after construction, so ownership cannot form a cycle.
@@ -260,11 +277,20 @@ impl Catalog {
         id: &str,
         args: Option<&FluentArgs<'_>>,
     ) -> Result<Cow<'a, str>, Error> {
-        if let Some(text) = self.messages.format(id, args)? {
+        self.format_for(id, args, self.pseudo)
+    }
+
+    fn format_for<'a>(
+        &'a self,
+        id: &str,
+        args: Option<&FluentArgs<'_>>,
+        method: Option<pseudo::Method>,
+    ) -> Result<Cow<'a, str>, Error> {
+        if let Some(text) = self.messages.format(id, args, method)? {
             return Ok(text);
         }
         if let Some(fallback) = &self.fallback {
-            return fallback.format(id, args);
+            return fallback.format_for(id, args, method.or(fallback.pseudo));
         }
         Err(Error::Missing { id: id.into() })
     }

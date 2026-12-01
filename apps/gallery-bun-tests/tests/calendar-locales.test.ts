@@ -27,3 +27,16 @@ test("changing regional settings reorders the week and keeps the selected month"
   ui.click(settings);
   expect(ui.control(sunday).bounds.left).toBeLessThan(ui.control(monday).bounds.left);
 });
+
+test("pseudo-locales change the calendar's accessible labels and mirror the day grid", () => {
+  const ui = mountPreview("calendar--pseudo-locales");
+  const first = button("November 1, 2026");
+  const second = button("November 2, 2026");
+  expect(ui.control(first).bounds.left).toBeLessThan(ui.control(second).bounds.left);
+  expect(ui.visible(button("[Ñéẋţ ɱöñţĥ one]"))).toBe(true);
+  ui.click(radio("Bidirectional"));
+  expect(ui.control(first).bounds.left).toBeGreaterThan(ui.control(second).bounds.left);
+  const word = (text: string) => "\u200f\u202e" + text + "\u202c\u200f";
+  ui.click(button(word("Next") + " " + word("month")));
+  expect(ui.visible(target("table", "December 2026"))).toBe(true);
+});
