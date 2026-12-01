@@ -87,6 +87,21 @@ string indices. `ui.imeState()` returns the host's candidate-window caret,
 committed surrounding text, selection and marked range, or `null` when no
 client requests IME. Finish composition with `ui.imeCommit("字")`.
 
+For a desktop or drawn context menu, `ui.menu()` lists the top-level
+labels, with `"-"` for separators and `null` when closed.
+`ui.chooseMenuItem(["Export", "PDF"])` follows a submenu and delivers the
+selection to its owner. `ui.closeMenu()` dismisses without selecting.
+The [menu tests](../apps/gallery-bun-tests/tests/context-menu-host.test.ts)
+exercise both presentations.
+
+Each Bun session has its own in-memory clipboard. Use `ui.setClipboard("text")`
+to seed a paste and `ui.clipboard()` to inspect text copied by the app.
+`ui.setClipboardData(data)` and `ui.clipboardData()` carry HTML, named MIME
+byte arrays, RGBA pixels and file paths alongside plain text. Keyboard
+shortcuts and native edit-menu commands share the session's clipboard.
+Rust tests can opt in with `Tester::with_clipboard(view, width, height)`.
+`Tester::new` leaves host effects available through `take_effect`.
+
 Use `ui.controls()` to inspect the exposed tree in source order. For example,
 `ui.controls("button").map(node => node.label)` gives the buttons available
 inside the active modal. `ui.setAccessibilityEnabled(true)` attaches the
@@ -420,3 +435,10 @@ dependencies for the AT-SPI check above. Build Gallery, then run
 xvfb-run -a dbus-run-session -- env -u WAYLAND_DISPLAY XDG_SESSION_TYPE=x11 \
   /usr/bin/python3 scripts/check-xim-preedit.py target/ci/gallery
 ```
+
+With the same Gallery executable and isolated AT-SPI session, run
+`scripts/check-atspi-context-menu.py` in place of `scripts/check-atspi-announcements.py`
+to exercise the separate Linux menu window. It opens a submenu, checks that
+the disabled command exposes zero actions, dismisses each level with Escape,
+and selects two commands across successive opens. AccessKit's AT-SPI adapter currently also reports the
+disabled menu item as enabled and sensitive.
