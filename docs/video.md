@@ -1,7 +1,7 @@
 # Video playback
 
 `plico-video` supports predecoded bitmap frames on desktop and Web, native
-frame-decoder workers, and browser media decoding from in-memory bytes. Enable
+frame-decoder workers, and browser media decoding from bytes or URLs. Enable
 `mpv` to use the desktop system-player experiment. The machine needs a
 compatible libmpv shared library and linker development files. Linux was
 tested. Windows and macOS mpv playback still need verification.
@@ -9,7 +9,10 @@ tested. Windows and macOS mpv playback still need verification.
 ## Browser media
 
 On `wasm32-unknown-unknown`, create a `BrowserVideoPlayer::from_bytes(bytes,
-mime, wake)` in the host. The wake callback should schedule a UI update. On
+mime, wake)` or `BrowserVideoPlayer::from_url(url, wake)` in the host.
+URL playback uses the browser media loader. Cross-origin media must permit
+anonymous CORS access so that the view can read its pixels. The player leaves
+a caller-supplied blob URL valid after close. The wake callback should schedule a UI update. On
 each notification, `take_frame()` returns a new `Bitmap` when the browser has
 presented a picture. Retain it and show it with `plico::widgets::bitmap`.
 Each decoded picture is read back through a canvas into RGBA memory. The

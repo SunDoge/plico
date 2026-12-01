@@ -1,7 +1,27 @@
 // Browser media clock and decode surface, following MyGO ui/video/element_js.go
 // and ui/engine_video.go at 2b2ff53d. See licenses/MyGo-MIT.txt.
 export class VideoElement {
-  constructor(bytes, type, wake) {
+  static fromBytes(bytes, type, wake) {
+    if (bytes.length === 0) throw new Error("video: no data");
+    if (!type) {
+      const signature = (start, length) => String.fromCharCode(...bytes.subarray(start, start + length));
+      if (signature(0, 4) === "\x1a\x45\xdf\xa3") type = "video/webm";
+      else if (signature(4, 8) === "ftypqt  ") type = "video/quicktime";
+      else type = "video/mp4";
+    }
+    const player = new VideoElement(wake);
+    player.blobUrl = URL.createObjectURL(new Blob([bytes], { type }));
+    player.el.src = player.blobUrl;
+    return player;
+  }
+
+  static fromUrl(url, wake) {
+    const player = new VideoElement(wake);
+    player.el.src = url;
+    return player;
+  }
+
+  constructor(wake) {
     this.el = document.createElement("video");
     this.canvas = document.createElement("canvas");
     this.ctx = this.canvas.getContext("2d", { willReadFrequently: true });
@@ -21,6 +41,7 @@ export class VideoElement {
     const listen = (target, name, fn) => target.addEventListener(name, fn, { signal: this.controller.signal });
     this.el.playsInline = true;
     this.el.preload = "auto";
+    this.el.crossOrigin = "anonymous";
     for (const name of ["loadeddata", "seeked", "loadedmetadata", "durationchange", "playing", "pause", "waiting", "ended", "error", "canplay"]) {
       listen(this.el, name, () => {
         if (this.closed) return;
@@ -38,8 +59,6 @@ export class VideoElement {
     listen(document, "visibilitychange", () => this.sync());
     this.motion = window.matchMedia("(prefers-reduced-motion: reduce)");
     listen(this.motion, "change", () => this.sync());
-    this.url = URL.createObjectURL(new Blob([bytes], { type }));
-    this.el.src = this.url;
   }
 
   held() {
@@ -161,7 +180,7 @@ export class VideoElement {
     this.el.pause();
     this.el.removeAttribute("src");
     this.el.load();
-    URL.revokeObjectURL(this.url);
+    if (this.blobUrl) URL.revokeObjectURL(this.blobUrl);
     this.canvas.width = this.canvas.height = 0;
     this.wake = null;
   }

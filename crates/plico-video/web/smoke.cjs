@@ -9,9 +9,13 @@ const { chromium } = require("playwright");
 
 async function main() {
   const pkg = path.resolve(process.argv[2]);
-  const server = http.createServer(async (req, res) => {
+  const serve = async (req, res) => {
     try {
-      const name = new URL(req.url, "http://localhost").pathname;
+      const url = new URL(req.url, "http://localhost");
+      const name = url.pathname;
+      if (name === "/rgb.webm" && url.searchParams.has("cors")) {
+        res.setHeader("Access-Control-Allow-Origin", "*");
+      }
       if (name === "/") {
         res.writeHead(200, { "Content-Type": "text/html" });
         return res.end("<button>Play</button>");
@@ -20,14 +24,31 @@ async function main() {
       if (name !== "/rgb.webm" && !file.startsWith(pkg + path.sep)) throw Error("outside package");
       const data = await fs.readFile(file);
       const type = file.endsWith(".js") ? "text/javascript" : file.endsWith(".wasm") ? "application/wasm" : "video/webm";
-      res.writeHead(200, { "Content-Type": type });
+      if (name === "/rgb.webm") {
+        res.setHeader("Accept-Ranges", "bytes");
+        const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || "");
+        if (range) {
+          const start = Number(range[1]);
+          const end = range[2] ? Math.min(Number(range[2]), data.length - 1) : data.length - 1;
+          if (start > end) {
+            res.writeHead(416, { "Content-Range": `bytes */${data.length}` });
+            return res.end();
+          }
+          res.writeHead(206, { "Content-Type": type, "Content-Length": end - start + 1,
+            "Content-Range": `bytes ${start}-${end}/${data.length}` });
+          return res.end(data.subarray(start, end + 1));
+        }
+      }
+      res.writeHead(200, { "Content-Type": type, "Content-Length": data.length });
       res.end(data);
     } catch {
       res.writeHead(404);
       res.end();
     }
-  });
-  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  };
+  const server = http.createServer(serve);
+  const origin = http.createServer(serve);
+  await Promise.all([server, origin].map(s => new Promise(resolve => s.listen(0, "127.0.0.1", resolve))));
   let browser;
   try {
     browser = await chromium.launch({ executablePath: process.argv[3], headless: true, args: ["--no-sandbox"] });
@@ -53,6 +74,8 @@ async function main() {
       window.channels = (color, channel) => color !== undefined &&
         (color >> (16 - channel * 8) & 255) > 200 && [0,1,2].every(i => i === channel || (color >> (16-i*8) & 255) < 45);
     });
+    await assert.rejects(page.evaluate(() => new Probe(new Uint8Array())), /no data/);
+    assert.equal(await page.evaluate(async () => (await (await fetch(blobUrl)).blob()).type), "video/webm");
     await page.waitForFunction(() => player.state() === "Ready" && channels(player.color(), 0));
     assert.ok(await page.evaluate(() => player.duration() > 1.45 && player.duration() < 1.65));
     assert.equal(await page.evaluate(() => player.color()), undefined);
@@ -114,6 +137,25 @@ async function main() {
     await page.evaluate(() => { player.free(); window.bad = new Probe(new Uint8Array([1,2,3])); });
     await page.waitForFunction(() => bad.state() === "Failed");
     await page.evaluate(() => bad.free());
+    await page.evaluate(() => {
+      window.externalBlob = URL.createObjectURL(new Blob([bytes], {type: "video/webm"}));
+      window.external = Probe.from_url(externalBlob);
+    });
+    await page.waitForFunction(() => channels(external.color(), 0));
+    assert.equal(await page.evaluate(async () => {
+      external.free();
+      const available = (await fetch(externalBlob)).ok;
+      URL.revokeObjectURL(externalBlob);
+      return available;
+    }), true);
+    const remote = `http://127.0.0.1:${origin.address().port}/rgb.webm`;
+    await page.evaluate(url => { window.stream = Probe.from_url(url + "?cors"); }, remote);
+    await page.waitForFunction(() => channels(stream.color(), 0));
+    await page.evaluate(() => stream.seek(1.25));
+    await page.waitForFunction(() => channels(stream.color(), 2));
+    await page.evaluate(url => { stream.free(); window.denied = Probe.from_url(url); }, remote);
+    await page.waitForFunction(() => denied.state() === "Failed");
+    await page.evaluate(() => denied.free());
     // Exercise the display-refresh fallback and the muted retry after a denied
     // unmuted play request. Only the policy rejection is injected; playback,
     // video decoding and RGBA readback still use Chromium's media engine.
@@ -134,6 +176,7 @@ async function main() {
   } finally {
     await browser?.close();
     server.close();
+    origin.close();
   }
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

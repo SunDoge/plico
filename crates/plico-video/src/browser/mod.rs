@@ -9,8 +9,10 @@ use wasm_bindgen::{JsCast, prelude::*};
 #[wasm_bindgen(module = "/src/browser/element.js")]
 extern "C" {
     type VideoElement;
-    #[wasm_bindgen(constructor, catch)]
-    fn new(bytes: &[u8], mime: &str, wake: &Function) -> Result<VideoElement, JsValue>;
+    #[wasm_bindgen(static_method_of = VideoElement, js_name = fromBytes, catch)]
+    fn from_bytes(bytes: &[u8], mime: &str, wake: &Function) -> Result<VideoElement, JsValue>;
+    #[wasm_bindgen(static_method_of = VideoElement, js_name = fromUrl, catch)]
+    fn from_url(url: &str, wake: &Function) -> Result<VideoElement, JsValue>;
     #[wasm_bindgen(method)]
     fn play(this: &VideoElement);
     #[wasm_bindgen(method)]
@@ -85,14 +87,28 @@ pub struct BrowserVideoPlayer {
 }
 
 impl BrowserVideoPlayer {
+    /// Pass an empty MIME type to infer WebM, QuickTime or MP4 from the container header.
     pub fn from_bytes(
         bytes: &[u8],
         mime: &str,
         wake: impl FnMut() + 'static,
     ) -> Result<Self, BrowserVideoError> {
+        Self::open(wake, |notify| VideoElement::from_bytes(bytes, mime, notify))
+    }
+
+    /// Stream a URL using the browser media loader. To read pixels from
+    /// another origin, its server must allow anonymous CORS requests.
+    /// Ownership of a caller-supplied blob URL stays with the caller.
+    pub fn from_url(url: &str, wake: impl FnMut() + 'static) -> Result<Self, BrowserVideoError> {
+        Self::open(wake, |notify| VideoElement::from_url(url, notify))
+    }
+
+    fn open(
+        wake: impl FnMut() + 'static,
+        load: impl FnOnce(&Function) -> Result<VideoElement, JsValue>,
+    ) -> Result<Self, BrowserVideoError> {
         let wake = Closure::new(wake);
-        let element =
-            VideoElement::new(bytes, mime, wake.as_ref().unchecked_ref()).map_err(browser_error)?;
+        let element = load(wake.as_ref().unchecked_ref()).map_err(browser_error)?;
         Ok(Self {
             element,
             _wake: wake,

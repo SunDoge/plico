@@ -18,7 +18,15 @@ impl Probe {
     pub fn new(bytes: &[u8]) -> Result<Probe, JsError> {
         let wakes = Rc::new(Cell::new(0u32));
         let notify = wakes.clone();
-        let player = BrowserVideoPlayer::from_bytes(bytes, "video/webm", move || {
+        let player = BrowserVideoPlayer::from_bytes(bytes, "", move || {
+            notify.set(notify.get().wrapping_add(1));
+        })?;
+        Ok(Self { player, wakes })
+    }
+    pub fn from_url(url: &str) -> Result<Probe, JsError> {
+        let wakes = Rc::new(Cell::new(0u32));
+        let notify = wakes.clone();
+        let player = BrowserVideoPlayer::from_url(url, move || {
             notify.set(notify.get().wrapping_add(1));
         })?;
         Ok(Self { player, wakes })
