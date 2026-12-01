@@ -70,7 +70,10 @@ impl Renderer {
                 required_limits: if info.backend == wgpu::Backend::Gl {
                     wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits())
                 } else {
-                    wgpu::Limits::default()
+                    // Keep WebGPU limits where available. Android Vulkan adapters
+                    // may have smaller compute groups and color-attachment budgets
+                    // while still supporting our 8x8 kernels and single color target.
+                    wgpu::Limits::default().or_worse_values_from(&adapter.limits())
                 },
                 required_features: if profiling || gpu_timer_requested() {
                     adapter.features() & wgpu::Features::TIMESTAMP_QUERY
