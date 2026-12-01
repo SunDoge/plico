@@ -243,3 +243,20 @@ fn changing_the_parent_direction_reverses_disclosure_keys_on_the_focused_tree() 
     assert_eq!(ui.snapshot().focus, focus);
     assert_eq!(ui.view().tree.selected, Some(1));
 }
+
+#[test]
+fn generation_zero_updates_rows_and_keyboard_navigation_without_a_revision_bump() {
+    let mut ui = project(vec![2]);
+    ui.update_view(|view| {
+        view.generation = 0;
+        view.tree.set_expanded(1, true);
+    })
+    .unwrap();
+    ui.click("Source").unwrap();
+    ui.update_view(|view| view.files = vec![4]).unwrap();
+    assert!(!ui.has_text("Source"));
+    assert!(ui.has_text("Assets"));
+    assert_eq!(ui.view().tree.selected, Some(1));
+    ui.key("ArrowRight").unwrap();
+    assert_eq!(ui.view().tree.selected, Some(4));
+}

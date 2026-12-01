@@ -166,6 +166,7 @@ impl<'u> OutlineTable<'u, '_> {
         self.table = self.table.aria_label(label);
         self
     }
+    /// A nonzero revision caches flattened rows. Zero traverses the model on every declaration.
     pub fn generation(mut self, revision: u64) -> Self {
         self.generation = Some(revision);
         self

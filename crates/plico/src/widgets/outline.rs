@@ -105,6 +105,9 @@ impl<K: Clone + Eq + Hash> OutlineState<K> {
     where
         K: 'a,
     {
+        // MyGO uses generation zero for a live hierarchy, just like an
+        // omitted revision. Both Outline and OutlineTable use this cache.
+        let generation = generation.filter(|&revision| revision != 0);
         if generation.is_some()
             && generation == self.cached_generation
             && roots == self.cached_roots
@@ -370,6 +373,7 @@ impl<'u> Outline<'u, '_> {
 
     /// Cache the flattened rows while this revision and expansion are unchanged.
     /// Increment the revision when the children callback changes its results.
+    /// Zero disables caching so the children callback runs on every declaration.
     pub fn generation(mut self, revision: u64) -> Self {
         self.generation = Some(revision);
         self

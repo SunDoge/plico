@@ -263,3 +263,22 @@ fn default_disclosure_uses_intermediate_vector_geometry() {
         assert!((tip(&open).y - center - 2.).abs() < 1e-5);
     }
 }
+
+#[test]
+fn generation_zero_traverses_table_children_and_navigates_the_updated_order() {
+    let mut ui = repository(Direction::Ltr, false);
+    ui.update_view(|repo| {
+        repo.generation = 0;
+        repo.state.set_expanded(1, true);
+    })
+    .unwrap();
+    assert_eq!(ui.view().state.row_count(), 5);
+    ui.update_view(|repo| repo.children = vec![8]).unwrap();
+    assert_eq!(ui.view().state.row_count(), 3);
+    assert!(!ui.has_text("Source"));
+    assert!(ui.has_text("File 8"));
+    ui.key("Tab").unwrap();
+    ui.key("Home").unwrap();
+    ui.key("ArrowDown").unwrap();
+    assert_eq!(ui.view().state.table.selected, Some(Key::Number(8)));
+}

@@ -126,3 +126,26 @@ fn collapsing_a_branch_unmounts_its_items() {
         Some(false)
     );
 }
+
+#[test]
+fn collapsed_chevrons_follow_reading_direction() {
+    for (direction, arrow) in [
+        (Direction::Ltr, plico::icons::CHEVRON_RIGHT),
+        (Direction::Rtl, plico::icons::CHEVRON_LEFT),
+    ] {
+        let mut engine = Engine::default();
+        let mut open = false;
+        frame(&mut engine, |cx| {
+            column(cx).direction(direction).children(|cx| {
+                tree(cx, |cx| {
+                    tree_item(cx, "src", false, Some(&mut open), 0, |_| {});
+                });
+            });
+        });
+        let disclosure = engine.node(named(&engine, "Expand")).unwrap();
+        assert_eq!(
+            engine.node(disclosure.children[0]).unwrap().content,
+            arrow.source()
+        );
+    }
+}
