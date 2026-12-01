@@ -101,7 +101,7 @@ jobs:
           packages=(
             pkg-config libfontconfig1-dev libfreetype6-dev libpango1.0-dev libwayland-dev libxkbcommon-dev
             libx11-dev libxi-dev libxcursor-dev libxrandr-dev libxinerama-dev
-            libgtk-4-dev libasound2-dev libvulkan1 mesa-vulkan-drivers
+            libgtk-3-dev libgtk-4-dev xclip xvfb xauth libasound2-dev libvulkan1 mesa-vulkan-drivers
             libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
           )
 
@@ -162,6 +162,8 @@ jobs:
         run: bun run test:browser-video
       - name: Run desktop integration tests with Bun
         run: bun run test:desktop
+      - name: Check X11 clipboard ownership and lazy transfer
+        run: bun test --check ./tests/bun/linux.test.ts -t "x11-.*clipboard"
       - name: Lint the mainline without optional backend SDKs
         run: cargo clippy --locked --profile ci --workspace --exclude plico-lvgl --exclude lvgl-esp32p4 --exclude plico-fltk --exclude plico-bevy --features backend-settings/wgpu,plico-shell/global-hotkeys --all-targets -- -D warnings
       # The optional Bevy adapter is checked as a library. Do not pull its PBR

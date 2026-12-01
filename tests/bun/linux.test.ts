@@ -1,4 +1,5 @@
 import { beforeAll, test } from "bun:test";
+import { cargoTestCommand } from "./process";
 import {
   gpuCases,
   liveWindow,
@@ -40,41 +41,19 @@ const stages: [string, string[]][] = [
       ...nativeTests("plico-shell", "wgpu", "linux_preferences", true),
     ],
   ],
-  [
-    "x11-clipboard",
+  ...[
+    ["x11-clipboard", "x11_clear_only_relinquishes"],
+    ["x11-lazy-clipboard", "x11_lazy_clipboard"],
+    ["x11-clipboard-without-xres", "x11_clear_requires_verifiable"],
+  ].map(([name, filter]): [string, string[]] => [
+    name,
     [
-      "env",
-      "-u",
-      "WAYLAND_DISPLAY",
-      "xvfb-run",
-      "-a",
-      ...nativeTests("plico-shell", "wgpu", "x11_clear_only_relinquishes", true),
+      "env", "-u", "WAYLAND_DISPLAY", "xvfb-run", "-a",
+      ...(name === "x11-clipboard-without-xres" ? ["-s", "-screen 0 640x480x24 -extension X-Resource"] : []),
+      ...cargoTestCommand(["-p", "plico-shell", "--no-default-features", "--features", "x11-clipboard",
+        "--lib", filter, "--", "--ignored", "--test-threads=1"]),
     ],
-  ],
-  [
-    "x11-lazy-clipboard",
-    [
-      "env",
-      "-u",
-      "WAYLAND_DISPLAY",
-      "xvfb-run",
-      "-a",
-      ...nativeTests("plico-shell", "wgpu,x11-clipboard", "x11_lazy_clipboard", true),
-    ],
-  ],
-  [
-    "x11-clipboard-without-xres",
-    [
-      "env",
-      "-u",
-      "WAYLAND_DISPLAY",
-      "xvfb-run",
-      "-a",
-      "-s",
-      "-screen 0 640x480x24 -extension X-Resource",
-      ...nativeTests("plico-shell", "wgpu", "x11_clear_requires_verifiable", true),
-    ],
-  ],
+  ]),
   [
     "x11-host",
     [
