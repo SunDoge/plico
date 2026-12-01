@@ -44,8 +44,6 @@ cargoTest(
   "-p",
   "plico-runtime",
   "--test",
-  "number_input",
-  "--test",
   "text_fields",
   "--test",
   "focus_navigation",

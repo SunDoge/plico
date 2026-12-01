@@ -1,3 +1,5 @@
+use std::any::Any;
+
 use gallery::{Gallery, component_preview::ComponentPreview};
 use napi::bindgen_prelude::{Error, Result};
 use napi_derive::napi;
@@ -10,7 +12,11 @@ use plico_runtime::{HostView, KeyEvent};
 
 use crate::session::Session;
 
+pub(crate) trait ComponentFixture: HostView + Any {}
+impl<T: HostView + Any> ComponentFixture for T {}
+
 pub(crate) enum Fixture {
+    Component(Box<dyn ComponentFixture>),
     Gallery(Box<NativeApp<Gallery>>),
     Slider { config: SliderConfig, value: f64 },
     Switch { checked: bool, disabled: bool },
@@ -40,6 +46,7 @@ impl HostView for Fixture {
     fn show(&mut self, cx: &mut UiContext<'_>) {
         match self {
             Self::Gallery(app) => app.show(cx),
+            Self::Component(view) => view.show(cx),
             Self::Slider { config, value } => {
                 let length = config.length as f32;
                 let (width, height) = if config.vertical {

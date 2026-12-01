@@ -2,6 +2,7 @@
 
 #[cfg(feature = "gpu-tests")]
 mod capture;
+mod components;
 mod fixtures;
 mod input;
 mod session;

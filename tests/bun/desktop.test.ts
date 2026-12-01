@@ -33,8 +33,6 @@ cargoTest(
   "sidebar",
   "--test",
   "theme_transition",
-  "--test",
-  "component_kit",
 );
 cargoTest(
   "AccessKit tree updates",

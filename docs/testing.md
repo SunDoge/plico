@@ -146,18 +146,25 @@ bug, use `Tester::check_frames` to check a relationship between consecutive
 semantic snapshots. Return a message with the measured values when it fails.
 The driver reports the first failing frame and elapsed virtual time.
 
-Add user-facing widget interaction regressions to the Bun Gallery suite. Use
-`crates/plico-runtime/tests` for runtime contracts that inspect Rust internals.
-Running a runtime test builds the layout and text stack without the desktop shell,
-Gallery, or wgpu. Run a single interaction
-while editing, then the complete component test target for action sequences:
+Add user-facing widget regressions to the Bun Gallery suite. The TypeScript
+tests send input and assert both the bound Rust values and the semantic state.
+When a preview cannot reproduce the scenario, add a small typed fixture under
+`apps/gallery-bun-tests/src/components` and keep the assertions in TypeScript.
+Use `crates/plico-runtime/tests` for runtime contracts that inspect Rust internals.
 
 ```sh
-bun run test:rust -- -p plico-runtime --test number_input number_input_routes
-bun run test:rust -- -p plico-runtime --test number_input
+bun run build:test-addon
+bun run test:gallery:quick -t 'number input'
 ```
 
-A clean build of the keyboard interaction test took 9.70–9.84 s after moving
+Number Input runs all 128 three-step edit sequences as separate Bun cases.
+Calendar, date input, alert dialogs, segmented controls, toggle groups,
+toolbar overflow, Sidebar, accessibility relations, pointer cursors, scoped
+shortcuts, editable filenames, Component Kit, and workspace preferences also
+run through the same addon. The Cargo workspace no longer builds separate test
+targets for those migrated suites.
+
+In the earlier Rust harness, a clean build of the keyboard interaction test took 9.70–9.84 s after moving
 the Gallery theme fixture out of the runtime. Restoring its old dev-dependencies
 on the same source took 19.55–19.56 s. Both runs used Linux x86-64, Rust 1.100,
 the CI profile and 16 build jobs. The timings include executing the assertion.

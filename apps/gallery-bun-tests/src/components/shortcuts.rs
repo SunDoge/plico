@@ -1,8 +1,9 @@
-use plico::{KeyEvent, KeyPhase, Modifiers, Shortcut, prelude::*};
-use plico_runtime::{
-    HostView,
-    testing::{Command, Tester},
-};
+use napi::bindgen_prelude::Result;
+use napi_derive::napi;
+use plico::{Modifiers, Shortcut, prelude::*};
+use plico_runtime::HostView;
+
+use crate::session::Session;
 
 #[derive(Default)]
 struct Scopes {
@@ -24,9 +25,9 @@ impl HostView for Scopes {
     }
 }
 
-#[test]
-fn a_nested_binding_wins_and_redeclaration_removes_it() {
-    let mut ui = Tester::new(
+#[napi]
+pub fn mount_scoped_shortcuts() -> Result<Session> {
+    Session::mount_component(
         Scopes {
             nested: true,
             ..Default::default()
@@ -34,14 +35,22 @@ fn a_nested_binding_wins_and_redeclaration_removes_it() {
         300,
         200,
     )
-    .unwrap();
-    ui.click("Inside").unwrap();
-    ui.key("F8").unwrap();
-    assert_eq!(ui.view().activations, ["nested"]);
-    let mut key = KeyEvent::logical(KeyPhase::Down, "F8", Modifiers::empty());
-    key.repeat = true;
-    ui.execute(Command::KeyEvent { event: key }).unwrap();
-    ui.update_view(|view| view.nested = false).unwrap();
-    ui.key("F8").unwrap();
-    assert_eq!(ui.view().activations, ["nested", "root"]);
+}
+
+#[napi]
+impl Session {
+    #[napi]
+    pub fn shortcut_activations(&self) -> Result<Vec<String>> {
+        Ok(self
+            .component::<Scopes>()?
+            .activations
+            .iter()
+            .map(|name| (*name).into())
+            .collect())
+    }
+
+    #[napi]
+    pub fn remove_nested_shortcut(&mut self) -> Result<()> {
+        self.update_component(|view: &mut Scopes| view.nested = false)
+    }
 }
