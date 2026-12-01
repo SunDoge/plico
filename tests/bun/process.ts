@@ -59,5 +59,7 @@ export function cargoTestCommand(args: string[]): string[] {
 }
 
 if (import.meta.main) {
-  await runCommand(cargoTestCommand(process.argv.slice(2)));
+  const args = process.argv.slice(2);
+  const inspection = args.some(arg => ["--no-run", "--list", "--help", "-h", "--version", "-V"].includes(arg));
+  await runCommand(cargoTestCommand(args), undefined, inspection ? undefined : "rust-tests");
 }

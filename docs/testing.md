@@ -22,7 +22,7 @@ point as TypeScript component tests.
 
 | Command | Coverage and requirements |
 | --- | --- |
-| `bun run test:rust -- -p <crate>` | Run a Cargo test selection with workspace defaults |
+| `bun run test:rust -- -p <crate>` | Run a Cargo test selection with workspace defaults and fail if it executes zero tests |
 | `bun run test:core` | Framework boundaries, renderer-independent Rust targets, and headless runtime interactions |
 | `bun run test:desktop` | Native text, renderer, desktop widgets, Gallery navigation, and AccessKit |
 | `bun run test:workspace` | Workspace unit, integration, and doc tests, excluding the optional LVGL, FLTK, and Bevy SDKs |
