@@ -6,13 +6,15 @@ pub use stream::Stream;
 mod codecs;
 #[cfg(feature = "codecs")]
 pub use codecs::CompressedDecoder;
+mod formats;
 mod open;
 #[cfg(all(
     feature = "output",
     any(target_os = "linux", target_os = "macos", target_os = "windows")
 ))]
 pub mod output;
-pub use open::open_decoder;
+pub use formats::{AudioReader, register_format};
+pub use open::{open_decoder, open_decoder_with_format};
 mod memory;
 pub use memory::SoundReader;
 mod peaks;
@@ -30,6 +32,13 @@ use std::{io, time::Duration};
 
 #[derive(Debug, Snafu)]
 pub enum Error {
+    #[snafu(display("unknown audio format"))]
+    UnknownFormat,
+    #[snafu(display("could not open {name} audio: {source}"))]
+    Format {
+        name: &'static str,
+        source: Box<Error>,
+    },
     #[snafu(display("audio I/O: {source}"))]
     Io { source: io::Error },
     #[snafu(display("invalid audio: {reason}"))]

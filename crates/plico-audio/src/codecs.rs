@@ -99,7 +99,10 @@ impl Stream {
         };
         let mut format = get_probe()
             .format(&Default::default(), reader, &options, &Default::default())
-            .map_err(codec_error)?
+            .map_err(|error| match error {
+                CodecError::Unsupported(_) => Error::UnknownFormat,
+                other => codec_error(other),
+            })?
             .format;
         let track = format
             .tracks()
