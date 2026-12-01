@@ -6,9 +6,11 @@ the application runtime with a virtual clock.
 
 ## Run the test suites
 
-Use Bun 1.4.5 or later from the repository root.
+Run these commands from the repository root with mise activated. Local development
+and CI both select Bun from `mise.toml`.
 
 ```sh
+mise install bun
 bun install --frozen-lockfile
 bun run test
 ```

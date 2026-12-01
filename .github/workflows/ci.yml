@@ -49,9 +49,9 @@ jobs:
           target: aarch64-linux-android,x86_64-linux-android
           cache-key: android-ci-v1
           cache-save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: oven-sh/setup-bun@ecf28ddc73e819eb6fa29df6b34ef8921c743461 # v2.1.3
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
-          bun-version: "1.4.5"
+          install_args: bun
       - run: bun install --frozen-lockfile
       - run: bun run test:android
 
@@ -80,9 +80,9 @@ jobs:
         run: |
           export RUSTFMT="$(rustup which rustfmt)"
           cargo run --locked --profile ci -p plico-cli -- fmt --check
-      - uses: oven-sh/setup-bun@ecf28ddc73e819eb6fa29df6b34ef8921c743461 # v2.1.3
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
-          bun-version: "1.4.5"
+          install_args: bun
       - run: bun install --frozen-lockfile
       - name: Run core Rust and recipe tests with Bun
         run: |
@@ -194,9 +194,9 @@ jobs:
           cache-workspace-crates: true
           cache-on-failure: false
           cache-save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: oven-sh/setup-bun@ecf28ddc73e819eb6fa29df6b34ef8921c743461 # v2.1.3
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
-          bun-version: "1.4.5"
+          install_args: bun
       - run: bun install --frozen-lockfile
       - name: Check Windows MSVC with Bun
         run: bun run test:windows

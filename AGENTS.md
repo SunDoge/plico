@@ -10,7 +10,7 @@
 - CLI 参数解析统一使用 usage-rs，不引入 Clap 或自行维护完整参数解析器。错误处理使用 Snafu。
 
 - 新的布局代码可使用 #[component] + #[rustfmt::skip]，以原生 `layout + |cx| { ... };` 声明嵌套 children。#[component] 注入组件和调用点身份；不再支持双分号语法。原生 `.children(|cx| { ... })` 保留为底层 API。专用 formatter 使用 plico fmt（--check 只检查），view! 已移除。
-- 从仓库根目录使用 Bun 运行测试。首次运行执行 `bun install --frozen-lockfile`，完整命令见 [测试文档](docs/testing.md)。新增控件交互、参数组合、虚拟时钟和截图用例优先放入 Bun Gallery 套件。Rust 私有契约和原生平台断言继续由 Bun 调用 Rust 测试执行。
+- 从仓库根目录使用 Bun 运行测试。首次运行通过 `mise install bun` 安装仓库锁定的版本，再执行 `bun install --frozen-lockfile`，完整命令见 [测试文档](docs/testing.md)。新增控件交互、参数组合、虚拟时钟和截图用例优先放入 Bun Gallery 套件。Rust 私有契约和原生平台断言继续由 Bun 调用 Rust 测试执行。
 - 开发中按改动 package 或文件运行 `plico fmt`；准备 commit／push 时，必须在最后一次源码修改之后运行与 CI 完全相同的 `cargo run --locked --profile ci -p plico-cli -- fmt --check`。这条检查之后若又修改 Rust／WGSL，检查结果立即作废，提交前必须重跑；不得把远程 CI 当作格式检查器。
 
 - 根接口按受众分层：App 和 plico::View 面向用户，前者包含应用级状态与开发生命周期，后者是最小 show/theme 声明接口；plico_runtime::HostView 只面向后端和需要宿主能力的高级应用。简单组件继续使用普通 Rust 函数。

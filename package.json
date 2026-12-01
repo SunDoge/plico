@@ -1,7 +1,6 @@
 {
   "name": "plico-workspace",
   "private": true,
-  "packageManager": "bun@1.4.5",
   "workspaces": [
     "apps/gallery-bun-tests",
     "tools/recipes"

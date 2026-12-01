@@ -1,7 +1,7 @@
 # Plico recipe authoring
 
 Private repository tooling: TypeScript imports and helpers generate a versioned
-JSON plan for a statically compiled Rust runner. Bun 1.4.5 manages dependencies,
+JSON plan for a statically compiled Rust runner. The Bun version selected by the root mise.toml manages dependencies,
 executes TypeScript, and type-checks the tests before running them.
 
 The application runner lives in the separate Plicowarden checkout. From that
@@ -18,6 +18,7 @@ engine is needed. [Protocol, examples, reports and limits](../../docs/recipes.md
 Run the authoring tests from the Plico repository root.
 
 ```sh
+mise install bun
 bun install --frozen-lockfile
 bun run --cwd tools/recipes check
 bun run test:recipes
