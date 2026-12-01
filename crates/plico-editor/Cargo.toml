@@ -16,9 +16,14 @@ serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 plico.workspace = true
 plico-renderer.workspace = true
-plico-runtime.workspace = true
 pulldown-cmark = { version = "0.13", default-features = false }
 syntect = { version = "5.3", default-features = false, features = ["default-fancy"] }
 unicode-segmentation = "1.12"
 unicode-script = "0.5"
 uuid = { version = "1", features = ["v4", "js"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+plico-runtime.workspace = true
+
+[dev-dependencies]
+plico-runtime.workspace = true

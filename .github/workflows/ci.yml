@@ -167,7 +167,7 @@ jobs:
       - name: Check the Bevy plugin library
         run: cargo clippy --locked --profile ci -p plico-bevy --lib -- -D warnings
       - name: Check browser host and split UI with wgpu
-        run: cargo clippy --locked --profile ci -p plico-web-host --features gallery,split --target wasm32-unknown-unknown -- -D warnings
+        run: cargo clippy --locked --profile ci -p plico-editor -p plico-web-host --features gallery,split --target wasm32-unknown-unknown -- -D warnings
       - name: Verify offscreen pixels with Mesa software Vulkan
         env:
           WGPU_BACKEND: vulkan
