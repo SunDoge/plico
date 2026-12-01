@@ -28,6 +28,8 @@ kurbo.workspace = true
 zeroize = "1.9"
 num-bigint = "0.4"
 regex-syntax = { version = "0.8", default-features = false, features = ["unicode-case"] }
+unicode-bidi = "0.3"
+unicode-script = "0.5"
 unicode-general-category = "1.1"
 unicode-segmentation = "1.12"
 

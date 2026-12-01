@@ -1,6 +1,7 @@
 //! Native editor storage. Deliberately neither Debug nor Serialize.
 mod history;
 mod ime;
+mod word;
 use history::History;
 #[cfg(not(target_has_atomic = "64"))]
 use portable_atomic::AtomicU64;
@@ -58,6 +59,15 @@ pub enum InputEdit {
     ClearPreedit,
     Backspace,
     Delete,
+    /// Move to the adjacent word in the visual arrow direction.
+    MoveWord {
+        right: bool,
+        extend: bool,
+    },
+    /// Remove the selection or the adjacent word in logical text order.
+    DeleteWord {
+        forward: bool,
+    },
     Left(bool),
     Right(bool),
     Home(bool),
@@ -444,6 +454,23 @@ impl TextBuffer {
             InputEdit::Undo | InputEdit::Redo => {
                 s.preedit.zeroize();
                 s.take_back(matches!(edit, InputEdit::Redo));
+            }
+            InputEdit::MoveWord {
+                right,
+                extend: shift,
+            } => {
+                let forward = right != s.word_paragraph_rtl();
+                let at = s.word_edge(forward);
+                extend(&mut s, at, shift);
+            }
+            InputEdit::DeleteWord { forward } => {
+                let range = if s.head == s.anchor {
+                    let edge = s.word_edge(forward);
+                    edge.min(s.head)..edge.max(s.head)
+                } else {
+                    s.range()
+                };
+                s.replace_recorded(range, "", None);
             }
             InputEdit::Left(shift) => {
                 let at = if !shift && s.head != s.anchor {

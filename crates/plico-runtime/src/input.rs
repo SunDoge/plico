@@ -5,6 +5,7 @@ use peniko::Fill;
 use plico::{InputEdit, StandardShortcut};
 mod ime_geometry;
 mod viewport;
+mod word;
 use plico_renderer::{ClipboardRequest, ImeEvent, ImeState, PaintScene, Point, WidgetImePurpose};
 use viewport::{InputLayout, Shaped, Typography, Viewport};
 use zeroize::{Zeroize, Zeroizing};
@@ -1367,6 +1368,13 @@ impl Adapter {
                 } else {
                     key.key.as_str()
                 };
+                if let Some(edit) =
+                    word::shortcut(editing_key, key.modifiers, cfg!(target_os = "macos"))
+                {
+                    buffer.edit(edit);
+                    self.reveal_input_caret(entity);
+                    return Some(response);
+                }
                 match editing_key {
                     "a" | "A" if command => {
                         Self::edit_input_selection(buffer, "selectAll");
