@@ -90,16 +90,11 @@ impl Adapter {
         if let Some(row) = self.unavailable_menu_row(engine, entity) {
             return engine.tooltip_text(row).map(|_| row);
         }
-        if engine.node(entity)?.style.disabled {
-            return None;
-        }
         let start = self.nodes.get(&entity)?.id;
         for placed in self.placed_chain(start) {
             let entity = *self.reverse.get(&placed.node_id)?;
             let node = engine.node(entity)?;
-            if (node.style.component_tooltip || engine.tooltip_text(entity).is_some())
-                && !node.style.disabled
-            {
+            if node.style.component_tooltip || engine.tooltip_text(entity).is_some() {
                 return Some(entity);
             }
         }
@@ -162,7 +157,13 @@ impl Adapter {
         {
             return Some(Target::Link(link));
         }
-        self.tooltip_owner(engine, self.focused?).map(Target::Node)
+        let focused = self.focused?;
+        if engine.node(focused)?.style.disabled
+            && self.unavailable_menu_row(engine, focused) != Some(focused)
+        {
+            return None;
+        }
+        self.tooltip_owner(engine, focused).map(Target::Node)
     }
 
     fn tooltip_rect(
@@ -199,6 +200,11 @@ impl Adapter {
         self.tips.dismissed = self.tips.shown.or(self.tips.hover).or(self.tips.focus);
         self.tips.tapped = None;
         self.tips.dirty = true;
+    }
+
+    // A drawn menu keeps the reason an unavailable item cannot be chosen on screen.
+    fn unavailable_item_tip(&self, engine: &Engine, target: Option<Target>) -> bool {
+        matches!(target, Some(Target::Node(e)) if self.unavailable_menu_row(engine, e) == Some(e))
     }
 
     fn instant_tooltip(engine: &Engine, target: Target) -> Option<plico::widgets::InstantTooltip> {
@@ -280,7 +286,10 @@ impl Adapter {
                     self.tips.hover = hover;
                     self.tips.since = engine.time().now;
                 }
-                if pointer.phase == PointerPhase::Down && instant.is_none() {
+                if pointer.phase == PointerPhase::Down
+                    && instant.is_none()
+                    && !self.unavailable_item_tip(engine, hover)
+                {
                     self.dismiss_tooltip();
                 }
                 self.tips.dirty = true;
@@ -307,7 +316,7 @@ impl Adapter {
                         .is_some_and(|target| Self::instant_tooltip(engine, target).is_some())
                     {
                         self.tips.dismissed = None;
-                    } else {
+                    } else if !self.unavailable_item_tip(engine, self.tooltip_focus(engine)) {
                         self.dismiss_tooltip();
                     }
                 }

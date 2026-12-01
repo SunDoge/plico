@@ -1445,13 +1445,14 @@ impl<V: HostView> FrameSource for Source<V> {
     }
     fn handle_semantic_action(&mut self, action: plico_renderer::SemanticAction) -> bool {
         self.adapter.tips.prefer_hover = false;
-        if matches!(action, plico_renderer::SemanticAction::Click { .. }) {
-            self.adapter.dismiss_tooltip();
-        }
+        let clicked = matches!(action, plico_renderer::SemanticAction::Click { .. });
         let old_link_focus = self.adapter.inline_link_focus_id(&self.engine);
         let handled = self
             .adapter
             .semantic_action(&mut self.engine, action, self.revision);
+        if clicked && handled {
+            self.adapter.dismiss_tooltip();
+        }
         self.adapter.sync_custom_input_focus(&self.engine);
         self.adapter.selection_dirty |=
             old_link_focus != self.adapter.inline_link_focus_id(&self.engine);
