@@ -173,7 +173,7 @@ impl Adapter {
             if !self.modal_allows(engine, control) {
                 return;
             }
-            self.focused = if target.kind.capabilities().contains(Capabilities::FOCUS)
+            self.focused = if target.capabilities().contains(Capabilities::FOCUS)
                 || target.style.layout.focus_target
             {
                 Some(control)
@@ -260,8 +260,24 @@ impl Adapter {
                 }
             } else if double_click {
                 engine.queue_click(entity);
+            } else if node.style.double_click_activation
+                && node.style.role == Some(plico::WidgetRole::Label)
+                && let Some(owner) = engine.parent(entity)
+            {
+                let receiver = std::iter::successors(Some(owner), |&id| engine.parent(id))
+                    .take_while(|&id| self.modal_allows(engine, id))
+                    .find(|&id| {
+                        engine.node(id).is_some_and(|n| {
+                            n.kind != Kind::Overlay
+                                && n.capabilities().contains(Capabilities::ACTIVATE)
+                        })
+                    })
+                    .unwrap_or(owner);
+                if engine.node(receiver).is_some_and(|n| !n.style.disabled) {
+                    engine.queue_click(receiver);
+                }
             }
-        } else if node.kind.capabilities().contains(Capabilities::ACTIVATE)
+        } else if node.capabilities().contains(Capabilities::ACTIVATE)
             || (node.kind == Kind::TextInput && node.style.anchor_id.is_some())
         {
             engine.queue_click(entity);
@@ -275,7 +291,7 @@ impl Adapter {
             let node = engine.node(entity)?;
             (entity != item
                 && !node.style.tab_stop
-                && node.kind.capabilities().contains(Capabilities::ACTIVATE))
+                && node.capabilities().contains(Capabilities::ACTIVATE))
             .then_some(entity)
         })
     }
@@ -1261,9 +1277,9 @@ impl Adapter {
                             && !self.table_cell_secondary_up(engine, hit, p.position)
                             && let Some(e) =
                                 self.secondary_pressed.take().filter(|e| Some(*e) == hit)
-                            && engine.node(e).is_some_and(|n| {
-                                n.kind.capabilities().contains(Capabilities::ACTIVATE)
-                            })
+                            && engine
+                                .node(e)
+                                .is_some_and(|n| n.capabilities().contains(Capabilities::ACTIVATE))
                         {
                             engine.queue_secondary_click(e);
                         }
@@ -1427,7 +1443,7 @@ impl Adapter {
                     self.focused = self.blurred_focus.take().filter(|e| {
                         self.modal_allows(engine, *e)
                             && engine.node(*e).is_some_and(|n| {
-                                (n.kind.capabilities().contains(Capabilities::FOCUS)
+                                (n.capabilities().contains(Capabilities::FOCUS)
                                     || n.style.layout.focus_target)
                                     && !n.style.disabled
                             })
@@ -1535,7 +1551,7 @@ impl Adapter {
                     && engine.node(e).is_some_and(|n| {
                         !n.style.disabled
                             && !n.style.checkbox_read_only
-                            && n.kind.capabilities().contains(Capabilities::ACTIVATE)
+                            && n.capabilities().contains(Capabilities::ACTIVATE)
                             && (n.style.role != Some(plico::WidgetRole::Link)
                                 || k.key == "Enter" && k.modifiers.is_empty())
                             && (n.style.role != Some(plico::WidgetRole::ToggleButton)

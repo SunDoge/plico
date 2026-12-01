@@ -819,6 +819,10 @@ pub struct Style {
     pub pointer_drag_axis: Option<crate::SplitAxis>,
     /// Use a completed pointer double click or unmodified Enter for activation.
     pub double_click_activation: bool,
+    /// A layout handles clicks on its noninteractive content.
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[invalidates(HIT_TEST, SEMANTICS, PAINT)]
+    pub clickable_layout: bool,
     /// A visible anchored panel that does not participate in input.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[invalidates(HIT_TEST, SEMANTICS)]
@@ -1080,6 +1084,7 @@ impl Default for Style {
             gesture_input: None,
             pointer_drag_axis: None,
             double_click_activation: false,
+            clickable_layout: false,
             popup_preview: false,
             liquid_popup: false,
             popup_over_anchor: false,

@@ -658,7 +658,7 @@ impl Adapter {
 
     pub(super) fn tooltip_description(&self, engine: &Engine, e: Entity) -> Option<u64> {
         let n = engine.node(e)?;
-        if !n.kind.interactive() || n.kind == Kind::Overlay {
+        if !n.interactive() || n.kind == Kind::Overlay {
             return None;
         }
         self.tips.ids.get(&self.tooltip_owner(engine, e)?).copied()

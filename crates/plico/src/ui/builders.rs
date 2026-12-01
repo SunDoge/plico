@@ -1278,12 +1278,12 @@ pub struct Response {
     focused: bool,
 }
 impl Response {
-    pub(crate) const fn new(clicked: bool, enabled: bool, hovered: bool) -> Self {
+    pub(crate) const fn new(clicked: bool, enabled: bool, hovered: bool, focused: bool) -> Self {
         Self {
             clicked,
             enabled,
             hovered,
-            focused: false,
+            focused,
         }
     }
     pub const fn clicked(self) -> bool {

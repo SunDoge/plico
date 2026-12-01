@@ -56,7 +56,7 @@ impl Adapter {
                 engine.node(*entity).is_some_and(|node| {
                     !node.style.disabled
                         && node.style.tab_stop
-                        && node.kind.capabilities().contains(Capabilities::TAB_STOP)
+                        && node.capabilities().contains(Capabilities::TAB_STOP)
                         && (role != Some(plico::WidgetRole::Tree)
                             || node.style.role == Some(plico::WidgetRole::TreeItem))
                 })
@@ -336,7 +336,7 @@ impl Adapter {
             if !node.style.disabled
                 && !node.style.checkbox_read_only
                 && node.style.tab_stop
-                && (node.kind.capabilities().contains(Capabilities::TAB_STOP)
+                && (node.capabilities().contains(Capabilities::TAB_STOP)
                     || self.embedded_focus_key(engine, entity).is_some()
                     || engine.text_input_client(entity).is_some()
                     || self.hosted_focus_target == Some(entity)

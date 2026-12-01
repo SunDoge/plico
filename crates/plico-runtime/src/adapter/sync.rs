@@ -88,7 +88,7 @@ impl Adapter {
         // Text inputs keep their fill under the pointer and report hover on
         // the border instead (MyGO `inputBorder`), so they never infer a
         // Control/Accent hover fill from their base color.
-        if interactive(n.kind)
+        if n.interactive()
             && !styled_button
             && !target.disabled
             && n.kind != Kind::TextInput
@@ -181,7 +181,7 @@ impl Adapter {
         } else {
             picture_size
         };
-        let is_control = interactive(n.kind);
+        let is_control = n.interactive();
         if recursive != SyncMode::Node
             && is_control
             && n.kind != Kind::Overlay
@@ -825,7 +825,7 @@ pub(crate) fn make_paint(
     if style.scroll_x || style.scroll_y {
         p.scrollbar = Some(crate::scrollbar_visibility::themed_scrollbar(theme));
     }
-    if interactive(kind) {
+    if interactive(kind) || style.clickable_layout {
         if style.disabled && !matches!(kind, Kind::ButtonBase | Kind::Button) {
             p.opacity *= 0.45;
         }
@@ -834,6 +834,7 @@ pub(crate) fn make_paint(
         if focus
             && !style.suppress_focus_ring
             && (style.control_chrome
+                || style.clickable_layout
                 || style.slider_grab_width.is_some()
                 || style.layout.slider_content_box
                 || matches!(kind, Kind::Switch | Kind::Checkbox))

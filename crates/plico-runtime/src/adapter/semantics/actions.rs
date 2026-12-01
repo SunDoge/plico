@@ -141,7 +141,7 @@ impl Adapter {
             if Self::sidebar_owner(engine, e).is_some()
                 && engine.node(e).is_some_and(|node| {
                     node.style.expanded.is_some()
-                        && node.kind.capabilities().contains(Capabilities::ACTIVATE)
+                        && node.capabilities().contains(Capabilities::ACTIVATE)
                 })
             {
                 engine.queue_click(e);
@@ -176,7 +176,7 @@ impl Adapter {
                 return true;
             }
         }
-        let caps = target_node.kind.capabilities();
+        let caps = target_node.capabilities();
         let semantic_group = target_node.style.role == Some(plico::WidgetRole::Group);
         let allowed = match action {
             SemanticAction::Focus { .. } | SemanticAction::Blur { .. } => {
@@ -224,8 +224,8 @@ impl Adapter {
             SemanticAction::Focus { target }
         } else if matches!(action, SemanticAction::Click { .. })
             && engine.node(e).is_some_and(|n| {
-                n.kind.capabilities().contains(Capabilities::FOCUS)
-                    && !n.kind.capabilities().contains(Capabilities::ACTIVATE)
+                n.capabilities().contains(Capabilities::FOCUS)
+                    && !n.capabilities().contains(Capabilities::ACTIVATE)
             })
         {
             SemanticAction::Focus { target }
@@ -309,7 +309,7 @@ impl Adapter {
             SemanticAction::Click { .. } => {
                 if !engine
                     .node(e)
-                    .is_some_and(|n| n.kind.capabilities().contains(Capabilities::ACTIVATE))
+                    .is_some_and(|n| n.capabilities().contains(Capabilities::ACTIVATE))
                 {
                     return false;
                 }

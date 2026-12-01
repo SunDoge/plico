@@ -100,7 +100,7 @@ impl Tooltip<'_, '_, '_> {
         );
         InnerResponse {
             inner,
-            response: crate::Response::new(clicked, !style.disabled, hovered),
+            response: crate::Response::new(clicked, !style.disabled, hovered, false),
         }
     }
 }

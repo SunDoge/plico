@@ -57,7 +57,7 @@ impl Adapter {
             engine.node(entity).is_some_and(|node| {
                 (mode == HitMode::Surface
                     || (mode == HitMode::Cursor && node.style.cursor.is_some())
-                    || interactive(node.kind)
+                    || node.interactive()
                     || node.style.gesture_input.is_some()
                     || node.style.tracks_pointer_drag
                     || node.label_target.is_some()

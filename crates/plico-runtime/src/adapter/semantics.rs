@@ -186,6 +186,7 @@ impl Adapter {
                             Some(plico::WidgetRole::Toolbar) => Role::Toolbar,
                             Some(plico::WidgetRole::ColorWell) => Role::ColorWell,
                             Some(plico::WidgetRole::AlertDialog) => Role::AlertDialog,
+                            None if n.style.clickable_layout => Role::Button,
                             None => match n.kind {
                                 Kind::Button | Kind::ButtonBase => Role::Button,
                                 Kind::Slider | Kind::ValueControl => Role::Slider,
@@ -400,7 +401,7 @@ impl Adapter {
                         .extend(self.tooltip_description(engine, e));
                 }
                 semantic.disabled |=
-                    interactive(n.kind) && n.kind != Kind::Overlay && !self.modal_allows(engine, e);
+                    n.interactive() && n.kind != Kind::Overlay && !self.modal_allows(engine, e);
                 semantic.states.current = n
                     .style
                     .current_page()

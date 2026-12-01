@@ -170,7 +170,8 @@ impl<'e> UiContext<'e> {
         children: impl FnOnce(&mut UiContext<'_>) -> R,
     ) -> (R, bool) {
         style.disabled |= self.inherited.disabled;
-        if kind.interactive() && self.in_button {
+        let interactive = kind.interactive() || style.clickable_layout;
+        if interactive && self.in_button {
             self.engine.error.get_or_insert(FrameError::NestedControl);
         }
         let entity = self.engine.declare(
@@ -183,7 +184,7 @@ impl<'e> UiContext<'e> {
         );
         self.engine.set_spans(entity, &[]);
         self.engine.set_grid(entity, grid);
-        let clicked = kind.interactive() && !style.disabled && self.engine.clicked(entity);
+        let clicked = interactive && !style.disabled && self.engine.clicked(entity);
         let result = self.with_parent(entity, style, kind == Kind::ButtonBase, children);
         (result, clicked)
     }

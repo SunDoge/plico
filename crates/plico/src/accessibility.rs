@@ -316,7 +316,7 @@ impl UiContext<'_> {
                 return false;
             };
             let focusable = (node.style.tab_stop
-                && (node.kind.capabilities().contains(Capabilities::FOCUS)
+                && (node.capabilities().contains(Capabilities::FOCUS)
                     || node.style.layout.focus_target))
                 || matches!(
                     node.style.role,

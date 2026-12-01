@@ -113,7 +113,7 @@ impl Adapter {
         for placed in self.placed_chain(id) {
             let entity = self.reverse[&placed.node_id];
             let n = engine.node(entity)?;
-            if n.style.disabled || n.style.selection_excluded || n.kind.interactive() {
+            if n.style.disabled || n.style.selection_excluded || n.interactive() {
                 return None;
             }
             if n.style.selectable {
@@ -135,7 +135,7 @@ impl Adapter {
                     .get(id)
                     .and_then(|e| engine.node(*e))
                     .is_none_or(|node| {
-                        let caps = node.kind.capabilities();
+                        let caps = node.capabilities();
                         // Leaf editing/visual controls cannot change a read-only
                         // selection elsewhere. Containers and selectable text remain
                         // conservative because they can affect eligibility/geometry.
@@ -162,7 +162,7 @@ impl Adapter {
             self.stats.selection_visits += 1;
             let entity = self.reverse[&p.node_id];
             if engine.node(entity).is_none_or(|n| {
-                let caps = n.kind.capabilities();
+                let caps = n.capabilities();
                 !caps.contains(Capabilities::TEXT_SELECT) || caps.contains(Capabilities::TEXT_EDIT)
             }) || !self.modal_allows(engine, entity)
             {

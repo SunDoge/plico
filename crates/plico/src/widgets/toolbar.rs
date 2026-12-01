@@ -16,7 +16,7 @@ fn collect(engine: &Engine, target: Entity, items: &mut Vec<Item>) {
     if node.style.layout.display == Display::None {
         return;
     }
-    if node.kind.capabilities().contains(Capabilities::ACTIVATE) {
+    if node.capabilities().contains(Capabilities::ACTIVATE) {
         items.push(Item {
             target,
             label: engine

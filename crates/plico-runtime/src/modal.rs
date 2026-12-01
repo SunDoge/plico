@@ -279,8 +279,7 @@ impl Adapter {
                 .filter(|&anchor| {
                     engine.node(anchor).is_some_and(|node| {
                         !node.style.pointer_keeps_focus
-                            && (!context_menu
-                                || node.kind.capabilities().contains(Capabilities::FOCUS))
+                            && (!context_menu || node.capabilities().contains(Capabilities::FOCUS))
                     })
                 })
                 .map(|anchor| engine.toolbar_overflow_proxy(anchor).unwrap_or(anchor))
@@ -307,8 +306,7 @@ impl Adapter {
                     && (if input_only {
                         n.kind == Kind::TextInput
                     } else {
-                        n.kind != Kind::Dialog
-                            && n.kind.capabilities().contains(Capabilities::FOCUS)
+                        n.kind != Kind::Dialog && n.capabilities().contains(Capabilities::FOCUS)
                     })
                 {
                     return Some(root);

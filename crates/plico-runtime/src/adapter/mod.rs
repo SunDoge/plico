@@ -696,7 +696,7 @@ impl Adapter {
                 engine.node(e).is_none_or(|n| {
                     n.style.disabled
                         || n.style.checkbox_read_only
-                        || (!interactive(n.kind)
+                        || (!n.interactive()
                             && n.style.gesture_input.is_none()
                             && !n.style.tracks_pointer_drag
                             && !n.style.input_field_focus
@@ -716,7 +716,7 @@ impl Adapter {
         }
         if self.focused.is_some_and(|e| {
             engine.node(e).is_none_or(|n| {
-                (!n.kind.capabilities().contains(Capabilities::FOCUS)
+                (!n.capabilities().contains(Capabilities::FOCUS)
                     && self.hosted_focus_target != Some(e)
                     && !n.style.layout.focus_target
                     && !engine.has_activatable_inline_links(e))
@@ -743,7 +743,7 @@ impl Adapter {
             .take()
             .or(autofocus.map(|entity| (entity, false)))
             && engine.node(entity).is_some_and(|n| {
-                (n.kind.capabilities().contains(Capabilities::FOCUS) || n.style.layout.focus_target)
+                (n.capabilities().contains(Capabilities::FOCUS) || n.style.layout.focus_target)
                     && !n.style.disabled
                     && !n.style.checkbox_read_only
             })
@@ -1130,7 +1130,7 @@ impl Adapter {
                     n.kind != Kind::Dialog
                         && !((n.style.layout.focus_target
                             || (n.style.tab_stop
-                                && n.kind.capabilities().contains(Capabilities::TAB_STOP)
+                                && n.capabilities().contains(Capabilities::TAB_STOP)
                                 && self.roving_container_of(engine, e).is_some()))
                             && self
                                 .backend_id(e)

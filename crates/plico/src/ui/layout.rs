@@ -919,6 +919,21 @@ impl Layout<'_, '_> {
         self.style.disabled |= value;
         self
     }
+    /// Handle clicks on this container and its passive content. Nested controls
+    /// keep their own interaction and focus. Read the children response's clicked().
+    pub fn clickable(mut self, label: &str) -> Self {
+        if self.ui.in_button {
+            self.ui
+                .engine
+                .error
+                .get_or_insert(crate::FrameError::NestedControl);
+        }
+        self.style.clickable_layout = true;
+        self.style.layout.focus_target = true;
+        self.style.tab_stop = true;
+        self.aria_label(label)
+    }
+
     /// Allow focus to land on this container without adding a Tab stop.
     /// Tab from the boundary goes to its first focusable child.
     pub fn focus_target(mut self) -> Self {
@@ -1034,10 +1049,8 @@ impl Layout<'_, '_> {
         self.children(|_| {})
     }
 
-    /// Declare this container's children. Returns `InnerResponse<R>` so the
-    /// result chains without parentheses, matching every other container:
-    /// containers are never interactive, so their response reports only the
-    /// inherited disabled state.
+    /// Declare this container's children. The response carries the closure's
+    /// result and reports activation for a clickable layout.
     #[inline(always)]
     pub fn children<R>(self, build: impl FnOnce(&mut UiContext<'_>) -> R) -> InnerResponse<R> {
         let entity = self.ui.engine.declare(
@@ -1103,7 +1116,8 @@ impl Layout<'_, '_> {
             node.pending_changes |= Changes::SEMANTICS;
         }
         self.ui.engine.set_grid(entity, self.grid.as_ref());
-        let activated = (self.style.pull_refresh == Some(false)
+        let activated = (self.style.clickable_layout
+            || self.style.pull_refresh == Some(false)
             || self.style.dismiss_on_focused_escape)
             && !self.style.disabled
             && self.ui.engine.clicked(entity);
@@ -1138,7 +1152,14 @@ impl Layout<'_, '_> {
         });
         InnerResponse {
             inner,
-            response: Response::new(activated, !self.style.disabled, false),
+            response: Response::new(
+                activated,
+                !self.style.disabled,
+                self.style.clickable_layout
+                    && !self.style.disabled
+                    && self.ui.engine.hovered(entity),
+                self.style.clickable_layout && self.ui.engine.focused() == Some(entity),
+            ),
         }
     }
 }
