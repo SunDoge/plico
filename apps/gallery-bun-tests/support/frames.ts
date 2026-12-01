@@ -33,8 +33,8 @@ export function checkFrames<T>(
   if (!Number.isSafeInteger(frames) || frames < 1) {
     throw new RangeError("frames must be a positive safe integer");
   }
-  if (!Number.isInteger(frameNs) || frameNs < 1 || frameNs > 0xffff_ffff) {
-    throw new RangeError("frameNs must be a positive 32-bit integer");
+  if (!Number.isSafeInteger(frameNs) || frameNs < 1) {
+    throw new RangeError("frameNs must be a positive safe integer");
   }
   if (!Number.isSafeInteger(frames * frameNs)) {
     throw new RangeError("elapsed virtual time must fit a safe integer");

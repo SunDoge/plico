@@ -52,7 +52,7 @@ test("frame contract preserves the assertion and stops on the failing frame", ()
   expect(time).toBe(20);
 });
 
-test("frame contract rejects an interval that would wrap at the native boundary", () => {
+test("frame contract rejects an interval outside the JS integer precision range", () => {
   const session = {
     advance: () => {
       throw new Error("clock should not advance");
@@ -61,7 +61,7 @@ test("frame contract rejects an interval that would wrap at the native boundary"
   expect(() =>
     checkFrames(
       session,
-      { contract: "invalid interval", frames: 1, frameNs: 0x1_0000_0000 },
+      { contract: "invalid interval", frames: 1, frameNs: Number.MAX_SAFE_INTEGER + 1 },
       () => 0,
       () => {},
     ),

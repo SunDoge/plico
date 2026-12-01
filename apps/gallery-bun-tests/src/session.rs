@@ -7,6 +7,17 @@ use plico_runtime::testing::{Error as TesterError, Tester};
 
 use crate::fixtures::Fixture;
 
+// N-API's u32 conversion truncates even an ordinary five-second JS interval.
+fn virtual_duration(ns: f64) -> Result<Duration> {
+    const MAX_SAFE_INTEGER: f64 = ((1_u64 << 53) - 1) as f64;
+    if !(0.0..=MAX_SAFE_INTEGER).contains(&ns) || ns.fract() != 0.0 {
+        return Err(Error::from_reason(
+            "nanoseconds must be a nonnegative safe integer",
+        ));
+    }
+    Ok(Duration::from_nanos(ns as u64))
+}
+
 #[napi(string_enum = "lowercase")]
 pub enum ToggleState {
     Off,
@@ -199,21 +210,20 @@ impl Session {
     }
 
     #[napi]
-    pub fn advance(&mut self, nanoseconds: u32) -> Result<()> {
+    pub fn advance(&mut self, nanoseconds: f64) -> Result<()> {
         self.tester
-            .advance(Duration::from_nanos(u64::from(nanoseconds)))
-            .map(drop)
+            .advance_frame(virtual_duration(nanoseconds)?)
             .map_err(test_error)
     }
 
     #[napi]
-    pub fn settle(&mut self, frame_ns: Option<u32>) -> Result<()> {
-        let frame_ns = frame_ns.unwrap_or(16_666_667);
-        if frame_ns == 0 {
+    pub fn settle(&mut self, frame_ns: Option<f64>) -> Result<()> {
+        let interval = virtual_duration(frame_ns.unwrap_or(16_666_667.0))?;
+        if interval.is_zero() {
             return Err(Error::from_reason("frame interval must be positive"));
         }
         self.tester
-            .settle_for(120, Duration::from_nanos(u64::from(frame_ns)))
+            .settle_for(120, interval)
             .map(drop)
             .map_err(test_error)
     }

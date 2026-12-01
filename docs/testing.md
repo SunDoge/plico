@@ -108,7 +108,9 @@ For an animation, trigger the action and use `checkFrames` to compare consecutiv
 samples. Frame zero captures the state immediately after the action. The first
 failure reports the contract, frame number, elapsed virtual time, and original
 assertion. The session stays at that frame for inspection or a screenshot.
-A successful check returns the samples for further assertions.
+A successful check returns the samples for further assertions. To test a long pause,
+`ui.advance(32_000_000_000)` advances the clock by 32 seconds and samples once.
+The Bun clock accepts nonnegative safe integer nanoseconds.
 
 ```ts
 import { checkFrames } from "../support/frames";

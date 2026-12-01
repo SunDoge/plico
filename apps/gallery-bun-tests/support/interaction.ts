@@ -35,8 +35,8 @@ export function drag(ui: Session, from: Point, to: Point, options: DragOptions =
     throw new RangeError("frames must be a positive safe integer");
   }
   for (const ns of [frameNs, holdNs]) {
-    if (!Number.isInteger(ns) || ns < 0 || ns > 0xffff_ffff) {
-      throw new RangeError("virtual intervals must be unsigned 32-bit integers");
+    if (!Number.isSafeInteger(ns) || ns < 0) {
+      throw new RangeError("virtual intervals must be nonnegative safe integers");
     }
   }
   const touch = options.input === "touch";

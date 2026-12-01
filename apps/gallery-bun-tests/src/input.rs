@@ -108,8 +108,7 @@ impl Session {
     pub fn hover(&mut self, label: String) -> Result<()> {
         self.tester
             .move_to(&label)
-            .and_then(|_| self.tester.advance(Duration::ZERO))
-            .map(drop)
+            .and_then(|_| self.tester.advance_frame(Duration::ZERO))
             .map_err(test_error)
     }
 
@@ -207,8 +206,7 @@ impl Session {
         } else {
             self.tester
                 .key(key)
-                .and_then(|_| self.tester.advance(Duration::ZERO))
-                .map(drop)
+                .and_then(|_| self.tester.advance_frame(Duration::ZERO))
                 .map_err(test_error)
         }
     }

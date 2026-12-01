@@ -906,7 +906,8 @@ impl<V: HostView> Tester<V> {
         self.advance_frame(duration)?;
         Ok(self.snapshot())
     }
-    fn advance_frame(&mut self, duration: Duration) -> Result<(), Error> {
+    /// Advance one virtual frame without collecting an owned semantic snapshot.
+    pub fn advance_frame(&mut self, duration: Duration) -> Result<(), Error> {
         self.clock.advance(duration).map_err(|_| Error::Clock)?;
         self.frame()
     }
