@@ -28,6 +28,11 @@ impl Converter {
         }
     }
 
+    /// Already mixed 48 kHz frames held for resampling the next device block.
+    pub(super) fn queued_frames(&self) -> u64 {
+        self.produced.saturating_sub(self.cursor).max(0) as u64
+    }
+
     pub(super) fn fill<T: SizedSample + FromSample<f32>>(
         &mut self,
         out: &mut [T],

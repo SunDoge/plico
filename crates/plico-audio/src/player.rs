@@ -1,8 +1,11 @@
 //! Block mixer for hosts and deterministic rendering. Ported from MyGO
 //! audio/{audio,mixer,source}.go (MIT, 2b2ff53d).
+mod end;
 mod gain;
+mod timeline;
+pub use end::EndSubscription;
 mod render;
-pub use render::mix;
+pub use render::{mix, mix_with_latency};
 mod source;
 mod stretch;
 use crate::{Resampler, Sound, Stream};
@@ -16,6 +19,8 @@ const RING: usize = 2 * crate::MAX_RESAMPLE_REACH;
 
 pub struct Player {
     source: Source,
+    timeline: timeline::Timeline,
+    listeners: end::EndListeners,
     channels: usize,
     rate: u32,
     length: Option<u64>,
@@ -61,6 +66,8 @@ impl Player {
     fn new(source: Source, rate: u32, ch: u16, length: Option<u64>) -> Self {
         Self {
             source,
+            timeline: Default::default(),
+            listeners: Default::default(),
             rate,
             channels: usize::from(ch),
             length,
@@ -174,6 +181,7 @@ impl Player {
     }
     pub fn seek(&mut self, time: Duration) {
         let frame = self.frame_at(time);
+        self.timeline.seek();
         self.source.seek(frame);
         self.frame = frame;
         self.head = frame;
@@ -201,14 +209,38 @@ impl Player {
         self.looping = enabled;
         self.source.set_loop(enabled, self.start, self.end);
     }
+    /// Subscribe to natural playback endings, once for each play to EOF.
+    /// Listeners run independently on their own threads, in order for each listener.
+    pub fn on_end(
+        &mut self,
+        callback: impl FnMut() + Send + 'static,
+    ) -> crate::Result<EndSubscription> {
+        self.listeners.subscribe(callback)
+    }
+
+    /// Position in the original source that has reached the output device.
+    pub fn position(&self) -> Duration {
+        self.position_at(self.timeline.position(self.source_position()))
+    }
+
+    /// The output device dropped its queue, for example when it was reopened.
+    pub fn discard_output_latency(&mut self) {
+        self.timeline.discard();
+    }
+
     /// Next source time in the rendered output, before host/device latency.
     pub fn mixed_position(&self) -> Duration {
-        let mut frame = self
-            .stretch
+        self.position_at(self.source_position())
+    }
+
+    fn source_position(&self) -> f64 {
+        self.stretch
             .as_ref()
             .map_or(self.frame as f64 + self.phase, |st| {
                 st.position(self.frame, self.phase)
-            });
+            })
+    }
+    fn position_at(&self, mut frame: f64) -> Duration {
         if self.looping
             && let Some(end) = self.end.or(self.length)
             && end > self.start

@@ -64,7 +64,7 @@ if let Some(dirs) = AppDirectories::resolve(&app, "resources") {
 - `Stream` 在后台解码。混音器读取时能区分暂时缺数据和播放结束。跳转会丢弃过期的解码结果，选区循环保留一次前奏。[流式测试](../crates/plico-audio/tests/stream.rs)
 - `Player` 将内存音频或流混成 48 kHz 立体声。每个播放器独立控制速度、音量、左右平衡和循环。降采样使用有界 Kaiser 窗 sinc 滤波器；启动、暂停和增益变化按上游规则处理。块边界、声道能量、频率响应与采样精度都有离线测试。[混音](../crates/plico-audio/tests/mixer.rs) · [重采样](../crates/plico-audio/tests/resample.rs)
 - 可选的 WSOLA 保持音高模式使用约 16 毫秒的重叠窗；不同速度、运行中切换和流式恢复均用实际 PCM 样本验证。[变速测试](../crates/plico-audio/tests/stretch.rs)
-- 桌面宿主可启用 `plico-audio/output`，调用 `AudioOutput::start`、`stop` 并用 `take_error` 观察设备错误。切换默认设备后，`reopen_default` 保留播放器并重新打开输出。优先使用 48 kHz 双声道，其他设备采样率经过重采样。单声道取左右均值，多声道输出使用前两路，其余静音。Linux 已从 PipeWire 虚拟输出回录示例音调，ALSA null 已验证停止和恢复；Windows GNU 和 macOS arm64 已交叉编译。设备断连后的自动重试、空闲回收、硬件呈现时间、播放结束回调以及移动／浏览器输出仍待迁移。[播放示例](../crates/plico-audio/examples/play-tone.rs) · [设备生命周期测试](../crates/plico-audio/tests/output.rs)
+- 桌面宿主可启用 `plico-audio/output`，调用 `AudioOutput::start`、`stop` 并用 `take_error` 观察设备错误。切换默认设备后，`reopen_default` 保留播放器并重新打开输出。优先使用 48 kHz 双声道，其他设备采样率经过重采样。单声道取左右均值，多声道输出使用前两路，其余静音。Linux 已从 PipeWire 虚拟输出回录示例音调，ALSA null 已验证停止和恢复；Windows GNU 和 macOS arm64 已交叉编译。输出空闲五秒后释放设备，再次播放时重新打开。设备不可用时以静音时钟推进播放，每两秒重试。播放器根据设备提供的回调与呈现时间估算已听位置，支持订阅自然播放结束。移动和浏览器的输出仍待迁移。[播放进度与结束事件测试](../crates/plico-audio/tests/position.rs) [播放示例](../crates/plico-audio/examples/play-tone.rs) · [设备生命周期测试](../crates/plico-audio/tests/output.rs)
 
 ## plugins/sqlite
 

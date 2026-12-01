@@ -17,7 +17,7 @@ mod memory;
 pub use memory::SoundReader;
 mod peaks;
 mod player;
-pub use player::{OUTPUT_RATE, Player, mix};
+pub use player::{EndSubscription, OUTPUT_RATE, Player, mix, mix_with_latency};
 mod resample;
 pub use resample::{MAX_RESAMPLE_REACH, Resampler};
 mod wav;

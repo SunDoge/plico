@@ -1,12 +1,15 @@
-//! Native desktop playback through CPAL. See the `play-tone` example.
-//! The host owns the output lifetime and decides when to reopen a lost device.
+//! Native desktop playback through CPAL, following MyGO audio/output.go at
+//! 2b2ff53d (licenses/MyGo-MIT.txt). See the `play-tone` example.
 mod convert;
-use crate::{OUTPUT_RATE, Player, mix};
-use convert::Converter;
-use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{FromSample, SampleFormat, SizedSample};
+mod device;
+mod worker;
+use crate::{OUTPUT_RATE, Player};
 use snafu::Snafu;
-use std::sync::{Arc, Mutex};
+use std::{
+    sync::{Arc, Mutex, MutexGuard, mpsc},
+    thread,
+};
+use worker::Command;
 
 #[derive(Debug, Snafu)]
 pub enum OutputError {
@@ -16,161 +19,135 @@ pub enum OutputError {
     UnsupportedConfig,
     #[snafu(display("audio output: {source}"))]
     Device { source: cpal::Error },
+    #[snafu(display("audio output worker: {source}"))]
+    Worker { source: std::io::Error },
+    #[snafu(display("audio output worker stopped"))]
+    Disconnected,
 }
-
 impl From<cpal::Error> for OutputError {
     fn from(source: cpal::Error) -> Self {
         Self::Device { source }
     }
 }
 
-struct Playback {
-    players: Vec<Player>,
-    converter: Converter,
+/// Current destination of the 48 kHz stereo mixer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OutputState {
+    Stopped,
+    Idle,
+    Device {
+        sample_rate: u32,
+        channels: u16,
+    },
+    /// Playback advances on time while the host retries the default device.
+    SilentFallback,
 }
 
-/// A default output device and its players. Device callbacks mix all players at
-/// 48 kHz and convert to the selected device configuration.
+struct Shared {
+    players: Mutex<Vec<Player>>,
+    state: Mutex<OutputState>,
+    error: Mutex<Option<OutputError>>,
+}
+fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
+    value.lock().unwrap_or_else(|poison| poison.into_inner())
+}
+
+/// Owns players and an output worker. Device open, drop and retry run off the
+/// audio callback. The worker sleeps with no open device when idle.
 pub struct AudioOutput {
-    device: cpal::Device,
-    config: cpal::SupportedStreamConfig,
-    playback: Arc<Mutex<Playback>>,
-    error: Arc<Mutex<Option<cpal::Error>>>,
-    stream: Option<cpal::Stream>,
+    shared: Arc<Shared>,
+    tx: mpsc::Sender<Command>,
+    worker: Option<thread::JoinHandle<()>>,
 }
 
 impl AudioOutput {
+    /// Prepare playback without acquiring the device until a player is active.
     pub fn open_default(players: Vec<Player>) -> Result<Self, OutputError> {
-        let (device, config) = default_device()?;
+        let shared = Arc::new(Shared {
+            players: Mutex::new(players),
+            state: Mutex::new(OutputState::Stopped),
+            error: Mutex::default(),
+        });
+        let (tx, rx) = mpsc::channel();
+        let state = shared.clone();
+        let events = tx.clone();
+        let worker = thread::Builder::new()
+            .name("plico-audio-output".into())
+            .spawn(move || {
+                let backend = |generation| device::open(&state, &events, generation);
+                worker::run(&state, rx, backend);
+            })
+            .map_err(|source| OutputError::Worker { source })?;
         Ok(Self {
-            playback: Arc::new(Mutex::new(Playback {
-                players,
-                converter: Converter::new(config.sample_rate()),
-            })),
-            device,
-            config,
-            error: Arc::default(),
-            stream: None,
+            shared,
+            tx,
+            worker: Some(worker),
         })
     }
 
-    /// Close the old stream, select the current default device, and resume the
-    /// same players. A failure leaves playback stopped and can be retried.
-    pub fn reopen_default(&mut self) -> Result<(), OutputError> {
-        self.stop();
-        let (device, config) = default_device()?;
-        if config.sample_rate() != self.sample_rate() {
-            self.playback
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .converter = Converter::new(config.sample_rate());
-        }
-        self.device = device;
-        self.config = config;
-        self.start()
+    pub fn state(&self) -> OutputState {
+        *lock(&self.shared.state)
     }
-
+    /// Device format when open, otherwise the silent mixer's format.
     pub fn sample_rate(&self) -> u32 {
-        self.config.sample_rate()
+        if let OutputState::Device { sample_rate, .. } = self.state() {
+            sample_rate
+        } else {
+            OUTPUT_RATE
+        }
     }
     pub fn channels(&self) -> u16 {
-        self.config.channels()
-    }
-
-    /// Edit players between audio blocks. Keep edits short; the audio callback
-    /// emits silence when this lock is busy.
-    pub fn with_players<R>(&self, edit: impl FnOnce(&mut Vec<Player>) -> R) -> R {
-        let mut playback = self.playback.lock().unwrap_or_else(|p| p.into_inner());
-        edit(&mut playback.players)
-    }
-
-    /// Start the device, retaining voice positions across stop/start cycles.
-    pub fn start(&mut self) -> Result<(), OutputError> {
-        if self.stream.is_some() {
-            return Ok(());
+        if let OutputState::Device { channels, .. } = self.state() {
+            channels
+        } else {
+            2
         }
-        let stream = match self.config.sample_format() {
-            SampleFormat::I8 => self.build::<i8>(),
-            SampleFormat::I16 => self.build::<i16>(),
-            SampleFormat::I24 => self.build::<cpal::I24>(),
-            SampleFormat::I32 => self.build::<i32>(),
-            SampleFormat::I64 => self.build::<i64>(),
-            SampleFormat::U8 => self.build::<u8>(),
-            SampleFormat::U16 => self.build::<u16>(),
-            SampleFormat::U24 => self.build::<cpal::U24>(),
-            SampleFormat::U32 => self.build::<u32>(),
-            SampleFormat::U64 => self.build::<u64>(),
-            SampleFormat::F32 => self.build::<f32>(),
-            SampleFormat::F64 => self.build::<f64>(),
-            _ => return Err(OutputError::UnsupportedConfig),
-        }?;
-        stream.play()?;
-        self.stream = Some(stream);
-        Ok(())
     }
 
-    /// Close the native stream and release its playback callback.
+    /// Edit players between blocks. Starting a player wakes an idle device.
+    pub fn with_players<R>(&self, edit: impl FnOnce(&mut Vec<Player>) -> R) -> R {
+        let mut players = lock(&self.shared.players);
+        let active = players.iter().any(Player::playing);
+        let result = edit(&mut players);
+        let wake = !active && players.iter().any(Player::playing);
+        drop(players);
+        if wake {
+            let _ = self.tx.send(Command::Wake);
+        }
+        result
+    }
+
+    /// Enable playback. Device errors advance players silently and remain
+    /// observable through `take_error`; the worker retries after two seconds.
+    pub fn start(&mut self) -> Result<(), OutputError> {
+        self.control(Command::Start)
+    }
+    pub fn reopen_default(&mut self) -> Result<(), OutputError> {
+        self.control(Command::Reopen)
+    }
+
+    /// Disable automatic reopening and wait until the native stream closes.
     pub fn stop(&mut self) {
-        self.stream.take();
+        let _ = self.control(Command::Stop);
     }
-
-    /// Take the most recent asynchronous backend error, including underruns or
-    /// disconnection. After device loss, open the new default device explicitly.
     pub fn take_error(&self) -> Option<OutputError> {
-        self.error
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .take()
-            .map(Into::into)
+        lock(&self.shared.error).take()
     }
 
-    fn build<T: SizedSample + FromSample<f32>>(&self) -> Result<cpal::Stream, cpal::Error> {
-        let playback = self.playback.clone();
-        let error = self.error.clone();
-        let channels = usize::from(self.channels());
-        self.device.build_output_stream(
-            self.config.into(),
-            move |dst: &mut [T], _| {
-                if let Ok(mut guard) = playback.try_lock() {
-                    let Playback { converter, players } = &mut *guard;
-                    converter.fill(dst, channels, |block| {
-                        mix(block, players.iter_mut(), 1.);
-                    });
-                } else {
-                    dst.fill(T::EQUILIBRIUM);
-                }
-            },
-            move |err| *error.lock().unwrap_or_else(|p| p.into_inner()) = Some(err),
-            None,
-        )
+    fn control(&self, cmd: impl FnOnce(mpsc::Sender<()>) -> Command) -> Result<(), OutputError> {
+        let (ack, done) = mpsc::channel();
+        self.tx
+            .send(cmd(ack))
+            .map_err(|_| OutputError::Disconnected)?;
+        done.recv().map_err(|_| OutputError::Disconnected)
     }
 }
 
-fn default_device() -> Result<(cpal::Device, cpal::SupportedStreamConfig), OutputError> {
-    let device = cpal::default_host()
-        .default_output_device()
-        .ok_or(OutputError::NoDevice)?;
-    let default = device.default_output_config()?;
-    let config = if default.channels() == 2
-        && default.sample_rate() == OUTPUT_RATE
-        && !default.sample_format().is_dsd()
-    {
-        default
-    } else {
-        device
-            .supported_output_configs()?
-            .filter(|c| c.channels() == 2 && !c.sample_format().is_dsd())
-            .filter_map(|c| c.try_with_sample_rate(OUTPUT_RATE))
-            .max_by_key(|c| {
-                (
-                    c.sample_format() == default.sample_format(),
-                    c.sample_format() == SampleFormat::F32,
-                )
-            })
-            .unwrap_or(default)
-    };
-    if config.channels() == 0 || config.sample_rate() == 0 || config.sample_format().is_dsd() {
-        return Err(OutputError::UnsupportedConfig);
+impl Drop for AudioOutput {
+    fn drop(&mut self) {
+        let _ = self.tx.send(Command::Shutdown);
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
     }
-    Ok((device, config))
 }
