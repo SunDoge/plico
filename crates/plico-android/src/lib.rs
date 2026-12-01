@@ -22,6 +22,7 @@ use winit::{
 struct Host<S> {
     activity: activity::Events,
     system_insets: [u32; 4],
+    reduced_motion: bool,
     editor: ime::Editor,
     legacy_ime: bool,
     modifiers: Modifiers,
@@ -182,6 +183,27 @@ impl<S: FrameSource> ApplicationHandler for Host<S> {
         while let Some(event) = self.activity.take() {
             match event {
                 activity::Event::Back => self.commit_back(),
+                activity::Event::BackGesture(phase) => {
+                    if phase == plico_renderer::BackGesture::Started
+                        && self.source.prepare_for_event(&mut self.text).is_err()
+                    {
+                        continue;
+                    }
+                    if self
+                        .source
+                        .handle_event(UiEvent::BackGesture(phase))
+                        .request_redraw
+                        && let Some((_, window)) = &self.surface
+                    {
+                        window.request_redraw();
+                    }
+                }
+                activity::Event::ReducedMotion(reduced) => {
+                    self.reduced_motion = reduced;
+                    if let Some((_, window)) = &self.surface {
+                        window.request_redraw();
+                    }
+                }
                 activity::Event::SafeArea(insets) => {
                     self.system_insets = insets;
                     if let Some((_, window)) = &self.surface {
@@ -414,6 +436,7 @@ impl<S: FrameSource> ApplicationHandler for Host<S> {
                     logical_height: logical.height,
                     scale_factor: scale,
                     focused: window.has_focus(),
+                    reduced_motion: self.reduced_motion,
                     ..Default::default()
                 }
                 .with_physical_safe_area(std::array::from_fn(|i| {
@@ -475,6 +498,7 @@ pub fn run(
     events.run_app(Host {
         activity: activity::Events::install(&app, wake.clone()),
         system_insets: [0; 4],
+        reduced_motion: false,
         editor: ime::Editor::new(wake),
         legacy_ime: false,
         modifiers: Modifiers::empty(),

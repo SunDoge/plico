@@ -18,6 +18,16 @@ enum TreeKeyAction {
 }
 
 impl Adapter {
+    pub(crate) fn focused_escape_scope(&self, engine: &Engine) -> Option<Entity> {
+        self.focused.and_then(|focused| {
+            std::iter::successors(Some(focused), |&e| engine.parent(e)).find(|&e| {
+                engine
+                    .node(e)
+                    .is_some_and(|n| n.style.dismiss_on_focused_escape && !n.style.disabled)
+            })
+        })
+    }
+
     pub(super) fn scrollbar_at(
         &self,
         engine: &Engine,
@@ -819,13 +829,7 @@ impl Adapter {
             && !key.repeat
             && key.modifiers.is_empty()
             && key.key == "Escape"
-            && let Some(scope) = self.focused.and_then(|focused| {
-                std::iter::successors(Some(focused), |&e| engine.parent(e)).find(|&e| {
-                    engine
-                        .node(e)
-                        .is_some_and(|n| n.style.dismiss_on_focused_escape && !n.style.disabled)
-                })
-            })
+            && let Some(scope) = self.focused_escape_scope(engine)
             && self.modal_allows(engine, scope)
         {
             engine.queue_click(scope);

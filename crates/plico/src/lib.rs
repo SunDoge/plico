@@ -135,7 +135,7 @@ pub use model::{
 #[doc(hidden)]
 pub use model::{JoinedEdge, TableColumnControl};
 pub use plico_macros::{Route, component, text};
-pub use router::{DEFAULT_HISTORY_LIMIT, Route, Router, RouterTransition, RouterView};
+pub use router::{BackGesture, DEFAULT_HISTORY_LIMIT, Route, Router, RouterTransition, RouterView};
 pub use snapshot::{PathKey, ViewNode};
 pub use theme::{Metrics, Theme};
 #[doc(hidden)]

@@ -5,6 +5,8 @@ import android.content.Context;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.database.ContentObserver;
+import android.provider.Settings;
 import android.view.HapticFeedbackConstants;
 import android.text.Editable;
 import android.text.Selection;
@@ -17,6 +19,9 @@ import android.widget.FrameLayout;
 public class PlicoActivity extends NativeActivity {
     private long activityToken;
     private Runnable removeBack;
+    private ContentObserver motionObserver;
+    private static native void reducedMotion(long token, boolean reduced);
+    private static native void backGesture(long token, int phase, float progress);
     private static native boolean requestBack(long token);
     private static native void safeArea(long token, int top, int right, int bottom, int left);
     private Editor editor;
@@ -43,11 +48,24 @@ public class PlicoActivity extends NativeActivity {
         runOnUiThread(() -> {
             if (isDestroyed()) return;
             activityToken = token;
+            if (motionObserver == null) {
+                motionObserver = new ContentObserver(new android.os.Handler(getMainLooper())) {
+                    @Override public void onChange(boolean selfChange) { reportMotionPreference(); }
+                };
+                getContentResolver().registerContentObserver(
+                        Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, motionObserver);
+            }
+            reportMotionPreference();
             if (Build.VERSION.SDK_INT >= 30) Api30.observeInsets(this);
             if (Build.VERSION.SDK_INT >= 33 && removeBack == null) {
-                removeBack = Api33.register(this);
+                removeBack = Build.VERSION.SDK_INT >= 34 ? Api34.register(this) : Api33.register(this);
             }
         });
+    }
+
+    private void reportMotionPreference() {
+        reducedMotion(activityToken, Settings.Global.getFloat(getContentResolver(),
+                Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f);
     }
 
     private void commitBack() {
@@ -58,6 +76,7 @@ public class PlicoActivity extends NativeActivity {
 
     @Override protected void onDestroy() {
         if (removeBack != null) removeBack.run();
+        if (motionObserver != null) getContentResolver().unregisterContentObserver(motionObserver);
         activityToken = 0;
         super.onDestroy();
     }
@@ -80,6 +99,24 @@ public class PlicoActivity extends NativeActivity {
                 }
             });
             decor.requestLayout();
+        }
+    }
+
+    private static final class Api34 {
+        static Runnable register(PlicoActivity activity) {
+            android.window.OnBackAnimationCallback callback = new android.window.OnBackAnimationCallback() {
+                @Override public void onBackStarted(android.window.BackEvent event) {
+                    backGesture(activity.activityToken, 0, 0);
+                }
+                @Override public void onBackProgressed(android.window.BackEvent event) {
+                    backGesture(activity.activityToken, 1, event.getProgress());
+                }
+                @Override public void onBackCancelled() { backGesture(activity.activityToken, 2, 0); }
+                @Override public void onBackInvoked() { activity.commitBack(); }
+            };
+            android.window.OnBackInvokedDispatcher dispatcher = activity.getOnBackInvokedDispatcher();
+            dispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback);
+            return () -> dispatcher.unregisterOnBackInvokedCallback(callback);
         }
     }
 

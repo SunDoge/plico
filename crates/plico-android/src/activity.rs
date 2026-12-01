@@ -16,12 +16,24 @@ use std::{
 
 pub(super) enum Event {
     Back,
+    BackGesture(plico_renderer::BackGesture),
     SafeArea([u32; 4]),
+    ReducedMotion(bool),
 }
 
 type Sink = (mpsc::Sender<Event>, Arc<dyn Fn() + Send + Sync>);
 static SINKS: LazyLock<Mutex<HashMap<i64, Sink>>> = LazyLock::new(Default::default);
 static NEXT: AtomicI64 = AtomicI64::new(1);
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_plico_PlicoActivity_reducedMotion(
+    _: jni::EnvUnowned<'_>,
+    _: JClass<'_>,
+    token: i64,
+    reduced: jni::sys::jboolean,
+) {
+    send(token, Event::ReducedMotion(reduced));
+}
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_plico_PlicoActivity_requestBack(
@@ -46,6 +58,24 @@ pub extern "system" fn Java_dev_plico_PlicoActivity_safeArea(
         token,
         Event::SafeArea([top, right, bottom, left].map(|v| v.max(0) as u32)),
     );
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_plico_PlicoActivity_backGesture(
+    _: jni::EnvUnowned<'_>,
+    _: JClass<'_>,
+    token: i64,
+    phase: i32,
+    progress: f32,
+) {
+    use plico_renderer::BackGesture;
+    let event = match phase {
+        0 => BackGesture::Started,
+        1 => BackGesture::Progress(progress),
+        2 => BackGesture::Cancelled,
+        _ => return,
+    };
+    send(token, Event::BackGesture(event));
 }
 
 fn send(token: i64, event: Event) -> bool {

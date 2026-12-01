@@ -1,6 +1,6 @@
 //! Shared layout, text, paint and widget contracts for native and browser hosts.
 #![warn(missing_docs)]
-pub use plico::{DisplayPreferences, FrameTime, transfer};
+pub use plico::{BackGesture, DisplayPreferences, FrameTime, transfer};
 #[doc(hidden)]
 pub use plico::{
     DropAcceptance, DropAction, DropData, DropFormat, NativeDragEvent, NativeDragOffer,

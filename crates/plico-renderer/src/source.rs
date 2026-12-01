@@ -390,9 +390,13 @@ pub trait FrameSource {
             let handled = self.handle_event(event(crate::KeyPhase::Down)).handled;
             self.handle_event(event(crate::KeyPhase::Up));
             if handled {
+                // A handler may consume Back without navigating. Release any preview;
+                // a router that did navigate will continue from the release position.
+                self.handle_event(UiEvent::BackGesture(crate::BackGesture::Cancelled));
                 return true;
             }
         }
+        self.handle_event(UiEvent::BackGesture(crate::BackGesture::Cancelled));
         false
     }
 

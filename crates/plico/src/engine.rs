@@ -99,6 +99,7 @@ pub(crate) struct FocusRequest {
 
 /// Single-threaded, retained storage behind an immediate declaration API.
 pub struct Engine {
+    pub(crate) predictive_back: crate::router::PredictiveBack,
     pub(crate) picker: crate::picking::ElementPicker,
     pub(crate) nodes: Arena<Node>,
     lookup: HashMap<Identity, Entity>,
@@ -249,6 +250,7 @@ impl Default for Engine {
             nodes,
             lookup: HashMap::new(),
             root,
+            predictive_back: Default::default(),
             epoch: 0,
             stats: FrameStats::default(),
             error: None,
@@ -2892,6 +2894,7 @@ impl Engine {
             self.layout_size_observers.get_mut().remove(&id);
             self.hover_regions.get_mut().remove(&id);
             self.pointer_regions.get_mut().remove(&id);
+            self.predictive_back.remove(id);
             let node = self.nodes.remove(id).unwrap();
             if node.style.gesture_input.is_some() {
                 self.gesture_inputs -= 1;

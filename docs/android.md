@@ -25,10 +25,17 @@ resumes the existing Activity.
 
 The example packages its Activity with `android:launchMode="singleTask"` and
 `android:enableOnBackInvokedCallback="true"` on the application. Include these
-settings in other applications using the bridge. Android 13+ uses the system
-committed-back callback. Per-frame predictive-back gestures remain a separate
-capability. Android 12 and 15 x86_64 emulator checks covered IME dismissal,
-modal dismissal, navigation history, task backgrounding and hot resumption.
+settings in other applications using the bridge. Android 13 uses the committed-back
+callback. On Android 14+, the bridge also forwards the system’s predictive-back
+progress to the visible router. Declare pages through `router.view().show(...)`
+with `RouterTransition::Auto` to enable the preview. The current page moves up
+to 35% of the viewport while the previous page appears beneath it. Cancelling
+returns the page over 250 ms. Committing continues from the displayed position.
+Reduced motion, an active modal, or a focused Escape binding suppresses the preview.
+
+Android 12 and 15 x86_64 emulator checks covered IME dismissal, modal dismissal,
+navigation history, task backgrounding and hot resumption. The controlled
+Gallery test exercises preview geometry, cancellation, commit continuity and RTL.
 
 ## Run the example
 

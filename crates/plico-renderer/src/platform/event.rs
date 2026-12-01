@@ -418,6 +418,8 @@ pub struct EmbeddedViewFocus {
 #[derive(Debug, Clone, PartialEq)]
 /// Input and window-state events delivered to a frame source or widget.
 pub enum UiEvent {
+    /// Android predictive navigation preview. System Back commits separately.
+    BackGesture(plico::BackGesture),
     /// Operating-system application lifecycle notification.
     AppLifecycle(AppLifecycleEvent),
     /// Authoritative physical modifier-key state changed.

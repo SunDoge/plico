@@ -1288,6 +1288,32 @@ impl<V: HostView> FrameSource for Source<V> {
         }
     }
     fn handle_event(&mut self, event: UiEvent) -> EventResponse {
+        if let UiEvent::BackGesture(gesture) = event {
+            if gesture == plico::BackGesture::Started {
+                let escape = plico::KeyEvent::logical(
+                    plico::KeyPhase::Down,
+                    "Escape",
+                    plico::Modifiers::empty(),
+                );
+                if !self.adapter.modal_stack.is_empty()
+                    || self.adapter.focused_escape_scope(&self.engine).is_some()
+                    || self
+                        .adapter
+                        .focused
+                        .and_then(|focus| self.engine.scoped_shortcut_owner(focus, &escape))
+                        .is_some()
+                {
+                    return EventResponse::IGNORED;
+                }
+            }
+            let handled = self.engine.back_gesture(gesture);
+            self.pending |= handled;
+            return EventResponse {
+                handled,
+                request_redraw: handled,
+                ..EventResponse::IGNORED
+            };
+        }
         let appearance_changed = if let UiEvent::Focus(focused) = &event {
             self.window_focused = *focused;
             self.refresh_window_appearance()

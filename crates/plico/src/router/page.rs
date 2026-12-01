@@ -99,3 +99,45 @@ pub(super) fn declare_page<Route: Copy>(
         })
         .inner
 }
+
+/// Paint a pushed, popped, or finger-driven page using the same two layers.
+pub(super) fn stack_pages<Route: Copy>(
+    cx: &mut UiContext<'_>,
+    [lower, upper]: [PageRef<Route>; 2],
+    upper_current: bool,
+    label: Option<&str>,
+    shown: f32,
+    end: f32,
+    build: &mut impl FnMut(&mut UiContext<'_>, Route),
+) -> Entity {
+    let base = PageVisual {
+        backdrop: Some(slide_backdrop(cx)),
+        ..PageVisual::current()
+    };
+    let lower = declare_page(
+        cx,
+        lower,
+        if upper_current { None } else { label },
+        PageVisual {
+            translate: -end * 0.3 * shown,
+            dim: 0.06 * shown,
+            leaving: upper_current,
+            ..base
+        },
+        build,
+    );
+    let upper = declare_page(
+        cx,
+        upper,
+        if upper_current { label } else { None },
+        PageVisual {
+            absolute: true,
+            translate: end * (1. - shown),
+            upper: true,
+            leaving: !upper_current,
+            ..base
+        },
+        build,
+    );
+    if upper_current { upper } else { lower }
+}
