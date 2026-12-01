@@ -400,6 +400,11 @@ fn dialog_uses_one_entrance_progress_and_freezes_content_during_exit() {
         );
         assert_eq!(s.view().builds, builds);
     }
+    let commit_id = s
+        .semantics()
+        .node_by_role(SemanticRole::Button, "Commit", None)
+        .unwrap()
+        .id;
     s.update(|view| {
         view.state.close();
         view.label.clear();
@@ -410,25 +415,27 @@ fn dialog_uses_one_entrance_progress_and_freezes_content_during_exit() {
         builds,
         "exit evaluated application content"
     );
-    let snapshot = s.semantics();
-    assert!(
-        snapshot
-            .node_by_role(SemanticRole::Label, "Original body", None)
-            .is_some()
-    );
-    let commit = snapshot
-        .node_by_role(SemanticRole::Button, "Commit", None)
-        .unwrap();
-    assert!(commit.disabled);
-    assert!(!s.handle_semantic_action(SemanticAction::Click { target: commit.id }));
-    clock.set(Duration::from_millis(210)).unwrap();
-    s.build_frame(&mut text, 600, 500);
-    assert_eq!(s.view().builds, builds);
     assert!(
         s.semantics()
-            .node_by_role(SemanticRole::Label, "Original body", None)
-            .is_some()
+            .node_by_role(SemanticRole::Button, "Commit", None)
+            .is_none()
     );
+    assert!(!s.handle_semantic_action(SemanticAction::Click { target: commit_id }));
+    for ms in [140, 210] {
+        clock.set(Duration::from_millis(ms)).unwrap();
+        s.build_frame(&mut text, 600, 500);
+        assert_eq!(s.view().builds, builds);
+        assert!(
+            s.placed_nodes()
+                .iter()
+                .any(|p| p.paint.text.as_deref() == Some("Original body"))
+        );
+        assert!(
+            s.semantics()
+                .node_by_role(SemanticRole::Label, "Original body", None)
+                .is_none()
+        );
+    }
     // Reopening an exit retains component-local editor state as well.
     s.update(|view| {
         view.state.open();

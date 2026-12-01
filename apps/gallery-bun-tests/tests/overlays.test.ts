@@ -127,3 +127,33 @@ test("one outside press moves from an open menu to a sibling popover", () => {
   expect(ui.hasText("Workspace settings")).toBe(false);
   expect(ui.visible(row)).toBe(false);
 });
+
+test.each([
+  { preview: "popover", label: "Quick settings", role: "dialog", content: target("switch", "Notifications") },
+  { preview: "menu", label: "Actions", role: "menu", content: target("menuitem", "Duplicate") },
+])("$preview removes its accessibility subtree throughout exit and restores it on reversal", ({ preview, label, role, content }) => {
+  const ui = mountPreview(preview);
+  const trigger = target("button", label);
+  const panel = target(role, label);
+  ui.focus(trigger);
+  ui.key("Enter");
+  ui.settle();
+  const panelId = ui.control(panel).id;
+  expect(ui.control(trigger).controls).toContain(panelId);
+  expect(ui.visible(content)).toBe(true);
+
+  ui.key("Escape");
+  expect(ui.control(trigger).focused).toBe(true);
+  expect(ui.control(trigger).expanded).toBe(false);
+  expect(ui.control(trigger).controls).toEqual([]);
+  for (const elapsed of [0, 16_000_000]) {
+    ui.advance(elapsed);
+    expect(ui.visible(panel)).toBe(false);
+    expect(ui.visible(content)).toBe(false);
+  }
+
+  ui.key("Enter");
+  expect(ui.control(panel).id).toBe(panelId);
+  expect(ui.control(trigger).controls).toContain(panelId);
+  expect(ui.visible(content)).toBe(true);
+});

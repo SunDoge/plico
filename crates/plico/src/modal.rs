@@ -435,7 +435,8 @@ impl<'u, 'e, 's> Modal<'u, 'e, 's> {
             popup_anchor: anchor,
             popup_keeps_focus: keeps_focus,
             popup_preview: anchor.is_some() && state.preview,
-            semantic_hidden: anchor.is_some() && state.preview,
+            // Exit and preview frames paint without publishing interactive content.
+            semantic_hidden: !state.open || (anchor.is_some() && state.preview),
             liquid_popup: liquid_list,
             popup_over_anchor: over_center,
             popup_motion: animate_list,
