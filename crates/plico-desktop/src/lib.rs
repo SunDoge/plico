@@ -28,6 +28,8 @@ pub use plico_shell::app::linux_webview;
 pub use plico_shell::app::macos_webview;
 #[cfg(all(target_os = "windows", feature = "wgpu"))]
 pub use plico_shell::app::windows_webview;
+#[cfg(all(target_os = "linux", feature = "x11-clipboard"))]
+pub use plico_shell::app::x11_clipboard::{WriteError as X11ClipboardWriteError, X11Clipboard};
 #[cfg(not(target_arch = "wasm32"))]
 pub use plico_shell::{EmbeddedViewHost, Error as DesktopError};
 

@@ -17,7 +17,7 @@ fn unsupported(message: &str) -> EffectResult {
     }
 }
 
-pub(super) fn clear() -> EffectResult {
+pub(crate) fn clear() -> EffectResult {
     if std::env::var_os("WAYLAND_DISPLAY").is_some() {
         return unsupported("conditional clipboard clear requires an X11 session");
     }
@@ -76,13 +76,26 @@ fn clear_x11() -> Result<EffectResult> {
             "the X server cannot verify this clipboard client's process",
         ));
     }
+    clear_matching(&conn, |owner| Ok(local_pid(&conn, owner)? == Some(our_pid)))?;
+    Ok(EffectResult::Unit)
+}
+
+fn clear_matching(conn: &RustConnection, matches: impl FnOnce(u32) -> Result<bool>) -> Result<()> {
     let atom = conn.intern_atom(false, b"CLIPBOARD")?.reply()?.atom;
     conn.grab_server()?.check()?;
     let owner = conn.get_selection_owner(atom)?.reply()?.owner;
-    if owner != NONE && local_pid(&conn, owner)? == Some(our_pid) {
+    if owner != NONE && matches(owner)? {
         conn.set_selection_owner(NONE, atom, CURRENT_TIME)?
             .check()?;
     }
     conn.ungrab_server()?.check()?;
-    Ok(EffectResult::Unit)
+    Ok(())
+}
+
+// On shutdown another client may have acquired the selection before GTK receives
+// SelectionClear. Compare the actual owner under a server grab before releasing.
+#[cfg(feature = "x11-clipboard")]
+pub(crate) fn clear_window(window: u32) -> Result<()> {
+    let (conn, _) = RustConnection::connect(None)?;
+    clear_matching(&conn, |owner| Ok(owner == window))
 }

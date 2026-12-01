@@ -270,3 +270,6 @@ fn native_format(mime: &str) -> Option<&str> {
         _ => mime,
     })
 }
+
+#[cfg(all(target_os = "linux", feature = "x11-clipboard"))]
+pub(super) use ownership::{clear as clear_x11_transfer, clear_window};

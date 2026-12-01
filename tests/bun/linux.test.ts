@@ -52,6 +52,17 @@ const stages: [string, string[]][] = [
     ],
   ],
   [
+    "x11-lazy-clipboard",
+    [
+      "env",
+      "-u",
+      "WAYLAND_DISPLAY",
+      "xvfb-run",
+      "-a",
+      ...nativeTests("plico-shell", "wgpu,x11-clipboard", "x11_lazy_clipboard", true),
+    ],
+  ],
+  [
     "x11-clipboard-without-xres",
     [
       "env",

@@ -33,6 +33,7 @@ tempfile = { workspace = true, optional = true }
 image = { workspace = true, optional = true, features = ["png"] }
 
 [features]
+x11-clipboard = ["plico-shell/x11-clipboard"]
 linux-webview = ["wgpu", "plico-shell/linux-webview"]
 desktop-integration = ["plico-shell/desktop-integration"]
 wgpu = ["plico-shell/wgpu", "dep:plico-wgpu", "dep:pollster", "dep:image", "dep:tempfile"]
