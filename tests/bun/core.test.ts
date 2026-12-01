@@ -32,6 +32,8 @@ cargoTest(
   "-p",
   "plico-platform",
   "-p",
+  "plico-sqlite",
+  "-p",
   "plico-netimage",
   "-p",
   "plico-app-host",

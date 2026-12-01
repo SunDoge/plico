@@ -1,4 +1,4 @@
-import { commandTest } from "./suite";
+import { cargoTest, commandTest } from "./suite";
 
 const base = [
   ...(process.platform === "win32" ? ["cargo"] : ["cargo", "xwin"]),
@@ -21,7 +21,7 @@ commandTest("Windows MSVC workspace builds with wgpu", [
   "--exclude",
   "plico-bevy",
   "--features",
-  "backend-settings/wgpu,plico-shell/global-hotkeys",
+  "backend-settings/wgpu,plico-shell/global-hotkeys,plico-audio/output",
   "--all-targets",
 ]);
 commandTest("NSH native backend builds on Windows", [
@@ -39,3 +39,12 @@ commandTest("Bevy plugin builds for Windows MSVC", [
   "plico-bevy",
   "--lib",
 ]);
+
+if (process.platform === "win32") {
+  cargoTest(
+    "native SQLite locking and audio output contracts",
+    "-p", "plico-sqlite",
+    "-p", "plico-audio",
+    "--features", "plico-audio/output",
+  );
+}

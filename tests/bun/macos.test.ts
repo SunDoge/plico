@@ -66,6 +66,10 @@ if (mode === "cpu") {
     ]);
   }
   stages.push(["host", nativeTests("plico-shell", "wgpu")]);
+  stages.push([
+    "sqlite-and-audio",
+    ["cargo", "test", "--locked", "--profile", "ci", "-p", "plico-sqlite", "-p", "plico-audio", "--features", "plico-audio/output"],
+  ]);
 }
 for (const [name, command] of stages) {
   test(name, () => report.stage(name, command, cargoPassed), nativeTimeout);
