@@ -69,3 +69,33 @@ test("pressing an unavailable menu item keeps its reason and menu open", () => {
   ui.settle();
   expect(ui.visible(row)).toBe(false);
 });
+
+test("tooltip precedence follows anchor changes across keyboard and pointer input", () => {
+  const ui = mountPreview("tooltip");
+  const exporter = button("Export");
+  const exportTip = target("tooltip", "Exports a copy of the current project.");
+  const publishTip = target("tooltip", "Choose a destination to publish.");
+  const [x, y] = centerOf(ui.control(button("Publish")));
+  ui.focus(exporter);
+  expect(ui.visible(exportTip)).toBe(true);
+  ui.movePointer(x, y);
+  expect(ui.visible(exportTip)).toBe(true);
+  ui.movePointer(0, 0);
+  ui.advance(16_000_000);
+  ui.movePointer(x, y);
+  expect(ui.visible(publishTip)).toBe(true);
+  ui.key("Shift");
+  expect(ui.visible(publishTip)).toBe(true);
+  expect(ui.visible(exportTip)).toBe(false);
+
+  const other = mountPreview("tooltip");
+  other.movePointer(x, y);
+  other.advance(600_000_000);
+  expect(other.visible(publishTip)).toBe(true);
+  other.focus(exporter);
+  expect(other.visible(exportTip)).toBe(true);
+  other.advance(16_000_000);
+  other.movePointer(x + 1, y);
+  expect(other.visible(exportTip)).toBe(true);
+  expect(other.visible(publishTip)).toBe(false);
+});

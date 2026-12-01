@@ -1454,7 +1454,6 @@ impl<V: HostView> FrameSource for Source<V> {
         self.shared_semantics().embedded_view_for_focus(target)
     }
     fn handle_semantic_action(&mut self, action: plico_renderer::SemanticAction) -> bool {
-        self.adapter.tips.prefer_hover = false;
         let clicked = matches!(action, plico_renderer::SemanticAction::Click { .. });
         let old_link_focus = self.adapter.inline_link_focus_id(&self.engine);
         let handled = self

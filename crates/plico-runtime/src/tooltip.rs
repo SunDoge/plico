@@ -20,7 +20,7 @@ pub(super) struct Tooltips {
     hover: Option<Target>,
     since: Duration,
     focus: Option<Target>,
-    pub prefer_hover: bool,
+    focus_since: Duration,
     shown: Option<Target>,
     dismissed: Option<Target>,
     tap_down: Option<(plico_renderer::PointerId, Entity)>,
@@ -44,7 +44,7 @@ impl Default for Tooltips {
             hover: None,
             since: Duration::ZERO,
             focus: None,
-            prefer_hover: false,
+            focus_since: Duration::ZERO,
             shown: None,
             dismissed: None,
             tap_down: None,
@@ -226,7 +226,6 @@ impl Adapter {
                     } else {
                         Some(pointer.position)
                     };
-                self.tips.prefer_hover = true;
                 let mut hover = self.tooltip_hover(engine);
                 let instant = hover.and_then(|target| match target {
                     Target::Node(e) if Self::instant_tooltip(engine, target).is_some() => Some(e),
@@ -295,7 +294,6 @@ impl Adapter {
                 self.tips.dirty = true;
             }
             UiEvent::Key(key) if key.phase == KeyPhase::Down => {
-                self.tips.prefer_hover = false;
                 if key.key == "Escape" {
                     if self
                         .focused
@@ -416,7 +414,7 @@ impl Adapter {
         };
         if focus != self.tips.focus {
             self.tips.focus = focus;
-            self.tips.prefer_hover = false;
+            self.tips.focus_since = now;
         }
         if self
             .tips
@@ -449,10 +447,12 @@ impl Adapter {
             self.tooltip_rect(engine, target, None)
                 .map(|rect| (target, rect))
         });
-        let visual = if self.tips.prefer_hover {
-            hover_target.or(keyboard_target)
+        let visual = if keyboard.is_some()
+            && (hover.is_none() || self.tips.focus_since >= self.tips.since)
+        {
+            keyboard_target
         } else {
-            keyboard_target.or(hover_target)
+            hover_target
         };
         let visual = visual.or_else(|| {
             let target = Target::Node(self.tips.tapped?);
