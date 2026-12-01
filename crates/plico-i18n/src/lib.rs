@@ -6,7 +6,9 @@ use icu_datetime::{FixedCalendarDateTimeFormatter, fieldsets, options::YearStyle
 pub use icu_decimal::input::Decimal;
 use icu_locale::fallback::LocaleFallbacker;
 mod locale;
+mod matching;
 mod messages;
+pub use matching::{base, match_locale};
 mod parent;
 mod plural;
 pub use plural::{PluralCategory, PluralRuleType, PluralRules, plural_operands, plural_rules};

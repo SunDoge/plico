@@ -36,10 +36,16 @@ pub fn normalize(locale: &str) -> Option<String> {
     parse(locale).ok().map(|tag| tag.to_string())
 }
 
-pub(super) fn likely_script(id: &icu_locale_core::LanguageIdentifier) -> Option<Script> {
+pub(super) fn maximize(
+    id: &icu_locale_core::LanguageIdentifier,
+) -> icu_locale_core::LanguageIdentifier {
     let mut expanded = id.clone();
     RULES.expander.maximize(&mut expanded);
-    expanded.script
+    expanded
+}
+
+pub(super) fn likely_script(id: &icu_locale_core::LanguageIdentifier) -> Option<Script> {
+    maximize(id).script
 }
 
 /// Writing direction of the explicit or CLDR-inferred script; defaults to LTR.

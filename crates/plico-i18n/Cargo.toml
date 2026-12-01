@@ -15,6 +15,7 @@ embedded-data = []
 [dependencies]
 plico.workspace = true
 snafu.workspace = true
+hashbrown = "0.16"
 fluent-bundle = "0.16"
 unic-langid = "0.9"
 icu_calendar = { version = "=2.3.0", default-features = false }

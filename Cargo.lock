@@ -8109,6 +8109,7 @@ name = "plico-i18n"
 version = "0.6.0"
 dependencies = [
  "fluent-bundle",
+ "hashbrown 0.16.1",
  "icu_calendar",
  "icu_datetime",
  "icu_decimal",

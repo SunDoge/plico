@@ -10,6 +10,14 @@ day periods, and locale fallback markers.
 
 `plural-rules.postcard` (7,082 bytes) holds the full CLDR cardinal and ordinal rules. It includes locale aliases in the lookup index so the plural API can drop subtags without applying message-parent rules. Applications can use it independently of a formatting catalog.
 
+Language negotiation uses the written-language confidence, explicit region groups and
+paradigm locales of `golang.org/x/text v0.43.0` (CLDR 32), as pinned by MyGO at
+`2b2ff53d`. Its registry bitmap and `match.txt` supplement the ICU4X parser
+and common likely-subtag data. Run `sh scripts/i18n-match/generate.sh` to export
+these tables and the 246-case regression fixture. The fixture projects both
+upstream matcher suites through MyGO's high-confidence cutoff and preserves
+the original supported spelling. The Go license is in `licenses/Go-BSD.txt`.
+
 No ICU `compiled_data` feature is enabled by this crate.
 
 Rebuild from the repository root:

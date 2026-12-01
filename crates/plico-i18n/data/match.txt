@@ -1,0 +1,3636 @@
+A aam aas
+A aar aa
+A abk ab
+A adp dz
+A afr af
+A ajp apc
+A ajt aeb
+A aka ak
+A alb sq
+A amh am
+A ara ar
+A arg an
+A arm hy
+A art-lojban jbo
+A asd snz
+A asm as
+A aue ktz
+A ava av
+A ave ae
+A aym ay
+A ayx nun
+A aze az
+A bak ba
+A bam bm
+A baq eu
+A bel be
+A ben bn
+A bgm bcg
+A bic bir
+A bih bh
+A bis bi
+A bjd drl
+A blg iba
+A bod bo
+A bos bs
+A bre br
+A bul bg
+A bur my
+A cat ca
+A ccq rki
+A cel-gaulish xtg-x-cel-gaulish
+A ces cs
+A cha ch
+A che ce
+A chi zh
+A chu cu
+A chv cv
+A cjr mom
+A cka cmr
+A cmk xch
+A cor kw
+A cos co
+A coy pij
+A cqu quh
+A cre cr
+A cym cy
+A cze cs
+A dan da
+A deu de
+A dit dif
+A div dv
+A drh khk
+A drr kzk
+A drw prs
+A dut nl
+A dzo dz
+A ell el
+A en-gb-oed en-GB-oxendict
+A en-us-posix en-US-u-va-posix
+A eng en
+A epo eo
+A est et
+A eus eu
+A ewe ee
+A fao fo
+A fas fa
+A fij fj
+A fin fi
+A fra fr
+A fre fr
+A fry fy
+A ful ff
+A gav dev
+A geo ka
+A ger de
+A gfx vaj
+A ggn gvr
+A gla gd
+A gle ga
+A glg gl
+A gli kzk
+A glv gv
+A gre el
+A grn gn
+A gti nyc
+A guj gu
+A guv duz
+A hat ht
+A hau ha
+A hbs sr-Latn
+A heb he
+A her hz
+A hin hi
+A hmo ho
+A hrr jal
+A hrv hr
+A hun hu
+A hye hy
+A i-ami ami
+A i-bnn bnn
+A i-default en-x-i-default
+A i-enochian und-x-i-enochian
+A i-hak hak
+A i-klingon tlh
+A i-lux lb
+A i-mingo see-x-i-mingo
+A i-navajo nv
+A i-pwn pwn
+A i-tao tao
+A i-tay tay
+A i-tsu tsu
+A ibi opa
+A ibo ig
+A ice is
+A ido io
+A iii ii
+A iku iu
+A ile ie
+A ilw gal
+A in id
+A ina ia
+A ind id
+A ipk ik
+A isl is
+A ita it
+A iw he
+A jav jv
+A jeg oyb
+A ji yi
+A jpn ja
+A jw jv
+A kal kl
+A kan kn
+A kas ks
+A kat ka
+A kau kr
+A kaz kk
+A kgc tdf
+A kgh kml
+A kgm plu
+A khm km
+A kik ki
+A kin rw
+A kir ky
+A koj kwv
+A kom kv
+A kon kg
+A kor ko
+A krm bmf
+A ktr dtp
+A kua kj
+A kur ku
+A kvs gdj
+A kwq yam
+A kxe tvd
+A kxl kru
+A kzj dtp
+A kzt dtp
+A lak ksp
+A lao lo
+A lat la
+A lav lv
+A lii raq
+A lim li
+A lin ln
+A lit lt
+A llo ngt
+A lmm rmx
+A ltz lb
+A lub lu
+A lug lg
+A mac mk
+A mah mh
+A mal ml
+A mao mi
+A mar mr
+A may ms
+A meg cir
+A mkd mk
+A mlg mg
+A mlt mt
+A mo ro-MD
+A mol ro-MD
+A mon mn
+A mri mi
+A msa ms
+A mst mry
+A mwj vaj
+A mya my
+A myd aog
+A myt mry
+A nad xny
+A nau na
+A nav nv
+A nbl nr
+A ncp kdz
+A nde nd
+A ndo ng
+A nep ne
+A nld nl
+A nno nn
+A nns nbr
+A nnx ngv
+A no-bok nb
+A no-nyn nn
+A nob nb
+A nom cbr
+A nor no
+A nts pij
+A nxu bpp
+A nya ny
+A oci oc
+A oji oj
+A ori or
+A orm om
+A oss os
+A oun vaj
+A pan pa
+A pat kxr
+A pcr adx
+A per fa
+A pli pi
+A pmc huw
+A pmk crr
+A pmu phr
+A pol pl
+A por pt
+A ppa bfy
+A ppr lcq
+A prp gu
+A pry prt
+A pus ps
+A puz pub
+A que qu
+A roh rm
+A ron ro
+A root und
+A rum ro
+A run rn
+A rus ru
+A sag sg
+A san sa
+A sca hle
+A sgn-be-fr sfb
+A sgn-be-nl vgt
+A sgn-ch-de sgg
+A sh sr-Latn
+A sin si
+A skk oyb
+A slk sk
+A slo sk
+A slv sl
+A smd kmb
+A sme se
+A smo sm
+A sna sn
+A snb iba
+A snd sd
+A som so
+A sot st
+A spa es
+A sqi sq
+A srd sc
+A srp sr
+A ssw ss
+A sun su
+A swa sw
+A swe sv
+A szd umi
+A tah ty
+A tam ta
+A tat tt
+A tdu dtp
+A tel te
+A tgk tg
+A tgl fil
+A tha th
+A thc tpo
+A thw ola
+A thx oyb
+A tib bo
+A tie ras
+A tir ti
+A tkk twm
+A tl fil
+A tlw weo
+A tmk tdg
+A tmp tyj
+A tne kak
+A tnf prs
+A ton to
+A tpw tpn
+A tsf taj
+A tsn tn
+A tso ts
+A tuk tk
+A tur tr
+A twi tw
+A uig ug
+A ukr uk
+A uok ema
+A urd ur
+A uzb uz
+A ven ve
+A vie vi
+A vol vo
+A wel cy
+A wln wa
+A wol wo
+A xba cax
+A xho xh
+A xia acn
+A xkh waw
+A xrq dmw
+A xss zko
+A ybd rki
+A yid yi
+A yma lrr
+A ymt mtm
+A yor yo
+A yos zom
+A yuu yug
+A zh-guoyu cmn
+A zh-hakka hak
+A zh-min nan-x-zh-min
+A zh-min-nan nan
+A zh-xiang hsn
+A zha za
+A zho zh
+A zir scv
+A zkb kjh
+A zul zu
+E 0 001 Latn ET
+E 0 002 Latn ET
+E 0 014 Latn ET
+E 0 202 Latn ET
+E 1 001 Latn ZZ
+E 10 001 Latn ZA
+E 10 002 Latn ZA
+E 10 018 Latn ZA
+E 10 202 Latn ZA
+E 100 001 Latn FO
+E 100 150 Latn FO
+E 100 154 Latn FO
+E 101 001 Latn BJ
+E 101 002 Latn BJ
+E 101 011 Latn BJ
+E 101 202 Latn BJ
+E 102 001 Arab CM
+E 102 002 Arab CM
+E 102 017 Arab CM
+E 102 202 Arab CM
+E 103 001 Latn WF
+E 103 009 Latn WF
+E 103 061 Latn WF
+E 104 001 Latn GN
+E 104 002 Latn GN
+E 104 011 Latn GN
+E 104 202 Latn GN
+E 105 001 Latn SD
+E 105 002 Latn SD
+E 105 015 Latn SD
+E 106 001 Latn NL
+E 106 150 Latn NL
+E 106 155 Latn NL
+E 106 EU Latn NL
+E 107 001 Latn IE
+E 107 150 Latn IE
+E 107 154 Latn IE
+E 107 EU Latn IE
+E 108 001 Latn MD
+E 108 150 Latn MD
+E 108 151 Latn MD
+E 109 001 Hans CN
+E 109 030 Hans CN
+E 109 142 Hans CN
+E 11 001 Latn CM
+E 11 002 Latn CM
+E 11 017 Latn CM
+E 11 202 Latn CM
+E 110 001 Latn GF
+E 110 005 Latn GF
+E 110 019 Latn GF
+E 110 419 Latn GF
+E 111 001 Latn KI
+E 111 009 Latn KI
+E 111 057 Latn KI
+E 112 001 Latn PY
+E 112 005 Latn PY
+E 112 019 Latn PY
+E 112 419 Latn PY
+E 113 001 Telu IN
+E 113 034 Telu IN
+E 113 142 Telu IN
+E 114 001 Goth UA
+E 114 150 Goth UA
+E 114 151 Goth UA
+E 115 001 Cprt CY
+E 115 142 Cprt CY
+E 115 145 Cprt CY
+E 115 EU Cprt CY
+E 115 Linb Linb GR
+E 116 001 Latn CH
+E 116 150 Latn CH
+E 116 155 Latn CH
+E 117 001 Gujr IN
+E 117 034 Gujr IN
+E 117 142 Gujr IN
+E 118 001 Latn BR
+E 118 005 Latn BR
+E 118 019 Latn BR
+E 118 419 Latn BR
+E 119 001 Latn CO
+E 119 005 Latn CO
+E 119 019 Latn CO
+E 119 419 Latn CO
+E 12 001 Ahom IN
+E 12 034 Ahom IN
+E 12 142 Ahom IN
+E 120 001 Latn IM
+E 120 150 Latn IM
+E 120 154 Latn IM
+E 121 001 Latn NG
+E 121 002 Latn NG
+E 121 011 Latn NG
+E 121 015 Arab SD
+E 121 017 Arab CM
+E 121 202 Latn NG
+E 121 CM Arab CM
+E 121 SD Arab SD
+E 122 001 Arab AF
+E 122 034 Arab AF
+E 122 142 Arab AF
+E 123 001 Hebr IL
+E 123 142 Hebr IL
+E 123 145 Hebr IL
+E 124 001 Hluw TR
+E 124 142 Hluw TR
+E 124 145 Hluw TR
+E 125 001 Plrd CN
+E 125 030 Plrd CN
+E 125 142 Plrd CN
+E 126 001 Hmng LA
+E 126 035 Hmng LA
+E 126 142 Hmng LA
+E 127 001 Latn PG
+E 127 009 Latn PG
+E 127 054 Latn PG
+E 128 001 Latn HR
+E 128 039 Latn HR
+E 128 150 Latn HR
+E 128 EU Latn HR
+E 129 001 Latn HT
+E 129 003 Latn HT
+E 129 019 Latn HT
+E 129 029 Latn HT
+E 129 419 Latn HT
+E 13 001 Xsux IQ
+E 13 142 Xsux IQ
+E 13 145 Xsux IQ
+E 130 001 Latn HU
+E 130 150 Latn HU
+E 130 151 Latn HU
+E 130 EU Latn HU
+E 131 001 Armn AM
+E 131 142 Armn AM
+E 131 145 Armn AM
+E 132 001 Latn NA
+E 132 002 Latn NA
+E 132 018 Latn NA
+E 132 202 Latn NA
+E 133 001 Latn TG
+E 133 002 Latn TG
+E 133 011 Latn TG
+E 133 202 Latn TG
+E 134 001 Yiii CN
+E 134 030 Yiii CN
+E 134 142 Yiii CN
+E 135 001 Latn IS
+E 135 150 Latn IS
+E 135 154 Latn IS
+E 136 001 Latn RU
+E 136 150 Latn RU
+E 136 151 Latn RU
+E 137 001 Jpan JP
+E 137 030 Jpan JP
+E 137 142 Jpan JP
+E 138 001 Latn JM
+E 138 003 Latn JM
+E 138 019 Latn JM
+E 138 029 Latn JM
+E 138 419 Latn JM
+E 139 001 Geor GE
+E 139 142 Geor GE
+E 139 145 Geor GE
+E 14 001 Latn XK
+E 14 039 Latn XK
+E 14 150 Latn XK
+E 140 001 Cyrl UZ
+E 140 142 Cyrl UZ
+E 140 143 Cyrl UZ
+E 141 001 Latn DZ
+E 141 002 Latn DZ
+E 141 015 Latn DZ
+E 142 001 Latn MM
+E 142 035 Latn MM
+E 142 142 Latn MM
+E 143 001 Arab NE
+E 143 002 Arab NE
+E 143 011 Arab NE
+E 143 202 Arab NE
+E 144 001 Latn ZW
+E 144 002 Latn ZW
+E 144 014 Latn ZW
+E 144 202 Latn ZW
+E 145 001 Thai TH
+E 145 035 Thai TH
+E 145 142 Thai TH
+E 146 001 Latn CV
+E 146 002 Latn CV
+E 146 011 Latn CV
+E 146 202 Latn CV
+E 147 001 Latn CD
+E 147 002 Latn CD
+E 147 017 Latn CD
+E 147 202 Latn CD
+E 148 001 Latn IN
+E 148 034 Latn IN
+E 148 142 Latn IN
+E 149 001 Talu CN
+E 149 030 Talu CN
+E 149 142 Talu CN
+E 15 001 Ethi ET
+E 15 002 Ethi ET
+E 15 014 Ethi ET
+E 15 202 Ethi ET
+E 150 001 Mymr IN
+E 150 034 Mymr IN
+E 150 142 Mymr IN
+E 151 001 Latn TR
+E 151 142 Latn TR
+E 151 145 Latn TR
+E 152 001 Laoo LA
+E 152 035 Laoo LA
+E 152 142 Laoo LA
+E 153 001 Cyrl KZ
+E 153 030 Arab 030
+E 153 034 Arab 034
+E 153 142 Cyrl KZ
+E 153 143 Cyrl KZ
+E 153 AF Arab AF
+E 153 Arab Arab CN
+E 153 CN Arab CN
+E 153 IR Arab IR
+E 153 MN Arab MN
+E 154 001 Latn GL
+E 154 003 Latn GL
+E 154 019 Latn GL
+E 154 021 Latn GL
+E 155 001 Khmr KH
+E 155 035 Khmr KH
+E 155 142 Khmr KH
+E 156 001 Latn AO
+E 156 002 Latn AO
+E 156 017 Latn AO
+E 156 202 Latn AO
+E 157 001 Knda IN
+E 157 034 Knda IN
+E 157 142 Knda IN
+E 158 001 Latn GW
+E 158 002 Latn GW
+E 158 011 Latn GW
+E 158 202 Latn GW
+E 159 001 Kore KR
+E 159 030 Kore KR
+E 159 142 Kore KR
+E 16 001 Latn NG
+E 16 002 Latn NG
+E 16 011 Latn NG
+E 16 202 Latn NG
+E 160 001 Latn LR
+E 160 002 Latn LR
+E 160 011 Latn LR
+E 160 202 Latn LR
+E 161 001 Latn SL
+E 161 002 Latn SL
+E 161 011 Latn SL
+E 161 202 Latn SL
+E 162 001 Latn TR
+E 162 142 Latn TR
+E 162 145 Latn TR
+E 162 Arab Arab IQ
+E 162 LB Arab LB
+E 163 001 Cyrl KG
+E 163 030 Arab CN
+E 163 142 Cyrl KG
+E 163 143 Cyrl KG
+E 163 145 Latn TR
+E 163 Arab Arab CN
+E 163 CN Arab CN
+E 163 Latn Latn TR
+E 163 TR Latn TR
+E 164 001 Latn VA
+E 164 039 Latn VA
+E 164 150 Latn VA
+E 165 001 Lina GR
+E 165 039 Lina GR
+E 165 150 Lina GR
+E 165 EU Lina GR
+E 166 001 Latn LU
+E 166 150 Latn LU
+E 166 155 Latn LU
+E 166 EU Latn LU
+E 167 001 Thai CN
+E 167 030 Thai CN
+E 167 142 Thai CN
+E 168 001 Lepc IN
+E 168 034 Lepc IN
+E 168 142 Lepc IN
+E 169 001 Deva NP
+E 169 034 Deva NP
+E 169 142 Deva NP
+E 169 Limb Limb IN
+E 17 001 Arab ZZ
+E 170 001 Lisu CN
+E 170 030 Lisu CN
+E 170 142 Lisu CN
+E 171 001 Latn LT
+E 171 150 Latn LT
+E 171 154 Latn LT
+E 171 EU Latn LT
+E 172 001 Latn LV
+E 172 150 Latn LV
+E 172 154 Latn LV
+E 172 EU Latn LV
+E 173 001 Latn GM
+E 173 002 Latn GM
+E 173 011 Latn GM
+E 173 202 Latn GM
+E 173 GN Nkoo GN
+E 173 Nkoo Nkoo GN
+E 174 001 Latn MX
+E 174 003 Latn MX
+E 174 013 Latn MX
+E 174 019 Latn MX
+E 174 419 Latn MX
+E 175 001 Arab TH
+E 175 035 Arab TH
+E 175 142 Arab TH
+E 176 001 Latn MU
+E 176 002 Latn MU
+E 176 014 Latn MU
+E 176 202 Latn MU
+E 177 001 Latn MG
+E 177 002 Latn MG
+E 177 014 Latn MG
+E 177 202 Latn MG
+E 178 001 Latn MZ
+E 178 002 Latn MZ
+E 178 014 Latn MZ
+E 178 202 Latn MZ
+E 179 001 Latn MH
+E 179 009 Latn MH
+E 179 057 Latn MH
+E 18 001 Arab TG
+E 18 002 Arab TG
+E 18 011 Arab TG
+E 18 202 Arab TG
+E 180 001 Latn NZ
+E 180 009 Latn NZ
+E 180 053 Latn NZ
+E 181 001 Hatr IQ
+E 181 142 Hatr IQ
+E 181 145 Hatr IQ
+E 182 001 Cyrl MK
+E 182 039 Cyrl MK
+E 182 150 Cyrl MK
+E 183 001 Mlym IN
+E 183 034 Mlym IN
+E 183 142 Mlym IN
+E 184 001 Cyrl MN
+E 184 030 Cyrl MN
+E 184 142 Cyrl MN
+E 184 CN Mong CN
+E 184 Mong Mong CN
+E 185 001 Mymr MM
+E 185 035 Mymr MM
+E 185 142 Mymr MM
+E 186 001 Latn RO
+E 186 150 Latn RO
+E 186 151 Latn RO
+E 186 EU Latn RO
+E 187 001 Mroo BD
+E 187 034 Mroo BD
+E 187 142 Mroo BD
+E 188 001 Latn MY
+E 188 009 Arab CC
+E 188 035 Latn MY
+E 188 142 Latn MY
+E 188 CC Arab CC
+E 188 ID Arab ID
+E 188 QO Arab CC
+E 189 001 Latn MT
+E 189 039 Latn MT
+E 189 150 Latn MT
+E 189 EU Latn MT
+E 19 001 Arab EG
+E 19 002 Arab EG
+E 19 015 Arab EG
+E 19 145 Arab SA
+E 190 001 Mand IR
+E 190 034 Mand IR
+E 190 142 Mand IR
+E 191 001 Latn NR
+E 191 009 Latn NR
+E 191 057 Latn NR
+E 192 001 Latn NO
+E 192 150 Latn NO
+E 192 154 Latn NO
+E 193 001 Latn NU
+E 193 009 Latn NU
+E 193 061 Latn NU
+E 194 001 Lana TH
+E 194 035 Lana TH
+E 194 142 Lana TH
+E 195 001 Runr SE
+E 195 150 Runr SE
+E 195 154 Runr SE
+E 195 EU Runr SE
+E 196 001 Nkoo GN
+E 196 002 Nkoo GN
+E 196 011 Nkoo GN
+E 196 202 Nkoo GN
+E 197 001 Latn SS
+E 197 002 Latn SS
+E 197 014 Latn SS
+E 197 202 Latn SS
+E 198 001 Latn CN
+E 198 030 Latn CN
+E 198 142 Latn CN
+E 199 001 Latn MW
+E 199 002 Latn MW
+E 199 014 Latn MW
+E 199 202 Latn MW
+E 2 001 Cyrl GE
+E 2 142 Cyrl GE
+E 2 145 Cyrl GE
+E 20 001 Armi IR
+E 20 034 Armi IR
+E 20 142 Armi IR
+E 20 Nbat Nbat JO
+E 20 Palm Palm SY
+E 200 001 Orya IN
+E 200 034 Orya IN
+E 200 142 Orya IN
+E 201 001 Osge US
+E 201 003 Osge US
+E 201 019 Osge US
+E 201 021 Osge US
+E 202 001 Orkh MN
+E 202 030 Orkh MN
+E 202 142 Orkh MN
+E 203 001 Guru IN
+E 203 034 Guru IN
+E 203 142 Guru IN
+E 203 Arab Arab PK
+E 203 PK Arab PK
+E 204 001 Phli IR
+E 204 034 Phli IR
+E 204 142 Phli IR
+E 204 Phlp Phlp CN
+E 205 001 Latn AW
+E 205 003 Latn AW
+E 205 019 Latn AW
+E 205 029 Latn AW
+E 205 419 Latn AW
+E 206 001 Latn PW
+E 206 009 Latn PW
+E 206 057 Latn PW
+E 207 001 Xpeo IR
+E 207 034 Xpeo IR
+E 207 142 Xpeo IR
+E 208 001 Phnx LB
+E 208 142 Phnx LB
+E 208 145 Phnx LB
+E 209 001 Brah IN
+E 209 034 Brah IN
+E 209 142 Brah IN
+E 21 001 Latn CL
+E 21 005 Latn CL
+E 21 019 Latn CL
+E 21 419 Latn CL
+E 210 001 Khar PK
+E 210 034 Khar PK
+E 210 142 Khar PK
+E 211 001 Latn GA
+E 211 002 Latn GA
+E 211 017 Latn GA
+E 211 202 Latn GA
+E 212 001 Latn PE
+E 212 005 Latn PE
+E 212 019 Latn PE
+E 212 419 Latn PE
+E 213 001 Latn GT
+E 213 003 Latn GT
+E 213 013 Latn GT
+E 213 019 Latn GT
+E 213 419 Latn GT
+E 214 001 Latn EC
+E 214 005 Latn EC
+E 214 019 Latn EC
+E 214 419 Latn EC
+E 215 001 Latn RE
+E 215 002 Latn RE
+E 215 014 Latn RE
+E 215 202 Latn RE
+E 216 001 Tfng MA
+E 216 002 Tfng MA
+E 216 015 Tfng MA
+E 216 150 Latn NL
+E 216 155 Latn NL
+E 216 EU Latn NL
+E 216 NL Latn NL
+E 217 001 Latn BI
+E 217 002 Latn BI
+E 217 014 Latn BI
+E 217 202 Latn BI
+E 218 001 Latn SB
+E 218 009 Latn SB
+E 218 054 Latn SB
+E 219 001 Latn RW
+E 219 002 Latn RW
+E 219 014 Latn RW
+E 219 202 Latn RW
+E 22 001 Latn BO
+E 22 005 Latn BO
+E 22 019 Latn BO
+E 22 419 Latn BO
+E 220 001 Kana JP
+E 220 030 Kana JP
+E 220 142 Kana JP
+E 221 001 Saur IN
+E 221 034 Saur IN
+E 221 142 Saur IN
+E 222 001 Arab PK
+E 222 034 Arab PK
+E 222 142 Arab PK
+E 222 Deva Deva IN
+E 222 Khoj Khoj IN
+E 222 Sind Sind IN
+E 223 001 Latn CF
+E 223 002 Latn CF
+E 223 017 Latn CF
+E 223 202 Latn CF
+E 224 001 Ogam IE
+E 224 150 Ogam IE
+E 224 154 Ogam IE
+E 224 EU Ogam IE
+E 225 001 Tfng MA
+E 225 002 Tfng MA
+E 225 015 Tfng MA
+E 226 001 Sinh LK
+E 226 034 Sinh LK
+E 226 142 Sinh LK
+E 227 001 Latn SK
+E 227 150 Latn SK
+E 227 151 Latn SK
+E 227 EU Latn SK
+E 228 001 Latn SI
+E 228 039 Latn SI
+E 228 150 Latn SI
+E 228 EU Latn SI
+E 229 001 Latn WS
+E 229 009 Latn WS
+E 229 061 Latn WS
+E 23 001 Arab DZ
+E 23 002 Arab DZ
+E 23 015 Arab DZ
+E 230 001 Samr IL
+E 230 142 Samr IL
+E 230 145 Samr IL
+E 231 001 Latn SO
+E 231 002 Latn SO
+E 231 014 Latn SO
+E 231 202 Latn SO
+E 232 001 Latn AL
+E 232 039 Latn AL
+E 232 150 Latn AL
+E 233 001 Cyrl RS
+E 233 039 Cyrl RS
+E 233 142 Latn TR
+E 233 145 Latn TR
+E 233 150 Cyrl RS
+E 233 151 Latn 151
+E 233 EU Latn RO
+E 233 ME Latn ME
+E 233 RO Latn RO
+E 233 RU Latn RU
+E 233 TR Latn TR
+E 234 001 Sora IN
+E 234 034 Sora IN
+E 234 142 Sora IN
+E 235 001 Latn SR
+E 235 005 Latn SR
+E 235 019 Latn SR
+E 235 419 Latn SR
+E 236 001 Latn ER
+E 236 002 Latn ER
+E 236 014 Latn ER
+E 236 202 Latn ER
+E 237 001 Latn TZ
+E 237 002 Latn TZ
+E 237 014 Latn TZ
+E 237 017 Latn CD
+E 237 202 Latn TZ
+E 238 001 Arab YT
+E 238 002 Arab YT
+E 238 014 Arab YT
+E 238 202 Arab YT
+E 239 001 Syrc IQ
+E 239 142 Syrc IQ
+E 239 145 Syrc IQ
+E 24 001 Arab MA
+E 24 002 Arab MA
+E 24 015 Arab MA
+E 240 001 Tale CN
+E 240 030 Tale CN
+E 240 142 Tale CN
+E 241 001 Latn TL
+E 241 035 Latn TL
+E 241 142 Latn TL
+E 242 001 Cyrl TJ
+E 242 034 Arab PK
+E 242 142 Cyrl TJ
+E 242 143 Cyrl TJ
+E 242 Arab Arab PK
+E 242 PK Arab PK
+E 243 001 Latn TM
+E 243 142 Latn TM
+E 243 143 Latn TM
+E 244 001 Latn TK
+E 244 009 Latn TK
+E 244 061 Latn TK
+E 245 001 Latn AZ
+E 245 142 Latn AZ
+E 245 145 Latn AZ
+E 246 001 Latn TO
+E 246 009 Latn TO
+E 246 061 Latn TO
+E 247 001 Latn TW
+E 247 030 Latn TW
+E 247 142 Latn TW
+E 248 001 Latn TV
+E 248 009 Latn TV
+E 248 061 Latn TV
+E 249 001 Tang CN
+E 249 030 Tang CN
+E 249 142 Tang CN
+E 25 001 Arab EG
+E 25 002 Arab EG
+E 25 015 Arab EG
+E 250 001 Latn PF
+E 250 009 Latn PF
+E 250 061 Latn PF
+E 251 001 Latn MA
+E 251 002 Latn MA
+E 251 015 Latn MA
+E 252 001 Arab CN
+E 252 030 Arab CN
+E 252 142 Arab CN
+E 252 143 Cyrl KZ
+E 252 Cyrl Cyrl KZ
+E 252 KZ Cyrl KZ
+E 252 MN Cyrl MN
+E 253 001 Ugar SY
+E 253 142 Ugar SY
+E 253 145 Ugar SY
+E 254 001 Beng IN
+E 254 034 Beng IN
+E 254 142 Beng IN
+E 254 Deva Deva NP
+E 254 NP Deva NP
+E 255 001 Latn UZ
+E 255 030 Cyrl CN
+E 255 034 Arab AF
+E 255 142 Latn UZ
+E 255 143 Latn UZ
+E 255 AF Arab AF
+E 255 Arab Arab AF
+E 255 CN Cyrl CN
+E 256 001 Vaii LR
+E 256 002 Vaii LR
+E 256 011 Vaii LR
+E 256 202 Vaii LR
+E 257 001 Latn VN
+E 257 035 Latn VN
+E 257 142 Latn VN
+E 258 001 Latn SX
+E 258 003 Latn SX
+E 258 019 Latn SX
+E 258 029 Latn SX
+E 258 419 Latn SX
+E 259 001 Latn BE
+E 259 150 Latn BE
+E 259 155 Latn BE
+E 259 EU Latn BE
+E 26 001 Beng IN
+E 26 034 Beng IN
+E 26 142 Beng IN
+E 260 001 Latn AU
+E 260 009 Latn AU
+E 260 053 Latn AU
+E 261 001 Arab KM
+E 261 002 Arab KM
+E 261 014 Arab KM
+E 261 202 Arab KM
+E 262 001 Cari TR
+E 262 142 Cari TR
+E 262 145 Cari TR
+E 263 001 Lyci TR
+E 263 142 Lyci TR
+E 263 145 Lyci TR
+E 264 001 Lydi TR
+E 264 142 Lydi TR
+E 264 145 Lydi TR
+E 265 001 Mani CN
+E 265 030 Mani CN
+E 265 142 Mani CN
+E 266 001 Merc SD
+E 266 002 Merc SD
+E 266 015 Merc SD
+E 267 001 Narb SA
+E 267 142 Narb SA
+E 267 145 Narb SA
+E 268 001 Prti IR
+E 268 034 Prti IR
+E 268 142 Prti IR
+E 269 001 Sarb YE
+E 269 142 Sarb YE
+E 269 145 Sarb YE
+E 27 001 Latn TZ
+E 27 002 Latn TZ
+E 27 014 Latn TZ
+E 27 202 Latn TZ
+E 270 001 Hant HK
+E 270 030 Hant HK
+E 270 142 Hant HK
+E 270 CN Hans CN
+E 270 Hans Hans CN
+E 271 001 Hans CN
+E 271 003 Hant 003
+E 271 005 Hant 005
+E 271 009 Hant 009
+E 271 013 Hant PA
+E 271 019 Hant 019
+E 271 021 Hant US
+E 271 030 Hans CN
+E 271 035 Hant 035
+E 271 053 Hant AU
+E 271 061 Hant PF
+E 271 142 Hans CN
+E 271 150 Hant GB
+E 271 154 Hant GB
+E 271 419 Hant 419
+E 271 AU Hant AU
+E 271 BN Hant BN
+E 271 Bopo Bopo TW
+E 271 EU Hant GB
+E 271 GB Hant GB
+E 271 GF Hant GF
+E 271 HK Hant HK
+E 271 Hanb Hanb TW
+E 271 Hant Hant TW
+E 271 ID Hant ID
+E 271 MO Hant MO
+E 271 MY Hant MY
+E 271 PA Hant PA
+E 271 PF Hant PF
+E 271 PH Hant PH
+E 271 SR Hant SR
+E 271 TH Hant TH
+E 271 TW Hant TW
+E 271 US Hant US
+E 271 VN Hant VN
+E 272 001 Nshu CN
+E 272 030 Nshu CN
+E 272 142 Nshu CN
+E 28 001 Sgnw US
+E 28 003 Sgnw US
+E 28 019 Sgnw US
+E 28 021 Sgnw US
+E 29 001 Latn ES
+E 29 039 Latn ES
+E 29 150 Latn ES
+E 29 EU Latn ES
+E 3 001 Cyrl ZZ
+E 30 001 Latn CA
+E 30 003 Latn CA
+E 30 019 Latn CA
+E 30 021 Latn CA
+E 31 001 Deva IN
+E 31 034 Deva IN
+E 31 142 Deva IN
+E 32 001 Latn AZ
+E 32 034 Arab IR
+E 32 142 Latn AZ
+E 32 145 Latn AZ
+E 32 150 Cyrl RU
+E 32 151 Cyrl RU
+E 32 Arab Arab IR
+E 32 IQ Arab IQ
+E 32 IR Arab IR
+E 32 RU Cyrl RU
+E 33 001 Arab PK
+E 33 034 Arab PK
+E 33 142 Arab PK
+E 34 001 Deva NP
+E 34 034 Deva NP
+E 34 142 Deva NP
+E 35 001 Latn AT
+E 35 150 Latn AT
+E 35 155 Latn AT
+E 35 EU Latn AT
+E 36 001 Bamu CM
+E 36 002 Bamu CM
+E 36 017 Bamu CM
+E 36 202 Bamu CM
+E 37 001 Latn CI
+E 37 002 Latn CI
+E 37 011 Latn CI
+E 37 202 Latn CI
+E 38 001 Ethi ZZ
+E 39 001 Cyrl BY
+E 39 150 Cyrl BY
+E 39 151 Cyrl BY
+E 4 001 Latn GH
+E 4 002 Latn GH
+E 4 011 Latn GH
+E 4 202 Latn GH
+E 40 001 Arab SD
+E 40 002 Arab SD
+E 40 015 Arab SD
+E 41 001 Latn ZM
+E 41 002 Latn ZM
+E 41 014 Latn ZM
+E 41 202 Latn ZM
+E 42 001 Taml IN
+E 42 034 Taml IN
+E 42 142 Taml IN
+E 43 001 Cyrl BG
+E 43 150 Cyrl BG
+E 43 151 Cyrl BG
+E 43 EU Cyrl BG
+E 44 001 Grek TR
+E 44 142 Grek TR
+E 44 145 Grek TR
+E 45 001 Latn PH
+E 45 035 Latn PH
+E 45 142 Latn PH
+E 46 001 Latn VU
+E 46 009 Latn VU
+E 46 054 Latn VU
+E 47 001 Latn SN
+E 47 002 Latn SN
+E 47 011 Latn SN
+E 47 202 Latn SN
+E 48 001 Tavt VN
+E 48 035 Tavt VN
+E 48 142 Tavt VN
+E 49 001 Latn ML
+E 49 002 Latn ML
+E 49 011 Latn ML
+E 49 202 Latn ML
+E 5 001 Latn ID
+E 5 035 Latn ID
+E 5 142 Latn ID
+E 50 001 Beng BD
+E 50 034 Beng BD
+E 50 142 Beng BD
+E 51 001 Tibt CN
+E 51 030 Tibt CN
+E 51 142 Tibt CN
+E 52 001 Arab IR
+E 52 034 Arab IR
+E 52 142 Arab IR
+E 53 001 Latn FR
+E 53 150 Latn FR
+E 53 155 Latn FR
+E 53 EU Latn FR
+E 54 001 Latn BA
+E 54 039 Latn BA
+E 54 150 Latn BA
+E 55 001 Bass LR
+E 55 002 Bass LR
+E 55 011 Bass LR
+E 55 202 Bass LR
+E 56 001 Deva PK
+E 56 034 Deva PK
+E 56 142 Deva PK
+E 57 001 Latn YT
+E 57 002 Latn YT
+E 57 014 Latn YT
+E 57 202 Latn YT
+E 58 001 Latn GQ
+E 58 002 Latn GQ
+E 58 017 Latn GQ
+E 58 202 Latn GQ
+E 59 001 Ethi ER
+E 59 002 Ethi ER
+E 59 014 Ethi ER
+E 59 202 Ethi ER
+E 6 001 Latn UG
+E 6 002 Latn UG
+E 6 014 Latn UG
+E 6 202 Latn UG
+E 60 001 Cakm BD
+E 60 034 Cakm BD
+E 60 142 Cakm BD
+E 61 001 Latn GU
+E 61 009 Latn GU
+E 61 057 Latn GU
+E 62 001 Latn FM
+E 62 009 Latn FM
+E 62 057 Latn FM
+E 63 001 Latn US
+E 63 003 Latn US
+E 63 019 Latn US
+E 63 021 Latn US
+E 64 001 Cher US
+E 64 003 Cher US
+E 64 019 Cher US
+E 64 021 Cher US
+E 65 001 Arab KH
+E 65 035 Arab KH
+E 65 142 Arab KH
+E 66 001 Cham VN
+E 66 035 Cham VN
+E 66 142 Cham VN
+E 67 001 Arab IQ
+E 67 142 Arab IQ
+E 67 145 Arab IQ
+E 68 001 Soyo MN
+E 68 030 Soyo MN
+E 68 142 Soyo MN
+E 69 001 Copt EG
+E 69 002 Copt EG
+E 69 015 Copt EG
+E 7 001 Cyrl RU
+E 7 150 Cyrl RU
+E 7 151 Cyrl RU
+E 70 001 Cans CA
+E 70 003 Cans CA
+E 70 019 Cans CA
+E 70 021 Cans CA
+E 71 001 Cyrl UA
+E 71 150 Cyrl UA
+E 71 151 Cyrl UA
+E 72 001 Latn SC
+E 72 002 Latn SC
+E 72 014 Latn SC
+E 72 202 Latn SC
+E 73 001 Latn CZ
+E 73 150 Latn CZ
+E 73 151 Latn CZ
+E 73 EU Latn CZ
+E 74 001 Latn PL
+E 74 150 Latn PL
+E 74 151 Latn PL
+E 74 EU Latn PL
+E 75 001 Pauc MM
+E 75 035 Pauc MM
+E 75 142 Pauc MM
+E 76 001 Cyrl RU
+E 76 150 Cyrl RU
+E 76 151 Cyrl RU
+E 76 Glag Glag BG
+E 77 001 Latn GB
+E 77 150 Latn GB
+E 77 154 Latn GB
+E 77 EU Latn GB
+E 78 001 Latn DK
+E 78 150 Latn DK
+E 78 154 Latn DK
+E 78 EU Latn DK
+E 79 001 Latn KE
+E 79 002 Latn KE
+E 79 014 Latn KE
+E 79 202 Latn KE
+E 8 001 Avst IR
+E 8 034 Avst IR
+E 8 142 Avst IR
+E 80 001 Arab IN
+E 80 034 Arab IN
+E 80 142 Arab IN
+E 81 001 Latn DE
+E 81 150 Latn DE
+E 81 155 Latn DE
+E 81 EU Latn DE
+E 82 001 Latn NE
+E 82 002 Latn NE
+E 82 011 Latn NE
+E 82 202 Latn NE
+E 83 001 Latn MY
+E 83 035 Latn MY
+E 83 142 Latn MY
+E 84 001 Thaa MV
+E 84 034 Thaa MV
+E 84 142 Thaa MV
+E 85 001 Latn BF
+E 85 002 Latn BF
+E 85 011 Latn BF
+E 85 202 Latn BF
+E 86 001 Tibt BT
+E 86 034 Tibt BT
+E 86 142 Tibt BT
+E 87 001 Latn IT
+E 87 039 Latn IT
+E 87 150 Latn IT
+E 87 EU Latn IT
+E 88 001 Egyp EG
+E 88 002 Egyp EG
+E 88 015 Egyp EG
+E 89 001 Kali MM
+E 89 035 Kali MM
+E 89 142 Kali MM
+E 9 001 Arab TN
+E 9 002 Arab TN
+E 9 015 Arab TN
+E 90 001 Grek GR
+E 90 039 Grek GR
+E 90 150 Grek GR
+E 90 EU Grek GR
+E 91 001 Latn US
+E 91 002 Latn NG
+E 91 003 Latn US
+E 91 009 Latn AU
+E 91 011 Latn NG
+E 91 018 Latn ZA
+E 91 019 Latn US
+E 91 021 Latn US
+E 91 053 Latn AU
+E 91 054 Latn PG
+E 91 057 Latn GU
+E 91 154 Latn GB
+E 91 202 Latn NG
+E 91 EU Latn GB
+E 91 QO Latn IO
+E 91 Shaw Shaw GB
+E 93 001 Latn ES
+E 93 013 Latn MX
+E 93 029 Latn CU
+E 93 039 Latn ES
+E 93 150 Latn ES
+E 93 EU Latn ES
+E 94 001 Latn EE
+E 94 150 Latn EE
+E 94 154 Latn EE
+E 94 EU Latn EE
+E 95 001 Ital IT
+E 95 039 Ital IT
+E 95 150 Ital IT
+E 95 EU Ital IT
+E 96 001 Latn SN
+E 96 002 Latn SN
+E 96 011 Latn SN
+E 96 202 Latn SN
+E 96 Adlm Adlm GN
+E 97 001 Latn FI
+E 97 150 Latn FI
+E 97 154 Latn FI
+E 97 EU Latn FI
+E 98 001 Latn SE
+E 98 150 Latn SE
+E 98 154 Latn SE
+E 98 EU Latn SE
+E 99 001 Latn FJ
+E 99 009 Latn FJ
+E 99 054 Latn FJ
+G 003 4
+G 005 4
+G 013 4
+G 019 4
+G 021 4
+G 029 4
+G 419 4
+G AG 4
+G AI 4
+G AN 4
+G AR 4
+G AS 1
+G AW 4
+G BB 4
+G BL 4
+G BM 4
+G BO 4
+G BQ 4
+G BR 4
+G BS 4
+G BZ 4
+G CA 4
+G CL 4
+G CO 4
+G CR 4
+G CU 4
+G CW 4
+G DM 4
+G DO 4
+G DZ 8
+G EC 4
+G EH 8
+G FK 4
+G GD 4
+G GF 4
+G GL 4
+G GP 4
+G GT 4
+G GU 1
+G GY 4
+G HK 2
+G HN 4
+G HT 4
+G JM 4
+G KN 4
+G KY 4
+G LC 4
+G LY 8
+G MA 8
+G MF 4
+G MH 1
+G MO 2
+G MP 1
+G MQ 4
+G MR 8
+G MS 4
+G MX 4
+G NI 4
+G PA 4
+G PE 4
+G PM 4
+G PR 5
+G PY 4
+G SR 4
+G SV 4
+G SX 4
+G TC 4
+G TN 8
+G TT 4
+G UM 1
+G US 5
+G UY 4
+G VC 4
+G VE 4
+G VG 4
+G VI 5
+L aa ssy 2 6
+L aam aas 3 127
+L aas aam 3 1
+L ab ru 2 11
+L ach en 2 12
+L acn xia 3 1
+L adp dz 3 128
+L adx pcr 3 1
+L aeb ajt 3 1
+L af dut 2 65535
+L af nl 2 13
+L ajp apc 3 129
+L ajt aeb 3 130
+L aju jrb 3 131
+L ak en 2 14
+L ak fat 3 1
+L ak tw 3 1
+L alb als 3 65535
+L alb sq 3 132
+L als alb 3 65535
+L als sq 3 133
+L aog myd 3 1
+L apc ajp 3 1
+L ar arb 3 1
+L arb ar 3 134
+L arm hy 3 135
+L asd snz 3 136
+L aue ktz 3 137
+L ay ayr 3 1
+L ay es 2 15
+L ayr ay 3 138
+L ayx nun 3 139
+L az azj 3 1
+L az ru 2 16
+L azj az 3 140
+L bal bcc 3 1
+L baq eu 3 141
+L bcc bal 3 142
+L bcg bgm 3 1
+L bcl bik 3 143
+L be ru 2 17
+L bem en 2 18
+L bfy ppa 3 1
+L bgm bcg 3 144
+L bh bho 3 115
+L bh hi 2 19
+L bho bh 3 1
+L bic bir 3 145
+L bik bcl 3 1
+L bir bic 3 1
+L bjd drl 3 146
+L blg iba 3 147
+L blg snb 3 65535
+L bmf krm 3 1
+L bn en 2 20
+L bnc lbk 3 1
+L bo tib 3 1
+L bpp nxu 3 1
+L br fr 2 21
+L br fre 2 65535
+L bs hr 2 2
+L bs sh 2 3
+L bua bxr 3 1
+L bur my 3 148
+L bxk luy 3 149
+L bxr bua 3 150
+L cax xba 3 1
+L cbr nom 3 1
+L ccq rki 3 151
+L ccq ybd 3 65535
+L ceb fil 2 22
+L ceb tl 2 65535
+L chi cmn 3 65535
+L chi zh 3 152
+L chm mhr 3 1
+L chr en 2 23
+L cir meg 3 1
+L cjr mom 3 153
+L cka cmr 3 154
+L ckb ar 2 24
+L ckb arb 2 65535
+L cld syr 3 155
+L cmk xch 3 156
+L cmn chi 3 65535
+L cmn zh 3 157
+L cmr cka 3 1
+L co fr 2 25
+L co fre 2 65535
+L coy nts 3 65535
+L coy pij 3 158
+L cqu quh 3 159
+L cr cwd 3 1
+L crr pmk 3 1
+L crs fr 2 26
+L crs fre 2 65535
+L cs cze 3 1
+L cwd cr 3 160
+L cy en 2 27
+L cy wel 3 1
+L cze cs 3 161
+L da nb 2 10
+L da no 2 9
+L de ger 3 1
+L del umu 3 1
+L den xsl 3 1
+L dev gav 3 1
+L dgo doi 3 162
+L dhd mwr 3 163
+L dif dit 3 1
+L dik din 3 164
+L din dik 3 1
+L diq zza 3 165
+L dit dif 3 166
+L dmw xrq 3 1
+L doi dgo 3 1
+L drh khk 3 167
+L drl bjd 3 1
+L drr gli 3 65535
+L drr kzk 3 168
+L drw prs 3 169
+L drw tnf 3 65535
+L dtp ktr 3 1
+L dtp kzj 3 1
+L dtp kzt 3 1
+L dtp tdu 3 1
+L dut nl 3 170
+L duz guv 3 1
+L dz adp 3 1
+L ee en 2 28
+L ekk et 3 171
+L el gre 3 1
+L ema uok 3 1
+L emk man 3 172
+L emk mnk 3 65535
+L eo en 2 29
+L esk ik 3 173
+L et ekk 3 1
+L et fi 2 30
+L eu baq 3 1
+L eu es 2 31
+L fa per 3 1
+L fa pes 3 1
+L fat ak 3 174
+L fat tw 3 65535
+L ff fuc 3 1
+L fil tl 3 1
+L fo da 2 32
+L fr fre 3 1
+L fre fr 3 175
+L fuc ff 3 176
+L fy dut 2 65535
+L fy nl 2 33
+L ga en 2 34
+L gaa en 2 35
+L gal ilw 3 1
+L gav dev 3 177
+L gaz om 3 178
+L gba gya 3 1
+L gbo grb 3 179
+L gd en 2 36
+L gdj kvs 3 1
+L geo ka 3 180
+L ger de 3 181
+L gfx mwj 3 65535
+L gfx oun 3 65535
+L gfx vaj 3 182
+L ggn gvr 3 116
+L gl es 2 37
+L gli drr 3 65535
+L gli kzk 3 183
+L gn es 2 38
+L gn gug 3 1
+L gno gon 3 184
+L gon gno 3 1
+L grb gbo 3 1
+L gre el 3 185
+L gsw de 2 7
+L gsw ger 2 65535
+L gti nyc 3 186
+L gu hi 2 39
+L gu prp 3 1
+L gug gn 3 187
+L guv duz 3 188
+L gvr ggn 3 1
+L gya gba 3 189
+L ha en 2 40
+L hai hdn 3 1
+L haw en 2 41
+L hdn hai 3 190
+L he iw 3 1
+L hea hmn 3 191
+L him srx 3 192
+L hle sca 3 1
+L hmn hea 3 1
+L hr bs 2 2
+L hr sh 2 4
+L hrr jal 3 193
+L ht fr 2 42
+L ht fre 2 65535
+L huw pmc 3 1
+L hy arm 3 1
+L hy ru 2 43
+L ia en 2 44
+L iba blg 3 1
+L iba snb 3 1
+L ibi opa 3 194
+L ice is 3 195
+L id in 3 1
+L ig en 2 45
+L ik esk 3 1
+L ike iu 3 196
+L ilw gal 3 197
+L in id 3 117
+L is en 2 46
+L is ice 3 1
+L iu ike 3 1
+L iw he 3 118
+L jal hrr 3 1
+L jeg oyb 3 198
+L jeg skk 3 65535
+L jeg thx 3 65535
+L ji ydd 3 65535
+L ji yi 3 119
+L jrb aju 3 1
+L jv id 2 47
+L jv in 2 65535
+L jv jw 3 1
+L jw jv 3 120
+L ka en 2 48
+L ka geo 3 1
+L kak tne 3 1
+L kdz ncp 3 1
+L kg fr 2 49
+L kg fre 2 65535
+L kg kng 3 1
+L kgc tdf 3 199
+L kgh kml 3 200
+L kgm plu 3 201
+L khk drh 3 167
+L khk mn 3 202
+L kjh zkb 3 1
+L kk ru 2 50
+L kln spy 3 1
+L km en 2 51
+L kmb smd 3 1
+L kml kgh 3 1
+L kmr ku 3 203
+L kn en 2 52
+L knc kr 3 204
+L kng kg 3 205
+L knn kok 3 206
+L koj kwv 3 207
+L kok knn 3 1
+L kpe xpe 3 1
+L kpv kv 3 208
+L kr knc 3 1
+L kri en 2 53
+L krm bmf 3 209
+L kru kxl 3 1
+L ksp lak 3 1
+L ktr dtp 3 210
+L ktr kzj 3 65535
+L ktr kzt 3 65535
+L ktr tdu 3 65535
+L ktz aue 3 1
+L ku kmr 3 1
+L ku tr 2 54
+L kv kpv 3 1
+L kvs gdj 3 211
+L kwq yam 3 212
+L kwv koj 3 1
+L kxe tvd 3 213
+L kxl kru 3 214
+L kxr pat 3 1
+L ky ru 2 55
+L kzj dtp 3 215
+L kzj ktr 3 65535
+L kzj kzt 3 65535
+L kzj tdu 3 65535
+L kzk drr 3 1
+L kzk gli 3 1
+L kzt dtp 3 216
+L kzt ktr 3 65535
+L kzt kzj 3 65535
+L kzt tdu 3 65535
+L la it 2 56
+L lah pnb 3 1
+L lak ksp 3 217
+L lb de 2 8
+L lb ger 2 65535
+L lbk bnc 3 218
+L lcq ppr 3 1
+L lg en 2 57
+L lii raq 3 219
+L llo ngt 3 220
+L lmm rmx 3 221
+L ln fr 2 58
+L ln fre 2 65535
+L lo en 2 59
+L loz en 2 60
+L lrr yma 3 1
+L lua fr 2 61
+L lua fre 2 65535
+L luy bxk 3 1
+L lv lvs 3 1
+L lvs lv 3 222
+L mac mk 3 223
+L man emk 3 1
+L man mnk 3 1
+L mao mi 3 224
+L may ms 3 225
+L may zsm 3 65535
+L meg cir 3 226
+L mfe en 2 62
+L mg fr 2 63
+L mg fre 2 65535
+L mg plt 3 1
+L mhr chm 3 227
+L mi en 2 64
+L mi mao 3 1
+L mk bg 2 65
+L mk mac 3 1
+L ml en 2 66
+L mn drh 3 1
+L mn khk 3 1
+L mn ru 2 67
+L mnk emk 3 65535
+L mnk man 3 228
+L mo ro 2 121
+L mo rum 2 65535
+L mom cjr 3 1
+L mr hi 2 68
+L mry mst 3 1
+L mry myt 3 1
+L ms id 2 69
+L ms in 2 65535
+L ms may 3 1
+L ms zsm 3 1
+L mst mry 3 229
+L mst myt 3 65535
+L mt en 2 70
+L mtm ymt 3 1
+L mup raj 3 230
+L mwj gfx 3 65535
+L mwj oun 3 65535
+L mwj vaj 3 231
+L mwr dhd 3 1
+L my bur 3 1
+L my en 2 71
+L myd aog 3 232
+L myt mry 3 233
+L myt mst 3 65535
+L nad xny 3 234
+L nb da 2 10
+L nb nn 2 73
+L nb no 3 122
+L nbr nns 3 1
+L ncp kdz 3 235
+L ne en 2 72
+L ne npi 3 1
+L ngt llo 3 1
+L ngv nnx 3 1
+L nl dut 3 1
+L nn nb 2 73
+L nn no 2 74
+L nns nbr 3 236
+L nnx ngv 3 237
+L no da 2 9
+L no nb 3 1
+L nom cbr 3 238
+L npi ne 3 239
+L nso en 2 75
+L nts coy 3 65535
+L nts pij 3 240
+L nun ayx 3 1
+L nxu bpp 3 241
+L ny en 2 76
+L nyc gti 3 1
+L nyn en 2 77
+L oc fr 2 78
+L oc fre 2 65535
+L oj ojg 3 1
+L ojg oj 3 242
+L ola thw 3 1
+L om en 2 79
+L om gaz 3 1
+L opa ibi 3 1
+L or en 2 80
+L or ory 3 1
+L ory or 3 243
+L oun gfx 3 65535
+L oun mwj 3 65535
+L oun vaj 3 244
+L oyb jeg 3 1
+L oyb skk 3 1
+L oyb thx 3 1
+L pa en 2 81
+L pat kxr 3 245
+L pbu ps 3 246
+L pcm en 2 82
+L pcr adx 3 247
+L per fa 3 248
+L per pes 3 65535
+L pes fa 3 249
+L pes per 3 65535
+L phr pmu 3 1
+L pij coy 3 1
+L pij nts 3 1
+L plt mg 3 250
+L plu kgm 3 1
+L pmc huw 3 251
+L pmk crr 3 252
+L pmu phr 3 253
+L pnb lah 3 254
+L ppa bfy 3 255
+L ppr lcq 3 256
+L prp gu 3 257
+L prs drw 3 1
+L prs tnf 3 1
+L prt pry 3 1
+L pry prt 3 258
+L ps en 2 83
+L ps pbu 3 1
+L pub puz 3 1
+L puz pub 3 259
+L qu es 2 84
+L qu quz 3 1
+L quh cqu 3 1
+L quz qu 3 260
+L raj mup 3 1
+L raq lii 3 1
+L ras tie 3 1
+L rki ccq 3 1
+L rki ybd 3 1
+L rm de 2 85
+L rm ger 2 65535
+L rmx lmm 3 1
+L rmy rom 3 261
+L rn en 2 86
+L ro mo 3 1
+L ro rum 3 1
+L rom rmy 3 1
+L rum mo 3 65535
+L rum ro 3 262
+L rw fr 2 87
+L rw fre 2 65535
+L sa hi 2 88
+L sc src 3 1
+L sca hle 3 263
+L scv zir 3 1
+L sd en 2 89
+L sh bs 2 3
+L sh hr 2 4
+L sh sr 2 5
+L si en 2 90
+L sk slo 3 1
+L skk jeg 3 65535
+L skk oyb 3 264
+L skk thx 3 65535
+L slo sk 3 265
+L smd kmb 3 266
+L sn en 2 91
+L snb blg 3 65535
+L snb iba 3 267
+L snz asd 3 1
+L so en 2 92
+L spy kln 3 268
+L sq alb 3 1
+L sq als 3 1
+L sq en 2 93
+L sr sh 3 1
+L src sc 3 269
+L srx him 3 1
+L ssy aa 2 6
+L st en 2 94
+L su id 2 95
+L su in 2 65535
+L sw en 2 96
+L sw swh 3 1
+L swh sw 3 270
+L syr cld 3 1
+L szd umi 3 271
+L ta en 2 97
+L taj tsf 3 1
+L tdf kgc 3 1
+L tdg tmk 3 1
+L tdu dtp 3 272
+L tdu ktr 3 65535
+L tdu kzj 3 65535
+L tdu kzt 3 65535
+L te en 2 98
+L tg ru 2 99
+L thc tpo 3 273
+L thw ola 3 274
+L thx jeg 3 65535
+L thx oyb 3 275
+L thx skk 3 65535
+L ti en 2 100
+L tib bo 3 276
+L tie ras 3 277
+L tk ru 2 101
+L tkk twm 3 278
+L tl fil 3 124
+L tlh en 2 102
+L tlw weo 3 279
+L tmh ttq 3 1
+L tmk tdg 3 280
+L tmp tyj 3 281
+L tn en 2 103
+L tne kak 3 282
+L tnf drw 3 65535
+L tnf prs 3 283
+L to en 2 104
+L tpn tpw 3 1
+L tpo thc 3 1
+L tpw tpn 3 284
+L tsf taj 3 125
+L tt ru 2 105
+L ttq tmh 3 285
+L tum en 2 106
+L tvd kxe 3 1
+L tw ak 3 126
+L tw fat 3 65535
+L twm tkk 3 1
+L tyj tmp 3 1
+L ug chi 2 65535
+L ug cmn 2 65535
+L ug zh 2 107
+L umi szd 3 1
+L umu del 3 286
+L uok ema 3 287
+L ur en 2 108
+L uz ru 2 109
+L uz uzn 3 1
+L uzn uz 3 288
+L vaj gfx 3 1
+L vaj mwj 3 1
+L vaj oun 3 1
+L waw xkh 3 1
+L wel cy 3 289
+L weo tlw 3 1
+L wo fr 2 110
+L wo fre 2 65535
+L xba cax 3 290
+L xch cmk 3 1
+L xh en 2 111
+L xia acn 3 291
+L xkh waw 3 292
+L xny nad 3 1
+L xpe kpe 3 293
+L xrq dmw 3 294
+L xsl den 3 295
+L xss zko 3 296
+L yam kwq 3 1
+L ybd ccq 3 65535
+L ybd rki 3 297
+L ydd ji 3 65535
+L ydd yi 3 298
+L yi en 2 112
+L yi ji 3 1
+L yi ydd 3 1
+L yma lrr 3 299
+L ymt mtm 3 300
+L yo en 2 113
+L yos zom 3 301
+L yug yuu 3 1
+L yuu yug 3 302
+L za zyb 3 1
+L zai zap 3 303
+L zap zai 3 1
+L zh chi 3 1
+L zh cmn 3 1
+L zir scv 3 304
+L zkb kjh 3 305
+L zko xss 3 1
+L zom yos 3 1
+L zsm may 3 65535
+L zsm ms 3 306
+L zu en 2 114
+L zyb za 3 307
+L zza diq 3 1
+N aa Latn ET 0
+N aai Latn ZZ 1
+N aak Latn ZZ 1
+N aau Latn ZZ 1
+N ab Cyrl GE 2
+N abi Latn ZZ 1
+N abq Cyrl ZZ 3
+N abr Latn GH 4
+N abt Latn ZZ 1
+N aby Latn ZZ 1
+N acd Latn ZZ 1
+N ace Latn ID 5
+N ach Latn UG 6
+N ada Latn GH 4
+N ade Latn ZZ 1
+N adj Latn ZZ 1
+N adp Tibt BT 86
+N ady Cyrl RU 7
+N adz Latn ZZ 1
+N ae Avst IR 8
+N aeb Arab TN 9
+N aey Latn ZZ 1
+N af Latn ZA 10
+N agc Latn ZZ 1
+N agd Latn ZZ 1
+N agg Latn ZZ 1
+N agm Latn ZZ 1
+N ago Latn ZZ 1
+N agq Latn CM 11
+N aha Latn ZZ 1
+N ahl Latn ZZ 1
+N aho Ahom IN 12
+N ajg Latn ZZ 1
+N ajp Arab ZZ 17
+N ajt Arab TN 9
+N ak Latn GH 4
+N akk Xsux IQ 13
+N ala Latn ZZ 1
+N alb Latn AL 232
+N ali Latn ZZ 1
+N aln Latn XK 14
+N als Latn AL 232
+N alt Cyrl RU 7
+N am Ethi ET 15
+N amm Latn ZZ 1
+N amn Latn ZZ 1
+N amo Latn NG 16
+N amp Latn ZZ 1
+N anc Latn ZZ 1
+N ank Latn ZZ 1
+N ann Latn ZZ 1
+N any Latn ZZ 1
+N aoj Latn ZZ 1
+N aom Latn ZZ 1
+N aoz Latn ID 5
+N apc Arab ZZ 17
+N apd Arab TG 18
+N ape Latn ZZ 1
+N apr Latn ZZ 1
+N aps Latn ZZ 1
+N apz Latn ZZ 1
+N ar Arab EG 19
+N arb Arab EG 19
+N arc Armi IR 20
+N arh Latn ZZ 1
+N arm Armn AM 131
+N arn Latn CL 21
+N aro Latn BO 22
+N arq Arab DZ 23
+N ary Arab MA 24
+N arz Arab EG 25
+N as Beng IN 26
+N asa Latn TZ 27
+N ase Sgnw US 28
+N asg Latn ZZ 1
+N aso Latn ZZ 1
+N ast Latn ES 29
+N ata Latn ZZ 1
+N atg Latn ZZ 1
+N atj Latn CA 30
+N auy Latn ZZ 1
+N av Cyrl RU 7
+N avl Arab ZZ 17
+N avn Latn ZZ 1
+N avt Latn ZZ 1
+N avu Latn ZZ 1
+N awa Deva IN 31
+N awb Latn ZZ 1
+N awo Latn ZZ 1
+N awx Latn ZZ 1
+N ay Latn BO 22
+N ayb Latn ZZ 1
+N ayr Latn BO 22
+N az Latn AZ 32
+N azj Latn AZ 32
+N ba Cyrl RU 7
+N bal Arab PK 33
+N ban Latn ID 5
+N bap Deva NP 34
+N baq Latn ES 29
+N bar Latn AT 35
+N bas Latn CM 11
+N bav Latn ZZ 1
+N bax Bamu CM 36
+N bba Latn ZZ 1
+N bbb Latn ZZ 1
+N bbc Latn ID 5
+N bbd Latn ZZ 1
+N bbj Latn CM 11
+N bbp Latn ZZ 1
+N bbr Latn ZZ 1
+N bcc Arab PK 33
+N bcf Latn ZZ 1
+N bch Latn ZZ 1
+N bci Latn CI 37
+N bcl Latn PH 45
+N bcm Latn ZZ 1
+N bcn Latn ZZ 1
+N bco Latn ZZ 1
+N bcq Ethi ZZ 38
+N bcu Latn ZZ 1
+N bdd Latn ZZ 1
+N be Cyrl BY 39
+N bef Latn ZZ 1
+N beh Latn ZZ 1
+N bej Arab SD 40
+N bem Latn ZM 41
+N bet Latn ZZ 1
+N bew Latn ID 5
+N bex Latn ZZ 1
+N bez Latn TZ 27
+N bfd Latn CM 11
+N bfq Taml IN 42
+N bft Arab PK 33
+N bfy Deva IN 31
+N bg Cyrl BG 43
+N bgc Deva IN 31
+N bgn Arab PK 33
+N bgx Grek TR 44
+N bh Deva IN 31
+N bhb Deva IN 31
+N bhg Latn ZZ 1
+N bhi Deva IN 31
+N bhk Latn PH 45
+N bhl Latn ZZ 1
+N bho Deva IN 31
+N bhy Latn ZZ 1
+N bi Latn VU 46
+N bib Latn ZZ 1
+N big Latn ZZ 1
+N bik Latn PH 45
+N bim Latn ZZ 1
+N bin Latn NG 16
+N bio Latn ZZ 1
+N biq Latn ZZ 1
+N bjh Latn ZZ 1
+N bji Ethi ZZ 38
+N bjj Deva IN 31
+N bjn Latn ID 5
+N bjo Latn ZZ 1
+N bjr Latn ZZ 1
+N bjt Latn SN 47
+N bjz Latn ZZ 1
+N bkc Latn ZZ 1
+N bkm Latn CM 11
+N bkq Latn ZZ 1
+N bku Latn PH 45
+N bkv Latn ZZ 1
+N blg Latn MY 83
+N blt Tavt VN 48
+N bm Latn ML 49
+N bmh Latn ZZ 1
+N bmk Latn ZZ 1
+N bmq Latn ML 49
+N bmu Latn ZZ 1
+N bn Beng BD 50
+N bng Latn ZZ 1
+N bnm Latn ZZ 1
+N bnp Latn ZZ 1
+N bo Tibt CN 51
+N boj Latn ZZ 1
+N bom Latn ZZ 1
+N bon Latn ZZ 1
+N bpy Beng IN 26
+N bqc Latn ZZ 1
+N bqi Arab IR 52
+N bqp Latn ZZ 1
+N bqv Latn CI 37
+N br Latn FR 53
+N bra Deva IN 31
+N brh Arab PK 33
+N brx Deva IN 31
+N brz Latn ZZ 1
+N bs Latn BA 54
+N bsj Latn ZZ 1
+N bsq Bass LR 55
+N bss Latn CM 11
+N bst Ethi ZZ 38
+N bto Latn PH 45
+N btt Latn ZZ 1
+N btv Deva PK 56
+N bua Cyrl RU 7
+N buc Latn YT 57
+N bud Latn ZZ 1
+N bug Latn ID 5
+N buk Latn ZZ 1
+N bum Latn CM 11
+N buo Latn ZZ 1
+N bur Mymr MM 185
+N bus Latn ZZ 1
+N buu Latn ZZ 1
+N bvb Latn GQ 58
+N bwd Latn ZZ 1
+N bwr Latn ZZ 1
+N bxh Latn ZZ 1
+N bxk Latn KE 79
+N bxr Cyrl RU 7
+N bye Latn ZZ 1
+N byn Ethi ER 59
+N byr Latn ZZ 1
+N bys Latn ZZ 1
+N byv Latn CM 11
+N byx Latn ZZ 1
+N bza Latn ZZ 1
+N bze Latn ML 49
+N bzf Latn ZZ 1
+N bzh Latn ZZ 1
+N bzw Latn ZZ 1
+N ca Latn ES 29
+N can Latn ZZ 1
+N cbj Latn ZZ 1
+N cch Latn NG 16
+N ccp Cakm BD 60
+N ce Cyrl RU 7
+N ceb Latn PH 45
+N cfa Latn ZZ 1
+N cgg Latn UG 6
+N ch Latn GU 61
+N chi Hans CN 271
+N chk Latn FM 62
+N chm Cyrl RU 7
+N cho Latn US 63
+N chp Latn CA 30
+N chr Cher US 64
+N cja Arab KH 65
+N cjm Cham VN 66
+N cjv Latn ZZ 1
+N ckb Arab IQ 67
+N ckl Latn ZZ 1
+N cko Latn ZZ 1
+N cky Latn ZZ 1
+N cla Latn ZZ 1
+N cld Syrc IQ 239
+N cme Latn ZZ 1
+N cmg Soyo MN 68
+N cmn Hans CN 271
+N co Latn FR 53
+N cop Copt EG 69
+N cps Latn PH 45
+N cr Cans CA 70
+N crh Cyrl UA 71
+N crj Cans CA 70
+N crk Cans CA 70
+N crl Cans CA 70
+N crm Cans CA 70
+N crs Latn SC 72
+N cs Latn CZ 73
+N csb Latn PL 74
+N csw Cans CA 70
+N ctd Pauc MM 75
+N cu Cyrl RU 76
+N cv Cyrl RU 7
+N cwd Cans CA 70
+N cy Latn GB 77
+N cze Latn CZ 73
+N da Latn DK 78
+N dad Latn ZZ 1
+N daf Latn ZZ 1
+N dag Latn ZZ 1
+N dah Latn ZZ 1
+N dak Latn US 63
+N dar Cyrl RU 7
+N dav Latn KE 79
+N dbd Latn ZZ 1
+N dbq Latn ZZ 1
+N dcc Arab IN 80
+N ddn Latn ZZ 1
+N de Latn DE 81
+N ded Latn ZZ 1
+N den Latn CA 30
+N dga Latn ZZ 1
+N dgh Latn ZZ 1
+N dgi Latn ZZ 1
+N dgl Arab ZZ 17
+N dgo Arab IN 80
+N dgr Latn CA 30
+N dgz Latn ZZ 1
+N dhd Deva IN 31
+N dia Latn ZZ 1
+N diq Latn TR 151
+N dje Latn NE 82
+N dnj Latn CI 37
+N dob Latn ZZ 1
+N doi Arab IN 80
+N dop Latn ZZ 1
+N dow Latn ZZ 1
+N drh Cyrl MN 184
+N dri Latn ZZ 1
+N drs Ethi ZZ 38
+N dsb Latn DE 81
+N dtm Latn ML 49
+N dtp Latn MY 83
+N dts Latn ZZ 1
+N dty Deva NP 34
+N dua Latn CM 11
+N duc Latn ZZ 1
+N dud Latn ZZ 1
+N dug Latn ZZ 1
+N dut Latn NL 106
+N dv Thaa MV 84
+N dva Latn ZZ 1
+N dww Latn ZZ 1
+N dyo Latn SN 47
+N dyu Latn BF 85
+N dz Tibt BT 86
+N dzg Latn ZZ 1
+N ebu Latn KE 79
+N ee Latn GH 4
+N efi Latn NG 16
+N egl Latn IT 87
+N egy Egyp EG 88
+N eka Latn ZZ 1
+N ekk Latn EE 94
+N eky Kali MM 89
+N el Grek GR 90
+N ema Latn ZZ 1
+N emi Latn ZZ 1
+N emk Latn GM 173
+N en Latn US 91
+N enn Latn ZZ 1
+N enq Latn ZZ 1
+N eo Latn 001 92
+N eri Latn ZZ 1
+N es Latn ES 93
+N esk Latn US 63
+N esu Latn US 63
+N et Latn EE 94
+N etr Latn ZZ 1
+N ett Ital IT 95
+N etu Latn ZZ 1
+N etx Latn ZZ 1
+N eu Latn ES 29
+N ewo Latn CM 11
+N ext Latn ES 29
+N fa Arab IR 52
+N faa Latn ZZ 1
+N fab Latn ZZ 1
+N fag Latn ZZ 1
+N fai Latn ZZ 1
+N fan Latn GQ 58
+N fat Latn GH 4
+N ff Latn SN 96
+N ffi Latn ZZ 1
+N ffm Latn ML 49
+N fi Latn FI 97
+N fia Arab SD 40
+N fil Latn PH 45
+N fit Latn SE 98
+N fj Latn FJ 99
+N flr Latn ZZ 1
+N fmp Latn ZZ 1
+N fo Latn FO 100
+N fod Latn ZZ 1
+N fon Latn BJ 101
+N for Latn ZZ 1
+N fpe Latn ZZ 1
+N fqs Latn ZZ 1
+N fr Latn FR 53
+N frc Latn US 63
+N fre Latn FR 53
+N frp Latn FR 53
+N frr Latn DE 81
+N frs Latn DE 81
+N fub Arab CM 102
+N fuc Latn SN 96
+N fud Latn WF 103
+N fue Latn ZZ 1
+N fuf Latn GN 104
+N fuh Latn ZZ 1
+N fuq Latn NE 82
+N fur Latn IT 87
+N fuv Latn NG 16
+N fuy Latn ZZ 1
+N fvr Latn SD 105
+N fy Latn NL 106
+N ga Latn IE 107
+N gaa Latn GH 4
+N gaf Latn ZZ 1
+N gag Latn MD 108
+N gah Latn ZZ 1
+N gaj Latn ZZ 1
+N gam Latn ZZ 1
+N gan Hans CN 109
+N gaw Latn ZZ 1
+N gay Latn ID 5
+N gaz Latn ET 0
+N gba Latn ZZ 1
+N gbf Latn ZZ 1
+N gbm Deva IN 31
+N gbo Latn ZZ 1
+N gby Latn ZZ 1
+N gbz Arab IR 52
+N gcr Latn GF 110
+N gd Latn GB 77
+N gde Latn ZZ 1
+N gdn Latn ZZ 1
+N gdr Latn ZZ 1
+N geb Latn ZZ 1
+N gej Latn ZZ 1
+N gel Latn ZZ 1
+N geo Geor GE 139
+N ger Latn DE 81
+N gez Ethi ET 15
+N gfk Latn ZZ 1
+N ggn Deva NP 34
+N ghs Latn ZZ 1
+N gil Latn KI 111
+N gim Latn ZZ 1
+N gjk Arab PK 33
+N gjn Latn ZZ 1
+N gju Arab PK 33
+N gkn Latn ZZ 1
+N gkp Latn ZZ 1
+N gl Latn ES 29
+N glk Arab IR 52
+N gmm Latn ZZ 1
+N gmv Ethi ZZ 38
+N gn Latn PY 112
+N gnd Latn ZZ 1
+N gng Latn ZZ 1
+N gno Telu IN 113
+N god Latn ZZ 1
+N gof Ethi ZZ 38
+N goi Latn ZZ 1
+N gom Deva IN 31
+N gon Telu IN 113
+N gor Latn ID 5
+N gos Latn NL 106
+N got Goth UA 114
+N grb Latn ZZ 1
+N grc Cprt CY 115
+N gre Grek GR 90
+N grt Beng IN 26
+N grw Latn ZZ 1
+N gsw Latn CH 116
+N gu Gujr IN 117
+N gub Latn BR 118
+N guc Latn CO 119
+N gud Latn ZZ 1
+N gug Latn PY 112
+N gur Latn GH 4
+N guw Latn ZZ 1
+N gux Latn ZZ 1
+N guz Latn KE 79
+N gv Latn IM 120
+N gvf Latn ZZ 1
+N gvr Deva NP 34
+N gvs Latn ZZ 1
+N gwc Arab ZZ 17
+N gwi Latn CA 30
+N gwt Arab ZZ 17
+N gya Latn ZZ 1
+N gyi Latn ZZ 1
+N ha Latn NG 121
+N hag Latn ZZ 1
+N hak Hans CN 109
+N ham Latn ZZ 1
+N haw Latn US 63
+N haz Arab AF 122
+N hbb Latn ZZ 1
+N hdy Ethi ZZ 38
+N he Hebr IL 123
+N hhy Latn ZZ 1
+N hi Deva IN 31
+N hia Latn ZZ 1
+N hif Latn FJ 99
+N hig Latn ZZ 1
+N hih Latn ZZ 1
+N hil Latn PH 45
+N him Deva IN 31
+N hla Latn ZZ 1
+N hlu Hluw TR 124
+N hmd Plrd CN 125
+N hmt Latn ZZ 1
+N hnd Arab PK 33
+N hne Deva IN 31
+N hnj Hmng LA 126
+N hnn Latn PH 45
+N hno Arab PK 33
+N ho Latn PG 127
+N hoc Deva IN 31
+N hoj Deva IN 31
+N hot Latn ZZ 1
+N hr Latn HR 128
+N hsb Latn DE 81
+N hsn Hans CN 109
+N ht Latn HT 129
+N hu Latn HU 130
+N hui Latn ZZ 1
+N hy Armn AM 131
+N hz Latn NA 132
+N ia Latn FR 53
+N ian Latn ZZ 1
+N iar Latn ZZ 1
+N iba Latn MY 83
+N ibb Latn NG 16
+N iby Latn ZZ 1
+N ica Latn ZZ 1
+N ice Latn IS 135
+N ich Latn ZZ 1
+N id Latn ID 5
+N idd Latn ZZ 1
+N idi Latn ZZ 1
+N idu Latn ZZ 1
+N ife Latn TG 133
+N ig Latn NG 16
+N igb Latn ZZ 1
+N ige Latn ZZ 1
+N ii Yiii CN 134
+N ijj Latn ZZ 1
+N ik Latn US 63
+N ike Cans CA 70
+N ikk Latn ZZ 1
+N ikt Latn CA 30
+N ikw Latn ZZ 1
+N ikx Latn ZZ 1
+N ilo Latn PH 45
+N imo Latn ZZ 1
+N in Latn ID 5
+N inh Cyrl RU 7
+N io Latn 001 92
+N iou Latn ZZ 1
+N iri Latn ZZ 1
+N is Latn IS 135
+N it Latn IT 87
+N iu Cans CA 70
+N iw Hebr IL 123
+N iwm Latn ZZ 1
+N iws Latn ZZ 1
+N izh Latn RU 136
+N izi Latn ZZ 1
+N ja Jpan JP 137
+N jab Latn ZZ 1
+N jam Latn JM 138
+N jbo Latn 001 92
+N jbu Latn ZZ 1
+N jen Latn ZZ 1
+N jgk Latn ZZ 1
+N jgo Latn CM 11
+N ji Hebr 001 92
+N jib Latn ZZ 1
+N jmc Latn TZ 27
+N jml Deva NP 34
+N jra Latn ZZ 1
+N jut Latn DK 78
+N jv Latn ID 5
+N jw Latn ID 5
+N ka Geor GE 139
+N kaa Cyrl UZ 140
+N kab Latn DZ 141
+N kac Latn MM 142
+N kad Latn ZZ 1
+N kai Latn ZZ 1
+N kaj Latn NG 16
+N kam Latn KE 79
+N kao Latn ML 49
+N kbd Cyrl RU 7
+N kbm Latn ZZ 1
+N kbp Latn ZZ 1
+N kbq Latn ZZ 1
+N kbx Latn ZZ 1
+N kby Arab NE 143
+N kcg Latn NG 16
+N kck Latn ZW 144
+N kcl Latn ZZ 1
+N kct Latn ZZ 1
+N kde Latn TZ 27
+N kdh Arab TG 18
+N kdl Latn ZZ 1
+N kdt Thai TH 145
+N kea Latn CV 146
+N ken Latn CM 11
+N kez Latn ZZ 1
+N kfo Latn CI 37
+N kfr Deva IN 31
+N kfy Deva IN 31
+N kg Latn CD 147
+N kge Latn ID 5
+N kgf Latn ZZ 1
+N kgp Latn BR 118
+N kha Latn IN 148
+N khb Talu CN 149
+N khk Cyrl MN 184
+N khn Deva IN 31
+N khq Latn ML 49
+N khs Latn ZZ 1
+N kht Mymr IN 150
+N khw Arab PK 33
+N khz Latn ZZ 1
+N ki Latn KE 79
+N kij Latn ZZ 1
+N kiu Latn TR 151
+N kiw Latn ZZ 1
+N kj Latn NA 132
+N kjd Latn ZZ 1
+N kjg Laoo LA 152
+N kjs Latn ZZ 1
+N kjy Latn ZZ 1
+N kk Cyrl KZ 153
+N kkc Latn ZZ 1
+N kkj Latn CM 11
+N kl Latn GL 154
+N kln Latn KE 79
+N klq Latn ZZ 1
+N klt Latn ZZ 1
+N klx Latn ZZ 1
+N km Khmr KH 155
+N kmb Latn AO 156
+N kmh Latn ZZ 1
+N kmo Latn ZZ 1
+N kmr Latn TR 162
+N kms Latn ZZ 1
+N kmu Latn ZZ 1
+N kmw Latn ZZ 1
+N kn Knda IN 157
+N knc Latn ZZ 1
+N knf Latn GW 158
+N kng Latn CD 147
+N knn Deva IN 31
+N knp Latn ZZ 1
+N ko Kore KR 159
+N koi Cyrl RU 7
+N kok Deva IN 31
+N kol Latn ZZ 1
+N kos Latn FM 62
+N koz Latn ZZ 1
+N kpe Latn LR 160
+N kpf Latn ZZ 1
+N kpo Latn ZZ 1
+N kpr Latn ZZ 1
+N kpv Cyrl RU 7
+N kpx Latn ZZ 1
+N kqb Latn ZZ 1
+N kqf Latn ZZ 1
+N kqs Latn ZZ 1
+N kqy Ethi ZZ 38
+N kr Latn ZZ 1
+N krc Cyrl RU 7
+N kri Latn SL 161
+N krj Latn PH 45
+N krl Latn RU 136
+N krs Latn ZZ 1
+N kru Deva IN 31
+N ks Arab IN 80
+N ksb Latn TZ 27
+N ksd Latn ZZ 1
+N ksf Latn CM 11
+N ksh Latn DE 81
+N ksj Latn ZZ 1
+N ksr Latn ZZ 1
+N ktb Ethi ZZ 38
+N ktm Latn ZZ 1
+N kto Latn ZZ 1
+N ktr Latn MY 83
+N ku Latn TR 162
+N kub Latn ZZ 1
+N kud Latn ZZ 1
+N kue Latn ZZ 1
+N kuj Latn ZZ 1
+N kum Cyrl RU 7
+N kun Latn ZZ 1
+N kup Latn ZZ 1
+N kus Latn ZZ 1
+N kv Cyrl RU 7
+N kvg Latn ZZ 1
+N kvr Latn ID 5
+N kvx Arab PK 33
+N kw Latn GB 77
+N kwj Latn ZZ 1
+N kwo Latn ZZ 1
+N kwq Latn ZZ 1
+N kxa Latn ZZ 1
+N kxc Ethi ZZ 38
+N kxe Latn ZZ 1
+N kxl Deva IN 31
+N kxm Thai TH 145
+N kxp Arab PK 33
+N kxw Latn ZZ 1
+N kxz Latn ZZ 1
+N ky Cyrl KG 163
+N kye Latn ZZ 1
+N kyx Latn ZZ 1
+N kzj Latn MY 83
+N kzr Latn ZZ 1
+N kzt Latn MY 83
+N la Latn VA 164
+N lab Lina GR 165
+N lad Hebr IL 123
+N lag Latn TZ 27
+N lah Arab PK 33
+N laj Latn UG 6
+N las Latn ZZ 1
+N lb Latn LU 166
+N lbe Cyrl RU 7
+N lbu Latn ZZ 1
+N lbw Latn ID 5
+N lcm Latn ZZ 1
+N lcp Thai CN 167
+N ldb Latn ZZ 1
+N led Latn ZZ 1
+N lee Latn ZZ 1
+N lem Latn ZZ 1
+N lep Lepc IN 168
+N leq Latn ZZ 1
+N leu Latn ZZ 1
+N lez Cyrl RU 7
+N lg Latn UG 6
+N lgg Latn ZZ 1
+N li Latn NL 106
+N lia Latn ZZ 1
+N lid Latn ZZ 1
+N lif Deva NP 169
+N lig Latn ZZ 1
+N lih Latn ZZ 1
+N lij Latn IT 87
+N lis Lisu CN 170
+N ljp Latn ID 5
+N lki Arab IR 52
+N lkt Latn US 63
+N lle Latn ZZ 1
+N lln Latn ZZ 1
+N lmn Telu IN 113
+N lmo Latn IT 87
+N lmp Latn ZZ 1
+N ln Latn CD 147
+N lns Latn ZZ 1
+N lnu Latn ZZ 1
+N lo Laoo LA 152
+N loj Latn ZZ 1
+N lok Latn ZZ 1
+N lol Latn CD 147
+N lor Latn ZZ 1
+N los Latn ZZ 1
+N loz Latn ZM 41
+N lrc Arab IR 52
+N lt Latn LT 171
+N ltg Latn LV 172
+N lu Latn CD 147
+N lua Latn CD 147
+N luo Latn KE 79
+N luy Latn KE 79
+N luz Arab IR 52
+N lv Latn LV 172
+N lvs Latn LV 172
+N lwl Thai TH 145
+N lzh Hans CN 109
+N lzz Latn TR 151
+N mac Cyrl MK 182
+N mad Latn ID 5
+N maf Latn CM 11
+N mag Deva IN 31
+N mai Deva IN 31
+N mak Latn ID 5
+N man Latn GM 173
+N mao Latn NZ 180
+N mas Latn KE 79
+N maw Latn ZZ 1
+N may Latn MY 188
+N maz Latn MX 174
+N mbh Latn ZZ 1
+N mbo Latn ZZ 1
+N mbq Latn ZZ 1
+N mbu Latn ZZ 1
+N mbw Latn ZZ 1
+N mci Latn ZZ 1
+N mcp Latn ZZ 1
+N mcq Latn ZZ 1
+N mcr Latn ZZ 1
+N mcu Latn ZZ 1
+N mda Latn ZZ 1
+N mde Arab ZZ 17
+N mdf Cyrl RU 7
+N mdh Latn PH 45
+N mdj Latn ZZ 1
+N mdr Latn ID 5
+N mdx Ethi ZZ 38
+N med Latn ZZ 1
+N mee Latn ZZ 1
+N mek Latn ZZ 1
+N men Latn SL 161
+N mer Latn KE 79
+N met Latn ZZ 1
+N meu Latn ZZ 1
+N mfa Arab TH 175
+N mfe Latn MU 176
+N mfn Latn ZZ 1
+N mfo Latn ZZ 1
+N mfq Latn ZZ 1
+N mg Latn MG 177
+N mgh Latn MZ 178
+N mgl Latn ZZ 1
+N mgo Latn CM 11
+N mgp Deva NP 34
+N mgy Latn TZ 27
+N mh Latn MH 179
+N mhi Latn ZZ 1
+N mhl Latn ZZ 1
+N mhr Cyrl RU 7
+N mi Latn NZ 180
+N mif Latn ZZ 1
+N min Latn ID 5
+N mis Hatr IQ 181
+N miw Latn ZZ 1
+N mk Cyrl MK 182
+N mki Arab ZZ 17
+N mkl Latn ZZ 1
+N mkp Latn ZZ 1
+N mkw Latn ZZ 1
+N ml Mlym IN 183
+N mle Latn ZZ 1
+N mlp Latn ZZ 1
+N mls Latn SD 105
+N mmo Latn ZZ 1
+N mmu Latn ZZ 1
+N mmx Latn ZZ 1
+N mn Cyrl MN 184
+N mna Latn ZZ 1
+N mnf Latn ZZ 1
+N mni Beng IN 26
+N mnk Latn GM 173
+N mnw Mymr MM 185
+N mo Latn MD 186
+N moa Latn ZZ 1
+N moe Latn CA 30
+N moh Latn CA 30
+N mos Latn BF 85
+N mox Latn ZZ 1
+N mpp Latn ZZ 1
+N mps Latn ZZ 1
+N mpt Latn ZZ 1
+N mpx Latn ZZ 1
+N mql Latn ZZ 1
+N mr Deva IN 31
+N mrd Deva NP 34
+N mrj Cyrl RU 7
+N mro Mroo BD 187
+N ms Latn MY 188
+N mt Latn MT 189
+N mtc Latn ZZ 1
+N mtf Latn ZZ 1
+N mti Latn ZZ 1
+N mtr Deva IN 31
+N mua Latn CM 11
+N mup Deva IN 31
+N mur Latn ZZ 1
+N mus Latn US 63
+N mva Latn ZZ 1
+N mvn Latn ZZ 1
+N mvy Arab PK 33
+N mwk Latn ML 49
+N mwr Deva IN 31
+N mwv Latn ID 5
+N mxc Latn ZW 144
+N mxm Latn ZZ 1
+N my Mymr MM 185
+N myk Latn ZZ 1
+N mym Ethi ZZ 38
+N myv Cyrl RU 7
+N myw Latn ZZ 1
+N myx Latn UG 6
+N myz Mand IR 190
+N mzk Latn ZZ 1
+N mzm Latn ZZ 1
+N mzn Arab IR 52
+N mzp Latn ZZ 1
+N mzw Latn ZZ 1
+N mzz Latn ZZ 1
+N na Latn NR 191
+N nac Latn ZZ 1
+N naf Latn ZZ 1
+N nak Latn ZZ 1
+N nan Hans CN 109
+N nap Latn IT 87
+N naq Latn NA 132
+N nas Latn ZZ 1
+N nb Latn NO 192
+N nca Latn ZZ 1
+N nce Latn ZZ 1
+N ncf Latn ZZ 1
+N nch Latn MX 174
+N nco Latn ZZ 1
+N ncu Latn ZZ 1
+N nd Latn ZW 144
+N ndc Latn MZ 178
+N nds Latn DE 81
+N ne Deva NP 34
+N neb Latn ZZ 1
+N new Deva NP 34
+N nex Latn ZZ 1
+N nfr Latn ZZ 1
+N ng Latn NA 132
+N nga Latn ZZ 1
+N ngb Latn ZZ 1
+N ngl Latn MZ 178
+N nhb Latn ZZ 1
+N nhe Latn MX 174
+N nhw Latn MX 174
+N nif Latn ZZ 1
+N nii Latn ZZ 1
+N nij Latn ID 5
+N nin Latn ZZ 1
+N niu Latn NU 193
+N niy Latn ZZ 1
+N niz Latn ZZ 1
+N njo Latn IN 148
+N nkg Latn ZZ 1
+N nko Latn ZZ 1
+N nl Latn NL 106
+N nmg Latn CM 11
+N nmz Latn ZZ 1
+N nn Latn NO 192
+N nnf Latn ZZ 1
+N nnh Latn CM 11
+N nnk Latn ZZ 1
+N nnm Latn ZZ 1
+N no Latn NO 192
+N nod Lana TH 194
+N noe Deva IN 31
+N non Runr SE 195
+N nop Latn ZZ 1
+N nou Latn ZZ 1
+N npi Deva NP 34
+N nqo Nkoo GN 196
+N nr Latn ZA 10
+N nrb Latn ZZ 1
+N nsk Cans CA 70
+N nsn Latn ZZ 1
+N nso Latn ZA 10
+N nss Latn ZZ 1
+N ntm Latn ZZ 1
+N ntr Latn ZZ 1
+N nui Latn ZZ 1
+N nup Latn ZZ 1
+N nus Latn SS 197
+N nuv Latn ZZ 1
+N nux Latn ZZ 1
+N nv Latn US 63
+N nwb Latn ZZ 1
+N nxq Latn CN 198
+N nxr Latn ZZ 1
+N ny Latn MW 199
+N nym Latn TZ 27
+N nyn Latn UG 6
+N nzi Latn GH 4
+N oc Latn FR 53
+N ogc Latn ZZ 1
+N okr Latn ZZ 1
+N okv Latn ZZ 1
+N om Latn ET 0
+N ong Latn ZZ 1
+N onn Latn ZZ 1
+N ons Latn ZZ 1
+N opm Latn ZZ 1
+N or Orya IN 200
+N oro Latn ZZ 1
+N oru Arab ZZ 17
+N ory Orya IN 200
+N os Cyrl GE 2
+N osa Osge US 201
+N ota Arab ZZ 17
+N otk Orkh MN 202
+N ozm Latn ZZ 1
+N pa Guru IN 203
+N pag Latn PH 45
+N pal Phli IR 204
+N pam Latn PH 45
+N pap Latn AW 205
+N pau Latn PW 206
+N pbi Latn ZZ 1
+N pbu Arab AF 122
+N pcd Latn FR 53
+N pcm Latn NG 16
+N pdc Latn US 63
+N pdt Latn CA 30
+N ped Latn ZZ 1
+N peo Xpeo IR 207
+N per Arab IR 52
+N pes Arab IR 52
+N pex Latn ZZ 1
+N pfl Latn DE 81
+N phl Arab ZZ 17
+N phn Phnx LB 208
+N pil Latn ZZ 1
+N pip Latn ZZ 1
+N pka Brah IN 209
+N pko Latn KE 79
+N pl Latn PL 74
+N pla Latn ZZ 1
+N plt Latn MG 177
+N pms Latn IT 87
+N pnb Arab PK 33
+N png Latn ZZ 1
+N pnn Latn ZZ 1
+N pnt Grek GR 90
+N pon Latn FM 62
+N ppa Deva IN 31
+N ppo Latn ZZ 1
+N pra Khar PK 210
+N prd Arab IR 52
+N prg Latn 001 92
+N prp Gujr IN 117
+N ps Arab AF 122
+N pss Latn ZZ 1
+N pt Latn BR 118
+N ptp Latn ZZ 1
+N puu Latn GA 211
+N pwa Latn ZZ 1
+N qu Latn PE 212
+N quc Latn GT 213
+N qug Latn EC 214
+N quz Latn PE 212
+N rai Latn ZZ 1
+N raj Deva IN 31
+N rao Latn ZZ 1
+N rcf Latn RE 215
+N rej Latn ID 5
+N rel Latn ZZ 1
+N res Latn ZZ 1
+N rgn Latn IT 87
+N rhg Arab ZZ 17
+N ria Latn IN 148
+N rif Tfng MA 216
+N rjs Deva NP 34
+N rkt Beng BD 50
+N rm Latn CH 116
+N rmf Latn FI 97
+N rmo Latn CH 116
+N rmt Arab IR 52
+N rmu Latn SE 98
+N rn Latn BI 217
+N rna Latn ZZ 1
+N rng Latn MZ 178
+N ro Latn RO 186
+N rob Latn ID 5
+N rof Latn TZ 27
+N roo Latn ZZ 1
+N rro Latn ZZ 1
+N rtm Latn FJ 99
+N ru Cyrl RU 7
+N rue Cyrl UA 71
+N rug Latn SB 218
+N rum Latn RO 186
+N rw Latn RW 219
+N rwk Latn TZ 27
+N rwo Latn ZZ 1
+N ryu Kana JP 220
+N sa Deva IN 31
+N saf Latn GH 4
+N sah Cyrl RU 7
+N saq Latn KE 79
+N sas Latn ID 5
+N sat Latn IN 148
+N sav Latn SN 47
+N saz Saur IN 221
+N sba Latn ZZ 1
+N sbe Latn ZZ 1
+N sbp Latn TZ 27
+N sc Latn IT 87
+N sck Deva IN 31
+N scl Arab ZZ 17
+N scn Latn IT 87
+N sco Latn GB 77
+N scs Latn CA 30
+N sd Arab PK 222
+N sdc Latn IT 87
+N sdh Arab IR 52
+N se Latn NO 192
+N sef Latn CI 37
+N seh Latn MZ 178
+N sei Latn MX 174
+N ses Latn ML 49
+N sg Latn CF 223
+N sga Ogam IE 224
+N sgs Latn LT 171
+N sgw Ethi ZZ 38
+N sgz Latn ZZ 1
+N sh Latn RS 92
+N shi Tfng MA 225
+N shk Latn ZZ 1
+N shn Mymr MM 185
+N shu Arab ZZ 17
+N si Sinh LK 226
+N sid Latn ET 0
+N sig Latn ZZ 1
+N sil Latn ZZ 1
+N sim Latn ZZ 1
+N sjr Latn ZZ 1
+N sk Latn SK 227
+N skc Latn ZZ 1
+N skr Arab PK 33
+N sks Latn ZZ 1
+N sl Latn SI 228
+N sld Latn ZZ 1
+N sli Latn PL 74
+N sll Latn ZZ 1
+N slo Latn SK 227
+N sly Latn ID 5
+N sm Latn WS 229
+N sma Latn SE 98
+N smd Latn AO 156
+N smj Latn SE 98
+N smn Latn FI 97
+N smp Samr IL 230
+N smq Latn ZZ 1
+N sms Latn FI 97
+N sn Latn ZW 144
+N snb Latn MY 83
+N snc Latn ZZ 1
+N snk Latn ML 49
+N snp Latn ZZ 1
+N snx Latn ZZ 1
+N sny Latn ZZ 1
+N so Latn SO 231
+N sok Latn ZZ 1
+N soq Latn ZZ 1
+N sou Thai TH 145
+N soy Latn ZZ 1
+N spd Latn ZZ 1
+N spl Latn ZZ 1
+N sps Latn ZZ 1
+N spy Latn KE 79
+N sq Latn AL 232
+N sr Cyrl RS 233
+N srb Sora IN 234
+N src Latn IT 87
+N srn Latn SR 235
+N srr Latn SN 47
+N srx Deva IN 31
+N ss Latn ZA 10
+N ssd Latn ZZ 1
+N ssg Latn ZZ 1
+N ssy Latn ER 236
+N st Latn ZA 10
+N stk Latn ZZ 1
+N stq Latn DE 81
+N su Latn ID 5
+N sua Latn ZZ 1
+N sue Latn ZZ 1
+N suk Latn TZ 27
+N sur Latn ZZ 1
+N sus Latn GN 104
+N sv Latn SE 98
+N sw Latn TZ 237
+N swb Arab YT 238
+N swc Latn CD 147
+N swg Latn DE 81
+N swh Latn TZ 237
+N swp Latn ZZ 1
+N swv Deva IN 31
+N sxn Latn ID 5
+N sxw Latn ZZ 1
+N syl Beng BD 50
+N syr Syrc IQ 239
+N szl Latn PL 74
+N ta Taml IN 42
+N taj Deva NP 34
+N tal Latn ZZ 1
+N tan Latn ZZ 1
+N taq Latn ZZ 1
+N tbc Latn ZZ 1
+N tbd Latn ZZ 1
+N tbf Latn ZZ 1
+N tbg Latn ZZ 1
+N tbo Latn ZZ 1
+N tbw Latn PH 45
+N tbz Latn ZZ 1
+N tci Latn ZZ 1
+N tcy Knda IN 157
+N tdd Tale CN 240
+N tdg Deva NP 34
+N tdh Deva NP 34
+N tdu Latn MY 83
+N te Telu IN 113
+N ted Latn ZZ 1
+N tem Latn SL 161
+N teo Latn UG 6
+N tet Latn TL 241
+N tfi Latn ZZ 1
+N tg Cyrl TJ 242
+N tgc Latn ZZ 1
+N tgo Latn ZZ 1
+N tgu Latn ZZ 1
+N th Thai TH 145
+N thl Deva NP 34
+N thq Deva NP 34
+N thr Deva NP 34
+N ti Ethi ET 15
+N tib Tibt CN 51
+N tif Latn ZZ 1
+N tig Ethi ER 59
+N tik Latn ZZ 1
+N tim Latn ZZ 1
+N tio Latn ZZ 1
+N tiv Latn NG 16
+N tk Latn TM 243
+N tkl Latn TK 244
+N tkr Latn AZ 245
+N tkt Deva NP 34
+N tl Latn PH 45
+N tlf Latn ZZ 1
+N tlx Latn ZZ 1
+N tly Latn AZ 245
+N tmh Latn NE 82
+N tmk Deva NP 34
+N tmy Latn ZZ 1
+N tn Latn ZA 10
+N tnh Latn ZZ 1
+N to Latn TO 246
+N tof Latn ZZ 1
+N tog Latn MW 199
+N toq Latn ZZ 1
+N tpi Latn PG 127
+N tpm Latn ZZ 1
+N tpz Latn ZZ 1
+N tqo Latn ZZ 1
+N tr Latn TR 151
+N tru Latn TR 151
+N trv Latn TW 247
+N trw Arab ZZ 17
+N ts Latn ZA 10
+N tsd Grek GR 90
+N tsf Deva NP 34
+N tsg Latn PH 45
+N tsj Tibt BT 86
+N tsw Latn ZZ 1
+N tt Cyrl RU 7
+N ttd Latn ZZ 1
+N tte Latn ZZ 1
+N ttj Latn UG 6
+N ttq Latn NE 82
+N ttr Latn ZZ 1
+N tts Thai TH 145
+N ttt Latn AZ 245
+N tuh Latn ZZ 1
+N tul Latn ZZ 1
+N tum Latn MW 199
+N tuq Latn ZZ 1
+N tvd Latn ZZ 1
+N tvl Latn TV 248
+N tvu Latn ZZ 1
+N tw Latn GH 4
+N twh Latn ZZ 1
+N twq Latn NE 82
+N txg Tang CN 249
+N ty Latn PF 250
+N tya Latn ZZ 1
+N tyv Cyrl RU 7
+N tzm Latn MA 251
+N ubu Latn ZZ 1
+N udm Cyrl RU 7
+N ug Arab CN 252
+N uga Ugar SY 253
+N uk Cyrl UA 71
+N uli Latn FM 62
+N umb Latn AO 156
+N unr Beng IN 254
+N unx Beng IN 26
+N uok Latn ZZ 1
+N ur Arab PK 33
+N uri Latn ZZ 1
+N urt Latn ZZ 1
+N urw Latn ZZ 1
+N usa Latn ZZ 1
+N utr Latn ZZ 1
+N uvh Latn ZZ 1
+N uvl Latn ZZ 1
+N uz Latn UZ 255
+N uzn Latn UZ 255
+N vag Latn ZZ 1
+N vai Vaii LR 256
+N van Latn ZZ 1
+N ve Latn ZA 10
+N vec Latn IT 87
+N vep Latn RU 136
+N vi Latn VN 257
+N vic Latn SX 258
+N viv Latn ZZ 1
+N vls Latn BE 259
+N vmf Latn DE 81
+N vmw Latn MZ 178
+N vo Latn 001 92
+N vot Latn RU 136
+N vro Latn EE 94
+N vun Latn TZ 27
+N vut Latn ZZ 1
+N wa Latn BE 259
+N wae Latn CH 116
+N waj Latn ZZ 1
+N wal Ethi ET 15
+N wan Latn ZZ 1
+N war Latn PH 45
+N wbp Latn AU 260
+N wbq Telu IN 113
+N wbr Deva IN 31
+N wci Latn ZZ 1
+N wel Latn GB 77
+N wer Latn ZZ 1
+N wgi Latn ZZ 1
+N whg Latn ZZ 1
+N wib Latn ZZ 1
+N wiu Latn ZZ 1
+N wiv Latn ZZ 1
+N wja Latn ZZ 1
+N wji Latn ZZ 1
+N wls Latn WF 103
+N wmo Latn ZZ 1
+N wnc Latn ZZ 1
+N wni Arab KM 261
+N wnu Latn ZZ 1
+N wo Latn SN 47
+N wob Latn ZZ 1
+N wos Latn ZZ 1
+N wrs Latn ZZ 1
+N wsk Latn ZZ 1
+N wtm Deva IN 31
+N wuu Hans CN 109
+N wuv Latn ZZ 1
+N wwa Latn ZZ 1
+N xav Latn BR 118
+N xbi Latn ZZ 1
+N xcr Cari TR 262
+N xes Latn ZZ 1
+N xh Latn ZA 10
+N xla Latn ZZ 1
+N xlc Lyci TR 263
+N xld Lydi TR 264
+N xmf Geor GE 139
+N xmn Mani CN 265
+N xmr Merc SD 266
+N xna Narb SA 267
+N xnr Deva IN 31
+N xog Latn UG 6
+N xon Latn ZZ 1
+N xpe Latn LR 160
+N xpr Prti IR 268
+N xrb Latn ZZ 1
+N xsa Sarb YE 269
+N xsi Latn ZZ 1
+N xsl Latn CA 30
+N xsm Latn ZZ 1
+N xsr Deva NP 34
+N xwe Latn ZZ 1
+N yam Latn ZZ 1
+N yao Latn MZ 178
+N yap Latn FM 62
+N yas Latn ZZ 1
+N yat Latn ZZ 1
+N yav Latn CM 11
+N yay Latn ZZ 1
+N yaz Latn ZZ 1
+N yba Latn ZZ 1
+N ybb Latn CM 11
+N yby Latn ZZ 1
+N ydd Hebr 001 92
+N yer Latn ZZ 1
+N ygr Latn ZZ 1
+N ygw Latn ZZ 1
+N yi Hebr 001 92
+N yko Latn ZZ 1
+N yle Latn ZZ 1
+N ylg Latn ZZ 1
+N yll Latn ZZ 1
+N yml Latn ZZ 1
+N yo Latn NG 16
+N yon Latn ZZ 1
+N yrb Latn ZZ 1
+N yre Latn ZZ 1
+N yrl Latn BR 118
+N yss Latn ZZ 1
+N yua Latn MX 174
+N yue Hant HK 270
+N yuj Latn ZZ 1
+N yut Latn ZZ 1
+N yuw Latn ZZ 1
+N za Latn CN 198
+N zag Latn SD 105
+N zdj Arab KM 261
+N zea Latn NL 106
+N zgh Tfng MA 225
+N zh Hans CN 271
+N zhx Nshu CN 272
+N zia Latn ZZ 1
+N zlm Latn TG 133
+N zmi Latn MY 83
+N zne Latn ZZ 1
+N zsm Latn MY 188
+N zu Latn ZA 10
+N zyb Latn CN 198
+N zza Latn TR 151
+P en US GB
+P es ES 419
+P pt BR PT
+S az Cyrl Latn
+S bn Latn Beng
+S en Latn Beng
+S en Latn Beng
+S en Latn Beng
+S en Latn Beng
+S en Latn Beng
+S en Latn Beng
+S en Latn Beng
+S en Latn Beng
+S en Latn Beng
+S en Latn Beng
+S en Latn Beng
+S en Latn Beng
+S en Latn Beng
+S en Latn Beng
+S en Latn Beng
+S en Latn Beng
+S en Latn Beng
+S en Latn Beng
+S hy Cyrl Armn
+S ka Latn Geor
+S km Latn Khmr
+S kn Latn Knda
+S lo Latn Laoo
+S ml Latn Mlym
+S my Latn Mymr
+S ne Latn Deva
+S or Latn Orya
+S pa Latn Guru
+S ps Latn Arab
+S ru Cyrl Latn
+S ru Cyrl Latn
+S ru Cyrl Latn
+S ru Cyrl Latn
+S sd Latn Arab
+S si Latn Sinh
+S sr Cyrl Latn
+S sr Cyrl Latn
+S sr Latn Cyrl
+S sr Latn Cyrl
+S ta Latn Taml
+S te Latn Telu
+S ti Latn Ethi
+S tk Cyrl Latn
+S ur Latn Arab
+S uz Cyrl Latn
+S yi Latn Hebr
+S zh Hans Hant
+S zh Hans Hant
+S zh Hant Hans
+S zh Hant Hans
+V 1606nict
+V 1694acad
+V 1901
+V 1959acad
+V 1994
+V 1996
+V abl1943
+V akuapem
+V alalc97
+V aluku
+V ao1990
+V aranes
+V arevela
+V arevmda
+V arkaika
+V asante
+V auvern
+V baku1926
+V balanka
+V barla
+V basiceng
+V bauddha
+V bciav
+V bcizbl
+V biscayan
+V biske
+V bohoric
+V boont
+V bornholm
+V cisaup
+V colb1945
+V cornu
+V creiss
+V dajnko
+V ekavsk
+V emodeng
+V fonipa
+V fonkirsh
+V fonnapa
+V fonupa
+V fonxsamp
+V gallo
+V gascon
+V grclass
+V grital
+V grmistr
+V hepburn
+V heploc
+V hognorsk
+V hsistemo
+V ijekavsk
+V itihasa
+V ivanchov
+V jauer
+V jyutping
+V kkcor
+V kociewie
+V kscor
+V laukika
+V lemosin
+V lengadoc
+V lipaw
+V ltg1929
+V ltg2007
+V luna1918
+V metelko
+V monoton
+V ndyuka
+V nedis
+V newfound
+V nicard
+V njiva
+V nulik
+V osojs
+V oxendict
+V pahawh2
+V pahawh3
+V pahawh4
+V pamaka
+V peano
+V petr1708
+V pinyin
+V polyton
+V provenc
+V puter
+V rigik
+V rozaj
+V rumgr
+V scotland
+V scouse
+V simple
+V solba
+V sotav
+V spanglis
+V surmiran
+V sursilv
+V sutsilv
+V synnejyl
+V tarask
+V tongyong
+V tunumiit
+V uccor
+V ucrcor
+V ulster
+V unifon
+V vaidika
+V valencia
+V vallader
+V vecdruka
+V vivaraup
+V wadegile
+V xsistemo
+R ar * 4 4
+R ar * 132 4
+R en * 1 4
+R en * 129 4
+R es * 3 4
+R es * 131 4
+R pt * 3 4
+R pt * 131 4
+R zh Hant 2 4
+R zh Hant 130 4
+R ar * 128 5
+R en * 128 5
+R es * 128 5
+R pt * 128 5
+R zh Hant 128 5

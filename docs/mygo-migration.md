@@ -76,6 +76,8 @@ if let Some(dirs) = AppDirectories::resolve(&app, "resources") {
 
 ## i18n/plural
 
+`plico_i18n::match_locale(&preferred, &supported)` 以 MyGO 的高置信度门槛匹配可读的语言和书写系统，返回应用提供的原始拼写。Gallery 日历用它在现有目录中选择日期格式。`base(tag)` 提取基础语言。246 组 Go／CLDR 输入已与 MyGO 返回值逐项对照，另有 POSIX 区域、历史别名和热缓存零分配回归。[语言匹配](../crates/plico-i18n/src/matching.rs) · [对照用例](../crates/plico-i18n/tests/language_match.rs)
+
 `plico_i18n::plural_rules(locale, kind)` 提供 CLDR 基数和序数规则，支持查询该语言使用的类别。应用可以直接传整数，或用 `plural_operands("1.00")` 保留小数末尾的零。紧凑写法 `1.2c6` 会保留指数。规则数据为 7,082 字节，独立于应用安装的消息语言。回归复用上游 ICU 对照数据，每次执行 65,670 次分类比较。[接口和十进制解析](../crates/plico-i18n/src/plural.rs) · [对照测试](../crates/plico-i18n/tests/locale/plurals.rs)
 
 ## ui/access_live
