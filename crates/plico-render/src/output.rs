@@ -95,7 +95,11 @@ where
                     .into(),
             });
         }
-        self.motion_blur.validate()?;
+        self.motion_blur
+            .validate()
+            .map_err(|error| Error::InvalidComposition {
+                message: error.to_string(),
+            })?;
         Ok(Dimensions {
             logical_width: logical_width as u32,
             logical_height: logical_height as u32,
@@ -103,40 +107,7 @@ where
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct MotionBlur {
-    pub samples: u8,
-    pub shutter_degrees: f64,
-}
-
-impl MotionBlur {
-    fn validate(self) -> Result<(), Error> {
-        if self.samples > 64
-            || !self.shutter_degrees.is_finite()
-            || !(0. ..=360.).contains(&self.shutter_degrees)
-        {
-            return Err(Error::InvalidComposition {
-                message: "motion blur takes at most 64 samples and a 0..=360 degree shutter".into(),
-            });
-        }
-        Ok(())
-    }
-
-    fn sampling(self) -> (usize, f64) {
-        if self.samples <= 1 {
-            (1, 0.)
-        } else {
-            (
-                usize::from(self.samples),
-                if self.shutter_degrees == 0. {
-                    0.5
-                } else {
-                    self.shutter_degrees / 360.
-                },
-            )
-        }
-    }
-}
+pub use plico_desktop::MotionBlur;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Codec {
@@ -268,18 +239,13 @@ where
     }
 
     fn render(&mut self, index: u64) -> Result<CapturedFrame, Error> {
-        let (samples, shutter) = self.motion_blur.sampling();
+        let offsets = self.motion_blur.sample_offsets();
+        let samples = offsets.len();
         if samples == 1 {
             return self.render_sample(index, 0.);
         }
         let mut sum = vec![0_u32; self.width as usize * self.height as usize * 4];
-        for sample in 0..samples {
-            let fraction = if samples == 1 {
-                0.
-            } else {
-                sample as f64 / (samples - 1) as f64
-            };
-            let subframe = -shutter + shutter * fraction;
+        for subframe in offsets {
             let frame = self.render_sample(index, subframe)?;
             for (sum, value) in sum.iter_mut().zip(frame.rgba()) {
                 *sum += u32::from(*value);

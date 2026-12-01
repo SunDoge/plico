@@ -160,7 +160,10 @@ fn shutter_samples_straddle_input_and_match_the_premultiplied_pixel_mean() {
 fn invalid_shutters_fail_before_opening_a_renderer() {
     for (samples, shutter) in [(65, 0.), (1, -1.), (2, f64::NAN), (0, 361.)] {
         let scenario = PreviewScenario::<Fixture> {
-            motion_blur: plico_desktop::MotionBlur { samples, shutter },
+            motion_blur: plico_desktop::MotionBlur {
+                samples,
+                shutter_degrees: shutter,
+            },
             ..Default::default()
         };
         assert!(matches!(

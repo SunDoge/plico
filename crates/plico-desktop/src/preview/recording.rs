@@ -3,21 +3,37 @@
 use super::*;
 
 /// Offline shutter sampling. Zero or one sample captures a single instant.
-#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct MotionBlur {
     /// Number of equally weighted samples, up to 64.
     pub samples: u8,
     /// Degrees of a frame interval the shutter is open. Zero selects 180°.
-    pub shutter: f64,
+    #[serde(rename = "shutter")]
+    pub shutter_degrees: f64,
 }
 
 impl MotionBlur {
-    fn validate(self) -> Result<(), PreviewError> {
-        if self.samples > 64 || !(0.0..=360.0).contains(&self.shutter) {
+    /// Validate the sample count and opening angle before initializing a recorder.
+    pub fn validate(self) -> Result<(), PreviewError> {
+        if self.samples > 64 || !(0.0..=360.0).contains(&self.shutter_degrees) {
             return Err(PreviewError::InvalidMotionBlur);
         }
         Ok(())
+    }
+
+    /// Positions in frame units, oldest first, ending at the nominal frame.
+    /// For example, two samples and a 180° shutter use -0.25 and 0.
+    pub fn sample_offsets(self) -> impl ExactSizeIterator<Item = f64> {
+        let count = self.samples.max(1);
+        let angle = if self.shutter_degrees == 0. {
+            180.
+        } else {
+            self.shutter_degrees
+        };
+        (0..count)
+            .rev()
+            .map(move |i| -f64::from(i) * angle / (360. * f64::from(count)))
     }
 
     fn expose(
@@ -31,25 +47,23 @@ impl MotionBlur {
         if self.samples <= 1 || nominal.is_zero() {
             return capture(nominal.min(end));
         }
-        let angle = if self.shutter == 0. {
-            180.
-        } else {
-            self.shutter
-        };
         let count = u16::from(self.samples);
-        let interval = angle / (360. * f64::from(fps) * f64::from(count));
         let endpoint = nominal.min(end);
         let mut endpoint_weight = 1;
-        for k in (1..count).rev() {
-            let before = Duration::from_secs_f64(interval * f64::from(k));
+        for (sample, offset) in self
+            .sample_offsets()
+            .take(usize::from(count - 1))
+            .enumerate()
+        {
+            let before = Duration::from_secs_f64(-offset / f64::from(fps));
             let time = nominal.saturating_sub(before);
             if time >= endpoint {
                 // The scenario may end between output frames. Evaluate its final pose once.
-                endpoint_weight = k + 1;
+                endpoint_weight = count - sample as u16;
                 break;
             }
             let frame = capture(time)?;
-            if k == count - 1 {
+            if sample == 0 {
                 sums.clear();
                 sums.extend(frame.rgba().iter().copied().map(u16::from));
             } else {
@@ -239,7 +253,7 @@ mod tests {
     fn shortened_last_interval_captures_its_endpoint_only_once() {
         let shutter = MotionBlur {
             samples: 4,
-            shutter: 360.,
+            shutter_degrees: 360.,
         };
         let mut times = Vec::new();
         let image = shutter
