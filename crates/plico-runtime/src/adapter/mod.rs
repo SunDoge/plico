@@ -180,8 +180,13 @@ fn svg_color(source: &str, style: plico::Style, theme: Theme) -> Option<u32> {
     (!style.image_placement.icon_mask && source.contains("currentColor"))
         .then(|| theme.resolve(style.foreground))
 }
+#[derive(Clone)]
+enum Picture {
+    Bitmap(Arc<plico_renderer::image::RasterImage>),
+    Vector(Arc<plico_renderer::svg::SvgImage>),
+}
 pub(super) struct CachedImage {
-    value: Option<Arc<plico_renderer::image::RasterImage>>,
+    value: Option<Picture>,
     used: u64,
 }
 pub(super) type ImageCache = HashMap<u32, HashMap<Arc<str>, CachedImage>>;
@@ -191,7 +196,7 @@ fn cached_image(
     generation: u64,
     encoded: &str,
     max_side: u32,
-) -> Option<Arc<plico_renderer::image::RasterImage>> {
+) -> Option<Picture> {
     if encoded.is_empty() {
         return None;
     }
@@ -201,16 +206,26 @@ fn cached_image(
         return image.value.clone();
     }
     stats.svg_parses += 1;
-    let image = plico::ImageAsset::decode(encoded)
-        .and_then(|bytes| {
-            plico_renderer::image::RasterImage::decode_scaled_with_limits(
-                &bytes,
-                Default::default(),
-                max_side,
-            )
-            .ok()
-        })
-        .map(Arc::new);
+    let image = plico::ImageAsset::decode(encoded).and_then(|bytes| {
+        if max_side != 0
+            && bytes
+                .strip_prefix(&[0xef, 0xbb, 0xbf])
+                .unwrap_or(&bytes)
+                .trim_ascii_start()
+                .starts_with(b"<")
+        {
+            return plico_renderer::svg::SvgImage::parse_network(&bytes)
+                .ok()
+                .map(|svg| Picture::Vector(Arc::new(svg)));
+        }
+        plico_renderer::image::RasterImage::decode_scaled_with_limits(
+            &bytes,
+            Default::default(),
+            max_side,
+        )
+        .ok()
+        .map(|bitmap| Picture::Bitmap(Arc::new(bitmap)))
+    });
     cache.insert(
         Arc::from(encoded),
         CachedImage {

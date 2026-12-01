@@ -7,6 +7,8 @@ use std::time::Duration;
 /// A ready image that arrived at a known time, or a fresh cache hit.
 #[derive(Clone, Copy)]
 pub struct NetImageSource<'a> {
+    /// Encoded bitmap or self-contained SVG. SVG keeps its intrinsic size and
+    /// uses the renderer’s restricted network parser.
     pub asset: &'a ImageAsset,
     /// Use the view clock for a new arrival. A fresh cache hit needs no transition.
     pub arrived_at: Option<Duration>,

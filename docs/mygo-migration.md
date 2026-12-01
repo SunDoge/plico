@@ -51,6 +51,8 @@ if let Some(dirs) = AppDirectories::resolve(&app, "resources") {
 
 ## ui/netimage
 
-- 原生 `plico-netimage` 负责有界 HTTP 下载、条件请求、磁盘缓存和离线回退。已解码图片由宿主的 `ImageLoader` 在窗口间复用。六个工作线程优先取最近入队的图片，跳过离屏超时任务。系统发出内存警告时，Gallery 宿主按最近使用顺序将缓存缩减到原字节数的四分之一。[HTTP 用例](../crates/plico-netimage/tests/http.rs)
-- `net_image` 接收宿主提供的位图和到达时间。占位图与完成图共享语义节点；默认 Cover，淡入 180 毫秒。图库动画页沿用 WebP/GIF 多帧播放，依据实际下载来源和等待时间决定是否淡入。组件预览用虚拟时钟控制到图、缓存命中和缩略图尺寸。[组件交互](../apps/gallery-bun-tests/tests/net-image.test.ts) · [GPU 回归](../apps/gallery-bun-tests/gpu/net-image.test.ts)
-- 尚未移植 MyGO 的磁盘预取 `Preload`。网络 SVG 需要独立的解析入口与嵌入资源限制；当前网络控件支持位图。
+- 原生 `plico-netimage` 负责有界 HTTP 下载、条件请求、磁盘缓存和离线回退。已解码图片由宿主的 `ImageLoader` 在窗口间复用。最多六个工作线程优先取最近入队的图片，跳过离屏超时任务。系统发出内存警告时，Gallery 宿主按最近使用顺序将缓存缩减到原字节数的四分之一。[HTTP 用例](../crates/plico-netimage/tests/http.rs)
+- `net_image` 接收宿主提供的图像字节和到达时间。占位图与完成图共享语义节点；默认 Cover，淡入 180 毫秒。图库动画页沿用 WebP/GIF 多帧播放，依据实际下载来源和等待时间决定是否淡入。组件预览用虚拟时钟控制到图、缓存命中和缩略图尺寸。[组件交互](../apps/gallery-bun-tests/tests/net-image.test.ts) · [GPU 回归](../apps/gallery-bun-tests/gpu/net-image.test.ts)
+- 宿主可用 `ImageLoader::preload(&cache, urls)` 预取编码文件，与可见图片共用工作线程。预取完成后，首次展示才解码。离屏超时只影响展示请求。[预取测试](../crates/plico-netimage/tests/preload.rs)
+- `ImageLoader::forget` 可同时移除同一 URL 的磁盘文件及各尺寸解码结果。`clear` 清空两级缓存。在途任务通过显式加载上下文识别失效，避免清理后重新写入旧图。[失效测试](../crates/plico-netimage/tests/invalidation.rs)
+- Gallery 的 `net-image--vector` 展示网络 SVG 的 Cover、Contain 和淡入。矢量图保留固有尺寸，解析器支持几何图元、渐变、裁剪与本地图元引用，并限制输入大小、画布与树的复杂度。文本、样式表、滤镜、蒙版、图案及嵌入图片暂未支持。

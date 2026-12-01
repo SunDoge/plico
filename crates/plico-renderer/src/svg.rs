@@ -4,6 +4,9 @@
 
 #![warn(missing_docs)]
 
+mod network;
+pub use network::NetworkSvgError;
+
 use std::fmt;
 use std::sync::Arc;
 
@@ -92,15 +95,18 @@ pub struct SvgImage {
 }
 
 impl SvgImage {
-    /// Parse SVG XML and retain its normalized tree for backend-specific rendering.
-    pub fn parse(source: &str) -> Result<Self, usvg::Error> {
-        let tree = usvg::Tree::from_str(source, &usvg::Options::default())?;
+    fn from_tree(tree: usvg::Tree) -> Self {
         let size = tree.size();
-        Ok(Self {
+        Self {
             placement: Default::default(),
             document: SvgDocument(Arc::new(tree)),
             size: [size.width(), size.height()],
-        })
+        }
+    }
+    /// Parse SVG XML and retain its normalized tree for backend-specific rendering.
+    pub fn parse(source: &str) -> Result<Self, usvg::Error> {
+        let tree = usvg::Tree::from_str(source, &usvg::Options::default())?;
+        Ok(Self::from_tree(tree))
     }
 
     /// Resolve currentColor using a caller color, preserving explicit fill/stroke colors.
@@ -110,12 +116,7 @@ impl SvgImage {
             ..Default::default()
         };
         let tree = usvg::Tree::from_str(source, &options)?;
-        let size = tree.size();
-        Ok(Self {
-            placement: Default::default(),
-            document: SvgDocument(Arc::new(tree)),
-            size: [size.width(), size.height()],
-        })
+        Ok(Self::from_tree(tree))
     }
 
     /// Borrow the retained content-local backend-neutral scene.

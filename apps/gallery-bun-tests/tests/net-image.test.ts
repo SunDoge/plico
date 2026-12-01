@@ -22,3 +22,18 @@ test("network image keeps its accessible box and bounds decoded thumbnails", () 
     expect(ui.control(photo).bounds).toEqual(pending.bounds);
   }
 });
+
+test("network SVG preserves its intrinsic dimensions under a bitmap size limit", () => {
+  const ui = mountPreview("net-image--vector");
+  const logo = target("img", "Plico logo");
+  const original = target("img", "Original logo");
+  const pending = ui.control(logo);
+  ui.click(button("Load logo"));
+  ui.advance(180_000_000);
+  const loaded = ui.control(logo);
+  expect(loaded.id).toBe(pending.id);
+  expect(loaded.bounds).toEqual(pending.bounds);
+  expect([widthOf(loaded), heightOf(loaded)]).toEqual([160, 80]);
+  const natural = ui.control(original);
+  expect([widthOf(natural), heightOf(natural)]).toEqual([32, 32]);
+});

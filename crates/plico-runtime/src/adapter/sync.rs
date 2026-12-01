@@ -143,7 +143,7 @@ impl Adapter {
             })
             .map(|scale| (scale / f64::from(visual_style.scale[0])) as f32)
             .filter(|correction| (*correction - 1.).abs() > 1e-6);
-        let svg = if n.kind == Kind::Svg {
+        let picture = if n.kind == Kind::Svg {
             cached_svg(
                 &mut self.svg_cache,
                 &mut self.stats,
@@ -151,10 +151,8 @@ impl Adapter {
                 n.content,
                 svg_color(n.content, visual_style, engine.theme()),
             )
-        } else {
-            None
-        };
-        let image = if n.kind == Kind::Image {
+            .map(Picture::Vector)
+        } else if n.kind == Kind::Image {
             cached_image(
                 &mut self.image_cache,
                 &mut self.stats,
@@ -164,6 +162,11 @@ impl Adapter {
             )
         } else {
             None
+        };
+        let (image, svg) = match picture {
+            Some(Picture::Bitmap(bitmap)) => (Some(bitmap), None),
+            Some(Picture::Vector(vector)) => (None, Some(vector)),
+            None => (None, None),
         };
         let picture_size = image
             .as_ref()
