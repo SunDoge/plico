@@ -15,6 +15,7 @@ pub use frames::{
     DecodeContext, DecodeResult, FrameDecoder, FramePlayer, FramePlayerError, VideoFrame,
 };
 
+mod apng;
 mod gif;
 mod view;
 pub use view::video;

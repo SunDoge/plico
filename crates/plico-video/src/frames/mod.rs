@@ -123,6 +123,5 @@ impl<T> Clone for Timed<T> {
 enum Packet<T> {
     Frame(Timed<T>),
     End,
-    #[cfg(not(target_arch = "wasm32"))]
     Error(FramePlayerError),
 }

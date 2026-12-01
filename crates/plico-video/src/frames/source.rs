@@ -36,7 +36,10 @@ impl<T> Source<T> {
                 if wrap {
                     *next = 0;
                 }
-                let mut frame = frames.get(*next);
+                let mut frame = match frames.get(*next) {
+                    Ok(frame) => frame,
+                    Err(error) => return Some(Packet::Error(error)),
+                };
                 frame.wrapped = wrap;
                 *next += 1;
                 Some(Packet::Frame(frame))
@@ -65,13 +68,13 @@ impl<T> Source<T> {
     }
 }
 
-/// Small clips can keep immutable images, GIFs keep an indexed timeline and a
+/// Small clips can keep immutable images; animated files keep an indexed timeline and a
 /// compositor. Both use the same synchronous seek/clock path on every target.
 pub(super) enum FrameTable<T> {
     Ready(Vec<Timed<T>>),
     Indexed {
         ends: Vec<Duration>,
-        image: Box<dyn FnMut(usize) -> T + Send + Sync>,
+        image: Box<dyn FnMut(usize) -> DecodeResult<T> + Send + Sync>,
     },
 }
 
@@ -89,20 +92,21 @@ impl<T> FrameTable<T> {
         }
         .min(self.len() - 1)
     }
-    pub(super) fn get(&mut self, index: usize) -> Timed<T> {
-        match self {
+    pub(super) fn get(&mut self, index: usize) -> Result<Timed<T>, FramePlayerError> {
+        Ok(match self {
             Self::Ready(frames) => frames[index].clone(),
             Self::Indexed { ends, image } => {
                 let start = index.checked_sub(1).map_or(Duration::ZERO, |i| ends[i]);
                 Timed {
                     frame: Arc::new(VideoFrame {
-                        image: image(index),
+                        image: image(index)
+                            .map_err(|source| FramePlayerError::Decode { source })?,
                         duration: ends[index] - start,
                     }),
                     start,
                     wrapped: false,
                 }
             }
-        }
+        })
     }
 }

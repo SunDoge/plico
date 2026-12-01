@@ -30,8 +30,12 @@ wgpu = { workspace = true, optional = true }
 
 [dependencies]
 gif = "0.14"
+png = "0.18"
 snafu.workspace = true
 plico.workspace = true
+
+[dev-dependencies]
+crc32fast = "1"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 pollster = "1.0"

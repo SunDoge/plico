@@ -253,6 +253,8 @@ wgpu 材质包含 Regular/Clear/Clarity、悬停／按压反馈、连续内外�
   [预览源码](../apps/gallery/src/component_preview/video.rs) · [像素回归](../apps/gallery-bun-tests/gpu/video.test.ts)
   `FramePlayer::from_gif(&bytes)` 按需合成索引帧，支持透明背景、恢复前态、跳转和循环。
   [GIF 回归](../crates/plico-video/tests/frame_clock/gif.rs)
+  `FramePlayer::from_apng(&bytes)` 保留压缩数据，按播放位置解码和混合子帧，跳过独立封面，也支持单帧 PNG。
+  [APNG 回归](../crates/plico-video/tests/frame_clock/apng.rs)
   桌面文件播放另有可选 mpv 后端。MyGO 的浏览器媒体元素及各平台媒体解码器仍需分别验证。
   [帧时钟测试](../crates/plico-video/tests/frame_clock.rs) · [解码器测试](../crates/plico-video/tests/frame_worker.rs)
 - Drawing：`Drawing` / `UiContext::draw` 提供框架绘制命令。

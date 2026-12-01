@@ -107,3 +107,6 @@ fn hidden_or_reduced_motion_hold_time_and_close_is_terminal() {
 
 #[path = "frame_clock/gif.rs"]
 mod gif;
+
+#[path = "frame_clock/apng.rs"]
+mod apng;

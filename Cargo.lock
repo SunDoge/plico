@@ -8420,6 +8420,7 @@ dependencies = [
 name = "plico-video"
 version = "0.6.0"
 dependencies = [
+ "crc32fast",
  "gif",
  "glow",
  "js-sys",
@@ -8430,6 +8431,7 @@ dependencies = [
  "plico-desktop",
  "plico-renderer",
  "plico-wgpu",
+ "png 0.18.1",
  "pollster 1.0.1",
  "snafu",
  "wasm-bindgen",

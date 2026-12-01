@@ -35,7 +35,7 @@ impl FramePlayer<Bitmap> {
             Compositor::decode(bytes).map_err(|source| FramePlayerError::Decode {
                 source: Box::new(source),
             })?;
-        Self::from_indexed(ends, move |index| compositor.image(index))
+        Self::from_indexed(ends, move |index| Ok(compositor.image(index)))
     }
 }
 

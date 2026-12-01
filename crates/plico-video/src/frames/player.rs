@@ -66,26 +66,29 @@ impl<T> FramePlayer<T> {
         if frames.is_empty() {
             return Err(FramePlayerError::Empty);
         }
-        Ok(Self::with_table(source::FrameTable::Ready(frames), at))
+        Self::with_table(source::FrameTable::Ready(frames), at)
     }
 
     pub(crate) fn from_indexed(
         ends: Vec<Duration>,
-        image: impl FnMut(usize) -> T + Send + Sync + 'static,
+        image: impl FnMut(usize) -> DecodeResult<T> + Send + Sync + 'static,
     ) -> Result<Self, FramePlayerError> {
         let duration = *ends.last().ok_or(FramePlayerError::Empty)?;
-        Ok(Self::with_table(
+        Self::with_table(
             source::FrameTable::Indexed {
                 ends,
                 image: Box::new(image),
             },
             duration,
-        ))
+        )
     }
 
-    fn with_table(mut frames: source::FrameTable<T>, duration: Duration) -> Self {
-        let first = frames.get(0);
-        Self::with_source(
+    fn with_table(
+        mut frames: source::FrameTable<T>,
+        duration: Duration,
+    ) -> Result<Self, FramePlayerError> {
+        let first = frames.get(0)?;
+        Ok(Self::with_source(
             Source::Memory {
                 frames,
                 next: 1,
@@ -93,7 +96,7 @@ impl<T> FramePlayer<T> {
             },
             first,
             Some(duration),
-        )
+        ))
     }
 
     fn with_source(source: Source<T>, first: Timed<T>, duration: Option<Duration>) -> Self {
@@ -260,8 +263,12 @@ impl<T> FramePlayer<T> {
                     Duration::new((ns / 1_000_000_000) as u64, (ns % 1_000_000_000) as u32);
             }
             self.source.seek(self.position);
-            if let Some(Packet::Frame(frame)) = self.source.read() {
-                self.current = frame;
+            match self.source.read()? {
+                Packet::Frame(frame) => self.current = frame,
+                packet => {
+                    self.consume_terminal(packet);
+                    return None;
+                }
             }
             if self.position >= duration {
                 self.finish(None);
@@ -322,7 +329,6 @@ impl<T> FramePlayer<T> {
 
     fn consume_terminal(&mut self, packet: Packet<T>) {
         match packet {
-            #[cfg(not(target_arch = "wasm32"))]
             Packet::Error(error) => self.finish(Some(error)),
             Packet::End => self.finish(None),
             Packet::Frame(_) => unreachable!(),
