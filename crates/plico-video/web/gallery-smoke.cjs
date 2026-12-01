@@ -1,12 +1,11 @@
-// Serve the Web Gallery built by crates/plico-web-host/web/build.sh, then run
-// NODE_PATH=/tmp/plico-web-host-qa/node_modules node crates/plico-video/web/gallery-smoke.cjs
+// Run via bun run test:browser-gallery, or pass a running Gallery URL.
 const assert = require("node:assert/strict");
 const { chromium } = require("playwright");
 
 (async () => {
   const browser = await chromium.launch({
     headless: true,
-    executablePath: process.env.CHROMIUM_PATH,
+    executablePath: process.argv[3] || process.env.CHROMIUM_PATH,
     args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"],
   });
   try {
@@ -22,7 +21,7 @@ const { chromium } = require("playwright");
         return node;
       };
     });
-    const url = new URL(process.env.PLICO_WEB_URL || "http://127.0.0.1:8080");
+    const url = new URL(process.argv[2] || process.env.PLICO_WEB_URL || "http://127.0.0.1:8080");
     url.searchParams.set("component", "video");
     url.searchParams.set("renderer", "webgl");
     await page.goto(url.href);

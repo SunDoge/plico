@@ -55,6 +55,27 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run test:android
 
+  browser:
+    name: Browser media and component previews
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2
+        with:
+          toolchain: stable
+          target: wasm32-unknown-unknown
+          cache-key: browser-wasm-v1
+          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          install_args: bun
+      - run: bun install --frozen-lockfile
+      - run: bun run test:browser-video
+      - run: bun run test:browser-gallery
+
   quality:
     name: Lightweight Rust checks
     runs-on: ubuntu-24.04
@@ -158,8 +179,6 @@ jobs:
           ALSA_CONFIG_PATH="$RUNNER_TEMP/plico-null-asound.conf" bun run test:rust -p plico-audio --all-features --test output -- --ignored
       - name: Check native and WASM module interoperability
         run: bun run test:wasm
-      - name: Exercise browser video and audio playback in Chrome
-        run: bun run test:browser-video
       - name: Run desktop integration tests with Bun
         run: bun run test:desktop
       - name: Check X11 clipboard ownership and lazy transfer

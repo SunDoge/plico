@@ -27,8 +27,8 @@ manage rendering themselves can use `from_bytes(bytes, mime, wake)`,
 
 The Gallery's Video component plays an embedded WebM on Web and uses
 clocked bitmap frames on desktop. Open the Web Gallery with `?component=video`.
-Run `crates/plico-video/web/gallery-smoke.cjs` with Node and `PLICO_WEB_URL`
-set to a running Web Gallery to exercise its canvas controls and pixels.
+Run `bun run test:browser-gallery` to build the component previews, serve them
+on a temporary loopback port and verify the canvas controls and pixels in Chrome.
 
 The browser probe verifies VP9 color frames, Opus audio samples, seek, rate,
 loop, replay, fallback scheduling, reduced motion and cleanup in Chromium. It
