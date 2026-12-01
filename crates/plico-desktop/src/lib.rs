@@ -17,6 +17,11 @@ pub use capture::{
     GoldenTolerance, PixelDiff, capture,
 };
 
+#[cfg(not(target_arch = "wasm32"))]
+pub use plico_platform::{
+    app_dirs::{AppDirectories, AppDirectoryConfig},
+    preferences::{Preferences, PreferencesError},
+};
 #[cfg(all(target_os = "linux", feature = "linux-webview"))]
 pub use plico_shell::app::linux_webview;
 #[cfg(target_os = "macos")]

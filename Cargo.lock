@@ -7863,6 +7863,7 @@ dependencies = [
  "plico",
  "plico-app-host",
  "plico-dev",
+ "plico-platform",
  "plico-renderer",
  "plico-runtime",
  "plico-shell",
@@ -8071,6 +8072,7 @@ dependencies = [
  "serde",
  "serde_json",
  "snafu",
+ "tempfile",
  "url",
 ]
 

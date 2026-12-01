@@ -25,6 +25,7 @@ image = { workspace = true }
 gallery = { path = "../../apps/gallery", default-features = false, features = ["host"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+plico-platform = { path = "../plico-platform", features = ["preferences"] }
 plico-wgpu = { path = "../plico-wgpu", optional = true }
 pollster = { version = "1.0", optional = true }
 plico-shell = { workspace = true, default-features = false }
