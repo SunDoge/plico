@@ -671,6 +671,33 @@ fn draw(drawing: &plico::drawing::Drawing, theme: Theme) -> Arc<Scene> {
                 None,
                 path,
             ),
+            DrawingCommand::Path(
+                path,
+                PathPaint::Conic {
+                    center,
+                    angle,
+                    stops,
+                },
+            ) => {
+                let mut brush = peniko::Gradient::new_sweep(*center, 0., std::f32::consts::TAU);
+                for stop in stops.iter() {
+                    brush.stops.push(
+                        (
+                            stop.offset,
+                            resolve(stop.color, theme).multiply_alpha(stop.opacity),
+                        )
+                            .into(),
+                    );
+                }
+                let rotation = Affine::rotate_about(*angle - std::f64::consts::FRAC_PI_2, *center);
+                scene.fill(
+                    peniko::Fill::NonZero,
+                    Affine::IDENTITY,
+                    &brush,
+                    Some(rotation),
+                    path,
+                );
+            }
             DrawingCommand::RoundedFill(rect, color) => {
                 scene.fill_fractional_rounded_rect(Affine::IDENTITY, *rect, resolve(*color, theme));
             }
