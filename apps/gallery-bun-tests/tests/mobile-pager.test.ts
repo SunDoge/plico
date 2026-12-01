@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { drag } from "../support/interaction";
 import { mountPreview } from "../generated";
 import { button, target } from "./fixtures";
 import { centerOf, widthOf } from "../support/geometry";
@@ -13,9 +14,7 @@ test.each([320, 600])("mobile pages swipe one at a time and survive a resize at 
   expect(ui.hasText("Trash")).toBe(false);
   const from = x + widthOf(box) * 0.35;
   const to = x - widthOf(box) * 0.35;
-  ui.touchAt("down", from, y);
-  ui.touchAt("move", to, y);
-  ui.touchAt("up", to, y);
+  drag(ui, [from, y], [to, y], { input: "touch" });
   ui.settle();
   expect(ui.hasText("Page 2 of 5")).toBe(true);
   ui.click(button("Next"));

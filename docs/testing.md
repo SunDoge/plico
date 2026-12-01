@@ -187,10 +187,13 @@ caption or badge forwards a tap, use `tapCenter(ui, ui.placedTextBounds("12"))`.
 It presses and releases at the same window coordinates. To inspect the
 pressed state or move during a gesture, use the individual pointer methods.
 
-For mobile gestures, send `ui.touchAt("down", x, y)`, one or more `"move"`
-samples, then `"up"` or `"cancel"`. Advance the virtual clock between samples
-when testing throw velocity. The mobile pager and swipe suites use this path
-to exercise the primary touch contact through the host event router. For two-finger
+For straight drags, import `drag` from `../support/interaction`.
+`drag(ui, [x, y], [x, y - 80], { frames: 8, frameNs: 16_000_000 })` moves
+10 logical pixels every 16 ms. The default is one pointer move at the current
+virtual time. Add `holdNs` to pause at the destination and `beforeRelease` to
+inspect the control while still pressed, after that pause. The caller controls
+when to `settle()`. Pass `input: "touch"` to exercise primary touch routing
+and `cancel: true` to simulate a canceled touch contact. For two-finger
 input, pass a distinct contact ID and primary flag for each finger, as in
 `ui.touchAt("down", x, y, 2, false)`. To exercise native gestures directly,
 use `ui.pinch(delta)`, `ui.pan(dx, dy)`, `ui.rotate(degrees)`, or `ui.smartZoom()`

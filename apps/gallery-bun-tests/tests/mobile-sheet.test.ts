@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { drag } from "../support/interaction";
 import { mountPreview } from "../generated";
 import { combinations } from "../support/cases";
 import { centerOf, heightOf } from "../support/geometry";
@@ -13,10 +14,9 @@ test.each(combinations({ locked: [false, true], dismiss: ["Escape", "outside", "
     ui.settle();
     const panel = target("dialog", "Filters");
     expect(ui.control(panel).bounds.top).toBeCloseTo(400);
-    ui.pressAt(200, 410);
-    ui.movePointer(200, 80);
-    expect(ui.control(panel).bounds.top).toBeCloseTo(70);
-    ui.releaseAt(200, 80);
+    drag(ui, [200, 410], [200, 80], {
+      beforeRelease: () => expect(ui.control(panel).bounds.top).toBeCloseTo(70),
+    });
     ui.settle();
     expect(ui.control(panel).bounds.top).toBeCloseTo(64);
     ui.resize(800, 400);
@@ -24,11 +24,7 @@ test.each(combinations({ locked: [false, true], dismiss: ["Escape", "outside", "
     expect(ui.control(panel).bounds.top).toBeCloseTo(32);
     if (dismiss === "Escape") ui.key("Escape");
     else if (dismiss === "outside") ui.clickAt(10, 10);
-    else {
-      ui.pressAt(400, 40);
-      ui.movePointer(400, 398);
-      ui.releaseAt(400, 398);
-    }
+    else drag(ui, [400, 40], [400, 398]);
     ui.settle();
     expect(ui.visible(panel)).toBe(locked);
     if (locked) {

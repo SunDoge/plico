@@ -1,4 +1,4 @@
-#![cfg(all(feature = "bun-tests", not(target_arch = "wasm32")))]
+#![cfg(all(not(test), feature = "bun-tests", not(target_arch = "wasm32")))]
 
 #[cfg(feature = "gpu-tests")]
 mod capture;

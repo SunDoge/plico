@@ -19,3 +19,39 @@ export function tapCenter(ui: Session, box: MeasuredBox) {
   ui.pressAt(...point);
   ui.releaseAt(...point);
 }
+
+type Point = readonly [number, number];
+type DragOptions = {
+  frames?: number;
+  frameNs?: number;
+  holdNs?: number;
+  beforeRelease?: () => void;
+} & ({ input?: "pointer"; cancel?: never } | { input: "touch"; cancel?: boolean });
+
+/** Move in equal steps. Advance before each move, then hold and inspect before lifting. */
+export function drag(ui: Session, from: Point, to: Point, options: DragOptions = {}) {
+  const { frames = 1, frameNs = 0, holdNs = 0, beforeRelease } = options;
+  if (!Number.isSafeInteger(frames) || frames < 1) {
+    throw new RangeError("frames must be a positive safe integer");
+  }
+  for (const ns of [frameNs, holdNs]) {
+    if (!Number.isInteger(ns) || ns < 0 || ns > 0xffff_ffff) {
+      throw new RangeError("virtual intervals must be unsigned 32-bit integers");
+    }
+  }
+  const touch = options.input === "touch";
+  if (touch) ui.touchAt("down", ...from);
+  else ui.pressAt(...from);
+  for (let frame = 1; frame <= frames; frame++) {
+    if (frameNs) ui.advance(frameNs);
+    const t = frame / frames;
+    const x = frame === frames ? to[0] : from[0] + (to[0] - from[0]) * t;
+    const y = frame === frames ? to[1] : from[1] + (to[1] - from[1]) * t;
+    if (touch) ui.touchAt("move", x, y);
+    else ui.movePointer(x, y);
+  }
+  if (holdNs) ui.advance(holdNs);
+  beforeRelease?.();
+  if (touch) ui.touchAt(options.cancel ? "cancel" : "up", ...to);
+  else ui.releaseAt(...to);
+}

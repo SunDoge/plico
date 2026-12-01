@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { drag } from "../support/interaction";
 import { mountPreview } from "../generated";
 import { centerOf, heightOf } from "../support/geometry";
 import { radio, target } from "./fixtures";
@@ -11,14 +12,10 @@ test("size wheel moves 80 pixels and commits once at rest", () => {
   expect(ui.hasText("Size: XS (0)")).toBe(true);
   expect(ui.hasText("6XL")).toBe(false);
   const [x, y] = centerOf(box);
-  ui.pressAt(x, y);
-  for (let dy = 10; dy <= 80; dy += 10) {
-    ui.advance(16_000_000);
-    ui.movePointer(x, y - dy);
-  }
-  ui.advance(200_000_000);
-  expect(ui.hasText("Size: XS (0)")).toBe(true);
-  ui.releaseAt(x, y - 80);
+  drag(ui, [x, y], [x, y - 80], {
+    frames: 8, frameNs: 16_000_000, holdNs: 200_000_000,
+    beforeRelease: () => expect(ui.hasText("Size: XS (0)")).toBe(true),
+  });
   ui.settle();
   expect(ui.hasText("Size: M (1)")).toBe(true);
   ui.setNumericValue("Size", 9);

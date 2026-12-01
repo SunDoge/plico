@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { drag } from "../support/interaction";
 import { mountPreview } from "../generated";
 import { combinations } from "../support/cases";
 import { widthOf } from "../support/geometry";
@@ -20,15 +21,13 @@ test.each(combinations({ end: [false, true], dismiss: ["Escape", "outside", "Don
     expect(box.bottom).toBeCloseTo(480);
     if (dismiss === "swipe") {
       const x = end ? 380 : 260;
-      ui.pressAt(x, 220);
-      ui.movePointer(x + (end ? 75 : -75), 220);
-      expect(ui.control(panel).bounds.left).toBeCloseTo(box.left + (end ? 75 : -75));
-      ui.releaseAt(x + (end ? 75 : -75), 220);
+      const direction = end ? 1 : -1;
+      drag(ui, [x, 220], [x + direction * 75, 220], {
+        beforeRelease: () => expect(ui.control(panel).bounds.left).toBeCloseTo(box.left + direction * 75),
+      });
       ui.settle();
       expect(ui.control(panel).bounds.left).toBeCloseTo(box.left);
-      ui.pressAt(x, 220);
-      ui.movePointer(x + (end ? 190 : -190), 220);
-      ui.releaseAt(x + (end ? 190 : -190), 220);
+      drag(ui, [x, 220], [x + direction * 190, 220]);
     } else if (dismiss === "outside") ui.clickAt(end ? 20 : 620, 220);
     else if (dismiss === "Escape") ui.key("Escape");
     else ui.click(button("Done"));
