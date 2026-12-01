@@ -25,4 +25,5 @@ fn pointer_with_modifiers(
 
 mod input_cases;
 mod lifecycle_cases;
+mod prompt_cases;
 mod selection_cases;

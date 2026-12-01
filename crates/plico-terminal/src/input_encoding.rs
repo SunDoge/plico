@@ -74,7 +74,7 @@ fn modifier_code(modifiers: plico_renderer::Modifiers) -> u8 {
         + u8::from(modifiers.control()) * 4
 }
 
-fn cursor_key_sequence(key: &str, mode: Mode, modifier: u8) -> Option<Vec<u8>> {
+pub(super) fn cursor_key_sequence(key: &str, mode: Mode, modifier: u8) -> Option<Vec<u8>> {
     let final_byte = match key {
         "ArrowUp" => 'A',
         "ArrowDown" => 'B',

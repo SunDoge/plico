@@ -65,3 +65,16 @@ Linux X11 实际窗口验证：键盘输入经 PTY 到达子进程；Plico UI �
 窗口缩小时网格由 34×115 更新为 25×92；通过 WM_DELETE_WINDOW 正常关闭并退出。
 可设置 PLICO_TERMINAL_CAPTURE 指定本地截图路径，截图不参与提交。
 其他平台目前只有继承实现，没有新增本机实测结论。
+
+## Shell integration
+
+MyGO 的 `plugins/terminal/prompt.go`、`view.go` 和 `internal/vt/vt_test.go` 定义了 Alt+点击移动输入光标的行为，对照版本为 `2b2ff53df70eea8fe5edf74e05b941e6e44cb4dc`。[上游源码](https://github.com/egoist/mygo/tree/2b2ff53df70eea8fe5edf74e05b941e6e44cb4dc/plugins/terminal)
+
+| 能力 | Plico 的行为 |
+|---|---|
+| VT、输入与滚动 | rio-vt 持有屏幕网格与历史；控件已有普通选择、矩形选择、键盘、鼠标上报和滚动回看。 |
+| 工作目录 | Shell 发出 OSC 7 时，控件对路径做百分号解码，并在目录变化时发出一次 `CurrentDirectoryChange`。 |
+| 提示符行 | Shell 发出 OSC 133 A 或 P 时，`TerminalFrame.rows[i].prompt` 区分起始行、延续行与普通行。换行折回的输入保持在同一提示符内。宿主可以用 `TerminalWidget::scroll_to_prompt(forward)` 在历史中导航。 |
+| Alt+主键点击 | 在当前提示符中，以方向键移动 shell 的输入光标。宽字符、组合字符、软折行和硬换行均参与计算，点到输入结尾外会停在行末。历史回看、备用屏幕和应用鼠标上报保持各自原有交互。 |
+
+Shell 需自行发出这些标记。MyGO 可选的本地 zsh 环境安装和重绘逻辑仍待迁移。
