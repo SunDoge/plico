@@ -422,34 +422,17 @@ impl Adapter {
         key: &str,
         now: Duration,
     ) -> Option<Entity> {
-        let mut chars = key.chars();
-        let typed = chars.next()?.to_lowercase().collect::<String>();
-        if chars.next().is_some() || typed.chars().all(char::is_whitespace) {
-            return None;
+        if self.typeahead.0 != Some(container) {
+            self.typeahead = (Some(container), Default::default());
         }
-        if self.tree_typeahead.0 != Some(container)
-            || now.saturating_sub(self.tree_typeahead.2) > std::time::Duration::from_secs(1)
-        {
-            self.tree_typeahead.1.clear();
-        }
-        self.tree_typeahead.0 = Some(container);
-        self.tree_typeahead.1.push_str(&typed);
-        self.tree_typeahead.2 = now;
-        let first = self.tree_typeahead.1.chars().next()?;
-        let repeated = self.tree_typeahead.1.chars().all(|ch| ch == first);
-        let needle = if repeated {
-            first.to_string()
-        } else {
-            self.tree_typeahead.1.clone()
-        };
-        let start = at.map_or(0, |at| if repeated { at + 1 } else { at });
-        (0..items.len()).find_map(|offset| {
-            let entity = items[(start + offset) % items.len()];
-            engine
-                .accessible_name(entity)
-                .filter(|name| name.to_lowercase().starts_with(&needle))
-                .map(|_| entity)
-        })
+        self.typeahead
+            .1
+            .find(key, now, at, items.len(), |i, prefix| {
+                engine
+                    .accessible_name(items[i])
+                    .is_some_and(|name| name.to_lowercase().starts_with(prefix))
+            })
+            .map(|i| items[i])
     }
 
     pub(crate) fn update_hover_regions(&self, engine: &Engine) -> bool {

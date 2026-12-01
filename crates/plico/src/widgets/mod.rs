@@ -132,6 +132,7 @@ mod avatar;
 mod calendar;
 mod checkbox;
 mod collection;
+pub use collection::PrefixSearch;
 mod colorpicker;
 mod combobox;
 mod composite;
