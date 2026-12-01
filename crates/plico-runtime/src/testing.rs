@@ -11,7 +11,7 @@ use plico_renderer::{
 };
 use serde::{Deserialize, Serialize};
 use snafu::Snafu;
-use std::{sync::Arc, time::Duration};
+use std::{cell::RefCell, sync::Arc, time::Duration};
 
 fn is_control_role(role: SemanticRole) -> bool {
     matches!(
@@ -171,16 +171,37 @@ fn find_by_role<'a>(
     label: &str,
     occurrence: Option<usize>,
 ) -> Result<&'a SemanticNode, Error> {
-    tree.node_by_role(role, label, occurrence)
-        .ok_or_else(|| Error::Target {
-            role: role.as_str().into(),
-            label: label.into(),
-            matches: tree
-                .exposed_nodes()
-                .into_iter()
-                .filter(|node| node.role == role && node.label.as_deref() == Some(label))
-                .count(),
-        })
+    match_role(tree.exposed_nodes().into_iter(), role, label, occurrence)
+}
+
+fn match_role<'a>(
+    nodes: impl Iterator<Item = &'a SemanticNode>,
+    role: SemanticRole,
+    label: &str,
+    occurrence: Option<usize>,
+) -> Result<&'a SemanticNode, Error> {
+    let mut matches =
+        nodes.filter(|node| node.role == role && node.label.as_deref() == Some(label));
+    let mut count = 0;
+    let mut first = None;
+    for node in &mut matches {
+        if occurrence == Some(count) {
+            return Ok(node);
+        }
+        first.get_or_insert(node);
+        count += 1;
+    }
+    if let Some(node) = first
+        && occurrence.is_none()
+        && count == 1
+    {
+        return Ok(node);
+    }
+    Err(Error::Target {
+        role: role.as_str().into(),
+        label: label.into(),
+        matches: count,
+    })
 }
 
 fn target_point<V: HostView>(source: &Source<V>, node: &SemanticNode) -> Result<Point, Error> {
@@ -396,10 +417,22 @@ pub fn dispatch<V: HostView>(
 /// A headless application with an explicitly advanced clock. Layout and input
 /// use the real runtime; this does not simulate an OS window or GPU swapchain.
 pub struct Tester<V: HostView> {
+    exposed: RefCell<Option<ExposedNodes>>,
     source: Source<V>,
     text: TextContext,
     clock: VirtualClock,
     size: (u32, u32),
+}
+
+struct ExposedNodes {
+    tree: Arc<SemanticSnapshot>,
+    indices: Vec<usize>,
+}
+
+impl ExposedNodes {
+    fn iter(&self) -> impl Iterator<Item = &SemanticNode> {
+        self.indices.iter().map(|&index| &self.tree.nodes[index])
+    }
 }
 
 /// Stable layout projection used by differential tests.
@@ -489,6 +522,7 @@ impl<V: HostView> Tester<V> {
         }
         let clock = VirtualClock::default();
         let mut driver = Self {
+            exposed: RefCell::default(),
             source: Source::with_clock(view, clock.clone()),
             text: TextContext::new(),
             clock,
@@ -655,6 +689,22 @@ impl<V: HostView> Tester<V> {
         self.source.shared_semantics()
     }
 
+    fn exposed_nodes(&self) -> std::cell::Ref<'_, ExposedNodes> {
+        let tree = self.shared_snapshot();
+        let mut cache = self.exposed.borrow_mut();
+        if cache
+            .as_ref()
+            .is_none_or(|entry| !Arc::ptr_eq(&entry.tree, &tree))
+        {
+            *cache = Some(ExposedNodes {
+                indices: tree.exposed_node_indices().collect(),
+                tree,
+            });
+        }
+        drop(cache);
+        std::cell::Ref::map(self.exposed.borrow(), |cache| cache.as_ref().unwrap())
+    }
+
     /// Find one exposed element by accessible name, independent of its role.
     ///
     /// Names must be unique. Use [`Self::find_at`] when repeated names are
@@ -670,10 +720,9 @@ impl<V: HostView> Tester<V> {
         label: &str,
         occurrence: Option<usize>,
     ) -> Result<plico_renderer::SemanticNode, Error> {
-        let tree = self.source.shared_semantics();
-        let mut matches = tree
-            .exposed_nodes()
-            .into_iter()
+        let exposed = self.exposed_nodes();
+        let mut matches = exposed
+            .iter()
             .filter(|node| node.label.as_deref() == Some(label))
             .collect::<Vec<_>>();
         // A named control commonly owns a static-text child with the same
@@ -697,29 +746,23 @@ impl<V: HostView> Tester<V> {
 
     /// Accessible names in exposed semantic source order.
     pub fn texts(&self) -> Vec<String> {
-        self.source
-            .shared_semantics()
-            .exposed_nodes()
-            .into_iter()
+        self.exposed_nodes()
+            .iter()
             .filter_map(|node| node.label.clone())
             .collect()
     }
 
     /// Whether any exposed accessible name or textual value contains `text`.
     pub fn has_text(&self, text: &str) -> bool {
-        self.source
-            .shared_semantics()
-            .exposed_nodes()
-            .into_iter()
-            .any(|node| {
-                node.label
+        self.exposed_nodes().iter().any(|node| {
+            node.label
+                .as_deref()
+                .is_some_and(|label| label.contains(text))
+                || node
+                    .value
                     .as_deref()
-                    .is_some_and(|label| label.contains(text))
-                    || node
-                        .value
-                        .as_deref()
-                        .is_some_and(|value| value.contains(text))
-            })
+                    .is_some_and(|value| value.contains(text))
+        })
     }
 
     /// Move the primary mouse pointer in logical window coordinates.
@@ -813,15 +856,14 @@ impl<V: HostView> Tester<V> {
         label: &str,
         occurrence: Option<usize>,
     ) -> Result<plico_renderer::SemanticNode, Error> {
-        find_by_role(&self.source.shared_semantics(), role, label, occurrence).cloned()
+        let exposed = self.exposed_nodes();
+        match_role(exposed.iter(), role, label, occurrence).cloned()
     }
 
     /// All exposed nodes of a role, in semantic source order.
     pub fn all_by_role(&self, role: SemanticRole) -> Vec<plico_renderer::SemanticNode> {
-        self.source
-            .shared_semantics()
-            .exposed_nodes()
-            .into_iter()
+        self.exposed_nodes()
+            .iter()
             .filter(|node| node.role == role)
             .cloned()
             .collect()
@@ -830,10 +872,8 @@ impl<V: HostView> Tester<V> {
     /// Interactive controls missing an accessible name. This is intentionally
     /// an audit rather than a panic so callers can produce their own report.
     pub fn unnamed_controls(&self) -> Vec<plico_renderer::SemanticNode> {
-        self.source
-            .shared_semantics()
-            .exposed_nodes()
-            .into_iter()
+        self.exposed_nodes()
+            .iter()
             .filter(|node| {
                 is_control_role(node.role)
                     && node

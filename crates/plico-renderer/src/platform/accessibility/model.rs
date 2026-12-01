@@ -510,6 +510,13 @@ impl SemanticSnapshot {
     /// source order. While a modal is active, background nodes remain in the
     /// immutable snapshot for diagnostics but are not exposed here.
     pub fn exposed_nodes(&self) -> Vec<&SemanticNode> {
+        self.exposed_node_indices()
+            .map(|index| &self.nodes[index])
+            .collect()
+    }
+
+    /// Indices of exposed nodes in source order, valid for this snapshot only.
+    pub fn exposed_node_indices(&self) -> impl Iterator<Item = usize> + '_ {
         let by_id = self
             .nodes
             .iter()
@@ -531,8 +538,8 @@ impl SemanticSnapshot {
         }
         self.nodes
             .iter()
-            .filter(|node| exposed.contains(&node.id))
-            .collect()
+            .enumerate()
+            .filter_map(move |(index, node)| exposed.contains(&node.id).then_some(index))
     }
 
     /// Browser resource for an enabled slot reachable from the accessibility root.
