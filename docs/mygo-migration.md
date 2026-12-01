@@ -36,6 +36,14 @@
 
 Rust 端可用 `CapturedFrame::match_golden` 验证参考 PNG，Bun 的 GPU addon 暴露相同的比较。覆盖通道容差、超差像素占比、不同尺寸、半透明像素、显式更新和失败图。Gallery 的 Skeleton 有固定时钟、无文字的参考图。[用法与测试](testing.md)
 
+## plugins/watch
+
+`plico_desktop::watch::Service` 为原生应用提供命名目录与文件订阅，变更路径相对订阅位置，支持过滤、递归、配额和主动关闭。Linux 实际文件操作覆盖原子替换、目录改名、符号链接与消费积压时的关闭。macOS 与 Windows 的真实文件通知仍需各自宿主验收，WebView 页面绑定尚未接入。[API 和示例](../crates/plico-shell/src/watch.rs)
+
+## plugins/render
+
+`plico-render` 提供逐帧组合、序列、颜色插值、静帧、图片序列与视频输出。组合录制和场景录制共用快门采样；GPU 回归逐像素验证了跨输入事件的预乘 RGBA 混合。图片序列在真实 GPU 上导出后重新解码，覆盖带透明通道的 PNG、JPEG 黑底合成、画质和出错后的文件状态。离线音轨与各系统的原生编码器仍需单独验收。[组合与导出](render.md) · [场景录制](preview.md#程序化录制)
+
 ## plugins/loading
 
 Gallery 的 `loading-indicators` 预览包含固定版本的全部 29 种指示器。框架统一处理暂停、恢复、降低动态效果和主题色。GPU 回归验证实际像素、两周期复现，以及 Comet 和 Orbit 的渐变方向。[组件接口与验证范围](mygo-ports.md#loadingdev-加载动画)

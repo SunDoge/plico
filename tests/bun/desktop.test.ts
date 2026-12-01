@@ -35,6 +35,7 @@ cargoTest(
   "--test",
   "theme_transition",
 );
+cargoTest("named filesystem subscriptions", "-p", "plico-shell", "--lib", "watch::");
 cargoTest(
   "AccessKit tree updates",
   "-p",
