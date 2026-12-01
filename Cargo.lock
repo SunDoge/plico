@@ -8265,7 +8265,10 @@ dependencies = [
 name = "plico-render"
 version = "0.6.0"
 dependencies = [
+ "crossbeam-channel",
  "ffmpeg-sidecar",
+ "image",
+ "peniko",
  "plico",
  "plico-desktop",
  "plico-runtime",

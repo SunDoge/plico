@@ -1,7 +1,7 @@
 # Deterministic UI rendering
 
 `plico-render` builds ordinary Plico views at injected frame times and renders
-them without opening a window. The first implementation exports PNG sequences
+them without opening a window. It exports PNG and JPEG sequences
 and pipes premultiplied RGBA frames to an FFmpeg sidecar for H.264 MP4 or VP9
 WebM. It keeps one wgpu renderer, glyph cache and offscreen target warm for the
 whole composition.
@@ -33,6 +33,8 @@ otherwise `ffmpeg` is resolved by the operating system. `ffmpeg-sidecar` is
 built without its download feature.
 
 `FrameOptions` sets the frame range and progress callback for `frames`, `images`, and `VideoOptions::frames`. Use `still` for an individual frame. Video encoders publish the completed file from a temporary sibling.
+
+Use `images(&mut composition, "frames/%04d.png", FrameOptions::default())` for numbered files. A single decimal placeholder supplies the frame number, and `%%` emits a literal percent. Select `.transparent(true)` on the composition to keep unpainted areas clear in PNG. JPEG composites transparent pixels over black. `images_with_options` accepts an `ImageOptions` with a JPEG quality of 1–100 (default 90) and an encoder worker count. The UI keeps its single ordered timeline while the workers compress captured frames concurrently. Once an image is fully written, it replaces the destination.
 
 `MotionBlur` samples deterministic subframes across a shutter interval and
 averages premultiplied pixels. `Frame::sequence`, `shift`, `looped`,

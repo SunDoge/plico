@@ -22,6 +22,8 @@ pub struct Composition<F> {
     pub scale: f64,
     pub theme: Theme,
     pub motion_blur: MotionBlur,
+    /// Leave the unpainted backdrop transparent for alpha-preserving exports.
+    pub transparent: bool,
     view: F,
 }
 
@@ -38,6 +40,7 @@ where
             scale: 1.,
             theme: Theme::light(),
             motion_blur: MotionBlur::default(),
+            transparent: false,
             view,
         }
     }
@@ -54,6 +57,11 @@ where
 
     pub fn theme(mut self, theme: Theme) -> Self {
         self.theme = theme;
+        self
+    }
+
+    pub fn transparent(mut self, transparent: bool) -> Self {
+        self.transparent = transparent;
         self
     }
 
@@ -162,6 +170,17 @@ pub enum Error {
     },
     #[snafu(display("image pattern must contain one %d or %0Nd placeholder"))]
     ImagePattern,
+    #[snafu(display("image sequence files must end in .png, .jpg, or .jpeg"))]
+    ImageFormat,
+    #[snafu(display("JPEG quality must be in 1..=100, or zero for the default of 90"))]
+    ImageQuality,
+    #[snafu(display("could not start image encoder: {source}"))]
+    ImageWorker { source: std::io::Error },
+    #[snafu(display("encoding {} failed: {source}", path.display()))]
+    ImageEncode {
+        path: PathBuf,
+        source: image::ImageError,
+    },
     #[snafu(display("output already exists: {}", path.display()))]
     OutputExists { path: PathBuf },
     #[snafu(display("ffmpeg failed: {message}"))]
@@ -222,6 +241,11 @@ where
             view: &mut comp.view,
         };
         let source = Source::with_clock(view, clock.clone());
+        let source = if comp.transparent {
+            source.with_background(peniko::Color::TRANSPARENT)
+        } else {
+            source
+        };
         let capture_options = CaptureOptions {
             scale: comp.scale,
             settle_passes: 0,
@@ -332,83 +356,6 @@ where
         to: frame.saturating_add(1),
         frames: comp.frame_count,
     })
-}
-
-pub fn images<F>(
-    comp: &mut Composition<F>,
-    pattern: impl AsRef<str>,
-    options: FrameOptions,
-) -> Result<(), Error>
-where
-    F: FnMut(&mut UiContext<'_>, Frame),
-{
-    let pattern = pattern.as_ref();
-    let _ = frame_path(pattern, 0)?;
-    frames(comp, options, |index, image| {
-        let path = frame_path(pattern, index)?;
-        if let Some(parent) = path.parent().filter(|path| !path.as_os_str().is_empty()) {
-            std::fs::create_dir_all(parent).map_err(|source| Error::Io {
-                operation: "create image directory",
-                path: parent.to_owned(),
-                source,
-            })?;
-        }
-        image
-            .write_png(&path)
-            .map_err(|source| Error::Capture { source })
-    })
-}
-
-fn frame_path(pattern: &str, index: u64) -> Result<PathBuf, Error> {
-    let bytes = pattern.as_bytes();
-    let mut placeholder = None;
-    let mut cursor = 0;
-    while cursor < bytes.len() {
-        if bytes[cursor] != b'%' {
-            cursor += 1;
-            continue;
-        }
-        if bytes.get(cursor + 1) == Some(&b'%') {
-            cursor += 2;
-            continue;
-        }
-        let start = cursor;
-        cursor += 1;
-        let zero = bytes.get(cursor) == Some(&b'0');
-        if zero {
-            cursor += 1;
-        }
-        let digits = cursor;
-        while bytes.get(cursor).is_some_and(u8::is_ascii_digit) {
-            cursor += 1;
-        }
-        if bytes.get(cursor) != Some(&b'd') || placeholder.is_some() {
-            return Err(Error::ImagePattern);
-        }
-        let width = if digits == cursor {
-            0
-        } else {
-            pattern[digits..cursor]
-                .parse::<usize>()
-                .map_err(|_| Error::ImagePattern)?
-        };
-        placeholder = Some((start, cursor + 1, zero, width));
-        cursor += 1;
-    }
-    let (start, end, zero, width) = placeholder.ok_or(Error::ImagePattern)?;
-    let number = if zero {
-        format!("{index:0width$}")
-    } else if width > 0 {
-        format!("{index:width$}")
-    } else {
-        index.to_string()
-    };
-    Ok(PathBuf::from(format!(
-        "{}{}{}",
-        pattern[..start].replace("%%", "%"),
-        number,
-        pattern[end..].replace("%%", "%")
-    )))
 }
 
 pub fn video<F>(
@@ -591,15 +538,5 @@ mod tests {
         assert_eq!(frame_rate(comp.fps), (30_000, 1001));
         comp.motion_blur.samples = 65;
         assert!(comp.validate().is_err());
-    }
-
-    #[test]
-    fn image_patterns_are_explicit_and_zero_pad() {
-        assert_eq!(
-            frame_path("frames/frame-%04d.png", 12).unwrap(),
-            PathBuf::from("frames/frame-0012.png")
-        );
-        assert!(frame_path("frames/frame.png", 12).is_err());
-        assert!(frame_path("%d-%d.png", 12).is_err());
     }
 }

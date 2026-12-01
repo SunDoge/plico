@@ -7,6 +7,9 @@ publish = false
 description = "Deterministic Plico compositions rendered to images and video"
 
 [dependencies]
+image = { workspace = true, features = ["png", "jpeg"] }
+crossbeam-channel = "0.5"
+peniko.workspace = true
 ffmpeg-sidecar.workspace = true
 plico.workspace = true
 plico-desktop = { path = "../plico-desktop", default-features = false, features = ["wgpu"] }

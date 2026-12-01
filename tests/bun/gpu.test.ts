@@ -28,3 +28,13 @@ cargoTest(
   "--include-ignored",
   "--test-threads=1",
 );
+
+cargoTest(
+  "PNG/JPEG capture sequence pixels",
+  "-p",
+  "plico-render",
+  "--test",
+  "image_sequence",
+  "--",
+  "--ignored",
+);

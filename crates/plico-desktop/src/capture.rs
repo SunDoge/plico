@@ -51,14 +51,7 @@ impl CapturedFrame {
     /// PNG files use straight alpha; captured pixels remain premultiplied.
     pub fn write_png(&self, path: impl AsRef<std::path::Path>) -> Result<(), CaptureError> {
         let mut pixels = self.rgba.clone();
-        for pixel in pixels.as_chunks_mut::<4>().0 {
-            let alpha = u32::from(pixel[3]);
-            if alpha > 0 && alpha < 255 {
-                for c in &mut pixel[..3] {
-                    *c = ((u32::from(*c) * 255 + alpha / 2) / alpha).min(255) as u8;
-                }
-            }
-        }
+        unpremultiply(&mut pixels);
         image::save_buffer_with_format(
             path,
             &pixels,
@@ -80,6 +73,13 @@ impl CapturedFrame {
     }
     pub fn into_rgba(self) -> Vec<u8> {
         self.rgba
+    }
+
+    /// Convert captured pixels to straight alpha in place, reusing the readback allocation.
+    pub fn into_straight_rgba(self) -> Vec<u8> {
+        let mut pixels = self.into_rgba();
+        unpremultiply(&mut pixels);
+        pixels
     }
 
     /// Construct a frame from renderer-native premultiplied RGBA8 pixels.
@@ -104,6 +104,19 @@ impl CapturedFrame {
             height,
             rgba,
         })
+    }
+}
+
+fn unpremultiply(pixels: &mut [u8]) {
+    for pixel in pixels.as_chunks_mut::<4>().0 {
+        let alpha = u32::from(pixel[3]);
+        if alpha == 0 {
+            pixel.fill(0);
+        } else if alpha < 255 {
+            for c in &mut pixel[..3] {
+                *c = ((u32::from(*c) * 255 + alpha / 2) / alpha).min(255) as u8;
+            }
+        }
     }
 }
 
