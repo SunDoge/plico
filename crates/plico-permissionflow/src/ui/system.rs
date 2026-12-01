@@ -1,5 +1,5 @@
 use super::{Action, Permission, PermissionRow, Status, permission_list};
-use crate::{Cancellation, Error, check, guide, request_with_cancel};
+use crate::{Cancellation, Error, check, guide_with, request_with_cancel};
 use plico::{RebuildHandle, UiContext};
 use std::cell::RefCell;
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -48,7 +48,7 @@ impl System {
             }
         });
     }
-    fn send(&mut self, action: Action, wake: RebuildHandle) {
+    fn send(&mut self, action: Action, wake: RebuildHandle, locale: String) {
         let p = match action {
             Action::Request(p) | Action::Guide(p) => p,
         };
@@ -60,7 +60,14 @@ impl System {
         std::thread::spawn(move || {
             let result = match action {
                 Action::Request(_) => request_with_cancel(p, &cancel),
-                Action::Guide(_) => guide(p, &cancel),
+                Action::Guide(_) => guide_with(
+                    p,
+                    &cancel.with_timeout(Duration::from_secs(600)),
+                    &crate::GuideOptions {
+                        locale: Some(locale),
+                        ..Default::default()
+                    },
+                ),
             };
             if sender.send(Message::Action((p, result))).is_ok() {
                 wake.request();
@@ -96,7 +103,14 @@ impl System {
                     }
                 }
                 Message::Action((p, result)) => {
-                    self.apply(p, result, true);
+                    self.apply(
+                        p,
+                        match result {
+                            Err(Error::TimedOut { status }) => Ok(status),
+                            value => value,
+                        },
+                        true,
+                    );
                     self.next_refresh = Some(now);
                 }
             }
@@ -133,7 +147,11 @@ pub fn system_permissions(cx: &mut UiContext) {
         return;
     }
     if let Some(action) = permission_list(cx, &system.rows) {
-        system.send(action, cx.rebuild_handle());
+        system.send(
+            action,
+            cx.rebuild_handle(),
+            cx.localizer().locale().to_owned(),
+        );
         cx.request_rebuild();
     }
 }

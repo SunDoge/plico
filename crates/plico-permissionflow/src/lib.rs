@@ -4,12 +4,25 @@
 //! Run blocking waits on a host worker. Call [`Cancellation::cancel`] when
 //! the owning window closes or the user cancels the guide.
 
+mod copy;
+#[cfg(any(target_os = "macos", test))]
+mod geometry;
 mod permission;
 mod wait;
 #[cfg(any(windows, test))]
 mod windows;
 pub use permission::Permission;
 use snafu::Snafu;
+
+#[derive(Debug, Clone, Default)]
+pub struct GuideOptions {
+    /// App bundle to drag. Defaults to the running app or its executable.
+    pub app: Option<std::path::PathBuf>,
+    /// Display name; otherwise the app filename without its extension.
+    pub name: Option<String>,
+    /// BCP 47 language of the app. The native guide otherwise uses the system language.
+    pub locale: Option<String>,
+}
 pub use wait::Cancellation;
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
@@ -28,6 +41,8 @@ pub enum Error {
     UsageDescription { key: &'static str },
     #[snafu(display("permission wait cancelled while {status:?}"))]
     Cancelled { status: Status },
+    #[snafu(display("permission wait timed out while {status:?}"))]
+    TimedOut { status: Status },
     #[snafu(display("could not open the system permission settings (code {code})"))]
     Settings { code: isize },
 }
@@ -39,18 +54,17 @@ pub fn check(permission: Permission) -> Result<Status, Error> {
 
 /// True when granted or when this desktop system does not gate the operation.
 pub fn allowed(permission: Permission) -> bool {
-    match check(permission) {
-        Ok(Status::Granted) => true,
-        Err(Error::Unsupported) => cfg!(any(
-            windows,
-            target_os = "linux",
-            target_os = "freebsd",
-            target_os = "openbsd",
-            target_os = "netbsd",
-            target_os = "dragonfly"
-        )),
-        _ => false,
-    }
+    let status = check(permission);
+    let ungated_desktop = cfg!(any(
+        windows,
+        target_os = "linux",
+        target_os = "freebsd",
+        target_os = "openbsd",
+        target_os = "netbsd",
+        target_os = "dragonfly"
+    ));
+    matches!(status, Ok(Status::Granted))
+        || (ungated_desktop && matches!(status, Err(Error::Unsupported)))
 }
 
 /// Ask through the native prompt when available; Windows reports its consent switches.
@@ -79,8 +93,25 @@ pub fn wait(permission: Permission, cancel: &Cancellation) -> Result<Status, Err
 
 /// Open the settings page and wait for the user to change its switch.
 pub fn guide(permission: Permission, cancel: &Cancellation) -> Result<Status, Error> {
-    open_settings(permission)?;
-    wait(permission, cancel)
+    guide_with(permission, cancel, &GuideOptions::default())
+}
+
+/// Open a guide with an explicit app bundle or display name.
+pub fn guide_with(
+    permission: Permission,
+    cancel: &Cancellation,
+    options: &GuideOptions,
+) -> Result<Status, Error> {
+    #[cfg(target_os = "macos")]
+    {
+        macos::guide::run(permission, cancel, options)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = options;
+        open_settings(permission)?;
+        wait(permission, cancel)
+    }
 }
 
 #[cfg(windows)]

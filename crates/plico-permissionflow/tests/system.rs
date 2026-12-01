@@ -64,3 +64,15 @@ fn macos_returns_unknown_where_the_system_cannot_report_consent() {
         assert!(!allowed(p));
     }
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_reads_avfoundation_authorization_without_presenting_a_prompt() {
+    use plico_permissionflow::{Status, check};
+    for p in [Permission::Camera, Permission::Microphone] {
+        assert!(matches!(
+            check(p).unwrap(),
+            Status::NotDetermined | Status::Denied | Status::Granted
+        ));
+    }
+}

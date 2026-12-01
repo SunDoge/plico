@@ -5,6 +5,7 @@ use objc2::{class, msg_send, sel};
 use objc2_foundation::NSString;
 use std::io::ErrorKind;
 
+pub(super) mod guide;
 mod prompt;
 
 #[link(name = "ApplicationServices", kind = "framework")]

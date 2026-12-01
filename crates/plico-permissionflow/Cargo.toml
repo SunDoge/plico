@@ -26,5 +26,10 @@ plico-runtime.workspace = true
 block2 = "0.6"
 dispatch2 = "0.3"
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSWorkspace"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSBundle", "NSString", "NSURL", "NSDictionary", "NSValue", "NSProcessInfo"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSWorkspace", "NSRunningApplication", "NSPanel", "NSView", "NSWindow", "NSGraphics", "NSResponder", "NSEvent", "NSButton", "NSControl", "NSCell", "NSDragging", "NSDraggingItem", "NSDraggingSession", "NSPasteboard", "NSPasteboardItem", "NSImage", "NSImageView", "NSTextField", "NSScreen", "NSColor", "NSVisualEffectView", "NSFont", "NSCursor", "libc", "NSAttributedString", "NSLayoutConstraint", "objc2-core-foundation", "objc2-core-graphics", "objc2-quartz-core"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSEnumerator", "NSAttributedString", "NSRange", "NSLocale", "NSArray", "NSGeometry", "NSObject", "NSBundle", "NSString", "NSURL", "NSDictionary", "NSValue", "NSProcessInfo"] }
+
+[target.'cfg(target_os = "macos")'.dependencies.objc2-quartz-core]
+version = "0.3"
+default-features = false
+features = ["std", "CALayer", "objc2-core-foundation", "objc2-core-graphics"]

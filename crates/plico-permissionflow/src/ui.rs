@@ -36,12 +36,13 @@ pub fn permission_list(cx: &mut UiContext, rows: &[PermissionRow]) -> Option<Act
                 for item in rows {
                     cx.keyed(item.permission.id(), |cx| {
                         let p = item.permission;
+                        let title = p.title_in(cx.localizer().locale());
                         let disabled = item.busy || item.status == Status::Granted;
                         row(cx).gap(12).padding(10).align(Align::Center).radius(8.).background(Color::Surface)
                             .border(1., Color::Border) + |cx|
                         {
                             column(cx).min_width(0.).grow(1.).gap(2) + |cx| {
-                                text(cx, p.title()).weight(700);
+                                text(cx, title).weight(700);
                                 let status = item.error.as_deref().unwrap_or(item.status.label());
                                 let color = if item.error.is_some() {
                                     Color::Danger
@@ -52,13 +53,13 @@ pub fn permission_list(cx: &mut UiContext, rows: &[PermissionRow]) -> Option<Act
                                 };
                                 text(cx, status).font_size(12).color(color);
                             };
-                            if button(cx).text("Request").aria_label(format!("Request {}", p.title()))
+                            if button(cx).text("Request").aria_label(format!("Request {}", title))
                                 .disabled(disabled).clicked()
                             {
                                 action = Some(Action::Request(p));
                             }
-                            if button(cx).text("Guide").primary()
-                                .aria_label(format!("Guide to {}", p.title())).disabled(disabled).clicked()
+                            if button(cx).text("Guide").primary().aria_label(format!("Guide to {}", title))
+                                .disabled(disabled).clicked()
                             {
                                 action = Some(Action::Guide(p));
                             }

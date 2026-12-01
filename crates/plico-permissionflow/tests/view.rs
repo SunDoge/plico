@@ -52,8 +52,16 @@ fn granted_and_pending_actions_are_disabled_and_dispatch_names_are_scoped() {
         640,
     )
     .unwrap();
-    assert!(ui.find("Request Accessibility").unwrap().disabled);
-    assert!(ui.find("Guide to Accessibility").unwrap().disabled);
+    assert!(
+        ui.find(&format!("Request {}", Permission::Accessibility.title()))
+            .unwrap()
+            .disabled
+    );
+    assert!(
+        ui.find(&format!("Guide to {}", Permission::Accessibility.title()))
+            .unwrap()
+            .disabled
+    );
     ui.click("Request Microphone").unwrap();
     assert_eq!(
         ui.view().commands,
