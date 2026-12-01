@@ -1,13 +1,20 @@
 //! Browser-owned system video playback. The HTML media element retains its
 //! audio track and playback clock; a fresh picture can be painted as a Bitmap.
+mod view;
 use js_sys::Function;
 use plico::{Bitmap, BitmapError};
 use snafu::Snafu;
 use std::time::Duration;
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
+pub use view::browser_video;
 use wasm_bindgen::{JsCast, prelude::*};
 
 #[wasm_bindgen(module = "/src/browser/element.js")]
 extern "C" {
+    #[derive(Clone)]
     type VideoElement;
     #[wasm_bindgen(static_method_of = VideoElement, js_name = fromBytes, catch)]
     fn from_bytes(bytes: &[u8], mime: &str, wake: &Function) -> Result<VideoElement, JsValue>;
@@ -43,6 +50,8 @@ extern "C" {
     fn is_muted(this: &VideoElement) -> bool;
     #[wasm_bindgen(method, js_name = isPlaying)]
     fn is_playing(this: &VideoElement) -> bool;
+    #[wasm_bindgen(method, js_name = wantsPlayback)]
+    fn wants_playback(this: &VideoElement) -> bool;
     #[wasm_bindgen(method, js_name = currentRate)]
     fn current_rate(this: &VideoElement) -> f64;
     #[wasm_bindgen(method, js_name = currentVolume)]
@@ -78,52 +87,87 @@ pub enum BrowserVideoState {
     Closed,
 }
 
-/// Plays encoded bytes using the browser's supported codecs. Create once in a
-/// host service and schedule a UI update when `wake` runs. Drop closes the media
-/// element and revokes its blob URL.
+/// Browser-decoded video and audio. Store the player in application or component
+/// state and mount a picture with [`browser_video`]. Drop closes the element.
 pub struct BrowserVideoPlayer {
     element: VideoElement,
     _wake: Closure<dyn FnMut()>,
+    binding: Rc<view::Binding>,
+    picture: RefCell<Option<Bitmap>>,
+    frame_error: RefCell<Option<String>>,
+    autoplay: Cell<bool>,
 }
 
 impl BrowserVideoPlayer {
+    /// Open a clip for a declarative view. Playback starts on first mount.
+    pub fn open(bytes: &[u8], mime: &str) -> Result<Self, BrowserVideoError> {
+        let player = Self::from_bytes(bytes, mime, || {})?;
+        player.autoplay.set(true);
+        Ok(player)
+    }
+
+    /// Open a streaming URL for a declarative view.
+    pub fn open_url(url: &str) -> Result<Self, BrowserVideoError> {
+        let player = Self::from_url(url, || {})?;
+        player.autoplay.set(true);
+        Ok(player)
+    }
+
     /// Pass an empty MIME type to infer WebM, QuickTime or MP4 from the container header.
     pub fn from_bytes(
         bytes: &[u8],
         mime: &str,
         wake: impl FnMut() + 'static,
     ) -> Result<Self, BrowserVideoError> {
-        Self::open(wake, |notify| VideoElement::from_bytes(bytes, mime, notify))
+        Self::with_loader(wake, |notify| VideoElement::from_bytes(bytes, mime, notify))
     }
 
     /// Stream a URL using the browser media loader. To read pixels from
     /// another origin, its server must allow anonymous CORS requests.
     /// Ownership of a caller-supplied blob URL stays with the caller.
     pub fn from_url(url: &str, wake: impl FnMut() + 'static) -> Result<Self, BrowserVideoError> {
-        Self::open(wake, |notify| VideoElement::from_url(url, notify))
+        Self::with_loader(wake, |notify| VideoElement::from_url(url, notify))
     }
 
-    fn open(
-        wake: impl FnMut() + 'static,
+    fn with_loader(
+        mut wake: impl FnMut() + 'static,
         load: impl FnOnce(&Function) -> Result<VideoElement, JsValue>,
     ) -> Result<Self, BrowserVideoError> {
-        let wake = Closure::new(wake);
+        let binding = Rc::new(view::Binding::default());
+        let mounted = binding.clone();
+        let wake = Closure::new(move || {
+            mounted.notify();
+            wake();
+        });
         let element = load(wake.as_ref().unchecked_ref()).map_err(browser_error)?;
         Ok(Self {
             element,
             _wake: wake,
+            binding,
+            picture: Default::default(),
+            frame_error: Default::default(),
+            autoplay: Cell::new(false),
         })
     }
     pub fn play(&self) {
+        self.autoplay.set(false);
         self.element.play();
     }
     pub fn pause(&self) {
+        self.autoplay.set(false);
         self.element.pause();
     }
     pub fn playing(&self) -> bool {
         self.element.is_playing()
     }
+    /// Playback intent persists while visibility or reduced motion holds the media.
+    pub fn wants_playback(&self) -> bool {
+        self.element.wants_playback()
+    }
     pub fn state(&self) -> BrowserVideoState {
+        if self.frame_error.borrow().is_some() {
+            return BrowserVideoState::Failed;
+        }
         match self.element.state().as_str() {
             "loading" => BrowserVideoState::Loading,
             "ready" => BrowserVideoState::Ready,
@@ -134,7 +178,10 @@ impl BrowserVideoPlayer {
         }
     }
     pub fn error(&self) -> Option<String> {
-        self.element.error()
+        self.frame_error
+            .borrow()
+            .clone()
+            .or_else(|| self.element.error())
     }
     pub fn seek(&self, at: Duration) -> Result<(), BrowserVideoError> {
         self.element.seek(at.as_secs_f64()).map_err(browser_error)

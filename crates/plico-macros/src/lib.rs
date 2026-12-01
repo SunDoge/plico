@@ -235,6 +235,7 @@ impl VisitMut for Expand {
                             | "image"
                             | "bitmap"
                             | "video"
+                            | "browser_video"
                             | "net_image"
                             | "avatar"
                             | "ruby_text"

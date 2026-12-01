@@ -167,6 +167,7 @@ export class VideoElement {
   position() { return this.el.currentTime; }
   duration() { return this.el.duration; }
   isMuted() { return this.el.muted; }
+  wantsPlayback() { return this.wantPlay && !this.closed; }
   isPlaying() { return !this.el.paused && !this.el.ended && !this.closed; }
   currentRate() { return this.el.playbackRate; }
   currentVolume() { return this.el.volume; }
