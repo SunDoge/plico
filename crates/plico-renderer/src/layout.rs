@@ -70,8 +70,10 @@ pub struct PlacedNode {
     pub own_clip_radius: f32,
     /// Per-corner radii applied to [`Self::own_clip`].
     pub own_clip_radii: CornerRadii,
-    /// Resolved physical border widths: top, right, bottom, left.
+    /// Layout-rounded border insets in top, right, bottom, left order.
     pub border_widths: [f32; 4],
+    /// Resolved border widths before layout rounding, in the same order.
+    pub paint_border_widths: [f32; 4],
     /// Scroll geometry and overlay-scrollbar state for this node.
     pub scroll: ScrollMetrics,
     /// Resolved visual properties and optional native-widget fragment.
@@ -765,6 +767,13 @@ fn walk(
         let own_radii = own_clip.map(|clip| clip.radii).unwrap_or_default();
         let border = layout.border;
         let border_widths = [border.top, border.right, border.bottom, border.left];
+        let paint_border = tree.unrounded_layout(node).border;
+        let paint_border_widths = [
+            paint_border.top,
+            paint_border.right,
+            paint_border.bottom,
+            paint_border.left,
+        ];
         let metrics = ScrollMetrics {
             port: [
                 x0 + border.left,
@@ -794,6 +803,7 @@ fn walk(
             slot.own_clip_radius = own_radii.max();
             slot.own_clip_radii = own_radii;
             slot.border_widths = border_widths;
+            slot.paint_border_widths = paint_border_widths;
             slot.scroll = metrics;
             slot.paint.clone_from(paint);
         } else {
@@ -814,6 +824,7 @@ fn walk(
                 own_clip_radius: own_radii.max(),
                 own_clip_radii: own_radii,
                 border_widths,
+                paint_border_widths,
                 scroll: metrics,
                 paint: paint.clone(),
             });

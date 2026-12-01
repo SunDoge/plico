@@ -209,6 +209,8 @@ pub enum PaintCommand {
         radius: f64,
         std_dev: f64,
         corner_smoothing: f32,
+        /// Snap in device space if the source edges were not already aligned.
+        snap_to_pixels: bool,
     },
     /// Paint the complement of a blurred rounded hole within bounds.
     InsetBoxShadow {
@@ -439,6 +441,57 @@ impl Scene {
             brush: own_brush(brush.into()),
             brush_transform,
             shape,
+        });
+    }
+
+    /// Fill a rounded rectangle without quantizing its device-space edges.
+    pub fn fill_fractional_rounded_rect(
+        &mut self,
+        transform: Affine,
+        rect: kurbo::RoundedRect,
+        color: Color,
+    ) {
+        self.fill_paint_shape(
+            Fill::NonZero,
+            transform,
+            color,
+            None,
+            PaintShape::fractional_rounded_rect(rect),
+        );
+    }
+
+    pub(crate) fn stroke_paint_shape(
+        &mut self,
+        style: &Stroke,
+        transform: Affine,
+        color: Color,
+        shape: PaintShape,
+    ) {
+        self.commands.push(PaintCommand::Stroke {
+            style: style.clone(),
+            transform,
+            brush: color.into(),
+            brush_transform: None,
+            shape,
+        });
+    }
+
+    pub(crate) fn box_shadow(
+        &mut self,
+        transform: Affine,
+        rect: Rect,
+        brush: Color,
+        profile: ShadowProfile,
+        snap_to_pixels: bool,
+    ) {
+        self.commands.push(PaintCommand::BoxShadow {
+            transform,
+            rect,
+            brush,
+            radius: profile.radius,
+            std_dev: profile.std_dev,
+            corner_smoothing: profile.corner_smoothing,
+            snap_to_pixels,
         });
     }
 }
@@ -735,6 +788,7 @@ pub trait PaintScene {
                     radius,
                     std_dev,
                     corner_smoothing,
+                    ..
                 } => self.draw_box_shadow_profile(
                     transform * local,
                     rect,
@@ -954,14 +1008,7 @@ impl PaintScene for Scene {
         brush: Color,
         profile: ShadowProfile,
     ) {
-        self.commands.push(PaintCommand::BoxShadow {
-            transform,
-            rect,
-            brush,
-            radius: profile.radius,
-            std_dev: profile.std_dev,
-            corner_smoothing: profile.corner_smoothing,
-        });
+        self.box_shadow(transform, rect, brush, profile, true);
     }
     fn draw_inset_box_shadow_profile(
         &mut self,

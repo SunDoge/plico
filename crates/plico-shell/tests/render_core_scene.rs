@@ -27,6 +27,7 @@ mod tests {
             own_clip_radius: 0.0,
             own_clip_radii: CornerRadii::default(),
             border_widths: [0.0; 4],
+            paint_border_widths: [0.0; 4],
             scroll: plico_renderer::layout::ScrollMetrics::default(),
             paint,
         }
@@ -142,6 +143,7 @@ mod tests {
         });
         node.rect = [10.0, 10.0, 90.0, 90.0];
         node.border_widths = [4.0, 0.0, 0.0, 0.0];
+        node.paint_border_widths = node.border_widths;
 
         let image = render_nodes(&[node], "rounded-side-border");
         assert_eq!(

@@ -5,6 +5,101 @@ use plico_wgpu::Renderer;
 
 #[test]
 #[ignore = "requires a working wgpu adapter"]
+fn styled_boxes_keep_fractional_translation_after_layout_snapping() {
+    use plico::prelude::*;
+
+    struct Cards(f32);
+    impl plico_runtime::HostView for Cards {
+        #[component]
+        fn show(&mut self, cx: &mut UiContext) {
+            column(cx)
+                .position(Position::Relative)
+                .width(64.)
+                .height(64.)
+                .translate(self.0, 0.)
+                .children(|cx| {
+                    column(cx)
+                        .absolute(8., 8.)
+                        .width(20.)
+                        .height(16.)
+                        .radius(5.)
+                        .background(Color::Literal(0xffffff))
+                        .shadow(plico::BoxShadow {
+                            offset_x: 0.,
+                            offset_y: 1.,
+                            blur: 2.,
+                            spread: 0.,
+                            color: Color::Literal(0x00ff00),
+                            opacity: 1.,
+                        })
+                        .end();
+                    column(cx)
+                        .absolute(8., 32.)
+                        .width(20.)
+                        .height(16.)
+                        .radius(5.)
+                        .corner_smoothing(0.)
+                        .background(Color::Literal(0x0000ff))
+                        .border(1., Color::Literal(0xffffff))
+                        .end();
+                });
+        }
+    }
+
+    let mut source = plico_runtime::Source::new(Cards(0.));
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let mut text = plico_renderer::TextContext::new();
+    let mut scene = Scene::new();
+    let mut sample = |offset| {
+        source.update(|view| view.0 = offset);
+        source
+            .render_frame(&mut scene, &mut text, (64, 64), 1.25)
+            .unwrap();
+        renderer
+            .render_scene(&scene, [80, 80], [0.; 4], false)
+            .unwrap()
+    };
+    let initial = sample(0.);
+    let first = sample(0.1);
+    let second = sample(0.3);
+    for (x, y, channel) in [(10, 20, 0), (8, 20, 0), (10, 50, 0), (11, 50, 0)] {
+        let index = (y * 80 + x) * 4 + channel;
+        assert_ne!(
+            first[index], second[index],
+            "pixel ({x}, {y}), channel {channel}"
+        );
+    }
+    assert_eq!(sample(0.), initial);
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn fractional_rounded_fills_move_between_pixel_boundaries() {
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let mut render = |x, fractional| {
+        let face = kurbo::RoundedRect::new(x, 7., x + 12., 19., 6.);
+        let mut scene = Scene::new();
+        if fractional {
+            scene.fill_fractional_rounded_rect(Affine::IDENTITY, face, PaintColor::WHITE);
+        } else {
+            scene.fill(
+                peniko::Fill::NonZero,
+                Affine::IDENTITY,
+                PaintColor::WHITE,
+                None,
+                &face,
+            );
+        }
+        renderer
+            .render_scene(&scene, [32, 32], [0.; 4], false)
+            .unwrap()
+    };
+    assert_eq!(render(8.125, false), render(8.375, false));
+    assert_ne!(render(8.125, true), render(8.375, true));
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
 fn fractional_dpi_checkbox_rim_snaps_to_one_physical_pixel() {
     let mut scene = Scene::new();
     scene.stroke(

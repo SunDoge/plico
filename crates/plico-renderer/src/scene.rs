@@ -585,8 +585,8 @@ fn draw_joined_outline(scene: &mut Scene, node: &PlacedNode, transform: Affine, 
 
 fn draw_node_box(scene: &mut Scene, node: &PlacedNode, transform: Affine, device_scale: f64) {
     let [x0, y0, x1, y1] = node.rect;
-    // MyGO snaps the two physical edges independently, preserving layout in
-    // logical coordinates while keeping static UI chrome off half pixels.
+    // MyGO ui/paint.go snaps each edge in layout space before attaching the
+    // presentation transform. The backend must keep the resulting displacement.
     let rect = snap_box(
         Rect::new(f64::from(x0), f64::from(y0), f64::from(x1), f64::from(y1)),
         device_scale,
@@ -614,7 +614,7 @@ fn draw_node_box(scene: &mut Scene, node: &PlacedNode, transform: Affine, device
         };
         outside.extend(hole.elements().iter().copied());
         scene.push_clip_layer(transform, &outside);
-        scene.draw_box_shadow_profile(
+        scene.box_shadow(
             transform,
             shadow_rect,
             shadow.color,
@@ -623,6 +623,7 @@ fn draw_node_box(scene: &mut Scene, node: &PlacedNode, transform: Affine, device
                 std_dev,
                 corner_smoothing: node.paint.corner_smoothing,
             },
+            false,
         );
         scene.pop_layer();
     }
@@ -642,7 +643,7 @@ fn draw_node_box(scene: &mut Scene, node: &PlacedNode, transform: Affine, device
             // A zero-sigma contour is a solid fill. The analytical contour
             // backend batches these without a separate raster/texture per tile;
             // other backends retain the same compatible continuous geometry.
-            scene.draw_box_shadow_profile(
+            scene.box_shadow(
                 transform,
                 rect,
                 background,
@@ -651,6 +652,7 @@ fn draw_node_box(scene: &mut Scene, node: &PlacedNode, transform: Affine, device
                     std_dev: 0.,
                     corner_smoothing: node.paint.corner_smoothing,
                 },
+                false,
             );
         } else {
             scene.fill_paint_shape(
@@ -658,7 +660,7 @@ fn draw_node_box(scene: &mut Scene, node: &PlacedNode, transform: Affine, device
                 transform,
                 background,
                 None,
-                corner_shape(rect, radii, node.paint.corner_smoothing),
+                corner_shape(rect, radii, node.paint.corner_smoothing).with_aligned_edges(),
             );
         }
     }
@@ -706,8 +708,11 @@ fn draw_node_box(scene: &mut Scene, node: &PlacedNode, transform: Affine, device
     let Some((_, border_color)) = node.paint.border else {
         return;
     };
+    // MyGO snaps declared border widths independently of the box position.
+    // Taffy's rounded layout insets vary by side when the box starts on a
+    // fractional coordinate, even when all four declared widths are equal.
     let [top, right, bottom, left] = node
-        .border_widths
+        .paint_border_widths
         .map(|width| snap_border_width(width, device_scale));
     if top > 0.0 && top == right && top == bottom && top == left {
         let width = f64::from(top);
@@ -735,12 +740,12 @@ fn draw_node_box(scene: &mut Scene, node: &PlacedNode, transform: Affine, device
             rect.x1 - half,
             rect.y1 - half,
         );
-        scene.stroke(
+        scene.stroke_paint_shape(
             &Stroke::new(width),
             transform,
             border_color,
-            None,
-            &corner_shape(inset, radii.inset(half as f32), node.paint.corner_smoothing),
+            corner_shape(inset, radii.inset(half as f32), node.paint.corner_smoothing)
+                .with_aligned_edges(),
         );
         return;
     }
@@ -1969,6 +1974,58 @@ mod tests {
     }
 
     #[test]
+    fn layout_rounding_does_not_turn_a_uniform_border_into_four_edges() {
+        use taffy::prelude::*;
+
+        let mut tree = TaffyTree::new();
+        let child = tree
+            .new_leaf_with_context(
+                Style {
+                    position: Position::Absolute,
+                    inset: taffy::geometry::Rect {
+                        left: length(0.4),
+                        top: length(0.4),
+                        right: auto(),
+                        bottom: auto(),
+                    },
+                    size: Size {
+                        width: length(38.),
+                        height: length(38.),
+                    },
+                    border: taffy::geometry::Rect::length(3.2),
+                    ..Default::default()
+                },
+                Paint {
+                    border: Some((3.2, Color::BLACK)),
+                    border_radii: CornerRadii::uniform(9.),
+                    corner_smoothing: 0.,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let root = tree.new_with_children(Style::default(), &[child]).unwrap();
+        tree.compute_layout(
+            root,
+            Size {
+                width: length(100.),
+                height: length(100.),
+            },
+        )
+        .unwrap();
+        let mut nodes = Vec::new();
+        crate::layout::flatten_with_scroll_into(&tree, root, &Default::default(), &mut nodes);
+        let node = &nodes[0];
+        assert_ne!(node.border_widths[0], node.border_widths[2]);
+        let mut scene = Scene::new();
+        draw_node_box(&mut scene, node, Affine::IDENTITY, 1.);
+        let [crate::PaintCommand::Stroke { style, shape, .. }] = scene.commands.as_slice() else {
+            panic!("a uniform border should use one rounded contour");
+        };
+        assert_eq!(style.width, 3.);
+        assert_eq!(shape.as_rounded_rect().unwrap().radii().top_left, 7.5);
+    }
+
+    #[test]
     fn static_node_boxes_and_continuous_borders_snap_at_fractional_dpi() {
         let mut node = test_node(0, [0.5, 1., 16.5, 17.]);
         node.paint.background = Some(Color::WHITE);
@@ -1976,6 +2033,7 @@ mod tests {
         node.paint.border_radii = CornerRadii::uniform(4.);
         node.paint.corner_smoothing = 1.;
         node.border_widths = [1.; 4];
+        node.paint_border_widths = [1.; 4];
 
         let mut scene = Scene::new();
         draw_node_box(&mut scene, &node, Affine::scale(1.25), 1.25);
@@ -2234,6 +2292,7 @@ mod tests {
             own_clip_radius: 0.0,
             own_clip_radii: CornerRadii::default(),
             border_widths: [0.0; 4],
+            paint_border_widths: [0.0; 4],
             scroll: Default::default(),
             paint: Default::default(),
         };
@@ -2633,6 +2692,7 @@ mod tests {
             own_clip_radius: 0.0,
             own_clip_radii: CornerRadii::default(),
             border_widths: [0.0; 4],
+            paint_border_widths: [0.0; 4],
             scroll: Default::default(),
             paint: Default::default(),
         };

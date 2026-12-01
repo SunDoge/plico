@@ -56,7 +56,8 @@
 | Dialog | `modal` | 模态、嵌套、Escape/backdrop 可配置 |
 | Slider / StepSlider / SliderBase | `slider` / `step_slider` / `slider_base` | 单滑块与双滑块共用小数步进和可达端点规则。步进滑块最多显示 61 个刻度。共用数值绑定与输入派发。Base 用带 padding 的完整内容区映射指针，支持自定义内容和无障碍方向与范围。 |
 | Switch / Checkbox / 三态 Checkbox | `switch` / `checkbox` / `checkbox_state`，以及各自的 `_base` | Base 只声明交互与语义，自定义内容读取同一帧处理完输入后的状态。 |
-| Moving text | 框架属性转场 / `Layout::translate_from_rest` | 原生段落平移沿用静止位置的字形像素相位 |
+| Moving text | `translate(x, y)` | 相对布局位置做渲染位移，保留文字的栅格相位。手动采样和框架转场使用同一接口。静止位置由布局声明。 |
+| Moving boxes | 布局像素对齐 / 渲染位移 | 参考 MyGO `74c3f26d` 的 `ui/paint.go`，盒子、边框和阴影在布局坐标中对齐，再应用小数位移。 |
 | Text input / Text area | `text_input`、`text_input_string`、`text_input_base`、`text_area`、`text_area_base` | 原生编辑、IME、选择。文本区按行测高并可绑定 `ScrollState`。 |
 | Text input client | `Layout::text_input_client` / `TextInputClient` | 应用持有文档、选区和绘制。桌面运行时桥接文本提交、预编辑、粘贴及周围文本删除，焦点切换清除旧预编辑。 |
 | Table / Grid view / List | `table_header` / `table_row` / `virtual_list` / `variable_virtual_list` | 固定表头；固定/可变行、稀疏测量、业务锚点、FollowEnd 和可打断的行位移动画 |

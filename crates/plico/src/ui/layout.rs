@@ -517,17 +517,12 @@ impl Layout<'_, '_> {
     pub fn column_span(self, count: u16) -> Self {
         self.grid_column(crate::GridLine::Auto, crate::GridLine::Span(count))
     }
+    /// Move the rendered subtree relative to its layout position. Fractional
+    /// offsets retain the resting text raster phase. Use layout positioning
+    /// when the offset should define a new resting position.
     #[inline(always)]
     pub fn translate(mut self, x: f32, y: f32) -> Self {
         self.style.translate = [x, y];
-        self.style.translation_from_rest = false;
-        self
-    }
-    /// Present a sampled offset from the layout position, preserving the
-    /// resting raster phase of text during fractional translation.
-    pub fn translate_from_rest(mut self, x: f32, y: f32) -> Self {
-        self = self.translate(x, y);
-        self.style.translation_from_rest = true;
         self
     }
 
@@ -553,7 +548,7 @@ impl Layout<'_, '_> {
         self.absolute(pose.origin[0], pose.origin[1])
             .width(width)
             .height(height)
-            .translate_from_rest(pose.translation[0], pose.translation[1])
+            .translate(pose.translation[0], pose.translation[1])
             .scale(pose.scale(), pose.scale())
     }
 

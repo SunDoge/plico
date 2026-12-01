@@ -93,6 +93,7 @@ pub(crate) fn decorate_linux_client_scene(
             radius,
             std_dev: 6.5 * scale,
             corner_smoothing: 1.,
+            snap_to_pixels: true,
         });
     }
     scene.commands.push(PaintCommand::PushClip {

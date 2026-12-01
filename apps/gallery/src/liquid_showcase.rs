@@ -329,7 +329,7 @@ fn distance_readout(cx: &mut UiContext, tab: usize) {
                                     .font_size(60)
                                     .weight(600)
                                     .absolute(0., 0.)
-                                    .translate_from_rest(0., offset)
+                                    .translate(0., offset)
                                     .opacity((shown_width / width).min(1.));
                             });
                         }

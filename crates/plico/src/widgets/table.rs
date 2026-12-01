@@ -1231,7 +1231,7 @@ fn header(
                         && drag.offset != 0.
                     {
                         head = head
-                            .translate_from_rest(drag.offset, 0.)
+                            .translate(drag.offset, 0.)
                             .background(Color::ControlPressed);
                     }
                     let activated = head

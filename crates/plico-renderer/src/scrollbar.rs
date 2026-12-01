@@ -227,6 +227,7 @@ mod tests {
             own_clip_radius: 0.0,
             own_clip_radii: crate::style::CornerRadii::default(),
             border_widths: [0.0; 4],
+            paint_border_widths: [0.0; 4],
             scroll: crate::layout::ScrollMetrics {
                 port: [0.0, 0.0, 100.0, 100.0],
                 scrollable: [false, true],
