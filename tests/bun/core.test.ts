@@ -34,6 +34,8 @@ cargoTest(
   "-p",
   "plico-sqlite",
   "-p",
+  "plico-sf-symbols",
+  "-p",
   "plico-netimage",
   "-p",
   "plico-app-host",
@@ -58,4 +60,6 @@ cargoTest(
   "text_fields",
   "--test",
   "focus_navigation",
+  "--test",
+  "loading_visibility",
 );
