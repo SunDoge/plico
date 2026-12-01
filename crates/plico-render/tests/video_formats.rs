@@ -178,3 +178,30 @@ fn system_encoder_is_explicitly_unavailable_in_ffmpeg_only_builds() {
     ));
     assert!(!path.exists());
 }
+
+#[test]
+fn invalid_ranges_fail_before_opening_either_encoder_or_creating_directories() {
+    use plico_render::{Encoder, Error, FrameOptions};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("absent/output.mp4");
+    for encoder in [Encoder::Ffmpeg, Encoder::System] {
+        for (from, to) in [(2, None), (1, Some(1)), (0, Some(3))] {
+            let result = video(
+                &mut Composition::new(64, 64, 2, |_, _| panic!("invalid range rendered")),
+                &path,
+                VideoOptions {
+                    encoder,
+                    ffmpeg: Some(dir.path().join("missing-encoder")),
+                    frames: FrameOptions {
+                        from,
+                        to,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
+            );
+            assert!(matches!(result, Err(Error::InvalidRange { .. })));
+            assert!(!path.parent().unwrap().exists());
+        }
+    }
+}

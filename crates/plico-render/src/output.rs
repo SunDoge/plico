@@ -128,6 +128,17 @@ pub struct FrameOptions {
     pub progress: Option<Box<dyn FnMut(Progress)>>,
 }
 
+impl FrameOptions {
+    pub(crate) fn span(&self, frames: u64) -> Result<std::ops::Range<u64>, Error> {
+        let from = self.from;
+        let to = self.to.unwrap_or(frames);
+        if from >= to || to > frames {
+            return Err(Error::InvalidRange { from, to, frames });
+        }
+        Ok(from..to)
+    }
+}
+
 /// Backend that compresses and multiplexes the video.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Encoder {
@@ -164,6 +175,8 @@ pub struct Progress {
 pub enum Error {
     #[snafu(display("unsupported encoder: {message}"))]
     UnsupportedEncoder { message: String },
+    #[snafu(display("invalid video format: {message}"))]
+    VideoFormat { message: String },
     #[snafu(display("system encoder: {message}"))]
     SystemEncoder { message: String },
     #[snafu(display("invalid composition: {message}"))]
@@ -354,15 +367,8 @@ fn frames_with_audio<F>(
 where
     F: FnMut(&mut UiContext<'_>, Frame),
 {
-    let from = options.from;
-    let to = options.to.unwrap_or(comp.frame_count);
-    if from >= to || to > comp.frame_count {
-        return Err(Error::InvalidRange {
-            from,
-            to,
-            frames: comp.frame_count,
-        });
-    }
+    let span = options.span(comp.frame_count)?;
+    let (from, to) = (span.start, span.end);
     let started = Instant::now();
     let total = to - from;
     let mut runner = Runner::new(comp, audio)?;

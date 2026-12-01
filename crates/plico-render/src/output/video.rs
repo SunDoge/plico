@@ -32,6 +32,7 @@ where
     F: FnMut(&mut UiContext<'_>, Frame),
 {
     comp.validate()?;
+    options.frames.span(comp.frame_count)?;
     let path = path.as_ref();
     if path.exists() && !options.overwrite {
         return Err(Error::OutputExists {
@@ -48,7 +49,7 @@ where
         "webm" => "webm",
         "mov" => "mov",
         _ => {
-            return Err(Error::Ffmpeg {
+            return Err(Error::VideoFormat {
                 message: "video output must end in .mp4, .m4v, .mov or .webm".into(),
             });
         }
@@ -60,7 +61,7 @@ where
     };
     let prores = matches!(codec, Codec::ProRes | Codec::ProRes4444);
     if (codec == Codec::Vp9) != (container == "webm") || prores && container != "mov" {
-        return Err(Error::Ffmpeg {
+        return Err(Error::VideoFormat {
             message: format!("{codec:?} cannot be written in {container}"),
         });
     }

@@ -76,15 +76,8 @@ where
         },
         _ => return Err(Error::ImageFormat),
     };
-    let to = options.frames.to.unwrap_or(comp.frame_count);
-    if options.frames.from >= to || to > comp.frame_count {
-        return Err(Error::InvalidRange {
-            from: options.frames.from,
-            to,
-            frames: comp.frame_count,
-        });
-    }
-    let count = usize::try_from(to - options.frames.from).unwrap_or(usize::MAX);
+    let span = options.frames.span(comp.frame_count)?;
+    let count = usize::try_from(span.end - span.start).unwrap_or(usize::MAX);
     let cores = thread::available_parallelism().map_or(1, usize::from);
     let requested = if options.workers == 0 {
         4
