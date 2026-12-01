@@ -242,8 +242,13 @@ wgpu 材质包含 Regular/Clear/Clarity、悬停／按压反馈、连续内外�
 
 - Code editor / Rich text editor：`plico-editor`（独立 crate 与 widget 契约）。富文本编辑器
   按 MyGO 的优先级粘贴 RTF，在缺少 HTML 时保留段落、列表、强调和链接。
+  同一进程的编辑器之间复制富文本时，粘贴保留原附件像素，即使目标文档注册了同名图片。
+  跨进程粘贴使用剪贴板里可交换的表示。[附件复制测试](../crates/plico-editor/tests/richtext/clipboard_images.rs)
 - Markdown：`plico-markdown`。
-- Video：`plico-video` 宿主播放器。
+- Video：`plico-video::FramePlayer` 可在默认构建中播放带时长的预解码帧；
+  原生解码器最多预读两帧。宿主传入时钟、可见性和减少动态效果设置，播放器返回下次唤醒时间。
+  桌面文件播放另有可选 mpv 后端。MyGO 的浏览器媒体元素及各平台媒体解码器仍需分别验证。
+  [帧时钟测试](../crates/plico-video/tests/frame_clock.rs) · [解码器测试](../crates/plico-video/tests/frame_worker.rs)
 - Drawing：`Drawing` / `UiContext::draw` 提供框架绘制命令。
 - Motion / Transitions / Transforms / Right-to-left / Views / Windows / Testing / Accessibility：
   由 Engine、Clock、样式动画、Direction、SemanticRole 投影与测试协议提供，不是单独控件。
