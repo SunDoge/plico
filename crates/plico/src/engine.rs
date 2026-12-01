@@ -110,6 +110,7 @@ pub struct Engine {
     declarations: Vec<(Entity, Entity)>,
     pub(crate) accessibility: crate::accessibility::Accessibility,
     pub(crate) locals: crate::local::LocalStore,
+    pub(crate) notifications: crate::rebuild::Notifications,
     pub(crate) storage: crate::storage::StateStorage,
     removed: Vec<Entity>,
     /// Entities removed since the last drain, kept across declaration passes so
@@ -258,6 +259,7 @@ impl Default for Engine {
             declarations: Vec::new(),
             accessibility: Default::default(),
             locals: Default::default(),
+            notifications: Default::default(),
             storage: Default::default(),
             removed: Vec::new(),
             removed_since_sync: Vec::new(),
@@ -2790,11 +2792,28 @@ impl Engine {
         self.settle_node_changes.clear();
         self.settle_changes = Changes::empty();
     }
+    #[doc(hidden)]
+    pub fn set_component_wake(&self, wake: std::sync::Arc<dyn Fn() + Send + Sync>) {
+        self.notifications.set_wake(wake);
+    }
+
+    #[doc(hidden)]
+    pub fn poll_component_rebuilds(&mut self) -> bool {
+        let dirty = self.notifications.take();
+        if dirty.is_empty() {
+            return false;
+        }
+        self.memos
+            .retain(|_, slot| !slot.locals.iter().any(|key| dirty.contains(key)));
+        true
+    }
+
     fn frame_inner(
         &mut self,
         view: impl FnOnce(&mut UiContext<'_>),
         measure: bool,
     ) -> Result<FrameStats, FrameError> {
+        self.poll_component_rebuilds();
         self.replaying_view_change = self.changes.contains(Changes::VIEW);
         self.memo_deadline_due = self
             .memos

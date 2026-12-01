@@ -106,6 +106,20 @@ impl<'e> UiContext<'e> {
         result
     }
 
+    /// Obtain a mounted-component handle for background completions. A request
+    /// wakes the host and rebuilds enclosing memo scopes even if their inputs
+    /// have not changed. Handles from removed components become inert.
+    #[track_caller]
+    pub fn rebuild_handle(&mut self) -> crate::RebuildHandle {
+        self.engine.locals.rebuild_handle(
+            self.parent,
+            self.scope,
+            std::panic::Location::caller(),
+            self.engine.epoch,
+            &self.engine.notifications,
+        )
+    }
+
     /// Component-local storage. Call sites are independent of declaration order.
     /// Use `keyed` around repeated component instances in dynamic lists.
     #[track_caller]

@@ -56,6 +56,8 @@ pub use keyboard::{
 };
 mod layout;
 mod local;
+mod rebuild;
+pub use rebuild::RebuildHandle;
 mod localization;
 mod masonry;
 mod memo;

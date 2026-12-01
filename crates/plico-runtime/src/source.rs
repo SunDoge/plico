@@ -1166,20 +1166,22 @@ impl<V: HostView> FrameSource for Source<V> {
     fn set_wake_callback(&mut self, wake: plico_renderer::WakeCallback) {
         self.wake_batch.pending.store(false, Ordering::Release);
         let batch = self.wake_batch.clone();
-        self.view.set_wake_callback(Arc::new(move || {
+        let notify: plico_renderer::WakeCallback = Arc::new(move || {
             batch.notifications.fetch_add(1, Ordering::Relaxed);
             if !batch.pending.swap(true, Ordering::AcqRel) {
                 batch.scheduled.fetch_add(1, Ordering::Relaxed);
                 wake();
             }
-        }));
+        });
+        self.engine.set_component_wake(notify.clone());
+        self.view.set_wake_callback(notify);
     }
     fn poll_async(&mut self) -> bool {
         // Re-arm before draining: a completion racing with poll must schedule
         // another wake, even when it arrives after the drain's final read.
         self.wake_batch.pending.store(false, Ordering::Release);
         self.batch_stats.service_polls += 1;
-        let changed = self.view.poll_updates();
+        let changed = self.view.poll_updates() | self.engine.poll_component_rebuilds();
         self.pending |= changed;
         changed
     }
