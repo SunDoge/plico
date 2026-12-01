@@ -4,6 +4,8 @@
 English (`en`, `en-US`, `en-GB`), Japanese (`ja`), Simplified Chinese (`zh`, `zh-CN`) and Traditional Chinese (`zh-Hant`, `zh-Hant-TW`), with only decimal
 formatting, Gregorian date/month/weekday labels, regional week starts, time patterns and
 day periods, and locale fallback markers.
+`locale-rules.postcard` (13,522 bytes) contains CLDR aliases and common likely subtags for BCP 47 and POSIX normalization. This global data also serves catalogs built with custom formatting data. `direction.bin` (2,415 bytes) is used by the writing-direction API and contains sorted, seven-byte zero-padded keys for RTL scripts, RTL languages and region-specific overrides. It is derived from the same CLDR distribution's script metadata and full likely subtags, including uncommon languages. Arabic's Nastaʿlīq script variant follows MyGO.
+
 No ICU `compiled_data` feature is enabled by this crate.
 
 Rebuild from the repository root:

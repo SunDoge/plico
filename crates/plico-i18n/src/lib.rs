@@ -7,9 +7,10 @@ use icu_calendar::{Gregorian, types::Weekday, week::WeekInformation};
 use icu_datetime::{FixedCalendarDateTimeFormatter, fieldsets, options::YearStyle};
 pub use icu_decimal::input::Decimal;
 use icu_locale::fallback::LocaleFallbacker;
-use icu_locale_core::Locale;
+mod locale;
 use icu_provider_adapters::fallback::LocaleFallbackProvider;
 use icu_provider_blob::BlobDataProvider;
+pub use locale::{direction, normalize};
 use plico::{CalendarDate, DayPeriods, DecimalValidation, Localizer, TimeInputFormat, WeekStart};
 mod time_format;
 use snafu::Snafu;
@@ -71,7 +72,7 @@ impl Catalog {
         Self::with_data(locale, resources, include_bytes!("../data/icu4x.postcard"))
     }
     /// Use a custom blob, typically generated for only your app's languages and
-    /// formatters. Disable default features to omit the bundled blob entirely.
+    /// formatters. Disable default features to omit the bundled formatting blob.
     pub fn with_data<'a>(
         locale: &str,
         resources: impl IntoIterator<Item = &'a str>,
@@ -81,7 +82,8 @@ impl Catalog {
             locale: locale.into(),
             details,
         };
-        let icu_locale: Locale = locale.parse().map_err(|e| invalid(format!("{e}")))?;
+        let icu_locale = locale::parse(locale)?;
+        let canonical_tag = icu_locale.to_string();
         // Fluent needs the language identifier; Unicode formatting preferences
         // remain on the full ICU locale (e.g. en-US-u-nu-latn).
         let lang = icu_locale
@@ -183,7 +185,7 @@ impl Catalog {
                 })?;
         }
         Ok(Self {
-            locale: locale.into(),
+            locale: canonical_tag,
             bundle,
             fallback: None,
             number,
@@ -202,6 +204,10 @@ impl Catalog {
     pub fn with_fallback(mut self, fallback: Arc<Catalog>) -> Self {
         self.fallback = Some(fallback);
         self
+    }
+    /// Writing direction derived from the catalog's canonical locale.
+    pub fn direction(&self) -> plico::Direction {
+        direction(self.locale())
     }
     pub fn locale(&self) -> &str {
         &self.locale
