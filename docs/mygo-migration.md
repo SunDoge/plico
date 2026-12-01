@@ -11,7 +11,7 @@
 | 根包、native、netproxy | 涵盖窗口、WebView、菜单、系统服务、文档生命周期、自动更新、网络代理等。按上游 docs/windows、app、documents、updates 和 native 逐项核对各平台。已有窗口或相同名称的 API 不能直接证明行为覆盖。 |
 | ui 及 chart、command、editor、golden、markdown/parser、mobile、netimage、richtext、shader、video | [已有组件和差异](mygo-ports.md)。逐族验证布局、输入、焦点、动效、渲染和无障碍；另外核对专项包与主包的集成。 |
 | transfer | 数据模型已有实现和回归，见下节。系统剪贴板与原生拖放尚未全面接入。 |
-| audio 及 aac、flac、mp3、mp4、vorbis | 待核对解码、流、音频输出及平台行为。 |
+| audio 及 aac、flac、mp3、mp4、vorbis | 独立的 `plico-audio` 提供解码、波形分析、有界流与立体声混音。见下方音频实测范围。 |
 | i18n、locales/ja、locales/zh-Hans、locales/zh-Hant | plico-i18n 已随库提供英语、日语、简体及繁体中文的 Plico 控件消息和裁剪后的 ICU 数据。日历预览可切换四种语言，Bun 验证月份导航与星期名。MyGO 编辑器等专用词条、消息格式、地区规则与工具链仍需逐项核对。 |
 | ffi、JS bridge/runtime、绑定生成 | 待核对动态库、类型生成、IPC、权限及生命周期。 |
 | cmd/mygo、packages/cli、项目模板、打包与分发 | 待按产物和目标平台核对创建、开发、构建、签名、打包与发布。 |
@@ -56,3 +56,16 @@ if let Some(dirs) = AppDirectories::resolve(&app, "resources") {
 - 宿主可用 `ImageLoader::preload(&cache, urls)` 预取编码文件，与可见图片共用工作线程。预取完成后，首次展示才解码。离屏超时只影响展示请求。[预取测试](../crates/plico-netimage/tests/preload.rs)
 - `ImageLoader::forget` 可同时移除同一 URL 的磁盘文件及各尺寸解码结果。`clear` 清空两级缓存。在途任务通过显式加载上下文识别失效，避免清理后重新写入旧图。[失效测试](../crates/plico-netimage/tests/invalidation.rs)
 - Gallery 的 `net-image--vector` 展示网络 SVG 的 Cover、Contain 和淡入。矢量图保留固有尺寸，解析器支持几何图元、渐变、裁剪与本地图元引用，并限制输入大小、画布与树的复杂度。文本、样式表、滤镜、蒙版、图案及嵌入图片暂未支持。
+
+## audio
+
+- PCM WAVE 支持 8/16/24/32 位整数与 32/64 位浮点、扩展格式、按帧定位和 16 位 PCM 导出。波形分析逐批读取前两个声道，并保留最后一段不足整组的帧。Gallery 的 `audio-waveform` 可切换三种分辨率。[WAVE 契约](../crates/plico-audio/tests/wav.rs) · [展示页测试](../apps/gallery-bun-tests/tests/audio-waveform.test.ts)
+- 启用 `codecs` 后，`open_decoder` 可根据文件内容识别 MP3、FLAC、Ogg/Vorbis、ADTS AAC 和 MP4 音频。用项目自制的双声道样本验证了 AAC-LC、FLAC、ALAC 的 MP4 封装和分片 AAC MP4。向后定位从头解码到目标帧，耗时随位置增加。HE-AAC 和多声道压缩样本仍待验证。[编码夹具与定位测试](../crates/plico-audio/tests/codecs.rs)
+- `Stream` 在后台解码。混音器读取时能区分暂时缺数据和播放结束。跳转会丢弃过期的解码结果，选区循环保留一次前奏。[流式测试](../crates/plico-audio/tests/stream.rs)
+- `Player` 将内存音频或流混成 48 kHz 立体声。每个播放器独立控制速度、音量、左右平衡和循环。降采样使用有界 Kaiser 窗 sinc 滤波器；启动、暂停和增益变化按上游规则处理。块边界、声道能量、频率响应与采样精度都有离线测试。[混音](../crates/plico-audio/tests/mixer.rs) · [重采样](../crates/plico-audio/tests/resample.rs)
+- 可选的 WSOLA 保持音高模式使用约 16 毫秒的重叠窗；不同速度、运行中切换和流式恢复均用实际 PCM 样本验证。[变速测试](../crates/plico-audio/tests/stretch.rs)
+- 桌面宿主可启用 `plico-audio/output`，调用 `AudioOutput::start`、`stop` 并用 `take_error` 观察设备错误。切换默认设备后，`reopen_default` 保留播放器并重新打开输出。优先使用 48 kHz 双声道，其他设备采样率经过重采样。单声道取左右均值，多声道输出使用前两路，其余静音。Linux 已从 PipeWire 虚拟输出回录示例音调，ALSA null 已验证停止和恢复；Windows GNU 和 macOS arm64 已交叉编译。设备断连后的自动重试、空闲回收、硬件呈现时间、播放结束回调以及移动／浏览器输出仍待迁移。[播放示例](../crates/plico-audio/examples/play-tone.rs) · [设备生命周期测试](../crates/plico-audio/tests/output.rs)
+
+## plugins/sqlite
+
+原生宿主可用 `plico-sqlite` 的独立连接执行参数化查询、原子批处理和只读访问。等待同一连接、SQL 执行中和跨连接锁竞争均支持取消。已验证 SQLite 扩展错误码、回滚、关闭、FTS5、RTree 和 JSON；Linux 运行测试，Windows GNU 交叉编译链接。捆绑 SQLite 3.53.2，上游固定 3.53.4。WebView IPC 绑定尚未迁移。[数据库行为](../crates/plico-sqlite/tests/database.rs) · [取消测试](../crates/plico-sqlite/tests/cancellation.rs)
