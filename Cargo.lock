@@ -8056,6 +8056,7 @@ dependencies = [
  "directories",
  "serde",
  "serde_json",
+ "snafu",
  "url",
 ]
 

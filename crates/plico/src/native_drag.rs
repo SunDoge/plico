@@ -1,5 +1,6 @@
 //! Portable control-level sources and destinations for system drag and drop.
 mod source;
+mod transfer;
 use crate::{Engine, Entity, UiContext};
 use source::{ActiveDrag, NativeDragSource};
 use std::{collections::HashMap, sync::Arc};
@@ -113,7 +114,7 @@ pub struct NativeDragRequest {
     /// The initiating press came from a touch contact.
     pub touch: bool,
     pub id: u64,
-    pub data: Arc<[DropData]>,
+    pub data: crate::transfer::Data,
     pub actions: Arc<[DropAction]>,
     pub preview: Option<NativeDragPreview>,
     pub image: Option<DragImage>,

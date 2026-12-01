@@ -8,6 +8,7 @@ pub(super) struct ActiveDrag {
 
 enum SourceData {
     Ready(Arc<[DropData]>),
+    Transfer(crate::transfer::Data),
     Deferred(Box<dyn Fn() -> Vec<DropData> + Send + Sync>),
 }
 
@@ -64,6 +65,15 @@ impl UiContext<'_> {
         self.native_drag_source(SourceData::Deferred(Box::new(data)), options)
     }
 
+    /// Offer ordered transfer items. Each drag receives its own lazy provider cache.
+    pub fn native_drag_transfer(
+        &mut self,
+        data: &crate::transfer::Data,
+        options: NativeDragOptions<'_>,
+    ) -> NativeDragResponse {
+        self.native_drag_source(SourceData::Transfer(data.clone()), options)
+    }
+
     fn native_drag_source(
         &mut self,
         data: SourceData,
@@ -117,10 +127,15 @@ impl Engine {
         }
         let source = self.native_drag.sources.get(&entity)?;
         let data = match &source.data {
-            SourceData::Ready(data) => data.clone(),
-            SourceData::Deferred(data) => data().into(),
+            SourceData::Ready(data) => DropData::outgoing_data(data),
+            SourceData::Transfer(data) => data.snapshot(),
+            SourceData::Deferred(data) => DropData::outgoing_data(&data()),
         };
-        if data.is_empty() {
+        if data
+            .items()
+            .iter()
+            .all(|item| item.formats().next().is_none())
+        {
             return None;
         }
         let id = self.native_drag.next_request;

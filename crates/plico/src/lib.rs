@@ -102,6 +102,7 @@ mod selection;
 pub use plico_platform::document_link;
 #[doc(hidden)]
 pub use plico_platform::embedded_view::EmbeddedViewKey;
+pub use plico_platform::transfer;
 pub use selection::{ClipboardContent, SelectedText, SelectionCopyMode};
 mod snapshot;
 mod text_style;

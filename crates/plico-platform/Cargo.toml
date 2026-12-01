@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 url.workspace = true
+snafu.workspace = true
 directories.workspace = true
 bitflags = { workspace = true, features = ["serde"] }
 serde = { workspace = true, features = ["derive"] }

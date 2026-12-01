@@ -1,3 +1,4 @@
+mod discovery;
 use super::App;
 use clipboard_rs::{Clipboard, ClipboardContent as NativeContent, ClipboardContext};
 use std::collections::BTreeMap;
@@ -34,6 +35,13 @@ impl App {
                 .ok();
         }
         self.clipboard_formats.as_ref()
+    }
+
+    pub(super) fn available_clipboard_formats(&mut self) -> Result<Vec<String>, String> {
+        let clipboard = self
+            .clipboard_formats()
+            .ok_or_else(|| "native clipboard is unavailable".to_owned())?;
+        discovery::available(clipboard)
     }
 
     pub(super) fn read_clipboard_content(

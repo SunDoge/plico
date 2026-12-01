@@ -44,8 +44,8 @@ fn a_held_finger_hands_one_native_request_to_the_host_on_move_or_at_the_deadline
         assert!(request.touch);
         assert_eq!(request.preview.unwrap().grab, [20, 20]);
         assert_eq!(
-            request.data.as_ref(),
-            &[DropData::Text("from plico".into())]
+            request.data.read(plico::transfer::TEXT).unwrap(),
+            b"from plico"
         );
         assert_eq!(ui.view().reads.load(Relaxed), 1);
         assert!(ui.take_native_drag().is_none());

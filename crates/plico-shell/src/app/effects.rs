@@ -29,6 +29,17 @@ impl App {
             let id = request.id;
             let op = request.payload.op();
             match request.payload {
+                crate::EffectPayload::ClipboardListFormats => {
+                    let result = match self.available_clipboard_formats() {
+                        Ok(formats) => crate::EffectResult::ClipboardFormats(formats),
+                        Err(message) => crate::EffectResult::Error {
+                            code: crate::EffectErrorCode::PlatformFailure,
+                            message,
+                        },
+                    };
+                    self.source
+                        .complete_effect(crate::EffectCompletion { id, op, result });
+                }
                 crate::EffectPayload::ClipboardRead => {
                     let text = self.read_clipboard_text();
                     self.source.complete_effect(crate::EffectCompletion {

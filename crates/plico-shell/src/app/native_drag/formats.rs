@@ -38,31 +38,32 @@ pub(super) fn read_representation(
     })
 }
 
-pub(super) fn outgoing_transfer(data: Arc<[DropData]>) -> Box<dyn DataTransferSend> {
+pub(super) fn outgoing_transfer(data: plico_renderer::transfer::Data) -> Box<dyn DataTransferSend> {
+    use plico_renderer::transfer::*;
     let mut transfer = DataTransferSendBuilder::new(data.clone());
-    let mut formats = Vec::new();
-    for (i, item) in data.iter().enumerate() {
-        let format = match item {
-            DropData::Text(_) => DropFormat::Text,
-            DropData::Html(_) => DropFormat::Html,
-            DropData::Uris(_) => DropFormat::UriList,
-            DropData::Png(_) => DropFormat::Png,
+    for format in data.formats() {
+        let (hint, mime) = match format {
+            TEXT => (TypeHint::Plaintext, TEXT),
+            HTML => (TypeHint::Html, HTML),
+            PNG => (self::PNG, PNG),
+            URI_LIST => (TypeHint::UriList, URI_LIST),
+            _ => continue,
         };
-        if formats.contains(&format) {
-            continue;
-        }
-        formats.push(format);
-        transfer.add_type(format_hint(format), move |data, _| match &data[i] {
-            DropData::Text(text) | DropData::Html(text) => Some(SendData::String(text.to_string())),
-            DropData::Png(bytes) => Some(SendData::Bytes(bytes.to_vec())),
-            DropData::Uris(uris) => {
-                let urls: Vec<_> = uris
+        transfer.add_type(hint, move |data, _| match hint {
+            TypeHint::UriList => {
+                let urls: Vec<_> = data
+                    .urls()
+                    .ok()?
                     .iter()
-                    .filter_map(|uri| url::Url::parse(uri).ok())
+                    .filter_map(|url| url::Url::parse(url).ok())
                     .map(String::from)
                     .collect();
                 (!urls.is_empty()).then_some(SendData::Uris(urls))
             }
+            TypeHint::Html | TypeHint::Plaintext => String::from_utf8(data.read(mime).ok()?)
+                .ok()
+                .map(SendData::String),
+            _ => Some(SendData::Bytes(data.read(mime).ok()?)),
         });
     }
     transfer.build()
@@ -71,6 +72,42 @@ pub(super) fn outgoing_transfer(data: Arc<[DropData]>) -> Box<dyn DataTransferSe
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_requests_only_read_the_requested_format_and_cache_errors() {
+        use plico_renderer::transfer::{Data, Error, HTML, Item, Representation, TEXT};
+        use std::sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering::Relaxed},
+        };
+        let calls = Arc::new(AtomicUsize::new(0));
+        let count = calls.clone();
+        let data = Data::new([
+            Item::new([
+                Representation::lazy(HTML, move || {
+                    count.fetch_add(1, Relaxed);
+                    Err(Error::Provider {
+                        message: "encoding failed".into(),
+                    })
+                })
+                .unwrap(),
+                Representation::bytes(TEXT, "first".as_bytes()).unwrap(),
+            ])
+            .unwrap(),
+            Item::new([Representation::bytes(TEXT, "second".as_bytes()).unwrap()]).unwrap(),
+        ]);
+        let native = outgoing_transfer(data.snapshot());
+        assert_eq!(native.available_types().len(), 2);
+        assert_eq!(
+            native.data_for_type(&TypeHint::Plaintext),
+            Some(SendData::String("first\nsecond".into()))
+        );
+        assert_eq!(calls.load(Relaxed), 0);
+        for _ in 0..2 {
+            assert!(native.data_for_type(&TypeHint::Html).is_none());
+        }
+        assert_eq!(calls.load(Relaxed), 1);
+    }
 
     #[test]
     fn rich_formats_preserve_payloads_and_ignore_ambiguous_image_offers() {
@@ -95,12 +132,15 @@ mod tests {
             None
         );
         let rich = outgoing_transfer(
-            [
-                DropData::Html("<b>日本語</b>".into()),
-                DropData::Html("duplicate".into()),
-                DropData::Png(vec![137, 80, 78, 71, 0, 255].into()),
-            ]
-            .into(),
+            NativeDrop {
+                action: None,
+                data: vec![
+                    DropData::Html("<b>日本語</b>".into()),
+                    DropData::Png(vec![137, 80, 78, 71, 0, 255].into()),
+                ],
+            }
+            .transfer_data()
+            .unwrap(),
         );
         assert_eq!(rich.available_types().len(), 2);
         assert!(

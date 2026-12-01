@@ -511,6 +511,8 @@ pub enum EffectPayload {
         /// Text to write.
         text: String,
     },
+    /// Enumerate portable clipboard format names without reading payloads.
+    ClipboardListFormats,
     /// Read the standard text, HTML, image and file representations.
     ClipboardReadContent,
     /// Read the standard representations and the requested MIME types.
@@ -582,6 +584,7 @@ impl EffectPayload {
     pub const fn op(&self) -> EffectOp {
         match self {
             Self::ClipboardRead => builtin::CLIPBOARD_READ,
+            Self::ClipboardListFormats => builtin::CLIPBOARD_LIST_FORMATS,
             Self::ClipboardWrite { .. } => builtin::CLIPBOARD_WRITE,
             Self::ClipboardReadContent | Self::ClipboardReadFormats { .. } => {
                 builtin::CLIPBOARD_READ_CONTENT
@@ -699,6 +702,8 @@ pub enum EffectResult {
     Unit,
     /// Clipboard contents, or `None` when no text is available.
     ClipboardText(Option<String>),
+    /// Advertised portable clipboard format names in source order, without duplicates.
+    ClipboardFormats(Vec<String>),
     /// Rich clipboard contents; missing fields were absent or unreadable.
     ClipboardContent(ClipboardContent),
     /// Selected context-menu item identifier, or `None` when dismissed.
@@ -930,6 +935,21 @@ mod tests {
             serde_json::from_value::<EffectPayload>(json).unwrap(),
             payload
         );
+    }
+
+    #[test]
+    fn clipboard_discovery_has_a_separate_operation_and_accepts_empty_offers() {
+        let request = EffectPayload::ClipboardListFormats;
+        assert_eq!(request.op(), EffectOp::new(1, 5));
+        assert_ne!(request.op(), EffectPayload::ClipboardReadContent.op());
+        for formats in [vec![], vec!["text/html".into(), "text/plain".into()]] {
+            let reply = EffectResult::ClipboardFormats(formats);
+            let wire = serde_json::to_vec(&reply).unwrap();
+            assert_eq!(
+                serde_json::from_slice::<EffectResult>(&wire).unwrap(),
+                reply
+            );
+        }
     }
 
     #[test]
