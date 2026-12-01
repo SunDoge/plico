@@ -61,17 +61,10 @@ impl App {
                     });
                 }
                 crate::EffectPayload::ClipboardWrite { text } => {
-                    let result = if self
-                        .clipboard_mut()
-                        .is_some_and(|clipboard| clipboard.set_text(text).is_ok())
-                    {
-                        crate::EffectResult::Unit
-                    } else {
-                        crate::EffectResult::Error {
-                            code: crate::EffectErrorCode::PlatformFailure,
-                            message: "native clipboard write failed".into(),
-                        }
-                    };
+                    let result = self.write_clipboard_content(crate::ClipboardContent {
+                        text: Some(text),
+                        ..Default::default()
+                    });
                     self.source
                         .complete_effect(crate::EffectCompletion { id, op, result });
                 }

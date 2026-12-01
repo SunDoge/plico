@@ -1,10 +1,16 @@
 use super::App;
-use clipboard_rs::{Clipboard, ClipboardContent as NativeContent, ClipboardContext};
+#[cfg(not(target_os = "windows"))]
+use clipboard_rs::ClipboardContent as NativeContent;
+use clipboard_rs::{Clipboard, ClipboardContext};
 use std::collections::BTreeMap;
 
 mod discovery;
 #[cfg(target_os = "linux")]
 mod ownership;
+#[cfg(target_os = "windows")]
+mod windows;
+#[cfg(any(target_os = "windows", test))]
+mod windows_image;
 
 impl App {
     pub(super) fn clear_owned_clipboard(&self) -> crate::EffectResult {
@@ -12,7 +18,17 @@ impl App {
         {
             ownership::clear()
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(target_os = "windows")]
+        {
+            match windows::clear() {
+                Ok(()) => crate::EffectResult::Unit,
+                Err(message) => crate::EffectResult::Error {
+                    code: crate::EffectErrorCode::PlatformFailure,
+                    message,
+                },
+            }
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         {
             crate::EffectResult::Error {
                 code: crate::EffectErrorCode::Unsupported,
@@ -121,6 +137,12 @@ impl App {
         }
     }
 
+    #[cfg(target_os = "windows")]
+    fn write_representations(&mut self, content: crate::ClipboardContent) -> Result<(), String> {
+        windows::write(content)
+    }
+
+    #[cfg(not(target_os = "windows"))]
     fn write_representations(&mut self, content: crate::ClipboardContent) -> Result<(), String> {
         if content.files.is_empty()
             && content.image.is_none()
@@ -197,6 +219,7 @@ fn read_formats(clipboard: &ClipboardContext, requested: &[String]) -> BTreeMap<
         .collect()
 }
 
+#[cfg(not(target_os = "windows"))]
 fn write_formats(
     clipboard: &ClipboardContext,
     content: &crate::ClipboardContent,

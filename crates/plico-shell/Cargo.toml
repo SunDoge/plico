@@ -84,6 +84,8 @@ futures-lite = "2"
 zbus = { version = "=5.19.0", features = ["blocking-api"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
+clipboard-win = "5.4.3"
+windows-sys = { version = "0.61.2", features = ["Win32_UI_WindowsAndMessaging"] }
 webview2-com = { version = "0.39.1", optional = true }
 windows = { version = "0.62.2", optional = true, default-features = false, features = ["Win32_Foundation", "Win32_Graphics_DirectComposition", "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_System_RemoteDesktop", "Win32_UI_Shell", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Input_Pointer", "Win32_UI_WindowsAndMessaging"] }
 windows-numerics = { version = "0.3", optional = true }

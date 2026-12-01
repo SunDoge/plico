@@ -23,7 +23,8 @@
 - 原生拖放的接收方可在悬停时选择格式，并将收到的系统数据转成独立的 transfer 数据。[拖放接入](../crates/plico/src/native_drag/transfer.rs)
 - 拖出端通过 `UiContext::native_drag_transfer(&data, options)` 注册数据。越过拖动阈值后建立独立快照；桌面宿主按目的应用的请求读取 text/plain、text/html、image/png 或 text/uri-list。仅枚举或直接取消不会执行提供函数。重复读取共用结果，新的拖动重新取值。[运行时回归](../crates/plico-runtime/tests/native_drag.rs) · [宿主回归](../crates/plico-shell/src/app/native_drag/formats.rs)
 - 桌面宿主支持单独枚举剪贴板格式，查询不读取数据。Linux X11 已用独立剪贴板验证；Windows 和 macOS 的格式别名已做单元测试，仍待实机验证。
-- Linux X11 提供 `EffectPayload::ClipboardClearIfOwned`，写入没有任何格式的 `ClipboardContent` 也走相同路径。在 X-Resource 1.2 支持的本地会话中，宿主原子核对进程所有权；同进程后续写入可清理，其他进程接管后原样保留。Wayland、Windows、macOS 暂未接入这个操作。验证方式为 `env -u WAYLAND_DISPLAY xvfb-run -a cargo test -p plico-shell --lib x11_clear_only_relinquishes -- --ignored`，需要 xclip。
+- Linux X11 提供 `EffectPayload::ClipboardClearIfOwned`，写入没有任何格式的 `ClipboardContent` 也走相同路径。在 X-Resource 1.2 支持的本地会话中，宿主原子核对进程所有权；同进程后续写入可清理，其他进程接管后原样保留。Wayland 暂未接入这个操作。验证方式为 `env -u WAYLAND_DISPLAY xvfb-run -a cargo test -p plico-shell --lib x11_clear_only_relinquishes -- --ignored`，需要 xclip。
+- Windows 桌面宿主通过专用消息窗口写入文本、HTML、自定义格式、文件及 PNG／CF_DIBV5。条件清理在同一个 Win32 剪贴板锁内查询拥有者进程并决定是否清空。MSVC 交叉构建的测试在独立 Wine 10 桌面上验证了跨进程竞争、富文本、文件与透明图像。当前 macOS 的条件清理返回 `Unsupported`。MyGO 的 Darwin Clear 直接调用 `clearContents`。AppKit 公开的 `changeCount` 可用于观察所有权，但 `clearContents` 不接受期望版本，检查后另一进程仍能在清理前替换内容。[Apple changeCount](https://developer.apple.com/documentation/appkit/nspasteboard/changecount) · [Apple clearContents](https://developer.apple.com/documentation/appkit/nspasteboard/clearcontents())
 - 待接入其他宿主的剪贴板所有权、保密标记、延迟读取、释放回调、失去所有权时的错误、Flush 及各平台的多项写入；拖放仍需接入自定义原生 MIME／UTI、各平台多数据项语义，并做跨应用实机验收。
 
 ## device.haptics

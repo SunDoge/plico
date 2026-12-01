@@ -156,3 +156,114 @@ fn x11_clear_requires_verifiable_ownership() {
     ));
     assert_eq!(app.read_clipboard_text().as_deref(), Some("preserved"));
 }
+
+#[cfg(target_os = "windows")]
+#[test]
+#[ignore = "replaces the clipboard; run in an isolated Windows desktop session"]
+fn windows_clear_only_relinquishes_this_process_selection() {
+    use std::{
+        io::{BufRead, BufReader, Write},
+        process::{Command, Stdio},
+    };
+    const TEST: &str =
+        "app::tests::clipboard::windows_clear_only_relinquishes_this_process_selection";
+    let mut app = App::new(Box::new(EffectRecordingSource(Arc::default())));
+    if std::env::var_os("PlicoClipboardTestChild").is_some() {
+        let mut line = String::new();
+        std::io::stdin().read_line(&mut line).unwrap();
+        let result = app.write_clipboard_content(crate::ClipboardContent {
+            text: Some("same".into()),
+            ..Default::default()
+        });
+        assert_eq!(result, crate::EffectResult::Unit);
+        println!("selection-ready");
+        std::io::stdout().flush().unwrap();
+        std::io::stdin().read_line(&mut line).unwrap();
+        return;
+    }
+    let rich = crate::ClipboardContent {
+        text: Some("word".into()),
+        html: Some("<b>word</b>".into()),
+        formats: [("text/markdown".into(), b"**word**".to_vec())].into(),
+        ..Default::default()
+    };
+    assert_eq!(
+        app.write_clipboard_content(rich.clone()),
+        crate::EffectResult::Unit
+    );
+    let copy = app.read_clipboard_content(&["text/markdown".into()]);
+    assert_eq!(copy.text, rich.text);
+    assert_eq!(copy.formats, rich.formats);
+    assert!(copy.html.as_deref().unwrap().contains("<b>word</b>"));
+    assert_eq!(app.clear_owned_clipboard(), crate::EffectResult::Unit);
+    assert!(app.available_clipboard_formats().unwrap().is_empty());
+    for data in [
+        crate::ClipboardContent {
+            files: vec![r"C:\Plico test\日本.zip".into()],
+            ..Default::default()
+        },
+        crate::ClipboardContent {
+            image: Some(crate::ClipboardImage {
+                width: 2,
+                height: 1,
+                rgba: vec![23, 2, 3, 255, 4, 5, 6, 128],
+            }),
+            ..Default::default()
+        },
+    ] {
+        assert_eq!(
+            app.write_clipboard_content(data.clone()),
+            crate::EffectResult::Unit
+        );
+        let observed = app.read_clipboard_content(&[]);
+        assert_eq!(observed.files, data.files);
+        assert_eq!(observed.image, data.image);
+        assert_eq!(app.clear_owned_clipboard(), crate::EffectResult::Unit);
+        assert!(app.available_clipboard_formats().unwrap().is_empty());
+    }
+    // Older applications, including the prior Plico backend, can publish
+    // without an owner HWND. An unknown owner must always be preserved.
+    app.clipboard_mut().unwrap().set_text("anonymous").unwrap();
+    assert_eq!(app.clear_owned_clipboard(), crate::EffectResult::Unit);
+    assert_eq!(app.read_clipboard_text().as_deref(), Some("anonymous"));
+
+    for _ in 0..8 {
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                TEST,
+                "--ignored",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env("PlicoClipboardTestChild", "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut pipe = child.stdin.take().unwrap();
+        assert_eq!(
+            app.write_clipboard_content(crate::ClipboardContent {
+                text: Some("same".into()),
+                ..Default::default()
+            }),
+            crate::EffectResult::Unit
+        );
+        pipe.write_all(b"go\n").unwrap();
+        assert_eq!(app.clear_owned_clipboard(), crate::EffectResult::Unit);
+        let mut output = BufReader::new(child.stdout.take().unwrap());
+        let mut line = String::new();
+        while !line.trim_end().ends_with("selection-ready") {
+            line.clear();
+            assert_ne!(
+                output.read_line(&mut line).unwrap(),
+                0,
+                "external writer exited before claiming the selection"
+            );
+        }
+        assert_eq!(app.clear_owned_clipboard(), crate::EffectResult::Unit);
+        assert_eq!(app.read_clipboard_text().as_deref(), Some("same"));
+        drop(pipe);
+        assert!(child.wait().unwrap().success());
+    }
+}

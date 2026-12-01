@@ -48,3 +48,13 @@ if (process.platform === "win32") {
     "--features", "plico-audio/output",
   );
 }
+
+// A hosted runner has its own interactive clipboard. Keep local test:windows
+// runs from replacing whatever the developer has copied.
+if (process.platform === "win32" && process.env.RUNNER_ENVIRONMENT === "github-hosted") {
+  cargoTest(
+    "native Windows clipboard retains other processes' selections",
+    "-p", "plico-shell", "--no-default-features", "--lib",
+    "windows_clear_only_relinquishes", "--", "--ignored", "--test-threads=1",
+  );
+}
