@@ -20,4 +20,4 @@ if [ "$#" -eq 0 ]; then set -- en en-US en-GB ja zh zh-CN zh-Hant zh-Hant-TW; fi
   --cldr-tag "$cldr" --unicode-tag 17.0.0 \
   --markers LocaleAliasesV1 LocaleLikelySubtagsLanguageV1 LocaleLikelySubtagsScriptRegionV1 \
   --locales und --format blob --out "$repo_root/crates/plico-i18n/data/locale-rules.postcard" --overwrite
-python3 "$repo_root/scripts/generate-i18n-direction.py" "$cldr" "$repo_root/crates/plico-i18n/data/direction.bin"
+python3 "$repo_root/scripts/generate-i18n-locale.py" "$cldr" "$repo_root/crates/plico-i18n/data"

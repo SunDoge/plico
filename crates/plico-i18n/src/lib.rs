@@ -1,16 +1,17 @@
 //! App-owned Fluent resources and ICU4X formatters, initialized once per locale.
 //! No global locale, system clock, browser APIs, or renderer dependencies.
-use fluent_bundle::FluentResource;
-use fluent_bundle::concurrent::FluentBundle;
 pub use fluent_bundle::{FluentArgs, FluentValue};
 use icu_calendar::{Gregorian, types::Weekday, week::WeekInformation};
 use icu_datetime::{FixedCalendarDateTimeFormatter, fieldsets, options::YearStyle};
 pub use icu_decimal::input::Decimal;
 use icu_locale::fallback::LocaleFallbacker;
 mod locale;
+mod messages;
+mod parent;
 use icu_provider_adapters::fallback::LocaleFallbackProvider;
 use icu_provider_blob::BlobDataProvider;
 pub use locale::{direction, normalize};
+pub use parent::{chain, parent};
 use plico::{CalendarDate, DayPeriods, DecimalValidation, Localizer, TimeInputFormat, WeekStart};
 mod time_format;
 use snafu::Snafu;
@@ -48,7 +49,7 @@ pub enum Error {
 /// to another catalog; missing ICU data is an initialization error.
 pub struct Catalog {
     locale: String,
-    bundle: FluentBundle<FluentResource>,
+    messages: messages::Messages,
     fallback: Option<Arc<Catalog>>,
     number: icu_decimal::DecimalFormatter,
     month: FixedCalendarDateTimeFormatter<Gregorian, fieldsets::YM>,
@@ -171,22 +172,10 @@ impl Catalog {
                 .expect("valid Sunday-first reference week");
             weekday.format(&date).write_to_string().into_owned()
         });
-        let mut bundle = FluentBundle::new_concurrent(vec![lang]);
-        for source in resources {
-            let resource = FluentResource::try_new(source.to_owned()).map_err(|(_, errors)| {
-                Error::Resource {
-                    details: format!("{errors:?}"),
-                }
-            })?;
-            bundle
-                .add_resource(resource)
-                .map_err(|errors| Error::Resource {
-                    details: format!("{errors:?}"),
-                })?;
-        }
+        let messages = messages::Messages::new(lang, resources)?;
         Ok(Self {
             locale: canonical_tag,
-            bundle,
+            messages,
             fallback: None,
             number,
             month,
@@ -199,6 +188,17 @@ impl Catalog {
             time,
             errors: Mutex::new(Vec::new()),
         })
+    }
+    /// Load tagged Fluent files for this catalog's locale and CLDR parents.
+    /// Files for unrelated locales are skipped. Multiple files per language
+    /// share a bundle; duplicate definitions within one language are errors.
+    /// Lookup visits specific translations before parents, then the explicit fallback.
+    pub fn with_inherited_resources<'a>(
+        mut self,
+        resources: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) -> Result<Self, Error> {
+        self.messages.inherit(&self.locale, resources)?;
+        Ok(self)
     }
     /// Fallbacks are immutable after construction, so ownership cannot form a cycle.
     pub fn with_fallback(mut self, fallback: Arc<Catalog>) -> Self {
@@ -220,19 +220,8 @@ impl Catalog {
         id: &str,
         args: Option<&FluentArgs<'_>>,
     ) -> Result<Cow<'a, str>, Error> {
-        if let Some(message) = self.bundle.get_message(id) {
-            let pattern = message
-                .value()
-                .ok_or_else(|| Error::Missing { id: id.into() })?;
-            let mut errors = Vec::new();
-            let output = self.bundle.format_pattern(pattern, args, &mut errors);
-            if !errors.is_empty() {
-                return Err(Error::Format {
-                    id: id.into(),
-                    details: format!("{errors:?}"),
-                });
-            }
-            return Ok(output);
+        if let Some(text) = self.messages.format(id, args)? {
+            return Ok(text);
         }
         if let Some(fallback) = &self.fallback {
             return fallback.format(id, args);

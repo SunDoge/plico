@@ -17,11 +17,11 @@ pub fn catalog(language: Language) -> &'static Catalog {
     static ZH: OnceLock<Catalog> = OnceLock::new();
     let english = EN.get_or_init(|| {
         Arc::new(
-            Catalog::new(
-                "en-US",
-                [plico_i18n::widgets::EN, include_str!("../locales/en.ftl")],
-            )
-            .expect("validated English catalog"),
+            Catalog::new("en-US", [include_str!("../locales/en.ftl")])
+                .and_then(|catalog| {
+                    catalog.with_inherited_resources([("en", plico_i18n::widgets::EN)])
+                })
+                .expect("validated English catalog"),
         )
     });
     match language {

@@ -6,6 +6,8 @@ formatting, Gregorian date/month/weekday labels, regional week starts, time patt
 day periods, and locale fallback markers.
 `locale-rules.postcard` (13,522 bytes) contains CLDR aliases and common likely subtags for BCP 47 and POSIX normalization. This global data also serves catalogs built with custom formatting data. `direction.bin` (2,415 bytes) is used by the writing-direction API and contains sorted, seven-byte zero-padded keys for RTL scripts, RTL languages and region-specific overrides. It is derived from the same CLDR distribution's script metadata and full likely subtags, including uncommon languages. Arabic's Nastaʿlīq script variant follows MyGO.
 
+`parents.txt` (2,532 bytes) contains CLDR's explicit message-parent overrides. `language-scripts.bin` (5,794 bytes) records the default script of 7,208 languages to prevent text fallback across writing systems. Both tables are generated from the same CLDR release and are used by the message-inheritance API.
+
 No ICU `compiled_data` feature is enabled by this crate.
 
 Rebuild from the repository root:
