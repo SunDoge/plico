@@ -641,7 +641,8 @@ impl<V: HostView> Tester<V> {
         self.apply_command(&command)?;
         Ok(self.snapshot())
     }
-    fn apply_command(&mut self, command: &Command) -> Result<(), Error> {
+    /// Dispatch through the normal input path and settle one frame without copying its semantic tree.
+    pub fn apply_command(&mut self, command: &Command) -> Result<(), Error> {
         dispatch(&mut self.source, &mut self.text, command)?;
         self.frame()
     }

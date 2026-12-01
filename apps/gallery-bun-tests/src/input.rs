@@ -48,7 +48,7 @@ impl Session {
     }
 
     pub(crate) fn execute(&mut self, command: Command) -> Result<()> {
-        self.tester.execute(command).map(drop).map_err(test_error)
+        self.tester.apply_command(&command).map_err(test_error)
     }
 }
 
@@ -114,9 +114,9 @@ impl Session {
 
     #[napi]
     pub fn click_at(&mut self, x: f64, y: f64) -> Result<()> {
-        self.tester.move_pointer(x, y).map_err(test_error)?;
-        self.tester.press_at(x, y).map_err(test_error)?;
-        self.tester.release_at(x, y).map(drop).map_err(test_error)
+        self.move_pointer(x, y)?;
+        self.press_at(x, y)?;
+        self.release_at(x, y)
     }
 
     #[napi]
@@ -204,16 +204,16 @@ impl Session {
             }
             Ok(())
         } else {
+            self.execute(Command::Key { key })?;
             self.tester
-                .key(key)
-                .and_then(|_| self.tester.advance_frame(Duration::ZERO))
+                .advance_frame(Duration::ZERO)
                 .map_err(test_error)
         }
     }
 
     #[napi]
     pub fn type_text(&mut self, text: String) -> Result<()> {
-        self.tester.type_text(text).map(drop).map_err(test_error)
+        self.execute(Command::Text { text })
     }
 }
 
