@@ -9,6 +9,26 @@ pub(super) struct PopupTip {
 }
 
 impl Adapter {
+    pub(crate) fn native_menu_opened(
+        &mut self,
+        id: plico_renderer::platform::EffectId,
+        owner: Entity,
+    ) {
+        self.tips.native_menu = Some((id, owner));
+        self.tips.dirty = true;
+    }
+
+    pub(crate) fn native_menu_closed(&mut self, id: plico_renderer::platform::EffectId) {
+        if self
+            .tips
+            .native_menu
+            .is_some_and(|(active, _)| id == active)
+        {
+            self.tips.native_menu = None;
+            self.tips.dirty = true;
+        }
+    }
+
     pub(super) fn sync_popup_tooltips(
         &mut self,
         engine: &Engine,

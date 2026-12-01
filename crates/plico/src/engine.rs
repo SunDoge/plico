@@ -1847,6 +1847,15 @@ impl Engine {
             .is_some_and(|node| node.context_menu || node.style.layout.drawn_context_target)
     }
 
+    /// Anchor of a queued context menu, or of a menu button awaiting the host.
+    #[doc(hidden)]
+    pub fn context_menu_opener(&self) -> Option<Entity> {
+        self.context_menu_request
+            .as_ref()
+            .map(|request| request.owner)
+            .or(self.anchored_menu_owner)
+    }
+
     #[doc(hidden)]
     pub fn take_context_menu_request(&mut self) -> Option<crate::ContextMenuInvocation> {
         let request = self.context_menu_request.take()?;

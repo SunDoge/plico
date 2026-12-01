@@ -59,33 +59,44 @@ impl Effects {
         }
     }
 
-    pub(super) fn menu(&mut self, request: ContextMenuInvocation) -> EffectRequest {
+    pub(super) fn menu(
+        &mut self,
+        adapter: &mut Adapter,
+        request: ContextMenuInvocation,
+    ) -> EffectRequest {
         let route = Route::Menu {
             owner: request.owner,
             tag: request.tag,
             item: request.item,
             anchored: request.anchored,
         };
-        self.register_menu(request, route)
+        self.register_menu(adapter, request, route)
     }
 
     pub(super) fn selection_menu(
         &mut self,
+        adapter: &mut Adapter,
         request: ContextMenuInvocation,
         target: MenuTarget,
     ) -> EffectRequest {
-        self.register_menu(request, Route::SelectionMenu(target))
+        self.register_menu(adapter, request, Route::SelectionMenu(target))
     }
 
     pub(super) fn input_menu(
         &mut self,
+        adapter: &mut Adapter,
         request: ContextMenuInvocation,
         target: InputMenuTarget,
     ) -> EffectRequest {
-        self.register_menu(request, Route::InputMenu(target))
+        self.register_menu(adapter, request, Route::InputMenu(target))
     }
 
-    fn register_menu(&mut self, request: ContextMenuInvocation, route: Route) -> EffectRequest {
+    fn register_menu(
+        &mut self,
+        adapter: &mut Adapter,
+        request: ContextMenuInvocation,
+        route: Route,
+    ) -> EffectRequest {
         let payload = EffectPayload::ContextMenuShow(ContextMenuRequest {
             window_id: self.window,
             position: request.position.map(|[x, y]| MenuPosition { x, y }),
@@ -93,7 +104,9 @@ impl Effects {
             keyboard_focus: request.keyboard_focus,
             items: request.items,
         });
-        self.window_effect(payload, route)
+        let effect = self.window_effect(payload, route);
+        adapter.native_menu_opened(effect.id, request.owner);
+        effect
     }
 
     fn window_effect(&mut self, payload: EffectPayload, route: Route) -> EffectRequest {
@@ -144,6 +157,9 @@ impl Effects {
             Some((op, _)) if completion.op != *op => return false,
             None => return view(completion),
             _ => {}
+        }
+        if completion.op == plico_renderer::platform::effect::builtin::CONTEXT_MENU_SHOW {
+            adapter.native_menu_closed(completion.id);
         }
         match self.pending.remove(&completion.id).map(|(_, route)| route) {
             Some(Route::Menu {

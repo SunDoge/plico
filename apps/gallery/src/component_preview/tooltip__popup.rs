@@ -16,6 +16,10 @@ pub(super) fn preview(cx: &mut UiContext) {
                 button(cx).text("Appearance");
             };
         };
+        tooltip(cx, "System commands") + |cx| {
+            plico::widgets::menu_button(cx, "Desktop actions").disabled(cfg!(target_arch = "wasm32"))
+                .items(|| vec![ContextMenuCommand::new("copy", "Copy").into()]);
+        };
         tooltip(cx, "Available commands") + |cx| {
             menu(cx, &mut menu_state, "Actions") + |cx| {
                 menu_item(cx, "Duplicate");

@@ -142,3 +142,46 @@ test.each([
   pointer.advance(600_000_000);
   expect(pointer.visible(tip)).toBe(true);
 });
+
+test.each(["cancel", "choose"])("native menu suppresses its keyboard tooltip through %s", (end) => {
+  const ui = mountPreview("tooltip--popup");
+  const anchor = button("Desktop actions");
+  const tip = target("tooltip", "System commands");
+  ui.focus(anchor);
+  expect(ui.visible(tip)).toBe(true);
+  ui.key("ArrowDown");
+  expect(ui.menu()).toEqual(["Copy"]);
+  expect(ui.visible(tip)).toBe(false);
+  ui.focus(button("First"));
+  ui.focus(anchor);
+  expect(ui.visible(tip)).toBe(false);
+  if (end === "choose") ui.chooseMenuItem(["Copy"]);
+  else ui.closeMenu();
+  expect(ui.visible(tip)).toBe(false);
+  ui.focus(button("First"));
+  ui.focus(anchor);
+  expect(ui.visible(tip)).toBe(true);
+});
+
+test("native menu suppresses its pointer tooltip until a new hover after dismissal", () => {
+  const ui = mountPreview("tooltip--popup");
+  const anchor = button("Desktop actions");
+  const tip = target("tooltip", "System commands");
+  const point = centerOf(ui.control(anchor));
+  ui.movePointer(...point);
+  ui.advance(600_000_000);
+  expect(ui.visible(tip)).toBe(true);
+  ui.clickAt(...point);
+  expect(ui.menu()).toEqual(["Copy"]);
+  ui.movePointer(0, 0);
+  ui.movePointer(...point);
+  ui.advance(700_000_000);
+  expect(ui.visible(tip)).toBe(false);
+  ui.closeMenu();
+  ui.advance(700_000_000);
+  expect(ui.visible(tip)).toBe(false);
+  ui.movePointer(0, 0);
+  ui.movePointer(...point);
+  ui.advance(600_000_000);
+  expect(ui.visible(tip)).toBe(true);
+});

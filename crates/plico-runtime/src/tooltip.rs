@@ -26,6 +26,7 @@ pub(super) struct Tooltips {
     dismissed: Option<Target>,
     pub(super) open_tooltip_popups: Vec<(Entity, u64)>,
     popup_tips: Vec<popups::PopupTip>,
+    native_menu: Option<(plico_renderer::platform::EffectId, Entity)>,
     tap_down: Option<(plico_renderer::PointerId, Entity)>,
     tapped: Option<Entity>,
     closing: Option<(Entity, Duration)>,
@@ -52,6 +53,7 @@ impl Default for Tooltips {
             dismissed: None,
             open_tooltip_popups: Vec::new(),
             popup_tips: Vec::new(),
+            native_menu: None,
             tap_down: None,
             tapped: None,
             closing: None,
@@ -430,8 +432,22 @@ impl Adapter {
             self.tips.dismissed = None;
         }
         self.sync_popup_tooltips(engine, hover, focus);
+        let native_owner = engine
+            .context_menu_opener()
+            .or(self.tips.native_menu.map(|(_, owner)| owner))
+            .and_then(|owner| {
+                self.tooltip_owner(
+                    engine,
+                    engine.toolbar_overflow_proxy(owner).unwrap_or(owner),
+                )
+            })
+            .map(Target::Node);
+        if native_owner.is_some() && (native_owner == hover || native_owner == focus) {
+            self.tips.dismissed = native_owner;
+        }
         let available = |target: &Target| {
-            Some(*target) != self.tips.dismissed
+            Some(*target) != native_owner
+                && Some(*target) != self.tips.dismissed
                 && !self
                     .tips
                     .popup_tips
@@ -471,6 +487,9 @@ impl Adapter {
         };
         let visual = visual.or_else(|| {
             let target = Target::Node(self.tips.tapped?);
+            if Some(target) == native_owner {
+                return None;
+            }
             self.tooltip_rect(engine, target, None)
                 .map(|rect| (target, rect))
         });

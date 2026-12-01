@@ -1091,7 +1091,7 @@ impl<V: HostView> FrameSource for Source<V> {
     fn take_effect(&mut self) -> Option<plico_renderer::EffectRequest> {
         if let Some(mut request) = self.engine.take_context_menu_request() {
             if !request.anchored {
-                return Some(self.effects.menu(request));
+                return Some(self.effects.menu(&mut self.adapter, request));
             }
             // An overflow command still belongs to the original control, while
             // its popup is placed at the visible toolbar trigger.
@@ -1109,7 +1109,7 @@ impl<V: HostView> FrameSource for Source<V> {
             {
                 let leading = if request.right_to_left { right } else { left };
                 request.position = Some([leading.round() as i32, bottom.round() as i32]);
-                return Some(self.effects.menu(request));
+                return Some(self.effects.menu(&mut self.adapter, request));
             }
             if self.engine.close_button_menu(request.owner) {
                 self.request_rebuild();
@@ -1118,10 +1118,13 @@ impl<V: HostView> FrameSource for Source<V> {
         if let Some((request, target)) = self.adapter.input_menu.take()
             && target.current(&self.adapter, &self.engine)
         {
-            return Some(self.effects.input_menu(request, target));
+            return Some(self.effects.input_menu(&mut self.adapter, request, target));
         }
         if let Some((request, target)) = self.adapter.take_selection_menu(&self.engine) {
-            return Some(self.effects.selection_menu(request, target));
+            return Some(
+                self.effects
+                    .selection_menu(&mut self.adapter, request, target),
+            );
         }
         if let Some(feedback) = self.engine.take_haptic() {
             return Some(self.effects.haptic(feedback));
