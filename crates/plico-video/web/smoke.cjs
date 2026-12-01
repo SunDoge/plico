@@ -156,15 +156,47 @@ async function main() {
     assert.equal(await page.evaluate(() => player.playing()), false);
     await page.evaluate(() => {
       player.looping(false);
+      // An app may replay immediately when it first sees Ended, before the
+      // element's own queued ended listener has updated cached play intent.
+      media.addEventListener("ended", () => {
+        window.replay = { start: player.state(), events: [], advanced: false, picture: false };
+        const controller = new AbortController();
+        const observe = event => {
+          if (event !== "frame" && replay.events.length < 40) {
+            replay.events.push([event, player.state(), player.position(), media.paused, media.seeking, media.readyState]);
+          }
+          if (!player.playing() || player.position() <= 0.65) return;
+          replay.advanced = true;
+          const rgb = player.color();
+          replay.picture ||= channels(rgb, 1) || channels(rgb, 2);
+          if (replay.picture) controller.abort();
+        };
+        for (const event of ["play", "playing", "pause", "seeking", "seeked", "timeupdate", "ended", "error"]) {
+          media.addEventListener(event, () => observe(event), { signal: controller.signal });
+        }
+        const frame = () => {
+          observe("frame");
+          if (!replay.picture && !media.ended) requestAnimationFrame(frame);
+        };
+        player.seek(0.6);
+        player.play();
+        replay.from = player.position();
+        requestAnimationFrame(frame);
+      }, { once: true, capture: true });
       player.seek(player.duration() - 0.1);
       player.play();
     });
-    await page.waitForFunction(() => player.state() === "Ended");
-    await page.evaluate(() => {
-      player.seek(0.6);
-      player.play();
-    });
-    await page.waitForFunction(() => player.playing() && player.position() > 0.65);
+    try {
+      await page.waitForFunction(() => window.replay?.advanced && replay.picture, null, { timeout: 8000 });
+    } catch (error) {
+      const info = await page.evaluate(() => ({ replay: window.replay, state: player.state(),
+        position: player.position(), paused: media.paused, ended: media.ended, seeking: media.seeking,
+        readyState: media.readyState, mediaError: media.error?.message, hidden: document.hidden }));
+      throw new Error("Replay did not advance with decoded pixels: " + JSON.stringify(info), { cause: error });
+    }
+    const replay = await page.evaluate(() => ({ start: replay.start, from: replay.from }));
+    assert.equal(replay.start, "Ended");
+    assert.ok(Math.abs(replay.from - 0.6) < 0.03, `replay started at ${replay.from}s`);
     await page.evaluate(() => { player.pause(); player.seek(player.duration() - 0.15); player.looping(true); player.play(); });
     await page.waitForFunction(() => player.playing() && player.position() < 0.2);
     await page.evaluate(() => player.close());

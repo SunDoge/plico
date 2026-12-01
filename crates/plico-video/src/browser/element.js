@@ -144,6 +144,12 @@ export class VideoElement {
   muted(value) { this.el.muted = value; this.sync(); }
   seek(seconds) {
     if (this.closed) return;
+    // Seeking clears the native ended flag before the queued ended event can
+    // reconcile intent. A subsequent play() must issue a new native request.
+    if (this.el.ended) {
+      this.started = false;
+      this.wantPlay = false;
+    }
     const duration = this.el.duration;
     this.el.currentTime = Math.min(seconds, Number.isFinite(duration) ? duration : seconds);
   }
