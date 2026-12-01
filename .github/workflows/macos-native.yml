@@ -52,6 +52,11 @@ jobs:
           PLICO_MACOS_CHECK_MODE: ${{ inputs.mode }}
           PLICO_MACOS_CHECK_REPORT_DIR: reports/macos-native-ci
         run: bun run test:macos
+      - name: Verify AVFoundation video and AAC exports
+        if: inputs.mode == 'full'
+        run: |
+          command -v ffprobe >/dev/null || brew install ffmpeg
+          bun run test:rust -- -p plico-render --test macos_encoder -- --ignored
       - name: Run typed Gallery tests on macOS
         run: bun run test:gallery
       - name: Publish native check summary

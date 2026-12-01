@@ -21,6 +21,8 @@ mod gstreamer;
 mod player;
 #[cfg(not(target_arch = "wasm32"))]
 pub use player::new_player;
+#[cfg(target_os = "macos")]
+mod avfoundation;
 #[cfg(windows)]
 mod media_foundation;
 #[cfg(any(windows, test))]

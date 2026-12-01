@@ -74,3 +74,23 @@ Linux builds of this feature require the GStreamer core and app development libr
 ### Windows system encoder
 
 On Windows, `Encoder::System` writes H.264 or HEVC to MP4/M4V using Media Foundation. It loads the Windows media libraries on demand and enables installed hardware transforms. Codec availability depends on the Windows edition and installed extensions. Choose `Encoder::Ffmpeg` for other containers and codecs. Input frames are black-composited, limited-range BT.709 NV12. A composition with sound produces a stereo 48 kHz AAC track. The system encoder remuxes the compressed video alongside the soundtrack before publishing the destination. `bun run test:windows` exercises native H.264/AAC encoding and decodes the video colors and audio samples.
+
+
+### macOS system encoder
+
+On macOS, `Encoder::System` uses AVAssetWriter for H.264 and HEVC in MP4/M4V
+or MOV, and Apple ProRes 422 HQ and 4444 in MOV. Transparent ProRes 4444
+requires macOS 12 or later for the premultiplied alpha attachment. The writer
+uses readback pixels in a BGRA Core Video buffer. It preserves the rational
+composition rate, including NTSC rates. Held images span the intervening
+frames, with a final sample at the last frame time. Set
+`VideoOptions::constant_rate` to encode every frame.
+
+A composition declaring audio adds a stereo 48 kHz AAC track. AVFoundation
+remuxes it with the encoded video before atomic publication. The full
+`macos-native` workflow runs the following command and checks the exported
+files with ffprobe and FFmpeg.
+
+```sh
+bun run test:rust -- -p plico-render --test macos_encoder -- --ignored
+```
