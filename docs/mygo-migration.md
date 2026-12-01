@@ -40,6 +40,8 @@ Rust 端可用 `CapturedFrame::match_golden` 验证参考 PNG，Bun 的 GPU addo
 
 `plico_game::Camera` 将世界坐标映射到视口，提供指针逆变换、可见世界范围及裁切绘制。`integer_fit` 按物理像素计算画布放大倍数，视口小于画布时保留一倍像素并裁切。在 2× 密度下，通过 wgpu 实际读回验证了移动视角的 96×96 像素色块没有半覆盖边缘，旋转视角保持视口裁切。[摄像机与像素回归](../crates/plico-game/tests/camera.rs)
 
+Gallery 的 `game-view` 展示固定频率模拟和逐显示帧插值。Linux GPU 测试检查两次模拟更新之间的飞船像素；Chromium 使用真实鼠标与键盘事件验证点击开火、持续移动和空格开火。`bun run test:browser-gallery` 复用同一份 WASM 构建运行游戏与视频控件回归。
+
 ## plugins/permissionflow
 
 `plico-permissionflow` 提供权限检查、请求、打开系统设置与可取消的等待。Windows 检查摄像头和麦克风的设备、用户与桌面应用三级 ConsentStore 开关，Linux 桌面遵循上游未设门禁的语义。等待使用 250 ms 间隔，取消会唤醒工作线程并返回最后状态。Windows 已交叉编译，真实设置跳转待 Windows 宿主验收。Gallery 的 Permissions 页使用相同 API，控件按状态显示 Request、Guide，工作线程完成后唤醒页面，卸载时取消等待。已用真实指针点击验证已获授权和等待中的按钮会禁用。macOS 已接入辅助功能、录屏、输入监测、完全磁盘访问、音视频、日历、提醒与蓝牙的系统检查和授权，按系统可用的 API 返回状态；请求媒体与个人数据前检查 Info.plist 用途说明。macOS 跟随设置窗口的拖放面板与手机权限桥接仍待接入。[权限 API](../crates/plico-permissionflow/src/lib.rs)

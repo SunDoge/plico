@@ -81,6 +81,7 @@ const { chromium } = require("playwright");
     await page.waitForFunction(() => !media.muted && !media.paused);
     await click("Show video");
     await page.waitForFunction(() => !media.paused && !window.plico.semantics().some(n=>n.label==="RGB film"));
+    await require("./browser-game-view.cjs")(page, url);
     assert.deepEqual(errors, []);
     console.log("Gallery system video: presented RGB pixels, seek, play, unmount, remount and reduced motion verified.");
   } finally { await browser.close(); }

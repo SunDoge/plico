@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { buildBrowserWasm, chromePath } from "./browser-wasm";
 import { commandTimeout, runCommand } from "./process";
 
-test("Gallery video controls present decoded frames on the WebGL canvas", async () => {
+test("Gallery presents video and routes game input on the WebGL canvas", async () => {
   const bindings = await buildBrowserWasm(
     ["-p", "plico-web-host", "--features", "component-previews"],
     "plico_web_host.wasm", "browser-gallery-previews",
@@ -24,7 +24,7 @@ test("Gallery video controls present decoded frames on the WebGL canvas", async 
   try {
     const chrome = chromePath();
     await runCommand([
-      "node", "crates/plico-video/web/gallery-smoke.cjs", server.url.href, ...(chrome ? [chrome] : []),
+      "node", "tests/bun/browser-gallery-smoke.cjs", server.url.href, ...(chrome ? [chrome] : []),
     ], 120_000);
   } finally {
     server.stop(true);
