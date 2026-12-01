@@ -64,7 +64,7 @@ fn snaps_tiles_to_pixels_and_clips_rotated_drawings() {
         world,
     );
     let mut red = 0;
-    for p in snapped.rgba().chunks_exact(4) {
+    for &p in snapped.rgba().as_chunks::<4>().0 {
         assert!(
             p == [255, 0, 0, 255] || p == [0, 0, 0, 255],
             "partly covered pixel {p:?}"
