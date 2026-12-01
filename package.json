@@ -23,6 +23,7 @@
     "test:macos": "bun test --check ./tests/bun/macos.test.ts",
     "test:windows": "bun test --check ./tests/bun/windows.test.ts",
     "test:browser-gallery": "bun test --check ./tests/bun/browser-gallery.test.ts",
+    "test:browser-gamepad": "bun test --check ./tests/bun/browser-gamepad.test.ts",
     "test:browser-video": "bun test --check ./tests/bun/browser-video.test.ts",
     "test:wasm": "bun test --check ./tests/bun/wasm.test.ts"
   },

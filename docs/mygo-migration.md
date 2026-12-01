@@ -105,3 +105,9 @@ if let Some(dirs) = AppDirectories::resolve(&app, "resources") {
 ### SF Symbols
 
 `plico-sf-symbols` 对照 MyGO `2b2ff53d` 的 `plugins/sfsymbols` 实现。应用通过 `names()` 查询本机目录，通过 `image()` 获取共享 RGBA 位图，或直接用 `symbol()` 声明带语义名称的控件。macOS 11 及以上由 AppKit 绘制，支持九档笔画粗细、填充变体和自然比例。其他平台及本机缺少指定符号时使用调用方提供的 SVG，也可保留空白图标位。Gallery 的 Icons → SF Symbols 同时展示三种配置。Linux 可通过 `bun run test:rust -- -p plico-sf-symbols` 验证回退与缓存，macOS 原生笔画、居中及透明度检查已接入 `bun run test:macos`。
+
+### Gamepad
+
+`plico-gamepad` 对照 MyGO `2b2ff53d` 的 `plugins/game/gamepad`，提供 17 个标准按钮和 4 个摇杆轴。每帧调用 `Gamepads::poll()` 更新连接与快照，保留上一帧的 `State` 可用 `just_pressed` 和 `just_released` 获取边沿。原始轴保留摇杆中心附近的细微运动，`left_stick()` 和 `right_stick()` 应用 0.15 径向死区。断连的 `Pad` 句柄会回到中性状态，再次连接会产生新句柄。
+
+桌面后端使用 gilrs 的 evdev、XInput 和 macOS IOKit。Linux 构建需要 libudev 开发文件，读取控制器需要当前会话的输入设备访问权限。浏览器使用 W3C Gamepad API，按浏览器暴露的槽位与硬件名称管理身份。安全上下文、用户交互和浏览器权限会影响可见设备。运行 `bun run test:browser-gamepad` 可在 Chromium 验证可控设备快照和断连；Linux 主机具备可写的 `/dev/uinput` 时，用 `bun run test:rust -- -p plico-gamepad --test uinput -- --ignored` 验证真实内核热插拔。
