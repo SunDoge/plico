@@ -318,7 +318,7 @@ pub struct Adapter {
     pub(super) tips: tooltip::Tooltips,
     pub(super) slider_drag: Option<(Entity, plico_renderer::PointerId)>,
     split_drag: Option<split::SplitDrag>,
-    pub(super) slider_pointer_anchor: Option<(f64, f64, f64)>,
+    pub(super) slider_pointer_anchor: Option<crate::slider::SliderPointerAnchor>,
     /// Which thumb of a range slider the pointer/keyboard edits (0 low, 1 high).
     pub(super) slider_thumbs: HashMap<Entity, usize>,
     pub(super) focus_visible: bool,

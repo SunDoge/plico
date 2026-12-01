@@ -71,7 +71,7 @@ impl Adapter {
             // moves that attenuation into the host-owned interaction weights.
             target.opacity /= 0.45;
         }
-        if n.kind == Kind::Slider {
+        if self.slider_nodes.contains(&e) {
             target.checked = self.pressed == Some(e);
         }
         if styled_button && !target.material_background {
