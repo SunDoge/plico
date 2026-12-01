@@ -12,5 +12,5 @@ export function commandTest(name: string, ...commands: string[][]) {
 }
 
 export function cargoTest(name: string, ...args: string[]) {
-  commandTest(name, cargoTestCommand(args));
+  test(name, () => runCommand(cargoTestCommand(args), commandTimeout, "rust-tests"), commandTimeout + 5000);
 }

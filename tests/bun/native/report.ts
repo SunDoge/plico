@@ -88,14 +88,7 @@ export class NativeReport {
   }
 }
 
-export function cargoPassed(output: string): string {
-  const count = Array.from(
-    output.matchAll(/^test result: ok\. (\d+) passed;/gm),
-    (match) => Number(match[1]),
-  ).reduce((total, passed) => total + passed, 0);
-  if (count === 0) throw new Error("No native tests executed");
-  return `(${count} tests)`;
-}
+export { cargoPassed } from "../process";
 
 export function windowPassed(output: string): string[] {
   const lines = output.split(/\r?\n/);
