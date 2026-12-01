@@ -1,12 +1,11 @@
 import { initPreviewRuntime } from "./preview-runtime.js";
-import { mountEmbeddedDocument } from "./embedded-document.js";
 import { bindTextInput } from "./text-input.js";
 import { frameScheduler } from "./frames.js";
 import { bindCanvasInput } from "./input.js";
 
 const canvas = document.querySelector("canvas");
 const error = document.querySelector("#error");
-let app, editor, embeddedDocument, failed = false;
+let app, editor, failed = false;
 function fail(e) {
   failed = true;
   error.hidden = false;
@@ -17,10 +16,13 @@ const schedule = frameScheduler(time => {
   if (failed) return;
   try {
     const rect = canvas.getBoundingClientRect();
+    const frame = window.frameElement;
+    const previewScale = frame?.offsetWidth
+      ? frame.getBoundingClientRect().width / frame.offsetWidth
+      : 1;
     const pending = app.frame(time, Math.max(1, Math.floor(rect.width)),
-      Math.max(1, Math.floor(rect.height)), devicePixelRatio);
+      Math.max(1, Math.floor(rect.height)), devicePixelRatio * previewScale);
     editor.sync(rect);
-    embeddedDocument?.(app, rect);
     window.plico.frames++;
     window.plico.nextFrameDelay = pending ? app.next_frame_delay_ms() : undefined;
     return window.plico.nextFrameDelay;
@@ -42,7 +44,6 @@ try {
   window.plico = { backend: app.renderer_name(), frames: 0,
     get state() { return this.frames ? JSON.parse(app.debug_state()) : null; },
     semantics: () => JSON.parse(app.semantics()), schedule };
-  if (component === "web-view") embeddedDocument = mountEmbeddedDocument();
   editor = bindTextInput(canvas, app, invoke);
   bindCanvasInput(canvas, app, invoke, editor);
   for (const target of [canvas, editor.element]) {

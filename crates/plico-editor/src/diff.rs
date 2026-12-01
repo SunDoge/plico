@@ -1943,7 +1943,7 @@ fn line(
                                 .min_width(0.)
                                 .shrink(0.)
                                 .motion(plico::Motion::None)
-                                .translate_from_rest(-horizontal, 0.)
+                                .translate(-horizontal, 0.)
                                 .children(|cx| {
                                     if let Some([width, _]) = cx.layout_size() {
                                         measure.content = measure.content.max(width);

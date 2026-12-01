@@ -29,6 +29,7 @@ struct State {
     revision: u64,
     value_revision: u64,
     layout_revision: u64,
+    caret_box: Option<(u64, [f32; 4])>,
     submitted: u64,
     navigation: VecDeque<InputNavigation>,
     history: History,
@@ -129,6 +130,7 @@ impl TextBuffer {
             revision: next_revision(),
             value_revision: 0,
             layout_revision: next_revision(),
+            caret_box: None,
             submitted: 0,
             navigation: VecDeque::new(),
             history: History::default(),
@@ -161,6 +163,24 @@ impl TextBuffer {
     pub fn selection_bytes(&self) -> (usize, usize) {
         let s = self.0.lock().unwrap();
         if s.secret { (0, 0) } else { (s.head, s.anchor) }
+    }
+
+    /// Latest focused caret box, relative to the editor's content box.
+    /// Available for non-secret buffers after the host has laid out the current revision.
+    pub fn caret_box(&self) -> Option<[f32; 4]> {
+        let state = self.0.lock().unwrap();
+        state
+            .caret_box
+            .filter(|(revision, _)| !state.secret && *revision == state.revision)
+            .map(|(_, rect)| rect)
+    }
+
+    #[doc(hidden)]
+    pub fn set_host_caret_box(&self, revision: u64, rect: Option<[f32; 4]>) {
+        let mut state = self.0.lock().unwrap();
+        if !state.secret && revision == state.revision {
+            state.caret_box = rect.map(|rect| (revision, rect));
+        }
     }
     /// Committed selection in display UTF-8 bytes. Secret buffers expose only
     /// bullet offsets, never underlying secret byte positions or content.

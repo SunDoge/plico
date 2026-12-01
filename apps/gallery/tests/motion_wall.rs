@@ -1,6 +1,7 @@
 use gallery::{Gallery, Page};
 use plico::Router;
 use plico_desktop::testing::Tester;
+use plico_renderer::style::MotionTransform;
 use plico_renderer::{SemanticRole, SemanticToggleState};
 use std::time::Duration;
 
@@ -66,4 +67,45 @@ fn motion_wall_runs_concurrent_tracks_and_can_switch_to_manual_controls() {
     tester.advance(Duration::from_millis(850)).unwrap();
     tester.release_at(x, y).unwrap();
     assert!(tester.has_text("Published ✓"));
+}
+
+#[test]
+fn motion_wall_rolls_prices_from_a_fixed_text_origin_at_120_hz() {
+    let mut tester = Tester::new(
+        Gallery {
+            router: Router::new(Page::MotionWall),
+            sidebar_collapsed: true,
+            ..Default::default()
+        },
+        1440,
+        1080,
+    )
+    .unwrap();
+    tester.click("Play animations").unwrap();
+    tester.click("Yearly").unwrap();
+    let mut samples = Vec::new();
+    for _ in 0..30 {
+        tester.advance(Duration::from_nanos(8_333_333)).unwrap();
+        let price = tester
+            .placed_nodes()
+            .iter()
+            .find(|node| node.paint.text.as_deref() == Some("$24"))
+            .unwrap();
+        let y = price
+            .paint
+            .runtime_transform
+            .map_or(0., |transform| transform[5]);
+        if y != 0. {
+            assert_eq!(
+                price.paint.motion_transform,
+                MotionTransform::RestingTranslation([0.; 2])
+            );
+        }
+        samples.push((price.rect, y));
+    }
+    assert!(samples.windows(2).all(|pair| pair[0].0 == pair[1].0));
+    assert!(samples.windows(2).any(|pair| {
+        let travel = (pair[1].1 - pair[0].1).abs();
+        travel > 0. && travel < 1.
+    }));
 }

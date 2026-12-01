@@ -363,6 +363,15 @@ impl<V: HostView> Source<V> {
         self.requested_reduced_motion = reduced;
         self.apply_motion_preferences();
     }
+    /// Apply platform display settings to both declarations and presentation.
+    pub fn set_display_preferences(&mut self, preferences: plico::DisplayPreferences) -> bool {
+        if !self.engine.set_display_preferences(preferences) {
+            return false;
+        }
+        self.apply_motion_preferences();
+        self.target_scene = None;
+        true
+    }
     fn apply_motion_preferences(&mut self) {
         let reduced =
             self.requested_reduced_motion || self.engine.display_preferences().reduce_motion;
@@ -1275,12 +1284,7 @@ impl<V: HostView> FrameSource for Source<V> {
         };
         if let UiEvent::WindowMetrics(metrics) = &event {
             self.effects.window = metrics.window_key;
-            if self
-                .engine
-                .set_display_preferences(metrics.display_preferences())
-            {
-                self.apply_motion_preferences();
-                self.target_scene = None;
+            if self.set_display_preferences(metrics.display_preferences()) {
                 return EventResponse {
                     handled: true,
                     request_redraw: true,

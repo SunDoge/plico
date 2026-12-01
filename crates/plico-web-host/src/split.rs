@@ -362,7 +362,7 @@ impl SplitHost {
         self.host.focus(time, focused)
     }
     pub fn set_reduced_motion(&mut self, reduced: bool) {
-        self.host.source.set_reduced_motion(reduced);
+        self.host.set_reduced_motion(reduced);
     }
     pub fn wheel(&mut self, time: f64, event: web_sys::WheelEvent) -> Result<bool, JsValue> {
         self.host.wheel(time, &event)

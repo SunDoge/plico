@@ -23,18 +23,32 @@ enum Geometry {
 /// actually asks for path elements. The primary wgpu backend consumes their
 /// primitive metadata directly, so ordinary boxes allocate no fallback path.
 #[derive(Clone, Debug, PartialEq)]
-pub struct PaintShape(Geometry);
+pub struct PaintShape(Geometry, bool);
 
 impl PaintShape {
     /// Record exact source geometry when possible, flattening only arbitrary shapes.
     pub fn record(shape: &impl Shape, tolerance: f64) -> Self {
         if let Some(rect) = shape.as_rect() {
-            return Self(Geometry::Rect(rect));
+            return Self(Geometry::Rect(rect), true);
         }
         if let Some(rounded) = shape.as_rounded_rect() {
-            return Self(Geometry::RoundedRect(rounded));
+            return Self(Geometry::RoundedRect(rounded), true);
         }
-        Self(Geometry::Path(shape.to_path(tolerance)))
+        Self(Geometry::Path(shape.to_path(tolerance)), true)
+    }
+
+    pub(crate) fn fractional_rounded_rect(rect: RoundedRect) -> Self {
+        Self(Geometry::RoundedRect(rect), false)
+    }
+
+    pub(crate) fn with_aligned_edges(mut self) -> Self {
+        self.1 = false;
+        self
+    }
+
+    /// Whether the analytical fill follows the pixel grid.
+    pub fn snaps_to_pixels(&self) -> bool {
+        self.1
     }
 
     /// Original geometry, when supplied as an analytical shape.
@@ -58,7 +72,7 @@ impl PaintShape {
 
 impl From<BezPath> for PaintShape {
     fn from(path: BezPath) -> Self {
-        Self(Geometry::Path(path))
+        Self(Geometry::Path(path), true)
     }
 }
 

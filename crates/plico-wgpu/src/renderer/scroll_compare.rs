@@ -49,6 +49,7 @@ pub(super) fn translated(previous: &PaintCommand, current: &PaintCommand, delta:
                 radius,
                 std_dev,
                 corner_smoothing,
+                snap_to_pixels,
             },
             BoxShadow {
                 transform: other_transform,
@@ -57,12 +58,14 @@ pub(super) fn translated(previous: &PaintCommand, current: &PaintCommand, delta:
                 radius: other_radius,
                 std_dev: other_std_dev,
                 corner_smoothing: other_smoothing,
+                snap_to_pixels: other_snap,
             },
         ) => {
             brush == other_brush
                 && radius == other_radius
                 && std_dev == other_std_dev
                 && corner_smoothing == other_smoothing
+                && snap_to_pixels == other_snap
                 && same_rect(*rect, delta * *transform, *other_rect, *other_transform)
         }
         _ => false,
@@ -81,7 +84,7 @@ fn same_rect(a: Rect, at: Affine, b: Rect, bt: Affine) -> bool {
 }
 
 fn same_shape(a: &PaintShape, at: Affine, b: &PaintShape, bt: Affine) -> bool {
-    if !same_basis(at, bt) {
+    if !same_basis(at, bt) || a.snaps_to_pixels() != b.snaps_to_pixels() {
         return false;
     }
     match (a.primitive(), b.primitive()) {

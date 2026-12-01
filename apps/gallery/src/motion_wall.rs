@@ -1,6 +1,10 @@
 //! Interactive specimens driven by a common clock and independent phases.
 use crate::{LOGO, icons};
-use plico::{Easing, ImageAsset, prelude::*};
+use plico::{
+    Easing, ImageAsset,
+    drawing::{Drawing, Rect},
+    prelude::*,
+};
 use std::time::Duration;
 
 const PERIOD: f32 = 12.;
@@ -573,9 +577,10 @@ fn activity(cx: &mut UiContext, frame: Frame, _: f32) {
                 let (initial, name, action) = entries[(i + cycle) % entries.len()];
                 cx.keyed(i, |cx| {
                     let step = smooth((phase - 0.78) / 0.22);
-                    let y = 40. * (i as f32 - step) + focus * (68. + 12. * i as f32);
+                    let offset = -40. * step + focus * (68. + 12. * i as f32);
                     row(cx)
-                        .absolute(0., y)
+                        .absolute(0., 40. * i as f32)
+                        .translate(0., offset)
                         .opacity(1. - focus)
                         .width_percent(100.)
                         .height(37.)
@@ -653,9 +658,12 @@ fn scenes(cx: &mut UiContext, frame: Frame, width: f32) {
         .position(Position::Relative)
         .background(frame.look.soft)
         .children(|cx| {
-            photo(cx, index, width, height, -width * travel);
-            if travel > 0. {
-                photo(cx, next, width, height, width * (1. - travel));
+            for (photo_index, offset) in [(index, -travel), (next, 1. - travel)] {
+                if offset < 1. {
+                    cx.keyed(photo_index, |cx| {
+                        photo(cx, photo_index, width, height, width * offset)
+                    });
+                }
             }
         });
     let active = if travel < 0.5 { index } else { next };
@@ -684,7 +692,8 @@ fn photo(cx: &mut UiContext, index: usize, width: f32, height: f32, offset: f32)
     let w = width.max(height * ratio);
     let h = w / ratio;
     column(cx)
-        .absolute(offset, 0.)
+        .absolute(0., 0.)
+        .translate(offset, 0.)
         .width(width)
         .height(height)
         .clip(true)
@@ -1031,7 +1040,8 @@ fn typed(sample: &str, progress: f32) -> &str {
 fn level(cx: &mut UiContext, frame: Frame, width: f32) {
     let level = cx.state(|| 42.);
     let phase = frame.phase(0.6, 4.);
-    let mut value = phase.map_or(level.get(), |p| 28. + (58. * f64::from(swell(p))).round());
+    let automatic = phase.map(|p| 28. + 58. * f64::from(swell(p)));
+    let mut value = automatic.map_or(level.get(), f64::round);
     column(cx)
         .width(width)
         .height(69.)
@@ -1047,13 +1057,16 @@ fn level(cx: &mut UiContext, frame: Frame, width: f32) {
             if response.changed() {
                 level.set(value);
             }
-            let thumb = cx
-                .animate_to(
+            let thumb = if let Some(value) = automatic {
+                cx.jump("level marker", value as f32 / 100.)
+            } else {
+                cx.animate_to(
                     "level marker",
                     value as f32 / 100.,
                     Animation::tween(Duration::from_millis(100), Easing::EaseOut),
                 )
-                .clamp(0., 1.);
+            }
+            .clamp(0., 1.);
             let marker = 6. + (width - 12.).max(0.) * thumb;
             let bubble = phase.is_some_and(|p| (0.22..0.70).contains(&p)) || response.pressed();
             let lift = cx
@@ -1066,15 +1079,24 @@ fn level(cx: &mut UiContext, frame: Frame, width: f32) {
                 .radius(2.)
                 .background(frame.look.soft)
                 .end();
+            // The fill changes width. Keep its fractional edge in a drawing
+            // and move the fixed-size thumb with a presentation transform.
             column(cx)
-                .absolute(0., 38.)
-                .width(marker)
-                .height(4.)
-                .radius(2.)
-                .background(frame.look.ink)
-                .end();
+                .absolute(0., 0.)
+                .width(width)
+                .height(52.)
+                .children(|cx| {
+                    let mut drawing = Drawing::default();
+                    let x = f64::from(marker);
+                    drawing.fill_rounded_rect(
+                        Rect::new(0., 38., x, 42.).to_rounded_rect(2.),
+                        frame.look.ink,
+                    );
+                    cx.draw(drawing);
+                });
             column(cx)
-                .absolute(marker - 6., 34.)
+                .absolute(0., 34.)
+                .translate(marker - 6., 0.)
                 .width(12.)
                 .height(12.)
                 .radius(6.)
@@ -1082,7 +1104,8 @@ fn level(cx: &mut UiContext, frame: Frame, width: f32) {
                 .end();
             if lift > 0. || bubble {
                 column(cx)
-                    .absolute(
+                    .absolute(0., 0.)
+                    .translate(
                         (marker - 17.).clamp(0., (width - 34.).max(0.)),
                         10. * (1. - lift),
                     )
@@ -1321,30 +1344,37 @@ fn release(cx: &mut UiContext, frame: Frame, width: f32) {
                 .font_size(14)
                 .weight(650)
                 .color(frame.look.ink);
-            column(cx)
-                .absolute(0., 0.)
-                .width(width * p)
-                .height(40.)
-                .clip(true)
-                .background(if complete {
-                    frame.look.accent
-                } else {
-                    frame.look.ink
-                })
-                .children(|cx| {
-                    column(cx)
-                        .absolute(0., 0.)
-                        .width(width)
-                        .height(40.)
-                        .align(Align::Center)
-                        .justify(Justify::Center)
-                        .children(|cx| {
-                            text(cx, label)
-                                .font_size(14)
-                                .weight(650)
-                                .color(frame.look.card);
-                        });
-                });
+            let hidden = width * (1. - p);
+            if p > 0. {
+                // Slide a fixed-size clip across the fill while keeping its
+                // copy of the label aligned with the base label.
+                column(cx)
+                    .absolute(0., 0.)
+                    .width(width)
+                    .height(40.)
+                    .translate(-hidden, 0.)
+                    .clip(true)
+                    .background(if complete {
+                        frame.look.accent
+                    } else {
+                        frame.look.ink
+                    })
+                    .children(|cx| {
+                        column(cx)
+                            .absolute(0., 0.)
+                            .width(width)
+                            .height(40.)
+                            .translate(hidden, 0.)
+                            .align(Align::Center)
+                            .justify(Justify::Center)
+                            .children(|cx| {
+                                text(cx, label)
+                                    .font_size(14)
+                                    .weight(650)
+                                    .color(frame.look.card);
+                            });
+                    });
+            }
         });
 }
 

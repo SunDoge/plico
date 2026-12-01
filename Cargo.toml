@@ -84,6 +84,11 @@ debug = false
 [profile.dev.package.gallery]
 opt-level = 0
 
+# Keep the browser Gallery within static-host asset size limits.
+[profile.web-gallery]
+inherits = "release"
+opt-level = "s"
+
 # CI executes correctness checks, not performance benchmarks. Avoid optimizing
 # formatter/test dependencies; normal development keeps its optimized runtime.
 [profile.ci]

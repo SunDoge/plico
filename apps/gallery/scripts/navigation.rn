@@ -1,0 +1,17 @@
+pub fn main() {
+    let radio = plico::mount("radio");
+    radio.click("Medium");
+    assert!(radio.is_selected("radio", "Medium"));
+    radio.press("ArrowDown");
+    assert!(radio.is_selected("radio", "Large"));
+    assert!(!radio.is_selected("radio", "Medium"));
+
+    let tabs = plico::mount("tabs");
+    assert!(tabs.is_selected("tab", "Overview"));
+    tabs.click("Files");
+    assert!(tabs.is_selected("tab", "Files"));
+    assert!(tabs.is_visible("label", "Project files"));
+    tabs.press("ArrowRight");
+    assert!(tabs.is_selected("tab", "Notes"));
+    assert!(tabs.is_visible("label", "Project notes"));
+}

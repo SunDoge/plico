@@ -387,7 +387,7 @@ pub use popup::{
 pub use radio::{radio, radio_base, radio_group, radio_group_layout};
 
 mod tooltip;
-pub use tooltip::{Tooltip, tooltip, tooltip_base};
+pub use tooltip::{InstantTooltip, Tooltip, tooltip, tooltip_base};
 
 /// Fixed-height virtual scrolling list. Only visible rows and overscan are declared.
 pub fn virtual_list<'u, 'e>(

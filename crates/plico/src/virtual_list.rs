@@ -797,7 +797,7 @@ impl<'u, 'e> VirtualList<'u, 'e> {
                     } else if is_header.as_mut().is_some_and(|header| header(index)) {
                         layout.sticky(0.).sticky_push(true)
                     } else if offset != 0. {
-                        layout.translate_from_rest(0., offset)
+                        layout.translate(0., offset)
                     } else {
                         layout
                     };
@@ -1272,7 +1272,7 @@ impl<'u, 'e> VariableVirtualList<'u, 'e> {
                     } else if is_header.as_mut().is_some_and(|header| header(index)) {
                         layout.sticky(0.).sticky_push(true)
                     } else if offset != 0. {
-                        layout.translate_from_rest(0., offset)
+                        layout.translate(0., offset)
                     } else {
                         layout
                     };

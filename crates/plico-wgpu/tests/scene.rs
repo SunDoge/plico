@@ -1716,7 +1716,7 @@ fn nested_translation_reuses_resting_text_atlas_at_fractional_device_scale() {
         #[component]
         fn show(&mut self, cx: &mut UiContext) {
             self.shows += 1;
-            column(cx).translate(0.3, 0.6).children(|cx| {
+            column(cx).absolute(0.3, 0.6).children(|cx| {
                 column(cx)
                     .translate(if self.moving { 17.5 } else { 0. }, 0.)
                     .transition(200)
@@ -1757,29 +1757,28 @@ fn nested_translation_reuses_resting_text_atlas_at_fractional_device_scale() {
             .unwrap()
     };
 
-    sample(&mut source, &mut renderer, &mut scene, &mut text);
-    source.update(|view| view.moving = true);
-    let mut previous = sample(&mut source, &mut renderer, &mut scene, &mut text);
-    let moving_start = scene
+    let original = sample(&mut source, &mut renderer, &mut scene, &mut text);
+    let layout_origin = scene
         .flattened()
         .commands
         .iter()
         .find_map(|command| {
-            if let PaintCommand::MovingParagraph {
-                transform, offset, ..
-            } = command
+            if let PaintCommand::Paragraph { request, transform } = command
+                && request.text.as_ref() == "Resting glyph phase"
             {
                 let [_, _, _, _, x, y] = transform.as_coeffs();
-                Some([x - offset[0], y - offset[1]])
+                Some([x, y])
             } else {
                 None
             }
         })
         .unwrap();
+    source.update(|view| view.moving = true);
+    let mut previous = sample(&mut source, &mut renderer, &mut scene, &mut text);
     let glyphs = renderer.text_stats().cached_glyphs;
     let shows = source.view().shows;
 
-    for ms in [29, 61, 107, 153] {
+    for ms in [29, 61, 107, 153, 200] {
         clock.set(std::time::Duration::from_millis(ms)).unwrap();
         let pixels = sample(&mut source, &mut renderer, &mut scene, &mut text);
         let resting = scene
@@ -1801,7 +1800,7 @@ fn nested_translation_reuses_resting_text_atlas_at_fractional_device_scale() {
         assert!(
             resting
                 .iter()
-                .zip(moving_start)
+                .zip(layout_origin)
                 .all(|(x, y)| (x - y).abs() < 1e-8)
         );
         assert_eq!(renderer.text_stats().cached_glyphs, glyphs);
@@ -1810,12 +1809,16 @@ fn nested_translation_reuses_resting_text_atlas_at_fractional_device_scale() {
         previous = pixels;
     }
 
-    clock.set(std::time::Duration::from_millis(200)).unwrap();
+    assert!(!source.has_anim());
+    source.update(|view| view.moving = false);
     sample(&mut source, &mut renderer, &mut scene, &mut text);
+    clock.set(std::time::Duration::from_millis(400)).unwrap();
+    let returned = sample(&mut source, &mut renderer, &mut scene, &mut text);
     assert!(scene.flattened().commands.iter().any(|command| {
         matches!(command, PaintCommand::Paragraph { request, .. }
             if request.text.as_ref() == "Resting glyph phase")
     }));
+    assert_eq!(returned, original);
     assert_eq!(renderer.text_stats().cached_glyphs, glyphs);
 }
 

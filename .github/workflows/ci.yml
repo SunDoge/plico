@@ -181,6 +181,8 @@ jobs:
           cargo test --locked --profile ci -p plico-desktop --test materials -- --ignored --test-threads=1
       - name: Check desktop gallery navigation and sidebar motion
         run: cargo test --locked --profile ci -p gallery --test sidebar --test theme_transition
+      - name: Run Rune UI scripts
+        run: cargo test --locked --profile ci --no-default-features --features gallery/script-tests -p plico-script -p gallery --test runner --test script_tests
       - name: Validate AccessKit tree updates
         run: cargo test --locked --profile ci -p plico-shell accessibility::tests
       - name: Check the NSH native backend

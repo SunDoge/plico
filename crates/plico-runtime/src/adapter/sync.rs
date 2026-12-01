@@ -384,16 +384,11 @@ impl Adapter {
             }
             style
         });
-        let resting = if target.translation_from_rest {
-            [0.; 2]
-        } else {
-            target.translate
-        };
         let motion_transform = if visual_style.scale == [1.; 2]
             && target.scale == [1.; 2]
-            && visual_style.translate != resting
+            && visual_style.translate != [0.; 2]
         {
-            MotionTransform::RestingTranslation(resting)
+            MotionTransform::RestingTranslation([0.; 2])
         } else {
             MotionTransform::None
         };
@@ -647,25 +642,30 @@ impl Adapter {
 
 fn draw(drawing: &plico::drawing::Drawing, theme: Theme) -> Arc<Scene> {
     use kurbo::{Affine, Stroke};
-    use plico::drawing::PathPaint;
+    use plico::drawing::{DrawingCommand, PathPaint};
 
     let mut scene = Scene::new();
-    for (path, paint) in drawing.paths() {
-        match *paint {
-            PathPaint::Fill { color, opacity } => scene.fill(
+    for command in drawing.commands() {
+        match command {
+            DrawingCommand::Path(path, PathPaint::Fill { color, opacity }) => scene.fill(
                 peniko::Fill::NonZero,
                 Affine::IDENTITY,
-                resolve(color, theme).multiply_alpha(opacity),
+                resolve(*color, theme).multiply_alpha(*opacity),
                 None,
                 path,
             ),
-            PathPaint::Stroke { color, width } => scene.stroke(
-                &Stroke::new(width),
+            DrawingCommand::Path(path, PathPaint::Stroke { color, width }) => scene.stroke(
+                &Stroke::new(*width),
                 Affine::IDENTITY,
-                resolve(color, theme),
+                resolve(*color, theme),
                 None,
                 path,
             ),
+            DrawingCommand::RoundedFill(rect, color) => {
+                scene.fill_fractional_rounded_rect(Affine::IDENTITY, *rect, resolve(*color, theme));
+            }
+            DrawingCommand::PushClip(path) => scene.push_clip_layer(Affine::IDENTITY, path),
+            DrawingCommand::PopClip => scene.pop_layer(),
         }
     }
     Arc::new(scene)
@@ -836,6 +836,7 @@ pub(crate) fn make_paint(
         // MyGO paint.go explicitly excludes kindInput from the generic
         // keyboard ring: inputBorder already provides its focus indicator.
         if focus
+            && !style.suppress_focus_ring
             && (style.control_chrome
                 || style.slider_grab_width.is_some()
                 || style.layout.slider_content_box

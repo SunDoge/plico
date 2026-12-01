@@ -573,17 +573,11 @@ macro_rules! common {
                 self.inner.style.set_dimension("height", value.into());
                 self
             }
+            /// Move the rendered node from its layout position, preserving
+            /// the resting text raster phase during fractional translation.
             #[inline(always)]
             pub fn translate(mut self, x: f32, y: f32) -> Self {
                 self.inner.style.translate = [x, y];
-                self.inner.style.translation_from_rest = false;
-                self
-            }
-            /// Move from the resting raster position without changing layout.
-            #[inline(always)]
-            pub fn translate_from_rest(mut self, x: f32, y: f32) -> Self {
-                self.inner.style.translate = [x, y];
-                self.inner.style.translation_from_rest = true;
                 self
             }
             #[inline(always)]
@@ -969,6 +963,12 @@ impl crate::ImplicitKey for Toggle<'_, '_, '_> {
     }
 }
 impl Toggle<'_, '_, '_> {
+    /// Set whether the framework draws the keyboard-focus ring for this toggle.
+    pub fn focus_ring(mut self, enabled: bool) -> Self {
+        self.inner.style.suppress_focus_ring = !enabled;
+        self
+    }
+
     #[inline(always)]
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.inner.style.disabled |= disabled;

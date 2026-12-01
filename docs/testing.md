@@ -4,6 +4,49 @@
 command protocol and a renderer-independent `Tester<V: HostView>` for exercising
 the application runtime with a virtual clock.
 
+## Rune scripts
+
+The standalone `plico-script` crate exposes the same tester to Rune. A fixture
+is a zero-argument function returning a fresh `HostView`. Add
+`#[plico_script::script_fixture("name")]` to register it, then use
+`plico::mount("name")` in the script. A plain Plico view can be returned as
+`plico_runtime::NativeView(view)`.
+
+Run the Gallery Tooltip and Checkbox example from the workspace root:
+
+```sh
+cargo run --locked --profile ci -p gallery --no-default-features --features script-tests \
+  --example script_test -- --script apps/gallery/scripts/tooltip.rn
+```
+
+After editing the script, invoke the already built runner directly:
+
+```sh
+./target/ci/examples/script_test --script apps/gallery/scripts/tooltip.rn
+```
+
+Run all Gallery Rune suites with Cargo:
+
+```sh
+cargo test --locked --profile ci -p gallery --no-default-features \
+  --features script-tests --test script_tests
+```
+
+The suites cover Tooltip and Checkbox, slider endpoints and keyboard steps,
+text insertion at the caret, radio and tab navigation, and monotonic progress.
+
+The session supports clicks, hover, key presses, text input, resizing, semantic
+visibility, selection and value assertions. `advance_ms` advances the virtual clock
+with an unsigned integer. `poll_updates` consumes ready app updates without
+advancing that clock. The Gallery example enables Rune through `script-tests`.
+
+Applications can install native Rune modules with `Runner::with_modules` and
+await their Rust futures in Rune. `Runner::run_with_yields` lets the Rust caller
+answer each explicit `yield`. A runner can compile edited source again with the
+same bindings. Each invocation starts a fresh VM and fixtures.
+
+## Rust tests
+
 ```rust,ignore
 use plico_runtime::testing::{Command, Tester};
 let mut ui = Tester::new(MyView::default(), 820, 480)?;

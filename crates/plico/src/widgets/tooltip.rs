@@ -1,5 +1,18 @@
 use crate::{InnerResponse, Key, Kind, Style, UiContext};
 use std::borrow::Cow;
+
+/// An immediate hover/focus tooltip that can also open on tap.
+#[cfg_attr(
+    feature = "archive",
+    derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)
+)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct InstantTooltip {
+    /// Spacing between the anchor and the tooltip's layout box in logical pixels.
+    pub gap: u16,
+    /// How long the renderer keeps the body available after it closes.
+    pub exit_ms: u16,
+}
 /// Describes its contained controls without retaining a callback or tooltip state.
 pub struct Tooltip<'u, 'e, 't> {
     cx: &'u mut UiContext<'e>,
@@ -28,16 +41,29 @@ impl crate::ImplicitKey for Tooltip<'_, '_, '_> {
 }
 impl Tooltip<'_, '_, '_> {
     pub fn children<R>(self, build: impl FnOnce(&mut UiContext<'_>) -> R) -> InnerResponse<R> {
-        self.declare(build, None::<fn(&mut UiContext)>)
+        self.declare(build, None::<fn(&mut UiContext, bool)>, None)
+    }
+
+    /// Render a tooltip immediately and retain its body through the exit.
+    /// The callback receives false during the exit interval.
+    pub fn instant<R>(
+        self,
+        options: InstantTooltip,
+        anchor: impl FnOnce(&mut UiContext) -> R,
+        face: impl FnOnce(&mut UiContext, bool),
+    ) -> InnerResponse<R> {
+        self.declare(anchor, Some(face), Some(options))
     }
 
     fn declare<R>(
         self,
         build: impl FnOnce(&mut UiContext<'_>) -> R,
-        face: Option<impl FnOnce(&mut UiContext<'_>)>,
+        face: Option<impl FnOnce(&mut UiContext<'_>, bool)>,
+        instant_tooltip: Option<InstantTooltip>,
     ) -> InnerResponse<R> {
         let style = Style {
             component_tooltip: face.is_some(),
+            instant_tooltip,
             font_size: self.cx.inherited.font_size,
             foreground: self.cx.inherited.foreground,
             font_weight: self.cx.inherited.font_weight,
@@ -53,15 +79,21 @@ impl Tooltip<'_, '_, '_> {
             |cx| {
                 hovered = cx.hovered();
                 let result = build(cx);
-                if let Some(face) = face
-                    && cx.engine.tooltip_preview_request()
-                        == Some(&crate::TooltipPreviewRequest::Anchor(cx.parent))
-                {
-                    cx.tooltip_preview_portal(
-                        cx.parent.raw(),
-                        Key::Static("plico.anchor-tooltip"),
-                        face,
-                    );
+                if let Some(face) = face {
+                    use crate::TooltipPreviewRequest::{Anchor, ClosingAnchor};
+                    let open = match cx.engine.tooltip_preview_request() {
+                        Some(Anchor(owner)) if *owner == cx.parent => Some(true),
+                        Some(ClosingAnchor(owner)) if *owner == cx.parent => Some(false),
+                        _ => None,
+                    };
+                    if let Some(open) = open {
+                        cx.tooltip_preview_portal(
+                            cx.parent.raw(),
+                            Key::Static("plico.anchor-tooltip"),
+                            instant_tooltip.is_none(),
+                            |cx| face(cx, open),
+                        );
+                    }
                 }
                 result
             },
@@ -82,7 +114,7 @@ pub fn tooltip_base<R>(
     anchor: impl FnOnce(&mut UiContext) -> R,
     face: impl FnOnce(&mut UiContext),
 ) -> InnerResponse<R> {
-    tooltip(cx, description).declare(anchor, Some(face))
+    tooltip(cx, description).declare(anchor, Some(|cx: &mut UiContext, _| face(cx)), None)
 }
 
 /// Native addition spelling for the consuming children operation.

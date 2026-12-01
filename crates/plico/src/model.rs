@@ -707,6 +707,9 @@ pub struct Style {
     #[serde(default, skip_serializing_if = "is_false")]
     #[invalidates(HIT_TEST, SEMANTICS)]
     pub component_tooltip: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[invalidates(HIT_TEST, SEMANTICS)]
+    pub instant_tooltip: Option<crate::widgets::InstantTooltip>,
     #[invalidates(LAYOUT, HIT_TEST, SEMANTICS)]
     pub width: Option<f32>,
     #[invalidates(LAYOUT, HIT_TEST, SEMANTICS)]
@@ -867,13 +870,9 @@ pub struct Style {
     pub font_family: FontFamily,
     #[invalidates(PAINT)]
     pub opacity: f32,
-    /// Paint-only translation in logical pixels, applied after layout.
+    /// Presentation offset in logical pixels from the resting layout.
     #[invalidates(TRANSFORM, HIT_TEST, PAINT, SEMANTICS)]
     pub translate: [f32; 2],
-    /// This translation is a presentation offset from the resting layout.
-    #[serde(default)]
-    #[invalidates(PAINT)]
-    pub translation_from_rest: bool,
     /// Paint-only scale around the center of the border box.
     #[invalidates(TRANSFORM, HIT_TEST, PAINT, SEMANTICS)]
     pub scale: [f32; 2],
@@ -933,6 +932,10 @@ pub struct Style {
     #[serde(default = "control_chrome_default")]
     #[invalidates(LAYOUT, PAINT)]
     pub control_chrome: bool,
+    /// A custom toggle face draws its own keyboard-focus indicator.
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[invalidates(PAINT)]
+    pub suppress_focus_ring: bool,
     /// Width of a custom thumb that preserves its grab offset. The track spans the full control.
     #[serde(default)]
     #[invalidates(HIT_TEST)]
@@ -1033,6 +1036,7 @@ impl Default for Style {
             image_cover: false,
             image_placement: Default::default(),
             component_tooltip: false,
+            instant_tooltip: None,
             width: None,
             height: None,
             width_percent: None,
@@ -1090,7 +1094,6 @@ impl Default for Style {
             font_family: FontFamily::Default,
             opacity: 1.,
             translate: [0., 0.],
-            translation_from_rest: false,
             scale: [1., 1.],
             radius: 0.,
             transition_ms: 0,
@@ -1114,6 +1117,7 @@ impl Default for Style {
             material_background: false,
             cursor: None,
             control_chrome: true,
+            suppress_focus_ring: false,
             slider_grab_width: None,
             checked: false,
             check_mixed: false,

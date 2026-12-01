@@ -33,6 +33,7 @@ pub mod mines;
 mod motion_wall;
 mod node_editor_demo;
 mod patterns;
+mod sakuga;
 mod sidebar;
 pub mod workspace;
 use components::icon_button;
@@ -90,6 +91,8 @@ pub enum Page {
     LiquidGlassShowcase,
     #[route(label = "Motion Wall", icon = color_icons::DESIGN_IDEAS)]
     MotionWall,
+    #[route(label = "Sakuga VFX", icon = color_icons::DESIGN_IDEAS)]
+    SakugaVfx,
     #[route(label = "Effects", icon = color_icons::DESIGN_IDEAS)]
     Effects,
     #[route(label = "Shader playground", icon = color_icons::DESIGN_IDEAS)]
@@ -285,6 +288,7 @@ impl Gallery {
                         self.dark, self.sidebar_collapsed),
                     Page::MotionWall => motion_wall::page(ui, &mut self.motion_wall, self.dark,
                         self.sidebar_collapsed),
+                    Page::SakugaVfx => sakuga::page(ui),
                     Page::Effects => effects::page(ui, &mut self.effects),
                     Page::ShaderPlayground => {
                         shader_playground::page(ui, &mut self.shader_playground)

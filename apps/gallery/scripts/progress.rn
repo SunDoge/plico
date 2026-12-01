@@ -1,0 +1,15 @@
+pub fn main() {
+    let ui = plico::mount("progress");
+    ui.click("Play");
+    let previous = ui.numeric_value("slider", "Upload completion");
+    assert_eq!(previous, 0.0);
+    for _ in 0..210 {
+        ui.advance_ms(17);
+        let current = ui.numeric_value("slider", "Upload completion");
+        assert!(current >= previous);
+        assert!(current <= 1.0);
+        previous = current;
+    }
+    assert_eq!(previous, 1.0);
+    assert!(ui.is_visible("label", "Complete ✓"));
+}

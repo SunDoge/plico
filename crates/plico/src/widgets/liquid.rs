@@ -473,7 +473,7 @@ fn badge_ribbon(
             row(cx)
                 .absolute(-2., 0.)
                 .height(height)
-                .translate_from_rest(-(offset as f32) * advance, 0.)
+                .translate(-(offset as f32) * advance, 0.)
                 .children(|cx| {
                     for index in 0..count {
                         cx.keyed(index as u64, |cx| {

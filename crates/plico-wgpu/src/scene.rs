@@ -608,13 +608,16 @@ fn shadow_quad(
     transform: Affine,
     clip: Rect,
     index: usize,
+    snap_to_pixels: bool,
 ) -> Result<Quad> {
     let (scale, _) = uniform(transform, index)?;
     // MyGO snaps the cast shape, then adds the blur margin. Snapping the
     // already-inflated allocation instead changes the cast by up to one pixel
     // and makes a circular knob's shadow visibly heavier on one side.
     let mut q = quad(rect, [radius; 4], transform, clip, index)?;
-    snap_quad_rect(&mut q);
+    if snap_to_pixels {
+        snap_quad_rect(&mut q);
+    }
     let sigma = (std_dev * scale) as f32;
     let margin = 4. * sigma;
     q.rect = [
@@ -1169,7 +1172,9 @@ impl Renderer {
                             // subpixel positions; rectangles, rounded
                             // rectangles and their gradients get crisp,
                             // independently rounded physical edges.
-                            snap_quad_rect(&mut q);
+                            if shape.snaps_to_pixels() {
+                                snap_quad_rect(&mut q);
+                            }
                             brush(&mut q, paint, rect, index)?;
                             draws.push(PreparedDraw::Quad(stash(&mut payloads.quads, q)));
                         }
@@ -1207,8 +1212,12 @@ impl Renderer {
                         // to at least one physical pixel. A fixed logical 0.5
                         // offset only aligns at 1×; at 1.25×/1.5× it otherwise
                         // spreads a checkbox rim across adjacent pixels.
-                        snap_quad_rect(&mut q);
-                        q.border_width = physical_width.round().max(1.) as f32;
+                        q.border_width = if shape.snaps_to_pixels() {
+                            snap_quad_rect(&mut q);
+                            physical_width.round().max(1.) as f32
+                        } else {
+                            physical_width as f32
+                        };
                         q.border_color = color.components;
                         draws.push(PreparedDraw::Quad(stash(&mut payloads.quads, q)));
                     }
@@ -1543,6 +1552,7 @@ impl Renderer {
                         radius,
                         std_dev,
                         corner_smoothing,
+                        snap_to_pixels,
                     } => {
                         if !std_dev.is_finite()
                             || *std_dev < 0.
@@ -1551,7 +1561,15 @@ impl Renderer {
                         {
                             return Err(unsupported(index, "invalid shadow radius or sigma"));
                         }
-                        let mut q = shadow_quad(*rect, *radius, *std_dev, *transform, clip, index)?;
+                        let mut q = shadow_quad(
+                            *rect,
+                            *radius,
+                            *std_dev,
+                            *transform,
+                            clip,
+                            index,
+                            *snap_to_pixels,
+                        )?;
                         q.shadow_smoothing = *corner_smoothing;
                         q.colors = [brush.components; 2];
                         draws.push(PreparedDraw::Quad(stash(&mut payloads.quads, q)));
@@ -2277,6 +2295,7 @@ mod storage_profile {
             Affine::scale(1.25),
             Rect::new(-100., -100., 100., 100.),
             0,
+            true,
         )
         .unwrap();
         assert_eq!(q.shadow_sigma, 1.875);

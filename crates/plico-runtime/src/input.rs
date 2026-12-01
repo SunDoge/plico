@@ -718,6 +718,10 @@ impl Adapter {
                         [x0 - previous.offset, y0 - y, x1 - previous.offset, y1 - y].map(f64::from);
                 }
                 previous.manually_scrolled = true;
+                buffer.set_host_caret_box(
+                    key.revision,
+                    focused.then(|| previous.caret.map(|v| v as f32)),
+                );
                 let fragment = previous.paint(tcx);
                 self.publish_input_paint(index, fragment);
             }
@@ -865,6 +869,10 @@ impl Adapter {
             requested_scroll: None,
             scroll_range,
         };
+        buffer.set_host_caret_box(
+            geometry.key.revision,
+            focused.then(|| geometry.caret.map(|v| v as f32)),
+        );
         let fragment = geometry.paint(tcx);
         self.input_layouts.insert(entity, geometry);
         self.publish_input_paint(index, fragment);

@@ -24,6 +24,7 @@ serde = { workspace = true, features = ["derive"] }
 [features]
 default = ["desktop"]
 inspector = []
+script-tests = ["host", "dep:plico-script", "dep:pollster"]
 # Library-only integration lets backend tests choose their renderer explicitly.
 host = ["dep:plico-desktop", "dep:plico-renderer", "dep:ureq", "dep:directories", "dep:chrono"]
 desktop = ["wgpu"]
@@ -80,6 +81,7 @@ name = "code_editor"
 required-features = ["host"]
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+plico-script = { path = "../../crates/plico-script", optional = true }
 plico-editor = { path = "../../crates/plico-editor" }
 
 [[example]]
@@ -113,3 +115,11 @@ required-features = ["desktop"]
 [[example]]
 name = "rich_text"
 required-features = ["desktop"]
+
+[[example]]
+name = "script_test"
+required-features = ["script-tests"]
+
+[[test]]
+name = "script_tests"
+required-features = ["script-tests"]

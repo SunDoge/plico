@@ -45,6 +45,7 @@ pub fn show(cx: &mut UiContext, app: &mut Gallery) {
                             Page::LiquidGlass,
                             Page::LiquidGlassShowcase,
                             Page::MotionWall,
+                            Page::SakugaVfx,
                             Page::Effects,
                             Page::Glass,
                             Page::ShaderPlayground,
@@ -167,6 +168,7 @@ fn route_icon(page: Page) -> &'static SvgAsset {
         Page::LiquidGlass
         | Page::LiquidGlassShowcase
         | Page::MotionWall
+        | Page::SakugaVfx
         | Page::Effects
         | Page::ShaderPlayground => &icons::SPARKLES,
         Page::Motion | Page::Glass | Page::BlackHole => &icons::SPARKLES,

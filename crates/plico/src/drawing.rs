@@ -1,7 +1,7 @@
 //! Vector drawing in a layout container's local logical coordinates.
 
 use crate::{Changes, Color, UiContext};
-pub use kurbo::{BezPath, Point, Rect};
+pub use kurbo::{Affine, BezPath, Point, Rect, RoundedRect, Shape};
 use std::sync::Arc;
 
 /// A filled or stroked path in a drawing.
@@ -11,10 +11,19 @@ pub enum PathPaint {
     Stroke { color: Color, width: f64 },
 }
 
+/// A drawing operation in local logical coordinates.
+#[derive(Debug, Clone, PartialEq)]
+pub enum DrawingCommand {
+    Path(BezPath, PathPaint),
+    RoundedFill(RoundedRect, Color),
+    PushClip(BezPath),
+    PopClip,
+}
+
 /// Ordered vector commands painted behind the container's children.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Drawing {
-    paths: Vec<(BezPath, PathPaint)>,
+    commands: Vec<DrawingCommand>,
 }
 
 impl Drawing {
@@ -24,7 +33,7 @@ impl Drawing {
 
     pub fn fill_with_opacity(&mut self, path: BezPath, color: Color, opacity: f32) {
         if opacity.is_finite() && opacity > 0. && path.is_finite() && !path.elements().is_empty() {
-            self.paths.push((
+            self.commands.push(DrawingCommand::Path(
                 path,
                 PathPaint::Fill {
                     color,
@@ -36,12 +45,31 @@ impl Drawing {
 
     pub fn stroke(&mut self, path: BezPath, color: Color, width: f64) {
         if width.is_finite() && width > 0. && path.is_finite() && !path.elements().is_empty() {
-            self.paths.push((path, PathPaint::Stroke { color, width }));
+            self.commands.push(DrawingCommand::Path(
+                path,
+                PathPaint::Stroke { color, width },
+            ));
         }
     }
 
-    pub fn paths(&self) -> &[(BezPath, PathPaint)] {
-        &self.paths
+    /// Fill exact rounded geometry at its fractional coordinates, like a path.
+    pub fn fill_rounded_rect(&mut self, rect: RoundedRect, color: Color) {
+        if rect.is_finite() && rect.width() > 0. && rect.height() > 0. {
+            self.commands.push(DrawingCommand::RoundedFill(rect, color));
+        }
+    }
+
+    /// Paint a group inside a local path using the nonzero winding rule.
+    pub fn clip(&mut self, path: BezPath, paint: impl FnOnce(&mut Self)) {
+        if path.is_finite() && !path.elements().is_empty() {
+            self.commands.push(DrawingCommand::PushClip(path));
+            paint(self);
+            self.commands.push(DrawingCommand::PopClip);
+        }
+    }
+
+    pub fn commands(&self) -> &[DrawingCommand] {
+        &self.commands
     }
 }
 
@@ -59,7 +87,7 @@ impl UiContext<'_> {
     /// the same container, the last drawing is used.
     pub fn draw(&mut self, drawing: impl Into<Arc<Drawing>>) {
         let list = drawing.into();
-        let changed = if list.paths().is_empty() {
+        let changed = if list.commands().is_empty() {
             self.engine.drawings.remove(&self.parent).is_some()
         } else if let Some(current) = self.engine.drawings.get_mut(&self.parent) {
             current.epoch = self.engine.epoch;
