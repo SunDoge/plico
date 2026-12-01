@@ -41,6 +41,30 @@ const stages: [string, string[]][] = [
     ],
   ],
   [
+    "x11-clipboard",
+    [
+      "env",
+      "-u",
+      "WAYLAND_DISPLAY",
+      "xvfb-run",
+      "-a",
+      ...nativeTests("plico-shell", "wgpu", "x11_clear_only_relinquishes", true),
+    ],
+  ],
+  [
+    "x11-clipboard-without-xres",
+    [
+      "env",
+      "-u",
+      "WAYLAND_DISPLAY",
+      "xvfb-run",
+      "-a",
+      "-s",
+      "-screen 0 640x480x24 -extension X-Resource",
+      ...nativeTests("plico-shell", "wgpu", "x11_clear_requires_verifiable", true),
+    ],
+  ],
+  [
     "x11-host",
     [
       ...x11,

@@ -1,3 +1,4 @@
+mod clipboard;
 use super::event_translate::{
     FrameWake, allowed_external_url, content_pointer_position, frame_wake, namespaced_pointer_id,
     physical_key_name, pointer_source_properties, printable_key_text, resize_direction_at,
@@ -1085,43 +1086,6 @@ fn drawable_wait_suspends_only_continuous_animation_and_preserves_timer_work() {
         scheduled_frame_wake(false, true, None, None, &mut scheduled, deadline, true),
         FrameWake::Idle
     );
-}
-
-#[test]
-#[ignore = "writes the system clipboard; run against an isolated display"]
-fn native_clipboard_round_trips_named_formats_with_standard_fallbacks() {
-    let mut writer = App::new(Box::new(EffectRecordingSource(Arc::default())));
-    let mut reader = App::new(Box::new(EffectRecordingSource(Arc::default())));
-    let content = crate::ClipboardContent {
-        text: Some("hello 日本".into()),
-        html: Some("<b>hello 日本</b>".into()),
-        formats: [
-            ("text/markdown".into(), "**hello 日本**".as_bytes().to_vec()),
-            (
-                "application/x-plico-rich-text".into(),
-                vec![0, 1, 255, 0, 95],
-            ),
-        ]
-        .into(),
-        ..Default::default()
-    };
-    let requested = content.formats.keys().cloned().collect::<Vec<_>>();
-    writer.write_clipboard_content(content.clone()).unwrap();
-    let result = reader.read_clipboard_content(&requested);
-    assert_eq!(result.text, content.text);
-    assert!(result.html.unwrap().contains("<b>hello 日本</b>"));
-    assert_eq!(result.formats, content.formats);
-    assert!(reader.read_clipboard_content(&[]).formats.is_empty());
-
-    reader
-        .clipboard_mut()
-        .unwrap()
-        .set_text("replaced")
-        .unwrap();
-    let result = writer.read_clipboard_content(&requested);
-    assert_eq!(result.text.as_deref(), Some("replaced"));
-    assert!(result.html.is_none());
-    assert!(result.formats.is_empty());
 }
 
 #[cfg(all(target_os = "linux", feature = "wgpu"))]

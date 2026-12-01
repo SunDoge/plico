@@ -6,6 +6,28 @@ use plico_renderer::{
     transfer::{FILE_LIST, HTML, PNG, TEXT, URI_LIST},
 };
 
+#[derive(Default)]
+pub(super) struct TestClipboard {
+    content: ClipboardContent,
+    owned: bool,
+}
+
+impl TestClipboard {
+    fn write(&mut self, content: ClipboardContent) {
+        if content.is_empty() {
+            self.clear_if_owned();
+        } else {
+            self.content = content;
+            self.owned = true;
+        }
+    }
+    fn clear_if_owned(&mut self) {
+        if self.owned {
+            *self = Self::default();
+        }
+    }
+}
+
 fn plain(text: String) -> ClipboardContent {
     ClipboardContent {
         text: Some(text),
@@ -15,18 +37,18 @@ fn plain(text: String) -> ClipboardContent {
 
 pub(super) fn route_event<V: HostView>(
     source: &mut Source<V>,
-    clipboard: &mut Option<ClipboardContent>,
+    clipboard: &mut Option<TestClipboard>,
     event: UiEvent,
 ) -> EventResponse {
     let mut response = source.handle_event(event);
-    let Some(content) = clipboard else {
+    let Some(clipboard) = clipboard else {
         return response;
     };
     match response.clipboard.take() {
-        Some(ClipboardRequest::Write(text)) => *content = plain(text),
-        Some(ClipboardRequest::WriteContent(data)) => *content = *data,
+        Some(ClipboardRequest::Write(text)) => clipboard.write(plain(text)),
+        Some(ClipboardRequest::WriteContent(data)) => clipboard.write(*data),
         Some(request @ (ClipboardRequest::Read | ClipboardRequest::ReadIncludingEmpty)) => {
-            let text = content.text.as_deref().unwrap_or_default();
+            let text = clipboard.content.text.as_deref().unwrap_or_default();
             if !text.is_empty() || request == ClipboardRequest::ReadIncludingEmpty {
                 let pasted = source.handle_event(UiEvent::Paste(text.to_owned()));
                 response.handled |= pasted.handled;
@@ -60,16 +82,21 @@ fn formats(data: &ClipboardContent) -> Vec<String> {
     names
 }
 
-fn execute(content: &mut ClipboardContent, payload: &mut EffectPayload) -> Option<EffectResult> {
+fn execute(clipboard: &mut TestClipboard, payload: &mut EffectPayload) -> Option<EffectResult> {
+    let content = &clipboard.content;
     let result = match payload {
+        EffectPayload::ClipboardClearIfOwned => {
+            clipboard.clear_if_owned();
+            EffectResult::Unit
+        }
         EffectPayload::ClipboardListFormats => EffectResult::ClipboardFormats(formats(content)),
         EffectPayload::ClipboardRead => EffectResult::ClipboardText(content.text.clone()),
         EffectPayload::ClipboardWrite { text } => {
-            *content = plain(std::mem::take(text));
+            clipboard.write(plain(std::mem::take(text)));
             EffectResult::Unit
         }
         EffectPayload::ClipboardWriteContent(data) => {
-            *content = std::mem::take(data);
+            clipboard.write(std::mem::take(data));
             EffectResult::Unit
         }
         EffectPayload::ClipboardReadContent | EffectPayload::ClipboardReadFormats { .. } => {
@@ -97,12 +124,15 @@ fn execute(content: &mut ClipboardContent, payload: &mut EffectPayload) -> Optio
 impl<V: HostView> Tester<V> {
     /// Contents of this window's simulated clipboard, if enabled.
     pub fn clipboard(&self) -> Option<&ClipboardContent> {
-        self.clipboard.as_ref()
+        self.clipboard.as_ref().map(|c| &c.content)
     }
 
-    /// Replace the simulated clipboard, enabling it for a manually driven tester.
+    /// Simulate another client replacing the clipboard, enabling it for a manually driven tester.
     pub fn set_clipboard(&mut self, data: ClipboardContent) {
-        self.clipboard = Some(data);
+        self.clipboard = Some(TestClipboard {
+            content: data,
+            owned: false,
+        });
     }
 
     pub(super) fn dispatch_clipboard_effects(&mut self) -> bool {

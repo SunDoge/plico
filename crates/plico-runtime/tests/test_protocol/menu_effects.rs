@@ -208,3 +208,51 @@ fn document_copy_keeps_the_authored_html_for_keyboard_and_menu() {
     ui.choose_menu_item(&["Copy"]).unwrap();
     assert_eq!(ui.clipboard(), Some(&expected));
 }
+
+#[test]
+fn conditional_clipboard_clear_rechecks_ownership_after_external_replacement() {
+    let mut tester = Tester::with_clipboard(MenuHost::default(), 240, 100).unwrap();
+    let request = |ui: &mut Tester<MenuHost>, id, payload| {
+        ui.update_view(|view| {
+            view.requests.push_back(EffectRequest {
+                id: EffectId(id),
+                scope: EffectScope::Runtime,
+                payload,
+            })
+        })
+        .unwrap();
+        assert_eq!(
+            ui.view().completed.last(),
+            Some(&(EffectId(id), EffectResult::Unit))
+        );
+    };
+    request(
+        &mut tester,
+        1,
+        EffectPayload::ClipboardWrite {
+            text: "same".into(),
+        },
+    );
+    tester.set_clipboard(plico::ClipboardContent {
+        text: Some("same".into()),
+        ..Default::default()
+    });
+    request(&mut tester, 2, EffectPayload::ClipboardClearIfOwned);
+    assert_eq!(tester.clipboard().unwrap().text.as_deref(), Some("same"));
+    request(
+        &mut tester,
+        3,
+        EffectPayload::ClipboardWriteContent(Default::default()),
+    );
+    assert_eq!(tester.clipboard().unwrap().text.as_deref(), Some("same"));
+    request(
+        &mut tester,
+        4,
+        EffectPayload::ClipboardWrite {
+            text: String::new(),
+        },
+    );
+    assert_eq!(tester.clipboard().unwrap().text.as_deref(), Some(""));
+    request(&mut tester, 5, EffectPayload::ClipboardClearIfOwned);
+    assert!(tester.clipboard().unwrap().is_empty());
+}

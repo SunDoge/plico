@@ -4,7 +4,7 @@
 //! GPU, OS focus, pixel coordinates or sleeps are needed.
 mod clipboard;
 mod menu;
-use clipboard::route_event;
+use clipboard::{TestClipboard, route_event};
 use plico::ClipboardContent;
 
 use crate::{HostView, Source};
@@ -238,7 +238,7 @@ fn target_point<V: HostView>(source: &Source<V>, node: &SemanticNode) -> Result<
 
 fn pointer_click<V: HostView>(
     source: &mut Source<V>,
-    clipboard: &mut Option<ClipboardContent>,
+    clipboard: &mut Option<TestClipboard>,
     role: &str,
     label: &str,
     occurrence: Option<usize>,
@@ -300,7 +300,7 @@ fn dispatch_with_pointer_modifiers<V: HostView>(
     text: &mut TextContext,
     command: &Command,
     modifiers: Modifiers,
-    clipboard: &mut Option<ClipboardContent>,
+    clipboard: &mut Option<TestClipboard>,
 ) -> Result<(), Error> {
     source
         .try_prepare_for_event(text)
@@ -473,7 +473,7 @@ fn dispatch_with_pointer_modifiers<V: HostView>(
 /// A headless application with an explicitly advanced clock. Layout and input
 /// use the real runtime; this does not simulate an OS window or GPU swapchain.
 pub struct Tester<V: HostView> {
-    clipboard: Option<ClipboardContent>,
+    clipboard: Option<TestClipboard>,
     effects: std::collections::VecDeque<plico_renderer::EffectRequest>,
     exposed: RefCell<Option<ExposedNodes>>,
     reader: Option<(LiveRegions, LiveAnnouncements)>,
@@ -581,14 +581,14 @@ impl<V: HostView> Tester<V> {
 
     /// Mount a test window with its own in-memory clipboard.
     pub fn with_clipboard(view: V, width: u32, height: u32) -> Result<Self, Error> {
-        Self::new_host(view, width, height, Some(ClipboardContent::default()))
+        Self::new_host(view, width, height, Some(TestClipboard::default()))
     }
 
     fn new_host(
         view: V,
         width: u32,
         height: u32,
-        clipboard: Option<ClipboardContent>,
+        clipboard: Option<TestClipboard>,
     ) -> Result<Self, Error> {
         if width == 0 || height == 0 {
             return Err(Error::Viewport);

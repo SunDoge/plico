@@ -3,7 +3,7 @@
 //! This is a Rust wire protocol, not a C ABI.
 
 /// Wire schema version for serialized effect requests and completions.
-pub const EFFECT_PROTOCOL_VERSION: u16 = 11;
+pub const EFFECT_PROTOCOL_VERSION: u16 = 12;
 
 /// Read text from the system clipboard.
 pub const CLIPBOARD_READ: crate::effect::EffectOp = crate::effect::EffectOp::new(1, 1);
@@ -15,6 +15,8 @@ pub const CLIPBOARD_READ_CONTENT: crate::effect::EffectOp = crate::effect::Effec
 pub const CLIPBOARD_WRITE_CONTENT: crate::effect::EffectOp = crate::effect::EffectOp::new(1, 4);
 /// Discover portable clipboard format names without fetching their payloads.
 pub const CLIPBOARD_LIST_FORMATS: crate::effect::EffectOp = crate::effect::EffectOp::new(1, 5);
+/// Clear the clipboard only while its current contents belong to this application.
+pub const CLIPBOARD_CLEAR_IF_OWNED: crate::effect::EffectOp = crate::effect::EffectOp::new(1, 6);
 /// Create a native window.
 pub const WINDOW_CREATE: crate::effect::EffectOp = crate::effect::EffectOp::new(2, 1);
 /// Close a native window.

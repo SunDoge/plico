@@ -79,7 +79,7 @@ required-features = ["global-hotkeys"]
 gtk = { version = "0.18", optional = true }
 gdkx11 = { version = "0.18", optional = true }
 webkit2gtk = { version = "2.0", features = ["v2_22"], optional = true }
-x11rb = { version = "0.13", features = ["shape"] }
+x11rb = { version = "0.13", features = ["shape", "res"] }
 futures-lite = "2"
 zbus = { version = "=5.19.0", features = ["blocking-api"] }
 

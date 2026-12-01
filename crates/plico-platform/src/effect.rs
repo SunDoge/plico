@@ -500,6 +500,17 @@ pub struct ClipboardContent {
     pub files: Vec<String>,
 }
 
+impl ClipboardContent {
+    /// Whether the payload offers no representations. An empty string is a representation.
+    pub fn is_empty(&self) -> bool {
+        self.text.is_none()
+            && self.html.is_none()
+            && self.image.is_none()
+            && self.files.is_empty()
+            && self.formats.is_empty()
+    }
+}
+
 /// Tactile feedback for a UI interaction. Ports MyGO device.go (MIT, 2b2ff53d).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -531,6 +542,8 @@ pub enum EffectPayload {
         /// Text to write.
         text: String,
     },
+    /// Clear the current selection only if this process owns it. Losing ownership is a successful no-op.
+    ClipboardClearIfOwned,
     /// Enumerate portable clipboard format names without reading payloads.
     ClipboardListFormats,
     /// Read the standard text, HTML, image and file representations.
@@ -609,6 +622,7 @@ impl EffectPayload {
     pub const fn op(&self) -> EffectOp {
         match self {
             Self::ClipboardRead => builtin::CLIPBOARD_READ,
+            Self::ClipboardClearIfOwned => builtin::CLIPBOARD_CLEAR_IF_OWNED,
             Self::ClipboardListFormats => builtin::CLIPBOARD_LIST_FORMATS,
             Self::ClipboardWrite { .. } => builtin::CLIPBOARD_WRITE,
             Self::ClipboardReadContent | Self::ClipboardReadFormats { .. } => {

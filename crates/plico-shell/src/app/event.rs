@@ -25,7 +25,9 @@ impl App {
                     }
                 }
                 ClipboardRequest::WriteContent(content) => {
-                    if let Err(error) = self.write_clipboard_content(*content) {
+                    if let crate::EffectResult::Error { message: error, .. } =
+                        self.write_clipboard_content(*content)
+                    {
                         tracing::warn!(%error, "cannot write selection to clipboard");
                     }
                 }

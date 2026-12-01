@@ -1,9 +1,26 @@
-mod discovery;
 use super::App;
 use clipboard_rs::{Clipboard, ClipboardContent as NativeContent, ClipboardContext};
 use std::collections::BTreeMap;
 
+mod discovery;
+#[cfg(target_os = "linux")]
+mod ownership;
+
 impl App {
+    pub(super) fn clear_owned_clipboard(&self) -> crate::EffectResult {
+        #[cfg(target_os = "linux")]
+        {
+            ownership::clear()
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            crate::EffectResult::Error {
+                code: crate::EffectErrorCode::Unsupported,
+                message: "conditional clipboard clear is unavailable on this platform".into(),
+            }
+        }
+    }
+
     /// Open the platform clipboard on first use, returning it when available.
     pub(super) fn clipboard_mut(&mut self) -> Option<&mut arboard::Clipboard> {
         if self.clipboard.is_none() {
@@ -91,7 +108,20 @@ impl App {
     pub(super) fn write_clipboard_content(
         &mut self,
         content: crate::ClipboardContent,
-    ) -> Result<(), String> {
+    ) -> crate::EffectResult {
+        if content.is_empty() {
+            return self.clear_owned_clipboard();
+        }
+        match self.write_representations(content) {
+            Ok(()) => crate::EffectResult::Unit,
+            Err(message) => crate::EffectResult::Error {
+                code: crate::EffectErrorCode::PlatformFailure,
+                message,
+            },
+        }
+    }
+
+    fn write_representations(&mut self, content: crate::ClipboardContent) -> Result<(), String> {
         if content.files.is_empty()
             && content.image.is_none()
             && !content.formats.is_empty()
