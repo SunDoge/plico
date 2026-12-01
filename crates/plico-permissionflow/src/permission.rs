@@ -70,7 +70,16 @@ impl Permission {
             Self::Location => "location",
         }
     }
-    pub const fn title(self) -> &'static str {
+    pub fn title(self) -> &'static str {
+        #[cfg(target_os = "macos")]
+        if self == Self::Accessibility
+            && objc2_foundation::NSProcessInfo::processInfo()
+                .operatingSystemVersion()
+                .majorVersion
+                >= 27
+        {
+            return "Device Control and Data Access";
+        }
         match self {
             Self::Accessibility => "Accessibility",
             Self::ScreenRecording => "Screen Recording",

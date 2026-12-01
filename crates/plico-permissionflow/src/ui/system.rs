@@ -1,5 +1,5 @@
 use super::{Action, Permission, PermissionRow, Status, permission_list};
-use crate::{Cancellation, Error, check, guide, request};
+use crate::{Cancellation, Error, check, guide, request_with_cancel};
 use plico::{RebuildHandle, UiContext};
 use std::cell::RefCell;
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -59,7 +59,7 @@ impl System {
         let sender = self.sender.clone();
         std::thread::spawn(move || {
             let result = match action {
-                Action::Request(_) => request(p),
+                Action::Request(_) => request_with_cancel(p, &cancel),
                 Action::Guide(_) => guide(p, &cancel),
             };
             if sender.send(Message::Action((p, result))).is_ok() {

@@ -24,6 +24,8 @@ pub enum Status {
 pub enum Error {
     #[snafu(display("the system does not provide this permission"))]
     Unsupported,
+    #[snafu(display("Info.plist lacks the permission description {key}"))]
+    UsageDescription { key: &'static str },
     #[snafu(display("permission wait cancelled while {status:?}"))]
     Cancelled { status: Status },
     #[snafu(display("could not open the system permission settings (code {code})"))]
@@ -53,7 +55,12 @@ pub fn allowed(permission: Permission) -> bool {
 
 /// Ask through the native prompt when available; Windows reports its consent switches.
 pub fn request(permission: Permission) -> Result<Status, Error> {
-    platform::request(permission)
+    request_with_cancel(permission, &Cancellation::default())
+}
+
+/// Request access on a host worker, interrupting the wait when its owner closes.
+pub fn request_with_cancel(permission: Permission, cancel: &Cancellation) -> Result<Status, Error> {
+    platform::request(permission, cancel)
 }
 
 /// Open the system privacy settings for one permission.
@@ -79,13 +86,17 @@ pub fn guide(permission: Permission, cancel: &Cancellation) -> Result<Status, Er
 #[cfg(windows)]
 use windows::native as platform;
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "macos")]
+use macos as platform;
+#[cfg(not(any(windows, target_os = "macos")))]
 mod platform {
     use super::*;
     pub(super) fn check(_: Permission) -> Result<Status, Error> {
         Err(Error::Unsupported)
     }
-    pub(super) fn request(p: Permission) -> Result<Status, Error> {
+    pub(super) fn request(p: Permission, _: &Cancellation) -> Result<Status, Error> {
         check(p)
     }
     pub(super) fn open_settings(_: Permission) -> Result<(), Error> {

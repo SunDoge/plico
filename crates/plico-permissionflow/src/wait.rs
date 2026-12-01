@@ -17,13 +17,24 @@ impl Cancellation {
 
 pub(super) fn until(
     cancel: &Cancellation,
+    check: impl FnMut() -> Result<Status, Error>,
+    every: Duration,
+) -> Result<Status, Error> {
+    while_pending(cancel, check, every, |s| {
+        matches!(s, Status::Denied | Status::NotDetermined)
+    })
+}
+
+pub(super) fn while_pending(
+    cancel: &Cancellation,
     mut check: impl FnMut() -> Result<Status, Error>,
     every: Duration,
+    pending: impl Fn(Status) -> bool,
 ) -> Result<Status, Error> {
     let (flag, ready) = cancel.0.as_ref();
     loop {
         let status = check()?;
-        if matches!(status, Status::Granted | Status::Unknown) {
+        if !pending(status) {
             return Ok(status);
         }
         let (cancelled, _) = ready

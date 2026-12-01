@@ -50,3 +50,17 @@ fn windows_checks_real_consent_switches_without_requesting_device_access() {
     ));
     assert!(allowed(Permission::Accessibility));
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_returns_unknown_where_the_system_cannot_report_consent() {
+    use plico_permissionflow::{Status, allowed, check};
+    for p in [
+        Permission::AppManagement,
+        Permission::DeveloperTools,
+        Permission::MediaAppleMusic,
+    ] {
+        assert_eq!(check(p).unwrap(), Status::Unknown);
+        assert!(!allowed(p));
+    }
+}

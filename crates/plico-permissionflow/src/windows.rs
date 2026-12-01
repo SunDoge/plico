@@ -68,7 +68,7 @@ pub(super) mod native {
             registry_value(HKEY_CURRENT_USER, &format!(r"{path}\NonPackaged")),
         ]))
     }
-    pub(crate) fn request(p: Permission) -> Result<Status, Error> {
+    pub(crate) fn request(p: Permission, _: &crate::Cancellation) -> Result<Status, Error> {
         check(p)
     }
     pub(crate) fn open_settings(p: Permission) -> Result<(), Error> {
