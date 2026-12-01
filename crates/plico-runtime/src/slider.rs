@@ -611,8 +611,10 @@ impl Adapter {
                     engine.queue_value(entity, range.normalize_stepper(raw));
                     return Some(response());
                 }
-                if (node.kind == Kind::Slider || range.high.is_some()) && !key.modifiers.is_empty()
-                {
+                let arrows_only = range.high.is_some()
+                    || (node.kind == Kind::ValueControl
+                        && node.style.role == Some(plico::WidgetRole::Slider));
+                if (node.kind == Kind::Slider || arrows_only) && !key.modifiers.is_empty() {
                     return None;
                 }
                 let high = engine.pending_high_value(entity).or(range.high);
@@ -644,11 +646,10 @@ impl Adapter {
                     "ArrowRight" if horizontal_rtl => value - delta,
                     "ArrowRight" | "ArrowUp" => value + delta,
                     "ArrowLeft" | "ArrowDown" => value - delta,
-                    "PageUp" => value + large_step,
-                    "PageDown" => value - large_step,
+                    "PageUp" if !arrows_only => value + large_step,
+                    "PageDown" if !arrows_only => value - large_step,
                     "Home" => range.min,
                     "End" => range.max,
-                    " " | "Enter" => return Some(response()),
                     _ => return None,
                 };
                 self.focus_visible = true;

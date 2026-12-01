@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { pixels } from "../support/pixels";
 import { mountPreview } from "../generated";
 import { centerOf } from "../support/geometry";
 import { target } from "../tests/fixtures";
@@ -8,10 +9,8 @@ test("only the held range thumb changes its face", () => {
   const low = centerOf(ui.control(target("slider", "Price minimum")));
   const high = centerOf(ui.control(target("slider", "Price maximum")));
   const sample = ([cx, cy]: [number, number]) => {
-    const { rgba, width } = ui.screenshot();
     // Cross the knob face above the track, leaving the underlying fill out.
-    const start = (Math.floor(cy - 4) * width + Math.floor(cx) - 8) * 4;
-    return rgba.slice(start, start + 16 * 4);
+    return pixels(ui.screenshot(), Math.floor(cx) - 8, Math.floor(cy - 4), 16);
   };
   const restingLow = sample(low);
   const restingHigh = sample(high);
@@ -26,13 +25,9 @@ test("coincident range thumbs show the held face before movement selects an endp
   const ui = mountPreview("slider--stepped-range");
   const [cx, cy] = centerOf(ui.control(target("slider", "Price maximum")));
   const sample = () => {
-    const { rgba, width } = ui.screenshot();
     const x = Math.floor(cx) - 18;
     const y = Math.floor(cy) - 12;
-    return Array.from({ length: 25 }, (_, i) => {
-      const start = ((y + i) * width + x) * 4;
-      return rgba.slice(start, start + 36 * 4);
-    });
+    return pixels(ui.screenshot(), x, y, 36, 25);
   };
   const before = sample();
   ui.pressAt(cx, cy);

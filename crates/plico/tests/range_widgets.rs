@@ -84,3 +84,28 @@ fn range_slider_reports_both_ends_and_clamps_them() {
     });
     assert_eq!(low, 10.);
 }
+
+#[test]
+fn external_range_edits_sort_and_clamp_before_step_normalization() {
+    let mut engine = Engine::default();
+    for (input, want) in [
+        ((80., 20.), (20., 80.)),
+        ((140., -15.), (0., 100.)),
+        ((128., 127.), (100., 100.)),
+        ((-14., -9.), (0., 0.)),
+        ((103., 7.), (10., 100.)),
+        ((74., 26.), (30., 70.)),
+    ] {
+        let (mut low, mut high) = input;
+        frame(&mut engine, |cx| {
+            assert!(
+                !range_slider(cx, "Price", &mut low, &mut high, 0.0..=100.)
+                    .step(10.)
+                    .changed()
+            );
+        });
+        assert_eq!((low, high), want);
+        let range = engine.node(slider(&engine)).unwrap().numeric.unwrap();
+        assert_eq!((range.value, range.high), (want.0, Some(want.1)));
+    }
+}

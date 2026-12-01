@@ -58,3 +58,37 @@ test("a track press away from coincident thumbs moves the nearest endpoint immed
   expect(ui.control(high).numericValue).toBe(50);
   ui.releaseAt(x - 50, y);
 });
+
+test("range handles reserve arrows and bounds for the focused endpoint", () => {
+  const ui = mountPreview("slider--range");
+  ui.key("Tab");
+  expect(ui.control(low).focused).toBe(true);
+  ui.key("PageUp");
+  ui.key("ArrowRight", ["shift"]);
+  expect(ui.control(low).numericValue).toBe(20);
+  ui.key("ArrowRight");
+  expect(ui.control(low).numericValue).toBe(21);
+  ui.key("End");
+  expect(ui.control(low).numericValue).toBe(75);
+  ui.key("Tab");
+  expect(ui.control(high).focused).toBe(true);
+  ui.key("PageDown");
+  ui.key("ArrowUp", ["alt"]);
+  ui.key("Home");
+  expect(ui.control(high).numericValue).toBe(75);
+  ui.key("End");
+  expect(ui.control(high).numericValue).toBe(100);
+});
+
+test.each([
+  { slug: "slider", page: 10 },
+  { slug: "slider--stepped", page: 20 },
+])("ordinary $slug keeps page steps of at least one tick", ({ slug, page }) => {
+  const ui = mountPreview(slug);
+  const volume = target("slider", "Volume");
+  ui.key("Tab");
+  ui.key("PageUp");
+  expect(ui.control(volume).numericValue).toBe(40 + page);
+  ui.key("PageDown");
+  expect(ui.control(volume).numericValue).toBe(40);
+});

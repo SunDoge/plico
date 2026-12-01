@@ -1844,6 +1844,15 @@ impl Shader<'_, '_, '_> {
         self.params.animated = animated;
         self
     }
+    /// Synchronize the animation to the host's injected clock. A positive
+    /// period wraps the shader time so precision stays stable over long runs.
+    /// Paused and reduced-motion instances display the authored `time`.
+    /// Zero uses elapsed time local to this visible surface.
+    pub fn clock_period_ms(mut self, milliseconds: u32) -> Self {
+        self.params.clock_period_ms = milliseconds;
+        self
+    }
+
     /// Animate at a discrete interval. Zero uses the display cadence.
     pub fn frame_interval_ms(mut self, milliseconds: u32) -> Self {
         self.params.frame_interval_ms = milliseconds;
@@ -2037,9 +2046,6 @@ impl<'e> UiContext<'e> {
         range: std::ops::RangeInclusive<f64>,
     ) -> Slider<'u, 'e, 't> {
         let mut slider = self.slider(label, low, range);
-        if *high < *slider.value {
-            *high = *slider.value;
-        }
         slider.range.high = Some(*high);
         slider.high = Some(high);
         slider
@@ -2309,10 +2315,20 @@ impl Slider<'_, '_, '_> {
     #[inline(always)]
     fn finish(&mut self, ui: &mut UiContext<'_>) -> (Entity, crate::SliderResponse) {
         let before = *self.value;
-        if let Some(high) = self.high.as_deref_mut()
-            && *high < *self.value
+        let before_high = self.range.high;
+        let domain = crate::NumericRange {
+            high: None,
+            ..self.range
+        };
+        if let Some(high) = before_high
+            && high.is_finite()
+            && domain.valid()
         {
-            *self.value = *high;
+            // The caller can update either end independently between frames.
+            // Sort the original pair before clamping or snapping either end.
+            *self.value = before.min(high).clamp(self.range.min, self.range.max);
+            self.range.value = *self.value;
+            self.range.high = Some(before.max(high).clamp(self.range.min, self.range.max));
         }
         if self.range.valid() {
             let snapshot = self.range;
@@ -2349,7 +2365,7 @@ impl Slider<'_, '_, '_> {
         }
         let changed = (input.is_some() && normalized != *self.value)
             || (normalized_high.is_some() && normalized_high != self.range.high);
-        if before != *self.value {
+        if before != *self.value || before_high != self.range.high {
             ui.request_rebuild();
         }
         let pressed = ui.engine.pressed_identity(Identity {

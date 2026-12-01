@@ -79,6 +79,7 @@ pub(super) fn progress_sweep(cx: &mut UiContext, fill: Color, from_right: bool, 
     shader(cx, &PROGRESS_SWEEP)
         .width_percent(100.)
         .height(height)
+        .clock_period_ms(1400)
         .time(0.7)
         .values(&[r, g, b, a, f32::from(from_right)])
         .animated(!reduced_motion);
@@ -291,8 +292,8 @@ pub fn meter_with(
         });
 }
 
-/// An unknown-length work indicator (MyGO `Spinner`): twelve muted dots
-/// around a circle, each fading in turn every 900 ms. The size follows the
+/// An unknown-length work indicator (MyGO `Spinner`): twelve muted spokes
+/// around a circle, advancing one spoke every 75 ms. The size follows the
 /// theme's font size, as MyGO's does. It keeps requesting animation frames
 /// while it is declared, so the host repaints it like MyGO's painter-only
 /// spin.
@@ -337,6 +338,7 @@ pub fn spinner_with(cx: &mut UiContext, label: &str, size: f32, color: Color) {
                 .radius(size * 0.5)
                 .values(&color)
                 .animated(!reduce_motion)
+                .clock_period_ms(900)
                 .frame_interval_ms(75)
                 .paused(reduce_motion);
         });

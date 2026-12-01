@@ -99,7 +99,11 @@ impl Surface {
         }
         let step = self.step_seconds()?;
         let phase = (self.elapsed + 1e-9) / step;
-        let seconds = ((phase.floor() + 1.) * step - self.elapsed) / f64::from(self.params.speed);
+        let mut next = (phase.floor() + 1.) * step;
+        if self.params.clock_period_ms != 0 {
+            next = next.min(f64::from(self.params.clock_period_ms) / 1000.);
+        }
+        let seconds = (next - self.elapsed) / f64::from(self.params.speed);
         self.sampled
             .checked_add(Duration::try_from_secs_f64(seconds.max(0.000_001)).ok()?)
     }
@@ -181,7 +185,15 @@ impl Adapter {
                 popup_pose: SurfacePose::default(),
                 visible,
             });
-            if visible
+            if params.clock_period_ms != 0 {
+                surface.elapsed = if params.animated && !params.paused && self.shader_motion_enabled
+                {
+                    (now.as_secs_f64() * f64::from(params.speed))
+                        .rem_euclid(f64::from(params.clock_period_ms) / 1000.)
+                } else {
+                    0.
+                };
+            } else if visible
                 && surface.visible
                 && self.shader_motion_enabled
                 && !self.shader_reset_time
@@ -308,7 +320,13 @@ impl Adapter {
                 origin[0] - node.content_origin[0] - outset_x,
                 origin[1] - node.content_origin[1] - outset_y,
             ];
-            let time = params.time + surface.elapsed_for_paint();
+            let time = if params.clock_period_ms == 0 {
+                params.time + surface.elapsed_for_paint()
+            } else if self.shader_motion_enabled && surface.running() {
+                surface.elapsed_for_paint()
+            } else {
+                params.time
+            };
             let geometry = [
                 size[0] + outset_x * 2.,
                 size[1] + outset_y * 2.,

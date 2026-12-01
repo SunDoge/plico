@@ -3,8 +3,8 @@ use plico::{FrameTime, PathKey, Theme, ViewNode};
 use plico_dev::StateSnapshot;
 use rkyv::{Archive, Deserialize, Serialize};
 
-// The guest archives ViewNode styles, including clickable layouts.
-pub const ABI: u32 = 12;
+// The guest archives ViewNode, including shader clock periods.
+pub const ABI: u32 = 13;
 pub const CAPACITY: usize = 1 << 20;
 
 #[derive(Clone, Default, Archive, Serialize, Deserialize, serde::Serialize, serde::Deserialize)]

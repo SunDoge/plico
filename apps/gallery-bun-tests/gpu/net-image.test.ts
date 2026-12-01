@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { pixels } from "../support/pixels";
 import { mountPreview } from "../generated";
 import { button, target } from "../tests/fixtures";
 
@@ -6,11 +7,9 @@ test("network image fades from transparent over 180 ms and skips fresh cache hit
   const ui = mountPreview("net-image");
   const bounds = ui.control(target("img", "Coast photograph")).bounds;
   const strip = () => {
-    const { rgba, width } = ui.screenshot();
     const x = Math.ceil(bounds.left) + 8;
     const y = Math.floor((bounds.top + bounds.bottom) / 2);
-    const start = (y * width + x) * 4;
-    return rgba.slice(start, start + 160 * 4);
+    return pixels(ui.screenshot(), x, y, 160);
   };
   const placeholder = strip();
   ui.click(button("Load photo"));
@@ -37,9 +36,7 @@ test("network SVG fades and crops or contains the same vector", () => {
   const ui = mountPreview("net-image--vector");
   const box = ui.control(target("img", "Plico logo")).bounds;
   const sampleRow = () => {
-    const { rgba, width } = ui.screenshot();
-    const offset = (Math.floor((box.top + box.bottom) / 2) * width + Math.ceil(box.left)) * 4;
-    return rgba.slice(offset, offset + 160 * 4);
+    return pixels(ui.screenshot(), Math.ceil(box.left), Math.floor((box.top + box.bottom) / 2), 160);
   };
   ui.click(button("Load logo"));
   const transparent = sampleRow();
