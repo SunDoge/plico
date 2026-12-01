@@ -107,3 +107,60 @@ fn truncated_lossless_audio_returns_completed_frames_then_an_error() {
         assert_ne!(n, 0, "truncated audio reported a clean EOF");
     }
 }
+
+#[test]
+fn surround_flac_preserves_channel_order_and_plays_the_front_pair() {
+    use plico_audio::{Peak, Sound, open_decoder, read_peaks};
+
+    let bytes = include_bytes!("codecs-fixtures/surround.flac");
+    let mut decoder = open_decoder(Cursor::new(bytes.as_slice())).unwrap();
+    assert_eq!((decoder.sample_rate(), decoder.channels()), (48_000, 6));
+    assert_eq!(decoder.frame_count(), Some(5760));
+    decoder.seek_frame(5100).unwrap();
+    let mut one_frame = [f32::NAN; 7];
+    assert_eq!(decoder.read_samples(&mut one_frame).unwrap(), 6);
+    assert_eq!(one_frame[..6], [0.25, -0.125, 0.5, -0.5, 0.75, -0.75]);
+    assert!(one_frame[6].is_nan());
+
+    decoder.seek_frame(0).unwrap();
+    let sound = Sound::read(&mut decoder).unwrap();
+    assert_eq!(sound.channels(), 2);
+    assert_eq!(sound.samples().len(), 5760 * 2);
+    assert!(
+        sound
+            .samples()
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .all(|s| *s == [0.25, -0.125])
+    );
+
+    decoder.seek_frame(0).unwrap();
+    let (peaks, count) = read_peaks(&mut decoder, 4096).unwrap();
+    assert_eq!(count, 5760);
+    assert_eq!(
+        peaks,
+        [Peak {
+            min: -0.125,
+            max: 0.25
+        }; 2]
+    );
+}
+
+#[test]
+fn explicitly_signaled_he_aac_tracks_do_not_open_as_low_complexity_audio() {
+    // MyGO audio/aac.TestHEAAC checks the MP4 AudioSpecificConfig before
+    // decoding. Use the same descriptor in an otherwise readable container.
+    for profile in [5, 29] {
+        let mut mp4 = include_bytes!("codecs-fixtures/tone.m4a").to_vec();
+        let offset = mp4
+            .windows(5)
+            .position(|w| w == [0x12, 0x90, 0x56, 0xe5, 0])
+            .unwrap();
+        mp4[offset..offset + 5].copy_from_slice(&[profile << 3 | 3, 0x12, 0x08, 0, 0]);
+        assert!(
+            CompressedDecoder::new(Cursor::new(mp4)).is_err(),
+            "AAC profile {profile}"
+        );
+    }
+}

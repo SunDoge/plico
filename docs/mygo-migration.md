@@ -62,7 +62,7 @@ if let Some(dirs) = AppDirectories::resolve(&app, "resources") {
 ## audio
 
 - PCM WAVE 支持 8/16/24/32 位整数与 32/64 位浮点、扩展格式、按帧定位和 16 位 PCM 导出。波形分析逐批读取前两个声道，并保留最后一段不足整组的帧。Gallery 的 `audio-waveform` 可切换三种分辨率。[WAVE 契约](../crates/plico-audio/tests/wav.rs) · [展示页测试](../apps/gallery-bun-tests/tests/audio-waveform.test.ts)
-- 启用 `codecs` 后，`open_decoder` 可根据文件内容识别 MP3、FLAC、Ogg/Vorbis、ADTS AAC 和 MP4 音频。用项目自制的双声道样本验证了 AAC-LC、FLAC、ALAC 的 MP4 封装和分片 AAC MP4。向后定位从头解码到目标帧，耗时随位置增加。HE-AAC 和多声道压缩样本仍待验证。[编码夹具与定位测试](../crates/plico-audio/tests/codecs.rs)
+- 启用 `codecs` 后，`open_decoder` 可根据文件内容识别 MP3、FLAC、Ogg/Vorbis、ADTS AAC 和 MP4 音频。用项目自制的双声道样本验证了 AAC-LC、FLAC、ALAC 的 MP4 封装和分片 AAC MP4。向后定位从头解码到目标帧，耗时随位置增加。已验证六声道 FLAC 的源声道顺序、定位，以及播放与波形只使用前两路。与上游一样，明确声明 HE-AAC 或 HE-AAC v2 的 MP4 音轨不参与选轨；ADTS 中隐式 SBR 未验证。[编码夹具与定位测试](../crates/plico-audio/tests/codecs.rs)
 - `Stream` 在后台解码。混音器读取时能区分暂时缺数据和播放结束。跳转会丢弃过期的解码结果，选区循环保留一次前奏。[流式测试](../crates/plico-audio/tests/stream.rs)
 - `Player` 将内存音频或流混成 48 kHz 立体声。每个播放器独立控制速度、音量、左右平衡和循环。降采样使用有界 Kaiser 窗 sinc 滤波器；启动、暂停和增益变化按上游规则处理。块边界、声道能量、频率响应与采样精度都有离线测试。[混音](../crates/plico-audio/tests/mixer.rs) · [重采样](../crates/plico-audio/tests/resample.rs)
 - 可选的 WSOLA 保持音高模式使用约 16 毫秒的重叠窗；不同速度、运行中切换和流式恢复均用实际 PCM 样本验证。[变速测试](../crates/plico-audio/tests/stretch.rs)

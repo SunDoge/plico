@@ -4,7 +4,10 @@ use std::io::{self, Read, Seek, SeekFrom};
 use symphonia::{
     core::{
         audio::{SampleBuffer, SignalSpec},
-        codecs::{CODEC_TYPE_ALAC, CODEC_TYPE_FLAC, Decoder as PacketDecoder},
+        codecs::{
+            CODEC_TYPE_AAC, CODEC_TYPE_ALAC, CODEC_TYPE_FLAC, CodecParameters,
+            Decoder as PacketDecoder,
+        },
         errors::Error as CodecError,
         formats::{FormatOptions, FormatReader},
         io::{MediaSource, MediaSourceStream, ReadOnlySource},
@@ -74,6 +77,20 @@ impl CompressedDecoder {
     }
 }
 
+fn supported_track(params: &CodecParameters) -> bool {
+    // MyGO audio/aac accepts AAC-LC. Symphonia can unwrap explicit SBR/PS
+    // configs as LC even though its decoder does not implement the extensions.
+    let object_type = params
+        .extra_data
+        .as_deref()
+        .and_then(|data| data.first())
+        .map(|b| b >> 3);
+    if params.codec == CODEC_TYPE_AAC && matches!(object_type, Some(5 | 29)) {
+        return false;
+    }
+    get_codecs().get_codec(params.codec).is_some()
+}
+
 impl Stream {
     fn open(reader: MediaSourceStream) -> Result<(Self, SignalSpec, Option<u64>)> {
         let options = FormatOptions {
@@ -87,7 +104,7 @@ impl Stream {
         let track = format
             .tracks()
             .iter()
-            .find(|track| get_codecs().get_codec(track.codec_params.codec).is_some())
+            .find(|track| supported_track(&track.codec_params))
             .ok_or(Error::Invalid {
                 reason: "no supported audio track",
             })?;

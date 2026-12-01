@@ -14,3 +14,9 @@ encode -c:a aac -b:a 96k tone.m4a
 encode -c:a aac -b:a 96k -movflags +empty_moov+default_base_moof -frag_duration 64000 fragmented.m4a
 encode -c:a alac lossless.m4a
 encode -c:a flac -strict experimental -f mp4 flac.mp4
+
+# Six distinguishable constant channels, so a downmix is visible in every frame.
+ffmpeg -loglevel error -y -f lavfi \
+  -i 'aevalsrc=0.25|-0.125|0.5|-0.5|0.75|-0.75:s=48000:d=0.12:c=5.1' \
+  -map_metadata -1 -fflags +bitexact -flags:a +bitexact -sample_fmt s16 -c:a flac \
+  -write_header true -metadata_header_padding 0 surround.flac
