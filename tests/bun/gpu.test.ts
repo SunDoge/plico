@@ -38,3 +38,8 @@ cargoTest(
   "--",
   "--ignored",
 );
+
+cargoTest(
+  "camera geometry and pixel-aligned tiles",
+  "-p", "plico-game", "--test", "camera", "--", "--include-ignored",
+);

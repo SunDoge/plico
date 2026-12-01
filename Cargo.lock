@@ -8106,6 +8106,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "plico-game"
+version = "0.6.0"
+dependencies = [
+ "plico",
+ "plico-render",
+]
+
+[[package]]
 name = "plico-i18n"
 version = "0.6.0"
 dependencies = [

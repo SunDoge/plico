@@ -1,0 +1,12 @@
+[package]
+name = "plico-game"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Pixel-aligned 2D game views for Plico"
+
+[dependencies]
+plico.workspace = true
+
+[dev-dependencies]
+plico-render = { path = "../plico-render" }

@@ -655,18 +655,20 @@ fn draw(drawing: &plico::drawing::Drawing, theme: Theme) -> Arc<Scene> {
     use plico::drawing::{DrawingCommand, PathPaint};
 
     let mut scene = Scene::new();
+    let mut transform = Affine::IDENTITY;
+    let mut stack = Vec::new();
     for command in drawing.commands() {
         match command {
             DrawingCommand::Path(path, PathPaint::Fill { color, opacity }) => scene.fill(
                 peniko::Fill::NonZero,
-                Affine::IDENTITY,
+                transform,
                 resolve(*color, theme).multiply_alpha(*opacity),
                 None,
                 path,
             ),
             DrawingCommand::Path(path, PathPaint::Stroke { color, width }) => scene.stroke(
                 &Stroke::new(*width),
-                Affine::IDENTITY,
+                transform,
                 resolve(*color, theme),
                 None,
                 path,
@@ -692,16 +694,35 @@ fn draw(drawing: &plico::drawing::Drawing, theme: Theme) -> Arc<Scene> {
                 let rotation = Affine::rotate_about(*angle - std::f64::consts::FRAC_PI_2, *center);
                 scene.fill(
                     peniko::Fill::NonZero,
-                    Affine::IDENTITY,
+                    transform,
                     &brush,
                     Some(rotation),
                     path,
                 );
             }
             DrawingCommand::RoundedFill(rect, color) => {
-                scene.fill_fractional_rounded_rect(Affine::IDENTITY, *rect, resolve(*color, theme));
+                let [a, b, c, d, _, _] = transform.as_coeffs();
+                if b == 0. && c == 0. && a == d && a > 0. {
+                    scene.fill_fractional_rounded_rect(transform, *rect, resolve(*color, theme));
+                } else {
+                    use kurbo::Shape;
+                    scene.fill(
+                        peniko::Fill::NonZero,
+                        transform,
+                        resolve(*color, theme),
+                        None,
+                        &rect.to_path(0.05),
+                    );
+                }
             }
-            DrawingCommand::PushClip(path) => scene.push_clip_layer(Affine::IDENTITY, path),
+            DrawingCommand::PushTransform(local) => {
+                stack.push(transform);
+                transform *= *local;
+            }
+            DrawingCommand::PopTransform => {
+                transform = stack.pop().expect("balanced Drawing transforms");
+            }
+            DrawingCommand::PushClip(path) => scene.push_clip_layer(transform, path),
             DrawingCommand::PopClip => scene.pop_layer(),
         }
     }

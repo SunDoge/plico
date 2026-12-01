@@ -35,6 +35,8 @@ pub struct GradientStop {
 pub enum DrawingCommand {
     Path(BezPath, PathPaint),
     RoundedFill(RoundedRect, Color),
+    PushTransform(Affine),
+    PopTransform,
     PushClip(BezPath),
     PopClip,
 }
@@ -100,6 +102,16 @@ impl Drawing {
     pub fn fill_rounded_rect(&mut self, rect: RoundedRect, color: Color) {
         if rect.is_finite() && rect.width() > 0. && rect.height() > 0. {
             self.commands.push(DrawingCommand::RoundedFill(rect, color));
+        }
+    }
+
+    /// Compose a local-to-parent transform with the current drawing coordinates.
+    /// The transform applies to paths, strokes, gradients and nested clips.
+    pub fn transformed(&mut self, transform: Affine, paint: impl FnOnce(&mut Self)) {
+        if transform.is_finite() && transform.determinant() != 0. {
+            self.commands.push(DrawingCommand::PushTransform(transform));
+            paint(self);
+            self.commands.push(DrawingCommand::PopTransform);
         }
     }
 
