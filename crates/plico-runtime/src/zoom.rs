@@ -1,7 +1,8 @@
 //! Native application zoom, independent from OS pixel density.
 use plico_renderer::layout::PlacedNode;
 use plico_renderer::{
-    EventResponse, FrameSource, KeyPhase, Scene, SemanticSnapshot, TextContext, UiEvent,
+    EventResponse, FrameSource, GestureEvent, KeyPhase, Scene, SemanticSnapshot, TextContext,
+    UiEvent,
 };
 use std::sync::Arc;
 struct ZoomState {
@@ -279,6 +280,18 @@ impl FrameSource for ZoomSource {
                 p.position.x /= self.zoom;
                 p.position.y /= self.zoom;
             }
+            UiEvent::Gesture(GestureEvent::Pinch {
+                position: Some(p), ..
+            }) => {
+                p.x /= self.zoom;
+                p.y /= self.zoom;
+            }
+            UiEvent::Gesture(GestureEvent::Pan {
+                delta_x, delta_y, ..
+            }) => {
+                *delta_x /= self.zoom;
+                *delta_y /= self.zoom;
+            }
             UiEvent::Wheel(w) => {
                 w.position.x /= self.zoom;
                 w.position.y /= self.zoom;
@@ -521,6 +534,51 @@ mod tests {
                 .ime_bounds_for_range(0..2)
                 .map(|rect| rect.map(|v| v * 1.5))
         );
+    }
+    #[test]
+    fn pinch_and_pan_reach_the_zoomed_view_in_content_units() {
+        use plico_renderer::GesturePhase;
+        struct Receiver(std::rc::Rc<std::cell::Cell<Option<GestureEvent>>>);
+        impl FrameSource for Receiver {
+            fn build_frame(&mut self, _: &mut TextContext, _: u32, _: u32) -> Vec<PlacedNode> {
+                Vec::new()
+            }
+            fn base_color(&self) -> peniko::Color {
+                peniko::Color::BLACK
+            }
+            fn handle_event(&mut self, event: UiEvent) -> EventResponse {
+                if let UiEvent::Gesture(gesture) = event {
+                    self.0.set(Some(gesture));
+                }
+                EventResponse::IGNORED
+            }
+        }
+
+        let seen = std::rc::Rc::new(std::cell::Cell::new(None));
+        let mut zoom = ZoomSource::new(Box::new(Receiver(seen.clone())));
+        zoom.controller().set(1.5);
+        zoom.build_frame(&mut TextContext::new(), 300, 180);
+        let pinch = |position| GestureEvent::Pinch {
+            position,
+            delta: 0.75,
+            phase: GesturePhase::Changed,
+        };
+        let pan = |delta_x, delta_y| GestureEvent::Pan {
+            delta_x,
+            delta_y,
+            phase: GesturePhase::Changed,
+        };
+        for (input, expected) in [
+            (
+                pinch(Some(Point { x: 240., y: 90. })),
+                pinch(Some(Point { x: 160., y: 60. })),
+            ),
+            (pinch(None), pinch(None)),
+            (pan(-15., 6.), pan(-10., 4.)),
+        ] {
+            zoom.handle_event(UiEvent::Gesture(input));
+            assert_eq!(seen.take(), Some(expected));
+        }
     }
     #[test]
     fn click_distance_stays_in_window_units_when_zoom_or_host_settings_change() {
