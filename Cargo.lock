@@ -3993,6 +3993,7 @@ dependencies = [
  "plico-markdown",
  "plico-netimage",
  "plico-node-editor",
+ "plico-permissionflow",
  "plico-renderer",
  "plico-sf-symbols",
  "plico-shell",
@@ -8360,6 +8361,8 @@ dependencies = [
 name = "plico-permissionflow"
 version = "0.6.0"
 dependencies = [
+ "plico",
+ "plico-runtime",
  "snafu",
  "windows-sys 0.61.2",
 ]

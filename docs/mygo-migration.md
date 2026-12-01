@@ -42,7 +42,7 @@ Rust 端可用 `CapturedFrame::match_golden` 验证参考 PNG，Bun 的 GPU addo
 
 ## plugins/permissionflow
 
-`plico-permissionflow` 提供权限检查、请求、打开系统设置与可取消的等待。Windows 检查摄像头和麦克风的设备、用户与桌面应用三级 ConsentStore 开关，Linux 桌面遵循上游未设门禁的语义。等待使用 250 ms 间隔，取消会唤醒工作线程并返回最后状态。Windows 已交叉编译，真实设置跳转待 Windows 宿主验收。macOS 系统授权、跟随设置窗口的拖放面板与手机权限桥接仍待接入。[权限 API](../crates/plico-permissionflow/src/lib.rs)
+`plico-permissionflow` 提供权限检查、请求、打开系统设置与可取消的等待。Windows 检查摄像头和麦克风的设备、用户与桌面应用三级 ConsentStore 开关，Linux 桌面遵循上游未设门禁的语义。等待使用 250 ms 间隔，取消会唤醒工作线程并返回最后状态。Windows 已交叉编译，真实设置跳转待 Windows 宿主验收。Gallery 的 Permissions 页使用相同 API，控件按状态显示 Request、Guide，工作线程完成后唤醒页面，卸载时取消等待。已用真实指针点击验证已获授权和等待中的按钮会禁用。macOS 系统授权、跟随设置窗口的拖放面板与手机权限桥接仍待接入。[权限 API](../crates/plico-permissionflow/src/lib.rs)
 
 ## plugins/watch
 

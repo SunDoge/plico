@@ -92,3 +92,17 @@ mod platform {
         Err(Error::Unsupported)
     }
 }
+
+#[cfg(feature = "ui")]
+pub mod ui;
+
+impl Status {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Unknown => "unknown",
+            Self::NotDetermined => "not determined",
+            Self::Denied => "denied",
+            Self::Granted => "granted",
+        }
+    }
+}

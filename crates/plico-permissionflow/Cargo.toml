@@ -11,3 +11,13 @@ snafu.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = ["Win32_System_Registry", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+[features]
+ui = ["dep:plico"]
+
+[dependencies.plico]
+workspace = true
+optional = true
+
+[dev-dependencies]
+plico-runtime.workspace = true

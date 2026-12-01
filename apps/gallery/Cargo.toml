@@ -16,6 +16,7 @@ snafu.workspace = true
 plico-desktop = { path = "../../crates/plico-desktop", optional = true, default-features = false }
 plico.workspace = true
 plico-sf-symbols = { path = "../../crates/plico-sf-symbols" }
+plico-permissionflow = { path = "../../crates/plico-permissionflow", features = ["ui"] }
 plico-video = { path = "../../crates/plico-video" }
 plico-audio = { path = "../../crates/plico-audio" }
 plico-i18n = { path = "../../crates/plico-i18n" }
