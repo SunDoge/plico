@@ -14,6 +14,7 @@
 |---|---|---|
 | Tabs | `tabs` / `tabs_base` / `liquid::tabs` | 共用选中、单一 Tab 焦点和 Tab/TabList 语义。默认版按 MyGO 的尺寸在底边画选中线，保留 Plico 的淡入淡出，切换字重时标签宽度稳定。玻璃版按松手坐标选中并聚焦目标，支持 RTL 和取消。四个方向键、Home、End 跳过禁用项。 |
 | Toast | `ToastHost` / `toast_viewport` | 默认与 `toast_viewport_base` 共用出入场、计时与关闭回调。最近三条可见，隐藏条目继续计时；前台窗口内悬停或焦点暂停，焦点内 Escape 关闭当前条目。 |
+| Mobile ListRow / Section | `widgets::mobile::{list_row, section}` | 对照 MyGO `2b2ff53d` 的 `ui/mobile/list.go`。支持行首尾插槽、副标题、Cupertino 分组内边距与披露箭头、Material 按压水波。两种外观各用 320 和 480 DIP 视口验证布局与激活。[Bun 用例](../apps/gallery-bun-tests/tests/mobile-list.test.ts) |
 | Mobile Drawer | `widgets::mobile::drawer` | 对照 MyGO `2b2ff53d` 的左右侧栏、默认宽度、遮罩与吸附。Gallery 的 Bun 用例覆盖拖动回弹、拖出关闭、Escape、点遮罩和面板内关闭后重开。 |
 | Mobile FloatingButton / Ink | `widgets::mobile::{floating_button, ink}` | 对照 MyGO `2b2ff53d` 的 `ui/mobile/{bars,ink}.go`。56 DIP 点击区域，24 DIP 图标；Material 水波从触点扩展 225 ms，释放后淡出 150 ms。Gallery 支持切换两种外观。 |
 | Mobile TopBar / BottomBar | `widgets::mobile::{top_bar, bottom_bar}` | 对照 MyGO `74c3f26d` 的 `ui/mobile/bars.go`。顶部操作栏在 Cupertino 为 44 DIP、Material 为 56 DIP，支持大标题。底部目的地等宽，复用 Tabs 的选择、焦点和键盘逻辑，支持角标。宿主传入底部安全区，超过 120 DIP 时收起。两个 Gallery 预览均可切换外观。[Bun 回归](../apps/gallery-bun-tests/tests/mobile-navigation.test.ts) |

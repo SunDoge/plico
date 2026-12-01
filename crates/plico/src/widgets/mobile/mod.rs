@@ -4,7 +4,9 @@ mod bars;
 mod drawer;
 pub use drawer::{DrawerOptions, drawer};
 mod ink;
+mod list;
 pub use ink::ink;
+pub use list::{RowOptions, list_row, section};
 
 pub use bars::{
     BottomBarOptions, Destination, TopBarOptions, bottom_bar, floating_button, top_bar,
