@@ -40,6 +40,7 @@ cargoTest(
   "--all-targets",
   "--all-features",
 );
+cargoTest("host-decoded video frames", "-p", "plico-video", "--lib", "--tests");
 cargoTest("core API documentation", "-p", "plico", "--doc");
 cargoTest(
   "runtime semantic test protocol",

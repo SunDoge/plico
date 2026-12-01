@@ -9,3 +9,8 @@ pub use mpv::*;
 mod gpu;
 #[cfg(all(feature = "mpv-wgpu-gl", target_os = "linux"))]
 pub use gpu::{GpuPlayer, GpuVideoSurface};
+
+mod frames;
+pub use frames::{
+    DecodeContext, DecodeResult, FrameDecoder, FramePlayer, FramePlayerError, VideoFrame,
+};
