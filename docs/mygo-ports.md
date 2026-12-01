@@ -6,6 +6,20 @@
 
 全仓库范围与平台服务迁移见[全功能清单](mygo-migration.md)。
 
+## Loading.dev 加载动画
+
+`plico::widgets::loading` 按 MyGO `plugins/loading` 的 29 种指示器移植。用
+`loading_indicator(cx, kind, label, options)` 创建有名称的未知进度控件。
+`LoadingKind::ALL` 与上游顺序相同。`LoadingKind::paint` 可将动画居中绘制在自定义容器内。
+默认高度为 20 个逻辑像素，颜色跟随主题前景。选项可指定周期、缓动、线帽和部分形状的方向。
+暂停会保留当前姿势，系统请求减弱动态效果时会切换到各自的静止姿势。
+
+Gallery 的 `loading-indicators` 展示全部款式，可统一设为一秒周期并暂停。
+Rust 确定性测试覆盖 29 项的周期、静止姿势、定时器与关键帧。Bun 通过实际 GPU 像素
+验证全部指示器随时间变化、两周期复现、暂停，以及 Comet／Orbit 渐变和部分静止图形。
+来源为 MyGO `2b2ff53d`，原始 SVG、动画关键帧与时序来自 loading.dev。
+[MyGO 许可证](../licenses/MyGo-MIT.txt) · [loading.dev 版权声明](../licenses/Loading-dev-MIT.md) · [GPU 回归](../apps/gallery-bun-tests/gpu/loading-indicators.test.ts)
+
 ## 已有实现
 
 [反馈与数值控件规格](mygo-indicators.md)记录六个控件的 MyGO 源码契约和整批验收项。

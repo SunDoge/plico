@@ -1,0 +1,184 @@
+//! Loading indicators ported from MyGO plugins/loading at 2b2ff53d.
+//! See licenses/MyGo-MIT.txt and licenses/Loading-dev-MIT.md.
+use crate::{Color, UiContext, WidgetRole, drawing::Drawing, widgets::column};
+use std::{cell::Cell, time::Duration};
+
+mod catalog;
+mod draw;
+mod patterns;
+mod radial;
+mod shapes;
+pub use catalog::LoadingKind;
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum Easing {
+    #[default]
+    Linear,
+    EaseInOut,
+    Stacked,
+}
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum Cap {
+    #[default]
+    Round,
+    Flat,
+}
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum Sweep {
+    #[default]
+    Diagonal,
+    Rows,
+    Columns,
+}
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum RippleDirection {
+    #[default]
+    Out,
+    In,
+}
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum WaveOrigin {
+    #[default]
+    Center,
+    Bottom,
+}
+
+/// Size is measured in logical pixels. A zero size uses 20; a zero duration
+/// uses the indicator's native cycle. Pausing holds the current pose.
+#[derive(Debug, Clone, Copy)]
+pub struct LoadingOptions {
+    pub size: f32,
+    pub color: Color,
+    pub duration: Duration,
+    pub paused: bool,
+    pub easing: Easing,
+    pub cap: Cap,
+    pub sweep: Sweep,
+    pub direction: RippleDirection,
+    pub origin: WaveOrigin,
+}
+impl Default for LoadingOptions {
+    fn default() -> Self {
+        Self {
+            size: 20.,
+            color: Color::Foreground,
+            duration: Duration::ZERO,
+            paused: false,
+            easing: Easing::Linear,
+            cap: Cap::Round,
+            sweep: Sweep::Diagonal,
+            direction: RippleDirection::Out,
+            origin: WaveOrigin::Center,
+        }
+    }
+}
+impl LoadingOptions {
+    fn height(self) -> f32 {
+        if self.size > 0. && self.size.is_finite() {
+            self.size
+        } else {
+            20.
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Timer {
+    start: Duration,
+    held: Option<Duration>,
+}
+impl Timer {
+    fn elapsed(&mut self, now: Duration, paused: bool) -> Duration {
+        match (self.held, paused) {
+            (None, true) => self.held = Some(now.saturating_sub(self.start)),
+            (Some(held), false) => {
+                self.start = now.saturating_sub(held);
+                self.held = None;
+            }
+            _ => {}
+        }
+        self.held.unwrap_or_else(|| now.saturating_sub(self.start))
+    }
+}
+
+/// Declare an indeterminate progress indicator with an accessible label.
+#[track_caller]
+pub fn loading_indicator(
+    cx: &mut UiContext,
+    kind: LoadingKind,
+    label: &str,
+    options: LoadingOptions,
+) {
+    let h = options.height();
+    column(cx)
+        .width(h * kind.aspect() as f32)
+        .height(h)
+        .shrink(0.)
+        .semantic_role(WidgetRole::ProgressBar)
+        .aria_label(label)
+        .children(|cx| kind.paint(cx, options));
+}
+impl LoadingKind {
+    /// Paint into the current layout container. The indicator keeps its
+    /// aspect ratio and centers in the space allocated by the layout.
+    #[track_caller]
+    pub fn paint(self, cx: &mut UiContext, options: LoadingOptions) {
+        let now = cx.now();
+        let timer = cx.state(|| {
+            Cell::new(Timer {
+                start: now,
+                held: None,
+            })
+        });
+        let timer = timer.read();
+        let mut state = timer.get();
+        let elapsed = state.elapsed(now, options.paused);
+        timer.set(state);
+        let still = cx.display_preferences().reduce_motion;
+        if !options.paused && !still && !cx.window_occluded() {
+            cx.request_animation_frame();
+        }
+        let h = options.height();
+        let [w, h] = cx.layout_size().unwrap_or([h * self.aspect() as f32, h]);
+        cx.draw(self.drawing(w as f64, h as f64, elapsed, still, options));
+    }
+
+    fn drawing(
+        self,
+        width: f64,
+        height: f64,
+        elapsed: Duration,
+        still: bool,
+        options: LoadingOptions,
+    ) -> Drawing {
+        let aspect = self.aspect();
+        let s = height.min(width / aspect);
+        if s <= 0. {
+            return Drawing::default();
+        }
+        let period = if options.duration.is_zero() {
+            self.cycle()
+        } else {
+            options.duration
+        };
+        let mut frame = draw::Frame {
+            x: (width - s * aspect) * 0.5,
+            y: (height - s) * 0.5,
+            s,
+            cycles: if still {
+                0.
+            } else {
+                elapsed.as_secs_f64() / period.as_secs_f64()
+            },
+            still,
+            options,
+            color: options.color,
+            paint: Drawing::default(),
+        };
+        self.render(&mut frame);
+        frame.paint
+    }
+}
+
+#[cfg(test)]
+mod tests;
