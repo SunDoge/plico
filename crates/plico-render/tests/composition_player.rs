@@ -185,3 +185,35 @@ fn exports_and_rewound_previews_inherit_the_backdrop_and_display_preferences() {
         .transparent(true);
     assert_eq!(&still(&mut transparent, 0).unwrap().rgba()[..4], &[0; 4]);
 }
+
+#[test]
+fn zero_scale_uses_one_physical_pixel_per_dip() {
+    let build = |scale| {
+        Composition::new(90, 60, 1, |cx, _| {
+            plico::prelude::column(cx)
+                .width(20.)
+                .height(10.)
+                .background(Color::Literal(0xff0000))
+                .end();
+        })
+        .scale(scale)
+    };
+    for (scale, edge) in [(0., 20), (1., 20), (1.5, 30)] {
+        let frame = still(&mut build(scale), 0).unwrap();
+        assert_eq!((frame.width(), frame.height()), (90, 60));
+        let pixels = frame.rgba().as_chunks::<4>().0;
+        assert_eq!(pixels[edge - 1], [255, 0, 0, 255]);
+        assert_ne!(pixels[edge], [255, 0, 0, 255]);
+    }
+}
+
+#[test]
+fn exports_and_previews_reject_durations_outside_the_virtual_clock_before_drawing() {
+    let build =
+        || Composition::new(16, 16, 200_000_000, |_, _| panic!("invalid timeline drew")).fps(0.01);
+    assert!(matches!(
+        still(&mut build(), 0),
+        Err(plico_render::Error::InvalidComposition { .. })
+    ));
+    assert!(new_player(build(), || {}).is_err());
+}

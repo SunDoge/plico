@@ -98,17 +98,26 @@ where
                 message: "fps must be finite and in 0.01..=1000".into(),
             });
         }
-        if !self.scale.is_finite() || self.scale <= 0. {
+        let (num, den) = frame_rate(self.fps);
+        if frame_nanos(self.frame_count, num, den) > u128::from(u64::MAX) {
+            return Err(Error::InvalidComposition {
+                message: "composition duration exceeds the virtual clock range".into(),
+            });
+        }
+        let scale = if self.scale == 0. { 1. } else { self.scale };
+        if !scale.is_finite() || scale < 0. {
             return Err(Error::InvalidComposition {
                 message: "scale must be finite and positive".into(),
             });
         }
-        let logical_width = (f64::from(self.width) / self.scale).round();
-        let logical_height = (f64::from(self.height) / self.scale).round();
+        let logical_width = (f64::from(self.width) / scale).round();
+        let logical_height = (f64::from(self.height) / scale).round();
         if logical_width < 1.
             || logical_height < 1.
-            || (logical_width * self.scale).round() as u32 != self.width
-            || (logical_height * self.scale).round() as u32 != self.height
+            || logical_width > f64::from(u32::MAX)
+            || logical_height > f64::from(u32::MAX)
+            || (logical_width * scale).round() as u32 != self.width
+            || (logical_height * scale).round() as u32 != self.height
         {
             return Err(Error::InvalidComposition {
                 message: "physical dimensions must map to whole logical pixels at this scale"
@@ -121,6 +130,7 @@ where
                 message: error.to_string(),
             })?;
         Ok(Dimensions {
+            scale,
             logical_width: logical_width as u32,
             logical_height: logical_height as u32,
         })
@@ -241,6 +251,7 @@ pub enum Error {
 }
 
 struct Dimensions {
+    scale: f64,
     logical_width: u32,
     logical_height: u32,
 }
@@ -311,7 +322,7 @@ impl Settings {
             backdrop,
             preferences: comp.preferences,
             capture_options: CaptureOptions {
-                scale: comp.scale,
+                scale: dimensions.scale,
                 settle_passes: 0,
                 ..CaptureOptions::new(dimensions.logical_width, dimensions.logical_height)
             },
@@ -507,6 +518,11 @@ where
         to: frame.saturating_add(1),
         frames: comp.frame_count,
     })
+}
+
+// Rounded frame boundary on the same rational clock used by media encoders.
+fn frame_nanos(index: u64, num: u64, den: u64) -> u128 {
+    (u128::from(index) * u128::from(den) * 1_000_000_000 + u128::from(num) / 2) / u128::from(num)
 }
 
 fn frame_rate(fps: f64) -> (u64, u64) {

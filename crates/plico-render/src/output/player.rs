@@ -22,7 +22,11 @@ where
         move || {
             let settings = Settings::from_composition(&composition)?;
             let rate = frame_rate(composition.fps);
-            let timeline = Timeline::new(settings.frame_count, rate)?;
+            let timeline = Timeline {
+                count: settings.frame_count,
+                num: rate.0,
+                den: rate.1,
+            };
             let view = Rc::new(RefCell::new(composition.view));
             let draw =
                 move |ui: &mut UiContext<'_>, frame: Frame<'_>| (view.borrow_mut())(ui, frame);
@@ -42,23 +46,9 @@ struct Timeline {
     den: u64,
 }
 impl Timeline {
-    fn new(count: u64, (num, den): (u64, u64)) -> DecodeResult<Self> {
-        let result = Self { count, num, den };
-        if count > i64::MAX as u64
-            || result.nanos(count) > Duration::MAX.as_nanos()
-            || Duration::try_from_secs_f64(count as f64 * den as f64 / num as f64).is_err()
-        {
-            return Err("composition duration is outside the playback clock range".into());
-        }
-        Ok(result)
-    }
-    fn nanos(&self, index: u64) -> u128 {
-        (u128::from(index) * u128::from(self.den) * 1_000_000_000 + u128::from(self.num) / 2)
-            / u128::from(self.num)
-    }
     fn at(&self, index: u64) -> Duration {
-        let n = self.nanos(index);
-        Duration::new((n / 1_000_000_000) as u64, (n % 1_000_000_000) as u32)
+        // Settings validates the end of the composition against VirtualClock.
+        Duration::from_nanos(super::frame_nanos(index, self.num, self.den) as u64)
     }
     fn index(&self, at: Duration) -> u64 {
         let guess = at.as_nanos() * u128::from(self.num) / (u128::from(self.den) * 1_000_000_000);
