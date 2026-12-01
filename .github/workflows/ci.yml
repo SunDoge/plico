@@ -75,6 +75,13 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run test:browser-video
       - run: bun run test:browser-gallery
+      - name: Exercise Firefox and WebKit with the same WASM module
+        run: |
+          bunx --no-install playwright install --with-deps firefox webkit
+          sudo apt-get install -y --no-install-recommends pulseaudio pulseaudio-utils
+          pulseaudio --start --exit-idle-time=-1
+          node crates/plico-video/web/smoke.cjs "${CARGO_TARGET_DIR:-target}/browser-video-probe" firefox
+          node crates/plico-video/web/smoke.cjs "${CARGO_TARGET_DIR:-target}/browser-video-probe" webkit
 
   quality:
     name: Lightweight Rust checks
