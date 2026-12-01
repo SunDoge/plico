@@ -112,3 +112,64 @@ fn recording_rejects_invalid_fps_before_initializing_a_renderer() {
         Err(plico_desktop::PreviewError::RecordingFps { fps: 0 })
     ));
 }
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn shutter_samples_straddle_input_and_match_the_premultiplied_pixel_mean() {
+    let scenario = |steps: serde_json::Value, tail_ms: u64| {
+        serde_json::from_value::<PreviewScenario<Fixture>>(serde_json::json!({
+            "viewport": {"width": 180, "height": 100},
+            "steps": steps,
+            "time_ms": tail_ms,
+            "motion_blur": {"samples": 2}
+        }))
+        .unwrap()
+    };
+    let click = serde_json::json!([{"after_ms": 80, "command": {
+        "action": "click", "role": "button", "label": "Increment"
+    }}]);
+    let mut session = CaptureSession::default();
+    let before = scenario(serde_json::json!([]), 75)
+        .render_in(&mut session, create)
+        .unwrap();
+    let after = scenario(click.clone(), 20)
+        .render_in(&mut session, create)
+        .unwrap();
+    assert_ne!(before, after);
+    let mut frames = Vec::new();
+    scenario(click, 20)
+        .record_frames(10, create, |time, image| {
+            frames.push((time, image));
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(frames.len(), 2);
+    assert_eq!(frames[1].0.as_millis(), 100);
+    for ((&pixel, &a), &b) in frames[1]
+        .1
+        .rgba()
+        .iter()
+        .zip(before.rgba())
+        .zip(after.rgba())
+    {
+        assert_eq!(u16::from(pixel), (u16::from(a) + u16::from(b)).div_ceil(2));
+    }
+}
+
+#[test]
+fn invalid_shutters_fail_before_opening_a_renderer() {
+    for (samples, shutter) in [(65, 0.), (1, -1.), (2, f64::NAN), (0, 361.)] {
+        let scenario = PreviewScenario::<Fixture> {
+            motion_blur: plico_desktop::MotionBlur { samples, shutter },
+            ..Default::default()
+        };
+        assert!(matches!(
+            scenario.record_frames(
+                60,
+                |_| -> Demo { panic!("invalid shutter started an app") },
+                |_, _| unreachable!()
+            ),
+            Err(plico_desktop::PreviewError::InvalidMotionBlur)
+        ));
+    }
+}

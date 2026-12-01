@@ -65,7 +65,9 @@ pub fn run_view<V: plico::View + 'static>(
 #[cfg(all(not(target_arch = "wasm32"), feature = "wgpu"))]
 mod preview;
 #[cfg(all(not(target_arch = "wasm32"), feature = "wgpu"))]
-pub use preview::{PreviewError, PreviewScenario, PreviewSource, PreviewStep, PreviewViewport};
+pub use preview::{
+    MotionBlur, PreviewError, PreviewScenario, PreviewSource, PreviewStep, PreviewViewport,
+};
 
 /// Versioned recipe plans with assertions, fixture events and checkpoint captures.
 #[cfg(all(not(target_arch = "wasm32"), feature = "wgpu"))]

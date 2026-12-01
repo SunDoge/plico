@@ -17,12 +17,14 @@ cargoTest(
   "--test-threads=1",
 );
 cargoTest(
-  "desktop material pixels",
+  "desktop material and recording pixels",
   "-p",
   "plico-desktop",
   "--test",
   "materials",
+  "--test",
+  "preview_session",
   "--",
-  "--ignored",
+  "--include-ignored",
   "--test-threads=1",
 );
