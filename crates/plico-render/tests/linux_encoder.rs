@@ -62,6 +62,7 @@ fn system_encoders_write_real_video_and_audio_without_launching_ffmpeg() {
             VideoOptions {
                 encoder: Encoder::System,
                 codec,
+                constant_rate: true,
                 ffmpeg: Some(dir.path().join("no-ffmpeg")),
                 ..Default::default()
             },
@@ -204,5 +205,79 @@ fn alpha_and_prores_require_an_encoder_that_preserves_them() {
         .unwrap_err();
         assert!(matches!(err, Error::UnsupportedEncoder { .. }));
         assert!(!path.exists());
+    }
+}
+
+#[test]
+#[ignore = "requires wgpu, GStreamer H.264 encoding and ffprobe"]
+fn held_frames_preserve_real_presentation_times_and_trailing_duration() {
+    let dir = tempfile::tempdir().unwrap();
+    for samples in [1, 3] {
+        for constant_rate in [false, true] {
+            let path = dir
+                .path()
+                .join(format!("held-{samples}-{constant_rate}.mp4"));
+            let mut comp = Composition::new(160, 96, 30, |ui, f| {
+                let time = f.exact();
+                let x = time.min(9.) + (time - 19.).clamp(0., 5.);
+                column(ui)
+                    .width(16.)
+                    .height(16.)
+                    .translate((4. * x) as f32, 0.)
+                    .background(Color::rgba(0, 0, 255, 255))
+                    .end();
+            })
+            .fps(30.)
+            .motion_blur(plico_render::MotionBlur {
+                samples,
+                ..Default::default()
+            });
+            video(
+                &mut comp,
+                &path,
+                VideoOptions {
+                    encoder: Encoder::System,
+                    constant_rate,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            let probe = |entries: &str| {
+                String::from_utf8(run(
+                    "ffprobe",
+                    &[
+                        "-v",
+                        "error",
+                        "-select_streams",
+                        "v:0",
+                        "-show_entries",
+                        entries,
+                        "-of",
+                        "default=nw=1:nk=1",
+                    ],
+                    &path,
+                    &[],
+                ))
+                .unwrap()
+            };
+            let pts: Vec<f64> = probe("frame=best_effort_timestamp_time")
+                .lines()
+                .filter(|l| !l.is_empty())
+                .map(|l| l.parse().unwrap())
+                .collect();
+            let expected: Vec<_> = (0..30)
+                .filter(|i| constant_rate || *i <= 9 || *i >= 20 || samples == 3 && *i == 10)
+                .collect();
+            assert_eq!(
+                pts.len(),
+                expected.len(),
+                "samples={samples} constant_rate={constant_rate} {pts:?}"
+            );
+            for (t, i) in pts.iter().zip(expected) {
+                assert!((t - f64::from(i) / 30.).abs() < 0.00001, "{t} at frame {i}");
+            }
+            let duration: f64 = probe("stream=duration").trim().parse().unwrap();
+            assert!((duration - 1.).abs() < 0.00001, "end={duration}");
+        }
     }
 }

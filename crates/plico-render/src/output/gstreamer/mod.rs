@@ -1,7 +1,8 @@
 // Linux system encoder adapted from MyGO plugins/render/sink_linux.go at 2b2ff53d (MIT).
 mod encoders;
+mod held;
 mod pipeline;
-use super::{Composition, Error, FrameOptions, frame_rate, frames_with_audio};
+use super::{Composition, Error, VideoOptions, frame_rate, frames_with_audio};
 use crate::{Codec, Frame, audio::Track};
 use gst::prelude::*;
 use gstreamer as gst;
@@ -25,13 +26,18 @@ pub(super) fn encode<F>(
     output: &Path,
     container: &str,
     codec: Codec,
-    frames: FrameOptions,
-    bitrate: Option<u64>,
-    audio_bitrate: Option<u64>,
+    options: VideoOptions,
 ) -> Result<(), Error>
 where
     F: FnMut(&mut UiContext<'_>, Frame),
 {
+    let VideoOptions {
+        frames,
+        bitrate,
+        audio_bitrate,
+        constant_rate,
+        ..
+    } = options;
     gst::init().map_err(unsupported)?;
     if comp.transparent && codec == Codec::Vp9 {
         return Err(unsupported(
@@ -108,9 +114,10 @@ where
                 (u128::from(i) * u128::from(den) * 1_000_000_000 / u128::from(num)) as u64,
             )
         };
+        let mut held = held::HeldFrames::new(constant_rate);
         pipeline.start()?;
-        frames_with_audio(comp, frames, true, |index, frame, plays| {
-            track.write(dir, index, plays)?;
+        let mut push = |mut buffer: gst::Buffer, at, to| {
+            cancellation.check()?;
             // Keep memory bounded while surfacing downstream errors even when an encoder stops consuming.
             while source.current_level_bytes() >= bound {
                 cancellation.check()?;
@@ -121,14 +128,17 @@ where
             if pipeline.next(Some(gst::ClockTime::ZERO))? {
                 return Err(failed("video pipeline ended before the final frame"));
             }
-            let at = index - first;
-            let mut buffer = gst::Buffer::from_mut_slice(frame.into_rgba());
-            let b = buffer.get_mut().expect("fresh GStreamer buffer");
+            let b = buffer.make_mut();
             b.set_pts(timestamp(at));
-            b.set_duration(timestamp(at + 1) - timestamp(at));
+            b.set_duration(timestamp(to) - timestamp(at));
             source.push_buffer(buffer).map_err(failed)?;
             Ok(())
+        };
+        frames_with_audio(comp, frames, true, |index, frame, plays| {
+            track.write(dir, index, plays)?;
+            held.frame(index - first, frame.into_rgba(), &mut push)
         })?;
+        held.finish(&mut push)?;
         source.end_of_stream().map_err(failed)?;
         pipeline.finish()?;
     }

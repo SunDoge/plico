@@ -176,6 +176,8 @@ pub enum Encoder {
 /// Encode a frame range to a compressed video file.
 #[derive(Default)]
 pub struct VideoOptions {
+    /// Encode every frame. Linux system encoding otherwise combines identical frames.
+    pub constant_rate: bool,
     pub encoder: Encoder,
     pub frames: FrameOptions,
     pub codec: Codec,

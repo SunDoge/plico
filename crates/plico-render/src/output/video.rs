@@ -92,17 +92,10 @@ where
     if options.encoder == super::Encoder::System {
         #[cfg(all(target_os = "linux", feature = "linux-gstreamer"))]
         {
-            super::gstreamer::encode(
-                comp,
-                &temporary,
-                container,
-                codec,
-                options.frames,
-                options.bitrate,
-                options.audio_bitrate,
-            )?;
+            let overwrite = options.overwrite;
+            super::gstreamer::encode(comp, &temporary, container, codec, options)?;
             cancellation.check()?;
-            return publish_video(temporary, path, options.overwrite);
+            return publish_video(temporary, path, overwrite);
         }
         #[cfg(windows)]
         {
