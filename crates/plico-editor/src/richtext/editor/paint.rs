@@ -110,7 +110,11 @@ impl RichTextEditor {
                 let y0 = y + f64::from(object.y);
                 let x1 = x0 + f64::from(object.width);
                 let y1 = y0 + f64::from(object.height);
-                if let Some(image) = self.images.get(&attachment.url) {
+                if let Some(image) = attachment
+                    .image
+                    .as_deref()
+                    .or_else(|| self.images.get(&attachment.url))
+                {
                     cx.draw_raster_image_in(image, [x0, y0, x1, y1]);
                 } else {
                     let rect = Rect::new(x0, y0, x1, y1);

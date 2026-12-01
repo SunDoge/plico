@@ -11,9 +11,12 @@ use std::{
 
 pub const OBJECT_REPLACEMENT: char = '\u{fffc}';
 
-/// Metadata for an object that occupies one position in the text.
+/// An object that occupies one position in the text.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Attachment {
+    /// Optional local pixels, retained by document edits and omitted from portable metadata.
+    #[serde(skip)]
+    pub image: Option<Arc<plico_renderer::WidgetRasterImage>>,
     pub width: f32,
     pub height: f32,
     pub name: String,

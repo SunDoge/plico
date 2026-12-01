@@ -317,6 +317,7 @@ impl Reader<'_> {
                     let name = self.image_name();
                     let mut attributes = inline.effective();
                     attributes.attachment = Some(Attachment {
+                        image: None,
                         width: 0.,
                         height: 0.,
                         name,

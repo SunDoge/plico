@@ -8089,6 +8089,7 @@ dependencies = [
  "syntect",
  "unicode-script",
  "unicode-segmentation",
+ "uuid",
 ]
 
 [[package]]

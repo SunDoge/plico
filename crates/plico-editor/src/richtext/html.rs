@@ -367,6 +367,7 @@ impl Import {
             "img" => {
                 let mut object = run.extending();
                 object.attachment = Some(Attachment {
+                    image: None,
                     name: attr("alt").unwrap_or_default().into(),
                     url: attr("src").and_then(valid_url).unwrap_or_default().into(),
                     width: attr("width").and_then(css_size).unwrap_or(0.),

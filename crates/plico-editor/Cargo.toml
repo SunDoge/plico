@@ -21,3 +21,4 @@ pulldown-cmark = { version = "0.13", default-features = false }
 syntect = { version = "5.3", default-features = false, features = ["default-fancy"] }
 unicode-segmentation = "1.12"
 unicode-script = "0.5"
+uuid = { version = "1", features = ["v4", "js"] }

@@ -1,3 +1,5 @@
+#[path = "richtext/clipboard_images.rs"]
+mod clipboard_images;
 use plico::Align;
 use plico_editor::richtext::{
     Attachment, Attributes, Document, FormatState, InlineFormat, ListKind, OBJECT_REPLACEMENT,
@@ -66,6 +68,7 @@ fn replacement_tracks_paragraph_styles_and_ids() {
 #[test]
 fn unicode_spans_and_attachments_survive_slicing_and_formatting() {
     let attachment = Attachment {
+        image: None,
         width: 32.,
         height: 16.,
         name: "示意图".into(),

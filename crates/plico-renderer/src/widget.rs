@@ -32,7 +32,7 @@ use peniko::{Blob, Color, ImageAlphaType, ImageBrush, ImageData, ImageFormat};
 /// This keeps Vello GPU image-resource details behind Wabou's widget
 /// contract. Construct the image when widget data changes and reuse it across
 /// paint calls.
-#[derive(Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct WidgetRasterImage {
     brush: ImageBrush,
     width: u32,
