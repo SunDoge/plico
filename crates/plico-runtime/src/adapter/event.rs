@@ -553,6 +553,9 @@ impl Adapter {
             response.request_redraw = true;
             declare = true;
         }
+        if engine.has_view_handlers() {
+            engine.set_focus_state(self.focused, self.focus_visible);
+        }
         self.sync_custom_input_focus(engine);
         if old_link_focus != self.inline_link_focus_id(engine) {
             self.selection_dirty = true;
@@ -593,6 +596,12 @@ impl Adapter {
         event: UiEvent,
         declare: &mut bool,
     ) -> EventResponse {
+        if self.route_view_input(engine, &event) {
+            *declare = true;
+            let mut response = EventResponse::handled();
+            response.consume_key_text = matches!(event, UiEvent::Key(_));
+            return response;
+        }
         if self.route_gesture(engine, &event) {
             *declare = true;
             return EventResponse::handled();

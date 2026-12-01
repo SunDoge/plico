@@ -44,6 +44,6 @@ cargoTest(
 );
 
 cargoTest(
-  "camera geometry and pixel-aligned tiles",
-  "-p", "plico-game", "--test", "camera", "--", "--include-ignored",
+  "game loop, player input, camera geometry and pixel-aligned tiles",
+  "-p", "plico-game", "--lib", "--test", "camera", "--", "--include-ignored",
 );

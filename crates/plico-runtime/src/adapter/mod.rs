@@ -43,6 +43,7 @@ mod tests;
 mod text_semantics;
 mod toolbar;
 mod touch_scroll;
+mod view_input;
 
 pub(crate) use semantics::semantic_id;
 pub(crate) use sync::{make_paint, resolve_font_family};
@@ -287,6 +288,7 @@ pub struct Adapter {
     keyboard_pressed: Option<Entity>,
     picked_pointer: Option<(plico_renderer::PointerId, Option<PointerButton>)>,
     last_activation_click: Option<event::ActivationClick>,
+    view_input: view_input::Routing,
     native_drag: Option<plico::NativeDragOffer>,
     collection_drag: Option<collection_drag::CollectionDrag>,
     collection_drag_preview: Option<collection_drag::CollectionPreview>,
@@ -418,6 +420,7 @@ impl Default for Adapter {
             keyboard_pressed: None,
             picked_pointer: None,
             last_activation_click: None,
+            view_input: Default::default(),
             native_drag: None,
             collection_drag: None,
             collection_drag_preview: None,

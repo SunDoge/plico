@@ -32,6 +32,8 @@ pub use native_drag::{
 pub use native_drag::{DropAcceptance, NativeDragEvent, NativeDragPreview, NativeDragRequest};
 mod engine;
 mod gestures;
+mod view_input;
+pub use view_input::{ViewInput, ViewInputHandler};
 pub mod icons;
 mod inline_link;
 pub use gestures::GestureInput;

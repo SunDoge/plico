@@ -934,6 +934,13 @@ impl Layout<'_, '_> {
         self.aria_label(label)
     }
 
+    /// Make a custom input surface a keyboard focus target in Tab order.
+    pub fn focusable(mut self) -> Self {
+        self.style.layout.focus_target = true;
+        self.style.tab_stop = true;
+        self
+    }
+
     /// Allow focus to land on this container without adding a Tab stop.
     /// Tab from the boundary goes to its first focusable child.
     pub fn focus_target(mut self) -> Self {

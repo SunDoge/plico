@@ -3988,6 +3988,7 @@ dependencies = [
  "plico-desktop",
  "plico-dev",
  "plico-editor",
+ "plico-game",
  "plico-i18n",
  "plico-markdown",
  "plico-netimage",

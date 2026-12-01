@@ -153,6 +153,7 @@ pub struct Engine {
     external_urls: VecDeque<String>,
     pub(crate) clipboard_writes: VecDeque<String>,
     bitmaps: HashMap<Entity, crate::Bitmap>,
+    pub(crate) view_handlers: HashMap<Entity, (u64, crate::ViewInputHandler)>,
     pub(crate) drawings: HashMap<Entity, crate::drawing::RetainedDrawing>,
     pub(crate) tooltips: HashMap<Entity, String>,
     pub(crate) embedded_views: HashMap<Entity, crate::EmbeddedViewKey>,
@@ -299,6 +300,7 @@ impl Default for Engine {
             external_urls: VecDeque::new(),
             clipboard_writes: VecDeque::new(),
             bitmaps: HashMap::new(),
+            view_handlers: HashMap::new(),
             drawings: HashMap::new(),
             tooltips: HashMap::new(),
             embedded_views: HashMap::new(),
@@ -567,6 +569,11 @@ impl Engine {
     pub fn set_focus_state(&mut self, focused: Option<Entity>, visible: bool) {
         if self.focused != focused || self.focus_visible != visible {
             self.bump_declaration_context();
+        }
+        if self.focused != focused
+            && let Some(old) = self.focused
+        {
+            self.send_view_input(old, crate::ViewInput::Blur);
         }
         self.focused = focused;
         self.focus_visible = visible;
@@ -2949,6 +2956,7 @@ impl Engine {
             self.accessible_metadata.remove(&id);
             self.active_descendants.remove(&id);
             self.bitmaps.remove(&id);
+            self.view_handlers.remove(&id);
             self.drawings.remove(&id);
             self.tooltips.remove(&id);
             self.embedded_views.remove(&id);
@@ -3066,6 +3074,11 @@ impl Engine {
             self.nodes.get(*entity).is_some_and(|node| {
                 rows.epoch == self.epoch || node.touched != self.epoch || node.retained_exit
             })
+        });
+        self.view_handlers.retain(|id, (epoch, _)| {
+            self.nodes
+                .get(*id)
+                .is_some_and(|node| *epoch == self.epoch || node.touched != self.epoch)
         });
         self.drawings.retain(|entity, drawing| {
             let node = self.nodes.get_mut(*entity).unwrap();

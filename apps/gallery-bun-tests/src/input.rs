@@ -36,8 +36,10 @@ impl Session {
         key: &str,
         modifiers: Modifiers,
         repeat: bool,
+        code: Option<String>,
     ) -> Result<()> {
         let mut event = KeyEvent::logical(phase, key, modifiers);
+        event.code = code.unwrap_or_default();
         event.repeat = repeat;
         self.tester
             .dispatch_event(UiEvent::Key(event))
@@ -168,28 +170,45 @@ impl Session {
         )
     }
 
+    /// Deliver a native window focus transition, including held-input cleanup.
+    #[napi]
+    pub fn set_window_focus(&mut self, focused: bool) -> Result<()> {
+        self.tester
+            .dispatch_event(UiEvent::Focus(focused))
+            .map(drop)
+            .map_err(test_error)
+    }
+
     #[napi]
     pub fn key_down(
         &mut self,
         key: String,
         modifiers: Option<Vec<KeyModifier>>,
         repeat: Option<bool>,
+        code: Option<String>,
     ) -> Result<()> {
         self.key_phase(
             KeyPhase::Down,
             &key,
             modifier_flags(modifiers.unwrap_or_default()),
             repeat.unwrap_or(false),
+            code,
         )
     }
 
     #[napi]
-    pub fn key_up(&mut self, key: String, modifiers: Option<Vec<KeyModifier>>) -> Result<()> {
+    pub fn key_up(
+        &mut self,
+        key: String,
+        modifiers: Option<Vec<KeyModifier>>,
+        code: Option<String>,
+    ) -> Result<()> {
         self.key_phase(
             KeyPhase::Up,
             &key,
             modifier_flags(modifiers.unwrap_or_default()),
             false,
+            code,
         )
     }
 
@@ -226,7 +245,7 @@ impl Session {
         if let Some(modifiers) = modifiers {
             let modifiers = modifier_flags(modifiers);
             for phase in [KeyPhase::Down, KeyPhase::Up] {
-                self.key_phase(phase, &key, modifiers, false)?;
+                self.key_phase(phase, &key, modifiers, false, None)?;
             }
             Ok(())
         } else {

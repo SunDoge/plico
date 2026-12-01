@@ -1,4 +1,4 @@
-//! Cameras and pixel-art presentation adapted from MyGO plugins/game at
+//! Fixed-step games, cameras and pixel-art presentation adapted from MyGO plugins/game at
 //! 2b2ff53df70eea8fe5edf74e05b941e6e44cb4dc (licenses/MyGo-MIT.txt).
 use plico::drawing::{Affine, Drawing, Point, Rect, Shape};
 
@@ -75,3 +75,8 @@ impl Camera {
         });
     }
 }
+
+mod input;
+mod view;
+pub use input::Input;
+pub use view::{Game, RATE, game_view};
