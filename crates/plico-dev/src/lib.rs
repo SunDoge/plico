@@ -56,6 +56,10 @@ pub struct Request {
     #[serde(default)]
     pub viewport: Option<[f32; 2]>,
     #[serde(default)]
+    pub window_occluded: bool,
+    #[serde(default)]
+    pub display_preferences: plico::DisplayPreferences,
+    #[serde(default)]
     pub clicks: Vec<Vec<PathKey>>,
     #[serde(default)]
     pub values: Vec<(Vec<PathKey>, f64)>,
@@ -94,6 +98,8 @@ impl Default for Request {
             hovered: None,
             key_events: Vec::new(),
             viewport: None,
+            window_occluded: false,
+            display_preferences: Default::default(),
             values: Vec::new(),
             time: Default::default(),
             scroll_viewports: Vec::new(),
@@ -283,6 +289,8 @@ pub(crate) fn render_protocol<A: ProtocolApp + Default + Serialize + Deserialize
     let mut key_handled = false;
     if !request.checkpoint {
         let Session { app, engine } = session.as_mut();
+        engine.set_window_occluded(request.window_occluded);
+        engine.set_display_preferences(request.display_preferences);
         engine.set_hovered_path(request.hovered);
         app.set_services(request.services)?;
         app.set_frame_time(request.time);

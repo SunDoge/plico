@@ -1,6 +1,10 @@
 //! Desktop accessibility preferences, following MyGO ui/preferences.go.
 //! Source: ee3d4bd9bd741f197de231b9fd9b002e9db55577, MIT; see third_party/.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[cfg_attr(
+    feature = "archive",
+    derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)
+)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 /// Accessibility display preferences supplied by the host, not persisted app state.
 pub struct DisplayPreferences {
     /// Prefer less non-essential motion.

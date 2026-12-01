@@ -368,6 +368,12 @@ impl<V: HostView> Source<V> {
         self.requested_reduced_motion = reduced;
         self.apply_motion_preferences();
     }
+    /// Notify components when a host hides or reveals the entire window.
+    pub fn set_window_occluded(&mut self, occluded: bool) -> bool {
+        let changed = self.engine.set_window_occluded(occluded);
+        self.pending |= changed;
+        changed
+    }
     /// Apply platform display settings to both declarations and presentation.
     pub fn set_display_preferences(&mut self, preferences: plico::DisplayPreferences) -> bool {
         if !self.engine.set_display_preferences(preferences) {
@@ -1324,8 +1330,8 @@ impl<V: HostView> FrameSource for Source<V> {
             self.effects.window = metrics.window_key;
             let scale_changed = self.set_device_scale(metrics.scale_factor);
             let insets_changed = self.engine.set_safe_area(metrics.safe_area);
-            let visibility_changed = self.engine.set_window_occluded(metrics.occluded);
-            self.pending |= insets_changed || visibility_changed;
+            let visibility_changed = self.set_window_occluded(metrics.occluded);
+            self.pending |= insets_changed;
             if self.set_display_preferences(metrics.display_preferences())
                 || scale_changed
                 || insets_changed

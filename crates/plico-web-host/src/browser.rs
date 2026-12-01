@@ -66,6 +66,18 @@ impl<V: HostView> WebHost<V> {
             });
     }
 
+    pub(crate) fn visibility(&mut self, time: f64, hidden: bool) -> Result<(), JsValue> {
+        self.set_time(time)?;
+        if self.source.set_window_occluded(hidden) && hidden {
+            // A background document can stop receiving animation frames immediately.
+            // Deliver the hidden declaration before the next visible frame resumes it.
+            self.source
+                .try_prepare_for_event(&mut self.text)
+                .map_err(|e| error(e.to_string()))?;
+        }
+        Ok(())
+    }
+
     pub fn load_font(&mut self, bytes: Vec<u8>) {
         self.text.load_font(bytes);
         self.source.request_rebuild();
@@ -447,6 +459,9 @@ impl Gallery {
     }
     pub fn key(&mut self, time: f64, event: web_sys::KeyboardEvent) -> Result<bool, JsValue> {
         self.host.key(time, &event)
+    }
+    pub fn visibility(&mut self, time: f64, hidden: bool) -> Result<(), JsValue> {
+        self.host.visibility(time, hidden)
     }
     pub fn set_reduced_motion(&mut self, reduced: bool) {
         self.host.set_reduced_motion(reduced);
