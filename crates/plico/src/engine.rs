@@ -126,6 +126,8 @@ pub struct Engine {
     /// Entity the primary pointer press started on; None when no button is down.
     pressed: Option<Entity>,
     pointer_press: Option<(Entity, crate::Modifiers)>,
+    /// Original contact position and time retained when a parent takes over a drag.
+    drag_handoff: Option<(Entity, [f32; 2], std::time::Duration)>,
     /// Host pointer position in window logical pixels; None outside the window.
     pointer_position: Option<(f64, f64)>,
     pointer_observed: std::cell::Cell<bool>,
@@ -265,6 +267,7 @@ impl Default for Engine {
             hovered_path: None,
             pressed: None,
             pointer_press: None,
+            drag_handoff: None,
             pointer_position: None,
             pointer_observed: std::cell::Cell::new(false),
             hover_regions: Default::default(),
@@ -1634,7 +1637,33 @@ impl Engine {
 
     /// Record the modifiers at a primary pointer press, independently of keyboard activation.
     pub fn set_pointer_press(&mut self, press: Option<(Entity, crate::Modifiers)>) {
+        if self
+            .drag_handoff
+            .is_some_and(|(owner, _, _)| press.map(|(id, _)| id) != Some(owner))
+        {
+            self.drag_handoff = None;
+        }
         self.pointer_press = press;
+    }
+
+    /// Record the finger's original landing point when a containing drag
+    /// control takes ownership of an already-moving touch.
+    pub fn handoff_pointer_drag(
+        &mut self,
+        owner: Entity,
+        origin: [f32; 2],
+        at: std::time::Duration,
+    ) {
+        self.drag_handoff = Some((owner, origin, at));
+    }
+
+    pub(crate) fn take_drag_handoff(
+        &mut self,
+        owner: Entity,
+    ) -> Option<([f32; 2], std::time::Duration)> {
+        self.drag_handoff
+            .take_if(|(target, _, _)| *target == owner)
+            .map(|(_, point, at)| (point, at))
     }
 
     pub(crate) fn pointer_press_modifiers(&self, entity: Entity) -> Option<crate::Modifiers> {

@@ -334,7 +334,7 @@ pub struct Adapter {
     pub(super) refresh_nodes: HashSet<Entity>,
     pub(super) touch_scroll_samples: scroll_motion::TouchSamples,
     touch_scroll: Option<touch_scroll::TouchScroll>,
-    axis_touch: Option<(plico_renderer::PointerEvent, usize)>,
+    axis_touch: Option<touch_scroll::AxisTouch>,
     pub(super) smooth_scroll_enabled: bool,
     pub(super) reveal_focus: bool,
     pub(super) reveal_target: Option<Entity>,

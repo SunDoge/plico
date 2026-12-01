@@ -1,10 +1,18 @@
 //! Touch gestures on scrollports, before their click and drag handling.
+mod ownership;
 use super::*;
 use plico_renderer::{Point, PointerEvent, PointerId, PointerType};
 
 // MyGO ui/touch.go.
 pub(super) const TOUCH_SLOP: f64 = 8.;
 const PRESS_DELAY: Duration = Duration::from_millis(100);
+
+#[derive(Clone, Copy)]
+pub(super) struct AxisTouch {
+    down: PointerEvent,
+    at: Duration,
+    modal: Option<Entity>,
+}
 
 pub(super) struct TouchScroll {
     pointer: PointerId,
@@ -14,6 +22,7 @@ pub(super) struct TouchScroll {
 enum Phase {
     Waiting {
         down: PointerEvent,
+        down_at: Duration,
         target: Option<Entity>,
         modal: Option<Entity>,
         press_at: Option<Duration>,
@@ -74,85 +83,6 @@ impl Adapter {
         None
     }
 
-    pub(super) fn defer_scroll_touch(
-        &mut self,
-        engine: &Engine,
-        down: PointerEvent,
-        target: Option<Entity>,
-        caught: bool,
-    ) -> bool {
-        if self.gesture_pan.is_some() {
-            return false;
-        }
-        if down.properties.pointer_type == PointerType::Touch
-            && down.properties.primary
-            && !caught
-            && let Some(axis) = target.and_then(|id| engine.node(id)?.style.pointer_drag_axis)
-        {
-            let axis = usize::from(axis == plico::SplitAxis::Vertical);
-            if self
-                .touch_scroll_target(engine, down.position, Some(1 - axis))
-                .is_some()
-            {
-                self.axis_touch = Some((down, axis));
-            }
-            return false;
-        }
-        if down.properties.pointer_type != PointerType::Touch
-            || !down.properties.primary
-            || !down.position.x.is_finite()
-            || !down.position.y.is_finite()
-            || (!caught
-                && (target.is_some_and(|entity| {
-                    engine.node(entity).is_some_and(|node| {
-                        matches!(node.kind, Kind::Slider | Kind::ValueControl)
-                            || node.kind == Kind::TextInput
-                                && !engine
-                                    .input(entity)
-                                    .is_some_and(|(buffer, _)| buffer.is_multiline())
-                            || node.style.tracks_pointer_drag
-                            || node.style.table_column_control.is_some()
-                    })
-                }) || self
-                    .touch_scroll_target(engine, down.position, None)
-                    .is_none()))
-        {
-            return false;
-        }
-        self.capture_scroll_touch(engine, down, target, caught, None);
-        true
-    }
-
-    pub(super) fn defer_slider_touch(&mut self, engine: &Engine, down: PointerEvent) -> bool {
-        if down.properties.pointer_type != PointerType::Touch
-            || !down.properties.primary
-            || down.phase != PointerPhase::Down
-            || down.button != Some(PointerButton::Primary)
-            || self.slider_drag.is_some()
-        {
-            return false;
-        }
-        let Some(slider) = self.slider_at(engine, down.position) else {
-            return false;
-        };
-        let Some(range) = engine.node(slider).and_then(|node| node.numeric) else {
-            return false;
-        };
-        let axis = usize::from(range.vertical);
-        if self
-            .touch_scroll_target(engine, down.position, Some(1 - axis))
-            .is_none()
-        {
-            return false;
-        }
-        // Delay the value edit until motion commits to the track or the finger
-        // lifts. A scroll starting on a thumb must not emit a value change.
-        let hit = self.hit(engine, down.position.x, down.position.y);
-        self.capture_scroll_touch(engine, down, hit, false, Some(axis));
-        self.pointer_position = Some((down.position.x, down.position.y));
-        true
-    }
-
     fn capture_scroll_touch(
         &mut self,
         engine: &Engine,
@@ -173,6 +103,7 @@ impl Adapter {
             pointer: down.properties.id,
             phase: Phase::Waiting {
                 down,
+                down_at: now,
                 target,
                 modal: self.modal_root(),
                 press_at: target
@@ -255,7 +186,7 @@ impl Adapter {
         event: &UiEvent,
         declare: &mut bool,
     ) -> TouchRoute {
-        if let Some((down, axis)) = self.axis_touch {
+        if let Some(AxisTouch { down, at, modal }) = self.axis_touch {
             match event {
                 UiEvent::Pointer(p) if p.properties.id == down.properties.id => match p.phase {
                     PointerPhase::Move
@@ -264,19 +195,20 @@ impl Adapter {
                             >= TOUCH_SLOP =>
                     {
                         self.axis_touch = None;
-                        if dominant_axis(down.position, p.position) != axis
-                            && self.pressed.is_some()
-                        {
-                            self.touch_scroll_samples.clear();
-                            self.begin_touch_pan(
-                                engine,
-                                down.properties.id,
-                                down.position,
-                                p.position,
-                            );
+                        if self.modal_root() != modal {
+                            self.pressed = None;
                             *declare = true;
                             return TouchRoute::Consumed;
                         }
+                        let axis = dominant_axis(down.position, p.position);
+                        if self.take_draggable(engine, down, at, p.position, axis) {
+                            *declare = true;
+                            return TouchRoute::Consumed;
+                        }
+                        self.touch_scroll_samples.clear();
+                        self.begin_touch_pan(engine, down.properties.id, down.position, p.position);
+                        *declare = true;
+                        return TouchRoute::Consumed;
                     }
                     PointerPhase::Up
                     | PointerPhase::Down
@@ -368,9 +300,11 @@ impl Adapter {
                 match &mut touch.phase {
                     Phase::Waiting {
                         down,
+                        down_at,
                         modal,
                         target,
                         slider_axis,
+                        caught,
                         ..
                     } if (point.x - down.position.x).hypot(point.y - down.position.y)
                         >= TOUCH_SLOP =>
@@ -387,6 +321,18 @@ impl Adapter {
                             } else {
                                 TouchRoute::Consumed
                             };
+                        }
+                        if !*caught
+                            && self.take_draggable(
+                                engine,
+                                *down,
+                                *down_at,
+                                point,
+                                dominant_axis(down.position, point),
+                            )
+                        {
+                            *declare = true;
+                            return TouchRoute::Consumed;
                         }
                         self.begin_touch_pan(engine, touch.pointer, down.position, point);
                         return TouchRoute::Consumed;

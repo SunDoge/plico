@@ -114,12 +114,15 @@ impl DragMotion {
             && self.press.is_none()
             && let Some(point) = point
         {
-            self.press = Some(Press {
-                origin: Sample { at: now, point },
+            let (point, at) = cx.take_drag_handoff().unwrap_or((point, now));
+            let mut press = Press {
+                origin: Sample { at, point },
                 offset: self.shown,
                 caught: self.moving,
                 ..Default::default()
-            });
+            };
+            press.sample(at, point);
+            self.press = Some(press);
         }
         let mut velocity = 0.;
         if let Some(press) = &mut self.press {

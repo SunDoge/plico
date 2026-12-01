@@ -941,6 +941,12 @@ impl<'e> UiContext<'e> {
     pub fn pointer_position(&self) -> Option<(f64, f64)> {
         self.engine.pointer_position()
     }
+    /// The original finger-down point in window DIPs and its clock time when
+    /// this drag control takes over a touch from a child control.
+    pub fn take_drag_handoff(&mut self) -> Option<([f32; 2], std::time::Duration)> {
+        self.engine.take_drag_handoff(self.parent)
+    }
+
     /// Pointer position normalized to the current composed control's layout
     /// rectangle. This is renderer-independent geometry feedback for direct
     /// manipulation surfaces such as color fields and canvases.

@@ -75,6 +75,7 @@ pub fn sheet(
         background: Some(background),
         radius,
         tracks_pointer_drag: true,
+        pointer_drag_axis: Some(crate::SplitAxis::Vertical),
         translate: [0., shown],
         layout: LayoutStyle {
             position: Position::Absolute,
