@@ -129,3 +129,21 @@ pub fn mount_switch(config: SwitchConfig) -> Result<Session> {
         disabled: config.disabled,
     })
 }
+
+#[napi]
+impl Session {
+    /// Apply the Gallery's large-text preference to a running preview.
+    #[napi]
+    pub fn set_gallery_large_text(&mut self, enabled: bool) -> Result<()> {
+        if !matches!(self.tester.view(), Fixture::Gallery(_)) {
+            return Err(Error::from_reason("large text requires a Gallery preview"));
+        }
+        self.tester
+            .update_view(|view| {
+                if let Fixture::Gallery(app) = view {
+                    app.0.large = enabled;
+                }
+            })
+            .map_err(crate::session::test_error)
+    }
+}

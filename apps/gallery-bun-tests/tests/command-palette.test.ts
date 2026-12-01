@@ -90,3 +90,41 @@ test("a backdrop click dismisses without dispatch", () => {
   expect(ui.visible(field)).toBe(false);
   expect(ui.control(opener).focused).toBe(true);
 });
+
+test("changing the Gallery text size reanchors the selected command at the top", () => {
+  const ui = open();
+  const list = target("listbox", "Search");
+  ui.key("PageDown");
+  ui.key("PageDown");
+  const selected = option("Open file 13");
+  expect(ui.control(selected).selected).toBe(true);
+  expect(ui.control(selected).bounds.top).toBeGreaterThan(ui.control(list).bounds.top + 100);
+  for (const large of [true, false]) {
+    ui.setGalleryLargeText(large);
+    ui.settle();
+    expect(ui.control(field).activeDescendant).toBe(ui.control(selected).id);
+    expect(Math.abs(ui.control(selected).bounds.top - ui.control(list).bounds.top)).toBeLessThanOrEqual(0.5);
+  }
+});
+
+test("reanchoring clamps at the last command and leaves subsequent scrolling alone", () => {
+  const ui = open();
+  const list = target("listbox", "Search");
+  for (let page = 0; page < 6; page++) ui.key("PageDown");
+  ui.setGalleryLargeText(true);
+  ui.settle();
+  const last = option("Open file 32");
+  const viewport = ui.control(list).bounds;
+  expect(ui.control(last).selected).toBe(true);
+  expect(ui.control(last).bounds.bottom).toBeCloseTo(viewport.bottom, 0);
+  ui.scroll((viewport.left + viewport.right) / 2, viewport.top + 80, 0, -240);
+  ui.settle();
+  const earlier = ui.control(option("Open file 23")).bounds;
+  expect(earlier.top).toBeGreaterThanOrEqual(viewport.top);
+  expect(earlier.bottom).toBeLessThanOrEqual(viewport.bottom);
+  ui.key("Escape");
+  ui.settle();
+  ui.click(opener);
+  ui.settle();
+  expect(ui.control(option("Show Sidebar")).bounds.top).toBeCloseTo(ui.control(list).bounds.top, 0);
+});

@@ -9,6 +9,8 @@ pub(super) struct Session {
     pub(super) last_query: String,
     pub(super) shown: bool,
     pub(super) modal: ModalState,
+    pub(super) scroll: crate::ScrollState,
+    pub(super) row_height: f32,
 }
 
 impl Session {

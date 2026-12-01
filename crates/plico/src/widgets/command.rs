@@ -87,6 +87,11 @@ pub fn command_palette(
     let metrics = cx.theme().metrics;
     let height = height.min((vh - 58. - f32::from(metrics.control_height)).max(1.));
     let row_height = (f32::from(metrics.font_size) * 1.5 + 28.).max(48.);
+    let row_height_changed = session.row_height != row_height;
+    session.row_height = row_height;
+    if opening {
+        session.scroll.scroll_to(0., 0.);
+    }
     let panel = crate::Style {
         width: Some(width.min((vw - 32.).max(1.))),
         gap: 8.,
@@ -131,6 +136,11 @@ pub fn command_palette(
             let refresh = session.refresh(items, &state.query, opening);
             let moved = session.step(input.navigation());
             let selected = session.selected;
+            if row_height_changed {
+                session
+                    .scroll
+                    .scroll_to(0., selected.unwrap_or(0) as f32 * row_height);
+            }
             if input.submitted()
                 && let Some(i) = selected
             {
@@ -155,6 +165,7 @@ pub fn command_palette(
                                 });
                         } else {
                             virtual_list(cx, session.matches.len(), row_height)
+                                .track_scroll(&session.scroll)
                                 .height(height)
                                 .width_percent(100.)
                                 .reveal(selected.filter(|_| refresh || moved))
