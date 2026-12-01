@@ -66,3 +66,22 @@ test("triple-clicking inside a soft-wrapped paragraph selects through the newlin
   ui.typeText("Replaced ");
   expect(ui.control(notes).value).toBe("Replaced Next paragraph");
 });
+
+test("Shift-click extends from the caret for both named and coordinate clicks", () => {
+  const name = "A short filename";
+  const ui = edit(name);
+  const { left, top, right, bottom } = ui.control(filename).bounds;
+  const y = (top + bottom) / 2;
+  ui.clickAt(left + 1, y);
+  expect(ui.control(filename).textSelection).toEqual([0, 0]);
+
+  ui.click(filename, ["shift"]);
+  const selection = ui.control(filename).textSelection;
+  expect(selection?.[0]).toBe(0);
+  expect(selection?.[1]).toBeGreaterThan(0);
+
+  ui.clickAt(right - 2, y, ["shift"]);
+  expect(ui.control(filename).textSelection).toEqual([0, name.length]);
+  ui.clickAt(left + 1, y);
+  expect(ui.control(filename).textSelection).toEqual([0, 0]);
+});

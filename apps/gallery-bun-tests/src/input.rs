@@ -47,6 +47,12 @@ impl Session {
             .map_err(test_error)
     }
 
+    fn pointer_command(&mut self, command: Command, modifiers: Modifiers) -> Result<()> {
+        self.tester
+            .apply_command_with_pointer_modifiers(&command, modifiers)
+            .map_err(test_error)
+    }
+
     pub(crate) fn execute(&mut self, command: Command) -> Result<()> {
         self.tester.apply_command(&command).map_err(test_error)
     }
@@ -55,13 +61,16 @@ impl Session {
 #[napi]
 impl Session {
     #[napi]
-    pub fn click(&mut self, target: Target) -> Result<()> {
+    pub fn click(&mut self, target: Target, modifiers: Option<Vec<KeyModifier>>) -> Result<()> {
         let occurrence = target.occurrence();
-        self.execute(Command::PointerClick {
-            role: target.role,
-            label: target.label,
-            occurrence,
-        })
+        self.pointer_command(
+            Command::PointerClick {
+                role: target.role,
+                label: target.label,
+                occurrence,
+            },
+            modifier_flags(modifiers.unwrap_or_default()),
+        )
     }
 
     #[napi]
@@ -85,13 +94,20 @@ impl Session {
     }
 
     #[napi]
-    pub fn secondary_click(&mut self, target: Target) -> Result<()> {
+    pub fn secondary_click(
+        &mut self,
+        target: Target,
+        modifiers: Option<Vec<KeyModifier>>,
+    ) -> Result<()> {
         let occurrence = target.occurrence();
-        self.execute(Command::SecondaryClick {
-            role: target.role,
-            label: target.label,
-            occurrence,
-        })
+        self.pointer_command(
+            Command::SecondaryClick {
+                role: target.role,
+                label: target.label,
+                occurrence,
+            },
+            modifier_flags(modifiers.unwrap_or_default()),
+        )
     }
 
     #[napi]
@@ -113,25 +129,45 @@ impl Session {
     }
 
     #[napi]
-    pub fn click_at(&mut self, x: f64, y: f64) -> Result<()> {
-        self.move_pointer(x, y)?;
-        self.press_at(x, y)?;
-        self.release_at(x, y)
+    pub fn click_at(&mut self, x: f64, y: f64, modifiers: Option<Vec<KeyModifier>>) -> Result<()> {
+        let flags = modifier_flags(modifiers.unwrap_or_default());
+        self.pointer_command(Command::PointerMove { x, y }, flags)?;
+        self.pointer_command(Command::PointerDown { x, y }, flags)?;
+        self.pointer_command(Command::PointerUp { x, y }, flags)
     }
 
     #[napi]
-    pub fn move_pointer(&mut self, x: f64, y: f64) -> Result<()> {
-        self.execute(Command::PointerMove { x, y })
+    pub fn move_pointer(
+        &mut self,
+        x: f64,
+        y: f64,
+        modifiers: Option<Vec<KeyModifier>>,
+    ) -> Result<()> {
+        self.pointer_command(
+            Command::PointerMove { x, y },
+            modifier_flags(modifiers.unwrap_or_default()),
+        )
     }
 
     #[napi]
-    pub fn press_at(&mut self, x: f64, y: f64) -> Result<()> {
-        self.execute(Command::PointerDown { x, y })
+    pub fn press_at(&mut self, x: f64, y: f64, modifiers: Option<Vec<KeyModifier>>) -> Result<()> {
+        self.pointer_command(
+            Command::PointerDown { x, y },
+            modifier_flags(modifiers.unwrap_or_default()),
+        )
     }
 
     #[napi]
-    pub fn release_at(&mut self, x: f64, y: f64) -> Result<()> {
-        self.execute(Command::PointerUp { x, y })
+    pub fn release_at(
+        &mut self,
+        x: f64,
+        y: f64,
+        modifiers: Option<Vec<KeyModifier>>,
+    ) -> Result<()> {
+        self.pointer_command(
+            Command::PointerUp { x, y },
+            modifier_flags(modifiers.unwrap_or_default()),
+        )
     }
 
     #[napi]

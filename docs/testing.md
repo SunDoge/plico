@@ -75,6 +75,12 @@ test("select opens and closes", () => {
 });
 ```
 
+Use `ui.click(target, ["shift"])` or `ui.clickAt(x, y, ["shift"])` to extend
+a selection through the pointer input path. The optional modifier list applies
+to that call. For a modified drag, pass it to `pressAt`, `movePointer` and
+`releaseAt`. The `primary` modifier maps to Command on macOS and Control
+elsewhere.
+
 Use `ui.controls()` to inspect the exposed tree in source order. For example,
 `ui.controls("button").map(node => node.label)` gives the buttons available
 inside the active modal. `ui.setAccessibilityEnabled(true)` attaches the
