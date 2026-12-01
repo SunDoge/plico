@@ -10,9 +10,11 @@ use crate::{
 
 mod accessibility;
 mod alert;
+mod attachment;
 mod calendar;
 mod component_kit;
 mod fields;
+mod mobile_navigation;
 mod pointer;
 mod selection;
 mod shortcuts;

@@ -267,7 +267,7 @@ pub struct Adapter {
     pub(super) secondary_pressed: Option<Entity>,
     pub(super) presentation_dirty: bool,
     pub(super) presentation_roots: HashSet<NodeId>,
-    pub(super) anchor_motion_dirty: bool,
+    pub(super) popup_motion_changed: bool,
     pub(super) shared_matches: crate::shared_match::SharedMatches,
     pub(super) focused: Option<Entity>,
     pub(super) requested_focus: Option<(Entity, bool)>,
@@ -278,6 +278,7 @@ pub struct Adapter {
     pub(super) modal_stack: Vec<(Entity, Option<Entity>)>,
     pub(super) inactive_overlays: Vec<Entity>,
     pub(super) passive_popups: Vec<Entity>,
+    pub(super) passive_popup_restore: HashMap<Entity, Option<Entity>>,
     pub(super) submenu_aim: Option<crate::drawn_menu::SubmenuAim>,
     pub(super) backdrop_pressed: Option<Entity>,
     pub(super) departing_popup: Option<Entity>,
@@ -394,7 +395,7 @@ impl Default for Adapter {
             secondary_pressed: None,
             presentation_dirty: false,
             presentation_roots: HashSet::new(),
-            anchor_motion_dirty: false,
+            popup_motion_changed: false,
             shared_matches: Default::default(),
             focused: None,
             requested_focus: None,
@@ -405,6 +406,7 @@ impl Default for Adapter {
             modal_stack: Vec::new(),
             inactive_overlays: Vec::new(),
             passive_popups: Vec::new(),
+            passive_popup_restore: HashMap::new(),
             submenu_aim: None,
             backdrop_pressed: None,
             departing_popup: None,
@@ -605,7 +607,7 @@ impl Adapter {
     ) {
         self.stats = BackendStats::default();
         self.semantic.get_mut().epoch = self.semantic.get_mut().epoch.wrapping_add(1);
-        self.anchor_motion_dirty = false;
+        self.popup_motion_changed = false;
         self.geometry_dirty = std::mem::take(&mut self.font_dirty);
         if self.geometry_dirty {
             // Font/provider/DPI changes can alter advances without changing
@@ -684,7 +686,7 @@ impl Adapter {
         }) {
             self.focused = None;
         }
-        self.sync_modal_focus(engine);
+        self.sync_modal_focus(engine, previous_focus);
         let autofocus = self.requested_autofocus.take().filter(|_| {
             // Mounting content must not interrupt navigation from a retained
             // sidebar. Modal focus changes were resolved just above.
@@ -1121,7 +1123,7 @@ impl Adapter {
             let _span = tracing::trace_span!(target: "plico::layout", "backend.align").entered();
             self.align_controls(tcx, engine);
         }
-        let moved_anchor = self.anchor_motion_dirty && !self.geometry_dirty;
+        let presentation_changed = self.presentation_dirty;
         if self.presentation_dirty {
             // Transform/opacity motion changes Scene output without necessarily
             // rewriting Paint. Invalidate the containing cached Region while
@@ -1134,8 +1136,10 @@ impl Adapter {
         }
         self.scene_dirty_nodes
             .extend(self.paint_dirty.iter().copied());
-        if moved_anchor {
-            self.position_popovers(engine, tcx, width, height);
+        if !self.geometry_dirty
+            && (self.popup_motion_changed || presentation_changed && self.popup_anchor_moved())
+        {
+            self.reposition_moving_popovers(engine, tcx, width, height);
         }
         self.update_scrollbars(engine);
         self.sync_custom_input_focus(engine);

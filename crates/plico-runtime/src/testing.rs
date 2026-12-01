@@ -528,6 +528,11 @@ impl<V: HostView> Tester<V> {
         Ok(value)
     }
 
+    /// Cumulative runtime work since this tester mounted the view.
+    pub fn batch_stats(&self) -> crate::BatchStats {
+        self.source.batch_stats()
+    }
+
     /// Retained layout and paint projection for structural assertions.
     pub fn placed_nodes(&self) -> &[PlacedNode] {
         self.source.placed_nodes()

@@ -1,6 +1,9 @@
 //! Lay out anchored panels at their destination, then present the current pose.
 use super::*;
 
+mod attachment;
+use attachment::{edges, place_axis};
+
 fn side_attachment(
     anchor: [f32; 4],
     panel_width: f32,
@@ -25,13 +28,15 @@ fn side_attachment(
 use crate::popup_motion::{PopupMotion, smoothstep};
 use crate::shader::{PopupOptics, SurfacePose};
 use plico_renderer::layout::PlacedNode;
-use plico_renderer::style::{CornerRadii, MotionTransform};
+use plico_renderer::style::{CornerRadii, IrLength, MotionTransform};
 // MyGO's ui/runtime.go repaintFrame reuses laid-out elements when only
 // their pose or draw callbacks change (reference revision f651b106).
 pub(super) struct PopupPlacement {
     root: Entity,
     anchor: NodeId,
+    anchor_bounds: [f32; 4],
     panel: NodeId,
+    intrinsic_size: [f32; 2],
     face: Option<Entity>,
     content: Option<PopupContent>,
     flip: bool,
@@ -44,6 +49,20 @@ struct PopupContent {
 }
 
 impl Adapter {
+    // Compare the resolved visual boxes after presentation transforms compose.
+    // Only attached panels matter; a moving subtree can carry unused anchors.
+    pub(super) fn popup_anchor_moved(&self) -> bool {
+        self.popup_placements
+            .iter()
+            .any(|p| self.visual_bounds(p.anchor) != Some(p.anchor_bounds))
+    }
+
+    pub(super) fn popup_focus_anchors(&self) -> impl Iterator<Item = (Entity, Entity)> + '_ {
+        self.popup_placements
+            .iter()
+            .filter_map(|placement| Some((placement.root, *self.reverse.get(&placement.anchor)?)))
+    }
+
     fn popup_anchor_bounds(&self, engine: &Engine, token: u64) -> Option<(NodeId, [f32; 4])> {
         let visible = self
             .placed
@@ -69,7 +88,45 @@ impl Adapter {
         width: u32,
         height: u32,
     ) {
-        self.popup_placements.clear();
+        self.layout_popovers(engine, tcx, width, height, false);
+    }
+
+    pub(super) fn reposition_moving_popovers(
+        &mut self,
+        engine: &Engine,
+        tcx: &mut TextContext,
+        width: u32,
+        height: u32,
+    ) {
+        self.layout_popovers(engine, tcx, width, height, !self.popup_motion_changed);
+    }
+
+    fn layout_popovers(
+        &mut self,
+        engine: &Engine,
+        tcx: &mut TextContext,
+        width: u32,
+        height: u32,
+        moving: bool,
+    ) {
+        // Like MyGO reattach, movement of the anchor preserves the panel's
+        // measured size. Anchor-width controls still need fresh measurement.
+        let mut retained: std::collections::HashMap<_, _> = self
+            .popup_placements
+            .drain(..)
+            .filter(|p| {
+                moving
+                    && engine.node(p.root).is_some_and(|n| {
+                        n.style.layout.popup_attachment.is_some() && !n.style.popup_keeps_focus
+                    })
+                    && self
+                        .reverse
+                        .get(&p.panel)
+                        .and_then(|e| engine.node(*e))
+                        .is_some_and(|n| n.style.role != Some(plico::WidgetRole::ListBox))
+            })
+            .map(|p| (p.root, p))
+            .collect();
         let roots: Vec<_> = engine
             .node(engine.root())
             .unwrap()
@@ -85,8 +142,10 @@ impl Adapter {
         if roots.is_empty() {
             return;
         }
+        let viewport = [width as f32, height as f32];
         // Measure at viewport constraints first; a previously flipped/clamped panel must
         // be allowed to grow again when the window or anchor moves.
+        let mut measure = false;
         for root in &roots {
             if let Some(panel) = engine
                 .node(*root)
@@ -96,12 +155,21 @@ impl Adapter {
                 .find(|e| engine.node(**e).is_some_and(|n| n.kind == Kind::Dialog))
             {
                 let id = self.nodes[panel].id;
+                if retained.contains_key(root) {
+                    continue;
+                }
+                measure = true;
                 let mut style = self.tree.style(id).unwrap().clone();
                 style.position = Position::Absolute;
-                let maximum = (width as f32 - 16.).max(0.);
-                style.max_size.width = length(maximum);
                 let overlay = engine.node(*root).unwrap();
                 let panel_style = engine.node(*panel).unwrap().style;
+                let [horizontal_edge, vertical_edge] = edges(overlay.style.layout, viewport);
+                let maximum = viewport[0] - 2. * horizontal_edge;
+                style.max_size.width = length(if overlay.style.layout.popup_attachment.is_some() {
+                    maximum.min(panel_style.max_width.unwrap_or(f32::MAX))
+                } else {
+                    maximum
+                });
                 let fit_select = panel_style.role == Some(plico::WidgetRole::ListBox)
                     && panel_style.width.is_none();
                 if fit_select {
@@ -131,18 +199,39 @@ impl Adapter {
                         .style
                         .max_height
                         .unwrap_or(f32::MAX)
-                        .min((height as f32 - 16.).max(0.)),
+                        .min(viewport[1] - 2. * vertical_edge),
                 );
                 self.tree.set_style(id, style).unwrap();
             }
         }
-        self.relayout_popovers(engine, tcx, width, height);
+        if measure {
+            self.relayout_popovers(engine, tcx, width, height);
+        }
         for root in roots {
             let token = engine.node(root).unwrap().style.popup_anchor.unwrap();
-            let anchor = self.popup_anchor_bounds(engine, token);
-            let Some((anchor_id, mut anchor)) = anchor else {
+            let previous = retained.remove(&root);
+            let cached_anchor = previous.as_ref().and_then(|p| {
+                let node = engine.node(*self.reverse.get(&p.anchor)?)?;
+                if node.style.anchor_id != Some(token) {
+                    return None;
+                }
+                self.visual_bounds(p.anchor)
+                    .map(|bounds| (p.anchor, bounds))
+            });
+            let anchor = cached_anchor.or_else(|| self.popup_anchor_bounds(engine, token));
+            let Some((anchor_id, anchor_bounds)) = anchor else {
                 continue;
             };
+            // A parent panel can move a nested anchor. Compare after earlier
+            // placements have settled, using the anchor's current world bounds.
+            let intrinsic_size = match previous {
+                Some(p) if p.anchor == anchor_id && p.anchor_bounds == anchor_bounds => {
+                    self.popup_placements.push(p);
+                    continue;
+                }
+                p => p.map(|p| p.intrinsic_size),
+            };
+            let mut anchor = anchor_bounds;
             let Some(panel) = engine
                 .node(root)
                 .unwrap()
@@ -157,14 +246,15 @@ impl Adapter {
             let panel_style = engine.node(*panel).unwrap().style;
             let fit_select =
                 panel_style.role == Some(plico::WidgetRole::ListBox) && panel_style.width.is_none();
-            let mut panel_width = rect[2] - rect[0];
+            let overlay = engine.node(root).unwrap().style;
+            let [horizontal_edge, vertical_edge] = edges(overlay.layout, viewport);
+            let intrinsic_size = intrinsic_size.unwrap_or([rect[2] - rect[0], rect[3] - rect[1]]);
+            let [mut panel_width, panel_height] = intrinsic_size;
             if fit_select {
                 panel_width = panel_width
                     .max(anchor[2] - anchor[0])
-                    .min((width as f32 - 16.).max(0.));
+                    .min(viewport[0] - 2. * horizontal_edge);
             }
-            let panel_height = rect[3] - rect[1];
-            let overlay = engine.node(root).unwrap().style;
             if let Some([dx, dy]) = overlay.layout.popup_point {
                 let [x, y] = [anchor[0] + dx, anchor[1] + dy];
                 anchor = [x, y, x, y];
@@ -184,15 +274,13 @@ impl Adapter {
             });
             // As in MyGO ui/layout.go (MIT, d8286ea9), constrain the panel
             // itself even when an inner child owns scrolling.
-            let horizontal_edge = 8f32.min(width as f32 / 2.);
-            let vertical_edge = 8f32.min(height as f32 / 2.);
             let top = vertical_edge;
             let bottom = height as f32 - vertical_edge;
             let upper_attachment = (anchor[1] - gap).clamp(top, bottom);
             let lower_attachment = (anchor[3] + gap).clamp(top, bottom);
             let below = bottom - lower_attachment;
             let above = upper_attachment - top;
-            let flip = !centered && panel_height > below && above > below;
+            let mut flip = !centered && panel_height > below && above > below;
             let available = if centered {
                 bottom - top
             } else if flip {
@@ -231,31 +319,76 @@ impl Adapter {
                 lower_attachment
             };
             let mut style = self.tree.style(id).unwrap().clone();
-            let (x, y, available) =
-                if overlay.layout.popup_after_anchor || overlay.layout.popup_point.is_some() {
-                    let (x, available_width) = side_attachment(
-                        anchor,
-                        panel_width,
-                        gap,
-                        horizontal_edge,
-                        width as f32 - horizontal_edge,
-                        rtl,
-                    );
-                    style.max_size.width = length(available_width);
-                    panel_width = panel_width.min(available_width);
-                    if overlay.layout.popup_after_anchor {
-                        let available_height = bottom - top;
-                        (
-                            x,
-                            anchor[1].clamp(top, bottom - panel_height.min(available_height)),
-                            available_height,
-                        )
-                    } else {
-                        (x, y, available)
-                    }
+            let mut origin = [0.5; 2];
+            let (x, y, available) = if let Some([target, panel]) = overlay.layout.popup_attachment {
+                let direction = if rtl {
+                    plico::Direction::Rtl
+                } else {
+                    plico::Direction::Ltr
+                };
+                let [ax, ay] = target.fractions(direction);
+                let [px, py] = panel.fractions(direction);
+                let inline = place_axis(
+                    [anchor[0], anchor[2]],
+                    [ax, px],
+                    panel_width,
+                    gap,
+                    [horizontal_edge, viewport[0] - horizontal_edge],
+                );
+                style.max_size.width = length(
+                    inline
+                        .available
+                        .min(panel_style.max_width.unwrap_or(f32::MAX)),
+                );
+                // A side attachment may force wrapping. Measure at that width
+                // before fitting the panel's vertical position.
+                let panel_height = if panel_width > inline.available {
+                    panel_width = inline.available;
+                    style.max_size.height =
+                        length(panel_style.max_height.unwrap_or(f32::MAX).min(bottom - top));
+                    self.tree.set_style(id, style.clone()).unwrap();
+                    self.relayout_popovers(engine, tcx, width, height);
+                    let measured = self.placed[self.placed_indices[&id]].rect;
+                    measured[3] - measured[1]
+                } else {
+                    panel_height
+                };
+                let block = place_axis(
+                    [anchor[1], anchor[3]],
+                    [ay, py],
+                    panel_height,
+                    gap,
+                    [top, bottom],
+                );
+                flip = block.flipped;
+                if overlay.layout.popup_attached_origin {
+                    origin = [inline.origin, block.origin];
+                }
+                (inline.start, block.start, block.available)
+            } else if overlay.layout.popup_after_anchor || overlay.layout.popup_point.is_some() {
+                let (x, available_width) = side_attachment(
+                    anchor,
+                    panel_width,
+                    gap,
+                    horizontal_edge,
+                    width as f32 - horizontal_edge,
+                    rtl,
+                );
+                style.max_size.width = length(available_width);
+                panel_width = panel_width.min(available_width);
+                if overlay.layout.popup_after_anchor {
+                    let available_height = bottom - top;
+                    (
+                        x,
+                        anchor[1].clamp(top, bottom - panel_height.min(available_height)),
+                        available_height,
+                    )
                 } else {
                     (x, y, available)
-                };
+                }
+            } else {
+                (x, y, available)
+            };
             if fit_select {
                 style.size.width = length(panel_width);
             }
@@ -272,6 +405,12 @@ impl Adapter {
                 ),
             );
             self.tree.set_style(id, style).unwrap();
+            let paint = self.tree.get_node_context_mut(id).unwrap();
+            let origin = origin.map(|value| IrLength::Percent { value });
+            if paint.transform_origin != origin {
+                paint.transform_origin = origin;
+                self.scene_dirty_nodes.insert(id);
+            }
             let children = &engine.node(*panel).unwrap().children;
             let face = children
                 .iter()
@@ -315,7 +454,9 @@ impl Adapter {
             self.popup_placements.push(PopupPlacement {
                 root,
                 anchor: anchor_id,
+                anchor_bounds,
                 panel: id,
+                intrinsic_size,
                 face,
                 content,
                 flip,

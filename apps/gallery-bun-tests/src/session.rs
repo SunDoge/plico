@@ -122,6 +122,11 @@ impl Session {
 #[napi]
 impl Session {
     #[napi]
+    pub fn layout_runs(&self) -> f64 {
+        self.tester.batch_stats().layout_runs as f64
+    }
+
+    #[napi]
     pub fn control(&self, target: Target) -> Result<ControlState> {
         let node = self.find(&target).map_err(test_error)?;
         let tree = self.tester.shared_snapshot();

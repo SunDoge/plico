@@ -324,9 +324,12 @@ impl Adapter {
     // Visual stacking (sticky content, overlays and grips) does not change
     // sequential focus order. Only currently placed nodes take a Tab stop.
     pub(super) fn logical_tab_candidates(&self, engine: &Engine) -> Vec<Entity> {
+        let anchors: HashMap<_, _> = self.popup_focus_anchors().collect();
         let mut candidates = Vec::new();
-        let mut pending = vec![engine.root()];
-        while let Some(entity) = pending.pop() {
+        let mut groups: HashMap<Entity, Vec<Entity>> = HashMap::new();
+        let mut pending = vec![(engine.root(), None)];
+        while let Some((entity, scope)) = pending.pop() {
+            let scope = anchors.get(&entity).copied().or(scope);
             let Some(node) = engine.node(entity) else {
                 continue;
             };
@@ -343,10 +346,39 @@ impl Adapter {
                     .is_some_and(|id| self.placed_indices.contains_key(&id))
             {
                 candidates.push(entity);
+                if let Some(anchor) = scope {
+                    groups.entry(anchor).or_default().push(entity);
+                }
             }
-            pending.extend(node.children.iter().rev().copied());
+            pending.extend(node.children.iter().rev().map(|child| (*child, scope)));
         }
-        candidates
+        if groups.is_empty() {
+            return candidates;
+        }
+        // MyGO ui/scope.go::placePopovers (MIT, 74c3f26d). Only a sequentially
+        // focusable anchor changes the natural order. Keep nested groups together.
+        let order: HashSet<_> = candidates.iter().copied().collect();
+        groups.retain(|anchor, _| order.contains(anchor));
+        let attached: HashSet<_> = groups.values().flatten().copied().collect();
+        let mut ordered = Vec::with_capacity(candidates.len());
+        let mut seen = HashSet::new();
+        let mut pending = Vec::new();
+        for &start in candidates
+            .iter()
+            .filter(|e| !attached.contains(e))
+            .chain(&candidates)
+        {
+            pending.push(start);
+            while let Some(entity) = pending.pop() {
+                if seen.insert(entity) {
+                    ordered.push(entity);
+                    if let Some(group) = groups.remove(&entity) {
+                        pending.extend(group.into_iter().rev());
+                    }
+                }
+            }
+        }
+        ordered
     }
 
     fn tab_from_focus_target(

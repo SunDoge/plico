@@ -1,5 +1,58 @@
 //! Renderer-independent layout values. Percentages use 0–100 units.
 use serde::{Deserialize, Serialize};
+/// Physical or reading-direction-relative point on an attached box.
+#[cfg_attr(
+    feature = "archive",
+    derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)
+)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AttachmentPoint {
+    TopLeft,
+    Top,
+    TopRight,
+    Left,
+    Center,
+    Right,
+    BottomLeft,
+    Bottom,
+    BottomRight,
+    TopStart,
+    Start,
+    BottomStart,
+    TopEnd,
+    End,
+    BottomEnd,
+}
+
+impl AttachmentPoint {
+    /// Resolve the point as fractions of the box from its physical top-left.
+    pub fn fractions(self, direction: crate::Direction) -> [f32; 2] {
+        let (start, end) = if direction == crate::Direction::Rtl {
+            (1., 0.)
+        } else {
+            (0., 1.)
+        };
+        use AttachmentPoint::*;
+        match self {
+            TopLeft => [0., 0.],
+            Top => [0.5, 0.],
+            TopRight => [1., 0.],
+            Left => [0., 0.5],
+            Center => [0.5, 0.5],
+            Right => [1., 0.5],
+            BottomLeft => [0., 1.],
+            Bottom => [0.5, 1.],
+            BottomRight => [1., 1.],
+            TopStart => [start, 0.],
+            Start => [start, 0.5],
+            BottomStart => [start, 1.],
+            TopEnd => [end, 0.],
+            End => [end, 0.5],
+            BottomEnd => [end, 1.],
+        }
+    }
+}
+
 /// Which sticky distances use the corresponding scrollport dimension as a percentage basis.
 #[cfg_attr(
     feature = "archive",
@@ -234,6 +287,15 @@ pub struct LayoutStyle {
     /// Opt in to logical start placement and a custom attachment gap.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub popup_gap: Option<f32>,
+    /// Target and panel points for explicitly attached popups.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub popup_attachment: Option<[AttachmentPoint; 2]>,
+    /// Distance from the viewport edge for attached panels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub popup_edge_margin: Option<f32>,
+    /// Use the panel's resolved attachment point as its transform origin.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub popup_attached_origin: bool,
     /// Attach a popup to the anchor's logical trailing edge.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub popup_after_anchor: bool,
@@ -330,6 +392,9 @@ impl LayoutStyle {
             && self
                 .popup_gap
                 .is_none_or(|gap| gap.is_finite() && gap >= 0.)
+            && self
+                .popup_edge_margin
+                .is_none_or(|margin| margin.is_finite() && margin >= 0.)
             && self
                 .min_size
                 .into_iter()

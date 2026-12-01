@@ -4,6 +4,8 @@
 由既有子系统覆盖的项。表中的说明列记录现有行为；完整对齐还需逐项验证键盘、辅助功能、
 过渡和平台呈现。
 
+全仓库范围与平台服务迁移见[全功能清单](mygo-migration.md)。
+
 ## 已有实现
 
 [反馈与数值控件规格](mygo-indicators.md)记录六个控件的 MyGO 源码契约和整批验收项。
@@ -12,6 +14,9 @@
 |---|---|---|
 | Tabs | `tabs` / `tabs_base` / `liquid::tabs` | 共用选中、单一 Tab 焦点和 Tab/TabList 语义。默认版按 MyGO 的尺寸在底边画选中线，保留 Plico 的淡入淡出，切换字重时标签宽度稳定。玻璃版按松手坐标选中并聚焦目标，支持 RTL 和取消。四个方向键、Home、End 跳过禁用项。 |
 | Toast | `ToastHost` / `toast_viewport` | 默认与 `toast_viewport_base` 共用出入场、计时与关闭回调。最近三条可见，隐藏条目继续计时；前台窗口内悬停或焦点暂停，焦点内 Escape 关闭当前条目。 |
+| Mobile Drawer | `widgets::mobile::drawer` | 对照 MyGO `2b2ff53d` 的左右侧栏、默认宽度、遮罩与吸附。Gallery 的 Bun 用例覆盖拖动回弹、拖出关闭、Escape、点遮罩和面板内关闭后重开。 |
+| Mobile FloatingButton / Ink | `widgets::mobile::{floating_button, ink}` | 对照 MyGO `2b2ff53d` 的 `ui/mobile/{bars,ink}.go`。56 DIP 点击区域，24 DIP 图标；Material 水波从触点扩展 225 ms，释放后淡出 150 ms。Gallery 支持切换两种外观。 |
+| Mobile TopBar / BottomBar | `widgets::mobile::{top_bar, bottom_bar}` | 对照 MyGO `74c3f26d` 的 `ui/mobile/bars.go`。顶部操作栏在 Cupertino 为 44 DIP、Material 为 56 DIP，支持大标题。底部目的地等宽，复用 Tabs 的选择、焦点和键盘逻辑，支持角标。宿主传入底部安全区，超过 120 DIP 时收起。两个 Gallery 预览均可切换外观。[Bun 回归](../apps/gallery-bun-tests/tests/mobile-navigation.test.ts) |
 | Toolbar | `toolbar` / `toolbar_spacer` | 左右键导航、空间不足时收起到 More 菜单，可选多行布局 |
 | Drag and drop | `UiContext::drag` / `drop_target` / `drag_area` | 同窗支持类型化拖放、目标悬停、取消及未命中坐标。触屏可长按 500 ms 后拖动元素或一组已选表格行。原生数据源也可通过长按和移动请求系统拖放，默认预览热点取首次按下位置。应用也可提供自定义预览图和图内热点，宿主按窗口 DPI 缩放两者。当前 winit Wayland 后端只提供鼠标按键序列号，触屏启动系统拖放会返回失败结果。轻点保留子按钮行为，提前滑动交给滚动容器。`drag_area` 提供按下期间的位移回调。 |
 | BackButton / ForwardButton | `back_button` / `forward_button` | 在历史两端禁用对应按钮。主点击移动一项，右键按距离列出最多 15 个历史页面。菜单使用稳定的历史项 ID，每次访问可用 `Router::set_title` 命名；标题随历史保存和恢复，供页面无障碍名称、导航播报和前进后退菜单共用。箭头按阅读方向镜像。 |
@@ -110,7 +115,13 @@ revision `74c3f26d8725e839a611e7ce0ef38388a906db20`。
 
 浮层共用 Plico 的锚点定位、翻转、输入范围和无障碍关系。自定义下拉目前使用 Plico
 现有的具名选项集合和应用持有的 `PopoverState`，对应 MyGO 的 SelectBaseOpen。
-`popover_base` 的公开定位支持上下翻转、逻辑横向对齐和间距。
+`popover` 和 `popover_base` 的 `attach_to` 以 `AttachmentPoint` 表达 MyGO `Anchor` 的物理和逻辑锚点。
+两轴分别比较原位置和镜像位置的溢出，侧向空间不足时先收窄，再重新测量换行内容。
+显式锚定默认留出 4 DIP，`attach_edge_margin` 可覆盖。调用 `attached_origin` 后，
+缩放使用翻转后的面板锚点。普通浮层关闭时，若焦点仍在浮层里，归还给打开时的控件。
+[Bun 回归](../apps/gallery-bun-tests/tests/anchored-popover.test.ts)覆盖窄窗重排、RTL、
+翻转后的缩放原点和键盘焦点。锚点仅发生变换时，普通点锚定浮层复用上次的固有尺寸，
+同宽移动和翻转只需一次定位布局。移动未使用的锚点时，布局次数为零。多个独立浮层同时打开时只定位跟随移动的面板；若面板内还挂有子浮层，先更新父面板，再使用内部锚点的新坐标定位子面板。Tab 顺序将子浮层控件排在其锚点之后。侧向空间收窄时仍按实际宽度重排，Bun 逐步对比移动后和首次打开的几何结果。
 [运行时测试](../crates/plico-runtime/tests/overlay_bases.rs) 覆盖外部按下的派发、模态隔离、
 RTL、嵌套焦点和自定义下拉的键盘行为。
 
@@ -280,7 +291,8 @@ wgpu 材质包含 Regular/Clear/Clarity、悬停／按压反馈、连续内外�
 
 - 组件与行为测试：`crates/plico/tests/{desktop,indicator,navigation,search,tree,color,form,radio,date,find,alert,split}_widgets.rs`。
 - 导航与焦点回归：`crates/plico-desktop/tests/gallery.rs`。建议框、大纲及绘图区回归：`crates/plico-runtime/tests/{suggestion_fields,outline,outline_table,chart_plot}.rs`。
-- 语义投影：`crates/plico-runtime/tests/indicator_semantics.rs`、`alert_dialog.rs`。
+- 语义投影：`crates/plico-runtime/tests/indicator_semantics.rs` 和
+  [Bun Alert Dialog 用例](../apps/gallery-bun-tests/tests/alert-dialog.test.ts)。
 - 各控件的 API 与已知差异：`docs/components.md`、`docs/desktop-widgets.md`。
 
 ## 呈现与合成架构

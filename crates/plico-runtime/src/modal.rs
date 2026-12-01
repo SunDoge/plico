@@ -169,7 +169,42 @@ impl Adapter {
                 })
         })
     }
-    pub(super) fn sync_modal_focus(&mut self, engine: &Engine) {
+    fn restore_passive_popup_focus(&mut self, engine: &Engine, mut focus: Option<Entity>) {
+        let original = focus;
+        for &root in self.passive_popups.iter().rev() {
+            if engine.node(root).is_some_and(|node| {
+                node.style.modal_open
+                    && node.style.layout.popup_pass_through
+                    && !node.style.popup_preview
+            }) {
+                continue;
+            }
+            let Some(root_id) = self.backend_id(root) else {
+                continue;
+            };
+            // A closed popup's children may already be absent from Engine.
+            // Its retained layout still has their last parent chain.
+            let inside =
+                std::iter::successors(focus.and_then(|entity| self.backend_id(entity)), |&id| {
+                    self.tree.parent(id)
+                })
+                .any(|id| id == root_id);
+            if inside {
+                focus = self.passive_popup_restore.get(&root).copied().flatten();
+            }
+        }
+        if focus != original {
+            self.focused = focus.filter(|&entity| {
+                engine
+                    .node(entity)
+                    .is_some_and(|node| !node.style.disabled && !node.style.checkbox_read_only)
+            });
+            self.reveal_focus = self.focused.is_some();
+        }
+    }
+
+    pub(super) fn sync_modal_focus(&mut self, engine: &Engine, previous_focus: Option<Entity>) {
+        self.restore_passive_popup_focus(engine, previous_focus);
         self.inactive_overlays.clear();
         self.passive_popups.clear();
         let roots: Vec<_> = engine
@@ -188,6 +223,9 @@ impl Adapter {
                 if node.style.modal_open && !node.style.popup_preview {
                     if node.style.layout.popup_pass_through {
                         self.passive_popups.push(entity);
+                        self.passive_popup_restore
+                            .entry(entity)
+                            .or_insert(self.focused);
                         false
                     } else {
                         !node.style.popup_keeps_focus
@@ -198,6 +236,8 @@ impl Adapter {
                 }
             })
             .collect();
+        self.passive_popup_restore
+            .retain(|entity, _| self.passive_popups.contains(entity));
         let shared = self
             .modal_stack
             .iter()

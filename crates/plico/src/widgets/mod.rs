@@ -19,6 +19,7 @@ use crate::{SvgAsset, UiContext};
 use std::borrow::Cow;
 
 mod layout;
+pub mod mobile;
 pub use layout::{divider, scroll, scroll_both, scroll_horizontal, spacer};
 
 mod cloth;
