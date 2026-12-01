@@ -376,6 +376,26 @@ pub trait FrameSource {
         false
     }
 
+    /// Dispatch a committed system back action through overlays first, then navigation history.
+    /// An unhandled action lets the host return to the previous system task.
+    fn system_back(&mut self) -> bool {
+        for key in ["Escape", "BrowserBack"] {
+            let event = |phase| {
+                UiEvent::Key(crate::KeyEvent::logical(
+                    phase,
+                    key,
+                    crate::Modifiers::empty(),
+                ))
+            };
+            let handled = self.handle_event(event(crate::KeyPhase::Down)).handled;
+            self.handle_event(event(crate::KeyPhase::Up));
+            if handled {
+                return true;
+            }
+        }
+        false
+    }
+
     /// Drain a native drag armed by a touch hold deadline between pointer events.
     fn take_native_drag(&mut self) -> Option<crate::NativeDragRequest> {
         None

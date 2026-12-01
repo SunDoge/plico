@@ -15,6 +15,10 @@ import android.widget.FrameLayout;
 
 /** The surface keeps rendering Plico; this non-drawing view serves Android's IME. */
 public class PlicoActivity extends NativeActivity {
+    private long activityToken;
+    private Runnable removeBack;
+    private static native boolean requestBack(long token);
+    private static native void safeArea(long token, int top, int right, int bottom, int left);
     private Editor editor;
     private View surfaceFocus;
     private long session;
@@ -33,6 +37,60 @@ public class PlicoActivity extends NativeActivity {
         editor.setFocusableInTouchMode(true);
         editor.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         addContentView(editor, new FrameLayout.LayoutParams(1, 1));
+    }
+
+    public void plicoInstallEvents(long token) {
+        runOnUiThread(() -> {
+            if (isDestroyed()) return;
+            activityToken = token;
+            if (Build.VERSION.SDK_INT >= 30) Api30.observeInsets(this);
+            if (Build.VERSION.SDK_INT >= 33 && removeBack == null) {
+                removeBack = Api33.register(this);
+            }
+        });
+    }
+
+    private void commitBack() {
+        if (!requestBack(activityToken)) moveTaskToBack(true);
+    }
+
+    @Override public void onBackPressed() { commitBack(); }
+
+    @Override protected void onDestroy() {
+        if (removeBack != null) removeBack.run();
+        activityToken = 0;
+        super.onDestroy();
+    }
+
+    private static final class Api30 {
+        static void observeInsets(PlicoActivity activity) {
+            View decor = activity.getWindow().getDecorView();
+            // Observe the root's unconsumed values without replacing its insets listener.
+            decor.getViewTreeObserver().addOnGlobalLayoutListener(new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
+                android.graphics.Insets previous;
+                @Override public void onGlobalLayout() {
+                    android.view.WindowInsets insets = decor.getRootWindowInsets();
+                    if (insets == null) return;
+                    android.graphics.Insets edges = insets.getInsets(android.view.WindowInsets.Type.systemBars()
+                            | android.view.WindowInsets.Type.displayCutout() | android.view.WindowInsets.Type.ime());
+                    if (!edges.equals(previous)) {
+                        previous = edges;
+                        safeArea(activity.activityToken, edges.top, edges.right, edges.bottom, edges.left);
+                    }
+                }
+            });
+            decor.requestLayout();
+        }
+    }
+
+    private static final class Api33 {
+        static Runnable register(PlicoActivity activity) {
+            android.window.OnBackInvokedDispatcher dispatcher = activity.getOnBackInvokedDispatcher();
+            android.window.OnBackInvokedCallback callback = activity::commitBack;
+            dispatcher.registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback);
+            return () -> dispatcher.unregisterOnBackInvokedCallback(callback);
+        }
     }
 
     // MyGO HostImpl.kt haptic (MIT, 2b2ff53d). View dispatch honors system preferences.

@@ -20,6 +20,8 @@ use winit::{
 };
 
 struct Host<S> {
+    activity: activity::Events,
+    system_insets: [u32; 4],
     editor: ime::Editor,
     legacy_ime: bool,
     modifiers: Modifiers,
@@ -32,6 +34,7 @@ struct Host<S> {
     surface: Option<(WgpuWindow, Arc<dyn Window>)>,
 }
 
+mod activity;
 mod clipboard;
 mod haptics;
 mod ime;
@@ -53,6 +56,22 @@ fn content_viewport(window: &dyn Window) -> [u32; 4] {
         [left, top, width, height]
     } else {
         [0, 0, size.width, size.height]
+    }
+}
+
+impl<S: FrameSource> Host<S> {
+    fn commit_back(&mut self) {
+        // A click may have opened an overlay since the previous presentation.
+        if self.source.prepare_for_event(&mut self.text).is_err() {
+            return;
+        }
+        if self.source.system_back() {
+            if let Some((_, window)) = &self.surface {
+                window.request_redraw();
+            }
+        } else {
+            activity::background(&self.app);
+        }
     }
 }
 
@@ -160,6 +179,17 @@ impl<S: FrameSource> ApplicationHandler for Host<S> {
     }
 
     fn proxy_wake_up(&mut self, _: &dyn ActiveEventLoop) {
+        while let Some(event) = self.activity.take() {
+            match event {
+                activity::Event::Back => self.commit_back(),
+                activity::Event::SafeArea(insets) => {
+                    self.system_insets = insets;
+                    if let Some((_, window)) = &self.surface {
+                        window.request_redraw();
+                    }
+                }
+            }
+        }
         let mut edited = false;
         for event in self.editor.drain() {
             self.source.handle_event(UiEvent::Ime(event));
@@ -206,6 +236,12 @@ impl<S: FrameSource> ApplicationHandler for Host<S> {
             WindowEvent::KeyboardInput { event, .. } => {
                 use winit::keyboard::{Key, KeyCode, NamedKey, PhysicalKey};
                 let pressed = event.state == winit::event::ElementState::Pressed;
+                if event.physical_key == PhysicalKey::Code(KeyCode::BrowserBack) {
+                    if !pressed && !event.repeat {
+                        self.commit_back();
+                    }
+                    return;
+                }
                 let modifier = match &event.logical_key {
                     Key::Named(NamedKey::Control) => Some(Modifiers::CONTROL),
                     Key::Named(NamedKey::Shift) => Some(Modifiers::SHIFT),
@@ -363,9 +399,14 @@ impl<S: FrameSource> ApplicationHandler for Host<S> {
                 let size = window.surface_size();
                 let scale = window.scale_factor();
                 let logical = size.to_logical::<u32>(scale);
-                // NativeActivity reports the bars and IME in content_rect; winit's
-                // Android safe_area() currently returns zero. Keep the full window
-                // for overlays and let the root inset ordinary layout once.
+                // Older NativeActivity configurations inset the content rectangle.
+                // Edge-to-edge windows expose system overlays through WindowInsets.
+                let legacy = [
+                    top,
+                    size.width.saturating_sub(left + width),
+                    size.height.saturating_sub(top + height),
+                    left,
+                ];
                 let metrics = WindowMetrics {
                     physical_width: size.width,
                     physical_height: size.height,
@@ -375,12 +416,9 @@ impl<S: FrameSource> ApplicationHandler for Host<S> {
                     focused: window.has_focus(),
                     ..Default::default()
                 }
-                .with_physical_safe_area([
-                    top,
-                    size.width.saturating_sub(left + width),
-                    size.height.saturating_sub(top + height),
-                    left,
-                ]);
+                .with_physical_safe_area(std::array::from_fn(|i| {
+                    legacy[i].max(self.system_insets[i])
+                }));
                 if self.metrics != Some(metrics) {
                     self.source.handle_event(UiEvent::WindowMetrics(metrics));
                     self.metrics = Some(metrics);
@@ -435,6 +473,8 @@ pub fn run(
     let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(move || proxy.wake_up());
     source.set_wake_callback(wake.clone());
     events.run_app(Host {
+        activity: activity::Events::install(&app, wake.clone()),
+        system_insets: [0; 4],
         editor: ime::Editor::new(wake),
         legacy_ime: false,
         modifiers: Modifiers::empty(),

@@ -32,6 +32,7 @@ impl HostView for Fixture {
     fn on_unhandled_key(&mut self, event: &KeyEvent) -> bool {
         match self {
             Self::Gallery(app) => app.on_unhandled_key(event),
+            Self::Component(view) => view.on_unhandled_key(event),
             _ => false,
         }
     }

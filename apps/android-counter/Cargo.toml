@@ -28,3 +28,4 @@ theme = "@style/PlicoCounter"
 
 [package.metadata.android.application.activity]
 name = "dev.plico.PlicoActivity"
+launch_mode = "singleTask"

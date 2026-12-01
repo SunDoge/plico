@@ -252,11 +252,15 @@ impl<Route: Copy + Eq> Router<Route> {
                 Shortcut::new("ArrowRight", Modifiers::ALT),
             )
         };
-        if Shortcut::new("BrowserBack", Modifiers::empty()).matches(event) || back.matches(event) {
+        if self.can_back()
+            && (Shortcut::new("BrowserBack", Modifiers::empty()).matches(event)
+                || back.matches(event))
+        {
             self.back();
             true
-        } else if Shortcut::new("BrowserForward", Modifiers::empty()).matches(event)
-            || forward.matches(event)
+        } else if self.can_forward()
+            && (Shortcut::new("BrowserForward", Modifiers::empty()).matches(event)
+                || forward.matches(event))
         {
             self.forward();
             true

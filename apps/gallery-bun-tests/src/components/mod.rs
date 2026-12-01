@@ -14,6 +14,7 @@ mod attachment;
 mod calendar;
 mod component_kit;
 mod fields;
+mod mobile_back;
 mod mobile_navigation;
 mod pointer;
 mod selection;

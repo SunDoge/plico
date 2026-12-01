@@ -4,8 +4,8 @@ The Android counter uses the same Plico widgets, runtime and wgpu rendering as
 desktop applications. Its NativeActivity entry point passes a frame source to
 `plico_android::run`. The host keeps the source alive across surface recreation.
 
-The host provides the full window viewport and delivers Android's content rectangle
-as logical safe-area insets. The layout root keeps ordinary content clear of system
+The host provides the full window viewport. NativeActivity's content rectangle and
+Android 11+ WindowInsets supply safe-area edges, including the IME over an edge-to-edge window. The layout root keeps ordinary content clear of system
 bars and the keyboard. Overlays can cover the entire window and read
 `cx.safe_area()` when positioning controls. The mobile bottom bar, drawer, sheet
 and action sheet consume these insets automatically. On a 540×960 Android 12 Redroid
@@ -13,6 +13,22 @@ x86_64 display at 1.25× density, the status and navigation bars measured 24 and
 48 logical pixels. Opening LatinIME changed the bottom inset to 355.2 logical
 pixels and hid the bottom bar. Dismissing the keyboard restored the selected
 destination and its touch target without changing the 432×768 viewport.
+
+## System back
+
+Android dismisses the software keyboard first. When it delivers a committed back
+action to Plico, the focused overlay receives Escape. If Escape is unhandled,
+the application receives BrowserBack through its usual key handler. For navigation
+history, return `router.handle_key_event(event)` from `on_unhandled_key`.
+At the root, an unhandled back moves the task to the background. Reopening it
+resumes the existing Activity.
+
+The example packages its Activity with `android:launchMode="singleTask"` and
+`android:enableOnBackInvokedCallback="true"` on the application. Include these
+settings in other applications using the bridge. Android 13+ uses the system
+committed-back callback. Per-frame predictive-back gestures remain a separate
+capability. Android 12 and 15 x86_64 emulator checks covered IME dismissal,
+modal dismissal, navigation history, task backgrounding and hot resumption.
 
 ## Run the example
 
