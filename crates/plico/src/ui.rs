@@ -55,6 +55,10 @@ impl<'e> UiContext<'e> {
     pub fn window_active(&self) -> bool {
         self.engine.window_active()
     }
+    /// Whether the host compositor reports the entire window as hidden.
+    pub fn window_occluded(&self) -> bool {
+        self.engine.window_occluded()
+    }
     /// Translation context inherited by this declaration's children and portals.
     pub fn localizer(&self) -> &'e dyn crate::Localizer {
         self.localizer

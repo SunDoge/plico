@@ -219,6 +219,7 @@ pub struct Engine {
     device_scale: f64,
     device_scale_observed: std::cell::Cell<bool>,
     window_active: bool,
+    window_occluded: bool,
     theme_dirty: bool,
     viewport_dirty: bool,
     pub(crate) changes: Changes,
@@ -360,6 +361,7 @@ impl Default for Engine {
             device_scale: 1.,
             device_scale_observed: Default::default(),
             window_active: true,
+            window_occluded: false,
             theme_dirty: false,
             viewport_dirty: true,
             changes: Changes::empty(),
@@ -1049,6 +1051,19 @@ impl Engine {
     /// Whether this UI is being presented as the window receiving input.
     pub fn window_active(&self) -> bool {
         self.window_active
+    }
+    /// Whether the compositor reports the whole window as hidden.
+    pub fn window_occluded(&self) -> bool {
+        self.window_occluded
+    }
+    /// Update compositor visibility independently of keyboard focus.
+    pub fn set_window_occluded(&mut self, occluded: bool) -> bool {
+        if self.window_occluded == occluded {
+            return false;
+        }
+        self.window_occluded = occluded;
+        self.bump_declaration_context();
+        true
     }
     /// Update the presentation state supplied by the window host.
     pub fn set_window_active(&mut self, active: bool) -> bool {
