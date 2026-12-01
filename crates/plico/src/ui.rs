@@ -394,15 +394,19 @@ impl<'e> UiContext<'e> {
         let Some(content) = preview(&request.destination) else {
             return;
         };
-        self.tooltip_preview_portal(request.link, Key::Static("plico.inline-tooltip"), |cx| {
-            content(cx, &request.destination)
-        });
+        self.tooltip_preview_portal(
+            request.link,
+            Key::Static("plico.inline-tooltip"),
+            true,
+            |cx| content(cx, &request.destination),
+        );
     }
 
     pub(crate) fn tooltip_preview_portal(
         &mut self,
         id: u64,
         key: Key,
+        clip: bool,
         content: impl FnOnce(&mut UiContext<'_>),
     ) {
         let style = Style {
@@ -428,7 +432,7 @@ impl<'e> UiContext<'e> {
                 .inset_top(0.)
                 .max_width((width - 16.).max(0.))
                 .max_height((height - 16.).max(0.))
-                .clip(true)
+                .clip(clip)
                 .children(content);
         });
     }

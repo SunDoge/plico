@@ -707,6 +707,9 @@ pub struct Style {
     #[serde(default, skip_serializing_if = "is_false")]
     #[invalidates(HIT_TEST, SEMANTICS)]
     pub component_tooltip: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[invalidates(HIT_TEST, SEMANTICS)]
+    pub instant_tooltip: Option<crate::widgets::InstantTooltip>,
     #[invalidates(LAYOUT, HIT_TEST, SEMANTICS)]
     pub width: Option<f32>,
     #[invalidates(LAYOUT, HIT_TEST, SEMANTICS)]
@@ -929,6 +932,10 @@ pub struct Style {
     #[serde(default = "control_chrome_default")]
     #[invalidates(LAYOUT, PAINT)]
     pub control_chrome: bool,
+    /// A custom toggle face draws its own keyboard-focus indicator.
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[invalidates(PAINT)]
+    pub suppress_focus_ring: bool,
     /// Width of a custom thumb that preserves its grab offset. The track spans the full control.
     #[serde(default)]
     #[invalidates(HIT_TEST)]
@@ -1029,6 +1036,7 @@ impl Default for Style {
             image_cover: false,
             image_placement: Default::default(),
             component_tooltip: false,
+            instant_tooltip: None,
             width: None,
             height: None,
             width_percent: None,
@@ -1109,6 +1117,7 @@ impl Default for Style {
             material_background: false,
             cursor: None,
             control_chrome: true,
+            suppress_focus_ring: false,
             slider_grab_width: None,
             checked: false,
             check_mixed: false,

@@ -836,6 +836,7 @@ pub(crate) fn make_paint(
         // MyGO paint.go explicitly excludes kindInput from the generic
         // keyboard ring: inputBorder already provides its focus indicator.
         if focus
+            && !style.suppress_focus_ring
             && (style.control_chrome
                 || style.slider_grab_width.is_some()
                 || style.layout.slider_content_box

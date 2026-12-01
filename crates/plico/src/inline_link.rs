@@ -24,6 +24,7 @@ pub struct InlineTooltipRequest {
 pub enum TooltipPreviewRequest {
     Inline(InlineTooltipRequest),
     Anchor(crate::Entity),
+    ClosingAnchor(crate::Entity),
 }
 
 /// Activation delivered to the enclosing selectable scope.

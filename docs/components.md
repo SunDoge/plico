@@ -32,14 +32,20 @@ Cargo 根据文件生成注册表。例如 `progress_ring.rs` 自动获得
 `/gallery/?component=progress-ring`。用 `plico-web-host` 的 `gallery` feature
 构建并把产物交给官网后，同一示例自动生成官网组件页和可复制的 Rust 代码。
 官网可以为它补写详细 API 说明。
+添加 `<name>__<variant>.rs` 会在同一组件页生成另一个可操作示例。
+用 `//! @name ...` 自定义变体名称，切换变体时同时切换页面上的 Rust 示例。
+
+Gallery 的 Experiments → Sakuga VFX 展示 Button、Switch、Slider、Checkbox、Radio、
+Input、Tabs、Progress、Rating、Toast 和 Tooltip。每个组件也有独立的 Sakuga VFX 浏览器预览。
+动效取材自 Sakuga VFX，使用原项目的手绘开关帧和描摹字形，许可证见 `licenses/Sakuga-VFX-MIT.txt`。
 
 现有预览覆盖输入控件、选择与导航、弹层、状态反馈、布局、虚拟集合、绘制与
 Liquid Glass。共享实现的公开变体可以在同一个例子里展示，例如固定与可变高度
 分别是两个虚拟列表，`scroll` 页同时包含横向和纵向容器。
 
 `native-menu` 页展示桌面菜单触发器的外观和浏览器中可操作的 Plico 菜单。
-`web-view` 页由浏览器托管一份本地 HTML 示例，Plico 负责布局和裁剪位置。
-系统窗口、托盘和系统拖放等服务由宿主负责。
+`web_view(cx, key)` 的子视图由桌面宿主创建，官网只提供桌面用法和示例链接。
+系统窗口、托盘和系统拖放等服务同样由对应宿主负责。
 
 ## 用户组件和可配置容器
 

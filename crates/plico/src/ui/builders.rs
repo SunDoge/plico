@@ -963,6 +963,12 @@ impl crate::ImplicitKey for Toggle<'_, '_, '_> {
     }
 }
 impl Toggle<'_, '_, '_> {
+    /// Set whether the framework draws the keyboard-focus ring for this toggle.
+    pub fn focus_ring(mut self, enabled: bool) -> Self {
+        self.inner.style.suppress_focus_ring = !enabled;
+        self
+    }
+
     #[inline(always)]
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.inner.style.disabled |= disabled;
