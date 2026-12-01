@@ -70,3 +70,38 @@ test("the live log keeps earlier entries mounted as new messages arrive", () => 
   const labels = new Map(ui.controls("label").map(({ id, label }) => [id, label]));
   expect(current.children.map(id => labels.get(id))).toEqual(["Uploads ready", "Upload 1 complete", "Upload 2 complete"]);
 });
+
+test("the screen reader separates alert changes from appended log entries across frames", () => {
+  const ui = mountPreview("alert--activity-log");
+  const complete = button("Complete upload");
+  const fail = button("Report upload failure");
+  ui.click(complete);
+  ui.setAccessibilityEnabled(true);
+  expect(ui.takeAnnouncements()).toEqual([]);
+  ui.click(fail);
+  ui.click(fail);
+  ui.click(complete);
+  ui.click(complete);
+  expect(ui.takeAnnouncements()).toEqual(["Upload 2 complete", "Upload 3 complete"]);
+  expect(ui.takeAlerts()).toEqual(["Upload failed Retry the upload."]);
+  ui.click(fail);
+  expect(ui.takeAlerts()).toEqual(["Upload failed Retry the upload."]);
+  ui.click(complete);
+  ui.setAccessibilityEnabled(false);
+  ui.click(fail);
+  ui.setAccessibilityEnabled(true);
+  expect(ui.takeAnnouncements()).toEqual([]);
+  expect(ui.takeAlerts()).toEqual([]);
+});
+
+test("the find bar announces each changed match count in navigation order", () => {
+  const ui = mountPreview("find-bar");
+  ui.setAccessibilityEnabled(true);
+  expect(ui.takeAnnouncements()).toEqual([]);
+  ui.click(button("Next match"));
+  ui.click(button("Previous match"));
+  expect(ui.takeAnnouncements()).toEqual(["2 of 2", "1 of 2"]);
+  ui.settle();
+  expect(ui.takeAnnouncements()).toEqual([]);
+  expect(ui.takeAlerts()).toEqual([]);
+});

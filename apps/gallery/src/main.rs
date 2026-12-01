@@ -4,6 +4,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     struct Options {
         #[usage(long)]
         scenario: Option<std::path::PathBuf>,
+        /// Show a single registered component preview or variant by slug.
+        #[usage(long)]
+        component: Option<String>,
         #[usage(long)]
         capture: Option<std::path::PathBuf>,
         /// Export scripted virtual-time frames to H.264 MP4.
@@ -35,14 +38,29 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if options.record.is_some() || options.capture.is_some() || options.scenario.is_some() {
         return Err("scenario capture requires the gallery desktop or wgpu feature".into());
     }
+    let component = options
+        .component
+        .as_deref()
+        .map(|slug| {
+            gallery::component_preview::ComponentPreview::from_slug(slug)
+                .ok_or_else(|| format!("unknown Gallery component {slug:?}"))
+        })
+        .transpose()?;
     #[cfg(any(feature = "desktop", feature = "wgpu"))]
-    if let Some(output) = options.record {
-        let scenario = if let Some(path) = &options.scenario {
+    let scenario = || -> Result<_, Box<dyn std::error::Error>> {
+        let mut scenario = if let Some(path) = &options.scenario {
             plico_desktop::PreviewScenario::<gallery::Gallery>::load(path)?
         } else {
             Default::default()
         };
-        scenario.record_mp4(output, options.fps, plico_desktop::NativeApp)?;
+        if component.is_some() {
+            scenario.state.component_preview = component;
+        }
+        Ok(scenario)
+    };
+    #[cfg(any(feature = "desktop", feature = "wgpu"))]
+    if let Some(output) = options.record {
+        scenario()?.record_mp4(output, options.fps, plico_desktop::NativeApp)?;
         return Ok(());
     }
     #[cfg(any(feature = "desktop", feature = "wgpu"))]
@@ -56,12 +74,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         session.force_no_ring_splitting(options.no_ring_splitting);
         let mut captured = None;
         for _ in 0..options.frames.unwrap_or(1).max(1) {
-            let scenario = if let Some(path) = &options.scenario {
-                plico_desktop::PreviewScenario::<gallery::Gallery>::load(path)?
-            } else {
-                Default::default()
-            };
-            captured = Some(scenario.render_in(&mut session, plico_desktop::NativeApp)?);
+            captured = Some(scenario()?.render_in(&mut session, plico_desktop::NativeApp)?);
         }
         captured
             .expect("at least one frame was captured")
@@ -122,7 +135,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     plico_desktop::run_source(
         plico_desktop::ZoomSource::new(Box::new({
-            let app = gallery::Gallery::default();
+            let app = gallery::Gallery {
+                component_preview: component,
+                ..Default::default()
+            };
             let widget =
                 plico_renderer::image_surface::ImageSurface::new(app.images.surface.clone());
             plico_desktop::SurfaceSource::new(

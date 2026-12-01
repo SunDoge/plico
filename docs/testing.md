@@ -78,8 +78,10 @@ test("select opens and closes", () => {
 Use `ui.controls()` to inspect the exposed tree in source order. For example,
 `ui.controls("button").map(node => node.label)` gives the buttons available
 inside the active modal. `ui.setAccessibilityEnabled(true)` attaches the
-explicit announcement channel, and `ui.takeAnnouncements()` reads and clears
-the pending messages.
+test screen reader. Existing content is silent on attachment.
+`ui.takeAnnouncements()` drains explicit announcements, new log entries and
+changed statuses. `ui.takeAlerts()` drains new or changed assertive alerts.
+Both queues preserve frame order and can be read independently.
 
 Each mount creates a fresh Rust view and virtual clock. `previewNames()` lists
 the registered Gallery previews and variants. `mountGallery()` creates the
@@ -378,4 +380,18 @@ alsa_config=$(mktemp)
 printf 'pcm.!default { type null }\n' > "$alsa_config"
 ALSA_CONFIG_PATH="$alsa_config" bun run test:rust -p plico-audio --features output --test output -- --ignored
 unlink "$alsa_config"
+```
+
+### Linux screen-reader announcements
+
+The desktop Gallery accepts the same component slugs as `mountPreview`.
+Open an individual variant with `cargo run -p gallery -- --component alert--activity-log`.
+The following optional test listens for actual AT-SPI announcement events on a
+private D-Bus session. It requires Xvfb, the AT-SPI registry, Python GI with
+Atspi 2.0, and a working GPU driver or software Vulkan renderer.
+
+```sh
+cargo build --locked --profile ci -p gallery --bin gallery
+xvfb-run -a dbus-run-session -- env -u WAYLAND_DISPLAY XDG_SESSION_TYPE=x11 \
+  /usr/bin/python3 scripts/check-atspi-announcements.py target/ci/gallery
 ```

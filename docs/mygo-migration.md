@@ -73,3 +73,7 @@ if let Some(dirs) = AppDirectories::resolve(&app, "resources") {
 ## i18n/plural
 
 `plico_i18n::plural_rules(locale, kind)` 提供 CLDR 基数和序数规则，支持查询该语言使用的类别。应用可以直接传整数，或用 `plural_operands("1.00")` 保留小数末尾的零。紧凑写法 `1.2c6` 会保留指数。规则数据为 7,082 字节，独立于应用安装的消息语言。回归复用上游 ICU 对照数据，每次执行 65,670 次分类比较。[接口和十进制解析](../crates/plico-i18n/src/plural.rs) · [对照测试](../crates/plico-i18n/tests/locale/plurals.rs)
+
+## ui/access_live
+
+桌面 AccessKit 宿主与 Bun 测试驱动共用窗口级播报历史。读屏器接入时，已有内容保持安静。之后按帧合并日志新增分支，读出状态区的新文本，并将新出现或文本发生变化的警告送到高优先级通道。模态窗口只暴露其可访问子树。Linux 已在隔离会话中验证 AT-SPI 事件的文本、优先级及重复告警去重。[桌面复验与 Bun API](testing.md#linux-screen-reader-announcements)

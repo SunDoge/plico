@@ -128,15 +128,21 @@ impl Session {
             .collect())
     }
 
-    /// Enable or detach the host's explicit accessibility announcement channel.
+    /// Attach or detach the test screen reader.
     #[napi]
     pub fn set_accessibility_enabled(&mut self, enabled: bool) {
         self.tester.set_accessibility_enabled(enabled);
     }
 
-    /// Drain explicit application announcements since the previous read.
+    /// Drain explicit application announcements and polite live-region updates.
     #[napi]
     pub fn take_announcements(&mut self) -> Vec<String> {
         self.tester.take_accessibility_announcements()
+    }
+
+    /// Drain assertive live-region updates without consuming polite messages.
+    #[napi]
+    pub fn take_alerts(&mut self) -> Vec<String> {
+        self.tester.take_accessibility_alerts()
     }
 }

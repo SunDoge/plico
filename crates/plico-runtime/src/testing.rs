@@ -4,6 +4,7 @@
 //! GPU, OS focus, pixel coordinates or sleeps are needed.
 use crate::{HostView, Source};
 use plico::{ViewNode, VirtualClock};
+use plico_renderer::platform::accessibility::{LiveAnnouncements, LiveRegions};
 use plico_renderer::{
     EventResponse, FrameSource, KeyEvent, KeyPhase, Modifiers, Point, PointerButton, PointerEvent,
     PointerPhase, PointerProperties, Scene, SemanticAction, SemanticNode, SemanticRole,
@@ -418,6 +419,7 @@ pub fn dispatch<V: HostView>(
 /// use the real runtime; this does not simulate an OS window or GPU swapchain.
 pub struct Tester<V: HostView> {
     exposed: RefCell<Option<ExposedNodes>>,
+    reader: Option<(LiveRegions, LiveAnnouncements)>,
     source: Source<V>,
     text: TextContext,
     clock: VirtualClock,
@@ -523,6 +525,7 @@ impl<V: HostView> Tester<V> {
         let clock = VirtualClock::default();
         let mut driver = Self {
             exposed: RefCell::default(),
+            reader: None,
             source: Source::with_clock(view, clock.clone()),
             text: TextContext::new(),
             clock,
@@ -538,16 +541,43 @@ impl<V: HostView> Tester<V> {
             .map_err(|message| Error::Declaration {
                 message: message.to_string(),
             })?;
+        if let Some((regions, pending)) = &mut self.reader {
+            pending
+                .polite
+                .extend(self.source.take_accessibility_announcements());
+            let live = regions.update_shared(&self.source.shared_semantics());
+            pending.polite.extend(live.polite);
+            pending.assertive.extend(live.assertive);
+        }
         Ok(())
     }
-    /// Enable the window's accessibility announcement channel.
+
+    /// Attach or detach a test screen reader. Content already present is silent.
     pub fn set_accessibility_enabled(&mut self, enabled: bool) {
         self.source.set_semantics_enabled(enabled);
+        if enabled && self.reader.is_none() {
+            let mut regions = LiveRegions::default();
+            regions.update_shared(&self.source.shared_semantics());
+            self.reader = Some((regions, LiveAnnouncements::default()));
+        } else if !enabled {
+            self.reader = None;
+        }
     }
 
-    /// Drain the messages produced since the last read.
+    /// Drain explicit announcements and polite live-region changes in frame order.
     pub fn take_accessibility_announcements(&mut self) -> Vec<String> {
-        self.source.take_accessibility_announcements()
+        self.reader
+            .as_mut()
+            .map(|(_, pending)| std::mem::take(&mut pending.polite))
+            .unwrap_or_default()
+    }
+
+    /// Drain assertive alert messages independently of polite announcements.
+    pub fn take_accessibility_alerts(&mut self) -> Vec<String> {
+        self.reader
+            .as_mut()
+            .map(|(_, pending)| std::mem::take(&mut pending.assertive))
+            .unwrap_or_default()
     }
 
     /// Current application/host view state after the latest settled frame.
