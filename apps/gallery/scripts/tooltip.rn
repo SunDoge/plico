@@ -1,0 +1,17 @@
+pub fn main() {
+    let ui = plico::mount("tooltip");
+    ui.resize(350, 278);
+    assert!(!ui.is_visible("tooltip", "Helpful hint!"));
+    ui.hover("Help");
+    for _ in 0..10 {
+        ui.advance_ms(16);
+        assert!(ui.is_visible("tooltip", "Helpful hint!"));
+    }
+    ui.press("Escape");
+    assert!(!ui.is_visible("tooltip", "Helpful hint!"));
+
+    let checkbox = plico::mount("checkbox");
+    assert!(!checkbox.is_checked("Remember me"));
+    checkbox.click("Remember me");
+    assert!(checkbox.is_checked("Remember me"));
+}

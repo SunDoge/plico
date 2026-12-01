@@ -1,0 +1,18 @@
+[package]
+name = "plico-script"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Rune scripting for deterministic Plico UI tests"
+
+[dependencies]
+inventory = "0.3"
+plico.workspace = true
+plico-macros = { path = "../plico-macros" }
+plico-renderer.workspace = true
+plico-runtime.workspace = true
+rune = "=0.14.2"
+snafu.workspace = true
+
+[dev-dependencies]
+pollster = "1.0"
