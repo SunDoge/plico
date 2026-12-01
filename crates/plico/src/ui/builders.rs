@@ -2340,6 +2340,23 @@ impl Slider<'_, '_, '_> {
         }
         let normalized = *self.value;
         let normalized_high = self.range.high;
+        let identity = Identity {
+            parent: ui.parent,
+            key: self.inner.key,
+            scope: ui.scope,
+        };
+        let normalized_binding = before != normalized || before_high != normalized_high;
+        // A computed binding (e.g. a media playhead) can supply the same
+        // off-grid value on every pass. Publish normalization once, and again
+        // if a later pass actually changes the displayed range.
+        let publish_normalization = normalized_binding
+            && (!ui.engine.replaying_view_change
+                || ui
+                    .engine
+                    .find_identity(identity)
+                    .and_then(|id| ui.engine.node(id))
+                    .and_then(|node| node.numeric)
+                    != Some(self.range));
         let (entity, input) = if self.range.high.is_some() {
             ui.range_slider_element(
                 self.inner.key,
@@ -2367,14 +2384,10 @@ impl Slider<'_, '_, '_> {
         }
         let changed = (input.is_some() && normalized != *self.value)
             || (normalized_high.is_some() && normalized_high != self.range.high);
-        if before != *self.value || before_high != self.range.high {
+        if changed || publish_normalization {
             ui.request_rebuild();
         }
-        let pressed = ui.engine.pressed_identity(Identity {
-            parent: ui.parent,
-            key: self.inner.key,
-            scope: ui.scope,
-        });
+        let pressed = ui.engine.pressed_identity(identity);
         (
             entity,
             crate::SliderResponse::new(changed, *self.value, self.range.high, pressed),

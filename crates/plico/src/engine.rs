@@ -230,8 +230,8 @@ pub struct Engine {
     pub(crate) memos: crate::memo::MemoStore,
     /// Host-owned inputs and environment observed by declarations.
     pub(crate) declaration_context_revision: std::cell::Cell<u64>,
-    /// A settle pass requested by the preceding declaration must not skip stateful scopes.
-    pub(crate) rebuild_memos: bool,
+    /// Whether the preceding declaration requested another pass.
+    pub(crate) replaying_view_change: bool,
     pub(crate) memo_deadline_due: bool,
     pub(crate) animation_requests: u64,
 }
@@ -373,7 +373,7 @@ impl Default for Engine {
             format_buffer: String::new(),
             memos: Default::default(),
             declaration_context_revision: std::cell::Cell::new(0),
-            rebuild_memos: false,
+            replaying_view_change: false,
             memo_deadline_due: false,
             animation_requests: 0,
         }
@@ -1333,7 +1333,7 @@ impl Engine {
         key: crate::memo::MemoKey,
         dependency: &D,
     ) -> bool {
-        if self.rebuild_memos
+        if self.replaying_view_change
             || self.theme_dirty
             || self.viewport_dirty
             || self.has_pending_declaration_events()
@@ -2795,7 +2795,7 @@ impl Engine {
         view: impl FnOnce(&mut UiContext<'_>),
         measure: bool,
     ) -> Result<FrameStats, FrameError> {
-        self.rebuild_memos = self.changes.contains(Changes::VIEW);
+        self.replaying_view_change = self.changes.contains(Changes::VIEW);
         self.memo_deadline_due = self
             .memos
             .wake_deadline()

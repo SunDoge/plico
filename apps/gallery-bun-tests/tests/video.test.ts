@@ -8,7 +8,9 @@ const frame = target("img", "Moving waves");
 test("video presents on schedule, holds its position on pause and seeks with the keyboard", () => {
   const ui = mountPreview("video");
   const id = ui.control(frame).id;
-  ui.advance(100_000_000);
+  ui.advance(73_000_000);
+  expect(ui.control(seek).numericValue).toBeCloseTo(0.05);
+  ui.advance(27_000_000);
   expect(ui.control(seek).numericValue).toBeCloseTo(0.1);
   ui.click(button("Pause"));
   ui.advance(500_000_000);
