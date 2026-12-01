@@ -116,6 +116,10 @@ pub use plico_desktop::MotionBlur;
 
 #[cfg(all(target_os = "linux", feature = "linux-gstreamer"))]
 mod gstreamer;
+#[cfg(not(target_arch = "wasm32"))]
+mod player;
+#[cfg(not(target_arch = "wasm32"))]
+pub use player::new_player;
 mod video;
 pub use video::{Codec, video};
 
@@ -220,14 +224,14 @@ struct Dimensions {
     logical_height: u32,
 }
 
-struct CompositionView<'a, F> {
+struct CompositionView<F> {
     frame: Frame<'static>,
     plays: Option<std::sync::Mutex<Vec<crate::audio::Play>>>,
     theme: Theme,
-    view: &'a mut F,
+    view: F,
 }
 
-impl<F> HostView for CompositionView<'_, F>
+impl<F> HostView for CompositionView<F>
 where
     F: FnMut(&mut UiContext<'_>, Frame),
 {
@@ -245,69 +249,100 @@ where
     }
 }
 
-struct Runner<'a, F>
-where
-    F: FnMut(&mut UiContext<'_>, Frame),
-{
+#[derive(Clone, Copy)]
+struct Settings {
     frame_count: u64,
     fps: f64,
     motion_blur: MotionBlur,
-    clock: VirtualClock,
-    cancellation: Option<crate::Cancellation>,
-    source: Source<CompositionView<'a, F>>,
-    capture: CaptureSession,
-    capture_options: CaptureOptions,
     width: u32,
     height: u32,
+    theme: Theme,
+    transparent: bool,
+    capture_options: CaptureOptions,
 }
-
-impl<'a, F> Runner<'a, F>
-where
-    F: FnMut(&mut UiContext<'_>, Frame),
-{
-    fn new(comp: &'a mut Composition<F>, audio: bool) -> Result<Self, Error> {
+impl Settings {
+    fn from_composition<F: FnMut(&mut UiContext<'_>, Frame)>(
+        comp: &Composition<F>,
+    ) -> Result<Self, Error> {
         let dimensions = comp.validate()?;
-        let clock = VirtualClock::default();
-        let (numerator, denominator) = frame_rate(comp.fps);
-        let fps = numerator as f64 / denominator as f64;
-        let view = CompositionView {
-            plays: audio.then(Default::default),
-            frame: Frame::new(0, comp.frame_count, fps),
+        let (num, den) = frame_rate(comp.fps);
+        Ok(Self {
+            frame_count: comp.frame_count,
+            fps: num as f64 / den as f64,
+            motion_blur: comp.motion_blur,
+            width: comp.width,
+            height: comp.height,
             theme: comp.theme,
-            view: &mut comp.view,
-        };
-        let source = Source::with_clock(view, clock.clone());
-        let source = if comp.transparent {
+            transparent: comp.transparent,
+            capture_options: CaptureOptions {
+                scale: comp.scale,
+                settle_passes: 0,
+                ..CaptureOptions::new(dimensions.logical_width, dimensions.logical_height)
+            },
+        })
+    }
+
+    fn source<F: FnMut(&mut UiContext<'_>, Frame)>(
+        self,
+        view: CompositionView<F>,
+        clock: VirtualClock,
+    ) -> Source<CompositionView<F>> {
+        let source = Source::with_clock(view, clock);
+        if self.transparent {
             source.with_background(peniko::Color::TRANSPARENT)
         } else {
             source
+        }
+    }
+}
+
+struct Runner<F>
+where
+    F: FnMut(&mut UiContext<'_>, Frame),
+{
+    cancellation: Option<crate::Cancellation>,
+    settings: Settings,
+    clock: VirtualClock,
+    source: Source<CompositionView<F>>,
+    capture: CaptureSession,
+}
+
+impl<'a, F: FnMut(&mut UiContext<'_>, Frame)> Runner<&'a mut F> {
+    fn new(comp: &'a mut Composition<F>, audio: bool) -> Result<Self, Error> {
+        let settings = Settings::from_composition(comp)?;
+        Ok(Self::from_view(settings, &mut comp.view, audio))
+    }
+}
+
+impl<F> Runner<F>
+where
+    F: FnMut(&mut UiContext<'_>, Frame),
+{
+    fn from_view(settings: Settings, view: F, audio: bool) -> Self {
+        let clock = VirtualClock::default();
+        let view = CompositionView {
+            plays: audio.then(Default::default),
+            frame: Frame::new(0, settings.frame_count, settings.fps),
+            theme: settings.theme,
+            view,
         };
-        let capture_options = CaptureOptions {
-            scale: comp.scale,
-            settle_passes: 0,
-            ..CaptureOptions::new(dimensions.logical_width, dimensions.logical_height)
-        };
-        Ok(Self {
-            frame_count: comp.frame_count,
-            fps,
-            motion_blur: comp.motion_blur,
+        let source = settings.source(view, clock.clone());
+        Self {
+            settings,
             clock,
             source,
             cancellation: None,
             capture: CaptureSession::default(),
-            capture_options,
-            width: comp.width,
-            height: comp.height,
-        })
+        }
     }
 
     fn render(&mut self, index: u64) -> Result<CapturedFrame, Error> {
-        let offsets = self.motion_blur.sample_offsets();
+        let offsets = self.settings.motion_blur.sample_offsets();
         let samples = offsets.len();
         if samples == 1 {
             return self.render_sample(index, 0.);
         }
-        let mut sum = vec![0_u32; self.width as usize * self.height as usize * 4];
+        let mut sum = vec![0_u32; self.settings.width as usize * self.settings.height as usize * 4];
         for subframe in offsets {
             let frame = self.render_sample(index, subframe)?;
             for (sum, value) in sum.iter_mut().zip(frame.rgba()) {
@@ -319,7 +354,7 @@ where
             .into_iter()
             .map(|value| ((value + half) / samples as u32) as u8)
             .collect();
-        CapturedFrame::from_premultiplied_rgba(self.width, self.height, pixels)
+        CapturedFrame::from_premultiplied_rgba(self.settings.width, self.settings.height, pixels)
             .map_err(|source| Error::Capture { source })
     }
 
@@ -327,7 +362,12 @@ where
         if let Some(token) = &self.cancellation {
             token.check()?;
         }
-        let frame = Frame::sampled(index as i64, self.frame_count, self.fps, subframe);
+        let frame = Frame::sampled(
+            index as i64,
+            self.settings.frame_count,
+            self.settings.fps,
+            subframe,
+        );
         self.clock
             .set(frame.time())
             .map_err(|source| Error::Clock { source })?;
@@ -337,18 +377,23 @@ where
 
     fn prepare_before(&mut self, from: u64) -> Result<(), Error> {
         for index in 0..from {
-            self.set_frame(index, 0.)?;
-            self.capture
-                .prepare(&mut self.source, self.capture_options)
-                .map_err(|source| Error::Capture { source })?;
+            self.prepare(index)?;
         }
+        Ok(())
+    }
+
+    fn prepare(&mut self, index: u64) -> Result<(), Error> {
+        self.set_frame(index, 0.)?;
+        self.capture
+            .prepare(&mut self.source, self.settings.capture_options)
+            .map_err(|source| Error::Capture { source })?;
         Ok(())
     }
 
     fn render_sample(&mut self, index: u64, subframe: f64) -> Result<CapturedFrame, Error> {
         self.set_frame(index, subframe)?;
         self.capture
-            .render(&mut self.source, self.capture_options)
+            .render(&mut self.source, self.settings.capture_options)
             .map_err(|source| Error::Capture { source })
     }
 }

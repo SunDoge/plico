@@ -23,3 +23,6 @@ pub use images::{ImageOptions, images, images_with_options};
 
 pub use audio::AudioOptions;
 pub use plico_audio::Sound;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub use output::new_player;

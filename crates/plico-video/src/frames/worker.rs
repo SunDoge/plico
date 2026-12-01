@@ -16,9 +16,8 @@ pub(super) struct Worker<T> {
 }
 
 impl<T: Send + Sync + 'static> Worker<T> {
-    pub(super) fn new<D: FrameDecoder<Image = T>>(
-        mut decoder: D,
-        start: Duration,
+    pub(super) fn spawn<D: FrameDecoder<Image = T>>(
+        initialize: impl FnOnce() -> Option<(D, Duration)> + Send + 'static,
         wake: impl Fn() + Send + 'static,
     ) -> Result<Self, FramePlayerError> {
         let shared = Arc::new((
@@ -37,6 +36,9 @@ impl<T: Send + Sync + 'static> Worker<T> {
         thread::Builder::new()
             .name("plico-video-frames".into())
             .spawn(move || {
+                let Some((mut decoder, start)) = initialize() else {
+                    return;
+                };
                 let (lock, cv) = &*thread_queue;
                 let mut next = start;
                 loop {

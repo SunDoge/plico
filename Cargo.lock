@@ -8391,6 +8391,7 @@ dependencies = [
  "plico-audio",
  "plico-desktop",
  "plico-runtime",
+ "plico-video",
  "snafu",
  "tempfile",
 ]

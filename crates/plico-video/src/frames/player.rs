@@ -27,7 +27,7 @@ pub struct FramePlayer<T> {
 impl<T> FramePlayer<T> {
     /// Decode the first image immediately so the initial presentation is ready.
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn new<D: FrameDecoder<Image = T>>(
+    pub fn new<D: FrameDecoder<Image = T> + Send>(
         mut decoder: D,
         wake: impl Fn() + Send + 'static,
     ) -> Result<Self, FramePlayerError>
@@ -44,7 +44,61 @@ impl<T> FramePlayer<T> {
             wrapped: false,
         };
         let duration = decoder.duration();
-        let worker = worker::Worker::new(decoder, first.end(), wake)?;
+        let worker = worker::Worker::spawn(
+            {
+                let start = first.end();
+                move || Some((decoder, start))
+            },
+            wake,
+        )?;
+        Ok(Self::with_source(Source::Worker(worker), first, duration))
+    }
+
+    /// Construct and use a thread-affine decoder entirely on the decoding
+    /// worker. Waits for the first frame (or initialization error) before
+    /// returning. Later frames use the same bounded queue and host wake callback.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn from_decoder_factory<D: FrameDecoder<Image = T>>(
+        make: impl FnOnce() -> DecodeResult<D> + Send + 'static,
+        wake: impl Fn() + Send + 'static,
+    ) -> Result<Self, FramePlayerError>
+    where
+        T: Send + Sync + 'static,
+    {
+        let (ready, first) = std::sync::mpsc::sync_channel(1);
+        let worker = worker::Worker::spawn(
+            move || {
+                let initialized = (|| {
+                    let mut decoder =
+                        make().map_err(|source| FramePlayerError::Decode { source })?;
+                    let image = decoder
+                        .next(&DecodeContext::default())
+                        .map_err(|source| FramePlayerError::Decode { source })?
+                        .ok_or(FramePlayerError::Empty)?;
+                    let frame = Timed {
+                        frame: Arc::new(image.normalized()),
+                        start: Duration::ZERO,
+                        wrapped: false,
+                    };
+                    Ok((decoder, frame))
+                })();
+                match initialized {
+                    Ok((decoder, frame)) => {
+                        let start = frame.end();
+                        ready.send(Ok((frame, decoder.duration()))).ok()?;
+                        Some((decoder, start))
+                    }
+                    Err(e) => {
+                        let _ = ready.send(Err(e));
+                        None
+                    }
+                }
+            },
+            wake,
+        )?;
+        let (first, duration) = first.recv().map_err(|_| FramePlayerError::Worker {
+            source: std::io::Error::other("decoder worker stopped during initialization"),
+        })??;
         Ok(Self::with_source(Source::Worker(worker), first, duration))
     }
 

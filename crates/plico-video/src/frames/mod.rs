@@ -82,7 +82,7 @@ impl DecodeContext {
 
 /// A frame source is owned exclusively by a single decoder thread after
 /// construction. EOF is `Ok(None)`. Frames are transferred by ownership.
-pub trait FrameDecoder: Send + 'static {
+pub trait FrameDecoder: 'static {
     type Image: Send + Sync + 'static;
     fn next(&mut self, context: &DecodeContext) -> DecodeResult<Option<VideoFrame<Self::Image>>>;
     fn rewind(&mut self, context: &DecodeContext) -> DecodeResult<()>;

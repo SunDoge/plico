@@ -1,0 +1,153 @@
+//! MyGO plugins/render/render_test.go TestPlayer and TestPlayerSeeksToFrameStarts,
+//! exercised through the actual decoder worker and wgpu pixel readback.
+use plico::{Bitmap, Color, UiContext};
+use plico_render::{Composition, Frame, MotionBlur, layer, new_player, still};
+use plico_video::FramePlayer;
+use std::{
+    cell::Cell,
+    sync::{
+        Arc, Mutex,
+        mpsc::{self, Receiver},
+    },
+    time::Duration,
+};
+
+fn seek(player: &mut FramePlayer<Bitmap>, wake: &Receiver<()>, time: Duration) {
+    player.seek(time);
+    wake.recv_timeout(Duration::from_secs(10))
+        .expect("decoder wake");
+    player.advance(Duration::ZERO, true, false);
+    assert!(player.error().is_none(), "{:?}", player.error());
+}
+
+fn scene(cx: &mut UiContext<'_>, f: Frame) {
+    // Drawing depends on the retained predecessor state, so a cold random-access
+    // render cannot accidentally pass by painting the requested index alone.
+    let visited = cx.state(|| Cell::new((-1_i64, 0_u8)));
+    let (last, count) = visited.read().get();
+    let count = if last == f.index {
+        count
+    } else {
+        assert_eq!(f.index, last + 1);
+        visited.read().set((f.index, count + 1));
+        count + 1
+    };
+    layer(cx)
+        .background(Color::rgba(count, 0, 255 - count, 255))
+        .children(|_| {});
+}
+
+#[test]
+fn gpu_seek_replays_retained_state_and_selects_the_rounded_frame_boundary() {
+    let (tx, rx) = mpsc::channel();
+    let mut player = new_player(Composition::new(32, 24, 90, scene).fps(29.97), move || {
+        let _ = tx.send(());
+    })
+    .unwrap();
+    player.pause();
+    assert_eq!(player.duration(), Some(Duration::from_millis(3003)));
+    assert_eq!(&player.image().pixels()[..4], &[1, 0, 254, 255]);
+    let at = |i: u64| Duration::from_nanos((i * 1001 * 1_000_000_000 + 15_000) / 30_000);
+    for (time, index) in [
+        (at(1), 1),
+        (at(2) - Duration::from_nanos(1), 1),
+        (at(2), 2),
+        (at(45), 45),
+        (at(88), 88),
+        (at(5), 5),
+        (Duration::ZERO, 0),
+        (Duration::from_secs(3600), 89),
+    ] {
+        seek(&mut player, &rx, time);
+        assert_eq!(
+            &player.image().pixels()[..4],
+            &[index + 1, 0, 254 - index, 255]
+        );
+        assert_eq!(player.position(Duration::ZERO), time.min(at(90)));
+    }
+    assert!(player.ended());
+    player.close();
+}
+
+#[test]
+fn gpu_blurred_preview_matches_export_and_skipped_frames_use_integer_declarations() {
+    fn make(
+        log: Arc<Mutex<Vec<(i64, f64)>>>,
+    ) -> Composition<impl FnMut(&mut UiContext<'_>, Frame) + Send> {
+        Composition::new(24, 20, 12, move |cx, frame| {
+            log.lock().unwrap().push((frame.index, frame.exact()));
+            let red = if frame.exact().fract() > 0.5 { 240 } else { 40 };
+            layer(cx)
+                .background(Color::rgba(red, 80, 110, 128))
+                .children(|_| {});
+        })
+        .transparent(true)
+        .fps(10.)
+        .motion_blur(MotionBlur {
+            samples: 4,
+            shutter_degrees: 180.,
+        })
+    }
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let (tx, rx) = mpsc::channel();
+    let mut player = new_player(make(log.clone()), move || {
+        let _ = tx.send(());
+    })
+    .unwrap();
+    player.pause();
+    log.lock().unwrap().clear();
+    seek(&mut player, &rx, Duration::from_millis(950));
+    let actual = player.image().clone();
+    assert_eq!(actual.dimensions(), [24, 20]);
+    assert_eq!(actual.pixels()[3], 128);
+    assert_eq!(
+        actual.pixels(),
+        still(&mut make(Default::default()), 9)
+            .unwrap()
+            .into_straight_rgba()
+    );
+    let mut visited = log.lock().unwrap().clone();
+    visited.dedup();
+    assert_eq!(
+        visited
+            .iter()
+            .filter(|(i, _)| *i < 9)
+            .copied()
+            .collect::<Vec<_>>(),
+        (1..9).map(|i| (i, i as f64)).collect::<Vec<_>>()
+    );
+    assert_eq!(visited.iter().filter(|(i, _)| *i == 9).count(), 4);
+}
+
+#[test]
+fn rejects_invalid_and_unrepresentable_compositions_before_playback() {
+    assert!(new_player(Composition::new(0, 20, 1, scene), || {}).is_err());
+    assert!(new_player(Composition::new(10, 20, u64::MAX, scene), || {}).is_err());
+}
+
+#[test]
+fn preview_plays_and_loops_on_the_supplied_presentation_clock() {
+    let (tx, rx) = mpsc::channel();
+    let mut player = new_player(Composition::new(16, 16, 3, scene).fps(10.), move || {
+        let _ = tx.send(());
+    })
+    .unwrap();
+    let wait = || rx.recv_timeout(Duration::from_secs(10)).unwrap();
+    let ms = Duration::from_millis;
+    player.set_loop(true);
+    player.advance(ms(0), true, false);
+    wait();
+    wait();
+    player.advance(ms(160), true, false);
+    assert_eq!(&player.image().pixels()[..4], &[2, 0, 253, 255]);
+    wait();
+    player.advance(ms(270), true, false);
+    assert_eq!(&player.image().pixels()[..4], &[3, 0, 252, 255]);
+    wait();
+    assert_eq!(player.advance(ms(320), true, false), Some(ms(400)));
+    assert_eq!(player.position(ms(320)), ms(20));
+    assert_eq!(&player.image().pixels()[..4], &[1, 0, 254, 255]);
+    player.pause();
+    player.advance(ms(8_000), true, false);
+    assert_eq!(player.position(ms(8_000)), ms(20));
+}
