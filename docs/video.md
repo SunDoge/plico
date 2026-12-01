@@ -42,11 +42,17 @@ bun run test:browser-video
 
 The test selects the wasm-bindgen CLI matching Cargo.lock. Set `CHROMIUM_PATH`
 to use a different Chromium installation, or install Playwright's Chromium.
-The same built module can run under Playwright's Firefox:
+The same built module runs under Playwright Firefox and WebKit:
 
 ```sh
 node crates/plico-video/web/smoke.cjs target/browser-video-probe firefox
+node crates/plico-video/web/smoke.cjs target/browser-video-probe webkit
 ```
+
+On Linux the WebKit probe uses GStreamer’s software VP9 decoder for reproducible
+paused seeks. It checks the 440 Hz playback tone on its own temporary PulseAudio
+sink, using `pactl` and `parec`. A PulseAudio-compatible PipeWire server also
+works. The probe removes the sink on exit.
 
 ## Desktop memory input
 

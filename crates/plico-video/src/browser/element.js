@@ -102,6 +102,14 @@ export class VideoElement {
       this.el.pause();
       return;
     }
+    // WebKit may resolve play() but stop advancing a muted, detached video.
+    // Give its decoder an on-screen box without painting over the app canvas.
+    if (!this.el.isConnected) {
+      this.el.style.cssText = "position:fixed;left:0;bottom:0;width:1px;height:1px;opacity:0;pointer-events:none";
+      this.el.inert = true;
+      this.el.setAttribute("aria-hidden", "true");
+      (document.body || document.documentElement).append(this.el);
+    }
     this.el.play().catch(error => {
       if (this.closed || attempt !== this.playAttempt) return;
       this.started = false;
@@ -181,6 +189,7 @@ export class VideoElement {
     this.el.pause();
     this.el.removeAttribute("src");
     this.el.load();
+    this.el.remove();
     if (this.blobUrl) URL.revokeObjectURL(this.blobUrl);
     this.canvas.width = this.canvas.height = 0;
     this.wake = null;
