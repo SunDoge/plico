@@ -49,9 +49,9 @@ fn visible_gallery_poll_loads_local_gif_and_memory_warning_releases_decoded_cach
     let cache = plico_netimage::NetImageCache::new(None);
     let mut host = GalleryHost::new(crate::Gallery::default());
     host.loader = ImageLoader::new(
-        move |&format, refresh| {
-            cache
-                .load_with_source(&url, refresh, |bytes| decode(format, bytes))
+        move |&format, refresh, context| {
+            context
+                .load(&cache, &url, refresh, |bytes| decode(format, bytes))
                 .map_err(|err| err.to_string())
         },
         |decoded| decoded.image.byte_len() as usize,

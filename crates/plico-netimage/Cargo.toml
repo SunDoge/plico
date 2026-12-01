@@ -7,6 +7,7 @@ description = "Disk-backed HTTP image loader for Plico hosts"
 
 [dependencies]
 httpdate = "1"
+imagesize = { version = "0.15", default-features = false, features = ["bmp", "gif", "jpeg", "png", "webp"] }
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 sha2 = "0.10"

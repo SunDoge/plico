@@ -36,7 +36,7 @@ fn blocked() -> (Loader, Receiver<Started>, Arc<AtomicU64>) {
     let clock = Arc::new(AtomicU64::new(0));
     let t = clock.clone();
     let loader = Loader::with_clock(
-        move |&key, refresh| {
+        move |&key, refresh, _| {
             let (reply, res) = mpsc::channel();
             starts
                 .send(Started {
@@ -151,7 +151,7 @@ fn decoded_budget_evicts_oldest_offscreen_but_keeps_recent_and_current_images() 
     let counter = calls.clone();
     let now = clock.clone();
     let loader = Loader::with_clock(
-        move |&key, _| {
+        move |&key, _, _| {
             counter.fetch_add(1, Ordering::SeqCst);
             Ok(key)
         },
@@ -196,7 +196,7 @@ fn memory_warning_keeps_newest_quarter_and_views_keep_their_arc() {
     let clock = Arc::new(AtomicU64::new(0));
     let now = clock.clone();
     let loader = Loader::with_clock(
-        |&key, _| Ok(key),
+        |&key, _, _| Ok(key),
         |_| 1,
         move || Duration::from_millis(now.load(Ordering::SeqCst)),
         128,

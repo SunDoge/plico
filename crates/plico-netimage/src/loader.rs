@@ -1,5 +1,8 @@
 //! Bounded decoded-image scheduling. MyGO ui/netimage/netimage.go, MIT, 2b2ff53d.
+mod in_flight;
+pub use in_flight::ImageLoadContext;
 mod queue;
+use crate::{NetImageCache, preload::Preload};
 use queue::{Queue, Work};
 use std::{
     hash::Hash,
@@ -21,7 +24,7 @@ pub enum ImageOutcome<T> {
         wait: Option<Duration>,
     },
     Failed(String),
-    /// The queued image has been off screen for more than two seconds.
+    /// This image was forgotten, cleared, or no longer visible when its job started.
     Abandoned,
 }
 
@@ -39,7 +42,7 @@ impl<T> Clone for ImageOutcome<T> {
 }
 
 type Notify<T> = Box<dyn FnOnce(ImageOutcome<T>) + Send>;
-type Fetch<K, T> = dyn Fn(&K, bool) -> Result<T, String> + Send + Sync;
+type Fetch<K, T> = dyn Fn(&K, bool, ImageLoadContext<'_>) -> Result<T, String> + Send + Sync;
 
 struct Shared<K, T> {
     queue: Mutex<Queue<K, T>>,
@@ -65,8 +68,10 @@ where
     T: Send + Sync + 'static,
 {
     /// The fetch callback runs off the UI thread. Include URL and decode options in the key.
+    /// Use `context.load(cache, url, refresh, decode)` for work belonging to
+    /// the request, so invalidation also guards its disk writes.
     pub fn new(
-        fetch: impl Fn(&K, bool) -> Result<T, String> + Send + Sync + 'static,
+        fetch: impl Fn(&K, bool, ImageLoadContext<'_>) -> Result<T, String> + Send + Sync + 'static,
         bytes: fn(&T) -> usize,
     ) -> Self {
         let start = Instant::now();
@@ -75,7 +80,7 @@ where
 
     /// Supply a monotonic clock and decoded byte budget.
     pub fn with_clock(
-        fetch: impl Fn(&K, bool) -> Result<T, String> + Send + Sync + 'static,
+        fetch: impl Fn(&K, bool, ImageLoadContext<'_>) -> Result<T, String> + Send + Sync + 'static,
         bytes: fn(&T) -> usize,
         now: impl Fn() -> Duration + Send + Sync + 'static,
         budget: usize,
@@ -94,6 +99,36 @@ where
     /// Visible views retain their own Arc and continue painting.
     pub fn drop_memory(&self) {
         self.0.queue.lock().unwrap().drop_memory();
+    }
+
+    /// Forget all decoded sizes of this URL and its encoded disk entry. Pass
+    /// the same URL projection used by the fetch callback, e.g. `|key| &key.url`.
+    pub fn forget(
+        &self,
+        cache: &NetImageCache,
+        url: &str,
+        url_of: impl Fn(&K) -> &str,
+    ) -> std::io::Result<()> {
+        self.invalidate(|key| url_of(key) == url, || cache.forget(url))
+    }
+
+    /// Clear decoded images, queued requests and disk entries. Existing view
+    /// handles remain valid, and pending observers receive Abandoned once.
+    pub fn clear(&self, cache: &NetImageCache) -> std::io::Result<()> {
+        self.invalidate(|_| true, || cache.clear())
+    }
+
+    fn invalidate(
+        &self,
+        matches: impl Fn(&K) -> bool,
+        remove_disk: impl FnOnce() -> std::io::Result<()>,
+    ) -> std::io::Result<()> {
+        let mut queue = self.0.queue.lock().unwrap();
+        let waiters = queue.invalidate(matches);
+        let result = remove_disk();
+        drop(queue);
+        notify_all(waiters, ImageOutcome::Abandoned);
+        result
     }
 
     /// Record that a mounted view still needs a previously requested key.
@@ -121,13 +156,30 @@ where
             return;
         }
         let queued = queue.subscribe(key, refresh, now, Box::new(notify));
-        if !queued || queue.running >= WORKERS {
-            return;
+        if queued {
+            self.start_worker(queue);
         }
-        queue.running += 1;
-        drop(queue);
-        let loader = self.clone();
-        std::thread::spawn(move || loader.worker());
+    }
+
+    /// Warm encoded files for upcoming URLs on the same six workers as visible images.
+    /// No pixels are decoded, retained, or delivered to a view.
+    pub fn preload<'a>(&self, cache: &NetImageCache, urls: impl IntoIterator<Item = &'a str>) {
+        for url in urls {
+            if let Some(job) = Preload::reserve(cache, url) {
+                let mut queue = self.0.queue.lock().unwrap();
+                queue.preload(job);
+                self.start_worker(queue);
+            }
+        }
+    }
+
+    fn start_worker(&self, mut queue: std::sync::MutexGuard<'_, Queue<K, T>>) {
+        if queue.running < WORKERS {
+            queue.running += 1;
+            drop(queue);
+            let loader = self.clone();
+            std::thread::spawn(move || loader.worker());
+        }
     }
 
     fn worker(&self) {
@@ -141,10 +193,11 @@ where
                 work
             };
             match work {
+                Work::Preload(job) => job.run(),
                 Work::Abandon(waiters) => notify_all(waiters, ImageOutcome::Abandoned),
                 Work::Load(job) => {
                     let result = catch_unwind(AssertUnwindSafe(|| {
-                        let image = (self.0.fetch)(&job.key, job.refresh)?;
+                        let image = (self.0.fetch)(&job.key, job.refresh, job.in_flight.context())?;
                         let bytes = (self.0.bytes)(&image);
                         Ok((Arc::new(image), bytes))
                     }))

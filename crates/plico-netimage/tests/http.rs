@@ -275,3 +275,97 @@ fn completion_provenance_matches_disk_and_download_fade_cutoff() {
         assert!(result.source.should_fade(Duration::from_millis(50)));
     }
 }
+
+#[test]
+fn decoded_and_encoded_cache_maintenance_refetches_all_thumbnail_sizes_together() {
+    use plico_netimage::{ImageLoader, ImageOutcome};
+    use std::time::Duration;
+    let server = Server::new(vec![
+        ("200 OK", "", "pic:A"),
+        ("200 OK", "", "pic:B"),
+        ("200 OK", "", "pic:C"),
+    ]);
+    let dir = tempfile::tempdir().unwrap();
+    let cache = NetImageCache::new(Some(dir.path().to_owned()));
+    let disk = cache.clone();
+    let loader = ImageLoader::new(
+        move |(url, size): &(String, u32), refresh, context| {
+            context
+                .load(&disk, url, refresh, |bytes| {
+                    picture(bytes).map(|picture| format!("{picture}@{size}"))
+                })
+                .map(|loaded| loaded.image)
+                .map_err(|e| e.to_string())
+        },
+        String::len,
+    );
+    let get = |size| {
+        let (send, recv) = std::sync::mpsc::channel();
+        loader.request((server.url.clone(), size), false, move |out| {
+            send.send(out).unwrap()
+        });
+        let ImageOutcome::Ready { image, .. } = recv.recv_timeout(Duration::from_secs(5)).unwrap()
+        else {
+            panic!("expected image");
+        };
+        image
+    };
+    let before = get(32);
+    assert_eq!(before.as_str(), "pic:A@32");
+    assert_eq!(get(64).as_str(), "pic:A@64");
+    loader.forget(&cache, &server.url, |key| &key.0).unwrap();
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    assert_eq!(get(64).as_str(), "pic:B@64");
+    assert_eq!(get(32).as_str(), "pic:B@32");
+    assert_eq!(before.as_str(), "pic:A@32");
+    loader.clear(&cache).unwrap();
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    assert_eq!(get(32).as_str(), "pic:C@32");
+    assert_eq!(server.requests.lock().unwrap().len(), 3);
+}
+
+#[test]
+fn cancelling_one_job_leaves_independent_requests_on_that_worker_unaffected() {
+    use plico_netimage::{ImageLoader, ImageOutcome};
+    use std::{sync::mpsc, time::Duration};
+    let timeout = Duration::from_secs(5);
+    let server = Server::new(vec![("200 OK", "", "pic:independent")]);
+    let dir = tempfile::tempdir().unwrap();
+    let cache = NetImageCache::new(Some(dir.path().to_owned()));
+    let disk = cache.clone();
+    let (started, waiting) = mpsc::channel();
+    let (observed, results) = mpsc::channel();
+    let loader = ImageLoader::new(
+        move |url: &String, _, context| {
+            let (release, signal) = mpsc::channel();
+            started.send(release).unwrap();
+            signal.recv_timeout(timeout).unwrap();
+            let cancelled = matches!(
+                context.load(&disk, url, false, picture),
+                Err(Error::Forgotten)
+            );
+            let independent = disk.load(url, false, picture).unwrap();
+            observed.send((cancelled, independent.clone())).unwrap();
+            Ok(independent)
+        },
+        String::len,
+    );
+    let (notify, result) = mpsc::channel();
+    loader.request(server.url.clone(), false, move |r| notify.send(r).unwrap());
+    let release = waiting.recv_timeout(timeout).unwrap();
+    loader.forget(&cache, &server.url, String::as_str).unwrap();
+    assert!(matches!(
+        result.recv_timeout(timeout).unwrap(),
+        ImageOutcome::Abandoned
+    ));
+    release.send(()).unwrap();
+    assert_eq!(
+        results.recv_timeout(timeout).unwrap(),
+        (true, "pic:independent".into())
+    );
+    assert_eq!(
+        cache.load(&server.url, false, picture).unwrap(),
+        "pic:independent"
+    );
+    assert_eq!(server.requests.lock().unwrap().len(), 1);
+}

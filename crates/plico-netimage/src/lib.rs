@@ -2,10 +2,11 @@
 //! Cache behavior follows MyGO ui/netimage/netimage.go at 2b2ff53d (MIT).
 mod disk;
 mod loader;
-pub use loader::{ImageLoader, ImageOutcome};
+pub use loader::{ImageLoadContext, ImageLoader, ImageOutcome};
 mod maintenance;
 mod metadata;
 mod origin;
+mod preload;
 pub use origin::{ImageSource, LoadedImage};
 
 use metadata::{Metadata, unix_now};
@@ -15,6 +16,8 @@ use std::{fmt::Display, path::PathBuf, sync::Arc, time::Duration};
 
 #[derive(Debug, Snafu)]
 pub enum Error {
+    #[snafu(display("image request was forgotten"))]
+    Forgotten,
     #[snafu(display("image request failed: {source}"))]
     Request { source: ureq::Error },
     #[snafu(display("image request returned HTTP {code}"))]
@@ -62,7 +65,19 @@ impl NetImageCache {
     /// Move an existing file for this URL into the cache as a stale entry.
     /// It stays subject to the caller's normal decoder validation.
     pub fn import_legacy(&self, url: &str, file: &std::path::Path) {
+        self.import_with_context(url, file, ImageLoadContext::default());
+    }
+
+    fn import_with_context(
+        &self,
+        url: &str,
+        file: &std::path::Path,
+        context: ImageLoadContext<'_>,
+    ) {
         use std::io::Read;
+        if context.cancelled() {
+            return;
+        }
         let Some(directory) = &self.directory else {
             return;
         };
@@ -82,7 +97,7 @@ impl NetImageCache {
             .is_ok()
             && bytes.len() as u64 <= self.max_bytes
         {
-            self.loads.place(url, &gate, || {
+            self.loads.place(url, &gate, context, || {
                 if disk::write(&path, &Metadata::default(), &bytes, self.disk_budget).is_ok()
                     && path.is_file()
                 {
@@ -111,8 +126,22 @@ impl NetImageCache {
         refresh: bool,
         decode: impl Fn(&[u8]) -> Result<T, E>,
     ) -> Result<LoadedImage<T>, Error> {
-        let gate = self.loads.gate(url);
+        ImageLoadContext::default().load(self, url, refresh, decode)
+    }
+
+    fn fetch<T, E: Display>(
+        &self,
+        url: &str,
+        refresh: bool,
+        gate: &Arc<maintenance::Gate>,
+        context: ImageLoadContext<'_>,
+        decode: impl Fn(&[u8]) -> Result<T, E>,
+        accept_for_disk: impl Fn(&[u8]) -> bool,
+    ) -> Result<LoadedImage<T>, Error> {
         let _guard = gate.lock().unwrap_or_else(|e| e.into_inner());
+        if context.cancelled() {
+            return Err(Error::Forgotten);
+        }
         let path = self.directory.as_ref().map(|p| disk::path(p, url));
         let cached = path.as_ref().and_then(|p| disk::read(p, self.max_bytes));
         let decode = |bytes: &[u8]| {
@@ -125,7 +154,7 @@ impl NetImageCache {
             decode(bytes)
                 .inspect_err(|_| {
                     if let Some(p) = &path {
-                        self.loads.place(url, &gate, || {
+                        self.loads.place(url, gate, context, || {
                             let _ = std::fs::remove_file(p);
                         });
                     }
@@ -163,7 +192,10 @@ impl NetImageCache {
         let code = response.status().as_u16();
         let (mut meta, no_store) = Metadata::from_headers(response.headers(), unix_now());
         let store = |meta: &Metadata, bytes: &[u8]| {
-            self.loads.place(url, &gate, || {
+            if !no_store && !accept_for_disk(bytes) {
+                return;
+            }
+            self.loads.place(url, gate, context, || {
                 let Some(p) = &path else { return };
                 if no_store {
                     let _ = std::fs::remove_file(p);

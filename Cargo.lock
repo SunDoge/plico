@@ -8034,6 +8034,7 @@ name = "plico-netimage"
 version = "0.6.0"
 dependencies = [
  "httpdate",
+ "imagesize 0.15.0",
  "serde",
  "serde_json",
  "sha2",

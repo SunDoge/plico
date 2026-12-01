@@ -1,19 +1,37 @@
+use super::in_flight::InFlight;
 use super::{ImageOutcome, Notify, RECENT, RETRY};
+use crate::preload::Preload;
 use std::{collections::HashMap, hash::Hash, sync::Arc, time::Duration};
 
 pub(super) struct Job<K> {
     pub key: K,
     pub refresh: bool,
     generation: u64,
+    pub(super) in_flight: InFlight,
+}
+enum Queued<K> {
+    Visible(Job<K>),
+    Preload(Box<Preload>),
 }
 pub(super) enum Work<K, T> {
+    Preload(Box<Preload>),
     Load(Job<K>),
     Abandon(Vec<Notify<T>>),
 }
 enum Phase<T> {
-    Loading { generation: u64, refresh: bool },
-    Ready { image: Arc<T>, bytes: usize },
-    Failed { message: String, at: Duration },
+    Loading {
+        generation: u64,
+        refresh: bool,
+        in_flight: InFlight,
+    },
+    Ready {
+        image: Arc<T>,
+        bytes: usize,
+    },
+    Failed {
+        message: String,
+        at: Duration,
+    },
 }
 pub(super) struct Entry<T> {
     pub used: Duration,
@@ -22,7 +40,7 @@ pub(super) struct Entry<T> {
 }
 pub(super) struct Queue<K, T> {
     pub entries: HashMap<K, Entry<T>>,
-    jobs: Vec<Job<K>>,
+    jobs: Vec<Queued<K>>,
     pub running: usize,
     generation: u64,
     held: u128,
@@ -67,17 +85,21 @@ impl<K: Clone + Hash + Eq, T> Queue<K, T> {
         }
         self.generation += 1;
         let generation = self.generation;
+        let in_flight = InFlight::default();
         if let Some(entry) = self.entries.get_mut(&key) {
             entry.waiters.push(notify);
             if matches!(&entry.phase,Phase::Loading {refresh:forced,..} if *forced || !refresh) {
                 return false;
             }
-            if let Phase::Ready { bytes, .. } = entry.phase {
-                self.held -= bytes as u128;
+            match &entry.phase {
+                Phase::Ready { bytes, .. } => self.held -= *bytes as u128,
+                Phase::Loading { in_flight, .. } => in_flight.cancel(),
+                Phase::Failed { .. } => {}
             }
             entry.phase = Phase::Loading {
                 generation,
                 refresh,
+                in_flight: in_flight.clone(),
             };
         } else {
             self.entries.insert(
@@ -87,21 +109,31 @@ impl<K: Clone + Hash + Eq, T> Queue<K, T> {
                     phase: Phase::Loading {
                         generation,
                         refresh,
+                        in_flight: in_flight.clone(),
                     },
                     waiters: vec![notify],
                 },
             );
         }
-        self.jobs.push(Job {
+        self.jobs.push(Queued::Visible(Job {
             key,
             refresh,
             generation,
-        });
+            in_flight,
+        }));
         true
     }
 
+    pub(super) fn preload(&mut self, job: Preload) {
+        self.jobs.push(Queued::Preload(Box::new(job)));
+    }
+
     pub fn next(&mut self, now: Duration) -> Option<Work<K, T>> {
-        while let Some(job) = self.jobs.pop() {
+        while let Some(item) = self.jobs.pop() {
+            let job = match item {
+                Queued::Visible(job) => job,
+                Queued::Preload(job) => return Some(Work::Preload(job)),
+            };
             let Some(entry) = self.entries.get(&job.key) else {
                 continue;
             };
@@ -151,6 +183,25 @@ impl<K: Clone + Hash + Eq, T> Queue<K, T> {
             }
         };
         Some((waiters, outcome))
+    }
+
+    pub(super) fn invalidate(&mut self, matches: impl Fn(&K) -> bool) -> Vec<Notify<T>> {
+        let mut waiters = Vec::new();
+        self.jobs
+            .retain(|work| !matches!(work, Queued::Visible(job) if matches(&job.key)));
+        self.entries.retain(|key, entry| {
+            if !matches(key) {
+                return true;
+            }
+            match &entry.phase {
+                Phase::Ready { bytes, .. } => self.held -= *bytes as u128,
+                Phase::Loading { in_flight, .. } => in_flight.cancel(),
+                Phase::Failed { .. } => {}
+            }
+            waiters.append(&mut entry.waiters);
+            false
+        });
+        waiters
     }
 
     pub fn drop_memory(&mut self) {

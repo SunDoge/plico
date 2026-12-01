@@ -12,7 +12,7 @@ impl GalleryHost {
         let loader = LOADER
             .get_or_init(|| {
                 ImageLoader::new(
-                    |format, refresh| load(*format, refresh),
+                    |format, refresh, context| load(*format, refresh, context),
                     |decoded| usize::try_from(decoded.image.byte_len()).unwrap_or(usize::MAX),
                 )
             })

@@ -2,7 +2,7 @@
 mod host;
 pub use host::GalleryHost;
 use plico::prelude::*;
-use plico_netimage::{ImageLoader, ImageOutcome, LoadedImage};
+use plico_netimage::{ImageLoadContext, ImageLoader, ImageOutcome, LoadedImage};
 use plico_renderer::{
     animated_image::{AnimatedImage, AnimationLimits},
     image_surface::{ImageLoadStatus, ImageSurfaceState},
@@ -104,7 +104,7 @@ impl Images {
         let ticket = self.surface.begin_loading();
         self.inner.lock().unwrap().format = format;
         let start = Instant::now();
-        match load(format, false) {
+        match load(format, false, ImageLoadContext::default()) {
             Ok(image) => {
                 self.surface.complete_with_fade(
                     ticket,
@@ -229,7 +229,11 @@ fn decode(format: Format, bytes: &[u8]) -> Result<Arc<AnimatedImage>, String> {
     .map(Arc::new)
     .map_err(|e| e.to_string())
 }
-fn load(format: Format, refresh: bool) -> Result<LoadedImage<Arc<AnimatedImage>>, String> {
+fn load(
+    format: Format,
+    refresh: bool,
+    context: ImageLoadContext<'_>,
+) -> Result<LoadedImage<Arc<AnimatedImage>>, String> {
     static CACHE: OnceLock<plico_netimage::NetImageCache> = OnceLock::new();
     let directory = directories::ProjectDirs::from("dev", "plico", "gallery")
         .map(|p| p.cache_dir().join("images"));
@@ -248,10 +252,10 @@ fn load(format: Format, refresh: bool) -> Result<LoadedImage<Arc<AnimatedImage>>
     if let Some(path) = directory.map(|p| p.join(format.file()))
         && path.is_file()
     {
-        cache.import_legacy(format.url(), &path);
+        context.import_legacy(cache, format.url(), &path);
     }
-    cache
-        .load_with_source(format.url(), refresh, |bytes| decode(format, bytes))
+    context
+        .load(cache, format.url(), refresh, |bytes| decode(format, bytes))
         .map_err(|e| e.to_string())
 }
 type AnimationLoader = ImageLoader<Format, LoadedImage<Arc<AnimatedImage>>>;

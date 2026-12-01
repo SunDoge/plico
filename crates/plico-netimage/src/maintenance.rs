@@ -6,7 +6,7 @@ use std::{
     sync::{Arc, Mutex, OnceLock, Weak},
 };
 
-type Gate = Mutex<()>;
+pub(super) type Gate = Mutex<()>;
 #[derive(Default)]
 pub(super) struct Loads {
     active: Mutex<HashMap<String, Weak<Gate>>>,
@@ -37,21 +37,43 @@ pub(super) fn shared_loads(directory: Option<&Path>) -> Arc<Loads> {
 
 impl Loads {
     pub(super) fn gate(&self, url: &str) -> Arc<Gate> {
+        match self.reserve(url) {
+            Ok(new) | Err(new) => new,
+        }
+    }
+
+    /// Return a new reservation, or the one an existing load is already using.
+    pub(super) fn reserve(&self, url: &str) -> Result<Arc<Gate>, Arc<Gate>> {
         let mut loads = self.active.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(active) = loads.get(url).and_then(Weak::upgrade) {
-            return active;
+            return Err(active);
         }
         loads.retain(|_, gate| gate.strong_count() > 0);
         let gate = Arc::new(Mutex::new(()));
         loads.insert(url.to_owned(), Arc::downgrade(&gate));
-        gate
+        Ok(gate)
     }
 
-    pub(super) fn place(&self, url: &str, gate: &Arc<Gate>, write: impl FnOnce()) {
-        let loads = self.active.lock().unwrap_or_else(|e| e.into_inner());
-        if loads
+    pub(super) fn current(&self, url: &str, gate: &Arc<Gate>) -> bool {
+        self.active
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
             .get(url)
             .is_some_and(|current| current.ptr_eq(&Arc::downgrade(gate)))
+    }
+
+    pub(super) fn place(
+        &self,
+        url: &str,
+        gate: &Arc<Gate>,
+        context: crate::ImageLoadContext<'_>,
+        write: impl FnOnce(),
+    ) {
+        let loads = self.active.lock().unwrap_or_else(|e| e.into_inner());
+        if !context.cancelled()
+            && loads
+                .get(url)
+                .is_some_and(|current| current.ptr_eq(&Arc::downgrade(gate)))
         {
             write();
         }
