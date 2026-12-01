@@ -291,6 +291,8 @@ pub enum GesturePhase {
 pub enum GestureEvent {
     /// Relative magnification; positive values zoom in.
     Pinch {
+        /// Canvas-local focal point when supplied by the host.
+        position: Option<Point>,
         /// Relative magnification since the previous update.
         delta: f64,
         /// Current gesture lifecycle phase.

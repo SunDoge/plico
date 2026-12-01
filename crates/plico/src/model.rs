@@ -809,6 +809,10 @@ pub struct Style {
     /// This control handles held pointer motion itself.
     #[serde(default, skip_serializing_if = "is_false")]
     pub tracks_pointer_drag: bool,
+    /// Receive localized gestures. The bool also claims scroll/pan deltas.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[invalidates(HIT_TEST)]
+    pub gesture_input: Option<bool>,
     /// Declared drag axis for touch arbitration with an enclosing scrollport.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[invalidates(HIT_TEST)]
@@ -1073,6 +1077,7 @@ impl Default for Style {
             input_field_focus: false,
             pointer_keeps_focus: false,
             tracks_pointer_drag: false,
+            gesture_input: None,
             pointer_drag_axis: None,
             double_click_activation: false,
             popup_preview: false,

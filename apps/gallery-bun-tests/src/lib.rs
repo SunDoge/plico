@@ -4,5 +4,6 @@
 mod capture;
 mod components;
 mod fixtures;
+mod gestures;
 mod input;
 mod session;

@@ -58,6 +58,7 @@ impl Adapter {
                 (mode == HitMode::Surface
                     || (mode == HitMode::Cursor && node.style.cursor.is_some())
                     || interactive(node.kind)
+                    || node.style.gesture_input.is_some()
                     || node.style.tracks_pointer_drag
                     || node.label_target.is_some()
                     || node.style.input_field_focus

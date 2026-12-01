@@ -190,7 +190,11 @@ pressed state or move during a gesture, use the individual pointer methods.
 For mobile gestures, send `ui.touchAt("down", x, y)`, one or more `"move"`
 samples, then `"up"` or `"cancel"`. Advance the virtual clock between samples
 when testing throw velocity. The mobile pager and swipe suites use this path
-to exercise the primary touch contact through the host event router.
+to exercise the primary touch contact through the host event router. For two-finger
+input, pass a distinct contact ID and primary flag for each finger, as in
+`ui.touchAt("down", x, y, 2, false)`. To exercise native gestures directly,
+use `ui.pinch(delta)`, `ui.pan(dx, dy)`, `ui.rotate(degrees)`, or `ui.smartZoom()`
+after moving the pointer over the target.
 
 Number Input runs all 128 three-step edit sequences as separate Bun cases.
 Calendar, date input, alert dialogs, segmented controls, toggle groups,

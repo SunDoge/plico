@@ -26,6 +26,7 @@ mod collection_drag;
 mod collection_edit;
 mod event;
 mod focus;
+mod gestures;
 mod hit;
 mod layout;
 mod native_drag;
@@ -251,6 +252,8 @@ pub struct Adapter {
     pub stats: BackendStats,
     pub(super) hovered: Option<Entity>,
     /// Latest pointer position in window logical pixels; None outside.
+    touch_pinch: Option<gestures::Pinch>,
+    gesture_pan: Option<gestures::GesturePan>,
     pub(super) pointer_position: Option<(f64, f64)>,
     pub(super) pressed: Option<Entity>,
     keyboard_pressed: Option<Entity>,
@@ -380,6 +383,8 @@ impl Default for Adapter {
             placed: Vec::new(),
             stats: BackendStats::default(),
             hovered: None,
+            touch_pinch: None,
+            gesture_pan: None,
             pointer_position: None,
             pressed: None,
             keyboard_pressed: None,
@@ -659,6 +664,7 @@ impl Adapter {
                     n.style.disabled
                         || n.style.checkbox_read_only
                         || (!interactive(n.kind)
+                            && n.style.gesture_input.is_none()
                             && !n.style.tracks_pointer_drag
                             && !n.style.input_field_focus
                             && engine.text_input_client(e).is_none()

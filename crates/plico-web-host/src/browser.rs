@@ -297,13 +297,31 @@ impl<V: HostView> WebHost<V> {
             }
             _ => (1., 1., WheelDeltaMode::Pixel),
         };
+        let position = Point {
+            x: event.client_x() as f64 - rect.left(),
+            y: event.client_y() as f64 - rect.top(),
+        };
+        // MyGO internal/web/surface.go: precise Ctrl-wheel encodes logarithmic zoom.
+        if event.ctrl_key() && delta_mode == WheelDeltaMode::Pixel {
+            let delta = (-event.delta_y() / 100.).exp_m1();
+            if !delta.is_finite() {
+                return Ok(false);
+            }
+            return Ok(self
+                .dispatch(
+                    time,
+                    UiEvent::Gesture(GestureEvent::Pinch {
+                        position: Some(position),
+                        delta,
+                        phase: GesturePhase::Changed,
+                    }),
+                )?
+                .handled);
+        }
         let response = self.dispatch(
             time,
             UiEvent::Wheel(WheelEvent {
-                position: Point {
-                    x: event.client_x() as f64 - rect.left(),
-                    y: event.client_y() as f64 - rect.top(),
-                },
+                position,
                 delta_x: event.delta_x() * x_scale,
                 delta_y: event.delta_y() * y_scale,
                 delta_mode,

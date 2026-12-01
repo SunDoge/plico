@@ -81,6 +81,9 @@ impl Adapter {
         target: Option<Entity>,
         caught: bool,
     ) -> bool {
+        if self.gesture_pan.is_some() {
+            return false;
+        }
         if down.properties.pointer_type == PointerType::Touch
             && down.properties.primary
             && !caught

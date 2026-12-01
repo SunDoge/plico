@@ -131,6 +131,8 @@ pub struct Engine {
     pointer_observed: std::cell::Cell<bool>,
     hover_regions: std::cell::RefCell<HashMap<Entity, bool>>,
     pointer_regions: std::cell::RefCell<HashMap<Entity, Option<[f32; 2]>>>,
+    pub(crate) gesture_inputs: usize,
+    pub(crate) gestures: HashMap<Entity, Vec<crate::GestureInput>>,
     pointer_releases: HashMap<Entity, [f32; 2]>,
     clicks: Vec<Entity>,
     deferred_clicks: Vec<Entity>,
@@ -265,6 +267,8 @@ impl Default for Engine {
             pointer_observed: std::cell::Cell::new(false),
             hover_regions: Default::default(),
             pointer_regions: Default::default(),
+            gesture_inputs: 0,
+            gestures: HashMap::new(),
             pointer_releases: HashMap::new(),
             clicks: Vec::new(),
             deferred_clicks: Vec::new(),
@@ -2213,6 +2217,13 @@ impl Engine {
                 .get_or_insert(FrameError::DuplicateKey { parent, key });
             return entity;
         }
+        if node.style.gesture_input.is_some() != style.gesture_input.is_some() {
+            if style.gesture_input.is_some() {
+                self.gesture_inputs += 1;
+            } else {
+                self.gesture_inputs -= 1;
+            }
+        }
         if node.numeric.is_some_and(|range| range.high.is_some()) {
             self.range_thumbs.remove(&entity);
         }
@@ -2777,6 +2788,9 @@ impl Engine {
             self.hover_regions.get_mut().remove(&id);
             self.pointer_regions.get_mut().remove(&id);
             let node = self.nodes.remove(id).unwrap();
+            if node.style.gesture_input.is_some() {
+                self.gesture_inputs -= 1;
+            }
             self.lookup.remove(&node.identity);
             self.inputs.remove(&id);
             self.input_paste_handlers.remove(&id);
@@ -2926,6 +2940,7 @@ impl Engine {
         self.pending_shortcut = None;
         self.collection_events.clear();
         self.pointer_releases.clear();
+        self.gestures.clear();
         self.clicks.append(&mut self.deferred_clicks);
         self.secondary_clicks.clear();
         self.inline_link_activations.clear();

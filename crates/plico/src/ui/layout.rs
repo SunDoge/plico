@@ -21,6 +21,13 @@ pub struct Layout<'u, 'e> {
     pub(super) scroll: Option<crate::ScrollState>,
 }
 impl Layout<'_, '_> {
+    /// Receive pinch, rotation and double-tap events inside this layout. When
+    /// enabled, capture scrolling and single-finger panning here as well.
+    pub fn gesture_input(mut self, capture_scroll: bool) -> Self {
+        self.style.gesture_input = Some(capture_scroll);
+        self
+    }
+
     /// Capture drags along one axis while letting a cross-axis touch pan scroll its parent.
     pub fn pointer_drag_axis(mut self, axis: crate::SplitAxis) -> Self {
         self.style.tracks_pointer_drag = true;

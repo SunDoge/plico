@@ -17,8 +17,9 @@
 | Mobile PageView / PageDots | `page_view`, `page_dots` | 页宽变化保留选择，每次滑动最多跨一页，只构建可见页及相邻页。 |
 | Mobile SwipeRow | `swipe_row` | 双向操作、投影吸附、触摸取消。固定版本的实现通过点击操作按钮触发回调。 |
 | Mobile Sheet / ActionSheet | `sheet`, `action_sheet` | 多段停靠、禁止关闭、旋转、Cupertino / Material 操作与取消。移动真机上的嵌套滚动仍待验收。 |
-| Mobile Wheel / TimePicker / DatePicker | `wheel`, `wheel_time_picker`, `wheel_date_picker` | 共享单轴拖动、局部行构建、停稳提交、地区小时制、独立月份名与日期边界。移动端选择触觉待接入。 |
-| Mobile Switch | `widgets::mobile::mobile_switch` | 对照 MyGO `2b2ff53d` 的 `ui/mobile/controls.go`。复用 SwitchBase；180 ms 切换动画由虚拟时钟驱动。两种外观的滑块尺寸、位移与中间帧通过离屏 GPU 像素测试；移动设备轻触觉反馈待接入。[像素回归](../apps/gallery-bun-tests/gpu/mobile-switch.test.ts) |
+| Mobile Wheel / TimePicker / DatePicker | `wheel`, `wheel_time_picker`, `wheel_date_picker` | 共享单轴拖动、局部行构建、停稳提交、地区小时制、独立月份名与日期边界。Android 上跨越选项时触发刻度反馈。 |
+| Mobile Zoomable | `widgets::mobile::zoomable` | 支持以触点为中心的捏合缩放、放大后的平移、双击放大与复位。Bun 覆盖双指输入，GPU 回归验证照片的过渡帧。任意内容旋转仍待渲染器支持。 |
+| Mobile Switch | `widgets::mobile::mobile_switch` | 对照 MyGO `2b2ff53d` 的 `ui/mobile/controls.go`。复用 SwitchBase；180 ms 切换动画由虚拟时钟驱动。两种外观的滑块尺寸、位移与中间帧通过离屏 GPU 像素测试；Android 上手动切换时触发轻反馈。[像素回归](../apps/gallery-bun-tests/gpu/mobile-switch.test.ts) |
 | Mobile ListRow / Section | `widgets::mobile::{list_row, section}` | 对照 MyGO `2b2ff53d` 的 `ui/mobile/list.go`。支持行首尾插槽、副标题、Cupertino 分组内边距与披露箭头、Material 按压水波。两种外观各用 320 和 480 DIP 视口验证布局与激活。[Bun 用例](../apps/gallery-bun-tests/tests/mobile-list.test.ts) |
 | Mobile Drawer | `widgets::mobile::drawer` | 对照 MyGO `2b2ff53d` 的左右侧栏、默认宽度、遮罩与吸附。Gallery 的 Bun 用例覆盖拖动回弹、拖出关闭、Escape、点遮罩和面板内关闭后重开。 |
 | Mobile FloatingButton / Ink | `widgets::mobile::{floating_button, ink}` | 对照 MyGO `2b2ff53d` 的 `ui/mobile/{bars,ink}.go`。56 DIP 点击区域，24 DIP 图标；Material 水波从触点扩展 225 ms，释放后淡出 150 ms。Gallery 支持切换两种外观。 |

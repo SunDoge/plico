@@ -4,20 +4,11 @@ use napi::bindgen_prelude::{Error, Result};
 use napi_derive::napi;
 use plico::{KeyEvent, KeyPhase, Modifiers};
 use plico_renderer::platform::event::{
-    GesturePhase, ImeEvent, Point, PointerButton, PointerEvent, PointerId, PointerPhase,
-    PointerProperties, PointerType, UiEvent, WheelDeltaMode, WheelEvent,
+    GesturePhase, ImeEvent, Point, UiEvent, WheelDeltaMode, WheelEvent,
 };
 use plico_runtime::testing::Command;
 
 use crate::session::{Session, Target, test_error};
-
-#[napi(string_enum = "lowercase")]
-pub enum TouchPhase {
-    Down,
-    Move,
-    Up,
-    Cancel,
-}
 
 #[napi(string_enum = "lowercase")]
 pub enum KeyModifier {
@@ -118,37 +109,6 @@ impl Session {
         self.tester
             .move_to(&label)
             .and_then(|_| self.tester.advance(Duration::ZERO))
-            .map(drop)
-            .map_err(test_error)
-    }
-
-    /// Send a primary touch contact through the host gesture router.
-    #[napi]
-    pub fn touch_at(&mut self, phase: TouchPhase, x: f64, y: f64) -> Result<()> {
-        if !x.is_finite() || !y.is_finite() {
-            return Err(Error::from_reason("touch coordinates must be finite"));
-        }
-        let phase = match phase {
-            TouchPhase::Down => PointerPhase::Down,
-            TouchPhase::Move => PointerPhase::Move,
-            TouchPhase::Up => PointerPhase::Up,
-            TouchPhase::Cancel => PointerPhase::Cancel,
-        };
-        self.tester
-            .dispatch_event(UiEvent::Pointer(PointerEvent {
-                phase,
-                position: Point { x, y },
-                button: matches!(phase, PointerPhase::Down | PointerPhase::Up)
-                    .then_some(PointerButton::Primary),
-                buttons: u32::from(matches!(phase, PointerPhase::Down | PointerPhase::Move)),
-                modifiers: Modifiers::empty(),
-                properties: PointerProperties {
-                    id: PointerId { lo: 1, hi: 0 },
-                    pointer_type: PointerType::Touch,
-                    primary: true,
-                    ..Default::default()
-                },
-            }))
             .map(drop)
             .map_err(test_error)
     }

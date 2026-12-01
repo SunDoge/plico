@@ -29,8 +29,10 @@ pub use native_drag::{
 #[doc(hidden)]
 pub use native_drag::{DropAcceptance, NativeDragEvent, NativeDragPreview, NativeDragRequest};
 mod engine;
+mod gestures;
 pub mod icons;
 mod inline_link;
+pub use gestures::GestureInput;
 mod input;
 mod picking;
 mod scroll_state;

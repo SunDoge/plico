@@ -223,6 +223,8 @@ const { chromium } = require("playwright");
       assert.equal(await page.evaluate(() => window.plico.semantics().some(n => n.label === "Navigation")), false);
       await click("Add one");
       await page.waitForFunction(() => window.plico.semantics().some(n => n.label === "Count: 1"));
+      await require("./wheel-smoke.cjs")(page, preview.href);
+      await healthy();
       await context.close();
     }
   } finally { await browser.close(); }

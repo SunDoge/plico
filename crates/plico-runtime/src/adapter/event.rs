@@ -6,6 +6,7 @@ use plico_renderer::{GesturePhase, Point, PointerEvent, PointerId, PointerType, 
 pub(super) struct ActivationClick {
     entity: Entity,
     pointer: PointerId,
+    pointer_type: PointerType,
     position: Point,
     time: Duration,
 }
@@ -224,11 +225,16 @@ impl Adapter {
             return;
         }
         let collection_item = node.kind == Kind::CollectionItem;
-        if collection_item || node.style.double_click_activation {
+        if collection_item
+            || node.style.double_click_activation
+            || node.style.gesture_input.is_some()
+        {
             let now = engine.time().now;
             let double_click = previous.is_some_and(|prior| {
                 prior.entity == entity
-                    && prior.pointer == p.properties.id
+                    && prior.pointer_type == p.properties.pointer_type
+                    && (prior.pointer == p.properties.id
+                        || p.properties.primary && prior.pointer_type == PointerType::Touch)
                     && self.multi_click_settings().accepts(
                         prior.position,
                         p.position,
@@ -239,6 +245,7 @@ impl Adapter {
                 self.last_activation_click = Some(ActivationClick {
                     entity,
                     pointer: p.properties.id,
+                    pointer_type: p.properties.pointer_type,
                     position: p.position,
                     time: now,
                 });
@@ -247,6 +254,10 @@ impl Adapter {
                 let selected = node.style.selected == Some(true) && p.modifiers.is_empty();
                 self.collection_rename_click(engine, entity, p.position, selected, double_click);
                 self.activate_collection_item(engine, entity, p.modifiers, double_click);
+            } else if double_click && node.style.gesture_input.is_some() {
+                if let Some(point) = self.gesture_point(entity, p.position) {
+                    engine.queue_gesture(entity, plico::GestureInput::DoubleTap { point });
+                }
             } else if double_click {
                 engine.queue_click(entity);
             }
@@ -570,6 +581,10 @@ impl Adapter {
         event: UiEvent,
         declare: &mut bool,
     ) -> EventResponse {
+        if self.route_gesture(engine, &event) {
+            *declare = true;
+            return EventResponse::handled();
+        }
         let route = if let Some(down) = self.take_collection_tap(engine, &event) {
             TouchRoute::Resume(down)
         } else {

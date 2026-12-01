@@ -10,6 +10,7 @@ mod sheet;
 mod swipe;
 mod switch;
 mod wheel;
+mod zoom;
 
 pub use bars::{
     BottomBarOptions, Destination, TopBarOptions, bottom_bar, floating_button, top_bar,
@@ -22,6 +23,7 @@ pub use sheet::{ActionSheetOptions, SheetAction, SheetOptions, action_sheet, she
 pub use swipe::{SwipeAction, SwipeOptions, SwipeSelection, SwipeState, swipe_row};
 pub use switch::mobile_switch;
 pub use wheel::{wheel, wheel_date_picker, wheel_time_picker};
+pub use zoom::{ZoomOptions, ZoomState, zoomable};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Look {
