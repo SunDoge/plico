@@ -1,0 +1,18 @@
+{
+  "name": "@plico/gallery-bun-tests",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "build": "bun --bun run napi build --platform --no-const-enum --profile ci --features bun-tests --output-dir generated -- --locked",
+    "build:gpu": "bun --bun run napi build --platform --no-const-enum --profile ci --features gpu-tests --output-dir generated -- --locked",
+    "test": "bun test --check tests",
+    "test:gpu": "bun test --check gpu"
+  },
+  "napi": {
+    "binaryName": "plico-gallery-tests"
+  },
+  "devDependencies": {
+    "@napi-rs/cli": "3.11.1",
+    "@types/bun": "1.4.5"
+  }
+}

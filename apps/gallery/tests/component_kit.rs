@@ -1,5 +1,5 @@
-use gallery::{Gallery, Page};
-use plico::Router;
+use gallery::{Gallery, Page, i18n};
+use plico::{Localizer, Router};
 use plico_desktop::testing::{Command, Tester};
 #[test]
 fn rust_gallery_kit_routes_actions_and_exposes_the_corner_study() {
@@ -12,10 +12,11 @@ fn rust_gallery_kit_routes_actions_and_exposes_the_corner_study() {
         1000,
     )
     .unwrap();
+    let remove_label = i18n::catalog(ui.view().language).remove_token("Rust");
     for label in [
         "Next page",
         "Pinned",
-        "Remove Rust",
+        &remove_label,
         "Dismiss notification",
         "Clear filters",
     ] {

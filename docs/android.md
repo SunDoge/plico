@@ -41,7 +41,7 @@ gallery's animated fluid-dots shader.
 
 ## Regression checks
 
-Run `bash scripts/check-android.sh` with both Rust targets installed. It tests
+Run `bun run test:android` from the repository root with both Rust targets installed. It tests
 the shared platform contracts, type-checks the app for both ABIs and checks
 the resolved dependency graphs. The Android host can use winit while the
 `plico-wgpu/surface` renderer can build independently of it.

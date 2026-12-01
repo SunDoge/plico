@@ -1,0 +1,105 @@
+import { expect, test } from "bun:test";
+import {
+  mountPreview,
+  mountSlider,
+  mountSwitch,
+  type SliderConfig,
+} from "../generated";
+import { target } from "./fixtures";
+
+const slider = target("slider", "Volume");
+
+test("slider accepts keys and pointer dragging", () => {
+  const ui = mountPreview("slider--sakuga-speed");
+  const value = () => ui.control(slider).numericValue;
+  expect(value()).toBe(30);
+  ui.key("Tab");
+  ui.key("End");
+  expect(value()).toBe(100);
+  ui.key("ArrowLeft");
+  expect(value()).toBe(99);
+  ui.key("Home");
+  expect(value()).toBe(0);
+  ui.dragBy("Volume", 200, 0);
+  expect(value()).toBe(100);
+});
+
+test("text input edits and replaces a keyboard selection", () => {
+  const ui = mountPreview("text-input--sakuga-dust");
+  const input = target("textbox", "Message");
+  ui.click(input);
+  ui.typeText("Sakuga");
+  ui.key("Home");
+  ui.typeText("Hi ");
+  expect(ui.control(input).value).toBe("Hi Sakuga");
+  ui.key("a", ["primary"]);
+  expect(ui.control(input).textSelection).toEqual([0, 9]);
+  ui.typeText("Replacement");
+  expect(ui.control(input).value).toBe("Replacement");
+});
+
+const sliderCases: SliderConfig[] = [0, 50, 100].flatMap((initial) =>
+  [1, 5, 12.5].flatMap((step) =>
+    [false, true].flatMap((vertical) =>
+      [false, true].flatMap((disabled) =>
+        [120, 280].map((length) => ({
+          initial,
+          step,
+          vertical,
+          disabled,
+          length,
+        })),
+      ),
+    ),
+  ),
+);
+
+for (const config of sliderCases) {
+  test(`slider ${JSON.stringify(config)}`, () => {
+    const ui = mountSlider(config);
+    const state = () => ui.control(slider);
+    const initial = state();
+    const { left, top, right, bottom } = initial.bounds;
+    expect(initial.numericValue).toBe(config.initial);
+    expect(initial.disabled).toBe(config.disabled);
+    expect(config.vertical ? bottom - top : right - left).toBe(config.length);
+
+    const centerX = (left + right) / 2;
+    const centerY = (top + bottom) / 2;
+    if (config.vertical) ui.clickAt(centerX, top + 1);
+    else ui.clickAt(right - 1, centerY);
+    if (config.disabled) {
+      ui.key("Tab");
+      ui.key("End");
+      expect(state().focused).toBe(false);
+      expect(state().numericValue).toBe(config.initial);
+      return;
+    }
+
+    expect(state().focused).toBe(true);
+    expect(state().numericValue).toBe(100);
+    const decrease = config.vertical ? "ArrowDown" : "ArrowLeft";
+    ui.key(decrease);
+    expect(state().numericValue).toBe(100 - config.step);
+    ui.key("Home");
+    ui.key(decrease);
+    expect(state().numericValue).toBe(0);
+  });
+}
+
+for (const initial of [false, true]) {
+  for (const disabled of [false, true]) {
+    test(`switch initial=${initial} disabled=${disabled}`, () => {
+      const ui = mountSwitch({ initial, disabled });
+      const control = target("switch", "Notifications");
+      const state = () => ui.control(control);
+      expect(state().checked).toBe(initial ? "on" : "off");
+      expect(state().disabled).toBe(disabled);
+      const { left, top, right, bottom } = state().bounds;
+      ui.clickAt((left + right) / 2, (top + bottom) / 2);
+      expect(state().checked).toBe(
+        (disabled ? initial : !initial) ? "on" : "off",
+      );
+    });
+  }
+}

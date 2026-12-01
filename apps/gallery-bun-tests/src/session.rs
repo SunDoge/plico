@@ -1,0 +1,170 @@
+use std::time::Duration;
+
+use napi::bindgen_prelude::{Error, Result};
+use napi_derive::napi;
+use plico_renderer::{SemanticNode, SemanticRole, SemanticToggleState};
+use plico_runtime::testing::{Error as TesterError, Tester};
+
+use crate::fixtures::Fixture;
+
+#[napi(string_enum = "lowercase")]
+pub enum ToggleState {
+    Off,
+    On,
+    Mixed,
+}
+
+impl From<SemanticToggleState> for ToggleState {
+    fn from(state: SemanticToggleState) -> Self {
+        match state {
+            SemanticToggleState::Off => Self::Off,
+            SemanticToggleState::On => Self::On,
+            SemanticToggleState::Mixed => Self::Mixed,
+        }
+    }
+}
+
+#[napi(object)]
+pub struct Target {
+    pub role: String,
+    pub label: String,
+    pub occurrence: Option<u32>,
+}
+
+impl Target {
+    pub(crate) fn occurrence(&self) -> Option<usize> {
+        self.occurrence.map(|index| index as usize)
+    }
+}
+
+#[napi(object, object_from_js = false)]
+pub struct Bounds {
+    pub left: f64,
+    pub top: f64,
+    pub right: f64,
+    pub bottom: f64,
+}
+
+#[napi(object, object_from_js = false)]
+pub struct ControlState {
+    pub bounds: Bounds,
+    pub value: Option<String>,
+    pub numeric_value: Option<f64>,
+    pub checked: Option<ToggleState>,
+    pub selected: Option<bool>,
+    pub expanded: Option<bool>,
+    pub disabled: bool,
+    pub focused: bool,
+    pub text_selection: Option<Vec<u32>>,
+}
+
+#[napi]
+pub struct Session {
+    pub(crate) tester: Tester<Fixture>,
+    #[cfg(feature = "gpu-tests")]
+    pub(crate) capture: plico_desktop::CaptureSession,
+}
+
+impl Session {
+    pub(crate) fn mount(fixture: Fixture) -> Result<Self> {
+        let tester = Tester::new(fixture, 640, 480).map_err(test_error)?;
+        Ok(Self {
+            tester,
+            #[cfg(feature = "gpu-tests")]
+            capture: Default::default(),
+        })
+    }
+
+    fn find(&self, target: &Target) -> std::result::Result<SemanticNode, TesterError> {
+        let role =
+            SemanticRole::from_name(&target.role).ok_or_else(|| TesterError::UnknownRole {
+                role: target.role.clone(),
+            })?;
+        self.tester
+            .get_by_role_at(role, &target.label, target.occurrence())
+    }
+}
+
+#[napi]
+impl Session {
+    #[napi]
+    pub fn control(&self, target: Target) -> Result<ControlState> {
+        let node = self.find(&target).map_err(test_error)?;
+        let tree = self.tester.shared_snapshot();
+        let [left, top, right, bottom] = node.bounds.map(f64::from);
+        let text = tree.input_text.get(&node.id).or_else(|| {
+            let (owner, text) = tree.hosted_text.as_ref()?;
+            (*owner == node.id).then_some(text)
+        });
+        Ok(ControlState {
+            bounds: Bounds {
+                left,
+                top,
+                right,
+                bottom,
+            },
+            value: node.value,
+            numeric_value: node.numeric_value,
+            checked: node.states.checked.map(Into::into),
+            selected: node.states.selected,
+            expanded: node.states.expanded,
+            disabled: node.disabled,
+            focused: tree.focus == Some(node.id),
+            text_selection: text.map(|text| text.selection.map(|offset| offset as u32).to_vec()),
+        })
+    }
+
+    #[napi]
+    pub fn visible(&self, target: Target) -> Result<bool> {
+        match self.find(&target) {
+            Ok(node) => {
+                let [left, top, right, bottom] = node.bounds;
+                Ok(left < right && top < bottom)
+            }
+            Err(TesterError::Target { matches: 0, .. }) => Ok(false),
+            Err(error) => Err(test_error(error)),
+        }
+    }
+
+    #[napi]
+    pub fn has_text(&self, text: String) -> bool {
+        self.tester.has_text(&text)
+    }
+
+    #[napi]
+    pub fn resize(&mut self, width: u32, height: u32) -> Result<()> {
+        self.tester
+            .resize(width, height)
+            .map(drop)
+            .map_err(test_error)
+    }
+
+    #[napi]
+    pub fn advance(&mut self, nanoseconds: u32) -> Result<()> {
+        self.tester
+            .advance(Duration::from_nanos(u64::from(nanoseconds)))
+            .map(drop)
+            .map_err(test_error)
+    }
+
+    #[napi]
+    pub fn settle(&mut self, frame_ns: Option<u32>) -> Result<()> {
+        let frame_ns = frame_ns.unwrap_or(16_666_667);
+        if frame_ns == 0 {
+            return Err(Error::from_reason("frame interval must be positive"));
+        }
+        self.tester
+            .settle_for(120, Duration::from_nanos(u64::from(frame_ns)))
+            .map(drop)
+            .map_err(test_error)
+    }
+
+    #[napi]
+    pub fn frame_pending(&self) -> bool {
+        self.tester.frame_pending()
+    }
+}
+
+pub(crate) fn test_error(error: TesterError) -> Error {
+    Error::from_reason(error.to_string())
+}

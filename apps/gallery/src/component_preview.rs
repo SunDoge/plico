@@ -10,6 +10,10 @@ include!(concat!(env!("OUT_DIR"), "/component_previews.rs"));
 pub struct ComponentPreview(usize);
 
 impl ComponentPreview {
+    pub fn slugs() -> impl ExactSizeIterator<Item = &'static str> {
+        PREVIEWS.iter().map(|(slug, _)| *slug)
+    }
+
     pub fn from_slug(slug: &str) -> Option<Self> {
         PREVIEWS
             .iter()

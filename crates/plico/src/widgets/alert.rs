@@ -14,7 +14,7 @@ pub const ALERT_DISMISSED: i32 = -2;
 /// The panel is named by its title and described by its message. The last
 /// button receives focus on opening, so Enter activates the default action.
 ///
-////// ```text
+/// ```text
 /// match alert_dialog(cx, &mut asking, "Delete \u{201c}Notes\u{201d}?", "You can't undo this.", &["Cancel", "Delete"]) {
 ///     1 => delete(),
 ///     ALERT_DISMISSED => asking.open(),

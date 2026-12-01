@@ -11,7 +11,7 @@ use plico_renderer::{
 };
 use serde::{Deserialize, Serialize};
 use snafu::Snafu;
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 fn is_control_role(role: SemanticRole) -> bool {
     matches!(
@@ -541,6 +541,15 @@ impl<V: HostView> Tester<V> {
             .collect()
     }
 
+    /// Give an offscreen renderer access to the current frame at this tester's
+    /// logical viewport. Rendering through the source shares the virtual clock.
+    pub fn with_capture_source<R>(
+        &mut self,
+        capture: impl FnOnce(&mut dyn FrameSource, (u32, u32)) -> R,
+    ) -> R {
+        capture(&mut self.source, self.size)
+    }
+
     /// Encode the retained frame without forcing another declaration and
     /// return a resource-pointer-independent logical command signature.
     pub fn scene_snapshot(&mut self) -> Result<SceneSnapshot, Error> {
@@ -633,6 +642,11 @@ impl<V: HostView> Tester<V> {
     }
     pub fn snapshot(&self) -> SemanticSnapshot {
         self.source.semantics()
+    }
+
+    /// Share the immutable semantic tree for repeated inspection without cloning its nodes.
+    pub fn shared_snapshot(&self) -> Arc<SemanticSnapshot> {
+        self.source.shared_semantics()
     }
 
     /// Find one exposed element by accessible name, independent of its role.

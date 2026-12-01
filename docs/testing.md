@@ -4,46 +4,83 @@
 command protocol and a renderer-independent `Tester<V: HostView>` for exercising
 the application runtime with a virtual clock.
 
-## Rune scripts
+## Run the test suites
 
-The standalone `plico-script` crate exposes the same tester to Rune. A fixture
-is a zero-argument function returning a fresh `HostView`. Add
-`#[plico_script::script_fixture("name")]` to register it, then use
-`plico::mount("name")` in the script. A plain Plico view can be returned as
-`plico_runtime::NativeView(view)`.
-
-Run the Gallery Tooltip and Checkbox example from the workspace root:
+Use Bun 1.4.5 or later from the repository root.
 
 ```sh
-cargo run --locked --profile ci -p gallery --no-default-features --features script-tests \
-  --example script_test -- --script apps/gallery/scripts/tooltip.rn
+bun install --frozen-lockfile
+bun run test
 ```
 
-After editing the script, invoke the already built runner directly:
+The default suite runs the mainline Cargo workspace, core and desktop CI
+profiles, recipe tests, and Gallery tests. The Bun runner starts Cargo for existing Rust assertions. This keeps
+native library tests, renderer assertions, and build checks in the same entry
+point as TypeScript component tests.
+
+| Command | Coverage and requirements |
+| --- | --- |
+| `bun run test:rust -- -p <crate>` | Run a Cargo test selection with workspace defaults |
+| `bun run test:core` | Framework boundaries, renderer-independent Rust targets, and headless runtime interactions |
+| `bun run test:desktop` | Native text, renderer, desktop widgets, Gallery navigation, and AccessKit |
+| `bun run test:workspace` | Workspace unit, integration, and doc tests, excluding the optional LVGL, FLTK, and Bevy SDKs |
+| `bun run test:recipes` | Type-checked recipe authoring and generation |
+| `bun run test:gallery` | Build the native addon, then exercise registered previews and parameter matrices |
+| `bun run test:gpu` | Renderer pixel tests and Gallery screenshots on a working wgpu adapter |
+| `bun run test:wasm` | Build a `wasm32-unknown-unknown` guest and exercise it through the native host |
+| `bun run test:android` | Host tests, both Android Rust targets, and dependency boundaries |
+| `bun run test:linux` | Native surfaces, GPU regressions, and a live window; use `xvfb-run -a bun run test:linux` on a headless runner |
+| `bun run test:macos` | Native text, Metal, and live windows; set `PLICO_MACOS_CHECK_MODE=cpu` for the CPU suite |
+| `bun run test:windows` | MSVC build checks on Windows or with `cargo-xwin`, the Windows SDK, and LLVM |
+
+The Linux and macOS native suites save stage logs and summaries under
+`reports/`. CI selects the suites for each runner and installs their native
+dependencies before executing them.
+
+## Bun component tests
+
+Gallery's test addon exposes the renderer-independent tester. The build
+enables the addon's `bun-tests` Cargo feature and runs the napi-rs CLI. It
+writes the native `.node`, JS loader, and `index.d.ts` to
+`apps/gallery-bun-tests/generated/`. Rust exports annotated with `#[napi]`
+define both the runtime API and the declarations.
+
+After editing only TypeScript, reuse the existing addon.
 
 ```sh
-./target/ci/examples/script_test --script apps/gallery/scripts/tooltip.rn
+bun run test:gallery:quick
+bun run test:gallery:quick -t sidebar
 ```
 
-Run all Gallery Rune suites with Cargo:
+The suite uses `bun test --check`. Run `bun run build:test-addon` when Rust or
+the bindings change. The optional `gpu-tests` feature adds `ui.screenshot()`,
+which returns premultiplied RGBA pixels and can save a PNG. Build and check it
+with `bun run test:gallery:gpu`. The resulting addon also runs the ordinary
+Gallery suite. Reuse it for screenshot assertions with
+`bun run test:gallery:gpu:quick`.
 
-```sh
-cargo test --locked --profile ci -p gallery --no-default-features \
-  --features script-tests --test script_tests
+```ts
+import { expect, test } from "bun:test";
+import { mountPreview } from "../generated";
+
+test("select opens and closes", () => {
+  const ui = mountPreview("select--long-labels");
+  const channel = { role: "combobox", label: "Release channel" };
+  ui.click(channel);
+  expect(ui.control(channel).expanded).toBe(true);
+  ui.key("Escape");
+  expect(ui.control(channel).expanded).toBe(false);
+});
 ```
 
-The suites cover Tooltip and Checkbox, slider endpoints and keyboard steps,
-text insertion at the caret, radio and tab navigation, and monotonic progress.
-
-The session supports clicks, hover, key presses, text input, resizing, semantic
-visibility, selection and value assertions. `advance_ms` advances the virtual clock
-with an unsigned integer. `poll_updates` consumes ready app updates without
-advancing that clock. The Gallery example enables Rune through `script-tests`.
-
-Applications can install native Rune modules with `Runner::with_modules` and
-await their Rust futures in Rune. `Runner::run_with_yields` lets the Rust caller
-answer each explicit `yield`. A runner can compile edited source again with the
-same bindings. Each invocation starts a fresh VM and fixtures.
+Each mount creates a fresh Rust view and virtual clock. `previewNames()` lists
+the registered Gallery previews and variants. `mountGallery()` creates the
+full Gallery. For parameterized tests, export a typed Rust config with
+`#[napi(object)]` and pass it to the mount function. The
+[slider matrix](../apps/gallery-bun-tests/tests/controls.test.ts) covers 72
+combinations of initial value, step, orientation, disabled state, and length
+using one addon. `advance(nanoseconds)` and `settle(frameNs)` drive virtual
+time for transitions. See the [Bun screenshot test](../apps/gallery-bun-tests/gpu/capture.test.ts) for pixel and PNG assertions.
 
 ## Rust tests
 
@@ -92,14 +129,15 @@ bug, use `Tester::check_frames` to check a relationship between consecutive
 semantic snapshots. Return a message with the measured values when it fails.
 The driver reports the first failing frame and elapsed virtual time.
 
-For widget interaction regressions, put the test in `crates/plico-runtime/tests`.
+Add user-facing widget interaction regressions to the Bun Gallery suite. Use
+`crates/plico-runtime/tests` for runtime contracts that inspect Rust internals.
 Running a runtime test builds the layout and text stack without the desktop shell,
 Gallery, or wgpu. Run a single interaction
 while editing, then the complete component test target for action sequences:
 
 ```sh
-cargo test --locked -p plico-runtime --test number_input number_input_routes
-cargo test --locked -p plico-runtime --test number_input
+bun run test:rust -- -p plico-runtime --test number_input number_input_routes
+bun run test:rust -- -p plico-runtime --test number_input
 ```
 
 A clean build of the keyboard interaction test took 9.70–9.84 s after moving
@@ -123,7 +161,7 @@ The Gallery sidebar test clicks the toggle, checks the content edge every 10 ms
 in both directions, and checks total travel. Run just this contract while editing:
 
 ```sh
-cargo test --locked -p gallery --test sidebar sidebar_moves_content
+bun run test:rust -- -p gallery --test sidebar sidebar_moves_content
 ```
 
 The Linux CI job runs the whole sidebar suite, including navigation and
@@ -152,8 +190,9 @@ keyup or pointer tests can use `Tester::dispatch_event` with a typed `UiEvent`.
 
 `Tester::view` exposes immutable application state for assertions;
 `Tester::update_view` mutates it, requests a rebuild and settles the resulting
-frame as one operation. The driver deliberately keeps its `Source`, Engine and
-Adapter private. Structural tests use `placed_nodes`, `theme`, `declarations`
+frame as one operation. The driver keeps its concrete `Source`, Engine and
+Adapter private. `with_capture_source` gives an offscreen renderer access to the
+current viewport and frame source. Structural tests use `placed_nodes`, `theme`, `declarations`
 and `snapshot` instead of reaching into retained runtime storage.
 The virtual clock advances only when the test asks it to; `advance` uses one
 runtime frame, not a simulated series of OS vsync events.
@@ -211,13 +250,13 @@ checkbox rim at fractional scale, rounded clips and Gaussian shadows directly
 from RGBA. To run the same tests on a machine with a Vulkan adapter:
 
 ```sh
-WGPU_BACKEND=vulkan cargo test --locked --profile ci -p plico-wgpu \
-  --test pixel_snap --test analytic_clips --test shadows -- --ignored --skip profile_ --test-threads=1
+WGPU_BACKEND=vulkan bun run test:gpu
 ```
 
 OS input translation, swapchain presentation and platform-specific font
-appearance still require platform smoke tests. The Windows CI job checks
-compilation.
+appearance are covered by platform smoke tests when the runner provides the
+required system facilities. The Windows CI job checks compilation and runs
+headless Gallery interactions.
 
 For JSON fixture state, scripted commands and virtual-time screenshots, use [scenario previews](preview.md). Native hot reload has been removed; tests drive statically linked views.
 

@@ -1,0 +1,52 @@
+import { cargoTest, commandTest } from "./suite";
+
+commandTest("application widget boundaries", [
+  "python3",
+  "scripts/check-widget-boundary.py",
+]);
+commandTest("renderer backend boundaries", [
+  "python3",
+  "scripts/check-renderer-boundary.py",
+]);
+commandTest("runtime source boundaries", [
+  "python3",
+  "scripts/check-runtime-boundary.py",
+]);
+
+cargoTest(
+  "renderer-independent Rust packages",
+  "-p",
+  "plico",
+  "-p",
+  "plico-macros",
+  "-p",
+  "plico-motion",
+  "-p",
+  "plico-dev",
+  "-p",
+  "plico-cli",
+  "-p",
+  "plico-i18n",
+  "--all-targets",
+  "--all-features",
+);
+cargoTest("core API documentation", "-p", "plico", "--doc");
+cargoTest(
+  "runtime semantic test protocol",
+  "-p",
+  "plico-runtime",
+  "--lib",
+  "--test",
+  "test_protocol",
+);
+cargoTest(
+  "headless component interactions",
+  "-p",
+  "plico-runtime",
+  "--test",
+  "number_input",
+  "--test",
+  "text_fields",
+  "--test",
+  "focus_navigation",
+);

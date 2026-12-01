@@ -49,7 +49,11 @@ jobs:
           target: aarch64-linux-android,x86_64-linux-android
           cache-key: android-ci-v1
           cache-save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: bash scripts/check-android.sh
+      - uses: oven-sh/setup-bun@ecf28ddc73e819eb6fa29df6b34ef8921c743461 # v2.1.3
+        with:
+          bun-version: "1.4.5"
+      - run: bun install --frozen-lockfile
+      - run: bun run test:android
 
   quality:
     name: Lightweight Rust checks
@@ -76,18 +80,16 @@ jobs:
         run: |
           export RUSTFMT="$(rustup which rustfmt)"
           cargo run --locked --profile ci -p plico-cli -- fmt --check
-      - name: Guard application widget boundaries
-        run: python3 scripts/check-widget-boundary.py
-      - name: Guard renderer backend boundaries
-        run: python3 scripts/check-renderer-boundary.py
-      - name: Guard runtime source boundaries
-        run: python3 scripts/check-runtime-boundary.py
-      - name: Test the renderer-independent packages
-        run: cargo test --locked --profile ci -p plico -p plico-macros -p plico-motion -p plico-dev -p plico-cli -p plico-i18n --all-targets --all-features
-      - name: Check native and WASM module interoperability
+      - uses: oven-sh/setup-bun@ecf28ddc73e819eb6fa29df6b34ef8921c743461 # v2.1.3
+        with:
+          bun-version: "1.4.5"
+      - run: bun install --frozen-lockfile
+      - name: Run core Rust and recipe tests with Bun
         run: |
-          cargo build --locked --profile ci -p plico-wasm --example roundtrip --target wasm32-unknown-unknown
-          cargo run --locked --profile ci -p plico-wasm --features host --example roundtrip -- target/wasm32-unknown-unknown/ci/examples/roundtrip.wasm
+          bun run test:core
+          bun run test:recipes
+      - name: Check native and WASM module interoperability
+        run: bun run test:wasm
       - name: Prepare apt archive cache
         id: apt-cache-key
         run: |
@@ -152,10 +154,8 @@ jobs:
         with:
           path: ${{ runner.temp }}/plico-apt-cache/*.deb
           key: ${{ steps.apt-cache.outputs.cache-primary-key }}
-      - name: Test Markdown with the native text stack
-        run: cargo test --locked --profile ci -p plico-markdown --all-targets --all-features
-      - name: Test the renderer application
-        run: cargo test --locked --profile ci -p plico-render --all-targets --all-features
+      - name: Run desktop integration tests with Bun
+        run: bun run test:desktop
       - name: Lint the mainline without optional backend SDKs
         run: cargo clippy --locked --profile ci --workspace --exclude plico-lvgl --exclude lvgl-esp32p4 --exclude plico-fltk --exclude plico-bevy --features backend-settings/wgpu,plico-shell/global-hotkeys --all-targets -- -D warnings
       # The optional Bevy adapter is checked as a library. Do not pull its PBR
@@ -164,12 +164,6 @@ jobs:
         run: cargo clippy --locked --profile ci -p plico-bevy --lib -- -D warnings
       - name: Check browser host and split UI with wgpu
         run: cargo clippy --locked --profile ci -p plico-web-host --features gallery,split --target wasm32-unknown-unknown -- -D warnings
-      - name: Verify the semantic test protocol without a window
-        run: cargo test --locked --profile ci -p plico-runtime --lib --test test_protocol
-      - name: Check component interactions without a window
-        run: cargo test --locked --profile ci -p plico-runtime --test number_input --test text_fields --test focus_navigation
-      - name: Check desktop SVG lifetimes and toggle behavior
-        run: cargo test --locked --profile ci -p plico-desktop --test svg_assets --test toggles --test native_surface
       - name: Verify offscreen pixels with Mesa software Vulkan
         env:
           WGPU_BACKEND: vulkan
@@ -177,14 +171,9 @@ jobs:
           driver=$(dpkg-query -L "mesa-vulkan-drivers:$(dpkg --print-architecture)" | grep -E '/lvp_icd[^/]*\.json$')
           test -r "$driver"
           export VK_DRIVER_FILES="$driver"
-          cargo test --locked --profile ci -p plico-wgpu --test pixel_snap --test analytic_clips --test shadows -- --ignored --skip profile_ --test-threads=1
-          cargo test --locked --profile ci -p plico-desktop --test materials -- --ignored --test-threads=1
-      - name: Check desktop gallery navigation and sidebar motion
-        run: cargo test --locked --profile ci -p gallery --test sidebar --test theme_transition
-      - name: Run Rune UI scripts
-        run: cargo test --locked --profile ci --no-default-features --features gallery/script-tests -p plico-script -p gallery --test runner --test script_tests
-      - name: Validate AccessKit tree updates
-        run: cargo test --locked --profile ci -p plico-shell accessibility::tests
+          bun run test:gpu
+      - name: Run typed UI tests with the same Gallery addon
+        run: bun run test:gallery:quick
       - name: Check the NSH native backend
         run: cargo check --locked --profile ci -p backend-settings --no-default-features --features nsh --all-targets
 
@@ -205,9 +194,11 @@ jobs:
           cache-workspace-crates: true
           cache-on-failure: false
           cache-save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Check Windows MSVC with wgpu
-        run: cargo check --locked --profile ci --target x86_64-pc-windows-msvc --workspace --exclude plico-lvgl --exclude lvgl-esp32p4 --exclude plico-fltk --exclude plico-bevy --features backend-settings/wgpu,plico-shell/global-hotkeys --all-targets
-      - name: Check the NSH native backend on Windows
-        run: cargo check --locked --profile ci --target x86_64-pc-windows-msvc -p backend-settings --no-default-features --features nsh --all-targets
-      - name: Check the Bevy plugin on Windows MSVC
-        run: cargo check --locked --profile ci --target x86_64-pc-windows-msvc -p plico-bevy --lib
+      - uses: oven-sh/setup-bun@ecf28ddc73e819eb6fa29df6b34ef8921c743461 # v2.1.3
+        with:
+          bun-version: "1.4.5"
+      - run: bun install --frozen-lockfile
+      - name: Check Windows MSVC with Bun
+        run: bun run test:windows
+      - name: Run typed Gallery tests on Windows
+        run: bun run test:gallery
