@@ -81,6 +81,20 @@ impl Adapter {
         target: Option<Entity>,
         caught: bool,
     ) -> bool {
+        if down.properties.pointer_type == PointerType::Touch
+            && down.properties.primary
+            && !caught
+            && let Some(axis) = target.and_then(|id| engine.node(id)?.style.pointer_drag_axis)
+        {
+            let axis = usize::from(axis == plico::SplitAxis::Vertical);
+            if self
+                .touch_scroll_target(engine, down.position, Some(1 - axis))
+                .is_some()
+            {
+                self.axis_touch = Some((down, axis));
+            }
+            return false;
+        }
         if down.properties.pointer_type != PointerType::Touch
             || !down.properties.primary
             || !down.position.x.is_finite()
@@ -238,6 +252,39 @@ impl Adapter {
         event: &UiEvent,
         declare: &mut bool,
     ) -> TouchRoute {
+        if let Some((down, axis)) = self.axis_touch {
+            match event {
+                UiEvent::Pointer(p) if p.properties.id == down.properties.id => match p.phase {
+                    PointerPhase::Move
+                        if (p.position.x - down.position.x)
+                            .hypot(p.position.y - down.position.y)
+                            >= TOUCH_SLOP =>
+                    {
+                        self.axis_touch = None;
+                        if dominant_axis(down.position, p.position) != axis
+                            && self.pressed.is_some()
+                        {
+                            self.touch_scroll_samples.clear();
+                            self.begin_touch_pan(
+                                engine,
+                                down.properties.id,
+                                down.position,
+                                p.position,
+                            );
+                            *declare = true;
+                            return TouchRoute::Consumed;
+                        }
+                    }
+                    PointerPhase::Up
+                    | PointerPhase::Down
+                    | PointerPhase::Leave
+                    | PointerPhase::Cancel => self.axis_touch = None,
+                    _ => {}
+                },
+                UiEvent::Focus(false) => self.axis_touch = None,
+                _ => {}
+            }
+        }
         let Some(mut touch) = self.touch_scroll.take() else {
             return TouchRoute::Pass;
         };

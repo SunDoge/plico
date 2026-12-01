@@ -187,6 +187,11 @@ caption or badge forwards a tap, use `tapCenter(ui, ui.placedTextBounds("12"))`.
 It presses and releases at the same window coordinates. To inspect the
 pressed state or move during a gesture, use the individual pointer methods.
 
+For mobile gestures, send `ui.touchAt("down", x, y)`, one or more `"move"`
+samples, then `"up"` or `"cancel"`. Advance the virtual clock between samples
+when testing throw velocity. The mobile pager and swipe suites use this path
+to exercise the primary touch contact through the host event router.
+
 Number Input runs all 128 three-step edit sequences as separate Bun cases.
 Calendar, date input, alert dialogs, segmented controls, toggle groups,
 toolbar overflow, Sidebar, accessibility relations, pointer cursors, scoped

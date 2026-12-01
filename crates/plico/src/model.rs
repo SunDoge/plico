@@ -809,6 +809,10 @@ pub struct Style {
     /// This control handles held pointer motion itself.
     #[serde(default, skip_serializing_if = "is_false")]
     pub tracks_pointer_drag: bool,
+    /// Declared drag axis for touch arbitration with an enclosing scrollport.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[invalidates(HIT_TEST)]
+    pub pointer_drag_axis: Option<crate::SplitAxis>,
     /// Use a completed pointer double click or unmodified Enter for activation.
     pub double_click_activation: bool,
     /// A visible anchored panel that does not participate in input.
@@ -1069,6 +1073,7 @@ impl Default for Style {
             input_field_focus: false,
             pointer_keeps_focus: false,
             tracks_pointer_drag: false,
+            pointer_drag_axis: None,
             double_click_activation: false,
             popup_preview: false,
             liquid_popup: false,

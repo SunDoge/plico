@@ -304,6 +304,7 @@ pub struct Adapter {
     pub(super) refresh_nodes: HashSet<Entity>,
     pub(super) touch_scroll_samples: scroll_motion::TouchSamples,
     touch_scroll: Option<touch_scroll::TouchScroll>,
+    axis_touch: Option<(plico_renderer::PointerEvent, usize)>,
     pub(super) smooth_scroll_enabled: bool,
     pub(super) reveal_focus: bool,
     pub(super) reveal_target: Option<Entity>,
@@ -431,6 +432,7 @@ impl Default for Adapter {
             refresh_nodes: HashSet::new(),
             touch_scroll_samples: scroll_motion::TouchSamples::default(),
             touch_scroll: None,
+            axis_touch: None,
             smooth_scroll_enabled: true,
             reveal_focus: false,
             reveal_target: None,
@@ -657,6 +659,7 @@ impl Adapter {
                     n.style.disabled
                         || n.style.checkbox_read_only
                         || (!interactive(n.kind)
+                            && !n.style.tracks_pointer_drag
                             && !n.style.input_field_focus
                             && engine.text_input_client(e).is_none()
                             && n.label_target.is_none())

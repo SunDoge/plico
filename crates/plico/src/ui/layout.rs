@@ -21,6 +21,13 @@ pub struct Layout<'u, 'e> {
     pub(super) scroll: Option<crate::ScrollState>,
 }
 impl Layout<'_, '_> {
+    /// Capture drags along one axis while letting a cross-axis touch pan scroll its parent.
+    pub fn pointer_drag_axis(mut self, axis: crate::SplitAxis) -> Self {
+        self.style.tracks_pointer_drag = true;
+        self.style.pointer_drag_axis = Some(axis);
+        self
+    }
+
     /// Use this layout's bounds to position a separate popup.
     pub fn popover_anchor(mut self, anchor: crate::PopoverAnchor) -> Self {
         self.style.anchor_id = Some(anchor.0);

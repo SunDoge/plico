@@ -815,7 +815,17 @@ impl Adapter {
                     }
                 }
             }
-            if !inside || !style.modal_open {
+            // A drag captured inside the modal can move outside its previous frame's
+            // bounds before the panel has followed the pointer (e.g. a bottom sheet).
+            let captured_drag = matches!(event, UiEvent::Pointer(pointer) if matches!(
+                pointer.phase, PointerPhase::Move | PointerPhase::Up | PointerPhase::Cancel
+            )) && self.pressed.is_some_and(|owner| {
+                self.modal_allows(engine, owner)
+                    && engine
+                        .node(owner)
+                        .is_some_and(|node| node.style.tracks_pointer_drag)
+            });
+            if !style.modal_open || !inside && !captured_drag {
                 self.hovered = None;
                 self.pressed = None;
                 return Some(consume());
