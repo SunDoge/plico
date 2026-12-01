@@ -8346,6 +8346,7 @@ dependencies = [
  "accesskit_xplat",
  "arboard",
  "block2 0.6.2",
+ "cap-primitives",
  "clipboard-rs",
  "clipboard-win",
  "futures-lite",

@@ -77,6 +77,8 @@ pub mod recipe;
 #[cfg(all(not(target_arch = "wasm32"), feature = "desktop-integration"))]
 pub use plico_shell::desktop;
 #[cfg(not(target_arch = "wasm32"))]
+pub use plico_shell::watch;
+#[cfg(not(target_arch = "wasm32"))]
 pub use plico_shell::{
     AppActivation, FileWatchError, FileWatchEvent, FileWatchKind, FileWatcher,
     PersistedStatePersistence, SingleInstance, SingleInstanceError, SingleInstanceOutcome,
