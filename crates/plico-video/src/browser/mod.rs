@@ -1,0 +1,185 @@
+//! Browser-owned system video playback. The HTML media element retains its
+//! audio track and playback clock; a fresh picture can be painted as a Bitmap.
+use js_sys::Function;
+use plico::{Bitmap, BitmapError};
+use snafu::Snafu;
+use std::time::Duration;
+use wasm_bindgen::{JsCast, prelude::*};
+
+#[wasm_bindgen(module = "/src/browser/element.js")]
+extern "C" {
+    type VideoElement;
+    #[wasm_bindgen(constructor, catch)]
+    fn new(bytes: &[u8], mime: &str, wake: &Function) -> Result<VideoElement, JsValue>;
+    #[wasm_bindgen(method)]
+    fn play(this: &VideoElement);
+    #[wasm_bindgen(method)]
+    fn pause(this: &VideoElement);
+    #[wasm_bindgen(method, catch)]
+    fn seek(this: &VideoElement, seconds: f64) -> Result<(), JsValue>;
+    #[wasm_bindgen(method, catch)]
+    fn rate(this: &VideoElement, speed: f64) -> Result<(), JsValue>;
+    #[wasm_bindgen(method)]
+    fn muted(this: &VideoElement, value: bool);
+    #[wasm_bindgen(method, js_name = loop)]
+    fn set_loop(this: &VideoElement, value: bool);
+    #[wasm_bindgen(method)]
+    fn volume(this: &VideoElement, value: f64);
+    #[wasm_bindgen(method)]
+    fn presentation(this: &VideoElement, visible: bool, reduced: bool);
+    #[wasm_bindgen(method, catch)]
+    fn frame(this: &VideoElement) -> Result<Option<web_sys::ImageData>, JsValue>;
+    #[wasm_bindgen(method)]
+    fn state(this: &VideoElement) -> String;
+    #[wasm_bindgen(method)]
+    fn error(this: &VideoElement) -> Option<String>;
+    #[wasm_bindgen(method)]
+    fn position(this: &VideoElement) -> f64;
+    #[wasm_bindgen(method)]
+    fn duration(this: &VideoElement) -> f64;
+    #[wasm_bindgen(method, js_name = isMuted)]
+    fn is_muted(this: &VideoElement) -> bool;
+    #[wasm_bindgen(method, js_name = isPlaying)]
+    fn is_playing(this: &VideoElement) -> bool;
+    #[wasm_bindgen(method, js_name = currentRate)]
+    fn current_rate(this: &VideoElement) -> f64;
+    #[wasm_bindgen(method, js_name = currentVolume)]
+    fn current_volume(this: &VideoElement) -> f64;
+    #[wasm_bindgen(method)]
+    fn close(this: &VideoElement);
+}
+
+#[derive(Debug, Snafu)]
+pub enum BrowserVideoError {
+    #[snafu(display("browser media operation failed: {message}"))]
+    Browser { message: String },
+    #[snafu(display("invalid decoded video frame: {source}"))]
+    Frame { source: BitmapError },
+}
+
+fn browser_error(value: JsValue) -> BrowserVideoError {
+    let message = value
+        .dyn_ref::<js_sys::Error>()
+        .and_then(|error| error.message().as_string())
+        .or_else(|| value.as_string())
+        .unwrap_or_else(|| format!("{value:?}"));
+    BrowserVideoError::Browser { message }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BrowserVideoState {
+    Loading,
+    Ready,
+    Buffering,
+    Ended,
+    Failed,
+    Closed,
+}
+
+/// Plays encoded bytes using the browser's supported codecs. Create once in a
+/// host service and schedule a UI update when `wake` runs. Drop closes the media
+/// element and revokes its blob URL.
+pub struct BrowserVideoPlayer {
+    element: VideoElement,
+    _wake: Closure<dyn FnMut()>,
+}
+
+impl BrowserVideoPlayer {
+    pub fn from_bytes(
+        bytes: &[u8],
+        mime: &str,
+        wake: impl FnMut() + 'static,
+    ) -> Result<Self, BrowserVideoError> {
+        let wake = Closure::new(wake);
+        let element =
+            VideoElement::new(bytes, mime, wake.as_ref().unchecked_ref()).map_err(browser_error)?;
+        Ok(Self {
+            element,
+            _wake: wake,
+        })
+    }
+    pub fn play(&self) {
+        self.element.play();
+    }
+    pub fn pause(&self) {
+        self.element.pause();
+    }
+    pub fn playing(&self) -> bool {
+        self.element.is_playing()
+    }
+    pub fn state(&self) -> BrowserVideoState {
+        match self.element.state().as_str() {
+            "loading" => BrowserVideoState::Loading,
+            "ready" => BrowserVideoState::Ready,
+            "buffering" => BrowserVideoState::Buffering,
+            "ended" => BrowserVideoState::Ended,
+            "closed" => BrowserVideoState::Closed,
+            _ => BrowserVideoState::Failed,
+        }
+    }
+    pub fn error(&self) -> Option<String> {
+        self.element.error()
+    }
+    pub fn seek(&self, at: Duration) -> Result<(), BrowserVideoError> {
+        self.element.seek(at.as_secs_f64()).map_err(browser_error)
+    }
+    pub fn position(&self) -> Duration {
+        Duration::try_from_secs_f64(self.element.position()).unwrap_or_default()
+    }
+    pub fn duration(&self) -> Option<Duration> {
+        Duration::try_from_secs_f64(self.element.duration()).ok()
+    }
+    pub fn set_loop(&self, enabled: bool) {
+        self.element.set_loop(enabled);
+    }
+    pub fn set_rate(&self, rate: f64) -> Result<(), BrowserVideoError> {
+        self.element
+            .rate(if rate > 0. && rate.is_finite() {
+                rate
+            } else {
+                1.
+            })
+            .map_err(browser_error)
+    }
+    pub fn rate(&self) -> f64 {
+        self.element.current_rate()
+    }
+    pub fn set_volume(&self, volume: f64) {
+        if volume.is_finite() {
+            self.element.volume(volume.clamp(0., 1.));
+        }
+    }
+    pub fn volume(&self) -> f64 {
+        self.element.current_volume()
+    }
+    pub fn set_muted(&self, muted: bool) {
+        self.element.muted(muted);
+    }
+    pub fn muted(&self) -> bool {
+        self.element.is_muted()
+    }
+    /// Muted media holds when unmounted, hidden or motion is reduced. Audible
+    /// media keeps its clock running. Document visibility and the system
+    /// reduced-motion preference are also observed directly by the backend.
+    pub fn set_presentation(&self, visible: bool, reduced_motion: bool) {
+        self.element.presentation(visible, reduced_motion);
+    }
+    /// Return a new picture only after the decoder presents one. Retain the
+    /// last bitmap in the view while paused or waiting for the next frame.
+    pub fn take_frame(&self) -> Result<Option<Bitmap>, BrowserVideoError> {
+        let Some(frame) = self.element.frame().map_err(browser_error)? else {
+            return Ok(None);
+        };
+        Bitmap::from_rgba(frame.width(), frame.height(), frame.data().0)
+            .map(Some)
+            .map_err(|source| BrowserVideoError::Frame { source })
+    }
+    pub fn close(&self) {
+        self.element.close();
+    }
+}
+impl Drop for BrowserVideoPlayer {
+    fn drop(&mut self) {
+        self.element.close();
+    }
+}

@@ -1,9 +1,37 @@
-# Video playback experiment
+# Video playback
 
-`plico-video` is an unpublished, opt-in desktop experiment. Its default build
-contains no player backend and does not link libmpv. Enable `mpv` explicitly;
-provide a compatible libmpv shared library and linker development files on the
-machine. Linux was tested; Windows/macOS linking and playback remain unverified.
+`plico-video` supports predecoded bitmap frames on desktop and Web, native
+frame-decoder workers, and browser media decoding from in-memory bytes. Enable
+`mpv` to use the desktop system-player experiment. The machine needs a
+compatible libmpv shared library and linker development files. Linux was
+tested. Windows and macOS mpv playback still need verification.
+
+## Browser media
+
+On `wasm32-unknown-unknown`, create a `BrowserVideoPlayer::from_bytes(bytes,
+mime, wake)` in the host. The wake callback should schedule a UI update. On
+each notification, `take_frame()` returns a new `Bitmap` when the browser has
+presented a picture. Retain it and show it with `plico::widgets::bitmap`.
+Each decoded picture is read back through a canvas into RGBA memory. The
+browser media element owns its clock and plays its audio track directly.
+
+Use `play()` from a user gesture for audible playback. If the autoplay policy
+denies sound, the backend retries muted. Use `set_presentation(visible,
+reduced_motion)` when the view mounts, unmounts or its preferences change.
+Muted media holds while hidden or when reduced motion is requested. Audible
+media can continue in the background. Drop the player or call `close()` to
+stop playback, detach listeners and revoke the blob URL.
+
+The browser probe verifies VP9 color frames, Opus audio samples, seek, rate,
+loop, replay, fallback scheduling, reduced motion and cleanup in Chromium. It
+uses a local 64×48 red/green/blue clip with a 440 Hz tone. Run with the
+wasm-bindgen CLI version pinned by Cargo.lock, Playwright and Chrome installed.
+
+```sh
+cargo build --locked --profile ci -p plico-video --example browser_probe --target wasm32-unknown-unknown
+wasm-bindgen --target web --out-dir target/browser-video-probe target/wasm32-unknown-unknown/ci/examples/browser_probe.wasm
+NODE_PATH=/tmp/plico-web-host-qa/node_modules node crates/plico-video/web/smoke.cjs target/browser-video-probe /usr/bin/google-chrome
+```
 
 ## Run
 

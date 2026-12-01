@@ -33,7 +33,7 @@ gif = "0.14"
 snafu.workspace = true
 plico.workspace = true
 
-[dev-dependencies]
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 pollster = "1.0"
 
 [[example]]
@@ -47,3 +47,12 @@ required-features = ["mpv"]
 [[example]]
 name = "gpu_probe"
 required-features = ["mpv-wgpu-gl"]
+
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+wasm-bindgen = "0.2"
+js-sys = "0.3"
+web-sys = { version = "0.3", features = ["ImageData"] }
+
+[[example]]
+name = "browser_probe"
+crate-type = ["cdylib"]

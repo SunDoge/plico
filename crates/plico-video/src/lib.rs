@@ -18,3 +18,8 @@ pub use frames::{
 mod gif;
 mod view;
 pub use view::video;
+
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+mod browser;
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+pub use browser::{BrowserVideoError, BrowserVideoPlayer, BrowserVideoState};

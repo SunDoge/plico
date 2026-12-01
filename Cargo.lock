@@ -8422,6 +8422,7 @@ version = "0.6.0"
 dependencies = [
  "gif",
  "glow",
+ "js-sys",
  "libloading 0.8.9",
  "libmpv2",
  "libmpv2-sys",
@@ -8431,6 +8432,8 @@ dependencies = [
  "plico-wgpu",
  "pollster 1.0.1",
  "snafu",
+ "wasm-bindgen",
+ "web-sys",
  "wgpu",
 ]
 
