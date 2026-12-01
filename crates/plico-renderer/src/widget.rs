@@ -138,9 +138,8 @@ mod raster_image_tests {
         let image = WidgetRasterImage::from_rgba8(2, 3, vec![0; 24]).unwrap();
         assert_eq!(image.dimensions(), [2, 3]);
 
-        let error = WidgetRasterImage::from_rgba8(2, 3, vec![0; 23])
-            .err()
-            .expect("short storage must fail");
+        let error =
+            WidgetRasterImage::from_rgba8(2, 3, vec![0; 23]).expect_err("short storage must fail");
         assert_eq!(
             error.to_string(),
             "RGBA8 image 2x3 requires 24 bytes; received 23"
