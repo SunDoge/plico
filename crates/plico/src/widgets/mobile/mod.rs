@@ -1,4 +1,4 @@
-//! Platform-styled touch controls. Forms can override the look per component.
+//! Platform-styled touch controls. Apps can set one look for a subtree or override an individual control.
 //! Port of MyGO ui/mobile at 74c3f26d8725e839a611e7ce0ef38388a906db20 (MIT).
 mod bars;
 mod drag;
@@ -25,18 +25,40 @@ pub use switch::mobile_switch;
 pub use wheel::{wheel, wheel_date_picker, wheel_time_picker};
 pub use zoom::{ZoomOptions, ZoomState, zoomable};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Look {
+    /// Inherit the enclosing look, using the target platform at the root.
+    #[default]
+    Automatic,
     Cupertino,
     Material,
 }
 
-impl Default for Look {
-    fn default() -> Self {
-        if cfg!(any(target_os = "ios", target_os = "macos")) {
-            Self::Cupertino
+impl Look {
+    pub(crate) fn resolve(self, cx: &crate::UiContext) -> Self {
+        if self == Self::Automatic {
+            current(cx)
         } else {
-            Self::Material
+            self
         }
     }
+}
+
+/// Resolved appearance for mobile controls in this declaration.
+pub fn current(cx: &crate::UiContext) -> Look {
+    match cx.mobile_look {
+        Look::Automatic if cfg!(any(target_os = "ios", target_os = "macos")) => Look::Cupertino,
+        Look::Automatic => Look::Material,
+        look => look,
+    }
+}
+
+/// Override the default mobile appearance for all descendants, including portals.
+/// Passing Automatic explicitly restores the platform default for this subtree.
+pub fn with_look<R>(
+    cx: &mut crate::UiContext,
+    look: Look,
+    build: impl FnOnce(&mut crate::UiContext<'_>) -> R,
+) -> R {
+    cx.with_declaration_settings(cx.localizer, look, build)
 }

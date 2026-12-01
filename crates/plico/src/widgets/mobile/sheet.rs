@@ -63,7 +63,7 @@ pub fn sheet(
     }
     let shown = offset.get();
     let z = px(0.);
-    let radius = if options.look == Look::Cupertino {
+    let radius = if options.look.resolve(cx) == Look::Cupertino {
         14.
     } else {
         28.

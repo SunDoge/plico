@@ -6,7 +6,7 @@ use std::time::Duration;
 /// A platform-sized switch. Returns true on the frame input changes the value.
 #[component]
 pub fn mobile_switch(cx: &mut UiContext, label: &str, on: &mut bool, look: Look) -> bool {
-    let apple = look == Look::Cupertino;
+    let apple = look.resolve(cx) == Look::Cupertino;
     let (width, height) = if apple { (51., 31.) } else { (52., 32.) };
     switch_base(cx, label, on)
         .width(width)

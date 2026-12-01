@@ -12,6 +12,7 @@ pub use layout::*;
 /// Context borrowed while declaring one UI tree. Widget constructors live in `widgets`.
 pub struct UiContext<'e> {
     pub(crate) engine: &'e mut Engine,
+    pub(crate) mobile_look: crate::widgets::mobile::Look,
     pub(crate) localizer: &'e dyn crate::Localizer,
     pub(crate) parent: Entity,
     pub(crate) scope: u64,
@@ -65,10 +66,20 @@ impl<'e> UiContext<'e> {
         localizer: &dyn crate::Localizer,
         build: impl FnOnce(&mut UiContext<'_>) -> R,
     ) -> R {
+        self.with_declaration_settings(localizer, self.mobile_look, build)
+    }
+
+    pub(crate) fn with_declaration_settings<R>(
+        &mut self,
+        localizer: &dyn crate::Localizer,
+        mobile_look: crate::widgets::mobile::Look,
+        build: impl FnOnce(&mut UiContext<'_>) -> R,
+    ) -> R {
         let (result, accordion_index) = {
             let mut ui = UiContext {
                 engine: &mut *self.engine,
                 localizer,
+                mobile_look,
                 parent: self.parent,
                 scope: self.scope,
                 inherited: self.inherited,
@@ -203,6 +214,7 @@ impl<'e> UiContext<'e> {
         let mut portal = UiContext {
             engine: self.engine,
             localizer: self.localizer,
+            mobile_look: self.mobile_look,
             parent: root,
             scope: 0,
             inherited: Style::default(),
@@ -1043,6 +1055,7 @@ impl<'e> UiContext<'e> {
             let mut ui = UiContext {
                 engine: &mut *self.engine,
                 localizer: self.localizer,
+                mobile_look: self.mobile_look,
                 parent,
                 scope,
                 inherited: self.inherited,

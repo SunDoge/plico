@@ -25,7 +25,7 @@ pub fn action_sheet(
     actions: &[SheetAction<'_>],
     options: ActionSheetOptions<'_>,
 ) -> Option<usize> {
-    let apple = options.look == Look::Cupertino;
+    let apple = options.look.resolve(cx) == Look::Cupertino;
     let header = !options.title.is_empty() || !options.message.is_empty();
     let height = if apple {
         57. * (actions.len() + 1) as f32 + 40. + if header { 72. } else { 0. }
@@ -125,7 +125,7 @@ fn action_rows(
     look: Look,
     choice: &mut Option<usize>,
 ) {
-    let apple = look == Look::Cupertino;
+    let apple = look.resolve(cx) == Look::Cupertino;
     for (i, action) in actions.iter().enumerate() {
         cx.keyed(i as u64, |cx| {
             if apple && i > 0 {

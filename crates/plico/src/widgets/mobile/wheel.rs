@@ -205,7 +205,7 @@ pub fn wheel_time_picker(cx: &mut UiContext, value: &mut TimeOfDay) -> bool {
 /// Cupertino month/day/year wheels, or the Material month calendar.
 #[component]
 pub fn wheel_date_picker(cx: &mut UiContext, value: &mut CalendarDate, look: Look) -> bool {
-    if look == Look::Material {
+    if look.resolve(cx) == Look::Material {
         let local = cx.state(|| CalendarState::new(*value).with_selected(*value));
         let mut state = local.get();
         if state.selected() != Some(*value) {

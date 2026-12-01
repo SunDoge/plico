@@ -460,6 +460,7 @@ impl<'u, 'e, 's> Modal<'u, 'e, 's> {
         let mut portal = UiContext {
             engine: ui.engine,
             localizer: ui.localizer,
+            mobile_look: ui.mobile_look,
             parent: root,
             scope,
             inherited: Style::default(),

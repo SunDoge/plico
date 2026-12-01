@@ -25,7 +25,7 @@ pub fn list_row(
     } else {
         Cow::Owned(format!("{title}, {}", options.subtitle))
     };
-    let apple = options.look == Look::Cupertino;
+    let apple = options.look.resolve(cx) == Look::Cupertino;
     let row = button_base(cx, label).width_percent(100.).min_height(if apple { 44. } else { 56. }).align(Align::Center)
         .justify(Justify::Start).padding_x(16).padding_y(10).gap(12);
     let row = if apple { row.pressed_background(Color::ControlPressed) } else { row.clip(true) };
@@ -61,7 +61,7 @@ pub fn section<I, K>(
     I: IntoIterator,
     K: Into<crate::Key>,
 {
-    let apple = look == Look::Cupertino;
+    let apple = look.resolve(cx) == Look::Cupertino;
     column(cx).width_percent(100.).gap(6).padding_x(if apple { 16 } else { 0 }) + |cx| {
         if !header.is_empty() {
             text(cx, header).font_size(13).color(Color::Muted).padding_x(if apple { 0 } else { 16 });

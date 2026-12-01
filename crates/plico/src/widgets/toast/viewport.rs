@@ -87,6 +87,7 @@ fn viewport(
         scope: hash.finish(),
         inherited: cx.inherited,
         localizer: cx.localizer,
+        mobile_look: cx.mobile_look,
         in_button: false,
         button_context: crate::ui::ButtonContext::Ordinary,
         accordion_items: false,

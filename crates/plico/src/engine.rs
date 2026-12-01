@@ -2770,6 +2770,7 @@ impl Engine {
         view(&mut UiContext {
             engine: self,
             localizer: &crate::localization::ENGLISH,
+            mobile_look: Default::default(),
             parent,
             scope: namespace,
             inherited,

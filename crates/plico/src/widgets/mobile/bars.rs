@@ -19,7 +19,7 @@ pub fn top_bar(
     leading: impl FnOnce(&mut UiContext),
     trailing: impl FnOnce(&mut UiContext),
 ) {
-    let apple = options.look == Look::Cupertino;
+    let apple = options.look.resolve(cx) == Look::Cupertino;
     column(cx).width_percent(100.).shrink(0.).background(options.background.unwrap_or(Color::Surface))
         .semantic_role(WidgetRole::Group) + |cx|
     {
@@ -69,7 +69,7 @@ pub fn bottom_bar(
     if bottom > 120. {
         return false;
     }
-    let apple = options.look == Look::Cupertino;
+    let apple = options.look.resolve(cx) == Look::Cupertino;
     tabs_base(cx, selected, destinations.len()).list(|bar| {
         let bar = bar.width_percent(100.).background(Color::Panel).padding_bottom(bottom).margin_bottom(-bottom);
         if let Some(label) = options.label { bar.semantic_label(label) } else { bar }
@@ -113,6 +113,7 @@ pub fn floating_button(
     asset: Option<&SvgAsset>,
     look: Look,
 ) -> bool {
+    let look = look.resolve(cx);
     let button = button_base(cx, label)
         .width(56.)
         .height(56.)
