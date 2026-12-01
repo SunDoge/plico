@@ -55,14 +55,14 @@
 | Progress | `progress` / `progress_with` | 确定进度带百分比和无障碍数值。未知进度使用 1.4 秒循环，在可见时驱动绘制。两种状态均支持 RTL、反向和自定义颜色。 |
 | Badge / Avatar / Ruby text | `badge` / `badge_colored` / `avatar` / `ruby_text` | 徽章支持显式底色和字色。具名头像以全名作为图片的无障碍名称，按全名生成稳定底色，以首末词的首字符作为默认缩写；照片居中裁切。 |
 | Calendar | `calendar` / `calendar_browse` | 单一 Tab 停靠点、方向键和翻月、浏览与范围模式、当前日期语义 |
-| Tooltip / Popover | `tooltip` / `popover` | 锚定面板按窗口余量限制尺寸，内层滚动可用。`tooltip_base` 按需构建自定义提示，与普通提示及行内链接共用悬停延迟、暖启动、键盘焦点和避让窗口边缘的定位。 |
+| Tooltip / Popover | `tooltip` / `popover` | 锚定面板按窗口余量限制尺寸，内层滚动可用。`tooltip_base` 按需构建自定义提示，与普通提示及行内链接共用悬停延迟、暖启动、键盘焦点和避让窗口边缘的定位。禁用控件也可解释原因，点击不可用的菜单项时保留提示。 |
 | Overlay focus | `modal` / `popover` | 空弹层隔离背景输入，关闭时先归还焦点，再完成退出动画 |
 | Select / Combobox / Autocomplete | `select` / `combobox` / `combobox_base` / `autocomplete` | 自定义组合框可绑定查询与展开状态，配置面板、输入框与选项外观，单独接收选择值。空结果可显示文字并在出现时播报一次。组合框、自动补全和绑定候选的标签输入共用方向键导航。没有匹配项时，第一次 Escape 结束候选交互，第二次可关闭父对话框。候选列表缩短时，高亮保留在有效范围内。主题组合框和自动补全可配置宽度、占位文字、首次聚焦和主动聚焦。 |
 | Token field | `token_field` | 手输、粘贴和应用写入的绑定草稿共用逗号分词，保留末段继续编辑。输入法提交后才生成标签。可直接设置字段宽度，标签换行与建议浮层共用字段宽度。删除按钮的无障碍名称随语言切换 |
 | Decimal input | `decimal_input` | 十进制文本编辑与提交格式化 |
 | Outline | `outline` / `outline_table` | 层级虚拟化、展开、选中、列布局 |
 | Command Palette | `command_palette` | 支持按标题和关键词多词模糊匹配，方向键和翻页键跳过禁用项。列表按视口构建，关闭后恢复触发控件焦点。[交互回归](../apps/gallery-bun-tests/tests/command-palette.test.ts) |
-| Chart | `plico::chart` / `plot` | 标度、坐标轴、绘制命令、指针与键盘选择。`Time::nice` 按日历边界向外取整，支持倒序和本地时区。[时间轴回归](../apps/gallery-bun-tests/tests/chart-time.test.ts) |
+| Chart | `plico::chart` / `plot` | 标度、坐标轴、绘制命令、指针与键盘选择。`Time::nice` 按日历边界向外取整，支持倒序和本地时区。Gallery 的三路实时波形按物理像素列保留极值，在缩放或跨屏时使用宿主的实际比例。[时间轴回归](../apps/gallery-bun-tests/tests/chart-time.test.ts) |
 | Diff viewer | `plico_editor::diff_view` | 并排与统一视图、行内差异、批注、变更块审阅 |
 | Menu / Context menu / Menu button | `menu`、`menu_base`、`submenu_base`、`context_menu_base`、`menu_button` | 自绘和平台菜单。自绘基础控件支持自定义内容、侧向子菜单、组合导航与命令语义。 |
 | Button / Toggle / Split button | `button` / `button_base`、`toggle_button` / `toggle_base` / `toggle_group`、`split_button` / `native_split_button` | 自定义按钮面可附原生菜单。拆分按钮共用单一 Tab 停靠点、RTL 定位和溢出命令。 |

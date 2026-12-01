@@ -1107,3 +1107,43 @@ fn measured_layout_schedules_one_followup_frame() {
     assert_eq!(source.view().0, Some([80., 40.]));
     assert!(!source.has_anim());
 }
+
+#[test]
+fn scale_changes_refresh_memoized_pixel_observers_and_keep_idle_frames_retained() {
+    struct PixelProbe {
+        scales: Vec<f64>,
+        observe: bool,
+    }
+    impl HostView for PixelProbe {
+        fn show(&mut self, cx: &mut plico::UiContext<'_>) {
+            cx.memo((), |cx| {
+                if self.observe {
+                    self.scales.push(cx.device_scale());
+                }
+                text(cx, "Pixels");
+            });
+        }
+    }
+    let mut scene = Scene::new();
+    let mut text = TextContext::new();
+    for observe in [false, true] {
+        let mut source = Source::new(PixelProbe {
+            scales: Vec::new(),
+            observe,
+        });
+        let mut render = |scale| {
+            source
+                .render_frame(&mut scene, &mut text, (160, 80), scale)
+                .unwrap();
+            source.batch_stats().declaration_batches
+        };
+        let first = render(1.);
+        assert_eq!(render(1.), first);
+        let next = render(1.75);
+        assert_eq!(next, first + usize::from(observe));
+        assert_eq!(render(1.75), next);
+        if observe {
+            assert_eq!(source.view().scales, [1., 1.75]);
+        }
+    }
+}

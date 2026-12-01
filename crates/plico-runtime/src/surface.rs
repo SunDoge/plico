@@ -502,6 +502,7 @@ impl<V: HostView, W: Widget> FrameSource for SurfaceSource<V, W> {
         scale: f64,
     ) -> Result<(usize, f64, f64), plico_renderer::FrameSourceError> {
         self.scale = scale;
+        self.source.set_device_scale(scale);
         text.set_native_paragraph_scale(scale);
         let start = Instant::now();
         let mut nodes = self.try_build_frame(text, width, height)?;

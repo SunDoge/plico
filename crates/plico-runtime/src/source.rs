@@ -340,6 +340,11 @@ impl<V: HostView> Source<V> {
         self.batch_stats.rebuild_requests += 1;
         self.pending = true;
     }
+    pub(crate) fn set_device_scale(&mut self, scale: f64) -> bool {
+        let changed = self.engine.set_device_scale(scale);
+        self.pending |= changed;
+        changed
+    }
     fn refresh_window_appearance(&mut self) -> bool {
         let active = self.window_focused || self.effects.has_window_menu();
         let changed = self.engine.set_window_active(active);
@@ -507,6 +512,7 @@ impl<V: HostView> Source<V> {
         scale: f64,
         force_declaration: bool,
     ) -> Result<(usize, f64, f64), SourceError> {
+        self.set_device_scale(scale);
         tcx.set_native_paragraph_scale(scale);
         let start = Instant::now();
         self.prepare_frame(tcx, size, force_declaration)?;
@@ -1287,7 +1293,8 @@ impl<V: HostView> FrameSource for Source<V> {
         };
         if let UiEvent::WindowMetrics(metrics) = &event {
             self.effects.window = metrics.window_key;
-            if self.set_display_preferences(metrics.display_preferences()) {
+            let scale_changed = self.set_device_scale(metrics.scale_factor);
+            if self.set_display_preferences(metrics.display_preferences()) || scale_changed {
                 return EventResponse {
                     handled: true,
                     request_redraw: true,

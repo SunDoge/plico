@@ -693,6 +693,10 @@ impl<'e> UiContext<'e> {
             primary: false,
         }
     }
+    /// Number of physical pixels per logical pixel, including host content zoom.
+    pub fn device_scale(&self) -> f64 {
+        self.engine.device_scale()
+    }
     pub fn viewport_size(&self) -> [f32; 2] {
         self.engine.viewport_size()
     }

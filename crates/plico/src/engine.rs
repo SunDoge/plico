@@ -213,6 +213,8 @@ pub struct Engine {
     theme: Theme,
     requested_theme: Theme,
     display_preferences: crate::DisplayPreferences,
+    device_scale: f64,
+    device_scale_observed: std::cell::Cell<bool>,
     window_active: bool,
     theme_dirty: bool,
     viewport_dirty: bool,
@@ -350,6 +352,8 @@ impl Default for Engine {
             theme: Theme::default(),
             requested_theme: Theme::default(),
             display_preferences: Default::default(),
+            device_scale: 1.,
+            device_scale_observed: Default::default(),
             window_active: true,
             theme_dirty: false,
             viewport_dirty: true,
@@ -946,6 +950,23 @@ impl Engine {
             .get(&identity)
             .and_then(|e| self.nodes.get(*e))
             .map(|n| n.style.numeric_revision)
+    }
+    /// Physical pixels per logical pixel for the current presentation.
+    pub fn device_scale(&self) -> f64 {
+        self.device_scale_observed.set(true);
+        self.device_scale
+    }
+    /// Update a valid host scale, returning whether a declaration observed the old value.
+    pub fn set_device_scale(&mut self, scale: f64) -> bool {
+        if !scale.is_finite() || scale <= 0. || self.device_scale == scale {
+            return false;
+        }
+        self.device_scale = scale;
+        let observed = self.device_scale_observed.take();
+        if observed {
+            self.bump_declaration_context();
+        }
+        observed
     }
     pub fn viewport_size(&self) -> [f32; 2] {
         [self.width, self.height]
