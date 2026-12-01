@@ -104,3 +104,6 @@ fn hidden_or_reduced_motion_hold_time_and_close_is_terminal() {
     assert!(!p.playing());
     assert_eq!(*p.image(), 1);
 }
+
+#[path = "frame_clock/gif.rs"]
+mod gif;

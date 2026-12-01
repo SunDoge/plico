@@ -8418,6 +8418,7 @@ dependencies = [
 name = "plico-video"
 version = "0.6.0"
 dependencies = [
+ "gif",
  "glow",
  "libloading 0.8.9",
  "libmpv2",

@@ -63,16 +63,37 @@ impl<T> FramePlayer<T> {
                 timed
             })
             .collect();
-        let first = frames.first().ok_or(FramePlayerError::Empty)?.clone();
-        Ok(Self::with_source(
+        if frames.is_empty() {
+            return Err(FramePlayerError::Empty);
+        }
+        Ok(Self::with_table(source::FrameTable::Ready(frames), at))
+    }
+
+    pub(crate) fn from_indexed(
+        ends: Vec<Duration>,
+        image: impl FnMut(usize) -> T + Send + Sync + 'static,
+    ) -> Result<Self, FramePlayerError> {
+        let duration = *ends.last().ok_or(FramePlayerError::Empty)?;
+        Ok(Self::with_table(
+            source::FrameTable::Indexed {
+                ends,
+                image: Box::new(image),
+            },
+            duration,
+        ))
+    }
+
+    fn with_table(mut frames: source::FrameTable<T>, duration: Duration) -> Self {
+        let first = frames.get(0);
+        Self::with_source(
             Source::Memory {
                 frames,
                 next: 1,
                 looping: false,
             },
             first,
-            Some(at),
-        ))
+            Some(duration),
+        )
     }
 
     fn with_source(source: Source<T>, first: Timed<T>, duration: Option<Duration>) -> Self {
