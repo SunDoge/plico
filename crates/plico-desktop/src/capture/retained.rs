@@ -57,7 +57,7 @@ impl CaptureSession {
         // Equal commands can thus safely reuse pixels even across different sources.
         if let Some(last) = &self.retained
             && last.key == key
-            && last.scene == scene
+            && (last.scene.shares_commands_with(&scene) || last.scene == scene)
         {
             self.reuse_stats.reused_frames += 1;
             return Ok(last.pixels.clone());

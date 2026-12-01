@@ -94,6 +94,45 @@ fn static_captures_skip_submissions_and_readbacks_until_their_inputs_change() {
 
 #[test]
 #[ignore = "requires a working wgpu adapter"]
+fn reused_and_freshly_drawn_frames_match_after_rebuilds_and_edits() {
+    let mut session = CaptureSession::default();
+    let mut source = Fixture::default();
+    let options = CaptureOptions::new(32, 24);
+    let mut patch = Scene::new();
+    patch.fill(
+        Fill::NonZero,
+        Affine::translate((0.375, 0.625)),
+        Color::from_rgba8(27, 96, 214, 160),
+        None,
+        &Rect::new(1., 1., 11., 9.),
+    );
+    let mut paint = |shift| {
+        let mut rebuilt = Scene::new();
+        rebuilt.append_cached_scene(patch.clone(), Affine::translate((shift, 2.)));
+        source.scene = rebuilt;
+        let retained = session.render_retained(&mut source, options).unwrap();
+        let reference = session.render(&mut source, options).unwrap();
+        assert_eq!(retained.rgba(), reference.rgba());
+        retained
+    };
+    let first = paint(0.);
+    let rebuilt = paint(0.);
+    assert_eq!(first.rgba().as_ptr(), rebuilt.rgba().as_ptr());
+    let shifted = paint(4.);
+    assert_ne!(first, shifted);
+    let shared = session.render_retained(&mut source, options).unwrap();
+    assert_eq!(shared.rgba().as_ptr(), shifted.rgba().as_ptr());
+    assert_eq!(
+        session.capture_reuse_stats(),
+        CaptureReuseStats {
+            draws_and_readbacks: 2,
+            reused_frames: 2,
+        }
+    );
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
 fn nested_external_surface_updates_even_with_an_unchanged_handle_and_revision() {
     let mut session = CaptureSession::default();
     let gpu = session.renderer().unwrap().external_gpu_context();
