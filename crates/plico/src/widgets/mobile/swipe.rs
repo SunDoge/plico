@@ -40,7 +40,12 @@ impl SwipeState {
 const ACTION_WIDTH: f32 = 80.;
 
 #[component]
-fn actions(cx: &mut UiContext, list: &[SwipeAction<'_>], end: bool) -> Option<SwipeSelection> {
+fn actions(
+    cx: &mut UiContext,
+    list: &[SwipeAction<'_>],
+    end: bool,
+    exposed: f32,
+) -> Option<SwipeSelection> {
     let mut activated = None;
     if !list.is_empty() {
         row(cx)
@@ -51,6 +56,9 @@ fn actions(cx: &mut UiContext, list: &[SwipeAction<'_>], end: bool) -> Option<Sw
             .justify_self(if end { Align::End } else { Align::Start })
             .children(|cx| {
                 for (i, action) in list.iter().enumerate() {
+                    // The trailing action farthest from the row face is revealed first.
+                    let from_edge = if end { list.len() - 1 - i } else { i };
+                    let visible = exposed > ACTION_WIDTH * from_edge as f32;
                     let bg = action.color.unwrap_or(if action.destructive {
                         Color::Danger
                     } else {
@@ -58,6 +66,9 @@ fn actions(cx: &mut UiContext, list: &[SwipeAction<'_>], end: bool) -> Option<Sw
                     });
                     if button_base(cx, action.label)
                         .key(i)
+                        .disabled(!visible)
+                        .semantic_hidden(!visible)
+                        .tab_stop(visible)
                         .width(ACTION_WIDTH)
                         .shrink(0.)
                         .align(Align::Center)
@@ -93,24 +104,31 @@ pub fn swipe_row(
 ) -> Option<SwipeSelection> {
     let local = cx.state(SwipeState::default);
     let motion = cx.state(DragMotion::default);
-    let offset = cx.state(|| 0.);
+    let offset = cx.state(|| 0_f32);
     let mut stored = local.get();
     let local_state = state.is_none();
     let state = state.unwrap_or(&mut stored);
+    let sign = if cx.inherited.layout.direction == Direction::Rtl {
+        -1.
+    } else {
+        1.
+    };
     let mut activated = None;
     grid(cx)
         .grid_columns([fr(1.)])
         .clip(true)
         .width_percent(100.)
         .children(|cx| {
-            let leading = actions(cx, options.leading, false);
-            let trailing = actions(cx, options.trailing, true);
+            let width = cx.layout_size().map_or(0., |size| size[0]);
+            let exposed = (offset.get() * sign).clamp(-width, width);
+            let leading = actions(cx, options.leading, false, exposed);
+            let trailing = actions(cx, options.trailing, true, -exposed);
             activated = leading.or(trailing);
             if activated.is_some() {
                 state.close();
             }
-            let lo = -(options.trailing.len() as f32) * ACTION_WIDTH;
-            let hi = options.leading.len() as f32 * ACTION_WIDTH;
+            let leading_offset = sign * options.leading.len() as f32 * ACTION_WIDTH;
+            let trailing_offset = -sign * options.trailing.len() as f32 * ACTION_WIDTH;
             column(cx)
                 .grid_column(GridLine::Line(1), GridLine::Auto)
                 .grid_row(GridLine::Line(1), GridLine::Auto)
@@ -120,15 +138,18 @@ pub fn swipe_row(
                 .pointer_drag_axis(crate::SplitAxis::Horizontal)
                 .children(|cx| {
                     let mut driver = motion.get();
-                    let dimension = cx.layout_size().map_or(0., |s| s[0]);
+                    let mut target = sign * state.offset;
                     let shown = driver.update(
                         cx,
                         DragAxis::Horizontal,
-                        &mut state.offset,
-                        [lo, hi],
-                        DragBounds::Elastic(dimension),
+                        &mut target,
+                        [
+                            leading_offset.min(trailing_offset),
+                            leading_offset.max(trailing_offset),
+                        ],
+                        DragBounds::Elastic(width),
                         |projected| {
-                            [0., lo, hi]
+                            [0., trailing_offset, leading_offset]
                                 .into_iter()
                                 .min_by(|a, b| {
                                     (projected - a).abs().total_cmp(&(projected - b).abs())
@@ -136,6 +157,7 @@ pub fn swipe_row(
                                 .unwrap_or(0.)
                         },
                     );
+                    state.offset = target * sign;
                     if driver.at_rest() {
                         state.open = state.offset != 0.;
                     }
