@@ -175,6 +175,8 @@ impl Adapter {
                             Some(plico::WidgetRole::Link) => Role::Link,
                             Some(plico::WidgetRole::Meter) => Role::Meter,
                             Some(plico::WidgetRole::ProgressBar) => Role::ProgressBar,
+                            Some(plico::WidgetRole::Log) => Role::Log,
+                            Some(plico::WidgetRole::Alert) => Role::Alert,
                             Some(plico::WidgetRole::Status) => Role::Status,
                             Some(plico::WidgetRole::Slider) => Role::Slider,
                             Some(plico::WidgetRole::SpinButton) => Role::SpinButton,

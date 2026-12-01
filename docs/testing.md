@@ -75,6 +75,12 @@ test("select opens and closes", () => {
 });
 ```
 
+Use `ui.controls()` to inspect the exposed tree in source order. For example,
+`ui.controls("button").map(node => node.label)` gives the buttons available
+inside the active modal. `ui.setAccessibilityEnabled(true)` attaches the
+explicit announcement channel, and `ui.takeAnnouncements()` reads and clears
+the pending messages.
+
 Each mount creates a fresh Rust view and virtual clock. `previewNames()` lists
 the registered Gallery previews and variants. `mountGallery()` creates the
 full Gallery. For parameterized tests, export a typed Rust config with

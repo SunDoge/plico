@@ -185,7 +185,13 @@ static INFO: SvgAsset = SvgAsset::new(
 /// An inline title/message with a vector indicator. No dismissal or service policy.
 #[component]
 pub fn alert(cx: &mut UiContext, title: &str, message: &str, tone: Tone) {
+    let label = match (title.is_empty(), message.is_empty()) {
+        (true, _) => std::borrow::Cow::Borrowed(message),
+        (_, true) => std::borrow::Cow::Borrowed(title),
+        _ => std::borrow::Cow::Owned(format!("{title} {message}")),
+    };
     row(cx)
+        .aria_alert(label)
         .width_percent(100.)
         .shrink(0.)
         .gap(12)

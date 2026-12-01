@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use napi::bindgen_prelude::{Error, Result};
 use napi_derive::napi;
-use plico_renderer::{SemanticNode, SemanticRole, SemanticToggleState};
+use plico_renderer::{SemanticNode, SemanticRole};
 use plico_runtime::testing::{Error as TesterError, Tester};
 
 use crate::fixtures::Fixture;
@@ -16,23 +16,6 @@ fn virtual_duration(ns: f64) -> Result<Duration> {
         ));
     }
     Ok(Duration::from_nanos(ns as u64))
-}
-
-#[napi(string_enum = "lowercase")]
-pub enum ToggleState {
-    Off,
-    On,
-    Mixed,
-}
-
-impl From<SemanticToggleState> for ToggleState {
-    fn from(state: SemanticToggleState) -> Self {
-        match state {
-            SemanticToggleState::Off => Self::Off,
-            SemanticToggleState::On => Self::On,
-            SemanticToggleState::Mixed => Self::Mixed,
-        }
-    }
 }
 
 #[napi(object)]
@@ -68,37 +51,6 @@ impl From<[f32; 4]> for Bounds {
     }
 }
 
-#[napi(object, object_from_js = false)]
-pub struct ControlRelations {
-    pub labelled_by: Option<String>,
-    pub error_messages: Vec<String>,
-    pub description: Option<String>,
-}
-
-#[napi(object, object_from_js = false)]
-pub struct ControlState {
-    pub bounds: Bounds,
-    pub id: String,
-    pub children: Vec<String>,
-    pub described_by: Vec<String>,
-    pub relations: Option<ControlRelations>,
-    pub invalid: bool,
-    pub search: bool,
-    pub tree_level: Option<u32>,
-    pub active_descendant: Option<String>,
-    pub value: Option<String>,
-    pub numeric_value: Option<f64>,
-    pub numeric_step: Option<f64>,
-    pub pressed: Option<ToggleState>,
-    pub popup: Option<String>,
-    pub checked: Option<ToggleState>,
-    pub selected: Option<bool>,
-    pub expanded: Option<bool>,
-    pub disabled: bool,
-    pub focused: bool,
-    pub text_selection: Option<Vec<u32>>,
-}
-
 #[napi]
 pub struct Session {
     pub(crate) tester: Tester<Fixture>,
@@ -120,7 +72,7 @@ impl Session {
         })
     }
 
-    fn find(&self, target: &Target) -> std::result::Result<SemanticNode, TesterError> {
+    pub(crate) fn find(&self, target: &Target) -> std::result::Result<SemanticNode, TesterError> {
         let role =
             SemanticRole::from_name(&target.role).ok_or_else(|| TesterError::UnknownRole {
                 role: target.role.clone(),
@@ -135,42 +87,6 @@ impl Session {
     #[napi]
     pub fn layout_runs(&self) -> f64 {
         self.tester.batch_stats().layout_runs as f64
-    }
-
-    #[napi]
-    pub fn control(&self, target: Target) -> Result<ControlState> {
-        let node = self.find(&target).map_err(test_error)?;
-        let tree = self.tester.shared_snapshot();
-        let text = tree.input_text.get(&node.id).or_else(|| {
-            let (owner, text) = tree.hosted_text.as_ref()?;
-            (*owner == node.id).then_some(text)
-        });
-        Ok(ControlState {
-            bounds: node.bounds.into(),
-            id: node.id.to_string(),
-            active_descendant: node.active_descendant.map(|id| id.to_string()),
-            children: node.children.iter().map(u64::to_string).collect(),
-            described_by: node.described_by.iter().map(u64::to_string).collect(),
-            relations: node.relations.map(|r| ControlRelations {
-                labelled_by: r.labelled_by.map(|id| id.to_string()),
-                error_messages: r.error_messages.iter().map(u64::to_string).collect(),
-                description: r.description,
-            }),
-            invalid: node.states.invalid,
-            search: node.states.search,
-            tree_level: node.states.tree_level.map(|level| level as u32),
-            value: node.value,
-            numeric_step: node.numeric_value_step,
-            pressed: node.states.pressed.map(Into::into),
-            popup: node.states.popup.map(|kind| kind.as_str().to_owned()),
-            numeric_value: node.numeric_value,
-            checked: node.states.checked.map(Into::into),
-            selected: node.states.selected,
-            expanded: node.states.expanded,
-            disabled: node.disabled,
-            focused: tree.focus == Some(node.id),
-            text_selection: text.map(|text| text.selection.map(|offset| offset as u32).to_vec()),
-        })
     }
 
     #[napi]

@@ -72,6 +72,8 @@ semantic_roles! {
     Alert => "alert",
     /// Non-assertive status message.
     Status => "status",
+    /// A live region of messages added in order.
+    Log => "log",
     /// Supplemental label shown for a hovered or focused control.
     Tooltip => "tooltip",
     /// Boolean checkbox.

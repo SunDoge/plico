@@ -961,9 +961,21 @@ impl Layout<'_, '_> {
         self.style.role = Some(role);
         self
     }
-    pub(crate) fn semantic_label(mut self, label: &str) -> Self {
-        self.semantic_label = Some(label.to_owned());
+    pub(crate) fn semantic_label(mut self, label: impl Into<String>) -> Self {
+        self.semantic_label = Some(label.into());
         self
+    }
+
+    /// Present an inline, assertive announcement without taking keyboard focus.
+    pub fn aria_alert(self, message: impl Into<String>) -> Self {
+        self.semantic_role(crate::WidgetRole::Alert)
+            .semantic_label(message)
+    }
+
+    /// Identify a named log whose children are messages in chronological order.
+    pub fn aria_log(self, label: impl Into<String>) -> Self {
+        self.semantic_role(crate::WidgetRole::Log)
+            .semantic_label(label)
     }
 
     /// Identify the container of a read-only list.

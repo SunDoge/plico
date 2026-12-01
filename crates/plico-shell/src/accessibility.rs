@@ -97,6 +97,7 @@ fn accesskit_node_with_offset(
         SemanticRole::AlertDialog => Role::AlertDialog,
         SemanticRole::Alert => Role::Alert,
         SemanticRole::Status => Role::Status,
+        SemanticRole::Log => Role::Log,
         SemanticRole::Tooltip => Role::Tooltip,
         SemanticRole::CheckBox => Role::CheckBox,
         SemanticRole::RadioButton => Role::RadioButton,
@@ -136,8 +137,10 @@ fn accesskit_node_with_offset(
     if role == Role::EditableComboBox {
         node.set_auto_complete(accesskit::AutoComplete::List);
     }
-    if semantic.role == SemanticRole::Status {
-        node.set_live(accesskit::Live::Polite);
+    match semantic.role {
+        SemanticRole::Log | SemanticRole::Status => node.set_live(accesskit::Live::Polite),
+        SemanticRole::Alert => node.set_live(accesskit::Live::Assertive),
+        _ => {}
     }
     if semantic.states.invalid {
         node.set_invalid(accesskit::Invalid::True);
@@ -152,7 +155,9 @@ fn accesskit_node_with_offset(
     // AccessKit exposes a static label through its value, and AppKit reads
     // a polite live status from its value when it changes.
     let value = match role {
-        Role::Label | Role::Status => semantic.value.as_ref().or(semantic.label.as_ref()),
+        Role::Label | Role::Status | Role::Alert => {
+            semantic.value.as_ref().or(semantic.label.as_ref())
+        }
         _ => semantic.value.as_ref(),
     };
     if let Some(value) = value {
@@ -1144,6 +1149,8 @@ mod tests {
         );
         assert_eq!(update.nodes[2].1.role(), Role::Alert);
         assert_eq!(update.nodes[2].1.label(), Some("Connection lost"));
+        assert_eq!(update.nodes[2].1.live(), Some(accesskit::Live::Assertive));
+        assert_eq!(update.nodes[2].1.value(), Some("Connection lost"));
     }
 
     #[test]

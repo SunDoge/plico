@@ -458,6 +458,10 @@ pub enum WidgetRole {
     /// A menu command with radio-button semantics.
     MenuItemRadio,
     Image,
+    /// An inline alert that assistive technology announces immediately.
+    Alert,
+    /// A live region containing sequential messages.
+    Log,
 }
 
 /// Pointer behavior of a table header or its resize handle.
