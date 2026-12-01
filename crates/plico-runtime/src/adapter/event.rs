@@ -528,7 +528,10 @@ impl Adapter {
         let old_link_focus = self.inline_link_focus_id(engine);
         let mut declare = true;
         let passive_dismissed = self.dismiss_passive_popup(engine, &event);
-        let mut response = if passive_dismissed && matches!(&event, UiEvent::Key(_)) {
+        let menu_dismissal = self.dismiss_menu_for_press(engine, &event);
+        let mut response = if matches!(menu_dismissal, Some(crate::modal::MenuDismissal::OnOpener))
+            || passive_dismissed && matches!(&event, UiEvent::Key(_))
+        {
             EventResponse {
                 consume_key_text: true,
                 ..EventResponse::handled()
@@ -536,7 +539,7 @@ impl Adapter {
         } else {
             self.event_inner(engine, event, &mut declare)
         };
-        if passive_dismissed || picker_hover_left {
+        if passive_dismissed || menu_dismissal.is_some() || picker_hover_left {
             response.request_redraw = true;
             declare = true;
         }

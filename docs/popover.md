@@ -33,6 +33,7 @@ PopoverState 复用 ModalState 的 open/close/is_open 和退出期限。构建�
 - 根 portal 不占触发按钮父容器的布局，不受其裁剪。默认左对齐按钮下方，间隔 6px，窗口边距 8px；下方不足且上方更宽裕时翻转，横向避让窗口边缘。
 - 定位修改真实 Taffy absolute inset 和高度约束，再生成 placed list。绘制、命中、滚动、语义 bounds 使用同一份几何数据。高度超限时内部滚动；缩放窗口后重新测量，不沿用旧窗口的高度上限。
 - 按钮按 Enter/Space 可打开，打开后聚焦首个启用输入框或控件。Escape、完整的外部主键点击、内容中的 close_popover 关闭；外部点击不会穿透触发后面的操作。
+- Menu 的外部主键按下会立即关闭菜单，并将同一次按下传给相邻控件。点击原菜单按钮只关闭该菜单。
 - Tab/Shift+Tab 关闭并从触发按钮继续普通焦点顺序。退出动画结束不再抢回焦点。普通关闭会恢复触发按钮，嵌入 Modal 时仍保留父层输入限制。
 - 浮层是非 modal Dialog，没有遮罩。触发按钮暴露 expanded/controls。位于 Modal 内的 portal 在辅助功能树中归属包含触发按钮的 Dialog，避免被 modal 投影隐藏。
 - 默认 Quick 淡入淡出；宿主采样注入时钟，中间动画帧不重新声明应用或运行 layout，期限到达时再卸载。motion(Motion::None) 立即关闭。

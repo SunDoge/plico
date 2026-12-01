@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { mountPreview } from "../generated";
+import { centerOf } from "../support/geometry";
 import { target } from "./fixtures";
 
 test("select with long labels retains selection and restores focus", () => {
@@ -88,4 +89,41 @@ test("checkbox commits changes on click", () => {
   expect(ui.control(remember).checked).toBe("off");
   ui.click(remember);
   expect(ui.control(remember).checked).toBe("on");
+});
+
+test("one outside press moves from an open menu to a sibling popover", () => {
+  const ui = mountPreview("liquid-overlays");
+  const actions = target("button", "Actions");
+  const settings = target("button", "Settings");
+  const row = target("menuitem", "Duplicate");
+  const menuPoint = centerOf(ui.control(actions));
+  const settingsPoint = centerOf(ui.control(settings));
+
+  ui.focus(actions);
+  ui.key("Enter");
+  ui.settle();
+  expect(ui.visible(row)).toBe(true);
+  ui.key("Escape");
+  ui.settle();
+  expect(ui.control(actions).focused).toBe(true);
+
+  ui.clickAt(...menuPoint);
+  ui.settle();
+  ui.clickAt(...menuPoint);
+  ui.settle();
+  expect(ui.visible(row)).toBe(false);
+  ui.clickAt(...menuPoint);
+  ui.settle();
+  expect(ui.visible(row)).toBe(true);
+  ui.pressAt(...settingsPoint);
+  expect(ui.control(settings).focused).toBe(true);
+  expect(ui.control(actions).expanded).toBe(false);
+  ui.releaseAt(...settingsPoint);
+  ui.settle();
+  expect(ui.hasText("Workspace settings")).toBe(true);
+
+  ui.clickAt(...menuPoint);
+  ui.settle();
+  expect(ui.hasText("Workspace settings")).toBe(false);
+  expect(ui.visible(row)).toBe(false);
 });

@@ -21,6 +21,11 @@ pub(super) fn highlighted_suggestion(engine: &Engine, panel: Entity) -> Option<E
     })
 }
 
+pub(super) enum MenuDismissal {
+    OnOpener,
+    Outside,
+}
+
 impl Adapter {
     pub(super) fn select_owner(&self, engine: &Engine) -> Option<Entity> {
         let panel = self.select_panel?;
@@ -514,6 +519,87 @@ impl Adapter {
         false
     }
 
+    fn point_in_modal_panels(
+        &self,
+        engine: &Engine,
+        panel: Option<Entity>,
+        drawn_menu: Option<usize>,
+        point: plico_renderer::Point,
+    ) -> bool {
+        let inside = panel
+            .and_then(|e| self.nodes.get(&e))
+            .is_some_and(|node| self.visual_contains(node.id, point.x, point.y));
+        inside
+            || drawn_menu.is_some_and(|start| {
+                self.modal_stack[start..].iter().any(|&(root, _)| {
+                    Self::overlay_panel(engine, root)
+                        .and_then(|panel| self.backend_id(panel))
+                        .is_some_and(|id| self.visual_contains(id, point.x, point.y))
+                })
+            })
+            || self.suggestion_panels(engine).any(|(_, panel)| {
+                self.modal_allows(engine, panel)
+                    && self
+                        .backend_id(panel)
+                        .is_some_and(|id| self.visual_contains(id, point.x, point.y))
+            })
+            || self.passive_popups.iter().any(|&root| {
+                self.passive_popup_panel(engine, root)
+                    .and_then(|panel| self.backend_id(panel))
+                    .is_some_and(|id| self.visual_contains(id, point.x, point.y))
+            })
+    }
+
+    /// Close a menu before dispatching an outside press to the control beneath it.
+    /// The opener itself only toggles closed. Context-menu targets retain their
+    /// normal primary action. See MyGO ui/popovermenu_test.go.
+    pub(super) fn dismiss_menu_for_press(
+        &mut self,
+        engine: &mut Engine,
+        event: &UiEvent,
+    ) -> Option<MenuDismissal> {
+        let UiEvent::Pointer(pointer) = event else {
+            return None;
+        };
+        if pointer.phase != PointerPhase::Down || pointer.button != Some(PointerButton::Primary) {
+            return None;
+        }
+        let panel = self.modal_dialog(engine)?;
+        if engine.node(panel)?.style.role != Some(plico::WidgetRole::Menu) {
+            return None;
+        }
+        let drawn_menu = self.drawn_menu_start(engine);
+        let start = drawn_menu.unwrap_or(self.modal_stack.len() - 1);
+        let (root, restore) = self.modal_stack[start];
+        let style = engine.node(root)?.style;
+        if !style.modal_open
+            || !style.dismiss_on_backdrop
+            || self.point_in_modal_panels(engine, Some(panel), drawn_menu, pointer.position)
+        {
+            return None;
+        }
+        engine.queue_click(root);
+        self.inactive_overlays
+            .extend(self.modal_stack.drain(start..).map(|(root, _)| root));
+        self.pressed = None;
+        self.hovered = None;
+        self.backdrop_pressed = None;
+        self.focused = restore;
+        let opener = style
+            .popup_anchor
+            .and_then(|token| find_anchor(engine, engine.root(), token));
+        let hit_opener = !style.layout.drawn_context_panel
+            && opener.is_some_and(|opener| {
+                self.hit(engine, pointer.position.x, pointer.position.y)
+                    .is_some_and(|hit| contains(engine, opener, hit))
+            });
+        Some(if hit_opener {
+            MenuDismissal::OnOpener
+        } else {
+            MenuDismissal::Outside
+        })
+    }
+
     pub(super) fn modal_event(
         &mut self,
         engine: &mut Engine,
@@ -754,29 +840,8 @@ impl Adapter {
         };
         if let Some(point) = point {
             let panel = self.modal_dialog(engine);
-            let inside = panel
-                .and_then(|e| self.nodes.get(&e))
-                .is_some_and(|node| self.visual_contains(node.id, point.x, point.y));
-            let drawn_menu = self.drawn_menu_start(engine);
-            let inside = inside
-                || drawn_menu.is_some_and(|start| {
-                    self.modal_stack[start..].iter().any(|&(root, _)| {
-                        Self::overlay_panel(engine, root)
-                            .and_then(|panel| self.backend_id(panel))
-                            .is_some_and(|id| self.visual_contains(id, point.x, point.y))
-                    })
-                })
-                || self.suggestion_panels(engine).any(|(_, panel)| {
-                    self.modal_allows(engine, panel)
-                        && self
-                            .backend_id(panel)
-                            .is_some_and(|id| self.visual_contains(id, point.x, point.y))
-                })
-                || self.passive_popups.iter().any(|&root| {
-                    self.passive_popup_panel(engine, root)
-                        .and_then(|panel| self.backend_id(panel))
-                        .is_some_and(|id| self.visual_contains(id, point.x, point.y))
-                });
+            let inside =
+                self.point_in_modal_panels(engine, panel, self.drawn_menu_start(engine), point);
             if let UiEvent::Pointer(pointer) = event {
                 if matches!(pointer.phase, PointerPhase::Cancel | PointerPhase::Leave) {
                     self.backdrop_pressed = None;
@@ -784,24 +849,6 @@ impl Adapter {
                 if pointer.phase == PointerPhase::Down
                     && pointer.button == Some(PointerButton::Primary)
                 {
-                    if !inside && let Some(start) = drawn_menu {
-                        self.pressed = None;
-                        self.hovered = None;
-                        engine.queue_click(self.modal_stack[start].0);
-                        return Some(consume());
-                    }
-                    if !inside
-                        && style.modal_open
-                        && style.dismiss_on_backdrop
-                        && panel.and_then(|panel| engine.node(panel)?.style.role)
-                            == Some(plico::WidgetRole::Menu)
-                    {
-                        self.backdrop_pressed = None;
-                        self.pressed = None;
-                        self.hovered = None;
-                        engine.queue_click(root);
-                        return Some(consume());
-                    }
                     self.backdrop_pressed = (!inside).then_some(root);
                 }
                 if pointer.phase == PointerPhase::Up
