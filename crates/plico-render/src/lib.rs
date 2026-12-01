@@ -4,12 +4,14 @@
 //! `plugins/render`; see `SOURCES.md` and `licenses/mygo-MIT.txt`.
 
 mod audio;
+mod cancellation;
 mod frame;
 mod image_pattern;
 mod images;
 mod interpolate;
 mod output;
 
+pub use cancellation::Cancellation;
 pub use frame::{Frame, layer};
 pub use interpolate::{Curve, Extrapolate, Interpolation, interpolate, interpolate_color};
 pub use output::{

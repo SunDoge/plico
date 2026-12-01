@@ -52,7 +52,7 @@ Rust 端可用 `CapturedFrame::match_golden` 验证参考 PNG，Bun 的 GPU addo
 
 ## plugins/render
 
-`plico-render` 提供逐帧组合、序列、颜色插值、静帧、图片序列与视频输出。组合录制和场景录制共用快门采样；GPU 回归逐像素验证了跨输入事件的预乘 RGBA 混合。图片序列在真实 GPU 上导出后重新解码，覆盖带透明通道的 PNG、JPEG 黑底合成、画质和出错后的文件状态。MP4 的 AAC 与 WebM 的 Opus 音轨均经实际导出并解码，验证了局部序列的起止静音、双声道音量和 48 kHz 采样率。按区间导出时，前置帧推进布局和声明，GPU 读回从首个输出帧开始。系统原生编码器仍需单独验收。[组合与导出](render.md) · [场景录制](preview.md#程序化录制)
+`plico-render` 提供逐帧组合、序列、颜色插值、静帧、图片序列与视频输出。组合录制和场景录制共用快门采样；GPU 回归逐像素验证了跨输入事件的预乘 RGBA 混合。图片序列在真实 GPU 上导出后重新解码，覆盖带透明通道的 PNG、JPEG 黑底合成、画质和出错后的文件状态。MP4 的 AAC 与 WebM 的 Opus 音轨均经实际导出并解码，验证了局部序列的起止静音、双声道音量和 48 kHz 采样率。按区间导出时，前置帧推进布局和声明，GPU 读回从首个输出帧开始。Linux GStreamer 已实际导出并解码 H.264、HEVC 和 VP9。Windows 与 macOS 系统编码器仍待实机验证。调用方可取消预滚、帧采样和视频发布；回归测试覆盖在最后一帧进度回调内取消并保留原文件。[组合与导出](render.md) · [场景录制](preview.md#程序化录制)
 
 ## plugins/loading
 

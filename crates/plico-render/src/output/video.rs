@@ -31,6 +31,8 @@ pub fn video<F>(
 where
     F: FnMut(&mut UiContext<'_>, Frame),
 {
+    let cancellation = options.frames.cancellation.clone();
+    cancellation.check()?;
     comp.validate()?;
     options.frames.span(comp.frame_count)?;
     let path = path.as_ref();
@@ -99,6 +101,7 @@ where
                 options.bitrate,
                 options.audio_bitrate,
             )?;
+            cancellation.check()?;
             return publish_video(temporary, path, options.overwrite);
         }
         #[cfg(not(all(target_os="linux",feature="linux-gstreamer")))]
@@ -242,7 +245,9 @@ where
             message: stderr.trim().to_owned(),
         });
     }
+    cancellation.check()?;
     let temporary = soundtrack.mux(&binary, temporary, container, options.audio_bitrate)?;
+    cancellation.check()?;
     publish_video(temporary, path, options.overwrite)
 }
 

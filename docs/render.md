@@ -37,6 +37,8 @@ built without its download feature.
 
 `FrameOptions` sets the frame range and progress callback for `frames`, `images`, and `VideoOptions::frames`. Use `still` for an individual frame. Video encoders publish the completed file from a temporary sibling.
 
+To stop an export, keep a clone of `FrameOptions::cancellation` and call `cancel()` from a host thread or the progress callback. The renderer checks for cancellation between preroll frames and shutter samples. Cancellation returns `Error::Cancelled`. An in-flight codec operation can finish before control returns. A cancelled video keeps the previous destination file, and image sequences retain individual images already written.
+
 Use `images(&mut composition, "frames/%04d.png", FrameOptions::default())` for numbered files. A single decimal placeholder supplies the frame number, and `%%` emits a literal percent. Select `.transparent(true)` on the composition to keep unpainted areas clear in PNG. JPEG composites transparent pixels over black. `images_with_options` accepts an `ImageOptions` with a JPEG quality of 1–100 (default 90) and an encoder worker count. The UI keeps its single ordered timeline while the workers compress captured frames concurrently. Once an image is fully written, it replaces the destination.
 
 `MotionBlur` samples deterministic subframes across a shutter interval and
@@ -44,10 +46,7 @@ averages premultiplied pixels. `Frame::sequence`, `shift`, `looped`,
 `interpolate`, `spring` and `spring_in` use the same injected clock as normal
 Plico animation channels.
 
-This version performs one GPU-to-CPU readback per sample before writing raw
-RGBA to FFmpeg. Platform encoders and direct IOSurface/D3D shared-texture/
-DMA-BUF sinks are future optional backends; public wgpu APIs do not currently
-provide a portable external-memory path.
+The wgpu capture path performs one GPU-to-CPU readback per shutter sample. Both FFmpeg and the Linux GStreamer backend consume CPU-side pixels. Direct IOSurface, D3D shared-texture and DMA-BUF export remain open work.
 
 ### Audio in video exports
 

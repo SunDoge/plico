@@ -57,6 +57,8 @@ pub fn images_with_options<F>(
 where
     F: FnMut(&mut UiContext<'_>, Frame),
 {
+    let cancellation = options.frames.cancellation.clone();
+    cancellation.check()?;
     let pattern = Pattern::parse(pattern.as_ref())?;
     let path = pattern.path(options.frames.from);
     let quality = match options.quality {
@@ -88,8 +90,12 @@ where
     encode_sequence(
         workers,
         |send| frames(comp, options.frames, send),
-        |index, frame| write_frame(&pattern.path(index), format, frame),
-    )
+        |index, frame| {
+            cancellation.check()?;
+            write_frame(&pattern.path(index), format, frame)
+        },
+    )?;
+    cancellation.check()
 }
 
 fn encode_sequence(

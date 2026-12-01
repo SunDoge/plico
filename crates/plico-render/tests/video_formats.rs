@@ -205,3 +205,58 @@ fn invalid_ranges_fail_before_opening_either_encoder_or_creating_directories() {
         }
     }
 }
+
+#[test]
+fn cancellation_during_preroll_skips_remaining_frames_and_the_output_sink() {
+    use plico_render::{Cancellation, Error, FrameOptions, frames};
+    let token = Cancellation::default();
+    let mut seen = Vec::new();
+    let mut comp = Composition::new(32, 32, 20, |_, frame| {
+        seen.push(frame.index);
+        if frame.index == 2 {
+            token.cancel();
+        }
+    });
+    let result = frames(
+        &mut comp,
+        FrameOptions {
+            from: 15,
+            cancellation: token.clone(),
+            ..Default::default()
+        },
+        |_, _| panic!("cancelled preroll produced a frame"),
+    );
+    assert!(matches!(result, Err(Error::Cancelled)));
+    seen.dedup();
+    assert_eq!(seen, [0, 1, 2]);
+}
+
+#[test]
+#[ignore = "requires wgpu and FFmpeg with x264"]
+fn cancelling_after_the_last_frame_preserves_the_previous_video() {
+    use plico_render::{Cancellation, Error, FrameOptions};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("previous.mp4");
+    std::fs::write(&path, b"original video").unwrap();
+    let token = Cancellation::default();
+    let mut comp = Composition::new(64, 64, 1, |_, _| {});
+    let result = video(
+        &mut comp,
+        &path,
+        VideoOptions {
+            frames: FrameOptions {
+                cancellation: token.clone(),
+                progress: Some(Box::new(move |p| {
+                    assert_eq!(p.done, p.frames);
+                    token.cancel();
+                })),
+                ..Default::default()
+            },
+            overwrite: true,
+            ..Default::default()
+        },
+    );
+    assert!(matches!(result, Err(Error::Cancelled)));
+    assert_eq!(std::fs::read(path).unwrap(), b"original video");
+    assert_eq!(dir.path().read_dir().unwrap().count(), 1);
+}

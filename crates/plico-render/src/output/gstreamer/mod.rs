@@ -101,6 +101,7 @@ where
         ));
         let bound = 3 * u64::from(w) * u64::from(h) * 4;
         source.set_max_bytes(bound);
+        let cancellation = frames.cancellation.clone();
         let first = frames.from;
         let timestamp = |i: u64| {
             gst::ClockTime::from_nseconds(
@@ -112,6 +113,7 @@ where
             track.write(dir, index, plays)?;
             // Keep memory bounded while surfacing downstream errors even when an encoder stops consuming.
             while source.current_level_bytes() >= bound {
+                cancellation.check()?;
                 if pipeline.next(Some(gst::ClockTime::from_mseconds(10)))? {
                     return Err(failed("video pipeline ended before the final frame"));
                 }

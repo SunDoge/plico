@@ -126,6 +126,7 @@ pub struct FrameOptions {
     /// Exclusive upper bound. Defaults to the composition's frame count.
     pub to: Option<u64>,
     pub progress: Option<Box<dyn FnMut(Progress)>>,
+    pub cancellation: crate::Cancellation,
 }
 
 impl FrameOptions {
@@ -173,6 +174,8 @@ pub struct Progress {
 
 #[derive(Debug, Snafu)]
 pub enum Error {
+    #[snafu(display("export cancelled"))]
+    Cancelled,
     #[snafu(display("unsupported encoder: {message}"))]
     UnsupportedEncoder { message: String },
     #[snafu(display("invalid video format: {message}"))]
@@ -250,6 +253,7 @@ where
     fps: f64,
     motion_blur: MotionBlur,
     clock: VirtualClock,
+    cancellation: Option<crate::Cancellation>,
     source: Source<CompositionView<'a, F>>,
     capture: CaptureSession,
     capture_options: CaptureOptions,
@@ -289,6 +293,7 @@ where
             motion_blur: comp.motion_blur,
             clock,
             source,
+            cancellation: None,
             capture: CaptureSession::default(),
             capture_options,
             width: comp.width,
@@ -319,6 +324,9 @@ where
     }
 
     fn set_frame(&mut self, index: u64, subframe: f64) -> Result<(), Error> {
+        if let Some(token) = &self.cancellation {
+            token.check()?;
+        }
         let frame = Frame::sampled(index as i64, self.frame_count, self.fps, subframe);
         self.clock
             .set(frame.time())
@@ -367,14 +375,17 @@ fn frames_with_audio<F>(
 where
     F: FnMut(&mut UiContext<'_>, Frame),
 {
+    options.cancellation.check()?;
     let span = options.span(comp.frame_count)?;
     let (from, to) = (span.start, span.end);
     let started = Instant::now();
     let total = to - from;
     let mut runner = Runner::new(comp, audio)?;
+    runner.cancellation = Some(options.cancellation.clone());
     runner.prepare_before(from)?;
     for index in from..to {
         let image = runner.render(index)?;
+        options.cancellation.check()?;
         let plays = runner
             .source
             .view()
@@ -392,7 +403,7 @@ where
             });
         }
     }
-    Ok(())
+    options.cancellation.check()
 }
 
 pub fn still<F>(comp: &mut Composition<F>, frame: u64) -> Result<CapturedFrame, Error>
