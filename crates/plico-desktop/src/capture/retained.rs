@@ -11,7 +11,8 @@ pub struct CaptureReuseStats {
 
 #[derive(PartialEq)]
 struct CaptureKey {
-    logical: [u32; 2],
+    logical: (f32, f32),
+    physical: (u32, u32),
     scale: f64,
     background: [f32; 4],
     font_generation: usize,
@@ -45,10 +46,19 @@ impl CaptureSession {
         source: &mut dyn FrameSource,
         options: CaptureOptions,
     ) -> Result<CapturedFrame, CaptureError> {
+        self.render_retained_viewport(source, options.try_into()?)
+    }
+    /// Capture at the exact physical extent and scale of a recording.
+    pub fn render_retained_viewport(
+        &mut self,
+        source: &mut dyn FrameSource,
+        options: CaptureViewport,
+    ) -> Result<CapturedFrame, CaptureError> {
         let (_, text) = self.context(options)?;
         let scene = build_scene(source, text, options)?.scene;
         let key = CaptureKey {
-            logical: [options.width, options.height],
+            logical: options.logical,
+            physical: options.physical,
             scale: options.scale,
             background: source.base_color().components,
             font_generation: text.cache_generation(),
@@ -63,7 +73,7 @@ impl CaptureSession {
             return Ok(last.pixels.clone());
         }
         self.retained = None;
-        let (width, height) = dimensions(options.width, options.height, options.scale)?;
+        let (width, height) = options.physical;
         let rgba = self
             .renderer()?
             .render_scene(&scene, [width, height], key.background, false)?;

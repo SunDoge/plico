@@ -95,7 +95,7 @@ pub struct Source<V: HostView> {
     semantics_enabled: bool,
     pending: bool,
     text_generation: Option<usize>,
-    viewport: Option<(u32, u32)>,
+    viewport: Option<(f32, f32)>,
     transition: transition::ThemeTransition,
     declarations_reused: bool,
     frame_time: Instant,
@@ -451,7 +451,7 @@ impl<V: HostView> Source<V> {
         force_declaration: bool,
     ) -> Result<(), SourceError> {
         let now = self.clock_instant().ok_or(SourceError::ClockRange)?;
-        self.prepare_frame_at(tcx, size.0, size.1, now, force_declaration)
+        self.prepare_frame_at(tcx, size.0 as f32, size.1 as f32, now, force_declaration)
     }
 
     /// Commit the layout for the given viewport without exporting a node list.
@@ -483,7 +483,7 @@ impl<V: HostView> Source<V> {
         height: u32,
         now: Instant,
     ) -> Result<Vec<PlacedNode>, SourceError> {
-        self.prepare_frame_at(tcx, width, height, now, true)?;
+        self.prepare_frame_at(tcx, width as f32, height as f32, now, true)?;
         Ok(self.adapter.presented())
     }
 
@@ -495,7 +495,7 @@ impl<V: HostView> Source<V> {
         size: (u32, u32),
         scale: f64,
     ) -> Result<(usize, f64, f64), SourceError> {
-        self.sample_and_paint(scene, tcx, size, scale, false)
+        self.sample_and_paint(scene, tcx, (size.0 as f32, size.1 as f32), scale, false)
     }
 
     /// Force declaration and encode a frame, returning declaration failures directly.
@@ -507,21 +507,22 @@ impl<V: HostView> Source<V> {
         height: u32,
         scale: f64,
     ) -> Result<(usize, f64, f64), SourceError> {
-        self.sample_and_paint(scene, tcx, (width, height), scale, true)
+        self.sample_and_paint(scene, tcx, (width as f32, height as f32), scale, true)
     }
 
     fn sample_and_paint(
         &mut self,
         scene: &mut Scene,
         tcx: &mut TextContext,
-        size: (u32, u32),
+        size: (f32, f32),
         scale: f64,
         force_declaration: bool,
     ) -> Result<(usize, f64, f64), SourceError> {
         self.set_device_scale(scale);
         tcx.set_native_paragraph_scale(scale);
         let start = Instant::now();
-        self.prepare_frame(tcx, size, force_declaration)?;
+        let now = self.clock_instant().ok_or(SourceError::ClockRange)?;
+        self.prepare_frame_at(tcx, size.0, size.1, now, force_declaration)?;
         let build_ms = start.elapsed().as_secs_f64() * 1000.;
         let start = Instant::now();
         self.paint_frame_scene(scene, None, tcx, size, scale);
@@ -552,8 +553,8 @@ impl<V: HostView> Source<V> {
     fn prepare_frame_at(
         &mut self,
         tcx: &mut TextContext,
-        width: u32,
-        height: u32,
+        width: f32,
+        height: f32,
         now: Instant,
         force_declaration: bool,
     ) -> Result<(), SourceError> {
@@ -680,7 +681,7 @@ impl<V: HostView> Source<V> {
         let viewport_changed = self.viewport != Some((width, height));
         self.viewport = Some((width, height));
         self.engine
-            .set_viewport(width as f32, height as f32)
+            .set_viewport(width, height)
             .map_err(|source| SourceError::Declaration { source })
             .and_then(|()| self.try_declare())?;
         self.update_backend_with_scroll_replay(tcx, width, height)?;
@@ -706,8 +707,8 @@ impl<V: HostView> Source<V> {
     fn update_backend_with_scroll_replay(
         &mut self,
         tcx: &mut TextContext,
-        width: u32,
-        height: u32,
+        width: f32,
+        height: f32,
     ) -> Result<(), SourceError> {
         self.update_backend(tcx, width, height);
         // An immediate offset can be adopted only once layout supplies its
@@ -719,7 +720,7 @@ impl<V: HostView> Source<V> {
         Ok(())
     }
 
-    fn update_backend(&mut self, tcx: &mut TextContext, width: u32, height: u32) {
+    fn update_backend(&mut self, tcx: &mut TextContext, width: f32, height: f32) {
         if self.declarations_pending && self.embedded_views != *self.engine.embedded_views() {
             self.embedded_views.clone_from(self.engine.embedded_views());
             if !self.embedded_view_underlays.is_empty() {
@@ -780,9 +781,7 @@ impl<V: HostView> Source<V> {
                 .adapter
                 .backend_id(entity)
                 .and_then(|id| self.adapter.visible_bounds(id))
-                .is_some_and(|[l, t, r, b]| {
-                    r > 0. && b > 0. && l < width as f32 && t < height as f32
-                });
+                .is_some_and(|[l, t, r, b]| r > 0. && b > 0. && l < width && t < height);
             observed_geometry_changed |= self.engine.set_presentation_visible(entity, visible);
         }
         if observed_geometry_changed {
@@ -849,7 +848,7 @@ impl<V: HostView> Source<V> {
         scene: &mut Scene,
         snapshot: Option<&[PlacedNode]>,
         tcx: &mut TextContext,
-        size: (u32, u32),
+        size: (f32, f32),
         scale: f64,
     ) {
         self.update_shader_scale(tcx, scale);
@@ -1228,7 +1227,13 @@ impl<V: HostView> FrameSource for Source<V> {
         size: (u32, u32),
         scale: f64,
     ) {
-        self.paint_frame_scene(scene, Some(nodes), tcx, size, scale);
+        self.paint_frame_scene(
+            scene,
+            Some(nodes),
+            tcx,
+            (size.0 as f32, size.1 as f32),
+            scale,
+        );
     }
     fn render_frame(
         &mut self,
@@ -1239,6 +1244,16 @@ impl<V: HostView> FrameSource for Source<V> {
     ) -> Result<(usize, f64, f64), plico_renderer::FrameSourceError> {
         self.render_frame(scene, tcx, size, scale)
             .map_err(|error| plico_renderer::FrameSourceError::new(error.to_string()))
+    }
+    fn render_logical_frame(
+        &mut self,
+        scene: &mut Scene,
+        tcx: &mut TextContext,
+        size: (f32, f32),
+        scale: f64,
+    ) -> Result<(usize, f64, f64), plico_renderer::FrameSourceError> {
+        self.sample_and_paint(scene, tcx, size, scale, false)
+            .map_err(|err| plico_renderer::FrameSourceError::new(err.to_string()))
     }
     fn base_color(&self) -> Color {
         self.background

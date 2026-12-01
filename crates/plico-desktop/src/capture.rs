@@ -1,12 +1,14 @@
 //! Offscreen capture for tests, documentation, and offline exports.
 mod golden;
 mod retained;
+mod viewport;
 pub use golden::{GoldenError, GoldenTolerance, PixelDiff};
 use plico_renderer::{FrameSource, Scene, TextContext};
 pub use retained::CaptureReuseStats;
 use retained::RetainedCapture;
 use snafu::Snafu;
 use std::{sync::Arc, time::Instant};
+pub use viewport::CaptureViewport;
 
 /// Exact CPU and renderer stages for the final pass of an offscreen capture.
 ///
@@ -302,7 +304,7 @@ impl CaptureSession {
         source: &mut dyn FrameSource,
         options: CaptureOptions,
     ) -> Result<(CapturedFrame, CaptureProfile), CaptureError> {
-        let (renderer, text) = self.context(options)?;
+        let (renderer, text) = self.context(options.try_into()?)?;
         render_with_text(source, renderer, text, options)
     }
 
@@ -314,16 +316,23 @@ impl CaptureSession {
         source: &mut dyn FrameSource,
         options: CaptureOptions,
     ) -> Result<(), CaptureError> {
-        let (_, text) = self.context(options)?;
-        build_scene(source, text, options)?;
+        self.prepare_viewport(source, options.try_into()?)
+    }
+    /// Prepare an exact physical capture target without submitting a GPU frame.
+    pub fn prepare_viewport(
+        &mut self,
+        source: &mut dyn FrameSource,
+        viewport: CaptureViewport,
+    ) -> Result<(), CaptureError> {
+        let (_, text) = self.context(viewport)?;
+        build_scene(source, text, viewport)?;
         Ok(())
     }
 
     fn context(
         &mut self,
-        options: CaptureOptions,
+        options: CaptureViewport,
     ) -> Result<(&mut plico_wgpu::Renderer, &mut TextContext), CaptureError> {
-        dimensions(options.width, options.height, options.scale)?;
         self.renderer()?;
         let renderer = self.renderer.as_deref_mut().unwrap();
         let (scale, text) = self.text.get_or_insert_with(|| (0., TextContext::new()));
@@ -341,7 +350,8 @@ pub(crate) fn render_with_text(
     text: &mut TextContext,
     options: CaptureOptions,
 ) -> Result<(CapturedFrame, CaptureProfile), CaptureError> {
-    let (width, height) = dimensions(options.width, options.height, options.scale)?;
+    let options: CaptureViewport = options.try_into()?;
+    let (width, height) = options.physical;
     let PreparedScene {
         scene,
         node_count,
@@ -392,17 +402,12 @@ struct PreparedScene {
 fn build_scene(
     source: &mut dyn FrameSource,
     text: &mut TextContext,
-    options: CaptureOptions,
+    options: CaptureViewport,
 ) -> Result<PreparedScene, CaptureError> {
     for pass in 0..=options.settle_passes {
         let mut scene = Scene::new();
         let (node_count, build_frame_ms, scene_ms) = source
-            .render_frame(
-                &mut scene,
-                text,
-                (options.width, options.height),
-                options.scale,
-            )
+            .render_logical_frame(&mut scene, text, options.logical, options.scale)
             .map_err(|source| CaptureError::Frame { source })?;
         if pass == options.settle_passes || !source.poll_async() {
             return Ok(PreparedScene {

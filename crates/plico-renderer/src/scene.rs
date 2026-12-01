@@ -1169,8 +1169,8 @@ pub fn build_scene_scaled_layers(
         scene,
         roots,
         tcx,
-        width,
-        height,
+        width as f32,
+        height as f32,
         base_color,
         device_scale,
         false,
@@ -1195,8 +1195,8 @@ pub fn build_presented_scene_scaled_layers(
         scene,
         roots,
         tcx,
-        width,
-        height,
+        width as f32,
+        height as f32,
         base_color,
         device_scale,
         &mut scratch,
@@ -1210,8 +1210,8 @@ pub fn build_presented_scene_scaled_layers_with_scratch(
     scene: &mut Scene,
     roots: &[&[PlacedNode]],
     tcx: &mut TextContext,
-    width: u32,
-    height: u32,
+    width: impl Into<f64>,
+    height: impl Into<f64>,
     base_color: Color,
     device_scale: f64,
     scratch: &mut SceneScratch,
@@ -1220,8 +1220,8 @@ pub fn build_presented_scene_scaled_layers_with_scratch(
         scene,
         roots,
         tcx,
-        width,
-        height,
+        width.into() as f32,
+        height.into() as f32,
         base_color,
         device_scale,
         true,
@@ -1250,7 +1250,7 @@ pub fn patch_presented_scene(
     nodes: &[PlacedNode],
     overlays: &[PlacedNode],
     tcx: &mut TextContext,
-    size: (u32, u32),
+    size: (impl Into<f64>, impl Into<f64>),
     base_color: Color,
     scale: f64,
     parts: &mut SceneParts,
@@ -1258,7 +1258,8 @@ pub fn patch_presented_scene(
     dirty: Option<&HashSet<NodeId>>,
     flights: &[PresentedFlight],
 ) {
-    let viewport = (size.0, size.1, scale.to_bits());
+    let size = (size.0.into() as f32, size.1.into() as f32);
+    let viewport = (size.0.to_bits(), size.1.to_bits(), scale.to_bits());
     let dirty = dirty.filter(|_| parts.viewport == Some(viewport));
     if let Some(dirty) = dirty {
         for id in dirty {
@@ -1314,8 +1315,8 @@ fn build_scene_scaled_layers_impl(
     scene: &mut Scene,
     roots: &[&[PlacedNode]],
     tcx: &mut TextContext,
-    width: u32,
-    height: u32,
+    width: f32,
+    height: f32,
     base_color: Color,
     device_scale: f64,
     use_presentations: bool,

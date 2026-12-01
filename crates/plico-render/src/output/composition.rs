@@ -87,7 +87,7 @@ where
         self
     }
 
-    pub(super) fn validate(&self) -> Result<Dimensions, Error> {
+    pub(super) fn validate(&self) -> Result<plico_desktop::CaptureViewport, Error> {
         if self.width == 0 || self.height == 0 || self.width > 16_384 || self.height > 16_384 {
             return Err(Error::InvalidComposition {
                 message: "dimensions must be in 1..=16384 physical pixels".into(),
@@ -115,35 +115,16 @@ where
                 message: "scale must be finite and positive".into(),
             });
         }
-        let logical_width = (f64::from(self.width) / scale).round();
-        let logical_height = (f64::from(self.height) / scale).round();
-        if logical_width < 1.
-            || logical_height < 1.
-            || logical_width > f64::from(u32::MAX)
-            || logical_height > f64::from(u32::MAX)
-            || (logical_width * scale).round() as u32 != self.width
-            || (logical_height * scale).round() as u32 != self.height
-        {
-            return Err(Error::InvalidComposition {
-                message: "physical dimensions must map to whole logical pixels at this scale"
-                    .into(),
-            });
-        }
         self.motion_blur
             .validate()
             .map_err(|error| Error::InvalidComposition {
                 message: error.to_string(),
             })?;
-        Ok(Dimensions {
-            scale,
-            logical_width: logical_width as u32,
-            logical_height: logical_height as u32,
-        })
+        plico_desktop::CaptureViewport::from_physical(self.width, self.height, scale, 0).map_err(
+            |_| Error::InvalidComposition {
+                message: "physical size and scale must produce a representable logical viewport"
+                    .into(),
+            },
+        )
     }
-}
-
-pub(super) struct Dimensions {
-    pub(super) scale: f64,
-    pub(super) logical_width: u32,
-    pub(super) logical_height: u32,
 }

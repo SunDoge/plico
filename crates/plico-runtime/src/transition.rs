@@ -83,11 +83,11 @@ impl ThemeTransition {
         &mut self,
         scene: &mut Scene,
         theme: Theme,
-        size: (u32, u32, f64),
+        size: (impl Into<f64>, impl Into<f64>, f64),
         now: Instant,
     ) {
-        let (width, height, scale) = size;
-        let size = (width, height, scale.to_bits());
+        let (width, height, scale) = (size.0.into() as f32, size.1.into() as f32, size.2);
+        let size = (width.to_bits(), height.to_bits(), scale.to_bits());
         if self.size != Some(size) {
             self.last = None;
             self.clear_animation();

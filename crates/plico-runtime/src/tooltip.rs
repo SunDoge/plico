@@ -14,7 +14,7 @@ enum Target {
     Link(LinkTarget),
 }
 
-type VisualKey = (Target, Arc<str>, Theme, [f32; 4], u32, u32);
+type VisualKey = (Target, Arc<str>, Theme, [f32; 4], f32, f32);
 pub(super) struct Tooltips {
     pointer: Option<Point>,
     window_active: bool,
@@ -120,8 +120,7 @@ impl Adapter {
             return false;
         };
         self.visible_bounds(p.node_id).is_some_and(|rect| {
-            rect[0].max(0.) < rect[2].min(width as f32)
-                && rect[1].max(0.) < rect[3].min(height as f32)
+            rect[0].max(0.) < rect[2].min(width) && rect[1].max(0.) < rect[3].min(height)
         })
     }
     fn tooltip_hover(&self, engine: &Engine) -> Option<Target> {
@@ -344,8 +343,8 @@ impl Adapter {
         &mut self,
         engine: &Engine,
         tcx: &mut TextContext,
-        width: u32,
-        height: u32,
+        width: f32,
+        height: f32,
     ) {
         let now = engine.time().now;
         self.tips.preview_request = None;
@@ -613,8 +612,8 @@ impl Adapter {
                 bottom: length(metrics.spacing as f32 * 1.25),
             },
             max_size: Size {
-                width: length((metrics.space(80) as f32).min((width as f32 - 16.).max(0.))),
-                height: length((height as f32 - 16.).max(0.)),
+                width: length((metrics.space(80) as f32).min((width - 16.).max(0.))),
+                height: length((height - 16.).max(0.)),
             },
             ..Default::default()
         };
@@ -629,14 +628,8 @@ impl Adapter {
             id
         };
         self.stats.tooltip_layout_runs += 1;
-        let mut layer = compute_and_walk_with_scroll(
-            &mut self.tree,
-            id,
-            width as f32,
-            height as f32,
-            tcx,
-            &HashMap::new(),
-        );
+        let mut layer =
+            compute_and_walk_with_scroll(&mut self.tree, id, width, height, tcx, &HashMap::new());
         if let Some(p) = layer.first_mut() {
             let w = p.rect[2] - p.rect[0];
             let h = p.rect[3] - p.rect[1];
@@ -644,7 +637,7 @@ impl Adapter {
             p.rect = [x, y, x + w, y + h];
             p.content_origin[0] += x;
             p.content_origin[1] += y;
-            p.clip = Some([0., 0., width as f32, height as f32]);
+            p.clip = Some([0., 0., width, height]);
         }
         self.tips.layer = layer;
         self.tips.visual = Some(key);
@@ -655,8 +648,8 @@ impl Adapter {
         &mut self,
         engine: &Engine,
         active: Option<(u64, [f32; 4], f32)>,
-        width: u32,
-        height: u32,
+        width: f32,
+        height: f32,
     ) {
         self.tips.component_visible = false;
         let Some((link, root)) = engine.inline_tooltip_portal() else {
@@ -750,23 +743,23 @@ impl Adapter {
     }
 }
 
-fn tooltip_position(rect: [f32; 4], [w, h]: [f32; 2], width: u32, height: u32) -> [f32; 2] {
+fn tooltip_position(rect: [f32; 4], [w, h]: [f32; 2], width: f32, height: f32) -> [f32; 2] {
     tooltip_position_with_gap(rect, [w, h], width, height, 6.)
 }
 
 fn tooltip_position_with_gap(
     rect: [f32; 4],
     [w, h]: [f32; 2],
-    width: u32,
-    height: u32,
+    width: f32,
+    height: f32,
     gap: f32,
 ) -> [f32; 2] {
-    let margin = 8f32.min(width as f32 / 2.);
-    let x = ((rect[0] + rect[2] - w) / 2.).clamp(margin, (width as f32 - margin - w).max(margin));
+    let margin = 8f32.min(width / 2.);
+    let x = ((rect[0] + rect[2] - w) / 2.).clamp(margin, (width - margin - w).max(margin));
     let y = if rect[1] >= h + 8. + gap {
         rect[1] - h - gap
     } else {
         rect[3] + gap
     };
-    [x, y.clamp(0., (height as f32 - h).max(0.))]
+    [x, y.clamp(0., (height - h).max(0.))]
 }

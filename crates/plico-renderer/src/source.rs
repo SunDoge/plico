@@ -243,6 +243,24 @@ pub trait FrameSource {
         Ok((nodes.len(), build_ms, start.elapsed().as_secs_f64() * 1000.))
     }
 
+    /// Render a possibly fractional logical viewport. Existing integer-only sources
+    /// retain their checked render path for whole DIP sizes.
+    fn render_logical_frame(
+        &mut self,
+        scene: &mut Scene,
+        tcx: &mut TextContext,
+        size: (f32, f32),
+        scale: f64,
+    ) -> Result<(usize, f64, f64), FrameSourceError> {
+        if ![size.0, size.1].iter().all(|v| {
+            v.is_finite() && *v >= 0. && v.fract() == 0. && f64::from(*v) <= f64::from(u32::MAX)
+        }) {
+            return Err(FrameSourceError::new(
+                "this frame source requires whole DIP viewport dimensions",
+            ));
+        }
+        self.render_frame(scene, tcx, (size.0 as u32, size.1 as u32), scale)
+    }
     /// Enable semantic snapshot production while a platform accessibility
     /// client is active. Sources should avoid accessibility tree work when
     /// this is false.

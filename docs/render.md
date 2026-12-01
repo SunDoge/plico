@@ -5,6 +5,8 @@ them without opening a window. It exports PNG and JPEG sequences
 and uses FFmpeg to encode MP4, MOV and WebM files. It keeps one wgpu renderer, glyph cache and offscreen target warm for the
 whole composition.
 
+A composition takes an exact physical pixel size. For example, a 7 × 3 export at scale 2.5 lays out the view in a 2.8 × 1.2 DIP viewport. Percentage-sized content reaches the image edges.
+
 A composition declaring 29.97 FPS passes the same 30000/1001 rate to its
 view, virtual clock and encoder. A zero FPS selects 30. Sequence indices
 are local to their clips. Inactive sequence layers stay mounted so later

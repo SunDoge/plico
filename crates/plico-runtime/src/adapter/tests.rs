@@ -11,7 +11,14 @@ fn layout(
     width: u32,
     height: u32,
 ) -> Vec<PlacedNode> {
-    adapter.update_retained(engine, text, width, height, &[], plico::Changes::STRUCTURE);
+    adapter.update_retained(
+        engine,
+        text,
+        width as f32,
+        height as f32,
+        &[],
+        plico::Changes::STRUCTURE,
+    );
     adapter.presented()
 }
 

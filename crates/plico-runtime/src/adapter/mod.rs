@@ -388,7 +388,7 @@ pub struct Adapter {
     pub(super) paint_dirty: Vec<NodeId>,
     pub(super) last_theme: Option<Theme>,
     pub(super) interaction_synced: [Option<Entity>; 4],
-    pub(super) viewport: Option<(u32, u32)>,
+    pub(super) viewport: Option<(f32, f32)>,
     pub(super) dirty_scratch: HashSet<Entity>,
     pub(super) synced_scratch: HashSet<Entity>,
     pub(super) layout_cache_scratch: Vec<NodeId>,
@@ -644,8 +644,8 @@ impl Adapter {
         &mut self,
         engine: &mut Engine,
         tcx: &mut TextContext,
-        width: u32,
-        height: u32,
+        width: f32,
+        height: f32,
         declared: &[Entity],
         changes: plico::Changes,
     ) {
@@ -791,6 +791,14 @@ impl Adapter {
             }
         }
         let resized = self.viewport != Some((width, height));
+        if resized {
+            // Snapping in whole DIPs can erase the last device pixel of a fractional viewport.
+            if width.fract() != 0. || height.fract() != 0. {
+                self.tree.disable_rounding();
+            } else {
+                self.tree.enable_rounding();
+            }
+        }
         if resized {
             dirty.insert(engine.root());
             self.geometry_dirty = true;
@@ -973,13 +981,13 @@ impl Adapter {
         if self.geometry_dirty {
             let root = self.nodes[&engine.root()].id;
             let probes = self.prepare_toolbar_probes(engine);
-            self.compute_engine_layout(engine, tcx, [width as f32, height as f32]);
+            self.compute_engine_layout(engine, tcx, [width, height]);
             self.stats.layout_runs = 1;
             let (relayout, overflow_changed) = self.finish_toolbar_probes(engine, probes);
             self.toolbar_overflow_changed |= overflow_changed;
             tab_dirty |= overflow_changed;
             if relayout {
-                self.compute_engine_layout(engine, tcx, [width as f32, height as f32]);
+                self.compute_engine_layout(engine, tcx, [width, height]);
                 self.stats.layout_runs += 1;
             }
             self.rebase_rtl_scroll();

@@ -2,7 +2,7 @@
 // at 13a0b3e7 (MIT). Plico's engine, clock and wgpu capture are independent.
 use crate::Frame;
 use plico::{Theme, UiContext, VirtualClock};
-use plico_desktop::{CaptureOptions, CaptureSession, CapturedFrame, HostView, Source};
+use plico_desktop::{CaptureSession, CaptureViewport, CapturedFrame, HostView, Source};
 use std::time::Instant;
 
 use crate::frame::DEFAULT_FPS;
@@ -70,13 +70,13 @@ struct Settings {
     theme: Theme,
     backdrop: Option<peniko::Color>,
     preferences: plico::DisplayPreferences,
-    capture_options: CaptureOptions,
+    capture_options: CaptureViewport,
 }
 impl Settings {
     fn from_composition<F: FnMut(&mut UiContext<'_>, Frame)>(
         comp: &Composition<F>,
     ) -> Result<Self, Error> {
-        let dimensions = comp.validate()?;
+        let capture_options = comp.validate()?;
         let (num, den) = frame_rate(comp.fps);
         let mut theme = comp.theme;
         let backdrop = if comp.transparent {
@@ -100,11 +100,7 @@ impl Settings {
             theme,
             backdrop,
             preferences: comp.preferences,
-            capture_options: CaptureOptions {
-                scale: dimensions.scale,
-                settle_passes: 0,
-                ..CaptureOptions::new(dimensions.logical_width, dimensions.logical_height)
-            },
+            capture_options,
         })
     }
 
@@ -223,7 +219,7 @@ where
     fn prepare(&mut self, index: u64) -> Result<(), Error> {
         self.set_frame(index, 0.)?;
         self.capture
-            .prepare(&mut self.source, self.settings.capture_options)
+            .prepare_viewport(&mut self.source, self.settings.capture_options)
             .map_err(|source| Error::Capture { source })?;
         Ok(())
     }
@@ -231,7 +227,7 @@ where
     fn render_sample(&mut self, index: u64, subframe: f64) -> Result<CapturedFrame, Error> {
         self.set_frame(index, subframe)?;
         self.capture
-            .render_retained(&mut self.source, self.settings.capture_options)
+            .render_retained_viewport(&mut self.source, self.settings.capture_options)
             .map_err(|source| Error::Capture { source })
     }
 }

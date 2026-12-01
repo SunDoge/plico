@@ -9,8 +9,8 @@ impl Adapter {
         engine: &Engine,
         e: Entity,
         live: &mut HashSet<Entity>,
-        width: u32,
-        height: u32,
+        width: f32,
+        height: f32,
         recursive: SyncMode,
     ) -> NodeId {
         if !live.insert(e) {
@@ -235,8 +235,8 @@ impl Adapter {
                 || (n.kind == Kind::Root
                     && previous.style.size
                         != Size {
-                            width: length(width as f32),
-                            height: length(height as f32),
+                            width: length(width),
+                            height: length(height),
                         })
         });
         let style = rebuild_layout.then(|| {
@@ -361,8 +361,8 @@ impl Adapter {
             }
             if n.kind == Kind::Root {
                 style.size = Size {
-                    width: length(width as f32),
-                    height: length(height as f32),
+                    width: length(width),
+                    height: length(height),
                 };
             }
             if is_control

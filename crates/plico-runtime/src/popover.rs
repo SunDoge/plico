@@ -85,8 +85,8 @@ impl Adapter {
         &mut self,
         engine: &Engine,
         tcx: &mut TextContext,
-        width: u32,
-        height: u32,
+        width: f32,
+        height: f32,
     ) {
         self.layout_popovers(engine, tcx, width, height, false);
     }
@@ -95,8 +95,8 @@ impl Adapter {
         &mut self,
         engine: &Engine,
         tcx: &mut TextContext,
-        width: u32,
-        height: u32,
+        width: f32,
+        height: f32,
     ) {
         self.layout_popovers(engine, tcx, width, height, !self.popup_motion_changed);
     }
@@ -105,8 +105,8 @@ impl Adapter {
         &mut self,
         engine: &Engine,
         tcx: &mut TextContext,
-        width: u32,
-        height: u32,
+        width: f32,
+        height: f32,
         moving: bool,
     ) {
         // Like MyGO reattach, movement of the anchor preserves the panel's
@@ -142,7 +142,7 @@ impl Adapter {
         if roots.is_empty() {
             return;
         }
-        let viewport = [width as f32, height as f32];
+        let viewport = [width, height];
         // Measure at viewport constraints first; a previously flipped/clamped panel must
         // be allowed to grow again when the window or anchor moves.
         let mut measure = false;
@@ -275,7 +275,7 @@ impl Adapter {
             // As in MyGO ui/layout.go (MIT, d8286ea9), constrain the panel
             // itself even when an inner child owns scrolling.
             let top = vertical_edge;
-            let bottom = height as f32 - vertical_edge;
+            let bottom = height - vertical_edge;
             let upper_attachment = (anchor[1] - gap).clamp(top, bottom);
             let lower_attachment = (anchor[3] + gap).clamp(top, bottom);
             let below = bottom - lower_attachment;
@@ -308,7 +308,7 @@ impl Adapter {
             })
             .clamp(
                 horizontal_edge,
-                (width as f32 - horizontal_edge - panel_width).max(horizontal_edge),
+                (width - horizontal_edge - panel_width).max(horizontal_edge),
             );
             let shown_height = panel_height.min(available);
             let y = if centered {
@@ -371,7 +371,7 @@ impl Adapter {
                     panel_width,
                     gap,
                     horizontal_edge,
-                    width as f32 - horizontal_edge,
+                    width - horizontal_edge,
                     rtl,
                 );
                 style.max_size.width = length(available_width);
@@ -790,11 +790,11 @@ impl Adapter {
         &mut self,
         engine: &Engine,
         tcx: &mut TextContext,
-        width: u32,
-        height: u32,
+        width: f32,
+        height: f32,
     ) {
         let root = self.nodes[&engine.root()].id;
-        self.compute_engine_layout(engine, tcx, [width as f32, height as f32]);
+        self.compute_engine_layout(engine, tcx, [width, height]);
         self.stats.layout_runs += 1;
         let composed = self.rebuild_placed(root);
         self.update_presentation(composed);
