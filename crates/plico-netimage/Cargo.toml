@@ -1,0 +1,15 @@
+[package]
+name = "plico-netimage"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Disk-backed HTTP image loader for Plico hosts"
+
+[dependencies]
+httpdate = "1"
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+sha2 = "0.10"
+snafu.workspace = true
+tempfile.workspace = true
+ureq = { version = "3.5", default-features = false, features = ["rustls"] }

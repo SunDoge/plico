@@ -8028,6 +8028,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "plico-netimage"
+version = "0.6.0"
+dependencies = [
+ "httpdate",
+ "serde",
+ "serde_json",
+ "sha2",
+ "snafu",
+ "tempfile",
+ "ureq",
+]
+
+[[package]]
 name = "plico-node-editor"
 version = "0.6.0"
 dependencies = [
