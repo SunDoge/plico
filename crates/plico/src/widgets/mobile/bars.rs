@@ -52,8 +52,6 @@ pub struct BottomBarOptions<'a> {
     /// Accessible name for this destination group.
     pub label: Option<&'a str>,
     pub look: Look,
-    /// Bottom safe-area inset supplied by the host, in logical pixels.
-    pub bottom_inset: f32,
 }
 
 /// Draw a destination strip extending into the bottom safe area. Returns true on selection.
@@ -65,7 +63,7 @@ pub fn bottom_bar(
     destinations: &[Destination<'_>],
     options: BottomBarOptions<'_>,
 ) -> bool {
-    let bottom = options.bottom_inset.max(0.);
+    let bottom = cx.safe_area().bottom;
     if bottom > 120. {
         return false;
     }

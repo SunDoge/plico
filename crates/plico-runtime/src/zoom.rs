@@ -49,6 +49,7 @@ pub struct ZoomSource {
     controller: ZoomController,
     zoom: f64,
     click_settings: plico_renderer::MultiClickSettings,
+    window_metrics: Option<plico_renderer::WindowMetrics>,
 }
 impl ZoomSource {
     /// Wrap a frame source at 100% zoom with standard Ctrl +/-/0 shortcuts.
@@ -62,6 +63,7 @@ impl ZoomSource {
             controller,
             zoom: 1.,
             click_settings: Default::default(),
+            window_metrics: None,
         }
     }
     /// Clone the native, resident zoom controller (never a serialized UI resource).
@@ -73,6 +75,10 @@ impl ZoomSource {
         if self.zoom != zoom {
             self.zoom = zoom;
             self.forward_click_settings();
+            if let Some(metrics) = self.window_metrics {
+                self.inner
+                    .handle_event(UiEvent::WindowMetrics(self.zoomed_metrics(metrics)));
+            }
         }
     }
     fn forward_click_settings(&mut self) {
@@ -87,6 +93,17 @@ impl ZoomSource {
             (f64::from(size.0) / self.zoom).round().max(1.) as u32,
             (f64::from(size.1) / self.zoom).round().max(1.) as u32,
         )
+    }
+    fn zoomed_metrics(
+        &self,
+        mut metrics: plico_renderer::WindowMetrics,
+    ) -> plico_renderer::WindowMetrics {
+        (metrics.logical_width, metrics.logical_height) =
+            self.viewport((metrics.logical_width, metrics.logical_height));
+        metrics.scale_factor *= self.zoom;
+        let [top, right, bottom, left] = metrics.safe_area.values().map(|v| v / self.zoom as f32);
+        metrics.safe_area = plico::Edges::new(top, right, bottom, left);
+        metrics
     }
     fn scale_drag_preview(&self, request: &mut plico_renderer::NativeDragRequest) {
         if let Some(preview) = &mut request.preview {
@@ -116,8 +133,11 @@ impl ZoomSource {
 impl FrameSource for ZoomSource {
     fn set_multi_click_settings(&mut self, settings: plico_renderer::MultiClickSettings) {
         self.click_settings = settings.normalized();
-        self.zoom = self.controller.factor();
-        self.forward_click_settings();
+        if self.zoom != self.controller.factor() {
+            self.sync();
+        } else {
+            self.forward_click_settings();
+        }
     }
     // Persistence is the inner source's; zoom is presentation only.
     fn persisted_snapshot(&mut self) -> Option<Vec<u8>> {
@@ -299,10 +319,8 @@ impl FrameSource for ZoomSource {
                 w.delta_y /= self.zoom;
             }
             UiEvent::WindowMetrics(m) => {
-                let (w, h) = self.viewport((m.logical_width, m.logical_height));
-                m.logical_width = w;
-                m.logical_height = h;
-                m.scale_factor *= self.zoom;
+                self.window_metrics = Some(*m);
+                *m = self.zoomed_metrics(*m);
             }
             _ => {}
         }
@@ -474,6 +492,32 @@ mod tests {
         source.build_frame(&mut text, 900, 760);
         assert_eq!(clicks.load(Ordering::Relaxed), 1);
     }
+    #[test]
+    fn safe_area_stays_in_window_units_when_zoom_changes_between_native_metrics() {
+        let (mut source, _) = setup();
+        let mut text = TextContext::new();
+        source.set_semantics_enabled(true);
+        let metrics = plico_renderer::WindowMetrics {
+            scale_factor: 2.,
+            logical_width: 900,
+            logical_height: 760,
+            ..Default::default()
+        }
+        .with_physical_safe_area([48, 0, 0, 20]);
+        source.handle_event(UiEvent::WindowMetrics(metrics));
+        for factor in [1., 2., 1.] {
+            source.controller().set(factor);
+            source.build_frame(&mut text, 900, 760);
+            let semantics = source.semantic_snapshot().unwrap();
+            let bounds = semantics
+                .node_by_role(SemanticRole::Button, "Counter", None)
+                .unwrap()
+                .bounds;
+            let padding = 20. * factor as f32;
+            assert_eq!([bounds[0], bounds[1]], [10. + padding, 24. + padding]);
+        }
+    }
+
     #[test]
     fn ctrl_shortcuts_change_zoom_and_invalid_factors_are_rejected() {
         let (mut source, _) = setup();

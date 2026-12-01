@@ -25,6 +25,11 @@ pub struct UiContext<'e> {
     pub(crate) validation_field: Option<Entity>,
 }
 impl<'e> UiContext<'e> {
+    /// System bars, cutouts and keyboard coverage on the four window edges, in logical pixels.
+    pub fn safe_area(&self) -> crate::Edges<f32> {
+        self.engine.safe_area()
+    }
+
     /// Native accessibility preferences. Custom drawing can follow the same
     /// policy as the framework's materials, motion and semantic theme colors.
     pub fn display_preferences(&self) -> crate::DisplayPreferences {

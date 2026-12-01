@@ -7965,7 +7965,6 @@ name = "plico-android"
 version = "0.6.0"
 dependencies = [
  "jni",
- "kurbo",
  "plico-renderer",
  "plico-wgpu",
  "winit 0.31.0-beta.4",

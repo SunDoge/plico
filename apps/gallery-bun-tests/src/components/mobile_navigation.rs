@@ -11,7 +11,6 @@ use crate::session::Session;
 #[derive(Default)]
 struct Navigation {
     selected: usize,
-    inset: f32,
 }
 
 impl HostView for Navigation {
@@ -27,7 +26,6 @@ impl HostView for Navigation {
             &destinations,
             BottomBarOptions {
                 label: Some("Destinations"),
-                bottom_inset: self.inset,
                 ..Default::default()
             },
         );
@@ -42,7 +40,20 @@ pub fn mount_mobile_navigation() -> Result<Session> {
 #[napi]
 impl Session {
     #[napi]
-    pub fn set_navigation_inset(&mut self, inset: f64) -> Result<()> {
-        self.update_component::<Navigation>(|nav| nav.inset = inset as f32)
+    pub fn set_safe_area(&mut self, top: f64, right: f64, bottom: f64, left: f64) -> Result<()> {
+        self.tester
+            .dispatch_event(plico_renderer::UiEvent::WindowMetrics(
+                plico_renderer::WindowMetrics {
+                    safe_area: plico::Edges::new(
+                        top as f32,
+                        right as f32,
+                        bottom as f32,
+                        left as f32,
+                    ),
+                    ..Default::default()
+                },
+            ))
+            .map(drop)
+            .map_err(crate::session::test_error)
     }
 }

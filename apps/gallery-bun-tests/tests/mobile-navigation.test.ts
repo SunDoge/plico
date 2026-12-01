@@ -41,13 +41,18 @@ test("the bottom safe area extends the surface and keyboard dismissal restores s
   const ui = mountMobileNavigation();
   const tab = target("tab", "Settings");
   ui.click(tab);
+  ui.setSafeArea(31, 17, 24, 9);
+  const bar = ui.control(target("tablist", "Destinations")).bounds;
+  expect(bar.top).toBe(31);
+  expect(bar.left).toBe(9);
+  expect(bar.right).toBe(390 - 17);
   for (const inset of [0, 34, 120]) {
-    ui.setNavigationInset(inset);
+    ui.setSafeArea(0, 0, inset, 0);
     expect(ui.control(target("tablist", "Destinations")).bounds.bottom - ui.control(tab).bounds.bottom).toBeCloseTo(inset);
   }
-  ui.setNavigationInset(121);
+  ui.setSafeArea(0, 0, 121, 0);
   expect(ui.visible(tab)).toBe(false);
-  ui.setNavigationInset(34);
+  ui.setSafeArea(0, 0, 34, 0);
   expect(ui.control(tab).selected).toBe(true);
 });
 
@@ -96,4 +101,20 @@ test("Material ink animates on contact and settles while the finger stays down",
   ui.settle();
   expect(ui.framePending()).toBe(false);
   expect(ui.hasText("Folders: 1")).toBe(true);
+});
+
+test("system edges inset normal content while a modal drawer covers the whole client area", () => {
+  const ui = mountPreview("mobile-drawer");
+  const open = button("Open drawer");
+  ui.setSafeArea(31, 17, 24, 9);
+  ui.click(open);
+  ui.settle();
+  const drawer = target("dialog", "Navigation");
+  expect(ui.control(drawer).bounds.top).toBeCloseTo(0);
+  expect(ui.control(button("Done")).bounds.top).toBeCloseTo(31);
+  ui.setSafeArea(12, 0, 0, 0);
+  expect(ui.control(button("Done")).bounds.top).toBeCloseTo(12);
+  ui.click(button("Done"));
+  ui.settle();
+  expect(ui.visible(drawer)).toBe(false);
 });

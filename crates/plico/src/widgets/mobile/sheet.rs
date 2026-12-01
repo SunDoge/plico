@@ -15,7 +15,6 @@ pub struct SheetOptions<'a> {
     pub no_grabber: bool,
     pub no_dismiss: bool,
     pub background: Option<Color>,
-    pub bottom_inset: f32,
 }
 
 /// Bottom-aligned modal. Declare it even while closed so its exit animation can finish.
@@ -61,6 +60,7 @@ pub fn sheet(
     } else if detent.get().is_none() {
         detent.commit(Some(0));
     }
+    let bottom_inset = cx.safe_area().bottom;
     let shown = offset.get();
     let z = px(0.);
     let radius = if options.look.resolve(cx) == Look::Cupertino {
@@ -163,7 +163,7 @@ pub fn sheet(
             column(cx)
                 .grow(1.)
                 .flex_basis(0.)
-                .padding_bottom(options.bottom_inset.max(0.))
+                .padding_bottom(bottom_inset)
                 .children(content);
         });
     if response.dismissed() {

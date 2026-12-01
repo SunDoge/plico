@@ -215,6 +215,7 @@ pub struct Engine {
     theme: Theme,
     requested_theme: Theme,
     display_preferences: crate::DisplayPreferences,
+    safe_area: crate::Edges<f32>,
     device_scale: f64,
     device_scale_observed: std::cell::Cell<bool>,
     window_active: bool,
@@ -355,6 +356,7 @@ impl Default for Engine {
             theme: Theme::default(),
             requested_theme: Theme::default(),
             display_preferences: Default::default(),
+            safe_area: Default::default(),
             device_scale: 1.,
             device_scale_observed: Default::default(),
             window_active: true,
@@ -954,6 +956,34 @@ impl Engine {
             .and_then(|e| self.nodes.get(*e))
             .map(|n| n.style.numeric_revision)
     }
+    /// Window edges covered by system UI, in logical pixels.
+    pub fn safe_area(&self) -> crate::Edges<f32> {
+        self.safe_area
+    }
+
+    /// Keep normal content within the safe area. Absolute overlays still span the window.
+    pub fn set_safe_area(&mut self, insets: crate::Edges<f32>) -> bool {
+        let [top, right, bottom, left] = insets
+            .values()
+            .map(|v| if v.is_finite() { v.max(0.) } else { 0. });
+        let insets = crate::Edges::new(top, right, bottom, left);
+        if self.safe_area == insets {
+            return false;
+        }
+        self.safe_area = insets;
+        let root = self.nodes.get_mut(self.root).unwrap();
+        root.style.layout.padding = Some(crate::Edges::new(
+            crate::px(top),
+            crate::px(right),
+            crate::px(bottom),
+            crate::px(left),
+        ));
+        root.pending_changes |=
+            Changes::LAYOUT | Changes::PAINT | Changes::HIT_TEST | Changes::SEMANTICS;
+        self.bump_declaration_context();
+        true
+    }
+
     /// Physical pixels per logical pixel for the current presentation.
     pub fn device_scale(&self) -> f64 {
         self.device_scale_observed.set(true);

@@ -64,3 +64,24 @@ test.each(["Cupertino", "Material"])("mobile action sheet choices (%s)", look =>
   expect(ui.visible(panel)).toBe(false);
   expect(ui.hasText("Selected: Delete")).toBe(true);
 });
+
+test.each(["Cupertino", "Material"])("an open %s action sheet keeps actions above changing system bars", look => {
+  const ui = mountPreview("mobile-sheet-actions");
+  ui.resize(400, 800);
+  ui.click(radio(look));
+  ui.click(button("Manage photo"));
+  ui.settle();
+  const panel = target("dialog", "Photo");
+  const action = button(look === "Cupertino" ? "Cancel" : "Share");
+  const before = ui.control(action).bounds.top;
+  const top = ui.control(panel).bounds.top;
+  ui.setSafeArea(20, 0, 38, 0);
+  ui.settle();
+  expect(ui.control(panel).bounds.bottom).toBe(800);
+  expect(ui.control(panel).bounds.top).toBeCloseTo(top - 38);
+  expect(ui.control(action).bounds.top).toBeCloseTo(before - 38);
+  ui.click(button("Share"));
+  ui.settle();
+  expect(ui.visible(panel)).toBe(false);
+  expect(ui.hasText("Selected: Share")).toBe(true);
+});

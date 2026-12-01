@@ -4,6 +4,16 @@ The Android counter uses the same Plico widgets, runtime and wgpu rendering as
 desktop applications. Its NativeActivity entry point passes a frame source to
 `plico_android::run`. The host keeps the source alive across surface recreation.
 
+The host provides the full window viewport and delivers Android's content rectangle
+as logical safe-area insets. The layout root keeps ordinary content clear of system
+bars and the keyboard. Overlays can cover the entire window and read
+`cx.safe_area()` when positioning controls. The mobile bottom bar, drawer, sheet
+and action sheet consume these insets automatically. On a 540×960 Android 12 Redroid
+x86_64 display at 1.25× density, the status and navigation bars measured 24 and
+48 logical pixels. Opening LatinIME changed the bottom inset to 355.2 logical
+pixels and hid the bottom bar. Dismissing the keyboard restored the selected
+destination and its touch target without changing the 432×768 viewport.
+
 ## Run the example
 
 Install the Android SDK platform and build tools for API 35, platform-tools,

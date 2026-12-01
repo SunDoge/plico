@@ -1294,7 +1294,12 @@ impl<V: HostView> FrameSource for Source<V> {
         if let UiEvent::WindowMetrics(metrics) = &event {
             self.effects.window = metrics.window_key;
             let scale_changed = self.set_device_scale(metrics.scale_factor);
-            if self.set_display_preferences(metrics.display_preferences()) || scale_changed {
+            let insets_changed = self.engine.set_safe_area(metrics.safe_area);
+            self.pending |= insets_changed;
+            if self.set_display_preferences(metrics.display_preferences())
+                || scale_changed
+                || insets_changed
+            {
                 return EventResponse {
                     handled: true,
                     request_redraw: true,

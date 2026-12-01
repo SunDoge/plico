@@ -7,8 +7,6 @@ pub struct DrawerOptions {
     /// Logical pixels. Nonpositive widths use the 300-point platform default.
     pub width: f32,
     pub end: bool,
-    pub top_inset: f32,
-    pub bottom_inset: f32,
 }
 
 /// Declare each frame, including while closed, so the panel can finish sliding out.
@@ -62,9 +60,9 @@ pub fn drawer(
             position: Position::Absolute,
             inset: Some(Edges::new(zero, right, zero, left)),
             padding: Some(Edges::new(
-                px(options.top_inset.max(0.)),
+                px(cx.safe_area().top),
                 zero,
-                px(options.bottom_inset.max(0.)),
+                px(cx.safe_area().bottom),
                 zero,
             )),
             ..Default::default()

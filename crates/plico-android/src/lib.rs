@@ -3,7 +3,7 @@
 
 use plico_renderer::{
     FrameSource, Modifiers, Point, PointerButton, PointerEvent, PointerId, PointerPhase,
-    PointerProperties, PointerType, Scene, TextContext, UiEvent,
+    PointerProperties, PointerType, Scene, TextContext, UiEvent, WindowMetrics,
 };
 use plico_wgpu::WgpuWindow;
 use std::sync::Arc;
@@ -25,6 +25,7 @@ struct Host<S> {
     modifiers: Modifiers,
     app: AndroidApp,
     viewport: Option<[u32; 4]>,
+    metrics: Option<WindowMetrics>,
     source: S,
     touches: std::collections::HashMap<PointerId, PointerEvent>,
     text: TextContext,
@@ -311,13 +312,12 @@ impl<S: FrameSource> ApplicationHandler for Host<S> {
                     lo: finger_id.into_raw() as u32,
                     hi: 1,
                 };
-                let [left, top, _, _] = content_viewport(window.as_ref());
                 let scale = window.scale_factor();
                 let contact = PointerEvent {
                     phase,
                     position: Point {
-                        x: (position.x - f64::from(left)) / scale,
-                        y: (position.y - f64::from(top)) / scale,
+                        x: position.x / scale,
+                        y: position.y / scale,
                     },
                     button: (phase != PointerPhase::Move).then_some(PointerButton::Primary),
                     buttons: u32::from(phase != PointerPhase::Up),
@@ -360,10 +360,32 @@ impl<S: FrameSource> ApplicationHandler for Host<S> {
             }
             WindowEvent::RedrawRequested => {
                 let viewport @ [left, top, width, height] = content_viewport(window.as_ref());
-                self.viewport = Some(viewport);
-                let size = winit::dpi::PhysicalSize::new(width, height);
+                let size = window.surface_size();
                 let scale = window.scale_factor();
                 let logical = size.to_logical::<u32>(scale);
+                // NativeActivity reports the bars and IME in content_rect; winit's
+                // Android safe_area() currently returns zero. Keep the full window
+                // for overlays and let the root inset ordinary layout once.
+                let metrics = WindowMetrics {
+                    physical_width: size.width,
+                    physical_height: size.height,
+                    logical_width: logical.width,
+                    logical_height: logical.height,
+                    scale_factor: scale,
+                    focused: window.has_focus(),
+                    ..Default::default()
+                }
+                .with_physical_safe_area([
+                    top,
+                    size.width.saturating_sub(left + width),
+                    size.height.saturating_sub(top + height),
+                    left,
+                ]);
+                if self.metrics != Some(metrics) {
+                    self.source.handle_event(UiEvent::WindowMetrics(metrics));
+                    self.metrics = Some(metrics);
+                }
+                self.viewport = Some(viewport);
                 let mut scene = Scene::new();
                 self.source
                     .render_frame(
@@ -373,13 +395,6 @@ impl<S: FrameSource> ApplicationHandler for Host<S> {
                         scale,
                     )
                     .expect("build Android frame");
-                if left != 0 || top != 0 {
-                    let application = std::mem::replace(&mut scene, Scene::new());
-                    scene.commands.push(plico_renderer::PaintCommand::Fragment {
-                        scene: application,
-                        transform: kurbo::Affine::translate((f64::from(left), f64::from(top))),
-                    });
-                }
                 renderer
                     .present(&scene, self.source.base_color())
                     .expect("present Android frame");
@@ -426,6 +441,7 @@ pub fn run(
         app,
         source,
         viewport: None,
+        metrics: None,
         touches: Default::default(),
         text: TextContext::new(),
         surface: None,

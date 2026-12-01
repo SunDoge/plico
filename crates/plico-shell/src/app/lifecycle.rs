@@ -190,6 +190,7 @@ impl App {
             .saturating_sub(inset.saturating_mul(2))
             .max(1);
         let outer_position = shell.window().outer_position().ok();
+        let edges = shell.window().safe_area();
         let next = WindowMetrics {
             window_key: self.window_key,
             logical_width,
@@ -197,6 +198,7 @@ impl App {
             physical_width,
             physical_height,
             scale_factor: shell.scale_factor(),
+            safe_area: Default::default(),
             maximized: shell.is_maximized(),
             fullscreen: shell.window().fullscreen().is_some(),
             focused: shell.window().has_focus(),
@@ -210,7 +212,10 @@ impl App {
             reduced_motion: shell.display_preferences().reduce_motion,
             reduced_transparency: shell.display_preferences().reduce_transparency,
             high_contrast: shell.display_preferences().high_contrast,
-        };
+        }
+        .with_physical_safe_area(
+            [edges.top, edges.right, edges.bottom, edges.left].map(|v| v.saturating_sub(inset)),
+        );
         if next != self.window_metrics {
             self.window_metrics = next;
             self.dispatch_event(UiEvent::WindowMetrics(next));

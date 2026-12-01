@@ -14,7 +14,6 @@ pub struct ActionSheetOptions<'a> {
     pub title: &'a str,
     pub message: &'a str,
     pub cancel: &'a str,
-    pub bottom_inset: f32,
 }
 
 /// Returns the activated action's index once. Cancellation closes the sheet.
@@ -31,13 +30,12 @@ pub fn action_sheet(
         57. * (actions.len() + 1) as f32 + 40. + if header { 72. } else { 0. }
     } else {
         52. * actions.len() as f32 + 48. + if options.title.is_empty() { 0. } else { 48. }
-    } + options.bottom_inset.max(0.);
+    } + cx.safe_area().bottom;
     let detent = (height / cx.viewport_size()[1].max(1.)).min(0.9);
     let sheet_options = SheetOptions {
         look: options.look,
         detents: &[detent],
         no_grabber: apple,
-        bottom_inset: options.bottom_inset,
         background: apple.then_some(Color::rgba(0, 0, 0, 0)),
         ..Default::default()
     };

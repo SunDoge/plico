@@ -64,6 +64,8 @@ pub struct WindowMetrics {
     pub physical_height: u32,
     /// Physical pixels per logical pixel.
     pub scale_factor: f64,
+    /// System bars, cutouts and keyboard coverage in logical window coordinates.
+    pub safe_area: plico::Edges<f32>,
     /// Whether the native window is maximized.
     pub maximized: bool,
     /// Whether the native window is fullscreen.
@@ -86,6 +88,13 @@ pub struct WindowMetrics {
     pub high_contrast: bool,
 }
 impl WindowMetrics {
+    /// Convert physical edge occlusion (top, right, bottom, left) to logical pixels.
+    pub fn with_physical_safe_area(mut self, insets: [u32; 4]) -> Self {
+        let [top, right, bottom, left] = insets.map(|v| (f64::from(v) / self.scale_factor) as f32);
+        self.safe_area = plico::Edges::new(top, right, bottom, left);
+        self
+    }
+
     /// Project native display preferences into the renderer-free UI contract.
     pub fn display_preferences(self) -> plico::DisplayPreferences {
         plico::DisplayPreferences {
@@ -114,6 +123,7 @@ impl Default for WindowMetrics {
             physical_width: 0,
             physical_height: 0,
             scale_factor: 1.0,
+            safe_area: Default::default(),
             maximized: false,
             fullscreen: false,
             focused: false,

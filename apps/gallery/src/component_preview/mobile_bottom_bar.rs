@@ -39,7 +39,6 @@ pub(super) fn preview(cx: &mut UiContext) {
             BottomBarOptions {
                 label: Some("Destinations"),
                 look: if index == 0 { Look::Cupertino } else { Look::Material },
-                ..Default::default()
             },
         );
     };
