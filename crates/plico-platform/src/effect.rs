@@ -500,6 +500,26 @@ pub struct ClipboardContent {
     pub files: Vec<String>,
 }
 
+/// Tactile feedback for a UI interaction. Ports MyGO device.go (MIT, 2b2ff53d).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HapticFeedback {
+    /// Moving to a new selection, for example a wheel tick.
+    Selection,
+    /// A light impact.
+    Light,
+    /// A medium impact.
+    Medium,
+    /// A heavy impact.
+    Heavy,
+    /// A successful action.
+    Success,
+    /// A warning notification.
+    Warning,
+    /// An unsuccessful action.
+    Error,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 /// Typed payload for a built-in or application-defined effect operation.
@@ -531,6 +551,11 @@ pub enum EffectPayload {
         window_id: Option<WindowResourceKey>,
         /// Native operation to apply.
         command: WindowCommand,
+    },
+    /// Request tactile feedback on the hosting device.
+    Haptic {
+        /// Semantic feedback kind.
+        feedback: HapticFeedback,
     },
     /// Open a URL through the platform browser handler.
     OpenUrl {
@@ -627,6 +652,7 @@ impl EffectPayload {
                 command: WindowCommand::RequestAttention,
                 ..
             } => builtin::WINDOW_REQUEST_ATTENTION,
+            Self::Haptic { .. } => builtin::DEVICE_HAPTIC,
             Self::OpenUrl { .. } => builtin::OPEN_URL,
             Self::ContextMenuShow(_) => builtin::CONTEXT_MENU_SHOW,
             Self::AppDirsResolve(_) => builtin::APP_DIRS_RESOLVE,
@@ -905,6 +931,7 @@ mod tests {
         assert_eq!(builtin::NOTIFICATION_SHOW, EffectOp::new(6, 1));
         assert_eq!(builtin::APPLICATION_EXIT, EffectOp::new(7, 1));
         assert_eq!(builtin::APPLICATION_RELAUNCH, EffectOp::new(7, 2));
+        assert_eq!(builtin::DEVICE_HAPTIC, EffectOp::new(9, 1));
     }
 
     #[test]

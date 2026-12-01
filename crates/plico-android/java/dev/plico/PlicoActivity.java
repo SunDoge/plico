@@ -3,7 +3,9 @@ package dev.plico;
 import android.app.NativeActivity;
 import android.content.Context;
 import android.content.pm.PackageManager;
+import android.os.Build;
 import android.os.Bundle;
+import android.view.HapticFeedbackConstants;
 import android.text.Editable;
 import android.text.Selection;
 import android.view.View;
@@ -31,6 +33,27 @@ public class PlicoActivity extends NativeActivity {
         editor.setFocusableInTouchMode(true);
         editor.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         addContentView(editor, new FrameLayout.LayoutParams(1, 1));
+    }
+
+    // MyGO HostImpl.kt haptic (MIT, 2b2ff53d). View dispatch honors system preferences.
+    public void plicoHaptic(String kind) {
+        runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            int feedback;
+            switch (kind) {
+                case "selection": feedback = HapticFeedbackConstants.CLOCK_TICK; break;
+                case "light": feedback = HapticFeedbackConstants.KEYBOARD_TAP; break;
+                case "medium": feedback = HapticFeedbackConstants.CONTEXT_CLICK; break;
+                case "heavy": feedback = HapticFeedbackConstants.LONG_PRESS; break;
+                case "success": feedback = Build.VERSION.SDK_INT >= 30
+                        ? HapticFeedbackConstants.CONFIRM : HapticFeedbackConstants.VIRTUAL_KEY; break;
+                case "warning":
+                case "error": feedback = Build.VERSION.SDK_INT >= 30
+                        ? HapticFeedbackConstants.REJECT : HapticFeedbackConstants.LONG_PRESS; break;
+                default: return;
+            }
+            getWindow().getDecorView().performHapticFeedback(feedback);
+        });
     }
 
     public void plicoEditor(long id, String text, int caret, int mark, int inputType) {

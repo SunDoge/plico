@@ -12,6 +12,7 @@ const HEIGHT: f32 = 5. * ROW;
 #[derive(Clone, Copy, PartialEq)]
 struct WheelState {
     value: usize,
+    ticked: usize,
     target: f32,
     motion: DragMotion,
 }
@@ -65,12 +66,14 @@ fn wheel_with<'a>(
             let offset = -(index as f32) * ROW;
             let local = cx.state(|| WheelState {
                 value: index,
+                ticked: index,
                 target: offset,
                 motion: DragMotion::default(),
             });
             let mut s = local.get();
             if s.value != index {
                 s.value = index;
+                s.ticked = index;
                 s.target = offset;
                 s.motion.reset(offset);
             }
@@ -83,6 +86,10 @@ fn wheel_with<'a>(
                 |projected| -((-projected / ROW - 0.5).ceil().clamp(0., max as f32)) * ROW,
             );
             let center = (-shown / ROW + 0.5).floor().clamp(0., max as f32) as usize;
+            if center != s.ticked {
+                s.ticked = center;
+                cx.haptic(crate::HapticFeedback::Selection);
+            }
             column(cx)
                 .position(Position::Absolute)
                 .inset_left(4.)

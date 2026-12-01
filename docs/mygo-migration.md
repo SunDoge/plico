@@ -24,3 +24,7 @@
 - 拖出端通过 `UiContext::native_drag_transfer(&data, options)` 注册数据。越过拖动阈值后建立独立快照；桌面宿主按目的应用的请求读取 text/plain、text/html、image/png 或 text/uri-list。仅枚举或直接取消不会执行提供函数。重复读取共用结果，新的拖动重新取值。[运行时回归](../crates/plico-runtime/tests/native_drag.rs) · [宿主回归](../crates/plico-shell/src/app/native_drag/formats.rs)
 - 桌面宿主支持单独枚举剪贴板格式，查询不读取数据。Linux X11 已用独立剪贴板验证；Windows 和 macOS 的格式别名已做单元测试，仍待实机验证。
 - 待接入宿主级剪贴板所有权、保密标记、延迟读取、释放回调、失去所有权时的错误、Flush 及各平台的多项写入；拖放仍需接入自定义原生 MIME／UTI、各平台多数据项语义，并做跨应用实机验收。
+
+## device.haptics
+
+七种反馈已接入平台效果协议。Android 宿主调用系统触觉 API，桌面宿主按 MyGO 行为忽略该效果。运行时测试覆盖开关和滚轮的实际输入与去重。Android 已通过编译与协议测试，真机振感仍待验收，iOS 尚无对应宿主。

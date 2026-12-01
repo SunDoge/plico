@@ -29,6 +29,13 @@ impl App {
             let id = request.id;
             let op = request.payload.op();
             match request.payload {
+                crate::EffectPayload::Haptic { .. } => {
+                    self.source.complete_effect(crate::EffectCompletion {
+                        id,
+                        op,
+                        result: crate::EffectResult::Unit,
+                    });
+                }
                 crate::EffectPayload::ClipboardListFormats => {
                     let result = match self.available_clipboard_formats() {
                         Ok(formats) => crate::EffectResult::ClipboardFormats(formats),

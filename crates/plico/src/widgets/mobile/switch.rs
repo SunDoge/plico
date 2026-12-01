@@ -13,6 +13,9 @@ pub fn mobile_switch(cx: &mut UiContext, label: &str, on: &mut bool, look: Look)
         .height(height)
         .radius(height / 2.)
         .children(|cx, state| {
+            if state.changed() {
+                cx.haptic(crate::HapticFeedback::Light);
+            }
             let progress = cx.animate(
                 "knob",
                 f32::from(state.checked()),

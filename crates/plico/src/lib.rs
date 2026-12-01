@@ -100,6 +100,7 @@ mod shader;
 pub use shader::{ShaderAsset, ShaderBuiltin, ShaderParams, ShaderTransition, ShaderValue};
 mod selection;
 pub use plico_platform::document_link;
+pub use plico_platform::effect::HapticFeedback;
 #[doc(hidden)]
 pub use plico_platform::embedded_view::EmbeddedViewKey;
 pub use plico_platform::transfer;

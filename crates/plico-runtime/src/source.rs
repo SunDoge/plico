@@ -1117,6 +1117,9 @@ impl<V: HostView> FrameSource for Source<V> {
         if let Some((request, target)) = self.adapter.take_selection_menu(&self.engine) {
             return Some(self.effects.selection_menu(request, target));
         }
+        if let Some(feedback) = self.engine.take_haptic() {
+            return Some(self.effects.haptic(feedback));
+        }
         if let Some(url) = self.engine.take_external_url() {
             return Some(self.effects.open_url(url));
         }

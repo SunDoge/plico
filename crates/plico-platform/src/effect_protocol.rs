@@ -3,7 +3,7 @@
 //! This is a Rust wire protocol, not a C ABI.
 
 /// Wire schema version for serialized effect requests and completions.
-pub const EFFECT_PROTOCOL_VERSION: u16 = 10;
+pub const EFFECT_PROTOCOL_VERSION: u16 = 11;
 
 /// Read text from the system clipboard.
 pub const CLIPBOARD_READ: crate::effect::EffectOp = crate::effect::EffectOp::new(1, 1);
@@ -56,3 +56,5 @@ pub const APPLICATION_RELAUNCH: crate::effect::EffectOp = crate::effect::EffectO
 pub const WINDOW_REQUEST_ATTENTION: crate::effect::EffectOp = crate::effect::EffectOp::new(2, 10);
 /// Open an external URL through the platform browser handler.
 pub const OPEN_URL: crate::effect::EffectOp = crate::effect::EffectOp::new(8, 1);
+/// Play semantic haptic feedback, respecting the device settings.
+pub const DEVICE_HAPTIC: crate::effect::EffectOp = crate::effect::EffectOp::new(9, 1);

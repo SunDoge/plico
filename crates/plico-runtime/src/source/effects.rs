@@ -106,6 +106,10 @@ impl Effects {
         }
     }
 
+    pub(super) fn haptic(&mut self, feedback: plico::HapticFeedback) -> EffectRequest {
+        self.window_effect(EffectPayload::Haptic { feedback }, Route::Internal)
+    }
+
     pub(super) fn open_url(&mut self, url: String) -> EffectRequest {
         self.window_effect(EffectPayload::OpenUrl { url }, Route::Internal)
     }
@@ -221,5 +225,61 @@ impl Effects {
             }
             None => false,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{HostView, testing::Tester};
+    use plico::{
+        HapticFeedback,
+        prelude::*,
+        widgets::mobile::{Look, mobile_switch, wheel},
+    };
+    use plico_renderer::platform::{EffectCompletion, EffectPayload, EffectResult, EffectScope};
+
+    #[derive(Default)]
+    struct Controls {
+        enabled: bool,
+        value: usize,
+    }
+
+    impl HostView for Controls {
+        #[component]
+        fn show(&mut self, cx: &mut UiContext) {
+            mobile_switch(cx, "Alerts", &mut self.enabled, Look::Material);
+            wheel(cx, "Size", &mut self.value, &["Small", "Medium", "Large"]);
+        }
+    }
+
+    #[test]
+    fn switch_and_wheel_route_haptics_once_for_each_interaction() {
+        let mut ui = Tester::new(Controls::default(), 320, 420).unwrap();
+        assert!(ui.take_effect().is_none());
+        let feedback = |ui: &mut Tester<Controls>, expected| {
+            let request = ui.take_effect().unwrap();
+            assert!(matches!(request.scope, EffectScope::Window(_)));
+            assert_eq!(
+                request.payload,
+                EffectPayload::Haptic { feedback: expected }
+            );
+            ui.complete_effect(EffectCompletion {
+                id: request.id,
+                op: request.payload.op(),
+                result: EffectResult::Unit,
+            })
+            .unwrap();
+            assert!(ui.take_effect().is_none());
+        };
+        ui.click("Alerts").unwrap();
+        feedback(&mut ui, HapticFeedback::Light);
+        ui.update_view(|view| view.value = 1).unwrap();
+        assert!(ui.take_effect().is_none());
+        ui.press_at(90., 120.).unwrap();
+        ui.move_pointer(90., 98.).unwrap();
+        feedback(&mut ui, HapticFeedback::Selection);
+        ui.move_pointer(90., 96.).unwrap();
+        assert!(ui.take_effect().is_none());
+        ui.release_at(90., 96.).unwrap();
     }
 }

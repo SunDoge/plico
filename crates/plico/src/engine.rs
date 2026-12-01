@@ -143,6 +143,7 @@ pub struct Engine {
     pub(crate) active_descendants: HashMap<Entity, Entity>,
     announcements_enabled: bool,
     accessibility_announcements: Vec<String>,
+    pub(crate) haptics: VecDeque<crate::HapticFeedback>,
     external_urls: VecDeque<String>,
     pub(crate) clipboard_writes: VecDeque<String>,
     pub(crate) drawings: HashMap<Entity, crate::drawing::RetainedDrawing>,
@@ -276,6 +277,7 @@ impl Default for Engine {
             active_descendants: HashMap::new(),
             announcements_enabled: false,
             accessibility_announcements: Vec::new(),
+            haptics: VecDeque::new(),
             external_urls: VecDeque::new(),
             clipboard_writes: VecDeque::new(),
             drawings: HashMap::new(),
@@ -1895,6 +1897,12 @@ impl Engine {
         }
     }
 
+    /// Drain feedback in declaration order after the frame is accepted.
+    #[doc(hidden)]
+    pub fn take_haptic(&mut self) -> Option<crate::HapticFeedback> {
+        self.haptics.pop_front()
+    }
+
     /// Drain the next external URL requested by this window.
     #[doc(hidden)]
     pub fn take_external_url(&mut self) -> Option<String> {
@@ -2526,11 +2534,13 @@ impl Engine {
         self.settle_dirty.clear();
         self.settle_node_changes.clear();
         self.settle_changes = Changes::empty();
+        let haptics_before = self.haptics.len();
         let external_urls_before = self.external_urls.len();
         let clipboard_before = self.clipboard_writes.len();
         for pass in 0..8u8 {
             self.set_theme(view.theme());
             if let Err(error) = self.frame_declarations(|ui| view.show(ui)) {
+                self.haptics.truncate(haptics_before);
                 self.external_urls.truncate(external_urls_before);
                 self.clipboard_writes.truncate(clipboard_before);
                 self.reset_settle();
@@ -2557,6 +2567,7 @@ impl Engine {
             }
         }
         // A failed settle must not leak partial aggregation to the host.
+        self.haptics.truncate(haptics_before);
         self.external_urls.truncate(external_urls_before);
         self.clipboard_writes.truncate(clipboard_before);
         self.reset_settle();
@@ -2692,6 +2703,7 @@ impl Engine {
         self.collection_rename.clear();
         let parent = frame_root;
         let announcements_before = self.accessibility_announcements.len();
+        let haptics_before = self.haptics.len();
         let external_urls_before = self.external_urls.len();
         let clipboard_before = self.clipboard_writes.len();
         view(&mut UiContext {
@@ -2710,6 +2722,7 @@ impl Engine {
         if let Some(error) = self.error.take() {
             self.accessibility_announcements
                 .truncate(announcements_before);
+            self.haptics.truncate(haptics_before);
             self.external_urls.truncate(external_urls_before);
             self.clipboard_writes.truncate(clipboard_before);
             self.deferred_clicks.clear();

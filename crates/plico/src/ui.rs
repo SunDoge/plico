@@ -944,6 +944,12 @@ impl<'e> UiContext<'e> {
     pub fn take_pointer_release(&mut self) -> Option<[f32; 2]> {
         self.engine.take_pointer_release(self.parent)
     }
+    /// Request tactile feedback for an interaction on the host device.
+    pub fn haptic(&mut self, feedback: crate::HapticFeedback) {
+        if !cfg!(target_arch = "wasm32") {
+            self.engine.haptics.push_back(feedback);
+        }
+    }
     /// Ask the window host to open an external URL using its platform policy.
     /// Call this in response to activation, since every call queues a request.
     pub fn open_url(&mut self, url: &str) {

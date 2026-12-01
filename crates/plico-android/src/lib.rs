@@ -32,6 +32,7 @@ struct Host<S> {
 }
 
 mod clipboard;
+mod haptics;
 mod ime;
 mod links;
 
@@ -71,6 +72,13 @@ impl<S: FrameSource> ApplicationHandler for Host<S> {
                 EffectPayload::ClipboardWrite { text } => clipboard::text(&self.app, Some(&text))
                     .map(|_| EffectResult::Unit)
                     .unwrap_or_else(clipboard::failure),
+                EffectPayload::Haptic { feedback } => match haptics::play(&self.app, feedback) {
+                    Ok(()) => EffectResult::Unit,
+                    Err(error) => EffectResult::Error {
+                        code: EffectErrorCode::PlatformFailure,
+                        message: format!("Android haptic feedback failed: {error}"),
+                    },
+                },
                 EffectPayload::OpenUrl { url } => {
                     match plico_renderer::platform::allowed_external_url(&url) {
                         Some(url) if links::open(&self.app, url.as_str()).is_ok() => {
