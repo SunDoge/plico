@@ -151,3 +151,37 @@ fn preview_plays_and_loops_on_the_supplied_presentation_clock() {
     player.advance(ms(8_000), true, false);
     assert_eq!(player.position(ms(8_000)), ms(20));
 }
+
+#[test]
+fn exports_and_rewound_previews_inherit_the_backdrop_and_display_preferences() {
+    let prefs = plico::DisplayPreferences {
+        reduce_motion: true,
+        high_contrast: true,
+        reduce_transparency: true,
+    };
+    let build = || {
+        Composition::new(16, 16, 3, move |cx, _| {
+            assert_eq!(cx.display_preferences(), prefs);
+            assert_eq!(cx.theme().surface, 0x31579a);
+        })
+        .background(Color::Literal(0x31579a))
+        .preferences(prefs)
+        .fps(10.)
+    };
+    let expected = [49, 87, 154, 255];
+    assert_eq!(&still(&mut build(), 1).unwrap().rgba()[..4], &expected);
+    let (tx, rx) = mpsc::channel();
+    let mut player = new_player(build(), move || {
+        let _ = tx.send(());
+    })
+    .unwrap();
+    assert_eq!(&player.image().pixels()[..4], &expected);
+    player.pause();
+    seek(&mut player, &rx, Duration::from_millis(200));
+    seek(&mut player, &rx, Duration::ZERO);
+    assert_eq!(&player.image().pixels()[..4], &expected);
+    let mut transparent = Composition::new(16, 16, 1, |_, _| {})
+        .background(Color::Literal(0x31579a))
+        .transparent(true);
+    assert_eq!(&still(&mut transparent, 0).unwrap().rgba()[..4], &[0; 4]);
+}

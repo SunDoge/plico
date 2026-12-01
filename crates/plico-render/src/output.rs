@@ -18,6 +18,9 @@ pub struct Composition<F> {
     pub frame_count: u64,
     pub scale: f64,
     pub theme: Theme,
+    /// A custom backdrop behind the view. Transparency takes precedence.
+    pub background: Option<plico::Color>,
+    pub preferences: plico::DisplayPreferences,
     pub motion_blur: MotionBlur,
     /// Leave the unpainted backdrop transparent for alpha-preserving exports.
     pub transparent: bool,
@@ -36,6 +39,8 @@ where
             frame_count,
             scale: 1.,
             theme: Theme::light(),
+            background: None,
+            preferences: Default::default(),
             motion_blur: MotionBlur::default(),
             transparent: false,
             view,
@@ -54,6 +59,16 @@ where
 
     pub fn theme(mut self, theme: Theme) -> Self {
         self.theme = theme;
+        self
+    }
+
+    pub fn background(mut self, color: plico::Color) -> Self {
+        self.background = Some(color);
+        self
+    }
+
+    pub fn preferences(mut self, preferences: plico::DisplayPreferences) -> Self {
+        self.preferences = preferences;
         self
     }
 
@@ -257,7 +272,8 @@ struct Settings {
     width: u32,
     height: u32,
     theme: Theme,
-    transparent: bool,
+    backdrop: Option<peniko::Color>,
+    preferences: plico::DisplayPreferences,
     capture_options: CaptureOptions,
 }
 impl Settings {
@@ -266,14 +282,28 @@ impl Settings {
     ) -> Result<Self, Error> {
         let dimensions = comp.validate()?;
         let (num, den) = frame_rate(comp.fps);
+        let mut theme = comp.theme;
+        let backdrop = if comp.transparent {
+            Some(peniko::Color::TRANSPARENT)
+        } else {
+            comp.background.map(|color| {
+                let rgba = theme
+                    .follow_preferences(comp.preferences)
+                    .resolve_rgba(color);
+                theme.surface = rgba >> 8;
+                let [r, g, b, a] = rgba.to_be_bytes();
+                peniko::Color::from_rgba8(r, g, b, a)
+            })
+        };
         Ok(Self {
             frame_count: comp.frame_count,
             fps: num as f64 / den as f64,
             motion_blur: comp.motion_blur,
             width: comp.width,
             height: comp.height,
-            theme: comp.theme,
-            transparent: comp.transparent,
+            theme,
+            backdrop,
+            preferences: comp.preferences,
             capture_options: CaptureOptions {
                 scale: comp.scale,
                 settle_passes: 0,
@@ -287,9 +317,10 @@ impl Settings {
         view: CompositionView<F>,
         clock: VirtualClock,
     ) -> Source<CompositionView<F>> {
-        let source = Source::with_clock(view, clock);
-        if self.transparent {
-            source.with_background(peniko::Color::TRANSPARENT)
+        let mut source = Source::with_clock(view, clock);
+        source.set_display_preferences(self.preferences);
+        if let Some(backdrop) = self.backdrop {
+            source.with_background(backdrop)
         } else {
             source
         }
