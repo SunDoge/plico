@@ -289,6 +289,27 @@ impl CaptureSession {
         source: &mut dyn FrameSource,
         options: CaptureOptions,
     ) -> Result<(CapturedFrame, CaptureProfile), CaptureError> {
+        let (renderer, text) = self.context(options)?;
+        render_with_text(source, renderer, text, options)
+    }
+
+    /// Build and settle a source at the capture's logical size and scale.
+    /// Retains the same text provider and metrics as the next captured frame
+    /// without submitting a GPU frame or reading back any pixels.
+    pub fn prepare(
+        &mut self,
+        source: &mut dyn FrameSource,
+        options: CaptureOptions,
+    ) -> Result<(), CaptureError> {
+        let (_, text) = self.context(options)?;
+        build_scene(source, text, options)?;
+        Ok(())
+    }
+
+    fn context(
+        &mut self,
+        options: CaptureOptions,
+    ) -> Result<(&mut plico_wgpu::Renderer, &mut TextContext), CaptureError> {
         dimensions(options.width, options.height, options.scale)?;
         self.renderer()?;
         let renderer = self.renderer.as_deref_mut().unwrap();
@@ -297,7 +318,7 @@ impl CaptureSession {
             configure_text(renderer, text, options.scale)?;
             *scale = options.scale;
         }
-        render_with_text(source, renderer, text, options)
+        Ok((renderer, text))
     }
 }
 
@@ -308,9 +329,61 @@ pub(crate) fn render_with_text(
     options: CaptureOptions,
 ) -> Result<(CapturedFrame, CaptureProfile), CaptureError> {
     let (width, height) = dimensions(options.width, options.height, options.scale)?;
+    let PreparedScene {
+        scene,
+        node_count,
+        build_frame_ms,
+        scene_ms,
+    } = build_scene(source, text, options)?;
+    let draw_started = Instant::now();
+    let rgba = renderer.render_scene(
+        &scene,
+        [width, height],
+        source.base_color().components,
+        false,
+    )?;
+    let mut source_stats = plico_renderer::FrameStats::default();
+    source.augment_frame_stats(&mut source_stats);
+    let profile = CaptureProfile {
+        node_count,
+        build_frame_ms,
+        declaration_ms: source_stats.sample_declaration_ms,
+        sync_ms: source_stats.sample_sync_ms,
+        backend_ms: source_stats.sample_backend_ms,
+        declaration_passes: source_stats.declaration_passes,
+        layout_runs: source_stats.layout_runs,
+        flatten_visits: source_stats.flatten_visits,
+        scene_ms,
+        scene_commands: scene.commands.len() as u64,
+        scene_reused: source_stats.scene_reused,
+        draw_ms: draw_started.elapsed().as_secs_f64() * 1_000.,
+        renderer: Some(renderer.frame_budget()),
+    };
+    Ok((
+        CapturedFrame {
+            width,
+            height,
+            rgba,
+        },
+        profile,
+    ))
+}
+
+struct PreparedScene {
+    scene: Scene,
+    node_count: usize,
+    build_frame_ms: f64,
+    scene_ms: f64,
+}
+
+fn build_scene(
+    source: &mut dyn FrameSource,
+    text: &mut TextContext,
+    options: CaptureOptions,
+) -> Result<PreparedScene, CaptureError> {
     for pass in 0..=options.settle_passes {
         let mut scene = Scene::new();
-        let measured = source
+        let (node_count, build_frame_ms, scene_ms) = source
             .render_frame(
                 &mut scene,
                 text,
@@ -319,39 +392,13 @@ pub(crate) fn render_with_text(
             )
             .map_err(|source| CaptureError::Frame { source })?;
         if pass == options.settle_passes || !source.poll_async() {
-            let draw_started = Instant::now();
-            let rgba = renderer.render_scene(
-                &scene,
-                [width, height],
-                source.base_color().components,
-                false,
-            )?;
-            let mut source_stats = plico_renderer::FrameStats::default();
-            source.augment_frame_stats(&mut source_stats);
-            let profile = CaptureProfile {
-                node_count: measured.0,
-                build_frame_ms: measured.1,
-                declaration_ms: source_stats.sample_declaration_ms,
-                sync_ms: source_stats.sample_sync_ms,
-                backend_ms: source_stats.sample_backend_ms,
-                declaration_passes: source_stats.declaration_passes,
-                layout_runs: source_stats.layout_runs,
-                flatten_visits: source_stats.flatten_visits,
-                scene_ms: measured.2,
-                scene_commands: scene.commands.len() as u64,
-                scene_reused: source_stats.scene_reused,
-                draw_ms: draw_started.elapsed().as_secs_f64() * 1_000.,
-                renderer: Some(renderer.frame_budget()),
-            };
-            return Ok((
-                CapturedFrame {
-                    width,
-                    height,
-                    rgba,
-                },
-                profile,
-            ));
+            return Ok(PreparedScene {
+                scene,
+                node_count,
+                build_frame_ms,
+                scene_ms,
+            });
         }
     }
-    unreachable!("bounded settle loop always captures its final pass")
+    unreachable!("bounded settle loop always builds its final pass")
 }

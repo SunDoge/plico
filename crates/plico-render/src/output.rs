@@ -286,12 +286,27 @@ where
             .map_err(|source| Error::Capture { source })
     }
 
-    fn render_sample(&mut self, index: u64, subframe: f64) -> Result<CapturedFrame, Error> {
+    fn set_frame(&mut self, index: u64, subframe: f64) -> Result<(), Error> {
         let frame = Frame::sampled(index as i64, self.frame_count, self.fps, subframe);
         self.clock
             .set(frame.time())
             .map_err(|source| Error::Clock { source })?;
         self.source.update(|view| view.frame = frame);
+        Ok(())
+    }
+
+    fn prepare_before(&mut self, from: u64) -> Result<(), Error> {
+        for index in 0..from {
+            self.set_frame(index, 0.)?;
+            self.capture
+                .prepare(&mut self.source, self.capture_options)
+                .map_err(|source| Error::Capture { source })?;
+        }
+        Ok(())
+    }
+
+    fn render_sample(&mut self, index: u64, subframe: f64) -> Result<CapturedFrame, Error> {
+        self.set_frame(index, subframe)?;
         self.capture
             .render(&mut self.source, self.capture_options)
             .map_err(|source| Error::Capture { source })
@@ -318,11 +333,9 @@ where
     let started = Instant::now();
     let total = to - from;
     let mut runner = Runner::new(comp)?;
-    for index in 0..to {
+    runner.prepare_before(from)?;
+    for index in from..to {
         let image = runner.render(index)?;
-        if index < from {
-            continue;
-        }
         consume(index, image)?;
         if let Some(progress) = &mut options.progress {
             progress(Progress {
@@ -538,5 +551,34 @@ mod tests {
         assert_eq!(frame_rate(comp.fps), (30_000, 1001));
         comp.motion_blur.samples = 65;
         assert!(comp.validate().is_err());
+    }
+
+    #[test]
+    fn preroll_builds_whole_frames_without_submissions_or_shutter_samples() {
+        use std::cell::RefCell;
+        let observed = RefCell::new(Vec::new());
+        let mut composition = Composition::new(16, 16, 8, |cx, frame| {
+            observed.borrow_mut().push(frame.exact());
+            crate::layer(cx)
+                .background(plico::Color::Literal(0xff9900))
+                .children(|_| {});
+        })
+        .motion_blur(MotionBlur {
+            samples: 4,
+            shutter_degrees: 180.,
+        });
+        let mut runner = Runner::new(&mut composition).unwrap();
+        runner.prepare_before(6).unwrap();
+        // Duplicate declarations may settle layout at the same time.
+        let mut unique = observed.take();
+        unique.dedup();
+        assert_eq!(unique, [0., 1., 2., 3., 4., 5.]);
+        assert_eq!(runner.capture.last_frame_budget().unwrap().submissions, 0);
+        let img = runner.render(6).unwrap();
+        assert_eq!(&img.rgba()[..4], &[255, 153, 0, 255]);
+        assert!(runner.capture.last_frame_budget().unwrap().submissions > 0);
+        let mut samples = observed.take();
+        samples.dedup();
+        assert_eq!(samples, [5.625, 5.75, 5.875, 6.]);
     }
 }

@@ -9,7 +9,9 @@ whole composition.
 A composition declaring 29.97 FPS passes the same 30000/1001 rate to its
 view, virtual clock and encoder. A zero FPS selects 30. Sequence indices
 are local to their clips. Inactive sequence layers stay mounted so later
-siblings keep their identity. Numeric and sRGB color keyframes accept a
+siblings keep their identity. Before a requested still or range, the source
+builds earlier whole frames at their virtual times. GPU rendering, shutter
+sampling and pixel readback begin with the requested output range. Numeric and sRGB color keyframes accept a
 built-in easing or a closure, and color mixing resolves the current theme.
 
 Run `cargo run -p plico-render --example timeline` to write `timeline.png`
