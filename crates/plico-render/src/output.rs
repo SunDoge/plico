@@ -1,14 +1,11 @@
 // Composition and raw FFmpeg pipe contracts adapted from MyGO plugins/render
 // at 13a0b3e7 (MIT). Plico's engine, clock and wgpu capture are independent.
 use crate::Frame;
-use ffmpeg_sidecar::command::FfmpegCommand;
 use plico::{Theme, UiContext, VirtualClock};
 use plico_desktop::{CaptureOptions, CaptureSession, CapturedFrame, HostView, Source};
 use snafu::Snafu;
 use std::{
-    ffi::OsString,
-    io::{Read, Write},
-    path::{Path, PathBuf},
+    path::PathBuf,
     time::{Duration, Instant},
 };
 
@@ -117,12 +114,8 @@ where
 
 pub use plico_desktop::MotionBlur;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Codec {
-    #[default]
-    H264,
-    Vp9,
-}
+mod video;
+pub use video::{Codec, video};
 
 /// Select which frames a sink receives, with optional progress callbacks.
 #[derive(Default)]
@@ -397,165 +390,6 @@ where
         from: frame,
         to: frame.saturating_add(1),
         frames: comp.frame_count,
-    })
-}
-
-pub fn video<F>(
-    comp: &mut Composition<F>,
-    path: impl AsRef<Path>,
-    options: VideoOptions,
-) -> Result<(), Error>
-where
-    F: FnMut(&mut UiContext<'_>, Frame),
-{
-    comp.validate()?;
-    let path = path.as_ref();
-    if path.exists() && !options.overwrite {
-        return Err(Error::OutputExists {
-            path: path.to_owned(),
-        });
-    }
-    let extension = path
-        .extension()
-        .and_then(|value| value.to_str())
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    let container = match extension.as_str() {
-        "mp4" | "m4v" => "mp4",
-        "webm" => "webm",
-        _ => {
-            return Err(Error::Ffmpeg {
-                message: "video output must end in .mp4, .m4v or .webm".into(),
-            });
-        }
-    };
-    if (options.codec == Codec::Vp9) != (container == "webm") {
-        return Err(Error::Ffmpeg {
-            message: "H.264 requires MP4/M4V and VP9 requires WebM".into(),
-        });
-    }
-    let directory = path
-        .parent()
-        .filter(|path| !path.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
-    std::fs::create_dir_all(directory).map_err(|source| Error::Io {
-        operation: "create video directory",
-        path: directory.to_owned(),
-        source,
-    })?;
-    let temporary = tempfile::NamedTempFile::new_in(directory)
-        .map_err(|source| Error::Io {
-            operation: "reserve temporary video",
-            path: directory.to_owned(),
-            source,
-        })?
-        .into_temp_path();
-    let binary: OsString = options
-        .ffmpeg
-        .as_deref()
-        .map(Path::as_os_str)
-        .unwrap_or_else(|| std::ffi::OsStr::new("ffmpeg"))
-        .to_owned();
-    let (rate_num, rate_den) = frame_rate(comp.fps);
-    let mut command = FfmpegCommand::new_with_path(binary.clone());
-    command.args([
-        "-hide_banner".into(),
-        "-loglevel".into(),
-        "error".into(),
-        "-f".into(),
-        "rawvideo".into(),
-        "-pix_fmt".into(),
-        "rgba".into(),
-        "-s".into(),
-        format!("{}x{}", comp.width, comp.height),
-        "-framerate".into(),
-        format!("{rate_num}/{rate_den}"),
-        "-i".into(),
-        "pipe:0".into(),
-    ]);
-    match options.codec {
-        Codec::H264 => {
-            command.args([
-                "-c:v", "libx264", "-preset", "medium", "-pix_fmt", "yuv420p",
-            ]);
-            if let Some(bitrate) = options.bitrate {
-                command.args(["-b:v".into(), bitrate.to_string()]);
-            } else {
-                command.args(["-crf", "18"]);
-            }
-            command.args(["-movflags", "+faststart", "-f", container]);
-        }
-        Codec::Vp9 => {
-            command.args(["-c:v", "libvpx-vp9", "-pix_fmt", "yuv420p", "-row-mt", "1"]);
-            if let Some(bitrate) = options.bitrate {
-                command.args(["-b:v".into(), bitrate.to_string()]);
-            } else {
-                command.args(["-crf", "31", "-b:v", "0"]);
-            }
-            command.args(["-f", container]);
-        }
-    }
-    command.overwrite().output(&temporary);
-    let mut child = command.spawn().map_err(|source| Error::Io {
-        operation: "start ffmpeg",
-        path: PathBuf::from("ffmpeg"),
-        source,
-    })?;
-    let mut stdin = child.take_stdin().ok_or_else(|| Error::Ffmpeg {
-        message: "ffmpeg did not expose stdin".into(),
-    })?;
-    let mut stderr = child.take_stderr().ok_or_else(|| Error::Ffmpeg {
-        message: "ffmpeg did not expose stderr".into(),
-    })?;
-    let stderr_reader = std::thread::spawn(move || {
-        let mut message = String::new();
-        let _ = stderr.read_to_string(&mut message);
-        message
-    });
-    let mut soundtrack = crate::audio::Track::new(rate_num, rate_den, options.frames.from);
-    let render_result = frames_with_audio(comp, options.frames, true, |index, image, plays| {
-        soundtrack.write(directory, index, plays)?;
-
-        stdin.write_all(image.rgba()).map_err(|source| Error::Io {
-            operation: "write ffmpeg frame",
-            path: temporary.to_path_buf(),
-            source,
-        })
-    });
-    drop(stdin);
-    if render_result.is_err() {
-        let _ = child.kill();
-    }
-    let status = child.wait().map_err(|source| Error::Io {
-        operation: "wait for ffmpeg",
-        path: temporary.to_path_buf(),
-        source,
-    })?;
-    let stderr = stderr_reader.join().unwrap_or_default();
-    render_result?;
-    if !status.success() {
-        return Err(Error::Ffmpeg {
-            message: stderr.trim().to_owned(),
-        });
-    }
-    let temporary = soundtrack.mux(&binary, temporary, container, options.audio_bitrate)?;
-    let published = if options.overwrite {
-        temporary.persist(path)
-    } else {
-        temporary.persist_noclobber(path)
-    };
-    published.map_err(|error| {
-        if error.error.kind() == std::io::ErrorKind::AlreadyExists {
-            Error::OutputExists {
-                path: path.to_owned(),
-            }
-        } else {
-            Error::Io {
-                operation: "publish video",
-                path: path.to_owned(),
-                source: error.error,
-            }
-        }
     })
 }
 

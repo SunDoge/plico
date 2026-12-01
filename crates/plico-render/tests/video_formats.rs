@@ -1,0 +1,123 @@
+//! Exercise the public encoder using the real container and decoded picture.
+use plico::prelude::*;
+use plico_render::{Codec, Composition, VideoOptions, video};
+use std::process::Command;
+
+#[test]
+fn invalid_codec_container_pairs_and_subsampled_dimensions_fail_before_drawing() {
+    let dir = tempfile::tempdir().unwrap();
+    for (name, codec, width) in [
+        ("prores.mp4", Codec::ProRes, 32),
+        ("alpha.mp4", Codec::ProRes4444, 32),
+        ("vp9.mov", Codec::Vp9, 32),
+        ("h264.webm", Codec::H264, 32),
+        ("odd.mp4", Codec::Hevc, 31),
+    ] {
+        let path = dir.path().join(name);
+        let mut comp = Composition::new(width, 32, 1, |_, _| panic!("invalid format rendered"));
+        assert!(
+            video(
+                &mut comp,
+                &path,
+                VideoOptions {
+                    codec,
+                    ..Default::default()
+                }
+            )
+            .is_err()
+        );
+        assert!(!path.exists());
+    }
+}
+
+#[test]
+#[ignore = "requires wgpu and FFmpeg with x264, x265, prores_ks and libvpx"]
+fn exports_the_codec_matrix_and_preserves_straight_alpha() {
+    let dir = tempfile::tempdir().unwrap();
+    for (name, codec, expected, alpha, width) in [
+        ("default.MOV", Codec::Auto, "h264", false, 64usize),
+        ("default.webm", Codec::Auto, "vp9", true, 64),
+        ("hevc.mp4", Codec::Hevc, "hevc", false, 64),
+        ("hevc.mov", Codec::Hevc, "hevc", false, 64),
+        ("edit.mov", Codec::ProRes, "prores", false, 65),
+        ("alpha.mov", Codec::ProRes4444, "prores", true, 65),
+    ] {
+        let mut comp = Composition::new(width as u32, 64, 1, |cx, _| {
+            column(cx)
+                .width(32.)
+                .height(64.)
+                .background(Color::rgba(210, 64, 24, 128))
+                .end();
+        })
+        .transparent(true);
+        let path = dir.path().join(name);
+        video(
+            &mut comp,
+            &path,
+            VideoOptions {
+                codec,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let meta = Command::new("ffprobe")
+            .args([
+                "-v",
+                "error",
+                "-select_streams",
+                "v:0",
+                "-show_entries",
+                "stream=codec_name",
+                "-of",
+                "csv=p=0",
+            ])
+            .arg(&path)
+            .output()
+            .unwrap();
+        assert!(meta.status.success());
+        assert_eq!(
+            String::from_utf8(meta.stdout).unwrap().trim(),
+            expected,
+            "{name}"
+        );
+        let mut decoder = Command::new("ffmpeg");
+        decoder.args(["-loglevel", "error"]);
+        if expected == "vp9" {
+            decoder.args(["-c:v", "libvpx-vp9"]);
+        }
+        let output = decoder
+            .arg("-i")
+            .arg(&path)
+            .args([
+                "-frames:v",
+                "1",
+                "-f",
+                "rawvideo",
+                "-pix_fmt",
+                "rgba",
+                "pipe:1",
+            ])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(output.stdout.len(), width * 64 * 4);
+        let sample = |x: usize| &output.stdout[(32 * width + x) * 4..(32 * width + x) * 4 + 4];
+        let solid = sample(16);
+        let clear = sample(48);
+        if alpha {
+            assert!(
+                solid[0].abs_diff(210) < 12 && solid[3].abs_diff(128) < 6 && clear[3] < 5,
+                "{name}: {solid:?} {clear:?}"
+            );
+        } else {
+            assert!(
+                solid[0].abs_diff(105) < 12 && solid[3] == 255 && clear[0] < 7,
+                "{name}: {solid:?} {clear:?}"
+            );
+        }
+    }
+}

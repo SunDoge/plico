@@ -2,8 +2,7 @@
 
 `plico-render` builds ordinary Plico views at injected frame times and renders
 them without opening a window. It exports PNG and JPEG sequences
-and pipes premultiplied RGBA frames to an FFmpeg sidecar for H.264 MP4 or VP9
-WebM. It keeps one wgpu renderer, glyph cache and offscreen target warm for the
+and uses FFmpeg to encode MP4, MOV and WebM files. It keeps one wgpu renderer, glyph cache and offscreen target warm for the
 whole composition.
 
 A composition declaring 29.97 FPS passes the same 30000/1001 rate to its
@@ -29,6 +28,8 @@ let mut composition = Composition::new(1920, 1080, 180, |ui, frame| {
 
 plico_render::video(&mut composition, "hello.mp4", VideoOptions::default())?;
 ```
+
+The extension selects the default codec. MP4, M4V and MOV use H.264, and WebM uses VP9. Set `VideoOptions::codec` to `Codec::Hevc` for HEVC in MP4 or MOV, or use `Codec::ProRes` (422 HQ) or `Codec::ProRes4444` in MOV. Transparent compositions preserve alpha with VP9 and ProRes 4444. Other codecs composite over black. H.264, HEVC and VP9 require even image dimensions.
 
 FFmpeg is not downloaded by the framework. `VideoOptions::ffmpeg` selects a binary;
 otherwise `ffmpeg` is resolved by the operating system. `ffmpeg-sidecar` is
