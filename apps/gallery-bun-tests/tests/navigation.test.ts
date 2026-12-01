@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { mountGallery, mountPreview } from "../generated";
+import { checkFrames } from "../support/frames";
 import { hz120, target } from "./fixtures";
 
 test("radio selection follows its arrow navigation", () => {
@@ -62,20 +63,25 @@ test("sidebar moves monotonically at 120 Hz and returns to its starting position
   const expanded = headingX();
   for (const direction of [-1, 1]) {
     const start = headingX();
-    let previous = start;
     let movingFrames = 0;
     ui.click(toggle);
-    for (let frame = 1; frame <= 36; frame++) {
-      ui.advance(hz120);
-      const current = headingX();
-      const delta = direction * (current - previous);
-      expect(
-        delta,
-        `frame ${frame} moved from ${previous} to ${current}`,
-      ).toBeGreaterThanOrEqual(-0.01);
-      if (delta > 0.01) movingFrames++;
-      previous = current;
-    }
+    checkFrames(
+      ui,
+      {
+        contract: direction < 0 ? "sidebar collapse" : "sidebar expand",
+        frames: 36,
+        frameNs: hz120,
+      },
+      headingX,
+      (previous, current) => {
+        const delta = direction * (current.value - previous.value);
+        expect(
+          delta,
+          `heading moved from ${previous.value} to ${current.value}`,
+        ).toBeGreaterThanOrEqual(-0.01);
+        if (delta > 0.01) movingFrames++;
+      },
+    );
     expect(movingFrames).toBeGreaterThan(1);
     ui.settle(hz120);
     expect(ui.framePending()).toBe(false);

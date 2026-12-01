@@ -82,6 +82,23 @@ combinations of initial value, step, orientation, disabled state, and length
 using one addon. `advance(nanoseconds)` and `settle(frameNs)` drive virtual
 time for transitions. See the [Bun screenshot test](../apps/gallery-bun-tests/gpu/capture.test.ts) for pixel and PNG assertions.
 
+For an animation, trigger the action and use `checkFrames` to compare consecutive
+samples. Frame zero captures the state immediately after the action. The first
+failure reports the contract, frame number, elapsed virtual time, and original
+assertion. The session stays at that frame for inspection or a screenshot.
+A successful check returns the samples for further assertions.
+
+```ts
+import { checkFrames } from "../support/frames";
+
+checkFrames(
+  ui,
+  { contract: "sidebar collapse", frames: 36, frameNs: 8_333_333 },
+  () => ui.control(heading).bounds.left,
+  (before, after) => expect(after.value - before.value).toBeLessThanOrEqual(0.01),
+);
+```
+
 ## Rust tests
 
 ```rust,ignore
