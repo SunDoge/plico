@@ -436,7 +436,7 @@ impl TextBuffer {
             InputEdit::Type(value) => s.insert(&value, now, max_length),
             InputEdit::Backspace => {
                 let (range, typing) = if s.head == s.anchor {
-                    (s.previous()..s.head, now)
+                    (s.backspace_start()..s.head, now)
                 } else {
                     (s.range(), None)
                 };
@@ -612,6 +612,27 @@ impl State {
     fn range(&self) -> Range<usize> {
         self.head.min(self.anchor)..self.head.max(self.anchor)
     }
+    // MyGO ui/editor_navigation.go and internal/text/edit.go at
+    // 2b2ff53df70eea8fe5edf74e05b941e6e44cb4dc (licenses/MyGo-MIT.txt).
+    fn backspace_start(&self) -> usize {
+        use unicode_general_category::{GeneralCategory, get_general_category};
+        let Some((at, last)) = self.value[..self.head].char_indices().next_back() else {
+            return self.head;
+        };
+        // These are the Unicode Variation_Selector ranges, including Mongolian
+        // free variation selectors. They belong to the preceding grapheme.
+        let selector = matches!(last, '\u{180b}'..='\u{180d}' | '\u{180f}' | '\u{fe00}'..='\u{fe0f}' | '\u{e0100}'..='\u{e01ef}');
+        let separate_mark = matches!(
+            get_general_category(last),
+            GeneralCategory::NonspacingMark | GeneralCategory::SpacingMark
+        );
+        if !selector && (separate_mark || matches!(last, '\u{0e33}' | '\u{0eb3}')) {
+            at
+        } else {
+            self.previous()
+        }
+    }
+
     fn previous(&self) -> usize {
         self.value[..self.head]
             .grapheme_indices(true)

@@ -4,6 +4,7 @@ use kurbo::{Affine, Rect};
 use peniko::Fill;
 use plico::{InputEdit, StandardShortcut};
 mod ime_geometry;
+mod vertical;
 mod viewport;
 mod word;
 use plico_renderer::{ClipboardRequest, ImeEvent, ImeState, PaintScene, Point, WidgetImePurpose};
@@ -214,6 +215,7 @@ pub(super) struct Geometry {
     selection: [usize; 2],
     value_revision: u64,
     composing: bool,
+    desired_x: Option<vertical::DesiredX>,
     manually_scrolled: bool,
     requested_scroll: Option<[f32; 2]>,
     scroll_range: [f32; 2],
@@ -731,6 +733,10 @@ impl Adapter {
         }
         let previous = self.input_layouts.remove(&entity);
         self.stats.input_rebuilds += 1;
+        let desired_x = previous
+            .as_ref()
+            .filter(|geometry| focused && geometry.key.focused && key.size == geometry.key.size)
+            .and_then(|geometry| geometry.desired_x);
         let reveal = buffer.is_secret() && style.input_password_visible;
         let input = buffer.presentation_with(reveal);
         let selection = [input.head, input.anchor];
@@ -866,6 +872,7 @@ impl Adapter {
             selection,
             value_revision,
             composing: input.composing,
+            desired_x,
             manually_scrolled,
             requested_scroll: None,
             scroll_range,
@@ -1442,25 +1449,8 @@ impl Adapter {
                         }
                     }
                     "ArrowUp" | "ArrowDown" | "PageUp" | "PageDown" if buffer.is_multiline() => {
-                        if let Some(geometry) = self.input_layouts.get(&entity) {
-                            let head = caret_head();
-                            if let Some([x0, y0, _, y1]) = geometry.layout.caret_rect(head) {
-                                let direction = if matches!(editing_key, "ArrowUp" | "PageUp") {
-                                    -1.
-                                } else {
-                                    1.
-                                };
-                                let line = (y1 - y0).max(1.);
-                                let distance = if matches!(editing_key, "PageUp" | "PageDown") {
-                                    (geometry.key.size[1] - line).max(line)
-                                } else {
-                                    line
-                                };
-                                let at = geometry
-                                    .layout
-                                    .hit_test(x0, (y0 + y1) * 0.5 + direction * distance);
-                                buffer.edit(InputEdit::Select(at, shift));
-                            }
+                        if let Some(geometry) = self.input_layouts.get_mut(&entity) {
+                            geometry.move_vertical(buffer, caret_head(), editing_key, shift);
                         }
                     }
                     "Enter" if !key.repeat => buffer.edit(InputEdit::Submit),

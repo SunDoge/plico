@@ -7,6 +7,8 @@ fn unicode_selection_editing_and_secret_presentation() {
     buffer.edit(InputEdit::Insert("a🌱e\u{301}".to_owned().into()));
     assert!(buffer.text().is_none());
     assert_eq!(buffer.presentation().text, "•••");
+    buffer.edit(InputEdit::Backspace); // Removes the accent, leaving its masked base.
+    assert_eq!(buffer.presentation().text, "•••");
     buffer.edit(InputEdit::Backspace);
     assert_eq!(buffer.presentation().text, "••");
     buffer.edit(InputEdit::Left(false));
@@ -402,4 +404,54 @@ fn pointer_selection_at_newlines_eof_and_empty_paragraphs() {
         });
         assert_eq!(buffer.selected_text().unwrap_or_default(), expected);
     }
+}
+
+#[test]
+fn backspace_removes_a_trailing_mark_but_keeps_emoji_and_variation_sequences_whole() {
+    for (value, expected) in [
+        ("cafe\u{301}", "cafe"),
+        ("e\u{301}\u{327}", "e\u{301}"),
+        ("é", ""),
+        ("aนี้", "aนี"),
+        ("ทำ", "ท"),
+        ("ກຳ", "ກ"),
+        ("कि", "क"),
+        ("葛\u{e0100}", ""),
+        ("ᠠ\u{180b}", ""),
+        ("ᠠ\u{180f}", ""),
+        ("❤️", ""),
+        ("👍🏽", ""),
+        ("🇹🇭", ""),
+        ("👩‍💻", ""),
+        ("1️⃣", ""),
+        ("", ""),
+    ] {
+        let buffer = TextBuffer::new();
+        buffer.set(value.to_owned().into());
+        buffer.edit(InputEdit::Backspace);
+        assert_eq!(buffer.text().as_deref(), Some(expected), "{value:?}");
+        assert_eq!(buffer.selection_bytes(), (expected.len(), expected.len()));
+        buffer.edit(InputEdit::Undo);
+        assert_eq!(buffer.text().as_deref(), Some(value));
+    }
+}
+
+#[test]
+fn backspace_gives_a_selection_priority_and_does_not_change_forward_deletion() {
+    let buffer = TextBuffer::new();
+    let value = "好cafe\u{301}🙂";
+    let start = "好".len();
+    let end = "好cafe\u{301}".len();
+    buffer.set(value.to_owned().into());
+    for (anchor, head) in [(start, end), (end, start)] {
+        buffer.edit(InputEdit::SelectRange(anchor, head));
+        buffer.edit(InputEdit::Backspace);
+        assert_eq!(buffer.text().as_deref(), Some("好🙂"));
+        buffer.edit(InputEdit::Undo);
+        assert_eq!(buffer.text().as_deref(), Some(value));
+        assert_eq!(buffer.selection_bytes(), (head, anchor));
+    }
+    buffer.edit(InputEdit::Select("好caf".len(), false));
+    buffer.edit(InputEdit::Delete);
+    assert_eq!(buffer.text().as_deref(), Some("好caf🙂"));
 }
