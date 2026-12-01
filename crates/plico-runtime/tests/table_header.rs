@@ -228,3 +228,33 @@ fn context_menu_uses_host_window_and_cannot_capture_a_view_effect_completion() {
     assert_eq!(ui.view().commands.len(), 1);
     assert_eq!(ui.view().view_completions.len(), 1);
 }
+
+#[test]
+fn menu_inspection_preserves_unrelated_effects_and_raw_menu_dispatch() {
+    let mut ui = Tester::new(HeaderTable::default(), 480, 220).unwrap();
+    ui.update_view(|view| {
+        view.effect = Some(EffectRequest {
+            id: EffectId(77),
+            scope: EffectScope::Runtime,
+            payload: EffectPayload::ClipboardRead,
+        });
+    })
+    .unwrap();
+    assert_eq!(ui.menu().unwrap(), None);
+    pointer(&mut ui, PointerPhase::Down, 40.);
+    pointer(&mut ui, PointerPhase::Up, 40.);
+    assert_eq!(ui.menu().unwrap(), Some(vec!["Show details".into()]));
+    let clipboard = ui.take_effect().unwrap();
+    assert_eq!(clipboard.payload, EffectPayload::ClipboardRead);
+    let menu = ui.take_effect().unwrap();
+    assert!(ui.menu().unwrap().is_none());
+    choose(&mut ui, menu);
+    assert_eq!(ui.view().commands.len(), 1);
+    ui.complete_effect(EffectCompletion {
+        id: clipboard.id,
+        op: clipboard.payload.op(),
+        result: EffectResult::ClipboardText(None),
+    })
+    .unwrap();
+    assert_eq!(ui.view().view_completions, [EffectId(77)]);
+}

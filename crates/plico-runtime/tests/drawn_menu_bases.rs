@@ -548,3 +548,26 @@ fn unavailable_command_explains_itself_without_activating() {
     assert!(ui.view().nested.is_open());
     assert_eq!(ui.view().actions, 0);
 }
+
+#[test]
+fn tester_operates_nested_drawn_menu_by_label() {
+    let mut ui = Tester::new(Demo::default(), 500, 340).unwrap();
+    ui.key("Tab").unwrap();
+    ui.key("ArrowDown").unwrap();
+    let labels = ["More", "Compact", "Large", "Copy", "Cut"]
+        .map(str::to_owned)
+        .to_vec();
+    assert_eq!(ui.menu().unwrap(), Some(labels.clone()));
+    assert!(ui.choose_menu_item(&["More", "Unavailable"]).is_err());
+    assert_eq!(ui.menu().unwrap(), Some(labels.clone()));
+    assert!(ui.view().nested.is_open());
+    ui.close_menu().unwrap();
+    assert_eq!(ui.menu().unwrap(), None);
+    assert_eq!(ui.view().actions, 0);
+    ui.key("ArrowDown").unwrap();
+    ui.choose_menu_item(&["More", "Duplicate"]).unwrap();
+    assert_eq!(ui.view().actions, 1);
+    assert!(ui.menu().unwrap().is_none());
+    assert!(ui.choose_menu_item(&["More", "Duplicate"]).is_err());
+    ui.close_menu().unwrap();
+}

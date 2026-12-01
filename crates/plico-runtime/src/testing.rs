@@ -2,6 +2,11 @@
 //!
 //! Commands can be replayed from JSON or sent directly from Rust. No window,
 //! GPU, OS focus, pixel coordinates or sleeps are needed.
+mod clipboard;
+mod menu;
+use clipboard::route_event;
+use plico::ClipboardContent;
+
 use crate::{HostView, Source};
 use plico::{ViewNode, VirtualClock};
 use plico_renderer::platform::accessibility::{LiveAnnouncements, LiveRegions};
@@ -112,6 +117,8 @@ pub enum Command {
 }
 #[derive(Debug, Snafu)]
 pub enum Error {
+    #[snafu(display("{message}"))]
+    Menu { message: String },
     #[snafu(display("unknown semantic role: {role}"))]
     UnknownRole { role: String },
     #[snafu(display(
@@ -231,6 +238,7 @@ fn target_point<V: HostView>(source: &Source<V>, node: &SemanticNode) -> Result<
 
 fn pointer_click<V: HostView>(
     source: &mut Source<V>,
+    clipboard: &mut Option<ClipboardContent>,
     role: &str,
     label: &str,
     occurrence: Option<usize>,
@@ -240,31 +248,39 @@ fn pointer_click<V: HostView>(
     let tree = source.shared_semantics();
     let target = find_target(&tree, role, label, occurrence)?;
     let position = target_point(source, target)?;
-    source.handle_event(UiEvent::Pointer(PointerEvent {
-        phase: PointerPhase::Move,
-        position,
-        button: None,
-        buttons: 0,
-        modifiers,
-        properties: PointerProperties::default(),
-    }));
-    for phase in [PointerPhase::Down, PointerPhase::Up] {
-        source.handle_event(UiEvent::Pointer(PointerEvent {
-            phase,
+    route_event(
+        source,
+        clipboard,
+        UiEvent::Pointer(PointerEvent {
+            phase: PointerPhase::Move,
             position,
-            button: Some(button),
-            buttons: if phase == PointerPhase::Down {
-                match button {
-                    PointerButton::Primary => 1,
-                    PointerButton::Secondary => 2,
-                    _ => 0,
-                }
-            } else {
-                0
-            },
+            button: None,
+            buttons: 0,
             modifiers,
             properties: PointerProperties::default(),
-        }));
+        }),
+    );
+    for phase in [PointerPhase::Down, PointerPhase::Up] {
+        route_event(
+            source,
+            clipboard,
+            UiEvent::Pointer(PointerEvent {
+                phase,
+                position,
+                button: Some(button),
+                buttons: if phase == PointerPhase::Down {
+                    match button {
+                        PointerButton::Primary => 1,
+                        PointerButton::Secondary => 2,
+                        _ => 0,
+                    }
+                } else {
+                    0
+                },
+                modifiers,
+                properties: PointerProperties::default(),
+            }),
+        );
     }
     Ok(())
 }
@@ -276,7 +292,7 @@ pub fn dispatch<V: HostView>(
     text: &mut TextContext,
     command: &Command,
 ) -> Result<(), Error> {
-    dispatch_with_pointer_modifiers(source, text, command, Modifiers::empty())
+    dispatch_with_pointer_modifiers(source, text, command, Modifiers::empty(), &mut None)
 }
 
 fn dispatch_with_pointer_modifiers<V: HostView>(
@@ -284,6 +300,7 @@ fn dispatch_with_pointer_modifiers<V: HostView>(
     text: &mut TextContext,
     command: &Command,
     modifiers: Modifiers,
+    clipboard: &mut Option<ClipboardContent>,
 ) -> Result<(), Error> {
     source
         .try_prepare_for_event(text)
@@ -296,49 +313,61 @@ fn dispatch_with_pointer_modifiers<V: HostView>(
             if !x.is_finite() || !y.is_finite() {
                 return Err(Error::PointerPosition);
             }
-            source.handle_event(UiEvent::Pointer(PointerEvent {
-                phase: PointerPhase::Move,
-                position: Point { x: *x, y: *y },
-                button: None,
-                buttons: u32::from(
-                    source.adapter.pressed.is_some()
-                        || source.adapter.has_collection_pointer_capture()
-                        || source.adapter.has_table_pointer_capture()
-                        || source.adapter.slider_drag.is_some()
-                        || source.adapter.scrollbar_drag.is_some()
-                        || source.adapter.backdrop_pressed.is_some(),
-                ),
-                modifiers,
-                properties: PointerProperties::default(),
-            }));
+            route_event(
+                source,
+                clipboard,
+                UiEvent::Pointer(PointerEvent {
+                    phase: PointerPhase::Move,
+                    position: Point { x: *x, y: *y },
+                    button: None,
+                    buttons: u32::from(
+                        source.adapter.pressed.is_some()
+                            || source.adapter.has_collection_pointer_capture()
+                            || source.adapter.has_table_pointer_capture()
+                            || source.adapter.slider_drag.is_some()
+                            || source.adapter.scrollbar_drag.is_some()
+                            || source.adapter.backdrop_pressed.is_some(),
+                    ),
+                    modifiers,
+                    properties: PointerProperties::default(),
+                }),
+            );
         }
         Command::PointerDown { x, y } | Command::PointerUp { x, y } => {
             if !x.is_finite() || !y.is_finite() {
                 return Err(Error::PointerPosition);
             }
             let down = matches!(command, Command::PointerDown { .. });
-            source.handle_event(UiEvent::Pointer(PointerEvent {
-                phase: if down {
-                    PointerPhase::Down
-                } else {
-                    PointerPhase::Up
-                },
-                position: Point { x: *x, y: *y },
-                button: Some(PointerButton::Primary),
-                buttons: u32::from(down),
-                modifiers,
-                properties: PointerProperties::default(),
-            }));
+            route_event(
+                source,
+                clipboard,
+                UiEvent::Pointer(PointerEvent {
+                    phase: if down {
+                        PointerPhase::Down
+                    } else {
+                        PointerPhase::Up
+                    },
+                    position: Point { x: *x, y: *y },
+                    button: Some(PointerButton::Primary),
+                    buttons: u32::from(down),
+                    modifiers,
+                    properties: PointerProperties::default(),
+                }),
+            );
         }
         Command::PointerLeave => {
-            source.handle_event(UiEvent::Pointer(PointerEvent {
-                phase: PointerPhase::Leave,
-                position: Point { x: 0., y: 0. },
-                button: None,
-                buttons: 0,
-                modifiers,
-                properties: PointerProperties::default(),
-            }));
+            route_event(
+                source,
+                clipboard,
+                UiEvent::Pointer(PointerEvent {
+                    phase: PointerPhase::Leave,
+                    position: Point { x: 0., y: 0. },
+                    button: None,
+                    buttons: 0,
+                    modifiers,
+                    properties: PointerProperties::default(),
+                }),
+            );
         }
         Command::SecondaryClick {
             role,
@@ -347,6 +376,7 @@ fn dispatch_with_pointer_modifiers<V: HostView>(
         } => {
             pointer_click(
                 source,
+                clipboard,
                 role,
                 label,
                 *occurrence,
@@ -361,6 +391,7 @@ fn dispatch_with_pointer_modifiers<V: HostView>(
         } => {
             pointer_click(
                 source,
+                clipboard,
                 role,
                 label,
                 *occurrence,
@@ -421,18 +452,18 @@ fn dispatch_with_pointer_modifiers<V: HostView>(
             }
         }
         Command::Text { text } => {
-            source.handle_event(UiEvent::TextInput(text.clone()));
+            route_event(source, clipboard, UiEvent::TextInput(text.clone()));
         }
         Command::KeyEvent { event } => {
-            source.handle_event(UiEvent::Key(event.clone()));
+            route_event(source, clipboard, UiEvent::Key(event.clone()));
         }
         Command::Key { key } => {
             for phase in [KeyPhase::Down, KeyPhase::Up] {
-                source.handle_event(UiEvent::Key(KeyEvent::logical(
-                    phase,
-                    key.clone(),
-                    Modifiers::empty(),
-                )));
+                route_event(
+                    source,
+                    clipboard,
+                    UiEvent::Key(KeyEvent::logical(phase, key.clone(), Modifiers::empty())),
+                );
             }
         }
     }
@@ -442,6 +473,8 @@ fn dispatch_with_pointer_modifiers<V: HostView>(
 /// A headless application with an explicitly advanced clock. Layout and input
 /// use the real runtime; this does not simulate an OS window or GPU swapchain.
 pub struct Tester<V: HostView> {
+    clipboard: Option<ClipboardContent>,
+    effects: std::collections::VecDeque<plico_renderer::EffectRequest>,
     exposed: RefCell<Option<ExposedNodes>>,
     reader: Option<(LiveRegions, LiveAnnouncements)>,
     source: Source<V>,
@@ -543,13 +576,29 @@ pub struct DifferentialTester<V: HostView + Clone> {
 
 impl<V: HostView> Tester<V> {
     pub fn new(view: V, width: u32, height: u32) -> Result<Self, Error> {
+        Self::new_host(view, width, height, None)
+    }
+
+    /// Mount a test window with its own in-memory clipboard.
+    pub fn with_clipboard(view: V, width: u32, height: u32) -> Result<Self, Error> {
+        Self::new_host(view, width, height, Some(ClipboardContent::default()))
+    }
+
+    fn new_host(
+        view: V,
+        width: u32,
+        height: u32,
+        clipboard: Option<ClipboardContent>,
+    ) -> Result<Self, Error> {
         if width == 0 || height == 0 {
             return Err(Error::Viewport);
         }
         let clock = VirtualClock::default();
         let mut driver = Self {
+            clipboard,
             exposed: RefCell::default(),
             reader: None,
+            effects: Default::default(),
             source: Source::with_clock(view, clock.clone()),
             text: TextContext::new(),
             clock,
@@ -560,6 +609,18 @@ impl<V: HostView> Tester<V> {
     }
     /// Build and settle one deterministic frame at the current virtual time.
     pub fn frame(&mut self) -> Result<(), Error> {
+        for _ in 0..64 {
+            self.prepare_test_frame()?;
+            if !self.dispatch_clipboard_effects() {
+                return Ok(());
+            }
+        }
+        Err(Error::Declaration {
+            message: "clipboard effects did not settle after 64 frames".into(),
+        })
+    }
+
+    fn prepare_test_frame(&mut self) -> Result<(), Error> {
         self.source
             .prepare_frame(&mut self.text, self.size, true)
             .map_err(|message| Error::Declaration {
@@ -677,7 +738,9 @@ impl<V: HostView> Tester<V> {
 
     /// Drain one native host action emitted by the application under test.
     pub fn take_effect(&mut self) -> Option<plico_renderer::EffectRequest> {
-        self.source.take_effect()
+        self.effects
+            .pop_front()
+            .or_else(|| self.source.take_effect())
     }
 
     /// Deliver a simulated host result and settle the resulting declaration.
@@ -685,6 +748,8 @@ impl<V: HostView> Tester<V> {
         &mut self,
         completion: plico_renderer::EffectCompletion,
     ) -> Result<(), Error> {
+        self.effects
+            .retain(|e| e.id != completion.id || e.payload.op() != completion.op);
         self.source.complete_effect(completion);
         self.frame()
     }
@@ -719,6 +784,18 @@ impl<V: HostView> Tester<V> {
         self.source.shader_diagnostics()
     }
 
+    /// Commit the same system back action as a mobile host and settle its effects.
+    pub fn system_back(&mut self) -> Result<bool, Error> {
+        self.source
+            .try_prepare_for_event(&mut self.text)
+            .map_err(|error| Error::Declaration {
+                message: error.to_string(),
+            })?;
+        let handled = self.source.system_back();
+        self.frame()?;
+        Ok(handled)
+    }
+
     /// Deliver a backend-neutral event and settle the resulting frame.
     pub fn dispatch_event(&mut self, event: UiEvent) -> Result<EventResponse, Error> {
         self.source
@@ -726,7 +803,7 @@ impl<V: HostView> Tester<V> {
             .map_err(|error| Error::Declaration {
                 message: error.to_string(),
             })?;
-        let response = self.source.handle_event(event);
+        let response = route_event(&mut self.source, &mut self.clipboard, event);
         self.frame()?;
         Ok(response)
     }
@@ -745,7 +822,13 @@ impl<V: HostView> Tester<V> {
         command: &Command,
         modifiers: Modifiers,
     ) -> Result<(), Error> {
-        dispatch_with_pointer_modifiers(&mut self.source, &mut self.text, command, modifiers)?;
+        dispatch_with_pointer_modifiers(
+            &mut self.source,
+            &mut self.text,
+            command,
+            modifiers,
+            &mut self.clipboard,
+        )?;
         self.frame()
     }
     pub fn snapshot(&self) -> SemanticSnapshot {

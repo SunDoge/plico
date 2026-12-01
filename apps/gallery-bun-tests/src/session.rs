@@ -64,7 +64,7 @@ impl Session {
     }
 
     pub(crate) fn mount_sized(fixture: Fixture, width: u32, height: u32) -> Result<Self> {
-        let tester = Tester::new(fixture, width, height).map_err(test_error)?;
+        let tester = Tester::with_clipboard(fixture, width, height).map_err(test_error)?;
         Ok(Self {
             tester,
             #[cfg(feature = "gpu-tests")]
