@@ -31,8 +31,3 @@ commandTest(
     "target/wasm32-unknown-unknown/ci/examples/roundtrip.wasm",
   ],
 );
-
-commandTest("browser media probe compiles for WebAssembly", [
-  "cargo", "build", "--locked", "--profile", "ci", "-p", "plico-video",
-  "--example", "browser_probe", "--target", "wasm32-unknown-unknown",
-]);

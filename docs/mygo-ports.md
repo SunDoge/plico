@@ -255,7 +255,9 @@ wgpu 材质包含 Regular/Clear/Clarity、悬停／按压反馈、连续内外�
   [GIF 回归](../crates/plico-video/tests/frame_clock/gif.rs)
   `FramePlayer::from_apng(&bytes)` 保留压缩数据，按播放位置解码和混合子帧，跳过独立封面，也支持单帧 PNG。
   [APNG 回归](../crates/plico-video/tests/frame_clock/apng.rs)
-  桌面文件播放另有可选 mpv 后端。MyGO 的浏览器媒体元素及各平台媒体解码器仍需分别验证。
+  浏览器可以从内存加载编码视频。Chromium 已验证 VP9 画面、Opus 音频、跳转、循环和资源释放，
+  测试入口为 `bun run test:browser-video`。Safari 和 Firefox 待验收。桌面文件播放另有可选 mpv 后端。
+  [系统播放器用法](video.md)
   [帧时钟测试](../crates/plico-video/tests/frame_clock.rs) · [解码器测试](../crates/plico-video/tests/frame_worker.rs)
 - Drawing：`Drawing` / `UiContext::draw` 提供框架绘制命令。
 - Motion / Transitions / Transforms / Right-to-left / Views / Windows / Testing / Accessibility：

@@ -22,9 +22,11 @@
     "test:linux": "bun test --check ./tests/bun/linux.test.ts",
     "test:macos": "bun test --check ./tests/bun/macos.test.ts",
     "test:windows": "bun test --check ./tests/bun/windows.test.ts",
+    "test:browser-video": "bun test --check ./tests/bun/browser-video.test.ts",
     "test:wasm": "bun test --check ./tests/bun/wasm.test.ts"
   },
   "devDependencies": {
-    "@types/bun": "1.4.5"
+    "@types/bun": "1.4.5",
+    "playwright": "1.65.1"
   }
 }

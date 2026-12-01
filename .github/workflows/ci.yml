@@ -158,6 +158,8 @@ jobs:
           ALSA_CONFIG_PATH="$RUNNER_TEMP/plico-null-asound.conf" bun run test:rust -p plico-audio --all-features --test output -- --ignored
       - name: Check native and WASM module interoperability
         run: bun run test:wasm
+      - name: Exercise browser video and audio playback in Chrome
+        run: bun run test:browser-video
       - name: Run desktop integration tests with Bun
         run: bun run test:desktop
       - name: Lint the mainline without optional backend SDKs

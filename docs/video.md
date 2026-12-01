@@ -24,14 +24,16 @@ stop playback, detach listeners and revoke the blob URL.
 
 The browser probe verifies VP9 color frames, Opus audio samples, seek, rate,
 loop, replay, fallback scheduling, reduced motion and cleanup in Chromium. It
-uses a local 64×48 red/green/blue clip with a 440 Hz tone. Run with the
-wasm-bindgen CLI version pinned by Cargo.lock, Playwright and Chrome installed.
+uses a local 64×48 red/green/blue clip with a 440 Hz tone. With Bun, mise, the
+Rust `wasm32-unknown-unknown` target and Google Chrome installed, run:
 
 ```sh
-cargo build --locked --profile ci -p plico-video --example browser_probe --target wasm32-unknown-unknown
-wasm-bindgen --target web --out-dir target/browser-video-probe target/wasm32-unknown-unknown/ci/examples/browser_probe.wasm
-NODE_PATH=/tmp/plico-web-host-qa/node_modules node crates/plico-video/web/smoke.cjs target/browser-video-probe /usr/bin/google-chrome
+bun install --frozen-lockfile
+bun run test:browser-video
 ```
+
+The test selects the wasm-bindgen CLI matching Cargo.lock. Set `CHROMIUM_PATH`
+to use a different Chromium installation, or install Playwright's Chromium.
 
 ## Run
 
