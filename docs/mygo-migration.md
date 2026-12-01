@@ -36,6 +36,12 @@
 
 Rust 端可用 `CapturedFrame::match_golden` 验证参考 PNG，Bun 的 GPU addon 暴露相同的比较。覆盖通道容差、超差像素占比、不同尺寸、半透明像素、显式更新和失败图。Gallery 的 Skeleton 有固定时钟、无文字的参考图。[用法与测试](testing.md)
 
+## plugins/loading
+
+Gallery 的 `loading-indicators` 预览包含固定版本的全部 29 种指示器。框架统一处理暂停、恢复、降低动态效果和主题色。GPU 回归验证实际像素、两周期复现，以及 Comet 和 Orbit 的渐变方向。[组件接口与验证范围](mygo-ports.md#loadingdev-加载动画)
+
+与固定版本 MyGO 的像素对照使用 40 DIP 尺寸和一秒周期，分别截取 0 ms、300 ms 的帧，每种像素密度共 58 帧。按 Gallery 行位置对齐并平滑后，1× 的相对墨量误差中位数为 1.83%，4× 为 0.40%；4× 最大值为 Ripple 在 300 ms 的 1.72%。该测量只覆盖这两个相位。[复现命令和误差定义](../scripts/loading-parity/README.md)
+
 ## plugins/preferences
 
 原生应用可通过 `plico_desktop::Preferences` 保存可序列化的设置。它在 `AppDirectories::data_dir` 下创建 `preferences.json`。多个线程共享同一实例的读缓存，各写入者在替换文件前加锁合并最新数据。首次读取遇到 I/O 错误会在下次访问时重试。无窗口应用可以直接启用 `plico-platform/preferences`。
