@@ -7,6 +7,17 @@
 
 #![warn(missing_docs)]
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Operating-system application lifecycle notification.
+pub enum AppLifecycleEvent {
+    /// The application became active and may resume foreground work.
+    Resumed,
+    /// The application should pause foreground work.
+    Suspended,
+    /// The operating system requested that caches be reduced promptly.
+    MemoryWarning,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 /// Platform abilities that affect window lifecycle strategy.
 pub struct WindowCapabilities {

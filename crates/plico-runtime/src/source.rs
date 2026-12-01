@@ -1338,6 +1338,8 @@ impl<V: HostView> FrameSource for Source<V> {
             self.transition
                 .set_origin(pointer.position.x, pointer.position.y);
         }
+        let lifecycle_changed =
+            matches!(&event, UiEvent::AppLifecycle(e) if self.view.on_app_lifecycle(*e));
         let fallback = match &event {
             UiEvent::Key(key)
                 if key.phase == KeyPhase::Down
@@ -1376,11 +1378,12 @@ impl<V: HostView> FrameSource for Source<V> {
             r.request_redraw = true;
             r.consume_key_text = true;
         }
-        self.pending |= declare && r.request_redraw;
+        self.pending |= lifecycle_changed || (declare && r.request_redraw);
         // prepare_for_event may have committed a later scroll position before
         // this event. Request its presentation even if the event hits nothing
         // and the interpolation has just finished.
-        r.request_redraw |= appearance_changed
+        r.request_redraw |= lifecycle_changed
+            || appearance_changed
             || scroll_changed
             || self
                 .target_scene

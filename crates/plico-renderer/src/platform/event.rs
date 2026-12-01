@@ -325,16 +325,7 @@ pub enum GestureEvent {
     },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-/// Operating-system application lifecycle notification.
-pub enum AppLifecycleEvent {
-    /// The application became active and may resume foreground work.
-    Resumed,
-    /// The application should pause foreground work.
-    Suspended,
-    /// The operating system requested that caches be reduced promptly.
-    MemoryWarning,
-}
+pub use plico::AppLifecycleEvent;
 
 /// Platform input-method lifecycle delivered to the focused native widget.
 /// Cursor offsets and delete ranges are UTF-8 byte offsets.

@@ -26,6 +26,10 @@ impl<V: plico::View> HostView for NativeView<V> {
 /// `HostView` adds host effects and native wakeups.
 /// Consuming an event automatically requests a settling declaration.
 pub trait HostView {
+    /// React to resume, suspension or memory pressure. Return true when the UI needs rebuilding.
+    fn on_app_lifecycle(&mut self, _event: plico::AppLifecycleEvent) -> bool {
+        false
+    }
     /// A meaningful native input or accepted accessibility action occurred.
     /// Presentation frames and pointer hover do not invoke this callback.
     fn on_user_activity(&mut self) {}

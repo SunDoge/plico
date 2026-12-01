@@ -142,6 +142,10 @@ impl<A: App> plico::View for AppView<'_, A> {
 /// Application root with ordinary Rust state and host events.
 /// Its `show` and `theme` methods are the ordinary application UI surface.
 pub trait App {
+    /// React to resume, suspension or memory pressure. Return true when the UI needs rebuilding.
+    fn on_app_lifecycle(&mut self, _event: plico::AppLifecycleEvent) -> bool {
+        false
+    }
     fn set_frame_time(&mut self, _time: plico::FrameTime) {}
     /// Window-local fallback after focused controls/IME decline a key.
     fn on_key_event(&mut self, _key: &KeyEvent) -> bool {
@@ -168,6 +172,9 @@ pub(crate) trait ProtocolApp: App {
 struct PlainModule<A>(A);
 
 impl<A: App> App for PlainModule<A> {
+    fn on_app_lifecycle(&mut self, event: plico::AppLifecycleEvent) -> bool {
+        self.0.on_app_lifecycle(event)
+    }
     fn set_frame_time(&mut self, time: plico::FrameTime) {
         self.0.set_frame_time(time);
     }

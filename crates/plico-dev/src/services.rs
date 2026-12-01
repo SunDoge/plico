@@ -7,6 +7,10 @@ pub type Wake = Arc<dyn Fn() + Send + Sync>;
 
 /// Implemented in the executable. `send` should enqueue work, never block for IO.
 pub trait HostService {
+    /// React to resume, suspension or memory pressure. Return true when the UI needs rebuilding.
+    fn on_app_lifecycle(&mut self, _event: plico::AppLifecycleEvent) -> bool {
+        false
+    }
     /// In-process projection type. It need not implement `Default` or Serde;
     /// split hosts add their transport bounds at the rendering entry point.
     type Snapshot;
@@ -85,6 +89,10 @@ impl<S, C> Services<S, C> {
 
 /// UI with a typed host projection/message protocol.
 pub trait ServiceApp {
+    /// React to resume, suspension or memory pressure. Return true when the UI needs rebuilding.
+    fn on_app_lifecycle(&mut self, _event: plico::AppLifecycleEvent) -> bool {
+        false
+    }
     /// Read-only host projection used while declaring one frame.
     type Snapshot;
     /// Commands emitted to the resident host service.
@@ -141,6 +149,9 @@ where
     }
 }
 impl<A: ServiceApp> App for ServiceModule<A> {
+    fn on_app_lifecycle(&mut self, event: plico::AppLifecycleEvent) -> bool {
+        self.app.on_app_lifecycle(event)
+    }
     fn show(&mut self, ui: &mut UiContext<'_>) {
         self.app.show(ui, &mut self.services);
     }
