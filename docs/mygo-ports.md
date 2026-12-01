@@ -193,7 +193,9 @@ revision `74c3f26d8725e839a611e7ce0ef38388a906db20`。
 
 上下键和翻页在连续移动时记住排版后的水平位置，经过短行再到长行会恢复原列。双击按词选，三击选中含换行的整个段落。[光标回归](../apps/gallery-bun-tests/tests/text-vertical-navigation.test.ts) · [指针选区回归](../apps/gallery-bun-tests/tests/text-pointer-selection.test.ts)
 
-已在 Linux Gallery 复现两个待修差异：希伯来文输入框的左右键按逻辑字符顺序移动；有 IME 预编辑时点击同一文本框会清除预编辑内容。后者经宿主事件复现，仍需用系统输入法核对。
+普通左右键沿排版后的视觉顺序移动。在拉丁文与希伯来文交界处保留光标所在的一侧，按住 Shift 替换选区时会保留中间未选的逻辑字符。[双向文字导航回归](../apps/gallery-bun-tests/tests/text-bidi-navigation.test.ts)
+
+同一文本框内点击会先在原选区确认预编辑，再移动光标。Linux X11 已用 Fcitx5 拼音验证：输入 `nihao` 后点击开头并键入 `X`，结果为 `X你好`。[桌面复验步骤](testing.md#linux-xim-pointer-placement)
 
 [运行时测试](../crates/plico-runtime/tests/text_input_bases.rs)覆盖折行、长文滚动、
 预编辑、只读语义和无外观编辑控件。[编辑规则测试](../crates/plico-runtime/tests/text_input_edit_policy.rs)

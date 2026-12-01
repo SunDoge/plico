@@ -81,6 +81,12 @@ to that call. For a modified drag, pass it to `pressAt`, `movePointer` and
 `releaseAt`. The `primary` modifier maps to Command on macOS and Control
 elsewhere.
 
+Use `ui.imePreedit("😀あ", { anchor: 3, head: 2 })` to send a marked string
+with a directed selection. These offsets count UTF-16 units, like JavaScript
+string indices. `ui.imeState()` returns the host's candidate-window caret,
+committed surrounding text, selection and marked range, or `null` when no
+client requests IME. Finish composition with `ui.imeCommit("字")`.
+
 Use `ui.controls()` to inspect the exposed tree in source order. For example,
 `ui.controls("button").map(node => node.label)` gives the buttons available
 inside the active modal. `ui.setAccessibilityEnabled(true)` attaches the
@@ -400,4 +406,17 @@ Atspi 2.0, and a working GPU driver or software Vulkan renderer.
 cargo build --locked --profile ci -p gallery --bin gallery
 xvfb-run -a dbus-run-session -- env -u WAYLAND_DISPLAY XDG_SESSION_TYPE=x11 \
   /usr/bin/python3 scripts/check-atspi-announcements.py target/ci/gallery
+```
+
+### Linux XIM pointer placement
+
+The desktop check starts Fcitx5 with an isolated Pinyin profile. It types
+`nihao`, clicks the start of the editor during composition and verifies
+through AT-SPI that the next keystroke precedes the committed candidate
+(`X你好`). Install Fcitx5 with the Pinyin and XIM addons, xdotool and the
+dependencies for the AT-SPI check above. Build Gallery, then run
+
+```sh
+xvfb-run -a dbus-run-session -- env -u WAYLAND_DISPLAY XDG_SESSION_TYPE=x11 \
+  /usr/bin/python3 scripts/check-xim-preedit.py target/ci/gallery
 ```
