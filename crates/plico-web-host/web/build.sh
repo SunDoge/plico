@@ -26,17 +26,17 @@ fi
 build_bundle() {
     local feature=$1
     local output=$2
-    cargo build --locked --release -p plico-web-host --features "$feature" --target wasm32-unknown-unknown
+    cargo build --locked --profile web-gallery -p plico-web-host --features "$feature" --target wasm32-unknown-unknown
     mkdir -p "$output"
     "$bindgen" --target web --remove-name-section --out-dir "$output" \
-        "$target_dir/wasm32-unknown-unknown/release/plico_web_host.wasm"
+        "$target_dir/wasm32-unknown-unknown/web-gallery/plico_web_host.wasm"
 }
 
 build_bundle gallery "$gallery_out/pkg"
 build_bundle component-previews "$gallery_out/previews"
 printf "\nexport const runtimeAsset = new URL('plico_web_host_bg.wasm', import.meta.url);\n" \
     >> "$gallery_out/previews/plico_web_host.js"
-cp crates/plico-web-host/web/{index.html,main.js,text-input.js,input.js,frames.js,embedded-document.js,preview-runtime.js} "$gallery_out/"
+cp crates/plico-web-host/web/{index.html,main.js,text-input.js,input.js,frames.js,preview-runtime.js} "$gallery_out/"
 cp backend/examples/web-preview/public/{DejaVuSans.ttf,FONT-LICENSE.txt} "$gallery_out/"
 mkdir -p "$gallery_out/component-source"
 find "$gallery_out/component-source" -maxdepth 1 -type f -name '*.rs' -delete

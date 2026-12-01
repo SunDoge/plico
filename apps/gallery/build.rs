@@ -5,7 +5,7 @@ fn main() {
     let directory = root.join("src/component_preview");
     println!("cargo:rerun-if-changed={}", directory.display());
 
-    let mut sources: Vec<_> = fs::read_dir(directory)
+    let mut sources: Vec<_> = fs::read_dir(&directory)
         .expect("read Gallery preview directory")
         .map(|entry| entry.expect("read Gallery preview entry"))
         .filter(|entry| {
@@ -25,19 +25,28 @@ fn main() {
             .file_stem()
             .and_then(|stem| stem.to_str())
             .expect("Gallery preview filenames must be UTF-8");
+        let (component, variant) = stem
+            .split_once("__")
+            .map_or((stem, None), |(component, variant)| {
+                (component, Some(variant))
+            });
         assert!(
-            !stem.is_empty()
-                && stem.split('_').all(|word| {
-                    word.starts_with(|c: char| c.is_ascii_lowercase())
-                        && word
-                            .bytes()
-                            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
-                }),
-            "Gallery preview filename must use snake_case: {stem}"
+            valid_name(component) && variant.is_none_or(valid_name),
+            "Gallery preview must use component.rs or component__variant.rs: {stem}"
         );
-        let slug = stem.replace('_', "-");
-        writeln!(modules, "#[path = {path:?}] mod preview_{stem};").unwrap();
-        writeln!(entries, "    ({slug:?}, preview_{stem}::preview),").unwrap();
+        let mut slug = component.replace('_', "-");
+        let module = if let Some(variant) = variant {
+            assert!(
+                directory.join(format!("{component}.rs")).is_file(),
+                "Gallery variant {stem} has no default preview"
+            );
+            write!(slug, "--{}", variant.replace('_', "-")).unwrap();
+            format!("variant_{}_{component}_{variant}", component.len())
+        } else {
+            format!("preview_{component}")
+        };
+        writeln!(modules, "#[path = {path:?}] mod {module};").unwrap();
+        writeln!(entries, "    ({slug:?}, {module}::preview),").unwrap();
     }
 
     let output = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("component_previews.rs");
@@ -46,4 +55,13 @@ fn main() {
         format!("{modules}\nconst PREVIEWS: &[(&str, PreviewFn)] = &[\n{entries}];\n"),
     )
     .expect("write Gallery preview registry");
+}
+
+fn valid_name(name: &str) -> bool {
+    name.split('_').all(|word| {
+        word.starts_with(|c: char| c.is_ascii_lowercase())
+            && word
+                .bytes()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+    })
 }

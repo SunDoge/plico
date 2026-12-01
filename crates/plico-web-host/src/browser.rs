@@ -58,6 +58,14 @@ impl<V: HostView> WebHost<V> {
         self.renderer.backend_name()
     }
 
+    pub(crate) fn set_reduced_motion(&mut self, reduced: bool) {
+        self.source
+            .set_display_preferences(plico::DisplayPreferences {
+                reduce_motion: reduced,
+                ..Default::default()
+            });
+    }
+
     pub fn load_font(&mut self, bytes: Vec<u8>) {
         self.text.load_font(bytes);
         self.source.request_rebuild();
@@ -423,7 +431,7 @@ impl Gallery {
         self.host.key(time, &event)
     }
     pub fn set_reduced_motion(&mut self, reduced: bool) {
-        self.host.source.set_reduced_motion(reduced);
+        self.host.set_reduced_motion(reduced);
     }
     pub fn wheel(&mut self, time: f64, event: web_sys::WheelEvent) -> Result<bool, JsValue> {
         self.host.wheel(time, &event)
@@ -476,27 +484,6 @@ impl Gallery {
         #[cfg(not(feature = "gallery"))]
         "{}".to_owned()
     }
-    /// Layout positions for DOM content owned by the browser host.
-    pub fn embedded_views(&self, scale: f64) -> String {
-        let views: Vec<_> = self
-            .host
-            .source
-            .embedded_view_placements(scale)
-            .into_iter()
-            .map(|view| {
-                serde_json::json!({
-                    "key": view.key,
-                    "frame": view.frame,
-                    "clip": view.clip,
-                    "radii": view.radii,
-                    "opacity": view.opacity,
-                    "interactive": view.interactive,
-                })
-            })
-            .collect();
-        serde_json::to_string(&views).expect("embedded view positions can be serialized")
-    }
-
     pub fn semantics(&self) -> String {
         let snapshot = self.host.source.semantics();
         let nodes: Vec<_> = snapshot
