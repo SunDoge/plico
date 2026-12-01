@@ -589,7 +589,7 @@ fn ime_composition_state_follows_windows_and_wayland_event_sequences() {
 
 #[cfg(target_os = "linux")]
 #[test]
-fn pointer_selection_clears_linux_preedit_before_the_pointer_event() {
+fn pointer_selection_receives_marked_text_before_linux_resets_the_session() {
     use winit::event::MouseButton;
 
     let events = Arc::new(Mutex::new(Vec::new()));
@@ -606,14 +606,14 @@ fn pointer_selection_clears_linux_preedit_before_the_pointer_event() {
     let events = events.lock().unwrap();
     assert!(matches!(
         events.first(),
-        Some(UiEvent::Ime(ImeEvent::Preedit { text, cursor: None })) if text.is_empty()
-    ));
-    assert!(matches!(
-        events.get(1),
         Some(UiEvent::Pointer(PointerEvent {
             phase: PointerPhase::Down,
             ..
         }))
+    ));
+    assert!(matches!(
+        events.get(1),
+        Some(UiEvent::Ime(ImeEvent::Preedit { text, cursor: None })) if text.is_empty()
     ));
     assert!(!app.ime_composing);
 }

@@ -3,6 +3,7 @@ use super::*;
 use kurbo::{Affine, Rect};
 use peniko::Fill;
 use plico::{InputEdit, StandardShortcut};
+mod horizontal;
 mod ime_geometry;
 mod vertical;
 mod viewport;
@@ -213,6 +214,8 @@ pub(super) struct Geometry {
     y: f32,
     caret: [f64; 4],
     selection: [usize; 2],
+    visual_ranges: Option<Vec<std::ops::Range<usize>>>,
+    visual_upstream: Option<bool>,
     value_revision: u64,
     composing: bool,
     desired_x: Option<vertical::DesiredX>,
@@ -286,9 +289,14 @@ impl Geometry {
         scene.push_clip_layer(Affine::IDENTITY, &Rect::new(left, top, right, bottom));
         if self.key.focused && self.has_text {
             let [head, anchor] = self.selection;
-            for [x0, y0, x1, y1] in self
-                .layout
-                .selection_rects(anchor.min(head)..anchor.max(head))
+            let logical = anchor.min(head)..anchor.max(head);
+            let ranges = self
+                .visual_ranges
+                .as_deref()
+                .unwrap_or(std::slice::from_ref(&logical));
+            for [x0, y0, x1, y1] in ranges
+                .iter()
+                .flat_map(|r| self.layout.selection_rects(r.clone()))
             {
                 scene.fill(
                     Fill::NonZero,
@@ -594,7 +602,7 @@ impl Adapter {
                 items: labels.items(
                     node.style.input_read_only,
                     buffer.is_secret(),
-                    selection.0 != selection.1,
+                    buffer.has_selection(),
                     buffer.can_undo(),
                     !buffer.is_empty(),
                 ),
@@ -625,14 +633,7 @@ impl Adapter {
                 }
                 return Some(ClipboardRequest::Write(text));
             }
-            "delete"
-                if {
-                    let (head, anchor) = buffer.selection_display_bytes();
-                    head != anchor
-                } =>
-            {
-                buffer.edit(InputEdit::Delete)
-            }
+            "delete" if buffer.has_selection() => buffer.edit(InputEdit::Delete),
             _ => {}
         }
         None
@@ -716,7 +717,7 @@ impl Adapter {
                 previous.scroll_range[1] = (metrics.height - height).max(0.);
                 previous.offset = clamp_x(x, previous.scroll_range[0], previous.key.rtl_no_wrap);
                 previous.y = -y;
-                if let Some([x0, y0, x1, y1]) = previous.layout.caret_rect(previous.selection[0]) {
+                if let Some([x0, y0, x1, y1]) = previous.caret_at(previous.selection[0]) {
                     previous.caret =
                         [x0 - previous.offset, y0 - y, x1 - previous.offset, y1 - y].map(f64::from);
                 }
@@ -807,7 +808,12 @@ impl Adapter {
                 };
                 InputLayout::Windowed(viewport)
             } else {
-                InputLayout::Flat(Shaped::new(tcx, text, &font))
+                match previous.map(|geometry| geometry.layout) {
+                    Some(InputLayout::Flat(part)) if part.matches(&text, &font) => {
+                        InputLayout::Flat(part)
+                    }
+                    _ => InputLayout::Flat(Shaped::new(tcx, text, &font)),
+                }
             };
         let scroll = if multiline {
             layout.prepare(
@@ -820,8 +826,18 @@ impl Adapter {
         } else {
             0.
         };
-        let [x0, y0, x1, y1] = layout
-            .caret_rect(input.head)
+        let visual = (!input.composing)
+            .then(|| buffer.visual_selection())
+            .flatten();
+        let [x0, y0, x1, y1] = visual
+            .as_ref()
+            .and_then(|(_, affinity)| {
+                layout.visual_rect(plico_renderer::paragraph::VisualCaret {
+                    byte: input.head,
+                    upstream: affinity[0],
+                })
+            })
+            .or_else(|| layout.caret_rect(input.head))
             .expect("editing provider has caret geometry");
         let caret = Rect::new(x0 as f64, y0 as f64, x1 as f64, y1 as f64);
         let metrics = layout.metrics();
@@ -870,6 +886,8 @@ impl Adapter {
                 caret.y1 + y as f64,
             ],
             selection,
+            visual_upstream: visual.as_ref().map(|(_, affinity)| affinity[0]),
+            visual_ranges: visual.map(|(ranges, _)| ranges),
             value_revision,
             composing: input.composing,
             desired_x,
@@ -939,12 +957,17 @@ impl Adapter {
             .widget = Some(fragment);
     }
     fn input_position(&self, entity: Entity, point: Point) -> Option<usize> {
+        let (geometry, [x, y]) = self.input_point(entity, point)?;
+        Some(geometry.layout.hit_test(x, y))
+    }
+
+    fn input_point(&self, entity: Entity, point: Point) -> Option<(&Geometry, [f32; 2])> {
         let geometry = self.input_layouts.get(&entity)?;
         let placed = &self.placed[*self.placed_indices.get(&self.nodes.get(&entity)?.id)?];
         let point = self.layout_point(placed.node_id, point.x, point.y)?;
         let x = point.x as f32 - placed.content_origin[0] + geometry.offset;
         let y = point.y as f32 - placed.content_origin[1] - geometry.y;
-        Some(geometry.layout.hit_test(x, y))
+        Some((geometry, [x, y]))
     }
     pub(super) fn input_pointer(
         &mut self,
@@ -960,8 +983,23 @@ impl Adapter {
             self.input_pointers.last = None;
             return;
         };
-        let Some(byte) = self.input_position(entity, p.position) else {
+        let Some((geometry, [x, y])) = self.input_point(entity, p.position) else {
             return;
+        };
+        let byte = geometry.layout.hit_test(x, y);
+        let upstream = !buffer.is_secret()
+            && !buffer.is_composing()
+            && geometry.layout.upstream_at(byte, x, y);
+        let style = engine.node(entity).unwrap().style;
+        let byte = if style.input_read_only {
+            byte
+        } else {
+            buffer.confirm_pointer_preedit(
+                byte,
+                style.input_password_visible,
+                style.layout.input_max_length,
+                engine.time().now,
+            )
         };
         let now = engine.time().now;
         let value_revision = buffer.value_revision();
@@ -1001,6 +1039,9 @@ impl Adapter {
                 at: byte,
                 extend_from: None,
             }),
+            1 if upstream && !p.modifiers.shift() => {
+                buffer.select_visual(byte, byte, [true; 2], Vec::new())
+            }
             _ => Self::select_input_position(engine, entity, buffer, byte, p.modifiers.shift()),
         }
         let (head, anchor) = buffer.selection_display_bytes();
@@ -1236,6 +1277,13 @@ impl Adapter {
             ..EventResponse::IGNORED
         };
         let max_length = style.layout.input_max_length;
+        if matches!(
+            event,
+            UiEvent::TextInput(_) | UiEvent::Paste(_) | UiEvent::Ime(ImeEvent::Enabled)
+        ) || matches!(event, UiEvent::Key(key) if key.phase == KeyPhase::Down)
+        {
+            buffer.end_pointer_composition();
+        }
         let insert_user = |edit| buffer.edit_user(edit, engine.time().now, max_length);
         match event {
             UiEvent::TextInput(text) => {
@@ -1247,9 +1295,11 @@ impl Adapter {
                     return Some(response);
                 }
             }
-            UiEvent::Ime(ImeEvent::Commit(text)) => {
-                insert_user(InputEdit::Insert(Zeroizing::new(std::mem::take(text))))
-            }
+            UiEvent::Ime(ImeEvent::Commit(text)) => buffer.commit_ime_text(
+                Zeroizing::new(std::mem::take(text)),
+                max_length,
+                engine.time().now,
+            ),
             UiEvent::Ime(ImeEvent::Preedit { text, cursor }) => {
                 buffer.set_preedit(Zeroizing::new(std::mem::take(text)), *cursor)
             }
@@ -1392,6 +1442,15 @@ impl Adapter {
                     }
                     "Backspace" => buffer.edit_at(InputEdit::Backspace, engine.time().now),
                     "Delete" => buffer.edit(InputEdit::Delete),
+                    "ArrowLeft" | "ArrowRight"
+                        if !buffer.is_secret() && self.input_layouts.contains_key(&entity) =>
+                    {
+                        self.input_layouts[&entity].move_horizontal(
+                            buffer,
+                            editing_key == "ArrowRight",
+                            shift,
+                        );
+                    }
                     "ArrowLeft" => buffer.edit(InputEdit::Left(shift)),
                     "ArrowRight" => buffer.edit(InputEdit::Right(shift)),
                     "Home" | "End" if buffer.is_multiline() && !command => {

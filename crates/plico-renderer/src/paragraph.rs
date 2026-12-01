@@ -1,5 +1,6 @@
 //! Host-selected ordinary-text layout. Native widgets retain their own editors.
 mod heights;
+mod visual;
 use crate::{
     style::Paint,
     style::TextAlign,
@@ -7,6 +8,7 @@ use crate::{
 };
 pub use heights::ParagraphHeights;
 use std::{rc::Rc, sync::Arc};
+pub use visual::{VisualCaret, VisualCarets};
 
 /// Backend-independent paragraph declaration, in logical pixels and UTF-8.
 #[derive(Clone, Debug, PartialEq)]

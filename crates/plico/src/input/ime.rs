@@ -1,10 +1,19 @@
-use super::{State, TextBuffer, next_revision};
+use super::{State, TextBuffer, filter_input, next_revision};
 use crate::TextInputSnapshot;
-use std::ops::Range;
+use std::{ops::Range, time::Duration};
+use unicode_segmentation::UnicodeSegmentation;
 use zeroize::Zeroizing;
 
 // Winit's ImeSurroundingText accepts fewer than 4000 UTF-8 bytes.
 const SURROUNDING_BYTES: usize = 3999;
+
+pub(super) struct PointerCommit {
+    range: Range<usize>,
+    revision: u64,
+    undoable: bool,
+    received_end: bool,
+    confirmed_at: Duration,
+}
 
 impl State {
     pub(super) fn update_preedit(
@@ -12,6 +21,13 @@ impl State {
         text: Zeroizing<String>,
         selection: Option<(usize, usize)>,
     ) {
+        if text.is_empty() {
+            if let Some(pending) = &mut self.pointer_commit {
+                pending.received_end = true;
+            }
+        } else {
+            self.pointer_commit = None;
+        }
         self.preedit_selection = selection
             .filter(|&(a, h)| text.is_char_boundary(a) && text.is_char_boundary(h))
             .unwrap_or((text.len(), text.len()));
@@ -29,6 +45,119 @@ impl TextBuffer {
         state.layout_revision = state.revision;
     }
 
+    /// Confirm marked text at its original selection and map a hit from the displayed
+    /// line into the committed line. A length limit can shorten the marked span.
+    #[doc(hidden)]
+    pub fn confirm_pointer_preedit(
+        &self,
+        hit: usize,
+        revealed: bool,
+        max_length: usize,
+        now: Duration,
+    ) -> usize {
+        let mut s = self.0.lock().unwrap();
+        if s.preedit.is_empty() {
+            s.pointer_commit = None;
+            return hit;
+        }
+        let preedit = std::mem::take(&mut s.preedit);
+        let masked = s.secret && !revealed;
+        let display_len = |text: &str| {
+            if masked {
+                text.graphemes(true).count() * '•'.len_utf8()
+            } else {
+                text.len()
+            }
+        };
+        let selected = s.range();
+        let start = display_len(&s.value[..selected.start]);
+        let old_end = start + display_len(&preedit);
+        s.history.end_typing();
+        s.insert(&preedit, None, max_length);
+        let inserted = selected.start..s.head;
+        let new_end = start + display_len(&s.value[inserted.clone()]);
+        let mapped = if hit <= start {
+            hit
+        } else if hit >= old_end {
+            new_end + (hit - old_end)
+        } else {
+            let offset = hit - start;
+            let byte = if masked {
+                preedit
+                    .grapheme_indices(true)
+                    .nth(offset / '•'.len_utf8())
+                    .map_or(preedit.len(), |(i, _)| i)
+            } else {
+                preedit.floor_char_boundary(offset)
+            };
+            (start + display_len(&filter_input(&preedit[..byte], s.multiline))).min(new_end)
+        };
+        s.pointer_commit = Some(PointerCommit {
+            confirmed_at: now,
+            received_end: false,
+            undoable: !s.secret && (!selected.is_empty() || !inserted.is_empty()),
+            range: inserted,
+            revision: s.value_revision,
+        });
+        s.revision = next_revision();
+        s.layout_revision = s.revision;
+        mapped
+    }
+
+    /// End the host's opportunity to deliver the result of a pointer-confirmed composition.
+    #[doc(hidden)]
+    pub fn end_pointer_composition(&self) {
+        self.0.lock().unwrap().pointer_commit = None;
+    }
+
+    /// Deliver a native IME result. Some hosts send an empty preedit followed by the
+    /// definitive candidate after a pointer press has already accepted the marked span.
+    #[doc(hidden)]
+    pub fn commit_ime_text(&self, text: Zeroizing<String>, max_length: usize, now: Duration) {
+        let mut s = self.0.lock().unwrap();
+        // The host supplies no composition ID. Only reconcile an end/result
+        // pair arriving during pointer handling or its immediate native callbacks.
+        // Standalone commits (e.g. an input method's symbol palette) are insertions.
+        const MAX_END_LATENCY: Duration = Duration::from_millis(250);
+        let prior = s.pointer_commit.take().filter(|p| {
+            p.received_end
+                && p.revision == s.value_revision
+                && now
+                    .checked_sub(p.confirmed_at)
+                    .is_some_and(|age| age <= MAX_END_LATENCY)
+        });
+        if let Some(prior) = prior {
+            if text.is_empty() || s.value[prior.range.clone()] == *text {
+                return;
+            }
+            let selection = [s.head, s.anchor];
+            if prior.undoable {
+                // Replace the provisional history step so a single undo restores the original selection.
+                s.take_back(false);
+            } else {
+                s.anchor = prior.range.start;
+                s.head = prior.range.end;
+            }
+            s.insert(&text, None, max_length);
+            let end = s.head;
+            [s.head, s.anchor] = selection.map(|offset| {
+                let byte = if offset >= prior.range.end {
+                    end + (offset - prior.range.end)
+                } else if offset <= prior.range.start {
+                    offset
+                } else {
+                    offset.min(end)
+                };
+                s.value_position(byte)
+            });
+        } else {
+            s.history.end_typing();
+            s.insert(&text, None, max_length);
+        }
+        s.revision = next_revision();
+        s.layout_revision = s.revision;
+    }
+
     /// Bounded native surrounding text and absolute UTF-16 document ranges.
     /// Secret buffers decline even when the field reveals its painted value.
     pub fn ime_snapshot(&self) -> Option<TextInputSnapshot> {
@@ -36,29 +165,37 @@ impl TextBuffer {
         if s.secret {
             return None;
         }
-        let range = s.range();
-        let start = s.value[..range.start].encode_utf16().count();
         let composing = !s.preedit.is_empty();
+        let range = if composing {
+            s.range()
+        } else {
+            s.native_range()
+        };
+        let start = s.value[..range.start].encode_utf16().count();
+        let suffix;
         let (left, right, anchor, selection, reversed, marked) = if composing {
+            suffix = s.composition_suffix(&range);
             let (a, h) = s.preedit_selection;
             let selected = start + s.preedit[..a.min(h)].encode_utf16().count()
                 ..start + s.preedit[..a.max(h)].encode_utf16().count();
             (
                 &s.value[..range.start],
-                &s.value[range.end..],
+                &*suffix,
                 range.start,
                 selected,
                 h < a,
                 Some(start..start + s.preedit.encode_utf16().count()),
             )
         } else {
-            let end = start + s.value[range].encode_utf16().count();
+            let end = start + s.value[range.clone()].encode_utf16().count();
+            let reversed = s.head == range.start && !range.is_empty();
+            let anchor = if reversed { range.end } else { range.start };
             (
                 &s.value[..s.head],
                 &s.value[s.head..],
-                s.anchor,
+                anchor,
                 start..end,
-                s.head < s.anchor,
+                reversed,
                 None,
             )
         };
@@ -90,14 +227,12 @@ impl TextBuffer {
             return None;
         }
         let selection = state.range();
+        let suffix;
         let parts: [&str; 3] = if state.preedit.is_empty() {
             [&state.value, "", ""]
         } else {
-            [
-                &state.value[..selection.start],
-                &state.preedit,
-                &state.value[selection.end..],
-            ]
+            suffix = state.composition_suffix(&selection);
+            [&state.value[..selection.start], &state.preedit, &suffix]
         };
         let start = range.start.min(range.end);
         let end = range.start.max(range.end);
@@ -120,5 +255,63 @@ impl TextBuffer {
             value,
             actual_range: Some(actual_start..offset),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::InputEdit;
+
+    #[test]
+    fn clipped_pointer_commit_maps_suffix_and_limits_the_late_candidate() {
+        let buffer = TextBuffer::new();
+        buffer.set("abcd".to_owned().into());
+        buffer.edit(InputEdit::SelectRange(1, 3));
+        buffer.set_preedit("😀😀".to_owned().into(), None);
+        let hit = buffer.confirm_pointer_preedit("a😀😀d".len(), false, 5, Duration::ZERO);
+        assert_eq!(hit, "a😀d".len());
+        buffer.edit(InputEdit::Select(hit, false));
+        buffer.set_preedit(Default::default(), None);
+        buffer.commit_ime_text("😀😀".to_owned().into(), 5, Duration::ZERO);
+        assert_eq!(buffer.text().as_deref(), Some("a😀d"));
+        assert_eq!(buffer.selection_bytes(), (hit, hit));
+        buffer.edit(InputEdit::Undo);
+        assert_eq!(buffer.text().as_deref(), Some("abcd"));
+    }
+
+    #[test]
+    fn late_commit_preserves_unselected_pieces_of_a_visual_selection() {
+        let buffer = TextBuffer::new();
+        buffer.set("abcdef".to_owned().into());
+        buffer.select_visual(5, 1, [false, false], vec![1..2, 4..5]);
+        buffer.set_preedit("仮".to_owned().into(), None);
+        let shown = "a仮cdf";
+        assert_eq!(buffer.presentation().text, shown);
+        let hit = buffer.confirm_pointer_preedit(shown.len(), false, 0, Duration::ZERO);
+        buffer.edit(InputEdit::Select(hit, false));
+        buffer.set_preedit(Default::default(), None);
+        buffer.commit_ime_text("決定".to_owned().into(), 0, Duration::ZERO);
+        assert_eq!(buffer.text().as_deref(), Some("a決定cdf"));
+        buffer.edit(InputEdit::Undo);
+        assert_eq!(buffer.text().as_deref(), Some("abcdef"));
+    }
+
+    #[test]
+    fn masked_pointer_commit_uses_bullet_offsets_and_keeps_secret_undo_disabled() {
+        let buffer = TextBuffer::new();
+        buffer.set_secret(true);
+        buffer.set("abcd".to_owned().into());
+        buffer.edit(InputEdit::SelectRange(3, 9));
+        buffer.set_preedit("あ😀".to_owned().into(), None);
+        let hit = buffer.confirm_pointer_preedit(6, false, 0, Duration::ZERO);
+        buffer.edit(InputEdit::Select(hit, false));
+        assert_eq!(buffer.selection_display_bytes(), (6, 6));
+        buffer.set_preedit(Default::default(), None);
+        buffer.commit_ime_text("漢".to_owned().into(), 0, Duration::ZERO);
+        assert!(buffer.with_value(|s| s == "a漢d"));
+        assert_eq!(buffer.selection_display_bytes(), (6, 6));
+        assert!(buffer.ime_snapshot().is_none());
+        assert!(!buffer.can_undo());
     }
 }

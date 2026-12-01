@@ -26,5 +26,6 @@ snafu = { workspace = true }
 taffy = { workspace = true, features = ["content_size", "parse"] }
 tracing = { workspace = true }
 unicode-segmentation = "1.13"
+unicode-bidi = "0.3"
 usvg.workspace = true
 plico-motion = { workspace = true }

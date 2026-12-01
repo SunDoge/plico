@@ -455,3 +455,23 @@ fn backspace_gives_a_selection_priority_and_does_not_change_forward_deletion() {
     buffer.edit(InputEdit::Delete);
     assert_eq!(buffer.text().as_deref(), Some("好caf🙂"));
 }
+
+#[test]
+fn visual_selection_copies_composes_and_undoes_only_the_selected_pieces() {
+    let buffer = TextBuffer::new();
+    buffer.set("abc אבג def".to_owned().into());
+    // UTF-8 pieces selected visually by moving right over ב, א and the space.
+    buffer.select_visual(11, 8, [true, false], vec![4..8, 10..11]);
+    assert_eq!(buffer.selected_text().as_deref(), Some("אב "));
+    assert_eq!(buffer.ime_snapshot().unwrap().selection, 7..8);
+    buffer.set_preedit("候选".to_owned().into(), None);
+    assert_eq!(buffer.presentation().text, "abc 候选גdef");
+    assert_eq!(buffer.ime_query_text(0..100).unwrap().value, "abc 候选גdef");
+    assert_eq!(buffer.ime_snapshot().unwrap().surrounding, "abc גdef");
+    buffer.edit(InputEdit::Insert("文".to_owned().into()));
+    assert_eq!(buffer.text().as_deref(), Some("abc 文גdef"));
+    buffer.edit(InputEdit::Undo);
+    assert_eq!(buffer.selected_text().as_deref(), Some("אב "));
+    buffer.edit(InputEdit::Redo);
+    assert_eq!(buffer.text().as_deref(), Some("abc 文גdef"));
+}

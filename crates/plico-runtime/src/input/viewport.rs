@@ -19,6 +19,9 @@ pub(super) struct Typography {
 }
 
 pub(super) struct Shaped {
+    text: Arc<str>,
+    typography: Typography,
+    visual: std::cell::OnceCell<plico_renderer::paragraph::VisualCarets>,
     layout: ParagraphLayout,
     request: Option<Arc<ParagraphRequest>>,
 }
@@ -45,6 +48,9 @@ impl Shaped {
                 && paragraph.caret_rect(0).is_some()
             {
                 return Self {
+                    text,
+                    typography: font.clone(),
+                    visual: Default::default(),
                     layout: ParagraphLayout::Native(paragraph),
                     request: Some(request),
                 };
@@ -52,6 +58,9 @@ impl Shaped {
         }
         let rgba = font.color.to_rgba8();
         Self {
+            text: text.clone(),
+            typography: font.clone(),
+            visual: Default::default(),
             layout: ParagraphLayout::Parley(plico_renderer::text::layout_text_styled(
                 tcx,
                 text,
@@ -67,6 +76,10 @@ impl Shaped {
             )),
             request: None,
         }
+    }
+
+    pub fn matches(&self, text: &str, typography: &Typography) -> bool {
+        &*self.text == text && &self.typography == typography
     }
 
     fn paint(&self, scene: &mut Scene, tcx: &mut TextContext, transform: kurbo::Affine) {
@@ -91,6 +104,8 @@ pub(super) enum InputLayout {
     Flat(Shaped),
     Windowed(Box<Viewport>),
 }
+
+mod horizontal;
 
 impl InputLayout {
     pub fn visit_visible_characters(

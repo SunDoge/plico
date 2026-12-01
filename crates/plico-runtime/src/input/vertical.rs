@@ -17,7 +17,7 @@ impl Geometry {
         key: &str,
         extend: bool,
     ) {
-        let Some([caret_x, top, _, bottom]) = self.layout.caret_rect(head) else {
+        let Some([caret_x, top, _, bottom]) = self.caret_at(head) else {
             return;
         };
         // The buffer revision changes on horizontal movement, pointer selection,

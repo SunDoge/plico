@@ -150,12 +150,6 @@ impl App {
                 }
             }
         }
-        #[cfg(target_os = "linux")]
-        if state == ElementState::Pressed
-            && properties.pointer_type == plico_renderer::PointerType::Mouse
-        {
-            self.reset_ime_before_pointer_selection();
-        }
         let phase = match state {
             ElementState::Pressed => {
                 buttons |= button_mask(button);
@@ -175,6 +169,12 @@ impl App {
             modifiers: self.modifiers,
             properties,
         }));
+        #[cfg(target_os = "linux")]
+        if state == ElementState::Pressed
+            && properties.pointer_type == plico_renderer::PointerType::Mouse
+        {
+            self.reset_ime_after_pointer_selection();
+        }
     }
 
     pub(super) fn handle_wheel(&mut self, delta: MouseScrollDelta, phase: TouchPhase) {

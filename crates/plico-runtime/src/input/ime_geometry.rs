@@ -35,7 +35,7 @@ impl Adapter {
         let (entity, geometry, text) = self.input_query_geometry(engine)?;
         let (byte, start) = utf16_boundary(text, range.start);
         let mut actual = start..start;
-        let mut bounds = geometry.layout.caret_rect(byte)?;
+        let mut bounds = geometry.caret_at(byte)?;
         if range.end > start && byte < text.len() {
             let boundary = GraphemeCursor::new(byte, text.len(), true)
                 .next_boundary(text, 0)
