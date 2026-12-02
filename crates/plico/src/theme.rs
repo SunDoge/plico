@@ -226,6 +226,24 @@ impl Theme {
         self.metrics = other.metrics;
         self == other
     }
+    /// WCAG contrast ratio for two opaque sRGB colors resolved against this theme.
+    pub fn contrast_ratio(self, a: Color, b: Color) -> f64 {
+        fn luminance(rgb: u32) -> f64 {
+            let [r, g, b] = [16, 8, 0].map(|shift| {
+                let channel = f64::from((rgb >> shift) & 255) / 255.;
+                if channel <= 0.04045 {
+                    channel / 12.92
+                } else {
+                    ((channel + 0.055) / 1.055).powf(2.4)
+                }
+            });
+            0.2126 * r + 0.7152 * g + 0.0722 * b
+        }
+        let a = luminance(self.resolve(a));
+        let b = luminance(self.resolve(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
     /// Blend `from` toward `to` by `amount` in `0..=1`, resolving both tokens
     /// against this theme (MyGO's `Color.Mix`). Useful for derived control
     /// borders without adding another theme token.

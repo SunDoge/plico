@@ -17,7 +17,7 @@ pub(super) fn preview(cx: &mut UiContext) {
         };
         menu(cx, &mut open, "Actions") + |cx| {
             let save = menu_item(cx, "Save");
-            let save = if icons { save.icon(&crate::icons::SAVE) } else { save };
+            let save = if icons { save.icon(&crate::icons::SAVE).icon_color(Color::Info) } else { save };
             if save.clicked() {
                 last.set("Saved");
             }
@@ -26,6 +26,11 @@ pub(super) fn preview(cx: &mut UiContext) {
             }
             if menu_item(cx, "Duplicate").clicked() {
                 last.set("Duplicated");
+            }
+            let delete = menu_item(cx, "Delete").destructive(true).disabled(pinned);
+            let delete = if icons { delete.icon(&crate::icons::TRASH) } else { delete };
+            if delete.clicked() {
+                last.set("Deleted");
             }
             submenu(cx, "Export", |cx| {
                 for format in ["PNG", "SVG"] {
