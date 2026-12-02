@@ -134,10 +134,10 @@ pub use engine::{DragContact, Engine};
 #[doc(hidden)]
 pub use engine::{TableCellInput, TableColumnInput};
 pub use model::{
-    Align, BoxShadow, Changes, Color, Easing, FocusAxis, FontFamily, FrameDelta, FrameError,
-    FrameStats, ImplicitKey, Justify, Key, Kind, Motion, NodeChange, NodeRef, Presentation, Size,
-    SliderSpec, SliderThumb, Snap, Style, StyleDiff, StyleProperties, TextSpan, UnmatchedPaths,
-    WidgetRole,
+    Align, BoxShadow, Changes, Color, CubicBezier, Easing, FocusAxis, FontFamily, FrameDelta,
+    FrameError, FrameStats, ImplicitKey, Justify, Key, Kind, Motion, NodeChange, NodeRef,
+    Presentation, Size, SliderSpec, SliderThumb, Snap, Style, StyleDiff, StyleProperties, TextSpan,
+    UnmatchedPaths, WidgetRole,
 };
 #[doc(hidden)]
 pub use model::{JoinedEdge, TableColumnControl};

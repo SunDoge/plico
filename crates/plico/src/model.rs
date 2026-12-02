@@ -235,6 +235,9 @@ impl Presentation {
             && self.translate.iter().all(|v| v.is_finite())
     }
 }
+mod bezier;
+pub use bezier::CubicBezier;
+
 /// Timing curve an animation maps its progress through, as CSS's do
 /// (MyGO's Easing). `sample` is exact and `slope` its derivative, for
 /// handing momentum on.
@@ -249,12 +252,18 @@ pub enum Easing {
     EaseOut,
     /// Symmetric cubic acceleration and deceleration.
     EaseInOut,
+    CubicBezier(CubicBezier),
 }
 impl Easing {
+    /// Construct a CSS cubic Bézier curve with validated control points.
+    pub fn cubic_bezier(x1: f32, y1: f32, x2: f32, y2: f32) -> Self {
+        Self::CubicBezier(CubicBezier::try_from([x1, y1, x2, y2]).expect("invalid timing curve"))
+    }
     /// Map loop progress in 0..=1 through the curve.
     pub fn sample(self, progress: f64) -> f64 {
         let progress = progress.clamp(0., 1.);
         match self {
+            Self::CubicBezier(curve) => curve.sample(progress),
             Self::Linear => progress,
             Self::EaseIn => progress.powi(3),
             Self::EaseOut => 1. - (1. - progress).powi(3),
@@ -267,6 +276,7 @@ impl Easing {
     pub fn slope(self, progress: f64) -> f64 {
         let progress = progress.clamp(0., 1.);
         match self {
+            Self::CubicBezier(curve) => curve.slope(progress),
             Self::Linear => 1.,
             Self::EaseIn => 3. * progress.powi(2),
             Self::EaseOut => 3. * (1. - progress).powi(2),

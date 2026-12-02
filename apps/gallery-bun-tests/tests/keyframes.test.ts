@@ -35,3 +35,19 @@ test("reduced motion completes a sequence until an explicit replay", () => {
   ui.advance(250_000_000);
   expect(x()).toBeCloseTo(start + 80, 1);
 });
+
+test("the Wind fade curve leads linear time and lands at the same endpoint", () => {
+  const ui = mountPreview("keyframes--cubic-bezier");
+  const x = (name: string) => centerOf(ui.control(target("group", name)))[0];
+  const start = x("Linear");
+  ui.advance(500_000_000);
+  expect(x("Linear") - start).toBeCloseTo(74, 1);
+  expect(x("Wind fade") - start).toBeCloseTo(148 * 0.684643, 1);
+  ui.advance(500_000_000);
+  expect(x("Wind fade")).toBeCloseTo(x("Linear"), 2);
+  ui.click(button("Reverse direction"));
+  ui.advance(500_000_000);
+  expect(x("Wind fade")).toBeLessThan(x("Linear"));
+  ui.advance(500_000_000);
+  expect(x("Wind fade")).toBeCloseTo(start, 2);
+});
