@@ -55,3 +55,10 @@ export function checkFrames<T>(
   }
   return trace;
 }
+
+/** Observe both sides of an input change at the same virtual instant. */
+export function checkHandoff<T>(sample: () => T, change: () => void, check: (before: T, after: T) => void) {
+  const before = sample();
+  change();
+  check(before, sample());
+}

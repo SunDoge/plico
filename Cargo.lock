@@ -3816,6 +3816,7 @@ dependencies = [
  "plico",
  "plico-desktop",
  "plico-dev",
+ "plico-renderer",
  "plico-runtime",
  "plico-video",
  "rfd",
