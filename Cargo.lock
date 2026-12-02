@@ -4004,6 +4004,7 @@ dependencies = [
  "serde",
  "serde_json",
  "snafu",
+ "tracing",
  "ureq",
  "usage-rs",
  "wgpu",

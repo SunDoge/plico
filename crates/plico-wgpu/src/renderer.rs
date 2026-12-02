@@ -170,6 +170,8 @@ pub struct FrameBatchStats {
     pub backdrop_copies: u64,
     /// Area-reduction and Gaussian passes encoded for backdrop filters.
     pub backdrop_mip_passes: u64,
+    /// Output pixels written across backdrop filter passes, excluding snapshot copies.
+    pub backdrop_filter_pixels: u64,
     /// Transient backdrop texture payload encoded this frame, including all mips.
     /// Not retained cache bytes or process RSS.
     pub backdrop_bytes: u64,

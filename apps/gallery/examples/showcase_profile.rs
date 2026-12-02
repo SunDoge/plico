@@ -1,4 +1,4 @@
-//! Measure the live Showcase's automatic animations on a virtual clock.
+//! Measure the live Showcase's automatic animations in a native window or on a virtual clock.
 use gallery::{Gallery, Page};
 use plico_desktop::{
     Source,
@@ -9,6 +9,8 @@ use std::time::{Duration, Instant};
 
 #[derive(usage_rs::Cli)]
 struct Options {
+    #[usage(long)]
+    window: bool,
     #[usage(long, default = "120")]
     fps: u32,
     #[usage(long, default = "1920")]
@@ -27,9 +29,6 @@ fn percentiles(mut samples: Vec<f64>) -> [f64; 3] {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let _trace = (std::env::var_os("PLICO_TRACE_FILE").is_some()
-        || std::env::var_os("RUST_LOG").is_some())
-    .then(plico_shell::telemetry::init_tracing);
     let options = Options::parse();
     if !(1..=1000).contains(&options.fps)
         || !(1..=120).contains(&options.seconds)
@@ -40,6 +39,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     {
         return Err("invalid profile dimensions, scale, sample duration or frame rate".into());
     }
+    let app = Gallery {
+        router: plico::Router::new(Page::LiquidGlassShowcase),
+        ..Default::default()
+    };
+    let viewport = (options.width, options.height);
+    if options.window {
+        let mut source = Source::new(app);
+        start_autoplay(&mut source, &mut TextContext::new(), viewport)?;
+        plico_desktop::run_source(
+            source,
+            plico_desktop::WindowOptions::new()
+                .title("Plico Showcase profile")
+                .initial_inner_size(options.width, options.height),
+        )?;
+        return Ok(());
+    }
+    let _trace = (std::env::var_os("PLICO_TRACE_FILE").is_some()
+        || std::env::var_os("RUST_LOG").is_some())
+    .then(plico_shell::telemetry::init_tracing);
     let size =
         [options.width, options.height].map(|d| (f64::from(d) * options.scale).round() as u32);
     let mut renderer = pollster::block_on(plico_wgpu::Renderer::new())?;
@@ -65,26 +83,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     let destination = target.create_view(&Default::default());
     let clock = plico::VirtualClock::default();
-    let mut source = Source::with_clock(
-        Gallery {
-            router: plico::Router::new(Page::LiquidGlassShowcase),
-            ..Default::default()
-        },
-        clock.clone(),
-    );
-    let viewport = (options.width, options.height);
+    let mut source = Source::with_clock(app, clock.clone());
     let mut text = TextContext::new();
     renderer.configure_text(&mut text, options.scale)?;
-    source.prepare_layout(&mut text, viewport)?;
-    dispatch(
-        &mut source,
-        &mut text,
-        &Command::PointerClick {
-            role: "checkbox".into(),
-            label: "Autoplay animations".into(),
-            occurrence: None,
-        },
-    )?;
+    start_autoplay(&mut source, &mut text, viewport)?;
     let mut scene = Scene::new();
     let mut cpu = Vec::new();
     let mut completed = Vec::new();
@@ -156,5 +158,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             percentiles(device)
         );
     }
+    Ok(())
+}
+
+fn start_autoplay(
+    source: &mut Source<Gallery>,
+    text: &mut TextContext,
+    viewport: (u32, u32),
+) -> Result<(), Box<dyn std::error::Error>> {
+    source.prepare_layout(text, viewport)?;
+    dispatch(
+        source,
+        text,
+        &Command::PointerClick {
+            role: "checkbox".into(),
+            label: "Autoplay animations".into(),
+            occurrence: None,
+        },
+    )?;
     Ok(())
 }

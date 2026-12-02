@@ -190,6 +190,38 @@ GPU 计时来自后端报告的最近可用样本，缺失时结果为空。
 要深入单帧，直接在 [Perfetto UI](https://ui.perfetto.dev/) 打开文件；需要嵌套的阶段时间线时将过滤器改为 `plico::perf=trace,plico::layout=trace`。
 比较两次运行时使用相同过滤器、窗口尺寸和刷新率。
 
+### Liquid Glass Showcase 真实窗口
+
+从仓库根目录启动自动播放的原生窗口，至少运行三个动画周期后正常关闭。
+窗口大小使用逻辑像素，缩放与刷新率由桌面决定。离屏模式的
+`--fps`、`--seconds` 和 `--scale` 只控制虚拟时钟基准。
+
+```sh
+mkdir -p reports
+RUST_LOG=warn PLICO_GPU_TIMER=1 \
+  PLICO_TRACE_FILTER='plico::perf::frame=trace,plico::perf::surface=trace,plico::perf::showcase=trace' \
+  PLICO_TRACE_FILE=reports/showcase-window.json \
+  cargo run --locked --release -p gallery --features profiling --example showcase_profile -- \
+    --window --width 1120 --height 820
+trace_processor query -f scripts/perfetto/frame-budget.sql reports/showcase-window.json
+```
+
+查询将同一线程上的 surface 事件和紧随其后的帧完成事件配对。
+`acquire_ms` 与 `surface_present_ms` 分别覆盖取交换链纹理和交付呈现的调用。
+`backdrop_filter_pixels` 累加预过滤各 pass 写入的像素，
+`backdrop_effect_pixels` 统计玻璃合成时裁剪矩形覆盖的物理像素。
+应用呈现间隔超过 1.5 个刷新周期计为长间隔，只读取对应显示器 Hz 的统计行。
+GPU 时间戳异步返回，适合看整段分布。动画阶段统计按本次完成帧的 phase 归组，
+跨阶段的间隔也归入结束阶段。
+
+2026-12-02 在 Intel ARL / Vulkan、Wayland、4K 60 Hz、桌面缩放 1.75×
+上用上述命令采集两次，排除首秒后有 784、786 个呈现间隔。其中 12、6 个
+超过 25 ms，最长连续 1、2 个。长间隔帧的 surface present 调用平均
+19.20、20.60 ms，普通帧为 9.20、10.77 ms；两组 acquire 均在 0.05 ms 左右。
+两轮合计，reset 阶段 332 帧中有 8 个长间隔，active 阶段 1238 帧中有 10 个。
+reset 每帧平均预过滤约 25.3 万像素，active 约 15.3 万。样本表明回落阶段
+值得单独复测；surface present 的墙钟时间仍不能区分 GPU 排队和合成器等待。
+
 ## Damage 覆盖率测量
 
 `PLICO_PERFORMANCE_HUD=1` 打开独立的诊断窗口，采样应用第一个窗口的帧数据。

@@ -621,6 +621,8 @@ pub struct FrameBudgetSample {
     pub backdrop_copies: u64,
     /// Additional area-reduction and Gaussian backdrop-filter passes.
     pub backdrop_mip_passes: u64,
+    /// Output pixels written across backdrop filter passes, excluding snapshot copies.
+    pub backdrop_filter_pixels: u64,
     /// Transient backdrop texture payload used by this frame.
     pub backdrop_bytes: u64,
     /// Physical backdrop texture resources used this frame; an array counts once.

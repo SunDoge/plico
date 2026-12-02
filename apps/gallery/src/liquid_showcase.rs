@@ -112,6 +112,13 @@ impl Autoplay {
         let phase_changed = phase != self.phase;
         self.phase = phase;
         if phase_changed {
+            #[cfg(feature = "profiling")]
+            tracing::trace!(
+                target: "plico::perf::showcase",
+                phase = if running { "active" } else { "reset" },
+                cycle = phase.map(|phase| phase.cycle),
+                "showcase.phase"
+            );
             self.demo.playing = false;
             self.demo.deployed = false;
             self.demo.deployment_due = running.then(|| cx.now() + Duration::from_millis(1400));

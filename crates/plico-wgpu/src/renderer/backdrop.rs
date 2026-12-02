@@ -215,6 +215,8 @@ pub(super) fn encode_backdrop_step<'p>(
         stats.backdrop_textures +=
             1 + u64::from(plan.down > 1) + u64::from(plan.reduced_sigma > 0.) * 2;
         stats.backdrop_mip_passes += passes;
+        stats.backdrop_filter_pixels +=
+            passes * u64::from(width / plan.down) * u64::from(height / plan.down);
         stats.backdrop_bytes += bytes;
         (view, original)
     } else {
@@ -228,8 +230,9 @@ pub(super) fn encode_backdrop_step<'p>(
         stats.backdrop_copies += 1;
         stats.backdrop_textures += 1;
         stats.backdrop_mip_passes += u64::from(mip_levels - 1);
-        stats.backdrop_bytes +=
-            crate::backdrop_prefilter::bytes(region.width, region.height, mip_levels);
+        let bytes = crate::backdrop_prefilter::bytes(width, height, mip_levels);
+        stats.backdrop_bytes += bytes;
+        stats.backdrop_filter_pixels += bytes / 4 - u64::from(width) * u64::from(height);
         let backdrop = textures.acquire(
             device,
             [region.width, region.height],
