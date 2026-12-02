@@ -6,9 +6,6 @@ impl App {
         #[cfg(target_os = "linux")]
         let started = Instant::now();
         let frame_measurement = crate::telemetry::span("frame", "redraw.cpu");
-        if let Some(hud) = &mut self.inline_hud {
-            hud.begin_frame(Instant::now());
-        }
         #[cfg(feature = "profiling")]
         let frame_span = tracing::trace_span!(
             target: "plico::perf",
@@ -180,6 +177,12 @@ impl App {
         }
         let present_ms = ms(Instant::now() - t2);
         let present_skipped = shell.present_skipped();
+        if presented
+            && !present_skipped
+            && let Some(hud) = &mut self.inline_hud
+        {
+            hud.begin_frame(Instant::now());
+        }
         let refresh_rate = std::cell::LazyCell::new(|| {
             shell
                 .window()
