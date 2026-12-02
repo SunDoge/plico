@@ -876,3 +876,51 @@ fn issues_survive_a_rejected_frame_and_repeated_keys_are_counted_once() {
     assert!(!ui.has_text("duplicate UI key Number(7)"));
     assert!(ui.has_text("duplicate UI key Number(57)"));
 }
+
+#[test]
+fn inspector_direction_override_mirrors_content_and_survives_closing_the_dock() {
+    struct DirectionDemo {
+        open: bool,
+        inherited: Direction,
+    }
+    impl HostView for DirectionDemo {
+        fn show(&mut self, cx: &mut UiContext) {
+            column(cx)
+                .width_percent(100.)
+                .direction(self.inherited)
+                .children(|cx| {
+                    inspector(cx, self.open, |cx| {
+                        row(cx).children(|cx| {
+                            button(cx).text("First");
+                            button(cx).text("Second");
+                        });
+                    });
+                });
+        }
+    }
+    for inherited in [Direction::Ltr, Direction::Rtl] {
+        let mut ui = Tester::new(
+            DirectionDemo {
+                open: true,
+                inherited,
+            },
+            800,
+            480,
+        )
+        .unwrap();
+        let mirrored = |ui: &Tester<DirectionDemo>| {
+            ui.find("First").unwrap().bounds[0] > ui.find("Second").unwrap().bounds[0]
+        };
+        let initially_rtl = inherited == Direction::Rtl;
+        assert_eq!(mirrored(&ui), initially_rtl);
+        let first = ui.find("First").unwrap().id;
+        ui.click("RTL").unwrap();
+        assert_eq!(mirrored(&ui), !initially_rtl);
+        ui.update_view(|v| v.open = false).unwrap();
+        assert_eq!(mirrored(&ui), !initially_rtl);
+        ui.update_view(|v| v.open = true).unwrap();
+        ui.click("RTL").unwrap();
+        assert_eq!(mirrored(&ui), initially_rtl);
+        assert_eq!(ui.find("First").unwrap().id, first);
+    }
+}

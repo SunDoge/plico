@@ -70,13 +70,15 @@ fn dock<R>(
     toggle_picker: bool,
     content: impl FnOnce(&mut UiContext) -> R,
 ) -> R {
-    let direction = cx.inherited.layout.direction;
+    let inherited_direction = cx.inherited.layout.direction;
     row(cx)
         .width_percent(100.)
         .height_percent(100.)
         .align(Align::Stretch)
         .direction(Direction::Ltr)
         .children(|cx| {
+            let override_direction = cx.state(|| None::<Direction>);
+            let direction = override_direction.get().unwrap_or(inherited_direction);
             let (start, root, result) = column(cx)
                 .width(0.)
                 .grow(1.)
@@ -113,7 +115,16 @@ fn dock<R>(
                     .padding(8)
                     .gap(6)
                     .background(Color::Panel)
-                    .children(|cx| panel(cx, root, &children, &layouts))
+                    .children(|cx| {
+                        panel(
+                            cx,
+                            root,
+                            &children,
+                            &layouts,
+                            direction,
+                            &override_direction,
+                        )
+                    })
                     .inner;
                 if let Some(target) = cx.engine.picker.hover(root).or(target) {
                     highlight::show(cx, root, target);
@@ -129,6 +140,8 @@ fn panel(
     root: Entity,
     children: &HashMap<Entity, Vec<Entity>>,
     layouts: &crate::LocalState<BTreeSet<Entity>>,
+    direction: Direction,
+    override_direction: &crate::LocalState<Option<Direction>>,
 ) -> Option<Entity> {
     let page = cx.state(|| 0usize);
     let mut tab = if cx.engine.picking_root() == Some(root) {
@@ -138,15 +151,31 @@ fn panel(
     };
     let count = cx.engine.declaration_issues.len();
     let issues = (count > 0).then(|| format!("Issues {count}"));
-    tabs(
-        cx,
-        &mut tab,
-        &[
-            "Elements",
-            "Performance",
-            issues.as_deref().unwrap_or("Issues"),
-        ],
-    );
+    row(cx).align(Align::Center).gap(4).children(|cx| {
+        column(cx)
+            .grow(1.)
+            .min_width(0.)
+            .scroll_x(true)
+            .children(|cx| {
+                tabs(
+                    cx,
+                    &mut tab,
+                    &[
+                        "Elements",
+                        "Performance",
+                        issues.as_deref().unwrap_or("Issues"),
+                    ],
+                );
+            });
+        let mut rtl = direction == Direction::Rtl;
+        if tooltip(cx, "Lay the inspected content out right to left")
+            .children(|cx| toggle_button(cx, "RTL", &mut rtl).changed())
+            .inner
+        {
+            override_direction.set(Some(if rtl { Direction::Rtl } else { Direction::Ltr }));
+            cx.request_rebuild();
+        }
+    });
     page.set(tab);
     if tab == 2 {
         issues::panel(cx);
