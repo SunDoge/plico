@@ -152,6 +152,21 @@ fn panel(
     let count = cx.engine.declaration_issues.len();
     let issues = (count > 0).then(|| format!("Issues {count}"));
     row(cx).align(Align::Center).gap(4).children(|cx| {
+        let mut picking = cx.engine.picking_root() == Some(root);
+        if tooltip(cx, "Select an element in the window to inspect it")
+            .children(|cx| {
+                toggle_button(cx, "Pick element", &mut picking)
+                    .children(|cx| {
+                        icon(cx, &crate::icons::SQUARE_MOUSE_POINTER).size(16., 16.);
+                    })
+                    .changed()
+            })
+            .inner
+        {
+            cx.engine.picker.toggle(root);
+            tab = 0;
+            cx.request_rebuild();
+        }
         column(cx)
             .grow(1.)
             .min_width(0.)

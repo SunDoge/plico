@@ -612,6 +612,7 @@ fn picker_reveals_the_deepest_leaf_and_consumes_its_press_and_release() {
     let mut ui = Tester::new(Page { clicks: 0 }, 900, 600).unwrap();
     let leaf = "<Text>Pick this label</Text>";
     assert!(ui.get_by_role(SemanticRole::TreeItem, leaf).is_err());
+    ui.click("Performance").unwrap();
     ui.click("Pick element").unwrap();
     let [x, y, r, b] = ui
         .get_by_role(SemanticRole::Button, "Run action")
@@ -638,6 +639,7 @@ fn picker_reveals_the_deepest_leaf_and_consumes_its_press_and_release() {
     );
     ui.release_at(x, y).unwrap();
     assert_eq!(ui.view().clicks, 0);
+    ui.click("Issues").unwrap();
     ui.click("Pick element").unwrap();
     ui.key("Escape").unwrap();
     ui.click("Run action").unwrap();

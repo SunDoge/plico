@@ -117,6 +117,10 @@ test("Inspector switches between the element tree and frame diagnostics", () => 
   expect(ui.control(rtl).pressed).toBe("on");
   ui.click(target("tab", "Issues"));
   expect(ui.hasText("No issues so far.")).toBe(true);
-  ui.click(target("tab", "Elements"));
+  const picker = button("Pick element");
+  ui.click(picker);
+  expect(ui.control(picker).pressed).toBe("on");
   expect(ui.visible(target("tree", "Elements"))).toBe(true);
+  ui.click(picker);
+  expect(ui.control(picker).pressed).toBe("off");
 });
