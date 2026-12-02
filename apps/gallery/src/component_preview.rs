@@ -34,3 +34,30 @@ impl ComponentPreview {
             .children(preview);
     }
 }
+
+#[component]
+#[rustfmt::skip]
+pub(super) fn browser(cx: &mut UiContext<'_>) {
+    let selected = cx.state(|| String::from("Loading indicators"));
+    let mut label = selected.get();
+    let title = cx.tr("component-browser", "Component browser");
+    column(cx).width_percent(100.).height_percent(100.).gap(8) + |cx| {
+        text(cx, title.as_ref()).font_size(22).weight(650);
+        combobox_with(
+            cx,
+            &title,
+            &mut label,
+            LABELS,
+            SuggestionFieldOptions {
+                width: Some(280.into()),
+                ..Default::default()
+            },
+        );
+        if let Some(index) = LABELS.iter().position(|item| *item == label) {
+            column(cx).grow(1.).min_height(0.).width_percent(100.) + |cx| {
+                cx.keyed(PREVIEWS[index].0, |cx| ComponentPreview(index).show(cx));
+            };
+        }
+    };
+    selected.set(label);
+}

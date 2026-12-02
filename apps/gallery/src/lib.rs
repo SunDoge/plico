@@ -53,6 +53,8 @@ pub enum Page {
     #[default]
     #[route(label = "Workspace", icon = color_icons::APPS)]
     Workspace,
+    #[route(id = "component-browser", label = "Component browser", icon = color_icons::APPS)]
+    ComponentBrowser,
     #[route(label = "Layout", icon = color_icons::HOME)]
     Layout,
     #[route(label = "Controls", icon = color_icons::SETTINGS)]
@@ -264,6 +266,7 @@ impl Gallery {
                 self.router.set_title(page_label.as_ref());
                 self.router.view().show(ui, |ui, page| match page {
                     Page::Workspace => self.workspace.show(ui),
+                    Page::ComponentBrowser => component_preview::browser(ui),
                     Page::Layout => self.layout_page(ui),
                     Page::Controls => self.controls_page(ui),
                     Page::Motion => self.motion_page(ui),

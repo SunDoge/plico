@@ -20,6 +20,7 @@ fn main() {
     sources.sort();
     let mut modules = String::new();
     let mut entries = String::new();
+    let mut labels = Vec::new();
     for path in sources {
         let stem = path
             .file_stem()
@@ -45,6 +46,9 @@ fn main() {
         } else {
             format!("preview_{component}")
         };
+        let mut label = slug.replace("--", " / ").replace('-', " ");
+        label[..1].make_ascii_uppercase();
+        labels.push(label);
         writeln!(modules, "#[path = {path:?}] mod {module};").unwrap();
         writeln!(entries, "    ({slug:?}, {module}::preview),").unwrap();
     }
@@ -52,7 +56,7 @@ fn main() {
     let output = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("component_previews.rs");
     fs::write(
         output,
-        format!("{modules}\nconst PREVIEWS: &[(&str, PreviewFn)] = &[\n{entries}];\n"),
+        format!("{modules}\nconst PREVIEWS: &[(&str, PreviewFn)] = &[\n{entries}];\nconst LABELS: &[&str] = &{labels:?};\n"),
     )
     .expect("write Gallery preview registry");
 }
