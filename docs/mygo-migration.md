@@ -48,6 +48,8 @@ Gallery 的 `game-view` 展示固定频率模拟和逐显示帧插值。Linux GP
 
 Android 宿主按系统版本映射移动端的八类权限。应用将需要的系统授权写入自身 AndroidManifest.xml，通过宿主 worker 调用 `request`。同一 Activity 按序处理弹窗；系统回调重新查询授权，Activity 销毁会唤醒等待中的请求。连接 x86_64 模拟器后，运行 `ANDROID_SERIAL=emulator-5554 scripts/test-android-permissions.sh` 验证系统弹窗的拒绝、允许、打开应用详情和销毁。
 
+iOS 按 MyGO `PermissionFlowPlugin.swift` 支持相机、麦克风、照片、通讯录与通知。应用在 Info.plist 声明要请求的隐私用途，通知使用标准提醒、声音、角标选项；系统授权弹窗关闭后重新读取最终状态。有限照片或通讯录访问计为已授权，设置入口打开本应用的系统页面。
+
 ## plugins/watch
 
 `plico_desktop::watch::Service` 为原生应用提供命名目录与文件订阅，变更路径相对订阅位置，支持过滤、递归、配额和主动关闭。Linux 实际文件操作覆盖原子替换、目录改名、符号链接与消费积压时的关闭。精确写入通知只检查命名条目，目录提示只列举直接子项，通知丢失时重新扫描。64 个目录各含 64 个文件的回归分别检查 1、65、4160 个候选条目。macOS 与 Windows 的真实文件通知仍需各自宿主验收，WebView 页面绑定尚未接入。[API 和示例](../crates/plico-shell/src/watch.rs)

@@ -7,6 +7,12 @@
 #[cfg(target_os = "android")]
 pub mod android;
 mod copy;
+#[cfg(target_os = "ios")]
+mod ios;
+#[cfg(any(test, target_os = "ios"))]
+mod ios_status;
+#[cfg(target_os = "ios")]
+use ios as platform;
 #[cfg(any(target_os = "macos", test))]
 mod geometry;
 mod permission;
@@ -133,7 +139,7 @@ mod macos;
 use android as platform;
 #[cfg(target_os = "macos")]
 use macos as platform;
-#[cfg(not(any(windows, target_os = "macos", target_os = "android")))]
+#[cfg(not(any(windows, target_os = "macos", target_os = "android", target_os = "ios")))]
 mod platform {
     use super::*;
     pub(super) fn check(_: Permission) -> Result<Status, Error> {

@@ -29,15 +29,20 @@ impl System {
             receiver,
             cancel: Cancellation::default(),
             refreshing: false,
-            next_refresh: cfg!(any(target_os = "android", target_os = "macos", windows))
-                .then_some(Duration::ZERO),
+            next_refresh: cfg!(any(
+                target_os = "ios",
+                target_os = "android",
+                target_os = "macos",
+                windows
+            ))
+            .then_some(Duration::ZERO),
         }
     }
     fn refresh(&mut self, wake: RebuildHandle) {
         self.refreshing = true;
         let sender = self.sender.clone();
         std::thread::spawn(move || {
-            let permissions = if cfg!(target_os = "android") {
+            let permissions = if cfg!(any(target_os = "ios", target_os = "android")) {
                 &Permission::MOBILE[..]
             } else {
                 &Permission::DESKTOP[..]

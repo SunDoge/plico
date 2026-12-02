@@ -76,3 +76,48 @@ fn macos_reads_avfoundation_authorization_without_presenting_a_prompt() {
         ));
     }
 }
+
+#[cfg(target_os = "ios")]
+#[test]
+fn ios_reads_framework_authorizations_without_prompting() {
+    use plico_permissionflow::{Error, Status, check};
+    for permission in [
+        Permission::Camera,
+        Permission::Microphone,
+        Permission::Contacts,
+    ] {
+        assert!(matches!(
+            check(permission),
+            Ok(Status::NotDetermined | Status::Granted | Status::Denied)
+        ));
+    }
+    // The read/write access-level selector was introduced in iOS 14.
+    assert!(check(Permission::Photos).is_ok());
+    for permission in [
+        Permission::Location,
+        Permission::Bluetooth,
+        Permission::Calendars,
+    ] {
+        assert!(matches!(check(permission), Err(Error::Unsupported)));
+    }
+}
+
+#[cfg(target_os = "ios")]
+#[test]
+fn ios_request_checks_missing_usage_description_before_touching_the_device() {
+    use objc2_foundation::{NSBundle, NSString};
+    use plico_permissionflow::{Error, request};
+    for (p, key) in [
+        (Permission::Camera, "NSCameraUsageDescription"),
+        (Permission::Microphone, "NSMicrophoneUsageDescription"),
+        (Permission::Photos, "NSPhotoLibraryUsageDescription"),
+        (Permission::Contacts, "NSContactsUsageDescription"),
+    ] {
+        if NSBundle::mainBundle()
+            .objectForInfoDictionaryKey(&NSString::from_str(key))
+            .is_none()
+        {
+            assert!(matches!(request(p),Err(Error::UsageDescription{key:missing}) if missing==key));
+        }
+    }
+}
