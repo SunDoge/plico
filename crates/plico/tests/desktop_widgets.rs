@@ -155,50 +155,40 @@ fn toast_actions_run_once_and_renew_by_id() {
 fn drag_area_tracks_deltas_only_while_pressed_and_releases_on_up() {
     let mut dot = (0., 0.);
     let mut engine = Engine::default();
-    frame(&mut engine, |cx| {
-        drag_area(cx, &mut |dx, dy| {
-            dot.0 += dx;
-            dot.1 += dy;
+    let render = |engine: &mut Engine, dot: &mut (f64, f64)| {
+        frame(engine, |cx| {
+            drag_area(cx, &mut |dx, dy| {
+                dot.0 += dx;
+                dot.1 += dy;
+            });
         });
-    });
+    };
+    render(&mut engine, &mut dot);
     let surface = named(&engine, "Drag surface");
-    // Press on the surface, then move: deltas accumulate per frame.
+
     engine.set_pressed(Some(surface));
-    engine.set_pointer_position(Some((100., 50.)));
-    frame(&mut engine, |cx| {
-        drag_area(cx, &mut |dx, dy| {
-            dot.0 += dx;
-            dot.1 += dy;
-        });
-    });
+    engine.begin_drag_contact(surface, [100., 50.], Duration::ZERO);
+    render(&mut engine, &mut dot);
     assert_eq!(dot, (0., 0.), "the press frame anchors without a delta");
-    engine.set_pointer_position(Some((140., 50.)));
-    frame(&mut engine, |cx| {
-        drag_area(cx, &mut |dx, dy| {
-            dot.0 += dx;
-            dot.1 += dy;
-        });
-    });
+
+    engine.update_drag_contact(surface, [40., 0.], true);
+    render(&mut engine, &mut dot);
     assert_eq!(dot, (40., 0.), "the move reports the delta");
-    // Release: the anchor forgets; a later press re-anchors cleanly.
+
+    engine.update_drag_contact(surface, [60., 20.], true);
+    engine.queue_pointer_release(surface, [0.8, 0.7]);
     engine.set_pressed(None);
-    engine.set_pointer_position(Some((160., 70.)));
-    frame(&mut engine, |cx| {
-        drag_area(cx, &mut |dx, dy| {
-            dot.0 += dx;
-            dot.1 += dy;
-        });
-    });
-    assert_eq!(dot, (40., 0.), "no report after release");
+    render(&mut engine, &mut dot);
+    assert_eq!(dot, (60., 20.), "release delivers the last movement once");
+
+    engine.set_pointer_position(Some((175., 80.)));
+    render(&mut engine, &mut dot);
+    assert_eq!(dot, (60., 20.), "no report after release");
+
     engine.set_pressed(Some(surface));
-    engine.set_pointer_position(Some((10., 10.)));
-    frame(&mut engine, |cx| {
-        drag_area(cx, &mut |dx, dy| {
-            dot.0 += dx;
-            dot.1 += dy;
-        });
-    });
-    assert_eq!(dot, (40., 0.), "a fresh press re-anchors without a jump");
+    engine.begin_drag_contact(surface, [10., 10.], Duration::ZERO);
+    render(&mut engine, &mut dot);
+    assert_eq!(dot, (60., 20.), "a fresh press re-anchors without a jump");
 }
 
 #[test]
