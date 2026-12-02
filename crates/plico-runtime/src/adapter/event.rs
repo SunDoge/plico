@@ -93,7 +93,7 @@ impl Adapter {
         })
     }
 
-    pub(super) fn context_menu_owner(engine: &Engine, hit: Entity) -> Option<Entity> {
+    pub(crate) fn context_menu_owner(engine: &Engine, hit: Entity) -> Option<Entity> {
         for entity in std::iter::successors(Some(hit), |&parent| engine.parent(parent)) {
             let node = engine.node(entity)?;
             if engine.has_context_menu(entity) && !node.style.disabled {

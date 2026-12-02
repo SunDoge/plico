@@ -212,7 +212,11 @@ fn match_role<'a>(
     })
 }
 
-fn target_point<V: HostView>(source: &Source<V>, node: &SemanticNode) -> Result<Point, Error> {
+fn target_point<V: HostView>(
+    source: &Source<V>,
+    node: &SemanticNode,
+    button: PointerButton,
+) -> Result<Point, Error> {
     let bounds = node.bounds;
     let position = Point {
         x: (f64::from(bounds[0]) + f64::from(bounds[2])) / 2.,
@@ -222,15 +226,27 @@ fn target_point<V: HostView>(source: &Source<V>, node: &SemanticNode) -> Result<
         && bounds[2] > bounds[0]
         && bounds[3] > bounds[1];
     let hit = valid_bounds
-        .then(|| source.hit_test(position).map(plico::Entity::raw))
+        .then(|| match button {
+            PointerButton::Secondary => {
+                source
+                    .adapter
+                    .hit_secondary(&source.engine, position.x, position.y)
+            }
+            _ => source.hit_test(position),
+        })
         .flatten();
-    if hit != Some(node.id) {
+    let owner = hit
+        .filter(|_| button == PointerButton::Secondary)
+        .and_then(|e| crate::Adapter::context_menu_owner(&source.engine, e));
+    if hit.map(plico::Entity::raw) != Some(node.id)
+        && owner.map(plico::Entity::raw) != Some(node.id)
+    {
         return Err(Error::PointerTarget {
             role: node.role.as_str().into(),
             label: node.label.clone().unwrap_or_default(),
             x: position.x,
             y: position.y,
-            hit,
+            hit: hit.map(plico::Entity::raw),
         });
     }
     Ok(position)
@@ -247,7 +263,7 @@ fn pointer_click<V: HostView>(
 ) -> Result<(), Error> {
     let tree = source.shared_semantics();
     let target = find_target(&tree, role, label, occurrence)?;
-    let position = target_point(source, target)?;
+    let position = target_point(source, target, button)?;
     route_event(
         source,
         clipboard,
@@ -924,7 +940,7 @@ impl<V: HostView> Tester<V> {
     /// Move the pointer to the center of a uniquely named, hit-testable element.
     pub fn move_to(&mut self, label: &str) -> Result<SemanticSnapshot, Error> {
         let target = self.find(label)?;
-        let point = target_point(&self.source, &target)?;
+        let point = target_point(&self.source, &target, PointerButton::Primary)?;
         self.move_pointer(point.x, point.y)
     }
 
@@ -941,7 +957,7 @@ impl<V: HostView> Tester<V> {
     /// Click the center of a uniquely named element through real hit testing.
     pub fn click(&mut self, label: &str) -> Result<SemanticSnapshot, Error> {
         let target = self.find(label)?;
-        let point = target_point(&self.source, &target)?;
+        let point = target_point(&self.source, &target, PointerButton::Primary)?;
         self.apply_command(&Command::PointerMove {
             x: point.x,
             y: point.y,
@@ -964,7 +980,7 @@ impl<V: HostView> Tester<V> {
             return Err(Error::PointerPosition);
         }
         let target = self.find(label)?;
-        let start = target_point(&self.source, &target)?;
+        let start = target_point(&self.source, &target, PointerButton::Primary)?;
         let end = Point {
             x: start.x + delta_x,
             y: start.y + delta_y,

@@ -396,6 +396,8 @@ pub fn popover<'u, 'e, 's>(
 }
 
 mod popup;
+mod submenu;
+pub use submenu::{menu_panel_style, submenu};
 mod radio;
 pub use popup::{
     ContextMenuState, MenuBase, MenuItem, MenuItemContent, Select, SelectBase, SelectOption,
