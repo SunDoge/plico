@@ -306,6 +306,8 @@ fn distance_readout(cx: &mut UiContext, tab: usize) {
                             let byte = if b == b' ' { a } else { b };
                             let glyph = [byte];
                             text(cx, std::str::from_utf8(&glyph).unwrap())
+                                .width(width)
+                                .no_wrap()
                                 .font_size(60)
                                 .weight(600)
                                 .opacity((shown_width / width).min(1.));
@@ -326,6 +328,8 @@ fn distance_readout(cx: &mut UiContext, tab: usize) {
                                 let glyph = [b'0' + digit];
                                 let offset = (index as f32 + step as f32 - position) * 72.;
                                 text(cx, std::str::from_utf8(&glyph).unwrap())
+                                    .width(width)
+                                    .no_wrap()
                                     .font_size(60)
                                     .weight(600)
                                     .absolute(0., 0.)

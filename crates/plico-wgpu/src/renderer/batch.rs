@@ -310,11 +310,11 @@ impl Renderer {
                     .iter()
                     .any(|item| matches!(item, crate::Draw::Layer(_)))
             {
+                let _preflight =
+                    tracing::debug_span!(target: "plico::perf", "wgpu.warm_layer_text").entered();
                 // Reserve the complete graph's glyphs before submitting any
                 // child. A child must never recycle UVs already prepared in its parent.
-                let mut scratch = std::mem::take(&mut self.instance_scratch);
-                scratch.clear();
-                let warm = self.warm_layer_text(items, size, &mut scratch);
+                let warm = self.warm_layer_text(items, size);
                 if matches!(
                     warm,
                     Err(Error::Text {
@@ -323,11 +323,10 @@ impl Renderer {
                 ) {
                     self.atlas.as_mut().expect("full atlas").clear();
                     self.text_stats.recycled_frames += 1;
-                    self.warm_layer_text(items, size, &mut scratch)?;
+                    self.warm_layer_text(items, size)?;
                 } else {
                     warm?;
                 }
-                self.instance_scratch = scratch;
             }
             let result = self.encode_items(items, size, origin, encoder);
             let result = if matches!(
@@ -353,23 +352,17 @@ impl Renderer {
         self.encode_items(items, size, origin, encoder)
     }
     #[cfg(all(target_os = "linux", feature = "system-text"))]
-    fn warm_layer_text(
-        &mut self,
-        items: DrawSource<'_>,
-        size: [u32; 2],
-        scratch: &mut Vec<Instance>,
-    ) -> Result<()> {
+    fn warm_layer_text(&mut self, items: DrawSource<'_>, size: [u32; 2]) -> Result<()> {
         for item in items.iter() {
             match &item {
                 crate::Draw::Text(run) => {
-                    scratch.clear();
-                    self.encode_text(run, size, scratch)?;
+                    self.encode_text(run, size, |_| {})?;
                 }
                 crate::Draw::Layer(layer)
                     if layer.alpha > 0.
                         && !layer.quad.clip.is_some_and(|r| r[2] <= 0. || r[3] <= 0.) =>
                 {
-                    self.warm_layer_text(DrawSource::Prepared(&layer.scene), size, scratch)?
+                    self.warm_layer_text(DrawSource::Prepared(&layer.scene), size)?
                 }
                 _ => {}
             }
@@ -782,7 +775,9 @@ impl Renderer {
                     });
                 }
                 #[cfg(all(target_os = "linux", feature = "system-text"))]
-                crate::Draw::Text(run) => self.encode_text(run, size, &mut instances)?,
+                crate::Draw::Text(run) => {
+                    self.encode_text(run, size, |instance| instances.push(instance))?
+                }
             }
             if analytic_clip != [0.; 4] {
                 for instance in &mut instances[first..] {
