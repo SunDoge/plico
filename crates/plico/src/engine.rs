@@ -108,6 +108,7 @@ pub struct Engine {
     pub(crate) epoch: u64,
     pub(crate) stats: FrameStats,
     pub(crate) error: Option<FrameError>,
+    pub(crate) declaration_issues: VecDeque<FrameError>,
     declarations: Vec<(Entity, Entity)>,
     pub(crate) accessibility: crate::accessibility::Accessibility,
     pub(crate) locals: crate::local::LocalStore,
@@ -260,6 +261,7 @@ impl Default for Engine {
             epoch: 0,
             stats: FrameStats::default(),
             error: None,
+            declaration_issues: VecDeque::new(),
             declarations: Vec::new(),
             accessibility: Default::default(),
             locals: Default::default(),
@@ -2763,6 +2765,7 @@ impl Engine {
         self.external_urls.truncate(external_urls_before);
         self.clipboard_writes.truncate(clipboard_before);
         self.reset_settle();
+        self.record_declaration_issue(FrameError::DidNotSettle);
         Err(FrameError::DidNotSettle)
     }
     /// Dirty entities aggregated across the passes of the last settle loop.
@@ -2930,6 +2933,7 @@ impl Engine {
             validation_field: None,
         });
         if let Some(error) = self.error.take() {
+            self.record_declaration_issue(error);
             self.accessibility_announcements
                 .truncate(announcements_before);
             self.haptics.truncate(haptics_before);

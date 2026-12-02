@@ -4,6 +4,7 @@ mod computed;
 mod copy;
 mod find;
 mod highlight;
+mod issues;
 mod layout;
 mod markup;
 mod path;
@@ -135,8 +136,22 @@ fn panel(
     } else {
         page.get()
     };
-    tabs(cx, &mut tab, &["Elements", "Performance"]);
+    let count = cx.engine.declaration_issues.len();
+    let issues = (count > 0).then(|| format!("Issues {count}"));
+    tabs(
+        cx,
+        &mut tab,
+        &[
+            "Elements",
+            "Performance",
+            issues.as_deref().unwrap_or("Issues"),
+        ],
+    );
     page.set(tab);
+    if tab == 2 {
+        issues::panel(cx);
+        return None;
+    }
     if tab == 1 {
         performance::panel(cx, children.values().map(Vec::len).sum::<usize>() + 1);
         return None;

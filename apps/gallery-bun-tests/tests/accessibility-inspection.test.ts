@@ -111,6 +111,8 @@ test("Inspector switches between the element tree and frame diagnostics", () => 
   ui.click(target("tab", "Performance"));
   expect(ui.hasText("Waiting for frame samples")).toBe(true);
   expect(ui.hasText("Slowest")).toBe(true);
+  ui.click(target("tab", "Issues"));
+  expect(ui.hasText("No issues so far.")).toBe(true);
   ui.click(target("tab", "Elements"));
   expect(ui.visible(target("tree", "Elements"))).toBe(true);
 });

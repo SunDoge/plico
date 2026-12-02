@@ -831,3 +831,48 @@ fn performance_uses_host_samples_and_releases_history_when_closed() {
     ui.click("Performance").unwrap();
     assert!(ui.has_text("Waiting for frame samples"));
 }
+
+#[test]
+fn issues_survive_a_rejected_frame_and_repeated_keys_are_counted_once() {
+    #[derive(Default)]
+    struct Failure {
+        key: Option<u64>,
+        inspect: bool,
+    }
+    impl HostView for Failure {
+        fn show(&mut self, cx: &mut UiContext) {
+            inspector(cx, self.inspect, |cx| {
+                if let Some(key) = self.key {
+                    for _ in 0..2 {
+                        column(cx).key(key).end();
+                    }
+                }
+            });
+        }
+    }
+    let mut ui = Tester::new(Failure::default(), 800, 450).unwrap();
+    for key in [7, 7, 8] {
+        assert!(ui.update_view(|v| v.key = Some(key)).is_err());
+    }
+    ui.update_view(|v| {
+        v.key = None;
+        v.inspect = true;
+    })
+    .unwrap();
+    ui.click("Issues 2").unwrap();
+    assert!(ui.has_text("duplicate UI key Number(7)"));
+    assert!(ui.has_text("duplicate UI key Number(8)"));
+    for key in 9..=57 {
+        assert!(ui.update_view(|v| v.key = Some(key)).is_err());
+    }
+    ui.update_view(|v| v.key = None).unwrap();
+    assert!(
+        ui.get_by_role(SemanticRole::Tab, "Issues 50")
+            .unwrap()
+            .states
+            .selected
+            == Some(true)
+    );
+    assert!(!ui.has_text("duplicate UI key Number(7)"));
+    assert!(ui.has_text("duplicate UI key Number(57)"));
+}
