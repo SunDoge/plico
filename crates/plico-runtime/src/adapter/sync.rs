@@ -733,16 +733,17 @@ fn draw(drawing: &plico::drawing::Drawing, theme: Theme) -> Arc<Scene> {
                     path,
                 );
             }
-            DrawingCommand::RoundedFill(rect, color) => {
+            DrawingCommand::RoundedFill(rect, color, opacity) => {
+                let color = resolve(*color, theme).multiply_alpha(*opacity);
                 let [a, b, c, d, _, _] = transform.as_coeffs();
                 if b == 0. && c == 0. && a == d && a > 0. {
-                    scene.fill_fractional_rounded_rect(transform, *rect, resolve(*color, theme));
+                    scene.fill_fractional_rounded_rect(transform, *rect, color);
                 } else {
                     use kurbo::Shape;
                     scene.fill(
                         peniko::Fill::NonZero,
                         transform,
-                        resolve(*color, theme),
+                        color,
                         None,
                         &rect.to_path(0.05),
                     );

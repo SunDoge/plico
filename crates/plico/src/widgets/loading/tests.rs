@@ -26,9 +26,16 @@ fn geometry(list: &Drawing) -> Vec<f64> {
                     }
                 }
             }
-            DrawingCommand::RoundedFill(rect, _) => {
+            DrawingCommand::RoundedFill(rect, _, opacity) => {
                 let r = rect.bounding_box();
-                points.extend([r.x0, r.y0, r.x1, r.y1]);
+                points.extend([
+                    r.x0,
+                    r.y0,
+                    r.x1,
+                    r.y1,
+                    rect.radii().top_left,
+                    f64::from(*opacity),
+                ]);
             }
             _ => panic!("unexpected clip"),
         }
@@ -130,7 +137,7 @@ fn cubic_easing_and_centered_aspect_match_the_upstream_specs() {
     assert_eq!(LoadingKind::LinearDots.aspect(), 0.9375);
     let pose =
         LoadingKind::Morph.drawing(100., 40., Duration::ZERO, true, LoadingOptions::default());
-    let DrawingCommand::Path(path, _) = &pose.commands()[0] else {
+    let DrawingCommand::RoundedFill(path, _, _) = &pose.commands()[0] else {
         panic!()
     };
     assert!((path.bounding_box().center().x - 50.).abs() < 1e-8);

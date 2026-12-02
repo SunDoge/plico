@@ -37,7 +37,7 @@ pub struct GradientStop {
 #[derive(Debug, Clone, PartialEq)]
 pub enum DrawingCommand {
     Path(BezPath, PathPaint),
-    RoundedFill(RoundedRect, Color),
+    RoundedFill(RoundedRect, Color, f32),
     PushTransform(Affine),
     PopTransform,
     PushClip(BezPath),
@@ -107,8 +107,23 @@ impl Drawing {
 
     /// Fill exact rounded geometry at its fractional coordinates, like a path.
     pub fn fill_rounded_rect(&mut self, rect: RoundedRect, color: Color) {
-        if rect.is_finite() && rect.width() > 0. && rect.height() > 0. {
-            self.commands.push(DrawingCommand::RoundedFill(rect, color));
+        self.fill_rounded_rect_with_opacity(rect, color, 1.);
+    }
+
+    pub fn fill_rounded_rect_with_opacity(
+        &mut self,
+        rect: RoundedRect,
+        color: Color,
+        opacity: f32,
+    ) {
+        if rect.is_finite()
+            && rect.width() > 0.
+            && rect.height() > 0.
+            && opacity.is_finite()
+            && opacity > 0.
+        {
+            self.commands
+                .push(DrawingCommand::RoundedFill(rect, color, opacity.min(1.)));
         }
     }
 
