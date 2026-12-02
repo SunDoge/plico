@@ -168,7 +168,7 @@ impl Adapter {
             return false;
         }
         *press_at = None;
-        let (target, point, modal) = (*target, down.position, *modal);
+        let (target, point, modifiers, modal) = (*target, down.position, down.modifiers, *modal);
         if target.is_none()
             || self.modal_root() != modal
             || self.hit(engine, point.x, point.y) != target
@@ -177,6 +177,9 @@ impl Adapter {
         }
         self.pressed = target;
         engine.set_pressed(target);
+        let fraction =
+            target.and_then(|owner| self.pointer_fraction_at(engine, owner, point.x, point.y));
+        engine.set_pointer_press(target.map(|owner| (owner, modifiers)), fraction);
         true
     }
 

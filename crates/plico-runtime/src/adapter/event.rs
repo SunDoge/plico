@@ -464,7 +464,7 @@ impl Adapter {
         })
     }
 
-    fn pointer_fraction_at(
+    pub(in crate::adapter) fn pointer_fraction_at(
         &self,
         engine: &Engine,
         entity: Entity,
@@ -531,7 +531,7 @@ impl Adapter {
             UiEvent::Pointer(p)
                 if p.phase == PointerPhase::Down && p.button == Some(PointerButton::Primary) =>
             {
-                Some(p.modifiers)
+                Some((p.modifiers, p.position))
             }
             _ => None,
         };
@@ -568,7 +568,11 @@ impl Adapter {
         engine.set_hovered(self.hovered);
         engine.set_pressed(self.pressed.or(self.keyboard_pressed));
         if self.pressed.is_none() || pointer_down.is_some() {
-            engine.set_pointer_press(self.pressed.zip(pointer_down));
+            let press = self.pressed.zip(pointer_down);
+            let fraction = press.and_then(|(owner, (_, point))| {
+                self.pointer_fraction_at(engine, owner, point.x, point.y)
+            });
+            engine.set_pointer_press(press.map(|(owner, (mods, _))| (owner, mods)), fraction);
         }
         engine.set_pointer_position(self.pointer_position);
         if previous_pointer != self.pointer_position && engine.observes_pointer_position() {

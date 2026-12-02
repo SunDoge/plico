@@ -26,7 +26,8 @@ impl Ripple {
     }
 }
 
-/// Draw last inside a clipped, pressable container to overlay its children.
+/// Draw last inside a pressable container. Ink stays within its bounds;
+/// clipping the container also clips ink to its rounded corners.
 #[component]
 pub fn ink(cx: &mut UiContext) {
     let state = cx.state(|| None::<Ripple>);
@@ -35,7 +36,7 @@ pub fn ink(cx: &mut UiContext) {
     let size = cx.layout_size().unwrap_or_default();
     if cx.pressed() {
         if ripple.is_none_or(|r| r.release.is_some()) {
-            let [x, y] = cx.pointer_fraction().unwrap_or([0.5, 0.5]);
+            let [x, y] = cx.pointer_press_fraction().unwrap_or([0.5, 0.5]);
             ripple = Some(Ripple {
                 origin: [x * size[0], y * size[1]],
                 start: now,
@@ -49,13 +50,20 @@ pub fn ink(cx: &mut UiContext) {
         let (radius, opacity, animate) = r.sample(now, size);
         if opacity > 0. {
             column(cx)
-                .absolute(r.origin[0] - radius, r.origin[1] - radius)
-                .width(radius * 2.)
-                .height(radius * 2.)
-                .radius(radius)
-                .background(Color::Literal(0x808080))
-                .background_alpha(opacity)
-                .children(|_| {});
+                .absolute(0., 0.)
+                .width_percent(100.)
+                .height_percent(100.)
+                .clip(true)
+                .children(|cx| {
+                    column(cx)
+                        .absolute(r.origin[0] - radius, r.origin[1] - radius)
+                        .width(radius * 2.)
+                        .height(radius * 2.)
+                        .radius(radius)
+                        .background(Color::Literal(0x808080))
+                        .background_alpha(opacity)
+                        .end();
+                });
             if animate {
                 cx.request_animation_frame();
             }

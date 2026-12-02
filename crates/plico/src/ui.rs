@@ -971,6 +971,11 @@ impl<'e> UiContext<'e> {
     pub fn pointer_press_modifiers(&self) -> Option<crate::Modifiers> {
         self.engine.pointer_press_modifiers(self.parent)
     }
+    /// The primary pointer's landing point as a fraction of this control's
+    /// bounds at press time. Remains fixed while held, including during drags.
+    pub fn pointer_press_fraction(&self) -> Option<[f32; 2]> {
+        self.engine.pointer_press_fraction(self.parent)
+    }
     /// Whether the current composed control owns keyboard focus.
     pub fn is_focused(&self) -> bool {
         self.engine.focused() == Some(self.parent)

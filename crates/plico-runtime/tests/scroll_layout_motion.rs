@@ -13,6 +13,8 @@ struct TouchDemo {
     refresh_requests: usize,
     short_content: bool,
     taps: usize,
+    probe_press: bool,
+    press_fraction: Option<[f32; 2]>,
     low: f64,
     high: f64,
     vertical_slider: bool,
@@ -39,6 +41,14 @@ impl HostView for TouchDemo {
         };
         let response = port.children(|cx| {
             self.taps += usize::from(button(cx).text("Action").width(100.).clicked());
+            if self.probe_press {
+                button_base(cx, "Probe")
+                    .width(100.)
+                    .height(40.)
+                    .children(|cx| {
+                        self.press_fraction = cx.pointer_press_fraction();
+                    });
+            }
             range_slider(cx, "Price", &mut self.low, &mut self.high, 0.0..=100.0).width(180.);
             if self.vertical_slider {
                 slider(cx, "Level", &mut self.level, 0.0..=100.0)
@@ -170,6 +180,39 @@ fn touch_taps_activate_normally_and_a_two_axis_pan_cancels_the_press() {
     ui.advance(Duration::from_millis(100)).unwrap();
     assert_eq!(offsets(&ui), flung);
     assert_eq!(ui.view().taps, 1);
+}
+
+#[test]
+fn deferred_touch_keeps_its_landing_point_until_the_scrollport_claims_the_drag() {
+    use plico_renderer::{PointerPhase::*, SemanticRole};
+
+    let mut ui = TouchTester::new(
+        TouchDemo {
+            probe_press: true,
+            ..Default::default()
+        },
+        210,
+        210,
+    )
+    .unwrap();
+    let [left, top, right, bottom] = ui
+        .get_by_role(SemanticRole::Button, "Probe")
+        .unwrap()
+        .bounds;
+    let p = point_at(
+        f64::from(left + (right - left) * 0.25),
+        f64::from(top + (bottom - top) * 0.75),
+    );
+    touch(&mut ui, Down, p);
+    assert_eq!(ui.view().press_fraction, None);
+    ui.advance(Duration::from_millis(120)).unwrap();
+    let origin = ui.view().press_fraction.expect("delayed press");
+    assert!((origin[0] - 0.25).abs() < 0.01 && (origin[1] - 0.75).abs() < 0.01);
+    touch(&mut ui, Move, point_at(p.x, p.y - 2.));
+    assert_eq!(ui.view().press_fraction, Some(origin));
+    touch(&mut ui, Move, point_at(p.x, p.y - 25.));
+    assert_eq!(ui.view().press_fraction, None);
+    touch(&mut ui, Up, point_at(p.x, p.y - 25.));
 }
 
 #[test]

@@ -54,7 +54,9 @@ impl Adapter {
                 [down.position.x as f32, down.position.y as f32],
                 at,
             );
-            engine.set_pointer_press(Some((owner, down.modifiers)));
+            let fraction =
+                self.pointer_fraction_at(engine, owner, down.position.x, down.position.y);
+            engine.set_pointer_press(Some((owner, down.modifiers)), fraction);
         }
         self.pointer_position = Some((point.x, point.y));
         true

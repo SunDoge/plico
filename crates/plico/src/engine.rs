@@ -130,6 +130,7 @@ pub struct Engine {
     /// Entity the primary pointer press started on; None when no button is down.
     pressed: Option<Entity>,
     pointer_press: Option<(Entity, crate::Modifiers)>,
+    pointer_press_fraction: Option<[f32; 2]>,
     /// Original contact position and time retained when a parent takes over a drag.
     drag_handoff: Option<(Entity, [f32; 2], std::time::Duration)>,
     /// Host pointer position in window logical pixels; None outside the window.
@@ -280,6 +281,7 @@ impl Default for Engine {
             hovered_path: None,
             pressed: None,
             pointer_press: None,
+            pointer_press_fraction: None,
             drag_handoff: None,
             pointer_position: None,
             pointer_observed: std::cell::Cell::new(false),
@@ -1728,7 +1730,11 @@ impl Engine {
     }
 
     /// Record the modifiers at a primary pointer press, independently of keyboard activation.
-    pub fn set_pointer_press(&mut self, press: Option<(Entity, crate::Modifiers)>) {
+    pub fn set_pointer_press(
+        &mut self,
+        press: Option<(Entity, crate::Modifiers)>,
+        fraction: Option<[f32; 2]>,
+    ) {
         if self
             .drag_handoff
             .is_some_and(|(owner, _, _)| press.map(|(id, _)| id) != Some(owner))
@@ -1736,6 +1742,7 @@ impl Engine {
             self.drag_handoff = None;
         }
         self.pointer_press = press;
+        self.pointer_press_fraction = fraction;
     }
 
     /// Record the finger's original landing point when a containing drag
@@ -1762,6 +1769,10 @@ impl Engine {
         self.pointer_press
             .filter(|(target, _)| *target == entity && self.pressed(entity))
             .map(|(_, modifiers)| modifiers)
+    }
+    pub(crate) fn pointer_press_fraction(&self, entity: Entity) -> Option<[f32; 2]> {
+        self.pointer_press_modifiers(entity)
+            .and(self.pointer_press_fraction)
     }
     pub(crate) fn pressed_within(&self, entity: Entity) -> bool {
         let mut pressed = self.pressed;
