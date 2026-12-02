@@ -466,6 +466,7 @@ impl Adapter {
                 &mut paint,
                 styled_button || key.focus_progress > 0.,
                 key.focus_progress,
+                visual_style.focus_ring_offset,
                 engine.theme(),
             );
             paint.text_runs = rich_runs(n.spans, visual_style, engine.theme());
@@ -594,6 +595,7 @@ impl Adapter {
                 &mut paint,
                 styled_button || key.focus_progress > 0.,
                 key.focus_progress,
+                visual_style.focus_ring_offset,
                 engine.theme(),
             );
             paint.text_runs = rich_runs(n.spans, visual_style, engine.theme());
@@ -795,10 +797,16 @@ fn rich_runs(
         })
         .collect()
 }
-fn apply_button_focus(paint: &mut Paint, styled: bool, progress: f32, theme: Theme) {
+fn apply_button_focus(
+    paint: &mut Paint,
+    styled: bool,
+    progress: f32,
+    offset: Option<f32>,
+    theme: Theme,
+) {
     if styled {
         paint.outline_width = if progress > 0. { 2. } else { 0. };
-        paint.outline_offset = 1.;
+        paint.outline_offset = offset.unwrap_or(1.);
         paint.outline_color =
             (progress > 0.).then(|| resolve(Token::Focus, theme).with_alpha(progress));
     }
@@ -924,7 +932,8 @@ pub(crate) fn make_paint(
         // keyboard ring: inputBorder already provides its focus indicator.
         if focus
             && !style.suppress_focus_ring
-            && (style.control_chrome
+            && (style.focus_ring_offset.is_some()
+                || style.control_chrome
                 || style.clickable_layout
                 || style.slider_grab_width.is_some()
                 || style.layout.slider_content_box
@@ -932,7 +941,7 @@ pub(crate) fn make_paint(
             && kind != Kind::TextInput
         {
             p.outline_width = 2.;
-            p.outline_offset = 1.;
+            p.outline_offset = style.focus_ring_offset.unwrap_or(1.);
             p.outline_color = Some(resolve(Token::Focus, theme));
         }
     }

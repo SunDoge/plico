@@ -286,6 +286,13 @@ macro_rules! common {
     ($name:ident) => {
         impl $name<'_, '_, '_> {
             crate::macro_support::text_style_methods!(owned(inner.style));
+            /// Offset the keyboard focus ring from the control edge in logical pixels.
+            /// Negative offsets draw the ring inside clipped containers.
+            #[inline(always)]
+            pub fn focus_ring_offset(mut self, offset: f32) -> Self {
+                self.inner.style.focus_ring_offset = offset.is_finite().then_some(offset);
+                self
+            }
             #[inline(always)]
             pub fn min_width(mut self, value: impl Into<crate::Length>) -> Self {
                 self.inner.style.set_dimension("min_width", value.into());

@@ -1255,6 +1255,9 @@ fn header(
                                 select_all,
                             },
                         );
+                    if sortable {
+                        head = head.focus_ring_offset(-2.);
+                    }
                     if sortable || select_all {
                         head = head.hover_background(Color::ControlHover);
                     }

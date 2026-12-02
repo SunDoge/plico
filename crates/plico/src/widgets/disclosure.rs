@@ -182,23 +182,28 @@ fn themed_disclosure<R>(
                 .hover_background(Color::ControlHover)
                 .pressed_background(Color::ControlPressed)
                 .align(Align::Center)
-                .motion(Motion::Quick)
-                .disclosure_children(open, |cx, shown| {
-                    let progress = disclosure_progress(cx, shown);
-                    if !accordion {
-                        disclosure_icon(cx, progress, false);
-                    }
-                    let title = text(cx, label).weight(if accordion { 500 } else { 400 });
-                    if accordion {
-                        title
-                            .grow(1.)
-                            .text_align(if rtl { Align::End } else { Align::Start });
-                        disclosure_icon(cx, progress, true);
-                    } else {
-                        title.no_wrap();
-                    }
-                    progress
-                });
+                .motion(Motion::Quick);
+            let header = if accordion {
+                header.focus_ring_offset(-2. - f32::from(m.spacing) * 0.5)
+            } else {
+                header
+            };
+            let header = header.disclosure_children(open, |cx, shown| {
+                let progress = disclosure_progress(cx, shown);
+                if !accordion {
+                    disclosure_icon(cx, progress, false);
+                }
+                let title = text(cx, label).weight(if accordion { 500 } else { 400 });
+                if accordion {
+                    title
+                        .grow(1.)
+                        .text_align(if rtl { Align::End } else { Align::Start });
+                    disclosure_icon(cx, progress, true);
+                } else {
+                    title.no_wrap();
+                }
+                progress
+            });
             let inner = disclosure_panel(
                 cx,
                 *open,

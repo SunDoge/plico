@@ -167,7 +167,11 @@ fn sorting_preserves_header_focus_and_reports_the_accessible_direction() {
     let table = ui.get_by_role(SemanticRole::Table, "Files").unwrap();
     assert_eq!(ui.snapshot().focus, Some(table.id));
     ui.key("Tab").unwrap();
-    assert_eq!(ui.snapshot().focus, Some(header(&ui, "Name").id));
+    let name = header(&ui, "Name");
+    assert_eq!(ui.snapshot().focus, Some(name.id));
+    assert!(ui.placed_nodes().iter().any(|node| node.rect == name.bounds
+        && node.paint.outline_width == 2.
+        && node.paint.outline_offset == -2.));
     ui.key("Enter").unwrap();
     assert!(ui.view().state.sort[0].descending);
     assert_eq!(
