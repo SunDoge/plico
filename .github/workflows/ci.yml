@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, perf/ci-turnaround-benchmark]
     paths-ignore:
       - '**/*.md'
       - 'release-plz.toml'
