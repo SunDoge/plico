@@ -124,6 +124,8 @@ jobs:
         with:
           path: ${{ runner.temp }}/plico-apt-cache/*.deb
           key: apt-ubuntu-24.04-${{ runner.arch }}-${{ hashFiles('.github/workflows/ci.yml') }}-${{ steps.apt-cache-key.outputs.week }}
+          restore-keys: |
+            apt-ubuntu-24.04-${{ runner.arch }}-
       - name: Install desktop compile dependencies
         timeout-minutes: 12
         run: |
@@ -215,7 +217,6 @@ jobs:
 
   windows:
     name: Windows MSVC compile
-    needs: quality
     runs-on: windows-2025
     timeout-minutes: 20
     steps:
@@ -224,8 +225,7 @@ jobs:
           persist-credentials: false
       - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2
         with:
-          toolchain: stable
-          target: x86_64-pc-windows-msvc
+          toolchain: stable-x86_64-pc-windows-msvc
           cache-key: workspace-ci-v2
           cache-workspace-crates: true
           cache-on-failure: false
