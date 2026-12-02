@@ -492,6 +492,8 @@ fn apply_paint_ir(paint: &mut DeclaredPaint, property: &str, value: &IrValue) ->
                 "text" => CursorStyle::Text,
                 "crosshair" => CursorStyle::Crosshair,
                 "move" => CursorStyle::Move,
+                "grab" => CursorStyle::Grab,
+                "grabbing" => CursorStyle::Grabbing,
                 "wait" => CursorStyle::Wait,
                 "not-allowed" => CursorStyle::NotAllowed,
                 "ew-resize" | "col-resize" => CursorStyle::EwResize,

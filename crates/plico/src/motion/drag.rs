@@ -1,27 +1,36 @@
-//! One-axis draggable motion shared by the MyGO mobile ports.
+//! One-axis drag and spring motion for pressable layouts.
 //! MyGO ui/{draggable,input,motion}.go (MIT, 2b2ff53d).
-use crate::{SpringOptions, UiContext};
+use crate::{Animation, SplitAxis, UiContext};
 
-#[derive(Clone, Copy)]
-pub(super) enum DragAxis {
-    Horizontal,
-    Vertical,
+/// Pick the nearest resting offset. Equidistant offsets favor the first,
+/// matching MyGO's Nearest. The offsets need not be sorted.
+pub fn nearest_snap(points: &[f32]) -> impl Fn(f32) -> f32 + '_ {
+    assert!(
+        !points.is_empty() && points.iter().all(|p| p.is_finite()),
+        "snap points must be nonempty and finite"
+    );
+    move |position| {
+        points
+            .iter()
+            .copied()
+            .min_by(|a, b| (a - position).abs().total_cmp(&(b - position).abs()))
+            .unwrap()
+    }
 }
 
-#[derive(Clone, Copy)]
-pub(super) enum DragBounds {
+/// How far a pointer may pull a control past its travel limits.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum DragBounds {
     /// Stop at the bounds while dragged and while the release spring settles.
     Rigid,
     /// Rubber-band relative to the container's dimension.
     Elastic(f32),
 }
 
-impl DragAxis {
-    fn component(self, [x, y]: [f32; 2]) -> f32 {
-        match self {
-            Self::Horizontal => x,
-            Self::Vertical => y,
-        }
+fn component(axis: SplitAxis, [x, y]: [f32; 2]) -> f32 {
+    match axis {
+        SplitAxis::Horizontal => x,
+        SplitAxis::Vertical => y,
     }
 }
 
@@ -32,8 +41,11 @@ struct Press {
     dragged: bool,
 }
 
+/// Retained single-axis dragging and settling state. Store one per draggable
+/// layout and register the same axis with [`crate::Layout::pointer_drag_axis`].
 #[derive(Clone, Copy, Default, PartialEq)]
-pub(super) struct DragMotion {
+pub struct DragMotion {
+    animation: Animation,
     shown: f32,
     press: Option<Press>,
     initialized: bool,
@@ -41,21 +53,38 @@ pub(super) struct DragMotion {
 }
 
 impl DragMotion {
-    pub(super) fn reset(&mut self, target: f32) {
+    /// Change the settling animation without resetting the current drag.
+    pub fn set_animation(&mut self, animation: Animation) {
+        self.animation = animation;
+    }
+
+    pub fn shown(&self) -> f32 {
+        self.shown
+    }
+
+    pub fn dragging(&self) -> bool {
+        self.press.is_some_and(|press| press.dragged)
+    }
+
+    pub fn reset(&mut self, target: f32) {
         *self = Self {
+            animation: self.animation,
             shown: target,
             ..Self::default()
         };
     }
 
-    pub(super) fn at_rest(&self) -> bool {
+    pub fn at_rest(&self) -> bool {
         self.press.is_none() && !self.moving
     }
 
-    pub(super) fn update(
+    /// Update inside the matching layout's children. Writes the current offset
+    /// while held and the chosen destination on release. The return value is
+    /// the displayed offset, including any spring still settling.
+    pub fn update(
         &mut self,
         cx: &mut UiContext,
-        axis: DragAxis,
+        axis: SplitAxis,
         target: &mut f32,
         [lo, hi]: [f32; 2],
         bounds: DragBounds,
@@ -82,7 +111,7 @@ impl DragMotion {
                 let point = contact.delta;
                 press.dragged = contact.dragged;
                 if press.dragged {
-                    let raw = press.offset + axis.component(point);
+                    let raw = press.offset + component(axis, point);
                     let clamped = raw.clamp(lo, hi);
                     let over = raw - clamped;
                     let band = if let DragBounds::Elastic(dimension) = bounds
@@ -102,7 +131,7 @@ impl DragMotion {
             }
             if press.dragged || press.caught {
                 let projected = if released.is_some() {
-                    velocity = contact.map_or(0., |c| axis.component(c.velocity));
+                    velocity = contact.map_or(0., |c| component(axis, c.velocity));
                     self.shown + 0.499 * velocity
                 } else {
                     press.offset
@@ -112,14 +141,11 @@ impl DragMotion {
             self.press = None;
         }
         *target = target.clamp(lo, hi);
-        self.shown = cx.spring(
-            KEY,
-            *target,
-            SpringOptions {
-                velocity,
-                ..Default::default()
-            },
-        );
+        let mut animation = self.animation;
+        if velocity != 0. {
+            animation.spring.velocity = velocity;
+        }
+        self.shown = cx.animate_to(KEY, *target, animation);
         if matches!(bounds, DragBounds::Rigid) {
             self.shown = self.shown.clamp(lo, hi);
         }

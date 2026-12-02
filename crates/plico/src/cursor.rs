@@ -24,4 +24,8 @@ pub enum CursorStyle {
     EwResize,
     /// Vertical resize.
     NsResize,
+    /// Draggable content at rest.
+    Grab,
+    /// A drag has crossed the movement threshold.
+    Grabbing,
 }

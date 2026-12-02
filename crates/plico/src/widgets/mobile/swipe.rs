@@ -1,5 +1,5 @@
 //! Revealable row actions from MyGO ui/mobile/swipe.go (MIT, 2b2ff53d).
-use super::drag::{DragAxis, DragBounds, DragMotion};
+use crate::{DragBounds, DragMotion, SplitAxis};
 use crate::{GridLine, prelude::*};
 
 /// Description of an 80-point action on one side of the row.
@@ -141,21 +141,14 @@ pub fn swipe_row(
                     let mut target = sign * state.offset;
                     let shown = driver.update(
                         cx,
-                        DragAxis::Horizontal,
+                        SplitAxis::Horizontal,
                         &mut target,
                         [
                             leading_offset.min(trailing_offset),
                             leading_offset.max(trailing_offset),
                         ],
                         DragBounds::Elastic(width),
-                        |projected| {
-                            [0., trailing_offset, leading_offset]
-                                .into_iter()
-                                .min_by(|a, b| {
-                                    (projected - a).abs().total_cmp(&(projected - b).abs())
-                                })
-                                .unwrap_or(0.)
-                        },
+                        crate::nearest_snap(&[0., trailing_offset, leading_offset]),
                     );
                     state.offset = target * sign;
                     if driver.at_rest() {

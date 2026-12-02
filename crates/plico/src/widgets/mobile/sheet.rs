@@ -1,10 +1,8 @@
 //! MyGO ui/mobile/sheet.go (MIT, 2b2ff53d). Heights are fractions of the viewport.
 mod actions;
-use super::{
-    Look,
-    drag::{DragAxis, DragBounds, DragMotion},
-};
+use super::Look;
 use crate::{BoxShadow, Edges, LayoutStyle, Position, Style, prelude::*};
+use crate::{DragBounds, DragMotion, SplitAxis};
 pub use actions::{ActionSheetOptions, SheetAction, action_sheet};
 
 #[derive(Clone, Copy, Default)]
@@ -113,7 +111,7 @@ pub fn sheet(
             };
             let sample = drag.update(
                 cx,
-                DragAxis::Vertical,
+                SplitAxis::Vertical,
                 &mut target,
                 [0., height],
                 DragBounds::Elastic(win_h),

@@ -6,6 +6,8 @@ use std::time::Duration;
 
 mod carousel;
 mod content;
+mod drag;
+pub use drag::{DragBounds, DragMotion, nearest_snap};
 mod placement;
 mod shared_element;
 pub use carousel::CarouselMotion;

@@ -1,6 +1,6 @@
 //! Sliding navigation panel from MyGO ui/mobile/bars.go (MIT, 2b2ff53d).
-use super::drag::{DragAxis, DragBounds, DragMotion};
 use crate::{BoxShadow, Edges, LayoutStyle, Position, Style, prelude::*};
+use crate::{DragBounds, DragMotion, SplitAxis};
 
 #[derive(Clone, Copy, Default)]
 pub struct DrawerOptions {
@@ -92,7 +92,7 @@ pub fn drawer(
             let mut target = if born || !*open { closed } else { 0. };
             let shown = drag.update(
                 cx,
-                DragAxis::Horizontal,
+                SplitAxis::Horizontal,
                 &mut target,
                 [closed.min(0.), closed.max(0.)],
                 DragBounds::Rigid,

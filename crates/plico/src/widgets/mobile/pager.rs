@@ -1,6 +1,6 @@
 //! MyGO ui/mobile/pager.go (MIT, 2b2ff53d).
-use super::drag::{DragAxis, DragBounds, DragMotion};
 use crate::prelude::*;
+use crate::{DragBounds, DragMotion, SplitAxis};
 
 /// Only the visible page and its two neighbours declare their contents.
 /// The bound index commits after a swipe settles and can also be set by the app.
@@ -41,7 +41,7 @@ pub fn page_view(
             let index = |x: f32| ((-x / width).round() as usize).min(count - 1);
             let shown = drag.update(
                 cx,
-                DragAxis::Horizontal,
+                SplitAxis::Horizontal,
                 &mut target,
                 [-((count - 1) as f32) * width, 0.],
                 DragBounds::Elastic(width),
