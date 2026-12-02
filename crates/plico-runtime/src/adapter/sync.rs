@@ -29,8 +29,7 @@ impl Adapter {
         for (set, member) in [
             (
                 &mut self.control_align_nodes,
-                n.kind == Kind::Button
-                    || (n.style.control_chrome && matches!(n.kind, Kind::Switch | Kind::Checkbox)),
+                super::aligns_control_text(n.kind, &n.style),
             ),
             (&mut self.input_align_nodes, n.kind == Kind::TextInput),
             (&mut self.collection_editors, n.style.collection_editor),

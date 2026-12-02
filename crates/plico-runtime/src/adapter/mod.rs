@@ -1247,3 +1247,8 @@ impl Adapter {
             changes = self.stats.changes.bits(), "backend.work");
     }
 }
+
+/// Full layout and paint-only refreshes must agree on which controls own a themed face.
+fn aligns_control_text(kind: Kind, style: &plico::Style) -> bool {
+    kind == Kind::Button || (style.control_chrome && matches!(kind, Kind::Switch | Kind::Checkbox))
+}
