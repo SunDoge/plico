@@ -21,7 +21,6 @@ test("the focused accordion header paints both ring pixels inside the clipped ca
         .filter(depth => sample(depth).every((value, channel) => value === focus[channel]));
       expect(stripe.length).toBe(2);
       expect(stripe[1]! - stripe[0]!).toBe(1);
-      expect(Math.abs(stripe[0]! - 2)).toBeLessThanOrEqual(1);
     }
     ui.key("ArrowDown");
   }

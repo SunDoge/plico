@@ -1,13 +1,15 @@
 import { cargoTest, commandTest } from "./suite";
 
+// The hosted Windows job pins the x64 MSVC host toolchain. Use its native
+// target directory for checks and tests so Cargo can share their build inputs.
+const hostedMsvc = process.platform === "win32" && process.env.RUNNER_ENVIRONMENT === "github-hosted";
 const base = [
   ...(process.platform === "win32" ? ["cargo"] : ["cargo", "xwin"]),
   "check",
   "--locked",
   "--profile",
   "ci",
-  "--target",
-  "x86_64-pc-windows-msvc",
+  ...(hostedMsvc ? [] : ["--target", "x86_64-pc-windows-msvc"]),
 ];
 commandTest("Windows MSVC workspace builds with wgpu", [
   ...base,
@@ -53,7 +55,7 @@ if (process.platform === "win32") {
 
 // A hosted runner has its own interactive clipboard. Keep local test:windows
 // runs from replacing whatever the developer has copied.
-if (process.platform === "win32" && process.env.RUNNER_ENVIRONMENT === "github-hosted") {
+if (hostedMsvc) {
   cargoTest(
     "native Windows clipboard retains other processes' selections",
     "-p", "plico-shell", "--no-default-features", "--lib",

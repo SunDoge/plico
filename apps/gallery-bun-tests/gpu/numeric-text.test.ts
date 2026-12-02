@@ -29,8 +29,15 @@ test("only the changed digit rolls and reduced motion keeps both digits on the b
     expect(strip(moving.middle, left, width)).toEqual(strip(moving.start, left, width));
     expect(strip(moving.middle, left, width)).toEqual(strip(moving.end, left, width));
   }
-  // Swapping the old/new values and direction yields the same halfway pose.
-  expect(strip(frames(false, true).middle, 17, 21)).toEqual(strip(moving.middle, 17, 21));
+  // The halfway poses match. Reversing the blend order can round a
+  // composited channel one level differently on software Vulkan.
+  const forward = strip(moving.middle, 17, 21);
+  const backward = strip(frames(false, true).middle, 17, 21);
+  const largestChannelDelta = backward.reduce(
+    (largest, value, index) => Math.max(largest, Math.abs(value - forward[index]!)),
+    0,
+  );
+  expect(largestChannelDelta).toBeLessThanOrEqual(1);
   const inkRange = (frame: Screenshot) => {
     const bg = pixels(frame, x - 4, y, 1);
     const ys: number[] = [];

@@ -68,6 +68,7 @@ jobs:
           toolchain: stable
           target: wasm32-unknown-unknown
           cache-key: browser-wasm-v1
+          cache-on-failure: false
           cache-save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
@@ -76,13 +77,39 @@ jobs:
       - run: bun run test:browser-gamepad
       - run: bun run test:browser-video
       - run: bun run test:browser-gallery
-      - name: Exercise Firefox and WebKit with the same WASM module
+      - name: Restore browser apt archives
+        id: browser-apt-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/plico-browser-apt/*.deb
+          key: browser-apt-ubuntu-24.04-${{ runner.arch }}-${{ hashFiles('bun.lock', '.github/workflows/ci.yml') }}
+          restore-keys: |
+            browser-apt-ubuntu-24.04-${{ runner.arch }}-
+      - name: Install Firefox, WebKit and media dependencies
+        timeout-minutes: 5
         run: |
+          archive_dir="$RUNNER_TEMP/plico-browser-apt"
+          mkdir -p "$archive_dir/partial"
+          # Playwright invokes apt itself, so apply the network limits to both installs.
+          sudo tee /etc/apt/apt.conf.d/99-plico-browser-ci >/dev/null <<EOF
+          Dir::Cache::archives "$archive_dir/";
+          Acquire::Retries "2";
+          Acquire::http::Timeout "20";
+          Acquire::https::Timeout "20";
+          EOF
           bunx --no-install playwright install --with-deps firefox webkit
           sudo apt-get install -y --no-install-recommends pulseaudio pulseaudio-utils
           pulseaudio --start --exit-idle-time=-1
-          node crates/plico-video/web/smoke.cjs "${CARGO_TARGET_DIR:-target}/browser-video-probe" firefox
-          node crates/plico-video/web/smoke.cjs "${CARGO_TARGET_DIR:-target}/browser-video-probe" webkit
+      - name: Save browser apt archives
+        if: github.ref == 'refs/heads/main' && steps.browser-apt-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/plico-browser-apt/*.deb
+          key: ${{ steps.browser-apt-cache.outputs.cache-primary-key }}
+      - name: Exercise Firefox with the same WASM module
+        run: timeout --kill-after=10s 120s node crates/plico-video/web/smoke.cjs "${CARGO_TARGET_DIR:-target}/browser-video-probe" firefox
+      - name: Exercise WebKit with the same WASM module
+        run: timeout --kill-after=10s 120s node crates/plico-video/web/smoke.cjs "${CARGO_TARGET_DIR:-target}/browser-video-probe" webkit
 
   quality:
     name: Lightweight Rust checks
@@ -124,6 +151,8 @@ jobs:
         with:
           path: ${{ runner.temp }}/plico-apt-cache/*.deb
           key: apt-ubuntu-24.04-${{ runner.arch }}-${{ hashFiles('.github/workflows/ci.yml') }}-${{ steps.apt-cache-key.outputs.week }}
+          restore-keys: |
+            apt-ubuntu-24.04-${{ runner.arch }}-
       - name: Install desktop compile dependencies
         timeout-minutes: 12
         run: |
@@ -215,7 +244,6 @@ jobs:
 
   windows:
     name: Windows MSVC compile
-    needs: quality
     runs-on: windows-2025
     timeout-minutes: 20
     steps:
@@ -224,8 +252,7 @@ jobs:
           persist-credentials: false
       - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2
         with:
-          toolchain: stable
-          target: x86_64-pc-windows-msvc
+          toolchain: stable-x86_64-pc-windows-msvc
           cache-key: workspace-ci-v2
           cache-workspace-crates: true
           cache-on-failure: false
