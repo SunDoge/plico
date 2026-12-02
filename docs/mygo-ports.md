@@ -33,6 +33,7 @@ Rust 确定性测试覆盖 29 项的周期、静止姿势、定时器与关键�
 | Draggable | `DragMotion` / `nearest_snap` | 普通布局可复用移动控件的速度采样、弹性边界、释放吸附与取消归位。Gallery 的 Draggable 对应 MyGO 的 Flings that land，提供 Smooth、Snappy、Bouncy 三种落点动画。Free 变体支持双轴拖动，可保持释放位置，也可用 `nearest_snap_point` 按投影落点到候选点的欧氏距离吸附。 |
 | InView / InViewMargin / InViewAmount | `UiContext::in_view` | 按变换后的面积观察可见比例，四边可独立扩大或缩小窗口和滚动区，普通裁剪保持原位。Scroll 的 Visibility thresholds 变体可同时观察预加载、露出、半可见和全可见四个阈值。 |
 | Path.Trim / Counters, check marks and lifts | `drawing::trim_path` / `Drawing::stroke_trimmed` | 按总弧长截取多子路径，保留贝塞尔曲线；短于线宽时圆端按长度淡入。Numeric text 展示可逆勾选描边与四个悬停抬升色块。 |
+| Icon / Image content transitions | `.content_transition()` | 同一节点更换图标时，新旧图标以中心为轴缩放并交叉淡化；照片只交叉淡化。减弱动态效果保留透明度过渡。运行时只更新该图片的绘制，不重建视图或布局。Gallery 提供 Icons → Replacement 和 Image → Crossfade。 |
 | Numeric content transition | `numeric_text` / `numeric_text_with` | 单行格式化数字共用首尾字符，变化部分按增减方向滚动。可自定义缓动，减弱动态效果时只淡入淡出，辅助技术始终读取当前值。Gallery 提供计数器与带单位数值。 |
 | Keyframe sequences | `UiContext::keyframes` | 支持逐段缓动、延迟、循环、往返、减弱动态效果与中断后连续重播。Gallery 展示四个关键帧的平移和缩放；MyGO 示例中的卡片旋转尚未对齐。 |
 | Timeline | `UiContext::timeline` | Gallery 的 Timeline 和 Motion 页共用 MyGO 的 870 ms 入场示例。卡片滑入、缩放、标题淡入、三行错峰与往返缓动共用播放头，可暂停、恢复、反向、重播或拖动进度条。[交互测试](../apps/gallery-bun-tests/tests/timeline.test.ts) |

@@ -1,7 +1,7 @@
 //! Single-line numeric content transitions. Source: MyGO ui/content.go,
 //! revision 2b2ff53d (MIT), see licenses/MyGo-MIT.txt.
 use crate::{Animation, SpringOptions, motion::ValueChannel, prelude::*};
-use std::{cell::RefCell, time::Duration};
+use std::cell::RefCell;
 
 struct Replacement {
     current: String,
@@ -39,10 +39,7 @@ pub fn numeric_text(cx: &mut UiContext, value: &str, down: bool) {
         value,
         down,
         Animation {
-            spring: SpringOptions {
-                duration: Duration::from_millis(350),
-                ..SpringOptions::SMOOTH
-            },
+            spring: SpringOptions::CONTENT_REPLACEMENT,
             ..Animation::SMOOTH
         },
     );

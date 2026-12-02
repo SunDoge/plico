@@ -1091,6 +1091,12 @@ impl crate::ImplicitKey for Image<'_, '_> {
 }
 macro_rules! image_placement {
     () => {
+        /// Crossfade when the retained picture changes. Icons also shrink
+        /// and grow about their center unless reduced motion is enabled.
+        pub fn content_transition(mut self) -> Self {
+            self.inner.style.image_placement.animate_replacement = true;
+            self
+        }
         /// Scale and crop the image within its box. Defaults to contain.
         pub fn fit(mut self, fit: crate::ImageFit) -> Self {
             self.inner.style.image_placement.fit = fit;

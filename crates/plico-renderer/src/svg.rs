@@ -90,6 +90,7 @@ pub fn parse(svg: &str, options: &usvg::Options) -> Result<usvg::Tree, Error> {
 #[derive(Clone)]
 pub struct SvgImage {
     pub(crate) placement: plico::ImagePlacement,
+    pub(crate) blend: Option<std::sync::Arc<crate::style::PictureBlend>>,
     document: SvgDocument,
     size: [f32; 2],
 }
@@ -99,6 +100,7 @@ impl SvgImage {
         let size = tree.size();
         Self {
             placement: Default::default(),
+            blend: None,
             document: SvgDocument(Arc::new(tree)),
             size: [size.width(), size.height()],
         }

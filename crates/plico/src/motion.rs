@@ -93,6 +93,11 @@ pub struct SpringOptions {
 }
 
 impl SpringOptions {
+    /// MyGO's default spring for replacing text, icons and images.
+    pub const CONTENT_REPLACEMENT: Self = Self {
+        duration: Duration::from_millis(350),
+        ..Self::SMOOTH
+    };
     pub const SMOOTH: Self = Self {
         duration: Duration::from_millis(500),
         bounce: 0.,

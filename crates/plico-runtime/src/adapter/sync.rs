@@ -488,6 +488,24 @@ impl Adapter {
             self.tree.set_node_context(id, Some(paint)).unwrap();
             self.stats.paint_writes += 1;
         }
+        if matches!(n.kind, Kind::Svg | Kind::Image) {
+            let retained = &self.nodes[&e];
+            let id = retained.id;
+            if !visual_style.image_placement.animate_replacement {
+                self.picture_motions.remove(&id);
+            } else if (retained.paint_key.bitmap_id != bitmap_id
+                || retained.text.as_ref() != n.content)
+                && (svg.is_some() || image.is_some())
+                && !engine.window_occluded()
+                && self
+                    .visible_bounds(id)
+                    .is_some_and(|[l, t, r, b]| r > 0. && b > 0. && l < width && t < height)
+            {
+                let old = self.tree.get_node_context(id).unwrap();
+                self.picture_motions
+                    .insert(id, picture_motion::Replacement::new(old, engine.time().now));
+            }
+        }
         let retained = self.nodes.get_mut(&e).unwrap();
         retained.had_grid = n.grid.is_some();
         if let Some(style) = style

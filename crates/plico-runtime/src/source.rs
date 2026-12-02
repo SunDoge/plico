@@ -594,6 +594,7 @@ impl<V: HostView> Source<V> {
             self.pending = true;
         }
         let motion_dirty = self.adapter.motions.advance(now)
+            || !self.adapter.picture_motions.is_empty()
             || self.adapter.popup_motion_active
             || self.adapter.shared_matches.active;
         let scroll = self
@@ -1268,6 +1269,7 @@ impl<V: HostView> FrameSource for Source<V> {
         self.scene_scratch.text_raster_needs_frame()
             || self.transition.active()
             || self.adapter.motions.active()
+            || !self.adapter.picture_motions.is_empty()
             || self.adapter.popup_motion_active
             || self.adapter.shared_matches.active
             || !self.adapter.scroll_motions.is_empty()

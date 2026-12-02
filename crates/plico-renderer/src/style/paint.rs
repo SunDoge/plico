@@ -526,6 +526,21 @@ pub enum MotionTransform {
     RestingTranslation([f32; 2]),
 }
 
+/// Per-picture presentation sampled without rebuilding the view.
+#[derive(Clone, Debug)]
+pub struct PictureBlend {
+    /// Outgoing parsed vector artwork.
+    pub previous_svg: Option<Arc<crate::svg::SvgImage>>,
+    /// Outgoing decoded bitmap.
+    pub previous_image: Option<Arc<crate::image::RasterImage>>,
+    /// Tint used by the outgoing symbol.
+    pub previous_color: Color,
+    /// Normalized opacity of the incoming picture.
+    pub progress: f32,
+    /// Permit symbol scaling when spatial motion is enabled.
+    pub scale_icons: bool,
+}
+
 /// Host-owned paint content that is not part of the CSS cascade.
 #[derive(Clone, Default)]
 pub struct HostPaint {
@@ -900,6 +915,25 @@ impl Clone for Paint {
 }
 
 impl Paint {
+    /// Active crossfade on the presented picture, if any.
+    pub fn picture_blend(&self) -> Option<&PictureBlend> {
+        if let Some(svg) = &self.svg {
+            svg.blend.as_deref()
+        } else {
+            self.image.as_ref().and_then(|img| img.blend.as_deref())
+        }
+    }
+
+    /// Update only the presented picture handle. The underlying SVG tree or
+    /// decoded bitmap and the immutable asset cache remain shared.
+    pub fn set_picture_blend(&mut self, blend: Option<Arc<PictureBlend>>) {
+        if let Some(svg) = &mut self.svg {
+            Arc::make_mut(svg).blend = blend;
+        } else if let Some(image) = &mut self.image {
+            Arc::make_mut(image).blend = blend;
+        }
+    }
+
     /// Apply placement to the picture handle, sharing its decoded pixels or SVG tree.
     pub fn set_picture_placement(&mut self, placement: plico::ImagePlacement) {
         if let Some(svg) = &mut self.svg

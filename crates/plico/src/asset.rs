@@ -36,6 +36,9 @@ pub struct ImagePlacement {
     pub icon_mask: bool,
     /// Clockwise artwork rotation in sixteenths of a degree.
     pub rotation_ticks: u16,
+    /// Animate a change of picture in the retained renderer.
+    #[serde(default)]
+    pub animate_replacement: bool,
 }
 impl Default for ImagePlacement {
     fn default() -> Self {
@@ -46,6 +49,7 @@ impl Default for ImagePlacement {
             grayscale: false,
             icon_mask: false,
             rotation_ticks: 0,
+            animate_replacement: false,
         }
     }
 }

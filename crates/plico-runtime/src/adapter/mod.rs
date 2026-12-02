@@ -32,6 +32,7 @@ mod hit;
 mod layout;
 mod native_drag;
 mod picking;
+mod picture_motion;
 mod semantics;
 mod sidebar;
 mod split;
@@ -371,6 +372,7 @@ pub struct Adapter {
     roving_focus: HashMap<NodeId, Entity>,
     pub(super) typeahead: (Option<NodeId>, plico::widgets::PrefixSearch),
     pub(super) motions: style_motion::StyleMotions,
+    pub(crate) picture_motions: HashMap<NodeId, picture_motion::Replacement>,
     pub(super) reverse: HashMap<NodeId, Entity>,
     pub(super) placed_indices: HashMap<NodeId, usize>,
     pub(super) scroll_indices: Vec<usize>,
@@ -502,6 +504,7 @@ impl Default for Adapter {
             roving_focus: HashMap::new(),
             typeahead: Default::default(),
             motions: Default::default(),
+            picture_motions: Default::default(),
             reverse: HashMap::new(),
             placed_indices: HashMap::new(),
             scroll_indices: Vec::new(),
@@ -878,6 +881,7 @@ impl Adapter {
                     continue;
                 };
                 self.motions.remove(e);
+                self.picture_motions.remove(&n.id);
                 self.input_layouts.remove(&e);
                 self.input_scroll_motions.remove(&e);
                 self.control_metrics.remove(&e);
@@ -1214,6 +1218,7 @@ impl Adapter {
         self.align_sliders(engine);
         self.present_popovers(engine);
         self.present_shared_matches(engine);
+        self.present_picture_replacements(engine);
         self.update_shaders(engine, tcx);
         self.stats.changes |= changes
             & (plico::Changes::SEMANTICS
