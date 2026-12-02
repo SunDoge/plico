@@ -29,7 +29,7 @@ Rust 确定性测试覆盖 29 项的周期、静止姿势、定时器与关键�
 |---|---|---|
 | Tabs | `tabs` / `tabs_base` / `liquid::tabs` | 共用选中、单一 Tab 焦点和 Tab/TabList 语义。默认版按 MyGO 的尺寸在底边画选中线，保留 Plico 的淡入淡出，切换字重时标签宽度稳定。玻璃版按松手坐标选中并聚焦目标，支持 RTL 和取消。四个方向键、Home、End 跳过禁用项。 |
 | Toast | `ToastHost` / `toast_viewport` | 默认与 `toast_viewport_base` 共用出入场、计时与关闭回调。最近三条可见，隐藏条目继续计时；前台窗口内悬停或焦点暂停，焦点内 Escape 关闭当前条目。 |
-| Mobile PageView / PageDots | `page_view`, `page_dots` | 页宽变化保留选择，每次滑动最多跨一页，只构建可见页及相邻页。 |
+| Mobile PageView / PageDots | `page_view`, `page_dots` | 页宽变化保留选择，每次滑动最多跨一页，只构建可见页及相邻页。分页、滚轮、滑动行、抽屉和底部面板共享运行时拖动采样：位移按父布局坐标计算，抬起时的速度按输入事件记录。两帧之间完成的滑动和缩放容器中的翻页均有回归覆盖。 |
 | Mobile SwipeRow | `swipe_row` | 双向操作、投影吸附、触摸取消。固定版本的实现通过点击操作按钮触发回调。 |
 | Mobile Look | `mobile::with_look` / `mobile::current` | 对照 MyGO `ui/mobile/mobile.go`。在根视图设置可覆盖整页，也可局部切换；覆盖传入弹层。同进程两个窗口可选择不同外观。[Bun 用例](../apps/gallery-bun-tests/tests/mobile-appearance.test.ts) |
 | Mobile Sheet / ActionSheet | `sheet`, `action_sheet` | 多段停靠、禁止关闭、旋转、Cupertino / Material 操作与取消。Bun 触摸回归覆盖从子按钮起拖、横向滑块与面板分轴、纵向列表滚到边界及取消复位。移动真机上的嵌套滚动仍待验收。 |

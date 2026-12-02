@@ -129,7 +129,7 @@ pub use asset::{ImageAsset, ImageFit, ImagePlacement, SvgAsset};
 pub use clock::{Clock, ClockError, FrameTime, SystemClock, VirtualClock};
 #[doc(hidden)]
 pub use engine::CollectionEvent;
-pub use engine::Engine;
+pub use engine::{DragContact, Engine};
 #[doc(hidden)]
 pub use engine::{TableCellInput, TableColumnInput};
 pub use model::{

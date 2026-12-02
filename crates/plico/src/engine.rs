@@ -5,6 +5,10 @@ use std::{
     collections::{HashMap, HashSet, VecDeque},
 };
 
+mod drag_contact;
+pub use drag_contact::DragContact;
+use drag_contact::DragHistory;
+
 pub(crate) type PasteHandler = std::rc::Rc<dyn Fn(&str) -> bool>;
 
 #[derive(PartialEq, Eq)]
@@ -132,7 +136,7 @@ pub struct Engine {
     pointer_press: Option<(Entity, crate::Modifiers)>,
     pointer_press_fraction: Option<[f32; 2]>,
     /// Original contact position and time retained when a parent takes over a drag.
-    drag_handoff: Option<(Entity, [f32; 2], std::time::Duration)>,
+    drag_contacts: HashMap<Entity, DragHistory>,
     /// Host pointer position in window logical pixels; None outside the window.
     pointer_position: Option<(f64, f64)>,
     pointer_observed: std::cell::Cell<bool>,
@@ -282,7 +286,7 @@ impl Default for Engine {
             pressed: None,
             pointer_press: None,
             pointer_press_fraction: None,
-            drag_handoff: None,
+            drag_contacts: HashMap::new(),
             pointer_position: None,
             pointer_observed: std::cell::Cell::new(false),
             hover_regions: Default::default(),
@@ -1735,34 +1739,8 @@ impl Engine {
         press: Option<(Entity, crate::Modifiers)>,
         fraction: Option<[f32; 2]>,
     ) {
-        if self
-            .drag_handoff
-            .is_some_and(|(owner, _, _)| press.map(|(id, _)| id) != Some(owner))
-        {
-            self.drag_handoff = None;
-        }
         self.pointer_press = press;
         self.pointer_press_fraction = fraction;
-    }
-
-    /// Record the finger's original landing point when a containing drag
-    /// control takes ownership of an already-moving touch.
-    pub fn handoff_pointer_drag(
-        &mut self,
-        owner: Entity,
-        origin: [f32; 2],
-        at: std::time::Duration,
-    ) {
-        self.drag_handoff = Some((owner, origin, at));
-    }
-
-    pub(crate) fn take_drag_handoff(
-        &mut self,
-        owner: Entity,
-    ) -> Option<([f32; 2], std::time::Duration)> {
-        self.drag_handoff
-            .take_if(|(target, _, _)| *target == owner)
-            .map(|(_, point, at)| (point, at))
     }
 
     pub(crate) fn pointer_press_modifiers(&self, entity: Entity) -> Option<crate::Modifiers> {
@@ -3169,6 +3147,8 @@ impl Engine {
         self.pending_shortcut = None;
         self.collection_events.clear();
         self.pointer_releases.clear();
+        self.drag_contacts
+            .retain(|owner, _| Some(*owner) == self.pressed);
         self.gestures.clear();
         self.clicks.append(&mut self.deferred_clicks);
         self.secondary_clicks.clear();

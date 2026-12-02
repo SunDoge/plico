@@ -1018,10 +1018,10 @@ impl<'e> UiContext<'e> {
     pub fn pointer_position(&self) -> Option<(f64, f64)> {
         self.engine.pointer_position()
     }
-    /// The original finger-down point in window DIPs and its clock time when
-    /// this drag control takes over a touch from a child control.
-    pub fn take_drag_handoff(&mut self) -> Option<([f32; 2], std::time::Duration)> {
-        self.engine.take_drag_handoff(self.parent)
+    /// Displacement and velocity along the parent layout axes for
+    /// a tracked drag, including its release before the next frame.
+    pub fn drag_contact(&self) -> Option<crate::DragContact> {
+        self.engine.drag_contact(self.parent)
     }
 
     /// Pointer position normalized to the current composed control's layout

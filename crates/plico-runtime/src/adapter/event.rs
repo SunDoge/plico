@@ -527,6 +527,11 @@ impl Adapter {
             self.submenu_aim = None;
         }
         let previous_pointer = self.pointer_position;
+        let previous_owner = self.pressed;
+        let drag_event = match &event {
+            UiEvent::Pointer(p) if p.properties.primary => Some((p.phase, p.position)),
+            _ => None,
+        };
         let pointer_down = match &event {
             UiEvent::Pointer(p)
                 if p.phase == PointerPhase::Down && p.button == Some(PointerButton::Primary) =>
@@ -573,6 +578,18 @@ impl Adapter {
                 self.pointer_fraction_at(engine, owner, point.x, point.y)
             });
             engine.set_pointer_press(press.map(|(owner, (mods, _))| (owner, mods)), fraction);
+        }
+        if let Some((phase, point)) = drag_event
+            && self.update_drag_contact(
+                engine,
+                phase,
+                point,
+                previous_owner,
+                pointer_down.is_some(),
+            )
+        {
+            declare = true;
+            response.request_redraw = true;
         }
         engine.set_pointer_position(self.pointer_position);
         if previous_pointer != self.pointer_position && engine.observes_pointer_position() {
