@@ -1,6 +1,7 @@
 import { widthOf } from "../support/geometry";
 import { expect, test } from "bun:test";
 import {
+  mountPreview,
   mountToolbarCommands,
   mountToolbarSpacer,
   type Session,
@@ -90,4 +91,37 @@ test("toolbar spacer absorbs width and keeps its edge spacing", () => {
   const wide = readEdges(700);
   expect(Math.abs(narrow.left - wide.left)).toBeLessThan(1);
   expect(Math.abs(narrow.right - wide.right)).toBeLessThan(1);
+});
+
+test("document toolbar preserves style and view choices through overflow", () => {
+  const ui = mountPreview("toolbar--document");
+  ui.resize(820, 320);
+  ui.settle();
+  ui.click(button("New"));
+  expect(ui.hasText("New document")).toBe(true);
+  ui.click(button("More options"));
+  ui.settle();
+  ui.click(menu("New Report"));
+  expect(ui.hasText("New Report")).toBe(true);
+  ui.click(button("Bold"));
+  ui.click(target("radio", "Grid"));
+  ui.resize(190, 320);
+  ui.settle();
+  openMore(ui);
+  expect(ui.control(checkbox("Bold")).checked).toBe("on");
+  expect(ui.control(checkbox("Grid")).checked).toBe("on");
+  ui.key("End");
+  ui.key("ArrowUp");
+  ui.settle();
+  ui.click(checkbox("Columns"));
+  openMore(ui);
+  ui.key("End");
+  ui.settle();
+  ui.click(checkbox("Inspector"));
+  ui.resize(820, 320);
+  ui.settle();
+  expect(ui.control(target("radio", "Columns"))).toMatchObject({ checked: "on", selected: true });
+  expect(ui.control(target("radio", "Grid"))).toMatchObject({ checked: "off", selected: false });
+  expect(ui.control(button("Inspector")).pressed).toBe("on");
+  expect(ui.control(button("Bold")).pressed).toBe("on");
 });
