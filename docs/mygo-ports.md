@@ -29,6 +29,7 @@ Rust 确定性测试覆盖 29 项的周期、静止姿势、定时器与关键�
 |---|---|---|
 | Tabs | `tabs` / `tabs_base` / `liquid::tabs` | 共用选中、单一 Tab 焦点和 Tab/TabList 语义。默认版按 MyGO 的尺寸在底边画选中线，保留 Plico 的淡入淡出，切换字重时标签宽度稳定。玻璃版按松手坐标选中并聚焦目标，支持 RTL 和取消。四个方向键、Home、End 跳过禁用项。 |
 | Toast | `ToastHost` / `toast_viewport` | 默认与 `toast_viewport_base` 共用出入场、计时与关闭回调。最近三条可见，隐藏条目继续计时；前台窗口内悬停或焦点暂停，焦点内 Escape 关闭当前条目。 |
+| A list that moves | `UiContext::animated_list` | 按业务 ID 插入、删除、排序和打乱，可提供不等的行高。退出期间保留行的呈现，重新插入同一 ID 会从当前帧接续，减弱动态效果时直接就位。Gallery 的 Animated list 对照 MyGO 同名示例。 |
 | Draggable | `DragMotion` / `nearest_snap` | 普通布局可复用移动控件的速度采样、弹性边界、释放吸附与取消归位。Gallery 的 Draggable 对应 MyGO 的 Flings that land，提供 Smooth、Snappy、Bouncy 三种落点动画。Free 变体支持双轴拖动，可保持释放位置，也可用 `nearest_snap_point` 按投影落点到候选点的欧氏距离吸附。 |
 | InView / InViewMargin / InViewAmount | `UiContext::in_view` | 按变换后的面积观察可见比例，四边可独立扩大或缩小窗口和滚动区，普通裁剪保持原位。Scroll 的 Visibility thresholds 变体可同时观察预加载、露出、半可见和全可见四个阈值。 |
 | Keyframe sequences | `UiContext::keyframes` | 支持逐段缓动、延迟、循环、往返、减弱动态效果与中断后连续重播。Gallery 展示四个关键帧的平移和缩放；MyGO 示例中的卡片旋转尚未对齐。 |

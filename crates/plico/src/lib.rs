@@ -89,8 +89,8 @@ pub use modal::{
 pub use motion::OpticalSpring;
 pub use motion::{
     Animation, CarouselMotion, ContentTransition, ContentTransitionFrame, DragBounds, DragMotion,
-    PinnedRect, SharedElementFrame, SharedElementGeometry, SharedElementMotion, SpringOptions,
-    SpringPhysics, nearest_snap, nearest_snap_point,
+    ListItemFrame, PinnedRect, SharedElementFrame, SharedElementGeometry, SharedElementMotion,
+    SpringOptions, SpringPhysics, nearest_snap, nearest_snap_point,
 };
 pub use scroll_state::{ScrollAlign, ScrollIntoViewOptions, ScrollPosition, ScrollState};
 #[doc(hidden)]

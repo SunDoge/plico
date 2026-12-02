@@ -4,6 +4,8 @@
 use crate::Easing;
 use std::time::Duration;
 
+mod animated_list;
+pub use animated_list::ListItemFrame;
 mod carousel;
 mod content;
 mod drag;

@@ -9,6 +9,7 @@ default-run = "gallery"
 crate-type = ["rlib"]
 
 [dependencies]
+fastrand = { version = "2", default-features = false }
 plico-game = { path = "../../crates/plico-game" }
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 usage-rs = { workspace = true, optional = true }
