@@ -39,7 +39,11 @@ test("Comet and Orbit fade clockwise towards the head and rotate a quarter turn"
     if (turn) ui.advance(250_000_000);
     const frame = ui.screenshot();
     const c = sampler(frame, comet), o = sampler(frame, orbit);
-    const cometHead = c(turn, 0.44);
+    // At the conic seam a single device pixel can straddle the tail and
+    // head. Probe inside the cap on the transparent side of the gradient.
+    // Without the opaque dot the entire sampled patch is near background.
+    const cometHead = Math.max(...[3, 5].flatMap(angle =>
+      [0.42, 0.44, 0.46].map(radius => c(turn + angle, radius))));
     expect(cometHead).toBeGreaterThan(90);
     expect(c(0, 0)).toBeLessThan(5);
     const ramp = [35, 110, 200, 295].map(angle => c(turn + angle, 0.44));
