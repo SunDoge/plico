@@ -253,6 +253,8 @@ pub enum Easing {
     /// Symmetric cubic acceleration and deceleration.
     EaseInOut,
     CubicBezier(CubicBezier),
+    /// Traverse the given curve forwards and backwards in one duration.
+    Bounce(&'static Easing),
 }
 impl Easing {
     /// Construct a CSS cubic Bézier curve with validated control points.
@@ -263,6 +265,7 @@ impl Easing {
     pub fn sample(self, progress: f64) -> f64 {
         let progress = progress.clamp(0., 1.);
         match self {
+            Self::Bounce(curve) => curve.sample(1. - (2. * progress - 1.).abs()),
             Self::CubicBezier(curve) => curve.sample(progress),
             Self::Linear => progress,
             Self::EaseIn => progress.powi(3),
@@ -276,6 +279,8 @@ impl Easing {
     pub fn slope(self, progress: f64) -> f64 {
         let progress = progress.clamp(0., 1.);
         match self {
+            Self::Bounce(curve) if progress < 0.5 => 2. * curve.slope(2. * progress),
+            Self::Bounce(curve) => -2. * curve.slope(2. - 2. * progress),
             Self::CubicBezier(curve) => curve.slope(progress),
             Self::Linear => 1.,
             Self::EaseIn => 3. * progress.powi(2),
