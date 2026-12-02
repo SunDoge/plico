@@ -1544,6 +1544,23 @@ impl<V: HostView> FrameSource for Source<V> {
     fn pointer_cursor(&self) -> CursorStyle {
         self.adapter.cursor(&self.engine)
     }
+    fn wants_display_refresh_rate(&self) -> bool {
+        self.engine.inspector_collecting_frames()
+    }
+
+    fn push_frame_stats(&mut self, stats: &plico_renderer::FrameStats) {
+        // The build interval already contains layout/flatten; keep the chart's three
+        // phases disjoint. Paint includes scene recording and CPU presentation.
+        let layout = stats.sample_backend_ms.min(stats.sample_build_frame_ms);
+        self.engine.observe_inspector_frame(
+            [
+                stats.sample_build_frame_ms - layout,
+                layout,
+                stats.sample_scene_ms + stats.sample_present_ms,
+            ],
+            stats.display_refresh_hz,
+        );
+    }
     fn augment_frame_stats(&self, stats: &mut plico_renderer::FrameStats) {
         let backend = self.adapter.stats;
         stats.sample_declaration_ms = self.declaration_micros as f64 / 1_000.0;

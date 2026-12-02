@@ -36,7 +36,7 @@ fn dock_inspects_the_same_content_across_toggles_and_updates_on_input() {
         .get_by_role(SemanticRole::TreeItem, "<Text>Before</Text>")
         .unwrap();
     assert_eq!(row.bounds[3] - row.bounds[1], 20.);
-    let heading = ui.get_by_role(SemanticRole::Label, "Elements").unwrap();
+    let heading = ui.get_by_role(SemanticRole::Tab, "Elements").unwrap();
     assert!((heading.bounds[1] - 8.).abs() <= 1., "{:?}", heading.bounds);
     assert!(row.bounds[0] >= 280., "{:?}", row.bounds);
     let tree = ui.get_by_role(SemanticRole::Tree, "Elements").unwrap();
@@ -778,4 +778,56 @@ fn styles_trace_each_text_property_to_its_nearest_declaration_even_if_values_mat
         !before.contains("font-weight:") && column.contains("font-weight: 700;"),
         "{css}"
     );
+}
+
+#[test]
+fn performance_uses_host_samples_and_releases_history_when_closed() {
+    use plico_renderer::FrameStats;
+    let mut ui = Tester::new(
+        Inspected {
+            open: true,
+            count: 0,
+        },
+        900,
+        600,
+    )
+    .unwrap();
+    ui.click("Performance").unwrap();
+    assert!(ui.has_text("Waiting for frame samples"));
+    ui.with_capture_source(|source, _| {
+        assert!(source.wants_display_refresh_rate());
+        for i in 0..121 {
+            source.push_frame_stats(&FrameStats {
+                sample_build_frame_ms: match i {
+                    0 => 500.,
+                    1 => 124.,
+                    _ => 4.,
+                },
+                sample_backend_ms: 1.5,
+                sample_scene_ms: 0.75,
+                sample_present_ms: 0.25,
+                display_refresh_hz: Some(120.),
+                ..Default::default()
+            });
+        }
+    });
+    ui.click("Increment").unwrap();
+    for label in [
+        "Build 2.50 ms",
+        "Layout 1.50 ms",
+        "Paint 1.00 ms",
+        "120.0 Hz",
+        "Frame budget 8.33 ms",
+        "5.00 ms",
+        "6.00 ms",
+        "125.00 ms",
+    ] {
+        assert!(ui.has_text(label), "{label}");
+    }
+    assert!(!ui.has_text("501.00 ms"));
+    ui.update_view(|view| view.open = false).unwrap();
+    ui.with_capture_source(|source, _| assert!(!source.wants_display_refresh_rate()));
+    ui.update_view(|view| view.open = true).unwrap();
+    ui.click("Performance").unwrap();
+    assert!(ui.has_text("Waiting for frame samples"));
 }

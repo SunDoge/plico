@@ -180,15 +180,21 @@ impl App {
         }
         let present_ms = ms(Instant::now() - t2);
         let present_skipped = shell.present_skipped();
-        let refresh_interval = || {
-            let millihertz = shell
+        let refresh_rate = std::cell::LazyCell::new(|| {
+            shell
                 .window()
                 .current_monitor()
                 .and_then(|m| m.current_video_mode())
                 .and_then(|mode| mode.refresh_rate_millihertz())
-                .map_or(60_000, |rate| rate.get());
-            std::time::Duration::from_secs_f64(1000. / f64::from(millihertz))
-        };
+                .map(|rate| f64::from(rate.get()) / 1000.)
+        });
+        let refresh_interval =
+            || std::time::Duration::from_secs_f64(1. / refresh_rate.unwrap_or(60.));
+        self.frame_stats.display_refresh_hz = self
+            .source
+            .wants_display_refresh_rate()
+            .then(|| *refresh_rate)
+            .flatten();
         self.skipped_present_deadline =
             present_skipped.then(|| Instant::now() + refresh_interval());
         #[cfg(target_os = "linux")]

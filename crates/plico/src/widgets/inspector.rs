@@ -7,6 +7,7 @@ mod highlight;
 mod layout;
 mod markup;
 mod path;
+pub(crate) mod performance;
 mod properties;
 mod styles;
 mod tree;
@@ -83,6 +84,7 @@ fn dock<R>(
                 .direction(direction)
                 .children(|cx| (cx.engine.declaration_edges().len(), cx.parent, content(cx)))
                 .inner;
+            performance::History::track(&mut cx.engine.inspector_performance, root, open);
             if !open {
                 cx.engine.picker.close(root);
             }
@@ -127,6 +129,18 @@ fn panel(
     children: &HashMap<Entity, Vec<Entity>>,
     layouts: &crate::LocalState<BTreeSet<Entity>>,
 ) -> Option<Entity> {
+    let page = cx.state(|| 0usize);
+    let mut tab = if cx.engine.picking_root() == Some(root) {
+        0
+    } else {
+        page.get()
+    };
+    tabs(cx, &mut tab, &["Elements", "Performance"]);
+    page.set(tab);
+    if tab == 1 {
+        performance::panel(cx, children.values().map(Vec::len).sum::<usize>() + 1);
+        return None;
+    }
     let hovered = std::cell::Cell::new(None);
     let mut tree_focus = false;
     let selected = cx.state(|| None);

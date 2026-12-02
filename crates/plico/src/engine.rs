@@ -100,6 +100,7 @@ pub(crate) struct FocusRequest {
 /// Single-threaded, retained storage behind an immediate declaration API.
 pub struct Engine {
     pub(crate) predictive_back: crate::router::PredictiveBack,
+    pub(crate) inspector_performance: Option<Box<crate::widgets::inspector::performance::History>>,
     pub(crate) picker: crate::picking::ElementPicker,
     pub(crate) nodes: Arena<Node>,
     lookup: HashMap<Identity, Entity>,
@@ -354,6 +355,7 @@ impl Default for Engine {
             layout_sizes: HashMap::new(),
             box_observers: Default::default(),
             resolved_boxes: Default::default(),
+            inspector_performance: None,
             picker: Default::default(),
             grid_observers: Default::default(),
             resolved_grids: Default::default(),
@@ -2981,6 +2983,11 @@ impl Engine {
             self.visibility_observers.get_mut().remove(&id);
             self.clipped_observers.remove(&id);
             self.picker.remove(id);
+            crate::widgets::inspector::performance::History::track(
+                &mut self.inspector_performance,
+                id,
+                false,
+            );
             self.grid_observers.get_mut().remove(&id);
             self.box_observers.get_mut().remove(&id);
             self.resolved_boxes.remove(&id);

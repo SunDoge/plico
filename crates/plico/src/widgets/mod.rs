@@ -425,7 +425,7 @@ pub fn variable_virtual_list<'u, 'e>(
 }
 
 mod inspection;
-mod inspector;
+pub(crate) mod inspector;
 pub use inspection::{TableColumn, property_field, table_header, table_row};
 pub use inspector::{InspectorState, inspector};
 

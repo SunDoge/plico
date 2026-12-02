@@ -105,3 +105,12 @@ test("the find bar announces each changed match count in navigation order", () =
   expect(ui.takeAnnouncements()).toEqual([]);
   expect(ui.takeAlerts()).toEqual([]);
 });
+
+test("Inspector switches between the element tree and frame diagnostics", () => {
+  const ui = mountPreview("inspector");
+  ui.click(target("tab", "Performance"));
+  expect(ui.hasText("Waiting for frame samples")).toBe(true);
+  expect(ui.hasText("Slowest")).toBe(true);
+  ui.click(target("tab", "Elements"));
+  expect(ui.visible(target("tree", "Elements"))).toBe(true);
+});

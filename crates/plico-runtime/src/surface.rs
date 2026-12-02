@@ -782,6 +782,12 @@ impl<V: HostView, W: Widget> FrameSource for SurfaceSource<V, W> {
     fn base_color(&self) -> peniko::Color {
         self.source.base_color()
     }
+    fn wants_display_refresh_rate(&self) -> bool {
+        self.source.wants_display_refresh_rate()
+    }
+    fn push_frame_stats(&mut self, stats: &FrameStats) {
+        self.source.push_frame_stats(stats);
+    }
     fn augment_frame_stats(&self, stats: &mut FrameStats) {
         self.source.augment_frame_stats(stats);
         if self.visible {
