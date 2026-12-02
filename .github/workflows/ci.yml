@@ -88,8 +88,11 @@ jobs:
       - name: Install Firefox, WebKit and media dependencies
         timeout-minutes: 5
         run: |
-          archive_dir="$RUNNER_TEMP/plico-browser-apt"
-          mkdir -p "$archive_dir/partial"
+          archive_dir=/var/cache/apt/plico-browser-ci
+          cache_dir="$RUNNER_TEMP/plico-browser-apt"
+          mkdir -p "$cache_dir"
+          sudo install -d -m 0755 "$archive_dir"
+          find "$cache_dir" -maxdepth 1 -name '*.deb' -exec sudo cp -t "$archive_dir" -- {} +
           # Playwright invokes apt itself, so apply the network limits to both installs.
           sudo tee /etc/apt/apt.conf.d/99-plico-browser-ci >/dev/null <<EOF
           Dir::Cache::archives "$archive_dir/";
@@ -100,6 +103,9 @@ jobs:
           bunx --no-install playwright install --with-deps firefox webkit
           sudo apt-get install -y --no-install-recommends pulseaudio pulseaudio-utils
           pulseaudio --start --exit-idle-time=-1
+          if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            find "$archive_dir" -maxdepth 1 -name '*.deb' -exec cp -t "$cache_dir" -- {} +
+          fi
       - name: Save browser apt archives
         if: github.ref == 'refs/heads/main' && steps.browser-apt-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
