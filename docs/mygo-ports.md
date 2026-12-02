@@ -27,6 +27,7 @@ Rust 确定性测试覆盖 29 项的周期、静止姿势、定时器与关键�
 
 | MyGO | Plico | 说明 |
 |---|---|---|
+| Gallery / Built on bases | Tabs → Period、Switch → Starred、Select → Checkmarks | 对照 MyGO Gallery 的三个自定义外观。水果选择器中，勾号跟随已提交值，高亮跟随当前选项；Escape 取消，Enter 或空格提交。Plico 的选择器还可按连续输入的前缀定位。 |
 | Tabs | `tabs` / `tabs_base` / `liquid::tabs` | 共用选中、单一 Tab 焦点和 Tab/TabList 语义。默认版按 MyGO 的尺寸在底边画选中线，保留 Plico 的淡入淡出，切换字重时标签宽度稳定。玻璃版按松手坐标选中并聚焦目标，支持 RTL 和取消。四个方向键、Home、End 跳过禁用项。 |
 | Toast | `ToastHost` / `toast_viewport` | 默认与 `toast_viewport_base` 共用出入场、计时与关闭回调。最近三条可见，隐藏条目继续计时；前台窗口内悬停或焦点暂停，焦点内 Escape 关闭当前条目。 |
 | A list that moves | `UiContext::animated_list` | 按业务 ID 插入、删除、排序和打乱，可提供不等的行高。退出期间保留行的呈现，重新插入同一 ID 会从当前帧接续，减弱动态效果时直接就位。Gallery 的 Animated list 对照 MyGO 同名示例。 |

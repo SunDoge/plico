@@ -735,6 +735,7 @@ pub struct SelectBase<'u, 'e, 's, T> {
     options: &'s [SelectOption<'s, T>],
     trigger: crate::Style,
     panel: crate::Style,
+    gap: f32,
     highlight: Option<&'s mut Option<Key>>,
 }
 
@@ -758,6 +759,7 @@ pub fn select_base<'u, 'e, 's, T>(
             scroll_y: true,
             ..Default::default()
         },
+        gap: 0.,
         highlight: None,
     }
 }
@@ -780,6 +782,12 @@ impl<'s, T: Clone + PartialEq> SelectBase<'_, '_, 's, T> {
 
     pub fn panel_style(mut self, style: crate::Style) -> Self {
         self.panel = style;
+        self
+    }
+
+    /// Distance from the trigger to the popup, including when it opens above.
+    pub fn anchor_gap(mut self, gap: f32) -> Self {
+        self.gap = gap;
         self
     }
 
@@ -806,6 +814,7 @@ impl<'s, T: Clone + PartialEq> SelectBase<'_, '_, 's, T> {
             options,
             trigger: mut trigger_style,
             panel,
+            gap,
             highlight,
         } = self;
         let anchor = cx.popover_anchor(key);
@@ -843,6 +852,7 @@ impl<'s, T: Clone + PartialEq> SelectBase<'_, '_, 's, T> {
             .title(label)
             .panel_role(WidgetRole::ListBox)
             .bare_anchored(anchor, false)
+            .anchor_gap(gap)
             .panel_style(panel)
             .children(|cx| {
                 let requested = highlight.and_then(Option::take).filter(|key| {
