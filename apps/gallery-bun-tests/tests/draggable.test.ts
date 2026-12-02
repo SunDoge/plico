@@ -57,3 +57,48 @@ test("the card cursor changes only when a mouse drag crosses the threshold", () 
   ui.settle();
   expect(ui.pointerCursor()).toBe("Grab");
 });
+
+test.each(["touch", "pointer"] as const)("free drag selects a whole snap point with %s", input => {
+  const ui = mountPreview("draggable--free");
+  const position = () => centerOf(ui.control(target("group", "Free drag handle")));
+  const [x, y] = position();
+  // The independent nearest coordinates here are (248, 108), which is not a snap point.
+  drag(ui, [x, y], [x + 205, y + 98], { input, frames: 3, frameNs: 16_000_000, holdNs: 100_000_000 });
+  ui.settle();
+  expect(position()).toEqual([x + 124, y + 108]);
+  drag(ui, position(), [x + 158, y + 80], { input, frames: 3, frameNs: 16_000_000 });
+  ui.settle();
+  expect(position()).toEqual([x + 248, y]);
+});
+
+test("free release preserves both offsets and touch cancellation restores them", () => {
+  const ui = mountPreview("draggable--free");
+  ui.click(target("checkbox", "Snap to points"));
+  const position = () => centerOf(ui.control(target("group", "Free drag handle")));
+  const [x, y] = position();
+  drag(ui, [x, y], [x + 69, y + 41], { input: "touch", frames: 2, frameNs: 16_000_000 });
+  ui.settle();
+  expect(position()).toEqual([x + 69, y + 41]);
+  drag(ui, position(), [x + 140, y + 85], { input: "touch", frames: 3, cancel: true });
+  ui.settle();
+  expect(position()).toEqual([x + 69, y + 41]);
+});
+
+test("pulling past both bounds resists motion and settles inside the free drag surface", () => {
+  const ui = mountPreview("draggable--free");
+  ui.click(target("checkbox", "Snap to points"));
+  const position = () => centerOf(ui.control(target("group", "Free drag handle")));
+  const [x, y] = position();
+  drag(ui, [x, y], [x - 60, y - 42], {
+    input: "touch", frames: 4, frameNs: 16_000_000, holdNs: 100_000_000,
+    beforeRelease: () => {
+      const [left, top] = position();
+      expect(left).toBeLessThan(x);
+      expect(left).toBeGreaterThan(x - 60);
+      expect(top).toBeLessThan(y);
+      expect(top).toBeGreaterThan(y - 42);
+    },
+  });
+  ui.settle();
+  expect(position()).toEqual([x, y]);
+});
