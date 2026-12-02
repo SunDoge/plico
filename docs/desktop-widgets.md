@@ -274,6 +274,10 @@ Tab 或点击其他控件时会提交，并让新的目标保有焦点。
 滚动列启用了此效果。常规桌面容器默认到边即停，系统开启减少动态效果时
 也会到边即停。
 
+#### 键盘焦点环
+
+用 Tab 或 Shift+Tab 导航时，滚动容器会为焦点环留出空间。默认环宽为 2 个逻辑像素，与控件边缘相距 1 个逻辑像素。可通过 `theme.metrics.focus_ring_width` 和 `theme.metrics.focus_ring_offset` 调整。负偏移将环移向控件内部，适合会裁剪内容的容器。单个按钮可使用 `.focus_ring_offset(...)` 和 `.focus_ring_color(...)` 覆盖主题。Gallery 的 **Scroll → Keyboard focus** 可用键盘验证上下两侧的滚动边界。
+
 #### 滚动吸附
 
 在滚动布局上使用 `.scroll_snap(Snap::Mandatory)`，再用

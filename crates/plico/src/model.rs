@@ -971,6 +971,10 @@ pub struct Style {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[invalidates(PAINT)]
     pub focus_ring_offset: Option<f32>,
+    /// Override the theme color for this control's keyboard focus ring.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[invalidates(PAINT)]
+    pub focus_ring_color: Option<Color>,
     /// Width of a custom thumb that preserves its grab offset. The track spans the full control.
     #[serde(default)]
     #[invalidates(HIT_TEST)]
@@ -1157,6 +1161,7 @@ impl Default for Style {
             control_chrome: true,
             suppress_focus_ring: false,
             focus_ring_offset: None,
+            focus_ring_color: None,
             slider_grab_width: None,
             checked: false,
             check_mixed: false,

@@ -9,7 +9,7 @@ use crate::Color;
     feature = "archive",
     derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)
 )]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct Metrics {
     pub spacing: u16,
@@ -21,6 +21,10 @@ pub struct Metrics {
     pub interaction_ms: u16,
     /// Hover delay in milliseconds. Zero uses 600 ms, negative shows immediately.
     pub tooltip_delay_ms: i32,
+    /// Keyboard focus ring width in logical pixels. Nonpositive values use two pixels.
+    pub focus_ring_width: f32,
+    /// Gap from the control edge to the inner edge of the ring. May be negative.
+    pub focus_ring_offset: f32,
 }
 impl Default for Metrics {
     fn default() -> Self {
@@ -33,10 +37,20 @@ impl Default for Metrics {
             control_height: 36,
             interaction_ms: 140,
             tooltip_delay_ms: 0,
+            focus_ring_width: 2.,
+            focus_ring_offset: 1.,
         }
     }
 }
 impl Metrics {
+    pub fn resolved_focus_ring_width(self) -> f32 {
+        if self.focus_ring_width.is_finite() && self.focus_ring_width > 0. {
+            self.focus_ring_width
+        } else {
+            2.
+        }
+    }
+
     /// Dense controls retain the 4-point grid and the same visual hierarchy.
     pub fn compact() -> Self {
         Self {
@@ -111,7 +125,7 @@ impl Metrics {
     feature = "archive",
     derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)
 )]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct Theme {
     pub foreground: u32,

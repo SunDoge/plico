@@ -184,7 +184,8 @@ fn themed_disclosure<R>(
                 .align(Align::Center)
                 .motion(Motion::Quick);
             let header = if accordion {
-                header.focus_ring_offset(-2. - f32::from(m.spacing) * 0.5)
+                header
+                    .focus_ring_offset(-m.resolved_focus_ring_width() - f32::from(m.spacing) * 0.5)
             } else {
                 header
             };

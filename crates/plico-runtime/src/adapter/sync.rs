@@ -462,13 +462,14 @@ impl Adapter {
                 (key.hovered, key.pressed, key.focused, key.checked_progress),
                 font_family.clone(),
             );
-            apply_button_focus(
-                &mut paint,
-                styled_button || key.focus_progress > 0.,
-                key.focus_progress,
-                visual_style.focus_ring_offset,
-                engine.theme(),
-            );
+            if styled_button || key.focus_progress > 0. {
+                set_focus_ring(
+                    &mut paint,
+                    &visual_style,
+                    engine.theme(),
+                    key.focus_progress,
+                );
+            }
             paint.text_runs = rich_runs(n.spans, visual_style, engine.theme());
             paint
                 .flags
@@ -591,13 +592,14 @@ impl Adapter {
                 (key.hovered, key.pressed, key.focused, key.checked_progress),
                 font_family.clone(),
             );
-            apply_button_focus(
-                &mut paint,
-                styled_button || key.focus_progress > 0.,
-                key.focus_progress,
-                visual_style.focus_ring_offset,
-                engine.theme(),
-            );
+            if styled_button || key.focus_progress > 0. {
+                set_focus_ring(
+                    &mut paint,
+                    &visual_style,
+                    engine.theme(),
+                    key.focus_progress,
+                );
+            }
             paint.text_runs = rich_runs(n.spans, visual_style, engine.theme());
             paint
                 .flags
@@ -797,18 +799,18 @@ fn rich_runs(
         })
         .collect()
 }
-fn apply_button_focus(
-    paint: &mut Paint,
-    styled: bool,
-    progress: f32,
-    offset: Option<f32>,
-    theme: Theme,
-) {
-    if styled {
-        paint.outline_width = if progress > 0. { 2. } else { 0. };
-        paint.outline_offset = offset.unwrap_or(1.);
-        paint.outline_color =
-            (progress > 0.).then(|| resolve(Token::Focus, theme).with_alpha(progress));
+fn set_focus_ring(paint: &mut Paint, style: &plico::Style, theme: Theme, progress: f32) {
+    paint.outline_offset = style
+        .focus_ring_offset
+        .unwrap_or(theme.metrics.focus_ring_offset);
+    if progress > 0. && !style.suppress_focus_ring {
+        paint.outline_width = theme.metrics.resolved_focus_ring_width();
+        paint.outline_color = Some(
+            resolve(style.focus_ring_color.unwrap_or(Token::Focus), theme).multiply_alpha(progress),
+        );
+    } else {
+        paint.outline_width = 0.;
+        paint.outline_color = None;
     }
 }
 
@@ -933,6 +935,7 @@ pub(crate) fn make_paint(
         if focus
             && !style.suppress_focus_ring
             && (style.focus_ring_offset.is_some()
+                || style.focus_ring_color.is_some()
                 || style.control_chrome
                 || style.clickable_layout
                 || style.slider_grab_width.is_some()
@@ -940,9 +943,7 @@ pub(crate) fn make_paint(
                 || matches!(kind, Kind::Switch | Kind::Checkbox))
             && kind != Kind::TextInput
         {
-            p.outline_width = 2.;
-            p.outline_offset = style.focus_ring_offset.unwrap_or(1.);
-            p.outline_color = Some(resolve(Token::Focus, theme));
+            set_focus_ring(&mut p, &style, theme, 1.);
         }
     }
 

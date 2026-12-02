@@ -1256,7 +1256,7 @@ fn header(
                             },
                         );
                     if sortable {
-                        head = head.focus_ring_offset(-2.);
+                        head = head.focus_ring_offset(-metrics.resolved_focus_ring_width());
                     }
                     if sortable || select_all {
                         head = head.hover_background(Color::ControlHover);

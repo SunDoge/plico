@@ -286,6 +286,11 @@ macro_rules! common {
     ($name:ident) => {
         impl $name<'_, '_, '_> {
             crate::macro_support::text_style_methods!(owned(inner.style));
+            /// Override the theme color for this control's keyboard focus ring.
+            pub fn focus_ring_color(mut self, color: Color) -> Self {
+                self.inner.style.focus_ring_color = Some(color);
+                self
+            }
             /// Offset the keyboard focus ring from the control edge in logical pixels.
             /// Negative offsets draw the ring inside clipped containers.
             #[inline(always)]
