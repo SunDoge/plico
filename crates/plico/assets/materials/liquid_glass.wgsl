@@ -138,26 +138,36 @@ fn select_glass(p: vec2f, uv: vec2f, resolution: vec2f, scale: f32) -> vec4f {
     }
     let field = select_field(p);
     let distance = field.x;
-    let e = 0.25 / scale;
-    let gradient = vec2f(
-            select_field(p + vec2f(e, 0.)).x - select_field(p - vec2f(e, 0.)).x,
-            select_field(p + vec2f(0., e)).x - select_field(p - vec2f(0., e)).x,
-        );
-    let normal = gradient / max(length(gradient), 0.00001);
-    let depth = max(-distance, 0.);
-    let own = smoothstep(0.12, 0.92, field.y) * smoothstep(-6., 14., (p.y - edge) * direction);
-    let bend_edge = 1. - smoothstep(0., mix(8.5, 24., own), depth);
-    let bend = pow(bend_edge, mix(1.6, 9.75, own)) * mix(8., 15., own);
-    let at = uv - normal * bend * scale / resolution;
-    let sampled = mix(glass_sample(at), plico_backdrop_at(at).rgb, own);
-    let dark = plico.values[3].w > 0.5;
-    let tint = vec3f(select(1., 0., dark));
-    let cover = mix(0.6 * (1. - bend_edge * 0.72), 0.7, own);
-    let line = 1. - smoothstep(1.3 - 0.5 / scale, 1.3 + 0.5 / scale, depth);
-    let light = pow(max(dot(normal, normalize(vec2f(0.55, -1.))), 0.), 1.6);
-    let rim = mix(0.25 + 0.45 * light, select(0.6, 0.25, dark), own) * line;
-    let color = mix(mix(sampled, tint, cover), vec3f(1.), rim);
     let coverage = 1. - smoothstep(-0.5 / scale, 0.5 / scale, distance);
+    let dark = plico.values[3].w > 0.5;
+    var color = vec3f(0.);
+    if coverage > 0. {
+        let depth = max(-distance, 0.);
+        let own = smoothstep(0.12, 0.92, field.y) * smoothstep(-6., 14., (p.y - edge) * direction);
+        let bend_edge = 1. - smoothstep(0., mix(8.5, 24., own), depth);
+        // MyGO limits normal evaluation to pixels affected by the lens or lit rim.
+        var normal = vec2f(0.);
+        if bend_edge > 0. || depth < 1.3 + 0.5 / scale {
+            let e = 0.25 / scale;
+            let gradient = vec2f(
+                    select_field(p + vec2f(e, 0.)).x - select_field(p - vec2f(e, 0.)).x,
+                    select_field(p + vec2f(0., e)).x - select_field(p - vec2f(0., e)).x,
+                );
+            normal = gradient / max(length(gradient), 0.00001);
+        }
+        let bend = pow(bend_edge, mix(1.6, 9.75, own)) * mix(8., 15., own);
+        let at = uv - normal * bend * scale / resolution;
+        let sampled = mix(glass_sample(at), plico_backdrop_at(at).rgb, own);
+        let tint = vec3f(select(1., 0., dark));
+        let cover = mix(0.6 * (1. - bend_edge * 0.72), 0.7, own);
+        let line = 1. - smoothstep(1.3 - 0.5 / scale, 1.3 + 0.5 / scale, depth);
+        let light = pow(max(dot(normal, normalize(vec2f(0.55, -1.))), 0.), 1.6);
+        let rim = mix(0.25 + 0.45 * light, select(0.6, 0.25, dark), own) * line;
+        color = mix(mix(sampled, tint, cover), vec3f(1.), rim);
+        if coverage == 1. {
+            return vec4f(color, 1.);
+        }
+    }
     // Cast the soft contact shadow from the joined silhouette so it stays
     // attached to the glass while the list is still stretching.
     let near = 1. - smoothstep(-3., 9., select_field(p - vec2f(0., 5.)).x);
@@ -435,6 +445,9 @@ fn plico_effect(uv: vec2<f32>) -> vec4<f32> {
             color += vec3f(rim_strength * studio * bright_rim);
         } else {
             color = mix(color, vec3f(1.), rim);
+        }
+        if coverage == 1. {
+            return vec4f(min(color, vec3f(1.)), 1.);
         }
         var outside = original;
         if morph {
