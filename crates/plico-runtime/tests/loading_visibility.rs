@@ -181,3 +181,58 @@ fn a_visibility_only_observer_wakes_once_per_window_edge_crossing() {
     settle(&mut source);
     assert_eq!(source.view().observations.last(), Some(&false));
 }
+
+#[test]
+fn visibility_margin_respects_fixed_clips_and_transformed_area() {
+    #[derive(Default)]
+    struct Observer {
+        clip: bool,
+        samples: Vec<[bool; 3]>,
+    }
+    impl HostView for Observer {
+        #[component]
+        fn show(&mut self, cx: &mut UiContext) {
+            column(cx)
+                .width(100.)
+                .height(80.)
+                .clip(self.clip)
+                .children(|cx| {
+                    column(cx)
+                        .absolute(80., 0.)
+                        .width(40.)
+                        .height(20.)
+                        .scale(2., 1.)
+                        .children(|cx| {
+                            self.samples.push([
+                                cx.in_view(0.5, [0.; 4]),
+                                cx.in_view(0.6, [0., 20., 0., 0.]),
+                                cx.in_view(0.5, [0., -10., 0., 0.]),
+                            ]);
+                        });
+                });
+            text(cx, "Unrelated sibling");
+        }
+    }
+    let mut source = Source::new(Observer {
+        clip: true,
+        ..Default::default()
+    });
+    let mut scene = Scene::new();
+    let mut text = TextContext::new();
+    let mut settle = |s: &mut Source<Observer>| {
+        let mut visits = 0;
+        for _ in 0..3 {
+            s.render_frame(&mut scene, &mut text, (100, 100), 1.)
+                .unwrap();
+            let mut stats = plico_renderer::FrameStats::default();
+            s.augment_frame_stats(&mut stats);
+            visits += stats.flatten_visits;
+        }
+        (*s.view().samples.last().unwrap(), visits)
+    };
+    assert_eq!(settle(&mut source).0, [true, false, false]);
+    source.update(|view| view.clip = false);
+    assert_eq!(settle(&mut source), ([true, true, false], 2));
+    source.set_window_occluded(true);
+    assert_eq!(settle(&mut source).0, [false; 3]);
+}

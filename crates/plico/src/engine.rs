@@ -6,6 +6,7 @@ use std::{
 };
 
 mod drag_contact;
+mod view_observers;
 pub use drag_contact::DragContact;
 use drag_contact::DragHistory;
 
@@ -222,6 +223,7 @@ pub struct Engine {
     presentation_observers: RefCell<HashSet<Entity>>,
     visibility_observers: RefCell<HashSet<Entity>>,
     clipped_observers: HashSet<Entity>,
+    view_observers: RefCell<HashMap<Entity, Vec<view_observers::ViewObservation>>>,
     scroll_paths: Vec<(Vec<crate::PathKey>, [f32; 2])>,
     width: f32,
     height: f32,
@@ -373,6 +375,7 @@ impl Default for Engine {
             presentation_observers: RefCell::new(HashSet::new()),
             visibility_observers: Default::default(),
             clipped_observers: Default::default(),
+            view_observers: Default::default(),
             scroll_paths: Vec::new(),
             width: 720.,
             height: 820.,
@@ -2384,6 +2387,11 @@ impl Engine {
         self.drag_drop.sources.remove(&entity);
         self.presentation_observers.get_mut().remove(&entity);
         self.visibility_observers.get_mut().remove(&entity);
+        if let Some(queries) = self.view_observers.get_mut().get_mut(&entity) {
+            for query in queries {
+                query.active = false;
+            }
+        }
         self.shared_elements.remove(&entity);
         if !self.embedded_views.is_empty() {
             self.embedded_views.remove(&entity);
@@ -2975,6 +2983,7 @@ impl Engine {
             self.presentation_observers.get_mut().remove(&id);
             self.visibility_observers.get_mut().remove(&id);
             self.clipped_observers.remove(&id);
+            self.view_observers.get_mut().remove(&id);
             self.picker.remove(id);
             crate::widgets::inspector::performance::History::track(
                 &mut self.inspector_performance,

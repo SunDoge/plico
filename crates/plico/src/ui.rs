@@ -402,6 +402,15 @@ impl<'e> UiContext<'e> {
         self.engine.presentation_visible(self.parent)
     }
 
+    /// Whether the previous presentation exposed the given fraction of this
+    /// container's transformed area. Zero requires positive overlap, one full
+    /// visibility. Margins in logical pixels (top, right, bottom, left) expand
+    /// or shrink the window and enclosing scrollports. Ordinary clips stay fixed.
+    /// The first declaration returns false until the host resolves the query.
+    pub fn in_view(&self, amount: f32, margin: [f32; 4]) -> bool {
+        self.engine.in_view(self.parent, amount, margin)
+    }
+
     /// Reveal this layout in its enclosing scrollports after layout commits.
     pub fn scroll_into_view(&mut self) {
         self.scroll_into_view_with(crate::ScrollIntoViewOptions::default());

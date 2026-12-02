@@ -784,6 +784,11 @@ impl<V: HostView> Source<V> {
                 .is_some_and(|[l, t, r, b]| r > 0. && b > 0. && l < width && t < height);
             observed_geometry_changed |= self.engine.set_presentation_visible(entity, visible);
         }
+        observed_geometry_changed |= self.engine.refresh_view_queries(|entity, margin| {
+            self.adapter.backend_id(entity).map_or(0., |id| {
+                self.adapter.visible_fraction(id, [width, height], margin)
+            })
+        });
         if observed_geometry_changed {
             self.pending = true;
             self.requests.insert(plico::Changes::VIEW);

@@ -493,6 +493,11 @@ impl Adapter {
         if let Some(style) = style
             && retained.style != style
         {
+            // Overflow changes alter descendant clips and scrollport membership
+            // even when Taffy produces exactly the same boxes.
+            if retained.style.overflow != style.overflow {
+                self.topology_roots.insert(e);
+            }
             self.tree.set_style(retained.id, style.clone()).unwrap();
             retained.style = style;
             self.stats.style_writes += 1;
