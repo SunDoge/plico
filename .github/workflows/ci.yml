@@ -76,13 +76,17 @@ jobs:
       - run: bun run test:browser-gamepad
       - run: bun run test:browser-video
       - run: bun run test:browser-gallery
-      - name: Exercise Firefox and WebKit with the same WASM module
+      - name: Install Firefox, WebKit and media dependencies
+        timeout-minutes: 5
         run: |
           bunx --no-install playwright install --with-deps firefox webkit
-          sudo apt-get install -y --no-install-recommends pulseaudio pulseaudio-utils
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 \
+            install -y --no-install-recommends pulseaudio pulseaudio-utils
           pulseaudio --start --exit-idle-time=-1
-          node crates/plico-video/web/smoke.cjs "${CARGO_TARGET_DIR:-target}/browser-video-probe" firefox
-          node crates/plico-video/web/smoke.cjs "${CARGO_TARGET_DIR:-target}/browser-video-probe" webkit
+      - name: Exercise Firefox with the same WASM module
+        run: timeout --kill-after=10s 120s node crates/plico-video/web/smoke.cjs "${CARGO_TARGET_DIR:-target}/browser-video-probe" firefox
+      - name: Exercise WebKit with the same WASM module
+        run: timeout --kill-after=10s 120s node crates/plico-video/web/smoke.cjs "${CARGO_TARGET_DIR:-target}/browser-video-probe" webkit
 
   quality:
     name: Lightweight Rust checks
