@@ -792,3 +792,29 @@ cargo test --locked --release -p plico-wgpu --lib profile_interior_clip -- --ign
 专用管线 p50 约 878→877µs，通用管线约 1196→1191µs，变化小于稳定收益
 所需的证据，因此只确认减少了冗余计算，不宣称整体性能提升。macOS/Metal
 尚未实测；原始日志为本地产物，不提交。
+
+## Loading Indicators 的 mip 生成开销
+
+Intel ARL / Vulkan 的 60 Hz 桌面窗口中，Perfetto 在预热后的 258 帧内记录到
+894 个 `wgpu.generate_mips` 和 258 个 `wgpu.finish_mips`。路径回退会把已经
+按物理像素栅格化的轮廓作为图片绘制，最近邻采样在 shader 中固定读取第零层。
+现在支持 GPU 缩小过滤的设备在首次需要过滤采样时才生成该纹理的 mip 链。
+同一个源切换采样质量时仍复用第零层和纹理分配，中止的帧仍保留待提交的 mip 工作。
+以同一页面复测，预热后上述两类事件均为零。CPU 缩小过滤的回退路径保持原有行为。
+
+使用 `docs/performance.md` 的窗口采集命令，将过滤器设为
+`plico::perf=debug,plico::perf::frame=trace,plico::perf::surface=trace`。
+单窗口捕获可以用以下 Perfetto SQL 复核工作量：
+
+```sql
+SELECT name, count(*) AS calls, round(sum(dur) / 1e6, 2) AS total_ms
+FROM slice
+WHERE ts >= (SELECT min(ts) + 1000000000 FROM slice)
+  AND name IN ('wgpu.prepare_scene', 'wgpu.upload_image',
+               'wgpu.generate_mips', 'wgpu.finish_mips')
+GROUP BY name ORDER BY name;
+```
+
+另一次实验将实色路径的着色延后到 GPU 合成，图片上传从约 56 次/帧降至
+37 次/帧，但改变了抗锯齿边缘的量化结果。该实验已撤回，
+`general_path_coverage_matches_tiny_skia_and_reuses_integer_motion` 保留逐字节检查。
