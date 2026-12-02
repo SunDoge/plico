@@ -33,12 +33,13 @@ function sampler(frame: Screenshot, box: Bounds) {
 
 test("Comet and Orbit fade clockwise towards the head and rotate a quarter turn", () => {
   const ui = family();
-  const comet = ui.control(target("progressbar", "Comet")).bounds;
-  const orbit = ui.control(target("progressbar", "Orbit")).bounds;
   for (const turn of [0, 90]) {
     if (turn) ui.advance(250_000_000);
     const frame = ui.screenshot();
-    const c = sampler(frame, comet), o = sampler(frame, orbit);
+    // Capture lays out text with the renderer’s font metrics. Read the
+    // bounds from that frame before advancing the headless session again.
+    const c = sampler(frame, ui.control(target("progressbar", "Comet")).bounds);
+    const o = sampler(frame, ui.control(target("progressbar", "Orbit")).bounds);
     // At the conic seam a single device pixel can straddle the tail and
     // head. Probe inside the cap on the transparent side of the gradient.
     // Without the opaque dot the entire sampled patch is near background.
@@ -64,9 +65,9 @@ test("Comet and Orbit fade clockwise towards the head and rotate a quarter turn"
 
 test("every loading indicator paints, moves, and repeats after two cycles", () => {
   const ui = family();
+  const first = ui.screenshot();
   const all = ui.controls("progressbar");
   expect(all).toHaveLength(29);
-  const first = ui.screenshot();
   ui.advance(300_000_000);
   const animated = ui.screenshot();
   ui.advance(2_000_000_000);
