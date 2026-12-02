@@ -10,6 +10,7 @@ mod markup;
 mod path;
 pub(crate) mod performance;
 mod properties;
+mod resize;
 mod styles;
 mod tree;
 use crate::{Entity, prelude::*};
@@ -71,16 +72,31 @@ fn dock<R>(
     content: impl FnOnce(&mut UiContext) -> R,
 ) -> R {
     let inherited_direction = cx.inherited.layout.direction;
+    let below = resize::below(
+        cx.viewport_size()[0],
+        cfg!(any(target_os = "ios", target_os = "android")),
+    );
     row(cx)
+        .flex_direction(if below {
+            FlexDirection::Column
+        } else {
+            FlexDirection::Row
+        })
         .width_percent(100.)
         .height_percent(100.)
         .align(Align::Stretch)
         .direction(Direction::Ltr)
         .children(|cx| {
+            let requested_width = cx.state(|| 420_f32);
             let override_direction = cx.state(|| None::<Direction>);
             let direction = override_direction.get().unwrap_or(inherited_direction);
-            let (start, root, result) = column(cx)
-                .width(0.)
+            let content_area = column(cx);
+            let content_area = if below {
+                content_area.height(0.).min_height(0.)
+            } else {
+                content_area.width(0.)
+            };
+            let (start, root, result) = content_area
                 .grow(1.)
                 .min_width(0.)
                 .clip(true)
@@ -103,13 +119,17 @@ fn dock<R>(
                 let layouts = cx.state(BTreeSet::<Entity>::new);
                 layout::overlays(cx, root, &children, &layouts);
                 let width = cx.layout_size().unwrap_or(cx.viewport_size())[0];
-                let panel_width = if width < 520. {
-                    width / 2.
+                let panel_width = resize::width(width, requested_width.get());
+                let panel_area = column(cx);
+                let panel_area = if below {
+                    panel_area
+                        .width_percent(100.)
+                        .height_percent(55.)
+                        .min_height(0.)
                 } else {
-                    420_f32.min(width - 160.)
+                    panel_area.width(panel_width)
                 };
-                let target = column(cx)
-                    .width(panel_width)
+                let target = panel_area
                     .shrink(0.)
                     .min_width(0.)
                     .padding(8)
@@ -126,6 +146,9 @@ fn dock<R>(
                         )
                     })
                     .inner;
+                if !below {
+                    resize::handle(cx, width, panel_width, &requested_width);
+                }
                 if let Some(target) = cx.engine.picker.hover(root).or(target) {
                     highlight::show(cx, root, target);
                 }

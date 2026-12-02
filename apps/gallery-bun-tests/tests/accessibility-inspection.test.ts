@@ -124,3 +124,30 @@ test("Inspector switches between the element tree and frame diagnostics", () => 
   ui.click(picker);
   expect(ui.control(picker).pressed).toBe("off");
 });
+
+test("Inspector resizing preserves room for both panes and restores the chosen width", () => {
+  const ui = mountPreview("inspector");
+  ui.resize(900, 600);
+  ui.settle();
+  const divider = target("separator", "Inspector divider");
+  const edge = () => ui.control(divider).bounds;
+  const treeLeft = () => ui.control(target("tree", "Elements")).bounds.left;
+  const drag = (dx: number) => {
+    ui.dragBy("Inspector divider", dx, 0);
+    ui.settle();
+  };
+  expect(edge().right - edge().left).toBe(6);
+  const initial = treeLeft();
+  drag(-80);
+  expect(treeLeft()).toBe(initial - 80);
+  ui.resize(500, 600);
+  ui.settle();
+  expect(treeLeft()).toBeLessThan(initial - 80);
+  ui.resize(900, 600);
+  ui.settle();
+  expect(treeLeft()).toBe(initial - 80);
+  drag(-800);
+  expect(ui.control(divider).numericValue).toBe(160);
+  drag(800);
+  expect(treeLeft()).toBe(initial + 160);
+});
