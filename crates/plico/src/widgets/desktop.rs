@@ -289,34 +289,22 @@ pub fn drag_area_content(
         .height_percent(100.)
         .children(|cx| {
             content(cx);
-            let drag = cx.state(DragState::default);
-            // Inside the button's scope the pressed query reports this node.
-            if cx.pressed()
-                && let Some((x, y)) = cx.pointer_position()
+            let previous = cx.state(|| [0_f32; 2]);
+            let released = cx.take_pointer_release().is_some();
+            let held = cx.pressed();
+            if (held || released)
+                && let Some(contact) = cx.drag_contact()
             {
-                let (dx, dy) = {
-                    let state = drag.read();
-                    match state.point {
-                        Some((px, py)) => (x - px, y - py),
-                        None => (0., 0.),
-                    }
-                };
-                drag.update(|state| state.point = Some((x, y)));
-                if dx != 0. || dy != 0. {
-                    on_drag(dx, dy);
+                let [px, py] = previous.get();
+                let [x, y] = contact.delta;
+                if x != px || y != py {
+                    on_drag(f64::from(x - px), f64::from(y - py));
                     dragging = true;
                 }
+                previous.commit(if held { contact.delta } else { [0.; 2] });
             } else {
-                // Release (or no pointer): forget the anchor so the next
-                // press starts from its own position.
-                drag.update(|state| state.point = None);
+                previous.commit([0.; 2]);
             }
         });
     dragging
-}
-
-/// Transient drag anchor; never serialized.
-#[derive(Clone, Default, PartialEq)]
-struct DragState {
-    point: Option<(f64, f64)>,
 }

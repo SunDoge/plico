@@ -1094,7 +1094,7 @@ fn mip_uploads_remain_retryable_and_join_the_frame_submission() {
 
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     assert!(crate::mipmap::MipGenerator::supported(&renderer.device));
-    let image = ImageQuad::new(
+    let mut image = ImageQuad::new(
         Quad::new([0., 0., 16., 16.], [1.; 4]),
         ImageData {
             data: Blob::new(Arc::new(vec![128; 65 * 67 * 4])),
@@ -1104,12 +1104,20 @@ fn mip_uploads_remain_retryable_and_join_the_frame_submission() {
             alpha_type: ImageAlphaType::AlphaPremultiplied,
         },
     );
+    image.quality = peniko::ImageQuality::Low;
+    renderer
+        .render_items(&[Draw::Image(&image)], [32, 32], [0.; 4], 0.)
+        .unwrap();
+    assert_eq!(renderer.frame_budget().command_buffers, 1);
+    let uploads = renderer.image_cache_stats().2;
+    image.quality = peniko::ImageQuality::Medium;
     let draws = [Draw::Image(&image)];
 
     let abandoned = renderer
         .encode_frame(&draws, [32, 32], [0.; 4], 0.)
         .unwrap();
     assert_eq!(renderer.images.pending_mip_count(), 1);
+    assert_eq!(renderer.image_cache_stats().2, uploads);
     assert!(!renderer.frame_prefix_commands.is_empty());
     renderer.frame_prefix_commands.clear();
     drop(abandoned);

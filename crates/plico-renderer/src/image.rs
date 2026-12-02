@@ -59,6 +59,7 @@ pub(crate) fn memory_limit() -> image::ImageError {
 #[derive(Clone, Debug)]
 pub struct RasterImage {
     pub(crate) placement: plico::ImagePlacement,
+    pub(crate) blend: Option<std::sync::Arc<crate::style::PictureBlend>>,
     brush: ImageBrush,
     size: [f32; 2],
     byte_len: usize,
@@ -210,6 +211,7 @@ impl RasterImage {
         };
         Self {
             placement: Default::default(),
+            blend: None,
             brush: ImageBrush::new(data),
             size: [width as f32, height as f32],
             byte_len: bitmap.pixels().len(),
@@ -228,6 +230,7 @@ impl RasterImage {
         };
         Self {
             placement: Default::default(),
+            blend: None,
             brush: ImageBrush::new(data),
             size: [width as f32, height as f32],
             byte_len,

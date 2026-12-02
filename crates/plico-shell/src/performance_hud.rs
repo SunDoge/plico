@@ -2,6 +2,7 @@
 
 use std::{
     cell::RefCell,
+    collections::VecDeque,
     rc::Rc,
     sync::Arc,
     time::{Duration, Instant},
@@ -16,6 +17,7 @@ use plico_renderer::{FrameStats, PaintScene, Scene, TextContext};
 const PANEL_WIDTH: f64 = 320.0;
 const PANEL_HEIGHT: f64 = 212.0;
 const PANEL_MARGIN: f64 = 12.0;
+const HISTORY_FRAMES: usize = 96;
 const PRIMARY_TEXT: [u8; 4] = [15, 23, 42, 255];
 const SECONDARY_TEXT: [u8; 4] = [49, 60, 79, 255];
 const REFRESH_INTERVAL: Duration = Duration::from_millis(100);
@@ -60,7 +62,7 @@ impl HudMetrics {
             .filter(|_| self.panel.fps != 0.)
             .map(|time| time + IDLE_INTERVAL);
         if idle_at.is_some_and(|deadline| deadline <= now) {
-            self.panel.fps = 0.;
+            self.panel.reset_cadence();
             self.dirty = true;
         }
         if !self.dirty {
@@ -128,6 +130,7 @@ pub(crate) struct PerformanceHud {
     translucent: bool,
     last_frame: Option<Instant>,
     fps: f64,
+    history: VecDeque<f64>,
 }
 
 impl PerformanceHud {
@@ -143,7 +146,13 @@ impl PerformanceHud {
             translucent,
             last_frame: None,
             fps: 0.0,
+            history: VecDeque::with_capacity(HISTORY_FRAMES),
         }
+    }
+
+    fn reset_cadence(&mut self) {
+        self.fps = 0.;
+        self.history.clear();
     }
 
     pub(crate) fn begin_frame(&mut self, now: Instant) {
@@ -154,9 +163,13 @@ impl PerformanceHud {
             let seconds = now.duration_since(previous).as_secs_f64();
             if seconds > IDLE_INTERVAL.as_secs_f64() {
                 // A long gap on the demand-driven window starts a new sample.
-                self.fps = 0.0;
+                self.reset_cadence();
             } else if seconds > 0.0 {
                 let sample = (1.0 / seconds).min(999.0);
+                if self.history.len() == HISTORY_FRAMES {
+                    self.history.pop_front();
+                }
+                self.history.push_back(sample);
                 self.fps = if self.fps == 0.0 {
                     sample
                 } else {
@@ -350,6 +363,38 @@ impl PerformanceHud {
             PRIMARY_TEXT,
             scale,
         );
+        if self.history.len() >= 2 {
+            let peak = self.history.iter().copied().fold(60., f64::max);
+            let ceiling = (peak / 60.).ceil() * 60.;
+            self.text(
+                scene,
+                text,
+                &format!("0–{ceiling:.0} fps"),
+                [left + 14., top + 112.],
+                12.5,
+                400.,
+                SECONDARY_TEXT,
+                scale,
+            );
+            let mut line = kurbo::BezPath::new();
+            for (i, &fps) in self.history.iter().enumerate() {
+                let slot = HISTORY_FRAMES - self.history.len() + i;
+                let x = left + 96. + 210. * slot as f64 / (HISTORY_FRAMES - 1) as f64;
+                let point = (x, top + 132. - 20. * fps / ceiling);
+                if i == 0 {
+                    line.move_to(point);
+                } else {
+                    line.line_to(point);
+                }
+            }
+            scene.stroke(
+                &kurbo::Stroke::new(1.5),
+                device,
+                Color::from_rgb8(53, 94, 164),
+                None,
+                &line,
+            );
+        }
         self.text(
             scene,
             text,
@@ -584,6 +629,7 @@ mod tests {
         assert_eq!(metrics.poll(refresh), Err(idle));
         assert_eq!(metrics.poll(idle), Ok(true));
         assert_eq!(metrics.panel.fps, 0.);
+        assert!(metrics.panel.history.is_empty());
         assert_eq!(metrics.poll(idle), Ok(false));
     }
 
@@ -600,7 +646,13 @@ mod tests {
         );
         assert!(scene.commands.is_empty());
 
-        PerformanceHud::new(true, true).paint(
+        let mut hud = PerformanceHud::new(true, true);
+        let start = Instant::now();
+        for i in 0..=HISTORY_FRAMES + 1 {
+            hud.begin_frame(start + Duration::from_millis(16 * i as u64));
+        }
+        assert_eq!(hud.history.len(), HISTORY_FRAMES);
+        hud.paint(
             &mut scene,
             &mut text,
             FrameStats {
@@ -617,6 +669,13 @@ mod tests {
         );
         assert!(scene.commands.len() >= 20);
         let image = crate::renderer::render_to_image(&scene, 700, 260, Color::BLACK).unwrap();
+        assert!(
+            image
+                .view(480, 120, 200, 26)
+                .pixels()
+                .any(|(_, _, pixel)| { pixel.0[2].saturating_sub(pixel.0[0]) > 70 }),
+            "expected the FPS history stroke"
+        );
         let panel = image.get_pixel(500, 52).0;
         assert!(
             (140..=220).contains(&panel[0]),

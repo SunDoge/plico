@@ -19,6 +19,7 @@ pub struct UiContext<'e> {
     pub(crate) inherited: Style,
     pub(crate) in_button: bool,
     pub(crate) button_context: ButtonContext,
+    pub(crate) menu_columns: crate::widgets::MenuColumns,
     pub(crate) accordion_items: bool,
     pub(crate) accordion_index: usize,
     pub(crate) form_columns: Option<crate::widgets::FormColumns>,
@@ -94,6 +95,7 @@ impl<'e> UiContext<'e> {
                 inherited: self.inherited,
                 in_button: self.in_button,
                 button_context: self.button_context,
+                menu_columns: self.menu_columns,
                 accordion_items: self.accordion_items,
                 accordion_index: self.accordion_index,
                 form_columns: self.form_columns,
@@ -268,6 +270,7 @@ impl<'e> UiContext<'e> {
             inherited: Style::default(),
             in_button: false,
             button_context: ButtonContext::Ordinary,
+            menu_columns: Default::default(),
             accordion_items: false,
             accordion_index: 0,
             form_columns: None,
@@ -402,6 +405,15 @@ impl<'e> UiContext<'e> {
         self.engine.presentation_visible(self.parent)
     }
 
+    /// Whether the previous presentation exposed the given fraction of this
+    /// container's transformed area. Zero requires positive overlap, one full
+    /// visibility. Margins in logical pixels (top, right, bottom, left) expand
+    /// or shrink the window and enclosing scrollports. Ordinary clips stay fixed.
+    /// The first declaration returns false until the host resolves the query.
+    pub fn in_view(&self, amount: f32, margin: [f32; 4]) -> bool {
+        self.engine.in_view(self.parent, amount, margin)
+    }
+
     /// Reveal this layout in its enclosing scrollports after layout commits.
     pub fn scroll_into_view(&mut self) {
         self.scroll_into_view_with(crate::ScrollIntoViewOptions::default());
@@ -525,6 +537,11 @@ impl<'e> UiContext<'e> {
     /// Copy the current theme without keeping a borrow of Ui alive.
     pub fn theme(&self) -> Theme {
         self.engine.theme()
+    }
+
+    /// Layout direction inherited by elements declared in this context.
+    pub fn direction(&self) -> crate::Direction {
+        self.inherited.layout.direction
     }
     /// The entity the backend focused at the end of the previous frame.
     /// Controls also report this through `Response::focused`.
@@ -971,6 +988,11 @@ impl<'e> UiContext<'e> {
     pub fn pointer_press_modifiers(&self) -> Option<crate::Modifiers> {
         self.engine.pointer_press_modifiers(self.parent)
     }
+    /// The primary pointer's landing point as a fraction of this control's
+    /// bounds at press time. Remains fixed while held, including during drags.
+    pub fn pointer_press_fraction(&self) -> Option<[f32; 2]> {
+        self.engine.pointer_press_fraction(self.parent)
+    }
     /// Whether the current composed control owns keyboard focus.
     pub fn is_focused(&self) -> bool {
         self.engine.focused() == Some(self.parent)
@@ -1013,10 +1035,10 @@ impl<'e> UiContext<'e> {
     pub fn pointer_position(&self) -> Option<(f64, f64)> {
         self.engine.pointer_position()
     }
-    /// The original finger-down point in window DIPs and its clock time when
-    /// this drag control takes over a touch from a child control.
-    pub fn take_drag_handoff(&mut self) -> Option<([f32; 2], std::time::Duration)> {
-        self.engine.take_drag_handoff(self.parent)
+    /// Displacement and velocity along the parent layout axes for
+    /// a tracked drag, including its release before the next frame.
+    pub fn drag_contact(&self) -> Option<crate::DragContact> {
+        self.engine.drag_contact(self.parent)
     }
 
     /// Pointer position normalized to the current composed control's layout
@@ -1121,6 +1143,7 @@ impl<'e> UiContext<'e> {
                 inherited: self.inherited,
                 in_button: self.in_button,
                 button_context: self.button_context,
+                menu_columns: self.menu_columns,
                 accordion_items: self.accordion_items,
                 accordion_index: self.accordion_index,
                 form_columns: self.form_columns,

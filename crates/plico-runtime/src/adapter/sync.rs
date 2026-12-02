@@ -29,8 +29,7 @@ impl Adapter {
         for (set, member) in [
             (
                 &mut self.control_align_nodes,
-                n.kind == Kind::Button
-                    || (n.style.control_chrome && matches!(n.kind, Kind::Switch | Kind::Checkbox)),
+                super::aligns_control_text(n.kind, &n.style),
             ),
             (&mut self.input_align_nodes, n.kind == Kind::TextInput),
             (&mut self.collection_editors, n.style.collection_editor),
@@ -463,12 +462,14 @@ impl Adapter {
                 (key.hovered, key.pressed, key.focused, key.checked_progress),
                 font_family.clone(),
             );
-            apply_button_focus(
-                &mut paint,
-                styled_button || key.focus_progress > 0.,
-                key.focus_progress,
-                engine.theme(),
-            );
+            if styled_button || key.focus_progress > 0. {
+                set_focus_ring(
+                    &mut paint,
+                    &visual_style,
+                    engine.theme(),
+                    key.focus_progress,
+                );
+            }
             paint.text_runs = rich_runs(n.spans, visual_style, engine.theme());
             paint
                 .flags
@@ -489,11 +490,34 @@ impl Adapter {
             self.tree.set_node_context(id, Some(paint)).unwrap();
             self.stats.paint_writes += 1;
         }
+        if matches!(n.kind, Kind::Svg | Kind::Image) {
+            let retained = &self.nodes[&e];
+            let id = retained.id;
+            if !visual_style.image_placement.animate_replacement {
+                self.picture_motions.remove(&id);
+            } else if (retained.paint_key.bitmap_id != bitmap_id
+                || retained.text.as_ref() != n.content)
+                && (svg.is_some() || image.is_some())
+                && !engine.window_occluded()
+                && self
+                    .visible_bounds(id)
+                    .is_some_and(|[l, t, r, b]| r > 0. && b > 0. && l < width && t < height)
+            {
+                let old = self.tree.get_node_context(id).unwrap();
+                self.picture_motions
+                    .insert(id, picture_motion::Replacement::new(old, engine.time().now));
+            }
+        }
         let retained = self.nodes.get_mut(&e).unwrap();
         retained.had_grid = n.grid.is_some();
         if let Some(style) = style
             && retained.style != style
         {
+            // Overflow changes alter descendant clips and scrollport membership
+            // even when Taffy produces exactly the same boxes.
+            if retained.style.overflow != style.overflow {
+                self.topology_roots.insert(e);
+            }
             self.tree.set_style(retained.id, style.clone()).unwrap();
             retained.style = style;
             self.stats.style_writes += 1;
@@ -568,12 +592,14 @@ impl Adapter {
                 (key.hovered, key.pressed, key.focused, key.checked_progress),
                 font_family.clone(),
             );
-            apply_button_focus(
-                &mut paint,
-                styled_button || key.focus_progress > 0.,
-                key.focus_progress,
-                engine.theme(),
-            );
+            if styled_button || key.focus_progress > 0. {
+                set_focus_ring(
+                    &mut paint,
+                    &visual_style,
+                    engine.theme(),
+                    key.focus_progress,
+                );
+            }
             paint.text_runs = rich_runs(n.spans, visual_style, engine.theme());
             paint
                 .flags
@@ -666,10 +692,17 @@ fn draw(drawing: &plico::drawing::Drawing, theme: Theme) -> Arc<Scene> {
                 None,
                 path,
             ),
-            DrawingCommand::Path(path, PathPaint::Stroke { color, width }) => scene.stroke(
+            DrawingCommand::Path(
+                path,
+                PathPaint::Stroke {
+                    color,
+                    width,
+                    opacity,
+                },
+            ) => scene.stroke(
                 &Stroke::new(*width),
                 transform,
-                resolve(*color, theme),
+                resolve(*color, theme).multiply_alpha(*opacity),
                 None,
                 path,
             ),
@@ -700,16 +733,17 @@ fn draw(drawing: &plico::drawing::Drawing, theme: Theme) -> Arc<Scene> {
                     path,
                 );
             }
-            DrawingCommand::RoundedFill(rect, color) => {
+            DrawingCommand::RoundedFill(rect, color, opacity) => {
+                let color = resolve(*color, theme).multiply_alpha(*opacity);
                 let [a, b, c, d, _, _] = transform.as_coeffs();
                 if b == 0. && c == 0. && a == d && a > 0. {
-                    scene.fill_fractional_rounded_rect(transform, *rect, resolve(*color, theme));
+                    scene.fill_fractional_rounded_rect(transform, *rect, color);
                 } else {
                     use kurbo::Shape;
                     scene.fill(
                         peniko::Fill::NonZero,
                         transform,
-                        resolve(*color, theme),
+                        color,
                         None,
                         &rect.to_path(0.05),
                     );
@@ -766,12 +800,18 @@ fn rich_runs(
         })
         .collect()
 }
-fn apply_button_focus(paint: &mut Paint, styled: bool, progress: f32, theme: Theme) {
-    if styled {
-        paint.outline_width = if progress > 0. { 2. } else { 0. };
-        paint.outline_offset = 1.;
-        paint.outline_color =
-            (progress > 0.).then(|| resolve(Token::Focus, theme).with_alpha(progress));
+fn set_focus_ring(paint: &mut Paint, style: &plico::Style, theme: Theme, progress: f32) {
+    paint.outline_offset = style
+        .focus_ring_offset
+        .unwrap_or(theme.metrics.focus_ring_offset);
+    if progress > 0. && !style.suppress_focus_ring {
+        paint.outline_width = theme.metrics.resolved_focus_ring_width();
+        paint.outline_color = Some(
+            resolve(style.focus_ring_color.unwrap_or(Token::Focus), theme).multiply_alpha(progress),
+        );
+    } else {
+        paint.outline_width = 0.;
+        paint.outline_color = None;
     }
 }
 
@@ -895,16 +935,16 @@ pub(crate) fn make_paint(
         // keyboard ring: inputBorder already provides its focus indicator.
         if focus
             && !style.suppress_focus_ring
-            && (style.control_chrome
+            && (style.focus_ring_offset.is_some()
+                || style.focus_ring_color.is_some()
+                || style.control_chrome
                 || style.clickable_layout
                 || style.slider_grab_width.is_some()
                 || style.layout.slider_content_box
                 || matches!(kind, Kind::Switch | Kind::Checkbox))
             && kind != Kind::TextInput
         {
-            p.outline_width = 2.;
-            p.outline_offset = 1.;
-            p.outline_color = Some(resolve(Token::Focus, theme));
+            set_focus_ring(&mut p, &style, theme, 1.);
         }
     }
 

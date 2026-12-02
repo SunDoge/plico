@@ -60,6 +60,8 @@ pub(crate) struct GpuImage {
     pub mip_levels: u32,
 }
 struct TextureEntry {
+    // The base level is ready; enqueue the GPU chain on the first filtered draw.
+    deferred_mips: bool,
     texture: wgpu::Texture,
     source: WeakBlob<u8>,
     used: u64,
@@ -192,6 +194,10 @@ impl ImageCache {
         );
         if let Some(entry) = self.entries.get_mut(&key) {
             entry.used = self.frame;
+            if entry.deferred_mips && quality != ImageQuality::Low {
+                self.pending_mips.push(entry.texture.clone());
+                entry.deferred_mips = false;
+            }
             self.hits += 1;
             let (image, created) = entry.binding(device, layout, quality, extend);
             self.bindings += usize::from(created);
@@ -336,11 +342,9 @@ impl ImageCache {
             drop(staging);
             previous_size = [width, height];
         }
-        if gpu_mips {
-            self.mip_generator.get_or_insert_with(|| {
-                tracing::debug_span!(target: "plico::perf", "wgpu.compile_mip_pipeline")
-                    .in_scope(|| crate::mipmap::MipGenerator::new(device))
-            });
+        // Low uses explicit LOD zero in the quad shader, even when minified.
+        let deferred_mips = gpu_mips && quality == ImageQuality::Low;
+        if gpu_mips && !deferred_mips {
             self.pending_mips.push(texture.clone());
         }
         let bytes = texture_bytes;
@@ -355,12 +359,14 @@ impl ImageCache {
             self.bindings -= usize::from(evicted.primary.is_some()) + evicted.additional.len();
         }
         let mut entry = if let Some(mut previous) = previous {
+            previous.deferred_mips = deferred_mips;
             previous.source = image.data.downgrade();
             previous.used = self.frame;
             previous
         } else {
             self.bytes += bytes;
             TextureEntry {
+                deferred_mips,
                 texture,
                 source: image.data.downgrade(),
                 used: self.frame,
@@ -425,11 +431,14 @@ impl ImageCache {
     /// Encode every uncommitted mip chain into one command buffer. The
     /// textures stay pending until the renderer actually submits the frame;
     /// an abandoned surface acquisition can therefore encode them again.
-    pub fn pending_mip_commands(&self, device: &wgpu::Device) -> Option<wgpu::CommandBuffer> {
-        let generator = self.mip_generator.as_ref()?;
+    pub fn pending_mip_commands(&mut self, device: &wgpu::Device) -> Option<wgpu::CommandBuffer> {
         if self.pending_mips.is_empty() {
             return None;
         }
+        let generator = self.mip_generator.get_or_insert_with(|| {
+            tracing::debug_span!(target: "plico::perf", "wgpu.compile_mip_pipeline")
+                .in_scope(|| crate::mipmap::MipGenerator::new(device))
+        });
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("Plico image mip chains"),
         });

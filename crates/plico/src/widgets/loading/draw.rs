@@ -171,6 +171,19 @@ impl Frame {
         if w <= 0. || h <= 0. || alpha <= 0. || m.determinant().abs() < 1e-12 {
             return;
         }
+        let [a, b, c, d, tx, ty] = m.as_coeffs();
+        if bw == 0. && b == 0. && c == 0. && a == d && a > 0. {
+            let rect = RoundedRect::new(
+                a * x + tx,
+                a * y + ty,
+                a * (x + w) + tx,
+                a * (y + h) + ty,
+                a * r,
+            );
+            self.paint
+                .fill_rounded_rect_with_opacity(rect, self.color, alpha as f32);
+            return;
+        }
         let shape = RoundedRect::new(x, y, x + w, y + h, r);
         let mut path = shape.to_path(0.025);
         if bw > 0. && w > 2. * bw && h > 2. * bw {

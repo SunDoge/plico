@@ -36,7 +36,7 @@ fn dock_inspects_the_same_content_across_toggles_and_updates_on_input() {
         .get_by_role(SemanticRole::TreeItem, "<Text>Before</Text>")
         .unwrap();
     assert_eq!(row.bounds[3] - row.bounds[1], 20.);
-    let heading = ui.get_by_role(SemanticRole::Label, "Elements").unwrap();
+    let heading = ui.get_by_role(SemanticRole::Tab, "Elements").unwrap();
     assert!((heading.bounds[1] - 8.).abs() <= 1., "{:?}", heading.bounds);
     assert!(row.bounds[0] >= 280., "{:?}", row.bounds);
     let tree = ui.get_by_role(SemanticRole::Tree, "Elements").unwrap();
@@ -612,6 +612,7 @@ fn picker_reveals_the_deepest_leaf_and_consumes_its_press_and_release() {
     let mut ui = Tester::new(Page { clicks: 0 }, 900, 600).unwrap();
     let leaf = "<Text>Pick this label</Text>";
     assert!(ui.get_by_role(SemanticRole::TreeItem, leaf).is_err());
+    ui.click("Performance").unwrap();
     ui.click("Pick element").unwrap();
     let [x, y, r, b] = ui
         .get_by_role(SemanticRole::Button, "Run action")
@@ -638,6 +639,7 @@ fn picker_reveals_the_deepest_leaf_and_consumes_its_press_and_release() {
     );
     ui.release_at(x, y).unwrap();
     assert_eq!(ui.view().clicks, 0);
+    ui.click("Issues").unwrap();
     ui.click("Pick element").unwrap();
     ui.key("Escape").unwrap();
     ui.click("Run action").unwrap();
@@ -778,4 +780,149 @@ fn styles_trace_each_text_property_to_its_nearest_declaration_even_if_values_mat
         !before.contains("font-weight:") && column.contains("font-weight: 700;"),
         "{css}"
     );
+}
+
+#[test]
+fn performance_uses_host_samples_and_releases_history_when_closed() {
+    use plico_renderer::FrameStats;
+    let mut ui = Tester::new(
+        Inspected {
+            open: true,
+            count: 0,
+        },
+        900,
+        600,
+    )
+    .unwrap();
+    ui.click("Performance").unwrap();
+    assert!(ui.has_text("Waiting for frame samples"));
+    ui.with_capture_source(|source, _| {
+        assert!(source.wants_display_refresh_rate());
+        for i in 0..121 {
+            source.push_frame_stats(&FrameStats {
+                sample_build_frame_ms: match i {
+                    0 => 500.,
+                    1 => 124.,
+                    _ => 4.,
+                },
+                sample_backend_ms: 1.5,
+                sample_scene_ms: 0.75,
+                sample_present_ms: 0.25,
+                display_refresh_hz: Some(120.),
+                ..Default::default()
+            });
+        }
+    });
+    ui.click("Increment").unwrap();
+    for label in [
+        "Build 2.50 ms",
+        "Layout 1.50 ms",
+        "Paint 1.00 ms",
+        "120.0 Hz",
+        "Frame budget 8.33 ms",
+        "5.00 ms",
+        "6.00 ms",
+        "125.00 ms",
+    ] {
+        assert!(ui.has_text(label), "{label}");
+    }
+    assert!(!ui.has_text("501.00 ms"));
+    ui.update_view(|view| view.open = false).unwrap();
+    ui.with_capture_source(|source, _| assert!(!source.wants_display_refresh_rate()));
+    ui.update_view(|view| view.open = true).unwrap();
+    ui.click("Performance").unwrap();
+    assert!(ui.has_text("Waiting for frame samples"));
+}
+
+#[test]
+fn issues_survive_a_rejected_frame_and_repeated_keys_are_counted_once() {
+    #[derive(Default)]
+    struct Failure {
+        key: Option<u64>,
+        inspect: bool,
+    }
+    impl HostView for Failure {
+        fn show(&mut self, cx: &mut UiContext) {
+            inspector(cx, self.inspect, |cx| {
+                if let Some(key) = self.key {
+                    for _ in 0..2 {
+                        column(cx).key(key).end();
+                    }
+                }
+            });
+        }
+    }
+    let mut ui = Tester::new(Failure::default(), 800, 450).unwrap();
+    for key in [7, 7, 8] {
+        assert!(ui.update_view(|v| v.key = Some(key)).is_err());
+    }
+    ui.update_view(|v| {
+        v.key = None;
+        v.inspect = true;
+    })
+    .unwrap();
+    ui.click("Issues 2").unwrap();
+    assert!(ui.has_text("duplicate UI key Number(7)"));
+    assert!(ui.has_text("duplicate UI key Number(8)"));
+    for key in 9..=57 {
+        assert!(ui.update_view(|v| v.key = Some(key)).is_err());
+    }
+    ui.update_view(|v| v.key = None).unwrap();
+    assert!(
+        ui.get_by_role(SemanticRole::Tab, "Issues 50")
+            .unwrap()
+            .states
+            .selected
+            == Some(true)
+    );
+    assert!(!ui.has_text("duplicate UI key Number(7)"));
+    assert!(ui.has_text("duplicate UI key Number(57)"));
+}
+
+#[test]
+fn inspector_direction_override_mirrors_content_and_survives_closing_the_dock() {
+    struct DirectionDemo {
+        open: bool,
+        inherited: Direction,
+    }
+    impl HostView for DirectionDemo {
+        fn show(&mut self, cx: &mut UiContext) {
+            column(cx)
+                .width_percent(100.)
+                .direction(self.inherited)
+                .children(|cx| {
+                    inspector(cx, self.open, |cx| {
+                        row(cx).children(|cx| {
+                            button(cx).text("First");
+                            button(cx).text("Second");
+                        });
+                    });
+                });
+        }
+    }
+    for inherited in [Direction::Ltr, Direction::Rtl] {
+        let mut ui = Tester::new(
+            DirectionDemo {
+                open: true,
+                inherited,
+            },
+            800,
+            480,
+        )
+        .unwrap();
+        let mirrored = |ui: &Tester<DirectionDemo>| {
+            ui.find("First").unwrap().bounds[0] > ui.find("Second").unwrap().bounds[0]
+        };
+        let initially_rtl = inherited == Direction::Rtl;
+        assert_eq!(mirrored(&ui), initially_rtl);
+        let first = ui.find("First").unwrap().id;
+        ui.click("RTL").unwrap();
+        assert_eq!(mirrored(&ui), !initially_rtl);
+        ui.update_view(|v| v.open = false).unwrap();
+        assert_eq!(mirrored(&ui), !initially_rtl);
+        ui.update_view(|v| v.open = true).unwrap();
+        ui.click("RTL").unwrap();
+        assert_eq!(mirrored(&ui), initially_rtl);
+        assert_eq!(ui.find("First").unwrap().id, first);
+    }
 }

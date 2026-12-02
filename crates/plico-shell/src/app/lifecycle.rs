@@ -42,6 +42,8 @@ impl App {
                 CursorStyle::Text => CursorIcon::Text,
                 CursorStyle::Crosshair => CursorIcon::Crosshair,
                 CursorStyle::Move => CursorIcon::Move,
+                CursorStyle::Grab => CursorIcon::Grab,
+                CursorStyle::Grabbing => CursorIcon::Grabbing,
                 CursorStyle::Wait => CursorIcon::Wait,
                 CursorStyle::NotAllowed => CursorIcon::NotAllowed,
                 CursorStyle::EwResize => CursorIcon::EwResize,

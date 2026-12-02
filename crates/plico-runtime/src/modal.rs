@@ -404,7 +404,7 @@ impl Adapter {
 
     fn select_key(&mut self, engine: &mut Engine, key: &plico::KeyEvent) -> bool {
         if key.phase != KeyPhase::Down
-            || !key.modifiers.is_empty()
+            || !(key.modifiers.is_empty() || key.modifiers == plico::Modifiers::SHIFT)
             || self
                 .select_owner(engine)
                 .is_none_or(|owner| Some(owner) != self.focused)
@@ -419,6 +419,20 @@ impl Adapter {
         let at = active.and_then(|active| options.iter().position(|&e| e == active));
         let name = key.key.as_str();
         let eligible = |&e: &Entity| self.is_select_option(engine, e);
+        if name.chars().count() == 1 && !name.chars().any(|c| c.is_control() || c.is_whitespace()) {
+            let items: Vec<_> = options.iter().copied().filter(eligible).collect();
+            let at = items.iter().position(|&item| Some(item) == active);
+            if let Some(container) = self.backend_id(node.entity)
+                && let Some(next) =
+                    self.type_select_in(engine, container, &items, at, name, engine.time().now)
+            {
+                self.highlight_select(Some(next));
+            }
+            return true;
+        }
+        if !key.modifiers.is_empty() {
+            return false;
+        }
         let next = match name {
             "ArrowDown" => options[at.map_or(0, |i| i + 1)..]
                 .iter()
@@ -438,20 +452,6 @@ impl Adapter {
                     engine.queue_click(active);
                 }
                 return true;
-            }
-            value if value.chars().count() == 1 => {
-                let prefix = value.to_lowercase();
-                let (before, after) = options.split_at(at.map_or(0, |i| i + 1));
-                after
-                    .iter()
-                    .chain(before)
-                    .copied()
-                    .filter(eligible)
-                    .find(|&e| {
-                        engine
-                            .accessible_name(e)
-                            .is_some_and(|name| name.to_lowercase().starts_with(&prefix))
-                    })
             }
             _ => None,
         };
@@ -623,7 +623,15 @@ impl Adapter {
             }
             let panel = self.modal_dialog(engine);
             let role = panel.and_then(|e| engine.node(e)?.style.role);
-            if let Some(start) = self.drawn_menu_start(engine)
+            if key.phase == KeyPhase::Down
+                && role == Some(plico::WidgetRole::Menu)
+                && self.focused.and_then(|e| engine.input(e)).is_none()
+                && let Some(panel) = panel
+                && self.menu_type_select(engine, panel, key)
+            {
+                return Some(consume());
+            }
+            if let Some(start) = self.menu_navigation_start(engine)
                 && key.phase == KeyPhase::Down
                 && (key.modifiers.is_empty()
                     || key.key == "Tab" && key.modifiers == plico::Modifiers::SHIFT)

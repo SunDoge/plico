@@ -3,6 +3,8 @@
 use crate::{Changes, Color, UiContext};
 pub use kurbo::{Affine, BezPath, Point, Rect, RoundedRect, Shape};
 use std::sync::Arc;
+mod trim;
+pub use trim::trim_path;
 
 /// A filled or stroked path in a drawing.
 #[derive(Debug, Clone, PartialEq)]
@@ -14,6 +16,7 @@ pub enum PathPaint {
     Stroke {
         color: Color,
         width: f64,
+        opacity: f32,
     },
     Conic {
         center: Point,
@@ -34,7 +37,7 @@ pub struct GradientStop {
 #[derive(Debug, Clone, PartialEq)]
 pub enum DrawingCommand {
     Path(BezPath, PathPaint),
-    RoundedFill(RoundedRect, Color),
+    RoundedFill(RoundedRect, Color, f32),
     PushTransform(Affine),
     PopTransform,
     PushClip(BezPath),
@@ -93,15 +96,34 @@ impl Drawing {
         if width.is_finite() && width > 0. && path.is_finite() && !path.elements().is_empty() {
             self.commands.push(DrawingCommand::Path(
                 path,
-                PathPaint::Stroke { color, width },
+                PathPaint::Stroke {
+                    color,
+                    width,
+                    opacity: 1.,
+                },
             ));
         }
     }
 
     /// Fill exact rounded geometry at its fractional coordinates, like a path.
     pub fn fill_rounded_rect(&mut self, rect: RoundedRect, color: Color) {
-        if rect.is_finite() && rect.width() > 0. && rect.height() > 0. {
-            self.commands.push(DrawingCommand::RoundedFill(rect, color));
+        self.fill_rounded_rect_with_opacity(rect, color, 1.);
+    }
+
+    pub fn fill_rounded_rect_with_opacity(
+        &mut self,
+        rect: RoundedRect,
+        color: Color,
+        opacity: f32,
+    ) {
+        if rect.is_finite()
+            && rect.width() > 0.
+            && rect.height() > 0.
+            && opacity.is_finite()
+            && opacity > 0.
+        {
+            self.commands
+                .push(DrawingCommand::RoundedFill(rect, color, opacity.min(1.)));
         }
     }
 

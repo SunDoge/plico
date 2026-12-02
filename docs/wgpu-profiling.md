@@ -792,3 +792,65 @@ cargo test --locked --release -p plico-wgpu --lib profile_interior_clip -- --ign
 专用管线 p50 约 878→877µs，通用管线约 1196→1191µs，变化小于稳定收益
 所需的证据，因此只确认减少了冗余计算，不宣称整体性能提升。macOS/Metal
 尚未实测；原始日志为本地产物，不提交。
+
+## Loading Indicators 的 mip 生成开销
+
+Intel ARL / Vulkan 的 60 Hz 桌面窗口中，Perfetto 在预热后的 258 帧内记录到
+894 个 `wgpu.generate_mips` 和 258 个 `wgpu.finish_mips`。路径回退会把已经
+按物理像素栅格化的轮廓作为图片绘制，最近邻采样在 shader 中固定读取第零层。
+现在支持 GPU 缩小过滤的设备在首次需要过滤采样时才生成该纹理的 mip 链。
+同一个源切换采样质量时仍复用第零层和纹理分配，中止的帧仍保留待提交的 mip 工作。
+以同一页面复测，预热后上述两类事件均为零。CPU 缩小过滤的回退路径保持原有行为。
+
+使用 `docs/performance.md` 的窗口采集命令，将过滤器设为
+`plico::perf=debug,plico::perf::frame=trace,plico::perf::surface=trace`。
+单窗口捕获可以用以下 Perfetto SQL 复核工作量：
+
+```sql
+SELECT name, count(*) AS calls, round(sum(dur) / 1e6, 2) AS total_ms
+FROM slice
+WHERE ts >= (SELECT min(ts) + 1000000000 FROM slice)
+  AND name IN ('wgpu.prepare_scene', 'wgpu.upload_image',
+               'wgpu.generate_mips', 'wgpu.finish_mips')
+GROUP BY name ORDER BY name;
+```
+
+另一次实验将实色路径的着色延后到 GPU 合成，图片上传从约 56 次/帧降至
+37 次/帧，但改变了抗锯齿边缘的量化结果。该实验已撤回，
+`general_path_coverage_matches_tiny_skia_and_reuses_integer_motion` 保留逐字节检查。
+
+## Liquid Glass Showcase 滚动数字
+
+用上面的 `showcase_profile` 在 Intel ARL / Vulkan 上以 1120×820、120 Hz
+模拟时钟运行 4 秒，跳过预热的 120 帧，统计随后 480 帧。打开
+`plico::perf::paragraph=trace` 能看到数字滚动时，外层裁剪宽度参与了
+60 px 单字符的排版缓存键。固定单字符排版宽度并禁用换行后，这组文字的
+未命中从 475 次降至 0。1120×820 和 1920×1080 两种尺寸下，切到 Year
+后第 0、175、465、1000 ms 的八组截图均逐字节一致。
+
+同一轮还去掉了图层字形图集预热时写入后立即丢弃的绘制实例。
+保留 GPU 时间戳、关闭 trace，按旧、新、新、旧交替运行 release 二进制。
+旧版两次 CPU 提交耗时中位数为 2.23 和 2.19 ms，新版为 1.69 和 1.69 ms。
+超过 8.33 ms 的离屏完成样本从每轮 138、141 帧降至 112、116 帧。
+GPU p95 四次均在 6.19–6.24 ms 之间。这是两项改动的合并测量；
+离屏完成包含等待 GPU，不能直接换算成桌面窗口掉帧数。
+
+## 玻璃面板的逐像素计算
+
+MyGO `2b2ff53d` 的 `plugins/glass/glass.glsl` 在折射边缘或高光带内才求法线。
+Plico 的 Select 用四次轮廓采样估算法线，现在只在折射或边缘高光仍有贡献时采样。
+面板外部只画背景与投影，完全覆盖的内部直接返回面板颜色；抗锯齿边界继续混合两者。
+同样的覆盖率判断也用于共享这段外阴影处理的其他光学玻璃控件。
+
+Intel ARL / Vulkan，1120×820 逻辑像素、1.75× 缩放，按旧、新、新、旧运行
+`showcase_profile --fps 120 --width 1120 --height 820 --scale 1.75 --seconds 4`。
+每轮跳过 120 帧、测量 480 帧。旧版两轮 GPU 中位数为 3.45、3.67 ms，
+新版为 2.95、3.02 ms。超过 8.33 ms 的串行离屏完成样本从每轮
+181、167 降至 159、162。四轮背景复制均为 1404 次，预过滤 pass 均为 3268 次。
+相同 Delivery 点击场景在 120 和 900 ms 的画面，浅色和深色、1× 和
+1.75× 的八组 PNG 对照均逐字节一致。
+
+同机 4K 60 Hz Wayland 真实窗口按相同顺序采集四次。以相邻应用呈现间隔
+大于 25 ms 计，旧版为 12/784、15/778，新版为 6/789、9/787。旧版两轮
+最长连续 3 个长间隔，新版两轮均为 1 个。窗口 GPU p95 波动，四次结果
+未显示稳定下降；上述计数只描述这组窗口录制。

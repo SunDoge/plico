@@ -63,7 +63,7 @@ fn rows(engine: &Engine, parent: Entity, result: &mut Vec<Row>) {
     let Some(node) = engine.node(parent) else {
         return;
     };
-    if node.style.semantic_hidden {
+    if node.style.semantic_hidden || node.style.layout.display == plico::Display::None {
         return;
     }
     let separator = node.style.role == Some(WidgetRole::Separator);

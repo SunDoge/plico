@@ -3816,6 +3816,7 @@ dependencies = [
  "plico",
  "plico-desktop",
  "plico-dev",
+ "plico-renderer",
  "plico-runtime",
  "plico-video",
  "rfd",
@@ -3982,6 +3983,7 @@ version = "0.6.0"
 dependencies = [
  "chrono",
  "directories",
+ "fastrand",
  "image",
  "plico",
  "plico-audio",
@@ -4003,6 +4005,7 @@ dependencies = [
  "serde",
  "serde_json",
  "snafu",
+ "tracing",
  "ureq",
  "usage-rs",
  "wgpu",

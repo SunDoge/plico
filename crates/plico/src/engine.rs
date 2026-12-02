@@ -5,6 +5,11 @@ use std::{
     collections::{HashMap, HashSet, VecDeque},
 };
 
+mod drag_contact;
+mod view_observers;
+pub use drag_contact::DragContact;
+use drag_contact::DragHistory;
+
 pub(crate) type PasteHandler = std::rc::Rc<dyn Fn(&str) -> bool>;
 
 #[derive(PartialEq, Eq)]
@@ -100,6 +105,7 @@ pub(crate) struct FocusRequest {
 /// Single-threaded, retained storage behind an immediate declaration API.
 pub struct Engine {
     pub(crate) predictive_back: crate::router::PredictiveBack,
+    pub(crate) inspector_performance: Option<Box<crate::widgets::inspector::performance::History>>,
     pub(crate) picker: crate::picking::ElementPicker,
     pub(crate) nodes: Arena<Node>,
     lookup: HashMap<Identity, Entity>,
@@ -107,6 +113,7 @@ pub struct Engine {
     pub(crate) epoch: u64,
     pub(crate) stats: FrameStats,
     pub(crate) error: Option<FrameError>,
+    pub(crate) declaration_issues: VecDeque<FrameError>,
     declarations: Vec<(Entity, Entity)>,
     pub(crate) accessibility: crate::accessibility::Accessibility,
     pub(crate) locals: crate::local::LocalStore,
@@ -128,8 +135,9 @@ pub struct Engine {
     /// Entity the primary pointer press started on; None when no button is down.
     pressed: Option<Entity>,
     pointer_press: Option<(Entity, crate::Modifiers)>,
+    pointer_press_fraction: Option<[f32; 2]>,
     /// Original contact position and time retained when a parent takes over a drag.
-    drag_handoff: Option<(Entity, [f32; 2], std::time::Duration)>,
+    drag_contacts: HashMap<Entity, DragHistory>,
     /// Host pointer position in window logical pixels; None outside the window.
     pointer_position: Option<(f64, f64)>,
     pointer_observed: std::cell::Cell<bool>,
@@ -215,6 +223,7 @@ pub struct Engine {
     presentation_observers: RefCell<HashSet<Entity>>,
     visibility_observers: RefCell<HashSet<Entity>>,
     clipped_observers: HashSet<Entity>,
+    view_observers: RefCell<HashMap<Entity, Vec<view_observers::ViewObservation>>>,
     scroll_paths: Vec<(Vec<crate::PathKey>, [f32; 2])>,
     width: f32,
     height: f32,
@@ -259,6 +268,7 @@ impl Default for Engine {
             epoch: 0,
             stats: FrameStats::default(),
             error: None,
+            declaration_issues: VecDeque::new(),
             declarations: Vec::new(),
             accessibility: Default::default(),
             locals: Default::default(),
@@ -277,7 +287,8 @@ impl Default for Engine {
             hovered_path: None,
             pressed: None,
             pointer_press: None,
-            drag_handoff: None,
+            pointer_press_fraction: None,
+            drag_contacts: HashMap::new(),
             pointer_position: None,
             pointer_observed: std::cell::Cell::new(false),
             hover_regions: Default::default(),
@@ -354,6 +365,7 @@ impl Default for Engine {
             layout_sizes: HashMap::new(),
             box_observers: Default::default(),
             resolved_boxes: Default::default(),
+            inspector_performance: None,
             picker: Default::default(),
             grid_observers: Default::default(),
             resolved_grids: Default::default(),
@@ -363,6 +375,7 @@ impl Default for Engine {
             presentation_observers: RefCell::new(HashSet::new()),
             visibility_observers: Default::default(),
             clipped_observers: Default::default(),
+            view_observers: Default::default(),
             scroll_paths: Vec::new(),
             width: 720.,
             height: 820.,
@@ -1400,6 +1413,10 @@ impl Engine {
         self.accessibility.declarations.extend(hit.relations);
         true
     }
+    pub(crate) fn declared_nodes(&self) -> &[(Entity, Entity)] {
+        &self.declarations
+    }
+
     pub(crate) fn memo_mark(
         &self,
         parent: Entity,
@@ -1724,40 +1741,23 @@ impl Engine {
     }
 
     /// Record the modifiers at a primary pointer press, independently of keyboard activation.
-    pub fn set_pointer_press(&mut self, press: Option<(Entity, crate::Modifiers)>) {
-        if self
-            .drag_handoff
-            .is_some_and(|(owner, _, _)| press.map(|(id, _)| id) != Some(owner))
-        {
-            self.drag_handoff = None;
-        }
-        self.pointer_press = press;
-    }
-
-    /// Record the finger's original landing point when a containing drag
-    /// control takes ownership of an already-moving touch.
-    pub fn handoff_pointer_drag(
+    pub fn set_pointer_press(
         &mut self,
-        owner: Entity,
-        origin: [f32; 2],
-        at: std::time::Duration,
+        press: Option<(Entity, crate::Modifiers)>,
+        fraction: Option<[f32; 2]>,
     ) {
-        self.drag_handoff = Some((owner, origin, at));
-    }
-
-    pub(crate) fn take_drag_handoff(
-        &mut self,
-        owner: Entity,
-    ) -> Option<([f32; 2], std::time::Duration)> {
-        self.drag_handoff
-            .take_if(|(target, _, _)| *target == owner)
-            .map(|(_, point, at)| (point, at))
+        self.pointer_press = press;
+        self.pointer_press_fraction = fraction;
     }
 
     pub(crate) fn pointer_press_modifiers(&self, entity: Entity) -> Option<crate::Modifiers> {
         self.pointer_press
             .filter(|(target, _)| *target == entity && self.pressed(entity))
             .map(|(_, modifiers)| modifiers)
+    }
+    pub(crate) fn pointer_press_fraction(&self, entity: Entity) -> Option<[f32; 2]> {
+        self.pointer_press_modifiers(entity)
+            .and(self.pointer_press_fraction)
     }
     pub(crate) fn pressed_within(&self, entity: Entity) -> bool {
         let mut pressed = self.pressed;
@@ -2391,6 +2391,11 @@ impl Engine {
         self.drag_drop.sources.remove(&entity);
         self.presentation_observers.get_mut().remove(&entity);
         self.visibility_observers.get_mut().remove(&entity);
+        if let Some(queries) = self.view_observers.get_mut().get_mut(&entity) {
+            for query in queries {
+                query.active = false;
+            }
+        }
         self.shared_elements.remove(&entity);
         if !self.embedded_views.is_empty() {
             self.embedded_views.remove(&entity);
@@ -2761,6 +2766,7 @@ impl Engine {
         self.external_urls.truncate(external_urls_before);
         self.clipboard_writes.truncate(clipboard_before);
         self.reset_settle();
+        self.record_declaration_issue(FrameError::DidNotSettle);
         Err(FrameError::DidNotSettle)
     }
     /// Dirty entities aggregated across the passes of the last settle loop.
@@ -2922,12 +2928,14 @@ impl Engine {
             inherited,
             in_button,
             button_context: crate::ui::ButtonContext::Ordinary,
+            menu_columns: Default::default(),
             accordion_items: false,
             accordion_index: 0,
             form_columns: None,
             validation_field: None,
         });
         if let Some(error) = self.error.take() {
+            self.record_declaration_issue(error);
             self.accessibility_announcements
                 .truncate(announcements_before);
             self.haptics.truncate(haptics_before);
@@ -2980,7 +2988,13 @@ impl Engine {
             self.presentation_observers.get_mut().remove(&id);
             self.visibility_observers.get_mut().remove(&id);
             self.clipped_observers.remove(&id);
+            self.view_observers.get_mut().remove(&id);
             self.picker.remove(id);
+            crate::widgets::inspector::performance::History::track(
+                &mut self.inspector_performance,
+                id,
+                false,
+            );
             self.grid_observers.get_mut().remove(&id);
             self.box_observers.get_mut().remove(&id);
             self.resolved_boxes.remove(&id);
@@ -3147,6 +3161,8 @@ impl Engine {
         self.pending_shortcut = None;
         self.collection_events.clear();
         self.pointer_releases.clear();
+        self.drag_contacts
+            .retain(|owner, _| Some(*owner) == self.pressed);
         self.gestures.clear();
         self.clicks.append(&mut self.deferred_clicks);
         self.secondary_clicks.clear();

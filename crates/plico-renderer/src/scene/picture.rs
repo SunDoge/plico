@@ -7,9 +7,80 @@ pub(super) fn draw_picture(
     transform: Affine,
     device_scale: f64,
 ) {
-    let (size, placement) = if let Some(svg) = &node.paint.svg {
+    let current = Artwork {
+        svg: node.paint.svg.as_deref(),
+        image: node.paint.image.as_deref(),
+        color: node.paint.text_color,
+    };
+    if let Some(blend) = node.paint.picture_blend() {
+        let k = blend.progress;
+        let [x, y] = node.content_origin.map(f64::from);
+        let [w, h] = node.content_size.map(f64::from);
+        let bounds = Rect::new(x, y, x + w, y + h);
+        for (art, opacity, scale) in [
+            (
+                Artwork {
+                    svg: blend.previous_svg.as_deref(),
+                    image: blend.previous_image.as_deref(),
+                    color: blend.previous_color,
+                },
+                1. - k,
+                1. - 0.5 * k,
+            ),
+            (current, k, 0.5 + 0.5 * k),
+        ] {
+            if opacity <= 0. {
+                continue;
+            }
+            let mut placed = transform;
+            if blend.scale_icons
+                && node
+                    .paint
+                    .svg
+                    .as_ref()
+                    .is_some_and(|svg| svg.placement.icon_mask)
+            {
+                let center = bounds.center().to_vec2();
+                placed *= Affine::translate(center)
+                    * Affine::scale(f64::from(scale))
+                    * Affine::translate(-center);
+            }
+            if opacity < 1. {
+                scene.push_layer(
+                    peniko::BlendMode::default(),
+                    opacity,
+                    transform,
+                    &bounds,
+                    None,
+                    None,
+                );
+            }
+            draw_artwork(scene, node, placed, device_scale, art);
+            if opacity < 1. {
+                scene.pop_layer();
+            }
+        }
+    } else {
+        draw_artwork(scene, node, transform, device_scale, current);
+    }
+}
+
+struct Artwork<'a> {
+    svg: Option<&'a crate::svg::SvgImage>,
+    image: Option<&'a crate::image::RasterImage>,
+    color: peniko::Color,
+}
+
+fn draw_artwork(
+    scene: &mut Scene,
+    node: &PlacedNode,
+    transform: Affine,
+    device_scale: f64,
+    art: Artwork<'_>,
+) {
+    let (size, placement) = if let Some(svg) = art.svg {
         (svg.size(), svg.placement)
-    } else if let Some(image) = &node.paint.image {
+    } else if let Some(image) = art.image {
         (image.size(), image.placement)
     } else {
         return;
@@ -55,7 +126,7 @@ pub(super) fn draw_picture(
     let placed = transform
         * Affine::translate((destination.x0, destination.y0))
         * Affine::scale_non_uniform(destination.width() / w, destination.height() / h);
-    if let Some(svg) = &node.paint.svg {
+    if let Some(svg) = art.svg {
         if placement.grayscale || placement.icon_mask || placement.rotation_ticks != 0 {
             let document = svg.document().clone();
             let source = if placement.rotation_ticks == 0 {
@@ -66,13 +137,13 @@ pub(super) fn draw_picture(
             scene.draw_filtered_picture(
                 source,
                 placed,
-                placement.icon_mask.then_some(node.paint.text_color),
+                placement.icon_mask.then_some(art.color),
                 placement.grayscale,
             );
         } else {
             scene.draw_svg(svg.document().clone(), placed);
         }
-    } else if let Some(image) = &node.paint.image {
+    } else if let Some(image) = art.image {
         if placement.grayscale {
             scene.draw_grayscale_picture(
                 crate::PictureSource::Bitmap(image.brush().clone()),

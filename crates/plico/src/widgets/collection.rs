@@ -12,6 +12,11 @@ pub struct PrefixSearch {
 }
 
 impl PrefixSearch {
+    /// A space continues the current query only before its typing timeout.
+    pub fn in_progress(&self, now: Duration) -> bool {
+        !self.typed.is_empty() && now.saturating_sub(self.last) < Duration::from_secs(1)
+    }
+
     /// Extend a prefix within one second. Repeating a letter cycles matching rows,
     /// while a longer prefix first tries the current row.
     pub fn find(
@@ -30,7 +35,7 @@ impl PrefixSearch {
         if chars.next().is_some() || ch.is_control() || (ch.is_whitespace() && ch != ' ') {
             return None;
         }
-        if now.saturating_sub(self.last) >= Duration::from_secs(1) {
+        if !self.in_progress(now) {
             self.typed.clear();
         }
         if ch == ' ' && self.typed.is_empty() {

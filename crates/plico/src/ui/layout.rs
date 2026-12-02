@@ -28,6 +28,13 @@ impl Layout<'_, '_> {
         self
     }
 
+    /// Capture pointer drags in both parent layout axes.
+    pub fn pointer_drag_handle(mut self) -> Self {
+        self.style.tracks_pointer_drag = true;
+        self.style.pointer_drag_axis = None;
+        self
+    }
+
     /// Capture drags along one axis while letting a cross-axis touch pan scroll its parent.
     pub fn pointer_drag_axis(mut self, axis: crate::SplitAxis) -> Self {
         self.style.tracks_pointer_drag = true;

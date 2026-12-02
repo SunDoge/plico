@@ -34,6 +34,38 @@ pub fn date_input_with<'s>(
     date: &mut CalendarDate,
     state: &'s mut PopoverState,
 ) -> bool {
+    picker(cx, label, None, week_start, date, state)
+}
+
+/// A compact date button with an application-formatted caption and a stable
+/// accessible label. Browsing preserves the value; picking a new day closes it.
+#[track_caller]
+pub fn date_picker_button(
+    cx: &mut UiContext,
+    label: &str,
+    caption: &str,
+    date: &mut CalendarDate,
+    state: &mut PopoverState,
+) -> bool {
+    picker(
+        cx,
+        label,
+        Some(caption),
+        cx.localizer().week_start(),
+        date,
+        state,
+    )
+}
+
+#[track_caller]
+fn picker(
+    cx: &mut UiContext,
+    label: &str,
+    caption: Option<&str>,
+    week_start: WeekStart,
+    date: &mut CalendarDate,
+    state: &mut PopoverState,
+) -> bool {
     let before = *date;
     let local = cx.state(|| DateEntry {
         cursor: *date,
@@ -49,17 +81,25 @@ pub fn date_input_with<'s>(
     let m = cx.theme().metrics;
     let key = cx.engine.auto_key(cx.parent);
     let anchor = cx.anchor_token(key);
-    let clicked = button(cx)
+    let trigger = button(cx)
         .key(key)
-        .min_width(f32::from(m.spacing) * 32.5)
         .popup_trigger(anchor, state.is_open() && !state.is_preview())
-        .aria_label(label)
+        .aria_label(label);
+    let trigger = if caption.is_none() {
+        trigger.min_width(f32::from(m.spacing) * 32.5)
+    } else {
+        trigger
+    };
+    let clicked = trigger
         .children(|cx| {
             cx.set_accessible_value(Some(shown.clone()));
-            text(cx, shown.as_str())
+            text(cx, caption.unwrap_or(&shown))
                 .grow(1.)
                 .ellipsis(true)
                 .semantic_hidden();
+            if caption.is_some() {
+                return;
+            }
             let size = f32::from(m.spacing) * 3.5;
             column(cx)
                 .width(size)
@@ -86,16 +126,15 @@ pub fn date_input_with<'s>(
         .header(false)
         .children(|cx| {
             let mut calendar_state = CalendarState::new(cursor).with_selected(*date);
-            if super::calendar::calendar_grid(
+            let response = super::calendar::calendar_grid(
                 cx,
                 &mut calendar_state,
                 &mut cursor,
                 week_start,
                 None,
                 true,
-            )
-            .day_selected()
-            {
+            );
+            if response.changed() || (caption.is_none() && response.day_selected()) {
                 chosen = calendar_state.selected();
                 cx.close_popover();
             }

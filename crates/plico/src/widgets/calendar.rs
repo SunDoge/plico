@@ -108,6 +108,15 @@ fn calendar_view(
         displayed: *state,
     });
     let mut cursor = local.get();
+    // A controlled single-date picker follows an externally chosen day, even
+    // while browsing another month. An explicit month change still wins.
+    if state.mode() == crate::CalendarMode::Single
+        && cursor.displayed.month() == state.month()
+        && cursor.displayed.selected() != state.selected()
+        && let Some(day) = state.selected()
+    {
+        state.set_month(day);
+    }
     if cursor.displayed != *state {
         cursor.day = start_day(state);
     }

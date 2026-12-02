@@ -22,12 +22,6 @@ pub(super) fn show(
         search.open = true;
     }
     row(cx).align(Align::Start).children(|cx| {
-        text(cx, "Elements").grow(1.).weight(600);
-        let mut picking = cx.engine.picking_root() == Some(root);
-        if toggle_button(cx, "Pick element", &mut picking).changed() {
-            cx.engine.picker.toggle(root);
-            cx.request_rebuild();
-        }
         if !search.open && button(cx).text("Find elements").ghost().clicked() {
             search.open = true;
         }

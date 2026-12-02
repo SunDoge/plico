@@ -77,7 +77,7 @@ enum ValueEasing {
     BackOut,
     BackInOut,
     Anticipate,
-    CubicBezier([f64; 4]),
+    CubicBezier(#[serde(deserialize_with = "deserialize_bezier")] plico::CubicBezier),
 }
 
 impl ValueEasing {
@@ -99,7 +99,7 @@ impl ValueEasing {
             Self::BackInOut => (2.0 - back_in((1.0 - value) * 2.0)) / 2.0,
             Self::Anticipate if value < 0.5 => back_in(value * 2.0) / 2.0,
             Self::Anticipate => (1.0 + (1.0 - (1.0 - value) * 2.0).powi(2)) / 2.0,
-            Self::CubicBezier(points) => cubic_bezier(value, points),
+            Self::CubicBezier(curve) => plico::Easing::CubicBezier(curve).sample(value),
         }
     }
 }
@@ -109,22 +109,12 @@ fn back_in(value: f64) -> f64 {
     (OVERSHOOT + 1.0) * value.powi(3) - OVERSHOOT * value.powi(2)
 }
 
-fn cubic_bezier(value: f64, [x1, y1, x2, y2]: [f64; 4]) -> f64 {
-    fn axis(t: f64, a: f64, b: f64) -> f64 {
-        let inverse = 1.0 - t;
-        3.0 * inverse * inverse * t * a + 3.0 * inverse * t * t * b + t.powi(3)
-    }
-    let mut low = 0.0;
-    let mut high = 1.0;
-    for _ in 0..18 {
-        let middle = (low + high) / 2.0;
-        if axis(middle, x1, x2) < value {
-            low = middle;
-        } else {
-            high = middle;
-        }
-    }
-    axis((low + high) / 2.0, y1, y2)
+fn deserialize_bezier<'de, D: serde::Deserializer<'de>>(
+    input: D,
+) -> Result<plico::CubicBezier, D::Error> {
+    <[f32; 4]>::deserialize(input)?
+        .try_into()
+        .map_err(serde::de::Error::custom)
 }
 
 /// One normalized scalar sample produced by the Rust animation engine.
@@ -1686,6 +1676,22 @@ mod tests {
         assert!(store.sample(id, 1.0).unwrap().done);
         assert!(store.remove(id));
         assert_eq!(store.sample(id, 1.0), None);
+    }
+
+    #[test]
+    fn value_bezier_descriptors_share_native_curve_validation_and_endpoints() {
+        let mut store = ValueMotionStore::default();
+        let id = store
+            .create_json(r#"{"kind":"tween","duration":1,"easing":{"cubicBezier":[0,0,0,1]}}"#)
+            .unwrap();
+        assert_eq!(store.sample(id, 0.).unwrap().value, 0.);
+        assert!((store.sample(id, 0.125).unwrap().value - 0.5).abs() < 1e-10);
+        assert_eq!(store.sample(id, 1.).unwrap().value, 1.);
+        assert!(
+            store
+                .create_json(r#"{"kind":"tween","duration":1,"easing":{"cubicBezier":[0,0,2,1]}}"#)
+                .is_err()
+        );
     }
 
     #[test]

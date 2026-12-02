@@ -251,8 +251,11 @@ fn a_nested_control_that_tracks_motion_keeps_the_pointer() {
     let (x, y) = handle(&ui);
     ui.press_at(x, y).unwrap();
     ui.move_pointer(x + 12., y).unwrap();
-    ui.release_at(x + 12., y).unwrap();
-    assert_eq!(ui.view().tracked, 12.);
+    ui.release_at(x + 19., y).unwrap();
+    assert_eq!(ui.view().tracked, 19.);
+    ui.press_at(x, y).unwrap();
+    ui.release_at(x - 3., y).unwrap();
+    assert_eq!(ui.view().tracked, 16.);
     assert!(!ui.view().source.dragging);
     assert!(ui.view().missed.is_empty());
 }

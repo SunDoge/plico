@@ -88,15 +88,16 @@ pub use modal::{
 #[doc(hidden)]
 pub use motion::OpticalSpring;
 pub use motion::{
-    Animation, CarouselMotion, ContentTransition, ContentTransitionFrame, PinnedRect,
-    SharedElementFrame, SharedElementGeometry, SharedElementMotion, SpringOptions, SpringPhysics,
+    Animation, CarouselMotion, ContentTransition, ContentTransitionFrame, DragBounds, DragMotion,
+    ListItemFrame, PinnedRect, SharedElementFrame, SharedElementGeometry, SharedElementMotion,
+    SpringOptions, SpringPhysics, nearest_snap, nearest_snap_point,
 };
 pub use scroll_state::{ScrollAlign, ScrollIntoViewOptions, ScrollPosition, ScrollState};
 #[doc(hidden)]
 pub use scroll_state::{ScrollRequest, TrackedScrollMotion};
 pub use timeline::{
-    LoopPhase, Placement, Pulse, REPEAT_FOREVER, Timeline, TimelineOffset, TimelineOptions, Tween,
-    after_previous, at_label, at_time, with_previous,
+    Keyframe, KeyframeOptions, LoopPhase, Placement, Pulse, REPEAT_FOREVER, Timeline,
+    TimelineOffset, TimelineOptions, Tween, after_previous, at_label, at_time, with_previous,
 };
 mod visibility;
 pub use visibility::VisibleRegion;
@@ -129,14 +130,14 @@ pub use asset::{ImageAsset, ImageFit, ImagePlacement, SvgAsset};
 pub use clock::{Clock, ClockError, FrameTime, SystemClock, VirtualClock};
 #[doc(hidden)]
 pub use engine::CollectionEvent;
-pub use engine::Engine;
+pub use engine::{DragContact, Engine};
 #[doc(hidden)]
 pub use engine::{TableCellInput, TableColumnInput};
 pub use model::{
-    Align, BoxShadow, Changes, Color, Easing, FocusAxis, FontFamily, FrameDelta, FrameError,
-    FrameStats, ImplicitKey, Justify, Key, Kind, Motion, NodeChange, NodeRef, Presentation, Size,
-    SliderSpec, SliderThumb, Snap, Style, StyleDiff, StyleProperties, TextSpan, UnmatchedPaths,
-    WidgetRole,
+    Align, BoxShadow, Changes, Color, CubicBezier, Easing, FocusAxis, FontFamily, FrameDelta,
+    FrameError, FrameStats, ImplicitKey, Justify, Key, Kind, Motion, NodeChange, NodeRef,
+    Presentation, Size, SliderSpec, SliderThumb, Snap, Style, StyleDiff, StyleProperties, TextSpan,
+    UnmatchedPaths, WidgetRole,
 };
 #[doc(hidden)]
 pub use model::{JoinedEdge, TableColumnControl};
@@ -271,25 +272,26 @@ pub mod prelude {
         checkbox_indicator, checkbox_state, checkbox_state_base, chip, choice, cloth_surface,
         collapsible, collapsible_base, collapsible_with_response, color_picker, color_well, column,
         combobox, combobox_base, combobox_with, context_menu_base, date_input, date_input_with,
-        decimal_input, dialog_base, divider, drag_area, drag_area_content, editable_text,
-        empty_state, field, fieldset, fieldset_group, find_bar, form, forward_button, grid,
-        grid_view, icon, image, link, link_url, loading_indicator, menu, menu_base, menu_button,
-        menu_group, menu_item, meter, meter_with, modal, native_split_button, nav_entry,
-        nav_entry_with_appearance, nav_item, nav_menu, net_image, notification, number_input,
-        outline, outline_table, pagination, panel, popover, popover_base, primary_split_button,
-        progress, progress_bar, progress_ring, progress_ring_sized, progress_with, property_field,
-        radio, radio_base, radio_group, radio_group_layout, range_slider, rating, rating_labeled,
-        route_link, row, ruby_text, scroll, scroll_both, scroll_horizontal, search_box,
-        search_field, segmented, segmented_base, segmented_control, select, select_base, separator,
-        settings_row, settings_section, shader, sidebar, sidebar_choice, sidebar_choice_with,
-        sidebar_item, sidebar_section, skeleton, slider, slider_base, spacer, spinner,
-        spinner_with, split, split_button, split_pane, split_percent, split_vertical,
-        split_vertical_percent, stat, step_slider, stepper, stepper_labeled, submenu_base, svg,
-        svg_source, switch, switch_base, table, table_header, table_row, tabs, tabs_base, tag,
-        text, text_area, text_area_base, text_input, text_input_base, text_input_string,
-        time_input, toast_viewport, toast_viewport_base, toggle_base, toggle_button, toggle_group,
-        token_field, toolbar, toolbar_spacer, tooltip, tooltip_base, tree, tree_base,
-        tree_disclosure, tree_item, tree_item_base, variable_virtual_list, virtual_list, web_view,
+        date_picker_button, decimal_input, dialog_base, divider, drag_area, drag_area_content,
+        editable_text, empty_state, field, fieldset, fieldset_group, find_bar, form,
+        forward_button, grid, grid_view, icon, image, link, link_url, loading_indicator, menu,
+        menu_base, menu_button, menu_group, menu_item, menu_panel_style, meter, meter_with, modal,
+        native_split_button, nav_entry, nav_entry_with_appearance, nav_item, nav_menu, net_image,
+        notification, number_input, numeric_text, numeric_text_with, outline, outline_table,
+        pagination, panel, popover, popover_base, primary_split_button, progress, progress_bar,
+        progress_ring, progress_ring_sized, progress_with, property_field, radio, radio_base,
+        radio_group, radio_group_layout, range_slider, rating, rating_labeled, route_link, row,
+        ruby_text, scroll, scroll_both, scroll_horizontal, search_box, search_field, segmented,
+        segmented_base, segmented_control, select, select_base, separator, settings_row,
+        settings_section, shader, sidebar, sidebar_choice, sidebar_choice_with, sidebar_item,
+        sidebar_section, skeleton, slider, slider_base, spacer, spinner, spinner_with, split,
+        split_button, split_pane, split_percent, split_vertical, split_vertical_percent, stat,
+        step_slider, stepper, stepper_labeled, submenu, submenu_base, svg, svg_source, switch,
+        switch_base, table, table_header, table_row, tabs, tabs_base, tag, text, text_area,
+        text_area_base, text_input, text_input_base, text_input_string, time_input, toast_viewport,
+        toast_viewport_base, toggle_base, toggle_button, toggle_group, token_field, toolbar,
+        toolbar_spacer, tooltip, tooltip_base, tree, tree_base, tree_disclosure, tree_item,
+        tree_item_base, variable_virtual_list, virtual_list, web_view,
     };
     pub use crate::widgets::{MenuItemContent, SplitLimits, SplitPane};
     pub use crate::{

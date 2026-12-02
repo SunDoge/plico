@@ -16,7 +16,7 @@ impl Adapter {
         self.hit_impl(engine, x, y, HitMode::Primary)
     }
 
-    pub(super) fn hit_secondary(&self, engine: &Engine, x: f64, y: f64) -> Option<Entity> {
+    pub(crate) fn hit_secondary(&self, engine: &Engine, x: f64, y: f64) -> Option<Entity> {
         self.hit_impl(engine, x, y, HitMode::Secondary)
     }
 

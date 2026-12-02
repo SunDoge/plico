@@ -27,9 +27,19 @@ Rust 确定性测试覆盖 29 项的周期、静止姿势、定时器与关键�
 
 | MyGO | Plico | 说明 |
 |---|---|---|
+| Gallery / Built on bases | Tabs → Period、Switch → Starred、Select → Checkmarks | 对照 MyGO Gallery 的三个自定义外观。水果选择器中，勾号跟随已提交值，高亮跟随当前选项；Escape 取消，Enter 或空格提交。Plico 的选择器还可按连续输入的前缀定位。 |
 | Tabs | `tabs` / `tabs_base` / `liquid::tabs` | 共用选中、单一 Tab 焦点和 Tab/TabList 语义。默认版按 MyGO 的尺寸在底边画选中线，保留 Plico 的淡入淡出，切换字重时标签宽度稳定。玻璃版按松手坐标选中并聚焦目标，支持 RTL 和取消。四个方向键、Home、End 跳过禁用项。 |
 | Toast | `ToastHost` / `toast_viewport` | 默认与 `toast_viewport_base` 共用出入场、计时与关闭回调。最近三条可见，隐藏条目继续计时；前台窗口内悬停或焦点暂停，焦点内 Escape 关闭当前条目。 |
-| Mobile PageView / PageDots | `page_view`, `page_dots` | 页宽变化保留选择，每次滑动最多跨一页，只构建可见页及相邻页。 |
+| A list that moves | `UiContext::animated_list` | 按业务 ID 插入、删除、排序和打乱，可提供不等的行高。退出期间保留行的呈现，重新插入同一 ID 会从当前帧接续，减弱动态效果时直接就位。Gallery 的 Animated list 对照 MyGO 同名示例。 |
+| Draggable | `DragMotion` / `nearest_snap` | 普通布局可复用移动控件的速度采样、弹性边界、释放吸附与取消归位。Gallery 的 Draggable 对应 MyGO 的 Flings that land，提供 Smooth、Snappy、Bouncy 三种落点动画。Free 变体支持双轴拖动，可保持释放位置，也可用 `nearest_snap_point` 按投影落点到候选点的欧氏距离吸附。 |
+| InView / InViewMargin / InViewAmount | `UiContext::in_view` | 按变换后的面积观察可见比例，四边可独立扩大或缩小窗口和滚动区，普通裁剪保持原位。Scroll 的 Visibility thresholds 变体可同时观察预加载、露出、半可见和全可见四个阈值。 |
+| Path.Trim / Counters, check marks and lifts | `drawing::trim_path` / `Drawing::stroke_trimmed` | 按总弧长截取多子路径，保留贝塞尔曲线；短于线宽时圆端按长度淡入。Numeric text 展示可逆勾选描边与四个悬停抬升色块。 |
+| Icon / Image content transitions | `.content_transition()` | 同一节点更换图标时，新旧图标以中心为轴缩放并交叉淡化；照片只交叉淡化。减弱动态效果保留透明度过渡。运行时只更新该图片的绘制，不重建视图或布局。Gallery 提供 Icons → Replacement 和 Image → Crossfade。 |
+| Numeric content transition | `numeric_text` / `numeric_text_with` | 单行格式化数字共用首尾字符，变化部分按增减方向滚动。可自定义缓动，减弱动态效果时只淡入淡出，辅助技术始终读取当前值。Gallery 提供计数器与带单位数值。 |
+| Keyframe sequences | `UiContext::keyframes` | 支持逐段缓动、延迟、循环、往返、减弱动态效果与中断后连续重播。Gallery 展示四个关键帧的平移和缩放；MyGO 示例中的卡片旋转尚未对齐。 |
+| Timeline | `UiContext::timeline` | Gallery 的 Timeline 和 Motion 页共用 MyGO 的 870 ms 入场示例。卡片滑入、缩放、标题淡入、三行错峰与往返缓动共用播放头，可暂停、恢复、反向、重播或拖动进度条。[交互测试](../apps/gallery-bun-tests/tests/timeline.test.ts) |
+| CubicBezier | `Easing::cubic_bezier` | Rust 动效和脚本标量动画共用 CSS 三次贝塞尔求解器。Keyframes 的 Cubic Bézier 变体可切换运动方向，对比匀速与 MyGO Wind 的淡入缓动。 |
+| Mobile PageView / PageDots | `page_view`, `page_dots` | 页宽变化保留选择，每次滑动最多跨一页，只构建可见页及相邻页。分页、滚轮、滑动行、抽屉和底部面板共享运行时拖动采样：位移按父布局坐标计算，抬起时的速度按输入事件记录。两帧之间完成的滑动和缩放容器中的翻页均有回归覆盖。 |
 | Mobile SwipeRow | `swipe_row` | 双向操作、投影吸附、触摸取消。固定版本的实现通过点击操作按钮触发回调。 |
 | Mobile Look | `mobile::with_look` / `mobile::current` | 对照 MyGO `ui/mobile/mobile.go`。在根视图设置可覆盖整页，也可局部切换；覆盖传入弹层。同进程两个窗口可选择不同外观。[Bun 用例](../apps/gallery-bun-tests/tests/mobile-appearance.test.ts) |
 | Mobile Sheet / ActionSheet | `sheet`, `action_sheet` | 多段停靠、禁止关闭、旋转、Cupertino / Material 操作与取消。Bun 触摸回归覆盖从子按钮起拖、横向滑块与面板分轴、纵向列表滚到边界及取消复位。移动真机上的嵌套滚动仍待验收。 |
@@ -38,9 +48,11 @@ Rust 确定性测试覆盖 29 项的周期、静止姿势、定时器与关键�
 | Mobile Switch | `widgets::mobile::mobile_switch` | 对照 MyGO `2b2ff53d` 的 `ui/mobile/controls.go`。复用 SwitchBase；180 ms 切换动画由虚拟时钟驱动。两种外观的滑块尺寸、位移与中间帧通过离屏 GPU 像素测试；Android 上手动切换时触发轻反馈。[像素回归](../apps/gallery-bun-tests/gpu/mobile-switch.test.ts) |
 | Mobile ListRow / Section | `widgets::mobile::{list_row, section}` | 对照 MyGO `2b2ff53d` 的 `ui/mobile/list.go`。支持行首尾插槽、副标题、Cupertino 分组内边距与披露箭头、Material 按压水波。两种外观各用 320 和 480 DIP 视口验证布局与激活。[Bun 用例](../apps/gallery-bun-tests/tests/mobile-list.test.ts) |
 | Mobile Drawer | `widgets::mobile::drawer` | 对照 MyGO `2b2ff53d` 的左右侧栏、默认宽度、遮罩与吸附。Gallery 的 Bun 用例覆盖短甩关闭、同距离慢放回弹、取消后复位、打断打开动画、Escape、点遮罩和面板内关闭后重开。 |
-| Mobile FloatingButton / Ink | `widgets::mobile::{floating_button, ink}` | 对照 MyGO `2b2ff53d` 的 `ui/mobile/{bars,ink}.go`。56 DIP 点击区域，24 DIP 图标；Material 水波从触点扩展 225 ms，释放后淡出 150 ms。Gallery 支持切换两种外观。 |
+| Mobile FloatingButton / Ink | `widgets::mobile::{floating_button, ink}` | 对照 MyGO `2b2ff53d` 的 `ui/mobile/{bars,ink}.go`。56 DIP 点击区域，24 DIP 图标；Material 水波从触点扩展 225 ms，释放后淡出 150 ms。Gallery 的 Mobile floating button 可切换两种外观，Mobile ink 可查看自定义表面的触点扩散和释放淡出。 |
 | Mobile TopBar / BottomBar | `widgets::mobile::{top_bar, bottom_bar}` | 对照 MyGO `74c3f26d` 的 `ui/mobile/bars.go`。顶部操作栏在 Cupertino 为 44 DIP、Material 为 56 DIP，支持大标题。底部目的地等宽，复用 Tabs 的选择、焦点和键盘逻辑，支持角标。宿主传入底部安全区，超过 120 DIP 时收起。两个 Gallery 预览均可切换外观。[Bun 回归](../apps/gallery-bun-tests/tests/mobile-navigation.test.ts) |
-| Toolbar | `toolbar` / `toolbar_spacer` | 左右键导航、空间不足时收起到 More 菜单，可选多行布局 |
+| Gallery / Card actions | `submenu` / `menu_panel_style` | 卡片右键、Shift+F10 和 More 按钮共享置顶、缩放子菜单和删除条件；缩放支持指针悬停与方向键展开。同级命令自动对齐勾选列和图标列，子菜单单独计算。Menu → Command icons 展示四种组合。图标可单独指定颜色，高亮和禁用时跟随行文字；危险操作按主题对比度决定高亮文字颜色。Bun 右键操作按运行时的次键命中规则定位容器。 |
+| 菜单键入定位 | 普通菜单、拆分按钮、上下文菜单和子菜单 | 依据命令的辅助名称累积前缀，支持 Shift 大写、重复首字母循环和词间空格。停顿一秒后，空格恢复为执行当前命令。 |
+| Toolbar | `toolbar` / `toolbar_spacer` | 左右键导航、空间不足时收起到 More 菜单，可选多行布局。Gallery 的 Document 变体复现 MyGO 的新建菜单、样式、视图和检查器；收窄后可在 More 中切换原控件，放宽后保留选择。 |
 | Drag and drop | `UiContext::drag` / `drop_target` / `drag_area` | 同窗支持类型化拖放、目标悬停、取消及未命中坐标。触屏可长按 500 ms 后拖动元素或一组已选表格行。原生数据源也可通过长按和移动请求系统拖放，默认预览热点取首次按下位置。应用也可提供自定义预览图和图内热点，宿主按窗口 DPI 缩放两者。当前 winit Wayland 后端只提供鼠标按键序列号，触屏启动系统拖放会返回失败结果。轻点保留子按钮行为，提前滑动交给滚动容器。`drag_area` 提供按下期间的位移回调。 |
 | BackButton / ForwardButton | `back_button` / `forward_button` | 在历史两端禁用对应按钮。主点击移动一项，右键按距离列出最多 15 个历史页面。菜单使用稳定的历史项 ID，每次访问可用 `Router::set_title` 命名；标题随历史保存和恢复，供页面无障碍名称、导航播报和前进后退菜单共用。箭头按阅读方向镜像。 |
 | Breadcrumbs | `breadcrumbs`、`breadcrumbs_named` | 可命名的导航区域、当前页面语义、RTL 分隔符、窄幅省略。仅激活上级链接时写入索引并报告变化。路径缩短或清空时保留上次选择，空路径保留导航区域 |
@@ -78,7 +90,7 @@ Rust 确定性测试覆盖 29 项的周期、静止姿势、定时器与关键�
 | Decimal input | `decimal_input` | 十进制文本编辑与提交格式化 |
 | Outline | `outline` / `outline_table` | 层级虚拟化、展开、列布局和行多选。Outline、OutlineTable 和 DataTable 支持组合键点击、范围伸缩及独立移动键盘焦点。翻页按实际视口与行高定位并跳过分组标题。Linux X11 已验证 Ctrl/Shift 点击后的 AT-SPI 选中集合。[跨控件回归](../apps/gallery-bun-tests/tests/collection-multiselect.test.ts) |
 | Command Palette | `command_palette` | 支持按标题和关键词多词模糊匹配，方向键和翻页键跳过禁用项。列表按视口构建。字号变化时选中行移到视口顶部，到达列表末尾时保持底部对齐。关闭后恢复触发控件焦点。[交互回归](../apps/gallery-bun-tests/tests/command-palette.test.ts) |
-| Chart | `plico::chart` / `plot` | 标度、坐标轴、绘制命令、指针与键盘选择。`Time::nice` 按日历边界向外取整，支持倒序和本地时区。Gallery 的三路实时波形按物理像素列保留极值，在缩放或跨屏时使用宿主的实际比例。[时间轴回归](../apps/gallery-bun-tests/tests/chart-time.test.ts) |
+| Chart | `plico::chart` / `plot` | 标度、坐标轴、绘制命令、指针与键盘选择。`Time::nice` 按日历边界向外取整，支持倒序和本地时区。组件浏览器提供月销售柱图、实时曲线、堆叠面积、散点、圆环、延迟和对称对数七个独立入口，与 Gallery 图表页共用实现。[图表交互回归](../apps/gallery-bun-tests/tests/chart-family.test.ts)。Gallery 的三路实时波形按物理像素列保留极值，在缩放或跨屏时使用宿主的实际比例。[时间轴回归](../apps/gallery-bun-tests/tests/chart-time.test.ts) |
 | Diff viewer | `plico_editor::diff_view` | 并排与统一视图、行内差异、批注、变更块审阅 |
 | Menu / Context menu / Menu button | `menu`、`menu_base`、`submenu_base`、`context_menu_base`、`menu_button` | 自绘和平台菜单。自绘基础控件支持自定义内容、侧向子菜单、组合导航与命令语义。两种呈现都可用同一套 Bun 测试选择、取消或检查菜单。Linux 独立菜单窗口已验证嵌套选择和 Escape 逐层关闭。[宿主回归](../apps/gallery-bun-tests/tests/context-menu-host.test.ts) |
 | Button / Toggle / Split button | `button` / `button_base`、`toggle_button` / `toggle_base` / `toggle_group`、`split_button` / `native_split_button` | 自定义按钮面可附原生菜单。拆分按钮共用单一 Tab 停靠点、RTL 定位和溢出命令。 |
@@ -92,7 +104,7 @@ Rust 确定性测试覆盖 29 项的周期、静止姿势、定时器与关键�
 | Table / Grid view / List | `table_header` / `table_row` / `virtual_list` / `variable_virtual_list` | 固定表头；固定/可变行、稀疏测量、业务锚点、FollowEnd 和可打断的行位移动画 |
 | Image / Icon / SVG | `image` / `svg` / `icon` | 位图与 SVG 共用五种适配模式、对象位置和圆角裁切。未指定尺寸时按图片固有尺寸参与布局，换图后重新测量；图标按继承字号等比测量，以文字前景色绘制 SVG 透明度蒙版。可命名或作为装饰，可绕中心旋转，旋转不改变布局。位图可显示 GIF 首帧和 BMP。三者均支持逐实例切换灰度，保留透明度并复用原纹理。 |
 | Shader | `shader` | WGSL surface |
-| Inspector | `widgets::inspector` | 可选的右侧元素树，支持展开、选择、检查文本、标签和阅读方向。展开的分支显示可点击的闭合标签，折叠时显示省略号；行内预览截断长属性和多行文本。元素树采用 20 逻辑像素行高、每级 14 像素缩进及明暗两套语法配色，等宽字号取 12（MyGO 为 11.5）。选中元素的路径横向滚动，可点击同名的任一祖先，树会展开并定位到对应节点。在面板内按 Ctrl+F（macOS 为 Cmd+F）或点 Find elements，按标签、文本、名称和键搜索折叠节点。Enter 与 Shift+Enter 循环选择并展开结果。在树内按 Ctrl+C（macOS 为 Cmd+C）或右键选择 Copy element，可复制包含折叠后代和完整文本的子树。Computed 页用实际排版结果展示盒模型、尺寸和计算值，右键 Copy computed 可导出 CSS。属性面板按 Element、State、Accessibility 分组显示声明和交互状态，右键 Copy properties 可复制这些行。内容变更时树同步更新。Gallery 以 `cargo run -p gallery --bin gallery --features inspector` 启动后按 F12 开关。有至少两个可见常规流子项的 flex 容器带有可切换的 flex 标记，点击后在页面上以斜线标出空隙，虚线标出内容边界。grid 标记按实际排版结果叠加行列边界、编号和间隙，空轨道和跨列内容同样可检查。指向元素树行或面包屑时，内容区以四色区分外边距、边框、内边距和内容，并显示元素信息；树持有焦点时会回到选中项。点击 Pick element 或按 Ctrl+Shift+C（macOS 为 Cmd+Shift+C）可在页面上预览并选中指针下最深的元素，元素树自动展开；拾取点击不会激活业务控件，Escape 取消拾取。默认打开 Styles 页，可查看和复制当前元素的尺寸、间距、边框、底色和溢出等规则，保留百分比和 auto 单位。Styles 和 Copy styles 按最近的声明来源列出字体族、字号、字重和前景色；子元素显式设置相同值也会遮蔽祖先规则。旧快照缺少声明来源时按父子值差异推断。交互式样式编辑和性能面板仍待对齐。 |
+| Inspector | `widgets::inspector` | 可选的右侧元素树，支持展开、选择、检查文本、标签和阅读方向。展开的分支显示可点击的闭合标签，折叠时显示省略号；行内预览截断长属性和多行文本。元素树采用 20 逻辑像素行高、每级 14 像素缩进及明暗两套语法配色，等宽字号取 12（MyGO 为 11.5）。选中元素的路径横向滚动，可点击同名的任一祖先，树会展开并定位到对应节点。在面板内按 Ctrl+F（macOS 为 Cmd+F）或点 Find elements，按标签、文本、名称和键搜索折叠节点。Enter 与 Shift+Enter 循环选择并展开结果。在树内按 Ctrl+C（macOS 为 Cmd+C）或右键选择 Copy element，可复制包含折叠后代和完整文本的子树。Computed 页用实际排版结果展示盒模型、尺寸和计算值，右键 Copy computed 可导出 CSS。属性面板按 Element、State、Accessibility 分组显示声明和交互状态，右键 Copy properties 可复制这些行。内容变更时树同步更新。Gallery 以 `cargo run -p gallery --bin gallery --features inspector` 启动后按 F12 开关。有至少两个可见常规流子项的 flex 容器带有可切换的 flex 标记，点击后在页面上以斜线标出空隙，虚线标出内容边界。grid 标记按实际排版结果叠加行列边界、编号和间隙，空轨道和跨列内容同样可检查。指向元素树行或面包屑时，内容区以四色区分外边距、边框、内边距和内容，并显示元素信息；树持有焦点时会回到选中项。在任一标签页点击工具栏的 Pick element 可切回 Elements 并启动拾取。点击该按钮或按 Ctrl+Shift+C（macOS 为 Cmd+Shift+C）可在页面上预览并选中指针下最深的元素，元素树自动展开；拾取点击不会激活业务控件，Escape 取消拾取。默认打开 Styles 页，可查看和复制当前元素的尺寸、间距、边框、底色和溢出等规则，保留百分比和 auto 单位。Styles 和 Copy styles 按最近的声明来源列出字体族、字号、字重和前景色；子元素显式设置相同值也会遮蔽祖先规则。旧快照缺少声明来源时按父子值差异推断。Performance 页按最近 120 个宿主帧显示 CPU 构建、布局与绘制耗时，柱图从左到右排列。桌面宿主提供显示器刷新率时标出每帧预算。Issues 页保留最近 50 个不同的声明错误，按最新顺序显示，重新打开面板仍可查看。重复键错误仍会拒绝当前帧。工具栏的 RTL 按钮可翻转被检查内容的阅读方向，桌面检查器保持靠右。可拖动分隔线调整宽度，面板至少保留 260 像素，内容区至少保留 160 像素。窗口窄于 520 像素时桌面两栏等宽，iOS 和 Android 则将面板停靠在底部，占高度的 55%。交互式样式编辑仍待对齐。 |
 | Spacer / Divider | `spacer` / `divider` | 弹性空白平分主轴余量。分隔线沿交叉轴拉伸，主轴占 1 DIP，支持反向排列。 |
 | Layout / Grid / Scroll | `row` / `column` / `grid` / `scroll` / `scroll_horizontal` / `scroll_both` | 容器和虚拟列表可绑定 `ScrollState`。`scroll_into_view_with` 支持在嵌套容器中按轴对齐和动画定位，RTL 内联轴从右起算。 |
 

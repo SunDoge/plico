@@ -36,7 +36,7 @@ impl Renderer {
         &mut self,
         run: &crate::text::TextRun<'_>,
         size: [u32; 2],
-        instances: &mut Vec<Instance>,
+        mut emit: impl FnMut(Instance),
     ) -> Result<()> {
         if !run.scale.is_finite()
             || !run.vertical_ratio.is_finite()
@@ -96,7 +96,7 @@ impl Renderer {
             {
                 continue;
             }
-            instances.push(Instance {
+            emit(Instance {
                 mask_rect: [0.; 4],
                 radii: [0.; 4],
                 rect,

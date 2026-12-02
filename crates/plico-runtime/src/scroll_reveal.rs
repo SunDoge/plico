@@ -39,6 +39,18 @@ impl Adapter {
         let animation = options.animation.filter(|_| self.smooth_scroll_enabled);
         // Nearest reveals preserve the existing focus-to-snap behavior.
         let use_snap = options == ScrollIntoViewOptions::default();
+        let ring = engine
+            .node(target)
+            .filter(|node| self.focused == Some(target) && !node.style.suppress_focus_ring)
+            .map_or(0., |node| {
+                let metrics = engine.theme().metrics;
+                (metrics.resolved_focus_ring_width()
+                    + node
+                        .style
+                        .focus_ring_offset
+                        .unwrap_or(metrics.focus_ring_offset))
+                .max(0.)
+            });
         let now = engine.time().now;
         let mut composed = None;
         let mut projected = [0.; 2];
@@ -56,9 +68,11 @@ impl Adapter {
                 continue;
             };
             let scroll = self.placed[self.placed_indices[&id]].scroll;
+            let caret = self.custom_input_caret(engine, target);
+            let reach = if caret.is_some() { 0. } else { ring };
             let target_bounds = self
                 .inline_focus_bounds(engine, target)
-                .or_else(|| self.custom_input_caret(engine, target))
+                .or(caret)
                 .unwrap_or(self.placed[self.placed_indices[&target_id]].rect);
             let mut next = scroll.offset;
             for (axis, offset) in next.iter_mut().enumerate() {
@@ -80,9 +94,12 @@ impl Adapter {
                 let Some(bounds) = bounds else {
                     continue;
                 };
+                // The control takes priority when the port cannot fit its entire ring.
+                let spare = bounds[1] - bounds[0] - (target_bounds[axis + 2] - target_bounds[axis]);
+                let margin = reach.min((spare * 0.5).max(0.));
                 let target = [
-                    target_bounds[axis] + projected[axis],
-                    target_bounds[axis + 2] + projected[axis],
+                    target_bounds[axis] + projected[axis] - margin,
+                    target_bounds[axis + 2] + projected[axis] + margin,
                 ];
                 let at = (*offset + align_delta(alignment, target, bounds))
                     .clamp(0., scroll.range[axis]);

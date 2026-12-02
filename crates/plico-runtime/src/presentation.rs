@@ -110,6 +110,34 @@ impl Adapter {
     }
 
     pub(super) fn visible_bounds(&self, id: NodeId) -> Option<[f32; 4]> {
+        self.clipped_visual_bounds(id, self.visual_bounds(id)?, [0.; 4])
+    }
+
+    pub(super) fn visible_fraction(&self, id: NodeId, size: [f32; 2], margin: [f32; 4]) -> f64 {
+        let Some(whole) = self.visual_bounds(id) else {
+            return 0.;
+        };
+        let [top, right, bottom, left] = margin;
+        let bounds = [
+            whole[0].max(-left),
+            whole[1].max(-top),
+            whole[2].min(size[0] + right),
+            whole[3].min(size[1] + bottom),
+        ];
+        let Some(visible) = self.clipped_visual_bounds(id, bounds, margin) else {
+            return 0.;
+        };
+        let area =
+            |r: [f32; 4]| (f64::from(r[2]) - f64::from(r[0])) * (f64::from(r[3]) - f64::from(r[1]));
+        area(visible) / area(whole)
+    }
+
+    fn clipped_visual_bounds(
+        &self,
+        id: NodeId,
+        mut bounds: [f32; 4],
+        margin: [f32; 4],
+    ) -> Option<[f32; 4]> {
         if self
             .placed
             .get(*self.placed_indices.get(&id)?)?
@@ -118,11 +146,19 @@ impl Adapter {
         {
             return None;
         }
-        let mut bounds = self.visual_bounds(id)?;
         let flight = self.shared_flight(id);
         for node in self.placed_chain(id) {
             if let Some(clip) = node.own_clip {
-                let c = self.visual_rect(node.node_id, clip.map(f64::from))?;
+                // Axis-only clips have infinite edges. A matrix multiply with
+                // a zero cross-axis coefficient would turn them into NaN.
+                let mut c = self.visual_rect(
+                    node.node_id,
+                    clip.map(|v| f64::from(v.clamp(f32::MIN, f32::MAX))),
+                )?;
+                if node.node_id != id && node.scroll.scrollable.iter().any(|&v| v) {
+                    let [top, right, bottom, left] = margin.map(f64::from);
+                    c = [c[0] - left, c[1] - top, c[2] + right, c[3] + bottom];
+                }
                 bounds = [
                     bounds[0].max(c[0] as f32),
                     bounds[1].max(c[1] as f32),

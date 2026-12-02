@@ -109,6 +109,7 @@ pub struct MenuItem<'u, 'e, 's> {
     key: Key,
     disabled: bool,
     icon: Option<&'s crate::SvgAsset>,
+    icon_color: Option<Color>,
     destructive: bool,
     checked: Option<bool>,
     radio: bool,
@@ -138,6 +139,7 @@ pub fn menu_item<'u, 'e, 's>(
         key,
         disabled: false,
         icon: None,
+        icon_color: None,
         destructive: false,
         checked: None,
         radio: false,
@@ -188,6 +190,12 @@ impl<'s> MenuItem<'_, '_, 's> {
         self.icon = Some(icon);
         self
     }
+    /// Tint the command icon at rest. Highlighted and disabled icons follow the row ink.
+    pub fn icon_color(mut self, color: Color) -> Self {
+        self.icon_color = Some(color);
+        self
+    }
+
     /// Put a secondary line below the command label.
     pub fn subtitle(mut self, text: impl Into<Cow<'s, str>>) -> Self {
         self.subtitle = text.into();
@@ -333,110 +341,135 @@ impl<'s> MenuItem<'_, '_, 's> {
         } else {
             control.height(crate::AUTO).padding_y(4.)
         };
-        let result = control
-            .disabled(disabled)
-            .opacity(if disabled { 0.45 } else { 1. })
-            .children(|cx| {
-                let highlighted = highlighted || cx.hovered();
-                let accent = !glass && highlighted && !disabled;
-                let color = if accent {
-                    Color::OnAccent
-                } else if self.destructive {
-                    Color::Danger
-                } else {
-                    Color::Foreground
-                };
-                let muted = if accent {
-                    Color::OnAccent
-                } else {
-                    Color::Muted
-                };
-                if let Some(on) = self.checked {
-                    let size = metrics.space(4);
-                    row(cx)
-                        .width(size)
-                        .height(size)
-                        .shrink(0.)
-                        .align(Align::Center)
-                        .justify(Justify::Center)
-                        .opacity(if on { 1. } else { 0. })
-                        .children(|cx| {
-                            if self.radio {
-                                let dot = f32::from(size) * 0.25;
-                                column(cx)
-                                    .width(dot)
-                                    .height(dot)
-                                    .radius(dot * 0.5)
-                                    .background(color)
-                                    .end();
-                            } else {
-                                crate::widgets::icon(cx, &crate::icons::CHECK).color(color);
-                            }
-                        });
-                }
-                if let Some(icon) = self.icon {
-                    crate::widgets::icon(cx, icon).color(color);
-                }
-                let content = if build.is_none() && self.subtitle.is_empty() {
-                    text(cx, self.label.as_ref())
-                        .color(color)
-                        .grow(1.)
-                        .min_width(0.)
-                        .ellipsis(true);
-                    None
-                } else {
-                    column(cx)
-                        .grow(1.)
-                        .shrink(1.)
-                        .min_width(0.)
-                        .foreground(color)
-                        .semantic_hidden(true)
-                        .children(|cx| {
-                            if let Some(build) = build {
-                                return Some(build(
-                                    cx,
-                                    MenuItemContent {
-                                        highlighted,
-                                        disabled,
-                                        color,
-                                        muted,
-                                    },
-                                ));
-                            }
-                            text(cx, self.label.as_ref())
-                                .color(color)
+        let control = if disabled && highlighted && !glass {
+            control.background(Color::ControlHover)
+        } else {
+            control
+        };
+        let result = control.disabled(disabled).children(|cx| {
+            let highlighted = highlighted || cx.hovered();
+            let accent = !glass && highlighted && !disabled;
+            let theme = cx.theme();
+            let color = if disabled {
+                Color::Muted
+            } else if self.destructive
+                && (!accent
+                    || theme.contrast_ratio(Color::Danger, Color::Accent)
+                        >= 4.5_f64.min(theme.contrast_ratio(Color::OnAccent, Color::Accent)))
+            {
+                Color::Danger
+            } else if accent {
+                Color::OnAccent
+            } else {
+                Color::Foreground
+            };
+            let muted = if accent {
+                Color::OnAccent
+            } else {
+                Color::Muted
+            };
+            if let Some(on) = self.checked {
+                let size = metrics.space(4);
+                row(cx)
+                    .width(size)
+                    .height(size)
+                    .shrink(0.)
+                    .align(Align::Center)
+                    .justify(Justify::Center)
+                    .opacity(if on { 1. } else { 0. })
+                    .children(|cx| {
+                        if self.radio {
+                            let dot = f32::from(size) * 0.25;
+                            column(cx)
+                                .width(dot)
+                                .height(dot)
+                                .radius(dot * 0.5)
+                                .background(color)
+                                .end();
+                        } else {
+                            crate::widgets::icon(cx, &crate::icons::CHECK).color(color);
+                        }
+                    });
+            } else if cx.menu_columns.marks {
+                super::MenuColumns::spacer(cx, f32::from(metrics.space(4)));
+            }
+            if let Some(icon) = self.icon {
+                column(cx)
+                    .key(super::menu_columns::COMMAND_ICON)
+                    .width(16.)
+                    .height(16.)
+                    .shrink(0.)
+                    .semantic_hidden(true)
+                    .children(|cx| {
+                        let tint = self
+                            .icon_color
+                            .filter(|_| !disabled && !highlighted)
+                            .unwrap_or(color);
+                        crate::widgets::icon(cx, icon).size(16., 16.).color(tint);
+                    });
+            } else if cx.menu_columns.icons {
+                super::MenuColumns::spacer(cx, 16.);
+            }
+            let content = if build.is_none() && self.subtitle.is_empty() {
+                text(cx, self.label.as_ref())
+                    .color(color)
+                    .grow(1.)
+                    .min_width(0.)
+                    .ellipsis(true);
+                None
+            } else {
+                column(cx)
+                    .grow(1.)
+                    .shrink(1.)
+                    .min_width(0.)
+                    .foreground(color)
+                    .semantic_hidden(true)
+                    .children(|cx| {
+                        if let Some(build) = build {
+                            return Some(build(
+                                cx,
+                                MenuItemContent {
+                                    highlighted,
+                                    disabled,
+                                    color,
+                                    muted,
+                                },
+                            ));
+                        }
+                        text(cx, self.label.as_ref())
+                            .color(color)
+                            .min_width(0.)
+                            .ellipsis(true);
+                        if !self.subtitle.is_empty() {
+                            text(cx, self.subtitle.as_ref())
+                                .color(muted)
+                                .font_size(metrics.font_size.saturating_sub(1))
                                 .min_width(0.)
                                 .ellipsis(true);
-                            if !self.subtitle.is_empty() {
-                                text(cx, self.subtitle.as_ref())
-                                    .color(muted)
-                                    .font_size(metrics.font_size.saturating_sub(1))
-                                    .min_width(0.)
-                                    .ellipsis(true);
-                            }
-                            None
-                        })
-                        .inner
-                };
-                for label in [Some(self.trailing.as_ref()), shortcut.as_deref()]
-                    .into_iter()
-                    .flatten()
-                    .filter(|label| !label.is_empty())
-                {
-                    let rtl = cx.inherited.layout.direction == Direction::Rtl;
-                    let field = text(cx, label)
-                        .color(muted)
-                        .shrink(0.)
-                        .ellipsis(true)
-                        .semantic_hidden();
-                    if rtl {
-                        field.margin_right(metrics.space(4));
-                    } else {
-                        field.margin_left(metrics.space(4));
-                    }
+                        }
+                        None
+                    })
+                    .inner
+            };
+            for label in [Some(self.trailing.as_ref()), shortcut.as_deref()]
+                .into_iter()
+                .flatten()
+                .filter(|label| !label.is_empty())
+            {
+                let rtl = cx.inherited.layout.direction == Direction::Rtl;
+                let field = text(cx, label)
+                    .color(muted)
+                    .shrink(0.)
+                    .ellipsis(true)
+                    .semantic_hidden();
+                if rtl {
+                    field.margin_right(metrics.space(4));
+                } else {
+                    field.margin_left(metrics.space(4));
                 }
-                content
-            });
+            }
+            content
+        });
         self.annotate(cx, identity, shortcut);
         if result.response.clicked() && !self.keep_open {
             cx.close_menu();
@@ -735,6 +768,7 @@ pub struct SelectBase<'u, 'e, 's, T> {
     options: &'s [SelectOption<'s, T>],
     trigger: crate::Style,
     panel: crate::Style,
+    gap: f32,
     highlight: Option<&'s mut Option<Key>>,
 }
 
@@ -758,6 +792,7 @@ pub fn select_base<'u, 'e, 's, T>(
             scroll_y: true,
             ..Default::default()
         },
+        gap: 0.,
         highlight: None,
     }
 }
@@ -780,6 +815,12 @@ impl<'s, T: Clone + PartialEq> SelectBase<'_, '_, 's, T> {
 
     pub fn panel_style(mut self, style: crate::Style) -> Self {
         self.panel = style;
+        self
+    }
+
+    /// Distance from the trigger to the popup, including when it opens above.
+    pub fn anchor_gap(mut self, gap: f32) -> Self {
+        self.gap = gap;
         self
     }
 
@@ -806,6 +847,7 @@ impl<'s, T: Clone + PartialEq> SelectBase<'_, '_, 's, T> {
             options,
             trigger: mut trigger_style,
             panel,
+            gap,
             highlight,
         } = self;
         let anchor = cx.popover_anchor(key);
@@ -843,6 +885,7 @@ impl<'s, T: Clone + PartialEq> SelectBase<'_, '_, 's, T> {
             .title(label)
             .panel_role(WidgetRole::ListBox)
             .bare_anchored(anchor, false)
+            .anchor_gap(gap)
             .panel_style(panel)
             .children(|cx| {
                 let requested = highlight.and_then(Option::take).filter(|key| {

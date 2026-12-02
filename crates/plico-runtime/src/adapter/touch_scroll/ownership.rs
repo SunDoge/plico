@@ -45,16 +45,16 @@ impl Adapter {
         let Some(owner) = self.draggable_along(engine, down.position, axis) else {
             return false;
         };
+        if self.pressed != Some(owner) || engine.drag_contact_origin(owner).is_none() {
+            engine.begin_drag_contact(owner, [down.position.x, down.position.y], at);
+        }
         if self.pressed != Some(owner) {
             self.reset_activation_click();
             self.pressed = Some(owner);
             self.hovered = None;
-            engine.handoff_pointer_drag(
-                owner,
-                [down.position.x as f32, down.position.y as f32],
-                at,
-            );
-            engine.set_pointer_press(Some((owner, down.modifiers)));
+            let fraction =
+                self.pointer_fraction_at(engine, owner, down.position.x, down.position.y);
+            engine.set_pointer_press(Some((owner, down.modifiers)), fraction);
         }
         self.pointer_position = Some((point.x, point.y));
         true

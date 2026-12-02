@@ -93,7 +93,7 @@ impl Adapter {
         })
     }
 
-    pub(super) fn context_menu_owner(engine: &Engine, hit: Entity) -> Option<Entity> {
+    pub(crate) fn context_menu_owner(engine: &Engine, hit: Entity) -> Option<Entity> {
         for entity in std::iter::successors(Some(hit), |&parent| engine.parent(parent)) {
             let node = engine.node(entity)?;
             if engine.has_context_menu(entity) && !node.style.disabled {
@@ -464,7 +464,7 @@ impl Adapter {
         })
     }
 
-    fn pointer_fraction_at(
+    pub(in crate::adapter) fn pointer_fraction_at(
         &self,
         engine: &Engine,
         entity: Entity,
@@ -527,11 +527,16 @@ impl Adapter {
             self.submenu_aim = None;
         }
         let previous_pointer = self.pointer_position;
+        let previous_owner = self.pressed;
+        let drag_event = match &event {
+            UiEvent::Pointer(p) if p.properties.primary => Some((p.phase, p.position)),
+            _ => None,
+        };
         let pointer_down = match &event {
             UiEvent::Pointer(p)
                 if p.phase == PointerPhase::Down && p.button == Some(PointerButton::Primary) =>
             {
-                Some(p.modifiers)
+                Some((p.modifiers, p.position))
             }
             _ => None,
         };
@@ -568,7 +573,23 @@ impl Adapter {
         engine.set_hovered(self.hovered);
         engine.set_pressed(self.pressed.or(self.keyboard_pressed));
         if self.pressed.is_none() || pointer_down.is_some() {
-            engine.set_pointer_press(self.pressed.zip(pointer_down));
+            let press = self.pressed.zip(pointer_down);
+            let fraction = press.and_then(|(owner, (_, point))| {
+                self.pointer_fraction_at(engine, owner, point.x, point.y)
+            });
+            engine.set_pointer_press(press.map(|(owner, (mods, _))| (owner, mods)), fraction);
+        }
+        if let Some((phase, point)) = drag_event
+            && self.update_drag_contact(
+                engine,
+                phase,
+                point,
+                previous_owner,
+                pointer_down.is_some(),
+            )
+        {
+            declare = true;
+            response.request_redraw = true;
         }
         engine.set_pointer_position(self.pointer_position);
         if previous_pointer != self.pointer_position && engine.observes_pointer_position() {

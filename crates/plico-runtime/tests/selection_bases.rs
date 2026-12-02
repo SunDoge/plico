@@ -71,6 +71,20 @@ impl HostView for Controls {
 }
 
 #[test]
+fn hovering_custom_toggles_keeps_their_faces_unadorned() {
+    let mut ui = Tester::new(Controls::default(), 300, 260).unwrap();
+    for label in ["Cache", "Wi-Fi", "Select all"] {
+        ui.move_to(label).unwrap();
+        assert!(
+            ui.placed_nodes()
+                .iter()
+                .all(|node| node.paint.widget.is_none()),
+            "default indicator appeared while hovering {label}"
+        );
+    }
+}
+
+#[test]
 fn custom_toggle_faces_receive_the_new_state_and_keep_native_semantics() {
     let mut ui = Tester::new(Controls::default(), 300, 260).unwrap();
     let checked =

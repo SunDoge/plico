@@ -1,7 +1,6 @@
 //! Platform-styled touch controls. Apps can set one look for a subtree or override an individual control.
 //! Port of MyGO ui/mobile at 74c3f26d8725e839a611e7ce0ef38388a906db20 (MIT).
 mod bars;
-mod drag;
 mod drawer;
 mod ink;
 mod list;

@@ -536,37 +536,40 @@ impl Renderer {
                             // batches).
                             drop(pass);
 
-                            let shared =
-                                backdrop_plan.members.get(run.start).copied().flatten().map(
-                                    |(group, slot)| {
-                                        if backdrop_snapshots[group].is_none() {
-                                            let requests = &backdrop_plan.groups[group];
-                                            let views = crate::backdrop_batch::capture(
-                                                &self.device,
-                                                encoder,
-                                                &self.target.as_ref().unwrap().texture,
-                                                requests,
-                                                &mut self.backdrop_batch_prefilter,
-                                                &mut self.backdrop_pool,
-                                            );
-                                            let levels =
-                                                requests.iter().map(|r| r.levels).max().unwrap();
-                                            self.batch_stats.backdrop_copies +=
-                                                requests.len() as u64;
-                                            self.batch_stats.backdrop_textures += 1;
-                                            self.batch_stats.backdrop_mip_passes +=
-                                                u64::from(levels - 1);
-                                            self.batch_stats.backdrop_bytes +=
-                                                crate::backdrop_prefilter::bytes(
-                                                    requests[0].region[2],
-                                                    requests[0].region[3],
-                                                    levels,
-                                                ) * requests.len() as u64;
-                                            backdrop_snapshots[group] = Some(views);
-                                        }
-                                        backdrop_snapshots[group].as_ref().unwrap()[slot].clone()
-                                    },
-                                );
+                            let shared = backdrop_plan
+                                .members
+                                .get(run.start)
+                                .copied()
+                                .flatten()
+                                .map(|(group, slot)| {
+                                    if backdrop_snapshots[group].is_none() {
+                                        let requests = &backdrop_plan.groups[group];
+                                        let views = crate::backdrop_batch::capture(
+                                            &self.device,
+                                            encoder,
+                                            &self.target.as_ref().unwrap().texture,
+                                            requests,
+                                            &mut self.backdrop_batch_prefilter,
+                                            &mut self.backdrop_pool,
+                                        );
+                                        let levels =
+                                            requests.iter().map(|r| r.levels).max().unwrap();
+                                        self.batch_stats.backdrop_copies += requests.len() as u64;
+                                        self.batch_stats.backdrop_textures += 1;
+                                        self.batch_stats.backdrop_mip_passes +=
+                                            u64::from(levels - 1);
+                                        let [_, _, width, height] = requests[0].region;
+                                        let bytes =
+                                            crate::backdrop_prefilter::bytes(width, height, levels);
+                                        let slices = requests.len() as u64;
+                                        self.batch_stats.backdrop_bytes += bytes * slices;
+                                        self.batch_stats.backdrop_filter_pixels += (bytes / 4
+                                            - u64::from(width) * u64::from(height))
+                                            * slices;
+                                        backdrop_snapshots[group] = Some(views);
+                                    }
+                                    backdrop_snapshots[group].as_ref().unwrap()[slot].clone()
+                                });
                             let effect = self.backdrop_effects[effect_index].clone();
                             let cache = if self.layer_depth == 0 {
                                 self.backdrop_read_keys.get(&effect.id()).copied().flatten()
@@ -732,6 +735,7 @@ impl Renderer {
             self.frame_budget.layer_bytes = self.frame_layer_bytes;
             self.frame_budget.effect_bytes = self.frame_effect_bytes;
             self.frame_budget.backdrop_copies = self.batch_stats.backdrop_copies;
+            self.frame_budget.backdrop_filter_pixels = self.batch_stats.backdrop_filter_pixels;
             self.frame_budget.backdrop_mip_passes = self.batch_stats.backdrop_mip_passes;
             self.frame_budget.backdrop_bytes = self.batch_stats.backdrop_bytes;
             self.frame_budget.backdrop_textures = self.batch_stats.backdrop_textures;

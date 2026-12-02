@@ -4,8 +4,12 @@
 use crate::Easing;
 use std::time::Duration;
 
+mod animated_list;
+pub use animated_list::ListItemFrame;
 mod carousel;
 mod content;
+mod drag;
+pub use drag::{DragBounds, DragMotion, nearest_snap, nearest_snap_point};
 mod placement;
 mod shared_element;
 pub use carousel::CarouselMotion;
@@ -89,6 +93,11 @@ pub struct SpringOptions {
 }
 
 impl SpringOptions {
+    /// MyGO's default spring for replacing text, icons and images.
+    pub const CONTENT_REPLACEMENT: Self = Self {
+        duration: Duration::from_millis(350),
+        ..Self::SMOOTH
+    };
     pub const SMOOTH: Self = Self {
         duration: Duration::from_millis(500),
         bounce: 0.,

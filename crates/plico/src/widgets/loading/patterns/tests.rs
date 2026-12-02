@@ -22,6 +22,7 @@ fn geometry(
             DrawingCommand::Path(path, PathPaint::Fill { opacity, .. }) => {
                 (path.bounding_box(), *opacity)
             }
+            DrawingCommand::RoundedFill(rect, _, opacity) => (rect.bounding_box(), *opacity),
             _ => panic!("expected filled indicator geometry"),
         })
         .collect()

@@ -4,10 +4,13 @@ mod computed;
 mod copy;
 mod find;
 mod highlight;
+mod issues;
 mod layout;
 mod markup;
 mod path;
+pub(crate) mod performance;
 mod properties;
+mod resize;
 mod styles;
 mod tree;
 use crate::{Entity, prelude::*};
@@ -68,21 +71,39 @@ fn dock<R>(
     toggle_picker: bool,
     content: impl FnOnce(&mut UiContext) -> R,
 ) -> R {
-    let direction = cx.inherited.layout.direction;
+    let inherited_direction = cx.inherited.layout.direction;
+    let below = resize::below(
+        cx.viewport_size()[0],
+        cfg!(any(target_os = "ios", target_os = "android")),
+    );
     row(cx)
+        .flex_direction(if below {
+            FlexDirection::Column
+        } else {
+            FlexDirection::Row
+        })
         .width_percent(100.)
         .height_percent(100.)
         .align(Align::Stretch)
         .direction(Direction::Ltr)
         .children(|cx| {
-            let (start, root, result) = column(cx)
-                .width(0.)
+            let requested_width = cx.state(|| 420_f32);
+            let override_direction = cx.state(|| None::<Direction>);
+            let direction = override_direction.get().unwrap_or(inherited_direction);
+            let content_area = column(cx);
+            let content_area = if below {
+                content_area.height(0.).min_height(0.)
+            } else {
+                content_area.width(0.)
+            };
+            let (start, root, result) = content_area
                 .grow(1.)
                 .min_width(0.)
                 .clip(true)
                 .direction(direction)
                 .children(|cx| (cx.engine.declaration_edges().len(), cx.parent, content(cx)))
                 .inner;
+            performance::History::track(&mut cx.engine.inspector_performance, root, open);
             if !open {
                 cx.engine.picker.close(root);
             }
@@ -98,20 +119,36 @@ fn dock<R>(
                 let layouts = cx.state(BTreeSet::<Entity>::new);
                 layout::overlays(cx, root, &children, &layouts);
                 let width = cx.layout_size().unwrap_or(cx.viewport_size())[0];
-                let panel_width = if width < 520. {
-                    width / 2.
+                let panel_width = resize::width(width, requested_width.get());
+                let panel_area = column(cx);
+                let panel_area = if below {
+                    panel_area
+                        .width_percent(100.)
+                        .height_percent(55.)
+                        .min_height(0.)
                 } else {
-                    420_f32.min(width - 160.)
+                    panel_area.width(panel_width)
                 };
-                let target = column(cx)
-                    .width(panel_width)
+                let target = panel_area
                     .shrink(0.)
                     .min_width(0.)
                     .padding(8)
                     .gap(6)
                     .background(Color::Panel)
-                    .children(|cx| panel(cx, root, &children, &layouts))
+                    .children(|cx| {
+                        panel(
+                            cx,
+                            root,
+                            &children,
+                            &layouts,
+                            direction,
+                            &override_direction,
+                        )
+                    })
                     .inner;
+                if !below {
+                    resize::handle(cx, width, panel_width, &requested_width);
+                }
                 if let Some(target) = cx.engine.picker.hover(root).or(target) {
                     highlight::show(cx, root, target);
                 }
@@ -126,7 +163,66 @@ fn panel(
     root: Entity,
     children: &HashMap<Entity, Vec<Entity>>,
     layouts: &crate::LocalState<BTreeSet<Entity>>,
+    direction: Direction,
+    override_direction: &crate::LocalState<Option<Direction>>,
 ) -> Option<Entity> {
+    let page = cx.state(|| 0usize);
+    let mut tab = if cx.engine.picking_root() == Some(root) {
+        0
+    } else {
+        page.get()
+    };
+    let count = cx.engine.declaration_issues.len();
+    let issues = (count > 0).then(|| format!("Issues {count}"));
+    row(cx).align(Align::Center).gap(4).children(|cx| {
+        let mut picking = cx.engine.picking_root() == Some(root);
+        if tooltip(cx, "Select an element in the window to inspect it")
+            .children(|cx| {
+                toggle_button(cx, "Pick element", &mut picking)
+                    .children(|cx| {
+                        icon(cx, &crate::icons::SQUARE_MOUSE_POINTER).size(16., 16.);
+                    })
+                    .changed()
+            })
+            .inner
+        {
+            cx.engine.picker.toggle(root);
+            tab = 0;
+            cx.request_rebuild();
+        }
+        column(cx)
+            .grow(1.)
+            .min_width(0.)
+            .scroll_x(true)
+            .children(|cx| {
+                tabs(
+                    cx,
+                    &mut tab,
+                    &[
+                        "Elements",
+                        "Performance",
+                        issues.as_deref().unwrap_or("Issues"),
+                    ],
+                );
+            });
+        let mut rtl = direction == Direction::Rtl;
+        if tooltip(cx, "Lay the inspected content out right to left")
+            .children(|cx| toggle_button(cx, "RTL", &mut rtl).changed())
+            .inner
+        {
+            override_direction.set(Some(if rtl { Direction::Rtl } else { Direction::Ltr }));
+            cx.request_rebuild();
+        }
+    });
+    page.set(tab);
+    if tab == 2 {
+        issues::panel(cx);
+        return None;
+    }
+    if tab == 1 {
+        performance::panel(cx, children.values().map(Vec::len).sum::<usize>() + 1);
+        return None;
+    }
     let hovered = std::cell::Cell::new(None);
     let mut tree_focus = false;
     let selected = cx.state(|| None);

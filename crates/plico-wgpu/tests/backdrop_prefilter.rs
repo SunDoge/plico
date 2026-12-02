@@ -110,6 +110,10 @@ fn pyramid_removes_sparse_kernel_aliasing_on_fine_stripes_across_scales() {
                 deviations[index] = (deviations[index] / f64::from(samples)).sqrt();
                 let stats = renderer.batch_stats();
                 assert_eq!(stats.backdrop_copies, 1);
+                assert_eq!(
+                    stats.backdrop_filter_pixels,
+                    stats.backdrop_bytes / 4 - u64::from(size[0]) * u64::from(size[1])
+                );
                 if prefilter {
                     assert!(stats.backdrop_mip_passes > 0);
                     assert!(

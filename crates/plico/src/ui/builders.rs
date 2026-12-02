@@ -286,6 +286,18 @@ macro_rules! common {
     ($name:ident) => {
         impl $name<'_, '_, '_> {
             crate::macro_support::text_style_methods!(owned(inner.style));
+            /// Override the theme color for this control's keyboard focus ring.
+            pub fn focus_ring_color(mut self, color: Color) -> Self {
+                self.inner.style.focus_ring_color = Some(color);
+                self
+            }
+            /// Offset the keyboard focus ring from the control edge in logical pixels.
+            /// Negative offsets draw the ring inside clipped containers.
+            #[inline(always)]
+            pub fn focus_ring_offset(mut self, offset: f32) -> Self {
+                self.inner.style.focus_ring_offset = offset.is_finite().then_some(offset);
+                self
+            }
             #[inline(always)]
             pub fn min_width(mut self, value: impl Into<crate::Length>) -> Self {
                 self.inner.style.set_dimension("min_width", value.into());
@@ -1091,6 +1103,12 @@ impl crate::ImplicitKey for Image<'_, '_> {
 }
 macro_rules! image_placement {
     () => {
+        /// Crossfade when the retained picture changes. Icons also shrink
+        /// and grow about their center unless reduced motion is enabled.
+        pub fn content_transition(mut self) -> Self {
+            self.inner.style.image_placement.animate_replacement = true;
+            self
+        }
         /// Scale and crop the image within its box. Defaults to contain.
         pub fn fit(mut self, fit: crate::ImageFit) -> Self {
             self.inner.style.image_placement.fit = fit;

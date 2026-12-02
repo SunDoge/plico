@@ -169,12 +169,65 @@ Lyrune 同时将歌词位移从逐行绝对位置改为共同容器的 translate
 同一 CPU 探针在这组修改后，带图构建中位数为 74.0µs，p95 为 94.2µs；
 这些数字仍不包含窗口呈现、GPU 或音频线程。
 
+## 用 Perfetto 分析桌面慢帧
+
+从仓库根目录录制。让窗口持续动画几秒后正常关闭，退出时会写完 trace。
+
+```sh
+mkdir -p reports
+RUST_LOG=warn PLICO_GPU_TIMER=1 \
+  PLICO_TRACE_FILTER='plico::perf::frame=trace,plico::perf::surface=trace' \
+  PLICO_TRACE_FILE=reports/loading.json \
+  cargo run --locked --release -p gallery --features profiling --bin gallery -- --component loading-indicators
+trace_processor query -f scripts/perfetto/frame-budget.sql reports/loading.json
+```
+
+[Perfetto Trace Processor](https://perfetto.dev/docs/analysis/trace-processor) 可直接查询该 JSON。
+查询按窗口排除首秒预热和跳过呈现的帧，输出帧间隔、帧耗时、GPU 耗时的统计，以及最慢十帧的时间戳与阶段明细。
+GPU 计时来自后端报告的最近可用样本，缺失时结果为空。
+`frame_ms` 与 HUD 的 Frame 一致，包含构建、场景和呈现的墙钟时间。
+`present_ms` 包含编码、提交和显示系统等待，GPU 耗时与这些阶段可重叠。
+要深入单帧，直接在 [Perfetto UI](https://ui.perfetto.dev/) 打开文件；需要嵌套的阶段时间线时将过滤器改为 `plico::perf=trace,plico::layout=trace`。
+比较两次运行时使用相同过滤器、窗口尺寸和刷新率。
+
+### Liquid Glass Showcase 真实窗口
+
+从仓库根目录启动自动播放的原生窗口，至少运行三个动画周期后正常关闭。
+窗口大小使用逻辑像素，缩放与刷新率由桌面决定。离屏模式的
+`--fps`、`--seconds` 和 `--scale` 只控制虚拟时钟基准。
+
+```sh
+mkdir -p reports
+RUST_LOG=warn PLICO_GPU_TIMER=1 \
+  PLICO_TRACE_FILTER='plico::perf::frame=trace,plico::perf::surface=trace,plico::perf::showcase=trace' \
+  PLICO_TRACE_FILE=reports/showcase-window.json \
+  cargo run --locked --release -p gallery --features profiling --example showcase_profile -- \
+    --window --width 1120 --height 820
+trace_processor query -f scripts/perfetto/frame-budget.sql reports/showcase-window.json
+```
+
+查询将同一线程上的 surface 事件和紧随其后的帧完成事件配对。
+`acquire_ms` 与 `surface_present_ms` 分别覆盖取交换链纹理和交付呈现的调用。
+`backdrop_filter_pixels` 累加预过滤各 pass 写入的像素，
+`backdrop_effect_pixels` 统计玻璃合成时裁剪矩形覆盖的物理像素。
+应用呈现间隔超过 1.5 个刷新周期计为长间隔，只读取对应显示器 Hz 的统计行。
+GPU 时间戳异步返回，适合看整段分布。动画阶段统计按本次完成帧的 phase 归组，
+跨阶段的间隔也归入结束阶段。
+
+2026-12-02 在 Intel ARL / Vulkan、Wayland、4K 60 Hz、桌面缩放 1.75×
+上用上述命令采集两次，排除首秒后有 784、786 个呈现间隔。其中 12、6 个
+超过 25 ms，最长连续 1、2 个。长间隔帧的 surface present 调用平均
+19.20、20.60 ms，普通帧为 9.20、10.77 ms；两组 acquire 均在 0.05 ms 左右。
+两轮合计，reset 阶段 332 帧中有 8 个长间隔，active 阶段 1238 帧中有 10 个。
+reset 每帧平均预过滤约 25.3 万像素，active 约 15.3 万。样本表明回落阶段
+值得单独复测；surface present 的墙钟时间仍不能区分 GPU 排队和合成器等待。
+
 ## Damage 覆盖率测量
 
 `PLICO_PERFORMANCE_HUD=1` 打开独立的诊断窗口，采样应用第一个窗口的帧数据。
 HUD 每秒最多刷新十次，关闭 HUD 不影响主窗口。主窗口的脏区统计不包含 HUD。
 独立 HUD 用不透明底板。`PLICO_PERFORMANCE_HUD=inline` 将 HUD 绘制在应用窗口内，
-使用半透明底板，此模式下 HUD 会计入该窗口的脏区。
+使用半透明底板，此模式下 HUD 会计入该窗口的脏区。两种模式都绘制最近 96 个呈现间隔的瞬时 FPS，空闲超过 250 ms 后重新采样。
 wgpu 先合并并扩张脏矩形，
 然后用矩形覆盖的物理像素面积除以窗口目标面积。覆盖达到 50% 时，wgpu 会整帧重绘，
 HUD 仍显示回退前的覆盖率。trace 中的 `wgpu scene damage` 同时输出

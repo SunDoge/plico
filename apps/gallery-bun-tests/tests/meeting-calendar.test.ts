@@ -1,0 +1,34 @@
+import { expect, test } from "bun:test";
+import { mountPreview } from "../generated";
+import { button, target } from "./fixtures";
+
+test.each([400, 710])("meeting and due date remain independent at %ipx", width => {
+  const ui = mountPreview("calendar--meeting");
+  ui.resize(width, 640);
+  expect(ui.hasText("2026-10-15 at 09:30")).toBe(true);
+  ui.click(button("2026-10-16"));
+  ui.focus(target("spinbutton", "Meeting hours"));
+  ui.key("ArrowUp");
+  expect(ui.hasText("2026-10-16 at 10:30")).toBe(true);
+  const due = button("Due date");
+  ui.click(due);
+  ui.key("Enter");
+  expect(ui.control(due).expanded).toBe(true);
+  ui.key("PageDown");
+  expect(ui.visible(target("table", "November 2026"))).toBe(true);
+  ui.key("Escape");
+  expect(ui.control(due).focused).toBe(true);
+  ui.key("Enter");
+  ui.settle();
+  ui.key("PageDown");
+  ui.key("Enter");
+  ui.settle();
+  expect(ui.control(due)).toMatchObject({expanded: false, focused: true, value: "2026-11-29"});
+  const tint = target("colorwell", "Meeting tint");
+  ui.click(tint);
+  ui.setNumericValue("Hue", 0);
+  ui.key("Escape");
+  expect(ui.control(tint).value).not.toBe("#2563eb");
+  expect(ui.control(due).value).toBe("2026-11-29");
+  expect(ui.hasText("2026-10-16 at 10:30")).toBe(true);
+});

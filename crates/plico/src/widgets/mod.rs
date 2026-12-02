@@ -164,6 +164,8 @@ mod media;
 mod menubutton;
 mod navigation;
 mod numberinput;
+mod numeric_text;
+pub use numeric_text::{numeric_text, numeric_text_with};
 mod outline;
 mod search;
 mod segmented;
@@ -193,7 +195,7 @@ pub use composite::{
     nav_entry_with_appearance, nav_item, nav_menu, panel, progress, progress_bar, progress_with,
     separator, stat,
 };
-pub use dateinput::{date_input, date_input_with};
+pub use dateinput::{date_input, date_input_with, date_picker_button};
 pub use decimalinput::decimal_input;
 pub use desktop::{
     Tab, TabList, Tabs, drag_area, drag_area_content, tabs, tabs_base, toolbar, toolbar_spacer,
@@ -393,7 +395,11 @@ pub fn popover<'u, 'e, 's>(
     cx.popover(state, label)
 }
 
+mod menu_columns;
+pub(crate) use menu_columns::MenuColumns;
 mod popup;
+mod submenu;
+pub use submenu::{menu_panel_style, submenu};
 mod radio;
 pub use popup::{
     ContextMenuState, MenuBase, MenuItem, MenuItemContent, Select, SelectBase, SelectOption,
@@ -425,7 +431,7 @@ pub fn variable_virtual_list<'u, 'e>(
 }
 
 mod inspection;
-mod inspector;
+pub(crate) mod inspector;
 pub use inspection::{TableColumn, property_field, table_header, table_row};
 pub use inspector::{InspectorState, inspector};
 

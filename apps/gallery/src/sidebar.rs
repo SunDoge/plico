@@ -37,7 +37,11 @@ pub fn show(cx: &mut UiContext, app: &mut Gallery) {
                 .margin_left(-10).margin_right(-10).padding_left(10).padding_right(10) + |cx|
             {
                 for (section, title, routes) in [
-                    ("sidebar-workspace", "Workspace", &[Page::Workspace][..]),
+                    (
+                        "sidebar-workspace",
+                        "Workspace",
+                        &[Page::Workspace, Page::ComponentBrowser][..],
+                    ),
                     (
                         "sidebar-experiments",
                         "Experiments",
@@ -157,6 +161,7 @@ fn entry(
 fn route_icon(page: Page) -> &'static SvgAsset {
     match page {
         Page::Workspace => &icons::FOLDER,
+        Page::ComponentBrowser => &icons::LAYOUT_GRID,
         Page::Layout | Page::Game2048 | Page::Mines => &icons::LAYOUT_GRID,
         Page::Controls | Page::Localization => &icons::SLIDERS_HORIZONTAL,
         Page::Lists | Page::DataTable | Page::TreeView => &icons::LIST,

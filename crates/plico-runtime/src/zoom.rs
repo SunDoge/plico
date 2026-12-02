@@ -396,6 +396,9 @@ impl FrameSource for ZoomSource {
     fn close_requested(&mut self) -> bool {
         self.inner.close_requested()
     }
+    fn wants_display_refresh_rate(&self) -> bool {
+        self.inner.wants_display_refresh_rate()
+    }
     fn push_frame_stats(&mut self, s: &plico_renderer::FrameStats) {
         self.inner.push_frame_stats(s)
     }

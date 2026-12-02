@@ -594,6 +594,7 @@ impl<V: HostView> Source<V> {
             self.pending = true;
         }
         let motion_dirty = self.adapter.motions.advance(now)
+            || !self.adapter.picture_motions.is_empty()
             || self.adapter.popup_motion_active
             || self.adapter.shared_matches.active;
         let scroll = self
@@ -784,6 +785,11 @@ impl<V: HostView> Source<V> {
                 .is_some_and(|[l, t, r, b]| r > 0. && b > 0. && l < width && t < height);
             observed_geometry_changed |= self.engine.set_presentation_visible(entity, visible);
         }
+        observed_geometry_changed |= self.engine.refresh_view_queries(|entity, margin| {
+            self.adapter.backend_id(entity).map_or(0., |id| {
+                self.adapter.visible_fraction(id, [width, height], margin)
+            })
+        });
         if observed_geometry_changed {
             self.pending = true;
             self.requests.insert(plico::Changes::VIEW);
@@ -1263,6 +1269,7 @@ impl<V: HostView> FrameSource for Source<V> {
         self.scene_scratch.text_raster_needs_frame()
             || self.transition.active()
             || self.adapter.motions.active()
+            || !self.adapter.picture_motions.is_empty()
             || self.adapter.popup_motion_active
             || self.adapter.shared_matches.active
             || !self.adapter.scroll_motions.is_empty()
@@ -1543,6 +1550,23 @@ impl<V: HostView> FrameSource for Source<V> {
     }
     fn pointer_cursor(&self) -> CursorStyle {
         self.adapter.cursor(&self.engine)
+    }
+    fn wants_display_refresh_rate(&self) -> bool {
+        self.engine.inspector_collecting_frames()
+    }
+
+    fn push_frame_stats(&mut self, stats: &plico_renderer::FrameStats) {
+        // The build interval already contains layout/flatten; keep the chart's three
+        // phases disjoint. Paint includes scene recording and CPU presentation.
+        let layout = stats.sample_backend_ms.min(stats.sample_build_frame_ms);
+        self.engine.observe_inspector_frame(
+            [
+                stats.sample_build_frame_ms - layout,
+                layout,
+                stats.sample_scene_ms + stats.sample_present_ms,
+            ],
+            stats.display_refresh_hz,
+        );
     }
     fn augment_frame_stats(&self, stats: &mut plico_renderer::FrameStats) {
         let backend = self.adapter.stats;

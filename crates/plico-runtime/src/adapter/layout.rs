@@ -405,7 +405,7 @@ impl Adapter {
             hovered,
             ..
         } = retained.paint_key;
-        if !matches!(kind, Kind::Button | Kind::Switch | Kind::Checkbox) {
+        if !super::aligns_control_text(kind, &style) {
             return;
         }
         let epoch = tcx.cache_generation();

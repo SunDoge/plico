@@ -498,6 +498,8 @@ pub type WakeCallback = Arc<dyn Fn() + Send + Sync>;
 /// (`useHost().diagnostics.frameStats()`). All timing is captured at the app/shell seam.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct FrameStats {
+    /// Actual native monitor refresh rate, when requested and available.
+    pub display_refresh_hz: Option<f64>,
     /// Total frame-source construction time in milliseconds.
     pub build_frame_ms: f64,
     /// Guest JavaScript frame callback time in milliseconds.
@@ -619,6 +621,8 @@ pub struct FrameBudgetSample {
     pub backdrop_copies: u64,
     /// Additional area-reduction and Gaussian backdrop-filter passes.
     pub backdrop_mip_passes: u64,
+    /// Output pixels written across backdrop filter passes, excluding snapshot copies.
+    pub backdrop_filter_pixels: u64,
     /// Transient backdrop texture payload used by this frame.
     pub backdrop_bytes: u64,
     /// Physical backdrop texture resources used this frame; an array counts once.

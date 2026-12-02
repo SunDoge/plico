@@ -6,9 +6,6 @@ impl App {
         #[cfg(target_os = "linux")]
         let started = Instant::now();
         let frame_measurement = crate::telemetry::span("frame", "redraw.cpu");
-        if let Some(hud) = &mut self.inline_hud {
-            hud.begin_frame(Instant::now());
-        }
         #[cfg(feature = "profiling")]
         let frame_span = tracing::trace_span!(
             target: "plico::perf",
@@ -180,15 +177,27 @@ impl App {
         }
         let present_ms = ms(Instant::now() - t2);
         let present_skipped = shell.present_skipped();
-        let refresh_interval = || {
-            let millihertz = shell
+        if presented
+            && !present_skipped
+            && let Some(hud) = &mut self.inline_hud
+        {
+            hud.begin_frame(Instant::now());
+        }
+        let refresh_rate = std::cell::LazyCell::new(|| {
+            shell
                 .window()
                 .current_monitor()
                 .and_then(|m| m.current_video_mode())
                 .and_then(|mode| mode.refresh_rate_millihertz())
-                .map_or(60_000, |rate| rate.get());
-            std::time::Duration::from_secs_f64(1000. / f64::from(millihertz))
-        };
+                .map(|rate| f64::from(rate.get()) / 1000.)
+        });
+        let refresh_interval =
+            || std::time::Duration::from_secs_f64(1. / refresh_rate.unwrap_or(60.));
+        self.frame_stats.display_refresh_hz = self
+            .source
+            .wants_display_refresh_rate()
+            .then(|| *refresh_rate)
+            .flatten();
         self.skipped_present_deadline =
             present_skipped.then(|| Instant::now() + refresh_interval());
         #[cfg(target_os = "linux")]
@@ -238,6 +247,10 @@ impl App {
             upload_ms = budget.map(|sample| sample.upload_ms),
             encode_ms = budget.map(|sample| sample.encode_ms),
             submit_ms = budget.map(|sample| sample.submit_ms),
+            backdrop_copies = budget.map(|sample| sample.backdrop_copies),
+            backdrop_mip_passes = budget.map(|sample| sample.backdrop_mip_passes),
+            backdrop_filter_pixels = budget.map(|sample| sample.backdrop_filter_pixels),
+            backdrop_effect_pixels = budget.map(|sample| sample.backdrop_effect_pixels),
             gpu_ms = budget.and_then(|sample| sample.gpu_ms),
             presented = presented && !present_skipped,
             present_skipped,

@@ -90,6 +90,7 @@ fn viewport(
         mobile_look: cx.mobile_look,
         in_button: false,
         button_context: crate::ui::ButtonContext::Ordinary,
+        menu_columns: Default::default(),
         accordion_items: false,
         accordion_index: 0,
         form_columns: None,

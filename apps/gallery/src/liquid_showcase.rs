@@ -112,6 +112,13 @@ impl Autoplay {
         let phase_changed = phase != self.phase;
         self.phase = phase;
         if phase_changed {
+            #[cfg(feature = "profiling")]
+            tracing::trace!(
+                target: "plico::perf::showcase",
+                phase = if running { "active" } else { "reset" },
+                cycle = phase.map(|phase| phase.cycle),
+                "showcase.phase"
+            );
             self.demo.playing = false;
             self.demo.deployed = false;
             self.demo.deployment_due = running.then(|| cx.now() + Duration::from_millis(1400));
@@ -306,6 +313,8 @@ fn distance_readout(cx: &mut UiContext, tab: usize) {
                             let byte = if b == b' ' { a } else { b };
                             let glyph = [byte];
                             text(cx, std::str::from_utf8(&glyph).unwrap())
+                                .width(width)
+                                .no_wrap()
                                 .font_size(60)
                                 .weight(600)
                                 .opacity((shown_width / width).min(1.));
@@ -326,6 +335,8 @@ fn distance_readout(cx: &mut UiContext, tab: usize) {
                                 let glyph = [b'0' + digit];
                                 let offset = (index as f32 + step as f32 - position) * 72.;
                                 text(cx, std::str::from_utf8(&glyph).unwrap())
+                                    .width(width)
+                                    .no_wrap()
                                     .font_size(60)
                                     .weight(600)
                                     .absolute(0., 0.)

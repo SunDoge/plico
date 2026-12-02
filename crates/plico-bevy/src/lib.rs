@@ -308,6 +308,8 @@ fn prepare<V: plico::View + 'static>(
             plico_renderer::style::CursorStyle::Text => SystemCursorIcon::Text,
             plico_renderer::style::CursorStyle::Crosshair => SystemCursorIcon::Crosshair,
             plico_renderer::style::CursorStyle::Move => SystemCursorIcon::Move,
+            plico_renderer::style::CursorStyle::Grab => SystemCursorIcon::Grab,
+            plico_renderer::style::CursorStyle::Grabbing => SystemCursorIcon::Grabbing,
             plico_renderer::style::CursorStyle::Wait => SystemCursorIcon::Wait,
             plico_renderer::style::CursorStyle::NotAllowed => SystemCursorIcon::NotAllowed,
             plico_renderer::style::CursorStyle::EwResize => SystemCursorIcon::EwResize,

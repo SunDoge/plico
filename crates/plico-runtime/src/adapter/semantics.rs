@@ -307,23 +307,33 @@ impl Adapter {
                                 }
                                 _ => None,
                             },
-                            checked: (matches!(n.kind, Kind::Switch | Kind::Checkbox)
-                                || matches!(
-                                    n.style.role,
-                                    Some(
-                                        plico::WidgetRole::CheckBox
-                                            | plico::WidgetRole::Switch
-                                            | plico::WidgetRole::MenuItemCheckBox
-                                            | plico::WidgetRole::MenuItemRadio
-                                    )
-                                ))
-                            .then_some(if n.style.check_mixed {
-                                SemanticToggleState::Mixed
-                            } else if n.style.checked {
-                                SemanticToggleState::On
+                            checked: if n.style.role == Some(plico::WidgetRole::RadioButton) {
+                                Some(if n.style.selected.unwrap_or(false) {
+                                    SemanticToggleState::On
+                                } else {
+                                    SemanticToggleState::Off
+                                })
                             } else {
-                                SemanticToggleState::Off
-                            }),
+                                (matches!(n.kind, Kind::Switch | Kind::Checkbox)
+                                    || matches!(
+                                        n.style.role,
+                                        Some(
+                                            plico::WidgetRole::CheckBox
+                                                | plico::WidgetRole::Switch
+                                                | plico::WidgetRole::MenuItemCheckBox
+                                                | plico::WidgetRole::MenuItemRadio
+                                        )
+                                    ))
+                                .then_some(
+                                    if n.style.check_mixed {
+                                        SemanticToggleState::Mixed
+                                    } else if n.style.checked {
+                                        SemanticToggleState::On
+                                    } else {
+                                        SemanticToggleState::Off
+                                    },
+                                )
+                            },
                             ..Default::default()
                         },
                     };

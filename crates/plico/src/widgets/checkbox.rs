@@ -58,6 +58,7 @@ pub fn checkbox_group(
     items: &mut [CheckboxGroupItem<'_>],
 ) -> bool {
     let metrics = cx.theme().metrics;
+    let inset = crate::Edges::logical(cx.direction(), px(0.), px(0.), px(0.), px(f32::from(metrics.space(6))));
     let checked = items.iter().filter(|item| *item.value).count();
     let mut state = if checked == 0 {
         CheckState::Off
@@ -69,8 +70,8 @@ pub fn checkbox_group(
                 *item.value = state == CheckState::On;
             }
         }
-        column(cx).gap(metrics.space(2)).padding_left(metrics.space(6)).semantic_role(WidgetRole::Group)
-            .semantic_label(label) + |cx|
+        column(cx).gap(metrics.space(2)).padding_edges(inset).semantic_role(WidgetRole::Group).semantic_label(label)
+        + |cx|
         {
             for item in items {
                 if checkbox(cx, item.label, item.value).key(item.key).changed() {

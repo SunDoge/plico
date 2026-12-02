@@ -1,9 +1,7 @@
 //! MyGO ui/mobile/wheel.go (MIT, 2b2ff53d).
-use super::{
-    Look,
-    drag::{DragAxis, DragBounds, DragMotion},
-};
+use super::Look;
 use crate::{CalendarState, WidgetRole, prelude::*};
+use crate::{DragBounds, DragMotion, SplitAxis};
 use std::borrow::Cow;
 
 const ROW: f32 = 36.;
@@ -79,7 +77,7 @@ fn wheel_with<'a>(
             }
             let shown = s.motion.update(
                 cx,
-                DragAxis::Vertical,
+                SplitAxis::Vertical,
                 &mut s.target,
                 [-(max as f32) * ROW, 0.],
                 DragBounds::Elastic(HEIGHT),

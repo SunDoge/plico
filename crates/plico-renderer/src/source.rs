@@ -432,6 +432,11 @@ pub trait FrameSource {
     /// tooling (e.g. a Host diagnostics overlay). Default: ignore.
     fn push_frame_stats(&mut self, _stats: &FrameStats) {}
 
+    /// Query the monitor refresh rate for diagnostics while this source needs it.
+    fn wants_display_refresh_rate(&self) -> bool {
+        false
+    }
+
     /// Add source-owned timing fields before native diagnostics consume them.
     /// Render backends fill build/scene/present; sources can add guest-runtime
     /// timing and the logical viewport without coupling the shell to QuickJS.

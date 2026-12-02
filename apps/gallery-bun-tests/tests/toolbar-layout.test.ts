@@ -1,6 +1,7 @@
 import { widthOf } from "../support/geometry";
 import { expect, test } from "bun:test";
 import {
+  mountPreview,
   mountToolbarCommands,
   mountToolbarSpacer,
   type Session,
@@ -90,4 +91,70 @@ test("toolbar spacer absorbs width and keeps its edge spacing", () => {
   const wide = readEdges(700);
   expect(Math.abs(narrow.left - wide.left)).toBeLessThan(1);
   expect(Math.abs(narrow.right - wide.right)).toBeLessThan(1);
+});
+
+test("document toolbar preserves style and view choices through overflow", () => {
+  const ui = mountPreview("toolbar--document");
+  ui.resize(820, 320);
+  ui.settle();
+  ui.click(button("New"));
+  expect(ui.hasText("New document")).toBe(true);
+  ui.click(button("More options"));
+  ui.settle();
+  ui.click(menu("New Report"));
+  expect(ui.hasText("New Report")).toBe(true);
+  ui.click(button("Bold"));
+  ui.click(target("radio", "Grid"));
+  ui.resize(190, 320);
+  ui.settle();
+  openMore(ui);
+  expect(ui.control(checkbox("Bold")).checked).toBe("on");
+  expect(ui.control(checkbox("Grid")).checked).toBe("on");
+  ui.key("End");
+  ui.key("ArrowUp");
+  ui.settle();
+  ui.click(checkbox("Columns"));
+  openMore(ui);
+  ui.key("End");
+  ui.settle();
+  ui.click(checkbox("Inspector"));
+  ui.resize(820, 320);
+  ui.settle();
+  expect(ui.control(target("radio", "Columns"))).toMatchObject({ checked: "on", selected: true });
+  expect(ui.control(target("radio", "Grid"))).toMatchObject({ checked: "off", selected: false });
+  expect(ui.control(button("Inspector")).pressed).toBe("on");
+  expect(ui.control(button("Bold")).pressed).toBe("on");
+});
+
+test("split menu searches multiword commands and uses idle Space to activate", () => {
+  const ui = mountPreview("toolbar--document");
+  ui.resize(820, 380);
+  ui.click(button("More options"));
+  ui.settle();
+  for (const key of ["N", "E", "W"]) ui.key(key, ["shift"]);
+  ui.key("Space");
+  ui.key("r");
+  expect(ui.control(menu("New Report")).focused).toBe(true);
+  ui.key("é");
+  expect(ui.control(menu("New Résumé")).focused).toBe(true);
+  ui.advance(1_000_000_000);
+  ui.key("Space");
+  expect(ui.hasText("New Résumé")).toBe(true);
+  expect(ui.control(button("More options")).expanded).toBe(false);
+});
+
+test("toolbar overflow cycles repeated initials and preserves command modifiers", () => {
+  const ui = mountPreview("toolbar--document");
+  ui.resize(190, 360);
+  ui.settle();
+  openMore(ui);
+  ui.key("I", ["shift"]);
+  expect(ui.control(checkbox("Italic")).focused).toBe(true);
+  ui.key("I", ["shift"]);
+  expect(ui.control(checkbox("Inspector")).focused).toBe(true);
+  ui.key("b", ["control"]);
+  expect(ui.control(checkbox("Inspector")).focused).toBe(true);
+  ui.advance(1_000_000_000);
+  ui.key("B", ["shift"]);
+  expect(ui.control(checkbox("Bold")).focused).toBe(true);
 });

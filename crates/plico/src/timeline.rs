@@ -3,6 +3,9 @@
 //! Adapted from MyGO `ui/timeline.go` at revision
 //! `f651b1061d917336f31c3ede523cb49c524172eb` (MIT). See
 //! `licenses/MyGo-MIT.txt`.
+mod keyframes;
+pub use keyframes::{Keyframe, KeyframeOptions};
+
 use crate::{Easing, LocalState, UiContext};
 use std::{
     cell::{Cell, RefCell},
@@ -567,7 +570,7 @@ fn cue(
         state.raw = state.raw.min(options.delay.saturating_add(end));
     }
     let raw = state.raw.saturating_sub(options.delay);
-    let (time, done) = playhead(
+    let (time, _, done) = playhead(
         raw,
         state.duration,
         options.repeat,
@@ -611,9 +614,9 @@ fn playhead(
     repeat: i32,
     alternate: bool,
     repeat_delay: Duration,
-) -> (Duration, bool) {
+) -> (Duration, u128, bool) {
     if raw.is_zero() || duration.is_zero() {
-        return (raw, false);
+        return (raw, 0, false);
     }
     let period = duration.saturating_add(repeat_delay).max(duration);
     let period_nanos = period.as_nanos();
@@ -630,12 +633,14 @@ fn playhead(
             } else {
                 duration
             },
+            iteration,
             true,
         );
     }
-    let mut at = Duration::from_nanos(rest_nanos.min(u64::MAX as u128) as u64).min(duration);
+    let rest = rest_nanos.min(duration.as_nanos());
+    let mut at = Duration::new((rest / 1_000_000_000) as u64, (rest % 1_000_000_000) as u32);
     if alternate && iteration % 2 == 1 {
         at = duration.saturating_sub(at);
     }
-    (at, false)
+    (at, iteration, false)
 }

@@ -144,3 +144,17 @@ cargo run -p gallery --example motion_probe
 ## 折叠节点与绘制投影
 
 保留树中的节点不一定进入 placed 列表：零尺寸节点与空裁剪下的后代可能被省略。局部 presentation 更新按 placed 的先序深度遍历实际绘制子树，不能沿 retained children 假定每个子节点都有绘制索引。滚动、偏移钳制和焦点显露重新 flatten 后同步重建索引。`presentation_motion_only_visits_placed_nodes_when_children_are_collapsed` 回归测试覆盖带折叠子节点的父级 transform/opacity 动画，并验证可见兄弟继续移动且不触发布局。
+
+### 验证转场交接
+
+Gallery 的 Bun 测试使用注入时钟。`checkHandoff(sample, change, check)`
+在同一时刻读取操作前后的呈现结果，适合检查中途返回或改选时的第一帧。
+`checkFrames` 按固定间隔推进时钟，可以检查落位前一帧、精确终点和之后的静止帧。
+几何检查同时读取语义树，确认离场控件即时失去操作能力；选中底色、下划线与
+退出中的浮层须用 GPU 像素采样验证。减弱动态效果使用同一组件入口单独运行。
+
+```sh
+bun run test:gallery
+bun run test:gallery:gpu
+cargo test --locked --profile ci -p framebank --lib stillroom::tests
+```
