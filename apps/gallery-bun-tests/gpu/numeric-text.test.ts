@@ -47,3 +47,47 @@ test("only the changed digit rolls and reduced motion keeps both digits on the b
   expect(strip(still.middle, 18, 18)).not.toEqual(strip(still.start, 18, 18));
   expect(strip(still.middle, 18, 18)).not.toEqual(strip(still.end, 18, 18));
 });
+
+test("check strokes reveal progressively and a hovered tile lifts six logical pixels", () => {
+  const ui = mountPreview("numeric-text");
+  ui.resize(420, 240);
+  const check = target("checkbox", "Task completed");
+  const {left, top} = ui.control(check).bounds;
+  const sampleMark = () => pixels(ui.screenshot(), Math.round(left + 5), Math.round(top + 5), 26, 26);
+  const blank = sampleMark();
+  const changed = (data: Uint8Array) => data.filter((value, i) => Math.abs(value - blank[i]!) > 20).length;
+  ui.click(check);
+  ui.movePointer(0, 0);
+  ui.advance(45_000_000);
+  const partial = changed(sampleMark());
+  ui.advance(1_500_000_000);
+  const full = changed(sampleMark());
+  expect(partial).toBeGreaterThan(0);
+  expect(partial).toBeLessThan(full);
+  ui.click(check);
+  ui.movePointer(0, 0);
+  ui.advance(1_500_000_000);
+  expect(sampleMark()).toEqual(blank);
+
+  const tile = () => {
+    const {rgba, width} = ui.screenshot();
+    let minX = width, minY = Infinity, maxX = -1, maxY = -1;
+    for (let i = 0; i < rgba.length; i += 4) {
+      if (rgba[i] !== 37 || rgba[i+1] !== 99 || rgba[i+2] !== 235) continue;
+      const x = i / 4 % width, y = Math.floor(i / 4 / width);
+      minX = Math.min(x, minX); maxX = Math.max(x, maxX);
+      minY = Math.min(y, minY); maxY = Math.max(y, maxY);
+    }
+    expect(maxX).toBeGreaterThan(minX);
+    return { x: (minX + maxX) / 2, y: (minY + maxY) / 2, width: maxX - minX + 1 };
+  };
+  const rest = tile();
+  ui.movePointer(rest.x, rest.y);
+  ui.advance(1_500_000_000);
+  const raised = tile();
+  expect(raised.y).toBeCloseTo(rest.y - 6, 0);
+  expect(raised.width).toBeGreaterThan(rest.width);
+  ui.movePointer(0, 0);
+  ui.advance(1_500_000_000);
+  expect(tile()).toEqual(rest);
+});

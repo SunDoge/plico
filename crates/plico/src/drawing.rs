@@ -3,6 +3,8 @@
 use crate::{Changes, Color, UiContext};
 pub use kurbo::{Affine, BezPath, Point, Rect, RoundedRect, Shape};
 use std::sync::Arc;
+mod trim;
+pub use trim::trim_path;
 
 /// A filled or stroked path in a drawing.
 #[derive(Debug, Clone, PartialEq)]
@@ -14,6 +16,7 @@ pub enum PathPaint {
     Stroke {
         color: Color,
         width: f64,
+        opacity: f32,
     },
     Conic {
         center: Point,
@@ -93,7 +96,11 @@ impl Drawing {
         if width.is_finite() && width > 0. && path.is_finite() && !path.elements().is_empty() {
             self.commands.push(DrawingCommand::Path(
                 path,
-                PathPaint::Stroke { color, width },
+                PathPaint::Stroke {
+                    color,
+                    width,
+                    opacity: 1.,
+                },
             ));
         }
     }

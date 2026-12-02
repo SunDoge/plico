@@ -670,10 +670,17 @@ fn draw(drawing: &plico::drawing::Drawing, theme: Theme) -> Arc<Scene> {
                 None,
                 path,
             ),
-            DrawingCommand::Path(path, PathPaint::Stroke { color, width }) => scene.stroke(
+            DrawingCommand::Path(
+                path,
+                PathPaint::Stroke {
+                    color,
+                    width,
+                    opacity,
+                },
+            ) => scene.stroke(
                 &Stroke::new(*width),
                 transform,
-                resolve(*color, theme),
+                resolve(*color, theme).multiply_alpha(*opacity),
                 None,
                 path,
             ),
