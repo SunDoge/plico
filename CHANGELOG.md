@@ -7,6 +7,120 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0](https://github.com/SunDoge/plico/compare/v0.6.0...v0.7.0) - 2026-12-02
+
+### Added
+
+- *(widgets)* display and update shared RGBA bitmap frames
+- *(runtime)* deliver native lifecycle events to apps and services
+- *(video)* mount browser playback in declarative Gallery views
+- *(video)* present clocked bitmaps in a declarative Gallery player
+- *(ui)* support bounded image thumbnails and arrival fades
+- *(motion)* share cubic bezier easing across native and scripted animations
+- *(profiling)* correlate native frame cadence with backdrop work and autoplay phases
+- *(motion)* animate retained icon and image replacements
+- *(motion)* expose single-axis draggable springs and snap points
+- *(inspector)* display sampled frame costs and monitor budget
+- *(render)* preserve fractional DIP recording viewports
+- *(mobile)* follow Android predictive back in routed pages
+- *(android)* route system back through overlays and navigation
+- *(mobile)* propagate window safe areas across layout and overlays
+- *(accessibility)* deliver live-region updates per screen reader session
+- *(accessibility)* expose alerts, logs and bulk Bun inspection
+- *(ui)* display self-contained network SVG images
+- *(ui)* add gesture routing and zoomable mobile content
+- *(platform)* support lazy native drag transfers and clipboard format discovery
+- *(calendar)* port the meeting picker and synchronize controlled dates
+- *(focus)* theme keyboard rings and reveal them at scroll edges
+- *(disclosure)* keep keyboard focus visible inside clipped headers
+- *(menu)* add themed submenus and shared card commands
+- *(gallery)* port MyGO custom select, tabs and switch examples
+- *(gallery)* port the MyGO document toolbar and expose radio check state
+- *(drawing)* trim vector strokes by arc length for animated marks
+- *(runtime)* observe viewport coverage across transformed clips
+- *(motion)* support free two-axis drags and point snapping
+- *(runtime)* sample mobile drags independently of presentation frames
+- *(inspector)* expose element picking across tabs
+- *(inspector)* preview right-to-left layouts from the toolbar
+- *(inspector)* retain and display declaration issues
+- *(game)* run fixed-step games in interactive drawing views
+- *(game)* render pixel-aligned worlds through a clipped 2D camera
+- *(drawing)* expose themed conic gradient path fills
+- *(runtime)* wake mounted component scopes on async completion
+- *(clipboard)* clear only the owning X11 process selection
+- *(runtime)* expose window occlusion to components
+- *(testing)* drive context menus and clipboard commands headlessly
+- *(collection)* align row multiselection and viewport paging
+- *(testing)* drive and inspect native text composition from Bun
+- *(testing)* send modifiers with pointer commands
+- *(input)* navigate and delete words across scripts
+- *(ui)* preserve card selection and editable label activation
+- *(chart)* sample streaming waveforms at device pixel density
+- *(ui)* port the searchable command palette
+- *(android)* route mobile switch and wheel haptics to the host
+- *(runtime)* preserve drag capture and route cross-axis touch scrolling
+- *(ui)* port mobile navigation and anchored popover interactions
+- *(gallery)* add Sakuga motion components and previews
+- *(web)* publish preview variants and size optimized WASM
+- *(profiling)* graph frame cadence and analyze slow frames with Perfetto
+- *(shell)* support directory hints and opt-in watch polling
+- *(shell)* watch changes within named filesystem roots
+- *(shell)* release lazy X11 clipboard offers on ownership loss
+- *(clipboard)* protect Windows selections with native ownership
+- *(terminal)* navigate shell prompts and move input cursor on Alt-click
+- *(render)* preview compositions on the video decoder worker
+- *(video)* play seekable media from desktop memory
+- *(video)* stream browser media from URLs and preserve caller-owned blobs
+- *(video)* decode animated PNG frames on demand
+- *(video)* decode in-memory media with the browser player
+- *(video)* play indexed animated GIFs on native and WebAssembly
+- *(video)* pace bounded and predecoded frame sources
+
+### Fixed
+
+- *(web)* suspend hidden video and relay display preferences to guests
+- *(editor)* compile synchronous live diffs on wasm
+- *(editor)* retain rich clipboard attachment images across editors
+- *(input)* preserve visual selections and composition on pointer placement
+- *(menu)* preserve legible icon and command colors across states
+- *(menu)* align mark and icon columns per popup level
+- *(menu)* share multiword keyboard search across in-window menus
+- *(mobile)* anchor Material ink to the original contact
+- *(runtime)* preserve custom toggle faces on hover
+- *(runtime)* suspend loading frames outside the visible area
+- *(tooltip)* suppress opener hints across native menu completion
+- *(tooltip)* suppress opener hints across popup dismissal
+- *(input)* preserve caret columns and refine grapheme backspace
+- *(input)* extend pointer selections by word and paragraph
+- *(tree)* preserve disclosure focus and refresh uncached outlines
+- *(sheet)* arbitrate nested touch drags by axis and hit path
+- *(menu)* deliver outside presses to the next control
+- *(widgets)* align indicator motion and numeric control interactions
+- *(tooltip)* prioritize the most recently changed anchor
+- *(collection)* share the one-second typeahead boundary
+- *(slider)* resolve coincident range thumbs from drag direction
+- *(ui)* preserve explanations for disabled controls and menu items
+- *(runtime)* project pinch and pan into zoomed content coordinates
+- *(video)* restart native playback when seeking from an ended frame
+- *(video)* keep muted browser playback advancing in WebKit
+- *(slider)* settle computed values between step boundaries
+
+### Other
+
+- *(rendering)* [**breaking**] unify fractional presentation transforms
+- *(renderer)* use typed error assertion for invalid raster storage
+- *(testing)* reuse exposed nodes across semantic queries
+- *(loading)* draw axis-aligned indicators as rounded primitives
+- *(testing)* avoid copying the semantic tree after Bun input commands
+- *(testing)* advance virtual frames without cloning semantic trees
+- *(gallery)* move component regressions to Bun
+- *(tooling)* unify workspace testing on Bun
+- *(shell)* reconcile filesystem notices incrementally
+- *(web)* exercise GameView inputs with the shared Gallery build
+- *(gallery)* run WebGL component interactions in browser CI
+- *(video)* exercise the browser media suite in Firefox
+- *(test)* isolate the video example desktop dependencies
+
 ## [0.6.0](https://github.com/SunDoge/plico/compare/v0.5.0...v0.6.0) - 2026-11-30
 
 ### Added
