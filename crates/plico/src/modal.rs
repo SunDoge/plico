@@ -466,6 +466,7 @@ impl<'u, 'e, 's> Modal<'u, 'e, 's> {
             inherited: Style::default(),
             in_button: false,
             button_context: crate::ui::ButtonContext::Ordinary,
+            menu_columns: Default::default(),
             accordion_items: false,
             accordion_index: 0,
             form_columns: None,
@@ -643,7 +644,11 @@ impl<'u, 'e, 's> Modal<'u, 'e, 's> {
                             }
                         });
                 }
-                build(cx)
+                if panel_role == Some(crate::WidgetRole::Menu) {
+                    crate::widgets::MenuColumns::panel(cx, build)
+                } else {
+                    build(cx)
+                }
             };
             cx.element(Key::Static("dialog"), Kind::Dialog, panel, &title, |cx| {
                 if !state.open && !animate_list {

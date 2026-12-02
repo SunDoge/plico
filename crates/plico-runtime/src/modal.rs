@@ -631,7 +631,7 @@ impl Adapter {
             {
                 return Some(consume());
             }
-            if let Some(start) = self.drawn_menu_start(engine)
+            if let Some(start) = self.menu_navigation_start(engine)
                 && key.phase == KeyPhase::Down
                 && (key.modifiers.is_empty()
                     || key.key == "Tab" && key.modifiers == plico::Modifiers::SHIFT)

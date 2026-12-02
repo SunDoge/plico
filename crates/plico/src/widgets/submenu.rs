@@ -47,6 +47,12 @@ pub fn submenu(cx: &mut UiContext, label: &str, children: impl FnOnce(&mut UiCon
             } else if highlighted { face.background(Color::Accent) } else { face };
             let ink = if highlighted && !expanded { Color::OnAccent } else { Color::Foreground };
             face + |cx| {
+                if cx.menu_columns.marks {
+                    super::MenuColumns::spacer(cx, f32::from(m.space(4)));
+                }
+                if cx.menu_columns.icons {
+                    super::MenuColumns::spacer(cx, 16.);
+                }
                 text(cx, label).grow(1.).min_width(0.).ellipsis(true).color(ink).semantic_hidden();
                 icon(cx, &crate::icons::CHEVRON_RIGHT).size(12., 12.).color(ink)
                     .rotate(if rtl { 180. } else { 0. });

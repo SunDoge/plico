@@ -1413,6 +1413,10 @@ impl Engine {
         self.accessibility.declarations.extend(hit.relations);
         true
     }
+    pub(crate) fn declared_nodes(&self) -> &[(Entity, Entity)] {
+        &self.declarations
+    }
+
     pub(crate) fn memo_mark(
         &self,
         parent: Entity,
@@ -2924,6 +2928,7 @@ impl Engine {
             inherited,
             in_button,
             button_context: crate::ui::ButtonContext::Ordinary,
+            menu_columns: Default::default(),
             accordion_items: false,
             accordion_index: 0,
             form_columns: None,

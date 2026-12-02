@@ -41,3 +41,45 @@ test("pointer and keyboard card menus share pin, zoom, and command state", () =>
   ui.key("d", ["primary"]);
   expect(ui.hasText("Duplicated")).toBe(true);
 });
+
+test("check and icon columns align rows independently at each menu level", () => {
+  const ui = mountPreview("menu--command-icons");
+  ui.resize(800, 640);
+  const toggle = (name: string) => ui.click(target("checkbox", name));
+  const show = () => {
+    ui.click(button("Actions"));
+    ui.settle();
+  };
+  const offset = (label: string, role = "menuitem") =>
+    ui.placedTextBounds(label).left - ui.control(target(role, label)).bounds.left;
+  show();
+  const both = offset("Duplicate");
+  expect(offset("Save")).toBe(both);
+  expect(offset("Pinned", "menuitemcheckbox")).toBe(both);
+  expect(offset("Export")).toBe(both);
+  ui.hover("Export");
+  ui.settle();
+  const child = offset("PNG");
+  expect(offset("SVG")).toBe(child);
+  expect(child).toBeLessThan(both);
+  ui.key("Escape");
+  ui.key("Escape");
+  toggle("Icons");
+  show();
+  const marks = offset("Duplicate");
+  expect(offset("Save")).toBe(marks);
+  expect(offset("Pinned", "menuitemcheckbox")).toBe(marks);
+  ui.key("Escape");
+  toggle("Marks");
+  show();
+  const none = offset("Duplicate");
+  expect(none).toBe(child);
+  ui.key("Escape");
+  toggle("Icons");
+  show();
+  const icons = offset("Save");
+  expect(offset("Duplicate")).toBe(icons);
+  expect(icons - none).toBe(24);
+  expect(marks - none).toBe(24);
+  expect(both - none).toBe(48);
+});

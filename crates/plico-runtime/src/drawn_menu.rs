@@ -138,6 +138,21 @@ impl Adapter {
         Some(index)
     }
 
+    // The standard popover menu has a release-triggered opener and keeps direct
+    // item focus, but hosts the same directional and pointer-driven submenus.
+    pub(super) fn menu_navigation_start(&self, engine: &Engine) -> Option<usize> {
+        self.drawn_menu_start(engine).or_else(|| {
+            let root = self.modal_root()?;
+            let panel = Self::overlay_panel(engine, root)?;
+            if engine.node(panel)?.style.role != Some(plico::WidgetRole::Menu) {
+                return None;
+            }
+            self.modal_stack
+                .iter()
+                .rposition(|&(level, _)| level == root)
+        })
+    }
+
     pub(crate) fn unavailable_menu_row(&self, engine: &Engine, entity: Entity) -> Option<Entity> {
         self.drawn_menu_start(engine)?;
         let row = std::iter::successors(Some(entity), |&id| engine.parent(id)).find(|&id| {
@@ -207,7 +222,10 @@ impl Adapter {
     }
 
     fn drawn_menu_level(&self, engine: &Engine, entity: Entity) -> Option<usize> {
-        let start = self.drawn_menu_start(engine)?;
+        self.find_menu_level(engine, entity, self.drawn_menu_start(engine)?)
+    }
+
+    fn find_menu_level(&self, engine: &Engine, entity: Entity, start: usize) -> Option<usize> {
         (start..self.modal_stack.len()).rev().find(|&index| {
             Self::overlay_panel(engine, self.modal_stack[index].0)
                 .is_some_and(|panel| contains(engine, panel, entity))
@@ -315,7 +333,10 @@ impl Adapter {
         if !style.role.is_some_and(plico::WidgetRole::is_menu_item) {
             return false;
         }
-        let Some(index) = self.drawn_menu_level(engine, hit) else {
+        let Some(index) = self
+            .menu_navigation_start(engine)
+            .and_then(|start| self.find_menu_level(engine, hit, start))
+        else {
             return false;
         };
         let mut changed = false;

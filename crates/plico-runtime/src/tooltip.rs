@@ -696,18 +696,22 @@ impl Adapter {
         nodes: &mut Vec<plico_renderer::SemanticNode>,
     ) {
         use plico_renderer::{SemanticNode, SemanticRole, SemanticStates};
+        if self.tips.ids.is_empty() {
+            return;
+        }
+        let owners: HashMap<_, _> = self
+            .tips
+            .ids
+            .iter()
+            .map(|(&owner, &tip)| (semantic_id(owner), (owner, tip)))
+            .collect();
         let mut descriptions = Vec::new();
-        for (index, p) in self.placed.iter().enumerate() {
-            let Some(e) = self.reverse.get(&p.node_id).copied() else {
-                continue;
-            };
-            let Some(id) = self.tips.ids.get(&e).copied() else {
+        for group in nodes.iter_mut() {
+            let Some(&(e, id)) = owners.get(&group.id) else {
                 continue;
             };
             let label = engine.tooltip_text(e).map(str::to_owned);
-            if let Some(group) = nodes.get_mut(index).filter(|n| n.id == semantic_id(e)) {
-                group.children.push(id);
-            }
+            group.children.push(id);
             descriptions.push(SemanticNode {
                 id,
                 role: SemanticRole::Tooltip,

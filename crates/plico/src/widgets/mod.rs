@@ -395,6 +395,8 @@ pub fn popover<'u, 'e, 's>(
     cx.popover(state, label)
 }
 
+mod menu_columns;
+pub(crate) use menu_columns::MenuColumns;
 mod popup;
 mod submenu;
 pub use submenu::{menu_panel_style, submenu};

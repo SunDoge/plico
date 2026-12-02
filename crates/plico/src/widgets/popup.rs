@@ -373,9 +373,21 @@ impl<'s> MenuItem<'_, '_, 's> {
                                 crate::widgets::icon(cx, &crate::icons::CHECK).color(color);
                             }
                         });
+                } else if cx.menu_columns.marks {
+                    super::MenuColumns::spacer(cx, f32::from(metrics.space(4)));
                 }
                 if let Some(icon) = self.icon {
-                    crate::widgets::icon(cx, icon).color(color);
+                    column(cx)
+                        .key(super::menu_columns::COMMAND_ICON)
+                        .width(16.)
+                        .height(16.)
+                        .shrink(0.)
+                        .semantic_hidden(true)
+                        .children(|cx| {
+                            crate::widgets::icon(cx, icon).size(16., 16.).color(color);
+                        });
+                } else if cx.menu_columns.icons {
+                    super::MenuColumns::spacer(cx, 16.);
                 }
                 let content = if build.is_none() && self.subtitle.is_empty() {
                     text(cx, self.label.as_ref())
