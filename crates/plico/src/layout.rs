@@ -129,6 +129,13 @@ impl<T: Copy> Edges<T> {
             left,
         }
     }
+    /// Resolve block-start, inline-end, block-end and inline-start to physical edges.
+    pub const fn logical(direction: Direction, top: T, end: T, bottom: T, start: T) -> Self {
+        match direction {
+            Direction::Ltr => Self::new(top, end, bottom, start),
+            Direction::Rtl => Self::new(top, start, bottom, end),
+        }
+    }
     pub fn values(self) -> [T; 4] {
         [self.top, self.right, self.bottom, self.left]
     }

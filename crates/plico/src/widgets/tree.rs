@@ -43,16 +43,20 @@ pub fn tree_item(
 ) -> crate::Response {
     let m = cx.theme().metrics;
     let mut open = open;
-    let rtl = cx.inherited.layout.direction == Direction::Rtl;
+    let direction = cx.direction();
     let inset = m.space(1) as f32 + depth as f32 * m.space(4) as f32;
     let end = m.space(2) as f32;
     let mut item = button_base(cx, label)
         .width_percent(100.)
         .height(m.space(7))
         .min_width(0.)
-        .padding(0.)
-        .padding_left(if rtl { end } else { inset })
-        .padding_right(if rtl { inset } else { end })
+        .padding_edges(crate::Edges::logical(
+            direction,
+            px(0.),
+            px(end),
+            px(0.),
+            px(inset),
+        ))
         .justify(Justify::Start)
         .align(Align::Center)
         .gap(m.spacing as f32 * 0.5)
@@ -99,7 +103,7 @@ pub fn tree_item(
                             cx,
                             if *open {
                                 &icons::CHEVRON_DOWN
-                            } else if rtl {
+                            } else if direction == Direction::Rtl {
                                 &icons::CHEVRON_LEFT
                             } else {
                                 &icons::CHEVRON_RIGHT

@@ -538,6 +538,11 @@ impl<'e> UiContext<'e> {
     pub fn theme(&self) -> Theme {
         self.engine.theme()
     }
+
+    /// Layout direction inherited by elements declared in this context.
+    pub fn direction(&self) -> crate::Direction {
+        self.inherited.layout.direction
+    }
     /// The entity the backend focused at the end of the previous frame.
     /// Controls also report this through `Response::focused`.
     pub fn focused(&self) -> Option<Entity> {
