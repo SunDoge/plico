@@ -30,6 +30,7 @@ Rust 确定性测试覆盖 29 项的周期、静止姿势、定时器与关键�
 | Tabs | `tabs` / `tabs_base` / `liquid::tabs` | 共用选中、单一 Tab 焦点和 Tab/TabList 语义。默认版按 MyGO 的尺寸在底边画选中线，保留 Plico 的淡入淡出，切换字重时标签宽度稳定。玻璃版按松手坐标选中并聚焦目标，支持 RTL 和取消。四个方向键、Home、End 跳过禁用项。 |
 | Toast | `ToastHost` / `toast_viewport` | 默认与 `toast_viewport_base` 共用出入场、计时与关闭回调。最近三条可见，隐藏条目继续计时；前台窗口内悬停或焦点暂停，焦点内 Escape 关闭当前条目。 |
 | Draggable | `DragMotion` / `nearest_snap` | 普通布局可复用移动控件的速度采样、弹性边界、释放吸附与取消归位。Gallery 的 Draggable 对应 MyGO 的 Flings that land，提供 Smooth、Snappy、Bouncy 三种落点动画。Free 变体支持双轴拖动，可保持释放位置，也可用 `nearest_snap_point` 按投影落点到候选点的欧氏距离吸附。 |
+| Keyframe sequences | `UiContext::keyframes` | 支持逐段缓动、延迟、循环、往返、减弱动态效果与中断后连续重播。Gallery 展示四个关键帧的平移和缩放；MyGO 示例中的卡片旋转尚未对齐。 |
 | Mobile PageView / PageDots | `page_view`, `page_dots` | 页宽变化保留选择，每次滑动最多跨一页，只构建可见页及相邻页。分页、滚轮、滑动行、抽屉和底部面板共享运行时拖动采样：位移按父布局坐标计算，抬起时的速度按输入事件记录。两帧之间完成的滑动和缩放容器中的翻页均有回归覆盖。 |
 | Mobile SwipeRow | `swipe_row` | 双向操作、投影吸附、触摸取消。固定版本的实现通过点击操作按钮触发回调。 |
 | Mobile Look | `mobile::with_look` / `mobile::current` | 对照 MyGO `ui/mobile/mobile.go`。在根视图设置可覆盖整页，也可局部切换；覆盖传入弹层。同进程两个窗口可选择不同外观。[Bun 用例](../apps/gallery-bun-tests/tests/mobile-appearance.test.ts) |
