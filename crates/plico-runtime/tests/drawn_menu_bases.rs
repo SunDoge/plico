@@ -255,6 +255,9 @@ impl HostView for Demo {
                                 menu_item(cx, "Large").radio(!self.checked);
                             });
                             menu_item(cx, "Copy");
+                            column(cx).display(Display::None).children(|cx| {
+                                menu_item(cx, "Copy hidden");
+                            });
                             menu_item(cx, "Cut");
                         },
                     );

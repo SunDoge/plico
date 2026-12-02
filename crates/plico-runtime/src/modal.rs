@@ -623,6 +623,14 @@ impl Adapter {
             }
             let panel = self.modal_dialog(engine);
             let role = panel.and_then(|e| engine.node(e)?.style.role);
+            if key.phase == KeyPhase::Down
+                && role == Some(plico::WidgetRole::Menu)
+                && self.focused.and_then(|e| engine.input(e)).is_none()
+                && let Some(panel) = panel
+                && self.menu_type_select(engine, panel, key)
+            {
+                return Some(consume());
+            }
             if let Some(start) = self.drawn_menu_start(engine)
                 && key.phase == KeyPhase::Down
                 && (key.modifiers.is_empty()

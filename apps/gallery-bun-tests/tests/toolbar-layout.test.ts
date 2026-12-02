@@ -125,3 +125,36 @@ test("document toolbar preserves style and view choices through overflow", () =>
   expect(ui.control(button("Inspector")).pressed).toBe("on");
   expect(ui.control(button("Bold")).pressed).toBe("on");
 });
+
+test("split menu searches multiword commands and uses idle Space to activate", () => {
+  const ui = mountPreview("toolbar--document");
+  ui.resize(820, 380);
+  ui.click(button("More options"));
+  ui.settle();
+  for (const key of ["N", "E", "W"]) ui.key(key, ["shift"]);
+  ui.key("Space");
+  ui.key("r");
+  expect(ui.control(menu("New Report")).focused).toBe(true);
+  ui.key("é");
+  expect(ui.control(menu("New Résumé")).focused).toBe(true);
+  ui.advance(1_000_000_000);
+  ui.key("Space");
+  expect(ui.hasText("New Résumé")).toBe(true);
+  expect(ui.control(button("More options")).expanded).toBe(false);
+});
+
+test("toolbar overflow cycles repeated initials and preserves command modifiers", () => {
+  const ui = mountPreview("toolbar--document");
+  ui.resize(190, 360);
+  ui.settle();
+  openMore(ui);
+  ui.key("I", ["shift"]);
+  expect(ui.control(checkbox("Italic")).focused).toBe(true);
+  ui.key("I", ["shift"]);
+  expect(ui.control(checkbox("Inspector")).focused).toBe(true);
+  ui.key("b", ["control"]);
+  expect(ui.control(checkbox("Inspector")).focused).toBe(true);
+  ui.advance(1_000_000_000);
+  ui.key("B", ["shift"]);
+  expect(ui.control(checkbox("Bold")).focused).toBe(true);
+});

@@ -55,7 +55,10 @@ fn menu_choices(engine: &Engine, panel: Entity, include_disabled: bool) -> Vec<M
         let Some(node) = engine.node(entity) else {
             return;
         };
-        if (!include_disabled && node.style.disabled) || node.style.semantic_hidden {
+        if node.style.layout.display == plico::Display::None
+            || node.style.semantic_hidden
+            || (!include_disabled && node.style.disabled)
+        {
             return;
         }
         if node.style.role.is_some_and(plico::WidgetRole::is_menu_item) {
@@ -330,6 +333,46 @@ impl Adapter {
         changed
     }
 
+    pub(super) fn menu_type_select(
+        &mut self,
+        engine: &Engine,
+        panel: Entity,
+        key: &plico::KeyEvent,
+    ) -> bool {
+        if !(key.modifiers.is_empty() || key.modifiers == plico::Modifiers::SHIFT) {
+            return false;
+        }
+        let text = match key.key.as_str() {
+            "Space" | " " => " ",
+            text if text.chars().count() == 1
+                && !text.chars().any(|c| c.is_control() || c.is_whitespace()) =>
+            {
+                text
+            }
+            _ => return false,
+        };
+        let Some(container) = self.backend_id(panel) else {
+            return false;
+        };
+        let now = engine.time().now;
+        if text == " "
+            && !(self.typeahead.0 == Some(container) && self.typeahead.1.in_progress(now))
+        {
+            return false;
+        }
+        let items: Vec<_> = menu_choices(engine, panel, REACH_UNAVAILABLE)
+            .into_iter()
+            .map(|choice| choice.item)
+            .collect();
+        let at = items.iter().position(|&item| Some(item) == self.focused);
+        if let Some(next) = self.type_select_in(engine, container, &items, at, text, now) {
+            self.focused = Some(next);
+            self.focus_visible = true;
+            self.reveal_focus = true;
+        }
+        true
+    }
+
     pub(super) fn drawn_menu_navigate(
         &mut self,
         engine: &Engine,
@@ -340,8 +383,7 @@ impl Adapter {
     ) -> bool {
         let vertical = matches!(name, "ArrowUp" | "ArrowDown" | "Home" | "End");
         let horizontal = name == into || name == out;
-        let typing = name.chars().count() == 1 && !name.chars().all(char::is_whitespace);
-        if !(vertical || horizontal || typing) {
+        if !(vertical || horizontal) {
             return false;
         }
         let choices = menu_choices(engine, panel, REACH_UNAVAILABLE);
@@ -366,7 +408,7 @@ impl Adapter {
                     .or_else(|| stops.first()),
             }
             .map(|&i| choices[i].item)
-        } else if horizontal {
+        } else {
             let Some(group) = at.and_then(|i| choices[i].group) else {
                 return false;
             };
@@ -382,10 +424,6 @@ impl Adapter {
                 at + items.len() - 1
             };
             Some(items[next % items.len()])
-        } else {
-            let items: Vec<_> = choices.iter().map(|c| c.item).collect();
-            self.backend_id(panel)
-                .and_then(|id| self.type_select_in(engine, id, &items, at, name, engine.time().now))
         };
         if let Some(next) = next {
             self.focused = Some(next);
