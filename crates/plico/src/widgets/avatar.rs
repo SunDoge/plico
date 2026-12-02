@@ -43,6 +43,11 @@ impl<'u> Avatar<'u, '_> {
         self.name = Some(value);
         self
     }
+    /// Show a tooltip over the image or its initials without adding a wrapper.
+    pub fn tooltip(mut self, text: impl Into<String>) -> Self {
+        self.layout = self.layout.take().map(|layout| layout.tooltip(text));
+        self
+    }
     /// Override the visible initials, including when a name is supplied.
     pub fn fallback(mut self, value: &'u str) -> Self {
         self.fallback = Some(value);

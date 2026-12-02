@@ -499,7 +499,8 @@ fn code(cx: &mut UiContext) {
 两个展示组件从 Lyrune 的实际用法中整理而来，位于
 `plico::widgets`，也由 prelude 导出。它们使用普通借用 builder，与基础
 控件相同，在语句结束时提交；保持两个生命周期参数，支持 component 宏自动 ID。
-Gallery 的 Controls 页有 “Avatars & ruby text” 示例。
+Gallery 的 Controls 页有 “Avatars & ruby text” 示例。**Meter → Indicators** 中的头像使用
+`.name(name).tooltip(name)` 显示姓名缩写，指针停留时显示全名。
 
 ```rust
 use plico::prelude::*;
