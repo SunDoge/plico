@@ -21,6 +21,20 @@ pub struct Layout<'u, 'e> {
     pub(super) scroll: Option<crate::ScrollState>,
 }
 impl Layout<'_, '_> {
+    /// Receive pinch, rotation and double-tap events inside this layout. When
+    /// enabled, capture scrolling and single-finger panning here as well.
+    pub fn gesture_input(mut self, capture_scroll: bool) -> Self {
+        self.style.gesture_input = Some(capture_scroll);
+        self
+    }
+
+    /// Capture drags along one axis while letting a cross-axis touch pan scroll its parent.
+    pub fn pointer_drag_axis(mut self, axis: crate::SplitAxis) -> Self {
+        self.style.tracks_pointer_drag = true;
+        self.style.pointer_drag_axis = Some(axis);
+        self
+    }
+
     /// Use this layout's bounds to position a separate popup.
     pub fn popover_anchor(mut self, anchor: crate::PopoverAnchor) -> Self {
         self.style.anchor_id = Some(anchor.0);
@@ -905,6 +919,28 @@ impl Layout<'_, '_> {
         self.style.disabled |= value;
         self
     }
+    /// Handle clicks on this container and its passive content. Nested controls
+    /// keep their own interaction and focus. Read the children response's clicked().
+    pub fn clickable(mut self, label: &str) -> Self {
+        if self.ui.in_button {
+            self.ui
+                .engine
+                .error
+                .get_or_insert(crate::FrameError::NestedControl);
+        }
+        self.style.clickable_layout = true;
+        self.style.layout.focus_target = true;
+        self.style.tab_stop = true;
+        self.aria_label(label)
+    }
+
+    /// Make a custom input surface a keyboard focus target in Tab order.
+    pub fn focusable(mut self) -> Self {
+        self.style.layout.focus_target = true;
+        self.style.tab_stop = true;
+        self
+    }
+
     /// Allow focus to land on this container without adding a Tab stop.
     /// Tab from the boundary goes to its first focusable child.
     pub fn focus_target(mut self) -> Self {
@@ -932,9 +968,21 @@ impl Layout<'_, '_> {
         self.style.role = Some(role);
         self
     }
-    pub(crate) fn semantic_label(mut self, label: &str) -> Self {
-        self.semantic_label = Some(label.to_owned());
+    pub(crate) fn semantic_label(mut self, label: impl Into<String>) -> Self {
+        self.semantic_label = Some(label.into());
         self
+    }
+
+    /// Present an inline, assertive announcement without taking keyboard focus.
+    pub fn aria_alert(self, message: impl Into<String>) -> Self {
+        self.semantic_role(crate::WidgetRole::Alert)
+            .semantic_label(message)
+    }
+
+    /// Identify a named log whose children are messages in chronological order.
+    pub fn aria_log(self, label: impl Into<String>) -> Self {
+        self.semantic_role(crate::WidgetRole::Log)
+            .semantic_label(label)
     }
 
     /// Identify the container of a read-only list.
@@ -1020,10 +1068,8 @@ impl Layout<'_, '_> {
         self.children(|_| {})
     }
 
-    /// Declare this container's children. Returns `InnerResponse<R>` so the
-    /// result chains without parentheses, matching every other container:
-    /// containers are never interactive, so their response reports only the
-    /// inherited disabled state.
+    /// Declare this container's children. The response carries the closure's
+    /// result and reports activation for a clickable layout.
     #[inline(always)]
     pub fn children<R>(self, build: impl FnOnce(&mut UiContext<'_>) -> R) -> InnerResponse<R> {
         let entity = self.ui.engine.declare(
@@ -1089,7 +1135,8 @@ impl Layout<'_, '_> {
             node.pending_changes |= Changes::SEMANTICS;
         }
         self.ui.engine.set_grid(entity, self.grid.as_ref());
-        let activated = (self.style.pull_refresh == Some(false)
+        let activated = (self.style.clickable_layout
+            || self.style.pull_refresh == Some(false)
             || self.style.dismiss_on_focused_escape)
             && !self.style.disabled
             && self.ui.engine.clicked(entity);
@@ -1124,7 +1171,14 @@ impl Layout<'_, '_> {
         });
         InnerResponse {
             inner,
-            response: Response::new(activated, !self.style.disabled, false),
+            response: Response::new(
+                activated,
+                !self.style.disabled,
+                self.style.clickable_layout
+                    && !self.style.disabled
+                    && self.ui.engine.hovered(entity),
+                self.style.clickable_layout && self.ui.engine.focused() == Some(entity),
+            ),
         }
     }
 }

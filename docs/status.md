@@ -116,7 +116,9 @@ plico 的 Engine / UiContext / widgets 与 plico-desktop 的真实后端继续�
 `Router::view().show(...)` 统一稳定页面身份、有限保活和转场，但不引入第二套状态模型。Regions/Reactive
 机制、宿主 replay hooks、测试与示例已经删除，不保留第二套应用状态模型。旧 crates/plico 响应式 Runtime、
 图实验、共享响应式 2048 组件与 archive-gallery / game2048 / task-workspace 旧应用
-已删除。Rune 实验同样已移除。当前 2048 功能在主 Gallery 中维护。
+已删除。当前 2048 功能在主 Gallery 中维护。旧 Rune 应用运行时实验已退役。
+Gallery 的组件脚本测试使用可选的 Bun/N-API 测试包，复用 Rust 语义测试驱动，
+从 Rust 导出同步生成 TypeScript 类型。用法见 [确定性应用测试](testing.md#bun-component-tests)。
 
 声明层 scalar motion 已对照 MyGO channel 模型接入 `animate`、`animate_with`、
 `animate_to`、`spring`、`jump`、`velocity`、`settled` 和 `loop_progress`。channel 按当前

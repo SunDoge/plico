@@ -13,15 +13,23 @@ pub use plico_runtime::{SurfaceSource, ZoomController, ZoomSource};
 mod capture;
 #[cfg(all(not(target_arch = "wasm32"), feature = "wgpu"))]
 pub use capture::{
-    CaptureError, CaptureOptions, CaptureProfile, CaptureSession, CapturedFrame, capture,
+    CaptureError, CaptureOptions, CaptureProfile, CaptureReuseStats, CaptureSession,
+    CaptureViewport, CapturedFrame, GoldenError, GoldenTolerance, PixelDiff, capture,
 };
 
+#[cfg(not(target_arch = "wasm32"))]
+pub use plico_platform::{
+    app_dirs::{AppDirectories, AppDirectoryConfig},
+    preferences::{Preferences, PreferencesError},
+};
 #[cfg(all(target_os = "linux", feature = "linux-webview"))]
 pub use plico_shell::app::linux_webview;
 #[cfg(target_os = "macos")]
 pub use plico_shell::app::macos_webview;
 #[cfg(all(target_os = "windows", feature = "wgpu"))]
 pub use plico_shell::app::windows_webview;
+#[cfg(all(target_os = "linux", feature = "x11-clipboard"))]
+pub use plico_shell::app::x11_clipboard::{WriteError as X11ClipboardWriteError, X11Clipboard};
 #[cfg(not(target_arch = "wasm32"))]
 pub use plico_shell::{EmbeddedViewHost, Error as DesktopError};
 
@@ -57,7 +65,9 @@ pub fn run_view<V: plico::View + 'static>(
 #[cfg(all(not(target_arch = "wasm32"), feature = "wgpu"))]
 mod preview;
 #[cfg(all(not(target_arch = "wasm32"), feature = "wgpu"))]
-pub use preview::{PreviewError, PreviewScenario, PreviewSource, PreviewStep, PreviewViewport};
+pub use preview::{
+    MotionBlur, PreviewError, PreviewScenario, PreviewSource, PreviewStep, PreviewViewport,
+};
 
 /// Versioned recipe plans with assertions, fixture events and checkpoint captures.
 #[cfg(all(not(target_arch = "wasm32"), feature = "wgpu"))]
@@ -66,6 +76,8 @@ pub mod recipe;
 /// Optional tray, native-menu and actionable-notification services.
 #[cfg(all(not(target_arch = "wasm32"), feature = "desktop-integration"))]
 pub use plico_shell::desktop;
+#[cfg(not(target_arch = "wasm32"))]
+pub use plico_shell::watch;
 #[cfg(not(target_arch = "wasm32"))]
 pub use plico_shell::{
     AppActivation, FileWatchError, FileWatchEvent, FileWatchKind, FileWatcher,

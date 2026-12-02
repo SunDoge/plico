@@ -27,6 +27,8 @@ The attributed document model in `crates/plico-editor/src/richtext` follows
 The native editor follows `view.go`, `heights.go`, `theme.go`, `paint.go`,
 `input.go`, `edit.go`, and `ime.go` from the same directory.
 HTML and RTF import and rich clipboard behavior follow `html.go`, `rtf.go`, and `clipboard.go`.
+Process-local attachment copying follows `ui/richtext/clipboard.go` at revision
+`2b2ff53df70eea8fe5edf74e05b941e6e44cb4dc`.
 Markdown exchange follows `markdown.go` and `markdown_parse.go` at the same revision.
 Markdown preview selection and delimiter repair follow `ui/markdown/copy.go` and
 `ui/markdown/view.go` at the same revision. Table layout and styling follow

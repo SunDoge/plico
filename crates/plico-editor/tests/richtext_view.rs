@@ -350,6 +350,7 @@ fn inline_images_and_typography_reach_the_scene() {
         },
     ]));
     document.insert_attachment(Attachment {
+        image: None,
         width: 25.,
         height: 16.,
         name: "Local image".into(),
@@ -749,7 +750,8 @@ fn hosted_rich_clipboard_dispatch_preserves_html_and_rejects_stale_paste() {
                     formats: vec![
                         "application/x-plico-rich-text".into(),
                         "text/rtf".into(),
-                        "text/markdown".into()
+                        "text/markdown".into(),
+                        "application/x-plico-rich-text-local-copy".into()
                     ],
                 }
             );
@@ -1545,6 +1547,7 @@ fn accessible_inline_objects_preserve_text_positions_and_share_link_activation()
     let end = document.text().len();
     document.set_selection(end, end);
     document.insert_attachment(Attachment {
+        image: None,
         name: "Diagram".into(),
         url: "local".into(),
         width: 70.,

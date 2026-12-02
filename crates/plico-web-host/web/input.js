@@ -1,5 +1,8 @@
 // Shared canvas events for the resident gallery and replaceable UI host.
 export function bindCanvasInput(canvas, app, invoke, editor) {
+  const syncVisibility = () => invoke(() => app.visibility(performance.now(), document.hidden));
+  document.addEventListener("visibilitychange", syncVisibility);
+  syncVisibility();
   const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const syncMotion = () => invoke(() => app.set_reduced_motion(motion.matches));
   motion.addEventListener("change", syncMotion);

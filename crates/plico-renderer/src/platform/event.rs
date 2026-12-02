@@ -64,6 +64,8 @@ pub struct WindowMetrics {
     pub physical_height: u32,
     /// Physical pixels per logical pixel.
     pub scale_factor: f64,
+    /// System bars, cutouts and keyboard coverage in logical window coordinates.
+    pub safe_area: plico::Edges<f32>,
     /// Whether the native window is maximized.
     pub maximized: bool,
     /// Whether the native window is fullscreen.
@@ -86,6 +88,13 @@ pub struct WindowMetrics {
     pub high_contrast: bool,
 }
 impl WindowMetrics {
+    /// Convert physical edge occlusion (top, right, bottom, left) to logical pixels.
+    pub fn with_physical_safe_area(mut self, insets: [u32; 4]) -> Self {
+        let [top, right, bottom, left] = insets.map(|v| (f64::from(v) / self.scale_factor) as f32);
+        self.safe_area = plico::Edges::new(top, right, bottom, left);
+        self
+    }
+
     /// Project native display preferences into the renderer-free UI contract.
     pub fn display_preferences(self) -> plico::DisplayPreferences {
         plico::DisplayPreferences {
@@ -114,6 +123,7 @@ impl Default for WindowMetrics {
             physical_width: 0,
             physical_height: 0,
             scale_factor: 1.0,
+            safe_area: Default::default(),
             maximized: false,
             fullscreen: false,
             focused: false,
@@ -291,6 +301,8 @@ pub enum GesturePhase {
 pub enum GestureEvent {
     /// Relative magnification; positive values zoom in.
     Pinch {
+        /// Canvas-local focal point when supplied by the host.
+        position: Option<Point>,
         /// Relative magnification since the previous update.
         delta: f64,
         /// Current gesture lifecycle phase.
@@ -323,16 +335,7 @@ pub enum GestureEvent {
     },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-/// Operating-system application lifecycle notification.
-pub enum AppLifecycleEvent {
-    /// The application became active and may resume foreground work.
-    Resumed,
-    /// The application should pause foreground work.
-    Suspended,
-    /// The operating system requested that caches be reduced promptly.
-    MemoryWarning,
-}
+pub use plico::AppLifecycleEvent;
 
 /// Platform input-method lifecycle delivered to the focused native widget.
 /// Cursor offsets and delete ranges are UTF-8 byte offsets.
@@ -415,6 +418,8 @@ pub struct EmbeddedViewFocus {
 #[derive(Debug, Clone, PartialEq)]
 /// Input and window-state events delivered to a frame source or widget.
 pub enum UiEvent {
+    /// Android predictive navigation preview. System Back commits separately.
+    BackGesture(plico::BackGesture),
     /// Operating-system application lifecycle notification.
     AppLifecycle(AppLifecycleEvent),
     /// Authoritative physical modifier-key state changed.

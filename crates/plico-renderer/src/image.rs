@@ -74,6 +74,16 @@ impl RasterImage {
     /// Decode full resolution using an explicit resource budget. Animated WebP
     /// must use `AnimatedImage::decode_webp` rather than silently losing frames.
     pub fn decode_with_limits(bytes: &[u8], limits: DecodeLimits) -> image::ImageResult<Self> {
+        Self::decode_scaled_with_limits(bytes, limits, 0)
+    }
+
+    /// Decode within the original safety limits, then retain a proportional thumbnail.
+    /// A zero side keeps the original dimensions. Small images are never enlarged.
+    pub fn decode_scaled_with_limits(
+        bytes: &[u8],
+        limits: DecodeLimits,
+        max_side: u32,
+    ) -> image::ImageResult<Self> {
         limits.check_input(bytes)?;
         let image = match image::guess_format(bytes)? {
             image::ImageFormat::Png => {
@@ -120,6 +130,14 @@ impl RasterImage {
                     ),
                 ));
             }
+        };
+        let (width, height) = image.dimensions();
+        let longest = u64::from(width.max(height));
+        let image = if max_side > 0 && u64::from(max_side) < longest {
+            let scaled = |side| (u64::from(side) * u64::from(max_side) / longest).max(1) as u32;
+            image::imageops::thumbnail(&image, scaled(width), scaled(height))
+        } else {
+            image
         };
         Ok(Self::from_rgba(image))
     }
@@ -176,6 +194,27 @@ impl RasterImage {
         self.brush.image.data.data()
     }
 
+    /// Share an immutable framework RGBA8 frame without decoding or copying it.
+    pub fn from_bitmap(bitmap: &plico::Bitmap) -> Self {
+        let [width, height] = bitmap.dimensions();
+        let data = ImageData {
+            data: bitmap.pixel_blob(),
+            format: ImageFormat::Rgba8,
+            alpha_type: if bitmap.opaque() {
+                ImageAlphaType::AlphaPremultiplied
+            } else {
+                ImageAlphaType::Alpha
+            },
+            width,
+            height,
+        };
+        Self {
+            placement: Default::default(),
+            brush: ImageBrush::new(data),
+            size: [width as f32, height as f32],
+            byte_len: bitmap.pixels().len(),
+        }
+    }
     /// Build a renderer image from already decoded RGBA pixels.
     pub fn from_rgba(rgba: image::RgbaImage) -> Self {
         let (width, height) = rgba.dimensions();
@@ -230,6 +269,12 @@ mod tests {
         let image = RasterImage::decode(&encoded).unwrap();
         assert_eq!(image.size(), [2.0, 1.0]);
         assert_eq!(image.brush().image.data.data().len(), 8);
+        for (side, expected) in [(1, [1., 1.]), (3, [2., 1.])] {
+            let thumbnail =
+                RasterImage::decode_scaled_with_limits(&encoded, DecodeLimits::default(), side)
+                    .unwrap();
+            assert_eq!(thumbnail.size(), expected);
+        }
     }
 
     #[test]

@@ -48,3 +48,19 @@ impl Kind {
         }
     }
 }
+
+impl crate::NodeRef<'_> {
+    /// Whether the element accepts pointer interaction at this declaration.
+    pub fn interactive(&self) -> bool {
+        self.kind.interactive() || self.style.clickable_layout
+    }
+
+    /// Effective input capabilities of this declaration, including clickable layouts.
+    pub fn capabilities(&self) -> Capabilities {
+        if self.style.clickable_layout {
+            Kind::Button.capabilities()
+        } else {
+            self.kind.capabilities()
+        }
+    }
+}

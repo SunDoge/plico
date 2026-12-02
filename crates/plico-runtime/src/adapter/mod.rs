@@ -26,6 +26,7 @@ mod collection_drag;
 mod collection_edit;
 mod event;
 mod focus;
+mod gestures;
 mod hit;
 mod layout;
 mod native_drag;
@@ -42,6 +43,7 @@ mod tests;
 mod text_semantics;
 mod toolbar;
 mod touch_scroll;
+mod view_input;
 
 pub(crate) use semantics::semantic_id;
 pub(crate) use sync::{make_paint, resolve_font_family};
@@ -155,6 +157,7 @@ pub(super) struct Retained {
 /// the "same interpolated value" check, not an epsilon test.
 #[derive(Clone, PartialEq)]
 pub(super) struct PaintKey {
+    bitmap_id: Option<u64>,
     style: plico::Style,
     kind: Kind,
     theme: Theme,
@@ -179,25 +182,52 @@ fn svg_color(source: &str, style: plico::Style, theme: Theme) -> Option<u32> {
     (!style.image_placement.icon_mask && source.contains("currentColor"))
         .then(|| theme.resolve(style.foreground))
 }
+#[derive(Clone)]
+enum Picture {
+    Bitmap(Arc<plico_renderer::image::RasterImage>),
+    Vector(Arc<plico_renderer::svg::SvgImage>),
+}
 pub(super) struct CachedImage {
-    value: Option<Arc<plico_renderer::image::RasterImage>>,
+    value: Option<Picture>,
     used: u64,
 }
-pub(super) type ImageCache = HashMap<Arc<str>, CachedImage>;
+pub(super) type ImageCache = HashMap<u32, HashMap<Arc<str>, CachedImage>>;
 fn cached_image(
     cache: &mut ImageCache,
     stats: &mut BackendStats,
     generation: u64,
     encoded: &str,
-) -> Option<Arc<plico_renderer::image::RasterImage>> {
+    max_side: u32,
+) -> Option<Picture> {
+    if encoded.is_empty() {
+        return None;
+    }
+    let cache = cache.entry(max_side).or_default();
     if let Some(image) = cache.get_mut(encoded) {
         image.used = generation;
         return image.value.clone();
     }
     stats.svg_parses += 1;
-    let image = plico::ImageAsset::decode(encoded)
-        .and_then(|bytes| plico_renderer::image::RasterImage::decode(&bytes).ok())
-        .map(Arc::new);
+    let image = plico::ImageAsset::decode(encoded).and_then(|bytes| {
+        if max_side != 0
+            && bytes
+                .strip_prefix(&[0xef, 0xbb, 0xbf])
+                .unwrap_or(&bytes)
+                .trim_ascii_start()
+                .starts_with(b"<")
+        {
+            return plico_renderer::svg::SvgImage::parse_network(&bytes)
+                .ok()
+                .map(|svg| Picture::Vector(Arc::new(svg)));
+        }
+        plico_renderer::image::RasterImage::decode_scaled_with_limits(
+            &bytes,
+            Default::default(),
+            max_side,
+        )
+        .ok()
+        .map(|bitmap| Picture::Bitmap(Arc::new(bitmap)))
+    });
     cache.insert(
         Arc::from(encoded),
         CachedImage {
@@ -251,11 +281,14 @@ pub struct Adapter {
     pub stats: BackendStats,
     pub(super) hovered: Option<Entity>,
     /// Latest pointer position in window logical pixels; None outside.
+    touch_pinch: Option<gestures::Pinch>,
+    gesture_pan: Option<gestures::GesturePan>,
     pub(super) pointer_position: Option<(f64, f64)>,
     pub(super) pressed: Option<Entity>,
     keyboard_pressed: Option<Entity>,
     picked_pointer: Option<(plico_renderer::PointerId, Option<PointerButton>)>,
     last_activation_click: Option<event::ActivationClick>,
+    view_input: view_input::Routing,
     native_drag: Option<plico::NativeDragOffer>,
     collection_drag: Option<collection_drag::CollectionDrag>,
     collection_drag_preview: Option<collection_drag::CollectionPreview>,
@@ -267,7 +300,7 @@ pub struct Adapter {
     pub(super) secondary_pressed: Option<Entity>,
     pub(super) presentation_dirty: bool,
     pub(super) presentation_roots: HashSet<NodeId>,
-    pub(super) anchor_motion_dirty: bool,
+    pub(super) popup_motion_changed: bool,
     pub(super) shared_matches: crate::shared_match::SharedMatches,
     pub(super) focused: Option<Entity>,
     pub(super) requested_focus: Option<(Entity, bool)>,
@@ -278,6 +311,7 @@ pub struct Adapter {
     pub(super) modal_stack: Vec<(Entity, Option<Entity>)>,
     pub(super) inactive_overlays: Vec<Entity>,
     pub(super) passive_popups: Vec<Entity>,
+    pub(super) passive_popup_restore: HashMap<Entity, Option<Entity>>,
     pub(super) submenu_aim: Option<crate::drawn_menu::SubmenuAim>,
     pub(super) backdrop_pressed: Option<Entity>,
     pub(super) departing_popup: Option<Entity>,
@@ -287,7 +321,7 @@ pub struct Adapter {
     pub(super) tips: tooltip::Tooltips,
     pub(super) slider_drag: Option<(Entity, plico_renderer::PointerId)>,
     split_drag: Option<split::SplitDrag>,
-    pub(super) slider_pointer_anchor: Option<(f64, f64, f64)>,
+    pub(super) slider_pointer_anchor: Option<crate::slider::SliderPointerAnchor>,
     /// Which thumb of a range slider the pointer/keyboard edits (0 low, 1 high).
     pub(super) slider_thumbs: HashMap<Entity, usize>,
     pub(super) focus_visible: bool,
@@ -303,6 +337,7 @@ pub struct Adapter {
     pub(super) refresh_nodes: HashSet<Entity>,
     pub(super) touch_scroll_samples: scroll_motion::TouchSamples,
     touch_scroll: Option<touch_scroll::TouchScroll>,
+    axis_touch: Option<touch_scroll::AxisTouch>,
     pub(super) smooth_scroll_enabled: bool,
     pub(super) reveal_focus: bool,
     pub(super) reveal_target: Option<Entity>,
@@ -333,7 +368,7 @@ pub struct Adapter {
     pub(super) embedded_tab_stops: std::collections::HashSet<plico::EmbeddedViewKey>,
     hosted_focus_target: Option<Entity>,
     roving_focus: HashMap<NodeId, Entity>,
-    pub(super) tree_typeahead: (Option<NodeId>, String, Duration),
+    pub(super) typeahead: (Option<NodeId>, plico::widgets::PrefixSearch),
     pub(super) motions: style_motion::StyleMotions,
     pub(super) reverse: HashMap<NodeId, Entity>,
     pub(super) placed_indices: HashMap<NodeId, usize>,
@@ -353,7 +388,7 @@ pub struct Adapter {
     pub(super) paint_dirty: Vec<NodeId>,
     pub(super) last_theme: Option<Theme>,
     pub(super) interaction_synced: [Option<Entity>; 4],
-    pub(super) viewport: Option<(u32, u32)>,
+    pub(super) viewport: Option<(f32, f32)>,
     pub(super) dirty_scratch: HashSet<Entity>,
     pub(super) synced_scratch: HashSet<Entity>,
     pub(super) layout_cache_scratch: Vec<NodeId>,
@@ -378,11 +413,14 @@ impl Default for Adapter {
             placed: Vec::new(),
             stats: BackendStats::default(),
             hovered: None,
+            touch_pinch: None,
+            gesture_pan: None,
             pointer_position: None,
             pressed: None,
             keyboard_pressed: None,
             picked_pointer: None,
             last_activation_click: None,
+            view_input: Default::default(),
             native_drag: None,
             collection_drag: None,
             collection_drag_preview: None,
@@ -394,7 +432,7 @@ impl Default for Adapter {
             secondary_pressed: None,
             presentation_dirty: false,
             presentation_roots: HashSet::new(),
-            anchor_motion_dirty: false,
+            popup_motion_changed: false,
             shared_matches: Default::default(),
             focused: None,
             requested_focus: None,
@@ -405,6 +443,7 @@ impl Default for Adapter {
             modal_stack: Vec::new(),
             inactive_overlays: Vec::new(),
             passive_popups: Vec::new(),
+            passive_popup_restore: HashMap::new(),
             submenu_aim: None,
             backdrop_pressed: None,
             departing_popup: None,
@@ -429,6 +468,7 @@ impl Default for Adapter {
             refresh_nodes: HashSet::new(),
             touch_scroll_samples: scroll_motion::TouchSamples::default(),
             touch_scroll: None,
+            axis_touch: None,
             smooth_scroll_enabled: true,
             reveal_focus: false,
             reveal_target: None,
@@ -459,7 +499,7 @@ impl Default for Adapter {
             embedded_tab_stops: Default::default(),
             hosted_focus_target: None,
             roving_focus: HashMap::new(),
-            tree_typeahead: (None, String::new(), Duration::ZERO),
+            typeahead: Default::default(),
             motions: Default::default(),
             reverse: HashMap::new(),
             placed_indices: HashMap::new(),
@@ -518,7 +558,11 @@ impl Adapter {
         for retained in self.nodes.values() {
             match retained.paint_key.kind {
                 Kind::Image => {
-                    if let Some(entry) = self.image_cache.get_mut(retained.text.as_ref()) {
+                    if let Some(entry) = self
+                        .image_cache
+                        .get_mut(&retained.paint_key.style.image_placement.max_side)
+                        .and_then(|images| images.get_mut(retained.text.as_ref()))
+                    {
                         entry.used = generation;
                     }
                 }
@@ -540,16 +584,18 @@ impl Adapter {
             }
         }
 
-        let before =
-            self.image_cache.len() + self.svg_cache.values().map(HashMap::len).sum::<usize>();
-        self.image_cache
-            .retain(|_, entry| generation.wrapping_sub(entry.used) <= GRACE_GENERATIONS);
+        let before = self.image_cache.values().map(HashMap::len).sum::<usize>()
+            + self.svg_cache.values().map(HashMap::len).sum::<usize>();
+        self.image_cache.retain(|_, images| {
+            images.retain(|_, entry| generation.wrapping_sub(entry.used) <= GRACE_GENERATIONS);
+            !images.is_empty()
+        });
         self.svg_cache.retain(|_, variants| {
             variants.retain(|_, entry| generation.wrapping_sub(entry.used) <= GRACE_GENERATIONS);
             !variants.is_empty()
         });
-        let after =
-            self.image_cache.len() + self.svg_cache.values().map(HashMap::len).sum::<usize>();
+        let after = self.image_cache.values().map(HashMap::len).sum::<usize>()
+            + self.svg_cache.values().map(HashMap::len).sum::<usize>();
         self.stats.resource_prune_visits += self.nodes.len();
         self.stats.resource_evictions += before - after;
     }
@@ -598,14 +644,14 @@ impl Adapter {
         &mut self,
         engine: &mut Engine,
         tcx: &mut TextContext,
-        width: u32,
-        height: u32,
+        width: f32,
+        height: f32,
         declared: &[Entity],
         changes: plico::Changes,
     ) {
         self.stats = BackendStats::default();
         self.semantic.get_mut().epoch = self.semantic.get_mut().epoch.wrapping_add(1);
-        self.anchor_motion_dirty = false;
+        self.popup_motion_changed = false;
         self.geometry_dirty = std::mem::take(&mut self.font_dirty);
         if self.geometry_dirty {
             // Font/provider/DPI changes can alter advances without changing
@@ -654,7 +700,9 @@ impl Adapter {
                 engine.node(e).is_none_or(|n| {
                     n.style.disabled
                         || n.style.checkbox_read_only
-                        || (!interactive(n.kind)
+                        || (!n.interactive()
+                            && n.style.gesture_input.is_none()
+                            && !n.style.tracks_pointer_drag
                             && !n.style.input_field_focus
                             && engine.text_input_client(e).is_none()
                             && n.label_target.is_none())
@@ -672,7 +720,7 @@ impl Adapter {
         }
         if self.focused.is_some_and(|e| {
             engine.node(e).is_none_or(|n| {
-                (!n.kind.capabilities().contains(Capabilities::FOCUS)
+                (!n.capabilities().contains(Capabilities::FOCUS)
                     && self.hosted_focus_target != Some(e)
                     && !n.style.layout.focus_target
                     && !engine.has_activatable_inline_links(e))
@@ -684,7 +732,7 @@ impl Adapter {
         }) {
             self.focused = None;
         }
-        self.sync_modal_focus(engine);
+        self.sync_modal_focus(engine, previous_focus);
         let autofocus = self.requested_autofocus.take().filter(|_| {
             // Mounting content must not interrupt navigation from a retained
             // sidebar. Modal focus changes were resolved just above.
@@ -699,7 +747,7 @@ impl Adapter {
             .take()
             .or(autofocus.map(|entity| (entity, false)))
             && engine.node(entity).is_some_and(|n| {
-                (n.kind.capabilities().contains(Capabilities::FOCUS) || n.style.layout.focus_target)
+                (n.capabilities().contains(Capabilities::FOCUS) || n.style.layout.focus_target)
                     && !n.style.disabled
                     && !n.style.checkbox_read_only
             })
@@ -743,6 +791,14 @@ impl Adapter {
             }
         }
         let resized = self.viewport != Some((width, height));
+        if resized {
+            // Snapping in whole DIPs can erase the last device pixel of a fractional viewport.
+            if width.fract() != 0. || height.fract() != 0. {
+                self.tree.disable_rounding();
+            } else {
+                self.tree.enable_rounding();
+            }
+        }
         if resized {
             dirty.insert(engine.root());
             self.geometry_dirty = true;
@@ -925,13 +981,13 @@ impl Adapter {
         if self.geometry_dirty {
             let root = self.nodes[&engine.root()].id;
             let probes = self.prepare_toolbar_probes(engine);
-            self.compute_engine_layout(engine, tcx, [width as f32, height as f32]);
+            self.compute_engine_layout(engine, tcx, [width, height]);
             self.stats.layout_runs = 1;
             let (relayout, overflow_changed) = self.finish_toolbar_probes(engine, probes);
             self.toolbar_overflow_changed |= overflow_changed;
             tab_dirty |= overflow_changed;
             if relayout {
-                self.compute_engine_layout(engine, tcx, [width as f32, height as f32]);
+                self.compute_engine_layout(engine, tcx, [width, height]);
                 self.stats.layout_runs += 1;
             }
             self.rebase_rtl_scroll();
@@ -1086,7 +1142,7 @@ impl Adapter {
                     n.kind != Kind::Dialog
                         && !((n.style.layout.focus_target
                             || (n.style.tab_stop
-                                && n.kind.capabilities().contains(Capabilities::TAB_STOP)
+                                && n.capabilities().contains(Capabilities::TAB_STOP)
                                 && self.roving_container_of(engine, e).is_some()))
                             && self
                                 .backend_id(e)
@@ -1121,7 +1177,7 @@ impl Adapter {
             let _span = tracing::trace_span!(target: "plico::layout", "backend.align").entered();
             self.align_controls(tcx, engine);
         }
-        let moved_anchor = self.anchor_motion_dirty && !self.geometry_dirty;
+        let presentation_changed = self.presentation_dirty;
         if self.presentation_dirty {
             // Transform/opacity motion changes Scene output without necessarily
             // rewriting Paint. Invalidate the containing cached Region while
@@ -1134,8 +1190,10 @@ impl Adapter {
         }
         self.scene_dirty_nodes
             .extend(self.paint_dirty.iter().copied());
-        if moved_anchor {
-            self.position_popovers(engine, tcx, width, height);
+        if !self.geometry_dirty
+            && (self.popup_motion_changed || presentation_changed && self.popup_anchor_moved())
+        {
+            self.reposition_moving_popovers(engine, tcx, width, height);
         }
         self.update_scrollbars(engine);
         self.sync_custom_input_focus(engine);

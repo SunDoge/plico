@@ -3,7 +3,7 @@
 //! This is a Rust wire protocol, not a C ABI.
 
 /// Wire schema version for serialized effect requests and completions.
-pub const EFFECT_PROTOCOL_VERSION: u16 = 9;
+pub const EFFECT_PROTOCOL_VERSION: u16 = 12;
 
 /// Read text from the system clipboard.
 pub const CLIPBOARD_READ: crate::effect::EffectOp = crate::effect::EffectOp::new(1, 1);
@@ -13,6 +13,10 @@ pub const CLIPBOARD_WRITE: crate::effect::EffectOp = crate::effect::EffectOp::ne
 pub const CLIPBOARD_READ_CONTENT: crate::effect::EffectOp = crate::effect::EffectOp::new(1, 3);
 /// Write a rich clipboard payload.
 pub const CLIPBOARD_WRITE_CONTENT: crate::effect::EffectOp = crate::effect::EffectOp::new(1, 4);
+/// Discover portable clipboard format names without fetching their payloads.
+pub const CLIPBOARD_LIST_FORMATS: crate::effect::EffectOp = crate::effect::EffectOp::new(1, 5);
+/// Clear the clipboard only while its current contents belong to this application.
+pub const CLIPBOARD_CLEAR_IF_OWNED: crate::effect::EffectOp = crate::effect::EffectOp::new(1, 6);
 /// Create a native window.
 pub const WINDOW_CREATE: crate::effect::EffectOp = crate::effect::EffectOp::new(2, 1);
 /// Close a native window.
@@ -54,3 +58,5 @@ pub const APPLICATION_RELAUNCH: crate::effect::EffectOp = crate::effect::EffectO
 pub const WINDOW_REQUEST_ATTENTION: crate::effect::EffectOp = crate::effect::EffectOp::new(2, 10);
 /// Open an external URL through the platform browser handler.
 pub const OPEN_URL: crate::effect::EffectOp = crate::effect::EffectOp::new(8, 1);
+/// Play semantic haptic feedback, respecting the device settings.
+pub const DEVICE_HAPTIC: crate::effect::EffectOp = crate::effect::EffectOp::new(9, 1);

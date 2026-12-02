@@ -1,15 +1,20 @@
+mod row_selection;
 use crate::Key;
+pub(crate) use row_selection::RowSpan;
 use std::{collections::HashSet, sync::Arc, time::Duration};
 
-/// A timed prefix shared by keyboard-navigable virtual collections.
+/// Type-to-select for collections, following MyGO ui/input.go and ui/list.go.
+/// The owner supplies the active row, its accessible labels and a logical clock.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(super) struct PrefixSearch {
+pub struct PrefixSearch {
     typed: String,
     last: Duration,
 }
 
 impl PrefixSearch {
-    pub(super) fn find(
+    /// Extend a prefix within one second. Repeating a letter cycles matching rows,
+    /// while a longer prefix first tries the current row.
+    pub fn find(
         &mut self,
         typed: &str,
         now: Duration,
@@ -20,12 +25,19 @@ impl PrefixSearch {
         if count == 0 {
             return None;
         }
-        if now.saturating_sub(self.last) > Duration::from_millis(650) {
+        let mut chars = typed.chars();
+        let ch = chars.next()?;
+        if chars.next().is_some() || ch.is_control() || (ch.is_whitespace() && ch != ' ') {
+            return None;
+        }
+        if now.saturating_sub(self.last) >= Duration::from_secs(1) {
             self.typed.clear();
         }
+        if ch == ' ' && self.typed.is_empty() {
+            return None;
+        }
         self.last = now;
-        self.typed
-            .extend(typed.chars().flat_map(char::to_lowercase));
+        self.typed.extend(ch.to_lowercase());
         let first = self.typed.chars().next()?;
         let cycle = self.typed.chars().all(|ch| ch == first);
         let prefix = if cycle {
@@ -33,7 +45,9 @@ impl PrefixSearch {
         } else {
             &self.typed
         };
-        let start = at.map_or(0, |index| (index + usize::from(cycle)) % count);
+        let start = at
+            .filter(|&index| index < count)
+            .map_or(0, |index| (index + usize::from(cycle)) % count);
         (start..count)
             .chain(0..start)
             .find(|&index| matches(index, prefix))

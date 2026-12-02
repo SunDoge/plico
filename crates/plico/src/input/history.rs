@@ -21,6 +21,7 @@ struct Change {
 struct Step {
     changes: Vec<Change>,
     before: [usize; 2],
+    before_visual: Option<super::visual::VisualSelection>,
     after: [usize; 2],
 }
 
@@ -69,6 +70,7 @@ impl History {
             self.push_step(Step {
                 changes: vec![change],
                 before,
+                before_visual: None,
                 after,
             });
         }
@@ -96,7 +98,31 @@ impl State {
                 typing,
             );
         }
+        self.visual = None;
         self.replace_range(range, value);
+    }
+
+    pub(super) fn replace_visual(&mut self, text: &str) {
+        let visual = self.visual.take().unwrap();
+        let before = [self.head, self.anchor];
+        let mut changes = Vec::with_capacity(visual.ranges.len());
+        for (i, range) in visual.ranges.iter().enumerate().rev() {
+            let inserted = if i == 0 { text } else { "" };
+            changes.push(Change {
+                start: range.start,
+                removed: Zeroizing::new(self.value[range.clone()].to_owned()),
+                inserted: Zeroizing::new(inserted.to_owned()),
+            });
+            self.replace_range(range.clone(), inserted);
+        }
+        self.history.end_typing();
+        self.history.redo.clear();
+        self.history.push_step(Step {
+            changes,
+            before,
+            before_visual: Some(visual),
+            after: [self.head, self.anchor],
+        });
     }
 
     /// Winit counts the two deletions outside the selection. Record them in
@@ -134,6 +160,7 @@ impl State {
             self.history.push_step(Step {
                 changes,
                 before,
+                before_visual: None,
                 after,
             });
             self.history.redo.clear();
@@ -141,6 +168,7 @@ impl State {
     }
 
     pub(super) fn set_from_app(&mut self, value: &str) {
+        self.visual = None;
         self.history.end_typing();
         if self.value.as_str() != value {
             self.history.redo.clear();
@@ -175,6 +203,7 @@ impl State {
                         &change.inserted,
                     );
                 }
+                self.visual = None;
                 [self.head, self.anchor] = step.after;
                 self.history.undo.push_back(step);
             }
@@ -185,6 +214,7 @@ impl State {
                     &change.removed,
                 );
             }
+            self.visual = step.before_visual.clone();
             [self.head, self.anchor] = step.before;
             self.history.redo.push(step);
         }

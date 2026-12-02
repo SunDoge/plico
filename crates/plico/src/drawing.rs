@@ -7,8 +7,27 @@ use std::sync::Arc;
 /// A filled or stroked path in a drawing.
 #[derive(Debug, Clone, PartialEq)]
 pub enum PathPaint {
-    Fill { color: Color, opacity: f32 },
-    Stroke { color: Color, width: f64 },
+    Fill {
+        color: Color,
+        opacity: f32,
+    },
+    Stroke {
+        color: Color,
+        width: f64,
+    },
+    Conic {
+        center: Point,
+        angle: f64,
+        stops: Arc<[GradientStop]>,
+    },
+}
+
+/// The color and opacity at a normalized position in a gradient.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GradientStop {
+    pub offset: f32,
+    pub color: Color,
+    pub opacity: f32,
 }
 
 /// A drawing operation in local logical coordinates.
@@ -16,6 +35,8 @@ pub enum PathPaint {
 pub enum DrawingCommand {
     Path(BezPath, PathPaint),
     RoundedFill(RoundedRect, Color),
+    PushTransform(Affine),
+    PopTransform,
     PushClip(BezPath),
     PopClip,
 }
@@ -43,6 +64,31 @@ impl Drawing {
         }
     }
 
+    /// Fill a path with a clockwise conic gradient. The angle is in radians
+    /// from twelve o'clock, and the center is in local drawing coordinates.
+    pub fn fill_conic(&mut self, path: BezPath, center: Point, angle: f64, stops: &[GradientStop]) {
+        if !path.is_finite()
+            || path.elements().is_empty()
+            || !center.is_finite()
+            || !angle.is_finite()
+            || stops.len() < 2
+            || stops.iter().any(|stop| {
+                !(0.0..=1.0).contains(&stop.offset) || !(0.0..=1.0).contains(&stop.opacity)
+            })
+            || stops.windows(2).any(|pair| pair[0].offset > pair[1].offset)
+        {
+            return;
+        }
+        self.commands.push(DrawingCommand::Path(
+            path,
+            PathPaint::Conic {
+                center,
+                angle,
+                stops: stops.into(),
+            },
+        ));
+    }
+
     pub fn stroke(&mut self, path: BezPath, color: Color, width: f64) {
         if width.is_finite() && width > 0. && path.is_finite() && !path.elements().is_empty() {
             self.commands.push(DrawingCommand::Path(
@@ -56,6 +102,16 @@ impl Drawing {
     pub fn fill_rounded_rect(&mut self, rect: RoundedRect, color: Color) {
         if rect.is_finite() && rect.width() > 0. && rect.height() > 0. {
             self.commands.push(DrawingCommand::RoundedFill(rect, color));
+        }
+    }
+
+    /// Compose a local-to-parent transform with the current drawing coordinates.
+    /// The transform applies to paths, strokes, gradients and nested clips.
+    pub fn transformed(&mut self, transform: Affine, paint: impl FnOnce(&mut Self)) {
+        if transform.is_finite() && transform.determinant() != 0. {
+            self.commands.push(DrawingCommand::PushTransform(transform));
+            paint(self);
+            self.commands.push(DrawingCommand::PopTransform);
         }
     }
 

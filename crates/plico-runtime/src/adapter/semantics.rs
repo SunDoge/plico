@@ -175,6 +175,8 @@ impl Adapter {
                             Some(plico::WidgetRole::Link) => Role::Link,
                             Some(plico::WidgetRole::Meter) => Role::Meter,
                             Some(plico::WidgetRole::ProgressBar) => Role::ProgressBar,
+                            Some(plico::WidgetRole::Log) => Role::Log,
+                            Some(plico::WidgetRole::Alert) => Role::Alert,
                             Some(plico::WidgetRole::Status) => Role::Status,
                             Some(plico::WidgetRole::Slider) => Role::Slider,
                             Some(plico::WidgetRole::SpinButton) => Role::SpinButton,
@@ -186,6 +188,7 @@ impl Adapter {
                             Some(plico::WidgetRole::Toolbar) => Role::Toolbar,
                             Some(plico::WidgetRole::ColorWell) => Role::ColorWell,
                             Some(plico::WidgetRole::AlertDialog) => Role::AlertDialog,
+                            None if n.style.clickable_layout => Role::Button,
                             None => match n.kind {
                                 Kind::Button | Kind::ButtonBase => Role::Button,
                                 Kind::Slider | Kind::ValueControl => Role::Slider,
@@ -400,7 +403,7 @@ impl Adapter {
                         .extend(self.tooltip_description(engine, e));
                 }
                 semantic.disabled |=
-                    interactive(n.kind) && n.kind != Kind::Overlay && !self.modal_allows(engine, e);
+                    n.interactive() && n.kind != Kind::Overlay && !self.modal_allows(engine, e);
                 semantic.states.current = n
                     .style
                     .current_page()
@@ -719,6 +722,13 @@ impl Adapter {
             }
         }
         let metadata = engine.accessibility_metadata(node.entity);
+        if let Some(id) = metadata.and_then(|m| m.controls) {
+            semantic.controls.push(semantic_id(id));
+        }
+        if let Some((position, size)) = metadata.and_then(|m| m.set_membership) {
+            semantic.states.set_position = Some(position);
+            semantic.states.set_size = Some(size);
+        }
         if let Some(extra) = metadata.and_then(|meta| meta.description.as_deref()) {
             if !description.is_empty() {
                 description.push('\n');

@@ -233,6 +233,10 @@ impl VisitMut for Expand {
                             | "button_base"
                             | "svg"
                             | "image"
+                            | "bitmap"
+                            | "video"
+                            | "browser_video"
+                            | "net_image"
                             | "avatar"
                             | "ruby_text"
                             | "svg_source"
@@ -451,11 +455,3 @@ pub fn route(input: TokenStream) -> TokenStream {
         .into()
 }
 mod route;
-
-mod script_fixture;
-
-/// Register a zero-argument HostView factory with the Rune test runner.
-#[proc_macro_attribute]
-pub fn script_fixture(attribute: TokenStream, item: TokenStream) -> TokenStream {
-    script_fixture::expand(attribute, item)
-}

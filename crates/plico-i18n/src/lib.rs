@@ -1,16 +1,26 @@
 //! App-owned Fluent resources and ICU4X formatters, initialized once per locale.
 //! No global locale, system clock, browser APIs, or renderer dependencies.
-use fluent_bundle::FluentResource;
-use fluent_bundle::concurrent::FluentBundle;
 pub use fluent_bundle::{FluentArgs, FluentValue};
 use icu_calendar::{Gregorian, types::Weekday, week::WeekInformation};
 use icu_datetime::{FixedCalendarDateTimeFormatter, fieldsets, options::YearStyle};
 pub use icu_decimal::input::Decimal;
 use icu_locale::fallback::LocaleFallbacker;
-use icu_locale_core::Locale;
+mod locale;
+mod matching;
+mod messages;
+pub use matching::{base, match_locale};
+mod parent;
+mod plural;
+pub use plural::{PluralCategory, PluralRuleType, PluralRules, plural_operands, plural_rules};
+mod pseudo;
+pub use pseudo::{PSEUDO_ACCENTS, PSEUDO_BIDI, is_pseudo};
+mod region;
 use icu_provider_adapters::fallback::LocaleFallbackProvider;
 use icu_provider_blob::BlobDataProvider;
+pub use locale::{direction, normalize};
+pub use parent::{chain, parent};
 use plico::{CalendarDate, DayPeriods, DecimalValidation, Localizer, TimeInputFormat, WeekStart};
+pub use region::{HourCycle, Region};
 mod time_format;
 use snafu::Snafu;
 use std::{
@@ -23,11 +33,15 @@ use writeable::Writeable;
 /// languages they ship, alongside their own resources.
 pub mod widgets {
     pub const EN: &str = include_str!("../locales/en.ftl");
+    pub const JA: &str = include_str!("../locales/ja.ftl");
+    pub const ZH_HANT: &str = include_str!("../locales/zh-Hant.ftl");
     pub const ZH_CN: &str = include_str!("../locales/zh-CN.ftl");
 }
 
 #[derive(Debug, Snafu)]
 pub enum Error {
+    #[snafu(display("invalid decimal plural operand {input:?}"))]
+    PluralOperand { input: String },
     #[snafu(display("invalid locale {locale}: {details}"))]
     Locale { locale: String, details: String },
     #[snafu(display("invalid Fluent resource: {details}"))]
@@ -45,7 +59,8 @@ pub enum Error {
 /// to another catalog; missing ICU data is an initialization error.
 pub struct Catalog {
     locale: String,
-    bundle: FluentBundle<FluentResource>,
+    messages: messages::Messages,
+    pseudo: Option<pseudo::Method>,
     fallback: Option<Arc<Catalog>>,
     number: icu_decimal::DecimalFormatter,
     month: FixedCalendarDateTimeFormatter<Gregorian, fieldsets::YM>,
@@ -54,11 +69,12 @@ pub struct Catalog {
     full_date: FixedCalendarDateTimeFormatter<Gregorian, fieldsets::YMD>,
     week_start: WeekStart,
     weekdays: [String; 7],
+    months: [String; 12],
     time: TimeInputFormat<'static>,
     errors: Mutex<Vec<String>>,
 }
 impl Catalog {
-    /// Use the bundled, trimmed English/Chinese ICU4X data. Resources are parsed
+    /// Use the bundled, trimmed English, Japanese and Chinese ICU4X data. Resources are parsed
     /// here, never during `show`. This constructor never guesses a system locale.
     #[cfg(feature = "embedded-data")]
     pub fn new<'a>(
@@ -68,17 +84,58 @@ impl Catalog {
         Self::with_data(locale, resources, include_bytes!("../data/icu4x.postcard"))
     }
     /// Use a custom blob, typically generated for only your app's languages and
-    /// formatters. Disable default features to omit the bundled blob entirely.
+    /// formatters. Disable default features to omit the bundled formatting blob.
     pub fn with_data<'a>(
         locale: &str,
         resources: impl IntoIterator<Item = &'a str>,
         data: &'static [u8],
     ) -> Result<Self, Error> {
+        Self::build(locale, resources, data, None)
+    }
+
+    /// Load resources in the reader's language and apply independent regional settings.
+    #[cfg(feature = "embedded-data")]
+    pub fn with_region<'a>(
+        locale: &str,
+        resources: impl IntoIterator<Item = &'a str>,
+        region: Region<'_>,
+    ) -> Result<Self, Error> {
+        Self::with_data_and_region(
+            locale,
+            resources,
+            include_bytes!("../data/icu4x.postcard"),
+            region,
+        )
+    }
+
+    /// Apply regional settings using app-supplied ICU data.
+    pub fn with_data_and_region<'a>(
+        locale: &str,
+        resources: impl IntoIterator<Item = &'a str>,
+        data: &'static [u8],
+        region: Region<'_>,
+    ) -> Result<Self, Error> {
+        Self::build(locale, resources, data, Some(region))
+    }
+
+    fn build<'a>(
+        locale: &str,
+        resources: impl IntoIterator<Item = &'a str>,
+        data: &'static [u8],
+        region: Option<Region<'_>>,
+    ) -> Result<Self, Error> {
         let invalid = |details: String| Error::Locale {
             locale: locale.into(),
             details,
         };
-        let icu_locale: Locale = locale.parse().map_err(|e| invalid(format!("{e}")))?;
+        let icu_locale = locale::parse(locale)?;
+        let canonical_tag = icu_locale.to_string();
+        let pseudo = pseudo::Method::for_id(&icu_locale.id);
+        let icu_locale = if pseudo.is_some() {
+            locale::parse("en")?
+        } else {
+            icu_locale
+        };
         // Fluent needs the language identifier; Unicode formatting preferences
         // remain on the full ICU locale (e.g. en-US-u-nu-latn).
         let lang = icu_locale
@@ -86,6 +143,10 @@ impl Catalog {
             .to_string()
             .parse()
             .map_err(|e: unic_langid::LanguageIdentifierError| invalid(e.to_string()))?;
+        let icu_locale = match region {
+            Some(region) => locale::parse(&region.format_locale(&canonical_tag))?,
+            None => icu_locale,
+        };
         let fail = |details: String| Error::Data {
             locale: locale.into(),
             details,
@@ -143,6 +204,18 @@ impl Catalog {
             |_| TimeInputFormat::default(),
             |formatter| time_format::resolve(&formatter),
         );
+        let standalone =
+            FixedCalendarDateTimeFormatter::<Gregorian, _>::try_new_with_buffer_provider(
+                &provider,
+                icu_locale.clone().into(),
+                fieldsets::M::long(),
+            )
+            .map_err(|e| fail(e.to_string()))?;
+        let months = std::array::from_fn(|month| {
+            let date = icu_calendar::Date::try_new_gregorian(2026, month as u8 + 1, 1)
+                .expect("valid reference month");
+            standalone.format(&date).write_to_string().into_owned()
+        });
         let weekday = FixedCalendarDateTimeFormatter::<Gregorian, _>::try_new_with_buffer_provider(
             &provider,
             icu_locale.into(),
@@ -154,22 +227,11 @@ impl Catalog {
                 .expect("valid Sunday-first reference week");
             weekday.format(&date).write_to_string().into_owned()
         });
-        let mut bundle = FluentBundle::new_concurrent(vec![lang]);
-        for source in resources {
-            let resource = FluentResource::try_new(source.to_owned()).map_err(|(_, errors)| {
-                Error::Resource {
-                    details: format!("{errors:?}"),
-                }
-            })?;
-            bundle
-                .add_resource(resource)
-                .map_err(|errors| Error::Resource {
-                    details: format!("{errors:?}"),
-                })?;
-        }
+        let messages = messages::Messages::new(lang, resources)?;
         Ok(Self {
-            locale: locale.into(),
-            bundle,
+            locale: canonical_tag,
+            pseudo,
+            messages,
             fallback: None,
             number,
             month,
@@ -178,14 +240,37 @@ impl Catalog {
             full_date,
             week_start,
             weekdays,
+            months,
             time,
             errors: Mutex::new(Vec::new()),
         })
+    }
+    /// Load tagged Fluent files for this catalog's locale and CLDR parents.
+    /// Files for unrelated locales are skipped. Multiple files per language
+    /// share a bundle; duplicate definitions within one language are errors.
+    /// Lookup visits specific translations before parents, then the explicit fallback.
+    pub fn with_inherited_resources<'a>(
+        mut self,
+        resources: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) -> Result<Self, Error> {
+        self.messages.inherit(
+            if self.pseudo.is_some() {
+                "en"
+            } else {
+                &self.locale
+            },
+            resources,
+        )?;
+        Ok(self)
     }
     /// Fallbacks are immutable after construction, so ownership cannot form a cycle.
     pub fn with_fallback(mut self, fallback: Arc<Catalog>) -> Self {
         self.fallback = Some(fallback);
         self
+    }
+    /// Writing direction derived from the catalog's canonical locale.
+    pub fn direction(&self) -> plico::Direction {
+        direction(self.locale())
     }
     pub fn locale(&self) -> &str {
         &self.locale
@@ -198,22 +283,20 @@ impl Catalog {
         id: &str,
         args: Option<&FluentArgs<'_>>,
     ) -> Result<Cow<'a, str>, Error> {
-        if let Some(message) = self.bundle.get_message(id) {
-            let pattern = message
-                .value()
-                .ok_or_else(|| Error::Missing { id: id.into() })?;
-            let mut errors = Vec::new();
-            let output = self.bundle.format_pattern(pattern, args, &mut errors);
-            if !errors.is_empty() {
-                return Err(Error::Format {
-                    id: id.into(),
-                    details: format!("{errors:?}"),
-                });
-            }
-            return Ok(output);
+        self.format_for(id, args, self.pseudo)
+    }
+
+    fn format_for<'a>(
+        &'a self,
+        id: &str,
+        args: Option<&FluentArgs<'_>>,
+        method: Option<pseudo::Method>,
+    ) -> Result<Cow<'a, str>, Error> {
+        if let Some(text) = self.messages.format(id, args, method)? {
+            return Ok(text);
         }
         if let Some(fallback) = &self.fallback {
-            return fallback.format(id, args);
+            return fallback.format_for(id, args, method.or(fallback.pseudo));
         }
         Err(Error::Missing { id: id.into() })
     }
@@ -308,6 +391,9 @@ impl Localizer for Catalog {
             }
         };
         self.widget_text(id, Some(&args), || message.english())
+    }
+    fn month_name(&self, date: CalendarDate) -> Cow<'_, str> {
+        Cow::Borrowed(&self.months[usize::from(date.month() - 1)])
     }
     fn month_year(&self, date: CalendarDate) -> String {
         self.month

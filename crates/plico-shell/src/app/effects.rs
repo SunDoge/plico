@@ -29,6 +29,29 @@ impl App {
             let id = request.id;
             let op = request.payload.op();
             match request.payload {
+                crate::EffectPayload::Haptic { .. } => {
+                    self.source.complete_effect(crate::EffectCompletion {
+                        id,
+                        op,
+                        result: crate::EffectResult::Unit,
+                    });
+                }
+                crate::EffectPayload::ClipboardClearIfOwned => {
+                    let result = self.clear_owned_clipboard();
+                    self.source
+                        .complete_effect(crate::EffectCompletion { id, op, result });
+                }
+                crate::EffectPayload::ClipboardListFormats => {
+                    let result = match self.available_clipboard_formats() {
+                        Ok(formats) => crate::EffectResult::ClipboardFormats(formats),
+                        Err(message) => crate::EffectResult::Error {
+                            code: crate::EffectErrorCode::PlatformFailure,
+                            message,
+                        },
+                    };
+                    self.source
+                        .complete_effect(crate::EffectCompletion { id, op, result });
+                }
                 crate::EffectPayload::ClipboardRead => {
                     let text = self.read_clipboard_text();
                     self.source.complete_effect(crate::EffectCompletion {
@@ -38,17 +61,10 @@ impl App {
                     });
                 }
                 crate::EffectPayload::ClipboardWrite { text } => {
-                    let result = if self
-                        .clipboard_mut()
-                        .is_some_and(|clipboard| clipboard.set_text(text).is_ok())
-                    {
-                        crate::EffectResult::Unit
-                    } else {
-                        crate::EffectResult::Error {
-                            code: crate::EffectErrorCode::PlatformFailure,
-                            message: "native clipboard write failed".into(),
-                        }
-                    };
+                    let result = self.write_clipboard_content(crate::ClipboardContent {
+                        text: Some(text),
+                        ..Default::default()
+                    });
                     self.source
                         .complete_effect(crate::EffectCompletion { id, op, result });
                 }
@@ -68,13 +84,7 @@ impl App {
                     });
                 }
                 crate::EffectPayload::ClipboardWriteContent(content) => {
-                    let result = match self.write_clipboard_content(content) {
-                        Ok(()) => crate::EffectResult::Unit,
-                        Err(message) => crate::EffectResult::Error {
-                            code: crate::EffectErrorCode::PlatformFailure,
-                            message,
-                        },
-                    };
+                    let result = self.write_clipboard_content(content);
                     self.source
                         .complete_effect(crate::EffectCompletion { id, op, result });
                 }

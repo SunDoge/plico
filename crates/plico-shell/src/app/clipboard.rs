@@ -1,8 +1,42 @@
 use super::App;
-use clipboard_rs::{Clipboard, ClipboardContent as NativeContent, ClipboardContext};
+#[cfg(not(target_os = "windows"))]
+use clipboard_rs::ClipboardContent as NativeContent;
+use clipboard_rs::{Clipboard, ClipboardContext};
 use std::collections::BTreeMap;
 
+mod discovery;
+#[cfg(target_os = "linux")]
+mod ownership;
+#[cfg(target_os = "windows")]
+mod windows;
+#[cfg(any(target_os = "windows", test))]
+mod windows_image;
+
 impl App {
+    pub(super) fn clear_owned_clipboard(&self) -> crate::EffectResult {
+        #[cfg(target_os = "linux")]
+        {
+            ownership::clear()
+        }
+        #[cfg(target_os = "windows")]
+        {
+            match windows::clear() {
+                Ok(()) => crate::EffectResult::Unit,
+                Err(message) => crate::EffectResult::Error {
+                    code: crate::EffectErrorCode::PlatformFailure,
+                    message,
+                },
+            }
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+        {
+            crate::EffectResult::Error {
+                code: crate::EffectErrorCode::Unsupported,
+                message: "conditional clipboard clear is unavailable on this platform".into(),
+            }
+        }
+    }
+
     /// Open the platform clipboard on first use, returning it when available.
     pub(super) fn clipboard_mut(&mut self) -> Option<&mut arboard::Clipboard> {
         if self.clipboard.is_none() {
@@ -34,6 +68,13 @@ impl App {
                 .ok();
         }
         self.clipboard_formats.as_ref()
+    }
+
+    pub(super) fn available_clipboard_formats(&mut self) -> Result<Vec<String>, String> {
+        let clipboard = self
+            .clipboard_formats()
+            .ok_or_else(|| "native clipboard is unavailable".to_owned())?;
+        discovery::available(clipboard)
     }
 
     pub(super) fn read_clipboard_content(
@@ -83,7 +124,26 @@ impl App {
     pub(super) fn write_clipboard_content(
         &mut self,
         content: crate::ClipboardContent,
-    ) -> Result<(), String> {
+    ) -> crate::EffectResult {
+        if content.is_empty() {
+            return self.clear_owned_clipboard();
+        }
+        match self.write_representations(content) {
+            Ok(()) => crate::EffectResult::Unit,
+            Err(message) => crate::EffectResult::Error {
+                code: crate::EffectErrorCode::PlatformFailure,
+                message,
+            },
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    fn write_representations(&mut self, content: crate::ClipboardContent) -> Result<(), String> {
+        windows::write(content)
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    fn write_representations(&mut self, content: crate::ClipboardContent) -> Result<(), String> {
         if content.files.is_empty()
             && content.image.is_none()
             && !content.formats.is_empty()
@@ -159,6 +219,7 @@ fn read_formats(clipboard: &ClipboardContext, requested: &[String]) -> BTreeMap<
         .collect()
 }
 
+#[cfg(not(target_os = "windows"))]
 fn write_formats(
     clipboard: &ClipboardContext,
     content: &crate::ClipboardContent,
@@ -209,3 +270,6 @@ fn native_format(mime: &str) -> Option<&str> {
         _ => mime,
     })
 }
+
+#[cfg(all(target_os = "linux", feature = "x11-clipboard"))]
+pub(super) use ownership::{clear as clear_x11_transfer, clear_window};

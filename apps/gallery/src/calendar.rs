@@ -11,11 +11,7 @@ fn date(day: u8) -> CalendarDate {
 #[rustfmt::skip]
 pub fn page(ui: &mut UiContext) {
     let l = ui.localizer();
-    let catalog = crate::i18n::catalog(if l.locale().starts_with("zh") {
-        crate::i18n::Language::Chinese
-    } else {
-        crate::i18n::Language::English
-    });
+    let catalog = crate::i18n::catalog_for(&[l.locale()]);
     heading(
         ui,
         &l.text("calendar", "Calendar"),
@@ -87,11 +83,7 @@ pub fn page(ui: &mut UiContext) {
 #[rustfmt::skip]
 fn date_picker(ui: &mut UiContext) {
     let l = ui.localizer();
-    let catalog = crate::i18n::catalog(if l.locale().starts_with("zh") {
-        crate::i18n::Language::Chinese
-    } else {
-        crate::i18n::Language::English
-    });
+    let catalog = crate::i18n::catalog_for(&[l.locale()]);
     let selected = ui.persisted_state("date-picker", || CalendarState::new(date(1)));
     let popup = ui.state(PopoverState::default);
     let mut state = selected.get();

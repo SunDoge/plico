@@ -13,6 +13,9 @@ pub struct NativeApp<A>(pub A);
 #[macro_export]
 macro_rules! __plico_app_host_view_methods {
     ($this:ident, $app:expr, $shared:expr) => {
+        fn on_app_lifecycle(&mut $this, event: $crate::__ui_core::AppLifecycleEvent) -> bool {
+            $crate::__app_protocol::App::on_app_lifecycle($app, event)
+        }
         fn set_frame_time(&mut $this, time: $crate::__ui_core::FrameTime) {
             $crate::__app_protocol::App::set_frame_time($app, time);
         }
@@ -79,6 +82,11 @@ impl<A: ServiceApp, S: HostService<Snapshot = A::Snapshot, Command = A::Command>
 impl<A: ServiceApp, S: HostService<Snapshot = A::Snapshot, Command = A::Command>> HostView
     for ServiceView<A, S>
 {
+    fn on_app_lifecycle(&mut self, event: plico::AppLifecycleEvent) -> bool {
+        let service_changed = self.services.on_app_lifecycle(event);
+        self.app.on_app_lifecycle(event) || service_changed
+    }
+
     fn snapshot_changed(&self) -> bool {
         self.services
             .snapshot_revision()
@@ -148,3 +156,47 @@ pub use plico as __ui_core;
 pub use plico_dev as __app_protocol;
 #[doc(hidden)]
 pub use plico_runtime as __runtime;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use plico::{AppLifecycleEvent, UiContext, widgets::text};
+    use plico_renderer::UiEvent;
+    use plico_runtime::testing::Tester;
+
+    #[derive(Default)]
+    struct LifecycleProbe {
+        events: Vec<AppLifecycleEvent>,
+        active: bool,
+    }
+
+    impl plico_dev::App for LifecycleProbe {
+        fn on_app_lifecycle(&mut self, event: AppLifecycleEvent) -> bool {
+            self.events.push(event);
+            match event {
+                AppLifecycleEvent::Resumed => !std::mem::replace(&mut self.active, true),
+                AppLifecycleEvent::Suspended => std::mem::replace(&mut self.active, false),
+                AppLifecycleEvent::MemoryWarning => false,
+            }
+        }
+        fn show(&mut self, cx: &mut UiContext<'_>) {
+            text(cx, if self.active { "Active" } else { "Inactive" });
+        }
+    }
+
+    #[test]
+    fn deliver_lifecycle_without_redrawing_for_cache_only_changes() {
+        use AppLifecycleEvent::*;
+        let mut ui = Tester::new(NativeApp(LifecycleProbe::default()), 160, 80).unwrap();
+        for (event, redraw, text) in [
+            (Resumed, true, "Active"),
+            (MemoryWarning, false, "Active"),
+            (Suspended, true, "Inactive"),
+        ] {
+            let response = ui.dispatch_event(UiEvent::AppLifecycle(event)).unwrap();
+            assert_eq!(response.request_redraw, redraw);
+            assert!(ui.has_text(text));
+        }
+        assert_eq!(ui.view().0.events, [Resumed, MemoryWarning, Suspended]);
+    }
+}

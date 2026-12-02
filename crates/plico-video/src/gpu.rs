@@ -1,5 +1,6 @@
 //! Linux libmpv OpenGL rendering into a texture owned by Plico's wgpu device.
 
+use crate::memory_input::{Input, MemoryInput};
 use crate::{Error, PlayerOptions, Snapshot};
 use glow::HasContext;
 use libloading::Library;
@@ -25,10 +26,7 @@ static NEXT_SURFACE_ID: AtomicU64 = AtomicU64::new(1);
 type EglGetProcAddress = unsafe extern "C" fn(*const c_char) -> *const c_void;
 
 enum Command {
-    Load {
-        video: String,
-        audio: Option<String>,
-    },
+    Load { video: Input, audio: Option<String> },
     Volume(f64),
     Pause(bool),
     Seek(f64),
@@ -87,12 +85,20 @@ impl GpuPlayer {
     /// Replace playback; an optional external audio URL supports DASH streams.
     pub fn load(&self, video: impl Into<String>, audio: Option<String>) -> Result<(), Error> {
         self.command(Command::Load {
-            video: video.into(),
+            video: Input::Location(video.into()),
             audio,
         });
         Ok(())
     }
 
+    /// Replace playback with a seekable memory source, retaining the GPU surface.
+    pub fn load_bytes(&self, bytes: impl Into<Arc<[u8]>>) -> Result<(), Error> {
+        self.command(Command::Load {
+            video: Input::bytes(bytes)?,
+            audio: None,
+        });
+        Ok(())
+    }
     /// Set normalized output volume.
     pub fn volume(&self, volume: f64) -> Result<(), Error> {
         if volume.is_finite() {
@@ -340,6 +346,7 @@ impl Drop for RenderContext {
 struct Engine {
     render: Option<RenderContext>,
     mpv: Mpv,
+    memory: MemoryInput,
     loader: Box<GlLoader>,
     callback: Box<CallbackState>,
     gpu: ExternalGpuContext,
@@ -531,6 +538,7 @@ impl Engine {
         Ok(Self {
             render: Some(RenderContext(render)),
             mpv,
+            memory: MemoryInput::default(),
             loader,
             callback,
             gpu,
@@ -570,6 +578,10 @@ impl Engine {
                 let command = CString::new("loadfile").map_err(|error| Error::Gpu {
                     message: error.to_string(),
                 })?;
+                let video = self
+                    .memory
+                    .resolve(&self.mpv, video)
+                    .map_err(|source| Error::Mpv { source })?;
                 let video = CString::new(video).map_err(|error| Error::Gpu {
                     message: error.to_string(),
                 })?;

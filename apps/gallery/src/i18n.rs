@@ -1,4 +1,4 @@
-//! The gallery embeds only its own message files and the en/zh ICU4X subset.
+//! The gallery uses its own Fluent messages alongside the framework widget catalog.
 use plico::prelude::*;
 use plico::{CalendarDate, CalendarState, WeekStart};
 use plico_i18n::{Catalog, FluentArgs};
@@ -12,16 +12,23 @@ pub enum Language {
     #[serde(rename = "zh-CN", alias = "zh")]
     Chinese,
 }
+pub fn catalog_for(preferred: &[&str]) -> &'static Catalog {
+    match plico_i18n::match_locale(preferred, &["en", "zh-CN"]) {
+        Some("zh-CN") => catalog(Language::Chinese),
+        _ => catalog(Language::English),
+    }
+}
+
 pub fn catalog(language: Language) -> &'static Catalog {
     static EN: OnceLock<Arc<Catalog>> = OnceLock::new();
     static ZH: OnceLock<Catalog> = OnceLock::new();
     let english = EN.get_or_init(|| {
         Arc::new(
-            Catalog::new(
-                "en-US",
-                [plico_i18n::widgets::EN, include_str!("../locales/en.ftl")],
-            )
-            .expect("validated English catalog"),
+            Catalog::new("en-US", [include_str!("../locales/en.ftl")])
+                .and_then(|catalog| {
+                    catalog.with_inherited_resources([("en", plico_i18n::widgets::EN)])
+                })
+                .expect("validated English catalog"),
         )
     });
     match language {
@@ -91,4 +98,21 @@ pub fn count_message(language: Language, id: &str, count: i64) -> String {
         .format(id, Some(&args))
         .expect("validated count message")
         .into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn calendar_catalog_follows_reader_script_and_app_fallback() {
+        for (preferred, expected) in [
+            (&["zh_SG.UTF-8"][..], Language::Chinese),
+            (&["zh-Hant", "zh-Hans"][..], Language::Chinese),
+            (&["zh-HK"][..], Language::English),
+            (&["ja", "en-GB"][..], Language::English),
+        ] {
+            assert!(std::ptr::eq(catalog_for(preferred), catalog(expected)));
+        }
+    }
 }

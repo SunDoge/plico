@@ -185,6 +185,8 @@ impl TableState {
                 }
                 self.cursor = Some(row);
                 self.pivot = Some(anchor);
+                self.pivot_key = key(anchor);
+                self.span = RowSpan::between(anchor, row);
                 self.selected = key(row);
                 if order[from].row_header {
                     self.cells.all = true;
@@ -256,4 +258,37 @@ pub(super) struct CellDrag {
 pub(super) struct KeyboardCellMove<'a> {
     pub(super) key: &'a str,
     pub(super) extend: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn row_range_pivot_follows_its_key_and_restarts_if_removed() {
+        let mut state = TableState {
+            selection: Some(HashSet::new()),
+            ..Default::default()
+        };
+        let keys = |rows: &'static [u64]| move |i: usize| rows.get(i).copied().map(Key::from);
+        let before = keys(&[10, 20, 30, 40, 50]);
+        state.choose(&before, 1, Modifiers::empty());
+        state.choose(&before, 3, Modifiers::SHIFT);
+        let reordered = keys(&[50, 30, 40, 10, 20]);
+        state.sync_cursor(5, reordered);
+        state.choose(&reordered, 3, Modifiers::SHIFT);
+        assert_eq!(state.pivot, Some(4));
+        assert!(
+            state
+                .selection
+                .as_ref()
+                .unwrap()
+                .contains(&Key::from(20_u64))
+        );
+        let removed = keys(&[50, 30, 40, 10]);
+        state.sync_cursor(4, removed);
+        state.choose(&removed, 1, Modifiers::SHIFT);
+        assert_eq!(state.selection, Some(HashSet::from([Key::from(30_u64)])));
+        assert_eq!(state.pivot, Some(1));
+    }
 }

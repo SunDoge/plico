@@ -1,7 +1,8 @@
 //! Native application zoom, independent from OS pixel density.
 use plico_renderer::layout::PlacedNode;
 use plico_renderer::{
-    EventResponse, FrameSource, KeyPhase, Scene, SemanticSnapshot, TextContext, UiEvent,
+    EventResponse, FrameSource, GestureEvent, KeyPhase, Scene, SemanticSnapshot, TextContext,
+    UiEvent,
 };
 use std::sync::Arc;
 struct ZoomState {
@@ -48,6 +49,7 @@ pub struct ZoomSource {
     controller: ZoomController,
     zoom: f64,
     click_settings: plico_renderer::MultiClickSettings,
+    window_metrics: Option<plico_renderer::WindowMetrics>,
 }
 impl ZoomSource {
     /// Wrap a frame source at 100% zoom with standard Ctrl +/-/0 shortcuts.
@@ -61,6 +63,7 @@ impl ZoomSource {
             controller,
             zoom: 1.,
             click_settings: Default::default(),
+            window_metrics: None,
         }
     }
     /// Clone the native, resident zoom controller (never a serialized UI resource).
@@ -72,6 +75,10 @@ impl ZoomSource {
         if self.zoom != zoom {
             self.zoom = zoom;
             self.forward_click_settings();
+            if let Some(metrics) = self.window_metrics {
+                self.inner
+                    .handle_event(UiEvent::WindowMetrics(self.zoomed_metrics(metrics)));
+            }
         }
     }
     fn forward_click_settings(&mut self) {
@@ -86,6 +93,17 @@ impl ZoomSource {
             (f64::from(size.0) / self.zoom).round().max(1.) as u32,
             (f64::from(size.1) / self.zoom).round().max(1.) as u32,
         )
+    }
+    fn zoomed_metrics(
+        &self,
+        mut metrics: plico_renderer::WindowMetrics,
+    ) -> plico_renderer::WindowMetrics {
+        (metrics.logical_width, metrics.logical_height) =
+            self.viewport((metrics.logical_width, metrics.logical_height));
+        metrics.scale_factor *= self.zoom;
+        let [top, right, bottom, left] = metrics.safe_area.values().map(|v| v / self.zoom as f32);
+        metrics.safe_area = plico::Edges::new(top, right, bottom, left);
+        metrics
     }
     fn scale_drag_preview(&self, request: &mut plico_renderer::NativeDragRequest) {
         if let Some(preview) = &mut request.preview {
@@ -115,8 +133,11 @@ impl ZoomSource {
 impl FrameSource for ZoomSource {
     fn set_multi_click_settings(&mut self, settings: plico_renderer::MultiClickSettings) {
         self.click_settings = settings.normalized();
-        self.zoom = self.controller.factor();
-        self.forward_click_settings();
+        if self.zoom != self.controller.factor() {
+            self.sync();
+        } else {
+            self.forward_click_settings();
+        }
     }
     // Persistence is the inner source's; zoom is presentation only.
     fn persisted_snapshot(&mut self) -> Option<Vec<u8>> {
@@ -279,6 +300,18 @@ impl FrameSource for ZoomSource {
                 p.position.x /= self.zoom;
                 p.position.y /= self.zoom;
             }
+            UiEvent::Gesture(GestureEvent::Pinch {
+                position: Some(p), ..
+            }) => {
+                p.x /= self.zoom;
+                p.y /= self.zoom;
+            }
+            UiEvent::Gesture(GestureEvent::Pan {
+                delta_x, delta_y, ..
+            }) => {
+                *delta_x /= self.zoom;
+                *delta_y /= self.zoom;
+            }
             UiEvent::Wheel(w) => {
                 w.position.x /= self.zoom;
                 w.position.y /= self.zoom;
@@ -286,10 +319,8 @@ impl FrameSource for ZoomSource {
                 w.delta_y /= self.zoom;
             }
             UiEvent::WindowMetrics(m) => {
-                let (w, h) = self.viewport((m.logical_width, m.logical_height));
-                m.logical_width = w;
-                m.logical_height = h;
-                m.scale_factor *= self.zoom;
+                self.window_metrics = Some(*m);
+                *m = self.zoomed_metrics(*m);
             }
             _ => {}
         }
@@ -462,6 +493,32 @@ mod tests {
         assert_eq!(clicks.load(Ordering::Relaxed), 1);
     }
     #[test]
+    fn safe_area_stays_in_window_units_when_zoom_changes_between_native_metrics() {
+        let (mut source, _) = setup();
+        let mut text = TextContext::new();
+        source.set_semantics_enabled(true);
+        let metrics = plico_renderer::WindowMetrics {
+            scale_factor: 2.,
+            logical_width: 900,
+            logical_height: 760,
+            ..Default::default()
+        }
+        .with_physical_safe_area([48, 0, 0, 20]);
+        source.handle_event(UiEvent::WindowMetrics(metrics));
+        for factor in [1., 2., 1.] {
+            source.controller().set(factor);
+            source.build_frame(&mut text, 900, 760);
+            let semantics = source.semantic_snapshot().unwrap();
+            let bounds = semantics
+                .node_by_role(SemanticRole::Button, "Counter", None)
+                .unwrap()
+                .bounds;
+            let padding = 20. * factor as f32;
+            assert_eq!([bounds[0], bounds[1]], [10. + padding, 24. + padding]);
+        }
+    }
+
+    #[test]
     fn ctrl_shortcuts_change_zoom_and_invalid_factors_are_rejected() {
         let (mut source, _) = setup();
         let controller = source.controller();
@@ -521,6 +578,51 @@ mod tests {
                 .ime_bounds_for_range(0..2)
                 .map(|rect| rect.map(|v| v * 1.5))
         );
+    }
+    #[test]
+    fn pinch_and_pan_reach_the_zoomed_view_in_content_units() {
+        use plico_renderer::GesturePhase;
+        struct Receiver(std::rc::Rc<std::cell::Cell<Option<GestureEvent>>>);
+        impl FrameSource for Receiver {
+            fn build_frame(&mut self, _: &mut TextContext, _: u32, _: u32) -> Vec<PlacedNode> {
+                Vec::new()
+            }
+            fn base_color(&self) -> peniko::Color {
+                peniko::Color::BLACK
+            }
+            fn handle_event(&mut self, event: UiEvent) -> EventResponse {
+                if let UiEvent::Gesture(gesture) = event {
+                    self.0.set(Some(gesture));
+                }
+                EventResponse::IGNORED
+            }
+        }
+
+        let seen = std::rc::Rc::new(std::cell::Cell::new(None));
+        let mut zoom = ZoomSource::new(Box::new(Receiver(seen.clone())));
+        zoom.controller().set(1.5);
+        zoom.build_frame(&mut TextContext::new(), 300, 180);
+        let pinch = |position| GestureEvent::Pinch {
+            position,
+            delta: 0.75,
+            phase: GesturePhase::Changed,
+        };
+        let pan = |delta_x, delta_y| GestureEvent::Pan {
+            delta_x,
+            delta_y,
+            phase: GesturePhase::Changed,
+        };
+        for (input, expected) in [
+            (
+                pinch(Some(Point { x: 240., y: 90. })),
+                pinch(Some(Point { x: 160., y: 60. })),
+            ),
+            (pinch(None), pinch(None)),
+            (pan(-15., 6.), pan(-10., 4.)),
+        ] {
+            zoom.handle_event(UiEvent::Gesture(input));
+            assert_eq!(seen.take(), Some(expected));
+        }
     }
     #[test]
     fn click_distance_stays_in_window_units_when_zoom_or_host_settings_change() {

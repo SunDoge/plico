@@ -75,7 +75,15 @@ impl App {
             return;
         }
         let icon = self.outgoing_drag_icon(&request);
-        match event_loop.start_drag(window, outgoing_transfer(request.data), &actions, icon) {
+        let transfer = outgoing_transfer(request.data);
+        if transfer.available_types().is_empty() {
+            self.report_outgoing_drag(
+                request.id,
+                NativeDragOutcome::Failed("No supported native drag formats".into()),
+            );
+            return;
+        }
+        match event_loop.start_drag(window, transfer, &actions, icon) {
             Ok(id) => {
                 self.outgoing_drag = Some(OutgoingDrag {
                     id,

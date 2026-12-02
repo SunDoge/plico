@@ -1,5 +1,5 @@
 //! EditableText follows MyGO ui/editable.go at
-//! 74c3f26d8725e839a611e7ce0ef38388a906db20 (third_party/mygo-LICENSE).
+//! 2b2ff53df70eea8fe5edf74e05b941e6e44cb4dc (licenses/MyGo-MIT.txt).
 use crate::{CollectionEvent, Entity, InputEdit, Key, Layout, WidgetRole, prelude::*};
 use std::time::Duration;
 
@@ -157,7 +157,10 @@ impl EditableText<'_, '_, '_> {
                             text(cx, value.as_str()).ellipsis(true).semantic_hidden();
                         });
                     state.commit(State::Reading);
-                    return EditableTextResponse::default();
+                    return EditableTextResponse {
+                        clicked: !cx.inherited.disabled && cx.engine.clicked(cx.parent),
+                        ..Default::default()
+                    };
                 }
 
                 let buffer = cx.state(TextBuffer::new).get();
@@ -214,7 +217,7 @@ impl EditableText<'_, '_, '_> {
                     }
                     return EditableTextResponse {
                         editing: true,
-                        changed: false,
+                        ..Default::default()
                     };
                 }
                 let draft = buffer.text().unwrap_or_default();
@@ -242,8 +245,8 @@ impl EditableText<'_, '_, '_> {
                     State::Reading
                 });
                 EditableTextResponse {
-                    editing: false,
                     changed,
+                    ..Default::default()
                 }
             })
             .inner
@@ -252,11 +255,17 @@ impl EditableText<'_, '_, '_> {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EditableTextResponse {
+    clicked: bool,
     editing: bool,
     changed: bool,
 }
 
 impl EditableTextResponse {
+    /// A single click on the resting label when no enclosing control takes it.
+    pub const fn clicked(self) -> bool {
+        self.clicked
+    }
+
     pub const fn editing(self) -> bool {
         self.editing
     }

@@ -1075,6 +1075,8 @@ pub struct Svg<'u, 'e> {
 /// A decoded raster image. The asset's encoded bytes are carried hex-encoded
 /// in the node's text; the backend decodes and caches by content.
 pub struct Image<'u, 'e> {
+    pub(crate) bitmap: Option<crate::Bitmap>,
+    pub(super) label: Option<String>,
     pub(super) inner: Leaf<'u, 'e, 'u>,
 }
 impl crate::ImplicitKey for Image<'_, '_> {
@@ -1123,8 +1125,41 @@ macro_rules! image_placement {
         }
     };
 }
+impl Drop for Image<'_, '_> {
+    fn drop(&mut self) {
+        let Some(ui) = self.inner.ui.take() else {
+            return;
+        };
+        let label = self.label.as_deref().unwrap_or("");
+        let (entity, _) = self.inner.finish_controlled(ui, None);
+        ui.engine.set_bitmap(entity, self.bitmap.take());
+        ui.engine
+            .nodes
+            .get_mut(entity)
+            .unwrap()
+            .set_semantic_label(label);
+    }
+}
 impl Image<'_, '_> {
     image_placement!();
+    /// Give assistive technology a name for this picture.
+    pub fn aria_label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
+        self.inner.style.role = Some(crate::WidgetRole::Image);
+        self
+    }
+    pub(crate) fn network_style(
+        mut self,
+        opacity: f32,
+        placeholder: Option<Color>,
+        max_side: u32,
+    ) -> Self {
+        self.inner.style.role = Some(crate::WidgetRole::Image);
+        self.inner.style.opacity = opacity;
+        self.inner.style.background = placeholder;
+        self.inner.style.image_placement.max_side = if max_side == 0 { 2048 } else { max_side };
+        self
+    }
     pub(crate) fn semantic_hidden(mut self, hidden: bool) -> Self {
         self.inner.style.semantic_hidden = hidden;
         self
@@ -1245,12 +1280,12 @@ pub struct Response {
     focused: bool,
 }
 impl Response {
-    pub(crate) const fn new(clicked: bool, enabled: bool, hovered: bool) -> Self {
+    pub(crate) const fn new(clicked: bool, enabled: bool, hovered: bool, focused: bool) -> Self {
         Self {
             clicked,
             enabled,
             hovered,
-            focused: false,
+            focused,
         }
     }
     pub const fn clicked(self) -> bool {
@@ -1811,6 +1846,15 @@ impl Shader<'_, '_, '_> {
         self.params.animated = animated;
         self
     }
+    /// Synchronize the animation to the host's injected clock. A positive
+    /// period wraps the shader time so precision stays stable over long runs.
+    /// Paused and reduced-motion instances display the authored `time`.
+    /// Zero uses elapsed time local to this visible surface.
+    pub fn clock_period_ms(mut self, milliseconds: u32) -> Self {
+        self.params.clock_period_ms = milliseconds;
+        self
+    }
+
     /// Animate at a discrete interval. Zero uses the display cadence.
     pub fn frame_interval_ms(mut self, milliseconds: u32) -> Self {
         self.params.frame_interval_ms = milliseconds;
@@ -2004,9 +2048,6 @@ impl<'e> UiContext<'e> {
         range: std::ops::RangeInclusive<f64>,
     ) -> Slider<'u, 'e, 't> {
         let mut slider = self.slider(label, low, range);
-        if *high < *slider.value {
-            *high = *slider.value;
-        }
         slider.range.high = Some(*high);
         slider.high = Some(high);
         slider
@@ -2276,10 +2317,20 @@ impl Slider<'_, '_, '_> {
     #[inline(always)]
     fn finish(&mut self, ui: &mut UiContext<'_>) -> (Entity, crate::SliderResponse) {
         let before = *self.value;
-        if let Some(high) = self.high.as_deref_mut()
-            && *high < *self.value
+        let before_high = self.range.high;
+        let domain = crate::NumericRange {
+            high: None,
+            ..self.range
+        };
+        if let Some(high) = before_high
+            && high.is_finite()
+            && domain.valid()
         {
-            *self.value = *high;
+            // The caller can update either end independently between frames.
+            // Sort the original pair before clamping or snapping either end.
+            *self.value = before.min(high).clamp(self.range.min, self.range.max);
+            self.range.value = *self.value;
+            self.range.high = Some(before.max(high).clamp(self.range.min, self.range.max));
         }
         if self.range.valid() {
             let snapshot = self.range;
@@ -2289,6 +2340,23 @@ impl Slider<'_, '_, '_> {
         }
         let normalized = *self.value;
         let normalized_high = self.range.high;
+        let identity = Identity {
+            parent: ui.parent,
+            key: self.inner.key,
+            scope: ui.scope,
+        };
+        let normalized_binding = before != normalized || before_high != normalized_high;
+        // A computed binding (e.g. a media playhead) can supply the same
+        // off-grid value on every pass. Publish normalization once, and again
+        // if a later pass actually changes the displayed range.
+        let publish_normalization = normalized_binding
+            && (!ui.engine.replaying_view_change
+                || ui
+                    .engine
+                    .find_identity(identity)
+                    .and_then(|id| ui.engine.node(id))
+                    .and_then(|node| node.numeric)
+                    != Some(self.range));
         let (entity, input) = if self.range.high.is_some() {
             ui.range_slider_element(
                 self.inner.key,
@@ -2316,14 +2384,10 @@ impl Slider<'_, '_, '_> {
         }
         let changed = (input.is_some() && normalized != *self.value)
             || (normalized_high.is_some() && normalized_high != self.range.high);
-        if before != *self.value {
+        if changed || publish_normalization {
             ui.request_rebuild();
         }
-        let pressed = ui.engine.pressed_identity(Identity {
-            parent: ui.parent,
-            key: self.inner.key,
-            scope: ui.scope,
-        });
+        let pressed = ui.engine.pressed_identity(identity);
         (
             entity,
             crate::SliderResponse::new(changed, *self.value, self.range.high, pressed),

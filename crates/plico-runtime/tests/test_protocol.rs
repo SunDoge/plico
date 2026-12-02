@@ -1,3 +1,6 @@
+#[path = "test_protocol/menu_effects.rs"]
+mod menu_effects;
+
 use plico::prelude::*;
 use plico_renderer::SemanticRole;
 use plico_runtime::{

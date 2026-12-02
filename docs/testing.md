@@ -4,46 +4,159 @@
 command protocol and a renderer-independent `Tester<V: HostView>` for exercising
 the application runtime with a virtual clock.
 
-## Rune scripts
+## Run the test suites
 
-The standalone `plico-script` crate exposes the same tester to Rune. A fixture
-is a zero-argument function returning a fresh `HostView`. Add
-`#[plico_script::script_fixture("name")]` to register it, then use
-`plico::mount("name")` in the script. A plain Plico view can be returned as
-`plico_runtime::NativeView(view)`.
-
-Run the Gallery Tooltip and Checkbox example from the workspace root:
+Run these commands from the repository root with mise activated. Local development
+and CI both select Bun from `mise.toml`.
 
 ```sh
-cargo run --locked --profile ci -p gallery --no-default-features --features script-tests \
-  --example script_test -- --script apps/gallery/scripts/tooltip.rn
+mise install bun
+bun install --frozen-lockfile
+bun run test
 ```
 
-After editing the script, invoke the already built runner directly:
+The default suite runs the mainline Cargo workspace, core and desktop CI
+profiles, recipe tests, and Gallery tests. The Bun runner starts Cargo for existing Rust assertions. This keeps
+native library tests, renderer assertions, and build checks in the same entry
+point as TypeScript component tests.
+
+| Command | Coverage and requirements |
+| --- | --- |
+| `bun run test:rust -- -p <crate>` | Run a Cargo test selection with workspace defaults and fail if it executes zero tests |
+| `bun run test:core` | Framework boundaries, renderer-independent Rust targets, and headless runtime interactions |
+| `bun run test:desktop` | Native text, renderer, desktop widgets, Gallery navigation, and AccessKit |
+| `bun run test:workspace` | Workspace unit, integration, and doc tests, excluding the optional LVGL, FLTK, and Bevy SDKs |
+| `bun run test:recipes` | Type-checked recipe authoring and generation |
+| `bun run test:gallery` | Build the native addon, then exercise registered previews and parameter matrices |
+| `bun run test:gpu` | Renderer pixel tests and Gallery screenshots on a working wgpu adapter |
+| `bun run test:wasm` | Build a `wasm32-unknown-unknown` guest and exercise it through the native host |
+| `bun run test:android` | Host tests, both Android Rust targets, dependency boundaries, and JVM permission-mapping tests (Android SDK 35 and JDK required) |
+| `bun run test:linux` | Native surfaces, isolated X11 clipboard ownership (requires Xvfb, xclip and GTK3 development headers), GPU regressions, and a live window; use `xvfb-run -a bun run test:linux` on a headless runner |
+| `bun run test:macos` | Native text, Metal, and live windows; set `PLICO_MACOS_CHECK_MODE=cpu` for the CPU suite |
+| `bun run test:windows` | MSVC build checks on Windows or with `cargo-xwin`, the Windows SDK, and LLVM |
+
+The Linux and macOS native suites save stage logs and summaries under
+`reports/`. CI selects the suites for each runner and installs their native
+dependencies before executing them.
+
+## Bun component tests
+
+Gallery's test addon exposes the renderer-independent tester. The build
+enables the addon's `bun-tests` Cargo feature and runs the napi-rs CLI. It
+writes the native `.node`, JS loader, and `index.d.ts` to
+`apps/gallery-bun-tests/generated/`. Rust exports annotated with `#[napi]`
+define both the runtime API and the declarations.
+
+After editing only TypeScript, reuse the existing addon.
 
 ```sh
-./target/ci/examples/script_test --script apps/gallery/scripts/tooltip.rn
+bun run test:gallery:quick
+bun run test:gallery:quick -t sidebar
 ```
 
-Run all Gallery Rune suites with Cargo:
+The suite uses `bun test --check`. Run `bun run build:test-addon` when Rust or
+the bindings change. The optional `gpu-tests` feature adds `ui.screenshot()`,
+which returns premultiplied RGBA pixels and can save a PNG. Build and check it
+with `bun run test:gallery:gpu`. The resulting addon also runs the ordinary
+Gallery suite. Reuse it for screenshot assertions with
+`bun run test:gallery:gpu:quick`.
 
-```sh
-cargo test --locked --profile ci -p gallery --no-default-features \
-  --features script-tests --test script_tests
+```ts
+import { expect, test } from "bun:test";
+import { mountPreview } from "../generated";
+
+test("select opens and closes", () => {
+  const ui = mountPreview("select--long-labels");
+  const channel = { role: "combobox", label: "Release channel" };
+  ui.click(channel);
+  expect(ui.control(channel).expanded).toBe(true);
+  ui.key("Escape");
+  expect(ui.control(channel).expanded).toBe(false);
+});
 ```
 
-The suites cover Tooltip and Checkbox, slider endpoints and keyboard steps,
-text insertion at the caret, radio and tab navigation, and monotonic progress.
+Use `ui.click(target, ["shift"])` or `ui.clickAt(x, y, ["shift"])` to extend
+a selection through the pointer input path. The optional modifier list applies
+to that call. For a modified drag, pass it to `pressAt`, `movePointer` and
+`releaseAt`. The `primary` modifier maps to Command on macOS and Control
+elsewhere.
 
-The session supports clicks, hover, key presses, text input, resizing, semantic
-visibility, selection and value assertions. `advance_ms` advances the virtual clock
-with an unsigned integer. `poll_updates` consumes ready app updates without
-advancing that clock. The Gallery example enables Rune through `script-tests`.
+Use `ui.imePreedit("😀あ", { anchor: 3, head: 2 })` to send a marked string
+with a directed selection. These offsets count UTF-16 units, like JavaScript
+string indices. `ui.imeState()` returns the host's candidate-window caret,
+committed surrounding text, selection and marked range, or `null` when no
+client requests IME. Finish composition with `ui.imeCommit("字")`.
 
-Applications can install native Rune modules with `Runner::with_modules` and
-await their Rust futures in Rune. `Runner::run_with_yields` lets the Rust caller
-answer each explicit `yield`. A runner can compile edited source again with the
-same bindings. Each invocation starts a fresh VM and fixtures.
+For a desktop or drawn context menu, `ui.menu()` lists the top-level
+labels, with `"-"` for separators and `null` when closed.
+`ui.chooseMenuItem(["Export", "PDF"])` follows a submenu and delivers the
+selection to its owner. `ui.closeMenu()` dismisses without selecting.
+The [menu tests](../apps/gallery-bun-tests/tests/context-menu-host.test.ts)
+exercise both presentations.
+
+Each Bun session has its own in-memory clipboard. Use `ui.setClipboard("text")`
+to seed a paste and `ui.clipboard()` to inspect text copied by the app.
+`ui.setClipboardData(data)` and `ui.clipboardData()` carry HTML, named MIME
+byte arrays, RGBA pixels and file paths alongside plain text. Keyboard
+shortcuts and native edit-menu commands share the session's clipboard.
+Rust tests can opt in with `Tester::with_clipboard(view, width, height)`.
+`Tester::new` leaves host effects available through `take_effect`.
+
+Use `ui.controls()` to inspect the exposed tree in source order. For example,
+`ui.controls("button").map(node => node.label)` gives the buttons available
+inside the active modal. `ui.setAccessibilityEnabled(true)` attaches the
+test screen reader. Existing content is silent on attachment.
+`ui.takeAnnouncements()` drains explicit announcements, new log entries and
+changed statuses. `ui.takeAlerts()` drains new or changed assertive alerts.
+Both queues preserve frame order and can be read independently.
+
+Each mount creates a fresh Rust view and virtual clock. `previewNames()` lists
+the registered Gallery previews and variants. `mountGallery()` creates the
+full Gallery. For parameterized tests, export a typed Rust config with
+`#[napi(object)]` and pass it to the mount function. The
+[slider matrix](../apps/gallery-bun-tests/tests/controls.test.ts) covers 72
+combinations of initial value, step, orientation, disabled state, and length
+using one addon. `advance(nanoseconds)` and `settle(frameNs)` drive virtual
+time for transitions. See the [Bun screenshot test](../apps/gallery-bun-tests/gpu/capture.test.ts) for pixel and PNG assertions.
+
+With the GPU addon, `ui.matchGolden(path)` compares the current frame to a
+reference PNG at the same virtual time. It compares premultiplied RGBA8 at
+physical pixel resolution. A mismatch reports the differing pixel count and
+saves the actual frame beside the reference as `*.got.png`. Update a reference
+explicitly with `ui.writeGolden(path)`. A missing reference fails the test.
+
+```ts
+const ui = mountPreview("skeleton");
+ui.resize(280, 120);
+ui.matchGolden(referencePath, { channel: 2, perMille: 1 });
+```
+
+Here a pixel differs when any channel differs by more than 2. At most one
+pixel per thousand may differ. Both tolerances default to zero. Use `scale`
+when comparing a high-DPI frame and keep separate references for platforms
+whose fonts render differently. Rust callers can compare an existing
+`CapturedFrame` using `match_golden`, or inspect counts with `pixel_diff`.
+The [regression tests](../apps/gallery-bun-tests/gpu/golden.test.ts) cover a
+checked-in reference, missing files, mismatches, and intentional updates.
+
+For an animation, trigger the action and use `checkFrames` to compare consecutive
+samples. Frame zero captures the state immediately after the action. The first
+failure reports the contract, frame number, elapsed virtual time, and original
+assertion. The session stays at that frame for inspection or a screenshot.
+A successful check returns the samples for further assertions. To test a long pause,
+`ui.advance(32_000_000_000)` advances the clock by 32 seconds and samples once.
+The Bun clock accepts nonnegative safe integer nanoseconds.
+
+```ts
+import { checkFrames } from "../support/frames";
+
+checkFrames(
+  ui,
+  { contract: "sidebar collapse", frames: 36, frameNs: 8_333_333 },
+  () => ui.control(heading).bounds.left,
+  (before, after) => expect(after.value - before.value).toBeLessThanOrEqual(0.01),
+);
+```
 
 ## Rust tests
 
@@ -92,17 +205,65 @@ bug, use `Tester::check_frames` to check a relationship between consecutive
 semantic snapshots. Return a message with the measured values when it fails.
 The driver reports the first failing frame and elapsed virtual time.
 
-For widget interaction regressions, put the test in `crates/plico-runtime/tests`.
-Running a runtime test builds the layout and text stack without the desktop shell,
-Gallery, or wgpu. Run a single interaction
-while editing, then the complete component test target for action sequences:
+Add user-facing widget regressions to the Bun Gallery suite. The TypeScript
+tests send input and assert both the bound Rust values and the semantic state.
+When a preview cannot reproduce the scenario, add a small typed fixture under
+`apps/gallery-bun-tests/src/components` and keep the assertions in TypeScript.
+Use `crates/plico-runtime/tests` for runtime contracts that inspect Rust internals.
 
 ```sh
-cargo test --locked -p plico-runtime --test number_input number_input_routes
-cargo test --locked -p plico-runtime --test number_input
+bun run build:test-addon
+bun run test:gallery:quick -t 'number input'
 ```
 
-A clean build of the keyboard interaction test took 9.70–9.84 s after moving
+Use `combinations` with Bun's `test.each` to run every value of each independent
+parameter. Name the axes in the test title so a failed combination can be
+rerun with `-t`. Mount a fresh session inside the callback. For keyboard
+navigation, `keyTo` sends one key and checks focus immediately; `expectFocus`
+checks focus after another interaction.
+
+```ts
+import { test } from "bun:test";
+import { mountCalendarKeyboard } from "../generated";
+import { combinations } from "../support/cases";
+import { keyTo } from "../support/interaction";
+import { target } from "./fixtures";
+
+test.each(combinations({ day: [1, 31], rtl: [false, true] }))(
+  "calendar tab stop (day $day, RTL $rtl)",
+  ({ day, rtl }) => {
+    const ui = mountCalendarKeyboard(day, rtl);
+    keyTo(ui, "Tab", target("table", "January 2026"));
+  },
+);
+```
+
+For layout assertions, `widthOf`, `heightOf` and `centerOf` accept either a
+control snapshot or bounds from `ui.placedTextBounds(...)`. To test whether a
+caption or badge forwards a tap, use `tapCenter(ui, ui.placedTextBounds("12"))`.
+It presses and releases at the same window coordinates. To inspect the
+pressed state or move during a gesture, use the individual pointer methods.
+
+For straight drags, import `drag` from `../support/interaction`.
+`drag(ui, [x, y], [x, y - 80], { frames: 8, frameNs: 16_000_000 })` moves
+10 logical pixels every 16 ms. The default is one pointer move at the current
+virtual time. Add `holdNs` to pause at the destination and `beforeRelease` to
+inspect the control while still pressed, after that pause. The caller controls
+when to `settle()`. Pass `input: "touch"` to exercise primary touch routing
+and `cancel: true` to simulate a canceled touch contact. For two-finger
+input, pass a distinct contact ID and primary flag for each finger, as in
+`ui.touchAt("down", x, y, 2, false)`. To exercise native gestures directly,
+use `ui.pinch(delta)`, `ui.pan(dx, dy)`, `ui.rotate(degrees)`, or `ui.smartZoom()`
+after moving the pointer over the target.
+
+Number Input runs all 128 three-step edit sequences as separate Bun cases.
+Calendar, date input, alert dialogs, segmented controls, toggle groups,
+toolbar overflow, Sidebar, accessibility relations, pointer cursors, scoped
+shortcuts, editable filenames, Component Kit, and workspace preferences also
+run through the same addon. The Cargo workspace no longer builds separate test
+targets for those migrated suites.
+
+In the earlier Rust harness, a clean build of the keyboard interaction test took 9.70–9.84 s after moving
 the Gallery theme fixture out of the runtime. Restoring its old dev-dependencies
 on the same source took 19.55–19.56 s. Both runs used Linux x86-64, Rust 1.100,
 the CI profile and 16 build jobs. The timings include executing the assertion.
@@ -123,7 +284,7 @@ The Gallery sidebar test clicks the toggle, checks the content edge every 10 ms
 in both directions, and checks total travel. Run just this contract while editing:
 
 ```sh
-cargo test --locked -p gallery --test sidebar sidebar_moves_content
+bun run test:rust -- -p gallery --test sidebar sidebar_moves_content
 ```
 
 The Linux CI job runs the whole sidebar suite, including navigation and
@@ -152,8 +313,9 @@ keyup or pointer tests can use `Tester::dispatch_event` with a typed `UiEvent`.
 
 `Tester::view` exposes immutable application state for assertions;
 `Tester::update_view` mutates it, requests a rebuild and settles the resulting
-frame as one operation. The driver deliberately keeps its `Source`, Engine and
-Adapter private. Structural tests use `placed_nodes`, `theme`, `declarations`
+frame as one operation. The driver keeps its concrete `Source`, Engine and
+Adapter private. `with_capture_source` gives an offscreen renderer access to the
+current viewport and frame source. Structural tests use `placed_nodes`, `theme`, `declarations`
 and `snapshot` instead of reaching into retained runtime storage.
 The virtual clock advances only when the test asks it to; `advance` uses one
 runtime frame, not a simulated series of OS vsync events.
@@ -211,13 +373,13 @@ checkbox rim at fractional scale, rounded clips and Gaussian shadows directly
 from RGBA. To run the same tests on a machine with a Vulkan adapter:
 
 ```sh
-WGPU_BACKEND=vulkan cargo test --locked --profile ci -p plico-wgpu \
-  --test pixel_snap --test analytic_clips --test shadows -- --ignored --skip profile_ --test-threads=1
+WGPU_BACKEND=vulkan bun run test:gpu
 ```
 
 OS input translation, swapchain presentation and platform-specific font
-appearance still require platform smoke tests. The Windows CI job checks
-compilation.
+appearance are covered by platform smoke tests when the runner provides the
+required system facilities. The Windows CI job checks compilation and runs
+headless Gallery interactions.
 
 For JSON fixture state, scripted commands and virtual-time screenshots, use [scenario previews](preview.md). Native hot reload has been removed; tests drive statically linked views.
 
@@ -228,3 +390,55 @@ Invalid non-finite coordinates from Rust callers return `Error::PointerPosition`
 
 The runtime redeclares on pointer movement only when the current UI declaration reads
 `cx.pointer_position()`. Removing that read restores idle behavior for otherwise unchanged views.
+
+## Native audio output
+
+Run `cargo run -p plico-audio --features output --example play-tone` to play a
+half-second 440 Hz tone on the default desktop device. On Debian or Ubuntu the
+feature requires `pkg-config` and `libasound2-dev`. The default crate build
+keeps decoding and mixing independent of the system audio libraries.
+
+For a silent Linux device test, run the following in a shell. ALSA's null PCM
+executes the real output callback while the test checks that player position
+advances, stays fixed after stopping, and advances again after reopening.
+
+```sh
+alsa_config=$(mktemp)
+printf 'pcm.!default { type null }\n' > "$alsa_config"
+ALSA_CONFIG_PATH="$alsa_config" bun run test:rust -p plico-audio --features output --test output -- --ignored
+unlink "$alsa_config"
+```
+
+### Linux screen-reader announcements
+
+The desktop Gallery accepts the same component slugs as `mountPreview`.
+Open an individual variant with `cargo run -p gallery -- --component alert--activity-log`.
+The following optional test listens for actual AT-SPI announcement events on a
+private D-Bus session. It requires Xvfb, the AT-SPI registry, Python GI with
+Atspi 2.0, and a working GPU driver or software Vulkan renderer.
+
+```sh
+cargo build --locked --profile ci -p gallery --bin gallery
+xvfb-run -a dbus-run-session -- env -u WAYLAND_DISPLAY XDG_SESSION_TYPE=x11 \
+  /usr/bin/python3 scripts/check-atspi-announcements.py target/ci/gallery
+```
+
+### Linux XIM pointer placement
+
+The desktop check starts Fcitx5 with an isolated Pinyin profile. It types
+`nihao`, clicks the start of the editor during composition and verifies
+through AT-SPI that the next keystroke precedes the committed candidate
+(`X你好`). Install Fcitx5 with the Pinyin and XIM addons, xdotool and the
+dependencies for the AT-SPI check above. Build Gallery, then run
+
+```sh
+xvfb-run -a dbus-run-session -- env -u WAYLAND_DISPLAY XDG_SESSION_TYPE=x11 \
+  /usr/bin/python3 scripts/check-xim-preedit.py target/ci/gallery
+```
+
+With the same Gallery executable and isolated AT-SPI session, run
+`scripts/check-atspi-context-menu.py` in place of `scripts/check-atspi-announcements.py`
+to exercise the separate Linux menu window. It opens a submenu, checks that
+the disabled command exposes zero actions, dismisses each level with Escape,
+and selects two commands across successive opens. AccessKit's AT-SPI adapter currently also reports the
+disabled menu item as enabled and sensitive.

@@ -56,6 +56,10 @@ pub struct Request {
     #[serde(default)]
     pub viewport: Option<[f32; 2]>,
     #[serde(default)]
+    pub window_occluded: bool,
+    #[serde(default)]
+    pub display_preferences: plico::DisplayPreferences,
+    #[serde(default)]
     pub clicks: Vec<Vec<PathKey>>,
     #[serde(default)]
     pub values: Vec<(Vec<PathKey>, f64)>,
@@ -94,6 +98,8 @@ impl Default for Request {
             hovered: None,
             key_events: Vec::new(),
             viewport: None,
+            window_occluded: false,
+            display_preferences: Default::default(),
             values: Vec::new(),
             time: Default::default(),
             scroll_viewports: Vec::new(),
@@ -142,6 +148,10 @@ impl<A: App> plico::View for AppView<'_, A> {
 /// Application root with ordinary Rust state and host events.
 /// Its `show` and `theme` methods are the ordinary application UI surface.
 pub trait App {
+    /// React to resume, suspension or memory pressure. Return true when the UI needs rebuilding.
+    fn on_app_lifecycle(&mut self, _event: plico::AppLifecycleEvent) -> bool {
+        false
+    }
     fn set_frame_time(&mut self, _time: plico::FrameTime) {}
     /// Window-local fallback after focused controls/IME decline a key.
     fn on_key_event(&mut self, _key: &KeyEvent) -> bool {
@@ -168,6 +178,9 @@ pub(crate) trait ProtocolApp: App {
 struct PlainModule<A>(A);
 
 impl<A: App> App for PlainModule<A> {
+    fn on_app_lifecycle(&mut self, event: plico::AppLifecycleEvent) -> bool {
+        self.0.on_app_lifecycle(event)
+    }
     fn set_frame_time(&mut self, time: plico::FrameTime) {
         self.0.set_frame_time(time);
     }
@@ -276,6 +289,8 @@ pub(crate) fn render_protocol<A: ProtocolApp + Default + Serialize + Deserialize
     let mut key_handled = false;
     if !request.checkpoint {
         let Session { app, engine } = session.as_mut();
+        engine.set_window_occluded(request.window_occluded);
+        engine.set_display_preferences(request.display_preferences);
         engine.set_hovered_path(request.hovered);
         app.set_services(request.services)?;
         app.set_frame_time(request.time);

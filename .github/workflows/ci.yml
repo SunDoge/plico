@@ -49,7 +49,40 @@ jobs:
           target: aarch64-linux-android,x86_64-linux-android
           cache-key: android-ci-v1
           cache-save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: bash scripts/check-android.sh
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          install_args: bun
+      - run: bun install --frozen-lockfile
+      - run: bun run test:android
+
+  browser:
+    name: Browser media and component previews
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2
+        with:
+          toolchain: stable
+          target: wasm32-unknown-unknown
+          cache-key: browser-wasm-v1
+          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          install_args: bun
+      - run: bun install --frozen-lockfile
+      - run: bun run test:browser-gamepad
+      - run: bun run test:browser-video
+      - run: bun run test:browser-gallery
+      - name: Exercise Firefox and WebKit with the same WASM module
+        run: |
+          bunx --no-install playwright install --with-deps firefox webkit
+          sudo apt-get install -y --no-install-recommends pulseaudio pulseaudio-utils
+          pulseaudio --start --exit-idle-time=-1
+          node crates/plico-video/web/smoke.cjs "${CARGO_TARGET_DIR:-target}/browser-video-probe" firefox
+          node crates/plico-video/web/smoke.cjs "${CARGO_TARGET_DIR:-target}/browser-video-probe" webkit
 
   quality:
     name: Lightweight Rust checks
@@ -76,18 +109,10 @@ jobs:
         run: |
           export RUSTFMT="$(rustup which rustfmt)"
           cargo run --locked --profile ci -p plico-cli -- fmt --check
-      - name: Guard application widget boundaries
-        run: python3 scripts/check-widget-boundary.py
-      - name: Guard renderer backend boundaries
-        run: python3 scripts/check-renderer-boundary.py
-      - name: Guard runtime source boundaries
-        run: python3 scripts/check-runtime-boundary.py
-      - name: Test the renderer-independent packages
-        run: cargo test --locked --profile ci -p plico -p plico-macros -p plico-motion -p plico-dev -p plico-cli -p plico-i18n --all-targets --all-features
-      - name: Check native and WASM module interoperability
-        run: |
-          cargo build --locked --profile ci -p plico-wasm --example roundtrip --target wasm32-unknown-unknown
-          cargo run --locked --profile ci -p plico-wasm --features host --example roundtrip -- target/wasm32-unknown-unknown/ci/examples/roundtrip.wasm
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          install_args: bun
+      - run: bun install --frozen-lockfile
       - name: Prepare apt archive cache
         id: apt-cache-key
         run: |
@@ -105,8 +130,9 @@ jobs:
           packages=(
             pkg-config libfontconfig1-dev libfreetype6-dev libpango1.0-dev libwayland-dev libxkbcommon-dev
             libx11-dev libxi-dev libxcursor-dev libxrandr-dev libxinerama-dev
-            libgtk-4-dev libvulkan1 mesa-vulkan-drivers
+            libgtk-3-dev libgtk-4-dev xclip xvfb xauth libasound2-dev libudev-dev libvulkan1 mesa-vulkan-drivers ffmpeg
             libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
+            gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-libav
           )
 
           # Azure-backed Ubuntu mirrors occasionally stop resolving on hosted
@@ -152,10 +178,20 @@ jobs:
         with:
           path: ${{ runner.temp }}/plico-apt-cache/*.deb
           key: ${{ steps.apt-cache.outputs.cache-primary-key }}
-      - name: Test Markdown with the native text stack
-        run: cargo test --locked --profile ci -p plico-markdown --all-targets --all-features
-      - name: Test the renderer application
-        run: cargo test --locked --profile ci -p plico-render --all-targets --all-features
+      - name: Run core Rust and recipe tests with Bun
+        run: |
+          bun run test:core
+          bun run test:recipes
+      - name: Exercise native audio callbacks on an ALSA null device
+        run: |
+          echo 'pcm.!default { type null }' > "$RUNNER_TEMP/plico-null-asound.conf"
+          ALSA_CONFIG_PATH="$RUNNER_TEMP/plico-null-asound.conf" bun run test:rust -p plico-audio --all-features --test output -- --ignored
+      - name: Check native and WASM module interoperability
+        run: bun run test:wasm
+      - name: Run desktop integration tests with Bun
+        run: bun run test:desktop
+      - name: Check X11 clipboard ownership and lazy transfer
+        run: bun test --check ./tests/bun/linux.test.ts -t "x11-.*clipboard"
       - name: Lint the mainline without optional backend SDKs
         run: cargo clippy --locked --profile ci --workspace --exclude plico-lvgl --exclude lvgl-esp32p4 --exclude plico-fltk --exclude plico-bevy --features backend-settings/wgpu,plico-shell/global-hotkeys --all-targets -- -D warnings
       # The optional Bevy adapter is checked as a library. Do not pull its PBR
@@ -163,13 +199,7 @@ jobs:
       - name: Check the Bevy plugin library
         run: cargo clippy --locked --profile ci -p plico-bevy --lib -- -D warnings
       - name: Check browser host and split UI with wgpu
-        run: cargo clippy --locked --profile ci -p plico-web-host --features gallery,split --target wasm32-unknown-unknown -- -D warnings
-      - name: Verify the semantic test protocol without a window
-        run: cargo test --locked --profile ci -p plico-runtime --lib --test test_protocol
-      - name: Check component interactions without a window
-        run: cargo test --locked --profile ci -p plico-runtime --test number_input --test text_fields --test focus_navigation
-      - name: Check desktop SVG lifetimes and toggle behavior
-        run: cargo test --locked --profile ci -p plico-desktop --test svg_assets --test toggles --test native_surface
+        run: cargo clippy --locked --profile ci -p plico-editor -p plico-web-host --features gallery,split --target wasm32-unknown-unknown -- -D warnings
       - name: Verify offscreen pixels with Mesa software Vulkan
         env:
           WGPU_BACKEND: vulkan
@@ -177,14 +207,9 @@ jobs:
           driver=$(dpkg-query -L "mesa-vulkan-drivers:$(dpkg --print-architecture)" | grep -E '/lvp_icd[^/]*\.json$')
           test -r "$driver"
           export VK_DRIVER_FILES="$driver"
-          cargo test --locked --profile ci -p plico-wgpu --test pixel_snap --test analytic_clips --test shadows -- --ignored --skip profile_ --test-threads=1
-          cargo test --locked --profile ci -p plico-desktop --test materials -- --ignored --test-threads=1
-      - name: Check desktop gallery navigation and sidebar motion
-        run: cargo test --locked --profile ci -p gallery --test sidebar --test theme_transition
-      - name: Run Rune UI scripts
-        run: cargo test --locked --profile ci --no-default-features --features gallery/script-tests -p plico-script -p gallery --test runner --test script_tests
-      - name: Validate AccessKit tree updates
-        run: cargo test --locked --profile ci -p plico-shell accessibility::tests
+          bun run test:gpu
+      - name: Run typed UI tests with the same Gallery addon
+        run: bun run test:gallery:quick
       - name: Check the NSH native backend
         run: cargo check --locked --profile ci -p backend-settings --no-default-features --features nsh --all-targets
 
@@ -205,9 +230,11 @@ jobs:
           cache-workspace-crates: true
           cache-on-failure: false
           cache-save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Check Windows MSVC with wgpu
-        run: cargo check --locked --profile ci --target x86_64-pc-windows-msvc --workspace --exclude plico-lvgl --exclude lvgl-esp32p4 --exclude plico-fltk --exclude plico-bevy --features backend-settings/wgpu,plico-shell/global-hotkeys --all-targets
-      - name: Check the NSH native backend on Windows
-        run: cargo check --locked --profile ci --target x86_64-pc-windows-msvc -p backend-settings --no-default-features --features nsh --all-targets
-      - name: Check the Bevy plugin on Windows MSVC
-        run: cargo check --locked --profile ci --target x86_64-pc-windows-msvc -p plico-bevy --lib
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          install_args: bun
+      - run: bun install --frozen-lockfile
+      - name: Check Windows MSVC with Bun
+        run: bun run test:windows
+      - name: Run typed Gallery tests on Windows
+        run: bun run test:gallery

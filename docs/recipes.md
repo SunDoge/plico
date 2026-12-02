@@ -38,7 +38,7 @@ python3 scripts/run-recipes.py --no-build \
 也可分别使用已有产物：
 
 ```sh
-bun install --cwd tools/recipes --frozen-lockfile
+bun install --frozen-lockfile
 bun run --cwd tools/recipes check
 bun tools/recipes/src/generate.ts recipes/suite.ts reports/recipes/plan.json
 cargo build --locked -p plicowarden --example recipes
@@ -138,9 +138,9 @@ draw call 和 command buffer 数。PNG 编码不计入这些阶段；它仍包�
 
 ```sh
 # 在 Plico 目录运行框架检查
-bun install --cwd tools/recipes --frozen-lockfile
+bun install --frozen-lockfile
 bun run --cwd tools/recipes check
-bun run --cwd tools/recipes test
+bun run test:recipes
 cargo test --locked -p plico-desktop --no-default-features --features wgpu --test recipes
 cargo test --locked -p plico-desktop --no-default-features --features wgpu \
   --test recipes --test preview_session --test capture_wgpu -- --ignored

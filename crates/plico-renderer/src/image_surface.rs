@@ -5,8 +5,12 @@ use crate::{
 };
 use kurbo::{Affine, Rect};
 use peniko::{Color, Fill};
+use plico::widgets::{IMAGE_FADE_DURATION, image_fade_opacity};
 use plico::{Clock, SystemClock};
-use std::sync::{Arc, Mutex};
+use std::{
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 use web_time::Instant;
 /// Serializable UI state need not contain decoded pixels or player handles.
 #[derive(Debug, Clone, PartialEq)]
@@ -31,6 +35,8 @@ struct Shared {
     image: Option<Arc<AnimatedImage>>,
     status: ImageLoadStatus,
     generation: u64,
+    clock: Arc<dyn Clock>,
+    fade_until: Option<Duration>,
     paused: bool,
     restart: u64,
     revision: u64,
@@ -75,6 +81,8 @@ impl Default for ImageSurfaceState {
             image: None,
             status: ImageLoadStatus::Idle,
             generation: 0,
+            clock: Arc::new(SystemClock::default()),
+            fade_until: None,
             paused: false,
             restart: 0,
             revision: 0,
@@ -100,6 +108,7 @@ impl ImageSurfaceState {
         self.update(|s| {
             s.generation += 1;
             s.image = None;
+            s.fade_until = None;
             s.status = ImageLoadStatus::Loading;
             s.paused = false;
             s.generation
@@ -107,10 +116,19 @@ impl ImageSurfaceState {
     }
     /// Publish a decoded resource or error. Returns false for an obsolete completion.
     pub fn complete(&self, ticket: u64, result: Result<Arc<AnimatedImage>, String>) -> bool {
-        self.update(|s| {
-            if s.generation != ticket {
-                return false;
-            }
+        self.complete_with_fade(ticket, result, false)
+    }
+
+    /// Publish an arrival with an optional 180 ms linear fade on the surface clock.
+    pub fn complete_with_fade(
+        &self,
+        ticket: u64,
+        result: Result<Arc<AnimatedImage>, String>,
+        fade: bool,
+    ) -> bool {
+        self.finish_loading(ticket, |s| {
+            s.fade_until =
+                (fade && result.is_ok()).then(|| s.clock.now().saturating_add(IMAGE_FADE_DURATION));
             match result {
                 Ok(image) => {
                     s.status = ImageLoadStatus::Ready {
@@ -125,8 +143,26 @@ impl ImageSurfaceState {
                     s.image = None;
                 }
             }
-            true
         })
+    }
+
+    /// Discard an unstarted load so it can be requested again when visible.
+    pub fn abandon(&self, ticket: u64) -> bool {
+        self.finish_loading(ticket, |s| s.status = ImageLoadStatus::Idle)
+    }
+
+    fn finish_loading(&self, ticket: u64, finish: impl FnOnce(&mut Shared)) -> bool {
+        let wake = {
+            let mut shared = self.0.lock().unwrap();
+            if shared.generation != ticket || shared.status != ImageLoadStatus::Loading {
+                return false;
+            }
+            finish(&mut shared);
+            shared.revision += 1;
+            shared.wake.clone()
+        };
+        wake();
+        true
     }
     /// Current loading metadata (never clones the pixels).
     pub fn status(&self) -> ImageLoadStatus {
@@ -159,15 +195,28 @@ pub struct ImageSurface {
     restart: u64,
     revision: u64,
     visible: bool,
+    opacity: f32,
     deadline: Option<Instant>,
 }
 impl ImageSurface {
     /// Use a monotonic system clock at the host boundary.
     pub fn new(state: ImageSurfaceState) -> Self {
-        Self::with_clock(state, Arc::new(SystemClock::default()))
+        let clock = state.0.lock().unwrap().clock.clone();
+        Self::with_clock(state, clock)
     }
     /// Inject a clock, including VirtualClock for deterministic tests.
     pub fn with_clock(state: ImageSurfaceState, clock: Arc<dyn Clock>) -> Self {
+        {
+            let mut shared = state.0.lock().unwrap();
+            if !Arc::ptr_eq(&shared.clock, &clock) {
+                shared.fade_until = shared.fade_until.map(|until| {
+                    clock
+                        .now()
+                        .saturating_add(until.saturating_sub(shared.clock.now()))
+                });
+                shared.clock = clock.clone();
+            }
+        }
         Self {
             state,
             clock,
@@ -177,6 +226,7 @@ impl ImageSurface {
             restart: 0,
             revision: 0,
             visible: false,
+            opacity: 1.,
             deadline: None,
         }
     }
@@ -187,10 +237,15 @@ impl ImageSurface {
             (None, None) => false,
             _ => true,
         };
+        let opacity = shared.fade_until.map_or(1., |until| {
+            let remaining = until.saturating_sub(shared.clock.now());
+            image_fade_opacity(IMAGE_FADE_DURATION.saturating_sub(remaining))
+        });
         let changed = self.revision != shared.revision
             || replaced
             || self.paused != shared.paused
             || self.restart != shared.restart;
+        self.opacity = opacity;
         if replaced {
             self.image = shared.image.clone();
             self.player = self.image.clone().map(ImagePlayer::new);
@@ -242,9 +297,13 @@ impl Widget for ImageSurface {
             return;
         };
         let sample = player.sample(self.clock.now());
-        self.deadline = sample
-            .next_frame_after
-            .and_then(|delay| Instant::now().checked_add(delay));
+        self.deadline = if self.opacity < 1. {
+            Some(Instant::now())
+        } else {
+            sample
+                .next_frame_after
+                .and_then(|delay| Instant::now().checked_add(delay))
+        };
         let scene = cx.scene_mut();
         for y in 0..(height / 20.).ceil() as u32 {
             for x in 0..(width / 20.).ceil() as u32 {
@@ -269,7 +328,8 @@ impl Widget for ImageSurface {
             ((width - iw * scale) / 2.) as f64,
             ((height - ih * scale) / 2.) as f64,
         )) * Affine::scale(scale as f64);
-        scene.draw_image(sample.image.brush().into(), transform);
+        let brush = peniko::ImageBrushRef::from(sample.image.brush()).multiply_alpha(self.opacity);
+        scene.draw_image(brush, transform);
     }
 }
 #[cfg(test)]
@@ -324,6 +384,44 @@ mod tests {
         widget.visibility_changed(false);
         assert!(widget.animation_deadline().is_none());
     }
+    #[test]
+    fn arrivals_fade_on_the_surface_clock_and_abandoned_tickets_stay_invalid() {
+        let state = ImageSurfaceState::default();
+        let clock = plico::VirtualClock::default();
+        let mut widget = ImageSurface::with_clock(state.clone(), Arc::new(clock.clone()));
+        widget.visibility_changed(true);
+        let discarded = state.begin_loading();
+        assert!(state.abandon(discarded));
+        assert_eq!(state.status(), ImageLoadStatus::Idle);
+        assert!(!state.complete_with_fade(discarded, Ok(resource()), true));
+        let mut text = crate::TextContext::new();
+        let mut alpha = |widget: &mut ImageSurface| {
+            let scene = paint(widget, &mut text);
+            let Some(crate::PaintCommand::Fill {
+                brush: peniko::Brush::Image(image),
+                ..
+            }) = scene.commands.last()
+            else {
+                panic!("expected an image after the checkerboard");
+            };
+            image.sampler.alpha
+        };
+        let ticket = state.begin_loading();
+        assert!(state.complete_with_fade(ticket, Ok(resource()), true));
+        state.set_paused(true);
+        // Time since delivery counts even before the first paint.
+        clock.advance(Duration::from_millis(90)).unwrap();
+        assert_eq!(alpha(&mut widget), 0.5);
+        assert!(widget.animation_deadline().is_some());
+        clock.advance(Duration::from_millis(90)).unwrap();
+        assert_eq!(alpha(&mut widget), 1.);
+        assert!(widget.animation_deadline().is_none());
+        let ticket = state.begin_loading();
+        assert!(state.complete_with_fade(ticket, Ok(resource()), false));
+        assert!(!state.abandon(ticket));
+        assert_eq!(alpha(&mut widget), 1.);
+    }
+
     #[test]
     fn failure_also_requests_redraw_when_no_image_was_loaded() {
         let state = ImageSurfaceState::default();

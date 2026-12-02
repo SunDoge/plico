@@ -58,6 +58,27 @@ impl LocalStore {
         };
         self.get_slot(key, epoch, init)
     }
+    pub fn rebuild_handle(
+        &mut self,
+        parent: Entity,
+        scope: u64,
+        site: &'static Location<'static>,
+        epoch: u64,
+        notifications: &crate::rebuild::Notifications,
+    ) -> crate::RebuildHandle {
+        let key = LocalKey {
+            parent,
+            scope,
+            namespace: 1,
+            file: site.file(),
+            line: site.line(),
+            column: site.column(),
+            name: None,
+        };
+        let registration = self.get_slot(key.clone(), epoch, || notifications.register(key));
+        crate::RebuildHandle::new(&registration.read())
+    }
+
     pub fn get_channel<T: 'static>(
         &mut self,
         parent: Entity,

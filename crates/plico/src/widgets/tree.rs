@@ -25,13 +25,13 @@ pub fn tree(cx: &mut UiContext, content: impl FnOnce(&mut UiContext)) {
 /// toggles the value and `content` is declared only while it is true. A leaf
 /// passes `None` and no content.
 ///
-/// The label carries the tree-item role and its selected state; branches also
+/// The full row carries the tree-item role and its selected state; branches also
 /// report `expanded`. The arrow remains a pointer-activated subcontrol but is
 /// excluded from sequential focus, so the row is the tree's only keyboard
 /// stop. Up/Down/Home/End traverse visible rows, Right opens or enters a branch,
 /// Left closes or returns to its parent, and buffered typing selects by prefix.
 ///
-/// Returns the label button's response so the caller can choose on
+/// Returns the row's response so the caller can choose on
 /// [`crate::Response::clicked`].
 pub fn tree_item(
     cx: &mut UiContext,
@@ -43,39 +43,64 @@ pub fn tree_item(
 ) -> crate::Response {
     let m = cx.theme().metrics;
     let mut open = open;
-    let mut response = None;
-    let mut row = row(cx)
+    let rtl = cx.inherited.layout.direction == Direction::Rtl;
+    let inset = m.space(1) as f32 + depth as f32 * m.space(4) as f32;
+    let end = m.space(2) as f32;
+    let mut item = button_base(cx, label)
         .width_percent(100.)
+        .height(m.space(7))
+        .min_width(0.)
+        .padding(0.)
+        .padding_left(if rtl { end } else { inset })
+        .padding_right(if rtl { inset } else { end })
+        .justify(Justify::Start)
         .align(Align::Center)
         .gap(m.spacing as f32 * 0.5)
-        .height(m.space(7) as f32)
-        .radius(m.radius as f32);
-    row = row.padding_left(m.space(1)).padding_right(m.space(2));
+        .radius(m.radius as f32)
+        .tree_depth(depth)
+        .selected(selected)
+        .semantic_role(WidgetRole::TreeItem)
+        .color(if selected {
+            Color::OnAccent
+        } else {
+            Color::Foreground
+        })
+        .hover_background(if selected {
+            Color::Accent
+        } else {
+            Color::ControlHover
+        })
+        .pressed_background(if selected {
+            Color::Accent
+        } else {
+            Color::ControlPressed
+        });
     if selected {
-        row = row.background(Color::Accent);
+        item = item.background(Color::Accent);
     }
-    row.children(|cx| {
-        let indent = depth as f32 * m.space(4) as f32;
-        if indent > 0. {
-            let _ = column(cx).width(indent).height(1.).children(|_cx| {});
-        }
-        match open.as_deref_mut() {
-            Some(open) => {
-                let arrow = button_base(cx, if *open { "Collapse" } else { "Expand" })
+    if let Some(open) = open.as_deref_mut() {
+        item = item.tree_branch(open);
+    }
+    let response = item
+        .children(|cx| {
+            if let Some(open) = open.as_deref_mut() {
+                let arrow = cx
+                    .tree_row_action(if *open { "Collapse" } else { "Expand" })
+                    .keep_pointer_focus()
                     .tab_stop(false)
-                    .width(m.space(4) as f32)
-                    .height(m.space(7) as f32)
+                    .width(m.space(4))
+                    .height(m.space(4))
                     .min_width(0.)
                     .min_height(0.)
                     .padding(0.)
-                    .radius(m.radius as f32)
-                    .hover_background(Color::ControlHover)
-                    .pressed_background(Color::ControlPressed)
+                    .shrink(0.)
                     .children(|cx| {
-                        let _ = svg(
+                        svg(
                             cx,
                             if *open {
                                 &icons::CHEVRON_DOWN
+                            } else if rtl {
+                                &icons::CHEVRON_LEFT
                             } else {
                                 &icons::CHEVRON_RIGHT
                             },
@@ -86,62 +111,29 @@ pub fn tree_item(
                         } else {
                             Color::Muted
                         });
-                    })
-                    .response;
+                        cx.pressed()
+                    });
+                if arrow.inner && (!cx.is_focused() || cx.focus_visible()) {
+                    cx.request_pointer_focus();
+                }
                 if arrow.clicked() {
                     *open = !*open;
                     cx.request_rebuild();
                 }
-            }
-            None => {
-                let _ = column(cx)
-                    .width(m.space(4) as f32)
-                    .height(1.)
-                    .children(|_cx| {});
-            }
-        }
-        let item = button_base(cx, label)
-            .grow(1.)
-            .min_width(0.)
-            .height(m.space(7) as f32)
-            .padding_x(0)
-            .gap(m.space(1))
-            .radius(m.radius as f32)
-            .selected(selected)
-            .color(if selected {
-                Color::OnAccent
             } else {
-                Color::Foreground
-            })
-            .hover_background(Color::ControlHover)
-            .pressed_background(Color::ControlPressed)
-            .semantic_role(WidgetRole::TreeItem);
-        let mut item = item.tree_depth(depth);
-        // Unstyled when unselected so the tree background shows through;
-        // button bases paint no background of their own.
-        if selected {
-            item = item
-                .hover_background(Color::Accent)
-                .pressed_background(Color::Accent);
-        }
-        if let Some(open) = open.as_deref_mut() {
-            item = item.tree_branch(open);
-        }
-        response = Some(
-            item.children(|cx| {
-                let _ = text(cx, label)
-                    .font_size(m.font_size)
-                    .weight(400)
-                    .ellipsis(true)
-                    .min_width(0.);
-            })
-            .response,
-        );
-    });
+                column(cx).width(m.space(4)).height(1.).shrink(0.).end();
+            }
+            text(cx, label)
+                .font_size(m.font_size)
+                .weight(400)
+                .ellipsis(true)
+                .min_width(0.);
+        })
+        .response;
     if open.as_deref().copied().unwrap_or(false) {
         content(cx);
     }
-    response.expect("tree item declaration")
+    response
 }
 
 /// A tree container with an application-directed layout and one keyboard tab stop.

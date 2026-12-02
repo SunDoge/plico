@@ -3,7 +3,8 @@ use plico::{FrameTime, PathKey, Theme, ViewNode};
 use plico_dev::StateSnapshot;
 use rkyv::{Archive, Deserialize, Serialize};
 
-pub const ABI: u32 = 10;
+// The guest archives ViewNode, including semantic widget roles.
+pub const ABI: u32 = 17;
 pub const CAPACITY: usize = 1 << 20;
 
 #[derive(Clone, Default, Archive, Serialize, Deserialize, serde::Serialize, serde::Deserialize)]
@@ -18,6 +19,8 @@ pub struct Input {
     pub services: ServiceSnapshot,
     pub state: StateSnapshot,
     pub viewport: Option<[f32; 2]>,
+    pub window_occluded: bool,
+    pub display_preferences: plico::DisplayPreferences,
     pub hovered: Option<Vec<PathKey>>,
     pub scroll_viewports: Vec<(Vec<PathKey>, [f32; 2])>,
     pub time: FrameTime,
@@ -43,6 +46,8 @@ pub fn render(input: Input) -> plico_dev::Result<Output> {
         services: serde_json::json!(input.services),
         state: input.state,
         viewport: input.viewport,
+        window_occluded: input.window_occluded,
+        display_preferences: input.display_preferences,
         hovered: input.hovered,
         scroll_viewports: input.scroll_viewports,
         time: input.time,

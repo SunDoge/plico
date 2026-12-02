@@ -19,7 +19,10 @@
 //! ```
 mod history;
 mod page;
-use page::{PageVisual, declare_page, slide_backdrop};
+mod predictive;
+use page::{PageVisual, declare_page, stack_pages};
+pub use predictive::BackGesture;
+pub(crate) use predictive::PredictiveBack;
 
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -83,6 +86,7 @@ struct PageHostState<Route> {
 #[must_use = "call .show(...) to declare the routed page"]
 pub struct RouterView<Route> {
     current: PageRef<Route>,
+    previous: Option<PageRef<Route>>,
     history: Arc<Vec<u64>>,
     cursor: usize,
     generation: u64,
@@ -217,6 +221,10 @@ impl<Route: Copy + Eq> Router<Route> {
         };
         RouterView {
             current,
+            previous: self.cursor.checked_sub(1).map(|index| PageRef {
+                id: self.runtime.page_ids[index],
+                route: self.history[index],
+            }),
             history: self.runtime.page_ids.clone(),
             cursor: self.cursor,
             generation: self.runtime.generation,
@@ -252,11 +260,15 @@ impl<Route: Copy + Eq> Router<Route> {
                 Shortcut::new("ArrowRight", Modifiers::ALT),
             )
         };
-        if Shortcut::new("BrowserBack", Modifiers::empty()).matches(event) || back.matches(event) {
+        if self.can_back()
+            && (Shortcut::new("BrowserBack", Modifiers::empty()).matches(event)
+                || back.matches(event))
+        {
             self.back();
             true
-        } else if Shortcut::new("BrowserForward", Modifiers::empty()).matches(event)
-            || forward.matches(event)
+        } else if self.can_forward()
+            && (Shortcut::new("BrowserForward", Modifiers::empty()).matches(event)
+                || forward.matches(event))
         {
             self.forward();
             true
@@ -371,8 +383,19 @@ impl<Route: Copy + Eq + 'static> RouterView<Route> {
             .grow(1.)
             .clip(true)
             .children(|cx| {
+                let predictive = predictive::presentation(
+                    cx,
+                    self.transition == RouterTransition::Auto && !reduce_motion,
+                    self.previous,
+                    switched,
+                    self.direction < 0 && host.leaving.is_some(),
+                );
+                if predictive.resume.is_some() {
+                    host.direction = -1;
+                }
+                let preview = predictive.preview;
                 if switched && host.leaving.is_some() {
-                    cx.jump("router.page", 0.);
+                    cx.jump("router.page", predictive.resume.unwrap_or(0.));
                 }
                 let progress = if host.leaving.is_some() {
                     let duration = if host.direction == 0 {
@@ -423,7 +446,10 @@ impl<Route: Copy + Eq + 'static> RouterView<Route> {
                     host.mounted = self.nearest_mounted(&host.mounted, sliding_id);
                 }
                 for &id in &host.mounted {
-                    if id == current.id || Some(id) == sliding_id {
+                    if id == current.id
+                        || Some(id) == sliding_id
+                        || preview.is_some_and(|(page, _)| page.id == id)
+                    {
                         continue;
                     }
                     column(cx).key(id).display(Display::None).children(|cx| {
@@ -437,86 +463,52 @@ impl<Route: Copy + Eq + 'static> RouterView<Route> {
                 } else {
                     width
                 };
-                let slide = PageVisual {
-                    backdrop: sliding.then(|| slide_backdrop(cx)),
-                    ..PageVisual::current()
-                };
-                let current_page = match (host.direction, leaving) {
-                    // Back moves the outgoing page toward the logical end.
-                    (direction, Some(leaving)) if direction < 0 => {
-                        let entity = declare_page(
-                            cx,
-                            current,
-                            self.label.as_deref(),
-                            PageVisual {
-                                translate: -end * 0.3 * (1. - progress),
-                                dim: 0.06 * (1. - progress),
-                                ..slide
-                            },
-                            &mut build,
-                        );
-                        declare_page(
-                            cx,
-                            leaving,
-                            None,
-                            PageVisual {
-                                absolute: true,
-                                translate: end * progress,
-                                upper: true,
-                                leaving: true,
-                                ..slide
-                            },
-                            &mut build,
-                        );
+                let label = self.label.as_deref();
+                let current_page = match (host.direction, leaving, preview) {
+                    (_, None, Some((previous, at))) => stack_pages(
+                        cx,
+                        [previous, current],
+                        true,
+                        label,
+                        1. - at,
+                        end,
+                        &mut build,
+                    ),
+                    (direction, Some(leaving), _) if direction != 0 => {
                         remember_mounted(&mut host.mounted, leaving.id);
-                        entity
+                        if direction < 0 {
+                            stack_pages(
+                                cx,
+                                [current, leaving],
+                                false,
+                                label,
+                                1. - progress,
+                                end,
+                                &mut build,
+                            )
+                        } else {
+                            stack_pages(
+                                cx,
+                                [leaving, current],
+                                true,
+                                label,
+                                progress,
+                                end,
+                                &mut build,
+                            )
+                        }
                     }
-                    // Push brings the new page in from the logical end.
-                    (direction, Some(leaving)) if direction > 0 => {
-                        declare_page(
-                            cx,
-                            leaving,
-                            None,
-                            PageVisual {
-                                translate: -end * 0.3 * progress,
-                                dim: 0.06 * progress,
-                                leaving: true,
-                                ..slide
-                            },
-                            &mut build,
-                        );
-                        let entity = declare_page(
-                            cx,
-                            current,
-                            self.label.as_deref(),
-                            PageVisual {
-                                absolute: true,
-                                translate: end * (1. - progress),
-                                upper: true,
-                                ..slide
-                            },
-                            &mut build,
-                        );
-                        remember_mounted(&mut host.mounted, leaving.id);
-                        entity
-                    }
-                    (0, Some(_)) => declare_page(
+                    (0, Some(_), _) => declare_page(
                         cx,
                         current,
-                        self.label.as_deref(),
+                        label,
                         PageVisual {
                             opacity: progress,
                             ..PageVisual::current()
                         },
                         &mut build,
                     ),
-                    _ => declare_page(
-                        cx,
-                        current,
-                        self.label.as_deref(),
-                        PageVisual::current(),
-                        &mut build,
-                    ),
+                    _ => declare_page(cx, current, label, PageVisual::current(), &mut build),
                 };
                 remember_mounted(&mut host.mounted, current.id);
 

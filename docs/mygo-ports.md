@@ -4,6 +4,23 @@
 由既有子系统覆盖的项。表中的说明列记录现有行为；完整对齐还需逐项验证键盘、辅助功能、
 过渡和平台呈现。
 
+全仓库范围与平台服务迁移见[全功能清单](mygo-migration.md)。
+
+## Loading.dev 加载动画
+
+`plico::widgets::loading` 按 MyGO `plugins/loading` 的 29 种指示器移植。用
+`loading_indicator(cx, kind, label, options)` 创建有名称的未知进度控件。
+`LoadingKind::ALL` 与上游顺序相同。`LoadingKind::paint` 可将动画居中绘制在自定义容器内。
+默认高度为 20 个逻辑像素，颜色跟随主题前景。选项可指定周期、缓动、线帽和部分形状的方向。
+暂停会保留当前姿势，系统请求减弱动态效果时会切换到各自的静止姿势。
+指示器完全滚出裁剪区、被祖先隐藏或窗口不可见时停止请求动画帧，重新进入可见区后由宿主唤醒。
+
+Gallery 的 `loading-indicators` 展示全部款式，可统一设为一秒周期并暂停。
+Rust 确定性测试覆盖 29 项的周期、静止姿势、定时器与关键帧。Bun 通过实际 GPU 像素
+验证全部指示器随时间变化、两周期复现、暂停，以及 Comet／Orbit 渐变和部分静止图形。
+来源为 MyGO `2b2ff53d`，原始 SVG、动画关键帧与时序来自 loading.dev。
+[MyGO 许可证](../licenses/MyGo-MIT.txt) · [loading.dev 版权声明](../licenses/Loading-dev-MIT.md) · [GPU 回归](../apps/gallery-bun-tests/gpu/loading-indicators.test.ts)
+
 ## 已有实现
 
 [反馈与数值控件规格](mygo-indicators.md)记录六个控件的 MyGO 源码契约和整批验收项。
@@ -12,6 +29,17 @@
 |---|---|---|
 | Tabs | `tabs` / `tabs_base` / `liquid::tabs` | 共用选中、单一 Tab 焦点和 Tab/TabList 语义。默认版按 MyGO 的尺寸在底边画选中线，保留 Plico 的淡入淡出，切换字重时标签宽度稳定。玻璃版按松手坐标选中并聚焦目标，支持 RTL 和取消。四个方向键、Home、End 跳过禁用项。 |
 | Toast | `ToastHost` / `toast_viewport` | 默认与 `toast_viewport_base` 共用出入场、计时与关闭回调。最近三条可见，隐藏条目继续计时；前台窗口内悬停或焦点暂停，焦点内 Escape 关闭当前条目。 |
+| Mobile PageView / PageDots | `page_view`, `page_dots` | 页宽变化保留选择，每次滑动最多跨一页，只构建可见页及相邻页。 |
+| Mobile SwipeRow | `swipe_row` | 双向操作、投影吸附、触摸取消。固定版本的实现通过点击操作按钮触发回调。 |
+| Mobile Look | `mobile::with_look` / `mobile::current` | 对照 MyGO `ui/mobile/mobile.go`。在根视图设置可覆盖整页，也可局部切换；覆盖传入弹层。同进程两个窗口可选择不同外观。[Bun 用例](../apps/gallery-bun-tests/tests/mobile-appearance.test.ts) |
+| Mobile Sheet / ActionSheet | `sheet`, `action_sheet` | 多段停靠、禁止关闭、旋转、Cupertino / Material 操作与取消。Bun 触摸回归覆盖从子按钮起拖、横向滑块与面板分轴、纵向列表滚到边界及取消复位。移动真机上的嵌套滚动仍待验收。 |
+| Mobile Wheel / TimePicker / DatePicker | `wheel`, `wheel_time_picker`, `wheel_date_picker` | 共享单轴拖动、局部行构建、停稳提交、地区小时制、独立月份名与日期边界。Android 上跨越选项时触发刻度反馈。 |
+| Mobile Zoomable | `widgets::mobile::zoomable` | 支持以触点为中心的捏合缩放、放大后的平移、双击放大与复位。Bun 覆盖双指输入，GPU 回归验证照片的过渡帧。任意内容旋转仍待渲染器支持。 |
+| Mobile Switch | `widgets::mobile::mobile_switch` | 对照 MyGO `2b2ff53d` 的 `ui/mobile/controls.go`。复用 SwitchBase；180 ms 切换动画由虚拟时钟驱动。两种外观的滑块尺寸、位移与中间帧通过离屏 GPU 像素测试；Android 上手动切换时触发轻反馈。[像素回归](../apps/gallery-bun-tests/gpu/mobile-switch.test.ts) |
+| Mobile ListRow / Section | `widgets::mobile::{list_row, section}` | 对照 MyGO `2b2ff53d` 的 `ui/mobile/list.go`。支持行首尾插槽、副标题、Cupertino 分组内边距与披露箭头、Material 按压水波。两种外观各用 320 和 480 DIP 视口验证布局与激活。[Bun 用例](../apps/gallery-bun-tests/tests/mobile-list.test.ts) |
+| Mobile Drawer | `widgets::mobile::drawer` | 对照 MyGO `2b2ff53d` 的左右侧栏、默认宽度、遮罩与吸附。Gallery 的 Bun 用例覆盖短甩关闭、同距离慢放回弹、取消后复位、打断打开动画、Escape、点遮罩和面板内关闭后重开。 |
+| Mobile FloatingButton / Ink | `widgets::mobile::{floating_button, ink}` | 对照 MyGO `2b2ff53d` 的 `ui/mobile/{bars,ink}.go`。56 DIP 点击区域，24 DIP 图标；Material 水波从触点扩展 225 ms，释放后淡出 150 ms。Gallery 支持切换两种外观。 |
+| Mobile TopBar / BottomBar | `widgets::mobile::{top_bar, bottom_bar}` | 对照 MyGO `74c3f26d` 的 `ui/mobile/bars.go`。顶部操作栏在 Cupertino 为 44 DIP、Material 为 56 DIP，支持大标题。底部目的地等宽，复用 Tabs 的选择、焦点和键盘逻辑，支持角标。宿主传入底部安全区，超过 120 DIP 时收起。两个 Gallery 预览均可切换外观。[Bun 回归](../apps/gallery-bun-tests/tests/mobile-navigation.test.ts) |
 | Toolbar | `toolbar` / `toolbar_spacer` | 左右键导航、空间不足时收起到 More 菜单，可选多行布局 |
 | Drag and drop | `UiContext::drag` / `drop_target` / `drag_area` | 同窗支持类型化拖放、目标悬停、取消及未命中坐标。触屏可长按 500 ms 后拖动元素或一组已选表格行。原生数据源也可通过长按和移动请求系统拖放，默认预览热点取首次按下位置。应用也可提供自定义预览图和图内热点，宿主按窗口 DPI 缩放两者。当前 winit Wayland 后端只提供鼠标按键序列号，触屏启动系统拖放会返回失败结果。轻点保留子按钮行为，提前滑动交给滚动容器。`drag_area` 提供按下期间的位移回调。 |
 | BackButton / ForwardButton | `back_button` / `forward_button` | 在历史两端禁用对应按钮。主点击移动一项，右键按距离列出最多 15 个历史页面。菜单使用稳定的历史项 ID，每次访问可用 `Router::set_title` 命名；标题随历史保存和恢复，供页面无障碍名称、导航播报和前进后退菜单共用。箭头按阅读方向镜像。 |
@@ -43,15 +71,16 @@
 | Progress | `progress` / `progress_with` | 确定进度带百分比和无障碍数值。未知进度使用 1.4 秒循环，在可见时驱动绘制。两种状态均支持 RTL、反向和自定义颜色。 |
 | Badge / Avatar / Ruby text | `badge` / `badge_colored` / `avatar` / `ruby_text` | 徽章支持显式底色和字色。具名头像以全名作为图片的无障碍名称，按全名生成稳定底色，以首末词的首字符作为默认缩写；照片居中裁切。 |
 | Calendar | `calendar` / `calendar_browse` | 单一 Tab 停靠点、方向键和翻月、浏览与范围模式、当前日期语义 |
-| Tooltip / Popover | `tooltip` / `popover` | 锚定面板按窗口余量限制尺寸，内层滚动可用。`tooltip_base` 按需构建自定义提示，与普通提示及行内链接共用悬停延迟、暖启动、键盘焦点和避让窗口边缘的定位。 |
+| Tooltip / Popover | `tooltip` / `popover` | 锚定面板按窗口余量限制尺寸，内层滚动可用。`tooltip_base` 按需构建自定义提示，与普通提示及行内链接共用悬停延迟、暖启动、键盘焦点和避让窗口边缘的定位。禁用控件也可解释原因，点击不可用的菜单项时保留提示。 |
 | Overlay focus | `modal` / `popover` | 空弹层隔离背景输入，关闭时先归还焦点，再完成退出动画 |
 | Select / Combobox / Autocomplete | `select` / `combobox` / `combobox_base` / `autocomplete` | 自定义组合框可绑定查询与展开状态，配置面板、输入框与选项外观，单独接收选择值。空结果可显示文字并在出现时播报一次。组合框、自动补全和绑定候选的标签输入共用方向键导航。没有匹配项时，第一次 Escape 结束候选交互，第二次可关闭父对话框。候选列表缩短时，高亮保留在有效范围内。主题组合框和自动补全可配置宽度、占位文字、首次聚焦和主动聚焦。 |
 | Token field | `token_field` | 手输、粘贴和应用写入的绑定草稿共用逗号分词，保留末段继续编辑。输入法提交后才生成标签。可直接设置字段宽度，标签换行与建议浮层共用字段宽度。删除按钮的无障碍名称随语言切换 |
 | Decimal input | `decimal_input` | 十进制文本编辑与提交格式化 |
-| Outline | `outline` / `outline_table` | 层级虚拟化、展开、选中、列布局 |
-| Chart | `plico::chart` / `plot` | 标度、坐标轴、绘制命令、指针与键盘选择 |
+| Outline | `outline` / `outline_table` | 层级虚拟化、展开、列布局和行多选。Outline、OutlineTable 和 DataTable 支持组合键点击、范围伸缩及独立移动键盘焦点。翻页按实际视口与行高定位并跳过分组标题。Linux X11 已验证 Ctrl/Shift 点击后的 AT-SPI 选中集合。[跨控件回归](../apps/gallery-bun-tests/tests/collection-multiselect.test.ts) |
+| Command Palette | `command_palette` | 支持按标题和关键词多词模糊匹配，方向键和翻页键跳过禁用项。列表按视口构建。字号变化时选中行移到视口顶部，到达列表末尾时保持底部对齐。关闭后恢复触发控件焦点。[交互回归](../apps/gallery-bun-tests/tests/command-palette.test.ts) |
+| Chart | `plico::chart` / `plot` | 标度、坐标轴、绘制命令、指针与键盘选择。`Time::nice` 按日历边界向外取整，支持倒序和本地时区。Gallery 的三路实时波形按物理像素列保留极值，在缩放或跨屏时使用宿主的实际比例。[时间轴回归](../apps/gallery-bun-tests/tests/chart-time.test.ts) |
 | Diff viewer | `plico_editor::diff_view` | 并排与统一视图、行内差异、批注、变更块审阅 |
-| Menu / Context menu / Menu button | `menu`、`menu_base`、`submenu_base`、`context_menu_base`、`menu_button` | 自绘和平台菜单。自绘基础控件支持自定义内容、侧向子菜单、组合导航与命令语义。 |
+| Menu / Context menu / Menu button | `menu`、`menu_base`、`submenu_base`、`context_menu_base`、`menu_button` | 自绘和平台菜单。自绘基础控件支持自定义内容、侧向子菜单、组合导航与命令语义。两种呈现都可用同一套 Bun 测试选择、取消或检查菜单。Linux 独立菜单窗口已验证嵌套选择和 Escape 逐层关闭。[宿主回归](../apps/gallery-bun-tests/tests/context-menu-host.test.ts) |
 | Button / Toggle / Split button | `button` / `button_base`、`toggle_button` / `toggle_base` / `toggle_group`、`split_button` / `native_split_button` | 自定义按钮面可附原生菜单。拆分按钮共用单一 Tab 停靠点、RTL 定位和溢出命令。 |
 | Dialog | `modal` | 模态、嵌套、Escape/backdrop 可配置 |
 | Slider / StepSlider / SliderBase | `slider` / `step_slider` / `slider_base` | 单滑块与双滑块共用小数步进和可达端点规则。步进滑块最多显示 61 个刻度。共用数值绑定与输入派发。Base 用带 padding 的完整内容区映射指针，支持自定义内容和无障碍方向与范围。 |
@@ -110,7 +139,13 @@ revision `74c3f26d8725e839a611e7ce0ef38388a906db20`。
 
 浮层共用 Plico 的锚点定位、翻转、输入范围和无障碍关系。自定义下拉目前使用 Plico
 现有的具名选项集合和应用持有的 `PopoverState`，对应 MyGO 的 SelectBaseOpen。
-`popover_base` 的公开定位支持上下翻转、逻辑横向对齐和间距。
+`popover` 和 `popover_base` 的 `attach_to` 以 `AttachmentPoint` 表达 MyGO `Anchor` 的物理和逻辑锚点。
+两轴分别比较原位置和镜像位置的溢出，侧向空间不足时先收窄，再重新测量换行内容。
+显式锚定默认留出 4 DIP，`attach_edge_margin` 可覆盖。调用 `attached_origin` 后，
+缩放使用翻转后的面板锚点。普通浮层关闭时，若焦点仍在浮层里，归还给打开时的控件。
+[Bun 回归](../apps/gallery-bun-tests/tests/anchored-popover.test.ts)覆盖窄窗重排、RTL、
+翻转后的缩放原点和键盘焦点。锚点仅发生变换时，普通点锚定浮层复用上次的固有尺寸，
+同宽移动和翻转只需一次定位布局。移动未使用的锚点时，布局次数为零。多个独立浮层同时打开时只定位跟随移动的面板；若面板内还挂有子浮层，先更新父面板，再使用内部锚点的新坐标定位子面板。Tab 顺序将子浮层控件排在其锚点之后。侧向空间收窄时仍按实际宽度重排，Bun 逐步对比移动后和首次打开的几何结果。
 [运行时测试](../crates/plico-runtime/tests/overlay_bases.rs) 覆盖外部按下的派发、模态隔离、
 RTL、嵌套焦点和自定义下拉的键盘行为。
 
@@ -171,6 +206,12 @@ revision `74c3f26d8725e839a611e7ce0ef38388a906db20`。
 - `.on_paste` 在插入前收到剪贴板文本，非文本内容传入空字符串。快捷键和文本上下文
   菜单共用这个入口。回调返回 `true` 时保留值、选区和撤销历史。
 
+上下键和翻页在连续移动时记住排版后的水平位置，经过短行再到长行会恢复原列。双击按词选，三击选中含换行的整个段落。[光标回归](../apps/gallery-bun-tests/tests/text-vertical-navigation.test.ts) · [指针选区回归](../apps/gallery-bun-tests/tests/text-pointer-selection.test.ts)
+
+普通左右键沿排版后的视觉顺序移动。在拉丁文与希伯来文交界处保留光标所在的一侧，按住 Shift 替换选区时会保留中间未选的逻辑字符。[双向文字导航回归](../apps/gallery-bun-tests/tests/text-bidi-navigation.test.ts)
+
+同一文本框内点击会先在原选区确认预编辑，再移动光标。Linux X11 已用 Fcitx5 拼音验证：输入 `nihao` 后点击开头并键入 `X`，结果为 `X你好`。[桌面复验步骤](testing.md#linux-xim-pointer-placement)
+
 [运行时测试](../crates/plico-runtime/tests/text_input_bases.rs)覆盖折行、长文滚动、
 预编辑、只读语义和无外观编辑控件。[编辑规则测试](../crates/plico-runtime/tests/text_input_edit_policy.rs)
 覆盖共享缓冲区、UTF-16、两个粘贴入口、撤销和无障碍文本替换。普通输入框的整值及选区替换
@@ -216,8 +257,24 @@ wgpu 材质包含 Regular/Clear/Clarity、悬停／按压反馈、连续内外�
 
 - Code editor / Rich text editor：`plico-editor`（独立 crate 与 widget 契约）。富文本编辑器
   按 MyGO 的优先级粘贴 RTF，在缺少 HTML 时保留段落、列表、强调和链接。
+  同一进程的编辑器之间复制富文本时，粘贴保留原附件像素，即使目标文档注册了同名图片。
+  跨进程粘贴使用剪贴板里可交换的表示。[附件复制测试](../crates/plico-editor/tests/richtext/clipboard_images.rs)
 - Markdown：`plico-markdown`。
-- Video：`plico-video` 宿主播放器。
+- Video：`plico-video::FramePlayer` 可在默认构建中播放带时长的预解码帧；
+  原生解码器最多预读两帧。宿主传入时钟、可见性和减少动态效果设置，播放器返回下次唤醒时间。
+  Gallery 的 `video` 预览使用 `plico_video::video(cx, &mut player)` 显示波形短片，
+  支持播放、暂停、键盘定位和循环。桌面和 Web 都使用 `Bitmap` 接收解码后的 RGBA8；
+  分离式 WASM 的单条归档上限为 1 MiB，需把节点元数据和像素一起计入。
+  [预览源码](../apps/gallery/src/component_preview/video.rs) · [像素回归](../apps/gallery-bun-tests/gpu/video.test.ts)
+  `FramePlayer::from_gif(&bytes)` 按需合成索引帧，支持透明背景、恢复前态、跳转和循环。
+  [GIF 回归](../crates/plico-video/tests/frame_clock/gif.rs)
+  `FramePlayer::from_apng(&bytes)` 保留压缩数据，按播放位置解码和混合子帧，跳过独立封面，也支持单帧 PNG。
+  [APNG 回归](../crates/plico-video/tests/frame_clock/apng.rs)
+  浏览器可以从内存加载编码视频。Chromium 已验证 VP9 画面、Opus 音频、跳转、循环和资源释放，
+  测试入口为 `bun run test:browser-video`。Firefox 已通过同一套回归，Safari 待验收。
+  可选 mpv 后端支持桌面文件和内存输入，Linux 已验证定位和替换后的资源释放。
+  [系统播放器用法](video.md)
+  [帧时钟测试](../crates/plico-video/tests/frame_clock.rs) · [解码器测试](../crates/plico-video/tests/frame_worker.rs)
 - Drawing：`Drawing` / `UiContext::draw` 提供框架绘制命令。
 - Motion / Transitions / Transforms / Right-to-left / Views / Windows / Testing / Accessibility：
   由 Engine、Clock、样式动画、Direction、SemanticRole 投影与测试协议提供，不是单独控件。
@@ -280,7 +337,8 @@ wgpu 材质包含 Regular/Clear/Clarity、悬停／按压反馈、连续内外�
 
 - 组件与行为测试：`crates/plico/tests/{desktop,indicator,navigation,search,tree,color,form,radio,date,find,alert,split}_widgets.rs`。
 - 导航与焦点回归：`crates/plico-desktop/tests/gallery.rs`。建议框、大纲及绘图区回归：`crates/plico-runtime/tests/{suggestion_fields,outline,outline_table,chart_plot}.rs`。
-- 语义投影：`crates/plico-runtime/tests/indicator_semantics.rs`、`alert_dialog.rs`。
+- 语义投影：`crates/plico-runtime/tests/indicator_semantics.rs` 和
+  [Bun Alert Dialog 用例](../apps/gallery-bun-tests/tests/alert-dialog.test.ts)。
 - 各控件的 API 与已知差异：`docs/components.md`、`docs/desktop-widgets.md`。
 
 ## 呈现与合成架构

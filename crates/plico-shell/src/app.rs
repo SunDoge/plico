@@ -48,6 +48,13 @@ mod effects;
 mod embedded_views;
 mod event;
 mod event_translate;
+#[cfg(all(
+    target_os = "linux",
+    any(feature = "x11-clipboard", feature = "linux-webview")
+))]
+mod gtk_thread;
+#[cfg(all(target_os = "linux", feature = "x11-clipboard"))]
+pub mod x11_clipboard;
 pub use embedded_views::EmbeddedViewHost;
 mod extension_context;
 mod extensions;

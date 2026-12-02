@@ -9,10 +9,16 @@ default-run = "gallery"
 crate-type = ["rlib"]
 
 [dependencies]
-usage-rs.workspace = true
+plico-game = { path = "../../crates/plico-game" }
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+usage-rs = { workspace = true, optional = true }
 snafu.workspace = true
 plico-desktop = { path = "../../crates/plico-desktop", optional = true, default-features = false }
 plico.workspace = true
+plico-sf-symbols = { path = "../../crates/plico-sf-symbols" }
+plico-permissionflow = { path = "../../crates/plico-permissionflow", features = ["ui"] }
+plico-video = { path = "../../crates/plico-video" }
+plico-audio = { path = "../../crates/plico-audio" }
 plico-i18n = { path = "../../crates/plico-i18n" }
 plico-markdown = { path = "../../crates/plico-markdown" }
 plico-node-editor.workspace = true
@@ -24,9 +30,8 @@ serde = { workspace = true, features = ["derive"] }
 [features]
 default = ["desktop"]
 inspector = []
-script-tests = ["host", "dep:plico-script", "dep:pollster"]
 # Library-only integration lets backend tests choose their renderer explicitly.
-host = ["dep:plico-desktop", "dep:plico-renderer", "dep:ureq", "dep:directories", "dep:chrono"]
+host = ["dep:plico-desktop", "dep:plico-renderer", "dep:ureq", "dep:plico-netimage", "dep:directories", "chrono/clock", "dep:usage-rs"]
 desktop = ["wgpu"]
 wgpu = ["host", "plico-desktop/wgpu", "dep:plico-wgpu", "dep:pollster"]
 profiling = ["plico-desktop/profiling"]
@@ -75,23 +80,19 @@ required-features = ["desktop"]
 name = "showcase_profile"
 required-features = ["desktop"]
 
-
 [[example]]
 name = "code_editor"
 required-features = ["host"]
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-plico-script = { path = "../../crates/plico-script", optional = true }
 plico-editor = { path = "../../crates/plico-editor" }
 
 [[example]]
 name = "zoom"
 required-features = ["desktop"]
 
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies.chrono]
-version = "0.4"
-default-features = false
-features = ["clock"]
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies.plico-netimage]
+path = "../../crates/plico-netimage"
 optional = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies.ureq]
@@ -115,11 +116,3 @@ required-features = ["desktop"]
 [[example]]
 name = "rich_text"
 required-features = ["desktop"]
-
-[[example]]
-name = "script_test"
-required-features = ["script-tests"]
-
-[[test]]
-name = "script_tests"
-required-features = ["script-tests"]

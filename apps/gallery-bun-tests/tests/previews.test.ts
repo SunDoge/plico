@@ -1,0 +1,39 @@
+import { expect, test } from "bun:test";
+import { mountPreview, previewNames } from "../generated";
+import { checkFrames } from "../support/frames";
+import { target } from "./fixtures";
+
+const slugs = previewNames();
+
+test("Gallery exposes preview slugs and variants", () => {
+  expect(slugs).toContain("select--long-labels");
+  expect(new Set(slugs).size).toBe(slugs.length);
+  expect(() => mountPreview("missing-preview")).toThrow(
+    "unknown Gallery preview",
+  );
+});
+
+for (const slug of slugs) {
+  test(`mounts preview ${slug}`, () => {
+    expect(mountPreview(slug)).toBeDefined();
+  });
+}
+
+test("progress advances monotonically with virtual time and completes", () => {
+  const ui = mountPreview("progress--sakuga-storm");
+  const progress = target("slider", "Upload completion");
+  ui.click(target("button", "Play"));
+  const value = () => ui.control(progress).numericValue ?? NaN;
+  expect(value()).toBe(0);
+  checkFrames(
+    ui,
+    { contract: "upload progress", frames: 210, frameNs: 17_000_000 },
+    value,
+    (previous, current) => {
+      expect(current.value).toBeGreaterThanOrEqual(previous.value);
+      expect(current.value).toBeLessThanOrEqual(1);
+    },
+  );
+  expect(value()).toBe(1);
+  expect(ui.visible(target("label", "Complete ✓"))).toBe(true);
+});

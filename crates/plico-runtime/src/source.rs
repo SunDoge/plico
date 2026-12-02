@@ -95,7 +95,7 @@ pub struct Source<V: HostView> {
     semantics_enabled: bool,
     pending: bool,
     text_generation: Option<usize>,
-    viewport: Option<(u32, u32)>,
+    viewport: Option<(f32, f32)>,
     transition: transition::ThemeTransition,
     declarations_reused: bool,
     frame_time: Instant,
@@ -340,6 +340,11 @@ impl<V: HostView> Source<V> {
         self.batch_stats.rebuild_requests += 1;
         self.pending = true;
     }
+    pub(crate) fn set_device_scale(&mut self, scale: f64) -> bool {
+        let changed = self.engine.set_device_scale(scale);
+        self.pending |= changed;
+        changed
+    }
     fn refresh_window_appearance(&mut self) -> bool {
         let active = self.window_focused || self.effects.has_window_menu();
         let changed = self.engine.set_window_active(active);
@@ -362,6 +367,12 @@ impl<V: HostView> Source<V> {
     pub fn set_reduced_motion(&mut self, reduced: bool) {
         self.requested_reduced_motion = reduced;
         self.apply_motion_preferences();
+    }
+    /// Notify components when a host hides or reveals the entire window.
+    pub fn set_window_occluded(&mut self, occluded: bool) -> bool {
+        let changed = self.engine.set_window_occluded(occluded);
+        self.pending |= changed;
+        changed
     }
     /// Apply platform display settings to both declarations and presentation.
     pub fn set_display_preferences(&mut self, preferences: plico::DisplayPreferences) -> bool {
@@ -440,7 +451,7 @@ impl<V: HostView> Source<V> {
         force_declaration: bool,
     ) -> Result<(), SourceError> {
         let now = self.clock_instant().ok_or(SourceError::ClockRange)?;
-        self.prepare_frame_at(tcx, size.0, size.1, now, force_declaration)
+        self.prepare_frame_at(tcx, size.0 as f32, size.1 as f32, now, force_declaration)
     }
 
     /// Commit the layout for the given viewport without exporting a node list.
@@ -472,7 +483,7 @@ impl<V: HostView> Source<V> {
         height: u32,
         now: Instant,
     ) -> Result<Vec<PlacedNode>, SourceError> {
-        self.prepare_frame_at(tcx, width, height, now, true)?;
+        self.prepare_frame_at(tcx, width as f32, height as f32, now, true)?;
         Ok(self.adapter.presented())
     }
 
@@ -484,7 +495,7 @@ impl<V: HostView> Source<V> {
         size: (u32, u32),
         scale: f64,
     ) -> Result<(usize, f64, f64), SourceError> {
-        self.sample_and_paint(scene, tcx, size, scale, false)
+        self.sample_and_paint(scene, tcx, (size.0 as f32, size.1 as f32), scale, false)
     }
 
     /// Force declaration and encode a frame, returning declaration failures directly.
@@ -496,20 +507,22 @@ impl<V: HostView> Source<V> {
         height: u32,
         scale: f64,
     ) -> Result<(usize, f64, f64), SourceError> {
-        self.sample_and_paint(scene, tcx, (width, height), scale, true)
+        self.sample_and_paint(scene, tcx, (width as f32, height as f32), scale, true)
     }
 
     fn sample_and_paint(
         &mut self,
         scene: &mut Scene,
         tcx: &mut TextContext,
-        size: (u32, u32),
+        size: (f32, f32),
         scale: f64,
         force_declaration: bool,
     ) -> Result<(usize, f64, f64), SourceError> {
+        self.set_device_scale(scale);
         tcx.set_native_paragraph_scale(scale);
         let start = Instant::now();
-        self.prepare_frame(tcx, size, force_declaration)?;
+        let now = self.clock_instant().ok_or(SourceError::ClockRange)?;
+        self.prepare_frame_at(tcx, size.0, size.1, now, force_declaration)?;
         let build_ms = start.elapsed().as_secs_f64() * 1000.;
         let start = Instant::now();
         self.paint_frame_scene(scene, None, tcx, size, scale);
@@ -540,8 +553,8 @@ impl<V: HostView> Source<V> {
     fn prepare_frame_at(
         &mut self,
         tcx: &mut TextContext,
-        width: u32,
-        height: u32,
+        width: f32,
+        height: f32,
         now: Instant,
         force_declaration: bool,
     ) -> Result<(), SourceError> {
@@ -668,7 +681,7 @@ impl<V: HostView> Source<V> {
         let viewport_changed = self.viewport != Some((width, height));
         self.viewport = Some((width, height));
         self.engine
-            .set_viewport(width as f32, height as f32)
+            .set_viewport(width, height)
             .map_err(|source| SourceError::Declaration { source })
             .and_then(|()| self.try_declare())?;
         self.update_backend_with_scroll_replay(tcx, width, height)?;
@@ -694,8 +707,8 @@ impl<V: HostView> Source<V> {
     fn update_backend_with_scroll_replay(
         &mut self,
         tcx: &mut TextContext,
-        width: u32,
-        height: u32,
+        width: f32,
+        height: f32,
     ) -> Result<(), SourceError> {
         self.update_backend(tcx, width, height);
         // An immediate offset can be adopted only once layout supplies its
@@ -707,7 +720,7 @@ impl<V: HostView> Source<V> {
         Ok(())
     }
 
-    fn update_backend(&mut self, tcx: &mut TextContext, width: u32, height: u32) {
+    fn update_backend(&mut self, tcx: &mut TextContext, width: f32, height: f32) {
         if self.declarations_pending && self.embedded_views != *self.engine.embedded_views() {
             self.embedded_views.clone_from(self.engine.embedded_views());
             if !self.embedded_view_underlays.is_empty() {
@@ -762,6 +775,14 @@ impl<V: HostView> Source<V> {
                 .backend_id(entity)
                 .and_then(|id| self.adapter.visual_bounds(id));
             observed_geometry_changed |= self.engine.set_presentation_bounds(entity, bounds);
+        }
+        for entity in self.engine.visibility_observers() {
+            let visible = self
+                .adapter
+                .backend_id(entity)
+                .and_then(|id| self.adapter.visible_bounds(id))
+                .is_some_and(|[l, t, r, b]| r > 0. && b > 0. && l < width && t < height);
+            observed_geometry_changed |= self.engine.set_presentation_visible(entity, visible);
         }
         if observed_geometry_changed {
             self.pending = true;
@@ -827,7 +848,7 @@ impl<V: HostView> Source<V> {
         scene: &mut Scene,
         snapshot: Option<&[PlacedNode]>,
         tcx: &mut TextContext,
-        size: (u32, u32),
+        size: (f32, f32),
         scale: f64,
     ) {
         self.update_shader_scale(tcx, scale);
@@ -1085,7 +1106,7 @@ impl<V: HostView> FrameSource for Source<V> {
     fn take_effect(&mut self) -> Option<plico_renderer::EffectRequest> {
         if let Some(mut request) = self.engine.take_context_menu_request() {
             if !request.anchored {
-                return Some(self.effects.menu(request));
+                return Some(self.effects.menu(&mut self.adapter, request));
             }
             // An overflow command still belongs to the original control, while
             // its popup is placed at the visible toolbar trigger.
@@ -1103,7 +1124,7 @@ impl<V: HostView> FrameSource for Source<V> {
             {
                 let leading = if request.right_to_left { right } else { left };
                 request.position = Some([leading.round() as i32, bottom.round() as i32]);
-                return Some(self.effects.menu(request));
+                return Some(self.effects.menu(&mut self.adapter, request));
             }
             if self.engine.close_button_menu(request.owner) {
                 self.request_rebuild();
@@ -1112,10 +1133,16 @@ impl<V: HostView> FrameSource for Source<V> {
         if let Some((request, target)) = self.adapter.input_menu.take()
             && target.current(&self.adapter, &self.engine)
         {
-            return Some(self.effects.input_menu(request, target));
+            return Some(self.effects.input_menu(&mut self.adapter, request, target));
         }
         if let Some((request, target)) = self.adapter.take_selection_menu(&self.engine) {
-            return Some(self.effects.selection_menu(request, target));
+            return Some(
+                self.effects
+                    .selection_menu(&mut self.adapter, request, target),
+            );
+        }
+        if let Some(feedback) = self.engine.take_haptic() {
+            return Some(self.effects.haptic(feedback));
         }
         if let Some(url) = self.engine.take_external_url() {
             return Some(self.effects.open_url(url));
@@ -1148,20 +1175,22 @@ impl<V: HostView> FrameSource for Source<V> {
     fn set_wake_callback(&mut self, wake: plico_renderer::WakeCallback) {
         self.wake_batch.pending.store(false, Ordering::Release);
         let batch = self.wake_batch.clone();
-        self.view.set_wake_callback(Arc::new(move || {
+        let notify: plico_renderer::WakeCallback = Arc::new(move || {
             batch.notifications.fetch_add(1, Ordering::Relaxed);
             if !batch.pending.swap(true, Ordering::AcqRel) {
                 batch.scheduled.fetch_add(1, Ordering::Relaxed);
                 wake();
             }
-        }));
+        });
+        self.engine.set_component_wake(notify.clone());
+        self.view.set_wake_callback(notify);
     }
     fn poll_async(&mut self) -> bool {
         // Re-arm before draining: a completion racing with poll must schedule
         // another wake, even when it arrives after the drain's final read.
         self.wake_batch.pending.store(false, Ordering::Release);
         self.batch_stats.service_polls += 1;
-        let changed = self.view.poll_updates();
+        let changed = self.view.poll_updates() | self.engine.poll_component_rebuilds();
         self.pending |= changed;
         changed
     }
@@ -1198,7 +1227,13 @@ impl<V: HostView> FrameSource for Source<V> {
         size: (u32, u32),
         scale: f64,
     ) {
-        self.paint_frame_scene(scene, Some(nodes), tcx, size, scale);
+        self.paint_frame_scene(
+            scene,
+            Some(nodes),
+            tcx,
+            (size.0 as f32, size.1 as f32),
+            scale,
+        );
     }
     fn render_frame(
         &mut self,
@@ -1209,6 +1244,16 @@ impl<V: HostView> FrameSource for Source<V> {
     ) -> Result<(usize, f64, f64), plico_renderer::FrameSourceError> {
         self.render_frame(scene, tcx, size, scale)
             .map_err(|error| plico_renderer::FrameSourceError::new(error.to_string()))
+    }
+    fn render_logical_frame(
+        &mut self,
+        scene: &mut Scene,
+        tcx: &mut TextContext,
+        size: (f32, f32),
+        scale: f64,
+    ) -> Result<(usize, f64, f64), plico_renderer::FrameSourceError> {
+        self.sample_and_paint(scene, tcx, size, scale, false)
+            .map_err(|err| plico_renderer::FrameSourceError::new(err.to_string()))
     }
     fn base_color(&self) -> Color {
         self.background
@@ -1276,6 +1321,32 @@ impl<V: HostView> FrameSource for Source<V> {
         }
     }
     fn handle_event(&mut self, event: UiEvent) -> EventResponse {
+        if let UiEvent::BackGesture(gesture) = event {
+            if gesture == plico::BackGesture::Started {
+                let escape = plico::KeyEvent::logical(
+                    plico::KeyPhase::Down,
+                    "Escape",
+                    plico::Modifiers::empty(),
+                );
+                if !self.adapter.modal_stack.is_empty()
+                    || self.adapter.focused_escape_scope(&self.engine).is_some()
+                    || self
+                        .adapter
+                        .focused
+                        .and_then(|focus| self.engine.scoped_shortcut_owner(focus, &escape))
+                        .is_some()
+                {
+                    return EventResponse::IGNORED;
+                }
+            }
+            let handled = self.engine.back_gesture(gesture);
+            self.pending |= handled;
+            return EventResponse {
+                handled,
+                request_redraw: handled,
+                ..EventResponse::IGNORED
+            };
+        }
         let appearance_changed = if let UiEvent::Focus(focused) = &event {
             self.window_focused = *focused;
             self.refresh_window_appearance()
@@ -1284,7 +1355,15 @@ impl<V: HostView> FrameSource for Source<V> {
         };
         if let UiEvent::WindowMetrics(metrics) = &event {
             self.effects.window = metrics.window_key;
-            if self.set_display_preferences(metrics.display_preferences()) {
+            let scale_changed = self.set_device_scale(metrics.scale_factor);
+            let insets_changed = self.engine.set_safe_area(metrics.safe_area);
+            let visibility_changed = self.set_window_occluded(metrics.occluded);
+            self.pending |= insets_changed;
+            if self.set_display_preferences(metrics.display_preferences())
+                || scale_changed
+                || insets_changed
+                || visibility_changed
+            {
                 return EventResponse {
                     handled: true,
                     request_redraw: true,
@@ -1328,6 +1407,8 @@ impl<V: HostView> FrameSource for Source<V> {
             self.transition
                 .set_origin(pointer.position.x, pointer.position.y);
         }
+        let lifecycle_changed =
+            matches!(&event, UiEvent::AppLifecycle(e) if self.view.on_app_lifecycle(*e));
         let fallback = match &event {
             UiEvent::Key(key)
                 if key.phase == KeyPhase::Down
@@ -1366,11 +1447,12 @@ impl<V: HostView> FrameSource for Source<V> {
             r.request_redraw = true;
             r.consume_key_text = true;
         }
-        self.pending |= declare && r.request_redraw;
+        self.pending |= lifecycle_changed || (declare && r.request_redraw);
         // prepare_for_event may have committed a later scroll position before
         // this event. Request its presentation even if the event hits nothing
         // and the interpolation has just finished.
-        r.request_redraw |= appearance_changed
+        r.request_redraw |= lifecycle_changed
+            || appearance_changed
             || scroll_changed
             || self
                 .target_scene
@@ -1441,14 +1523,14 @@ impl<V: HostView> FrameSource for Source<V> {
         self.shared_semantics().embedded_view_for_focus(target)
     }
     fn handle_semantic_action(&mut self, action: plico_renderer::SemanticAction) -> bool {
-        self.adapter.tips.prefer_hover = false;
-        if matches!(action, plico_renderer::SemanticAction::Click { .. }) {
-            self.adapter.dismiss_tooltip();
-        }
+        let clicked = matches!(action, plico_renderer::SemanticAction::Click { .. });
         let old_link_focus = self.adapter.inline_link_focus_id(&self.engine);
         let handled = self
             .adapter
             .semantic_action(&mut self.engine, action, self.revision);
+        if clicked && handled {
+            self.adapter.dismiss_tooltip();
+        }
         self.adapter.sync_custom_input_focus(&self.engine);
         self.adapter.selection_dirty |=
             old_link_focus != self.adapter.inline_link_focus_id(&self.engine);

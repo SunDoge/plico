@@ -187,3 +187,31 @@ fn native_preferences_refresh_the_immediate_view_with_pending_state() {
             .any(|node| node.paint.text.as_deref() == Some("Count 1"))
     );
 }
+
+#[test]
+fn window_visibility_changes_redeclare_without_keyboard_focus() {
+    #[derive(Default)]
+    struct Visibility(Vec<bool>);
+    impl HostView for Visibility {
+        fn show(&mut self, cx: &mut UiContext) {
+            self.0.push(cx.window_occluded());
+        }
+    }
+    let mut source = Source::with_clock(Visibility::default(), VirtualClock::default());
+    let mut text = TextContext::new();
+    frame(&mut source, &mut text);
+    source.handle_event(UiEvent::Focus(false));
+    frame(&mut source, &mut text);
+    assert_eq!(source.view().0.last(), Some(&false));
+    for (occluded, changed) in [(true, true), (true, false), (false, true)] {
+        let before = source.view().0.len();
+        let response = source.handle_event(UiEvent::WindowMetrics(WindowMetrics {
+            occluded,
+            ..Default::default()
+        }));
+        assert_eq!(response.request_redraw, changed);
+        frame(&mut source, &mut text);
+        assert_eq!(source.view().0.len(), before + usize::from(changed));
+        assert_eq!(source.view().0.last(), Some(&occluded));
+    }
+}

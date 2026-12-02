@@ -16,6 +16,7 @@ struct TouchDemo {
     low: f64,
     high: f64,
     vertical_slider: bool,
+    drag_area: bool,
     level: f64,
 }
 
@@ -43,6 +44,16 @@ impl HostView for TouchDemo {
                 slider(cx, "Level", &mut self.level, 0.0..=100.0)
                     .vertical(true)
                     .height(120.);
+            }
+            if self.drag_area {
+                column(cx)
+                    .height(60.)
+                    .width(180.)
+                    .shrink(0.)
+                    .pointer_drag_axis(plico::SplitAxis::Horizontal)
+                    .children(|cx| {
+                        text(cx, "Pages");
+                    });
             }
             if self.short_content {
                 return;
@@ -595,4 +606,25 @@ fn host_layout_animation_and_scroll_share_clock_without_redeclaring_each_frame()
         previous = port.scroll.offset[1];
     }
     assert!((previous - 120.).abs() < 0.01);
+}
+
+#[test]
+fn horizontal_drag_surface_yields_to_vertical_scroll_after_touch_slop() {
+    use plico_renderer::{PointerPhase::*, SemanticRole};
+    let mut ui = TouchTester::new(
+        TouchDemo {
+            drag_area: true,
+            both_axes: true,
+            ..Default::default()
+        },
+        210,
+        210,
+    )
+    .unwrap();
+    let start = center(&ui, SemanticRole::Label, "Pages");
+    touch(&mut ui, Down, start);
+    touch(&mut ui, Move, point_at(start.x + 1., start.y - 15.));
+    touch(&mut ui, Move, point_at(start.x + 1., start.y - 40.));
+    touch(&mut ui, Up, point_at(start.x + 1., start.y - 40.));
+    assert_eq!(offsets(&ui)[1], 25.);
 }

@@ -181,6 +181,10 @@ pub struct ShaderParams {
     /// Milliseconds between animation samples. Zero uses the display cadence.
     #[serde(default)]
     pub frame_interval_ms: u32,
+    /// A positive period samples the shared frame clock modulo this many
+    /// milliseconds, keeping separately mounted instances in phase.
+    #[serde(default)]
+    pub clock_period_ms: u32,
     pub paused: bool,
     pub module: bool,
     /// The effect samples its backdrop through `plico.backdrop_at`.
@@ -204,6 +208,7 @@ impl Default for ShaderParams {
             speed: 1.,
             animated: false,
             frame_interval_ms: 0,
+            clock_period_ms: 0,
             paused: false,
             module: false,
             reads_backdrop: false,
@@ -260,13 +265,23 @@ mod tests {
     fn named_parameters_round_trip_and_old_configs_default_to_empty() {
         let old: ShaderParams = serde_json::from_str("{}").unwrap();
         assert!(old.parameters.is_empty());
+        assert_eq!(old.clock_period_ms, 0);
         let mut params = ShaderParams {
             parameters: vec![("color".into(), [0.1, 0.2, 0.3].into())],
+            clock_period_ms: 900,
             ..Default::default()
         };
         assert!(params.valid());
         let json = serde_json::to_string(&params).unwrap();
         assert_eq!(serde_json::from_str::<ShaderParams>(&json).unwrap(), params);
+        #[cfg(feature = "archive")]
+        {
+            let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&params).unwrap();
+            assert_eq!(
+                rkyv::from_bytes::<ShaderParams, rkyv::rancor::Error>(&bytes).unwrap(),
+                params
+            );
+        }
         params.parameters[0].1 = [0., f32::NAN, 1.].into();
         assert!(!params.valid());
     }

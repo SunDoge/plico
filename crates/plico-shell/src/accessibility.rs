@@ -12,7 +12,7 @@ use accesskit::{
     TreeUpdate,
 };
 use accesskit_xplat::{Adapter, EventHandler, WindowEvent as AccessKitEvent};
-use plico_renderer::platform::accessibility::TextReplacement;
+use plico_renderer::platform::accessibility::{LiveAnnouncements, LiveRegions, TextReplacement};
 use raw_window_handle::HasWindowHandle;
 use winit::event::WindowEvent;
 use winit::window::Window;
@@ -97,6 +97,7 @@ fn accesskit_node_with_offset(
         SemanticRole::AlertDialog => Role::AlertDialog,
         SemanticRole::Alert => Role::Alert,
         SemanticRole::Status => Role::Status,
+        SemanticRole::Log => Role::Log,
         SemanticRole::Tooltip => Role::Tooltip,
         SemanticRole::CheckBox => Role::CheckBox,
         SemanticRole::RadioButton => Role::RadioButton,
@@ -136,9 +137,8 @@ fn accesskit_node_with_offset(
     if role == Role::EditableComboBox {
         node.set_auto_complete(accesskit::AutoComplete::List);
     }
-    if semantic.role == SemanticRole::Status {
-        node.set_live(accesskit::Live::Polite);
-    }
+    // Only the synthetic message nodes below are live. AccessKit inherits
+    // politeness into children, which would repeat their atomic region text.
     if semantic.states.invalid {
         node.set_invalid(accesskit::Invalid::True);
     }
@@ -152,7 +152,9 @@ fn accesskit_node_with_offset(
     // AccessKit exposes a static label through its value, and AppKit reads
     // a polite live status from its value when it changes.
     let value = match role {
-        Role::Label | Role::Status => semantic.value.as_ref().or(semantic.label.as_ref()),
+        Role::Label | Role::Status | Role::Alert => {
+            semantic.value.as_ref().or(semantic.label.as_ref())
+        }
         _ => semantic.value.as_ref(),
     };
     if let Some(value) = value {
@@ -476,22 +478,34 @@ fn root_update_with_offset(
     }
 }
 
-/// AccessKit's desktop adapters announce newly added polite live nodes.
+/// AccessKit's desktop adapters announce newly inserted live nodes.
 /// Give each message a fresh ID so identical consecutive text is read twice.
-fn append_announcements(update: &mut TreeUpdate, messages: Vec<String>, next_id: &mut u64) {
-    if messages.is_empty() {
+fn append_announcements(update: &mut TreeUpdate, messages: LiveAnnouncements, next_id: &mut u64) {
+    if messages.polite.is_empty() && messages.assertive.is_empty() {
         return;
     }
     let occupied: HashSet<_> = update.nodes.iter().map(|(id, _)| *id).collect();
-    let mut ids = Vec::with_capacity(messages.len());
-    for message in messages {
+    let mut ids = Vec::with_capacity(messages.polite.len() + messages.assertive.len());
+    let polite = messages
+        .polite
+        .into_iter()
+        .map(|text| (accesskit::Live::Polite, text));
+    let assertive = messages
+        .assertive
+        .into_iter()
+        .map(|text| (accesskit::Live::Assertive, text));
+    for (priority, message) in polite.chain(assertive) {
         while occupied.contains(&NodeId(*next_id)) {
             *next_id = next_id.wrapping_sub(1);
         }
         let id = NodeId(*next_id);
         *next_id = next_id.wrapping_sub(1);
-        let mut node = Node::new(Role::Status);
-        node.set_live(accesskit::Live::Polite);
+        let mut node = Node::new(if priority == accesskit::Live::Assertive {
+            Role::Alert
+        } else {
+            Role::Status
+        });
+        node.set_live(priority);
         // AT-SPI and UIA detect a name change or insertion. AppKit uses value.
         node.set_label(message.clone());
         node.set_value(message);
@@ -665,6 +679,7 @@ pub struct AccessibilityState {
     active: bool,
     initialize_pending: bool,
     announcements: Vec<String>,
+    live_regions: LiveRegions,
     next_announcement_id: u64,
     published_announcements: bool,
     last_published: Option<(PublicationGeometry, Option<Arc<SemanticSnapshot>>)>,
@@ -694,6 +709,7 @@ impl AccessibilityState {
             active: false,
             initialize_pending: false,
             announcements: Vec::new(),
+            live_regions: LiveRegions::default(),
             next_announcement_id: u64::MAX,
             published_announcements: false,
             last_published: None,
@@ -751,6 +767,7 @@ impl AccessibilityState {
                     self.snapshot = None;
                     self.last_published = None;
                     self.announcements.clear();
+                    self.live_regions = LiveRegions::default();
                     self.published_announcements = false;
                     false
                 }
@@ -837,6 +854,7 @@ impl AccessibilityState {
         let announcements = &mut self.announcements;
         let published_announcements = &mut self.published_announcements;
         let next_announcement_id = &mut self.next_announcement_id;
+        let live_regions = &mut self.live_regions;
         let announce_update = *published_announcements || !announcements.is_empty();
         if !requested
             && !announce_update
@@ -851,8 +869,20 @@ impl AccessibilityState {
             return;
         }
         self.adapter.update_if_active(move || {
+            let mut messages = LiveAnnouncements {
+                polite: std::mem::take(announcements),
+                ..Default::default()
+            };
+            if let Some(tree) = &snapshot {
+                let mut live = live_regions.update_shared(tree);
+                messages.polite.append(&mut live.polite);
+                messages.assertive = live.assertive;
+            } else if published.as_ref().is_some_and(|(_, tree)| tree.is_some()) {
+                live_regions.update(&SemanticSnapshot::default());
+            }
+            let has_messages = !messages.polite.is_empty() || !messages.assertive.is_empty();
             let incremental = published.as_ref().and_then(|(last_key, previous)| {
-                if requested || announce_update || *last_key != key {
+                if requested || announce_update || has_messages || *last_key != key {
                     return None;
                 }
                 update_stable_tree(previous.as_deref()?, snapshot.as_deref()?, scale, offset)
@@ -868,12 +898,8 @@ impl AccessibilityState {
                     snapshot.as_deref(),
                 )
             });
-            *published_announcements = !announcements.is_empty();
-            append_announcements(
-                &mut update,
-                std::mem::take(announcements),
-                next_announcement_id,
-            );
+            *published_announcements = has_messages;
+            append_announcements(&mut update, messages, next_announcement_id);
             *published = Some((key, snapshot));
             update
         });
@@ -1052,7 +1078,10 @@ mod tests {
         let mut first = root_update("Gallery".into(), 200., 100., 1., true, None);
         append_announcements(
             &mut first,
-            vec!["Settings".into(), "Saved".into()],
+            LiveAnnouncements {
+                polite: vec!["Settings".into(), "Saved".into()],
+                ..Default::default()
+            },
             &mut next_id,
         );
         let first_id = first.nodes[1].0;
@@ -1067,7 +1096,15 @@ mod tests {
         let first_live_node = tree.state().root().children().next().unwrap().id();
 
         let mut second = root_update("Gallery".into(), 200., 100., 1., false, None);
-        append_announcements(&mut second, vec!["Settings".into()], &mut next_id);
+        append_announcements(
+            &mut second,
+            LiveAnnouncements {
+                assertive: vec!["Settings".into()],
+                ..Default::default()
+            },
+            &mut next_id,
+        );
+        assert_eq!(second.nodes[1].1.live(), Some(accesskit::Live::Assertive));
         let second_id = second.nodes[1].0;
         assert_ne!(second_id, first_id);
         assert_eq!(second.focus, ROOT_ID);
@@ -1133,7 +1170,7 @@ mod tests {
         };
         let update = root_update("Gallery".into(), 200.0, 100.0, 1.0, true, Some(&snapshot));
         assert_eq!(update.nodes[1].1.role(), Role::Status);
-        assert_eq!(update.nodes[1].1.live(), Some(accesskit::Live::Polite));
+        assert_eq!(update.nodes[1].1.live(), None);
         assert_eq!(update.nodes[1].1.label(), Some("Saved"));
         assert_eq!(update.nodes[1].1.value(), Some("complete"));
         let mut name_only_status = snapshot.nodes[0].clone();
@@ -1144,6 +1181,8 @@ mod tests {
         );
         assert_eq!(update.nodes[2].1.role(), Role::Alert);
         assert_eq!(update.nodes[2].1.label(), Some("Connection lost"));
+        assert_eq!(update.nodes[2].1.live(), None);
+        assert_eq!(update.nodes[2].1.value(), Some("Connection lost"));
     }
 
     #[test]

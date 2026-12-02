@@ -1,4 +1,5 @@
 //! Host-clock tooltip presentation; no application state or retained callbacks.
+mod popups;
 use super::*;
 use crate::selection::link::LinkTarget;
 use plico::{InlineTooltipRequest, TooltipPreviewRequest};
@@ -13,16 +14,19 @@ enum Target {
     Link(LinkTarget),
 }
 
-type VisualKey = (Target, Arc<str>, Theme, [f32; 4], u32, u32);
+type VisualKey = (Target, Arc<str>, Theme, [f32; 4], f32, f32);
 pub(super) struct Tooltips {
     pointer: Option<Point>,
     window_active: bool,
     hover: Option<Target>,
     since: Duration,
     focus: Option<Target>,
-    pub prefer_hover: bool,
+    focus_since: Duration,
     shown: Option<Target>,
     dismissed: Option<Target>,
+    pub(super) open_tooltip_popups: Vec<(Entity, u64)>,
+    popup_tips: Vec<popups::PopupTip>,
+    native_menu: Option<(plico_renderer::platform::EffectId, Entity)>,
     tap_down: Option<(plico_renderer::PointerId, Entity)>,
     tapped: Option<Entity>,
     closing: Option<(Entity, Duration)>,
@@ -44,9 +48,12 @@ impl Default for Tooltips {
             hover: None,
             since: Duration::ZERO,
             focus: None,
-            prefer_hover: false,
+            focus_since: Duration::ZERO,
             shown: None,
             dismissed: None,
+            open_tooltip_popups: Vec::new(),
+            popup_tips: Vec::new(),
+            native_menu: None,
             tap_down: None,
             tapped: None,
             closing: None,
@@ -90,16 +97,11 @@ impl Adapter {
         if let Some(row) = self.unavailable_menu_row(engine, entity) {
             return engine.tooltip_text(row).map(|_| row);
         }
-        if engine.node(entity)?.style.disabled {
-            return None;
-        }
         let start = self.nodes.get(&entity)?.id;
         for placed in self.placed_chain(start) {
             let entity = *self.reverse.get(&placed.node_id)?;
             let node = engine.node(entity)?;
-            if (node.style.component_tooltip || engine.tooltip_text(entity).is_some())
-                && !node.style.disabled
-            {
+            if node.style.component_tooltip || engine.tooltip_text(entity).is_some() {
                 return Some(entity);
             }
         }
@@ -118,8 +120,7 @@ impl Adapter {
             return false;
         };
         self.visible_bounds(p.node_id).is_some_and(|rect| {
-            rect[0].max(0.) < rect[2].min(width as f32)
-                && rect[1].max(0.) < rect[3].min(height as f32)
+            rect[0].max(0.) < rect[2].min(width) && rect[1].max(0.) < rect[3].min(height)
         })
     }
     fn tooltip_hover(&self, engine: &Engine) -> Option<Target> {
@@ -162,7 +163,13 @@ impl Adapter {
         {
             return Some(Target::Link(link));
         }
-        self.tooltip_owner(engine, self.focused?).map(Target::Node)
+        let focused = self.focused?;
+        if engine.node(focused)?.style.disabled
+            && self.unavailable_menu_row(engine, focused) != Some(focused)
+        {
+            return None;
+        }
+        self.tooltip_owner(engine, focused).map(Target::Node)
     }
 
     fn tooltip_rect(
@@ -201,6 +208,11 @@ impl Adapter {
         self.tips.dirty = true;
     }
 
+    // A drawn menu keeps the reason an unavailable item cannot be chosen on screen.
+    fn unavailable_item_tip(&self, engine: &Engine, target: Option<Target>) -> bool {
+        matches!(target, Some(Target::Node(e)) if self.unavailable_menu_row(engine, e) == Some(e))
+    }
+
     fn instant_tooltip(engine: &Engine, target: Target) -> Option<plico::widgets::InstantTooltip> {
         let Target::Node(entity) = target else {
             return None;
@@ -220,7 +232,6 @@ impl Adapter {
                     } else {
                         Some(pointer.position)
                     };
-                self.tips.prefer_hover = true;
                 let mut hover = self.tooltip_hover(engine);
                 let instant = hover.and_then(|target| match target {
                     Target::Node(e) if Self::instant_tooltip(engine, target).is_some() => Some(e),
@@ -280,13 +291,15 @@ impl Adapter {
                     self.tips.hover = hover;
                     self.tips.since = engine.time().now;
                 }
-                if pointer.phase == PointerPhase::Down && instant.is_none() {
+                if pointer.phase == PointerPhase::Down
+                    && instant.is_none()
+                    && !self.unavailable_item_tip(engine, hover)
+                {
                     self.dismiss_tooltip();
                 }
                 self.tips.dirty = true;
             }
             UiEvent::Key(key) if key.phase == KeyPhase::Down => {
-                self.tips.prefer_hover = false;
                 if key.key == "Escape" {
                     if self
                         .focused
@@ -307,7 +320,7 @@ impl Adapter {
                         .is_some_and(|target| Self::instant_tooltip(engine, target).is_some())
                     {
                         self.tips.dismissed = None;
-                    } else {
+                    } else if !self.unavailable_item_tip(engine, self.tooltip_focus(engine)) {
                         self.dismiss_tooltip();
                     }
                 }
@@ -330,8 +343,8 @@ impl Adapter {
         &mut self,
         engine: &Engine,
         tcx: &mut TextContext,
-        width: u32,
-        height: u32,
+        width: f32,
+        height: f32,
     ) {
         let now = engine.time().now;
         self.tips.preview_request = None;
@@ -387,6 +400,7 @@ impl Adapter {
             self.tips.dirty = false;
             self.tips.hover = None;
             self.tips.focus = None;
+            self.tips.popup_tips.clear();
             self.tips.closing = None;
             self.tips.tapped = None;
             return;
@@ -407,7 +421,7 @@ impl Adapter {
         };
         if focus != self.tips.focus {
             self.tips.focus = focus;
-            self.tips.prefer_hover = false;
+            self.tips.focus_since = now;
         }
         if self
             .tips
@@ -416,8 +430,31 @@ impl Adapter {
         {
             self.tips.dismissed = None;
         }
-        let keyboard = focus.filter(|e| Some(*e) != self.tips.dismissed);
-        let hover = hover.filter(|e| Some(*e) != self.tips.dismissed);
+        self.sync_popup_tooltips(engine, hover, focus);
+        let native_owner = engine
+            .context_menu_opener()
+            .or(self.tips.native_menu.map(|(_, owner)| owner))
+            .and_then(|owner| {
+                self.tooltip_owner(
+                    engine,
+                    engine.toolbar_overflow_proxy(owner).unwrap_or(owner),
+                )
+            })
+            .map(Target::Node);
+        if native_owner.is_some() && (native_owner == hover || native_owner == focus) {
+            self.tips.dismissed = native_owner;
+        }
+        let available = |target: &Target| {
+            Some(*target) != native_owner
+                && Some(*target) != self.tips.dismissed
+                && !self
+                    .tips
+                    .popup_tips
+                    .iter()
+                    .any(|tip| tip.owner.map(Target::Node) == Some(*target))
+        };
+        let keyboard = focus.filter(available);
+        let hover = hover.filter(available);
         let was_visible = self.tips.component_visible || !self.tips.layer.is_empty();
         let delay = match engine.theme().metrics.tooltip_delay_ms {
             0 => Duration::from_millis(600),
@@ -440,13 +477,18 @@ impl Adapter {
             self.tooltip_rect(engine, target, None)
                 .map(|rect| (target, rect))
         });
-        let visual = if self.tips.prefer_hover {
-            hover_target.or(keyboard_target)
+        let visual = if keyboard.is_some()
+            && (hover.is_none() || self.tips.focus_since >= self.tips.since)
+        {
+            keyboard_target
         } else {
-            keyboard_target.or(hover_target)
+            hover_target
         };
         let visual = visual.or_else(|| {
             let target = Target::Node(self.tips.tapped?);
+            if Some(target) == native_owner {
+                return None;
+            }
             self.tooltip_rect(engine, target, None)
                 .map(|rect| (target, rect))
         });
@@ -570,8 +612,8 @@ impl Adapter {
                 bottom: length(metrics.spacing as f32 * 1.25),
             },
             max_size: Size {
-                width: length((metrics.space(80) as f32).min((width as f32 - 16.).max(0.))),
-                height: length((height as f32 - 16.).max(0.)),
+                width: length((metrics.space(80) as f32).min((width - 16.).max(0.))),
+                height: length((height - 16.).max(0.)),
             },
             ..Default::default()
         };
@@ -586,14 +628,8 @@ impl Adapter {
             id
         };
         self.stats.tooltip_layout_runs += 1;
-        let mut layer = compute_and_walk_with_scroll(
-            &mut self.tree,
-            id,
-            width as f32,
-            height as f32,
-            tcx,
-            &HashMap::new(),
-        );
+        let mut layer =
+            compute_and_walk_with_scroll(&mut self.tree, id, width, height, tcx, &HashMap::new());
         if let Some(p) = layer.first_mut() {
             let w = p.rect[2] - p.rect[0];
             let h = p.rect[3] - p.rect[1];
@@ -601,7 +637,7 @@ impl Adapter {
             p.rect = [x, y, x + w, y + h];
             p.content_origin[0] += x;
             p.content_origin[1] += y;
-            p.clip = Some([0., 0., width as f32, height as f32]);
+            p.clip = Some([0., 0., width, height]);
         }
         self.tips.layer = layer;
         self.tips.visual = Some(key);
@@ -612,8 +648,8 @@ impl Adapter {
         &mut self,
         engine: &Engine,
         active: Option<(u64, [f32; 4], f32)>,
-        width: u32,
-        height: u32,
+        width: f32,
+        height: f32,
     ) {
         self.tips.component_visible = false;
         let Some((link, root)) = engine.inline_tooltip_portal() else {
@@ -649,7 +685,7 @@ impl Adapter {
 
     pub(super) fn tooltip_description(&self, engine: &Engine, e: Entity) -> Option<u64> {
         let n = engine.node(e)?;
-        if !n.kind.interactive() || n.kind == Kind::Overlay {
+        if !n.interactive() || n.kind == Kind::Overlay {
             return None;
         }
         self.tips.ids.get(&self.tooltip_owner(engine, e)?).copied()
@@ -707,23 +743,23 @@ impl Adapter {
     }
 }
 
-fn tooltip_position(rect: [f32; 4], [w, h]: [f32; 2], width: u32, height: u32) -> [f32; 2] {
+fn tooltip_position(rect: [f32; 4], [w, h]: [f32; 2], width: f32, height: f32) -> [f32; 2] {
     tooltip_position_with_gap(rect, [w, h], width, height, 6.)
 }
 
 fn tooltip_position_with_gap(
     rect: [f32; 4],
     [w, h]: [f32; 2],
-    width: u32,
-    height: u32,
+    width: f32,
+    height: f32,
     gap: f32,
 ) -> [f32; 2] {
-    let margin = 8f32.min(width as f32 / 2.);
-    let x = ((rect[0] + rect[2] - w) / 2.).clamp(margin, (width as f32 - margin - w).max(margin));
+    let margin = 8f32.min(width / 2.);
+    let x = ((rect[0] + rect[2] - w) / 2.).clamp(margin, (width - margin - w).max(margin));
     let y = if rect[1] >= h + 8. + gap {
         rect[1] - h - gap
     } else {
         rect[3] + gap
     };
-    [x, y.clamp(0., (height as f32 - h).max(0.))]
+    [x, y.clamp(0., (height - h).max(0.))]
 }

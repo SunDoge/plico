@@ -14,20 +14,29 @@ impl App {
     }
 
     #[cfg(target_os = "linux")]
-    pub(super) fn reset_ime_before_pointer_selection(&mut self) {
+    pub(super) fn reset_ime_after_pointer_selection(&mut self) {
         if !self.ime_composing {
             return;
         }
 
         // Wayland text-input-v3 has no reset request. We solve the same
-        // problem by cycling the native text-input session before delivering
-        // the pointer press. Clear the widget preedit first so the old
-        // composition cannot move with the new caret or leak into a newly
-        // focused editor.
-        self.dispatch_event(UiEvent::Ime(ImeEvent::Preedit {
-            text: String::new(),
-            cursor: None,
-        }));
+        // problem by cycling the native session after the widget receives its
+        // press. The editor needs the marked text and its layout to confirm
+        // it at the old selection before moving the caret.
+        if self
+            .source
+            .ime_state()
+            .is_none_or(|state| state.marked_range_utf16.is_some())
+        {
+            self.dispatch_event(UiEvent::Ime(ImeEvent::Preedit {
+                text: String::new(),
+                cursor: None,
+            }));
+        } else {
+            // The widget accepted the composition. A synthetic empty preedit here
+            // would make the next independent native commit look like its result.
+            self.ime_composing = false;
+        }
 
         if !self.ime_enabled {
             return;
@@ -44,7 +53,7 @@ impl App {
                 tracing::warn!(
                     target: "plico::ime",
                     %error,
-                    "failed to reset IME before pointer selection"
+                    "failed to reset IME after pointer selection"
                 );
             }
         }

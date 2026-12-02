@@ -12,6 +12,7 @@ pub use layout::*;
 /// Context borrowed while declaring one UI tree. Widget constructors live in `widgets`.
 pub struct UiContext<'e> {
     pub(crate) engine: &'e mut Engine,
+    pub(crate) mobile_look: crate::widgets::mobile::Look,
     pub(crate) localizer: &'e dyn crate::Localizer,
     pub(crate) parent: Entity,
     pub(crate) scope: u64,
@@ -24,6 +25,11 @@ pub struct UiContext<'e> {
     pub(crate) validation_field: Option<Entity>,
 }
 impl<'e> UiContext<'e> {
+    /// System bars, cutouts and keyboard coverage on the four window edges, in logical pixels.
+    pub fn safe_area(&self) -> crate::Edges<f32> {
+        self.engine.safe_area()
+    }
+
     /// Native accessibility preferences. Custom drawing can follow the same
     /// policy as the framework's materials, motion and semantic theme colors.
     pub fn display_preferences(&self) -> crate::DisplayPreferences {
@@ -49,6 +55,10 @@ impl<'e> UiContext<'e> {
     pub fn window_active(&self) -> bool {
         self.engine.window_active()
     }
+    /// Whether the host compositor reports the entire window as hidden.
+    pub fn window_occluded(&self) -> bool {
+        self.engine.window_occluded()
+    }
     /// Translation context inherited by this declaration's children and portals.
     pub fn localizer(&self) -> &'e dyn crate::Localizer {
         self.localizer
@@ -65,10 +75,20 @@ impl<'e> UiContext<'e> {
         localizer: &dyn crate::Localizer,
         build: impl FnOnce(&mut UiContext<'_>) -> R,
     ) -> R {
+        self.with_declaration_settings(localizer, self.mobile_look, build)
+    }
+
+    pub(crate) fn with_declaration_settings<R>(
+        &mut self,
+        localizer: &dyn crate::Localizer,
+        mobile_look: crate::widgets::mobile::Look,
+        build: impl FnOnce(&mut UiContext<'_>) -> R,
+    ) -> R {
         let (result, accordion_index) = {
             let mut ui = UiContext {
                 engine: &mut *self.engine,
                 localizer,
+                mobile_look,
                 parent: self.parent,
                 scope: self.scope,
                 inherited: self.inherited,
@@ -84,6 +104,20 @@ impl<'e> UiContext<'e> {
         };
         self.accordion_index = accordion_index;
         result
+    }
+
+    /// Obtain a mounted-component handle for background completions. A request
+    /// wakes the host and rebuilds enclosing memo scopes even if their inputs
+    /// have not changed. Handles from removed components become inert.
+    #[track_caller]
+    pub fn rebuild_handle(&mut self) -> crate::RebuildHandle {
+        self.engine.locals.rebuild_handle(
+            self.parent,
+            self.scope,
+            std::panic::Location::caller(),
+            self.engine.epoch,
+            &self.engine.notifications,
+        )
     }
 
     /// Component-local storage. Call sites are independent of declaration order.
@@ -170,7 +204,8 @@ impl<'e> UiContext<'e> {
         children: impl FnOnce(&mut UiContext<'_>) -> R,
     ) -> (R, bool) {
         style.disabled |= self.inherited.disabled;
-        if kind.interactive() && self.in_button {
+        let interactive = kind.interactive() || style.clickable_layout;
+        if interactive && self.in_button {
             self.engine.error.get_or_insert(FrameError::NestedControl);
         }
         let entity = self.engine.declare(
@@ -181,13 +216,38 @@ impl<'e> UiContext<'e> {
             style,
             Cow::Borrowed(text),
         );
+        if kind == Kind::Image {
+            self.engine.set_bitmap(entity, None);
+        }
         self.engine.set_spans(entity, &[]);
         self.engine.set_grid(entity, grid);
-        let clicked = kind.interactive() && !style.disabled && self.engine.clicked(entity);
+        let clicked = interactive && !style.disabled && self.engine.clicked(entity);
         let result = self.with_parent(entity, style, kind == Kind::ButtonBase, children);
         (result, clicked)
     }
 
+    /// Replay a decoded image together with its accessible label and placement.
+    #[doc(hidden)]
+    pub fn bitmap_element(&mut self, key: Key, style: Style, label: &str, bitmap: &crate::Bitmap) {
+        let entity = self.engine.declare(
+            self.parent,
+            key,
+            self.scope,
+            Kind::Image,
+            style,
+            Cow::Borrowed(""),
+        );
+        self.engine.set_spans(entity, &[]);
+        self.engine.set_grid(entity, None);
+        if self.engine.bitmap(entity) != Some(bitmap) {
+            self.engine.set_bitmap(entity, Some(bitmap.clone()));
+        }
+        self.engine
+            .nodes
+            .get_mut(entity)
+            .unwrap()
+            .set_semantic_label(label);
+    }
     /// Low-level backend entry point for a root portal. Widget composition and
     /// open/close policy stay with the caller; IDs must be globally namespaced.
     pub fn portal_element<R>(
@@ -202,6 +262,7 @@ impl<'e> UiContext<'e> {
         let mut portal = UiContext {
             engine: self.engine,
             localizer: self.localizer,
+            mobile_look: self.mobile_look,
             parent: root,
             scope: 0,
             inherited: Style::default(),
@@ -331,6 +392,14 @@ impl<'e> UiContext<'e> {
     /// opts into geometry feedback even on otherwise presentation-only frames.
     pub fn presentation_bounds(&self) -> Option<[f32; 4]> {
         self.engine.presentation_bounds(self.parent)
+    }
+
+    /// Whether this container can currently draw inside the window and its
+    /// ancestor clips. The first declaration assumes visibility until the host
+    /// resolves layout. The host requests a declaration on entry or exit,
+    /// including when scrolling only updates presentation.
+    pub fn presentation_visible(&self) -> bool {
+        self.engine.presentation_visible(self.parent)
     }
 
     /// Reveal this layout in its enclosing scrollports after layout commits.
@@ -667,9 +736,22 @@ impl<'e> UiContext<'e> {
     }
     /// Declare an embedded raster image; see [`crate::ImageAsset`].
     pub(crate) fn image<'u>(&'u mut self, asset: &'u crate::ImageAsset) -> Image<'u, 'e> {
-        let mut inner = self.leaf(Kind::Image, Cow::Borrowed(asset.encoded_str()));
+        self.image_leaf(Some(asset))
+    }
+    pub(crate) fn image_leaf<'u>(
+        &'u mut self,
+        asset: Option<&'u crate::ImageAsset>,
+    ) -> Image<'u, 'e> {
+        let mut inner = self.leaf(
+            Kind::Image,
+            Cow::Borrowed(asset.map_or("", |asset| asset.encoded_str())),
+        );
         inner.style.shrink = 0.;
-        Image { inner }
+        Image {
+            inner,
+            label: None,
+            bitmap: None,
+        }
     }
     /// Declare generated SVG markup without requiring a leaked static asset.
     #[inline(always)]
@@ -692,6 +774,10 @@ impl<'e> UiContext<'e> {
             accessible_name: None,
             primary: false,
         }
+    }
+    /// Number of physical pixels per logical pixel, including host content zoom.
+    pub fn device_scale(&self) -> f64 {
+        self.engine.device_scale()
     }
     pub fn viewport_size(&self) -> [f32; 2] {
         self.engine.viewport_size()
@@ -927,6 +1013,12 @@ impl<'e> UiContext<'e> {
     pub fn pointer_position(&self) -> Option<(f64, f64)> {
         self.engine.pointer_position()
     }
+    /// The original finger-down point in window DIPs and its clock time when
+    /// this drag control takes over a touch from a child control.
+    pub fn take_drag_handoff(&mut self) -> Option<([f32; 2], std::time::Duration)> {
+        self.engine.take_drag_handoff(self.parent)
+    }
+
     /// Pointer position normalized to the current composed control's layout
     /// rectangle. This is renderer-independent geometry feedback for direct
     /// manipulation surfaces such as color fields and canvases.
@@ -943,6 +1035,12 @@ impl<'e> UiContext<'e> {
     /// before declaration. Values are normalized and can exceed the bounds.
     pub fn take_pointer_release(&mut self) -> Option<[f32; 2]> {
         self.engine.take_pointer_release(self.parent)
+    }
+    /// Request tactile feedback for an interaction on the host device.
+    pub fn haptic(&mut self, feedback: crate::HapticFeedback) {
+        if !cfg!(target_arch = "wasm32") {
+            self.engine.haptics.push_back(feedback);
+        }
     }
     /// Ask the window host to open an external URL using its platform policy.
     /// Call this in response to activation, since every call queues a request.
@@ -1017,6 +1115,7 @@ impl<'e> UiContext<'e> {
             let mut ui = UiContext {
                 engine: &mut *self.engine,
                 localizer: self.localizer,
+                mobile_look: self.mobile_look,
                 parent,
                 scope,
                 inherited: self.inherited,

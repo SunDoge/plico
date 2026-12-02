@@ -53,3 +53,4 @@ find-done = Done
 find-matches = { $current } of { $total }
 remove-token-label = Remove { $token }
 color-value = { $saturation }% saturation, { $brightness }% brightness
+command-no-results = No results

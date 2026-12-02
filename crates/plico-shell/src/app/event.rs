@@ -20,12 +20,15 @@ impl App {
         if let Some(request) = response.clipboard.take() {
             match request {
                 ClipboardRequest::Write(text) => {
-                    if let Some(clipboard) = self.clipboard_mut() {
-                        let _ = clipboard.set_text(text);
-                    }
+                    self.write_clipboard_content(crate::ClipboardContent {
+                        text: Some(text),
+                        ..Default::default()
+                    });
                 }
                 ClipboardRequest::WriteContent(content) => {
-                    if let Err(error) = self.write_clipboard_content(*content) {
+                    if let crate::EffectResult::Error { message: error, .. } =
+                        self.write_clipboard_content(*content)
+                    {
                         tracing::warn!(%error, "cannot write selection to clipboard");
                     }
                 }

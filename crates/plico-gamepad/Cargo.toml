@@ -1,0 +1,24 @@
+[package]
+name = "plico-gamepad"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Poll standard game controllers on desktop and the web"
+
+[dependencies]
+snafu.workspace = true
+
+[target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dependencies]
+gilrs = { version = "0.11", default-features = false, features = ["xinput"] }
+
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+wasm-bindgen = "0.2"
+web-sys = { version = "0.3", features = ["Window", "Navigator", "Gamepad", "GamepadButton", "GamepadEvent", "EventTarget"] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+evdev = "0.13"
+
+[[example]]
+name = "gamepad_probe"
+crate-type = ["cdylib"]

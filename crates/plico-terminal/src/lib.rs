@@ -51,6 +51,7 @@ mod graphics;
 mod input_encoding;
 mod kitty_keyboard;
 mod process;
+mod prompt;
 mod rendering;
 mod selection;
 mod session;
@@ -66,6 +67,7 @@ use process::spawn_child_reaper;
 use process::{LaunchConfig, default_shell_command, validate_launch_command};
 #[cfg(test)]
 use process::{pty_spawn_parts, quote_windows_command_arg};
+pub use prompt::TerminalPrompt;
 use rendering::*;
 pub use session::{
     TerminalEventKind, TerminalFrame, TerminalInputResult, TerminalInvalidation, TerminalNodeEvent,

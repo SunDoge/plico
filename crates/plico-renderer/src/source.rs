@@ -243,6 +243,24 @@ pub trait FrameSource {
         Ok((nodes.len(), build_ms, start.elapsed().as_secs_f64() * 1000.))
     }
 
+    /// Render a possibly fractional logical viewport. Existing integer-only sources
+    /// retain their checked render path for whole DIP sizes.
+    fn render_logical_frame(
+        &mut self,
+        scene: &mut Scene,
+        tcx: &mut TextContext,
+        size: (f32, f32),
+        scale: f64,
+    ) -> Result<(usize, f64, f64), FrameSourceError> {
+        if ![size.0, size.1].iter().all(|v| {
+            v.is_finite() && *v >= 0. && v.fract() == 0. && f64::from(*v) <= f64::from(u32::MAX)
+        }) {
+            return Err(FrameSourceError::new(
+                "this frame source requires whole DIP viewport dimensions",
+            ));
+        }
+        self.render_frame(scene, tcx, (size.0 as u32, size.1 as u32), scale)
+    }
     /// Enable semantic snapshot production while a platform accessibility
     /// client is active. Sources should avoid accessibility tree work when
     /// this is false.
@@ -373,6 +391,30 @@ pub trait FrameSource {
     /// Notify the source that the native window was asked to close.
     /// Return true to keep the window alive.
     fn close_requested(&mut self) -> bool {
+        false
+    }
+
+    /// Dispatch a committed system back action through overlays first, then navigation history.
+    /// An unhandled action lets the host return to the previous system task.
+    fn system_back(&mut self) -> bool {
+        for key in ["Escape", "BrowserBack"] {
+            let event = |phase| {
+                UiEvent::Key(crate::KeyEvent::logical(
+                    phase,
+                    key,
+                    crate::Modifiers::empty(),
+                ))
+            };
+            let handled = self.handle_event(event(crate::KeyPhase::Down)).handled;
+            self.handle_event(event(crate::KeyPhase::Up));
+            if handled {
+                // A handler may consume Back without navigating. Release any preview;
+                // a router that did navigate will continue from the release position.
+                self.handle_event(UiEvent::BackGesture(crate::BackGesture::Cancelled));
+                return true;
+            }
+        }
+        self.handle_event(UiEvent::BackGesture(crate::BackGesture::Cancelled));
         false
     }
 

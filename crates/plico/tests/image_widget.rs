@@ -122,3 +122,52 @@ const BLUE_PNG: &[u8] = &[
     0, 0, 144, 119, 83, 222, 0, 0, 0, 12, 73, 68, 65, 84, 120, 218, 99, 248, 207, 192, 0, 0, 1, 61,
     0, 59, 247, 3, 56, 11, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
 ];
+
+#[test]
+fn raw_bitmap_retains_original_storage_and_validates_replacements() {
+    let bytes = vec![1, 2, 3, 4, 5, 6, 7, 8];
+    let ptr = bytes.as_ptr();
+    let mut bitmap_data = Bitmap::from_rgba(2, 1, bytes).unwrap();
+    let old = bitmap_data.clone();
+    let id = old.pixel_blob().id();
+    assert_eq!(bitmap_data.pixels().as_ptr(), ptr);
+    for dimensions in [[0, 1], [1, 0], [2, 2], [u32::MAX, u32::MAX]] {
+        assert!(
+            bitmap_data
+                .update_rgba(dimensions[0], dimensions[1], vec![0; 4])
+                .is_err()
+        );
+        assert_eq!(bitmap_data.pixel_blob().id(), id);
+    }
+    let mut engine = Engine::default();
+    let mut declare = |frame: &Bitmap| {
+        engine
+            .frame_declarations(|cx| {
+                bitmap(cx, frame)
+                    .key("clock")
+                    .fit(plico::ImageFit::Cover)
+                    .size(30., 40.)
+                    .aria_label("Frame");
+            })
+            .unwrap();
+        let node = find_image(&engine);
+        assert_eq!(engine.node(node).unwrap().content, "");
+        assert_eq!(
+            engine.bitmap(node).unwrap().pixels().as_ptr(),
+            frame.pixels().as_ptr()
+        );
+        node
+    };
+    let initial = declare(&bitmap_data);
+    assert_eq!(declare(&old), initial);
+    bitmap_data.update_rgba(1, 1, vec![9; 4]).unwrap();
+    assert_eq!(declare(&bitmap_data), initial);
+    assert_ne!(bitmap_data.pixel_blob().id(), id);
+    assert_eq!(old.pixels(), [1, 2, 3, 4, 5, 6, 7, 8]);
+    engine
+        .frame_declarations(|cx| {
+            image(cx, &test_png()).key("clock");
+        })
+        .unwrap();
+    assert!(engine.bitmap(initial).is_none());
+}

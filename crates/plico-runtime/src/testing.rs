@@ -2,8 +2,14 @@
 //!
 //! Commands can be replayed from JSON or sent directly from Rust. No window,
 //! GPU, OS focus, pixel coordinates or sleeps are needed.
+mod clipboard;
+mod menu;
+use clipboard::{TestClipboard, route_event};
+use plico::ClipboardContent;
+
 use crate::{HostView, Source};
 use plico::{ViewNode, VirtualClock};
+use plico_renderer::platform::accessibility::{LiveAnnouncements, LiveRegions};
 use plico_renderer::{
     EventResponse, FrameSource, KeyEvent, KeyPhase, Modifiers, Point, PointerButton, PointerEvent,
     PointerPhase, PointerProperties, Scene, SemanticAction, SemanticNode, SemanticRole,
@@ -11,7 +17,7 @@ use plico_renderer::{
 };
 use serde::{Deserialize, Serialize};
 use snafu::Snafu;
-use std::time::Duration;
+use std::{cell::RefCell, sync::Arc, time::Duration};
 
 fn is_control_role(role: SemanticRole) -> bool {
     matches!(
@@ -111,6 +117,8 @@ pub enum Command {
 }
 #[derive(Debug, Snafu)]
 pub enum Error {
+    #[snafu(display("{message}"))]
+    Menu { message: String },
     #[snafu(display("unknown semantic role: {role}"))]
     UnknownRole { role: String },
     #[snafu(display(
@@ -171,16 +179,37 @@ fn find_by_role<'a>(
     label: &str,
     occurrence: Option<usize>,
 ) -> Result<&'a SemanticNode, Error> {
-    tree.node_by_role(role, label, occurrence)
-        .ok_or_else(|| Error::Target {
-            role: role.as_str().into(),
-            label: label.into(),
-            matches: tree
-                .exposed_nodes()
-                .into_iter()
-                .filter(|node| node.role == role && node.label.as_deref() == Some(label))
-                .count(),
-        })
+    match_role(tree.exposed_nodes().into_iter(), role, label, occurrence)
+}
+
+fn match_role<'a>(
+    nodes: impl Iterator<Item = &'a SemanticNode>,
+    role: SemanticRole,
+    label: &str,
+    occurrence: Option<usize>,
+) -> Result<&'a SemanticNode, Error> {
+    let mut matches =
+        nodes.filter(|node| node.role == role && node.label.as_deref() == Some(label));
+    let mut count = 0;
+    let mut first = None;
+    for node in &mut matches {
+        if occurrence == Some(count) {
+            return Ok(node);
+        }
+        first.get_or_insert(node);
+        count += 1;
+    }
+    if let Some(node) = first
+        && occurrence.is_none()
+        && count == 1
+    {
+        return Ok(node);
+    }
+    Err(Error::Target {
+        role: role.as_str().into(),
+        label: label.into(),
+        matches: count,
+    })
 }
 
 fn target_point<V: HostView>(source: &Source<V>, node: &SemanticNode) -> Result<Point, Error> {
@@ -209,39 +238,49 @@ fn target_point<V: HostView>(source: &Source<V>, node: &SemanticNode) -> Result<
 
 fn pointer_click<V: HostView>(
     source: &mut Source<V>,
+    clipboard: &mut Option<TestClipboard>,
     role: &str,
     label: &str,
     occurrence: Option<usize>,
     button: PointerButton,
+    modifiers: Modifiers,
 ) -> Result<(), Error> {
     let tree = source.shared_semantics();
     let target = find_target(&tree, role, label, occurrence)?;
     let position = target_point(source, target)?;
-    source.handle_event(UiEvent::Pointer(PointerEvent {
-        phase: PointerPhase::Move,
-        position,
-        button: None,
-        buttons: 0,
-        modifiers: Modifiers::empty(),
-        properties: PointerProperties::default(),
-    }));
-    for phase in [PointerPhase::Down, PointerPhase::Up] {
-        source.handle_event(UiEvent::Pointer(PointerEvent {
-            phase,
+    route_event(
+        source,
+        clipboard,
+        UiEvent::Pointer(PointerEvent {
+            phase: PointerPhase::Move,
             position,
-            button: Some(button),
-            buttons: if phase == PointerPhase::Down {
-                match button {
-                    PointerButton::Primary => 1,
-                    PointerButton::Secondary => 2,
-                    _ => 0,
-                }
-            } else {
-                0
-            },
-            modifiers: Modifiers::empty(),
+            button: None,
+            buttons: 0,
+            modifiers,
             properties: PointerProperties::default(),
-        }));
+        }),
+    );
+    for phase in [PointerPhase::Down, PointerPhase::Up] {
+        route_event(
+            source,
+            clipboard,
+            UiEvent::Pointer(PointerEvent {
+                phase,
+                position,
+                button: Some(button),
+                buttons: if phase == PointerPhase::Down {
+                    match button {
+                        PointerButton::Primary => 1,
+                        PointerButton::Secondary => 2,
+                        _ => 0,
+                    }
+                } else {
+                    0
+                },
+                modifiers,
+                properties: PointerProperties::default(),
+            }),
+        );
     }
     Ok(())
 }
@@ -252,6 +291,16 @@ pub fn dispatch<V: HostView>(
     source: &mut Source<V>,
     text: &mut TextContext,
     command: &Command,
+) -> Result<(), Error> {
+    dispatch_with_pointer_modifiers(source, text, command, Modifiers::empty(), &mut None)
+}
+
+fn dispatch_with_pointer_modifiers<V: HostView>(
+    source: &mut Source<V>,
+    text: &mut TextContext,
+    command: &Command,
+    modifiers: Modifiers,
+    clipboard: &mut Option<TestClipboard>,
 ) -> Result<(), Error> {
     source
         .try_prepare_for_event(text)
@@ -264,63 +313,91 @@ pub fn dispatch<V: HostView>(
             if !x.is_finite() || !y.is_finite() {
                 return Err(Error::PointerPosition);
             }
-            source.handle_event(UiEvent::Pointer(PointerEvent {
-                phase: PointerPhase::Move,
-                position: Point { x: *x, y: *y },
-                button: None,
-                buttons: u32::from(
-                    source.adapter.pressed.is_some()
-                        || source.adapter.has_collection_pointer_capture()
-                        || source.adapter.has_table_pointer_capture()
-                        || source.adapter.slider_drag.is_some()
-                        || source.adapter.scrollbar_drag.is_some()
-                        || source.adapter.backdrop_pressed.is_some(),
-                ),
-                modifiers: Modifiers::empty(),
-                properties: PointerProperties::default(),
-            }));
+            route_event(
+                source,
+                clipboard,
+                UiEvent::Pointer(PointerEvent {
+                    phase: PointerPhase::Move,
+                    position: Point { x: *x, y: *y },
+                    button: None,
+                    buttons: u32::from(
+                        source.adapter.pressed.is_some()
+                            || source.adapter.has_collection_pointer_capture()
+                            || source.adapter.has_table_pointer_capture()
+                            || source.adapter.slider_drag.is_some()
+                            || source.adapter.scrollbar_drag.is_some()
+                            || source.adapter.backdrop_pressed.is_some(),
+                    ),
+                    modifiers,
+                    properties: PointerProperties::default(),
+                }),
+            );
         }
         Command::PointerDown { x, y } | Command::PointerUp { x, y } => {
             if !x.is_finite() || !y.is_finite() {
                 return Err(Error::PointerPosition);
             }
             let down = matches!(command, Command::PointerDown { .. });
-            source.handle_event(UiEvent::Pointer(PointerEvent {
-                phase: if down {
-                    PointerPhase::Down
-                } else {
-                    PointerPhase::Up
-                },
-                position: Point { x: *x, y: *y },
-                button: Some(PointerButton::Primary),
-                buttons: u32::from(down),
-                modifiers: Modifiers::empty(),
-                properties: PointerProperties::default(),
-            }));
+            route_event(
+                source,
+                clipboard,
+                UiEvent::Pointer(PointerEvent {
+                    phase: if down {
+                        PointerPhase::Down
+                    } else {
+                        PointerPhase::Up
+                    },
+                    position: Point { x: *x, y: *y },
+                    button: Some(PointerButton::Primary),
+                    buttons: u32::from(down),
+                    modifiers,
+                    properties: PointerProperties::default(),
+                }),
+            );
         }
         Command::PointerLeave => {
-            source.handle_event(UiEvent::Pointer(PointerEvent {
-                phase: PointerPhase::Leave,
-                position: Point { x: 0., y: 0. },
-                button: None,
-                buttons: 0,
-                modifiers: Modifiers::empty(),
-                properties: PointerProperties::default(),
-            }));
+            route_event(
+                source,
+                clipboard,
+                UiEvent::Pointer(PointerEvent {
+                    phase: PointerPhase::Leave,
+                    position: Point { x: 0., y: 0. },
+                    button: None,
+                    buttons: 0,
+                    modifiers,
+                    properties: PointerProperties::default(),
+                }),
+            );
         }
         Command::SecondaryClick {
             role,
             label,
             occurrence,
         } => {
-            pointer_click(source, role, label, *occurrence, PointerButton::Secondary)?;
+            pointer_click(
+                source,
+                clipboard,
+                role,
+                label,
+                *occurrence,
+                PointerButton::Secondary,
+                modifiers,
+            )?;
         }
         Command::PointerClick {
             role,
             label,
             occurrence,
         } => {
-            pointer_click(source, role, label, *occurrence, PointerButton::Primary)?;
+            pointer_click(
+                source,
+                clipboard,
+                role,
+                label,
+                *occurrence,
+                PointerButton::Primary,
+                modifiers,
+            )?;
         }
         Command::Click {
             role,
@@ -375,18 +452,18 @@ pub fn dispatch<V: HostView>(
             }
         }
         Command::Text { text } => {
-            source.handle_event(UiEvent::TextInput(text.clone()));
+            route_event(source, clipboard, UiEvent::TextInput(text.clone()));
         }
         Command::KeyEvent { event } => {
-            source.handle_event(UiEvent::Key(event.clone()));
+            route_event(source, clipboard, UiEvent::Key(event.clone()));
         }
         Command::Key { key } => {
             for phase in [KeyPhase::Down, KeyPhase::Up] {
-                source.handle_event(UiEvent::Key(KeyEvent::logical(
-                    phase,
-                    key.clone(),
-                    Modifiers::empty(),
-                )));
+                route_event(
+                    source,
+                    clipboard,
+                    UiEvent::Key(KeyEvent::logical(phase, key.clone(), Modifiers::empty())),
+                );
             }
         }
     }
@@ -396,10 +473,25 @@ pub fn dispatch<V: HostView>(
 /// A headless application with an explicitly advanced clock. Layout and input
 /// use the real runtime; this does not simulate an OS window or GPU swapchain.
 pub struct Tester<V: HostView> {
+    clipboard: Option<TestClipboard>,
+    effects: std::collections::VecDeque<plico_renderer::EffectRequest>,
+    exposed: RefCell<Option<ExposedNodes>>,
+    reader: Option<(LiveRegions, LiveAnnouncements)>,
     source: Source<V>,
     text: TextContext,
     clock: VirtualClock,
     size: (u32, u32),
+}
+
+struct ExposedNodes {
+    tree: Arc<SemanticSnapshot>,
+    indices: Vec<usize>,
+}
+
+impl ExposedNodes {
+    fn iter(&self) -> impl Iterator<Item = &SemanticNode> {
+        self.indices.iter().map(|&index| &self.tree.nodes[index])
+    }
 }
 
 /// Stable layout projection used by differential tests.
@@ -484,11 +576,29 @@ pub struct DifferentialTester<V: HostView + Clone> {
 
 impl<V: HostView> Tester<V> {
     pub fn new(view: V, width: u32, height: u32) -> Result<Self, Error> {
+        Self::new_host(view, width, height, None)
+    }
+
+    /// Mount a test window with its own in-memory clipboard.
+    pub fn with_clipboard(view: V, width: u32, height: u32) -> Result<Self, Error> {
+        Self::new_host(view, width, height, Some(TestClipboard::default()))
+    }
+
+    fn new_host(
+        view: V,
+        width: u32,
+        height: u32,
+        clipboard: Option<TestClipboard>,
+    ) -> Result<Self, Error> {
         if width == 0 || height == 0 {
             return Err(Error::Viewport);
         }
         let clock = VirtualClock::default();
         let mut driver = Self {
+            clipboard,
+            exposed: RefCell::default(),
+            reader: None,
+            effects: Default::default(),
             source: Source::with_clock(view, clock.clone()),
             text: TextContext::new(),
             clock,
@@ -499,21 +609,60 @@ impl<V: HostView> Tester<V> {
     }
     /// Build and settle one deterministic frame at the current virtual time.
     pub fn frame(&mut self) -> Result<(), Error> {
+        for _ in 0..64 {
+            self.prepare_test_frame()?;
+            if !self.dispatch_clipboard_effects() {
+                return Ok(());
+            }
+        }
+        Err(Error::Declaration {
+            message: "clipboard effects did not settle after 64 frames".into(),
+        })
+    }
+
+    fn prepare_test_frame(&mut self) -> Result<(), Error> {
         self.source
             .prepare_frame(&mut self.text, self.size, true)
             .map_err(|message| Error::Declaration {
                 message: message.to_string(),
             })?;
+        if let Some((regions, pending)) = &mut self.reader {
+            pending
+                .polite
+                .extend(self.source.take_accessibility_announcements());
+            let live = regions.update_shared(&self.source.shared_semantics());
+            pending.polite.extend(live.polite);
+            pending.assertive.extend(live.assertive);
+        }
         Ok(())
     }
-    /// Enable the window's accessibility announcement channel.
+
+    /// Attach or detach a test screen reader. Content already present is silent.
     pub fn set_accessibility_enabled(&mut self, enabled: bool) {
         self.source.set_semantics_enabled(enabled);
+        if enabled && self.reader.is_none() {
+            let mut regions = LiveRegions::default();
+            regions.update_shared(&self.source.shared_semantics());
+            self.reader = Some((regions, LiveAnnouncements::default()));
+        } else if !enabled {
+            self.reader = None;
+        }
     }
 
-    /// Drain the messages produced since the last read.
+    /// Drain explicit announcements and polite live-region changes in frame order.
     pub fn take_accessibility_announcements(&mut self) -> Vec<String> {
-        self.source.take_accessibility_announcements()
+        self.reader
+            .as_mut()
+            .map(|(_, pending)| std::mem::take(&mut pending.polite))
+            .unwrap_or_default()
+    }
+
+    /// Drain assertive alert messages independently of polite announcements.
+    pub fn take_accessibility_alerts(&mut self) -> Vec<String> {
+        self.reader
+            .as_mut()
+            .map(|(_, pending)| std::mem::take(&mut pending.assertive))
+            .unwrap_or_default()
     }
 
     /// Current application/host view state after the latest settled frame.
@@ -528,6 +677,11 @@ impl<V: HostView> Tester<V> {
         Ok(value)
     }
 
+    /// Cumulative runtime work since this tester mounted the view.
+    pub fn batch_stats(&self) -> crate::BatchStats {
+        self.source.batch_stats()
+    }
+
     /// Retained layout and paint projection for structural assertions.
     pub fn placed_nodes(&self) -> &[PlacedNode] {
         self.source.placed_nodes()
@@ -539,6 +693,15 @@ impl<V: HostView> Tester<V> {
             .iter()
             .map(LayoutSnapshot::from)
             .collect()
+    }
+
+    /// Give an offscreen renderer access to the current frame at this tester's
+    /// logical viewport. Rendering through the source shares the virtual clock.
+    pub fn with_capture_source<R>(
+        &mut self,
+        capture: impl FnOnce(&mut dyn FrameSource, (u32, u32)) -> R,
+    ) -> R {
+        capture(&mut self.source, self.size)
     }
 
     /// Encode the retained frame without forcing another declaration and
@@ -575,7 +738,9 @@ impl<V: HostView> Tester<V> {
 
     /// Drain one native host action emitted by the application under test.
     pub fn take_effect(&mut self) -> Option<plico_renderer::EffectRequest> {
-        self.source.take_effect()
+        self.effects
+            .pop_front()
+            .or_else(|| self.source.take_effect())
     }
 
     /// Deliver a simulated host result and settle the resulting declaration.
@@ -583,6 +748,8 @@ impl<V: HostView> Tester<V> {
         &mut self,
         completion: plico_renderer::EffectCompletion,
     ) -> Result<(), Error> {
+        self.effects
+            .retain(|e| e.id != completion.id || e.payload.op() != completion.op);
         self.source.complete_effect(completion);
         self.frame()
     }
@@ -590,6 +757,11 @@ impl<V: HostView> Tester<V> {
     /// Theme used by the latest settled declaration.
     pub fn theme(&self) -> plico::Theme {
         self.source.theme()
+    }
+
+    /// The focused text client's platform IME request in window-logical coordinates.
+    pub fn ime_state(&self) -> Option<plico_renderer::ImeState> {
+        self.source.ime_state()
     }
 
     /// Whether the real runtime currently requests further animation frames.
@@ -612,6 +784,18 @@ impl<V: HostView> Tester<V> {
         self.source.shader_diagnostics()
     }
 
+    /// Commit the same system back action as a mobile host and settle its effects.
+    pub fn system_back(&mut self) -> Result<bool, Error> {
+        self.source
+            .try_prepare_for_event(&mut self.text)
+            .map_err(|error| Error::Declaration {
+                message: error.to_string(),
+            })?;
+        let handled = self.source.system_back();
+        self.frame()?;
+        Ok(handled)
+    }
+
     /// Deliver a backend-neutral event and settle the resulting frame.
     pub fn dispatch_event(&mut self, event: UiEvent) -> Result<EventResponse, Error> {
         self.source
@@ -619,7 +803,7 @@ impl<V: HostView> Tester<V> {
             .map_err(|error| Error::Declaration {
                 message: error.to_string(),
             })?;
-        let response = self.source.handle_event(event);
+        let response = route_event(&mut self.source, &mut self.clipboard, event);
         self.frame()?;
         Ok(response)
     }
@@ -627,12 +811,49 @@ impl<V: HostView> Tester<V> {
         self.apply_command(&command)?;
         Ok(self.snapshot())
     }
-    fn apply_command(&mut self, command: &Command) -> Result<(), Error> {
-        dispatch(&mut self.source, &mut self.text, command)?;
+    /// Dispatch through the normal input path and settle one frame without copying its semantic tree.
+    pub fn apply_command(&mut self, command: &Command) -> Result<(), Error> {
+        self.apply_command_with_pointer_modifiers(command, Modifiers::empty())
+    }
+
+    /// Set the modifier mask on every pointer event generated by this command.
+    pub fn apply_command_with_pointer_modifiers(
+        &mut self,
+        command: &Command,
+        modifiers: Modifiers,
+    ) -> Result<(), Error> {
+        dispatch_with_pointer_modifiers(
+            &mut self.source,
+            &mut self.text,
+            command,
+            modifiers,
+            &mut self.clipboard,
+        )?;
         self.frame()
     }
     pub fn snapshot(&self) -> SemanticSnapshot {
         self.source.semantics()
+    }
+
+    /// Share the immutable semantic tree for repeated inspection without cloning its nodes.
+    pub fn shared_snapshot(&self) -> Arc<SemanticSnapshot> {
+        self.source.shared_semantics()
+    }
+
+    fn exposed_nodes(&self) -> std::cell::Ref<'_, ExposedNodes> {
+        let tree = self.shared_snapshot();
+        let mut cache = self.exposed.borrow_mut();
+        if cache
+            .as_ref()
+            .is_none_or(|entry| !Arc::ptr_eq(&entry.tree, &tree))
+        {
+            *cache = Some(ExposedNodes {
+                indices: tree.exposed_node_indices().collect(),
+                tree,
+            });
+        }
+        drop(cache);
+        std::cell::Ref::map(self.exposed.borrow(), |cache| cache.as_ref().unwrap())
     }
 
     /// Find one exposed element by accessible name, independent of its role.
@@ -650,10 +871,9 @@ impl<V: HostView> Tester<V> {
         label: &str,
         occurrence: Option<usize>,
     ) -> Result<plico_renderer::SemanticNode, Error> {
-        let tree = self.source.shared_semantics();
-        let mut matches = tree
-            .exposed_nodes()
-            .into_iter()
+        let exposed = self.exposed_nodes();
+        let mut matches = exposed
+            .iter()
             .filter(|node| node.label.as_deref() == Some(label))
             .collect::<Vec<_>>();
         // A named control commonly owns a static-text child with the same
@@ -677,29 +897,23 @@ impl<V: HostView> Tester<V> {
 
     /// Accessible names in exposed semantic source order.
     pub fn texts(&self) -> Vec<String> {
-        self.source
-            .shared_semantics()
-            .exposed_nodes()
-            .into_iter()
+        self.exposed_nodes()
+            .iter()
             .filter_map(|node| node.label.clone())
             .collect()
     }
 
     /// Whether any exposed accessible name or textual value contains `text`.
     pub fn has_text(&self, text: &str) -> bool {
-        self.source
-            .shared_semantics()
-            .exposed_nodes()
-            .into_iter()
-            .any(|node| {
-                node.label
+        self.exposed_nodes().iter().any(|node| {
+            node.label
+                .as_deref()
+                .is_some_and(|label| label.contains(text))
+                || node
+                    .value
                     .as_deref()
-                    .is_some_and(|label| label.contains(text))
-                    || node
-                        .value
-                        .as_deref()
-                        .is_some_and(|value| value.contains(text))
-            })
+                    .is_some_and(|value| value.contains(text))
+        })
     }
 
     /// Move the primary mouse pointer in logical window coordinates.
@@ -793,15 +1007,14 @@ impl<V: HostView> Tester<V> {
         label: &str,
         occurrence: Option<usize>,
     ) -> Result<plico_renderer::SemanticNode, Error> {
-        find_by_role(&self.source.shared_semantics(), role, label, occurrence).cloned()
+        let exposed = self.exposed_nodes();
+        match_role(exposed.iter(), role, label, occurrence).cloned()
     }
 
     /// All exposed nodes of a role, in semantic source order.
     pub fn all_by_role(&self, role: SemanticRole) -> Vec<plico_renderer::SemanticNode> {
-        self.source
-            .shared_semantics()
-            .exposed_nodes()
-            .into_iter()
+        self.exposed_nodes()
+            .iter()
             .filter(|node| node.role == role)
             .cloned()
             .collect()
@@ -810,10 +1023,8 @@ impl<V: HostView> Tester<V> {
     /// Interactive controls missing an accessible name. This is intentionally
     /// an audit rather than a panic so callers can produce their own report.
     pub fn unnamed_controls(&self) -> Vec<plico_renderer::SemanticNode> {
-        self.source
-            .shared_semantics()
-            .exposed_nodes()
-            .into_iter()
+        self.exposed_nodes()
+            .iter()
             .filter(|node| {
                 is_control_role(node.role)
                     && node
@@ -887,7 +1098,8 @@ impl<V: HostView> Tester<V> {
         self.advance_frame(duration)?;
         Ok(self.snapshot())
     }
-    fn advance_frame(&mut self, duration: Duration) -> Result<(), Error> {
+    /// Advance one virtual frame without collecting an owned semantic snapshot.
+    pub fn advance_frame(&mut self, duration: Duration) -> Result<(), Error> {
         self.clock.advance(duration).map_err(|_| Error::Clock)?;
         self.frame()
     }

@@ -18,7 +18,9 @@
 use crate::{SvgAsset, UiContext};
 use std::borrow::Cow;
 
+pub mod command;
 mod layout;
+pub mod mobile;
 pub use layout::{divider, scroll, scroll_both, scroll_horizontal, spacer};
 
 mod cloth;
@@ -77,6 +79,15 @@ pub fn image<'u, 'e>(
 ) -> crate::Image<'u, 'e> {
     cx.image(asset)
 }
+/// Declare decoded RGBA pixels with the same placement and accessibility as an image asset.
+pub fn bitmap<'u, 'e>(
+    cx: &'u mut crate::UiContext<'e>,
+    frame: &crate::Bitmap,
+) -> crate::Image<'u, 'e> {
+    let mut image = cx.image_leaf(None);
+    image.bitmap = Some(frame.clone());
+    image
+}
 /// Declare and configure a controlled switch. Dropping it submits the declaration.
 pub fn switch<'u, 'e, 't>(
     cx: &'u mut crate::UiContext<'e>,
@@ -130,12 +141,14 @@ mod avatar;
 mod calendar;
 mod checkbox;
 mod collection;
+pub use collection::PrefixSearch;
 mod colorpicker;
 mod combobox;
 mod composite;
 mod dateinput;
 mod decimalinput;
 mod desktop;
+mod net_image;
 mod toast;
 pub use toast::{
     Toast, ToastEvent, ToastHost, ToastKind, ToastTiming, toast_viewport, toast_viewport_base,
@@ -202,6 +215,9 @@ pub use media::{RubyText, ruby_text};
 pub use navigation::{
     back_button, breadcrumbs, breadcrumbs_named, forward_button, link, link_base, link_url,
     route_link,
+};
+pub use net_image::{
+    IMAGE_FADE_DURATION, NetImageOptions, NetImageSource, image_fade_opacity, net_image,
 };
 pub use numberinput::number_input;
 pub use outline::{
@@ -421,3 +437,5 @@ pub use feedback::{
     Tone, alert, badge_tone, chip, empty_state, notification, pagination, skeleton, tag,
 };
 pub mod liquid;
+pub mod loading;
+pub use loading::{LoadingKind, LoadingOptions, loading_indicator};

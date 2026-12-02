@@ -7,8 +7,10 @@
 
 #![warn(missing_docs)]
 
+mod live;
 mod model;
 
+pub use live::{LiveAnnouncements, LiveRegions};
 pub use model::{
     SemanticAction, SemanticCurrent, SemanticNode, SemanticPopup, SemanticRelations, SemanticRole,
     SemanticSnapshot, SemanticSortDirection, SemanticStates, SemanticText, SemanticTextAttachment,

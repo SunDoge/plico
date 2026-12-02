@@ -50,3 +50,4 @@ find-done = 完成
 find-matches = 第 { $current } 项，共 { $total } 项
 remove-token-label = 移除{ $token }
 color-value = 饱和度 { $saturation }%，亮度 { $brightness }%
+command-no-results = 没有结果

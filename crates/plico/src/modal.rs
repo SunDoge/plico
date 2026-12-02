@@ -71,6 +71,10 @@ pub struct Modal<'u, 'e, 's> {
     panel_role: Option<crate::WidgetRole>,
     direction: Option<crate::Direction>,
     over_anchor: bool,
+    attachment: Option<[crate::AttachmentPoint; 2]>,
+    edge_margin: Option<f32>,
+    attached_origin: bool,
+    gap: Option<f32>,
     max_height: Option<f32>,
     panel_padding: Option<f32>,
     header: bool,
@@ -83,7 +87,6 @@ pub struct ModalBase<'u, 'e, 's> {
     modal: Modal<'u, 'e, 's>,
     panel: Style,
     backdrop: Style,
-    gap: Option<f32>,
     pass_through: bool,
     after_anchor: bool,
     context_point: Option<Option<[f32; 2]>>,
@@ -106,6 +109,10 @@ impl<'e> UiContext<'e> {
             panel_role: None,
             direction: None,
             over_anchor: false,
+            attachment: None,
+            edge_margin: None,
+            attached_origin: false,
+            gap: None,
             max_height: None,
             panel_padding: None,
             header: true,
@@ -232,7 +239,6 @@ impl<'u, 'e, 's> Modal<'u, 'e, 's> {
             modal: self.header(false).motion(Motion::None),
             panel: Style::default(),
             backdrop: Style::default(),
-            gap: None,
             pass_through: false,
             after_anchor: false,
             context_point: None,
@@ -240,12 +246,12 @@ impl<'u, 'e, 's> Modal<'u, 'e, 's> {
     }
 
     pub(crate) fn bare_anchored(
-        self,
+        mut self,
         anchor: PopoverAnchor,
         pass_through: bool,
     ) -> ModalBase<'u, 'e, 's> {
+        self.gap = Some(0.);
         ModalBase {
-            gap: Some(0.),
             pass_through,
             ..self.anchored(anchor.0).bare()
         }
@@ -313,6 +319,10 @@ impl<'u, 'e, 's> Modal<'u, 'e, 's> {
             panel_role,
             direction,
             over_anchor,
+            attachment,
+            edge_margin,
+            attached_origin,
+            gap,
             max_height,
             panel_padding,
             header,
@@ -410,7 +420,10 @@ impl<'u, 'e, 's> Modal<'u, 'e, 's> {
             overlay: true,
             layout: crate::LayoutStyle {
                 direction,
-                popup_gap: bare.as_ref().and_then(|bare| bare.gap),
+                popup_gap: gap,
+                popup_attachment: attachment,
+                popup_edge_margin: edge_margin,
+                popup_attached_origin: attached_origin,
                 popup_pass_through: bare.as_ref().is_some_and(|bare| bare.pass_through),
                 popup_after_anchor: bare.as_ref().is_some_and(|bare| bare.after_anchor),
                 drawn_context_panel: bare
@@ -422,7 +435,8 @@ impl<'u, 'e, 's> Modal<'u, 'e, 's> {
             popup_anchor: anchor,
             popup_keeps_focus: keeps_focus,
             popup_preview: anchor.is_some() && state.preview,
-            semantic_hidden: anchor.is_some() && state.preview,
+            // Exit and preview frames paint without publishing interactive content.
+            semantic_hidden: !state.open || (anchor.is_some() && state.preview),
             liquid_popup: liquid_list,
             popup_over_anchor: over_center,
             popup_motion: animate_list,
@@ -446,6 +460,7 @@ impl<'u, 'e, 's> Modal<'u, 'e, 's> {
         let mut portal = UiContext {
             engine: ui.engine,
             localizer: ui.localizer,
+            mobile_look: ui.mobile_look,
             parent: root,
             scope,
             inherited: Style::default(),
@@ -488,7 +503,13 @@ impl<'u, 'e, 's> Modal<'u, 'e, 's> {
                     |_| {},
                 );
             }
-            if glass_popup && !over_center && !animate_list && opening > 0. && opening < 1. {
+            if glass_popup
+                && attachment.is_none()
+                && !over_center
+                && !animate_list
+                && opening > 0.
+                && opening < 1.
+            {
                 crate::widgets::shader(cx, &POPUP_NECK)
                     .absolute(0., 0.)
                     .width(1.)
@@ -699,7 +720,6 @@ impl<'u, 'e, 's> Modal<'u, 'e, 's> {
 struct BareOverlay {
     panel: Style,
     backdrop: Style,
-    gap: Option<f32>,
     pass_through: bool,
     after_anchor: bool,
     context_point: Option<Option<[f32; 2]>>,
@@ -736,7 +756,30 @@ impl<'s> ModalBase<'_, '_, 's> {
 
     /// Distance between a popup and its anchor, on either side.
     pub fn anchor_gap(mut self, gap: f32) -> Self {
-        self.gap = Some(gap);
+        self.modal.gap = Some(gap);
+        self
+    }
+
+    /// Join a point on the anchor to a point on the panel, flipping at viewport edges.
+    pub fn attach_to(
+        mut self,
+        target: crate::AttachmentPoint,
+        panel: crate::AttachmentPoint,
+    ) -> Self {
+        self.modal.attachment = Some([target, panel]);
+        self.modal.over_anchor = false;
+        self
+    }
+
+    /// Keep the attached panel this far from the viewport edges.
+    pub fn attach_edge_margin(mut self, margin: f32) -> Self {
+        self.modal.edge_margin = Some(margin);
+        self
+    }
+
+    /// Use the resolved panel attachment point as its transform origin.
+    pub fn attached_origin(mut self) -> Self {
+        self.modal.attached_origin = true;
         self
     }
 
@@ -767,7 +810,6 @@ impl<'s> ModalBase<'_, '_, 's> {
             Some(BareOverlay {
                 panel: self.panel,
                 backdrop: self.backdrop,
-                gap: self.gap,
                 pass_through: self.pass_through,
                 after_anchor: self.after_anchor,
                 context_point: self.context_point,
@@ -859,8 +901,40 @@ impl<'s> Popover<'_, '_, 's> {
     /// Center the popup over its trigger, clamping the result to the viewport.
     pub fn over_anchor(mut self, enabled: bool) -> Self {
         self.modal.over_anchor = enabled;
+        if enabled {
+            self.modal.attachment = None;
+        }
         self
     }
+    /// Join a point on the anchor to a point on the panel, flipping at viewport edges.
+    pub fn attach_to(
+        mut self,
+        target: crate::AttachmentPoint,
+        panel: crate::AttachmentPoint,
+    ) -> Self {
+        self.modal.attachment = Some([target, panel]);
+        self.modal.over_anchor = false;
+        self
+    }
+
+    /// Keep the attached panel this far from the viewport edges.
+    pub fn attach_edge_margin(mut self, margin: f32) -> Self {
+        self.modal.edge_margin = Some(margin);
+        self
+    }
+
+    /// Use the resolved panel attachment point as its transform origin.
+    pub fn attached_origin(mut self) -> Self {
+        self.modal.attached_origin = true;
+        self
+    }
+
+    /// Distance between the panel and anchor when attached on opposite edges.
+    pub fn anchor_gap(mut self, gap: f32) -> Self {
+        self.modal.gap = Some(gap);
+        self
+    }
+
     /// Render the anchor and its popup with the same scene-backed glass.
     pub fn material(mut self, glass: crate::LiquidGlass) -> Self {
         self.modal.material = Some(glass);

@@ -350,3 +350,44 @@ fn context_menu_paste_uses_the_same_length_and_interception_policy() {
     assert_eq!(value(&ui), "ab🌱");
     assert_eq!(*ui.view().pastes.borrow(), ["", "block this", "ab🌱z"]);
 }
+
+#[test]
+fn marked_text_owns_word_keys_until_the_native_commit() {
+    let mut ui = tester(false);
+    ui.click("Unlimited").unwrap();
+    ui.type_text("草稿 ").unwrap();
+    ui.dispatch_event(UiEvent::Ime(ImeEvent::Preedit {
+        text: "nihao".into(),
+        cursor: Some((2, 5)),
+    }))
+    .unwrap();
+    let word = if cfg!(target_os = "macos") {
+        Modifiers::ALT
+    } else {
+        Modifiers::CONTROL
+    };
+    let before = ui.view().value.ime_snapshot().unwrap();
+    for key in ["ArrowLeft", "ArrowRight", "Delete", "Backspace"] {
+        ui.dispatch_event(UiEvent::Key(KeyEvent::logical(
+            KeyPhase::Down,
+            key,
+            word | Modifiers::SHIFT,
+        )))
+        .unwrap();
+        assert_eq!(ui.view().value.ime_snapshot().unwrap(), before);
+        assert_eq!(value(&ui), "草稿 ");
+    }
+    ui.dispatch_event(UiEvent::Ime(ImeEvent::Commit("你好".into())))
+        .unwrap();
+    ui.dispatch_event(UiEvent::Key(KeyEvent::logical(
+        KeyPhase::Down,
+        "Backspace",
+        word,
+    )))
+    .unwrap();
+    assert_eq!(value(&ui), "草稿 你");
+    shortcut(&mut ui, "z", Modifiers::empty());
+    assert_eq!(value(&ui), "草稿 你好");
+    shortcut(&mut ui, "z", Modifiers::empty());
+    assert_eq!(value(&ui), "草稿 ");
+}

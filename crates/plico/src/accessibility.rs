@@ -26,6 +26,8 @@ pub struct AccessibilityRelations {
 pub struct AccessibilityMetadata {
     pub description: Option<String>,
     pub keyboard_shortcut: Option<String>,
+    pub controls: Option<Entity>,
+    pub set_membership: Option<(usize, usize)>,
 }
 
 #[derive(Default, PartialEq, Eq)]
@@ -205,20 +207,20 @@ impl UiContext<'_> {
     }
 
     pub(crate) fn set_active_descendant(&mut self, child: Option<Entity>) {
+        self.set_control_active_descendant(self.parent, child);
+    }
+
+    pub(crate) fn set_control_active_descendant(&mut self, owner: Entity, child: Option<Entity>) {
         let nodes = &mut self.engine.active_descendants;
-        if nodes.get(&self.parent).copied() == child {
+        if nodes.get(&owner).copied() == child {
             return;
         }
         if let Some(child) = child {
-            nodes.insert(self.parent, child);
+            nodes.insert(owner, child);
         } else {
-            nodes.remove(&self.parent);
+            nodes.remove(&owner);
         }
-        self.engine
-            .nodes
-            .get_mut(self.parent)
-            .unwrap()
-            .pending_changes |= Changes::SEMANTICS;
+        self.engine.nodes.get_mut(owner).unwrap().pending_changes |= Changes::SEMANTICS;
     }
 
     /// Return the first element declared directly by the closure and the
@@ -314,7 +316,7 @@ impl UiContext<'_> {
                 return false;
             };
             let focusable = (node.style.tab_stop
-                && (node.kind.capabilities().contains(Capabilities::FOCUS)
+                && (node.capabilities().contains(Capabilities::FOCUS)
                     || node.style.layout.focus_target))
                 || matches!(
                     node.style.role,

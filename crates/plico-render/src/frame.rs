@@ -1,25 +1,32 @@
 // Adapted from MyGO plugins/render/frame.go at 13a0b3e7 (MIT).
-use plico::{Easing, SpringOptions, UiContext, prelude::column};
+use crate::{Curve, Interpolation, interpolate, interpolate_color};
+use plico::{Color, Layout, Position, SpringOptions, Theme, UiContext, prelude::column};
 use std::time::Duration;
 
-const DEFAULT_FPS: f64 = 30.;
+pub(crate) const DEFAULT_FPS: f64 = 30.;
 
 /// One deterministic frame of a composition or sequence.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Frame {
+pub struct Frame<'a> {
+    pub(crate) recording: Option<crate::audio::Recording<'a>>,
     pub index: i64,
     pub count: u64,
     pub fps: f64,
     subframe: f64,
 }
 
-impl Frame {
+impl Frame<'_> {
     pub fn new(index: i64, count: u64, fps: f64) -> Self {
         Self {
             index,
             count,
-            fps: if fps > 0. { fps } else { DEFAULT_FPS },
+            fps: if fps.is_finite() && fps > 0. {
+                fps
+            } else {
+                DEFAULT_FPS
+            },
             subframe: 0.,
+            recording: None,
         }
     }
 
@@ -34,8 +41,10 @@ impl Frame {
         self.index as f64 + self.subframe
     }
 
+    /// Nonnegative elapsed time for the Plico clock. Use [`Self::seconds`]
+    /// to obtain signed time before a shifted sequence starts.
     pub fn time(self) -> Duration {
-        Duration::from_secs_f64((self.exact() / self.fps).max(0.))
+        Duration::from_secs_f64(self.seconds().max(0.))
     }
 
     pub fn seconds(self) -> f64 {
@@ -55,12 +64,16 @@ impl Frame {
 
     pub fn shift(self, from: i64, count: i64) -> (Self, bool) {
         let count = if count <= 0 {
-            self.count.saturating_sub(from.max(0) as u64)
+            if from < 0 {
+                self.count.saturating_add(from.unsigned_abs())
+            } else {
+                self.count.saturating_sub(from as u64)
+            }
         } else {
             count as u64
         };
         let shifted = Self {
-            index: self.index - from,
+            index: self.index.saturating_sub(from),
             count,
             ..self
         };
@@ -98,10 +111,7 @@ impl Frame {
         key.write_u64(u64::from(caller.line()));
         key.write_u64(u64::from(caller.column()));
         ui.keyed(key.finish(), |ui| {
-            let _ = column(ui)
-                .absolute(0., 0.)
-                .width_percent(100.)
-                .height_percent(100.)
+            let _ = layer(ui)
                 + |ui| {
                     if visible {
                         view(ui, frame);
@@ -114,8 +124,18 @@ impl Frame {
         interpolate(self.exact(), input, output, Interpolation::default())
     }
 
-    pub fn interpolate_with(self, input: &[f64], output: &[f64], options: Interpolation) -> f64 {
+    pub fn interpolate_with(
+        self,
+        input: &[f64],
+        output: &[f64],
+        options: Interpolation<impl Curve>,
+    ) -> f64 {
         interpolate(self.exact(), input, output, options)
+    }
+
+    /// Interpolate colors on this frame, resolving tokens through the view's theme.
+    pub fn interpolate_color(self, theme: Theme, input: &[f64], output: &[Color]) -> Color {
+        interpolate_color(theme, self.exact(), input, output, Interpolation::default())
     }
 
     pub fn spring(self, options: SpringOptions) -> f64 {
@@ -133,69 +153,16 @@ impl Frame {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Extrapolate {
-    #[default]
-    Clamp,
-    Extend,
-    Identity,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Interpolation {
-    pub easing: Easing,
-    pub left: Extrapolate,
-    pub right: Extrapolate,
-}
-
-impl Default for Interpolation {
-    fn default() -> Self {
-        Self {
-            easing: Easing::Linear,
-            left: Extrapolate::Clamp,
-            right: Extrapolate::Clamp,
-        }
-    }
-}
-
-pub fn interpolate(x: f64, input: &[f64], output: &[f64], options: Interpolation) -> f64 {
-    assert!(
-        input.len() >= 2 && input.len() == output.len(),
-        "interpolate needs equal input and output slices with at least two values"
-    );
-    assert!(
-        input.windows(2).all(|pair| pair[1] > pair[0]),
-        "interpolation input values must increase"
-    );
-    if x < input[0] {
-        match options.left {
-            Extrapolate::Clamp => return output[0],
-            Extrapolate::Identity => return x,
-            Extrapolate::Extend => {}
-        }
-    }
-    let last = input.len() - 1;
-    if x > input[last] {
-        match options.right {
-            Extrapolate::Clamp => return output[last],
-            Extrapolate::Identity => return x,
-            Extrapolate::Extend => {}
-        }
-    }
-    let mut segment = 0;
-    while segment < last - 1 && x > input[segment + 1] {
-        segment += 1;
-    }
-    let mut progress = (x - input[segment]) / (input[segment + 1] - input[segment]);
-    if (0. ..=1.).contains(&progress) {
-        progress = options.easing.sample(progress);
-    }
-    output[segment] + progress * (output[segment + 1] - output[segment])
+/// A full-size composition layer stacked above earlier siblings.
+#[track_caller]
+pub fn layer<'u, 'e>(ui: &'u mut UiContext<'e>) -> Layout<'u, 'e> {
+    column(ui).position(Position::Absolute).inset(0.)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Extrapolate;
 
     #[test]
     fn time_shift_loop_and_progress_follow_frame_position() {
@@ -205,6 +172,21 @@ mod tests {
         assert_eq!(frame.shift(10, 10).0.index, 5);
         assert!(frame.shift(10, 10).1);
         assert_eq!(Frame::new(-1, 30, 30.).looped(10).index, 9);
+    }
+
+    #[test]
+    fn fractional_samples_preserve_the_composition_and_sequence_indices() {
+        let frame = Frame::sampled(8, 20, 4., -0.25);
+        let looping = frame.looped(4);
+        assert_eq!(looping.index, 4);
+        assert_eq!(looping.exact(), 3.75);
+        assert_eq!(frame.shift(8, 4).0.exact(), -0.25);
+        assert!(frame.shift(8, 4).1);
+        let pre = Frame::sampled(0, 20, 4., -0.25).looped(4);
+        assert_eq!(pre.index, 0);
+        assert_eq!(pre.seconds(), -0.0625);
+        assert_eq!(pre.progress(), 0.);
+        assert_eq!(frame.interpolate(&[0., 10.], &[0., 100.]), 77.5);
     }
 
     #[test]

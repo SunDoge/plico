@@ -1,0 +1,34 @@
+{
+  "name": "plico-workspace",
+  "private": true,
+  "workspaces": [
+    "apps/gallery-bun-tests",
+    "tools/recipes"
+  ],
+  "scripts": {
+    "test": "bun run test:core && bun run test:desktop && bun run test:workspace && bun run test:recipes && bun run test:gallery",
+    "build:test-addon": "bun run --cwd apps/gallery-bun-tests build",
+    "test:gallery": "bun run build:test-addon && bun run test:gallery:quick",
+    "test:gallery:quick": "bun run --cwd apps/gallery-bun-tests test",
+    "test:recipes": "bun run --cwd tools/recipes test",
+    "test:rust": "bun tests/bun/process.ts",
+    "test:core": "bun test --check ./tests/bun/core.test.ts",
+    "test:workspace": "bun test --check ./tests/bun/workspace.test.ts",
+    "test:desktop": "bun test --check ./tests/bun/desktop.test.ts",
+    "test:gpu": "bun test --check ./tests/bun/gpu.test.ts && bun run test:gallery:gpu",
+    "test:gallery:gpu": "bun run --cwd apps/gallery-bun-tests build:gpu && bun run test:gallery:gpu:quick",
+    "test:gallery:gpu:quick": "bun run --cwd apps/gallery-bun-tests test:gpu",
+    "test:android": "bun test --check ./tests/bun/android.test.ts",
+    "test:linux": "bun test --check ./tests/bun/linux.test.ts",
+    "test:macos": "bun test --check ./tests/bun/macos.test.ts",
+    "test:windows": "bun test --check ./tests/bun/windows.test.ts",
+    "test:browser-gallery": "bun test --check ./tests/bun/browser-gallery.test.ts",
+    "test:browser-gamepad": "bun test --check ./tests/bun/browser-gamepad.test.ts",
+    "test:browser-video": "bun test --check ./tests/bun/browser-video.test.ts",
+    "test:wasm": "bun test --check ./tests/bun/wasm.test.ts"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.5",
+    "playwright": "1.65.1"
+  }
+}

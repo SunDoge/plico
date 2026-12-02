@@ -1,8 +1,10 @@
 //! Repeatable application previews: typed fixture state, scripted input, virtual time.
+mod recording;
 use crate::{CaptureOptions, CaptureSession, CapturedFrame, HostView, Source};
 use plico::{ClockError, VirtualClock};
 use plico_renderer::{FrameSource, TextContext};
 use plico_runtime::testing::{Command, dispatch};
+pub use recording::MotionBlur;
 use serde::{Deserialize, Serialize};
 use snafu::Snafu;
 use std::{path::Path, time::Duration};
@@ -23,6 +25,10 @@ pub enum PreviewError {
     Capture { source: crate::CaptureError },
     #[snafu(display("recording FPS must be between 1 and 120, got {fps}"))]
     RecordingFps { fps: u32 },
+    #[snafu(display(
+        "motion blur requires 0–64 samples and a finite shutter angle of 0–360 degrees"
+    ))]
+    InvalidMotionBlur,
     #[snafu(display("recording output failed: {source}"))]
     RecordingIo { source: std::io::Error },
     #[snafu(display("FFmpeg recording failed with {status}"))]
@@ -47,6 +53,9 @@ pub struct PreviewScenario<S> {
     /// Advance by this duration after the last action, without sleeping.
     #[serde(default)]
     pub time_ms: u64,
+    /// Shutter sampling for offline recordings. Single-image previews use the exact requested time.
+    #[serde(default)]
+    pub motion_blur: MotionBlur,
 }
 fn version() -> u32 {
     1
@@ -59,6 +68,7 @@ impl<S: Default> Default for PreviewScenario<S> {
             state: S::default(),
             steps: vec![],
             time_ms: 0,
+            motion_blur: MotionBlur::default(),
         }
     }
 }
@@ -176,158 +186,6 @@ impl<S> PreviewScenario<S> {
             .map(|(image, _)| image)
             .map_err(|source| PreviewError::Capture { source })
     }
-    /// Sample a script at a fixed frame rate and send its premultiplied frames
-    /// to a caller-owned sink. Commands run on their exact virtual timestamps.
-    pub fn record_frames<V: HostView>(
-        self,
-        fps: u32,
-        create: impl FnOnce(S) -> V,
-        emit: impl FnMut(Duration, CapturedFrame) -> Result<(), PreviewError>,
-    ) -> Result<(), PreviewError> {
-        self.record_source_frames_in(
-            &mut CaptureSession::default(),
-            fps,
-            |state, clock| Source::with_clock(create(state), clock),
-            emit,
-        )
-    }
-
-    /// The fixed-rate recorder for callers that own a renderer session or native surface.
-    pub fn record_source_frames_in<F: PreviewSource>(
-        self,
-        session: &mut CaptureSession,
-        fps: u32,
-        create: impl FnOnce(S, VirtualClock) -> F,
-        mut emit: impl FnMut(Duration, CapturedFrame) -> Result<(), PreviewError>,
-    ) -> Result<(), PreviewError> {
-        validate_fps(fps)?;
-        self.physical_size()?;
-        let viewport = self.viewport;
-        let end_ms = self
-            .steps
-            .iter()
-            .try_fold(self.time_ms, |elapsed, step| {
-                elapsed.checked_add(step.after_ms)
-            })
-            .ok_or_else(timeline_overflow)?;
-        let last_frame = (u128::from(end_ms) * u128::from(fps)).div_ceil(1000);
-        let clock = VirtualClock::default();
-        let mut source = create(self.state, clock.clone());
-        let mut text = TextContext::new();
-        let renderer = session
-            .renderer()
-            .map_err(|source| PreviewError::Capture { source })?;
-        crate::capture::configure_text(renderer, &mut text, viewport.scale)
-            .map_err(|source| PreviewError::Capture { source })?;
-        let mut steps = self.steps.into_iter().peekable();
-        let mut step_time_ms = 0;
-        for index in 0..=last_frame {
-            let ns = index * 1_000_000_000 / u128::from(fps);
-            let timestamp = Duration::new((ns / 1_000_000_000) as u64, (ns % 1_000_000_000) as u32);
-            while let Some(step) = steps.peek() {
-                let next = step_time_ms + step.after_ms;
-                let action_time = Duration::from_millis(next);
-                if action_time > timestamp {
-                    break;
-                }
-                clock.set(action_time).map_err(clock_error)?;
-                let step = steps.next().unwrap();
-                apply_step(&mut source, &mut text, viewport, &step.command)?;
-                step_time_ms = next;
-            }
-            // Keep the final frame exactly at the scenario's end, even if
-            // the encoder's final frame index falls just beyond it.
-            let time = timestamp.min(Duration::from_millis(end_ms));
-            clock.set(time).map_err(clock_error)?;
-            let (image, _) = crate::capture::render_with_text(
-                &mut source,
-                renderer,
-                &mut text,
-                viewport.capture_options(),
-            )
-            .map_err(|source| PreviewError::Capture { source })?;
-            emit(time, image)?;
-        }
-        Ok(())
-    }
-
-    /// Encode a scripted recording to H.264 MP4 with the installed FFmpeg.
-    /// A failed script or encoder leaves an existing destination intact.
-    pub fn record_mp4<V: HostView>(
-        self,
-        output: impl AsRef<Path>,
-        fps: u32,
-        create: impl FnOnce(S) -> V,
-    ) -> Result<(), PreviewError> {
-        use std::io::Write;
-        use std::process::{Command as Process, Stdio};
-        validate_fps(fps)?;
-        let (width, height) = self.physical_size()?;
-        let output = output.as_ref();
-        let directory = output
-            .parent()
-            .filter(|path| !path.as_os_str().is_empty())
-            .unwrap_or(Path::new("."));
-        let temporary = tempfile::Builder::new()
-            .suffix(".mp4")
-            .tempfile_in(directory)
-            .map_err(recording_io)?;
-        let mut encoder = Process::new("ffmpeg")
-            .args([
-                "-hide_banner",
-                "-loglevel",
-                "error",
-                "-y",
-                "-f",
-                "rawvideo",
-                "-pixel_format",
-                "rgba",
-            ])
-            .arg("-video_size")
-            .arg(format!("{width}x{height}"))
-            .arg("-framerate")
-            .arg(fps.to_string())
-            .args([
-                "-i",
-                "pipe:0",
-                "-vf",
-                "pad=ceil(iw/2)*2:ceil(ih/2)*2",
-                "-c:v",
-                "libx264",
-                "-preset",
-                "fast",
-                "-crf",
-                "18",
-                "-pix_fmt",
-                "yuv420p",
-                "-movflags",
-                "+faststart",
-            ])
-            .arg(temporary.path())
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .spawn()
-            .map_err(recording_io)?;
-        let mut stdin = encoder.stdin.take().expect("FFmpeg has piped stdin");
-        let result = self.record_frames(fps, create, |_, frame| {
-            stdin.write_all(frame.rgba()).map_err(recording_io)
-        });
-        drop(stdin);
-        if let Err(error) = result {
-            let _ = encoder.kill();
-            let _ = encoder.wait();
-            return Err(error);
-        }
-        let status = encoder.wait().map_err(recording_io)?;
-        if !status.success() {
-            return Err(PreviewError::Encoder { status });
-        }
-        temporary
-            .persist(output)
-            .map_err(|error| recording_io(error.error))?;
-        Ok(())
-    }
-
     fn physical_size(&self) -> Result<(u32, u32), PreviewError> {
         if self.version != 1 {
             return Err(PreviewError::Version {

@@ -42,6 +42,16 @@ pub fn validate_nodes(nodes: &[plico::ViewNode]) -> Result<()> {
                 }
             );
             snafu::ensure!(
+                n.bitmap
+                    .as_ref()
+                    .is_none_or(|b| n.kind == plico::Kind::Image
+                        && n.children.is_empty()
+                        && b.valid()),
+                TreeSnafu {
+                    message: "invalid RGBA8 image"
+                }
+            );
+            snafu::ensure!(
                 n.shader.as_ref().is_none_or(|p| p.valid())
                     && (n.kind == plico::Kind::Shader) == n.shader.is_some(),
                 TreeSnafu {

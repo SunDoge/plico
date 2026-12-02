@@ -458,6 +458,10 @@ pub enum WidgetRole {
     /// A menu command with radio-button semantics.
     MenuItemRadio,
     Image,
+    /// An inline alert that assistive technology announces immediately.
+    Alert,
+    /// A live region containing sequential messages.
+    Log,
 }
 
 /// Pointer behavior of a table header or its resize handle.
@@ -809,8 +813,20 @@ pub struct Style {
     /// This control handles held pointer motion itself.
     #[serde(default, skip_serializing_if = "is_false")]
     pub tracks_pointer_drag: bool,
+    /// Receive localized gestures. The bool also claims scroll/pan deltas.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[invalidates(HIT_TEST)]
+    pub gesture_input: Option<bool>,
+    /// Declared drag axis for touch arbitration with an enclosing scrollport.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[invalidates(HIT_TEST)]
+    pub pointer_drag_axis: Option<crate::SplitAxis>,
     /// Use a completed pointer double click or unmodified Enter for activation.
     pub double_click_activation: bool,
+    /// A layout handles clicks on its noninteractive content.
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[invalidates(HIT_TEST, SEMANTICS, PAINT)]
+    pub clickable_layout: bool,
     /// A visible anchored panel that does not participate in input.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[invalidates(HIT_TEST, SEMANTICS)]
@@ -1069,7 +1085,10 @@ impl Default for Style {
             input_field_focus: false,
             pointer_keeps_focus: false,
             tracks_pointer_drag: false,
+            gesture_input: None,
+            pointer_drag_axis: None,
             double_click_activation: false,
+            clickable_layout: false,
             popup_preview: false,
             liquid_popup: false,
             popup_over_anchor: false,

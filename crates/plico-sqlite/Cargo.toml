@@ -1,0 +1,15 @@
+[package]
+name = "plico-sqlite"
+version.workspace = true
+edition.workspace = true
+publish = false
+license.workspace = true
+description = "Transactional, cancellable SQLite access for native Plico hosts"
+
+[dependencies]
+parking_lot = "0.12"
+rusqlite = { version = "0.40.2", features = ["bundled", "hooks"] }
+snafu.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

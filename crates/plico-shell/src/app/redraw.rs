@@ -28,7 +28,8 @@ impl App {
             .state
             .as_mut()
             .is_some_and(|shell| shell.sync_surface_size());
-        if resized {
+        // UIKit signals safe-area changes with a redraw, without resizing.
+        if resized || cfg!(target_os = "ios") {
             self.sync_window_metrics();
         }
         let Some(shell) = self.state.as_mut() else {

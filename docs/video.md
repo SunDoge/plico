@@ -1,16 +1,72 @@
-# Video playback experiment
+# Video playback
 
-`plico-video` is an unpublished, opt-in desktop experiment. Its default build
-contains no player backend and does not link libmpv. Enable `mpv` explicitly;
-provide a compatible libmpv shared library and linker development files on the
-machine. Linux was tested; Windows/macOS linking and playback remain unverified.
+`plico-video` supports predecoded bitmap frames on desktop and Web, native
+frame-decoder workers, and browser media decoding from bytes or URLs. Enable
+`mpv` to use the desktop system-player experiment. The machine needs a
+compatible libmpv shared library and linker development files. Linux was
+tested. Windows and macOS mpv playback still need verification.
+
+## Browser media
+
+On `wasm32-unknown-unknown`, store a `BrowserVideoPlayer::open(bytes, mime)`
+in component or application state. Declare `browser_video(cx, &player)` to
+show its latest picture. The view subscribes to media events on mount and
+releases the subscription on unmount. The browser plays audio directly.
+Decoded pictures pass through a canvas as RGBA bitmaps.
+Use `open_url(url)` for streamed media. Its origin must permit anonymous
+CORS access for pixels to be readable. Caller-supplied blob URLs remain
+valid after close.
+
+The view starts playback on its first mount. If browser autoplay policy
+denies sound, the backend retries muted. Muted media pauses while unmounted,
+hidden or motion is reduced. Audible media can continue in the background.
+Explicit pause persists on remount. Dropping the player or calling `close()`
+stops playback, detaches listeners and revokes a player-owned blob URL. Hosts that
+manage rendering themselves can use `from_bytes(bytes, mime, wake)`,
+`set_presentation` and `take_frame`.
+
+The Gallery's Video component plays an embedded WebM on Web and uses
+clocked bitmap frames on desktop. Open the Web Gallery with `?component=video`.
+Run `bun run test:browser-gallery` to build the component previews, serve them
+on a temporary loopback port and verify the canvas controls and pixels in Chrome.
+
+The browser probe verifies VP9 color frames, Opus audio samples, seek, rate,
+loop, replay, fallback scheduling, reduced motion and cleanup in Chromium. It
+uses a local 64×48 red/green/blue clip with a 440 Hz tone. With Bun, mise, the
+Rust `wasm32-unknown-unknown` target and Google Chrome installed, run:
+
+```sh
+bun install --frozen-lockfile
+bun run test:browser-video
+```
+
+The test selects the wasm-bindgen CLI matching Cargo.lock. Set `CHROMIUM_PATH`
+to use a different Chromium installation, or install Playwright's Chromium.
+The same built module runs under Playwright Firefox and WebKit:
+
+```sh
+node crates/plico-video/web/smoke.cjs target/browser-video-probe firefox
+node crates/plico-video/web/smoke.cjs target/browser-video-probe webkit
+```
+
+On Linux the WebKit probe uses GStreamer’s software VP9 decoder for reproducible
+paused seeks. It checks the 440 Hz playback tone on its own temporary PulseAudio
+sink, using `pactl` and `parec`. A PulseAudio-compatible PipeWire server also
+works. The probe removes the sink on exit.
+
+## Desktop memory input
+
+`Player::from_bytes(bytes, options)` opens an in-memory file through a seekable
+libmpv stream. Use `load_bytes(bytes)` to replace it in the same player.
+`GpuPlayer::load_bytes` uses the same input path. Passing an `Arc<[u8]>`
+shares the encoded bytes and keeps them alive until mpv releases the stream.
 
 ## Run
 
 ```sh
-cargo run -p plico-video --features mpv --example player -- /path/to/video.mp4
+cargo run -p plico-video --features desktop-player --example player -- /path/to/video.mp4
 # Vello reference path (not yet visually validated):
-cargo run -p plico-video --features mpv --example player -- /path/to/video.mp4
+cargo run -p plico-video --features desktop-player --example player -- /path/to/video.mp4
 ```
 
 The example takes one file path or URL. It offers play/pause and ±10-second

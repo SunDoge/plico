@@ -6,6 +6,7 @@ use plico_renderer::{GesturePhase, Point, PointerEvent, PointerId, PointerType, 
 pub(super) struct ActivationClick {
     entity: Entity,
     pointer: PointerId,
+    pointer_type: PointerType,
     position: Point,
     time: Duration,
 }
@@ -17,6 +18,16 @@ enum TreeKeyAction {
 }
 
 impl Adapter {
+    pub(crate) fn focused_escape_scope(&self, engine: &Engine) -> Option<Entity> {
+        self.focused.and_then(|focused| {
+            std::iter::successors(Some(focused), |&e| engine.parent(e)).find(|&e| {
+                engine
+                    .node(e)
+                    .is_some_and(|n| n.style.dismiss_on_focused_escape && !n.style.disabled)
+            })
+        })
+    }
+
     pub(super) fn scrollbar_at(
         &self,
         engine: &Engine,
@@ -172,7 +183,7 @@ impl Adapter {
             if !self.modal_allows(engine, control) {
                 return;
             }
-            self.focused = if target.kind.capabilities().contains(Capabilities::FOCUS)
+            self.focused = if target.capabilities().contains(Capabilities::FOCUS)
                 || target.style.layout.focus_target
             {
                 Some(control)
@@ -224,11 +235,16 @@ impl Adapter {
             return;
         }
         let collection_item = node.kind == Kind::CollectionItem;
-        if collection_item || node.style.double_click_activation {
+        if collection_item
+            || node.style.double_click_activation
+            || node.style.gesture_input.is_some()
+        {
             let now = engine.time().now;
             let double_click = previous.is_some_and(|prior| {
                 prior.entity == entity
-                    && prior.pointer == p.properties.id
+                    && prior.pointer_type == p.properties.pointer_type
+                    && (prior.pointer == p.properties.id
+                        || p.properties.primary && prior.pointer_type == PointerType::Touch)
                     && self.multi_click_settings().accepts(
                         prior.position,
                         p.position,
@@ -239,6 +255,7 @@ impl Adapter {
                 self.last_activation_click = Some(ActivationClick {
                     entity,
                     pointer: p.properties.id,
+                    pointer_type: p.properties.pointer_type,
                     position: p.position,
                     time: now,
                 });
@@ -247,10 +264,30 @@ impl Adapter {
                 let selected = node.style.selected == Some(true) && p.modifiers.is_empty();
                 self.collection_rename_click(engine, entity, p.position, selected, double_click);
                 self.activate_collection_item(engine, entity, p.modifiers, double_click);
+            } else if double_click && node.style.gesture_input.is_some() {
+                if let Some(point) = self.gesture_point(entity, p.position) {
+                    engine.queue_gesture(entity, plico::GestureInput::DoubleTap { point });
+                }
             } else if double_click {
                 engine.queue_click(entity);
+            } else if node.style.double_click_activation
+                && node.style.role == Some(plico::WidgetRole::Label)
+                && let Some(owner) = engine.parent(entity)
+            {
+                let receiver = std::iter::successors(Some(owner), |&id| engine.parent(id))
+                    .take_while(|&id| self.modal_allows(engine, id))
+                    .find(|&id| {
+                        engine.node(id).is_some_and(|n| {
+                            n.kind != Kind::Overlay
+                                && n.capabilities().contains(Capabilities::ACTIVATE)
+                        })
+                    })
+                    .unwrap_or(owner);
+                if engine.node(receiver).is_some_and(|n| !n.style.disabled) {
+                    engine.queue_click(receiver);
+                }
             }
-        } else if node.kind.capabilities().contains(Capabilities::ACTIVATE)
+        } else if node.capabilities().contains(Capabilities::ACTIVATE)
             || (node.kind == Kind::TextInput && node.style.anchor_id.is_some())
         {
             engine.queue_click(entity);
@@ -264,7 +301,7 @@ impl Adapter {
             let node = engine.node(entity)?;
             (entity != item
                 && !node.style.tab_stop
-                && node.kind.capabilities().contains(Capabilities::ACTIVATE))
+                && node.capabilities().contains(Capabilities::ACTIVATE))
             .then_some(entity)
         })
     }
@@ -395,34 +432,17 @@ impl Adapter {
         key: &str,
         now: Duration,
     ) -> Option<Entity> {
-        let mut chars = key.chars();
-        let typed = chars.next()?.to_lowercase().collect::<String>();
-        if chars.next().is_some() || typed.chars().all(char::is_whitespace) {
-            return None;
+        if self.typeahead.0 != Some(container) {
+            self.typeahead = (Some(container), Default::default());
         }
-        if self.tree_typeahead.0 != Some(container)
-            || now.saturating_sub(self.tree_typeahead.2) > std::time::Duration::from_secs(1)
-        {
-            self.tree_typeahead.1.clear();
-        }
-        self.tree_typeahead.0 = Some(container);
-        self.tree_typeahead.1.push_str(&typed);
-        self.tree_typeahead.2 = now;
-        let first = self.tree_typeahead.1.chars().next()?;
-        let repeated = self.tree_typeahead.1.chars().all(|ch| ch == first);
-        let needle = if repeated {
-            first.to_string()
-        } else {
-            self.tree_typeahead.1.clone()
-        };
-        let start = at.map_or(0, |at| if repeated { at + 1 } else { at });
-        (0..items.len()).find_map(|offset| {
-            let entity = items[(start + offset) % items.len()];
-            engine
-                .accessible_name(entity)
-                .filter(|name| name.to_lowercase().starts_with(&needle))
-                .map(|_| entity)
-        })
+        self.typeahead
+            .1
+            .find(key, now, at, items.len(), |i, prefix| {
+                engine
+                    .accessible_name(items[i])
+                    .is_some_and(|name| name.to_lowercase().starts_with(prefix))
+            })
+            .map(|i| items[i])
     }
 
     pub(crate) fn update_hover_regions(&self, engine: &Engine) -> bool {
@@ -518,7 +538,10 @@ impl Adapter {
         let old_link_focus = self.inline_link_focus_id(engine);
         let mut declare = true;
         let passive_dismissed = self.dismiss_passive_popup(engine, &event);
-        let mut response = if passive_dismissed && matches!(&event, UiEvent::Key(_)) {
+        let menu_dismissal = self.dismiss_menu_for_press(engine, &event);
+        let mut response = if matches!(menu_dismissal, Some(crate::modal::MenuDismissal::OnOpener))
+            || passive_dismissed && matches!(&event, UiEvent::Key(_))
+        {
             EventResponse {
                 consume_key_text: true,
                 ..EventResponse::handled()
@@ -526,9 +549,12 @@ impl Adapter {
         } else {
             self.event_inner(engine, event, &mut declare)
         };
-        if passive_dismissed || picker_hover_left {
+        if passive_dismissed || menu_dismissal.is_some() || picker_hover_left {
             response.request_redraw = true;
             declare = true;
+        }
+        if engine.has_view_handlers() {
+            engine.set_focus_state(self.focused, self.focus_visible);
         }
         self.sync_custom_input_focus(engine);
         if old_link_focus != self.inline_link_focus_id(engine) {
@@ -570,6 +596,16 @@ impl Adapter {
         event: UiEvent,
         declare: &mut bool,
     ) -> EventResponse {
+        if self.route_view_input(engine, &event) {
+            *declare = true;
+            let mut response = EventResponse::handled();
+            response.consume_key_text = matches!(event, UiEvent::Key(_));
+            return response;
+        }
+        if self.route_gesture(engine, &event) {
+            *declare = true;
+            return EventResponse::handled();
+        }
         let route = if let Some(down) = self.take_collection_tap(engine, &event) {
             TouchRoute::Resume(down)
         } else {
@@ -802,13 +838,7 @@ impl Adapter {
             && !key.repeat
             && key.modifiers.is_empty()
             && key.key == "Escape"
-            && let Some(scope) = self.focused.and_then(|focused| {
-                std::iter::successors(Some(focused), |&e| engine.parent(e)).find(|&e| {
-                    engine
-                        .node(e)
-                        .is_some_and(|n| n.style.dismiss_on_focused_escape && !n.style.disabled)
-                })
-            })
+            && let Some(scope) = self.focused_escape_scope(engine)
             && self.modal_allows(engine, scope)
         {
             engine.queue_click(scope);
@@ -867,7 +897,22 @@ impl Adapter {
                 && key.modifiers.primary_shortcut()
                 && !key.modifiers.shift()
                 && key.key_without_modifiers.eq_ignore_ascii_case("a");
+            let rows = matches!(
+                style.role,
+                Some(plico::WidgetRole::Table | plico::WidgetRole::Tree)
+            );
+            let multi_rows = style.collection_multi && rows;
+            let page_key = rows && matches!(key.key.as_str(), "PageDown" | "PageUp");
+            let row_move = page_key && !cfg!(target_os = "macos")
+                || matches!(key.key.as_str(), "ArrowUp" | "ArrowDown" | "Home" | "End");
+            let row_shortcut = multi_rows
+                && (row_move && key.modifiers == plico::Modifiers::SHIFT
+                    || !cfg!(target_os = "macos")
+                        && key.modifiers == plico::Modifiers::CONTROL
+                        && (row_move || matches!(key.key.as_str(), " " | "Space")));
             if recursive
+                || page_key && plain
+                || row_shortcut
                 || navigation
                     && (plain
                         || !disclosure_key
@@ -1246,9 +1291,9 @@ impl Adapter {
                             && !self.table_cell_secondary_up(engine, hit, p.position)
                             && let Some(e) =
                                 self.secondary_pressed.take().filter(|e| Some(*e) == hit)
-                            && engine.node(e).is_some_and(|n| {
-                                n.kind.capabilities().contains(Capabilities::ACTIVATE)
-                            })
+                            && engine
+                                .node(e)
+                                .is_some_and(|n| n.capabilities().contains(Capabilities::ACTIVATE))
                         {
                             engine.queue_secondary_click(e);
                         }
@@ -1412,7 +1457,7 @@ impl Adapter {
                     self.focused = self.blurred_focus.take().filter(|e| {
                         self.modal_allows(engine, *e)
                             && engine.node(*e).is_some_and(|n| {
-                                (n.kind.capabilities().contains(Capabilities::FOCUS)
+                                (n.capabilities().contains(Capabilities::FOCUS)
                                     || n.style.layout.focus_target)
                                     && !n.style.disabled
                             })
@@ -1520,7 +1565,7 @@ impl Adapter {
                     && engine.node(e).is_some_and(|n| {
                         !n.style.disabled
                             && !n.style.checkbox_read_only
-                            && n.kind.capabilities().contains(Capabilities::ACTIVATE)
+                            && n.capabilities().contains(Capabilities::ACTIVATE)
                             && (n.style.role != Some(plico::WidgetRole::Link)
                                 || k.key == "Enter" && k.modifiers.is_empty())
                             && (n.style.role != Some(plico::WidgetRole::ToggleButton)

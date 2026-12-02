@@ -70,33 +70,16 @@ impl BrowserThread {
         static THREAD: OnceLock<NativeResult<BrowserThread>> = OnceLock::new();
         THREAD
             .get_or_init(|| {
-                let (ready, startup) = mpsc::sync_channel(1);
-                #[allow(deprecated)]
-                let (sender, receiver) = glib::MainContext::channel(glib::Priority::DEFAULT);
-                std::thread::Builder::new()
-                    .name("plico-webkitgtk".into())
-                    .spawn(move || {
-                        gdk::set_allowed_backends("x11");
-                        let result = gtk::init()
-                            .map_err(|error| error.to_string())
-                            .and_then(|()| NativeHost::new());
-                        match result {
-                            Ok(mut host) => {
-                                receiver.attach(None, move |command| {
-                                    host.handle(command);
-                                    glib::ControlFlow::Continue
-                                });
-                                let _ = ready.send(Ok(()));
-                                gtk::main();
-                            }
-                            Err(message) => {
-                                let _ = ready.send(Err(message));
-                            }
-                        }
-                    })
-                    .map_err(|error| error.to_string())?;
-                startup.recv().map_err(|error| error.to_string())??;
-                Ok(Self(sender))
+                super::gtk_thread::call(|| -> NativeResult<Self> {
+                    #[allow(deprecated)]
+                    let (sender, receiver) = glib::MainContext::channel(glib::Priority::DEFAULT);
+                    let mut host = NativeHost::new()?;
+                    receiver.attach(None, move |command| {
+                        host.handle(command);
+                        glib::ControlFlow::Continue
+                    });
+                    Ok(Self(sender))
+                })?
             })
             .clone()
             .map_err(|message| WebViewError::Native { message })

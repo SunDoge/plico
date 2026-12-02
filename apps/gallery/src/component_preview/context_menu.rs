@@ -22,7 +22,7 @@ pub(super) fn preview(cx: &mut UiContext) {
         if menu_item(cx, "Duplicate").clicked() {
             chosen.set(true);
         }
-        menu_item(cx, "Unavailable").disabled(true);
+        menu_item(cx, "Unavailable").tooltip("Select a project first.").disabled(true);
     });
     if chosen.get() {
         text(cx, "Duplicated");

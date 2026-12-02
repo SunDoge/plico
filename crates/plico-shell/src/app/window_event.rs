@@ -139,6 +139,7 @@ impl App {
             WindowEvent::MouseWheel { delta, phase, .. } => self.handle_wheel(delta, phase),
             WindowEvent::PinchGesture { delta, phase, .. } => {
                 self.dispatch_event(UiEvent::Gesture(GestureEvent::Pinch {
+                    position: None,
                     delta,
                     phase: gesture_phase(phase),
                 }));

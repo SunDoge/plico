@@ -4,6 +4,8 @@ extern crate self as plico;
 mod accessibility;
 mod arena;
 mod asset;
+mod bitmap;
+pub use bitmap::{Bitmap, BitmapError};
 pub mod chart;
 mod clock;
 mod context_menu;
@@ -29,8 +31,12 @@ pub use native_drag::{
 #[doc(hidden)]
 pub use native_drag::{DropAcceptance, NativeDragEvent, NativeDragPreview, NativeDragRequest};
 mod engine;
+mod gestures;
+mod view_input;
+pub use view_input::{ViewInput, ViewInputHandler};
 pub mod icons;
 mod inline_link;
+pub use gestures::GestureInput;
 mod input;
 mod picking;
 mod scroll_state;
@@ -52,6 +58,8 @@ pub use keyboard::{
 };
 mod layout;
 mod local;
+mod rebuild;
+pub use rebuild::RebuildHandle;
 mod localization;
 mod masonry;
 mod memo;
@@ -100,8 +108,11 @@ mod shader;
 pub use shader::{ShaderAsset, ShaderBuiltin, ShaderParams, ShaderTransition, ShaderValue};
 mod selection;
 pub use plico_platform::document_link;
+pub use plico_platform::effect::HapticFeedback;
 #[doc(hidden)]
 pub use plico_platform::embedded_view::EmbeddedViewKey;
+pub use plico_platform::transfer;
+pub use plico_platform::window_lifecycle::AppLifecycleEvent;
 pub use selection::{ClipboardContent, SelectedText, SelectionCopyMode};
 mod snapshot;
 mod text_style;
@@ -130,7 +141,7 @@ pub use model::{
 #[doc(hidden)]
 pub use model::{JoinedEdge, TableColumnControl};
 pub use plico_macros::{Route, component, text};
-pub use router::{DEFAULT_HISTORY_LIMIT, Route, Router, RouterTransition, RouterView};
+pub use router::{BackGesture, DEFAULT_HISTORY_LIMIT, Route, Router, RouterTransition, RouterView};
 pub use snapshot::{PathKey, ViewNode};
 pub use theme::{Metrics, Theme};
 #[doc(hidden)]
@@ -238,62 +249,65 @@ pub mod macro_support {
 
 /// Recommended imports for application and custom widget modules.
 pub mod prelude {
+    pub use crate::Bitmap;
     pub use crate::materials::{backdrop_blur, scroll_edge};
+    pub use crate::widgets::command::{CommandItem, CommandPalette, command_palette};
     pub use crate::widgets::{
         ALERT_DISMISSED, Avatar, CalendarResponse, CheckboxGroupItem, ClothMotion, ClothSurface,
         ComboboxBase, ComboboxResult, ContextMenuState, EditableText, EditableTextResponse, Field,
-        FindResponse, GridReorder, GridView, GridViewResponse, MeterLevels, MeterOptions,
-        NavEntryAppearance, Outline, OutlineResponse, OutlineRow, OutlineState, OutlineTable,
-        OutlineTableResponse, OutlineTableState, Panel, ProgressOptions, RubyText, SearchResponse,
-        Segment, Segmented, SegmentedTrack, Segments, SplitButton, SplitButtonResponse,
-        SuggestionFieldOptions, SuggestionResponse, Tab, TabList, Table, TableCellCommand,
-        TableCellRange, TableCellsStyle, TableColumn, TableColumnSpec, TableHeaderCommand,
-        TableLayout, TableReorder, TableResponse, TableSort, TableState, Tabs, Toast, ToastEvent,
-        ToastHost, ToastKind, ToastTiming, ToggleButton, ToggleButtonResponse, ToggleGroup,
-        TokenField, TokenFieldResponse, Tone, accordion, accordion_base, accordion_item,
-        accordion_item_with_response, alert, alert_dialog, autocomplete, autocomplete_with, avatar,
-        back_button, badge, badge_colored, badge_tone, breadcrumbs, breadcrumbs_named, button,
-        button_base, calendar, calendar_browse, calendar_content, calendar_with, checkbox,
-        checkbox_base, checkbox_group, checkbox_indicator, checkbox_state, checkbox_state_base,
-        chip, choice, cloth_surface, collapsible, collapsible_base, collapsible_with_response,
-        color_picker, color_well, column, combobox, combobox_base, combobox_with,
-        context_menu_base, date_input, date_input_with, decimal_input, dialog_base, divider,
-        drag_area, drag_area_content, editable_text, empty_state, field, fieldset, fieldset_group,
-        find_bar, form, forward_button, grid, grid_view, icon, image, link, link_url, menu,
-        menu_base, menu_button, menu_group, menu_item, meter, meter_with, modal,
-        native_split_button, nav_entry, nav_entry_with_appearance, nav_item, nav_menu,
-        notification, number_input, outline, outline_table, pagination, panel, popover,
-        popover_base, primary_split_button, progress, progress_bar, progress_ring,
-        progress_ring_sized, progress_with, property_field, radio, radio_base, radio_group,
-        radio_group_layout, range_slider, rating, rating_labeled, route_link, row, ruby_text,
-        scroll, scroll_both, scroll_horizontal, search_box, search_field, segmented,
-        segmented_base, segmented_control, select, select_base, separator, settings_row,
-        settings_section, shader, sidebar, sidebar_choice, sidebar_choice_with, sidebar_item,
-        sidebar_section, skeleton, slider, slider_base, spacer, spinner, spinner_with, split,
-        split_button, split_pane, split_percent, split_vertical, split_vertical_percent, stat,
-        step_slider, stepper, stepper_labeled, submenu_base, svg, svg_source, switch, switch_base,
-        table, table_header, table_row, tabs, tabs_base, tag, text, text_area, text_area_base,
-        text_input, text_input_base, text_input_string, time_input, toast_viewport,
-        toast_viewport_base, toggle_base, toggle_button, toggle_group, token_field, toolbar,
-        toolbar_spacer, tooltip, tooltip_base, tree, tree_base, tree_disclosure, tree_item,
-        tree_item_base, variable_virtual_list, virtual_list, web_view,
+        FindResponse, GridReorder, GridView, GridViewResponse, LoadingKind, LoadingOptions,
+        MeterLevels, MeterOptions, NavEntryAppearance, NetImageOptions, NetImageSource, Outline,
+        OutlineResponse, OutlineRow, OutlineState, OutlineTable, OutlineTableResponse,
+        OutlineTableState, Panel, ProgressOptions, RubyText, SearchResponse, Segment, Segmented,
+        SegmentedTrack, Segments, SplitButton, SplitButtonResponse, SuggestionFieldOptions,
+        SuggestionResponse, Tab, TabList, Table, TableCellCommand, TableCellRange, TableCellsStyle,
+        TableColumn, TableColumnSpec, TableHeaderCommand, TableLayout, TableReorder, TableResponse,
+        TableSort, TableState, Tabs, Toast, ToastEvent, ToastHost, ToastKind, ToastTiming,
+        ToggleButton, ToggleButtonResponse, ToggleGroup, TokenField, TokenFieldResponse, Tone,
+        accordion, accordion_base, accordion_item, accordion_item_with_response, alert,
+        alert_dialog, autocomplete, autocomplete_with, avatar, back_button, badge, badge_colored,
+        badge_tone, bitmap, breadcrumbs, breadcrumbs_named, button, button_base, calendar,
+        calendar_browse, calendar_content, calendar_with, checkbox, checkbox_base, checkbox_group,
+        checkbox_indicator, checkbox_state, checkbox_state_base, chip, choice, cloth_surface,
+        collapsible, collapsible_base, collapsible_with_response, color_picker, color_well, column,
+        combobox, combobox_base, combobox_with, context_menu_base, date_input, date_input_with,
+        decimal_input, dialog_base, divider, drag_area, drag_area_content, editable_text,
+        empty_state, field, fieldset, fieldset_group, find_bar, form, forward_button, grid,
+        grid_view, icon, image, link, link_url, loading_indicator, menu, menu_base, menu_button,
+        menu_group, menu_item, meter, meter_with, modal, native_split_button, nav_entry,
+        nav_entry_with_appearance, nav_item, nav_menu, net_image, notification, number_input,
+        outline, outline_table, pagination, panel, popover, popover_base, primary_split_button,
+        progress, progress_bar, progress_ring, progress_ring_sized, progress_with, property_field,
+        radio, radio_base, radio_group, radio_group_layout, range_slider, rating, rating_labeled,
+        route_link, row, ruby_text, scroll, scroll_both, scroll_horizontal, search_box,
+        search_field, segmented, segmented_base, segmented_control, select, select_base, separator,
+        settings_row, settings_section, shader, sidebar, sidebar_choice, sidebar_choice_with,
+        sidebar_item, sidebar_section, skeleton, slider, slider_base, spacer, spinner,
+        spinner_with, split, split_button, split_pane, split_percent, split_vertical,
+        split_vertical_percent, stat, step_slider, stepper, stepper_labeled, submenu_base, svg,
+        svg_source, switch, switch_base, table, table_header, table_row, tabs, tabs_base, tag,
+        text, text_area, text_area_base, text_input, text_input_base, text_input_string,
+        time_input, toast_viewport, toast_viewport_base, toggle_base, toggle_button, toggle_group,
+        token_field, toolbar, toolbar_spacer, tooltip, tooltip_base, tree, tree_base,
+        tree_disclosure, tree_item, tree_item_base, variable_virtual_list, virtual_list, web_view,
     };
     pub use crate::widgets::{MenuItemContent, SplitLimits, SplitPane};
     pub use crate::{
-        AUTO, Align, Animation, BackdropBlur, BoxSizing, CalendarDate, CarouselMotion, CheckState,
-        Color, CursorStyle, Direction, Display, DisplayPreferences, Edges, Elevation,
-        FlexDirection, FlexWrap, FocusAxis, FontFamily, GlassStyle, GridFlow, GridLine,
-        GridTemplate, ImageFit, ImplicitKey, InnerResponse, InputNavigation, InputResponse,
-        Justify, KeyEvent, KeyLocation, KeyPhase, Length, LiquidGlass, Metrics, ModalState,
-        Modifiers, Motion, PinnedRect, Placement, PopoverAnchor, PopoverState, Position,
-        Presentation, REPEAT_FOREVER, Response, Route, Router, RouterTransition, ScrollAlign,
-        ScrollEdgeSide, ScrollIntoViewOptions, ScrollPosition, ScrollState, SelectOption,
-        SelectResponse, ShaderAsset, Shortcut, ShortcutMap, SliderResponse, Snap, SpringOptions,
-        StandardShortcut, SvgAsset, TextBuffer, TextClientEdit, TextInputCharacterRect,
-        TextInputClient, TextInputSnapshot, TextReplacement, Theme, TimeOfDay, Timeline,
-        TimelineOffset, TimelineOptions, ToggleResponse, Track, TrackSize, Tween, UiContext,
-        ValueControlResponse, VirtualList, VirtualListResponse, VisibleRegion, Widget,
-        after_previous, at_label, at_time, component, fr, minmax, percent, px, text, with_previous,
+        AUTO, Align, Animation, AttachmentPoint, BackdropBlur, BoxSizing, CalendarDate,
+        CarouselMotion, CheckState, Color, CursorStyle, Direction, Display, DisplayPreferences,
+        Edges, Elevation, FlexDirection, FlexWrap, FocusAxis, FontFamily, GlassStyle, GridFlow,
+        GridLine, GridTemplate, ImageFit, ImplicitKey, InnerResponse, InputNavigation,
+        InputResponse, Justify, KeyEvent, KeyLocation, KeyPhase, Length, LiquidGlass, Metrics,
+        ModalState, Modifiers, Motion, PinnedRect, Placement, PopoverAnchor, PopoverState,
+        Position, Presentation, REPEAT_FOREVER, Response, Route, Router, RouterTransition,
+        ScrollAlign, ScrollEdgeSide, ScrollIntoViewOptions, ScrollPosition, ScrollState,
+        SelectOption, SelectResponse, ShaderAsset, Shortcut, ShortcutMap, SliderResponse, Snap,
+        SpringOptions, StandardShortcut, SvgAsset, TextBuffer, TextClientEdit,
+        TextInputCharacterRect, TextInputClient, TextInputSnapshot, TextReplacement, Theme,
+        TimeOfDay, Timeline, TimelineOffset, TimelineOptions, ToggleResponse, Track, TrackSize,
+        Tween, UiContext, ValueControlResponse, VirtualList, VirtualListResponse, VisibleRegion,
+        Widget, after_previous, at_label, at_time, component, fr, minmax, percent, px, text,
+        with_previous,
     };
     pub use crate::{
         ContextMenuCommand, ContextMenuItem, ContextMenuSelection, DragImage, DragResponse,

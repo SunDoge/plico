@@ -86,6 +86,10 @@ fn external_formats_match_innermost_target_and_data_goes_to_release_owner_once()
     assert!(!ui.view().outer_over);
 
     let release = offer(10, vec![DropFormat::Text, DropFormat::UriList], 155.);
+    assert_eq!(
+        release.preferred(&[DropFormat::Png, DropFormat::UriList, DropFormat::Text]),
+        Some(DropFormat::UriList)
+    );
     let response = ui
         .dispatch_event(UiEvent::NativeDrag(NativeDragEvent::RequestDrop(release)))
         .unwrap();
@@ -99,7 +103,10 @@ fn external_formats_match_innermost_target_and_data_goes_to_release_owner_once()
     let completion = NativeDragEvent::Drop {
         id: 10,
         drop: Some(NativeDrop {
-            data: vec![DropData::Text("payload".into())],
+            data: vec![
+                DropData::Text("payload".into()),
+                DropData::Uris(vec!["https://example.org/item".into()].into()),
+            ],
             action: Some(DropAction::Copy),
         }),
     };
@@ -108,6 +115,14 @@ fn external_formats_match_innermost_target_and_data_goes_to_release_owner_once()
     ui.dispatch_event(UiEvent::NativeDrag(completion)).unwrap();
     assert_eq!(ui.view().drops.len(), 1);
     assert_eq!(ui.view().drops[0].0, "outer");
+    let data = ui.view().drops[0].1.transfer_data().unwrap();
+    assert_eq!(data.items().len(), 1);
+    assert_eq!(
+        data.formats(),
+        [DropFormat::Text.mime(), DropFormat::UriList.mime()]
+    );
+    assert_eq!(data.urls().unwrap(), ["https://example.org/item"]);
+    assert_eq!(data.read(plico::transfer::TEXT).unwrap(), b"payload");
 }
 
 #[test]
@@ -151,6 +166,7 @@ fn an_offer_outside_registered_destinations_is_rejected() {
 struct NativeSource {
     reads: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     empty: bool,
+    transfer: Option<plico::transfer::Data>,
     image: Option<DragImage>,
     actions: Vec<DropAction>,
     active: bool,
@@ -167,20 +183,25 @@ impl HostView for NativeSource {
             .width(120.)
             .height(44.)
             .children(|cx| {
-                let response = cx.native_drag_from_with(
-                    move || {
-                        read.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                        if empty {
-                            Vec::new()
-                        } else {
-                            vec![DropData::Text("from plico".into())]
-                        }
-                    },
-                    NativeDragOptions {
-                        preview: self.image.as_ref(),
-                        actions: &self.actions,
-                    },
-                );
+                let options = NativeDragOptions {
+                    preview: self.image.as_ref(),
+                    actions: &self.actions,
+                };
+                let response = if let Some(data) = &self.transfer {
+                    cx.native_drag_transfer(data, options)
+                } else {
+                    cx.native_drag_from_with(
+                        move || {
+                            read.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                            if empty {
+                                Vec::new()
+                            } else {
+                                vec![DropData::Text("from plico".into())]
+                            }
+                        },
+                        options,
+                    )
+                };
                 self.active = response.dragging;
                 self.outcomes.extend(response.outcome);
                 text(cx, "Export");
@@ -228,7 +249,10 @@ fn native_source_is_read_at_threshold_and_reports_the_matching_result_once() {
     assert!(move_pressed(&mut ui, 23.).start_native_drag.is_none());
     assert_eq!(ui.view().reads.load(Relaxed), 0);
     let start = move_pressed(&mut ui, 30.).start_native_drag.unwrap();
-    assert_eq!(start.data.as_ref(), &[DropData::Text("from plico".into())]);
+    assert_eq!(
+        start.data.read(plico::transfer::TEXT).unwrap(),
+        b"from plico"
+    );
     assert_eq!(start.actions.as_ref(), &[DropAction::Copy]);
     assert_eq!(start.image, Some(image));
     assert_eq!(start.preview.unwrap().grab, [20, 20]);
@@ -369,5 +393,47 @@ fn native_completion_checks_the_actions_offered_at_start() {
             ));
         }
         assert!(!ui.view().active);
+    }
+}
+
+#[test]
+fn transfer_provider_runs_only_for_a_read_and_gets_a_fresh_cache_each_drag() {
+    use plico::transfer::{Data, Item, Representation, TEXT};
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering::Relaxed},
+    };
+    let calls = Arc::new(AtomicUsize::new(0));
+    let count = calls.clone();
+    let source = Data::new([Item::new([Representation::lazy(TEXT, move || {
+        Ok(vec![count.fetch_add(1, Relaxed) as u8])
+    })
+    .unwrap()])
+    .unwrap()]);
+    let mut ui = Tester::new(
+        NativeSource {
+            transfer: Some(source),
+            ..Default::default()
+        },
+        200,
+        120,
+    )
+    .unwrap();
+    for drag in 0..3 {
+        ui.press_at(20., 20.).unwrap();
+        let request = move_pressed(&mut ui, 30.).start_native_drag.unwrap();
+        assert_eq!(request.data.formats(), [TEXT]);
+        if drag > 0 {
+            for _ in 0..2 {
+                assert_eq!(request.data.read(TEXT).unwrap(), [drag - 1]);
+            }
+        }
+        ui.dispatch_event(UiEvent::NativeDrag(NativeDragEvent::Finished {
+            id: request.id,
+            outcome: NativeDragOutcome::Canceled,
+        }))
+        .unwrap();
+        ui.release_at(30., 20.).unwrap();
+        assert_eq!(calls.load(Relaxed), drag as usize);
     }
 }

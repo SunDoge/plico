@@ -3,7 +3,7 @@
 
 use plico_renderer::{
     FrameSource, Modifiers, Point, PointerButton, PointerEvent, PointerId, PointerPhase,
-    PointerProperties, PointerType, Scene, TextContext, UiEvent,
+    PointerProperties, PointerType, Scene, TextContext, UiEvent, WindowMetrics,
 };
 use plico_wgpu::WgpuWindow;
 use std::sync::Arc;
@@ -20,18 +20,24 @@ use winit::{
 };
 
 struct Host<S> {
+    activity: activity::Events,
+    system_insets: [u32; 4],
+    reduced_motion: bool,
     editor: ime::Editor,
     legacy_ime: bool,
     modifiers: Modifiers,
     app: AndroidApp,
     viewport: Option<[u32; 4]>,
+    metrics: Option<WindowMetrics>,
     source: S,
     touches: std::collections::HashMap<PointerId, PointerEvent>,
     text: TextContext,
     surface: Option<(WgpuWindow, Arc<dyn Window>)>,
 }
 
+mod activity;
 mod clipboard;
+mod haptics;
 mod ime;
 mod links;
 
@@ -54,6 +60,22 @@ fn content_viewport(window: &dyn Window) -> [u32; 4] {
     }
 }
 
+impl<S: FrameSource> Host<S> {
+    fn commit_back(&mut self) {
+        // A click may have opened an overlay since the previous presentation.
+        if self.source.prepare_for_event(&mut self.text).is_err() {
+            return;
+        }
+        if self.source.system_back() {
+            if let Some((_, window)) = &self.surface {
+                window.request_redraw();
+            }
+        } else {
+            activity::background(&self.app);
+        }
+    }
+}
+
 impl<S: FrameSource> ApplicationHandler for Host<S> {
     fn about_to_wait(&mut self, events: &dyn ActiveEventLoop) {
         use winit::event_loop::ControlFlow;
@@ -71,6 +93,13 @@ impl<S: FrameSource> ApplicationHandler for Host<S> {
                 EffectPayload::ClipboardWrite { text } => clipboard::text(&self.app, Some(&text))
                     .map(|_| EffectResult::Unit)
                     .unwrap_or_else(clipboard::failure),
+                EffectPayload::Haptic { feedback } => match haptics::play(&self.app, feedback) {
+                    Ok(()) => EffectResult::Unit,
+                    Err(error) => EffectResult::Error {
+                        code: EffectErrorCode::PlatformFailure,
+                        message: format!("Android haptic feedback failed: {error}"),
+                    },
+                },
                 EffectPayload::OpenUrl { url } => {
                     match plico_renderer::platform::allowed_external_url(&url) {
                         Some(url) if links::open(&self.app, url.as_str()).is_ok() => {
@@ -151,6 +180,38 @@ impl<S: FrameSource> ApplicationHandler for Host<S> {
     }
 
     fn proxy_wake_up(&mut self, _: &dyn ActiveEventLoop) {
+        while let Some(event) = self.activity.take() {
+            match event {
+                activity::Event::Back => self.commit_back(),
+                activity::Event::BackGesture(phase) => {
+                    if phase == plico_renderer::BackGesture::Started
+                        && self.source.prepare_for_event(&mut self.text).is_err()
+                    {
+                        continue;
+                    }
+                    if self
+                        .source
+                        .handle_event(UiEvent::BackGesture(phase))
+                        .request_redraw
+                        && let Some((_, window)) = &self.surface
+                    {
+                        window.request_redraw();
+                    }
+                }
+                activity::Event::ReducedMotion(reduced) => {
+                    self.reduced_motion = reduced;
+                    if let Some((_, window)) = &self.surface {
+                        window.request_redraw();
+                    }
+                }
+                activity::Event::SafeArea(insets) => {
+                    self.system_insets = insets;
+                    if let Some((_, window)) = &self.surface {
+                        window.request_redraw();
+                    }
+                }
+            }
+        }
         let mut edited = false;
         for event in self.editor.drain() {
             self.source.handle_event(UiEvent::Ime(event));
@@ -197,6 +258,12 @@ impl<S: FrameSource> ApplicationHandler for Host<S> {
             WindowEvent::KeyboardInput { event, .. } => {
                 use winit::keyboard::{Key, KeyCode, NamedKey, PhysicalKey};
                 let pressed = event.state == winit::event::ElementState::Pressed;
+                if event.physical_key == PhysicalKey::Code(KeyCode::BrowserBack) {
+                    if !pressed && !event.repeat {
+                        self.commit_back();
+                    }
+                    return;
+                }
                 let modifier = match &event.logical_key {
                     Key::Named(NamedKey::Control) => Some(Modifiers::CONTROL),
                     Key::Named(NamedKey::Shift) => Some(Modifiers::SHIFT),
@@ -303,13 +370,12 @@ impl<S: FrameSource> ApplicationHandler for Host<S> {
                     lo: finger_id.into_raw() as u32,
                     hi: 1,
                 };
-                let [left, top, _, _] = content_viewport(window.as_ref());
                 let scale = window.scale_factor();
                 let contact = PointerEvent {
                     phase,
                     position: Point {
-                        x: (position.x - f64::from(left)) / scale,
-                        y: (position.y - f64::from(top)) / scale,
+                        x: position.x / scale,
+                        y: position.y / scale,
                     },
                     button: (phase != PointerPhase::Move).then_some(PointerButton::Primary),
                     buttons: u32::from(phase != PointerPhase::Up),
@@ -352,10 +418,35 @@ impl<S: FrameSource> ApplicationHandler for Host<S> {
             }
             WindowEvent::RedrawRequested => {
                 let viewport @ [left, top, width, height] = content_viewport(window.as_ref());
-                self.viewport = Some(viewport);
-                let size = winit::dpi::PhysicalSize::new(width, height);
+                let size = window.surface_size();
                 let scale = window.scale_factor();
                 let logical = size.to_logical::<u32>(scale);
+                // Older NativeActivity configurations inset the content rectangle.
+                // Edge-to-edge windows expose system overlays through WindowInsets.
+                let legacy = [
+                    top,
+                    size.width.saturating_sub(left + width),
+                    size.height.saturating_sub(top + height),
+                    left,
+                ];
+                let metrics = WindowMetrics {
+                    physical_width: size.width,
+                    physical_height: size.height,
+                    logical_width: logical.width,
+                    logical_height: logical.height,
+                    scale_factor: scale,
+                    focused: window.has_focus(),
+                    reduced_motion: self.reduced_motion,
+                    ..Default::default()
+                }
+                .with_physical_safe_area(std::array::from_fn(|i| {
+                    legacy[i].max(self.system_insets[i])
+                }));
+                if self.metrics != Some(metrics) {
+                    self.source.handle_event(UiEvent::WindowMetrics(metrics));
+                    self.metrics = Some(metrics);
+                }
+                self.viewport = Some(viewport);
                 let mut scene = Scene::new();
                 self.source
                     .render_frame(
@@ -365,13 +456,6 @@ impl<S: FrameSource> ApplicationHandler for Host<S> {
                         scale,
                     )
                     .expect("build Android frame");
-                if left != 0 || top != 0 {
-                    let application = std::mem::replace(&mut scene, Scene::new());
-                    scene.commands.push(plico_renderer::PaintCommand::Fragment {
-                        scene: application,
-                        transform: kurbo::Affine::translate((f64::from(left), f64::from(top))),
-                    });
-                }
                 renderer
                     .present(&scene, self.source.base_color())
                     .expect("present Android frame");
@@ -407,17 +491,22 @@ pub fn run(
     app: AndroidApp,
     mut source: impl FrameSource + 'static,
 ) -> Result<(), winit::error::EventLoopError> {
+    let _permissions = plico_permissionflow::android::install(app.clone());
     let events = EventLoop::builder().with_android_app(app.clone()).build()?;
     let proxy = events.create_proxy();
     let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(move || proxy.wake_up());
     source.set_wake_callback(wake.clone());
     events.run_app(Host {
+        activity: activity::Events::install(&app, wake.clone()),
+        system_insets: [0; 4],
+        reduced_motion: false,
         editor: ime::Editor::new(wake),
         legacy_ime: false,
         modifiers: Modifiers::empty(),
         app,
         source,
         viewport: None,
+        metrics: None,
         touches: Default::default(),
         text: TextContext::new(),
         surface: None,

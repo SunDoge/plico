@@ -4,6 +4,19 @@ use kurbo::{Affine, Rect, RoundedRect, Stroke};
 use peniko::{Color as PaintColor, Fill};
 use plico_renderer::{PaintScene, Point, style::PaintFlags};
 
+/// Kept for one pointer grab and cleared on release or cancellation.
+#[derive(Clone, Copy)]
+pub(crate) enum SliderPointerAnchor {
+    Surface {
+        origin: f64,
+        target: f64,
+        scale: f64,
+    },
+    CoincidentThumbs {
+        fraction: f64,
+    },
+}
+
 /// MyGO's slider proportions: a 5x4-unit capsule knob on a 1.5-unit track.
 /// The 5-unit axis follows the track, so the knob's centre stops half that
 /// length from each end.
@@ -109,7 +122,6 @@ impl Adapter {
             let thickness = (1.5 * theme.metrics.spacing.max(1) as f32).min(cross);
             let radius = thickness / 2.;
             let held = self.motions.checked(entity, false).clamp(0., 1.);
-            let grow = 1. + 0.35 * held;
             let span = |start: f32, end: f32| {
                 if vertical {
                     Rect::new(
@@ -127,7 +139,8 @@ impl Adapter {
                     )
                 }
             };
-            let knob_rect = |at: f32| {
+            let knob_rect = |at: f32, held: f32| {
+                let grow = 1. + 0.35 * held;
                 let (nw, nh) = if vertical {
                     (track.knob_height * grow, track.knob_width * grow)
                 } else {
@@ -162,19 +175,19 @@ impl Adapter {
             }
             // Held, the knob becomes a lens: the track shows through it, so
             // the lightening layer sits under the track (MyGO paintKnob).
-            if held > 0. {
-                for knob_at in std::iter::once(at).chain(high_at) {
-                    let k = knob_rect(knob_at);
-                    let lens =
-                        PaintColor::from_rgba8(255, 255, 255, (0.1 * held * 255.).round() as u8);
-                    scene.fill(
-                        Fill::NonZero,
-                        Affine::IDENTITY,
-                        lens,
-                        None,
-                        &k.to_rounded_rect(k.width().min(k.height()) / 2.),
-                    );
-                }
+            let active = self.slider_thumbs.get(&entity).copied().unwrap_or(0);
+            if held > 0.
+                && let Some(knob_at) = std::iter::once(at).chain(high_at).nth(active)
+            {
+                let k = knob_rect(knob_at, held);
+                let lens = PaintColor::from_rgba8(255, 255, 255, (0.1 * held * 255.).round() as u8);
+                scene.fill(
+                    Fill::NonZero,
+                    Affine::IDENTITY,
+                    lens,
+                    None,
+                    &k.to_rounded_rect(k.width().min(k.height()) / 2.),
+                );
             }
             scene.fill(
                 Fill::NonZero,
@@ -201,9 +214,14 @@ impl Adapter {
                 &fill.to_rounded_rect(radius as f64),
             );
             let face = recipe::thumb_face(theme);
-            let rim = paint_color(0, recipe::knob_rim_alpha(theme) * held);
-            for knob_at in std::iter::once(at).chain(high_at) {
-                let k = knob_rect(knob_at);
+            for (i, knob_at) in std::iter::once(at).chain(high_at).enumerate() {
+                let held = if high_at.is_none() || i == active {
+                    held
+                } else {
+                    0.
+                };
+                let rim = paint_color(0, recipe::knob_rim_alpha(theme) * held);
+                let k = knob_rect(knob_at, held);
                 let rad = k.width().min(k.height()) / 2.;
                 if held < 1. {
                     scene.fill(
@@ -465,12 +483,20 @@ impl Adapter {
                                 });
                             // Focus outlines can change the track's content origin
                             // after Down. Keep the pointer's grabbed origin fixed.
-                            self.slider_pointer_anchor = Some((pointer_axis, target, scale));
+                            self.slider_pointer_anchor = Some(SliderPointerAnchor::Surface {
+                                origin: pointer_axis,
+                                target,
+                                scale,
+                            });
                         }
-                        self.slider_pointer_anchor
-                            .map_or(coordinate / length, |(origin, target, scale)| {
-                                target + (pointer_axis - origin) / scale
-                            })
+                        match self.slider_pointer_anchor {
+                            Some(SliderPointerAnchor::Surface {
+                                origin,
+                                target,
+                                scale,
+                            }) => target + (pointer_axis - origin) / scale,
+                            _ => coordinate / length,
+                        }
                     } else if node.style.layout.slider_content_box {
                         let fraction = if length > 0. {
                             point / f64::from(length)
@@ -486,38 +512,48 @@ impl Adapter {
                     if let Some(high) = range.high {
                         let low = engine.pending_value(entity).unwrap_or(range.value);
                         let high = engine.pending_high_value(entity).unwrap_or(high);
-                        if start {
-                            let d_low = (t - range.fraction_of(low)).abs();
-                            let d_high = (t - range.fraction_of(high)).abs();
-                            // Match MyGO's tie rule: once coincident thumbs
-                            // are pressed past their value, choose maximum.
-                            let thumb = usize::from(d_high < d_low || value > high);
-                            self.slider_thumbs.insert(entity, thumb);
-                            self.focused = engine
-                                .range_thumb(
-                                    entity,
-                                    if thumb == 0 {
-                                        plico::SliderThumb::Minimum
-                                    } else {
-                                        plico::SliderThumb::Maximum
-                                    },
-                                )
-                                .or(Some(entity));
-                            self.focus_visible = false;
+                        let track = SliderTrack::new(engine.theme(), length, from_end);
+                        if start
+                            && low == high
+                            && (point - f64::from(track.position(range.fraction_of(low)))).abs()
+                                <= f64::from(track.knob_width / 2.)
+                        {
+                            // Both thumbs occupy the hit box. Show the upper one held
+                            // until motion from the actual press reaches a new value.
+                            self.slider_pointer_anchor =
+                                Some(SliderPointerAnchor::CoincidentThumbs { fraction: t });
+                            self.slider_thumbs.insert(entity, 1);
                         }
-                        if self.slider_thumbs.get(&entity).copied().unwrap_or(0) == 0 {
-                            engine.queue_value(
-                                entity,
-                                range.snap_to_grid(value).clamp(range.min, high),
-                            );
-                        } else {
-                            engine.queue_high_value(
-                                entity,
-                                range
-                                    .snap_to_grid(value)
-                                    .max(low)
-                                    .clamp(range.min, range.max),
-                            );
+                        let picked = match self.slider_pointer_anchor {
+                            Some(SliderPointerAnchor::CoincidentThumbs { fraction }) => {
+                                let to = range
+                                    .snap_to_grid(low + (t - fraction) * (range.max - range.min));
+                                (to != low).then_some(usize::from(to > low))
+                            }
+                            _ if start => Some(usize::from(
+                                (value - high).abs() < (value - low).abs() || value > high,
+                            )),
+                            _ => self.slider_thumbs.get(&entity).copied(),
+                        };
+                        if let Some(thumb) = picked {
+                            if start || self.slider_pointer_anchor.is_some() {
+                                self.slider_pointer_anchor = None;
+                                self.slider_thumbs.insert(entity, thumb);
+                                let endpoint = if thumb == 0 {
+                                    plico::SliderThumb::Minimum
+                                } else {
+                                    plico::SliderThumb::Maximum
+                                };
+                                self.focused =
+                                    engine.range_thumb(entity, endpoint).or(Some(entity));
+                                self.focus_visible = false;
+                            }
+                            let value = range.snap_to_grid(value);
+                            if thumb == 0 {
+                                engine.queue_value(entity, value.clamp(range.min, high));
+                            } else {
+                                engine.queue_high_value(entity, value.clamp(low, range.max));
+                            }
                         }
                     } else {
                         if start {
@@ -575,8 +611,10 @@ impl Adapter {
                     engine.queue_value(entity, range.normalize_stepper(raw));
                     return Some(response());
                 }
-                if (node.kind == Kind::Slider || range.high.is_some()) && !key.modifiers.is_empty()
-                {
+                let arrows_only = range.high.is_some()
+                    || (node.kind == Kind::ValueControl
+                        && node.style.role == Some(plico::WidgetRole::Slider));
+                if (node.kind == Kind::Slider || arrows_only) && !key.modifiers.is_empty() {
                     return None;
                 }
                 let high = engine.pending_high_value(entity).or(range.high);
@@ -608,11 +646,10 @@ impl Adapter {
                     "ArrowRight" if horizontal_rtl => value - delta,
                     "ArrowRight" | "ArrowUp" => value + delta,
                     "ArrowLeft" | "ArrowDown" => value - delta,
-                    "PageUp" => value + large_step,
-                    "PageDown" => value - large_step,
+                    "PageUp" if !arrows_only => value + large_step,
+                    "PageDown" if !arrows_only => value - large_step,
                     "Home" => range.min,
                     "End" => range.max,
-                    " " | "Enter" => return Some(response()),
                     _ => return None,
                 };
                 self.focus_visible = true;

@@ -1,6 +1,8 @@
 //! Native editor storage. Deliberately neither Debug nor Serialize.
 mod history;
 mod ime;
+mod visual;
+mod word;
 use history::History;
 #[cfg(not(target_has_atomic = "64"))]
 use portable_atomic::AtomicU64;
@@ -22,6 +24,7 @@ struct State {
     value: Zeroizing<String>,
     preedit: Zeroizing<String>,
     preedit_selection: (usize, usize),
+    pointer_commit: Option<ime::PointerCommit>,
     secret: bool,
     multiline: bool,
     head: usize,
@@ -33,6 +36,7 @@ struct State {
     submitted: u64,
     navigation: VecDeque<InputNavigation>,
     history: History,
+    visual: Option<visual::VisualSelection>,
 }
 /// Navigation emitted by an opt-in search/command input, without moving editor focus.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,6 +62,15 @@ pub enum InputEdit {
     ClearPreedit,
     Backspace,
     Delete,
+    /// Move to the adjacent word in the visual arrow direction.
+    MoveWord {
+        right: bool,
+        extend: bool,
+    },
+    /// Remove the selection or the adjacent word in logical text order.
+    DeleteWord {
+        forward: bool,
+    },
     Left(bool),
     Right(bool),
     Home(bool),
@@ -75,10 +88,9 @@ pub enum InputEdit {
         at: usize,
         extend_from: Option<(usize, usize)>,
     },
-    /// Logical-line fallback when a host cannot expose visual line geometry.
-    SelectLine {
+    /// Select the logical paragraph, including its terminating hard separator.
+    SelectParagraph {
         at: usize,
-        visual_range: Option<(usize, usize)>,
         extend_from: Option<(usize, usize)>,
     },
     DeleteSurrounding(usize, usize),
@@ -123,6 +135,7 @@ impl TextBuffer {
             value: Zeroizing::new(String::new()),
             preedit: Zeroizing::new(String::new()),
             preedit_selection: (0, 0),
+            pointer_commit: None,
             secret,
             multiline,
             head: 0,
@@ -134,6 +147,7 @@ impl TextBuffer {
             submitted: 0,
             navigation: VecDeque::new(),
             history: History::default(),
+            visual: None,
         })))
     }
     #[doc(hidden)]
@@ -157,6 +171,9 @@ impl TextBuffer {
         } else {
             state.display_position(offset)
         };
+        if let Some(v) = &state.visual {
+            return v.ranges.iter().any(|r| r.contains(&position));
+        }
         let range = state.range();
         !range.is_empty() && position >= range.start && position <= range.end
     }
@@ -207,6 +224,8 @@ impl TextBuffer {
         if state.secret == secret {
             return;
         }
+        state.visual = None;
+        state.pointer_commit = None;
         state.secret = secret;
         state.history = History::default();
         state.revision = next_revision();
@@ -258,6 +277,7 @@ impl TextBuffer {
         };
         let [anchor, head] = selection.map(|offset| state.value_position(byte_at(offset)));
         state.history.end_typing();
+        state.visual = None;
         state.anchor = anchor;
         state.head = head;
         state.revision = next_revision();
@@ -291,7 +311,9 @@ impl TextBuffer {
     pub fn take(&self) -> Zeroizing<String> {
         let mut s = self.0.lock().unwrap();
         let result = std::mem::take(&mut s.value);
+        s.visual = None;
         s.history = History::default();
+        s.pointer_commit = None;
         s.preedit.zeroize();
         s.head = 0;
         s.anchor = 0;
@@ -306,6 +328,7 @@ impl TextBuffer {
     pub fn set(&self, value: Zeroizing<String>) {
         let mut state = self.0.lock().unwrap();
         let value = filter_input(&value, state.multiline);
+        state.pointer_commit = None;
         state.set_from_app(&value);
         state.preedit.zeroize();
         state.revision = next_revision();
@@ -319,14 +342,17 @@ impl TextBuffer {
     }
     pub fn selected_text(&self) -> Option<String> {
         let s = self.0.lock().unwrap();
-        (!s.secret).then(|| s.value[s.range()].to_owned())
+        (!s.secret).then(|| match &s.visual {
+            Some(visual) => visual.ranges.iter().map(|r| &s.value[r.clone()]).collect(),
+            None => s.value[s.range()].to_owned(),
+        })
     }
     pub fn selection_utf16(&self) -> Range<usize> {
         let s = self.0.lock().unwrap();
         if s.secret {
             return 0..0;
         }
-        let r = s.range();
+        let r = s.native_range();
         s.value[..r.start].encode_utf16().count()..s.value[..r.end].encode_utf16().count()
     }
     pub fn presentation(&self) -> InputPresentation {
@@ -368,7 +394,9 @@ impl TextBuffer {
         } else {
             let mut text = s.value.to_string();
             let (anchor, head) = if composing {
-                text.replace_range(range.clone(), &s.preedit);
+                text.truncate(range.start);
+                text.push_str(&s.preedit);
+                text.push_str(&s.composition_suffix(&range));
                 (
                     range.start + s.preedit_selection.0,
                     range.start + s.preedit_selection.1,
@@ -414,10 +442,32 @@ impl TextBuffer {
                 s.anchor = head;
             }
         };
+        if !matches!(
+            edit,
+            InputEdit::Insert(_)
+                | InputEdit::Preedit(_)
+                | InputEdit::ClearPreedit
+                | InputEdit::Type(_)
+                | InputEdit::Backspace
+                | InputEdit::Delete
+                | InputEdit::DeleteWord { .. }
+                | InputEdit::Undo
+                | InputEdit::Redo
+        ) {
+            s.visual = None;
+        }
         match edit {
+            InputEdit::Backspace | InputEdit::Delete | InputEdit::DeleteWord { .. }
+                if s.has_visual_range() =>
+            {
+                s.replace_visual("");
+            }
             InputEdit::Navigate(action) => s.navigation.push_back(action),
             InputEdit::Preedit(value) => s.update_preedit(value, None),
-            InputEdit::ClearPreedit => s.preedit.zeroize(),
+            InputEdit::ClearPreedit => {
+                s.pointer_commit = None;
+                s.preedit.zeroize();
+            }
             InputEdit::Insert(value) => s.insert(&value, None, max_length),
             InputEdit::ReplaceAll(value) => {
                 s.anchor = 0;
@@ -426,15 +476,15 @@ impl TextBuffer {
             }
             InputEdit::Type(value) => s.insert(&value, now, max_length),
             InputEdit::Backspace => {
-                let (range, typing) = if s.head == s.anchor {
-                    (s.previous()..s.head, now)
+                let (range, typing) = if s.range().is_empty() {
+                    (s.backspace_start()..s.head, now)
                 } else {
                     (s.range(), None)
                 };
                 s.replace_recorded(range, "", typing);
             }
             InputEdit::Delete => {
-                let range = if s.head == s.anchor {
+                let range = if s.range().is_empty() {
                     s.head..s.next()
                 } else {
                     s.range()
@@ -444,6 +494,23 @@ impl TextBuffer {
             InputEdit::Undo | InputEdit::Redo => {
                 s.preedit.zeroize();
                 s.take_back(matches!(edit, InputEdit::Redo));
+            }
+            InputEdit::MoveWord {
+                right,
+                extend: shift,
+            } => {
+                let forward = right != s.word_paragraph_rtl();
+                let at = s.word_edge(forward);
+                extend(&mut s, at, shift);
+            }
+            InputEdit::DeleteWord { forward } => {
+                let range = if s.range().is_empty() {
+                    let edge = s.word_edge(forward);
+                    edge.min(s.head)..edge.max(s.head)
+                } else {
+                    s.range()
+                };
+                s.replace_recorded(range, "", None);
             }
             InputEdit::Left(shift) => {
                 let at = if !shift && s.head != s.anchor {
@@ -485,14 +552,8 @@ impl TextBuffer {
                 s.head = s.display_position(head);
                 s.preedit.zeroize();
             }
-            InputEdit::SelectWord { at, extend_from } => {
-                s.select_unit(at, false, None, extend_from)
-            }
-            InputEdit::SelectLine {
-                at,
-                visual_range,
-                extend_from,
-            } => s.select_unit(at, true, visual_range, extend_from),
+            InputEdit::SelectWord { at, extend_from } => s.select_unit(at, false, extend_from),
+            InputEdit::SelectParagraph { at, extend_from } => s.select_unit(at, true, extend_from),
             InputEdit::DeleteSurrounding(before, after) => s.delete_surrounding(before, after),
             InputEdit::Submit => s.submitted = s.submitted.saturating_add(1),
         }
@@ -509,8 +570,17 @@ impl State {
         let value = if max_length == 0 {
             filtered.as_str()
         } else {
-            let occupied = self.value[..range.start].encode_utf16().count()
-                + self.value[range.end..].encode_utf16().count();
+            let occupied = if let Some(visual) = &self.visual {
+                self.value.encode_utf16().count()
+                    - visual
+                        .ranges
+                        .iter()
+                        .map(|r| self.value[r.clone()].encode_utf16().count())
+                        .sum::<usize>()
+            } else {
+                self.value[..range.start].encode_utf16().count()
+                    + self.value[range.end..].encode_utf16().count()
+            };
             let mut available = max_length.saturating_sub(occupied);
             let end = filtered
                 .char_indices()
@@ -525,37 +595,34 @@ impl State {
             &filtered[..end]
         };
         let typing = time.filter(|_| range.is_empty() && filtered.chars().count() == 1);
-        self.replace_recorded(range, value, typing);
+        if self.has_visual_range() {
+            self.replace_visual(value);
+        } else {
+            self.replace_recorded(range, value, typing);
+        }
         self.preedit.zeroize();
     }
 
-    fn select_unit(
-        &mut self,
-        at: usize,
-        line: bool,
-        visual: Option<(usize, usize)>,
-        extend_from: Option<(usize, usize)>,
-    ) {
+    fn select_unit(&mut self, at: usize, paragraph: bool, extend_from: Option<(usize, usize)>) {
         let at = self.display_position(at);
-        let mut range = if self.secret {
+        let range = if self.secret {
             0..self.value.len()
-        } else if let Some((start, end)) = visual {
-            let start = self.display_position(start);
-            let end = self.display_position(end);
-            start.min(end)..start.max(end)
+        } else if paragraph {
+            let mut start = 0;
+            let mut end = self.value.len();
+            for (byte, grapheme) in self.value.grapheme_indices(true) {
+                if hard_separator(grapheme) {
+                    if byte >= at {
+                        end = byte + grapheme.len();
+                        break;
+                    }
+                    start = byte + grapheme.len();
+                }
+            }
+            start..end
         } else {
-            self.unit_range(at, line)
+            self.word_at(at)
         };
-        // Some shapers include a hard separator in their visual line range.
-        // Selection semantics match providers whose line range excludes it.
-        if line
-            && !self.secret
-            && let Some((i, separator)) =
-                self.value[range.clone()].grapheme_indices(true).next_back()
-            && hard_separator(separator)
-        {
-            range.end = range.start + i;
-        }
         if let Some((start, end)) = extend_from {
             let start = self.display_position(start);
             let end = self.display_position(end);
@@ -596,33 +663,37 @@ impl State {
                 .unwrap_or(0)
         }
     }
-    fn unit_range(&self, at: usize, line: bool) -> Range<usize> {
-        if self.secret {
-            return 0..self.value.len();
+    fn range(&self) -> Range<usize> {
+        if let Some(v) = &self.visual {
+            return v
+                .ranges
+                .first()
+                .zip(v.ranges.last())
+                .map_or(self.head..self.head, |(a, b)| a.start..b.end);
         }
-        if line {
-            let mut start = 0;
-            for (i, grapheme) in self.value.grapheme_indices(true) {
-                if hard_separator(grapheme) {
-                    if i >= at {
-                        return start..i;
-                    }
-                    start = i + grapheme.len();
-                }
-            }
-            start..self.value.len()
+        self.head.min(self.anchor)..self.head.max(self.anchor)
+    }
+    // MyGO ui/editor_navigation.go and internal/text/edit.go at
+    // 2b2ff53df70eea8fe5edf74e05b941e6e44cb4dc (licenses/MyGo-MIT.txt).
+    fn backspace_start(&self) -> usize {
+        use unicode_general_category::{GeneralCategory, get_general_category};
+        let Some((at, last)) = self.value[..self.head].char_indices().next_back() else {
+            return self.head;
+        };
+        // These are the Unicode Variation_Selector ranges, including Mongolian
+        // free variation selectors. They belong to the preceding grapheme.
+        let selector = matches!(last, '\u{180b}'..='\u{180d}' | '\u{180f}' | '\u{fe00}'..='\u{fe0f}' | '\u{e0100}'..='\u{e01ef}');
+        let separate_mark = matches!(
+            get_general_category(last),
+            GeneralCategory::NonspacingMark | GeneralCategory::SpacingMark
+        );
+        if !selector && (separate_mark || matches!(last, '\u{0e33}' | '\u{0eb3}')) {
+            at
         } else {
-            self.value
-                .split_word_bound_indices()
-                .find(|(i, word)| at < i + word.len())
-                .or_else(|| self.value.split_word_bound_indices().next_back())
-                .map_or(0..0, |(i, word)| i..i + word.len())
+            self.previous()
         }
     }
 
-    fn range(&self) -> Range<usize> {
-        self.head.min(self.anchor)..self.head.max(self.anchor)
-    }
     fn previous(&self) -> usize {
         self.value[..self.head]
             .grapheme_indices(true)

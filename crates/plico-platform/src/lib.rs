@@ -3,7 +3,10 @@ pub mod app_dirs;
 pub mod effect;
 mod effect_protocol;
 pub mod embedded_view;
+#[cfg(all(feature = "preferences", not(target_arch = "wasm32")))]
+pub mod preferences;
 mod resource;
+pub mod transfer;
 pub use resource::ResourceKey;
 pub mod window;
 pub mod window_lifecycle;

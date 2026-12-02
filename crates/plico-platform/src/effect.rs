@@ -500,6 +500,37 @@ pub struct ClipboardContent {
     pub files: Vec<String>,
 }
 
+impl ClipboardContent {
+    /// Whether the payload offers no representations. An empty string is a representation.
+    pub fn is_empty(&self) -> bool {
+        self.text.is_none()
+            && self.html.is_none()
+            && self.image.is_none()
+            && self.files.is_empty()
+            && self.formats.is_empty()
+    }
+}
+
+/// Tactile feedback for a UI interaction. Ports MyGO device.go (MIT, 2b2ff53d).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HapticFeedback {
+    /// Moving to a new selection, for example a wheel tick.
+    Selection,
+    /// A light impact.
+    Light,
+    /// A medium impact.
+    Medium,
+    /// A heavy impact.
+    Heavy,
+    /// A successful action.
+    Success,
+    /// A warning notification.
+    Warning,
+    /// An unsuccessful action.
+    Error,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 /// Typed payload for a built-in or application-defined effect operation.
@@ -511,6 +542,10 @@ pub enum EffectPayload {
         /// Text to write.
         text: String,
     },
+    /// Clear the current selection only if this process owns it. Losing ownership is a successful no-op.
+    ClipboardClearIfOwned,
+    /// Enumerate portable clipboard format names without reading payloads.
+    ClipboardListFormats,
     /// Read the standard text, HTML, image and file representations.
     ClipboardReadContent,
     /// Read the standard representations and the requested MIME types.
@@ -529,6 +564,11 @@ pub enum EffectPayload {
         window_id: Option<WindowResourceKey>,
         /// Native operation to apply.
         command: WindowCommand,
+    },
+    /// Request tactile feedback on the hosting device.
+    Haptic {
+        /// Semantic feedback kind.
+        feedback: HapticFeedback,
     },
     /// Open a URL through the platform browser handler.
     OpenUrl {
@@ -582,6 +622,8 @@ impl EffectPayload {
     pub const fn op(&self) -> EffectOp {
         match self {
             Self::ClipboardRead => builtin::CLIPBOARD_READ,
+            Self::ClipboardClearIfOwned => builtin::CLIPBOARD_CLEAR_IF_OWNED,
+            Self::ClipboardListFormats => builtin::CLIPBOARD_LIST_FORMATS,
             Self::ClipboardWrite { .. } => builtin::CLIPBOARD_WRITE,
             Self::ClipboardReadContent | Self::ClipboardReadFormats { .. } => {
                 builtin::CLIPBOARD_READ_CONTENT
@@ -624,6 +666,7 @@ impl EffectPayload {
                 command: WindowCommand::RequestAttention,
                 ..
             } => builtin::WINDOW_REQUEST_ATTENTION,
+            Self::Haptic { .. } => builtin::DEVICE_HAPTIC,
             Self::OpenUrl { .. } => builtin::OPEN_URL,
             Self::ContextMenuShow(_) => builtin::CONTEXT_MENU_SHOW,
             Self::AppDirsResolve(_) => builtin::APP_DIRS_RESOLVE,
@@ -699,6 +742,8 @@ pub enum EffectResult {
     Unit,
     /// Clipboard contents, or `None` when no text is available.
     ClipboardText(Option<String>),
+    /// Advertised portable clipboard format names in source order, without duplicates.
+    ClipboardFormats(Vec<String>),
     /// Rich clipboard contents; missing fields were absent or unreadable.
     ClipboardContent(ClipboardContent),
     /// Selected context-menu item identifier, or `None` when dismissed.
@@ -900,6 +945,7 @@ mod tests {
         assert_eq!(builtin::NOTIFICATION_SHOW, EffectOp::new(6, 1));
         assert_eq!(builtin::APPLICATION_EXIT, EffectOp::new(7, 1));
         assert_eq!(builtin::APPLICATION_RELAUNCH, EffectOp::new(7, 2));
+        assert_eq!(builtin::DEVICE_HAPTIC, EffectOp::new(9, 1));
     }
 
     #[test]
@@ -930,6 +976,21 @@ mod tests {
             serde_json::from_value::<EffectPayload>(json).unwrap(),
             payload
         );
+    }
+
+    #[test]
+    fn clipboard_discovery_has_a_separate_operation_and_accepts_empty_offers() {
+        let request = EffectPayload::ClipboardListFormats;
+        assert_eq!(request.op(), EffectOp::new(1, 5));
+        assert_ne!(request.op(), EffectPayload::ClipboardReadContent.op());
+        for formats in [vec![], vec!["text/html".into(), "text/plain".into()]] {
+            let reply = EffectResult::ClipboardFormats(formats);
+            let wire = serde_json::to_vec(&reply).unwrap();
+            assert_eq!(
+                serde_json::from_slice::<EffectResult>(&wire).unwrap(),
+                reply
+            );
+        }
     }
 
     #[test]

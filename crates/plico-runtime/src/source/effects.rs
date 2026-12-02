@@ -59,33 +59,44 @@ impl Effects {
         }
     }
 
-    pub(super) fn menu(&mut self, request: ContextMenuInvocation) -> EffectRequest {
+    pub(super) fn menu(
+        &mut self,
+        adapter: &mut Adapter,
+        request: ContextMenuInvocation,
+    ) -> EffectRequest {
         let route = Route::Menu {
             owner: request.owner,
             tag: request.tag,
             item: request.item,
             anchored: request.anchored,
         };
-        self.register_menu(request, route)
+        self.register_menu(adapter, request, route)
     }
 
     pub(super) fn selection_menu(
         &mut self,
+        adapter: &mut Adapter,
         request: ContextMenuInvocation,
         target: MenuTarget,
     ) -> EffectRequest {
-        self.register_menu(request, Route::SelectionMenu(target))
+        self.register_menu(adapter, request, Route::SelectionMenu(target))
     }
 
     pub(super) fn input_menu(
         &mut self,
+        adapter: &mut Adapter,
         request: ContextMenuInvocation,
         target: InputMenuTarget,
     ) -> EffectRequest {
-        self.register_menu(request, Route::InputMenu(target))
+        self.register_menu(adapter, request, Route::InputMenu(target))
     }
 
-    fn register_menu(&mut self, request: ContextMenuInvocation, route: Route) -> EffectRequest {
+    fn register_menu(
+        &mut self,
+        adapter: &mut Adapter,
+        request: ContextMenuInvocation,
+        route: Route,
+    ) -> EffectRequest {
         let payload = EffectPayload::ContextMenuShow(ContextMenuRequest {
             window_id: self.window,
             position: request.position.map(|[x, y]| MenuPosition { x, y }),
@@ -93,7 +104,9 @@ impl Effects {
             keyboard_focus: request.keyboard_focus,
             items: request.items,
         });
-        self.window_effect(payload, route)
+        let effect = self.window_effect(payload, route);
+        adapter.native_menu_opened(effect.id, request.owner);
+        effect
     }
 
     fn window_effect(&mut self, payload: EffectPayload, route: Route) -> EffectRequest {
@@ -104,6 +117,10 @@ impl Effects {
             scope: EffectScope::Window(self.window),
             payload,
         }
+    }
+
+    pub(super) fn haptic(&mut self, feedback: plico::HapticFeedback) -> EffectRequest {
+        self.window_effect(EffectPayload::Haptic { feedback }, Route::Internal)
     }
 
     pub(super) fn open_url(&mut self, url: String) -> EffectRequest {
@@ -140,6 +157,9 @@ impl Effects {
             Some((op, _)) if completion.op != *op => return false,
             None => return view(completion),
             _ => {}
+        }
+        if completion.op == plico_renderer::platform::effect::builtin::CONTEXT_MENU_SHOW {
+            adapter.native_menu_closed(completion.id);
         }
         match self.pending.remove(&completion.id).map(|(_, route)| route) {
             Some(Route::Menu {
@@ -221,5 +241,61 @@ impl Effects {
             }
             None => false,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{HostView, testing::Tester};
+    use plico::{
+        HapticFeedback,
+        prelude::*,
+        widgets::mobile::{Look, mobile_switch, wheel},
+    };
+    use plico_renderer::platform::{EffectCompletion, EffectPayload, EffectResult, EffectScope};
+
+    #[derive(Default)]
+    struct Controls {
+        enabled: bool,
+        value: usize,
+    }
+
+    impl HostView for Controls {
+        #[component]
+        fn show(&mut self, cx: &mut UiContext) {
+            mobile_switch(cx, "Alerts", &mut self.enabled, Look::Material);
+            wheel(cx, "Size", &mut self.value, &["Small", "Medium", "Large"]);
+        }
+    }
+
+    #[test]
+    fn switch_and_wheel_route_haptics_once_for_each_interaction() {
+        let mut ui = Tester::new(Controls::default(), 320, 420).unwrap();
+        assert!(ui.take_effect().is_none());
+        let feedback = |ui: &mut Tester<Controls>, expected| {
+            let request = ui.take_effect().unwrap();
+            assert!(matches!(request.scope, EffectScope::Window(_)));
+            assert_eq!(
+                request.payload,
+                EffectPayload::Haptic { feedback: expected }
+            );
+            ui.complete_effect(EffectCompletion {
+                id: request.id,
+                op: request.payload.op(),
+                result: EffectResult::Unit,
+            })
+            .unwrap();
+            assert!(ui.take_effect().is_none());
+        };
+        ui.click("Alerts").unwrap();
+        feedback(&mut ui, HapticFeedback::Light);
+        ui.update_view(|view| view.value = 1).unwrap();
+        assert!(ui.take_effect().is_none());
+        ui.press_at(90., 120.).unwrap();
+        ui.move_pointer(90., 98.).unwrap();
+        feedback(&mut ui, HapticFeedback::Selection);
+        ui.move_pointer(90., 96.).unwrap();
+        assert!(ui.take_effect().is_none());
+        ui.release_at(90., 96.).unwrap();
     }
 }

@@ -1,4 +1,5 @@
 [tools]
+bun = "1.4.5"
 cocogitto = "latest"
 hk = "2.12.0"
 release-plz = "0.4.0"

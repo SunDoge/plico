@@ -19,6 +19,7 @@ pub struct TerminalFrame {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct TerminalRow {
+    pub prompt: TerminalPrompt,
     pub cells: Vec<TerminalCell>,
 }
 
@@ -284,6 +285,12 @@ impl TerminalWidget {
             .as_ref()
             .and_then(|selection| selection.to_range(&*terminal));
         let display_offset = terminal.display_offset();
+        let mut prompt = prompt::prompt_at(&terminal, -(display_offset as i32));
+        // OSC metadata alone need not damage painted cells in Rio.
+        for (index, row) in self.visible_rows.iter_mut().enumerate() {
+            row.semantic_prompt =
+                terminal.grid[Line(index as i32 - display_offset as i32)].semantic_prompt;
+        }
         let colors = terminal.colors;
         let background = color::resolve_ansi_color(
             AnsiColor::Named(NamedColor::Background),
@@ -403,7 +410,12 @@ impl TerminalWidget {
                         strikeout: style.flags.contains(StyleFlags::STRIKEOUT),
                     });
                 }
-                TerminalRow { cells }
+                let row_prompt = prompt.next(row);
+                prompt = row_prompt.following(row);
+                TerminalRow {
+                    cells,
+                    prompt: row_prompt,
+                }
             })
             .collect::<Vec<_>>();
         let lines = rows
@@ -512,6 +524,12 @@ impl TerminalWidget {
         }
         match (pointer.phase, pointer.button, self.selecting) {
             (PointerPhase::Down, Some(PointerButton::Primary), _) => {
+                if pointer.modifiers.contains(Modifiers::ALT)
+                    && self.click_to_move(pointer.position.x, pointer.position.y)
+                {
+                    self.last_click = None;
+                    return TerminalInputResult::Handled;
+                }
                 self.begin_or_extend_selection(
                     pointer.position.x,
                     pointer.position.y,

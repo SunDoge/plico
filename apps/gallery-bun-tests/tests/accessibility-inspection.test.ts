@@ -1,0 +1,107 @@
+import { expect, test } from "bun:test";
+import { mountGallery, mountPreview } from "../generated";
+import { button, target } from "./fixtures";
+
+test("bulk inspection follows modal isolation and the order of exposed buttons", () => {
+  const ui = mountPreview("alert-dialog");
+  const buttons = () => ui.controls("button").map(node => node.label);
+  expect(buttons()).toEqual(["Archive project"]);
+  ui.click(button("Archive project"));
+  ui.settle();
+  expect(buttons()).toEqual(["Cancel", "Archive"]);
+  expect(ui.controls().filter(node => node.role === "button")).toEqual(ui.controls("button"));
+  expect(ui.controls("dialog")).toEqual([]);
+  expect(() => ui.controls("not-a-role")).toThrow();
+  ui.click(button("Cancel"));
+  ui.settle();
+  expect(buttons()).toEqual(["Archive project"]);
+});
+
+test("an attached announcement channel drains new toast messages once", () => {
+  const ui = mountPreview("toast");
+  const save = button("Save project");
+  ui.click(save);
+  expect(ui.takeAnnouncements()).toEqual([]);
+  ui.setAccessibilityEnabled(true);
+  expect(ui.takeAnnouncements()).toEqual([]);
+  ui.click(save);
+  expect(ui.takeAnnouncements()).toEqual(["Project saved"]);
+  ui.settle();
+  expect(ui.takeAnnouncements()).toEqual([]);
+  ui.setAccessibilityEnabled(false);
+  ui.click(save);
+  expect(ui.takeAnnouncements()).toEqual([]);
+});
+
+test("an inline alert exposes its full message without moving keyboard focus", () => {
+  const ui = mountPreview("alert");
+  const alerts = ui.controls("alert");
+  expect(alerts).toHaveLength(1);
+  expect(alerts[0]?.label).toBe("Storage is nearly full Free up space to continue uploading.");
+  expect(alerts[0]?.focused).toBe(false);
+});
+
+test("sidebar navigation announces the destination once and preserves focus", () => {
+  const ui = mountGallery();
+  ui.resize(1120, 820);
+  ui.setAccessibilityEnabled(true);
+  const sidebar = target("tree", "Navigation");
+  ui.focus(sidebar);
+  const focused = ui.control(sidebar);
+  expect(focused.focused).toBe(true);
+  ui.click(target("treeitem", "Controls"));
+  expect(ui.control(sidebar)).toMatchObject({ id: focused.id, focused: true });
+  expect(ui.takeAnnouncements()).toEqual(["Controls"]);
+  ui.settle();
+  expect(ui.visible(button("Increment"))).toBe(true);
+  expect(ui.takeAnnouncements()).toEqual([]);
+});
+
+test("the live log keeps earlier entries mounted as new messages arrive", () => {
+  const ui = mountPreview("alert--activity-log");
+  const log = target("log", "Upload activity");
+  const initial = ui.control(log);
+  expect(initial.children).toHaveLength(1);
+  ui.click(button("Complete upload"));
+  ui.click(button("Complete upload"));
+  const current = ui.control(log);
+  expect(current.id).toBe(initial.id);
+  expect(current.children.slice(0, 1)).toEqual(initial.children);
+  const labels = new Map(ui.controls("label").map(({ id, label }) => [id, label]));
+  expect(current.children.map(id => labels.get(id))).toEqual(["Uploads ready", "Upload 1 complete", "Upload 2 complete"]);
+});
+
+test("the screen reader separates alert changes from appended log entries across frames", () => {
+  const ui = mountPreview("alert--activity-log");
+  const complete = button("Complete upload");
+  const fail = button("Report upload failure");
+  ui.click(complete);
+  ui.setAccessibilityEnabled(true);
+  expect(ui.takeAnnouncements()).toEqual([]);
+  ui.click(fail);
+  ui.click(fail);
+  ui.click(complete);
+  ui.click(complete);
+  expect(ui.takeAnnouncements()).toEqual(["Upload 2 complete", "Upload 3 complete"]);
+  expect(ui.takeAlerts()).toEqual(["Upload failed Retry the upload."]);
+  ui.click(fail);
+  expect(ui.takeAlerts()).toEqual(["Upload failed Retry the upload."]);
+  ui.click(complete);
+  ui.setAccessibilityEnabled(false);
+  ui.click(fail);
+  ui.setAccessibilityEnabled(true);
+  expect(ui.takeAnnouncements()).toEqual([]);
+  expect(ui.takeAlerts()).toEqual([]);
+});
+
+test("the find bar announces each changed match count in navigation order", () => {
+  const ui = mountPreview("find-bar");
+  ui.setAccessibilityEnabled(true);
+  expect(ui.takeAnnouncements()).toEqual([]);
+  ui.click(button("Next match"));
+  ui.click(button("Previous match"));
+  expect(ui.takeAnnouncements()).toEqual(["2 of 2", "1 of 2"]);
+  ui.settle();
+  expect(ui.takeAnnouncements()).toEqual([]);
+  expect(ui.takeAlerts()).toEqual([]);
+});

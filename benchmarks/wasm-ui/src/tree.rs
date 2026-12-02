@@ -150,7 +150,9 @@ pub fn replay(
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         node.key.hash(&mut hasher);
         let key = plico::Key::Number(hasher.finish());
-        if node.kind == plico::Kind::Text {
+        if let Some(bitmap) = &node.bitmap {
+            cx.bitmap_element(key, node.style, &node.text, bitmap);
+        } else if node.kind == plico::Kind::Text {
             cx.rich_text_element(key, node.style, &node.text, &node.spans);
         } else {
             let (_, clicked) = cx.element_with_grid(

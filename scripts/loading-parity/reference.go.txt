@@ -1,0 +1,44 @@
+// Render the reference with a local checkout of MyGO at 2b2ff53d.
+package main
+
+import (
+	"fmt"
+	"image/png"
+	"os"
+	"path/filepath"
+	"strconv"
+	"time"
+
+	"github.com/egoist/mygo/plugins/loading"
+	"github.com/egoist/mygo/ui"
+)
+
+func main() {
+	dir := os.Args[1]
+	scale, err := strconv.Atoi(os.Args[2])
+	if err != nil {
+		panic(err)
+	}
+	for _, kind := range loading.All() {
+		t := ui.NewTester(func(c *ui.Context) {
+			ui.Column(c).Fill().Center().Background(ui.RGB(255, 255, 255)).Children(func() {
+				kind.New(c, loading.Options{Size: 40, Duration: time.Second, Color: ui.RGB(0, 0, 0)}).Label(kind.Name)
+			})
+		}, 64, 64)
+		t.SetScale(float32(scale))
+		for phase := range 2 {
+			t.Frame()
+			f, err := os.Create(filepath.Join(dir, fmt.Sprintf("%s-%d.png", kind.Name, phase)))
+			if err != nil {
+				panic(err)
+			}
+			if err := png.Encode(f, t.Image()); err != nil {
+				panic(err)
+			}
+			if err := f.Close(); err != nil {
+				panic(err)
+			}
+			t.Advance(300 * time.Millisecond)
+		}
+	}
+}

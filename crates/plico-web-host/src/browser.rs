@@ -66,6 +66,18 @@ impl<V: HostView> WebHost<V> {
             });
     }
 
+    pub(crate) fn visibility(&mut self, time: f64, hidden: bool) -> Result<(), JsValue> {
+        self.set_time(time)?;
+        if self.source.set_window_occluded(hidden) && hidden {
+            // A background document can stop receiving animation frames immediately.
+            // Deliver the hidden declaration before the next visible frame resumes it.
+            self.source
+                .try_prepare_for_event(&mut self.text)
+                .map_err(|e| error(e.to_string()))?;
+        }
+        Ok(())
+    }
+
     pub fn load_font(&mut self, bytes: Vec<u8>) {
         self.text.load_font(bytes);
         self.source.request_rebuild();
@@ -297,13 +309,31 @@ impl<V: HostView> WebHost<V> {
             }
             _ => (1., 1., WheelDeltaMode::Pixel),
         };
+        let position = Point {
+            x: event.client_x() as f64 - rect.left(),
+            y: event.client_y() as f64 - rect.top(),
+        };
+        // MyGO internal/web/surface.go: precise Ctrl-wheel encodes logarithmic zoom.
+        if event.ctrl_key() && delta_mode == WheelDeltaMode::Pixel {
+            let delta = (-event.delta_y() / 100.).exp_m1();
+            if !delta.is_finite() {
+                return Ok(false);
+            }
+            return Ok(self
+                .dispatch(
+                    time,
+                    UiEvent::Gesture(GestureEvent::Pinch {
+                        position: Some(position),
+                        delta,
+                        phase: GesturePhase::Changed,
+                    }),
+                )?
+                .handled);
+        }
         let response = self.dispatch(
             time,
             UiEvent::Wheel(WheelEvent {
-                position: Point {
-                    x: event.client_x() as f64 - rect.left(),
-                    y: event.client_y() as f64 - rect.top(),
-                },
+                position,
                 delta_x: event.delta_x() * x_scale,
                 delta_y: event.delta_y() * y_scale,
                 delta_mode,
@@ -429,6 +459,9 @@ impl Gallery {
     }
     pub fn key(&mut self, time: f64, event: web_sys::KeyboardEvent) -> Result<bool, JsValue> {
         self.host.key(time, &event)
+    }
+    pub fn visibility(&mut self, time: f64, hidden: bool) -> Result<(), JsValue> {
+        self.host.visibility(time, hidden)
     }
     pub fn set_reduced_motion(&mut self, reduced: bool) {
         self.host.set_reduced_motion(reduced);

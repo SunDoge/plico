@@ -9,8 +9,8 @@ impl Adapter {
         engine: &Engine,
         e: Entity,
         live: &mut HashSet<Entity>,
-        width: u32,
-        height: u32,
+        width: f32,
+        height: f32,
         recursive: SyncMode,
     ) -> NodeId {
         if !live.insert(e) {
@@ -71,7 +71,7 @@ impl Adapter {
             // moves that attenuation into the host-owned interaction weights.
             target.opacity /= 0.45;
         }
-        if n.kind == Kind::Slider {
+        if self.slider_nodes.contains(&e) {
             target.checked = self.pressed == Some(e);
         }
         if styled_button && !target.material_background {
@@ -88,7 +88,7 @@ impl Adapter {
         // Text inputs keep their fill under the pointer and report hover on
         // the border instead (MyGO `inputBorder`), so they never infer a
         // Control/Accent hover fill from their base color.
-        if interactive(n.kind)
+        if n.interactive()
             && !styled_button
             && !target.disabled
             && n.kind != Kind::TextInput
@@ -143,7 +143,19 @@ impl Adapter {
             })
             .map(|scale| (scale / f64::from(visual_style.scale[0])) as f32)
             .filter(|correction| (*correction - 1.).abs() > 1e-6);
-        let svg = if n.kind == Kind::Svg {
+        let bitmap = (n.kind == Kind::Image).then(|| engine.bitmap(e)).flatten();
+        let bitmap_id = bitmap.map(|b| b.pixel_blob().id());
+        let picture = if let Some(bitmap) = bitmap {
+            let previous = self
+                .nodes
+                .get(&e)
+                .filter(|r| r.paint_key.bitmap_id == bitmap_id)
+                .and_then(|r| self.tree.get_node_context(r.id))
+                .and_then(|p| p.image.clone());
+            Some(Picture::Bitmap(previous.unwrap_or_else(|| {
+                Arc::new(plico_renderer::image::RasterImage::from_bitmap(bitmap))
+            })))
+        } else if n.kind == Kind::Svg {
             cached_svg(
                 &mut self.svg_cache,
                 &mut self.stats,
@@ -151,18 +163,22 @@ impl Adapter {
                 n.content,
                 svg_color(n.content, visual_style, engine.theme()),
             )
-        } else {
-            None
-        };
-        let image = if n.kind == Kind::Image {
+            .map(Picture::Vector)
+        } else if n.kind == Kind::Image {
             cached_image(
                 &mut self.image_cache,
                 &mut self.stats,
                 self.resource_generation,
                 n.content,
+                visual_style.image_placement.max_side,
             )
         } else {
             None
+        };
+        let (image, svg) = match picture {
+            Some(Picture::Bitmap(bitmap)) => (Some(bitmap), None),
+            Some(Picture::Vector(vector)) => (None, Some(vector)),
+            None => (None, None),
         };
         let picture_size = image
             .as_ref()
@@ -177,7 +193,7 @@ impl Adapter {
         } else {
             picture_size
         };
-        let is_control = interactive(n.kind);
+        let is_control = n.interactive();
         if recursive != SyncMode::Node
             && is_control
             && n.kind != Kind::Overlay
@@ -219,8 +235,8 @@ impl Adapter {
                 || (n.kind == Kind::Root
                     && previous.style.size
                         != Size {
-                            width: length(width as f32),
-                            height: length(height as f32),
+                            width: length(width),
+                            height: length(height),
                         })
         });
         let style = rebuild_layout.then(|| {
@@ -345,8 +361,8 @@ impl Adapter {
             }
             if n.kind == Kind::Root {
                 style.size = Size {
-                    width: length(width as f32),
-                    height: length(height as f32),
+                    width: length(width),
+                    height: length(height),
                 };
             }
             if is_control
@@ -393,6 +409,7 @@ impl Adapter {
             MotionTransform::None
         };
         let key = PaintKey {
+            bitmap_id,
             style: visual_style,
             kind: n.kind,
             theme: engine.theme(),
@@ -494,16 +511,8 @@ impl Adapter {
         }
         let visual_changes = visual_style.changes_from(retained.paint_key.style);
         self.stats.changes |= visual_changes;
-        self.anchor_motion_dirty |=
+        self.popup_motion_changed |=
             visual_style.popup_motion != retained.paint_key.style.popup_motion;
-        if visual_changes.contains(plico::Changes::TRANSFORM) {
-            fn has_anchor(engine: &Engine, entity: Entity) -> bool {
-                engine.node(entity).is_some_and(|n| {
-                    n.style.anchor_id.is_some() || n.children.iter().any(|e| has_anchor(engine, *e))
-                })
-            }
-            self.anchor_motion_dirty |= has_anchor(engine, e);
-        }
         if visual_changes.contains(plico::Changes::TRANSFORM)
             || visual_style.opacity != retained.paint_key.style.opacity
         {
@@ -523,6 +532,7 @@ impl Adapter {
             || retained.paint_key.kind != key.kind
             || retained.paint_key.theme != key.theme
             || drawing_changed
+            || retained.paint_key.bitmap_id != bitmap_id
             || retained.paint_key.focus_progress != key.focus_progress
             || (
                 retained.paint_key.hovered,
@@ -645,26 +655,74 @@ fn draw(drawing: &plico::drawing::Drawing, theme: Theme) -> Arc<Scene> {
     use plico::drawing::{DrawingCommand, PathPaint};
 
     let mut scene = Scene::new();
+    let mut transform = Affine::IDENTITY;
+    let mut stack = Vec::new();
     for command in drawing.commands() {
         match command {
             DrawingCommand::Path(path, PathPaint::Fill { color, opacity }) => scene.fill(
                 peniko::Fill::NonZero,
-                Affine::IDENTITY,
+                transform,
                 resolve(*color, theme).multiply_alpha(*opacity),
                 None,
                 path,
             ),
             DrawingCommand::Path(path, PathPaint::Stroke { color, width }) => scene.stroke(
                 &Stroke::new(*width),
-                Affine::IDENTITY,
+                transform,
                 resolve(*color, theme),
                 None,
                 path,
             ),
-            DrawingCommand::RoundedFill(rect, color) => {
-                scene.fill_fractional_rounded_rect(Affine::IDENTITY, *rect, resolve(*color, theme));
+            DrawingCommand::Path(
+                path,
+                PathPaint::Conic {
+                    center,
+                    angle,
+                    stops,
+                },
+            ) => {
+                let mut brush = peniko::Gradient::new_sweep(*center, 0., std::f32::consts::TAU);
+                for stop in stops.iter() {
+                    brush.stops.push(
+                        (
+                            stop.offset,
+                            resolve(stop.color, theme).multiply_alpha(stop.opacity),
+                        )
+                            .into(),
+                    );
+                }
+                let rotation = Affine::rotate_about(*angle - std::f64::consts::FRAC_PI_2, *center);
+                scene.fill(
+                    peniko::Fill::NonZero,
+                    transform,
+                    &brush,
+                    Some(rotation),
+                    path,
+                );
             }
-            DrawingCommand::PushClip(path) => scene.push_clip_layer(Affine::IDENTITY, path),
+            DrawingCommand::RoundedFill(rect, color) => {
+                let [a, b, c, d, _, _] = transform.as_coeffs();
+                if b == 0. && c == 0. && a == d && a > 0. {
+                    scene.fill_fractional_rounded_rect(transform, *rect, resolve(*color, theme));
+                } else {
+                    use kurbo::Shape;
+                    scene.fill(
+                        peniko::Fill::NonZero,
+                        transform,
+                        resolve(*color, theme),
+                        None,
+                        &rect.to_path(0.05),
+                    );
+                }
+            }
+            DrawingCommand::PushTransform(local) => {
+                stack.push(transform);
+                transform *= *local;
+            }
+            DrawingCommand::PopTransform => {
+                transform = stack.pop().expect("balanced Drawing transforms");
+            }
+            DrawingCommand::PushClip(path) => scene.push_clip_layer(transform, path),
             DrawingCommand::PopClip => scene.pop_layer(),
         }
     }
@@ -829,7 +887,7 @@ pub(crate) fn make_paint(
     if style.scroll_x || style.scroll_y {
         p.scrollbar = Some(crate::scrollbar_visibility::themed_scrollbar(theme));
     }
-    if interactive(kind) {
+    if interactive(kind) || style.clickable_layout {
         if style.disabled && !matches!(kind, Kind::ButtonBase | Kind::Button) {
             p.opacity *= 0.45;
         }
@@ -838,6 +896,7 @@ pub(crate) fn make_paint(
         if focus
             && !style.suppress_focus_ring
             && (style.control_chrome
+                || style.clickable_layout
                 || style.slider_grab_width.is_some()
                 || style.layout.slider_content_box
                 || matches!(kind, Kind::Switch | Kind::Checkbox))

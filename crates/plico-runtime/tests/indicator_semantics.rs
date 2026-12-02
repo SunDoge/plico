@@ -194,6 +194,7 @@ fn indeterminate_progress_animates_only_while_visible_without_redeclaring() {
     assert!(!source.has_anim());
     source.update(|view| view.hidden = false);
     let first = frame(&mut source, &mut text_context).unwrap();
+    assert_eq!(first[2], 0., "the sweep begins outside the track");
     assert_eq!(first[8], 1., "RTL starts on the right");
     assert!(source.has_anim());
     assert!(source.shader_diagnostics().next().is_none());
@@ -214,6 +215,7 @@ fn indeterminate_progress_animates_only_while_visible_without_redeclaring() {
     assert_eq!(reversed[8], 0., "reverse cancels the RTL flip");
     source.set_reduced_motion(true);
     let paused = frame(&mut source, &mut text_context).unwrap();
+    assert_eq!(paused[2], 0.7, "the stationary thumb stays visible");
     clock.advance(Duration::from_millis(900)).unwrap();
     assert_eq!(frame(&mut source, &mut text_context).unwrap()[2], paused[2]);
     assert!(!source.has_anim());
@@ -967,8 +969,15 @@ fn named_spinner_schedules_only_the_next_visible_spoke() {
     assert!(source.animation_deadline().is_none());
     clock.advance(Duration::from_secs(1)).unwrap();
     source.update(|view| view.hidden = false);
-    assert_eq!(frame(&mut source, &mut text), Some(0.075));
-    assert!(source.animation_deadline().is_some());
+    assert_eq!(
+        frame(&mut source, &mut text),
+        Some(0.15),
+        "reappearing spinners sample the same global spoke"
+    );
+    assert_eq!(
+        source.animation_deadline(),
+        Some(first + Duration::from_millis(1050))
+    );
     source.set_reduced_motion(true);
     frame(&mut source, &mut text);
     assert!(source.animation_deadline().is_none());

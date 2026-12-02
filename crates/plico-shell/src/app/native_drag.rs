@@ -285,13 +285,17 @@ mod tests {
     #[test]
     fn outgoing_transfer_exposes_only_the_supplied_representations() {
         let data = outgoing_transfer(
-            [
-                DropData::Text("Open report".into()),
-                DropData::Uris(
-                    vec!["file:///tmp/report%20draft.txt".into(), "invalid".into()].into(),
-                ),
-            ]
-            .into(),
+            NativeDrop {
+                action: None,
+                data: vec![
+                    DropData::Text("Open report".into()),
+                    DropData::Uris(
+                        vec!["file:///tmp/report%20draft.txt".into(), "invalid".into()].into(),
+                    ),
+                ],
+            }
+            .transfer_data()
+            .unwrap(),
         );
         assert!(
             matches!(data.data_for_type(&TypeHint::Plaintext), Some(SendData::String(text)) if text == "Open report")

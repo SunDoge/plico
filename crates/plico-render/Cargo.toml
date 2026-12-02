@@ -6,7 +6,15 @@ license.workspace = true
 publish = false
 description = "Deterministic Plico compositions rendered to images and video"
 
+[features]
+linux-gstreamer = ["dep:gstreamer", "dep:gstreamer-app"]
+audio-codecs = ["plico-audio/codecs"]
+
 [dependencies]
+plico-audio = { path = "../plico-audio" }
+image = { workspace = true, features = ["png", "jpeg"] }
+crossbeam-channel = "0.5"
+peniko.workspace = true
 ffmpeg-sidecar.workspace = true
 plico.workspace = true
 plico-desktop = { path = "../plico-desktop", default-features = false, features = ["wgpu"] }
@@ -14,5 +22,30 @@ plico-runtime.workspace = true
 snafu.workspace = true
 tempfile.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+gstreamer = { version = "0.25", optional = true }
+gstreamer-app = { version = "0.25", optional = true }
+
+[target.'cfg(windows)'.dependencies]
+libloading = "0.8.9"
+windows = { version = "0.62.2", default-features = false, features = ["std","Win32_Media_MediaFoundation","Win32_System_Com"] }
+
 [[example]]
 name = "hello"
+
+[target.'cfg(not(target_arch="wasm32"))'.dependencies]
+plico-video = { path = "../plico-video" }
+
+[dev-dependencies]
+plico-i18n = { path = "../plico-i18n" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6.4"
+objc2-av-foundation = { version = "0.3.2", default-features = false, features = ["std", "AVAsset", "AVAssetWriter", "AVAssetWriterInput", "AVAssetExportSession", "AVAssetTrack", "AVComposition", "AVCompositionTrack", "AVMediaFormat", "AVVideoSettings", "objc2-core-media", "objc2-core-video", "block2"] }
+objc2-foundation = { version = "0.3.2", features = ["NSDictionary", "NSString", "NSURL"] }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFString", "objc2"] }
+objc2-core-media = { version = "0.3.2", default-features = false, features = ["std", "CMTime", "CMTimeRange", "objc2"] }
+objc2-core-video = { version = "0.3.2", default-features = false, features = ["std", "CVBuffer", "CVPixelBuffer", "CVPixelBufferPool", "CVReturn", "CVImageBuffer", "objc2"] }
+block2 = "0.6.2"
+libloading = "0.8.9"
+objc2-avf-audio = { version = "0.3.2", default-features = false, features = ["std","AVAudioFile","AVAudioBuffer","AVAudioFormat","AVAudioSettings","AVAudioTypes","objc2-core-audio-types"] }

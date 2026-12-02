@@ -22,7 +22,7 @@ impl Adapter {
         if !point.x.is_finite() || !point.y.is_finite() {
             return None;
         }
-        let (byte, _) = self.input_position(entity, point)?;
+        let byte = self.input_position(entity, point)?;
         // The empty editor shapes its placeholder, but its only document offset is zero.
         Some(text.get(..byte.min(text.len()))?.encode_utf16().count())
     }
@@ -35,7 +35,7 @@ impl Adapter {
         let (entity, geometry, text) = self.input_query_geometry(engine)?;
         let (byte, start) = utf16_boundary(text, range.start);
         let mut actual = start..start;
-        let mut bounds = geometry.layout.caret_rect(byte)?;
+        let mut bounds = geometry.caret_at(byte)?;
         if range.end > start && byte < text.len() {
             let boundary = GraphemeCursor::new(byte, text.len(), true)
                 .next_boundary(text, 0)

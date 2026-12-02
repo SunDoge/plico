@@ -791,3 +791,33 @@ fn persistent_slots_survive_checkpoints_and_incompatible_app_reset() {
     assert_eq!(frame.nodes[0].text, "Count: 1");
     assert!(frame.reset.is_some());
 }
+
+#[test]
+fn host_visibility_and_motion_preferences_reach_guest_declarations() {
+    #[derive(Default, serde::Serialize, serde::Deserialize)]
+    struct Media;
+    impl App for Media {
+        fn show(&mut self, ui: &mut UiContext<'_>) {
+            let playing = !ui.window_occluded() && !ui.display_preferences().reduce_motion;
+            text(ui, if playing { "playing" } else { "held" });
+        }
+    }
+    for (hidden, reduced, expected) in [
+        (false, false, "playing"),
+        (true, false, "held"),
+        (false, true, "held"),
+        (false, false, "playing"),
+    ] {
+        let request = Request {
+            window_occluded: hidden,
+            display_preferences: plico::DisplayPreferences {
+                reduce_motion: reduced,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let wire = serde_json::to_vec(&request).unwrap();
+        let frame = render::<Media>(serde_json::from_slice(&wire).unwrap()).unwrap();
+        assert_eq!(frame.nodes[0].text, expected);
+    }
+}

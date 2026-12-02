@@ -7,6 +7,8 @@ fn unicode_selection_editing_and_secret_presentation() {
     buffer.edit(InputEdit::Insert("a🌱e\u{301}".to_owned().into()));
     assert!(buffer.text().is_none());
     assert_eq!(buffer.presentation().text, "•••");
+    buffer.edit(InputEdit::Backspace); // Removes the accent, leaving its masked base.
+    assert_eq!(buffer.presentation().text, "•••");
     buffer.edit(InputEdit::Backspace);
     assert_eq!(buffer.presentation().text, "••");
     buffer.edit(InputEdit::Left(false));
@@ -248,18 +250,16 @@ fn word_selection_reverses_from_original_word_without_editing_value() {
 }
 
 #[test]
-fn visual_line_selection_trims_separators_and_secret_selection_stays_masked() {
+fn paragraph_selection_includes_its_separator_and_secret_selection_stays_masked() {
     let buffer = TextBuffer::multiline();
     buffer.set("first\nsecond".to_owned().into());
-    buffer.edit(InputEdit::SelectLine {
+    buffer.edit(InputEdit::SelectParagraph {
         at: 2,
-        visual_range: Some((0, 6)),
         extend_from: None,
     });
-    assert_eq!(buffer.selected_text().as_deref(), Some("first"));
-    buffer.edit(InputEdit::SelectLine {
+    assert_eq!(buffer.selected_text().as_deref(), Some("first\n"));
+    buffer.edit(InputEdit::SelectParagraph {
         at: 8,
-        visual_range: None,
         extend_from: None,
     });
     assert_eq!(buffer.selected_text().as_deref(), Some("second"));
@@ -375,4 +375,103 @@ fn surrounding_deletion_preserves_marked_text_and_undo_restores_the_selection() 
     buffer.edit(InputEdit::Redo);
     assert_eq!(buffer.selection_bytes(), (1, 4));
     assert_eq!(buffer.text().as_deref(), Some("AxyzB"));
+}
+
+#[test]
+fn pointer_selection_at_newlines_eof_and_empty_paragraphs() {
+    let buffer = TextBuffer::multiline();
+    buffer.set("好 -!\n\nカ\n".to_owned().into());
+    for (at, expected) in [
+        ("好 -!".len(), " -!"),
+        ("好 -!\n".len(), ""),
+        ("好 -!\n\n".len(), "カ"),
+        ("好 -!\n\nカ\n".len(), ""),
+    ] {
+        buffer.edit(InputEdit::SelectWord {
+            at,
+            extend_from: None,
+        });
+        assert_eq!(buffer.selected_text().unwrap_or_default(), expected);
+    }
+    for (at, expected) in [
+        ("好 -!".len(), "好 -!\n"),
+        ("好 -!\n".len(), "\n"),
+        ("好 -!\n\nカ\n".len(), ""),
+    ] {
+        buffer.edit(InputEdit::SelectParagraph {
+            at,
+            extend_from: None,
+        });
+        assert_eq!(buffer.selected_text().unwrap_or_default(), expected);
+    }
+}
+
+#[test]
+fn backspace_removes_a_trailing_mark_but_keeps_emoji_and_variation_sequences_whole() {
+    for (value, expected) in [
+        ("cafe\u{301}", "cafe"),
+        ("e\u{301}\u{327}", "e\u{301}"),
+        ("é", ""),
+        ("aนี้", "aนี"),
+        ("ทำ", "ท"),
+        ("ກຳ", "ກ"),
+        ("कि", "क"),
+        ("葛\u{e0100}", ""),
+        ("ᠠ\u{180b}", ""),
+        ("ᠠ\u{180f}", ""),
+        ("❤️", ""),
+        ("👍🏽", ""),
+        ("🇹🇭", ""),
+        ("👩‍💻", ""),
+        ("1️⃣", ""),
+        ("", ""),
+    ] {
+        let buffer = TextBuffer::new();
+        buffer.set(value.to_owned().into());
+        buffer.edit(InputEdit::Backspace);
+        assert_eq!(buffer.text().as_deref(), Some(expected), "{value:?}");
+        assert_eq!(buffer.selection_bytes(), (expected.len(), expected.len()));
+        buffer.edit(InputEdit::Undo);
+        assert_eq!(buffer.text().as_deref(), Some(value));
+    }
+}
+
+#[test]
+fn backspace_gives_a_selection_priority_and_does_not_change_forward_deletion() {
+    let buffer = TextBuffer::new();
+    let value = "好cafe\u{301}🙂";
+    let start = "好".len();
+    let end = "好cafe\u{301}".len();
+    buffer.set(value.to_owned().into());
+    for (anchor, head) in [(start, end), (end, start)] {
+        buffer.edit(InputEdit::SelectRange(anchor, head));
+        buffer.edit(InputEdit::Backspace);
+        assert_eq!(buffer.text().as_deref(), Some("好🙂"));
+        buffer.edit(InputEdit::Undo);
+        assert_eq!(buffer.text().as_deref(), Some(value));
+        assert_eq!(buffer.selection_bytes(), (head, anchor));
+    }
+    buffer.edit(InputEdit::Select("好caf".len(), false));
+    buffer.edit(InputEdit::Delete);
+    assert_eq!(buffer.text().as_deref(), Some("好caf🙂"));
+}
+
+#[test]
+fn visual_selection_copies_composes_and_undoes_only_the_selected_pieces() {
+    let buffer = TextBuffer::new();
+    buffer.set("abc אבג def".to_owned().into());
+    // UTF-8 pieces selected visually by moving right over ב, א and the space.
+    buffer.select_visual(11, 8, [true, false], vec![4..8, 10..11]);
+    assert_eq!(buffer.selected_text().as_deref(), Some("אב "));
+    assert_eq!(buffer.ime_snapshot().unwrap().selection, 7..8);
+    buffer.set_preedit("候选".to_owned().into(), None);
+    assert_eq!(buffer.presentation().text, "abc 候选גdef");
+    assert_eq!(buffer.ime_query_text(0..100).unwrap().value, "abc 候选גdef");
+    assert_eq!(buffer.ime_snapshot().unwrap().surrounding, "abc גdef");
+    buffer.edit(InputEdit::Insert("文".to_owned().into()));
+    assert_eq!(buffer.text().as_deref(), Some("abc 文גdef"));
+    buffer.edit(InputEdit::Undo);
+    assert_eq!(buffer.selected_text().as_deref(), Some("אב "));
+    buffer.edit(InputEdit::Redo);
+    assert_eq!(buffer.text().as_deref(), Some("abc 文גdef"));
 }

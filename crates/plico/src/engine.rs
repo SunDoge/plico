@@ -99,6 +99,7 @@ pub(crate) struct FocusRequest {
 
 /// Single-threaded, retained storage behind an immediate declaration API.
 pub struct Engine {
+    pub(crate) predictive_back: crate::router::PredictiveBack,
     pub(crate) picker: crate::picking::ElementPicker,
     pub(crate) nodes: Arena<Node>,
     lookup: HashMap<Identity, Entity>,
@@ -109,6 +110,7 @@ pub struct Engine {
     declarations: Vec<(Entity, Entity)>,
     pub(crate) accessibility: crate::accessibility::Accessibility,
     pub(crate) locals: crate::local::LocalStore,
+    pub(crate) notifications: crate::rebuild::Notifications,
     pub(crate) storage: crate::storage::StateStorage,
     removed: Vec<Entity>,
     /// Entities removed since the last drain, kept across declaration passes so
@@ -126,11 +128,15 @@ pub struct Engine {
     /// Entity the primary pointer press started on; None when no button is down.
     pressed: Option<Entity>,
     pointer_press: Option<(Entity, crate::Modifiers)>,
+    /// Original contact position and time retained when a parent takes over a drag.
+    drag_handoff: Option<(Entity, [f32; 2], std::time::Duration)>,
     /// Host pointer position in window logical pixels; None outside the window.
     pointer_position: Option<(f64, f64)>,
     pointer_observed: std::cell::Cell<bool>,
     hover_regions: std::cell::RefCell<HashMap<Entity, bool>>,
     pointer_regions: std::cell::RefCell<HashMap<Entity, Option<[f32; 2]>>>,
+    pub(crate) gesture_inputs: usize,
+    pub(crate) gestures: HashMap<Entity, Vec<crate::GestureInput>>,
     pointer_releases: HashMap<Entity, [f32; 2]>,
     clicks: Vec<Entity>,
     deferred_clicks: Vec<Entity>,
@@ -143,8 +149,11 @@ pub struct Engine {
     pub(crate) active_descendants: HashMap<Entity, Entity>,
     announcements_enabled: bool,
     accessibility_announcements: Vec<String>,
+    pub(crate) haptics: VecDeque<crate::HapticFeedback>,
     external_urls: VecDeque<String>,
     pub(crate) clipboard_writes: VecDeque<String>,
+    bitmaps: HashMap<Entity, crate::Bitmap>,
+    pub(crate) view_handlers: HashMap<Entity, (u64, crate::ViewInputHandler)>,
     pub(crate) drawings: HashMap<Entity, crate::drawing::RetainedDrawing>,
     pub(crate) tooltips: HashMap<Entity, String>,
     pub(crate) embedded_views: HashMap<Entity, crate::EmbeddedViewKey>,
@@ -204,13 +213,19 @@ pub struct Engine {
     presentation_bounds: HashMap<Entity, [f32; 4]>,
     pub(crate) shared_elements: HashMap<Entity, (Key, crate::Animation)>,
     presentation_observers: RefCell<HashSet<Entity>>,
+    visibility_observers: RefCell<HashSet<Entity>>,
+    clipped_observers: HashSet<Entity>,
     scroll_paths: Vec<(Vec<crate::PathKey>, [f32; 2])>,
     width: f32,
     height: f32,
     theme: Theme,
     requested_theme: Theme,
     display_preferences: crate::DisplayPreferences,
+    safe_area: crate::Edges<f32>,
+    device_scale: f64,
+    device_scale_observed: std::cell::Cell<bool>,
     window_active: bool,
+    window_occluded: bool,
     theme_dirty: bool,
     viewport_dirty: bool,
     pub(crate) changes: Changes,
@@ -219,8 +234,8 @@ pub struct Engine {
     pub(crate) memos: crate::memo::MemoStore,
     /// Host-owned inputs and environment observed by declarations.
     pub(crate) declaration_context_revision: std::cell::Cell<u64>,
-    /// A settle pass requested by the preceding declaration must not skip stateful scopes.
-    pub(crate) rebuild_memos: bool,
+    /// Whether the preceding declaration requested another pass.
+    pub(crate) replaying_view_change: bool,
     pub(crate) memo_deadline_due: bool,
     pub(crate) animation_requests: u64,
 }
@@ -240,12 +255,14 @@ impl Default for Engine {
             nodes,
             lookup: HashMap::new(),
             root,
+            predictive_back: Default::default(),
             epoch: 0,
             stats: FrameStats::default(),
             error: None,
             declarations: Vec::new(),
             accessibility: Default::default(),
             locals: Default::default(),
+            notifications: Default::default(),
             storage: Default::default(),
             removed: Vec::new(),
             removed_since_sync: Vec::new(),
@@ -260,10 +277,13 @@ impl Default for Engine {
             hovered_path: None,
             pressed: None,
             pointer_press: None,
+            drag_handoff: None,
             pointer_position: None,
             pointer_observed: std::cell::Cell::new(false),
             hover_regions: Default::default(),
             pointer_regions: Default::default(),
+            gesture_inputs: 0,
+            gestures: HashMap::new(),
             pointer_releases: HashMap::new(),
             clicks: Vec::new(),
             deferred_clicks: Vec::new(),
@@ -276,8 +296,11 @@ impl Default for Engine {
             active_descendants: HashMap::new(),
             announcements_enabled: false,
             accessibility_announcements: Vec::new(),
+            haptics: VecDeque::new(),
             external_urls: VecDeque::new(),
             clipboard_writes: VecDeque::new(),
+            bitmaps: HashMap::new(),
+            view_handlers: HashMap::new(),
             drawings: HashMap::new(),
             tooltips: HashMap::new(),
             embedded_views: HashMap::new(),
@@ -338,13 +361,19 @@ impl Default for Engine {
             presentation_bounds: HashMap::new(),
             shared_elements: HashMap::new(),
             presentation_observers: RefCell::new(HashSet::new()),
+            visibility_observers: Default::default(),
+            clipped_observers: Default::default(),
             scroll_paths: Vec::new(),
             width: 720.,
             height: 820.,
             theme: Theme::default(),
             requested_theme: Theme::default(),
             display_preferences: Default::default(),
+            safe_area: Default::default(),
+            device_scale: 1.,
+            device_scale_observed: Default::default(),
             window_active: true,
+            window_occluded: false,
             theme_dirty: false,
             viewport_dirty: true,
             changes: Changes::empty(),
@@ -352,7 +381,7 @@ impl Default for Engine {
             format_buffer: String::new(),
             memos: Default::default(),
             declaration_context_revision: std::cell::Cell::new(0),
-            rebuild_memos: false,
+            replaying_view_change: false,
             memo_deadline_due: false,
             animation_requests: 0,
         }
@@ -540,6 +569,11 @@ impl Engine {
     pub fn set_focus_state(&mut self, focused: Option<Entity>, visible: bool) {
         if self.focused != focused || self.focus_visible != visible {
             self.bump_declaration_context();
+        }
+        if self.focused != focused
+            && let Some(old) = self.focused
+        {
+            self.send_view_input(old, crate::ViewInput::Blur);
         }
         self.focused = focused;
         self.focus_visible = visible;
@@ -836,6 +870,32 @@ impl Engine {
             .collect()
     }
 
+    /// Visibility-only observers are invalidated when crossing a clip edge,
+    /// independently of declarations that observe the full moving rectangle.
+    #[doc(hidden)]
+    pub fn visibility_observers(&self) -> Vec<Entity> {
+        self.visibility_observers.borrow().iter().copied().collect()
+    }
+
+    #[doc(hidden)]
+    pub fn set_presentation_visible(&mut self, entity: Entity, visible: bool) -> bool {
+        let changed = if visible {
+            self.clipped_observers.remove(&entity)
+        } else {
+            self.clipped_observers.insert(entity)
+        };
+        if !changed {
+            return false;
+        }
+        self.bump_declaration_context();
+        true
+    }
+
+    pub(crate) fn presentation_visible(&self, entity: Entity) -> bool {
+        self.visibility_observers.borrow_mut().insert(entity);
+        !self.window_occluded() && !self.clipped_observers.contains(&entity)
+    }
+
     #[doc(hidden)]
     pub fn set_presentation_bounds(&mut self, entity: Entity, bounds: Option<[f32; 4]>) -> bool {
         let bounds = bounds.filter(|rect| rect.iter().all(|v| v.is_finite()));
@@ -941,6 +1001,51 @@ impl Engine {
             .and_then(|e| self.nodes.get(*e))
             .map(|n| n.style.numeric_revision)
     }
+    /// Window edges covered by system UI, in logical pixels.
+    pub fn safe_area(&self) -> crate::Edges<f32> {
+        self.safe_area
+    }
+
+    /// Keep normal content within the safe area. Absolute overlays still span the window.
+    pub fn set_safe_area(&mut self, insets: crate::Edges<f32>) -> bool {
+        let [top, right, bottom, left] = insets
+            .values()
+            .map(|v| if v.is_finite() { v.max(0.) } else { 0. });
+        let insets = crate::Edges::new(top, right, bottom, left);
+        if self.safe_area == insets {
+            return false;
+        }
+        self.safe_area = insets;
+        let root = self.nodes.get_mut(self.root).unwrap();
+        root.style.layout.padding = Some(crate::Edges::new(
+            crate::px(top),
+            crate::px(right),
+            crate::px(bottom),
+            crate::px(left),
+        ));
+        root.pending_changes |=
+            Changes::LAYOUT | Changes::PAINT | Changes::HIT_TEST | Changes::SEMANTICS;
+        self.bump_declaration_context();
+        true
+    }
+
+    /// Physical pixels per logical pixel for the current presentation.
+    pub fn device_scale(&self) -> f64 {
+        self.device_scale_observed.set(true);
+        self.device_scale
+    }
+    /// Update a valid host scale, returning whether a declaration observed the old value.
+    pub fn set_device_scale(&mut self, scale: f64) -> bool {
+        if !scale.is_finite() || scale <= 0. || self.device_scale == scale {
+            return false;
+        }
+        self.device_scale = scale;
+        let observed = self.device_scale_observed.take();
+        if observed {
+            self.bump_declaration_context();
+        }
+        observed
+    }
     pub fn viewport_size(&self) -> [f32; 2] {
         [self.width, self.height]
     }
@@ -989,6 +1094,19 @@ impl Engine {
     /// Whether this UI is being presented as the window receiving input.
     pub fn window_active(&self) -> bool {
         self.window_active
+    }
+    /// Whether the compositor reports the whole window as hidden.
+    pub fn window_occluded(&self) -> bool {
+        self.window_occluded
+    }
+    /// Update compositor visibility independently of keyboard focus.
+    pub fn set_window_occluded(&mut self, occluded: bool) -> bool {
+        if self.window_occluded == occluded {
+            return false;
+        }
+        self.window_occluded = occluded;
+        self.bump_declaration_context();
+        true
     }
     /// Update the presentation state supplied by the window host.
     pub fn set_window_active(&mut self, active: bool) -> bool {
@@ -1254,7 +1372,7 @@ impl Engine {
         key: crate::memo::MemoKey,
         dependency: &D,
     ) -> bool {
-        if self.rebuild_memos
+        if self.replaying_view_change
             || self.theme_dirty
             || self.viewport_dirty
             || self.has_pending_declaration_events()
@@ -1607,7 +1725,33 @@ impl Engine {
 
     /// Record the modifiers at a primary pointer press, independently of keyboard activation.
     pub fn set_pointer_press(&mut self, press: Option<(Entity, crate::Modifiers)>) {
+        if self
+            .drag_handoff
+            .is_some_and(|(owner, _, _)| press.map(|(id, _)| id) != Some(owner))
+        {
+            self.drag_handoff = None;
+        }
         self.pointer_press = press;
+    }
+
+    /// Record the finger's original landing point when a containing drag
+    /// control takes ownership of an already-moving touch.
+    pub fn handoff_pointer_drag(
+        &mut self,
+        owner: Entity,
+        origin: [f32; 2],
+        at: std::time::Duration,
+    ) {
+        self.drag_handoff = Some((owner, origin, at));
+    }
+
+    pub(crate) fn take_drag_handoff(
+        &mut self,
+        owner: Entity,
+    ) -> Option<([f32; 2], std::time::Duration)> {
+        self.drag_handoff
+            .take_if(|(target, _, _)| *target == owner)
+            .map(|(_, point, at)| (point, at))
     }
 
     pub(crate) fn pointer_press_modifiers(&self, entity: Entity) -> Option<crate::Modifiers> {
@@ -1761,6 +1905,15 @@ impl Engine {
             .is_some_and(|node| node.context_menu || node.style.layout.drawn_context_target)
     }
 
+    /// Anchor of a queued context menu, or of a menu button awaiting the host.
+    #[doc(hidden)]
+    pub fn context_menu_opener(&self) -> Option<Entity> {
+        self.context_menu_request
+            .as_ref()
+            .map(|request| request.owner)
+            .or(self.anchored_menu_owner)
+    }
+
     #[doc(hidden)]
     pub fn take_context_menu_request(&mut self) -> Option<crate::ContextMenuInvocation> {
         let request = self.context_menu_request.take()?;
@@ -1893,6 +2046,12 @@ impl Engine {
         if !url.trim().is_empty() {
             self.external_urls.push_back(url);
         }
+    }
+
+    /// Drain feedback in declaration order after the frame is accepted.
+    #[doc(hidden)]
+    pub fn take_haptic(&mut self) -> Option<crate::HapticFeedback> {
+        self.haptics.pop_front()
     }
 
     /// Drain the next external URL requested by this window.
@@ -2117,6 +2276,7 @@ impl Engine {
                 kind: n.kind,
                 style: n.style,
                 text: n.semantic_label.as_deref().unwrap_or(&n.text).to_owned(),
+                bitmap: engine.bitmap(e).cloned(),
                 spans: n.spans.clone(),
                 grid: n.grid.clone(),
                 shader: n.shader.clone(),
@@ -2205,6 +2365,13 @@ impl Engine {
                 .get_or_insert(FrameError::DuplicateKey { parent, key });
             return entity;
         }
+        if node.style.gesture_input.is_some() != style.gesture_input.is_some() {
+            if style.gesture_input.is_some() {
+                self.gesture_inputs += 1;
+            } else {
+                self.gesture_inputs -= 1;
+            }
+        }
         if node.numeric.is_some_and(|range| range.high.is_some()) {
             self.range_thumbs.remove(&entity);
         }
@@ -2223,6 +2390,7 @@ impl Engine {
         self.native_drag.sources.remove(&entity);
         self.drag_drop.sources.remove(&entity);
         self.presentation_observers.get_mut().remove(&entity);
+        self.visibility_observers.get_mut().remove(&entity);
         self.shared_elements.remove(&entity);
         if !self.embedded_views.is_empty() {
             self.embedded_views.remove(&entity);
@@ -2238,6 +2406,7 @@ impl Engine {
         node.wake_at = None;
         node.retained_exit = false;
         if node.kind != kind {
+            self.bitmaps.remove(&entity);
             self.inline_links.remove(&entity);
             self.inputs.remove(&entity);
             self.input_paste_handlers.remove(&entity);
@@ -2299,6 +2468,35 @@ impl Engine {
         parent_node.declared_children += 1;
         self.declarations.push((parent, entity));
         entity
+    }
+    #[doc(hidden)]
+    pub fn bitmap(&self, entity: Entity) -> Option<&crate::Bitmap> {
+        self.bitmaps.get(&entity)
+    }
+    pub(crate) fn set_bitmap(&mut self, entity: Entity, bitmap: Option<crate::Bitmap>) {
+        if bitmap.as_ref().is_some_and(|b| !b.valid()) {
+            self.error.get_or_insert(FrameError::InvalidStyle);
+            return;
+        }
+        let previous = self.bitmaps.get(&entity);
+        if previous
+            .zip(bitmap.as_ref())
+            .is_some_and(|(a, b)| a.same_frame(b))
+            || previous.is_none() && bitmap.is_none()
+        {
+            return;
+        }
+        let node = self.nodes.get_mut(entity).unwrap();
+        if previous.map(crate::Bitmap::dimensions) != bitmap.as_ref().map(crate::Bitmap::dimensions)
+        {
+            node.pending_changes |= Changes::MEASURE | Changes::LAYOUT;
+        }
+        node.pending_changes |= Changes::PAINT;
+        if let Some(bitmap) = bitmap {
+            self.bitmaps.insert(entity, bitmap);
+        } else {
+            self.bitmaps.remove(&entity);
+        }
     }
     pub(crate) fn set_grid(&mut self, entity: Entity, grid: Option<&crate::GridTemplate>) {
         if grid.is_some_and(|g| !g.valid()) {
@@ -2526,11 +2724,13 @@ impl Engine {
         self.settle_dirty.clear();
         self.settle_node_changes.clear();
         self.settle_changes = Changes::empty();
+        let haptics_before = self.haptics.len();
         let external_urls_before = self.external_urls.len();
         let clipboard_before = self.clipboard_writes.len();
         for pass in 0..8u8 {
             self.set_theme(view.theme());
             if let Err(error) = self.frame_declarations(|ui| view.show(ui)) {
+                self.haptics.truncate(haptics_before);
                 self.external_urls.truncate(external_urls_before);
                 self.clipboard_writes.truncate(clipboard_before);
                 self.reset_settle();
@@ -2557,6 +2757,7 @@ impl Engine {
             }
         }
         // A failed settle must not leak partial aggregation to the host.
+        self.haptics.truncate(haptics_before);
         self.external_urls.truncate(external_urls_before);
         self.clipboard_writes.truncate(clipboard_before);
         self.reset_settle();
@@ -2629,12 +2830,29 @@ impl Engine {
         self.settle_node_changes.clear();
         self.settle_changes = Changes::empty();
     }
+    #[doc(hidden)]
+    pub fn set_component_wake(&self, wake: std::sync::Arc<dyn Fn() + Send + Sync>) {
+        self.notifications.set_wake(wake);
+    }
+
+    #[doc(hidden)]
+    pub fn poll_component_rebuilds(&mut self) -> bool {
+        let dirty = self.notifications.take();
+        if dirty.is_empty() {
+            return false;
+        }
+        self.memos
+            .retain(|_, slot| !slot.locals.iter().any(|key| dirty.contains(key)));
+        true
+    }
+
     fn frame_inner(
         &mut self,
         view: impl FnOnce(&mut UiContext<'_>),
         measure: bool,
     ) -> Result<FrameStats, FrameError> {
-        self.rebuild_memos = self.changes.contains(Changes::VIEW);
+        self.poll_component_rebuilds();
+        self.replaying_view_change = self.changes.contains(Changes::VIEW);
         self.memo_deadline_due = self
             .memos
             .wake_deadline()
@@ -2692,11 +2910,13 @@ impl Engine {
         self.collection_rename.clear();
         let parent = frame_root;
         let announcements_before = self.accessibility_announcements.len();
+        let haptics_before = self.haptics.len();
         let external_urls_before = self.external_urls.len();
         let clipboard_before = self.clipboard_writes.len();
         view(&mut UiContext {
             engine: self,
             localizer: &crate::localization::ENGLISH,
+            mobile_look: Default::default(),
             parent,
             scope: namespace,
             inherited,
@@ -2710,6 +2930,7 @@ impl Engine {
         if let Some(error) = self.error.take() {
             self.accessibility_announcements
                 .truncate(announcements_before);
+            self.haptics.truncate(haptics_before);
             self.external_urls.truncate(external_urls_before);
             self.clipboard_writes.truncate(clipboard_before);
             self.deferred_clicks.clear();
@@ -2734,6 +2955,8 @@ impl Engine {
             self.accessible_values.remove(&id);
             self.accessible_metadata.remove(&id);
             self.active_descendants.remove(&id);
+            self.bitmaps.remove(&id);
+            self.view_handlers.remove(&id);
             self.drawings.remove(&id);
             self.tooltips.remove(&id);
             self.embedded_views.remove(&id);
@@ -2755,6 +2978,8 @@ impl Engine {
             self.native_drag.sources.remove(&id);
             self.drag_drop.sources.remove(&id);
             self.presentation_observers.get_mut().remove(&id);
+            self.visibility_observers.get_mut().remove(&id);
+            self.clipped_observers.remove(&id);
             self.picker.remove(id);
             self.grid_observers.get_mut().remove(&id);
             self.box_observers.get_mut().remove(&id);
@@ -2763,7 +2988,11 @@ impl Engine {
             self.layout_size_observers.get_mut().remove(&id);
             self.hover_regions.get_mut().remove(&id);
             self.pointer_regions.get_mut().remove(&id);
+            self.predictive_back.remove(id);
             let node = self.nodes.remove(id).unwrap();
+            if node.style.gesture_input.is_some() {
+                self.gesture_inputs -= 1;
+            }
             self.lookup.remove(&node.identity);
             self.inputs.remove(&id);
             self.input_paste_handlers.remove(&id);
@@ -2846,6 +3075,11 @@ impl Engine {
                 rows.epoch == self.epoch || node.touched != self.epoch || node.retained_exit
             })
         });
+        self.view_handlers.retain(|id, (epoch, _)| {
+            self.nodes
+                .get(*id)
+                .is_some_and(|node| *epoch == self.epoch || node.touched != self.epoch)
+        });
         self.drawings.retain(|entity, drawing| {
             let node = self.nodes.get_mut(*entity).unwrap();
             let keep =
@@ -2913,6 +3147,7 @@ impl Engine {
         self.pending_shortcut = None;
         self.collection_events.clear();
         self.pointer_releases.clear();
+        self.gestures.clear();
         self.clicks.append(&mut self.deferred_clicks);
         self.secondary_clicks.clear();
         self.inline_link_activations.clear();

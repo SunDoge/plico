@@ -23,6 +23,8 @@ struct RemoteView {
     time: FrameTime,
     rendered_time: FrameTime,
     viewport: [f32; 2],
+    window_occluded: bool,
+    display_preferences: plico::DisplayPreferences,
     rendered_scrolls: Vec<(Vec<PathKey>, [f32; 2])>,
     hovered: Option<Vec<PathKey>>,
     rendered_hovered: Option<Vec<PathKey>>,
@@ -60,6 +62,8 @@ impl RemoteView {
             time: FrameTime::default(),
             rendered_time: FrameTime::default(),
             viewport: [720., 820.],
+            window_occluded: false,
+            display_preferences: Default::default(),
             rendered_scrolls: vec![],
             hovered: None,
             rendered_hovered: None,
@@ -76,6 +80,8 @@ impl RemoteView {
             state: self.frame.state.clone(),
             services: self.services.clone(),
             viewport: Some(self.viewport),
+            window_occluded: self.window_occluded,
+            display_preferences: self.display_preferences,
             hovered: self.hovered.clone(),
             scroll_viewports: self.scroll_viewports.clone(),
             time: self.time,
@@ -162,7 +168,9 @@ impl RemoteView {
                             .insert(path.clone(), ReplayKey { id, visited: true });
                         id
                     };
-                    if n.kind == plico::Kind::Shader {
+                    if let Some(bitmap) = &n.bitmap {
+                        ui.bitmap_element(Key::Number(key), n.style, &n.text, bitmap);
+                    } else if n.kind == plico::Kind::Shader {
                         if let Some(params) = &n.shader {
                             ui.shader_element(Key::Number(key), n.style, &n.text, params);
                         }
@@ -248,6 +256,10 @@ impl HostView for RemoteView {
         }
     }
     fn show(&mut self, ui: &mut UiContext<'_>) {
+        self.dirty |= self.window_occluded != ui.window_occluded()
+            || self.display_preferences != ui.display_preferences();
+        self.window_occluded = ui.window_occluded();
+        self.display_preferences = ui.display_preferences();
         let resized = self.viewport != ui.viewport_size();
         self.viewport = ui.viewport_size();
         let clicks = std::mem::take(&mut self.pending);
@@ -360,6 +372,9 @@ impl SplitHost {
     }
     pub fn focus(&mut self, time: f64, focused: bool) -> Result<(), JsValue> {
         self.host.focus(time, focused)
+    }
+    pub fn visibility(&mut self, time: f64, hidden: bool) -> Result<(), JsValue> {
+        self.host.visibility(time, hidden)
     }
     pub fn set_reduced_motion(&mut self, reduced: bool) {
         self.host.set_reduced_motion(reduced);

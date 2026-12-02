@@ -363,3 +363,35 @@ fn color_value_names_both_axes_in_catalog_order() {
         assert!(catalog.take_errors().is_empty());
     }
 }
+
+#[test]
+fn bundled_widget_catalogs_format_every_english_message() {
+    let mut args = FluentArgs::new();
+    for key in [
+        "min",
+        "max",
+        "n",
+        "total",
+        "current",
+        "saturation",
+        "brightness",
+    ] {
+        args.set(key, 2);
+    }
+    args.set("token", "Ada");
+    for (locale, resource) in [
+        ("en", widgets::EN),
+        ("ja", widgets::JA),
+        ("zh-CN", widgets::ZH_CN),
+        ("zh-TW", widgets::ZH_HANT),
+    ] {
+        let catalog = Catalog::new(locale, [resource]).unwrap();
+        for id in widgets::EN
+            .lines()
+            .filter_map(|line| line.split_once(" = ").map(|(id, _)| id))
+        {
+            let result = catalog.format(id, Some(&args));
+            assert!(result.is_ok(), "{locale}/{id}: {result:?}");
+        }
+    }
+}

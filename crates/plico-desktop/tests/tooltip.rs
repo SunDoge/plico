@@ -205,7 +205,7 @@ fn toolbar_warm_window_and_innermost_description() {
     ));
 }
 #[test]
-fn overlay_does_not_intercept_pointer_and_removed_disabled_anchors_do_not_show() {
+fn overlay_allows_pointer_through_and_disabled_tips_last_until_removal() {
     let clock = plico::VirtualClock::default();
     let mut s = Source::with_clock(Demo::default(), clock.clone());
     let mut tcx = TextContext::new();
@@ -231,7 +231,7 @@ fn overlay_does_not_intercept_pointer_and_removed_disabled_anchors_do_not_show()
     hover(&mut s, "First");
     frame(&mut s, &mut tcx);
     clock.advance(Duration::from_secs(1)).unwrap();
-    assert!(!visible(
+    assert!(visible(
         &frame(&mut s, &mut tcx),
         "First helpful description"
     ));

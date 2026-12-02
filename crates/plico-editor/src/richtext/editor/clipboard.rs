@@ -1,3 +1,5 @@
+#[path = "clipboard_images.rs"]
+mod images;
 use super::{RichTextEditor, Text};
 use crate::richtext::{Attachment, Attributes, OBJECT_REPLACEMENT, Paragraph, Run};
 use plico_renderer::{
@@ -20,6 +22,7 @@ fn pasted_rich_text(content: &ClipboardContent) -> Option<Text> {
         .get(RICH_TEXT)
         .and_then(|bytes| serde_json::from_slice::<Vec<Paragraph>>(bytes).ok())
         .map(|mut paragraphs| {
+            images::restore(content, &mut paragraphs);
             for paragraph in &mut paragraphs {
                 paragraph.style.id.clear();
                 for attributes in paragraph
@@ -112,6 +115,9 @@ impl RichTextEditor {
                 })
                 .collect();
             if let Ok(bytes) = serde_json::to_vec(&paragraphs) {
+                if let Some(token) = images::capture(&paragraphs, &self.images, &bytes) {
+                    formats.insert(images::LOCAL_COPY.into(), token);
+                }
                 formats.insert(RICH_TEXT.into(), bytes);
             }
             self.effects
@@ -129,7 +135,12 @@ impl RichTextEditor {
             EffectPayload::ClipboardReadContent
         } else {
             EffectPayload::ClipboardReadFormats {
-                formats: vec![RICH_TEXT.into(), RTF.into(), MARKDOWN.into()],
+                formats: vec![
+                    RICH_TEXT.into(),
+                    RTF.into(),
+                    MARKDOWN.into(),
+                    images::LOCAL_COPY.into(),
+                ],
             }
         };
         let id = self.effects.push(payload);
@@ -165,7 +176,6 @@ impl RichTextEditor {
             .then(|| pasted_rich_text(&content))
             .flatten();
         let plain = content.text.filter(|text| !text.is_empty());
-        let mut image = None;
         let rich = rich.or_else(|| {
             if request.match_style || plain.is_some() {
                 return None;
@@ -181,9 +191,9 @@ impl RichTextEditor {
                 width: raster.width as f32,
                 height: raster.height as f32,
                 name: "Clipboard image".into(),
-                url: url.clone(),
+                url,
+                image: Some(source.into()),
             };
-            image = Some((url, source));
             Some(Text::from_paragraphs([Paragraph {
                 runs: vec![Run::new(
                     OBJECT_REPLACEMENT.to_string(),
@@ -199,9 +209,6 @@ impl RichTextEditor {
             .document
             .paste_if_current(request.stamp, rich.as_ref(), plain)
         {
-            if let Some((url, image)) = image {
-                self.set_attachment_image(url, image);
-            }
             self.reveal = true;
             self.clipboard.changed = true;
         }
