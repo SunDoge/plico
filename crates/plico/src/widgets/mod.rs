@@ -195,7 +195,7 @@ pub use composite::{
     nav_entry_with_appearance, nav_item, nav_menu, panel, progress, progress_bar, progress_with,
     separator, stat,
 };
-pub use dateinput::{date_input, date_input_with};
+pub use dateinput::{date_input, date_input_with, date_picker_button};
 pub use decimalinput::decimal_input;
 pub use desktop::{
     Tab, TabList, Tabs, drag_area, drag_area_content, tabs, tabs_base, toolbar, toolbar_spacer,

@@ -401,6 +401,10 @@ or a click to choose. Escape discards the browsed day. Reopening starts at
 the bound date, including while the previous popup is animating out.
 The trigger exposes the formatted date as its accessible value.
 `date_input_with` takes an explicit first day of the week.
+Use `date_picker_button(cx, label, caption, date, state)` for a compact trigger with
+an application-formatted caption. The button keeps its accessible name as the
+date changes. Picking a new day closes its calendar. Escape discards the
+browsing cursor, including when the user immediately reopens the popup.
 
 An inline `calendar` selects as its cursor moves. `calendar_browse`
 and range calendars keep cursor movement separate from selection.
