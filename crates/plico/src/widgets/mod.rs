@@ -164,6 +164,8 @@ mod media;
 mod menubutton;
 mod navigation;
 mod numberinput;
+mod numeric_text;
+pub use numeric_text::{numeric_text, numeric_text_with};
 mod outline;
 mod search;
 mod segmented;
