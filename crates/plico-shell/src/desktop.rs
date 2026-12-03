@@ -19,6 +19,8 @@ use tray_icon::{
     menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem},
 };
 
+#[cfg(target_os = "macos")]
+mod macos;
 mod session;
 
 /// Native system events that can occur while the application's window is hidden.
@@ -79,7 +81,7 @@ pub struct TrayImage {
 /// Initial native integration configuration. Preferences remain app-owned.
 #[derive(Clone, Debug)]
 pub struct DesktopOptions {
-    /// Stable process/app identity, also used for Windows notifications.
+    /// Stable app identity used for notifications and saved macOS menu bar placement.
     pub app_id: String,
     /// Human-readable tray tooltip and notification application name.
     pub title: String,
@@ -318,6 +320,8 @@ impl DesktopExtension {
             .with_tooltip(&self.options.title)
             .with_menu(Box::new(menu));
         #[cfg(target_os = "macos")]
+        let builder = builder.with_autosave_name(&self.options.app_id);
+        #[cfg(target_os = "macos")]
         let builder = if image.macos_template {
             builder.with_icon_templated(pixels)
         } else {
@@ -325,7 +329,10 @@ impl DesktopExtension {
         };
         #[cfg(not(target_os = "macos"))]
         let builder = builder.with_icon(pixels);
-        self.icon = Some(builder.build().map_err(|e| e.to_string())?);
+        let icon = builder.build().map_err(|e| e.to_string())?;
+        #[cfg(target_os = "macos")]
+        macos::configure_status_item(&icon, &self.options.title)?;
+        self.icon = Some(icon);
         let handle = self.client.clone();
         MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
             let _ = handle.tx.send(Command::Menu(event.id.0));
@@ -341,6 +348,15 @@ impl DesktopExtension {
             }
         }));
         Ok(())
+    }
+    fn tray_available(&self) -> bool {
+        if !self.available.load(Ordering::Relaxed) {
+            return false;
+        }
+        #[cfg(target_os = "macos")]
+        return self.icon.as_ref().is_some_and(macos::status_item_visible);
+        #[cfg(not(target_os = "macos"))]
+        self.icon.is_some()
     }
     fn observe_notification(&self, id: u64, request: NotificationRequest) {
         let shared = self.client.shared.clone();
@@ -404,7 +420,8 @@ impl ShellExtension for DesktopExtension {
             Ok(monitor) => self.session_monitor = Some(monitor),
             Err(error) => tracing::warn!(%error, "Could not observe desktop session events"),
         }
-        if self.install_tray().is_err() {
+        if let Err(error) = self.install_tray() {
+            tracing::warn!(app_id = %self.options.app_id, %error, "Could not install the tray icon");
             self.available.store(false, Ordering::Relaxed);
             self.emit(DesktopEvent::TrayUnavailable);
             return Ok(());
@@ -471,8 +488,7 @@ impl ShellExtension for DesktopExtension {
             }
         }
         if self.hidden
-            && (!self.available.load(Ordering::Relaxed)
-                || !self.client.shared.close.load(Ordering::Relaxed))
+            && (!self.tray_available() || !self.client.shared.close.load(Ordering::Relaxed))
         {
             self.restore(context);
         }
@@ -483,8 +499,7 @@ impl ShellExtension for DesktopExtension {
         context: &mut ExtensionContext<'_>,
     ) -> bool {
         let hide = window == self.options.window
-            && self.icon.is_some()
-            && self.available.load(Ordering::Relaxed)
+            && self.tray_available()
             && self.client.shared.close.load(Ordering::Relaxed)
             && context.hide_window(window);
         self.hidden |= hide;
