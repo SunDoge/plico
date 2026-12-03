@@ -17,10 +17,14 @@ serde_json.workspace = true
 notify.workspace = true
 ctrlc = "3.5"
 cargo_metadata.workspace = true
+directories.workspace = true
 tempfile.workspace = true
 tree-sitter = "0.27.1"
 tree-sitter-rust = "0.24.2"
 sha2 = "0.10"
+semver = "1"
+tar = { version = "0.4", default-features = false }
+ruzstd = "0.8"
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 
 # Keep shader formatting in the development CLI, outside application dependencies.

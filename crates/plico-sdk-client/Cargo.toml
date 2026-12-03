@@ -1,0 +1,10 @@
+[package]
+name = "plico-sdk-client"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+libloading = "0.8"
+snafu.workspace = true

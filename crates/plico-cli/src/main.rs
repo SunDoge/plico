@@ -9,8 +9,11 @@ mod development;
 mod formatting;
 mod icons;
 mod packaging;
+mod sdk;
 #[derive(Debug, Snafu)]
 pub enum Error {
+    #[snafu(display("SDK: {message}"))]
+    Sdk { message: String },
     #[snafu(display("icons: {message}"))]
     Icons { message: String },
     #[snafu(display("command IO failed: {source}"))]
@@ -50,6 +53,11 @@ struct Cli {
 }
 #[derive(usage_rs::Subcommands)]
 enum Action {
+    /// Install and use a precompiled native Plico SDK.
+    Sdk {
+        #[usage(subcommand)]
+        command: sdk::Action,
+    },
     /// Generate application-owned SVG constants; normal builds need no generator.
     Icons {
         #[usage(subcommand)]
@@ -253,6 +261,9 @@ fn run() -> Result<u8> {
     if let Action::Icons { command } = &cli.command {
         return icons::run(&directory, command).map(|()| 0);
     }
+    if let Action::Sdk { command } = cli.command {
+        return sdk::run(&directory, command);
+    }
     let manifest = workspace(&directory)?;
     let (name, mut arguments) = match cli.command {
         Action::Dev {
@@ -376,6 +387,7 @@ fn run() -> Result<u8> {
         }
         Action::New { .. } => unreachable!(),
         Action::Icons { .. } => unreachable!(),
+        Action::Sdk { .. } => unreachable!(),
         Action::Render { arguments } => ("render", arguments),
         Action::Probe => ("probe", Vec::new()),
         Action::Check { arguments } => ("check", arguments),
@@ -442,6 +454,27 @@ mod tests {
         ] {
             assert!(parse(&a).is_err());
         }
+    }
+    #[test]
+    fn sdk_exec_forwards_the_child_command_and_flags() {
+        let cli = parse(&[
+            "plico",
+            "sdk",
+            "exec",
+            "--version",
+            "0.6.0",
+            "--",
+            "cargo",
+            "build",
+            "--release",
+        ])
+        .unwrap();
+        assert!(matches!(
+            cli.command,
+            Action::Sdk {
+                command: sdk::Action::Exec { version: Some(version), command },
+            } if version == "0.6.0" && command == ["cargo", "build", "--release"]
+        ));
     }
     #[test]
     fn dev_defaults_to_rebuild_and_restart() {

@@ -20,6 +20,8 @@ cargo plico clippy -- -D warnings
 
 `fmt` 对普通 Rust 使用 rustfmt，对 `#[component]` 的 skip 区域保持紧凑方法链，并内置独立 `.wgsl` 文件格式化；支持 --check、--width、-p、路径。`icons` 为应用按需生成图标。`bundle` 构建发布目录、资源与 Linux 桌面入口。历史 `render` / `probe` 是 gallery 专用验证工具；应用截图使用 `capture`，不会静默改用 gallery。
 
+`sdk install` 下载、校验并缓存指定版本的 Linux 预编译 SDK。`sdk path` 输出安装目录，`sdk exec -- <命令>` 为子进程设置 `PLICO_SDK_DIR`。版本选择、离线安装及 Rust 样例见 [预编译桌面 SDK](precompiled-sdk.md)。
+
 ### WGSL formatting
 
 `plico fmt` also formats standalone `.wgsl` files in package `src`, `tests`,

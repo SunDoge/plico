@@ -1,0 +1,21 @@
+[package]
+name = "plico-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+name = "plico"
+crate-type = ["cdylib", "staticlib"]
+
+[features]
+desktop = ["dep:plico-desktop"]
+
+[dependencies]
+plico-core = { package = "plico", path = "../plico" }
+plico-desktop = { path = "../plico-desktop", default-features = false, features = ["wgpu"], optional = true }
+plico-renderer.workspace = true
+plico-runtime.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true

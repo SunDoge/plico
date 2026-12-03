@@ -1,0 +1,120 @@
+name: Native SDK
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing Plico release tag to attach the SDK to, or leave blank for a build artifact
+        type: string
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+    secrets:
+      RELEASE_PLZ_TOKEN:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Package Linux x86-64 SDK
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - name: Validate the release tag
+        if: inputs.tag != ''
+        env:
+          TAG: ${{ inputs.tag }}
+        run: '[[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.+-]+)?$ ]]'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.sha }}
+          persist-credentials: false
+      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2
+        with:
+          toolchain: 1.100.1
+          cache-key: native-sdk-linux-v1
+          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.13'
+      - name: Install native build and smoke-test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            pkg-config libfontconfig1-dev libpango1.0-dev libgtk-4-dev \
+            libwayland-dev libxkbcommon-dev libx11-dev libxi-dev libxcursor-dev \
+            libxrandr-dev libxinerama-dev zstd mesa-vulkan-drivers xvfb xdotool imagemagick
+      - name: Build and checksum SDK archive
+        id: sdk
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          archive=$(python3 scripts/package-native-sdk.py --out-dir "$RUNNER_TEMP/native-sdk")
+          if [[ -n "$TAG" ]]; then
+            test "$(basename "$archive")" = "plico-sdk-${TAG#v}-x86_64-unknown-linux-gnu.tar.zst"
+          fi
+          (
+            cd "$(dirname "$archive")"
+            sha256sum "$(basename "$archive")" > "$(basename "$archive").sha256"
+          )
+          export XDG_CACHE_HOME="$RUNNER_TEMP/native-sdk-cache"
+          sdk=$(cargo run --locked --profile ci -p plico-cli -- sdk install --archive "$archive")
+          test -f "$sdk/sdk.json"
+          echo "directory=$sdk" >> "$GITHUB_OUTPUT"
+      - name: Verify the SDK with both Rust client builds
+        env:
+          PLICO_SDK_DIR: ${{ steps.sdk.outputs.directory }}
+        run: |
+          set -euo pipefail
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/sdk-counter-target"
+          manifest=examples/precompiled-sdk/Cargo.toml
+          cargo test --locked --manifest-path "$manifest" -p counter-contract
+          cargo build --locked --manifest-path "$manifest" -p counter-ui -p sdk-counter
+          cargo build --locked --manifest-path "$manifest" --release -p sdk-counter --features static
+          python3 scripts/check-native-sdk.py \
+            "$CARGO_TARGET_DIR/debug/sdk-counter" "$CARGO_TARGET_DIR/release/sdk-counter"
+      - name: Upload SDK archive
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: plico-sdk-linux-x86_64
+          path: ${{ runner.temp }}/native-sdk/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    name: Publish Linux SDK release assets
+    needs: linux
+    if: inputs.tag != '' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: plico-sdk-linux-x86_64
+      - name: Attach the verified SDK and publish the release
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN || github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          archive="plico-sdk-${TAG#v}-x86_64-unknown-linux-gnu.tar.zst"
+          sha256sum --check "$archive.sha256"
+          release=$(gh release view "$TAG" --json isDraft,assets)
+          if jq -e --arg asset "$archive" \
+              '.isDraft == false and (([.assets[].name] | index($asset)) != null) and
+                 (([.assets[].name] | index($asset + ".sha256")) != null)' <<< "$release" >/dev/null; then
+            echo "SDK assets are already published for $TAG"
+            exit 0
+          fi
+          gh release upload "$TAG" "$archive" "$archive.sha256" --clobber
+          if jq -e '.isDraft' <<< "$release" >/dev/null; then
+            gh release edit "$TAG" --draft=false
+          fi

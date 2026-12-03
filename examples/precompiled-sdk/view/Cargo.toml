@@ -1,0 +1,13 @@
+[package]
+name = "counter-ui"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+counter-contract.workspace = true
+serde_json.workspace = true
+xabi.workspace = true

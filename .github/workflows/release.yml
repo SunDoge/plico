@@ -29,6 +29,8 @@ jobs:
     permissions:
       contents: write
       pull-requests: read
+    outputs:
+      sdk-tag: ${{ steps.sdk.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -41,11 +43,36 @@ jobs:
         with:
           toolchain: stable
       - uses: release-plz/action@66b324fd6c72d05d2a08568492ecdd62bfb8a62b # v0.5
+        id: release
         with:
           command: release
           version: 0.4.0
         env:
           GITHUB_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN || secrets.GITHUB_TOKEN }}
+      - name: Select the released Plico tag
+        id: sdk
+        if: steps.release.outputs.releases_created == 'true'
+        env:
+          RELEASES: ${{ steps.release.outputs.releases }}
+        run: |
+          tag=$(jq -r '.[] | select(.package_name == "plico-cli") | .tag' <<< "$RELEASES")
+          if [[ -z "$tag" ]]; then
+            exit 0
+          fi
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.+-]+)?$ ]]
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  sdk:
+    name: Attach the native SDK to the release
+    needs: release
+    if: needs.release.outputs.sdk-tag != ''
+    permissions:
+      contents: write
+    uses: ./.github/workflows/native-sdk.yml
+    with:
+      tag: ${{ needs.release.outputs.sdk-tag }}
+    secrets:
+      RELEASE_PLZ_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN }}
 
   release-pr:
     name: Prepare release PR

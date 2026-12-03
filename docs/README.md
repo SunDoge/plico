@@ -4,6 +4,7 @@
 
 | 文档 | 内容 |
 |---|---|
+| [预编译桌面 SDK](precompiled-sdk.md) | Linux 二进制产物、xabi 客户端与静态链接验证 |
 | [默认视觉规范](design.md) | CUI 启发的尺寸、圆角、表面、阴影与动效纪律，以及和 MyGO 行为规格的分工 |
 | [历史 C# 改进迁移到 Rust](experiments/csharp-mygo-rust-migration.md) | 已退役前端中可复用能力的 Rust 迁移记录 |
 | [MyGo 对标方向](mygo-benchmark.md) | 完整界面的验收标准与下一条应用切片 |

@@ -1,0 +1,11 @@
+[package]
+name = "counter-contract"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+xabi.workspace = true
+
+[dev-dependencies]
+xabi-assert = "=0.1.2"
