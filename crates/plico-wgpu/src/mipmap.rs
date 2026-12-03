@@ -36,6 +36,9 @@ impl MipGenerator {
         encoder: &mut wgpu::CommandEncoder,
         texture: &wgpu::Texture,
     ) {
+        if texture.mip_level_count() <= 1 {
+            return;
+        }
         let view = |level| {
             texture.create_view(&wgpu::TextureViewDescriptor {
                 base_mip_level: level,
@@ -44,6 +47,13 @@ impl MipGenerator {
             })
         };
         let layout = self.pipeline.get_bind_group_layout(0);
+        // wgpu transitions each dispatch's subresources before the next
+        // level samples the previous one's storage writes.
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("Plico mip pyramid"),
+            ..Default::default()
+        });
+        pass.set_pipeline(&self.pipeline);
         for level in 1..texture.mip_level_count() {
             let input = view(level - 1);
             let output = view(level);
@@ -61,11 +71,6 @@ impl MipGenerator {
                     },
                 ],
             });
-            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("Plico image mip step"),
-                ..Default::default()
-            });
-            pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &bind, &[]);
             pass.dispatch_workgroups(
                 (texture.width() >> level).max(1).div_ceil(8),

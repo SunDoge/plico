@@ -163,6 +163,8 @@ pub struct Engine {
     bitmaps: HashMap<Entity, crate::Bitmap>,
     pub(crate) view_handlers: HashMap<Entity, (u64, crate::ViewInputHandler)>,
     pub(crate) drawings: HashMap<Entity, crate::drawing::RetainedDrawing>,
+    pub(crate) drawing_animations: HashMap<Entity, crate::drawing::DrawingAnimation>,
+    pub(crate) retained_drawing_animation: bool,
     pub(crate) tooltips: HashMap<Entity, String>,
     pub(crate) embedded_views: HashMap<Entity, crate::EmbeddedViewKey>,
     inline_links: HashMap<Entity, (Vec<u32>, std::sync::Arc<[crate::InlineLink]>)>,
@@ -313,6 +315,8 @@ impl Default for Engine {
             bitmaps: HashMap::new(),
             view_handlers: HashMap::new(),
             drawings: HashMap::new(),
+            drawing_animations: HashMap::new(),
+            retained_drawing_animation: false,
             tooltips: HashMap::new(),
             embedded_views: HashMap::new(),
             inline_links: HashMap::new(),
@@ -2966,6 +2970,7 @@ impl Engine {
             self.bitmaps.remove(&id);
             self.view_handlers.remove(&id);
             self.drawings.remove(&id);
+            self.drawing_animations.remove(&id);
             self.tooltips.remove(&id);
             self.embedded_views.remove(&id);
             self.inline_links.remove(&id);
@@ -3102,6 +3107,9 @@ impl Engine {
                 node.pending_changes |= Changes::PAINT;
             }
             keep
+        });
+        self.drawing_animations.retain(|entity, _| {
+            self.drawings.contains_key(entity) && !self.nodes.get(*entity).unwrap().retained_exit
         });
         if measure {
             self.layout(self.root, self.width);

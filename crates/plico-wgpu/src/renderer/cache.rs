@@ -1,6 +1,10 @@
 use super::*;
 
 impl Renderer {
+    pub(crate) fn has_image_texture(&self, image: &peniko::ImageData) -> bool {
+        self.images.has_color_texture(image)
+    }
+
     /// CPU raster cache entries and payload bytes, in path/SVG/clip-mask order.
     /// Excludes scene-owned source assets and externally retained prepared scenes.
     pub fn raster_cache_stats(&self) -> [(usize, usize); 3] {
@@ -20,17 +24,27 @@ impl Renderer {
     pub fn trim_image_cache(&mut self) {
         self.clear_frame_images();
         self.images.clear();
+        self.path_masks = None;
     }
     /// Cached source textures, resident texture bytes, uploads and source hits.
     /// Live CPU sources may keep their bounded GPU texture warm for short page
     /// absences; dead sources and entries idle for 240 rendered frames are swept.
-    /// Sampling bindings are counted separately; native atlas textures are excluded.
+    /// Includes the persistent path coverage page, whose placements last for its
+    /// current generation. Sampling bindings and text atlases are counted separately.
     pub fn image_cache_stats(&self) -> (usize, usize, u64, u64) {
-        self.images.stats()
+        let (entries, bytes, uploads, hits) = self.images.stats();
+        let atlas = usize::from(self.path_masks.is_some());
+        (
+            entries + atlas,
+            bytes + atlas * crate::path_atlas::MaskAtlas::BYTES,
+            uploads,
+            hits,
+        )
     }
     /// Resident immutable-image sampling bindings and cumulative creations. Several
     /// bindings can share one source texture without another upload.
     pub fn image_binding_stats(&self) -> (usize, u64) {
-        self.images.binding_stats()
+        let (bindings, created) = self.images.binding_stats();
+        (bindings + usize::from(self.path_masks.is_some()), created)
     }
 }

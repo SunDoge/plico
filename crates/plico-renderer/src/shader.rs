@@ -697,6 +697,13 @@ impl ShaderEffect {
     pub fn prefilter_backdrop(&self) -> Option<f32> {
         self.source.prefilter_backdrop.map(f32::from_bits)
     }
+    /// Whether the validated builtin selects the regular material.
+    #[doc(hidden)]
+    pub fn is_regular_glass(&self) -> bool {
+        self.source.builtin == Some(plico::ShaderBuiltin::LiquidGlass)
+            && self.values.get(13) == Some(&1.)
+    }
+
     /// Fixed physical Gaussian sigma for a framework-owned backdrop effect.
     pub fn backdrop_gaussian(&self) -> Option<f32> {
         (self.source.builtin == Some(plico::ShaderBuiltin::LiquidGlass))

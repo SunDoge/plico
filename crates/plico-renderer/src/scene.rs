@@ -286,9 +286,18 @@ impl TextRasterWatch {
         self.bucketed = 0;
     }
 
-    fn density(&mut self, id: NodeId, scale: [f64; 2], device: f64, em: f64) -> Option<f64> {
-        let previous = self.scales.insert(id, (self.frame, scale))?;
-        if previous.1 == scale {
+    fn density(
+        &mut self,
+        id: NodeId,
+        scale: [f64; 2],
+        device: f64,
+        em: f64,
+        translucent: bool,
+    ) -> Option<f64> {
+        let previous = self.scales.insert(id, (self.frame, scale));
+        // A staggered fade may enter the scene partway through scaling, with
+        // no previous visible sample. Give it the same bucket as its peers.
+        if previous.map_or(!translucent, |(_, last)| last == scale) {
             return None;
         }
         // MyGO ui/rasterscale.go (MIT, 74c3f26d): eight steps per octave,
@@ -315,6 +324,7 @@ impl TextRasterWatch {
 #[derive(Default)]
 pub struct SceneParts {
     by_node: HashMap<NodeId, ScenePart>,
+    leaf_run_owners: HashMap<NodeId, NodeId>,
     viewport: Option<(u32, u32, u64)>,
     pub rebuilt: usize,
     pub reused: usize,
@@ -341,6 +351,7 @@ struct ScenePart {
     transform: Affine,
     world_opacity: f32,
     inherited_text: TextRaster,
+    run_parent_transform: Option<Affine>,
     text_needs_frame: bool,
 }
 
@@ -1317,10 +1328,14 @@ pub fn patch_presented_scene(
     let dirty = dirty.filter(|_| parts.viewport == Some(viewport));
     if let Some(dirty) = dirty {
         for id in dirty {
+            if let Some(owner) = parts.leaf_run_owners.get(id) {
+                parts.by_node.remove(owner);
+            }
             parts.by_node.remove(id);
         }
     } else {
         parts.by_node.clear();
+        parts.leaf_run_owners.clear();
     }
     parts.viewport = Some(viewport);
     parts.rebuilt = 0;
@@ -1360,8 +1375,11 @@ pub fn patch_presented_scene(
     let text = &mut scratch.text_raster;
     // A reused fragment did not visit its children, but their last scale
     // still determines the raster density when they next change.
-    text.scales
-        .retain(|id, (last, _)| *last == text.frame || parts.by_node.contains_key(id));
+    text.scales.retain(|id, (last, _)| {
+        *last == text.frame
+            || parts.by_node.contains_key(id)
+            || parts.leaf_run_owners.contains_key(id)
+    });
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1444,6 +1462,34 @@ struct Encoder<'a> {
 struct NodeBatch<'a> {
     nodes: &'a [PlacedNode],
     subtree_ink: &'a [SubtreeInk],
+}
+
+/// Use preorder-aligned runs so invalidating a member never affects an
+/// overlapping cached run. Only leaves under the same parent can share one.
+fn leaf_run_end(nodes: &[PlacedNode], start: usize) -> Option<usize> {
+    const LEAVES_PER_RUN: usize = 64;
+    if !start.is_multiple_of(LEAVES_PER_RUN) {
+        return None;
+    }
+    let end = start + LEAVES_PER_RUN;
+    let siblings = nodes.get(start..end)?;
+    let first = &siblings[0];
+    let last = &siblings[LEAVES_PER_RUN - 1];
+    if first.depth != last.depth
+        || first.parent_node_id != last.parent_node_id
+        || nodes.get(end).is_some_and(|next| next.depth > first.depth)
+    {
+        return None;
+    }
+    siblings
+        .iter()
+        .all(|node| {
+            node.depth == first.depth
+                && node.parent_node_id == first.parent_node_id
+                && node.world_opacity > 0.
+                && node.paint.flags.joined_edge().is_none()
+        })
+        .then_some(end)
 }
 
 impl Encoder<'_> {
@@ -1535,7 +1581,8 @@ impl Encoder<'_> {
             return;
         }
         if let Some(parts) = self.parts.as_mut() {
-            let n = &batch.nodes[*cursor];
+            let start = *cursor;
+            let n = &batch.nodes[start];
             let id = n.node_id;
             let transform = n.world_transform;
             let world_opacity = n.world_opacity;
@@ -1544,6 +1591,9 @@ impl Encoder<'_> {
                 && part.transform == transform
                 && part.world_opacity == world_opacity
                 && part.inherited_text == inherited_text
+                && part.run_parent_transform.is_none_or(|previous| {
+                    self.flights.is_empty() && previous == parent_transform
+                })
                 // Settling is paint work even without a geometry change.
                 && !part.text_needs_frame
             {
@@ -1555,15 +1605,29 @@ impl Encoder<'_> {
 
             let mut fragment = Scene::new();
             let bucketed = self.text_raster.as_ref().map_or(0, |text| text.bucketed);
-            self.encode_subtree_inner::<SUBTREE_CULL>(
-                &mut fragment,
-                batch,
-                cursor,
-                parent_transform,
-                inherited_clip,
-                inherited_text,
-            );
+            let run_end = (!SUBTREE_CULL && self.flights.is_empty())
+                .then(|| leaf_run_end(batch.nodes, start))
+                .flatten();
+            loop {
+                self.encode_subtree_inner::<SUBTREE_CULL>(
+                    &mut fragment,
+                    batch,
+                    cursor,
+                    parent_transform,
+                    inherited_clip,
+                    inherited_text,
+                );
+                if run_end.is_none_or(|end| *cursor >= end) {
+                    break;
+                }
+            }
             let parts = self.parts.as_mut().unwrap();
+            if let Some(end) = run_end {
+                for member in &batch.nodes[start + 1..end] {
+                    parts.by_node.remove(&member.node_id);
+                    parts.leaf_run_owners.insert(member.node_id, id);
+                }
+            }
             parts.by_node.insert(
                 id,
                 ScenePart {
@@ -1573,6 +1637,7 @@ impl Encoder<'_> {
                     transform,
                     world_opacity,
                     inherited_text,
+                    run_parent_transform: run_end.map(|_| parent_transform),
                     text_needs_frame: self
                         .text_raster
                         .as_ref()
@@ -1679,6 +1744,7 @@ impl Encoder<'_> {
                     [a, d],
                     self.device_scale,
                     f64::from(n.paint.font_size),
+                    opacity < 1.,
                 )
             })
         } else {
@@ -1948,7 +2014,7 @@ mod tests {
         let mut text = super::TextRasterWatch::default();
         let mut sample = |scale| {
             text.begin_frame();
-            let density = text.density(node, scale, 2., 16.);
+            let density = text.density(node, scale, 2., 16., false);
             text.finish_frame();
             (density, text.bucketed != 0)
         };
@@ -1962,6 +2028,21 @@ mod tests {
         text.begin_frame();
         text.finish_frame();
         assert!(text.scales.is_empty());
+    }
+
+    #[test]
+    fn text_revealed_during_scaling_uses_a_bucket_on_its_first_visible_frame() {
+        let node = NodeId::from(1_u64);
+        let mut text = TextRasterWatch::default();
+        text.begin_frame();
+        let density = text.density(node, [1.12, 1.12], 2., 16., true).unwrap();
+        assert!(density >= 2.24);
+        assert_eq!(text.bucketed, 1);
+        text.finish_frame();
+
+        text.begin_frame();
+        assert_eq!(text.density(node, [1.12, 1.12], 2., 16., true), None);
+        assert_eq!(text.bucketed, 0);
     }
 
     use super::*;
@@ -2825,6 +2906,50 @@ mod tests {
             1.0,
         );
         scene
+    }
+
+    #[test]
+    fn dirty_leaf_invalidates_its_aligned_sibling_run() {
+        let mut tree = taffy::TaffyTree::<()>::new();
+        let mut nodes = vec![test_node(0, [0., 0., 100., 100.])];
+        nodes[0].node_id = tree.new_leaf(taffy::Style::default()).unwrap();
+        let root = nodes[0].node_id;
+        for index in 0..192 {
+            let x = (index % 24) as f32 * 4.;
+            let y = (index / 24) as f32 * 4.;
+            let mut node = test_node(1, [x, y, x + 4., y + 4.]);
+            node.node_id = tree.new_leaf(taffy::Style::default()).unwrap();
+            node.parent_node_id = Some(root);
+            nodes.push(node);
+        }
+        let mut parts = SceneParts::default();
+        let mut scratch = SceneScratch::default();
+        let mut text = TextContext::new();
+        let mut scene = Scene::new();
+        let mut patch = |nodes: &[PlacedNode], dirty: Option<&HashSet<NodeId>>| {
+            patch_presented_scene(
+                &mut scene,
+                nodes,
+                &[],
+                &mut text,
+                (100, 100),
+                Color::TRANSPARENT,
+                1.,
+                &mut parts,
+                &mut scratch,
+                dirty,
+                &[],
+            );
+            let flattened = scene.flattened();
+            assert_eq!(flattened.commands, encoded(nodes).commands);
+            (parts.rebuilt, parts.reused)
+        };
+        patch(&nodes, None);
+        nodes[90].paint.background = Some(Color::WHITE);
+        let dirty = HashSet::from([root, nodes[90].node_id]);
+        let (rebuilt, reused) = patch(&nodes, Some(&dirty));
+        assert_eq!(rebuilt, 2);
+        assert!(reused > 0);
     }
 
     #[test]

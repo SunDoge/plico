@@ -363,6 +363,7 @@ pub struct Adapter {
     pub(super) popup_placements: Vec<crate::popover::PopupPlacement>,
     pub(super) effect_poses: HashMap<Entity, shader::SurfacePose>,
     pub(super) shaders: HashMap<Entity, shader::Surface>,
+    pub(super) shader_programs: shader::ProgramCache,
     pub(super) shader_scale: f64,
     pub(super) shader_motion_enabled: bool,
     pub(super) shader_reset_time: bool,
@@ -389,6 +390,7 @@ pub struct Adapter {
     pub(crate) scene_dirty_nodes: HashSet<NodeId>,
     pub(crate) scene_full_dirty: bool,
     pub(super) paint_dirty: Vec<NodeId>,
+    pub(crate) sampled_drawings: Vec<Entity>,
     pub(super) last_theme: Option<Theme>,
     pub(super) interaction_synced: [Option<Entity>; 4],
     pub(super) viewport: Option<(f32, f32)>,
@@ -495,6 +497,7 @@ impl Default for Adapter {
             popup_placements: Vec::new(),
             effect_poses: HashMap::new(),
             shaders: HashMap::new(),
+            shader_programs: Default::default(),
             shader_scale: 1.,
             shader_motion_enabled: true,
             shader_reset_time: false,
@@ -521,6 +524,7 @@ impl Default for Adapter {
             scene_dirty_nodes: HashSet::new(),
             scene_full_dirty: false,
             paint_dirty: Vec::new(),
+            sampled_drawings: Vec::new(),
             last_theme: None,
             interaction_synced: [None; 4],
             dirty_scratch: HashSet::new(),
@@ -923,6 +927,7 @@ impl Adapter {
             self.prune_asset_caches();
         }
         self.dirty_scratch = dirty;
+        self.sync_sampled_drawings(engine);
         self.last_theme = Some(engine.theme());
         if self.viewport != Some((width, height)) {
             self.reveal_focus = true;

@@ -4,6 +4,31 @@ use plico_renderer::style::PaintFlags;
 use plico_renderer::{PaintScene, Scene, style::MotionTransform};
 
 impl Adapter {
+    pub(super) fn sync_sampled_drawings(&mut self, engine: &Engine) {
+        while let Some(entity) = self.sampled_drawings.pop() {
+            let (Some(retained), Some(drawing)) =
+                (self.nodes.get_mut(&entity), engine.drawing(entity))
+            else {
+                continue;
+            };
+            if retained
+                .paint_key
+                .drawing
+                .as_ref()
+                .is_some_and(|previous| Arc::ptr_eq(previous, drawing))
+            {
+                // Regular synchronization already recorded this sample.
+                continue;
+            }
+            retained.paint_key.drawing = Some(Arc::clone(drawing));
+            self.tree.get_node_context_mut(retained.id).unwrap().widget =
+                Some(draw(drawing, retained.paint_key.theme));
+            self.paint_dirty.push(retained.id);
+            self.stats.paint_writes += 1;
+            self.stats.changes.insert(plico::Changes::PAINT);
+        }
+    }
+
     pub(super) fn sync(
         &mut self,
         engine: &Engine,
@@ -697,6 +722,19 @@ fn draw(drawing: &plico::drawing::Drawing, theme: Theme) -> Arc<Scene> {
             ),
             DrawingCommand::Path(
                 path,
+                PathPaint::TransformedFill {
+                    transform: local,
+                    color,
+                    opacity,
+                },
+            ) => scene.fill_reusable_path(
+                transform * *local,
+                path.clone(),
+                resolve(*color, theme).multiply_alpha(*opacity),
+                None,
+            ),
+            DrawingCommand::Path(
+                path,
                 PathPaint::Stroke {
                     color,
                     width,
@@ -728,30 +766,36 @@ fn draw(drawing: &plico::drawing::Drawing, theme: Theme) -> Arc<Scene> {
                     );
                 }
                 let rotation = Affine::rotate_about(*angle - std::f64::consts::FRAC_PI_2, *center);
-                scene.fill(
-                    peniko::Fill::NonZero,
-                    transform,
-                    &brush,
-                    Some(rotation),
-                    path,
-                );
+                scene.fill_reusable_path(transform, path.clone(), &brush, Some(rotation));
             }
             DrawingCommand::RoundedFill(rect, color, opacity) => {
                 let color = resolve(*color, theme).multiply_alpha(*opacity);
-                let [a, b, c, d, _, _] = transform.as_coeffs();
-                if b == 0. && c == 0. && a == d && a > 0. {
-                    scene.fill_fractional_rounded_rect(transform, *rect, color);
-                } else {
-                    use kurbo::Shape;
-                    scene.fill(
-                        peniko::Fill::NonZero,
-                        transform,
-                        color,
-                        None,
-                        &rect.to_path(0.05),
-                    );
-                }
+                scene.fill_fractional_rounded_rect(transform, *rect, color);
             }
+            DrawingCommand::RoundedStroke {
+                rect,
+                color,
+                opacity,
+                width,
+            } => scene.stroke_fractional_rounded_rect(
+                transform,
+                *rect,
+                resolve(*color, theme).multiply_alpha(*opacity),
+                *width,
+            ),
+            DrawingCommand::ArcStroke {
+                arc,
+                color,
+                opacity,
+                width,
+                cap,
+            } => scene.stroke_circular_arc(
+                transform,
+                *arc,
+                resolve(*color, theme).multiply_alpha(*opacity),
+                *width,
+                *cap,
+            ),
             DrawingCommand::PushTransform(local) => {
                 stack.push(transform);
                 transform *= *local;

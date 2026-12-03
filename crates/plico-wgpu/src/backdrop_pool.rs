@@ -101,6 +101,11 @@ impl Pool {
         let usage = wgpu::TextureUsages::TEXTURE_BINDING
             | wgpu::TextureUsages::COPY_DST
             | match key.kind {
+                Kind::Single
+                    if key.levels > 1 && crate::mipmap::MipGenerator::supported(device) =>
+                {
+                    wgpu::TextureUsages::STORAGE_BINDING
+                }
                 Kind::Single => wgpu::TextureUsages::RENDER_ATTACHMENT,
                 Kind::Array => wgpu::TextureUsages::STORAGE_BINDING,
             };

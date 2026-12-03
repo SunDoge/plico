@@ -1,9 +1,9 @@
 //! Replace final backdrop pixels while retaining ancestor rectangle/mask coverage.
 //! SrcOver is unsuitable here: the effect already contains its sampled backdrop.
 
-const MAPPING_BYTES: u64 = 16;
 pub(crate) const COMPOSITE_BYTES: u64 = 80;
 
+#[derive(Default)]
 pub(crate) struct Compositor {
     layout: Option<wgpu::BindGroupLayout>,
     pipeline: Option<wgpu::RenderPipeline>,
@@ -11,24 +11,8 @@ pub(crate) struct Compositor {
     used: usize,
     allocations: u64,
     reuses: u64,
-    composite_offset: u64,
 }
 impl Compositor {
-    pub fn new(device: &wgpu::Device) -> Self {
-        let composite_offset = u64::from(device.limits().min_uniform_buffer_offset_alignment)
-            .max(MAPPING_BYTES)
-            .next_multiple_of(MAPPING_BYTES);
-        Self {
-            layout: None,
-            pipeline: None,
-            uniforms: Vec::new(),
-            used: 0,
-            allocations: 0,
-            reuses: 0,
-            composite_offset,
-        }
-    }
-
     /// The two-texture compositor is only required by isolated atomic layers.
     /// Ordinary backdrop effects use the fused shader path and must not compile
     /// this legacy-shaped pipeline during their first frame.
@@ -65,7 +49,14 @@ impl Compositor {
         });
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("clipped backdrop composite"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("backdrop_composite.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(
+                concat!(
+                    include_str!("shape_coverage.wgsl"),
+                    include_str!("clip_mask.wgsl"),
+                    include_str!("backdrop_composite.wgsl")
+                )
+                .into(),
+            ),
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
@@ -109,7 +100,6 @@ impl Compositor {
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        mapping: [f32; 4],
         data: [[f32; 4]; 4],
         mix: [f32; 4],
     ) -> wgpu::Buffer {
@@ -120,7 +110,7 @@ impl Compositor {
             self.allocations += 1;
             let buffer = device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("Plico backdrop draw uniforms"),
-                size: self.composite_offset + COMPOSITE_BYTES,
+                size: COMPOSITE_BYTES,
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
@@ -128,17 +118,15 @@ impl Compositor {
             buffer
         };
         self.used += 1;
-        queue.write_buffer(&buffer, 0, bytemuck::bytes_of(&mapping));
         queue.write_buffer(
             &buffer,
-            self.composite_offset,
+            0,
             bytemuck::cast_slice(&[data[0], data[1], data[2], data[3], mix]),
         );
         buffer
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub fn encode(
+    pub fn bind(
         &self,
         device: &wgpu::Device,
         output: &wgpu::TextureView,
@@ -164,11 +152,7 @@ impl Compositor {
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
-                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                        buffer: uniforms,
-                        offset: self.composite_offset,
-                        size: std::num::NonZeroU64::new(COMPOSITE_BYTES),
-                    }),
+                    resource: uniforms.as_entire_binding(),
                 },
             ],
         });
@@ -179,7 +163,6 @@ impl Compositor {
         );
         pass.set_bind_group(0, &bind, &[]);
         pass.set_bind_group(1, mask, &[]);
-        pass.draw(0..3, 0..1);
     }
 
     pub fn clear_uniforms(&mut self) {

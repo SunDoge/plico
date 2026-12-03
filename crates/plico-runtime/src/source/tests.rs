@@ -1084,6 +1084,161 @@ fn public_frame_stats_correlate_runtime_work_and_clear_it_on_retained_frames() {
 }
 
 #[test]
+fn paint_animation_reuses_large_static_subtree() {
+    use plico::prelude::*;
+
+    struct Animated;
+    impl HostView for Animated {
+        #[component]
+        fn show(&mut self, cx: &mut UiContext<'_>) {
+            column(cx)
+                .width_percent(100.)
+                .height_percent(100.)
+                .children(|cx| {
+                    column(cx)
+                        .absolute(0., 0.)
+                        .width(64.)
+                        .height(180.)
+                        .children(|cx| {
+                            for index in 0usize..160 {
+                                cx.keyed(index, |cx| {
+                                    column(cx)
+                                        .absolute(0., index as f32)
+                                        .width(8.)
+                                        .height(1.)
+                                        .background(Color::Literal(0xffffff))
+                                        .children(|_| {});
+                                });
+                            }
+                        });
+                    column(cx)
+                        .absolute(20., 0.)
+                        .width(24.)
+                        .height(16.)
+                        .children(|cx| {
+                            cx.draw_animated(|time| {
+                                let mut drawing = plico::drawing::Drawing::default();
+                                let x = time.as_secs_f64() * 8.;
+                                drawing.fill_rounded_rect(
+                                    plico::drawing::Rect::new(x, 0., x + 8., 8.)
+                                        .to_rounded_rect(1.),
+                                    Color::Literal(0x000000),
+                                );
+                                drawing
+                            });
+                        });
+                });
+        }
+    }
+
+    let clock = plico::VirtualClock::default();
+    let mut source = Source::with_clock(Animated, clock.clone());
+    let mut text = TextContext::new();
+    let mut scene = Scene::new();
+    for _ in 0..4 {
+        source
+            .render_frame(&mut scene, &mut text, (320, 200), 1.)
+            .unwrap();
+        clock.advance(std::time::Duration::from_millis(16)).unwrap();
+    }
+    let previous = scene.flattened();
+    clock
+        .advance(std::time::Duration::from_millis(500))
+        .unwrap();
+    source
+        .render_frame(&mut scene, &mut text, (320, 200), 1.)
+        .unwrap();
+    let current = scene.flattened();
+    let stats = source.frame_diagnostics().backend;
+    assert_eq!(stats.layout_runs, 0);
+    assert_eq!(stats.paint_patches, 1);
+    assert!(
+        stats.scene_parts_reused > 0,
+        "placed={}, redeclared={}, revision={}, rebuilt={}, previous_commands={}, commands={}",
+        source.adapter.placed.len(),
+        !source.declarations_reused,
+        source.revision,
+        stats.scene_parts_rebuilt,
+        previous.commands.len(),
+        current.commands.len()
+    );
+    assert!(stats.scene_parts_rebuilt < 10);
+    assert_ne!(previous.commands, current.commands);
+}
+
+#[test]
+fn loading_indicator_updates_paint_without_redeclaring_or_relaying_out() {
+    struct Loading(bool);
+
+    impl HostView for Loading {
+        fn show(&mut self, ui: &mut plico::UiContext<'_>) {
+            plico::widgets::loading_indicator(
+                ui,
+                plico::widgets::LoadingKind::Morph,
+                "Working",
+                plico::widgets::LoadingOptions {
+                    paused: self.0,
+                    duration: std::time::Duration::from_secs(1),
+                    ..Default::default()
+                },
+            );
+        }
+    }
+
+    let clock = plico::VirtualClock::default();
+    let mut source = Source::with_clock(Loading(false), clock.clone());
+    let mut text = TextContext::new();
+    let mut scene = Scene::new();
+    let sample = |source: &mut Source<Loading>, scene: &mut Scene, text: &mut TextContext| {
+        source.render_frame(scene, text, (320, 200), 1.).unwrap();
+        scene.commands.clone()
+    };
+    sample(&mut source, &mut scene, &mut text);
+    let start = sample(&mut source, &mut scene, &mut text);
+    assert!(source.has_anim());
+    clock
+        .advance(std::time::Duration::from_millis(250))
+        .unwrap();
+    let moving = sample(&mut source, &mut scene, &mut text);
+    assert_ne!(start, moving);
+    let mut stats = plico_renderer::FrameStats::default();
+    source.augment_frame_stats(&mut stats);
+    assert_eq!(stats.declaration_passes, 0);
+    assert_eq!(stats.layout_runs, 0);
+    assert_eq!(stats.flatten_visits, 0);
+    let diagnostics = source.frame_diagnostics();
+    assert_eq!(diagnostics.backend.sync_visits, 0);
+    assert_eq!(diagnostics.backend.paint_patches, 1);
+
+    source.update(|view| view.0 = true);
+    assert_eq!(moving, sample(&mut source, &mut scene, &mut text));
+    assert!(!source.has_anim());
+    clock
+        .advance(std::time::Duration::from_millis(200))
+        .unwrap();
+    assert_eq!(moving, sample(&mut source, &mut scene, &mut text));
+
+    source.update(|view| view.0 = false);
+    assert_eq!(moving, sample(&mut source, &mut scene, &mut text));
+    assert!(source.has_anim());
+    clock
+        .advance(std::time::Duration::from_millis(250))
+        .unwrap();
+    assert_ne!(moving, sample(&mut source, &mut scene, &mut text));
+
+    source.set_display_preferences(plico::DisplayPreferences {
+        reduce_motion: true,
+        ..Default::default()
+    });
+    let reduced = sample(&mut source, &mut scene, &mut text);
+    assert!(!source.has_anim());
+    clock
+        .advance(std::time::Duration::from_millis(250))
+        .unwrap();
+    assert_eq!(reduced, sample(&mut source, &mut scene, &mut text));
+}
+
+#[test]
 fn measured_layout_schedules_one_followup_frame() {
     #[derive(Default)]
     struct Measured(Option<[f32; 2]>);

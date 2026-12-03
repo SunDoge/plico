@@ -9,6 +9,130 @@ use std::sync::Arc;
 
 #[test]
 #[ignore = "requires a working wgpu adapter"]
+fn subpixel_gaussian_keeps_rgba8_coverage_and_skips_filter_dispatches() {
+    use plico_renderer::filter::{BlurEdge, GaussianBlur};
+
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let scene_with_filter = |blur: Option<GaussianBlur>| {
+        let mut scene = Scene::new();
+        scene.push_layer(
+            peniko::BlendMode::default(),
+            0.8,
+            Affine::IDENTITY,
+            &Rect::new(2., 2., 43., 37.),
+            blur.map(|blur| blur.into_filter().into()),
+            None,
+        );
+        scene.fill(
+            Fill::NonZero,
+            Affine::IDENTITY,
+            PaintColor::from_rgb8(255, 255, 255),
+            None,
+            &Rect::new(1., 2., 15.25, 20.5),
+        );
+        scene.pop_layer();
+        scene
+    };
+    let expected = renderer
+        .render_scene(&scene_with_filter(None), [48, 40], [0.; 4], false)
+        .unwrap();
+    for edge in [
+        BlurEdge::Transparent,
+        BlurEdge::Clamp,
+        BlurEdge::Repeat,
+        BlurEdge::Mirror,
+    ] {
+        let actual = renderer
+            .render_scene(
+                &scene_with_filter(Some(GaussianBlur { sigma: 0.25, edge })),
+                [48, 40],
+                [0.; 4],
+                false,
+            )
+            .unwrap();
+        assert_eq!(actual, expected, "{edge:?}");
+        assert_eq!(renderer.batch_stats().foreground_filter_samples, 0);
+    }
+    let blurred = renderer
+        .render_scene(
+            &scene_with_filter(Some(GaussianBlur {
+                sigma: 0.35,
+                edge: BlurEdge::Transparent,
+            })),
+            [48, 40],
+            [0.; 4],
+            false,
+        )
+        .unwrap();
+    assert_ne!(blurred, expected);
+    assert!(renderer.batch_stats().foreground_filter_samples > 0);
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn viewport_clipped_opacity_and_blur_damage_follow_the_isolated_output() {
+    use plico_renderer::filter::{BlurEdge, GaussianBlur};
+    let size = [256, 160];
+    let viewport = Rect::new(0., 0., 256., 160.);
+    let mut partial = pollster::block_on(Renderer::new()).unwrap();
+    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    for (index, (x, alpha, sigma)) in [
+        (45.5, 0.5, 0.),
+        (48.25, 0.7, 0.),
+        (82.75, 0.7, 2.),
+        (85.5, 0.8, 3.),
+        (85.5, 0., 3.),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut scene = Scene::new();
+        scene.fill(
+            Fill::NonZero,
+            Affine::IDENTITY,
+            PaintColor::from_rgb8(20, 60, 100),
+            None,
+            &viewport,
+        );
+        let blur = (sigma > 0.).then(|| {
+            GaussianBlur {
+                sigma,
+                edge: BlurEdge::Transparent,
+            }
+            .into_filter()
+            .into()
+        });
+        scene.push_layer(
+            peniko::BlendMode::default(),
+            alpha,
+            Affine::IDENTITY,
+            &viewport,
+            blur,
+            None,
+        );
+        scene.fill(
+            Fill::NonZero,
+            Affine::IDENTITY,
+            PaintColor::from_rgb8(240, 210, 70),
+            None,
+            &Rect::new(x, 48.75, x + 24., 69.25),
+        );
+        scene.pop_layer();
+        let actual = partial.render_scene(&scene, size, [0.; 4], true).unwrap();
+        let expected = full.render_scene(&scene, size, [0.; 4], false).unwrap();
+        assert_eq!(actual, expected, "frame {index}");
+        if index > 0 {
+            let coverage = partial.scene_damage_coverage(size);
+            assert!(
+                coverage > 0. && coverage < 0.15,
+                "frame {index}: {coverage}"
+            );
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
 fn isolated_opacity_is_applied_once_after_child_overlap_and_nested_groups() {
     use peniko::BlendMode;
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
@@ -201,7 +325,7 @@ fn layer_depth_limit_rejects_unbounded_recursion_and_recovers() {
 
 #[test]
 #[ignore = "requires a working wgpu adapter and system fonts"]
-fn cropped_layer_preserves_screen_space_text_phase_and_allocates_only_its_bounds() {
+fn cropped_layer_preserves_screen_space_text_phase_and_uses_a_cropped_pool_slot() {
     use peniko::BlendMode;
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     renderer
@@ -250,7 +374,8 @@ fn cropped_layer_preserves_screen_space_text_phase_and_allocates_only_its_bounds
         actual.iter().zip(expected).all(|(a, b)| a.abs_diff(b) <= 1),
         "cropped layer changed native text phase"
     );
-    assert_eq!(renderer.layer_frame_bytes(), 81 * 56 * 4);
+    // The 81×56 pixel crop uses a 96×56 pool slot.
+    assert_eq!(renderer.layer_frame_bytes(), 96 * 56 * 4);
 }
 
 #[test]
@@ -416,7 +541,8 @@ fn damage_skips_unaffected_layer_rendering_before_texture_work() {
 fn pool_eviction_keeps_current_frame_layers_distinct_and_alive() {
     use peniko::BlendMode;
     let mut scene = Scene::new();
-    for x in 0..140_u32 {
+    // Exceed the combined capacity of the atlas batch and standalone pool.
+    for x in 0..204_u32 {
         let rect = Rect::new(x as f64, 0., x as f64 + 1., 1.);
         scene.push_layer(
             BlendMode::default(),
@@ -437,13 +563,16 @@ fn pool_eviction_keeps_current_frame_layers_distinct_and_alive() {
     }
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let pixels = renderer
-        .render_scene(&scene, [160, 2], [0.; 4], true)
+        .render_scene(&scene, [224, 2], [0.; 4], true)
         .unwrap();
-    for x in 0..140_usize {
-        assert_eq!(&pixels[x * 4..x * 4 + 4], [(x % 120) as u8, 40, 100, 128]);
+    for x in 0..204_usize {
+        let pixel = &pixels[x * 4..x * 4 + 4];
+        assert_eq!(&pixel[..3], [(x % 120) as u8, 40, 100]);
+        // Half opacity is exactly between two RGBA8 alpha values.
+        assert!((127..=128).contains(&pixel[3]), "pixel {x}: {pixel:?}");
     }
     let stats = renderer.layer_pool_stats();
-    assert_eq!(stats.allocations, 140);
+    assert_eq!(stats.allocations, 141);
     assert_eq!(stats.entries, 128);
     assert!(
         (128 * 4..=128 * 1024 * 1024).contains(&stats.retained_bytes),
@@ -728,7 +857,7 @@ fn small_opacity_groups_at_retina_resolution_fit_the_unchanged_frame_budget() {
     );
     // A subsequent frame reuses the small targets, and cumulative work must
     // not be mistaken for live allocation across frames.
-    let allocations = renderer.layer_pool_stats().allocations;
+    let before = renderer.layer_pool_stats();
     for command in grouped.commands.iter_mut() {
         if let PaintCommand::PushLayer { alpha, .. } = command {
             *alpha = 0.4;
@@ -737,6 +866,7 @@ fn small_opacity_groups_at_retina_resolution_fit_the_unchanged_frame_budget() {
     renderer
         .render_scene(&grouped, size, [1.; 4], false)
         .unwrap();
-    assert_eq!(renderer.layer_pool_stats().allocations, allocations);
-    assert!(renderer.layer_pool_stats().reuses >= 16);
+    let after = renderer.layer_pool_stats();
+    assert_eq!(after.allocations, before.allocations);
+    assert!(after.reuses > before.reuses);
 }

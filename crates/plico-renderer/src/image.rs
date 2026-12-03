@@ -86,7 +86,7 @@ impl RasterImage {
         max_side: u32,
     ) -> image::ImageResult<Self> {
         limits.check_input(bytes)?;
-        let image = match image::guess_format(bytes)? {
+        let (image, opaque) = match image::guess_format(bytes)? {
             image::ImageFormat::Png => {
                 let decoder = image::codecs::png::PngDecoder::new(std::io::Cursor::new(bytes))?;
                 Self::decode_with(decoder, limits)?
@@ -140,13 +140,19 @@ impl RasterImage {
         } else {
             image
         };
-        Ok(Self::from_rgba(image))
+        let mut raster = Self::from_rgba(image);
+        if opaque {
+            // The decoder supplied no alpha channel. RGBA expansion fills it
+            // with 255, so these bytes already satisfy premultiplied alpha.
+            raster.brush.image.alpha_type = ImageAlphaType::AlphaPremultiplied;
+        }
+        Ok(raster)
     }
 
     fn decode_with(
         mut decoder: impl image::ImageDecoder,
         limits: DecodeLimits,
-    ) -> image::ImageResult<image::RgbaImage> {
+    ) -> image::ImageResult<(image::RgbaImage, bool)> {
         let (width, height) = decoder.dimensions();
         limits.check_dimensions(width, height)?;
         let mut decoder_limits = image::Limits::default();
@@ -156,8 +162,9 @@ impl RasterImage {
         decoder.set_limits(decoder_limits)?;
         let orientation = decoder.orientation()?;
         let mut image = image::DynamicImage::from_decoder(decoder)?;
+        let opaque = !image.color().has_alpha();
         image.apply_orientation(orientation);
-        Ok(image.into_rgba8())
+        Ok((image.into_rgba8(), opaque))
     }
 
     /// Generate a separate aspect-preserving thumbnail; never mutates the source
@@ -272,6 +279,7 @@ mod tests {
         let image = RasterImage::decode(&encoded).unwrap();
         assert_eq!(image.size(), [2.0, 1.0]);
         assert_eq!(image.brush().image.data.data().len(), 8);
+        assert_eq!(image.brush().image.alpha_type, ImageAlphaType::Alpha);
         for (side, expected) in [(1, [1., 1.]), (3, [2., 1.])] {
             let thumbnail =
                 RasterImage::decode_scaled_with_limits(&encoded, DecodeLimits::default(), side)
@@ -343,7 +351,13 @@ mod tests {
         image::codecs::jpeg::JpegEncoder::new(&mut encoded)
             .write_image(&[255, 0, 0], 1, 1, image::ExtendedColorType::Rgb8)
             .unwrap();
-        assert_eq!(RasterImage::decode(&encoded).unwrap().size(), [1.0, 1.0]);
+        let image = RasterImage::decode(&encoded).unwrap();
+        assert_eq!(image.size(), [1.0, 1.0]);
+        assert_eq!(image.rgba()[3], 255);
+        assert_eq!(
+            image.brush().image.alpha_type,
+            ImageAlphaType::AlphaPremultiplied
+        );
     }
 
     #[test]

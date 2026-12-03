@@ -1,6 +1,6 @@
 use super::*;
 use crate::drawing::{DrawingCommand, PathPaint};
-use kurbo::{Rect, Shape};
+use kurbo::{Affine, Rect, Shape};
 
 fn geometry(
     kind: LoadingKind,
@@ -15,15 +15,37 @@ fn geometry(
         still,
         options,
     );
+    let mut transform = Affine::IDENTITY;
+    let mut transforms = Vec::new();
     drawing
         .commands()
         .iter()
-        .map(|command| match command {
+        .filter_map(|command| match command {
             DrawingCommand::Path(path, PathPaint::Fill { opacity, .. }) => {
-                (path.bounding_box(), *opacity)
+                Some(((transform * path.clone()).bounding_box(), *opacity))
             }
-            DrawingCommand::RoundedFill(rect, _, opacity) => (rect.bounding_box(), *opacity),
-            _ => panic!("expected filled indicator geometry"),
+            DrawingCommand::RoundedFill(rect, _, opacity) => {
+                Some(((transform * rect.to_path(0.025)).bounding_box(), *opacity))
+            }
+            DrawingCommand::RoundedStroke {
+                rect,
+                opacity,
+                width,
+                ..
+            } => Some((
+                rect.bounding_box().inflate(width / 2., width / 2.),
+                *opacity,
+            )),
+            DrawingCommand::PushTransform(local) => {
+                transforms.push(transform);
+                transform *= *local;
+                None
+            }
+            DrawingCommand::PopTransform => {
+                transform = transforms.pop().unwrap();
+                None
+            }
+            _ => panic!("expected indicator geometry"),
         })
         .collect()
 }

@@ -4,29 +4,33 @@
 #[derive(Clone)]
 pub(crate) struct Context {
     pub texture: wgpu::Texture,
+    pub view: wgpu::TextureView,
     pub origin: [f32; 2],
     pub size: [u32; 2],
 }
 impl Context {
     pub fn new(device: &wgpu::Device, size: [u32; 2], origin: [f32; 2]) -> Self {
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("group backdrop context"),
+            size: wgpu::Extent3d {
+                width: size[0],
+                height: size[1],
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::COPY_DST
+                | wgpu::TextureUsages::COPY_SRC
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&Default::default());
         Self {
-            texture: device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("group backdrop context"),
-                size: wgpu::Extent3d {
-                    width: size[0],
-                    height: size[1],
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::COPY_DST
-                    | wgpu::TextureUsages::COPY_SRC
-                    | wgpu::TextureUsages::TEXTURE_BINDING
-                    | wgpu::TextureUsages::RENDER_ATTACHMENT,
-                view_formats: &[],
-            }),
+            texture,
+            view,
             origin,
             size,
         }
@@ -37,26 +41,11 @@ impl Context {
     pub fn seed(
         &self,
         encoder: &mut wgpu::CommandEncoder,
-        target: &wgpu::Texture,
+        view: &wgpu::TextureView,
         origin: [f32; 2],
-        size: [u32; 2],
     ) {
-        let view = target.create_view(&Default::default());
-        {
-            let _clear = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("initialize group context"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                ..Default::default()
-            });
-        }
+        let target = view.texture();
+        let size = [target.width(), target.height()];
         let dx = (origin[0] - self.origin[0]) as i64;
         let dy = (origin[1] - self.origin[1]) as i64;
         let sx = dx.max(0) as u32;
@@ -69,6 +58,23 @@ impl Context {
         let h = self.size[1]
             .saturating_sub(sy)
             .min(size[1].saturating_sub(ty));
+        let covers_target = tx == 0 && ty == 0 && w == size[0] && h == size[1];
+        // A full copy initializes every pixel of the reused target.
+        if !covers_target {
+            let _clear = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("initialize group context"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                ..Default::default()
+            });
+        }
         if w > 0 && h > 0 {
             encoder.copy_texture_to_texture(
                 wgpu::TexelCopyTextureInfo {

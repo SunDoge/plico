@@ -63,6 +63,31 @@ fn opaque_cover_culls_hidden_work_before_resource_preparation_with_identical_pix
 
 #[test]
 #[ignore = "requires a working wgpu adapter"]
+fn rounded_cover_culls_its_interior_and_keeps_visible_corners() {
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let hidden = Quad::new([39.25, 38.75, 75.5, 45.25], [0.2, 0.7, 0.3, 0.5]);
+    let corner = Quad::new([2.25, 3.75, 12.5, 13.25], [1., 0., 0., 1.]);
+    let mut cover = Quad::new([2.25, 3.75, 160., 120.], [0.1, 0.2, 0.8, 1.]);
+    cover.radii = [29.5, 11.25, 24.75, 6.5];
+    cover.clip = Some([1.75, 3.25, 155.5, 110.5]);
+    cover.clip_antialias = true;
+    let draws = [Draw::Quad(&hidden), Draw::Quad(&corner), Draw::Quad(&cover)];
+
+    let culled = renderer
+        .render_items(&draws, [192, 144], [0.; 4], 0.)
+        .unwrap();
+    assert_eq!(renderer.batch_stats().occlusion_culled_draws, 1);
+    assert_eq!(&culled[4 * (4 * 192 + 3)..][..4], &[255, 0, 0, 255]);
+
+    renderer.force_no_occlusion_culling(true);
+    let complete = renderer
+        .render_items(&draws, [192, 144], [0.; 4], 0.)
+        .unwrap();
+    assert_eq!(culled, complete);
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
 fn hidden_isolated_layer_allocates_no_offscreen_target() {
     use kurbo::{Affine, Rect};
     use peniko::{BlendMode, Color, Fill};
@@ -125,10 +150,12 @@ fn profile_opaque_panel_stack() {
     let mut quads = (0..12)
         .map(|index| Quad::new([8., 8., 1904., 1064.], [index as f32 / 24., 0.2, 0.5, 0.75]))
         .collect::<Vec<_>>();
-    quads.push(Quad::new(
+    let mut cover = Quad::new(
         [0., 0., size[0] as f32, size[1] as f32],
         [0.08, 0.12, 0.2, 1.],
-    ));
+    );
+    cover.radii = [6.; 4];
+    quads.push(cover);
     let draws = quads.iter().map(Draw::Quad).collect::<Vec<_>>();
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut whole = Vec::new();

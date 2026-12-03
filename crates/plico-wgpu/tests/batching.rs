@@ -86,6 +86,29 @@ fn batching_never_sorts_transparent_images_or_collapses_instance_blending() {
 }
 #[test]
 #[ignore = "requires a working wgpu adapter"]
+fn plain_geometry_shares_an_image_batch_in_painter_order() {
+    let rect = [0., 0., 8., 8.];
+    let top = ImageQuad::new(Quad::new(rect, [1.; 4]), image([128, 0, 0, 128]));
+    let bottom = Quad::new(rect, [0., 0., 1., 0.5]);
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let pixels = renderer
+        .render_items(
+            &[Draw::Image(&top), Draw::Quad(&bottom), Draw::Image(&top)],
+            [8, 8],
+            [0.; 4],
+            0.,
+        )
+        .unwrap();
+    assert_eq!(renderer.batch_stats().draw_calls, 1);
+    for pixel in pixels.as_chunks::<4>().0 {
+        for (actual, expected) in pixel.iter().zip([160, 0, 64, 224]) {
+            assert!(actual.abs_diff(expected) <= 1);
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
 fn layer_local_slot_maps_cannot_alias_parent_bindings() {
     use kurbo::{Affine, Rect};
     let red = ImageBrush::new(image([255, 0, 0, 255]));
@@ -149,7 +172,7 @@ fn layer_local_slot_maps_cannot_alias_parent_bindings() {
 
 #[test]
 #[ignore = "requires a working wgpu adapter"]
-fn shared_mask_texture_can_vary_rect_but_mask_binding_changes_split_batches() {
+fn small_masks_share_one_binding_and_keep_independent_coverage() {
     use plico_wgpu::mask::CoverageMask;
     let half = image([128, 128, 128, 128]);
     let left = CoverageMask {
@@ -191,8 +214,46 @@ fn shared_mask_texture_can_vary_rect_but_mask_binding_changes_split_batches() {
             128, 0, 0, 128, 128, 0, 0, 128, 255, 0, 0, 255, 255, 0, 0, 255
         ]
     );
-    assert_eq!(renderer.batch_stats().draw_calls, 3);
+    assert_eq!(renderer.batch_stats().draw_calls, 2);
     assert_eq!(renderer.batch_stats().instances, 4);
+    assert_eq!(renderer.image_cache_stats().2, 2);
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn transient_masks_do_not_displace_a_reused_clip() {
+    use plico_wgpu::mask::CoverageMask;
+    let mask = |x: f32, alpha| CoverageMask {
+        rect: [x, 0., 80., 80.],
+        image: ImageData {
+            data: Blob::new(Arc::new(vec![alpha; 80 * 80 * 4])),
+            width: 80,
+            height: 80,
+            ..image([alpha; 4])
+        },
+    };
+    let stable = mask(0., 192);
+    let fill = Quad::new([0., 0., 160., 80.], [1.; 4]);
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    for alpha in 1..=64 {
+        let changing = mask(80., alpha);
+        let pixels = renderer
+            .render_items(
+                &[
+                    Draw::SetMask(&stable),
+                    Draw::Quad(&fill),
+                    Draw::SetMask(&changing),
+                    Draw::Quad(&fill),
+                ],
+                [160, 80],
+                [0.; 4],
+                0.,
+            )
+            .unwrap();
+        assert_eq!(&pixels[..4], &[192; 4]);
+        assert_eq!(&pixels[80 * 4..81 * 4], &[alpha; 4]);
+    }
+    assert_eq!(renderer.image_binding_stats(), (1, 1));
 }
 
 #[test]

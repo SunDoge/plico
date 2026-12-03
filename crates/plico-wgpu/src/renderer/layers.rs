@@ -5,19 +5,14 @@ impl Renderer {
         self.device.limits().max_texture_dimension_2d
     }
 
-    fn new_layer_buffers(&self) -> LayerBuffers {
-        let frame = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("Plico layer frame"),
-            size: 48,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+    pub(super) fn new_layer_buffers(&self) -> LayerBuffers {
+        let frame = FrameUniform::new(&self.device, "Plico layer frame");
         let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("Plico layer frame bind"),
             layout: &self.frame_layout,
             entries: &[wgpu::BindGroupEntry {
                 binding: 0,
-                resource: frame.as_entire_binding(),
+                resource: frame.buffer.as_entire_binding(),
             }],
         });
         LayerBuffers {
@@ -41,6 +36,10 @@ impl Renderer {
             filter_reuses: self.filter_reuses,
             ..Default::default()
         };
+        if let Some(atlas) = &self.layer_atlas {
+            stats.entries += 1;
+            stats.retained_bytes += atlas.bytes();
+        }
         for entry in self.layer_pool.iter().flatten() {
             stats.entries += 1;
             stats.retained_bytes += entry.bytes();
@@ -87,12 +86,14 @@ impl Renderer {
         if let Some(compositor) = &mut self.backdrop_compositor {
             compositor.clear_uniforms();
         }
+        self.layer_atlas = None;
         self.layer_pool.clear();
         self.layer_used.clear();
         self.clear_frame_images();
     }
     pub(super) fn trim_idle_layers(&mut self, keep: bool) {
         if !keep {
+            self.layer_atlas = None;
             self.layer_pool.clear();
             self.layer_used.clear();
             return;
@@ -185,6 +186,7 @@ impl Renderer {
         layer: &crate::scene::PreparedLayer,
         inherited: Option<crate::backdrop_context::Context>,
         encoder: &mut wgpu::CommandEncoder,
+        filters: Option<&mut Vec<crate::blur::ComputeJob>>,
     ) -> Result<LayerRaster> {
         let [x, y, width, height] = layer.quad.rect;
         let size = [width as u32, height as u32];
@@ -194,13 +196,9 @@ impl Renderer {
             height = size[1]
         )
         .entered();
-        let bytes = u64::from(size[0])
-            * u64::from(size[1])
-            * if layer.blur.is_some_and(|b| b.sigma > 0.) {
-                12
-            } else {
-                4
-            };
+        let raster_filter = layer.raster_filter();
+        let bytes =
+            u64::from(size[0]) * u64::from(size[1]) * if raster_filter.is_some() { 12 } else { 4 };
         if self.layer_depth >= 16 {
             return Err(Error::InvalidInput {
                 reason: format!(
@@ -290,15 +288,15 @@ impl Renderer {
                 image.clone()
             } else {
                 self.layer_allocations += 1;
-                let image = crate::image::GpuImage::from_layer(
+                let image = crate::image::GpuImage::from_view(
                     &self.device,
                     &self.atlas_texture.layout,
-                    &self.target.as_ref().expect("encoded layer target").texture,
+                    &self.target.as_ref().expect("encoded layer target").view,
                 );
                 resource = Some(image.clone());
                 image
             };
-            let (image, texture) = if let Some(blur) = layer.blur.filter(|b| b.sigma > 0.) {
+            let (image, view) = if let Some(blur) = raster_filter {
                 let pipeline = self
                     .blur
                     .get_or_insert_with(|| crate::blur::Blur::new(&self.device));
@@ -308,10 +306,10 @@ impl Renderer {
                         &self.target.as_ref().unwrap().texture,
                         size,
                     );
-                    let image = crate::image::GpuImage::from_layer(
+                    let image = crate::image::GpuImage::from_view(
                         &self.device,
                         &self.atlas_texture.layout,
-                        &work.output,
+                        work.output_view(),
                     );
                     workspace = Some((work, image));
                     self.filter_allocations += 1;
@@ -319,12 +317,49 @@ impl Renderer {
                     self.filter_reuses += 1;
                 }
                 let (work, image) = workspace.as_mut().unwrap();
-                pipeline.encode(&self.queue, encoder, work, blur.sigma, blur.edge);
-                (image.clone(), work.output.clone())
+                let profile =
+                    if pipeline.supports_pass_timing() {
+                        self.pending_gpu_slot.zip(self.gpu_timer.as_mut()).and_then(
+                            |(slot, timer)| timer.foreground_pass(slot, [x, y], size, blur.sigma),
+                        )
+                    } else {
+                        None
+                    };
+                let pixels =
+                    if let Some(filters) = filters.filter(|_| pipeline.supports_pass_timing()) {
+                        pipeline.queue_compute_job(
+                            &self.queue,
+                            work,
+                            blur,
+                            layer.source_ink,
+                            filters,
+                            profile,
+                        )
+                    } else {
+                        let timestamps = profile.as_ref().map(|(query_set, start)| {
+                            wgpu::ComputePassTimestampWrites {
+                                query_set,
+                                beginning_of_pass_write_index: Some(*start),
+                                end_of_pass_write_index: Some(*start + 1),
+                            }
+                        });
+                        pipeline.encode(
+                            &self.queue,
+                            encoder,
+                            work,
+                            blur,
+                            layer.source_ink,
+                            timestamps,
+                        )
+                    };
+                let taps = 2 * (4. * blur.sigma).ceil() as u64 + 1;
+                self.batch_stats.foreground_filter_pixels += pixels;
+                self.batch_stats.foreground_filter_samples += pixels * taps;
+                (image.clone(), work.output_view().clone())
             } else {
-                (image, self.target.as_ref().unwrap().texture.clone())
+                (image, self.target.as_ref().unwrap().view.clone())
             };
-            LayerRaster { image, texture }
+            LayerRaster { image, view }
         });
         let child_buffers = LayerBuffers {
             frame: std::mem::replace(&mut self.frame, parent_buffers.frame),

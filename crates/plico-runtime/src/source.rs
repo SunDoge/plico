@@ -123,9 +123,11 @@ impl<V: HostView> Source<V> {
     }
     pub fn with_clock(view: V, clock: impl plico::Clock + 'static) -> Self {
         let epoch = Instant::now();
+        let mut engine = Engine::default();
+        engine.enable_retained_drawing_animation();
         Self {
             fonts: Vec::new(),
-            engine: Engine::default(),
+            engine,
             adapter: Adapter::default(),
             view,
             effects: effects::Effects::default(),
@@ -617,6 +619,7 @@ impl<V: HostView> Source<V> {
                 .is_some_and(|deadline| self.engine.time().now >= deadline);
         let tooltip_active = self.adapter.tips.needs_frame(self.engine.time().now);
         let scrollbar_active = self.adapter.scrollbars.needs_frame(self.engine.time().now);
+        let drawing_animation = self.engine.has_animated_drawings();
         // A surface redraw is not itself an application-state change. Native
         // sampling can keep the declaration tree when all invalidation sources
         // are clean. The snapshot API deliberately still evaluates the view.
@@ -633,6 +636,7 @@ impl<V: HostView> Source<V> {
             self.batch_stats.retained_samples += 1;
             self.declarations_reused = true;
             if motion_dirty
+                || drawing_animation
                 || shader_active
                 || tooltip_active
                 || scrollbar_active
@@ -722,6 +726,8 @@ impl<V: HostView> Source<V> {
     }
 
     fn update_backend(&mut self, tcx: &mut TextContext, width: f32, height: f32) {
+        self.engine
+            .sample_animated_drawings(&mut self.adapter.sampled_drawings);
         if self.declarations_pending && self.embedded_views != *self.engine.embedded_views() {
             self.embedded_views.clone_from(self.engine.embedded_views());
             if !self.embedded_view_underlays.is_empty() {
@@ -890,7 +896,14 @@ impl<V: HostView> Source<V> {
             _ => [self.adapter.placed.as_slice(), self.adapter.tips.layer()],
         };
         let base_color = self.base_color();
-        if !flights.is_empty() || snapshot.is_none() && !self.adapter.popup_motions.is_empty() {
+        // Small paint-only frames can encode directly. In larger trees keep
+        // immutable subtrees so one drawing sample need not rebuild them.
+        let retained_drawing =
+            snapshot.is_none() && layers[0].len() >= 128 && self.engine.has_animated_drawings();
+        if !flights.is_empty()
+            || snapshot.is_none() && !self.adapter.popup_motions.is_empty()
+            || retained_drawing
+        {
             let stats = self.adapter.stats;
             let can_patch = !openings_changed
                 && self.declarations_reused
@@ -1267,6 +1280,7 @@ impl<V: HostView> FrameSource for Source<V> {
     }
     fn has_anim(&self) -> bool {
         self.scene_scratch.text_raster_needs_frame()
+            || self.engine.has_animated_drawings()
             || self.transition.active()
             || self.adapter.motions.active()
             || !self.adapter.picture_motions.is_empty()

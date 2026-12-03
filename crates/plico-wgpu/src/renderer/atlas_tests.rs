@@ -27,7 +27,7 @@ fn child_layer_cannot_recycle_parent_glyph_uvs() {
     let w = renderer.paragraph_layout(first.clone(), 1.).unwrap();
     let z = renderer.paragraph_layout(second.clone(), 1.).unwrap();
     let origin = |layout: &crate::text::GlyphLayout, x: f64| {
-        let glyph = &layout.glyphs[0];
+        let glyph = &layout.glyphs()[0];
         Affine::translate((
             x - glyph.x - glyph.ink_bounds[0],
             8. - glyph.y - glyph.ink_bounds[1],
@@ -59,9 +59,9 @@ fn child_layer_cannot_recycle_parent_glyph_uvs() {
     let fill = renderer.layout_text(&fill).unwrap();
     let atlas = renderer.atlas.as_mut().unwrap();
     atlas.clear();
-    atlas.get(&w.glyphs[0], 0).unwrap();
+    atlas.get(&w.glyphs()[0], 0).unwrap();
     let mut full = false;
-    'fill: for glyph in &fill.glyphs {
+    'fill: for glyph in fill.glyphs() {
         for phase in 0..4 {
             match atlas.get(glyph, phase) {
                 Ok(_) => {}
@@ -95,7 +95,7 @@ fn full_atlas_recycles_before_draw_without_stale_uvs() {
     let mut first = TextRequest::new("W");
     first.size = 1000.;
     let layout = renderer.layout_text(&first).unwrap();
-    let glyph = &layout.glyphs[0];
+    let glyph = &layout.glyphs()[0];
     let origin = [
         8. - glyph.x - glyph.ink_bounds[0],
         8. - glyph.y - glyph.ink_bounds[1],
@@ -112,7 +112,7 @@ fn full_atlas_recycles_before_draw_without_stale_uvs() {
     // filling the fixed storage; the positioned layout itself stays alive.
     atlas.clear();
     let mut full = false;
-    'fill: for glyph in &large.glyphs {
+    'fill: for glyph in large.glyphs() {
         for phase in 0..4 {
             match atlas.get(glyph, phase) {
                 Ok(_) => {}

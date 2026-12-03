@@ -278,32 +278,130 @@ impl PaintCommand {
 }
 
 /// Copy-on-write command storage: immutable scene snapshots share their commands.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct CommandBuffer(Arc<Vec<PaintCommand>>);
+#[derive(Clone, Debug, Default)]
+pub struct CommandBuffer(Arc<CommandStorage>);
+
+#[derive(Clone, Debug, Default)]
+struct CommandStorage {
+    commands: Vec<PaintCommand>,
+    expanded: std::sync::OnceLock<ExpandedSize>,
+}
+
+impl PartialEq for CommandBuffer {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.commands == other.0.commands
+    }
+}
+
+#[doc(hidden)]
+pub mod prepared;
+
 impl CommandBuffer {
     /// Discard shared commands without copying them first. Unique buffers keep capacity.
     pub fn clear(&mut self) {
-        if let Some(commands) = Arc::get_mut(&mut self.0) {
-            commands.clear();
+        if let Some(storage) = Arc::get_mut(&mut self.0) {
+            storage.commands.clear();
+            storage.expanded.take();
         } else {
             self.0 = Arc::default();
         }
     }
+
+    fn expanded_size(&self) -> ExpandedSize {
+        *self.0.expanded.get_or_init(|| {
+            let mut size = ExpandedSize {
+                local_fills: true,
+                ..Default::default()
+            };
+            for command in self.iter() {
+                let next = match command {
+                    PaintCommand::Fragment { scene, .. } => scene.commands.expanded_size(),
+                    PaintCommand::Fill { brush, .. } => ExpandedSize {
+                        commands: 1,
+                        leading_fills: 1,
+                        local_fills: matches!(brush, Brush::Solid(_)),
+                        ..Default::default()
+                    },
+                    PaintCommand::PushClip { .. } => ExpandedSize {
+                        commands: 1,
+                        local_fills: true,
+                        clip_depth: 1,
+                        has_clip: true,
+                        ..Default::default()
+                    },
+                    PaintCommand::PopLayer => ExpandedSize {
+                        commands: 1,
+                        local_fills: true,
+                        clip_depth: -1,
+                        clip_floor: -1,
+                        ..Default::default()
+                    },
+                    _ => ExpandedSize {
+                        commands: 1,
+                        ..Default::default()
+                    },
+                };
+                if size.leading_fills == size.commands {
+                    size.leading_fills += next.leading_fills;
+                }
+                size.commands += next.commands;
+                size.local_fills &= next.local_fills;
+                size.has_clip |= next.has_clip;
+                size.clip_floor = size.clip_floor.min(size.clip_depth + next.clip_floor);
+                size.clip_depth += next.clip_depth;
+            }
+            size
+        })
+    }
+
+    fn matches_retained(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+            || self.len() == other.len()
+                && self.iter().zip(other.iter()).all(|(a, b)| match (a, b) {
+                    (
+                        PaintCommand::Fragment {
+                            scene: a,
+                            transform: ta,
+                        },
+                        PaintCommand::Fragment {
+                            scene: b,
+                            transform: tb,
+                        },
+                    ) => ta == tb && a.commands.matches_retained(&b.commands),
+                    _ => a == b,
+                })
+    }
 }
+
+#[derive(Clone, Copy, Debug, Default)]
+struct ExpandedSize {
+    commands: usize,
+    leading_fills: usize,
+    local_fills: bool,
+    has_clip: bool,
+    clip_depth: i64,
+    clip_floor: i64,
+}
+
 impl From<Vec<PaintCommand>> for CommandBuffer {
     fn from(commands: Vec<PaintCommand>) -> Self {
-        Self(Arc::new(commands))
+        Self(Arc::new(CommandStorage {
+            commands,
+            expanded: Default::default(),
+        }))
     }
 }
 impl std::ops::Deref for CommandBuffer {
     type Target = Vec<PaintCommand>;
     fn deref(&self) -> &Self::Target {
-        &self.0
+        &self.0.commands
     }
 }
 impl std::ops::DerefMut for CommandBuffer {
     fn deref_mut(&mut self) -> &mut Self::Target {
-        Arc::make_mut(&mut self.0)
+        let storage = Arc::make_mut(&mut self.0);
+        storage.expanded.take();
+        &mut storage.commands
     }
 }
 impl IntoIterator for CommandBuffer {
@@ -311,7 +409,8 @@ impl IntoIterator for CommandBuffer {
     type IntoIter = std::vec::IntoIter<PaintCommand>;
     fn into_iter(self) -> Self::IntoIter {
         Arc::try_unwrap(self.0)
-            .unwrap_or_else(|shared| (*shared).clone())
+            .map(|storage| storage.commands)
+            .unwrap_or_else(|storage| storage.commands.clone())
             .into_iter()
     }
 }
@@ -364,6 +463,42 @@ impl Scene {
         Arc::ptr_eq(&self.commands.0, &other.commands.0)
     }
 
+    /// Compare a retained render snapshot without visiting shared subtrees.
+    #[doc(hidden)]
+    pub fn matches_retained_commands(&self, other: &Self) -> bool {
+        self.commands.matches_retained(&other.commands)
+    }
+
+    /// A sufficiently large run with no painter state of its own.
+    #[doc(hidden)]
+    pub fn is_plain_fill_run(&self) -> bool {
+        let size = self.commands.expanded_size();
+        size.commands >= 128 && size.leading_fills == size.commands && size.local_fills
+    }
+
+    #[doc(hidden)]
+    pub fn is_local_fill_run(&self) -> bool {
+        self.is_clipped_fill_run() || self.is_plain_fill_run()
+    }
+
+    /// A backend may replay this retained fragment directly at its current
+    /// painter position. Its clips are balanced and it has no backdrop,
+    /// erasure, images, or isolated compositing.
+    #[doc(hidden)]
+    pub fn is_clipped_fill_run(&self) -> bool {
+        if !matches!(self.commands.first(), Some(PaintCommand::PushClip { .. }))
+            || !matches!(self.commands.last(), Some(PaintCommand::PopLayer))
+        {
+            return false;
+        }
+        let size = self.commands.expanded_size();
+        size.commands >= 128
+            && size.local_fills
+            && size.has_clip
+            && size.clip_depth == 0
+            && size.clip_floor == 0
+    }
+
     /// Whether shaders, filters, or unclassified blends require conservative redraw.
     /// Retained fragments are inspected recursively; command equality alone does
     /// not prove that these effects are independent of external pixels or time.
@@ -401,8 +536,21 @@ impl Scene {
     /// Expand retained subtree references into the ordinary flat command stream.
     pub fn flattened(&self) -> Self {
         let mut flat = Self::with_tolerance(self.tolerance);
-        flat.append_scene(self.clone(), Affine::IDENTITY);
+        self.flatten_into(&mut flat.commands, Affine::IDENTITY);
         flat
+    }
+
+    fn flatten_into(&self, output: &mut Vec<PaintCommand>, transform: Affine) {
+        for command in self.commands.iter() {
+            match command {
+                PaintCommand::Fragment {
+                    scene,
+                    transform: local,
+                } => scene.flatten_into(output, transform * *local),
+                command if transform == Affine::IDENTITY => output.push(command.clone()),
+                command => output.push(command.clone().transformed(transform)),
+            }
+        }
     }
 
     /// Create an empty scene with a path flattening tolerance.
@@ -444,6 +592,24 @@ impl Scene {
         });
     }
 
+    /// Fill a small path whose local pixels can be sampled under a transform.
+    /// A brush transform is relative to the path, so the brush moves with it.
+    pub fn fill_reusable_path<'a>(
+        &mut self,
+        transform: Affine,
+        path: kurbo::BezPath,
+        brush: impl Into<BrushRef<'a>>,
+        brush_transform: Option<Affine>,
+    ) {
+        self.fill_paint_shape(
+            Fill::NonZero,
+            transform,
+            brush,
+            brush_transform,
+            PaintShape::reusable_path(path),
+        );
+    }
+
     /// Fill a rounded rectangle without quantizing its device-space edges.
     pub fn fill_fractional_rounded_rect(
         &mut self,
@@ -458,6 +624,49 @@ impl Scene {
             None,
             PaintShape::fractional_rounded_rect(rect),
         );
+    }
+
+    /// Stroke a rounded rectangle without rounding the edges or stroke width.
+    pub fn stroke_fractional_rounded_rect(
+        &mut self,
+        transform: Affine,
+        rect: kurbo::RoundedRect,
+        color: Color,
+        width: f64,
+    ) {
+        self.stroke_paint_shape(
+            &Stroke::new(width),
+            transform,
+            color,
+            PaintShape::fractional_rounded_rect(rect),
+        );
+    }
+
+    /// Preserve a circular arc as a centerline until the renderer strokes it.
+    pub fn stroke_circular_arc(
+        &mut self,
+        transform: Affine,
+        arc: kurbo::Arc,
+        color: Color,
+        width: f64,
+        cap: kurbo::Cap,
+    ) {
+        if arc.radii.x == arc.radii.y {
+            self.stroke_paint_shape(
+                &Stroke::new(width).with_caps(cap),
+                transform,
+                color,
+                PaintShape::circular_arc(arc),
+            );
+        } else {
+            self.stroke(
+                &Stroke::new(width).with_caps(cap),
+                transform,
+                color,
+                None,
+                &arc,
+            );
+        }
     }
 
     pub(crate) fn stroke_paint_shape(
@@ -1144,5 +1353,29 @@ mod snapshot_tests {
         let another = snapshot.clone();
         assert_eq!(snapshot.commands.into_iter().count(), 1);
         assert_eq!(another.commands.len(), 1);
+    }
+
+    #[test]
+    fn flattening_shared_fragments_preserves_order_and_composes_transforms() {
+        let rect = Rect::new(0., 0., 12., 8.);
+        let mut leaf = Scene::new();
+        leaf.fill(Fill::NonZero, Affine::IDENTITY, Color::WHITE, None, &rect);
+
+        let mut group = Scene::new();
+        group.append_cached_scene(leaf.clone(), Affine::translate((3., 4.)));
+        let mut scene = Scene::new();
+        scene.append_cached_scene(leaf.clone(), Affine::IDENTITY);
+        scene.append_cached_scene(group, Affine::scale(2.));
+        scene.append_cached_scene(leaf, Affine::translate((7., 8.)));
+
+        let mut expected = Scene::new();
+        expected.append_scene(scene.clone(), Affine::IDENTITY);
+        assert_eq!(scene.flattened(), expected);
+        assert!(
+            scene
+                .commands
+                .iter()
+                .all(|op| matches!(op, PaintCommand::Fragment { .. }))
+        );
     }
 }

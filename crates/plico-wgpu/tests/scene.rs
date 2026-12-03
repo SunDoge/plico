@@ -1,5 +1,5 @@
 #![cfg(all(feature = "system-text", target_os = "linux"))]
-use kurbo::{Affine, Circle, Rect};
+use kurbo::{Affine, Circle, Rect, Shape};
 use peniko::{Color as PaintColor, Fill};
 use plico::prelude::*;
 use plico_renderer::{
@@ -243,6 +243,50 @@ fn real_source_shared_scene_uses_native_measurement_and_rejects_unsupported_pain
 }
 #[test]
 #[ignore = "requires a working wgpu adapter"]
+fn static_paragraph_reuses_preparation_when_its_clip_changes() {
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let mut text = TextContext::new();
+    renderer.configure_text(&mut text, 1.).unwrap();
+    let request = Arc::new(
+        ParagraphRequest::from_paint(
+            &Paint {
+                text: Some("Clipped label".into()),
+                font_size: 20.,
+                ..Default::default()
+            },
+            None,
+        )
+        .unwrap(),
+    );
+    let scene = |width| {
+        let mut scene = Scene::new();
+        scene.push_clip_layer(Affine::IDENTITY, &Rect::new(0., 0., width, 32.));
+        scene.commands.push(PaintCommand::Paragraph {
+            request: request.clone(),
+            transform: Affine::translate((2., 2.)),
+        });
+        scene.pop_layer();
+        scene
+    };
+    let size = [160, 32];
+    let render = |renderer: &mut Renderer, scene: &Scene| {
+        renderer.render_scene(scene, size, [0.; 4], false).unwrap()
+    };
+    let full = render(&mut renderer, &scene(160.));
+    let stats = renderer.paragraph_cache_stats();
+    let narrow = scene(40.);
+    let clipped = render(&mut renderer, &narrow);
+    assert_ne!(full, clipped);
+    assert_eq!(renderer.paragraph_cache_stats().hits, stats.hits);
+    assert_eq!(renderer.paragraph_cache_stats().misses, stats.misses);
+
+    text.clear_caches();
+    assert_eq!(render(&mut renderer, &narrow), clipped);
+    assert_eq!(renderer.paragraph_cache_stats().misses, stats.misses + 1);
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
 fn shared_rect_clip_keeps_fractional_coverage_and_nested_scopes() {
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut scene = Scene::new();
@@ -344,6 +388,120 @@ fn prepared_damage_covers_move_removal_and_retained_snapshot_mutation() {
         empty.update_damage(&mut tracker, [512, 128]),
         DamageRegion::Full
     );
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn implicit_root_quad_order_preserves_partial_replay() {
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let mut reference = pollster::block_on(Renderer::new()).unwrap();
+    let size = [256, 128];
+    let background = [0., 0., 0., 1.];
+    let grid = |changed: bool| {
+        let mut scene = Scene::new();
+        for index in 0..160 {
+            let x = f64::from(index % 16) * 8.;
+            let y = f64::from(index / 16) * 5. + f64::from(index / 64) * 24.;
+            let color = if changed && index == 96 {
+                PaintColor::WHITE
+            } else {
+                PaintColor::from_rgba8(200, 30, 60, 128)
+            };
+            scene.fill(
+                Fill::NonZero,
+                Affine::translate((x, y)),
+                color,
+                None,
+                &Rect::new(0., 0., 10., 10.),
+            );
+        }
+        scene
+    };
+    let static_grid = grid(false);
+    let frame = |moving: f64, changed: bool| {
+        let mut scene = Scene::new();
+        scene.append_cached_scene(
+            if changed {
+                grid(true)
+            } else {
+                static_grid.clone()
+            },
+            Affine::translate((1.25, 0.)),
+        );
+        scene.fill(
+            Fill::NonZero,
+            Affine::translate((moving, 24.)),
+            PaintColor::from_rgba8(70, 100, 200, 170),
+            None,
+            &Rect::new(0., 0., 16., 16.),
+        );
+        scene
+    };
+
+    let initial = frame(4., false);
+    let prepared = renderer.prepare_scene(&initial, size).unwrap();
+    assert_eq!(prepared.draw_iter().len(), 161);
+    assert_eq!(prepared.storage_stats().order_bytes, 0);
+    let mut previous = renderer
+        .render_scene(&initial, size, background, false)
+        .unwrap();
+    for next in [frame(36., false), frame(72., true)] {
+        let partial = renderer
+            .render_scene(&next, size, background, true)
+            .unwrap();
+        let full = reference
+            .render_scene(&next.flattened(), size, background, false)
+            .unwrap();
+        assert_ne!(partial, previous);
+        assert_eq!(partial, full);
+        previous = full;
+    }
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn disjoint_damage_shares_a_draw_without_repainting_the_gap() {
+    let size = [180, 92];
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let stage = |offset| {
+        let mut scene = Scene::new();
+        for rect in [
+            Rect::new(18., 24., 29., 36.),
+            Rect::new(42., 24., 53., 36.),
+            Rect::new(150., 74., 161., 86.),
+        ] {
+            scene.fill(
+                Fill::NonZero,
+                Affine::translate((offset, 0.)),
+                PaintColor::from_rgba8(40, 120, 240, 140),
+                None,
+                &rect,
+            );
+        }
+        scene.fill(
+            Fill::NonZero,
+            Affine::IDENTITY,
+            PaintColor::from_rgba8(230, 80, 20, 160),
+            None,
+            &Rect::new(34., 16., 37., 48.),
+        );
+        scene
+    };
+    let background = [0.1, 0.2, 0.3, 0.5];
+    renderer
+        .render_scene(&stage(0.), size, background, true)
+        .unwrap();
+    let updated = stage(1.);
+    let partial = renderer
+        .render_scene(&updated, size, background, true)
+        .unwrap();
+    assert_eq!(renderer.batch_stats().clears, 3);
+    assert_eq!(renderer.batch_stats().clear_draw_calls, 1);
+    assert_eq!(renderer.batch_stats().draw_calls, 1);
+    let full = renderer
+        .render_scene(&updated, size, background, false)
+        .unwrap();
+    assert!(partial == full, "partial replay differs from full replay");
 }
 
 #[test]
@@ -763,6 +921,486 @@ fn general_path_coverage_matches_tiny_skia_and_reuses_integer_motion() {
             uploads = renderer.image_cache_stats().2;
         }
     }
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn small_fallback_paths_share_one_upload_with_identical_pixels() {
+    let mut shape = kurbo::BezPath::new();
+    shape.move_to((1., 40.));
+    shape.curve_to((1., 2.), (53., 2.), (53., 40.));
+    shape.line_to((28., 55.));
+    shape.close_path();
+    let size = [348, 148];
+    let mut scene = Scene::new();
+    let mut separate = pollster::block_on(Renderer::new()).unwrap();
+    for index in 0..12 {
+        let transform = Affine::translate((
+            f64::from((index % 6) * 51) + f64::from(index) / 16.,
+            f64::from((index / 6) * 50) + 0.5,
+        ));
+        let color = PaintColor::from_rgba8(50 + index as u8 * 14, 30, 110, 160);
+        scene.fill(Fill::NonZero, transform, color, None, &shape);
+        let mut single = Scene::new();
+        single.fill(Fill::NonZero, transform, color, None, &shape);
+        separate.render_scene(&single, size, [0.; 4], true).unwrap();
+    }
+    let add_alias = |scene: &mut Scene, color| {
+        scene.fill(
+            Fill::NonZero,
+            Affine::translate((12.0625, 11.5)),
+            color,
+            None,
+            &shape,
+        );
+    };
+    add_alias(&mut scene, PaintColor::from_rgba8(40, 180, 40, 150));
+    let reference = separate.render_scene(&scene, size, [0.; 4], true).unwrap();
+    assert_eq!(separate.image_cache_stats().2, 12);
+
+    let mut packed = pollster::block_on(Renderer::new()).unwrap();
+    assert_eq!(
+        packed.render_scene(&scene, size, [0.; 4], true).unwrap(),
+        reference
+    );
+    assert_eq!(packed.image_cache_stats().2, 1);
+    assert_eq!(
+        packed.render_scene(&scene, size, [0.; 4], true).unwrap(),
+        reference
+    );
+    assert_eq!(packed.image_cache_stats().2, 1);
+
+    add_alias(&mut scene, PaintColor::from_rgba8(180, 40, 40, 150));
+    let reference = separate.render_scene(&scene, size, [0.; 4], true).unwrap();
+    assert_eq!(
+        packed.render_scene(&scene, size, [0.; 4], true).unwrap(),
+        reference
+    );
+    assert_eq!(packed.image_cache_stats().2, 1);
+    assert_eq!(packed.image_binding_stats(), (1, 1));
+
+    scene.fill(
+        Fill::NonZero,
+        Affine::translate((287.375, 81.25)),
+        PaintColor::from_rgba8(20, 200, 140, 160),
+        None,
+        &shape,
+    );
+    let reference = separate.render_scene(&scene, size, [0.; 4], false).unwrap();
+    assert_eq!(
+        packed.render_scene(&scene, size, [0.; 4], true).unwrap(),
+        reference
+    );
+    assert_eq!(packed.image_cache_stats().2, 2);
+    assert_eq!(packed.image_binding_stats(), (1, 1));
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn solid_path_reuses_coverage_when_color_and_opacity_change() {
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let shape = Circle::new((24., 24.), 14.).to_path(0.05);
+    let size = [48, 48];
+    for (color, pixel) in [
+        (PaintColor::from_rgba8(255, 0, 0, 255), [255, 0, 0, 255]),
+        (PaintColor::from_rgba8(0, 255, 0, 128), [0, 128, 0, 128]),
+    ] {
+        let mut scene = Scene::new();
+        scene.fill(Fill::NonZero, Affine::IDENTITY, color, None, &shape);
+        let pixels = renderer.render_scene(&scene, size, [0.; 4], true).unwrap();
+        let center = (24 * 48 + 24) * 4;
+        assert_eq!(pixels[center..center + 4], pixel);
+        assert_eq!(renderer.raster_cache_stats()[0].0, 1);
+        assert_eq!(renderer.image_cache_stats().2, 1);
+    }
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn rigid_path_rotates_without_rasterizing_or_uploading_again() {
+    let mut path = kurbo::BezPath::new();
+    path.move_to((-4., -3.));
+    path.line_to((16., -3.));
+    path.quad_to((21., 0.), (16., 3.));
+    path.line_to((-4., 3.));
+    path.close_path();
+    let size = [64, 64];
+    let poses = [(0., 255), (0.37, 230), (1.1, 245), (2.35, 235)].map(|(angle, alpha)| {
+        (
+            Affine::translate((32.25, 31.75)) * Affine::rotate(angle),
+            PaintColor::from_rgba8(20, 100, 250, alpha),
+        )
+    });
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let references = poses.map(|(transform, color)| {
+        let mut scene = Scene::new();
+        scene.fill(Fill::NonZero, transform, color, None, &path);
+        renderer.render_scene(&scene, size, [0.; 4], false).unwrap()
+    });
+    renderer.trim_raster_cache();
+    renderer.trim_image_cache();
+    let uploads = renderer.image_cache_stats().2;
+    for ((transform, color), reference) in poses.into_iter().zip(references) {
+        let mut scene = Scene::new();
+        scene.fill_reusable_path(transform, path.clone(), color, None);
+        let actual = renderer.render_scene(&scene, size, [0.; 4], true).unwrap();
+        let area = reference
+            .iter()
+            .skip(3)
+            .step_by(4)
+            .map(|&a| u32::from(a))
+            .sum::<u32>();
+        let error = actual
+            .iter()
+            .zip(&reference)
+            .skip(3)
+            .step_by(4)
+            .map(|(&a, &b)| u32::from(a.abs_diff(b)))
+            .sum::<u32>();
+        assert!(area > 25_000);
+        assert!(
+            error * 10 < area,
+            "transform {transform:?}: coverage error {error}/{area}"
+        );
+        assert_eq!(renderer.raster_cache_stats()[0].0, 1);
+        assert_eq!(renderer.image_cache_stats().2, uploads + 1);
+    }
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn rotating_sweep_gradient_reuses_a_color_texture_and_preserves_damage() {
+    use kurbo::{Arc, BezPath, Point};
+
+    let mut path = BezPath::new();
+    path.move_to((-18., 0.));
+    Arc::new(
+        Point::ZERO,
+        (18., 18.),
+        std::f64::consts::PI,
+        std::f64::consts::PI,
+        0.,
+    )
+    .to_cubic_beziers(0.005, |a, b, c| path.curve_to(a, b, c));
+    path.line_to((12., 0.));
+    Arc::new(Point::ZERO, (12., 12.), 0., -std::f64::consts::PI, 0.)
+        .to_cubic_beziers(0.005, |a, b, c| path.curve_to(a, b, c));
+    path.close_path();
+
+    let gradient =
+        peniko::Gradient::new_sweep(Point::ZERO, 0., std::f32::consts::TAU).with_stops([
+            (0., PaintColor::from_rgba8(220, 40, 30, 0)),
+            (0.5, PaintColor::from_rgba8(220, 40, 30, 235)),
+            (1., PaintColor::from_rgba8(40, 60, 200, 235)),
+        ]);
+    let brush_transform = Some(Affine::rotate(std::f64::consts::PI));
+    let size = [140, 120];
+    let mut cached = pollster::block_on(Renderer::new()).unwrap();
+    let poses = [1., 1.75].map(|scale| {
+        [0., 0.18, 0.8, 1.4, 2.8].map(|angle| {
+            Affine::translate((67.25, 57.75)) * Affine::rotate(angle) * Affine::scale(scale)
+        })
+    });
+    let references = poses.map(|group| {
+        group.map(|transform| {
+            let mut scene = Scene::new();
+            scene.fill(Fill::NonZero, transform, &gradient, brush_transform, &path);
+            cached.render_scene(&scene, size, [0.; 4], false).unwrap()
+        })
+    });
+    cached.trim_raster_cache();
+    cached.trim_image_cache();
+    for (group, references) in poses.into_iter().zip(references) {
+        let uploads = cached.image_cache_stats().2;
+        let entries = cached.raster_cache_stats()[0].0;
+        for (transform, expected) in group.into_iter().zip(references) {
+            let mut scene = Scene::new();
+            scene.fill_reusable_path(transform, path.clone(), &gradient, brush_transform);
+            let partial = cached.render_scene(&scene, size, [0.; 4], true).unwrap();
+            let full = cached.render_scene(&scene, size, [0.; 4], false).unwrap();
+            assert_eq!(partial, full);
+
+            let ink: u32 = expected.iter().map(|&v| u32::from(v)).sum();
+            let error: u32 = full
+                .iter()
+                .zip(expected)
+                .map(|(&a, b)| u32::from(a.abs_diff(b)))
+                .sum();
+            assert!(ink > 20_000);
+            assert!(error * 10 < ink, "transform {transform:?}: {error}/{ink}");
+            assert_eq!(cached.image_cache_stats().2, uploads + 1);
+            assert_eq!(cached.raster_cache_stats()[0].0, entries + 1);
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn transformed_masks_share_one_atlas_across_rotations() {
+    let size = [96, 48];
+    let paths = [
+        Rect::new(-13., -1.5, 13., 1.5).to_path(0.05),
+        Rect::new(-2., -12., 2., 12.).to_path(0.05),
+    ];
+    let colors = [
+        PaintColor::from_rgba8(255, 0, 60, 255),
+        PaintColor::from_rgba8(0, 255, 120, 255),
+    ];
+    let transforms = [0.43, 1.03, 2.1].map(|angle| {
+        [
+            Affine::translate((24.25, 24.)) * Affine::rotate(angle),
+            Affine::translate((71.5, 24.25)) * Affine::rotate(-angle),
+        ]
+    });
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let references = transforms.map(|pair| {
+        let layers = std::array::from_fn::<_, 2, _>(|index| {
+            let mut scene = Scene::new();
+            scene.fill_reusable_path(pair[index], paths[index].clone(), colors[index], None);
+            renderer.render_scene(&scene, size, [0.; 4], false).unwrap()
+        });
+        // The shapes are disjoint in the viewport. The two standalone
+        // textures must produce the same coverage as adjacent atlas tiles.
+        layers[0]
+            .iter()
+            .zip(&layers[1])
+            .map(|(&a, &b)| a.max(b))
+            .collect::<Vec<_>>()
+    });
+    renderer.trim_raster_cache();
+    renderer.trim_image_cache();
+    let uploads = renderer.image_cache_stats().2;
+    for (frame, (pair, reference)) in transforms.into_iter().zip(references).enumerate() {
+        renderer.force_general_pipelines(frame == 1);
+        let mut scene = Scene::new();
+        let order = if frame == 1 { [1, 0] } else { [0, 1] };
+        for index in order {
+            scene.fill_reusable_path(pair[index], paths[index].clone(), colors[index], None);
+        }
+        let actual = renderer.render_scene(&scene, size, [0.; 4], true).unwrap();
+        assert!(
+            actual
+                .iter()
+                .zip(reference)
+                .all(|(&a, b)| a.abs_diff(b) <= 1)
+        );
+        assert_eq!(renderer.image_cache_stats().2, uploads + 1);
+    }
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn fractional_ring_stays_analytic_and_preserves_its_hole() {
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let mut scene = Scene::new();
+    scene.stroke_fractional_rounded_rect(
+        Affine::translate((23.5, 22.5)),
+        Rect::new(-10.5, -10.5, 10.5, 10.5).to_rounded_rect(10.5),
+        PaintColor::from_rgba8(20, 100, 250, 255),
+        2.5,
+    );
+    let size = [48, 48];
+    let pixels = renderer.render_scene(&scene, size, [0.; 4], false).unwrap();
+    let alpha = |x, y| pixels[(y * size[0] as usize + x) * 4 + 3];
+    assert_eq!(alpha(23, 22), 0);
+    assert_eq!(alpha(34, 22), 255);
+    assert_eq!(alpha(35, 22), 64);
+    assert_eq!(alpha(37, 22), 0);
+    assert_eq!(renderer.raster_cache_stats()[0].0, 0);
+    assert_eq!(renderer.image_cache_stats().2, 0);
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn circular_arc_strokes_preserve_caps_and_damage_without_a_mask() {
+    let size = [88, 76];
+    let color = PaintColor::from_rgba8(65, 100, 220, 230);
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let cases = [
+        (0.29, 0.35, 1.0, kurbo::Cap::Butt),
+        (0.31, 1.45, 1.25, kurbo::Cap::Butt),
+        (-0.47, 4.7, 1.0, kurbo::Cap::Butt),
+        (-0.1, 0.19, 1.0, kurbo::Cap::Round),
+        (0.49, -2.25, 1.75, kurbo::Cap::Round),
+        (1.9, 5.9, 1.0, kurbo::Cap::Round),
+    ]
+    .map(|(angle, sweep, scale, cap)| {
+        let arc = kurbo::Arc::new((0., 0.), (15., 15.), 0.43, sweep, -0.12);
+        let transform =
+            Affine::translate((43.25, 38.75)) * Affine::rotate(angle) * Affine::scale(scale);
+        (arc, transform, cap)
+    });
+    let references = cases.map(|(arc, transform, cap)| {
+        let outline = kurbo::stroke(
+            arc.to_path(0.025),
+            &kurbo::Stroke::new(3.5).with_caps(cap),
+            &Default::default(),
+            0.025,
+        );
+        let mut scene = Scene::new();
+        scene.fill(Fill::NonZero, transform, color, None, &outline);
+        renderer.render_scene(&scene, size, [0.; 4], false).unwrap()
+    });
+    renderer.trim_raster_cache();
+    renderer.trim_image_cache();
+    let uploads = renderer.image_cache_stats().2;
+    for ((arc, transform, cap), reference) in cases.into_iter().zip(references) {
+        let mut scene = Scene::new();
+        scene.stroke_circular_arc(transform, arc, color, 3.5, cap);
+        let partial = renderer.render_scene(&scene, size, [0.; 4], true).unwrap();
+        let full = renderer.render_scene(&scene, size, [0.; 4], false).unwrap();
+        assert_eq!(partial, full);
+        let ink = reference
+            .iter()
+            .skip(3)
+            .step_by(4)
+            .map(|&v| u32::from(v))
+            .sum::<u32>();
+        let error = full
+            .iter()
+            .zip(&reference)
+            .skip(3)
+            .step_by(4)
+            .map(|(&a, &b)| u32::from(a.abs_diff(b)))
+            .sum::<u32>();
+        assert!(
+            ink > 1000 && error * 8 < ink,
+            "{arc:?}, {cap:?}: {error}/{ink}"
+        );
+        assert_eq!(renderer.raster_cache_stats()[0].0, 0);
+        assert_eq!(renderer.image_cache_stats().2, uploads);
+    }
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn tilted_circular_strokes_keep_elliptical_coverage_without_uploads() {
+    let centerline = Rect::new(-19., -19., 19., 19.).to_rounded_rect(19.);
+    let mut outline = Circle::new((0., 0.), 20.).to_path(0.005);
+    outline.extend(Circle::new((0., 0.), 18.).to_path(0.005).reverse_subpaths());
+    let poses = [
+        (0.8, 0.64),
+        (-0.5, 1.047),
+        (0.12, 2.094),
+        (0.02, 0.),
+        (0.005, 0.),
+    ]
+    .map(|(x, angle)| {
+        Affine::translate((32.5, 30.7)) * Affine::rotate(angle) * Affine::scale_non_uniform(x, 1.)
+    });
+    let size = [64, 64];
+    let color = PaintColor::from_rgba8(40, 100, 230, 190);
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let expected = poses[..3]
+        .iter()
+        .map(|transform| {
+            let mut scene = Scene::new();
+            scene.fill(Fill::NonZero, *transform, color, None, &outline);
+            renderer.render_scene(&scene, size, [0.; 4], false).unwrap()
+        })
+        .collect::<Vec<_>>();
+    renderer.trim_raster_cache();
+    renderer.trim_image_cache();
+    let uploads = renderer.image_cache_stats().2;
+    let mut totals = Vec::new();
+    for (index, transform) in poses.into_iter().enumerate() {
+        let mut scene = Scene::new();
+        scene.stroke_fractional_rounded_rect(transform, centerline, color, 2.);
+        let pixels = renderer.render_scene(&scene, size, [0.; 4], true).unwrap();
+        let full = renderer.render_scene(&scene, size, [0.; 4], false).unwrap();
+        assert_eq!(pixels, full);
+        let alpha = |image: &[u8]| {
+            image
+                .iter()
+                .skip(3)
+                .step_by(4)
+                .map(|&v| u32::from(v))
+                .sum::<u32>()
+        };
+        if let Some(reference) = expected.get(index) {
+            let error = pixels
+                .iter()
+                .zip(reference)
+                .skip(3)
+                .step_by(4)
+                .map(|(&a, &b)| u32::from(a.abs_diff(b)))
+                .sum::<u32>();
+            let ink = alpha(reference);
+            assert!(
+                error * 6 < ink,
+                "transform {transform:?}: error {error}/{ink}"
+            );
+        }
+        totals.push(alpha(&pixels));
+        assert_eq!(renderer.raster_cache_stats()[0].0, 0);
+        assert_eq!(renderer.image_cache_stats().2, uploads);
+    }
+    assert!(totals[4] > 0 && totals[4] * 2 < totals[3], "{totals:?}");
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn rotated_capsule_keeps_analytic_coverage_and_updates_damage() {
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let capsule = Rect::new(-21., -4., 21., 4.).to_rounded_rect(4.);
+    let path = capsule.to_path(0.025);
+    let clip = Rect::new(15.25, 14.75, 49.25, 50.25).to_rounded_rect(6.);
+    let color = PaintColor::from_rgba8(80, 180, 240, 220);
+    let size = [64, 64];
+    let poses = [0.2, 0.88, 1.52, 2.26]
+        .map(|angle| Affine::translate((31.25, 32.75)) * Affine::rotate(angle));
+    let refs = poses.map(|transform| {
+        let mut scene = Scene::new();
+        scene.push_clip_layer(Affine::IDENTITY, &clip);
+        scene.fill(Fill::NonZero, transform, color, None, &path);
+        scene.pop_layer();
+        renderer.render_scene(&scene, size, [0.; 4], false).unwrap()
+    });
+    renderer.trim_raster_cache();
+    renderer.trim_image_cache();
+    let uploads = renderer.image_cache_stats().2;
+    for (index, (transform, reference)) in poses.into_iter().zip(refs).enumerate() {
+        renderer.force_general_pipelines(index % 2 == 1);
+        let mut scene = Scene::new();
+        scene.push_clip_layer(Affine::IDENTITY, &clip);
+        scene.fill_fractional_rounded_rect(transform, capsule, color);
+        scene.pop_layer();
+        let actual = renderer.render_scene(&scene, size, [0.; 4], true).unwrap();
+        let (mut area, mut error) = (0, 0);
+        for (&a, &b) in actual.iter().zip(&reference).skip(3).step_by(4) {
+            area += u32::from(b);
+            error += u32::from(a.abs_diff(b));
+        }
+        assert!(area > 44_000);
+        assert!(error * 15 < area, "coverage error {error}/{area}");
+        assert_eq!(renderer.raster_cache_stats()[0].0, 0);
+        assert_eq!(renderer.image_cache_stats().2, uploads);
+    }
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn small_path_set_packs_into_a_narrower_atlas() {
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let mut scene = Scene::new();
+    for i in 0..2 {
+        let path = Rect::new(0., 0., 16. + f64::from(i), 17.).to_path(0.05);
+        scene.fill(
+            Fill::NonZero,
+            Affine::translate((12. + f64::from(i) * 24., 6.)),
+            PaintColor::from_rgba8(20, 100, 250, 255),
+            None,
+            &path,
+        );
+    }
+    let size = [112, 32];
+    let pixels = renderer.render_scene(&scene, size, [0.; 4], false).unwrap();
+    for i in 0..2 {
+        let at = (10 * size[0] as usize + 16 + i * 24) * 4;
+        assert_eq!(&pixels[at..at + 4], &[20, 100, 250, 255]);
+    }
+    assert_eq!(renderer.raster_cache_stats()[0].0, 2);
+    assert_eq!(renderer.image_cache_stats().2, 1);
 }
 
 #[test]

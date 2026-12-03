@@ -1,8 +1,8 @@
 //! MyGO ui/base.go (74c3f26d8725e839a611e7ce0ef38388a906db20).
 use plico::prelude::*;
 use plico::{Key, Style};
-use plico_renderer::SemanticRole;
-use plico_runtime::{HostView, testing::Tester};
+use plico_renderer::{Scene, SemanticRole, TextContext};
+use plico_runtime::{HostView, Source, testing::Tester};
 
 #[derive(Default)]
 struct View {
@@ -295,4 +295,145 @@ fn passive_popup_inside_a_dialog_can_take_focus_beyond_the_dialog_bounds() {
     ui.key("Escape").unwrap();
     assert!(!ui.view().nested.is_open());
     assert!(ui.view().dialog.is_open());
+}
+
+struct ConcurrentPopovers {
+    first: PopoverState,
+    second: PopoverState,
+    nested: Option<PopoverState>,
+    unrelated_width: f32,
+}
+
+impl ConcurrentPopovers {
+    fn new(nested: bool) -> Self {
+        let mut open = PopoverState::default();
+        open.open();
+        Self {
+            first: open.clone(),
+            second: open.clone(),
+            nested: nested.then_some(open),
+            unrelated_width: 40.,
+        }
+    }
+}
+
+impl HostView for ConcurrentPopovers {
+    #[component]
+    fn show(&mut self, cx: &mut UiContext<'_>) {
+        let first = cx.popover_anchor("first");
+        let second = cx.popover_anchor("second");
+        column(cx).width(self.unrelated_width).height(12.).end();
+        button_base(cx, "First anchor")
+            .popover_anchor(first)
+            .absolute(20., 30.)
+            .width(80.)
+            .height(24.)
+            .children(|cx| {
+                text(cx, "First");
+            });
+        button_base(cx, "Second anchor")
+            .popover_anchor(second)
+            .absolute(280., 170.)
+            .width(40.)
+            .height(24.)
+            .children(|cx| {
+                text(cx, "Second");
+            });
+        let panel = Style {
+            width: Some(110.),
+            height: Some(70.),
+            max_height: Some(70.),
+            ..Default::default()
+        };
+        popover_base(cx, first, &mut self.first)
+            .title("First panel")
+            .anchor_gap(5.)
+            .panel_style(panel)
+            .children(|cx| {
+                if let Some(nested) = &mut self.nested {
+                    let anchor = cx.popover_anchor("nested");
+                    button_base(cx, "Nested anchor")
+                        .popover_anchor(anchor)
+                        .height(24.)
+                        .children(|cx| {
+                            text(cx, "Nested");
+                        });
+                    popover_base(cx, anchor, nested)
+                        .title("Nested panel")
+                        .anchor_gap(5.)
+                        .panel_style(panel)
+                        .children(|cx| {
+                            text(cx, "Nested contents");
+                        });
+                }
+            });
+        popover_base(cx, second, &mut self.second)
+            .title("Second panel")
+            .anchor_gap(5.)
+            .panel_style(panel)
+            .children(|cx| {
+                text(cx, "Second contents");
+            });
+    }
+}
+
+#[test]
+fn independent_popovers_share_placement_and_flip_at_the_viewport_edge() {
+    let mut source = Source::new(ConcurrentPopovers::new(false));
+    let mut text = TextContext::new();
+    let mut scene = Scene::new();
+    source
+        .render_frame(&mut scene, &mut text, (340, 220), 1.)
+        .unwrap();
+    let semantics = source.semantics();
+    let panel = |name| {
+        semantics
+            .node_by_role(SemanticRole::Dialog, name, None)
+            .unwrap()
+            .bounds
+    };
+    assert_eq!(panel("First panel"), [20., 59., 130., 129.]);
+    let second = panel("Second panel");
+    assert_eq!(second[3], 165.);
+    assert!(second[0] < 280. && second[2] <= 340.);
+    let work = source.frame_diagnostics().backend;
+    assert_eq!(work.layout_runs, 3);
+    assert!(work.flatten_visits < 3 * source.placed_nodes().len());
+}
+
+#[test]
+fn nested_popover_uses_its_anchors_final_position() {
+    let mut source = Source::new(ConcurrentPopovers::new(true));
+    source
+        .render_frame(&mut Scene::new(), &mut TextContext::new(), (340, 300), 1.)
+        .unwrap();
+    let semantics = source.semantics();
+    let anchor = semantics
+        .node_by_role(SemanticRole::Button, "Nested anchor", None)
+        .unwrap();
+    let panel = semantics
+        .node_by_role(SemanticRole::Dialog, "Nested panel", None)
+        .unwrap();
+    assert!(anchor.bounds[1] >= 59.);
+    assert_eq!(panel.bounds[1], anchor.bounds[3] + 5.);
+}
+
+#[test]
+fn unrelated_geometry_does_not_remeasure_popovers_with_identical_constraints() {
+    let mut source = Source::new(ConcurrentPopovers::new(false));
+    let mut scene = Scene::new();
+    let mut text = TextContext::new();
+    source
+        .render_frame(&mut scene, &mut text, (340, 220), 1.)
+        .unwrap();
+    source.update(|view| view.unrelated_width = 80.);
+    source
+        .render_frame(&mut scene, &mut text, (340, 220), 1.)
+        .unwrap();
+    assert_eq!(source.frame_diagnostics().backend.layout_runs, 1);
+    let semantics = source.semantics();
+    let panel = semantics
+        .node_by_role(SemanticRole::Dialog, "First panel", None)
+        .unwrap();
+    assert_eq!(panel.bounds, [20., 59., 130., 129.]);
 }

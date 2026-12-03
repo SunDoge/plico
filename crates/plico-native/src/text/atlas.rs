@@ -41,8 +41,8 @@ pub struct GlyphLayout {
     clip: Option<LineClip>,
     native: pango::Layout,
     source: String,
-    /// Font-resolved glyph positions.
-    pub glyphs: Vec<Glyph>,
+    glyphs: Vec<Glyph>,
+    ink_bounds: Option<[f64; 4]>,
     /// Logical width and height, including whitespace.
     pub logical_size: [f64; 2],
     /// Logical first-line baseline.
@@ -233,6 +233,16 @@ impl Atlas {
 }
 
 impl GlyphLayout {
+    /// Font-resolved glyph positions in physical pixels.
+    pub fn glyphs(&self) -> &[Glyph] {
+        &self.glyphs
+    }
+
+    /// The union of nonempty glyph ink in physical pixels, as min/max coordinates.
+    pub fn ink_bounds(&self) -> Option<[f64; 4]> {
+        self.ink_bounds
+    }
+
     /// Rust-owned source and glyph-vector capacity; excludes opaque Pango/font data.
     pub fn rust_payload_bytes(&self) -> usize {
         self.source.capacity() + self.glyphs.capacity() * std::mem::size_of::<Glyph>()
@@ -400,6 +410,22 @@ pub struct LayoutContext {
     context: pango::Context,
     fonts: Rc<RefCell<super::fonts::Fonts>>,
 }
+
+fn font_description(request: &super::TextRequest<'_>) -> pango::FontDescription {
+    let mut description = pango::FontDescription::new();
+    description.set_family(request.family);
+    description.set_absolute_size(request.size * request.scale * UNIT);
+    // Pango accepts the full validated numeric OpenType weight range.
+    use pango::glib::translate::from_glib;
+    description.set_weight(unsafe { from_glib(i32::from(request.weight)) });
+    description.set_style(if request.italic {
+        pango::Style::Italic
+    } else {
+        pango::Style::Normal
+    });
+    description
+}
+
 impl LayoutContext {
     /// Create an isolated system-font context with the same raster policy as Atlas.
     pub fn new() -> Result<Self> {
@@ -431,6 +457,31 @@ impl LayoutContext {
         self.context.changed();
         Ok(())
     }
+    /// Start matching a Latin font on the Fontconfig worker without shaping.
+    pub fn prefetch_latin_font(&self, request: &super::TextRequest<'_>, previous: &GlyphLayout) {
+        if pango::version() < 15600 {
+            return;
+        }
+        let mut desc = font_description(request);
+        let base_language = self
+            .context
+            .language()
+            .unwrap_or_else(pango::Language::default);
+        let _ = self.context.load_fontset(&desc, &base_language);
+        if !base_language.includes_script(pango::Script::Latin) {
+            let _ = self
+                .context
+                .load_fontset(&desc, &pango::Language::from_string("en"));
+        }
+        // Pango can also load the resolved face to obtain line metrics.
+        if let Some(glyph) = previous.glyphs.first()
+            && let Some(family) = glyph.font.describe().family()
+            && family.as_str() != request.family
+        {
+            desc.set_family(&family);
+            let _ = self.context.load_fontset(&desc, &base_language);
+        }
+    }
     /// Shape once using the default start alignment and no line truncation.
     pub fn layout(&self, request: &super::TextRequest<'_>) -> Result<GlyphLayout> {
         self.layout_styled(request, LayoutOptions::default())
@@ -456,17 +507,8 @@ impl LayoutContext {
         }
         super::validate(&validation)?;
         let layout = pango::Layout::new(&self.context);
-        let mut description = pango::FontDescription::new();
-        description.set_family(request.family);
-        description.set_absolute_size(request.size * request.scale * UNIT);
-        // Pango accepts the full validated numeric OpenType weight range.
+        let description = font_description(request);
         use pango::glib::translate::from_glib;
-        description.set_weight(unsafe { from_glib(i32::from(request.weight)) });
-        description.set_style(if request.italic {
-            pango::Style::Italic
-        } else {
-            pango::Style::Normal
-        });
         layout.set_font_description(Some(&description));
         layout.set_text(request.text);
         layout.set_wrap(pango::WrapMode::WordChar);
@@ -669,12 +711,31 @@ impl LayoutContext {
                 height as f64 / UNIT / request.scale,
             ]
         };
+        let ink_bounds = glyphs
+            .iter()
+            .filter_map(|glyph| {
+                let [x, y, width, height] = glyph.ink_bounds;
+                (width > 0. && height > 0.).then(|| {
+                    let left = glyph.x + x;
+                    let top = glyph.y + y;
+                    [left, top, left + width, top + height]
+                })
+            })
+            .reduce(|[left, top, right, bottom], glyph| {
+                [
+                    left.min(glyph[0]),
+                    top.min(glyph[1]),
+                    right.max(glyph[2]),
+                    bottom.max(glyph[3]),
+                ]
+            });
         Ok(GlyphLayout {
             clip,
             _fonts: self.fonts.clone(),
             native: layout.clone(),
             source: request.text.into(),
             glyphs,
+            ink_bounds,
             logical_size,
             baseline: layout.baseline() as f64 / UNIT / request.scale,
             missing_glyphs: layout.unknown_glyphs_count() as u32,

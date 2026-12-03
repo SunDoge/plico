@@ -1,7 +1,14 @@
 //! Geometry of the SVG Clock hand, Radar beam and Trace's rounded track.
 use super::*;
+use kurbo::PathEl;
+use std::sync::OnceLock;
 
 pub(super) fn clock_hand() -> BezPath {
+    static HAND: OnceLock<BezPath> = OnceLock::new();
+    HAND.get_or_init(build_clock_hand).clone()
+}
+
+fn build_clock_hand() -> BezPath {
     let mut p = BezPath::new();
     p.move_to((11.1937, 2.92061));
     p.curve_to((10.5206, 2.49739), (9.77304, 2.21397), (8.9954, 2.08314));
@@ -18,6 +25,25 @@ pub(super) fn clock_hand() -> BezPath {
 }
 
 pub(super) fn radar_beam(d: &mut Frame, m: Affine) {
+    const MIN_BANDS: usize = 6;
+    const MAX_BANDS: usize = 40;
+    static BEAMS: [OnceLock<Box<[RadarBand]>>; MAX_BANDS - MIN_BANDS + 1] =
+        [const { OnceLock::new() }; MAX_BANDS - MIN_BANDS + 1];
+    let count = (5. * d.s / 16. / 1.5)
+        .ceil()
+        .clamp(MIN_BANDS as f64, MAX_BANDS as f64) as usize;
+    // The band count is the only input that changes the local outline.
+    for band in BEAMS[count - MIN_BANDS].get_or_init(|| radar_bands(count)) {
+        d.fill_transformed(m, band.path.clone(), band.opacity);
+    }
+}
+
+struct RadarBand {
+    path: BezPath,
+    opacity: f64,
+}
+
+fn radar_bands(n: usize) -> Box<[RadarBand]> {
     let inner = 3.;
     let outer = 8.;
     let solid = outer * 0.3334;
@@ -25,25 +51,29 @@ pub(super) fn radar_beam(d: &mut Frame, m: Affine) {
     let (ix, iy) = (10.4707 - 8., 9.69922 - 8.);
     let (dx, dy) = (14.249 - 8. - ix, 12.9951 - 8. - iy);
     let opacity = |r: f64| (1. - (r - solid) / (outer - solid)).clamp(0., 1.);
-    let n = ((outer - inner) * d.s / 16. / 1.5).ceil().clamp(6., 40.) as usize;
     let band = |k| inner + (outer - inner) * (k as f64 - 0.5) / n as f64;
-    for k in 1..=n {
-        let beyond = if k < n { opacity(band(k + 1)) } else { 0. };
-        let alpha = 1. - (1. - opacity(band(k))) / (1. - beyond);
-        let r = inner + (outer - inner) * k as f64 / n as f64;
-        let a = dx * dx + dy * dy;
-        let b = 2. * (ix * dx + iy * dy);
-        let c = ix * ix + iy * iy - r * r;
-        let u = ((-b + (b * b - 4. * a * c).max(0.).sqrt()) / (2. * a)).clamp(0., 1.);
-        let end = (iy + u * dy).atan2(ix + u * dx);
-        let mut path = BezPath::new();
-        path.move_to((8., 8. - inner));
-        add_arc(&mut path, center, r, -FRAC_PI_2, end + FRAC_PI_2, false);
-        let start = iy.atan2(ix);
-        add_arc(&mut path, center, inner, start, -FRAC_PI_2 - start, false);
-        path.close_path();
-        d.fill(m, path, alpha);
-    }
+    (1..=n)
+        .map(|k| {
+            let beyond = if k < n { opacity(band(k + 1)) } else { 0. };
+            let alpha = 1. - (1. - opacity(band(k))) / (1. - beyond);
+            let r = inner + (outer - inner) * k as f64 / n as f64;
+            let a = dx * dx + dy * dy;
+            let b = 2. * (ix * dx + iy * dy);
+            let c = ix * ix + iy * iy - r * r;
+            let u = ((-b + (b * b - 4. * a * c).max(0.).sqrt()) / (2. * a)).clamp(0., 1.);
+            let end = (iy + u * dy).atan2(ix + u * dx);
+            let mut path = BezPath::new();
+            path.move_to((8., 8. - inner));
+            add_arc(&mut path, center, r, -FRAC_PI_2, end + FRAC_PI_2, false);
+            let start = iy.atan2(ix);
+            add_arc(&mut path, center, inner, start, -FRAC_PI_2 - start, false);
+            path.close_path();
+            RadarBand {
+                path,
+                opacity: alpha,
+            }
+        })
+        .collect()
 }
 
 const SIDE: f64 = 17.5;
@@ -84,22 +114,25 @@ pub(super) fn trace(d: &mut Frame) {
     dashes(LENGTH, 16., LENGTH - 16., -progress, |from, to| {
         let n = ((to - from) / 0.4).ceil() as usize + 1;
         let point = |i| track_point(from + (to - from) * i as f64 / (n - 1) as f64);
-        let mut path = BezPath::new();
         if d.options.cap == Cap::Flat {
-            for i in 0..2 * n {
-                let (j, side) = if i < n { (i, -1.) } else { (2 * n - 1 - i, 1.) };
-                let (p, dir) = point(j);
+            // Both edges use the same samples. Store the second edge in
+            // reverse order to preserve winding and every original vertex.
+            let mut elements = vec![PathEl::ClosePath; 2 * n + 1];
+            for i in 0..n {
+                let (p, dir) = point(i);
                 let (sin, cos) = dir.sin_cos();
-                let pos = (p.x - side * WIDTH / 2. * sin, p.y + side * WIDTH / 2. * cos);
-                if i == 0 {
-                    path.move_to(pos)
+                let edge =
+                    |side| Point::new(p.x - side * WIDTH / 2. * sin, p.y + side * WIDTH / 2. * cos);
+                elements[i] = if i == 0 {
+                    PathEl::MoveTo(edge(-1.))
                 } else {
-                    path.line_to(pos)
-                }
+                    PathEl::LineTo(edge(-1.))
+                };
+                elements[2 * n - 1 - i] = PathEl::LineTo(edge(1.));
             }
-            path.close_path();
-            d.fill(v, path, 1.);
+            d.fill(v, BezPath::from_vec(elements), 1.);
         } else {
+            let mut path = BezPath::with_capacity(n);
             for i in 0..n {
                 let (p, _) = point(i);
                 if i == 0 {

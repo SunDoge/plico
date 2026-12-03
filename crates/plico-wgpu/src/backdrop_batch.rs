@@ -1,10 +1,11 @@
-//! Same-stage, equal-size snapshots. Each array slice preserves private UVs/mips.
+//! Same-stage snapshots with independent read regions.
 use kurbo::Rect;
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Request {
     pub instance: usize,
     pub region: [u32; 4],
     pub levels: u32,
+    pub gaussian: Option<crate::backdrop_gaussian::Request>,
 }
 pub(crate) struct Plan {
     pub groups: Vec<Vec<Request>>,
@@ -22,11 +23,15 @@ impl Plan {
             }
             let mut group = vec![*a];
             let mut levels = a.levels;
+            let mut gaussian_bytes = a.gaussian.map_or(0, |request| request.bytes());
             for b in &requests[start + 1..] {
                 if b.instance - a.instance > 512 || group.len() == 16 {
                     break;
                 }
-                if result.members[b.instance].is_some() || a.region[2..] != b.region[2..] {
+                if result.members[b.instance].is_some()
+                    || a.gaussian.is_some() != b.gaussian.is_some()
+                    || (a.gaussian.is_none() && a.region[2..] != b.region[2..])
+                {
                     continue;
                 }
                 let input = Rect::new(
@@ -45,13 +50,20 @@ impl Plan {
                     continue;
                 }
                 let next = levels.max(b.levels);
-                let bytes = super::backdrop_prefilter::bytes(a.region[2], a.region[3], next)
-                    * (group.len() + 1) as u64;
+                let next_gaussian =
+                    gaussian_bytes + b.gaussian.map_or(0, |request| request.bytes());
+                let bytes = if a.gaussian.is_some() {
+                    next_gaussian
+                } else {
+                    super::backdrop_prefilter::bytes(a.region[2], a.region[3], next)
+                        * (group.len() + 1) as u64
+                };
                 if bytes > 32 * 1024 * 1024 {
                     continue;
                 }
                 group.push(*b);
                 levels = next;
+                gaussian_bytes = next_gaussian;
             }
             if group.len() > 1 {
                 let index = result.groups.len();
@@ -92,6 +104,11 @@ impl Prefilter {
         texture: &wgpu::Texture,
     ) {
         let layout = self.pipeline.get_bind_group_layout(0);
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("batched backdrop mip"),
+            ..Default::default()
+        });
+        pass.set_pipeline(&self.pipeline);
         for level in 1..texture.mip_level_count() {
             let view = |mip| {
                 texture.create_view(&wgpu::TextureViewDescriptor {
@@ -117,11 +134,6 @@ impl Prefilter {
                     },
                 ],
             });
-            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("batched backdrop mip"),
-                ..Default::default()
-            });
-            pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &bind, &[]);
             pass.dispatch_workgroups(
                 (texture.width() >> level).max(1).div_ceil(8),
@@ -207,16 +219,19 @@ mod tests {
                 instance: 0,
                 region: [0, 0, 16, 16],
                 levels: 3,
+                gaussian: None,
             },
             Request {
                 instance: 2,
                 region: [24, 0, 16, 16],
                 levels: 3,
+                gaussian: None,
             },
             Request {
                 instance: 4,
                 region: [48, 0, 16, 16],
                 levels: 3,
+                gaussian: None,
             },
         ];
         let writes = [
@@ -242,6 +257,7 @@ mod tests {
                 instance: i,
                 region: [i as u32 * 20, 0, 16, 16],
                 levels: 3,
+                gaussian: None,
             })
             .collect();
         let writes: Vec<_> = requests
@@ -265,11 +281,13 @@ mod tests {
                 instance: 0,
                 region: [0, 0, 4096, 4096],
                 levels: 3,
+                gaussian: None,
             },
             Request {
                 instance: 1,
                 region: [5000, 0, 4096, 4096],
                 levels: 3,
+                gaussian: None,
             },
         ];
         assert!(Plan::new(&huge, &[None, None], 2).groups.is_empty());

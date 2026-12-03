@@ -1,6 +1,7 @@
 //! Preserve analytical geometry without eagerly allocating a fallback path.
 
 use kurbo::{BezPath, PathEl, Point, Rect, RoundedRect, Shape};
+use std::sync::{Arc, OnceLock};
 
 /// Geometry retained before path conversion; arbitrary paths remain arbitrary paths.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -9,12 +10,36 @@ pub enum PrimitiveShape {
     Rect(Rect),
     /// Source rectangle and its four exact circular corner radii.
     RoundedRect(RoundedRect),
+    /// The open centerline of a stroked circular arc.
+    CircularArc(kurbo::Arc),
 }
 #[derive(Clone, Debug, PartialEq)]
 enum Geometry {
     Rect(Rect),
     RoundedRect(RoundedRect),
-    Path(BezPath),
+    CircularArc(kurbo::Arc),
+    Path(Arc<RecordedPath>),
+}
+
+#[derive(Clone, Debug)]
+struct RecordedPath {
+    path: BezPath,
+    bounds: OnceLock<Rect>,
+}
+
+impl RecordedPath {
+    fn new(path: BezPath) -> Arc<Self> {
+        Arc::new(Self {
+            path,
+            bounds: OnceLock::new(),
+        })
+    }
+}
+
+impl PartialEq for RecordedPath {
+    fn eq(&self, other: &Self) -> bool {
+        self.path == other.path
+    }
 }
 
 /// Exact primitive geometry or an already flattened arbitrary path.
@@ -23,32 +48,55 @@ enum Geometry {
 /// actually asks for path elements. The primary wgpu backend consumes their
 /// primitive metadata directly, so ordinary boxes allocate no fallback path.
 #[derive(Clone, Debug, PartialEq)]
-pub struct PaintShape(Geometry, bool);
+pub struct PaintShape(Geometry, Sampling);
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Sampling {
+    Snap,
+    Fractional,
+    ReuseCoverage,
+}
 
 impl PaintShape {
     /// Record exact source geometry when possible, flattening only arbitrary shapes.
     pub fn record(shape: &impl Shape, tolerance: f64) -> Self {
         if let Some(rect) = shape.as_rect() {
-            return Self(Geometry::Rect(rect), true);
+            return Self(Geometry::Rect(rect), Sampling::Snap);
         }
         if let Some(rounded) = shape.as_rounded_rect() {
-            return Self(Geometry::RoundedRect(rounded), true);
+            return Self(Geometry::RoundedRect(rounded), Sampling::Snap);
         }
-        Self(Geometry::Path(shape.to_path(tolerance)), true)
+        Self::from(shape.to_path(tolerance))
     }
 
     pub(crate) fn fractional_rounded_rect(rect: RoundedRect) -> Self {
-        Self(Geometry::RoundedRect(rect), false)
+        Self(Geometry::RoundedRect(rect), Sampling::Fractional)
+    }
+
+    pub(crate) fn circular_arc(arc: kurbo::Arc) -> Self {
+        Self(Geometry::CircularArc(arc), Sampling::Fractional)
     }
 
     pub(crate) fn with_aligned_edges(mut self) -> Self {
-        self.1 = false;
+        self.1 = Sampling::Fractional;
         self
     }
 
     /// Whether the analytical fill follows the pixel grid.
     pub fn snaps_to_pixels(&self) -> bool {
-        self.1
+        self.1 == Sampling::Snap
+    }
+
+    pub(crate) fn reusable_path(path: kurbo::BezPath) -> Self {
+        Self(
+            Geometry::Path(RecordedPath::new(path)),
+            Sampling::ReuseCoverage,
+        )
+    }
+
+    /// Whether this path may reuse local-space coverage under a transform.
+    pub fn reuses_coverage(&self) -> bool {
+        self.1 == Sampling::ReuseCoverage
     }
 
     /// Original geometry, when supplied as an analytical shape.
@@ -56,6 +104,7 @@ impl PaintShape {
         match self.0 {
             Geometry::Rect(rect) => Some(PrimitiveShape::Rect(rect)),
             Geometry::RoundedRect(rounded) => Some(PrimitiveShape::RoundedRect(rounded)),
+            Geometry::CircularArc(arc) => Some(PrimitiveShape::CircularArc(arc)),
             Geometry::Path(_) => None,
         }
     }
@@ -65,14 +114,23 @@ impl PaintShape {
         match self.0 {
             Geometry::Rect(rect) => rect.to_path(0.1),
             Geometry::RoundedRect(rounded) => rounded.to_path(0.1),
-            Geometry::Path(path) => path,
+            Geometry::CircularArc(arc) => arc.to_path(0.025),
+            Geometry::Path(path) => Arc::unwrap_or_clone(path).path,
+        }
+    }
+
+    /// Borrow recorded path elements without materializing analytical shapes.
+    pub fn recorded_path_elements(&self) -> Option<&[PathEl]> {
+        match &self.0 {
+            Geometry::Path(path) => Some(path.path.elements()),
+            Geometry::Rect(_) | Geometry::RoundedRect(_) | Geometry::CircularArc(_) => None,
         }
     }
 }
 
 impl From<BezPath> for PaintShape {
     fn from(path: BezPath) -> Self {
-        Self(Geometry::Path(path), true)
+        Self(Geometry::Path(RecordedPath::new(path)), Sampling::Snap)
     }
 }
 
@@ -84,9 +142,10 @@ impl Shape for PaintShape {
 
     fn path_elements(&self, tolerance: f64) -> Self::PathElementsIter<'_> {
         match &self.0 {
-            Geometry::Path(path) => Box::new(path.elements().iter().copied()),
+            Geometry::Path(path) => Box::new(path.path.elements().iter().copied()),
             Geometry::Rect(rect) => Box::new(rect.path_elements(tolerance)),
             Geometry::RoundedRect(rounded) => Box::new(rounded.path_elements(tolerance)),
+            Geometry::CircularArc(arc) => Box::new(arc.path_elements(tolerance.min(0.025))),
         }
     }
 
@@ -94,7 +153,8 @@ impl Shape for PaintShape {
         match &self.0 {
             Geometry::Rect(rect) => rect.area(),
             Geometry::RoundedRect(rounded) => rounded.area(),
-            Geometry::Path(path) => path.area(),
+            Geometry::CircularArc(arc) => arc.area(),
+            Geometry::Path(path) => path.path.area(),
         }
     }
 
@@ -102,7 +162,8 @@ impl Shape for PaintShape {
         match &self.0 {
             Geometry::Rect(rect) => rect.perimeter(accuracy),
             Geometry::RoundedRect(rounded) => rounded.perimeter(accuracy),
-            Geometry::Path(path) => path.perimeter(accuracy),
+            Geometry::CircularArc(arc) => arc.perimeter(accuracy),
+            Geometry::Path(path) => path.path.perimeter(accuracy),
         }
     }
 
@@ -110,7 +171,8 @@ impl Shape for PaintShape {
         match &self.0 {
             Geometry::Rect(rect) => rect.winding(point),
             Geometry::RoundedRect(rounded) => rounded.winding(point),
-            Geometry::Path(path) => path.winding(point),
+            Geometry::CircularArc(arc) => arc.winding(point),
+            Geometry::Path(path) => path.path.winding(point),
         }
     }
 
@@ -118,7 +180,8 @@ impl Shape for PaintShape {
         match &self.0 {
             Geometry::Rect(rect) => *rect,
             Geometry::RoundedRect(rounded) => rounded.rect(),
-            Geometry::Path(path) => path.bounding_box(),
+            Geometry::CircularArc(arc) => arc.bounding_box(),
+            Geometry::Path(path) => *path.bounds.get_or_init(|| path.path.bounding_box()),
         }
     }
 

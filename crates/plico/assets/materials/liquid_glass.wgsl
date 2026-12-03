@@ -1,3 +1,5 @@
+override PLICO_REGULAR_GLASS: bool = false;
+
 // Scene-backed glass. MyGO's quartic lens, rounded-rectangle normal and
 // tone curve adapted to WGSL from plugins/glass/glass.glsl (MIT).
 // Original Plico scene sampling / coverage retained (Apache-2.0).
@@ -273,6 +275,42 @@ fn reflection_glass(uv: vec2f, size: vec2f, inset: vec2f, normal: vec2f, depth: 
     return mix(original, vec4f(clamp(color, vec3f(0.), vec3f(1.)), 1.), coverage);
 }
 
+fn action_backdrop(backdrop: vec4f, p: vec2f, pane_size: vec2f, separation: f32, distance: f32, down: f32) -> vec4f {
+    let softness = 13.6 * mix(0.6, 1., down);
+    let offset = 8.8 * mix(0.5, 1., down);
+    let near = 1. - smoothstep(-2.4, softness, action_contour(p - vec2f(0., offset), pane_size, separation));
+    let far = 1. - smoothstep(-4., softness * 1.5, action_contour(p - vec2f(0., offset * 1.6), pane_size, separation));
+    let shade =
+        (near + far) * 0.12 * mix(0.55, 1., down) * (smoothstep(-0.1, 0.9, p.y / (pane_size.y * 0.5)) * 0.92 + 0.08)
+        * smoothstep(-1.6, 5.6, distance);
+    return vec4f(backdrop.rgb * pow(1. - shade, 1. / 2.2), backdrop.a);
+}
+
+// The web lens samples the same contour 1.25 logical pixels forward in
+// each axis. It shares WGSL's local +y down axis.
+fn web_glass_normal(
+    p: vec2f,
+    pane_size: vec2f,
+    radius: f32,
+    smoothing: f32,
+    distance: f32,
+    action: bool,
+    separation: f32,
+) -> vec2f {
+    let dx = p + vec2f(1.25, 0.);
+    let dy = p + vec2f(0., 1.25);
+    var samples = vec2f(0.);
+    if action {
+        samples = vec2f(action_contour(dx, pane_size, separation), action_contour(dy, pane_size, separation));
+    } else {
+        samples = vec2f(
+                glass_contour_field(dx, pane_size, radius, smoothing),
+                glass_contour_field(dy, pane_size, radius, smoothing),
+            );
+    }
+    return normalize(samples - vec2f(distance) + vec2f(0.000001));
+}
+
 fn plico_effect(uv: vec2<f32>) -> vec4<f32> {
     let resolution = max(plico.resolution_time_scale.xy, vec2<f32>(1.0));
     let scale = max(plico.resolution_time_scale.w, 0.01);
@@ -283,9 +321,10 @@ fn plico_effect(uv: vec2<f32>) -> vec4<f32> {
     }
     let hover = clamp(plico.values[4].x, 0.0, 1.0);
     let pressed = clamp(plico.values[4].y, 0.0, 1.0);
-    let clear_button = plico.values[3].y > 5.5 && plico.values[3].y < 6.5;
-    let reflection = plico.values[3].y == 8.;
-    let control_lens = plico.values[3].y > 6.5 && !reflection;
+    let material = select(plico.values[3].y, 1., PLICO_REGULAR_GLASS);
+    let clear_button = material > 5.5 && material < 6.5;
+    let reflection = material == 8.;
+    let control_lens = material > 6.5 && !reflection;
     let group = clear_button && plico.values[5].w < -0.5;
     var grow = select(
             vec2f(1.1, 0.45) * pressed,
@@ -308,11 +347,13 @@ fn plico_effect(uv: vec2<f32>) -> vec4<f32> {
     // straight side closes, over the last device pixel of corner clearance.
     let corner_weight = smoothstep(0., 1., (half_short - radius) * scale);
     let smoothing = clamp(plico.values[3].x, 0.0, 1.0) * corner_weight;
-    let material = plico.values[3].y;
     let action = plico.values[6].x > 0.5;
     let use_web_direction = (material > 2.5 && !reflection) || action;
     var distance = glass_contour_field(p, pane_size, radius, smoothing);
-    var normal = glass_normal(p, pane_size * 0.5, radius);
+    var normal = vec2f(0.);
+    if !use_web_direction {
+        normal = glass_normal(p, pane_size * 0.5, radius);
+    }
     // Only curved continuous corners need the field gradient. Flat edges retain
     // the inexpensive analytic path and the lens never affects the center.
     let nearest = pane_size * 0.5 - abs(p);
@@ -334,27 +375,22 @@ fn plico_effect(uv: vec2<f32>) -> vec4<f32> {
     if action {
         distance = action_contour(p, pane_size, separation);
     }
-    if use_web_direction {
-        // WebGL's in-plane refraction direction samples the same shape
-        // 1.25 logical pixels forward in each axis.
-        let dx = p + vec2f(1.25, 0.);
-        // WGSL and the upstream shader both use a local +y down axis.
-        let dy = p + vec2f(0., 1.25);
-        var samples = vec2f(0.);
-        if action {
-            samples = vec2f(action_contour(dx, pane_size, separation), action_contour(dy, pane_size, separation));
-        } else {
-            samples = vec2f(
-                    glass_contour_field(dx, pane_size, radius, smoothing),
-                    glass_contour_field(dy, pane_size, radius, smoothing),
-                );
-        }
-        normal = normalize(samples - vec2f(distance) + vec2f(0.000001));
-    }
     // The standard MyGO materials use their original linear mask.
     var coverage = clamp(0.5 - distance * scale, 0., 1.);
     if material < 0.5 || use_web_direction {
         coverage = web_glass_coverage(distance);
+    }
+    if coverage == 0. {
+        if material > 2.5 && material <= 3.5 && action {
+            let down = clamp(plico.values[6].w, 0., 1.);
+            return action_backdrop(glass_backdrop(uv), p, pane_size, separation, distance, down);
+        }
+        if material <= 3.5 || reflection || (material > 4.5 && !morph && !clear_button) {
+            return glass_backdrop(uv);
+        }
+    }
+    if use_web_direction && (material <= 3.5 || reflection) {
+        normal = web_glass_normal(p, pane_size, radius, smoothing, distance, action, separation);
     }
     let depth = max(-distance, 0.0);
     if reflection {
@@ -375,6 +411,15 @@ fn plico_effect(uv: vec2<f32>) -> vec4<f32> {
         let face_bevel = select(mix(8.5, 24., panel_mix), mix(9.41, 11.57, pressed), clear_button);
         let bevel = select(face_bevel, plico.values[1].w * 0.35, control_lens);
         let edge = 1. - smoothstep(0., bevel, depth);
+        let line = 1. - smoothstep(1.3 - 0.5 / scale, 1.3 + 0.5 / scale, depth);
+        var normal = vec2f(0.);
+        var highlight = 0.;
+        // A flat panel interior cannot use the lens direction once both
+        // weights are zero. Clear controls also light their interior.
+        if edge > 0. || line > 0. || clear_button || control_lens {
+            normal = web_glass_normal(p, pane_size, radius, smoothing, distance, action, separation);
+            highlight = pow(max(dot(normal, normalize(vec2f(0.55, -1.))), 0.), 1.6);
+        }
         let refraction = select(mix(8., 15., panel_mix), mix(23.47, 19.73, pressed), clear_button);
         let control_bend = plico.values[5].w;
         let bend = pow(edge, mix(1.6, 9.75, panel_mix)) * select(refraction, control_bend, control_lens);
@@ -400,8 +445,6 @@ fn plico_effect(uv: vec2<f32>) -> vec4<f32> {
                 tint,
                 select(mix(0.6 * (1. - edge * 0.72), 0.7, panel_mix), 0., clear_button || control_lens),
             );
-        let line = 1. - smoothstep(1.3 - 0.5 / scale, 1.3 + 0.5 / scale, depth);
-        let highlight = pow(max(dot(normal, normalize(vec2f(0.55, -1.))), 0.), 1.6);
         let face_opening = plico.values[3].z;
         let rim = mix(
                 (0.25 + 0.45 * highlight) * line + 0.09 * highlight * edge,
@@ -537,15 +580,7 @@ fn plico_effect(uv: vec2<f32>) -> vec4<f32> {
             let t = pow(clamp(depth / bevel, 0., 1.), 1. / 1.4);
             let surface_depth = 1. - sqrt(max(0., 1. - (1. - t) * (1. - t)));
             color += vec3f(1., 0.92, 0.86) * smoothstep(0.72, 0.98, surface_depth) * bottom * 0.08;
-            let softness = 13.6 * mix(0.6, 1., down);
-            let offset = 8.8 * mix(0.5, 1., down);
-            let near = 1. - smoothstep(-2.4, softness, action_contour(p - vec2f(0., offset), pane_size, separation));
-            let far = 1.
-                - smoothstep(-4., softness * 1.5, action_contour(p - vec2f(0., offset * 1.6), pane_size, separation));
-            let shade =
-                (near + far) * 0.12 * mix(0.55, 1., down)
-                * (smoothstep(-0.1, 0.9, p.y / (pane_size.y * 0.5)) * 0.92 + 0.08) * smoothstep(-1.6, 5.6, distance);
-            backdrop = vec4f(backdrop.rgb * pow(1. - shade, 1. / 2.2), backdrop.a);
+            backdrop = action_backdrop(backdrop, p, pane_size, separation, distance, down);
         }
         return mix(backdrop, vec4f(clamp(color, vec3f(0.), vec3f(1.)), 1.), coverage);
     }

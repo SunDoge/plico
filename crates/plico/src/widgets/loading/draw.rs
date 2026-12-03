@@ -4,7 +4,7 @@ use crate::{Color, drawing::Drawing};
 use kurbo::{Affine, Arc, BezPath, Point, RoundedRect, Shape, Stroke};
 use std::f64::consts::TAU;
 
-pub(super) struct Frame {
+pub(super) struct Frame<'a> {
     pub x: f64,
     pub y: f64,
     pub s: f64,
@@ -12,7 +12,7 @@ pub(super) struct Frame {
     pub still: bool,
     pub options: LoadingOptions,
     pub color: Color,
-    pub paint: Drawing,
+    pub paint: &'a mut Drawing,
 }
 
 pub(super) fn rotate(m: Affine, deg: f64, x: f64, y: f64) -> Affine {
@@ -85,7 +85,7 @@ pub(super) fn frames(p: f64, ease: fn(f64) -> f64, keys: &[(f64, f64)]) -> f64 {
     keys.last().expect("at least one animation key").1
 }
 
-impl Frame {
+impl Frame<'_> {
     pub fn at(&self, step: usize, count: usize) -> f64 {
         let offset = if count == 0 {
             0.
@@ -126,17 +126,24 @@ impl Frame {
         self.paint
             .fill_with_opacity(m * path, self.color, alpha as f32);
     }
+    pub fn fill_transformed(&mut self, m: Affine, path: BezPath, alpha: f64) {
+        self.paint
+            .fill_transformed_path(path, m, self.color, alpha as f32);
+    }
     pub fn stroke_path(&mut self, m: Affine, path: BezPath, width: f64, alpha: f64) {
-        let cap = match self.options.cap {
+        let outline = self.stroke_outline(path, width);
+        self.fill(m, outline, alpha);
+    }
+    fn stroke_outline(&self, path: BezPath, width: f64) -> BezPath {
+        let style = Stroke::new(width).with_caps(self.stroke_cap());
+        kurbo::stroke(path, &style, &Default::default(), 0.025)
+    }
+
+    fn stroke_cap(&self) -> kurbo::Cap {
+        match self.options.cap {
             Cap::Flat => kurbo::Cap::Butt,
             Cap::Round => kurbo::Cap::Round,
-        };
-        let style = Stroke::new(width).with_caps(cap);
-        self.fill(
-            m,
-            kurbo::stroke(path, &style, &Default::default(), 0.025),
-            alpha,
-        );
+        }
     }
     #[allow(clippy::too_many_arguments)]
     pub fn stroke(
@@ -147,14 +154,17 @@ impl Frame {
         r: f64,
         w: f64,
         a0: f64,
-        a1: f64,
+        sweep: f64,
         alpha: f64,
     ) {
-        if a1 <= a0 {
+        if sweep <= 0. {
             return;
         }
-        let arc = Arc::new(Point::new(cx, cy), (r, r), a0, a1 - a0, 0.);
-        self.stroke_path(m, arc.to_path(0.025), w, alpha);
+        let arc = Arc::new(Point::new(cx, cy), (r, r), a0, sweep, 0.);
+        let cap = self.stroke_cap();
+        self.paint.transformed(m, |paint| {
+            paint.stroke_arc(arc, self.color, alpha as f32, w, cap);
+        });
     }
     #[allow(clippy::too_many_arguments)]
     pub fn rounded(
@@ -172,6 +182,53 @@ impl Frame {
             return;
         }
         let [a, b, c, d, tx, ty] = m.as_coeffs();
+        if w == h && r >= w * 0.5 {
+            let scale = a.hypot(b);
+            let stroke_width = if bw > 0. && bw * 2. < w { bw } else { 0. };
+            if (c.hypot(d) - scale).abs() <= scale * 1e-9
+                && (a * c + b * d).abs() <= scale * scale * 1e-9
+            {
+                let center = m * Point::new(x + w / 2., y + h / 2.);
+                let radius = w * scale / 2.;
+                let stroke_width = stroke_width * scale;
+                let mid = radius - stroke_width / 2.;
+                let circ = RoundedRect::new(
+                    center.x - mid,
+                    center.y - mid,
+                    center.x + mid,
+                    center.y + mid,
+                    mid,
+                );
+                if stroke_width > 0. {
+                    self.paint.stroke_rounded_rect_with_opacity(
+                        circ,
+                        self.color,
+                        alpha as f32,
+                        stroke_width,
+                    );
+                } else {
+                    self.paint
+                        .fill_rounded_rect_with_opacity(circ, self.color, alpha as f32);
+                }
+                return;
+            }
+            if stroke_width > 0. {
+                let center = Point::new(x + w / 2., y + h / 2.);
+                let radius = (w - stroke_width) / 2.;
+                let circle = kurbo::Circle::new(center, radius)
+                    .bounding_box()
+                    .to_rounded_rect(radius);
+                self.paint.transformed(m, |paint| {
+                    paint.stroke_rounded_rect_with_opacity(
+                        circle,
+                        self.color,
+                        alpha as f32,
+                        stroke_width,
+                    );
+                });
+                return;
+            }
+        }
         if bw == 0. && b == 0. && c == 0. && a == d && a > 0. {
             let rect = RoundedRect::new(
                 a * x + tx,
@@ -185,6 +242,12 @@ impl Frame {
             return;
         }
         let shape = RoundedRect::new(x, y, x + w, y + h, r);
+        if bw == 0. {
+            self.paint.transformed(m, |paint| {
+                paint.fill_rounded_rect_with_opacity(shape, self.color, alpha as f32);
+            });
+            return;
+        }
         let mut path = shape.to_path(0.025);
         if bw > 0. && w > 2. * bw && h > 2. * bw {
             let hole = RoundedRect::new(x + bw, y + bw, x + w - bw, y + h - bw, (r - bw).max(0.))

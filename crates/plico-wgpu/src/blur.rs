@@ -15,12 +15,18 @@ pub(crate) struct Workspace {
     temporary: wgpu::Texture,
     pub output: wgpu::Texture,
     uniforms: [wgpu::Buffer; 2],
-    parameters: Option<[u32; 3]>,
+    parameters: Option<[u32; 7]>,
     binds: [wgpu::BindGroup; 2],
     /// Destination views per axis; render passes need them as attachments,
     /// compute passes already address them through the bind group.
     destinations: [wgpu::TextureView; 2],
     pub timing: Option<Timing>,
+}
+pub(crate) struct ComputeJob {
+    binds: [wgpu::BindGroup; 2],
+    columns: u32,
+    rows: [u32; 2],
+    timestamp: Option<(wgpu::QuerySet, u32)>,
 }
 pub(crate) struct Timing {
     queries: wgpu::QuerySet,
@@ -38,15 +44,45 @@ impl Workspace {
         sigma: f32,
         edge: plico_renderer::filter::BlurEdge,
         radius: u32,
+        source_ink: Option<[u32; 4]>,
     ) {
-        let parameters = [sigma.to_bits(), edge as u32, radius];
+        let [left, top, right, bottom] = source_ink.unwrap_or([0; 4]);
+        let parameters = [
+            sigma.to_bits(),
+            edge as u32,
+            radius,
+            left,
+            top,
+            right,
+            bottom,
+        ];
         if self.parameters != Some(parameters) {
-            let [sigma, edge, radius] = parameters;
+            let weight = source_ink.map_or(0., |_| {
+                let radius = (4. * sigma).ceil() as i32;
+                let falloff = -0.5 / (sigma * sigma);
+                (-radius..=radius)
+                    .map(|tap| (falloff * (tap * tap) as f32).exp())
+                    .sum::<f32>()
+            });
+            let [sigma, edge, radius, ..] = parameters;
             for (axis, buffer) in self.uniforms.iter().enumerate() {
                 queue.write_buffer(
                     buffer,
                     0,
-                    bytemuck::cast_slice(&[sigma, axis as u32, edge, radius]),
+                    bytemuck::cast_slice(&[
+                        sigma,
+                        axis as u32,
+                        edge,
+                        radius,
+                        left,
+                        top,
+                        right,
+                        bottom,
+                        weight.to_bits(),
+                        0,
+                        0,
+                        0,
+                    ]),
                 );
             }
             self.parameters = Some(parameters);
@@ -60,7 +96,15 @@ impl Workspace {
 }
 impl Blur {
     pub fn new(device: &wgpu::Device) -> Self {
-        Self::with_source(device, include_str!("blur.wgsl"), false)
+        Self::with_source(device, include_str!("blur.wgsl"), false, &[])
+    }
+    pub fn for_backdrop(device: &wgpu::Device) -> Self {
+        Self::with_source(
+            device,
+            include_str!("blur.wgsl"),
+            false,
+            &[("FIXED_CLAMP", 1.)],
+        )
     }
     #[cfg(test)]
     pub fn tiled(device: &wgpu::Device) -> Self {
@@ -68,9 +112,15 @@ impl Blur {
             device,
             include_str!("../tests/assets/blur-tiled.wgsl"),
             true,
+            &[],
         )
     }
-    fn with_source(device: &wgpu::Device, source: &str, _tiled: bool) -> Self {
+    fn with_source(
+        device: &wgpu::Device,
+        source: &str,
+        _tiled: bool,
+        constants: &[(&str, f64)],
+    ) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Plico Gaussian blur"),
             source: wgpu::ShaderSource::Wgsl(source.into()),
@@ -82,7 +132,10 @@ impl Blur {
                     layout: None,
                     module: &module,
                     entry_point: Some("main"),
-                    compilation_options: Default::default(),
+                    compilation_options: wgpu::PipelineCompilationOptions {
+                        constants,
+                        ..Default::default()
+                    },
                     cache: None,
                 }),
             )
@@ -189,24 +242,23 @@ impl Blur {
         let uniforms = std::array::from_fn(|_| {
             device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("Plico pooled blur parameters"),
-                size: 16,
+                size: 48,
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             })
         });
-        let mut destinations = [
+        let destinations = [
             temporary.create_view(&Default::default()),
             output.create_view(&Default::default()),
         ];
+        let source_view = source.create_view(&Default::default());
         let binds = std::array::from_fn(|axis| {
-            let (input, destination) = if axis == 0 {
-                (source, &temporary)
+            let input = if axis == 0 {
+                &source_view
             } else {
-                (&temporary, &output)
+                &destinations[0]
             };
-            let input = input.create_view(&Default::default());
-            let destination = destination.create_view(&Default::default());
-            destinations[axis] = destination.clone();
+            let destination = &destinations[axis];
             match &self.pass {
                 Pass::Compute(pipeline) => device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("Plico pooled blur axis"),
@@ -214,11 +266,11 @@ impl Blur {
                     entries: &[
                         wgpu::BindGroupEntry {
                             binding: 0,
-                            resource: wgpu::BindingResource::TextureView(&input),
+                            resource: wgpu::BindingResource::TextureView(input),
                         },
                         wgpu::BindGroupEntry {
                             binding: 1,
-                            resource: wgpu::BindingResource::TextureView(&destination),
+                            resource: wgpu::BindingResource::TextureView(destination),
                         },
                         wgpu::BindGroupEntry {
                             binding: 2,
@@ -232,7 +284,7 @@ impl Blur {
                     entries: &[
                         wgpu::BindGroupEntry {
                             binding: 0,
-                            resource: wgpu::BindingResource::TextureView(&input),
+                            resource: wgpu::BindingResource::TextureView(input),
                         },
                         wgpu::BindGroupEntry {
                             binding: 1,
@@ -291,12 +343,96 @@ impl Blur {
             sigma,
             plico_renderer::filter::BlurEdge::Clamp,
             radius,
+            None,
         );
+        Self::dispatch_axes(pipeline, pass, workspace, workspace.temporary.height());
+    }
+
+    fn dispatch_axes(
+        pipeline: &wgpu::ComputePipeline,
+        pass: &mut wgpu::ComputePass<'_>,
+        workspace: &Workspace,
+        horizontal_rows: u32,
+    ) {
         let size = workspace.temporary.size();
         pass.set_pipeline(pipeline);
-        for bind in &workspace.binds {
+        for (bind, rows) in workspace.binds.iter().zip([horizontal_rows, size.height]) {
             pass.set_bind_group(0, bind, &[]);
-            pass.dispatch_workgroups(size.width.div_ceil(8), size.height.div_ceil(8), 1);
+            pass.dispatch_workgroups(size.width.div_ceil(8), rows.div_ceil(8), 1);
+        }
+    }
+
+    pub fn supports_pass_timing(&self) -> bool {
+        #[cfg(test)]
+        if self.tiled {
+            return false;
+        }
+        matches!(&self.pass, Pass::Compute(_))
+    }
+
+    fn prepare_axes(
+        &self,
+        queue: &wgpu::Queue,
+        workspace: &mut Workspace,
+        filter: plico_renderer::filter::GaussianBlur,
+        source_ink: Option<[u32; 4]>,
+    ) -> (u32, u64) {
+        let size = workspace.temporary.size();
+        let source_ink = source_ink.filter(|&[left, top, right, bottom]| {
+            self.supports_pass_timing()
+                && filter.edge == plico_renderer::filter::BlurEdge::Transparent
+                && left < right
+                && right <= size.width
+                && top < bottom
+                && bottom <= size.height
+                && bottom - top < size.height
+        });
+        let horizontal_rows = source_ink.map_or(size.height, |[_, top, _, bottom]| bottom - top);
+        let pixels = u64::from(size.width) * (u64::from(horizontal_rows) + u64::from(size.height));
+        workspace.update_parameters(queue, filter.sigma, filter.edge, 0, source_ink);
+        (horizontal_rows, pixels)
+    }
+
+    pub fn queue_compute_job(
+        &self,
+        queue: &wgpu::Queue,
+        workspace: &mut Workspace,
+        filter: plico_renderer::filter::GaussianBlur,
+        source_ink: Option<[u32; 4]>,
+        jobs: &mut Vec<ComputeJob>,
+        timestamp: Option<(wgpu::QuerySet, u32)>,
+    ) -> u64 {
+        let (horizontal_rows, pixels) = self.prepare_axes(queue, workspace, filter, source_ink);
+        let size = workspace.temporary.size();
+        jobs.push(ComputeJob {
+            binds: workspace.binds.clone(),
+            columns: size.width.div_ceil(8),
+            rows: [horizontal_rows.div_ceil(8), size.height.div_ceil(8)],
+            timestamp,
+        });
+        pixels
+    }
+
+    pub fn encode_many(&self, encoder: &mut wgpu::CommandEncoder, jobs: &[ComputeJob]) {
+        let Pass::Compute(pipeline) = &self.pass else {
+            unreachable!("queued foreground convolution requires compute");
+        };
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("Plico batched foreground Gaussian"),
+            timestamp_writes: None,
+        });
+        pass.set_pipeline(pipeline);
+        for job in jobs {
+            if let Some((set, start)) = &job.timestamp {
+                pass.write_timestamp(set, *start);
+            }
+            for (bind, rows) in job.binds.iter().zip(job.rows) {
+                pass.set_bind_group(0, bind, &[]);
+                pass.dispatch_workgroups(job.columns, rows, 1);
+            }
+            if let Some((set, start)) = &job.timestamp {
+                pass.write_timestamp(set, *start + 1);
+            }
         }
     }
 
@@ -305,11 +441,25 @@ impl Blur {
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         workspace: &mut Workspace,
-        sigma: f32,
-        edge: plico_renderer::filter::BlurEdge,
-    ) {
+        filter: plico_renderer::filter::GaussianBlur,
+        source_ink: Option<[u32; 4]>,
+        timestamps: Option<wgpu::ComputePassTimestampWrites<'_>>,
+    ) -> u64 {
         let size = workspace.temporary.size();
-        workspace.update_parameters(queue, sigma, edge, 0);
+        let (horizontal_rows, pixels) = self.prepare_axes(queue, workspace, filter, source_ink);
+        // wgpu tracks texture usages for each dispatch, so the vertical
+        // axis can sample the horizontal result in the same compute pass.
+        if self.supports_pass_timing()
+            && (timestamps.is_some() || workspace.timing.is_none())
+            && let Pass::Compute(pipeline) = &self.pass
+        {
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("Plico Gaussian blur"),
+                timestamp_writes: timestamps,
+            });
+            Self::dispatch_axes(pipeline, &mut pass, workspace, horizontal_rows);
+            return pixels;
+        }
         for axis in 0..2 {
             match &self.pass {
                 Pass::Compute(pipeline) => {
@@ -334,7 +484,12 @@ impl Blur {
                         }
                         continue;
                     }
-                    pass.dispatch_workgroups(size.width.div_ceil(8), size.height.div_ceil(8), 1);
+                    let rows = if axis == 0 {
+                        horizontal_rows
+                    } else {
+                        size.height
+                    };
+                    pass.dispatch_workgroups(size.width.div_ceil(8), rows.div_ceil(8), 1);
                 }
                 Pass::Render(pipeline) => {
                     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -360,5 +515,6 @@ impl Blur {
             encoder.resolve_query_set(&timing.queries, 0..4, &timing.resolve, 0);
             encoder.copy_buffer_to_buffer(&timing.resolve, 0, &timing.readback, 0, 32);
         }
+        pixels
     }
 }
