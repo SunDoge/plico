@@ -84,6 +84,10 @@ debug = false
 [profile.dev.package.gallery]
 opt-level = 0
 
+# Keep the showcase's optimized rebuilds and machine code smaller.
+[profile.release.package.gallery]
+opt-level = "s"
+
 # Keep the browser Gallery within static-host asset size limits.
 [profile.web-gallery]
 inherits = "release"

@@ -169,6 +169,29 @@ pub fn compute_layout_with_widgets(
     device_scale: f64,
     mut measure_widget: impl FnMut(NodeId, &mut crate::widget::MeasureContext<'_>) -> Option<[f32; 2]>,
 ) {
+    compute_layout_with_widget_measurement(
+        tree,
+        root,
+        viewport,
+        tcx,
+        device_scale,
+        &mut measure_widget,
+    );
+}
+
+// Share Taffy's layout algorithms across callers with different measurement closures.
+#[inline(never)]
+fn compute_layout_with_widget_measurement(
+    tree: &mut TaffyTree<Paint>,
+    root: NodeId,
+    viewport: [f32; 2],
+    tcx: &mut TextContext,
+    device_scale: f64,
+    measure_widget: &mut dyn FnMut(
+        NodeId,
+        &mut crate::widget::MeasureContext<'_>,
+    ) -> Option<[f32; 2]>,
+) {
     #[cfg(feature = "profiling")]
     let _span = tracing::trace_span!(target: "plico::layout", "layout.compute").entered();
     let available = Size {

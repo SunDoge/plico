@@ -3,11 +3,18 @@ mod golden;
 mod retained;
 mod viewport;
 pub use golden::{GoldenError, GoldenTolerance, PixelDiff};
+use image::ImageEncoder as _;
 use plico_renderer::{FrameSource, Scene, TextContext};
 pub use retained::CaptureReuseStats;
 use retained::RetainedCapture;
 use snafu::Snafu;
-use std::{sync::Arc, time::Instant};
+use std::{
+    fs::File,
+    io::{BufWriter, Write as _},
+    path::Path,
+    sync::Arc,
+    time::Instant,
+};
 pub use viewport::CaptureViewport;
 
 /// Exact CPU and renderer stages for the final pass of an offscreen capture.
@@ -59,18 +66,23 @@ impl AsRef<[u8]> for CapturedFrame {
 }
 impl CapturedFrame {
     /// PNG files use straight alpha; captured pixels remain premultiplied.
-    pub fn write_png(&self, path: impl AsRef<std::path::Path>) -> Result<(), CaptureError> {
+    pub fn write_png(&self, path: impl AsRef<Path>) -> Result<(), CaptureError> {
+        self.write_png_path(path.as_ref())
+            .map_err(|source| CaptureError::Image { source })
+    }
+
+    fn write_png_path(&self, path: &Path) -> image::ImageResult<()> {
         let mut pixels = self.rgba().to_vec();
         unpremultiply(&mut pixels);
-        image::save_buffer_with_format(
-            path,
+        let mut writer = BufWriter::new(File::create(path)?);
+        image::codecs::png::PngEncoder::new(&mut writer).write_image(
             &pixels,
             self.width,
             self.height,
-            image::ColorType::Rgba8,
-            image::ImageFormat::Png,
-        )
-        .map_err(|source| CaptureError::Image { source })
+            image::ExtendedColorType::Rgba8,
+        )?;
+        writer.flush()?;
+        Ok(())
     }
     pub fn width(&self) -> u32 {
         self.width

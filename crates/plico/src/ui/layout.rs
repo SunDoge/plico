@@ -1079,6 +1079,20 @@ impl Layout<'_, '_> {
     /// result and reports activation for a clickable layout.
     #[inline(always)]
     pub fn children<R>(self, build: impl FnOnce(&mut UiContext<'_>) -> R) -> InnerResponse<R> {
+        let mut build = Some(build);
+        let mut result = None;
+        let response = self.children_erased(&mut |cx| {
+            result = Some(build.take().expect("layout children run once")(cx));
+        });
+        InnerResponse {
+            inner: result.expect("layout children were built"),
+            response,
+        }
+    }
+
+    // Share container setup across closure types and downstream crates.
+    #[inline(never)]
+    fn children_erased(self, build: &mut dyn FnMut(&mut UiContext<'_>)) -> Response {
         let entity = self.ui.engine.declare(
             self.ui.parent,
             self.key,
@@ -1147,7 +1161,7 @@ impl Layout<'_, '_> {
             || self.style.dismiss_on_focused_escape)
             && !self.style.disabled
             && self.ui.engine.clicked(entity);
-        let inner = self.ui.with_parent(entity, self.style, false, |cx| {
+        self.ui.with_parent(entity, self.style, false, |cx| {
             if let Some(material) = self.material {
                 if self.glass_group {
                     material.show_face(
@@ -1167,26 +1181,20 @@ impl Layout<'_, '_> {
             }
             let previous = cx.button_context;
             cx.button_context = self.button_context.unwrap_or(previous);
-            let result = build(cx);
+            build(cx);
             if self.style.uses_toolbar_overflow() {
                 crate::widgets::toolbar_overflow(cx, self.style.layout.direction);
             }
             cx.button_context = previous;
             cx.accordion_items = previous_accordion;
             cx.accordion_index = previous_accordion_index;
-            result
         });
-        InnerResponse {
-            inner,
-            response: Response::new(
-                activated,
-                !self.style.disabled,
-                self.style.clickable_layout
-                    && !self.style.disabled
-                    && self.ui.engine.hovered(entity),
-                self.style.clickable_layout && self.ui.engine.focused() == Some(entity),
-            ),
-        }
+        Response::new(
+            activated,
+            !self.style.disabled,
+            self.style.clickable_layout && !self.style.disabled && self.ui.engine.hovered(entity),
+            self.style.clickable_layout && self.ui.engine.focused() == Some(entity),
+        )
     }
 }
 /// Native operator spelling for the consuming children operation.

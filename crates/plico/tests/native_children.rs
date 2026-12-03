@@ -61,3 +61,19 @@ fn renamed_context_preserves_identity() {
     engine.frame_declarations(|cx| renamed(cx, false)).unwrap();
     assert_eq!(find(&engine, "Stable"), stable);
 }
+
+#[test]
+fn children_return_an_owned_value_from_a_consuming_closure() {
+    let mut engine = Engine::default();
+    engine
+        .frame_declarations(|cx| {
+            let label = String::from("Owned child");
+            let result = column(cx).children(move |cx| {
+                text(cx, label.as_str());
+                label
+            });
+            assert_eq!(result.inner, "Owned child");
+        })
+        .unwrap();
+    find(&engine, "Owned child");
+}

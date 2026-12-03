@@ -304,6 +304,21 @@ impl<'u, 'e, 's> Modal<'u, 'e, 's> {
         bare: Option<BareOverlay>,
         build: impl FnOnce(&mut UiContext<'_>) -> R,
     ) -> ModalResponse<R> {
+        let mut build = Some(build);
+        let mut inner = None;
+        let dismissed = self.show_erased(bare, &mut |cx| {
+            inner = Some(build.take().expect("modal children run at most once")(cx));
+        });
+        ModalResponse { inner, dismissed }
+    }
+
+    // Share portal, focus, and animation setup across modal body closure types.
+    #[inline(never)]
+    fn show_erased(
+        self,
+        bare: Option<BareOverlay>,
+        build: &mut dyn FnMut(&mut UiContext<'_>),
+    ) -> bool {
         let Self {
             ui,
             state,
@@ -399,10 +414,7 @@ impl<'u, 'e, 's> Modal<'u, 'e, 's> {
         };
         if !state.mounted {
             state.preview = false;
-            return ModalResponse {
-                inner: None,
-                dismissed: false,
-            };
+            return false;
         }
         // Hash logical ancestry, never arena handles: identity survives replay/reload.
         let mut hash = crate::macro_support::StableHasher::new();
@@ -481,7 +493,7 @@ impl<'u, 'e, 's> Modal<'u, 'e, 's> {
             Cow::Borrowed(""),
         );
         let mut dismissed = portal.engine.clicked(entity);
-        let inner = portal.with_parent(entity, style, false, |cx| {
+        portal.with_parent(entity, style, false, |cx| {
             if anchor.is_none() {
                 cx.element(
                     Key::Static("scrim"),
@@ -653,9 +665,9 @@ impl<'u, 'e, 's> Modal<'u, 'e, 's> {
             cx.element(Key::Static("dialog"), Kind::Dialog, panel, &title, |cx| {
                 if !state.open && !animate_list {
                     cx.engine.retain_exiting_children(cx.parent);
-                    return None;
+                    return;
                 }
-                Some(if let Some(material) = material {
+                if let Some(material) = material {
                     if animate_morph {
                         material.show_face(
                             cx,
@@ -706,19 +718,17 @@ impl<'u, 'e, 's> Modal<'u, 'e, 's> {
                         content_style,
                         "",
                         content,
-                    )
-                    .0
+                    );
                 } else {
-                    content(cx)
-                })
-            })
-            .0
+                    content(cx);
+                }
+            });
         });
         dismissed |= portal.engine.clicked(entity);
         if dismissed && state.open {
             state.close();
         }
-        ModalResponse { inner, dismissed }
+        dismissed
     }
 }
 
