@@ -1194,7 +1194,7 @@ impl Adapter {
                         return Some(EventResponse {
                             handled: true,
                             request_redraw: true,
-                            text_input: Some(Self::input_takes_text(engine, drag.entity)),
+                            text_input: Some(Self::input_enables_ime(engine, drag.entity)),
                             ..EventResponse::IGNORED
                         });
                     }
@@ -1223,6 +1223,18 @@ impl Adapter {
         let style = engine.node(entity)?.style;
         if style.disabled {
             return None;
+        }
+        if style.input_ime_disabled
+            && let UiEvent::Ime(ime) = event
+        {
+            if let ImeEvent::Commit(text) | ImeEvent::Preedit { text, .. } = ime {
+                text.zeroize();
+            }
+            return Some(EventResponse {
+                handled: true,
+                text_input: Some(false),
+                ..EventResponse::IGNORED
+            });
         }
         if style.input_read_only {
             match event {
@@ -1273,7 +1285,7 @@ impl Adapter {
         let mut response = EventResponse {
             handled: true,
             request_redraw: true,
-            text_input: Some(!style.input_read_only),
+            text_input: Some(!style.input_read_only && !style.input_ime_disabled),
             ..EventResponse::IGNORED
         };
         let max_length = style.layout.input_max_length;
@@ -1327,7 +1339,7 @@ impl Adapter {
                     && !key.matches_standard_shortcut(StandardShortcut::Paste)
                 {
                     return Some(EventResponse {
-                        text_input: Some(true),
+                        text_input: Some(!style.input_ime_disabled),
                         ..EventResponse::IGNORED
                     });
                 }
@@ -1517,7 +1529,7 @@ impl Adapter {
                     "Tab" => return None,
                     _ => {
                         return Some(EventResponse {
-                            text_input: Some(!style.input_read_only),
+                            text_input: Some(!style.input_read_only && !style.input_ime_disabled),
                             ..EventResponse::IGNORED
                         });
                     }
@@ -1579,7 +1591,7 @@ impl Adapter {
     pub(super) fn input_ime_state(&self, engine: &Engine) -> Option<ImeState> {
         let entity = self.focused?;
         let (buffer, _) = engine.input(entity)?;
-        if !Self::input_takes_text(engine, entity) {
+        if !Self::input_enables_ime(engine, entity) {
             return None;
         }
         // IME keeps the secret protections (surrounding text withheld,

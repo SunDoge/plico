@@ -1147,3 +1147,66 @@ fn scale_changes_refresh_memoized_pixel_observers_and_keep_idle_frames_retained(
         }
     }
 }
+
+#[test]
+fn ime_opt_out_ignores_composition_and_preserves_typing_and_paste() {
+    use plico_renderer::{ImeEvent, WidgetImePurpose};
+
+    struct Password {
+        buffer: plico::TextBuffer,
+        ime_enabled: bool,
+        visible: bool,
+    }
+
+    impl HostView for Password {
+        fn show(&mut self, cx: &mut plico::UiContext<'_>) {
+            plico::widgets::text_input(cx, "Password", &self.buffer)
+                .autofocus(true)
+                .ime_enabled(self.ime_enabled)
+                .password_visible(self.visible);
+        }
+    }
+
+    let buffer = plico::TextBuffer::secret();
+    let mut source = Source::new(Password {
+        buffer: buffer.clone(),
+        ime_enabled: true,
+        visible: false,
+    });
+    let mut scene = Scene::new();
+    let mut text = TextContext::new();
+    let mut frame = |source: &mut Source<Password>| {
+        source
+            .render_frame(&mut scene, &mut text, (320, 180), 1.)
+            .unwrap();
+    };
+    frame(&mut source);
+    assert_eq!(
+        source.ime_state().unwrap().purpose,
+        WidgetImePurpose::Password
+    );
+    source.handle_event(UiEvent::Ime(ImeEvent::Preedit {
+        text: "候補".into(),
+        cursor: None,
+    }));
+    assert!(buffer.is_composing());
+    source.update(|view| view.ime_enabled = false);
+    frame(&mut source);
+    assert!(!buffer.is_composing());
+
+    for visible in [false, true] {
+        source.update(|view| view.visible = visible);
+        frame(&mut source);
+        assert!(source.ime_state().is_none());
+        assert!(source.input_anchor().is_none());
+        assert!(source.has_focused_text_input());
+        let response = source.handle_event(UiEvent::Ime(ImeEvent::Commit("discarded".into())));
+        assert!(response.handled);
+        assert_eq!(response.text_input, Some(false));
+        let response = source.handle_event(UiEvent::TextInput("direct".into()));
+        assert!(response.handled);
+        assert_eq!(response.text_input, Some(false));
+        source.handle_event(UiEvent::Paste("貼".into()));
+    }
+    assert!(buffer.with_value(|value| value == "direct貼direct貼"));
+}

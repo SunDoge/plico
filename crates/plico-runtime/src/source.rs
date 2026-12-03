@@ -283,7 +283,7 @@ impl<V: HostView> Source<V> {
     /// Lightweight IME anchor for hosts that only need identity, caret geometry and purpose.
     pub fn input_anchor(&self) -> Option<(u64, [f64; 4], bool)> {
         let entity = self.focused()?;
-        if !Adapter::input_takes_text(&self.engine, entity) {
+        if !Adapter::input_enables_ime(&self.engine, entity) {
             return None;
         }
         Some((
@@ -1487,7 +1487,7 @@ impl<V: HostView> FrameSource for Source<V> {
             return client.ime_query_text(range);
         }
         let entity = self.adapter.focused()?;
-        if !Adapter::input_takes_text(&self.engine, entity)
+        if !Adapter::input_enables_ime(&self.engine, entity)
             || !self.adapter.modal_allows(&self.engine, entity)
         {
             return None;

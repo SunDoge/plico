@@ -6,7 +6,7 @@ use unicode_segmentation::GraphemeCursor;
 impl Adapter {
     fn input_query_geometry(&self, engine: &Engine) -> Option<(Entity, &Geometry, &str)> {
         let entity = self.focused?;
-        if !Self::input_takes_text(engine, entity) || !self.modal_allows(engine, entity) {
+        if !Self::input_enables_ime(engine, entity) || !self.modal_allows(engine, entity) {
             return None;
         }
         let (buffer, _) = engine.input(entity)?;
