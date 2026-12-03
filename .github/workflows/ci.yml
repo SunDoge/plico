@@ -58,7 +58,7 @@ jobs:
   browser:
     name: Browser media and component previews
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -85,19 +85,18 @@ jobs:
           key: browser-apt-ubuntu-24.04-${{ runner.arch }}-${{ hashFiles('bun.lock', '.github/workflows/ci.yml') }}
           restore-keys: |
             browser-apt-ubuntu-24.04-${{ runner.arch }}-
-      - name: Install Firefox, WebKit and media dependencies
-        timeout-minutes: 5
+      - name: Configure Ubuntu package sources
+        run: bash .github/scripts/configure-ubuntu-apt.sh
+      - name: Install browser and media system dependencies
+        timeout-minutes: 15
         run: |
           archive_dir="$RUNNER_TEMP/plico-browser-apt"
           mkdir -p "$archive_dir/partial"
-          # Playwright invokes apt itself, so apply the network limits to both installs.
+          # Playwright invokes apt itself, so configure the shared archive directory here.
           sudo tee /etc/apt/apt.conf.d/99-plico-browser-ci >/dev/null <<EOF
           Dir::Cache::archives "$archive_dir/";
-          Acquire::Retries "2";
-          Acquire::http::Timeout "20";
-          Acquire::https::Timeout "20";
           EOF
-          bunx --no-install playwright install --with-deps firefox webkit
+          bunx --no-install playwright install-deps firefox webkit
           sudo apt-get install -y --no-install-recommends pulseaudio pulseaudio-utils
           pulseaudio --start --exit-idle-time=-1
       - name: Save browser apt archives
@@ -106,6 +105,9 @@ jobs:
         with:
           path: ${{ runner.temp }}/plico-browser-apt/*.deb
           key: ${{ steps.browser-apt-cache.outputs.cache-primary-key }}
+      - name: Download Firefox and WebKit
+        timeout-minutes: 5
+        run: bunx --no-install playwright install firefox webkit
       - name: Exercise Firefox with the same WASM module
         run: timeout --kill-after=10s 120s node crates/plico-video/web/smoke.cjs "${CARGO_TARGET_DIR:-target}/browser-video-probe" firefox
       - name: Exercise WebKit with the same WASM module
@@ -114,11 +116,7 @@ jobs:
   quality:
     name: Lightweight Rust checks
     runs-on: ubuntu-24.04
-    # A cold Ubuntu runner can spend more than ten minutes refreshing apt and
-    # installing the native text/window headers before Clippy starts. Keep the
-    # individual commands bounded by the job, without cancelling a healthy
-    # cold-cache run halfway through dependency installation.
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -153,8 +151,10 @@ jobs:
           key: apt-ubuntu-24.04-${{ runner.arch }}-${{ hashFiles('.github/workflows/ci.yml') }}-${{ steps.apt-cache-key.outputs.week }}
           restore-keys: |
             apt-ubuntu-24.04-${{ runner.arch }}-
+      - name: Configure Ubuntu package sources
+        run: bash .github/scripts/configure-ubuntu-apt.sh
       - name: Install desktop compile dependencies
-        timeout-minutes: 12
+        timeout-minutes: 18
         run: |
           packages=(
             pkg-config libfontconfig1-dev libfreetype6-dev libpango1.0-dev libwayland-dev libxkbcommon-dev
@@ -164,39 +164,12 @@ jobs:
             gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-libav
           )
 
-          # Azure-backed Ubuntu mirrors occasionally stop resolving on hosted
-          # runners even though the rest of the network is healthy. Resolve only
-          # the official mirror names through a public resolver as a fallback.
-          for host in azure.archive.ubuntu.com archive.ubuntu.com security.ubuntu.com; do
-            if timeout 5s getent ahostsv4 "${host}" >/dev/null; then
-              continue
-            fi
-
-            address=""
-            for resolver in 1.1.1.1 8.8.8.8; do
-              address="$(timeout 10s dig +short A "${host}" "@${resolver}" \
-                | awk '/^[0-9.]+$/ { print; exit }' || true)"
-              [[ -n "${address}" ]] && break
-            done
-            if [[ -z "${address}" ]]; then
-              echo "Could not resolve ${host} through the runner or fallback DNS" >&2
-              exit 1
-            fi
-            echo "${address} ${host}" | sudo tee -a /etc/hosts
-          done
-
-          # Retry downloads before dpkg changes the runner. A slow mirror can
-          # consume the entire download budget without leaving time to unpack.
+          # Stage downloads in the archive cache before invoking dpkg.
           find "$RUNNER_TEMP/plico-apt-cache" -maxdepth 1 -name '*.deb' \
             -exec cp -t "$RUNNER_TEMP/plico-apt" -- {} +
-          apt_options=(
-            -o "Dir::Cache::archives=$RUNNER_TEMP/plico-apt"
-            -o Acquire::Retries=2
-            -o Acquire::http::Timeout=20
-            -o Acquire::https::Timeout=20
-          )
-          timeout --kill-after=5s 120s sudo apt-get "${apt_options[@]}" update --error-on=any
-          timeout --kill-after=5s 360s sudo apt-get "${apt_options[@]}" \
+          apt_options=(-o "Dir::Cache::archives=$RUNNER_TEMP/plico-apt")
+          timeout --kill-after=5s 180s sudo apt-get "${apt_options[@]}" update --error-on=any
+          timeout --kill-after=5s 720s sudo apt-get "${apt_options[@]}" \
             install --download-only -y --no-install-recommends "${packages[@]}"
           find "$RUNNER_TEMP/plico-apt" -maxdepth 1 -name '*.deb' \
             -exec cp -t "$RUNNER_TEMP/plico-apt-cache" -- {} +
