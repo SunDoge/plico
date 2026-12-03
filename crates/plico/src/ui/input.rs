@@ -198,6 +198,12 @@ impl<'t> Input<'_, '_, 't> {
         self.inner.style.input_password_visible = visible;
         self
     }
+    /// Enable or disable IME composition for this field. Direct typing and paste still work.
+    pub fn ime_enabled(mut self, enabled: bool) -> Self {
+        self.inner.style.input_ime_disabled = !enabled;
+        self
+    }
+
     /// Keep the field focusable and selectable while preventing user edits.
     pub fn read_only(mut self, read_only: bool) -> Self {
         self.inner.style.input_read_only = read_only;
@@ -316,7 +322,9 @@ impl<'t> Input<'_, '_, 't> {
         let Some(ui) = self.inner.ui.take() else {
             return (None, InputResponse::default());
         };
-        if self.inner.style.input_read_only && self.buffer.is_composing() {
+        if (self.inner.style.input_read_only || self.inner.style.input_ime_disabled)
+            && self.buffer.is_composing()
+        {
             self.buffer.edit(crate::InputEdit::ClearPreedit);
         }
         self.inner.style.input_revision = self.buffer.revision();

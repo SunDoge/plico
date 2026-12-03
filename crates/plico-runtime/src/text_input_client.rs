@@ -20,6 +20,9 @@ impl Adapter {
     pub(super) fn input_enables_ime(engine: &Engine, entity: plico::Entity) -> bool {
         Self::input_takes_text(engine, entity)
             && engine
+                .node(entity)
+                .is_some_and(|node| !node.style.input_ime_disabled)
+            && engine
                 .text_input_client(entity)
                 .is_none_or(|binding| binding.client.input_method_enabled())
     }

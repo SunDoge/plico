@@ -1151,7 +1151,7 @@ impl Adapter {
                     self.pressed = None;
                     self.remember_roving_focus(engine);
                     return EventResponse {
-                        text_input: Some(Self::input_takes_text(engine, entity)),
+                        text_input: Some(Self::input_enables_ime(engine, entity)),
                         ..EventResponse::handled()
                     };
                 }
@@ -1240,7 +1240,7 @@ impl Adapter {
                             engine.queue_click(entity);
                             return EventResponse {
                                 text_input: Some(self.focused.is_some_and(|focused| {
-                                    Self::input_takes_text(engine, focused)
+                                    Self::input_enables_ime(engine, focused)
                                 })),
                                 ..EventResponse::handled()
                             };

@@ -1005,7 +1005,11 @@ pub struct Style {
     /// Explicit native password reveal; does not expose secrets in snapshots.
     #[serde(default)]
     #[invalidates(PAINT)]
+    #[invalidates(input_password_visible as input_ime_disabled, PAINT)]
     pub input_password_visible: bool,
+    /// Keep direct typing and paste available while disabling IME composition.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub input_ime_disabled: bool,
     #[invalidates(PAINT)]
     pub shader_revision: u64,
     #[invalidates(PAINT, SEMANTICS)]
@@ -1173,6 +1177,7 @@ impl Default for Style {
             input_navigation: false,
             input_find_navigation: false,
             input_password_visible: false,
+            input_ime_disabled: false,
             shader_revision: 0,
             numeric_revision: 0,
             slider: None,
@@ -1187,6 +1192,9 @@ impl Style {
         (self.input_navigation, self.layout.input_max_length)
     }
 
+    fn input_ime_disabled(self) -> bool {
+        self.input_ime_disabled
+    }
     fn input_read_only(self) -> bool {
         self.input_read_only
     }
