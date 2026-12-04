@@ -475,7 +475,7 @@ impl<'u, 'e, 's> Modal<'u, 'e, 's> {
             mobile_look: ui.mobile_look,
             parent: root,
             scope,
-            inherited: Style::default(),
+            inherited: Default::default(),
             in_button: false,
             button_context: crate::ui::ButtonContext::Ordinary,
             menu_columns: Default::default(),
@@ -493,7 +493,7 @@ impl<'u, 'e, 's> Modal<'u, 'e, 's> {
             Cow::Borrowed(""),
         );
         let mut dismissed = portal.engine.clicked(entity);
-        portal.with_parent(entity, style, false, |cx| {
+        portal.with_parent(entity, &style, false, |cx| {
             if anchor.is_none() {
                 cx.element(
                     Key::Static("scrim"),

@@ -9,6 +9,45 @@ use input::StringBinding;
 pub use input::{Input, InputResponse};
 pub use layout::*;
 
+#[derive(Clone, Copy)]
+pub(crate) struct InheritedLayout {
+    pub(crate) direction: crate::Direction,
+    pub(crate) flex_direction: Option<crate::FlexDirection>,
+}
+
+/// Presentation and interaction values read by child declarations.
+#[derive(Clone, Copy)]
+pub(crate) struct InheritedStyle {
+    pub(crate) font_size: u16,
+    pub(crate) font_weight: u16,
+    pub(crate) font_family: FontFamily,
+    pub(crate) foreground: Color,
+    pub(crate) disabled: bool,
+    pub(crate) layout: InheritedLayout,
+}
+
+impl From<&Style> for InheritedStyle {
+    fn from(style: &Style) -> Self {
+        Self {
+            font_size: style.font_size,
+            font_weight: style.font_weight,
+            font_family: style.font_family,
+            foreground: style.foreground,
+            disabled: style.disabled,
+            layout: InheritedLayout {
+                direction: style.layout.direction,
+                flex_direction: style.layout.flex_direction,
+            },
+        }
+    }
+}
+
+impl Default for InheritedStyle {
+    fn default() -> Self {
+        Self::from(&Style::default())
+    }
+}
+
 /// Context borrowed while declaring one UI tree. Widget constructors live in `widgets`.
 pub struct UiContext<'e> {
     pub(crate) engine: &'e mut Engine,
@@ -16,7 +55,7 @@ pub struct UiContext<'e> {
     pub(crate) localizer: &'e dyn crate::Localizer,
     pub(crate) parent: Entity,
     pub(crate) scope: u64,
-    pub(crate) inherited: Style,
+    pub(crate) inherited: InheritedStyle,
     pub(crate) in_button: bool,
     pub(crate) button_context: ButtonContext,
     pub(crate) menu_columns: crate::widgets::MenuColumns,
@@ -200,11 +239,29 @@ impl<'e> UiContext<'e> {
         &mut self,
         key: Key,
         kind: Kind,
-        mut style: Style,
+        style: Style,
         text: &str,
         grid: Option<&crate::GridTemplate>,
         children: impl FnOnce(&mut UiContext<'_>) -> R,
     ) -> (R, bool) {
+        let mut children = Some(children);
+        let mut result = None;
+        let clicked = self.element_with_grid_erased(key, kind, style, text, grid, &mut |ui| {
+            result = Some(children.take().expect("element children run once")(ui));
+        });
+        (result.expect("element children produced a value"), clicked)
+    }
+
+    #[inline(never)]
+    fn element_with_grid_erased(
+        &mut self,
+        key: Key,
+        kind: Kind,
+        mut style: Style,
+        text: &str,
+        grid: Option<&crate::GridTemplate>,
+        children: &mut dyn FnMut(&mut UiContext<'_>),
+    ) -> bool {
         style.disabled |= self.inherited.disabled;
         let interactive = kind.interactive() || style.clickable_layout;
         if interactive && self.in_button {
@@ -224,8 +281,8 @@ impl<'e> UiContext<'e> {
         self.engine.set_spans(entity, &[]);
         self.engine.set_grid(entity, grid);
         let clicked = interactive && !style.disabled && self.engine.clicked(entity);
-        let result = self.with_parent(entity, style, kind == Kind::ButtonBase, children);
-        (result, clicked)
+        self.with_parent(entity, &style, kind == Kind::ButtonBase, children);
+        clicked
     }
 
     /// Replay a decoded image together with its accessible label and placement.
@@ -267,7 +324,7 @@ impl<'e> UiContext<'e> {
             mobile_look: self.mobile_look,
             parent: root,
             scope: 0,
-            inherited: Style::default(),
+            inherited: InheritedStyle::default(),
             in_button: false,
             button_context: ButtonContext::Ordinary,
             menu_columns: Default::default(),
@@ -506,7 +563,7 @@ impl<'e> UiContext<'e> {
         );
         self.engine.inline_tooltip_portal = Some((id, overlay));
         let [width, height] = self.viewport_size();
-        self.with_parent(overlay, style, false, |cx| {
+        self.with_parent(overlay, &style, false, |cx| {
             crate::widgets::column(cx)
                 .position(crate::Position::Absolute)
                 .inset_left(0.)
@@ -567,13 +624,13 @@ impl<'e> UiContext<'e> {
     pub(crate) fn with_parent<R>(
         &mut self,
         parent: Entity,
-        style: Style,
+        style: &Style,
         in_button: bool,
         build: impl FnOnce(&mut UiContext<'_>) -> R,
     ) -> R {
         let old = (self.parent, self.inherited, self.in_button);
         self.parent = parent;
-        self.inherited = style;
+        self.inherited = style.into();
         self.in_button |= in_button;
         let result = build(self);
         (self.parent, self.inherited, self.in_button) = old;

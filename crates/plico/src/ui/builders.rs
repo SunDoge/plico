@@ -152,7 +152,7 @@ impl Leaf<'_, '_, '_> {
         };
         ui.engine.set_grid(entity, None);
         ui.engine.set_spans(entity, &[]);
-        ui.with_parent(entity, style, true, |cx| {
+        ui.with_parent(entity, &style, true, |cx| {
             if let Some(mut glass) = material {
                 if glass.interactive && !style.disabled {
                     glass.show_interactive(
@@ -1215,7 +1215,7 @@ impl Toggle<'_, '_, '_> {
     pub fn children<R>(mut self, build: impl FnOnce(&mut UiContext<'_>, ToggleResponse) -> R) -> R {
         let ui = self.inner.ui.take().expect("toggle context");
         let (entity, response) = self.finish(ui);
-        ui.with_parent(entity, self.inner.style, true, |cx| build(cx, response))
+        ui.with_parent(entity, &self.inner.style, true, |cx| build(cx, response))
     }
 
     pub fn response(mut self) -> ToggleResponse {
@@ -2141,7 +2141,7 @@ impl UiContext<'_> {
         let before = *value;
         *value = numeric.value;
         let focused = self.engine.focused() == Some(entity);
-        let inner = self.with_parent(entity, style, false, |cx| build(cx, value));
+        let inner = self.with_parent(entity, &style, false, |cx| build(cx, value));
         numeric.value = *value;
         let node = self.engine.nodes.get_mut(entity).unwrap();
         if node.numeric != Some(numeric) {
@@ -2364,7 +2364,7 @@ impl<'e> UiContext<'e> {
         let min = range.min;
         let max = range.max;
         let step = range.step;
-        let thumbs = self.with_parent(entity, style, false, |cx| {
+        let thumbs = self.with_parent(entity, &style, false, |cx| {
             [
                 (
                     Key::Static("__range_minimum"),
@@ -2566,7 +2566,7 @@ impl Slider<'_, '_, '_> {
     ) -> R {
         let ui = self.inner.ui.take().expect("slider context");
         let (entity, response) = self.finish(ui);
-        ui.with_parent(entity, self.inner.style, true, |cx| build(cx, response))
+        ui.with_parent(entity, &self.inner.style, true, |cx| build(cx, response))
     }
 
     pub fn response(mut self) -> crate::SliderResponse {

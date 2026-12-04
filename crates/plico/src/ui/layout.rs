@@ -1167,7 +1167,7 @@ impl Layout<'_, '_> {
             || self.style.dismiss_on_focused_escape)
             && !self.style.disabled
             && self.ui.engine.clicked(entity);
-        self.ui.with_parent(entity, self.style, false, |cx| {
+        self.ui.with_parent(entity, &self.style, false, |cx| {
             if let Some(material) = self.material {
                 if self.glass_group {
                     material.show_face(

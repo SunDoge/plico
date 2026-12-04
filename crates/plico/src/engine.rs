@@ -2888,7 +2888,7 @@ impl Engine {
             self.unmatched_values.clear();
         }
         let frame_root = self.root;
-        let inherited = crate::Style {
+        let inherited = crate::ui::InheritedStyle {
             font_size: self.theme.metrics.font_size,
             ..Default::default()
         };
