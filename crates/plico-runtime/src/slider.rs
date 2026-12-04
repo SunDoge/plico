@@ -220,10 +220,21 @@ impl Adapter {
                 } else {
                     0.
                 };
-                let rim = paint_color(0, recipe::knob_rim_alpha(theme) * held);
+                let resting_rim = recipe::knob_resting_rim_alpha(theme);
+                let held_rim = recipe::knob_rim_alpha(theme);
+                let rim_alpha = resting_rim + (held_rim - resting_rim) * held;
+                let rim = paint_color(0, rim_alpha);
                 let k = knob_rect(knob_at, held);
                 let rad = k.width().min(k.height()) / 2.;
                 if held < 1. {
+                    let shadow_rect = Rect::new(k.x0, k.y0 + 1., k.x1, k.y1 + 1.);
+                    scene.fill(
+                        Fill::NonZero,
+                        Affine::IDENTITY,
+                        paint_color(0, 0.08 * (1. - held)),
+                        None,
+                        &shadow_rect.to_rounded_rect(rad),
+                    );
                     scene.fill(
                         Fill::NonZero,
                         Affine::IDENTITY,
@@ -232,14 +243,14 @@ impl Adapter {
                         &k.to_rounded_rect(rad),
                     );
                 }
+                scene.stroke(
+                    &Stroke::new(1.),
+                    Affine::IDENTITY,
+                    rim,
+                    None,
+                    &k.to_rounded_rect(rad),
+                );
                 if held > 0. {
-                    scene.stroke(
-                        &Stroke::new(1.),
-                        Affine::IDENTITY,
-                        rim,
-                        None,
-                        &k.to_rounded_rect(rad),
-                    );
                     scene.stroke(
                         &Stroke::new(1.),
                         Affine::IDENTITY,

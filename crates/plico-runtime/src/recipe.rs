@@ -43,6 +43,11 @@ pub(crate) fn thumb_face(theme: Theme) -> u32 {
 pub(crate) fn knob_rim_alpha(theme: Theme) -> f32 {
     if is_dark(theme) { 0.7 } else { 0.22 }
 }
+/// Resting rim of a slider knob so the white capsule stays crisp against white
+/// light-mode panels without adding heavy chrome.
+pub(crate) fn knob_resting_rim_alpha(theme: Theme) -> f32 {
+    if is_dark(theme) { 0.35 } else { 0.16 }
+}
 /// Fields are identified by their edge, so their resting border is stronger
 /// than a button hairline and firms up under the pointer. Focus spends the
 /// accent, following CUI's control-edge hierarchy on top of MyGO's states.
@@ -57,5 +62,20 @@ pub(crate) fn input_border(theme: Theme, focused: bool, hovered: bool) -> u32 {
         mix_rgb(edge, theme.muted, 0.5)
     } else {
         edge
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slider_knob_has_visible_resting_rim_in_light_and_dark_themes() {
+        let light = Theme::light();
+        let dark = Theme::dark();
+        assert!(knob_resting_rim_alpha(light) > 0.);
+        assert!(knob_resting_rim_alpha(light) < knob_rim_alpha(light));
+        assert!(knob_resting_rim_alpha(dark) > 0.);
+        assert!(knob_resting_rim_alpha(dark) < knob_rim_alpha(dark));
     }
 }
