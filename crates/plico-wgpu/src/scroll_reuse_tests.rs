@@ -1,7 +1,6 @@
 use super::*;
 use plico_renderer::{
-    FrameSource, GesturePhase, Modifiers, PaintScene, Point, TextContext, UiEvent, WheelDeltaMode,
-    WheelEvent,
+    FrameSource, GesturePhase, Modifiers, Point, TextContext, UiEvent, WheelDeltaMode, WheelEvent,
 };
 
 pub(crate) fn wheel(delta: f64) -> UiEvent {

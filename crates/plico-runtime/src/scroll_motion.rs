@@ -751,7 +751,6 @@ impl crate::Adapter {
         scale: f64,
     ) {
         use kurbo::{Affine, Line, Rect, Stroke};
-        use plico_renderer::PaintScene;
 
         let Some(elastic) = &self.scroll_elastic else {
             return;

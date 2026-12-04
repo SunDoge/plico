@@ -1776,6 +1776,25 @@ impl Drop for Shader<'_, '_, '_> {
 }
 
 impl UiContext<'_> {
+    fn declare_numeric(
+        &mut self,
+        key: Key,
+        kind: Kind,
+        mut style: Style,
+        label: Cow<'_, str>,
+    ) -> Entity {
+        let identity = Identity {
+            parent: self.parent,
+            key,
+            scope: self.scope,
+        };
+        if let Some(revision) = self.engine.lookup_numeric(identity) {
+            style.numeric_revision = revision;
+        }
+        self.engine
+            .declare(self.parent, key, self.scope, kind, style, label)
+    }
+
     /// Declare a composed scalar editor. The container owns one numeric value,
     /// keyboard focus, arrow/Home/End handling and slider accessibility; its
     /// children provide all visuals and pointer targets.
@@ -1833,22 +1852,7 @@ impl UiContext<'_> {
         } else {
             numeric.value = numeric.normalize(numeric.value);
         }
-        let identity = Identity {
-            parent: self.parent,
-            key,
-            scope: self.scope,
-        };
-        if let Some(revision) = self.engine.lookup_numeric(identity) {
-            style.numeric_revision = revision;
-        }
-        let entity = self.engine.declare(
-            self.parent,
-            key,
-            self.scope,
-            Kind::ValueControl,
-            style,
-            Cow::Borrowed(label),
-        );
+        let entity = self.declare_numeric(key, Kind::ValueControl, style, Cow::Borrowed(label));
         let input = (!style.disabled)
             .then(|| self.engine.value(entity))
             .flatten();
@@ -1867,12 +1871,7 @@ impl UiContext<'_> {
         let focused = self.engine.focused() == Some(entity);
         let inner = self.with_parent(entity, &style, false, |cx| build(cx, value));
         numeric.value = *value;
-        let node = self.engine.nodes.get_mut(entity).unwrap();
-        if node.numeric != Some(numeric) {
-            node.numeric = Some(numeric);
-            node.style.numeric_revision = node.style.numeric_revision.wrapping_add(1);
-            node.pending_changes |= Changes::PAINT | Changes::SEMANTICS;
-        }
+        self.engine.set_numeric(entity, numeric);
         if before != *value {
             self.request_rebuild();
         }
@@ -1974,22 +1973,7 @@ impl<'e> UiContext<'e> {
             range.value = snapshot.snap_to_grid(snapshot.value);
             range.high = snapshot.high.map(|high| snapshot.snap_to_grid(high));
         }
-        let identity = Identity {
-            parent: self.parent,
-            key,
-            scope: self.scope,
-        };
-        if let Some(revision) = self.engine.lookup_numeric(identity) {
-            style.numeric_revision = revision;
-        }
-        let entity = self.engine.declare(
-            self.parent,
-            key,
-            self.scope,
-            Kind::Slider,
-            style,
-            Cow::Borrowed(label),
-        );
+        let entity = self.declare_numeric(key, Kind::Slider, style, Cow::Borrowed(label));
         let input = if style.disabled {
             None
         } else {
@@ -2012,12 +1996,7 @@ impl<'e> UiContext<'e> {
             range.value = range.value.min(high);
             range.high = Some(high);
         }
-        let node = self.engine.nodes.get_mut(entity).unwrap();
-        if node.numeric != Some(*range) {
-            node.numeric = Some(*range);
-            node.style.numeric_revision = node.style.numeric_revision.wrapping_add(1);
-            node.pending_changes |= Changes::PAINT | Changes::SEMANTICS;
-        }
+        self.engine.set_numeric(entity, *range);
         self.engine.set_grid(entity, None);
         (entity, input.map(|_| range.value))
     }
@@ -2042,22 +2021,7 @@ impl<'e> UiContext<'e> {
             range.value = snapshot.snap_to_grid(snapshot.value);
             range.high = snapshot.high.map(|high| snapshot.snap_to_grid(high));
         }
-        let identity = Identity {
-            parent: self.parent,
-            key,
-            scope: self.scope,
-        };
-        if let Some(revision) = self.engine.lookup_numeric(identity) {
-            style.numeric_revision = revision;
-        }
-        let entity = self.engine.declare(
-            self.parent,
-            key,
-            self.scope,
-            Kind::ValueControl,
-            style,
-            Cow::Borrowed(label),
-        );
+        let entity = self.declare_numeric(key, Kind::ValueControl, style, Cow::Borrowed(label));
         let input = (!style.disabled)
             .then(|| self.engine.value(entity))
             .flatten();
@@ -2075,12 +2039,7 @@ impl<'e> UiContext<'e> {
         {
             range.high = Some(range.snap_to_grid(high).max(range.value));
         }
-        let node = self.engine.nodes.get_mut(entity).unwrap();
-        if node.numeric != Some(*range) {
-            node.numeric = Some(*range);
-            node.style.numeric_revision = node.style.numeric_revision.wrapping_add(1);
-            node.pending_changes |= Changes::PAINT | Changes::SEMANTICS;
-        }
+        self.engine.set_numeric(entity, *range);
         self.engine.set_grid(entity, None);
 
         let low = range.value;
@@ -2111,22 +2070,11 @@ impl<'e> UiContext<'e> {
                 thumb_style.absolute = Some([0., 0.]);
                 thumb_style.width_percent = Some(100.);
                 thumb_style.height_percent = Some(100.);
-                let thumb_identity = Identity {
-                    parent: entity,
+                let thumb_entity = cx.declare_numeric(
                     key,
-                    scope: cx.scope,
-                };
-                if let Some(revision) = cx.engine.lookup_numeric(thumb_identity) {
-                    thumb_style.numeric_revision = revision;
-                }
-                let name = format!("{label} {suffix}");
-                let thumb_entity = cx.engine.declare(
-                    entity,
-                    key,
-                    cx.scope,
                     Kind::ValueControl,
                     thumb_style,
-                    Cow::Owned(name),
+                    Cow::Owned(format!("{label} {suffix}")),
                 );
                 let numeric = crate::NumericRange {
                     min,
@@ -2137,13 +2085,7 @@ impl<'e> UiContext<'e> {
                     vertical: range.vertical,
                     reversed: range.reversed,
                 };
-                let thumb_node = cx.engine.nodes.get_mut(thumb_entity).unwrap();
-                if thumb_node.numeric != Some(numeric) {
-                    thumb_node.numeric = Some(numeric);
-                    thumb_node.style.numeric_revision =
-                        thumb_node.style.numeric_revision.wrapping_add(1);
-                    thumb_node.pending_changes |= Changes::PAINT | Changes::SEMANTICS;
-                }
+                cx.engine.set_numeric(thumb_entity, numeric);
                 cx.engine.set_grid(thumb_entity, None);
                 thumb_entity
             })

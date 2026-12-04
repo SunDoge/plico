@@ -238,6 +238,15 @@ pub fn apply(style: &mut Style, authored: NodeStyle, grid: Option<&crate::GridTe
 
 /// Convert a Plico node style to Taffy geometry, without choosing text or controls.
 pub fn style(kind: Kind, s: NodeStyle, grid: Option<&crate::GridTemplate>) -> taffy::Style {
+    let mut style = base_style(kind, s);
+    apply(&mut style, s, grid);
+    style
+}
+
+/// Common layout values before backend defaults and authored overrides are applied.
+#[doc(hidden)]
+#[inline]
+pub fn base_style(kind: Kind, s: NodeStyle) -> taffy::Style {
     let mut style = taffy::Style {
         flex_direction: if matches!(kind, Kind::Row | Kind::ButtonBase) {
             FlexDirection::Row
@@ -310,31 +319,16 @@ pub fn style(kind: Kind, s: NodeStyle, grid: Option<&crate::GridTemplate>) -> ta
         },
         ..Default::default()
     };
-    if let Some(align) = s.align {
-        style.align_items = match align {
-            crate::Align::Start => AlignItems::START,
-            crate::Align::End => AlignItems::END,
-            crate::Align::Center => AlignItems::CENTER,
-            crate::Align::Stretch => AlignItems::STRETCH,
-            crate::Align::Baseline => AlignItems::BASELINE,
-        };
+    if let Some(value) = s.align {
+        style.align_items = align(value);
     }
-    if let Some(justify) = s.justify {
-        style.justify_content = match justify {
-            crate::Justify::Start => JustifyContent::START,
-            crate::Justify::End => JustifyContent::END,
-            crate::Justify::Center => JustifyContent::CENTER,
-            crate::Justify::SpaceBetween => JustifyContent::SPACE_BETWEEN,
-            crate::Justify::SpaceAround => JustifyContent::SPACE_AROUND,
-            crate::Justify::SpaceEvenly => JustifyContent::SPACE_EVENLY,
-            crate::Justify::Stretch => JustifyContent::STRETCH,
-        };
+    if let Some(value) = s.justify {
+        style.justify_content = justify(value);
     }
     if let Some([left, top]) = s.absolute {
         style.position = Position::Absolute;
         style.inset.left = length(left);
         style.inset.top = length(top);
     }
-    apply(&mut style, s, grid);
     style
 }

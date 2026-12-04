@@ -114,7 +114,7 @@ mod tests {
     use super::*;
     use kurbo::{Affine, Rect};
     use peniko::Fill;
-    use plico_renderer::PaintScene;
+
     use std::sync::Arc;
 
     #[test]

@@ -1,6 +1,6 @@
 use kurbo::{Affine, Circle, Rect, RoundedRect};
 use peniko::{Color, Fill};
-use plico_renderer::{PaintScene, Scene};
+use plico_renderer::Scene;
 use plico_wgpu::Renderer;
 
 fn pixel(frame: &[u8], width: usize, x: usize, y: usize) -> [u8; 4] {

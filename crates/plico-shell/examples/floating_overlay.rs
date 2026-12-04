@@ -5,7 +5,7 @@
 //! dependent; it does not create a layer-shell surface.
 use kurbo::{Affine, Rect, Stroke};
 use peniko::Color;
-use plico_renderer::{FrameSource, PaintScene, Scene, TextContext, WindowOptions};
+use plico_renderer::{FrameSource, Scene, TextContext, WindowOptions};
 use plico_shell::run_window;
 
 struct Overlay;

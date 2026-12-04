@@ -3,7 +3,7 @@
 use super::Renderer;
 use kurbo::{Affine, Circle, Rect};
 use peniko::{Color, Fill};
-use plico_renderer::{PaintCommand, PaintScene, Scene, paragraph::ParagraphRequest, style::Paint};
+use plico_renderer::{PaintCommand, Scene, paragraph::ParagraphRequest, style::Paint};
 use std::{sync::Arc, time::Instant};
 
 pub(super) fn label(scene: &mut Scene, text: String, x: f64, y: f64) {

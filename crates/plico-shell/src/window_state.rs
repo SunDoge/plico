@@ -1,10 +1,12 @@
 //! Durable native window geometry and presentation state.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{ExtensionContext, ShellExtension, WindowResourceKey};
+use crate::{
+    ExtensionContext, ShellExtension, WindowResourceKey, persisted_state::write_replacement,
+};
 use plico_renderer::WindowOptions;
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
@@ -143,11 +145,9 @@ impl WindowStatePersistence {
             maximized: self.maximized,
             fullscreen: self.fullscreen,
         };
-        let temporary = self.path.with_extension("json.tmp");
         let result = serde_json::to_vec(&state)
             .map_err(std::io::Error::other)
-            .and_then(|bytes| std::fs::write(&temporary, bytes))
-            .and_then(|()| replace_file(&temporary, &self.path));
+            .and_then(|bytes| write_replacement(&self.path, "json.tmp", &bytes));
         if let Err(error) = result {
             tracing::warn!(path = %self.path.display(), %error, "failed to persist window state");
         }
@@ -197,13 +197,6 @@ fn valid_size(size: &SavedWindowSize) -> bool {
 
 fn valid_position((x, y): (i32, i32)) -> bool {
     (-1_000_000..=1_000_000).contains(&x) && (-1_000_000..=1_000_000).contains(&y)
-}
-
-fn replace_file(source: &Path, destination: &Path) -> std::io::Result<()> {
-    if cfg!(windows) && destination.exists() {
-        std::fs::remove_file(destination)?;
-    }
-    std::fs::rename(source, destination)
 }
 
 #[cfg(test)]

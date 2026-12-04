@@ -15,12 +15,12 @@ use std::time::{Duration, Instant};
 
 use kurbo::{Affine, Rect, Stroke};
 use peniko::{Color, Fill};
+use plico_renderer::Scene;
 use plico_renderer::platform::{EffectId, EffectPayload, EffectQueue, EffectResult, WindowCommand};
 use plico_renderer::{
     EffectCompletion, EffectRequest, ImeEvent, KeyPhase, Modifiers, PointerButton, PointerPhase,
     UiEvent, WHEEL_LINE_DELTA, WakeCallback,
 };
-use plico_renderer::{PaintScene, Scene};
 #[cfg(test)]
 use plico_renderer::{
     Widget, WidgetEventResult, WidgetNodeEvent, WidgetStyle,
@@ -279,6 +279,7 @@ pub struct TerminalWidget {
     visible_rows: Vec<Row<Square>>,
     visible_styles: Vec<Vec<Style>>,
     visible_extras: FxHashMap<u16, Extras>,
+    row_paint_cache: widget::RowPaintCache,
     listener: TerminalListener,
     parser: Processor,
     pty_send: Option<PtySend>,
@@ -359,6 +360,7 @@ impl TerminalWidget {
             visible_rows: Vec::new(),
             visible_styles: Vec::new(),
             visible_extras: FxHashMap::default(),
+            row_paint_cache: widget::RowPaintCache::default(),
             listener,
             parser: Processor::default(),
             pty_send: None,

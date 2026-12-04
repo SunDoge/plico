@@ -1,17 +1,19 @@
 //! DirectWrite geometry shared by retained measurement and subsequent painting.
-use crate::{Error, Renderer, Result};
+use crate::byte_lru::ByteLru;
+use crate::{
+    Error, Renderer, Result,
+    native_text_engine::{Engine, NativeTextCache, rejected, valid_device_scale},
+};
 use plico_native::windows_text::{
     Alignment, Context, Paragraph as Layout, Rasterized, Request, StyleSpan,
 };
 use plico_renderer::{
     TextContext,
-    paragraph::{
-        NativeParagraph, ParagraphEngine, ParagraphError, ParagraphMetrics, ParagraphRequest,
-    },
+    paragraph::{NativeParagraph, ParagraphError, ParagraphMetrics, ParagraphRequest},
     style::TextAlign,
     text::FontAsset,
 };
-use std::{cell::RefCell, num::NonZeroUsize, rc::Rc, sync::Arc};
+use std::{cell::RefCell, rc::Rc, sync::Arc};
 
 type RunImages = Vec<(peniko::ImageData, [i32; 2])>;
 struct Raster {
@@ -19,7 +21,6 @@ struct Raster {
     coverage: Rc<Rasterized>,
     color: [u8; 4],
     images: Rc<RunImages>,
-    bytes: usize,
 }
 
 const BYTE_LIMIT: usize = 64 * 1024 * 1024;
@@ -45,11 +46,7 @@ pub struct WindowsTextCacheStats {
     /// Successful CPU correction/tint calls since provider creation.
     pub colorizations: u64,
 }
-fn rejected(message: impl Into<String>) -> ParagraphError {
-    ParagraphError {
-        message: message.into(),
-    }
-}
+
 struct Paragraph {
     request: Arc<ParagraphRequest>,
     layout: Layout,
@@ -94,12 +91,10 @@ impl NativeParagraph for Paragraph {
 }
 pub(crate) struct Cache {
     context: Context,
-    entries: lru::LruCache<(u64, u64), Rc<Paragraph>>,
-    bytes: usize,
+    entries: ByteLru<(u64, u64), Rc<Paragraph>>,
     font_error: Option<String>,
     fonts: Vec<FontAsset>,
-    rasters: lru::LruCache<(u64, u64, u64), Raster>,
-    raster_bytes: usize,
+    rasters: ByteLru<(u64, u64, u64), Raster>,
     rasterizations: u64,
     colorizations: u64,
 }
@@ -107,21 +102,13 @@ impl Cache {
     fn new() -> std::result::Result<Self, ParagraphError> {
         Ok(Self {
             context: Context::new().map_err(|e| rejected(e.to_string()))?,
-            entries: lru::LruCache::new(NonZeroUsize::new(512).unwrap()),
-            bytes: 0,
+            entries: ByteLru::new(512),
             font_error: None,
             fonts: Vec::new(),
-            rasters: lru::LruCache::new(NonZeroUsize::new(512).unwrap()),
-            raster_bytes: 0,
+            rasters: ByteLru::new(512),
             rasterizations: 0,
             colorizations: 0,
         })
-    }
-    fn clear(&mut self) {
-        self.rasters.clear();
-        self.raster_bytes = 0;
-        self.entries.clear();
-        self.bytes = 0;
     }
     #[cfg(test)]
     fn raster(
@@ -192,28 +179,17 @@ impl Cache {
             })
             .collect();
         let images = Rc::new(images);
-        if bytes <= BYTE_LIMIT {
-            if let Some((_, old)) = self.rasters.push(
-                key,
-                Raster {
-                    paragraph,
-                    coverage,
-                    color,
-                    images: images.clone(),
-                    bytes,
-                },
-            ) {
-                self.raster_bytes -= old.bytes;
-            }
-            self.raster_bytes += bytes;
-            while self.raster_bytes > BYTE_LIMIT {
-                if let Some((_, old)) = self.rasters.pop_lru() {
-                    self.raster_bytes -= old.bytes;
-                } else {
-                    break;
-                }
-            }
-        }
+        self.rasters.push(
+            key,
+            Raster {
+                paragraph,
+                coverage,
+                color,
+                images: images.clone(),
+            },
+            bytes,
+            BYTE_LIMIT,
+        );
         Ok(images)
     }
 
@@ -225,7 +201,7 @@ impl Cache {
         if let Some(error) = &self.font_error {
             return Err(rejected(error.clone()));
         }
-        if !scale.is_finite() || scale <= 0. || scale > 8. {
+        if !valid_device_scale(scale) {
             return Err(rejected("invalid DirectWrite device scale"));
         }
         if request.ellipsis
@@ -345,66 +321,40 @@ impl Cache {
             scale,
             bytes,
         });
-        if bytes <= BYTE_LIMIT {
-            if let Some((_, old)) = self.entries.push(key, p.clone()) {
-                self.bytes -= old.bytes;
-            }
-            self.bytes += bytes;
-            while self.bytes > BYTE_LIMIT {
-                if let Some((_, old)) = self.entries.pop_lru() {
-                    self.bytes -= old.bytes;
-                } else {
-                    break;
-                }
-            }
-        }
+        self.entries.push(key, p.clone(), bytes, BYTE_LIMIT);
         Ok(p)
     }
 }
-struct Engine {
-    cache: Rc<RefCell<Cache>>,
-    scale: f64,
-}
-impl ParagraphEngine for Engine {
-    fn name(&self) -> &'static str {
-        "directwrite-wgpu"
-    }
-    fn supports_editing(&self) -> bool {
-        true
-    }
-    fn set_device_scale(&mut self, scale: f64) -> bool {
-        if self.scale == scale || !scale.is_finite() || scale <= 0. || scale > 8. {
-            return false;
-        }
-        self.scale = scale;
-        true
-    }
-    fn layout(
+impl NativeTextCache for Cache {
+    const ENGINE_NAME: &'static str = "directwrite-wgpu";
+
+    fn layout_for_engine(
         &mut self,
         request: Arc<ParagraphRequest>,
+        scale: f64,
     ) -> std::result::Result<Rc<dyn NativeParagraph>, ParagraphError> {
-        self.cache
-            .borrow_mut()
-            .layout(request, self.scale)
-            .map(|p| p as Rc<dyn NativeParagraph>)
+        self.layout(request, scale)
+            .map(|paragraph| paragraph as Rc<dyn NativeParagraph>)
     }
+
     fn register_font(&mut self, asset: &FontAsset) {
-        let mut cache = self.cache.borrow_mut();
-        if cache
+        if self
             .fonts
             .iter()
             .any(|f| f.family() == asset.family() && f.bytes() == asset.bytes())
         {
             return;
         }
-        match cache.context.register_font(asset.bytes(), asset.family()) {
-            Ok(()) => cache.fonts.push(asset.clone()),
-            Err(error) => cache.font_error = Some(error.to_string()),
+        match self.context.register_font(asset.bytes(), asset.family()) {
+            Ok(()) => self.fonts.push(asset.clone()),
+            Err(error) => self.font_error = Some(error.to_string()),
         }
-        cache.clear();
+        self.clear();
     }
+
     fn clear(&mut self) {
-        self.cache.borrow_mut().clear();
+        self.rasters.clear();
+        self.entries.clear();
     }
 }
 impl Renderer {
@@ -414,13 +364,15 @@ impl Renderer {
             .as_ref()
             .map_or_else(WindowsTextCacheStats::default, |cache| {
                 let cache = cache.borrow();
+                let (layouts, layout_bytes) = cache.entries.stats();
+                let (rasters, raster_bytes) = cache.rasters.stats();
                 WindowsTextCacheStats {
                     font_files: cache.fonts.len(),
                     font_copy_bytes: cache.fonts.iter().map(|f| f.bytes().len()).sum(),
-                    layouts: cache.entries.len(),
-                    layout_bytes: cache.bytes,
-                    rasters: cache.rasters.len(),
-                    raster_bytes: cache.raster_bytes,
+                    layouts,
+                    layout_bytes,
+                    rasters,
+                    raster_bytes,
                     rasterizations: cache.rasterizations,
                     colorizations: cache.colorizations,
                 }
@@ -455,14 +407,13 @@ impl Renderer {
         if let Some(cache) = &self.windows_paragraphs {
             cache.borrow_mut().clear();
         }
-        self.prepared_cache.clear();
-        self.invalidate_scene_damage();
+        self.invalidate_native_text_scene();
     }
 
     /// Install shared DirectWrite measurement, editing and painting geometry.
     /// Unsupported declarations remain observable as paragraph errors.
     pub fn configure_text(&mut self, text: &mut TextContext, scale: f64) -> Result<()> {
-        if !scale.is_finite() || scale <= 0. || scale > 8. {
+        if !valid_device_scale(scale) {
             return Err(Error::InvalidInput {
                 reason: "invalid system text device scale".into(),
             });
@@ -472,8 +423,7 @@ impl Renderer {
                 Cache::new().map_err(|source| Error::Paragraph { source })?,
             )));
         }
-        self.prepared_cache.clear();
-        self.invalidate_scene_damage();
+        self.invalidate_native_text_scene();
         text.set_paragraph_engine(Box::new(Engine {
             cache: self.windows_paragraphs.as_ref().unwrap().clone(),
             scale,
@@ -485,6 +435,7 @@ impl Renderer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use plico_renderer::paragraph::ParagraphEngine;
     #[test]
     fn app_font_registration_is_deduplicated_and_survives_cache_trim() {
         let cache = Rc::new(RefCell::new(Cache::new().unwrap()));
@@ -579,7 +530,7 @@ mod tests {
         let caret = scaled.caret_rect(2).unwrap();
         assert_eq!(caret[2] - caret[0], 0.5);
         cache.clear();
-        assert_eq!(cache.bytes, 0);
+        assert_eq!(cache.entries.stats().1, 0);
         assert!(first.caret_rect(2).is_some());
     }
     #[test]
@@ -732,7 +683,7 @@ mod tests {
         let red = cache.raster(Arc::new(recolored), 1., 0.25).unwrap();
         assert_eq!((cache.rasterizations, cache.colorizations), (1, 2));
         assert!(!Rc::ptr_eq(&images, &red));
-        assert_eq!(cache.rasters.len(), 1);
+        assert_eq!(cache.rasters.stats().0, 1);
         assert_eq!(red[0].0.width, images[0].0.width);
         assert_eq!(red[0].0.height, images[0].0.height);
         assert_ne!(red[0].0.data.data(), images[0].0.data.data());
@@ -740,13 +691,12 @@ mod tests {
             &images,
             &cache.raster(request.clone(), 1., 0.5).unwrap()
         ));
-        assert!(cache.raster_bytes <= BYTE_LIMIT);
+        assert!(cache.rasters.stats().1 <= BYTE_LIMIT);
         let mut unsupported = (*request).clone();
         unsupported.ellipsis = true;
         assert!(cache.layout(Arc::new(unsupported), 1.).is_err());
         cache.clear();
-        assert_eq!(cache.raster_bytes, 0);
-        assert!(cache.rasters.is_empty());
+        assert_eq!(cache.rasters.stats(), (0, 0));
         assert!(!images[0].0.data.data().is_empty());
     }
 }

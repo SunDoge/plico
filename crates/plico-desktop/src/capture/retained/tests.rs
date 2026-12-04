@@ -1,7 +1,7 @@
 use super::*;
 use kurbo::{Affine, Rect};
 use peniko::{Color, Fill};
-use plico_renderer::{PaintScene, layout::PlacedNode};
+use plico_renderer::layout::PlacedNode;
 
 struct Fixture {
     scene: Scene,

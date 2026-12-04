@@ -4,7 +4,7 @@ use super::*;
 use kurbo::{Affine, RoundedRect};
 use peniko::Fill;
 use plico::{CollectionEvent, NativeDragPreview, NativeDragRequest};
-use plico_renderer::{PaintScene, Point, PointerEvent, PointerId, PointerType, paint::Scene};
+use plico_renderer::{Point, PointerEvent, PointerId, PointerType, paint::Scene};
 
 // MyGO ui/dragdrop.go uses four logical pixels to distinguish a drag.
 const DRAG_START: f64 = 4.;

@@ -1,8 +1,8 @@
 //! Project the same menu model used by hit testing and painting.
 use super::*;
 use crate::{
-    SemanticAction, SemanticNode, SemanticPopup, SemanticRole, SemanticSnapshot,
-    SemanticToggleState,
+    SemanticAction, SemanticPopup, SemanticRole, SemanticSnapshot, SemanticToggleState,
+    accessibility::semantic_node,
 };
 
 const MENU_ID: u64 = 1;
@@ -36,7 +36,7 @@ fn snapshot(
     let back = usize::from(submenu);
     let count = items.len() + back;
     let mut nodes = Vec::with_capacity(count + 1);
-    let mut menu = node(
+    let mut menu = semantic_node(
         MENU_ID,
         SemanticRole::Menu,
         Some(label),
@@ -64,10 +64,13 @@ fn snapshot(
             };
         let id = row_id(level, row);
         let mut entry = match item {
-            None => node(id, SemanticRole::MenuItem, Some("Back".into()), bounds),
-            Some(ContextMenuItem::Separator) => node(id, SemanticRole::Separator, None, bounds),
+            None => semantic_node(id, SemanticRole::MenuItem, Some("Back".into()), bounds),
+            Some(ContextMenuItem::Separator) => {
+                semantic_node(id, SemanticRole::Separator, None, bounds)
+            }
             Some(ContextMenuItem::Submenu { label, .. }) => {
-                let mut entry = node(id, SemanticRole::MenuItem, Some(label.clone()), bounds);
+                let mut entry =
+                    semantic_node(id, SemanticRole::MenuItem, Some(label.clone()), bounds);
                 entry.states.popup = Some(SemanticPopup::Menu);
                 entry.states.expanded = Some(false);
                 entry
@@ -79,7 +82,7 @@ fn snapshot(
                     MenuMark::Checkbox(_) => SemanticRole::MenuItemCheckBox,
                     MenuMark::Radio(_) => SemanticRole::MenuItemRadio,
                 };
-                let mut entry = node(id, role, Some(command.label.to_owned()), bounds);
+                let mut entry = semantic_node(id, role, Some(command.label.to_owned()), bounds);
                 entry.disabled = !command.enabled;
                 entry.states.checked =
                     (command.mark != MenuMark::None).then_some(if command.mark.checked() {
@@ -120,27 +123,6 @@ fn snapshot(
         root_children: vec![MENU_ID],
         focus: Some(selected.map_or(MENU_ID, |row| row_id(level, row))),
         ..Default::default()
-    }
-}
-
-fn node(id: u64, role: SemanticRole, label: Option<String>, bounds: [f32; 4]) -> SemanticNode {
-    SemanticNode {
-        id,
-        role,
-        label,
-        bounds,
-        disabled: false,
-        value: None,
-        numeric_value: None,
-        min_numeric_value: None,
-        max_numeric_value: None,
-        numeric_value_step: None,
-        children: Vec::new(),
-        controls: Vec::new(),
-        described_by: Vec::new(),
-        relations: None,
-        active_descendant: None,
-        states: Default::default(),
     }
 }
 

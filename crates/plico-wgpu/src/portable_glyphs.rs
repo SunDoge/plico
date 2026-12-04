@@ -5,13 +5,13 @@
 //! non-Linux backends raster the retained run directly from its font
 //! bytes. This is also independent of fonts installed on the host machine.
 
+use crate::byte_lru::ByteLru;
 use crate::{Error, Result};
 use kurbo::Rect;
 use peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
 use plico_renderer::{Glyph, PaintCommand};
 use std::{
     hash::{Hash, Hasher},
-    num::NonZeroUsize,
     sync::Arc,
 };
 use swash::{
@@ -37,21 +37,18 @@ struct Raster {
     key: Key,
     image: ImageData,
     origin: [i32; 2],
-    bytes: usize,
 }
 
 pub(crate) struct GlyphCache {
     context: ScaleContext,
-    rasters: lru::LruCache<u64, Raster>,
-    pixel_bytes: usize,
+    rasters: ByteLru<u64, Raster>,
 }
 
 impl Default for GlyphCache {
     fn default() -> Self {
         Self {
             context: ScaleContext::new(),
-            rasters: lru::LruCache::new(NonZeroUsize::new(256).unwrap()),
-            pixel_bytes: 0,
+            rasters: ByteLru::new(256),
         }
     }
 }
@@ -78,7 +75,8 @@ fn over(dst: &mut [u8], src: [u8; 4]) {
 
 impl GlyphCache {
     pub fn stats(&self) -> (usize, usize, usize, usize) {
-        (0, 0, self.rasters.len(), self.pixel_bytes)
+        let (rasters, pixel_bytes) = self.rasters.stats();
+        (0, 0, rasters, pixel_bytes)
     }
 
     pub fn raster(&mut self, command: &PaintCommand) -> Result<Option<(ImageData, Rect)>> {
@@ -300,30 +298,18 @@ impl GlyphCache {
             width,
             height,
         };
-        while self.pixel_bytes + bytes > 64 * 1024 * 1024
-            || self.rasters.len() == self.rasters.cap().get()
-        {
-            let Some((_, old)) = self.rasters.pop_lru() else {
-                break;
-            };
-            self.pixel_bytes -= old.bytes;
-        }
         let origin = [bounds_i[0], bounds_i[1]];
         let rect = bounds(origin, &image);
-        if bytes <= 64 * 1024 * 1024 {
-            if let Some(old) = self.rasters.put(
-                id,
-                Raster {
-                    key,
-                    image: image.clone(),
-                    origin,
-                    bytes,
-                },
-            ) {
-                self.pixel_bytes -= old.bytes;
-            }
-            self.pixel_bytes += bytes;
-        }
+        self.rasters.put(
+            id,
+            Raster {
+                key,
+                image: image.clone(),
+                origin,
+            },
+            bytes,
+            64 * 1024 * 1024,
+        );
         Ok(Some((image, rect)))
     }
 }

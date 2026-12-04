@@ -358,7 +358,7 @@ fn expand_suffix(scene: &Scene, transform: Affine, skip: &mut usize, out: &mut V
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::PaintScene;
+
     use kurbo::Rect;
     use peniko::{Color, Fill};
 
@@ -366,14 +366,7 @@ mod tests {
     fn replay_preserves_only_balanced_identity_layer_bodies() {
         let clip = Rect::new(0., 0., 12., 12.);
         let mut balanced = Scene::new();
-        balanced.push_layer(
-            peniko::Compose::SrcOver,
-            0.7,
-            Affine::IDENTITY,
-            &clip,
-            None,
-            None,
-        );
+        balanced.push_layer(peniko::Compose::SrcOver, 0.7, Affine::IDENTITY, &clip, None);
         balanced.fill(Fill::NonZero, Affine::IDENTITY, Color::WHITE, None, &clip);
         balanced.pop_layer();
         let mut premature_close = Scene::new();
@@ -386,14 +379,7 @@ mod tests {
             (&premature_close, Affine::IDENTITY, false),
         ] {
             let mut root = Scene::new();
-            root.push_layer(
-                peniko::Compose::SrcOver,
-                0.5,
-                Affine::IDENTITY,
-                &clip,
-                None,
-                None,
-            );
+            root.push_layer(peniko::Compose::SrcOver, 0.5, Affine::IDENTITY, &clip, None);
             root.append_cached_scene(child.clone(), transform);
             root.pop_layer();
             let replay = PreparedCommands::expand_for_replay(&root, None, true);

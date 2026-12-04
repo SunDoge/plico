@@ -158,7 +158,7 @@ fn effect_scene(
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn shader_versions_in_one_snapshot_keep_distinct_uniforms_and_premultiplied_outputs() {
-    use plico_renderer::{PaintScene, ShaderEffectId, ShaderEffectSource};
+    use plico_renderer::{ShaderEffectId, ShaderEffectSource};
     let source = ShaderEffectSource::new(
         "fn plico_effect(_uv:vec2f)->vec4f {return vec4f(plico.values[0].x,0.,0.,0.5);}",
     )
@@ -230,7 +230,7 @@ fn device_pipeline_rejection_is_reported_and_the_next_valid_effect_recovers() {
 #[ignore = "requires a working wgpu adapter"]
 fn effects_compose_through_nonrectangular_clip_and_isolated_opacity() {
     use kurbo::{Affine, Circle};
-    use plico_renderer::{PaintScene, ShaderEffectId, ShaderEffectSource};
+    use plico_renderer::{ShaderEffectId, ShaderEffectSource};
     let source =
         ShaderEffectSource::new("fn plico_effect(_uv:vec2f)->vec4f {return vec4f(0.,0.,1.,1.);}")
             .unwrap();
@@ -242,7 +242,6 @@ fn effects_compose_through_nonrectangular_clip_and_isolated_opacity() {
         0.5,
         Affine::IDENTITY,
         &Circle::new((12., 12.), 8.),
-        None,
         None,
     );
     scene.append_scene(child, Affine::translate((4., 4.)));
@@ -266,7 +265,7 @@ fn effects_compose_through_nonrectangular_clip_and_isolated_opacity() {
 fn damage_skipped_effect_survives_cache_trim_and_is_released_on_removal() {
     use kurbo::{Affine, Rect};
     use peniko::{Color, Fill};
-    use plico_renderer::{PaintScene, ShaderEffectId, ShaderEffectSource};
+    use plico_renderer::{ShaderEffectId, ShaderEffectSource};
     let source =
         ShaderEffectSource::new("fn plico_effect(_uv:vec2f)->vec4f {return vec4f(0.,1.,0.,1.);}")
             .unwrap();
@@ -309,7 +308,7 @@ fn damage_skipped_effect_survives_cache_trim_and_is_released_on_removal() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn frame_preflight_skips_resources_and_shader_failure_recovers() {
-    use plico_renderer::{PaintScene, ShaderEffectId, ShaderEffectSource};
+    use plico_renderer::{ShaderEffectId, ShaderEffectSource};
     use plico_wgpu::Error;
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut good = Scene::new();
@@ -499,7 +498,7 @@ struct U { size: vec2f, time: f32, progress: f32, color: vec3f, alpha: f32 };
 fn backdrop_copy_preserves_orientation_batch_boundaries_and_following_draws() {
     use kurbo::{Affine, Rect};
     use peniko::{Color, Fill, Gradient};
-    use plico_renderer::{PaintScene, ShaderEffectId, ShaderEffectSource};
+    use plico_renderer::{ShaderEffectId, ShaderEffectSource};
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut text = TextContext::new();
     let mut base = Scene::new();
@@ -550,7 +549,7 @@ fn backdrop_copy_preserves_orientation_batch_boundaries_and_following_draws() {
 fn backdrop_subregion_uses_local_coordinates() {
     use kurbo::{Affine, Rect};
     use peniko::{Color, Fill, Gradient};
-    use plico_renderer::{PaintScene, ShaderEffectId, ShaderEffectSource};
+    use plico_renderer::{ShaderEffectId, ShaderEffectSource};
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut text = TextContext::new();
     let mut base = Scene::new();
@@ -590,7 +589,7 @@ fn backdrop_subregion_uses_local_coordinates() {
 fn builtin_liquid_glass_renders_a_local_pane() {
     use kurbo::{Affine, Rect};
     use peniko::{Color, Fill};
-    use plico_renderer::{PaintScene, ShaderEffectId, ShaderEffectSource};
+    use plico_renderer::{ShaderEffectId, ShaderEffectSource};
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut text = TextContext::new();
     let mut scene = Scene::new();
@@ -626,7 +625,6 @@ fn builtin_liquid_glass_renders_a_local_pane() {
 fn glass_capsule_coverage_tracks_the_solid_outline_at_fractional_scale() {
     use kurbo::{Affine, Rect};
     use peniko::{Fill, Gradient};
-    use plico_renderer::PaintScene;
 
     struct Pane {
         material: Option<plico::LiquidGlass>,
@@ -745,7 +743,7 @@ fn glass_capsule_coverage_tracks_the_solid_outline_at_fractional_scale() {
 #[ignore = "requires a working wgpu adapter"]
 fn capsule_mask_matches_the_webgl_reference_at_fractional_scale() {
     use kurbo::Affine;
-    use plico_renderer::{PaintScene, ShaderEffectId, ShaderEffectSource};
+    use plico_renderer::{ShaderEffectId, ShaderEffectSource};
 
     let (helpers, _) = plico_renderer::shader::LIQUID_GLASS_WGSL
         .split_once("fn plico_effect(")
@@ -786,7 +784,7 @@ fn capsule_mask_matches_the_webgl_reference_at_fractional_scale() {
 fn builtin_liquid_glass_uses_reusable_mygo_fixed_gaussian_path() {
     use kurbo::{Affine, Rect};
     use peniko::{Color, Fill};
-    use plico_renderer::{PaintScene, ShaderEffectId, ShaderEffectSource};
+    use plico_renderer::{ShaderEffectId, ShaderEffectSource};
     let source = ShaderEffectSource::with_backdrop(plico_renderer::shader::LIQUID_GLASS_WGSL, true)
         .unwrap()
         .with_backdrop_prefilter(Some(10.))
@@ -879,7 +877,7 @@ fn builtin_liquid_glass_uses_reusable_mygo_fixed_gaussian_path() {
 fn fixed_backdrop_reuses_only_the_unchanged_local_prefix() {
     use kurbo::{Affine, Rect};
     use peniko::{Color, Fill};
-    use plico_renderer::{PaintScene, ShaderEffectId, ShaderEffectSource};
+    use plico_renderer::{ShaderEffectId, ShaderEffectSource};
     let source = ShaderEffectSource::with_backdrop(plico_renderer::shader::LIQUID_GLASS_WGSL, true)
         .unwrap()
         .with_backdrop_prefilter(Some(10.))
@@ -939,7 +937,7 @@ fn fixed_backdrop_reuses_only_the_unchanged_local_prefix() {
 fn resizing_one_glass_pane_preserves_the_next_panes_backdrop() {
     use kurbo::{Affine, Rect};
     use peniko::{Color, Fill};
-    use plico_renderer::{PaintScene, ShaderEffectId, ShaderEffectSource};
+    use plico_renderer::{ShaderEffectId, ShaderEffectSource};
 
     let source = ShaderEffectSource::with_backdrop(plico_renderer::shader::LIQUID_GLASS_WGSL, true)
         .unwrap()
@@ -995,7 +993,7 @@ fn resizing_one_glass_pane_preserves_the_next_panes_backdrop() {
 fn liquid_glass_bends_straight_edges_along_their_surface_normal() {
     use kurbo::{Affine, Rect};
     use peniko::{Color, Fill, Gradient};
-    use plico_renderer::{PaintScene, ShaderEffectId, ShaderEffectSource};
+    use plico_renderer::{ShaderEffectId, ShaderEffectSource};
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut text = TextContext::new();
     let mut base = Scene::new();
@@ -1051,7 +1049,7 @@ fn liquid_glass_bends_straight_edges_along_their_surface_normal() {
 fn scroll_edge_blurs_the_selected_edge_and_preserves_the_far_edge() {
     use kurbo::{Affine, Rect};
     use peniko::{Color, Fill};
-    use plico_renderer::{PaintScene, ShaderEffectId, ShaderEffectSource};
+    use plico_renderer::{ShaderEffectId, ShaderEffectSource};
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut text = TextContext::new();
     let mut base = Scene::new();
@@ -1124,7 +1122,7 @@ fn scroll_edge_blurs_the_selected_edge_and_preserves_the_far_edge() {
 fn backdrop_markers_survive_recursive_opacity_layers() {
     use kurbo::{Affine, Rect};
     use peniko::{BlendMode, Color, Fill};
-    use plico_renderer::{PaintScene, ShaderEffectId, ShaderEffectSource};
+    use plico_renderer::{ShaderEffectId, ShaderEffectSource};
     let copy = ShaderEffectSource::with_backdrop(
         "fn plico_effect(uv:vec2f)->vec4f {return plico_backdrop_at(uv);}",
         true,
@@ -1156,7 +1154,6 @@ fn backdrop_markers_survive_recursive_opacity_layers() {
             0.5,
             Affine::IDENTITY,
             &Rect::new(0., 0., 16., 16.),
-            None,
             None,
         );
         if effects {
@@ -1201,7 +1198,7 @@ fn backdrop_markers_survive_recursive_opacity_layers() {
 fn repeated_backdrop_draws_need_no_intermediate_effect_targets() {
     use kurbo::{Affine, Rect};
     use peniko::{Color, Fill};
-    use plico_renderer::{PaintScene, ShaderEffectId, ShaderEffectSource};
+    use plico_renderer::{ShaderEffectId, ShaderEffectSource};
     let copy = ShaderEffectSource::with_backdrop(
         "fn plico_effect(uv:vec2f)->vec4f {return plico_backdrop_at(uv);}",
         true,
@@ -1271,7 +1268,7 @@ fn repeated_backdrop_draws_need_no_intermediate_effect_targets() {
 fn backdrop_inside_cropped_opacity_layer_uses_local_texture_coordinates() {
     use kurbo::{Affine, Rect};
     use peniko::{BlendMode, Color, Fill};
-    use plico_renderer::{PaintScene, ShaderEffectId, ShaderEffectSource};
+    use plico_renderer::{ShaderEffectId, ShaderEffectSource};
     let copy = ShaderEffectSource::with_backdrop(
         "fn plico_effect(uv:vec2f)->vec4f { return plico_backdrop_at(uv); }",
         true,
@@ -1285,7 +1282,6 @@ fn backdrop_inside_cropped_opacity_layer_uses_local_texture_coordinates() {
         0.5,
         Affine::IDENTITY,
         &Rect::new(0., 0., 512., 256.),
-        None,
         None,
     );
     scene.fill(
@@ -1315,7 +1311,7 @@ fn backdrop_inside_cropped_opacity_layer_uses_local_texture_coordinates() {
 fn glass_corners_preserve_transparent_backdrop_inside_opacity_layers() {
     use kurbo::{Affine, Rect};
     use peniko::BlendMode;
-    use plico_renderer::{PaintScene, ShaderEffectId, ShaderEffectSource};
+    use plico_renderer::{ShaderEffectId, ShaderEffectSource};
     let glass =
         ShaderEffectSource::with_backdrop(plico_renderer::shader::LIQUID_GLASS_WGSL, true).unwrap();
     let mut text = TextContext::new();
@@ -1331,7 +1327,6 @@ fn glass_corners_preserve_transparent_backdrop_inside_opacity_layers() {
         0.45,
         Affine::IDENTITY,
         &Rect::new(0., 0., 512., 256.),
-        None,
         None,
     );
     scene.append_scene(effect, Affine::translate((320., 128.)));
@@ -1353,7 +1348,7 @@ fn glass_corners_preserve_transparent_backdrop_inside_opacity_layers() {
 fn backdrop_effects_obey_scroll_clips_and_masks_after_translation() {
     use kurbo::{Affine, Rect, RoundedRect};
     use peniko::{BlendMode, Color, Fill};
-    use plico_renderer::{PaintScene, ShaderEffectId, ShaderEffectSource};
+    use plico_renderer::{ShaderEffectId, ShaderEffectSource};
     let source = ShaderEffectSource::with_backdrop(
         "fn plico_effect(_uv:vec2f)->vec4f { return vec4f(0.,0.,1.,1.); }",
         true,
@@ -1380,7 +1375,6 @@ fn backdrop_effects_obey_scroll_clips_and_masks_after_translation() {
                             0.75,
                             Affine::IDENTITY,
                             &Rect::new(0., 0., 48., 48.),
-                            None,
                             None,
                         );
                     }
@@ -1445,7 +1439,7 @@ fn backdrop_effects_obey_scroll_clips_and_masks_after_translation() {
 fn cropped_backdrops_preserve_pixel_positions_when_effect_canvas_extends_outside_target() {
     use kurbo::{Affine, Rect};
     use peniko::{BlendMode, Color, Fill};
-    use plico_renderer::{PaintScene, ShaderEffectId, ShaderEffectSource};
+    use plico_renderer::{ShaderEffectId, ShaderEffectSource};
     let copy = ShaderEffectSource::with_backdrop(
         "fn plico_effect(uv:vec2f)->vec4f {return plico_backdrop_at(uv);}",
         true,
@@ -1467,7 +1461,6 @@ fn cropped_backdrops_preserve_pixel_positions_when_effect_canvas_extends_outside
             0.75,
             Affine::IDENTITY,
             &Rect::new(0., 0., 48., 48.),
-            None,
             None,
         );
         scene.push_clip_layer(Affine::IDENTITY, &Rect::new(12., 12., 28., 28.));
@@ -1513,7 +1506,7 @@ fn cropped_backdrops_preserve_pixel_positions_when_effect_canvas_extends_outside
 fn fixed_gaussians_batch_only_independent_painter_prefixes() {
     use kurbo::{Affine, Rect};
     use peniko::{Color, Fill};
-    use plico_renderer::{PaintScene, ShaderEffectId, ShaderEffectSource};
+    use plico_renderer::{ShaderEffectId, ShaderEffectSource};
 
     let source = ShaderEffectSource::with_backdrop(plico_renderer::shader::LIQUID_GLASS_WGSL, true)
         .unwrap()

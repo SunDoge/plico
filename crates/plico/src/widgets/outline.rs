@@ -243,15 +243,12 @@ impl<K: Clone + Eq + Hash> OutlineState<K> {
                     modifiers.primary_shortcut(),
                     cfg!(target_os = "macos"),
                 );
-            } else if !modifiers.shift() && modifiers.primary_shortcut() {
-                if !keys.remove(&item) {
-                    keys.insert(item.clone());
-                }
-                changed = true;
-            } else if keys.len() != 1 || !keys.contains(&item) {
-                keys.clear();
-                keys.insert(item.clone());
-                changed = true;
+            } else {
+                changed |= super::collection::choose_key(
+                    keys,
+                    &item,
+                    !modifiers.shift() && modifiers.primary_shortcut(),
+                );
             }
         }
         if !modifiers.shift() || anchor.is_none() {

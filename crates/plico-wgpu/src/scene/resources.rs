@@ -45,7 +45,7 @@ mod tests {
     use crate::{Draw, Renderer};
     use kurbo::{Affine, Circle, Rect, Shape};
     use peniko::{Blob, ImageAlphaType, ImageBrush, ImageData, ImageFormat};
-    use plico_renderer::{PaintScene, Scene, ShaderEffectId, ShaderEffectSource, TextContext};
+    use plico_renderer::{Scene, ShaderEffectId, ShaderEffectSource, TextContext};
     use std::{collections::HashMap, sync::Arc};
 
     #[test]
@@ -92,7 +92,6 @@ mod tests {
             0.5,
             Affine::IDENTITY,
             &Rect::new(0., 0., 64., 64.),
-            None,
             None,
         );
         scene.draw_image((&image).into(), Affine::scale(32.));

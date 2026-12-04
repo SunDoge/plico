@@ -9,6 +9,7 @@ use bevy::{
         view::ViewTarget,
     },
 };
+use plico_wgpu::{bindings, pipeline};
 
 #[derive(Resource, Default)]
 pub(crate) struct Compositor {
@@ -33,25 +34,21 @@ impl Compositor {
             .as_ref()
             .is_none_or(|(old, ..)| *old != format)
         {
-            let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("Plico Bevy texture layout"),
-                entries: &[wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                }],
-            });
+            let layout = bindings::layout(
+                device,
+                Some("Plico Bevy texture layout"),
+                [(
+                    wgpu::ShaderStages::FRAGMENT,
+                    bindings::sampled(wgpu::TextureViewDimension::D2, false),
+                )],
+            );
             let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("Plico Bevy premultiplied overlay"),
                 source: wgpu::ShaderSource::Wgsl(
                     format!(
-                        "const TARGET_SRGB: bool = {};\n{}",
+                        "const TARGET_SRGB: bool = {};\n{}{}",
                         format.is_srgb(),
+                        pipeline::FULLSCREEN_VERTEX_WGSL,
                         include_str!("composite.wgsl")
                     )
                     .into(),
@@ -62,58 +59,33 @@ impl Compositor {
                 bind_group_layouts: &[Some(&layout)],
                 immediate_size: 0,
             });
-            let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("Plico Bevy overlay"),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs"),
-                    compilation_options: Default::default(),
-                    buffers: &[],
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some("fs"),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format,
-                        blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                primitive: Default::default(),
-                depth_stencil: None,
-                multisample: Default::default(),
-                multiview_mask: None,
-                cache: None,
-            });
+            let pipeline = pipeline::fullscreen_color(
+                device,
+                "Plico Bevy overlay",
+                &pipeline_layout,
+                &shader,
+                (format, Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING)),
+                ("vs", "fs"),
+                &[],
+            );
             self.pipeline = Some((format, pipeline, layout));
             self.source = None;
         }
         if self.source.as_ref().is_none_or(|(old, _)| old != source) {
-            let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("Plico Bevy texture"),
-                layout: &self.pipeline.as_ref().unwrap().2,
-                entries: &[wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(source),
-                }],
-            });
+            let bind = bindings::group(
+                device,
+                Some("Plico Bevy texture"),
+                &self.pipeline.as_ref().unwrap().2,
+                [wgpu::BindingResource::TextureView(source)],
+            );
             self.source = Some((source.clone(), bind));
         }
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("Plico on Bevy"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: destination,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Load,
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            ..Default::default()
-        });
+        let mut pass = plico_wgpu::pass::color(
+            encoder,
+            Some("Plico on Bevy"),
+            destination,
+            wgpu::LoadOp::Load,
+        );
         pass.set_pipeline(&self.pipeline.as_ref().unwrap().1);
         pass.set_bind_group(0, &self.source.as_ref().unwrap().1, &[]);
         pass.draw(0..3, 0..1);
@@ -155,7 +127,7 @@ pub(crate) fn composite(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use plico_renderer::{PaintScene, Scene};
+    use plico_renderer::Scene;
 
     #[test]
     #[ignore = "requires a GPU; validates shared-device rendering and final overlay pixels"]

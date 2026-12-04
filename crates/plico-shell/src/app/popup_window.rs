@@ -4,7 +4,7 @@ use crate::ContextMenuItem;
 use crate::effect::MenuMark;
 use kurbo::{Affine, BezPath, Rect, Stroke};
 use peniko::{Color, Fill};
-use plico_renderer::PaintScene;
+
 use std::time::Duration;
 use winit::{
     dpi::LogicalPosition,

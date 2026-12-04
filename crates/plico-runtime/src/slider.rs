@@ -2,7 +2,7 @@ use super::recipe;
 use super::*;
 use kurbo::{Affine, Rect, RoundedRect, Stroke};
 use peniko::{Color as PaintColor, Fill};
-use plico_renderer::{PaintScene, Point, style::PaintFlags};
+use plico_renderer::{Point, style::PaintFlags};
 
 /// Kept for one pointer grab and cleared on release or cancellation.
 #[derive(Clone, Copy)]

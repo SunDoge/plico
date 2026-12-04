@@ -1,7 +1,7 @@
 //! Retained validated GPU surfaces, driven by the injected UI clock.
 use super::*;
 use plico::ShaderParams;
-use plico_renderer::PaintScene;
+
 use plico_renderer::{ShaderEffectId, ShaderEffectSource, widget::PaintContext};
 use std::{collections::VecDeque, time::Duration};
 

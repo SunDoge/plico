@@ -1,6 +1,6 @@
 use kurbo::{Affine, Rect};
 use peniko::Color;
-use plico_renderer::{PaintScene, Scene, ShadowProfile};
+use plico_renderer::{Scene, ShadowProfile};
 use plico_wgpu::Renderer;
 
 fn shadow(x: f64, radius: f64, sigma: f64) -> Scene {

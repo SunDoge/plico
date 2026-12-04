@@ -1,4 +1,5 @@
 //! Bounded native raster fallback for externally shaped glyph runs.
+use crate::byte_lru::ByteLru;
 use crate::{Error, Result};
 use kurbo::Rect;
 use peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
@@ -25,23 +26,20 @@ struct Raster {
     key: Key,
     image: ImageData,
     origin: [i32; 2],
-    bytes: usize,
 }
 pub(crate) struct GlyphCache {
     fonts: lru::LruCache<(u64, u32, Vec<i16>), (Font, usize)>,
-    rasters: lru::LruCache<u64, Raster>,
+    rasters: ByteLru<u64, Raster>,
     font_bytes: usize,
     sources: std::collections::HashMap<u64, (usize, usize)>,
-    pixel_bytes: usize,
 }
 impl Default for GlyphCache {
     fn default() -> Self {
         Self {
             fonts: lru::LruCache::new(NonZeroUsize::new(32).unwrap()),
-            rasters: lru::LruCache::new(NonZeroUsize::new(256).unwrap()),
+            rasters: ByteLru::new(256),
             font_bytes: 0,
             sources: Default::default(),
-            pixel_bytes: 0,
         }
     }
 }
@@ -53,12 +51,8 @@ fn unsupported(reason: &str) -> Error {
 }
 impl GlyphCache {
     pub fn stats(&self) -> (usize, usize, usize, usize) {
-        (
-            self.fonts.len(),
-            self.font_bytes,
-            self.rasters.len(),
-            self.pixel_bytes,
-        )
+        let (rasters, pixel_bytes) = self.rasters.stats();
+        (self.fonts.len(), self.font_bytes, rasters, pixel_bytes)
     }
 
     pub fn raster(&mut self, command: &PaintCommand) -> Result<Option<(ImageData, Rect)>> {
@@ -246,14 +240,6 @@ impl GlyphCache {
         let bytes = bitmap.rgba.len()
             + key.glyphs.len() * std::mem::size_of::<Glyph>()
             + key.coordinates.len() * std::mem::size_of::<i16>();
-        while self.pixel_bytes + bytes > 64 * 1024 * 1024
-            || self.rasters.len() == self.rasters.cap().get()
-        {
-            let Some((_, old)) = self.rasters.pop_lru() else {
-                break;
-            };
-            self.pixel_bytes -= old.bytes;
-        }
         let image = ImageData {
             data: Blob::new(Arc::new(bitmap.rgba)),
             format: ImageFormat::Rgba8,
@@ -262,21 +248,16 @@ impl GlyphCache {
             height: bitmap.size[1],
         };
         let rect = bounds(bitmap.origin, &image);
-        if bytes > 64 * 1024 * 1024 {
-            return Ok(Some((image, rect)));
-        }
-        if let Some(old) = self.rasters.put(
+        self.rasters.put(
             id,
             Raster {
                 key,
                 image: image.clone(),
                 origin: bitmap.origin,
-                bytes,
             },
-        ) {
-            self.pixel_bytes -= old.bytes;
-        }
-        self.pixel_bytes += bytes;
+            bytes,
+            64 * 1024 * 1024,
+        );
         Ok(Some((image, rect)))
     }
 }

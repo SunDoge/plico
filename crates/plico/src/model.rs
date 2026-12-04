@@ -1628,6 +1628,14 @@ impl Node {
         }
     }
 
+    pub(crate) fn set_numeric(&mut self, range: Option<crate::NumericRange>, changes: Changes) {
+        if self.numeric != range {
+            self.numeric = range;
+            self.style.numeric_revision = self.style.numeric_revision.wrapping_add(1);
+            self.pending_changes |= changes | Changes::SEMANTICS;
+        }
+    }
+
     pub fn new(identity: Identity, kind: Kind) -> Self {
         Self {
             identity,

@@ -883,11 +883,7 @@ impl Layout<'_, '_> {
             }
             node.pending_changes |= Changes::SEMANTICS;
         }
-        if node.numeric != self.numeric {
-            node.numeric = self.numeric;
-            node.style.numeric_revision = node.style.numeric_revision.wrapping_add(1);
-            node.pending_changes |= Changes::SEMANTICS;
-        }
+        node.set_numeric(self.numeric, Changes::empty());
         self.ui.engine.set_grid(entity, self.grid.as_ref());
         let activated = (self.style.clickable_layout
             || self.style.pull_refresh == Some(false)

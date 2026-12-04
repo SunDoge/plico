@@ -1,8 +1,6 @@
 //! Application widgets are ordinary context-first Rust functions.
-#[allow(dead_code)]
-#[path = "../tests/support/icons.rs"]
-mod icons;
 use plico::{Engine, prelude::*};
+use plico_example_icons as icons;
 
 #[component]
 fn status_action(cx: &mut UiContext, label: &str) -> Response {

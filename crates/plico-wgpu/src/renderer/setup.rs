@@ -1,4 +1,5 @@
 use super::*;
+use crate::bindings;
 
 const QUAD_WGSL: &str = concat!(
     include_str!("../shape_coverage.wgsl"),
@@ -120,19 +121,14 @@ impl Renderer {
         queue: wgpu::Queue,
     ) -> Result<Self> {
         let info = adapter.get_info();
-        let group = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("quad frame layout"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: wgpu::BufferSize::new(FrameUniform::SIZE),
-                },
-                count: None,
-            }],
-        });
+        let group = bindings::layout(
+            &device,
+            Some("quad frame layout"),
+            [(
+                wgpu::ShaderStages::VERTEX_FRAGMENT,
+                bindings::uniform_slot(wgpu::BufferSize::new(FrameUniform::SIZE)),
+            )],
+        );
         let clear_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Plico damaged region replacement"),
             source: wgpu::ShaderSource::Wgsl(include_str!("../clear.wgsl").into()),
@@ -182,14 +178,7 @@ impl Renderer {
             immediate_size: 0,
         });
         let frame = FrameUniform::new(&device, "quad frame");
-        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: None,
-            layout: &group,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: frame.buffer.as_entire_binding(),
-            }],
-        });
+        let bind = bindings::group(&device, None, &group, [frame.buffer.as_entire_binding()]);
         let capacity = INITIAL_INSTANCE_CAPACITY;
         let instances = Self::instance_buffer(&device, capacity);
         // Everything up to the general fragment entry point is shared vertex

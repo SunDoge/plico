@@ -12,7 +12,7 @@ use kurbo::{Affine, Rect};
 use peniko::{Color, Fill};
 
 use plico_renderer::source::{FrameSource, FrameSourceError, WindowLevel, WindowOptions};
-use plico_renderer::{FrameStats, PaintScene, Scene, TextContext};
+use plico_renderer::{FrameStats, Scene, TextContext};
 
 const PANEL_WIDTH: f64 = 320.0;
 const PANEL_HEIGHT: f64 = 212.0;

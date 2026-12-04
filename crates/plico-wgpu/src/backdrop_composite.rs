@@ -1,6 +1,7 @@
 //! Replace final backdrop pixels while retaining ancestor rectangle/mask coverage.
 //! SrcOver is unsuitable here: the effect already contains its sampled backdrop.
 
+use crate::bindings;
 pub(crate) const COMPOSITE_BYTES: u64 = 80;
 
 #[derive(Default)]
@@ -20,39 +21,24 @@ impl Compositor {
         if self.pipeline.is_some() {
             return;
         }
-        let texture = |binding| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Texture {
-                sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                view_dimension: wgpu::TextureViewDimension::D2,
-                multisampled: false,
-            },
-            count: None,
-        };
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("backdrop composite"),
-            entries: &[
-                texture(0),
-                texture(1),
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
+        let fragment = wgpu::ShaderStages::FRAGMENT;
+        let texture = bindings::sampled(wgpu::TextureViewDimension::D2, false);
+        let layout = bindings::layout(
+            device,
+            Some("backdrop composite"),
+            [
+                (fragment, texture),
+                (fragment, texture),
+                (fragment, bindings::UNIFORM),
             ],
-        });
+        );
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("clipped backdrop composite"),
             source: wgpu::ShaderSource::Wgsl(
                 concat!(
                     include_str!("shape_coverage.wgsl"),
                     include_str!("clip_mask.wgsl"),
+                    include_str!("fullscreen_vertex.wgsl"),
                     include_str!("backdrop_composite.wgsl")
                 )
                 .into(),
@@ -68,7 +54,7 @@ impl Compositor {
             "clipped backdrop composite",
             &pipeline_layout,
             &shader,
-            wgpu::TextureFormat::Rgba8Unorm,
+            (wgpu::TextureFormat::Rgba8Unorm, None),
             ("vs", "fs"),
             &[],
         );
@@ -119,27 +105,18 @@ impl Compositor {
         uniforms: &wgpu::Buffer,
         pass: &mut wgpu::RenderPass<'_>,
     ) {
-        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: None,
-            layout: self
-                .layout
+        let bind = bindings::group(
+            device,
+            None,
+            self.layout
                 .as_ref()
                 .expect("composite pipeline prepared before encoding"),
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(output),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(backdrop),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: uniforms.as_entire_binding(),
-                },
+            [
+                wgpu::BindingResource::TextureView(output),
+                wgpu::BindingResource::TextureView(backdrop),
+                uniforms.as_entire_binding(),
             ],
-        });
+        );
         pass.set_pipeline(
             self.pipeline
                 .as_ref()

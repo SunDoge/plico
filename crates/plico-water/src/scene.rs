@@ -2,7 +2,8 @@ use crate::mesh::{Mesh, PlaneVertex, SolidVertex};
 use base64::Engine as _;
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
-use wgpu::util::DeviceExt;
+use plico_wgpu::bindings;
+use wgpu::{BindingResource, ShaderStages as Stage, TextureViewDimension as Dim};
 
 const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -86,77 +87,28 @@ impl SceneRenderer {
         caustic_view: &wgpu::TextureView,
     ) -> Self {
         let module = device.create_shader_module(wgpu::include_wgsl!("scene.wgsl"));
-        let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("Plico water scene bind group layout"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 3,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 4,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::Cube,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 5,
-                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
+        let bind_group_layout = bindings::layout(
+            device,
+            Some("Plico water scene bind group layout"),
+            [
+                (Stage::VERTEX_FRAGMENT, bindings::UNIFORM),
+                (Stage::VERTEX_FRAGMENT, bindings::sampled(Dim::D2, true)),
+                (Stage::FRAGMENT, bindings::sampled(Dim::D2, true)),
+                (Stage::FRAGMENT, bindings::sampled(Dim::D2, true)),
+                (Stage::FRAGMENT, bindings::sampled(Dim::Cube, true)),
+                (Stage::VERTEX_FRAGMENT, bindings::FILTERING_SAMPLER),
             ],
-        });
+        );
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("Plico water scene pipeline layout"),
             bind_group_layouts: &[Some(&bind_group_layout)],
             immediate_size: 0,
         });
-        let uniforms = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("Plico water scene uniforms"),
-            contents: bytemuck::bytes_of(&SceneUniforms::zeroed()),
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        });
+        let uniforms = bindings::uniform(
+            device,
+            Some("Plico water scene uniforms"),
+            &SceneUniforms::zeroed(),
+        );
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("Plico water linear repeat sampler"),
             address_mode_u: wgpu::AddressMode::Repeat,
@@ -180,36 +132,19 @@ impl SceneRenderer {
             ..Default::default()
         });
         let bind_groups = std::array::from_fn(|index| {
-            device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("Plico water scene bind group"),
-                layout: &bind_group_layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: uniforms.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::TextureView(&water_views[index]),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: wgpu::BindingResource::TextureView(caustic_view),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 3,
-                        resource: wgpu::BindingResource::TextureView(&tile_view),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 4,
-                        resource: wgpu::BindingResource::TextureView(&sky_view),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 5,
-                        resource: wgpu::BindingResource::Sampler(&sampler),
-                    },
+            bindings::group(
+                device,
+                Some("Plico water scene bind group"),
+                &bind_group_layout,
+                [
+                    uniforms.as_entire_binding(),
+                    BindingResource::TextureView(&water_views[index]),
+                    BindingResource::TextureView(caustic_view),
+                    BindingResource::TextureView(&tile_view),
+                    BindingResource::TextureView(&sky_view),
+                    BindingResource::Sampler(&sampler),
                 ],
-            })
+            )
         });
         let depth_stencil = || wgpu::DepthStencilState {
             format: DEPTH_FORMAT,
@@ -331,15 +266,10 @@ impl SceneRenderer {
         let depth_view = self.depth.create_view(&Default::default());
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("Plico water exact scene"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: output,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
+            color_attachments: &[Some(plico_wgpu::pass::color_attachment(
+                output,
+                wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+            ))],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: &depth_view,
                 depth_ops: Some(wgpu::Operations {

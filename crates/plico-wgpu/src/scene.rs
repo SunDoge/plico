@@ -1862,11 +1862,10 @@ impl Renderer {
                             return Err(unsupported(index, "layer blend mode/filter"));
                         }
                         let blur = filter
-                            .as_ref()
-                            .map(|filter| {
-                                let mut blur =
-                                    plico_renderer::filter::GaussianBlur::from_filter(filter)
-                                        .ok_or_else(|| unsupported(index, "layer filter graph"))?;
+                            .map(|mut blur| {
+                                if !blur.is_valid() {
+                                    return Err(unsupported(index, "invalid layer blur sigma"));
+                                }
                                 let ([sx, sy], _) = axis_scales(*transform, index)?;
                                 blur.sigma *= (sx * sy).sqrt() as f32;
                                 if !blur.sigma.is_finite() || blur.sigma > 64. {
@@ -3188,8 +3187,6 @@ mod storage_profile {
     #[test]
     #[ignore = "requires a working wgpu adapter"]
     fn static_root_quads_share_storage_across_changed_frames() {
-        use plico_renderer::PaintScene;
-
         let mut renderer = pollster::block_on(Renderer::new()).unwrap();
         let mut base = Scene::new();
         for index in 0..80 {
@@ -3225,8 +3222,6 @@ mod storage_profile {
     #[test]
     #[ignore = "requires a working wgpu adapter"]
     fn retained_fill_runs_preserve_order_masks_and_moving_damage() {
-        use plico_renderer::PaintScene;
-
         let size = [96, 64];
         let bg = [0., 0., 0., 1.];
         let tile_run = |left: f64, color, clipped| {

@@ -1,6 +1,6 @@
 #![cfg(all(feature = "system-text", target_os = "linux"))]
 use kurbo::Affine;
-use plico_renderer::{PaintCommand, PaintScene, Scene, TextContext};
+use plico_renderer::{PaintCommand, Scene, TextContext};
 use plico_wgpu::Renderer;
 #[test]
 #[ignore = "requires a working wgpu adapter and system fonts"]

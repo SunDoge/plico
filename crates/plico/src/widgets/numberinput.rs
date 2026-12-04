@@ -4,6 +4,7 @@ use crate::{
     NumericTextRange, TextBuffer,
     numeric::{decimal_places, editor_steps},
 };
+use std::borrow::Cow;
 
 #[derive(Clone)]
 struct NumberEntry {
@@ -107,42 +108,19 @@ pub fn number_input(
         entry.decimals = decimals;
     }
     let revision = entry.buffer.revision();
-    let metrics = cx.theme().metrics;
-    let mut button_direction = 0;
-    let response = row(cx)
-        .gap(metrics.space(1))
-        .shrink(0.)
-        .align(Align::Center)
-        .children(|cx| {
-            let response = text_input(cx, label, &entry.buffer)
-                .width(metrics.space(20))
-                .min_width(0.)
-                .shrink(1.)
-                .numeric_editor(NumericTextRange {
-                    min: Some(min),
-                    max: Some(max),
-                    value: Some(*value),
-                    step: Some(step),
-                })
-                .response();
-            for (symbol, action, direction, disabled) in [
-                ("−", "Decrease", -1, *value <= bottom),
-                ("+", "Increase", 1, *value >= top),
-            ] {
-                if button(cx)
-                    .text(symbol)
-                    .aria_label(format!("{action} {label}"))
-                    .padding_y(metrics.space(1))
-                    .padding_x(metrics.space(2))
-                    .disabled(disabled)
-                    .clicked()
-                {
-                    button_direction = direction;
-                }
-            }
-            response
-        })
-        .inner;
+    let (response, button_direction) = stepped_field(
+        cx,
+        label,
+        &entry.buffer,
+        NumericTextRange {
+            min: Some(min),
+            max: Some(max),
+            value: Some(*value),
+            step: Some(step),
+        },
+        [*value <= bottom, *value >= top],
+        Cow::Borrowed(""),
+    );
 
     let normalize = |number: f64| {
         let number = number.clamp(min, max);
@@ -181,6 +159,47 @@ pub fn number_input(
     }
     state.set(entry);
     *value != before
+}
+
+pub(super) fn stepped_field(
+    cx: &mut UiContext<'_>,
+    label: &str,
+    buffer: &TextBuffer,
+    range: NumericTextRange,
+    [at_min, at_max]: [bool; 2],
+    error: Cow<'_, str>,
+) -> (crate::InputResponse, i32) {
+    let metrics = cx.theme().metrics;
+    row(cx)
+        .gap(metrics.space(1))
+        .shrink(0.)
+        .align(Align::Center)
+        .children(|cx| {
+            let response = text_input(cx, label, buffer)
+                .width(metrics.space(20))
+                .min_width(0.)
+                .shrink(1.)
+                .numeric_editor(range)
+                .validation_error(error)
+                .response();
+            let mut direction = 0;
+            for (symbol, action, step, disabled) in
+                [("−", "Decrease", -1, at_min), ("+", "Increase", 1, at_max)]
+            {
+                if button(cx)
+                    .text(symbol)
+                    .aria_label(format!("{action} {label}"))
+                    .padding_y(metrics.space(1))
+                    .padding_x(metrics.space(2))
+                    .disabled(disabled)
+                    .clicked()
+                {
+                    direction = step;
+                }
+            }
+            (response, direction)
+        })
+        .inner
 }
 
 fn display_bound(bound: f64, scale: f64, lower: bool) -> f64 {

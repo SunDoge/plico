@@ -1,6 +1,6 @@
 use kurbo::{Affine, Rect, RoundedRect};
 use peniko::{Color, Fill};
-use plico_renderer::{PaintScene, Scene};
+use plico_renderer::Scene;
 use plico_wgpu::{Quad, Renderer};
 
 const CLIP_RECT: [f32; 4] = [31.25, 27.5, 961.25, 664.75];

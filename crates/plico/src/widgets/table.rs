@@ -300,15 +300,12 @@ impl TableState {
                     modifiers.primary_shortcut(),
                     cfg!(target_os = "macos"),
                 );
-            } else if !modifiers.shift() && modifiers.primary_shortcut() {
-                if !selection.remove(&item) {
-                    selection.insert(item);
-                }
-                changed = true;
-            } else if selection.len() != 1 || !selection.contains(&item) {
-                selection.clear();
-                selection.insert(item);
-                changed = true;
+            } else {
+                changed |= super::collection::choose_key(
+                    selection,
+                    &item,
+                    !modifiers.shift() && modifiers.primary_shortcut(),
+                );
             }
         }
         self.selected = Some(item);

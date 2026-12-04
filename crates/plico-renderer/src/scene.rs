@@ -6,8 +6,8 @@ use std::{
 };
 use taffy::NodeId;
 
+use crate::Scene;
 use crate::corner_shape::corner_shape;
-use crate::{PaintScene, Scene};
 use kurbo::{Affine, Rect, Shape, Stroke};
 use peniko::{BlendMode, Color, Fill};
 
@@ -1163,23 +1163,15 @@ fn draw_backdrop(scene: &mut Scene, node: &PlacedNode, transform: Affine, device
         node.paint.border_radii,
         node.paint.corner_smoothing,
     );
-    scene.push_layer(BlendMode::default(), 1., transform, &clip, None, None);
-    let filter =
-        crate::filter::Filter::from_primitive(crate::filter::FilterPrimitive::GaussianBlur {
-            std_deviation: sigma.min(64.),
-            edge_mode: crate::filter::EdgeMode::None,
-        });
+    scene.push_layer(BlendMode::default(), 1., transform, &clip, None);
+    let filter = crate::filter::GaussianBlur {
+        sigma: sigma.min(64.),
+        edge: crate::filter::BlurEdge::Transparent,
+    };
     // Filter only the card's own extent: the output is confined by the outer
     // rounded clip anyway, so a viewport-wide filter layer would blur the whole
     // frame at vsync cost for a panel-sized result.
-    scene.push_layer(
-        BlendMode::default(),
-        1.,
-        transform,
-        &clip,
-        Some(Arc::new(filter)),
-        None,
-    );
+    scene.push_layer(BlendMode::default(), 1., transform, &clip, Some(filter));
     scene.append_scene(background, Affine::IDENTITY);
     scene.pop_layer();
     scene.pop_layer();
@@ -1890,8 +1882,7 @@ fn encode_node(scene: &mut Scene, tcx: &mut TextContext, enc: &EncodeCtx<'_>) ->
         let filter = crate::filter::GaussianBlur {
             sigma: sigma.min(64.),
             edge: crate::filter::BlurEdge::Transparent,
-        }
-        .into_filter();
+        };
         // Filtering and opacity share one isolated layer. Expanded bounds keep
         // the halo outside the source box instead of clipping it at the glyph edge.
         scene.push_layer(
@@ -1899,12 +1890,11 @@ fn encode_node(scene: &mut Scene, tcx: &mut TextContext, enc: &EncodeCtx<'_>) ->
             opacity,
             *node_transform,
             &visual_bounds(n),
-            Some(Arc::new(filter)),
-            None,
+            Some(filter),
         );
         layers += 1;
     } else if opacity < 1.0 {
-        scene.push_layer(BlendMode::default(), opacity, device, &bg, None, None);
+        scene.push_layer(BlendMode::default(), opacity, device, &bg, None);
         layers += 1;
     }
 
@@ -3204,12 +3194,7 @@ mod tests {
             .collect();
         assert_eq!(filters.len(), 1);
         assert_eq!(filters[0].0, 0.5);
-        assert_eq!(
-            crate::filter::GaussianBlur::from_filter(filters[0].1)
-                .unwrap()
-                .sigma,
-            3.
-        );
+        assert_eq!(filters[0].1.sigma, 3.);
         let mut edge = test_node(0, [-9., 20., -1., 40.]);
         assert!(!paints_viewport(
             &edge,

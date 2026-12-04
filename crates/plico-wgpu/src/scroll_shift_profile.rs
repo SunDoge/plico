@@ -3,7 +3,7 @@ use super::scroll_tile_profile::{BACKGROUND, Mode, Tiles, content, replay};
 use super::{DrawSource, Renderer};
 use kurbo::{Affine, Rect};
 use peniko::{Color, Fill};
-use plico_renderer::{PaintScene, Scene};
+use plico_renderer::Scene;
 use std::time::Instant;
 
 #[derive(Default)]

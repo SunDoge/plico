@@ -1,13 +1,15 @@
 //! Experimental retained CoreText geometry and bounded per-line RGBA cache.
-use crate::{Error, Renderer, Result};
+use crate::byte_lru::ByteLru;
+use crate::{
+    Error, Renderer, Result,
+    native_text_engine::{Engine, NativeTextCache, rejected, valid_device_scale},
+};
 use plico_native::macos_text::{
     Alignment, FontCollection, FontStyle, FontWeight, Line, Paragraph as Layout, Request, StyleSpan,
 };
 use plico_renderer::{
     TextContext,
-    paragraph::{
-        NativeParagraph, ParagraphEngine, ParagraphError, ParagraphMetrics, ParagraphRequest,
-    },
+    paragraph::{NativeParagraph, ParagraphError, ParagraphMetrics, ParagraphRequest},
     style::TextAlign,
     text::FontAsset,
 };
@@ -15,11 +17,6 @@ use std::{cell::RefCell, num::NonZeroUsize, rc::Rc, sync::Arc};
 const LIMIT: usize = 64 * 1024 * 1024;
 const INTRINSIC_LIMIT: usize = 8 * 1024 * 1024;
 type Images = Vec<(peniko::ImageData, [i32; 2])>;
-fn rejected(message: impl Into<String>) -> ParagraphError {
-    ParagraphError {
-        message: message.into(),
-    }
-}
 
 pub(crate) struct PreparedParagraph {
     pub images: Rc<Images>,
@@ -137,13 +134,11 @@ struct RasterKey {
 struct Intrinsic {
     request: Arc<ParagraphRequest>,
     widths: [f32; 2],
-    bytes: usize,
 }
 struct Raster {
     paragraph: Rc<Paragraph>,
     image: peniko::ImageData,
     origin: [i32; 2],
-    bytes: usize,
 }
 /// Accounted layout/raster/intrinsic payload only; excludes native objects,
 /// GPU textures, bounded family names and externally retained paragraphs/images.
@@ -168,46 +163,31 @@ pub struct MacosTextCacheStats {
     pub intrinsic_measurements: u64,
 }
 pub(crate) struct Cache {
-    layouts: lru::LruCache<u64, Rc<Paragraph>>,
-    layout_bytes: usize,
-    rasters: lru::LruCache<RasterKey, Raster>,
-    raster_bytes: usize,
+    layouts: ByteLru<u64, Rc<Paragraph>>,
+    rasters: ByteLru<RasterKey, Raster>,
     rasterizations: u64,
     fonts: FontCollection,
     families: lru::LruCache<Arc<str>, Arc<str>>,
     #[cfg(test)]
     family_probes: u64,
     font_assets: Vec<FontAsset>,
-    intrinsic: lru::LruCache<u64, Intrinsic>,
-    intrinsic_bytes: usize,
+    intrinsic: ByteLru<u64, Intrinsic>,
     intrinsic_measurements: u64,
 }
 impl Cache {
     fn new() -> Self {
         Self {
-            layouts: lru::LruCache::new(NonZeroUsize::new(512).unwrap()),
-            layout_bytes: 0,
-            rasters: lru::LruCache::new(NonZeroUsize::new(1024).unwrap()),
-            raster_bytes: 0,
+            layouts: ByteLru::new(512),
+            rasters: ByteLru::new(1024),
             rasterizations: 0,
             fonts: FontCollection::default(),
             families: lru::LruCache::new(NonZeroUsize::new(128).unwrap()),
             #[cfg(test)]
             family_probes: 0,
             font_assets: Vec::new(),
-            intrinsic: lru::LruCache::new(NonZeroUsize::new(128).unwrap()),
-            intrinsic_bytes: 0,
+            intrinsic: ByteLru::new(128),
             intrinsic_measurements: 0,
         }
-    }
-    fn clear(&mut self) {
-        self.families.clear();
-        self.layouts.clear();
-        self.rasters.clear();
-        self.layout_bytes = 0;
-        self.raster_bytes = 0;
-        self.intrinsic.clear();
-        self.intrinsic_bytes = 0;
     }
     fn resolve_family(
         &mut self,
@@ -391,31 +371,20 @@ impl Cache {
                 .map_err(|e| rejected(e.to_string()))?
                 .map(|v| v as f32);
             self.intrinsic_measurements += 1;
-            let bytes = std::mem::size_of::<Intrinsic>()
+            let bytes = std::mem::size_of::<(Intrinsic, usize)>()
                 + std::mem::size_of::<ParagraphRequest>()
                 + source.text.len()
                 + source.family.len()
                 + 64;
-            if bytes <= INTRINSIC_LIMIT {
-                if let Some((_, old)) = self.intrinsic.push(
-                    source_key,
-                    Intrinsic {
-                        request: Arc::new(source),
-                        widths,
-                        bytes,
-                    },
-                ) {
-                    self.intrinsic_bytes -= old.bytes;
-                }
-                self.intrinsic_bytes += bytes;
-                while self.intrinsic_bytes > INTRINSIC_LIMIT {
-                    if let Some((_, old)) = self.intrinsic.pop_lru() {
-                        self.intrinsic_bytes -= old.bytes;
-                    } else {
-                        break;
-                    }
-                }
-            }
+            self.intrinsic.push(
+                source_key,
+                Intrinsic {
+                    request: Arc::new(source),
+                    widths,
+                },
+                bytes,
+                INTRINSIC_LIMIT,
+            );
             widths
         };
         let visible_lines = if request.max_lines == 0 {
@@ -480,19 +449,7 @@ impl Cache {
             visible_end,
             visible_size,
         });
-        if bytes <= LIMIT {
-            if let Some((_, old)) = self.layouts.push(key, p.clone()) {
-                self.layout_bytes -= old.bytes;
-            }
-            self.layout_bytes += bytes;
-            while self.layout_bytes > LIMIT {
-                if let Some((_, old)) = self.layouts.pop_lru() {
-                    self.layout_bytes -= old.bytes;
-                } else {
-                    break;
-                }
-            }
-        }
+        self.layouts.push(key, p.clone(), bytes, LIMIT);
         Ok(p)
     }
     #[tracing::instrument(name = "plico_wgpu.coretext_images", skip_all)]
@@ -613,81 +570,58 @@ impl Cache {
                     raster.origin[1] + base[1] as i32,
                 ],
             ));
-            if bytes <= LIMIT {
-                if let Some((_, old)) = self.rasters.push(
-                    key,
-                    Raster {
-                        paragraph: paragraph.clone(),
-                        image,
-                        origin: raster.origin,
-                        bytes,
-                    },
-                ) {
-                    self.raster_bytes -= old.bytes;
-                }
-                self.raster_bytes += bytes;
-                while self.raster_bytes > LIMIT {
-                    if let Some((_, old)) = self.rasters.pop_lru() {
-                        self.raster_bytes -= old.bytes;
-                    } else {
-                        break;
-                    }
-                }
-            }
+            self.rasters.push(
+                key,
+                Raster {
+                    paragraph: paragraph.clone(),
+                    image,
+                    origin: raster.origin,
+                },
+                bytes,
+                LIMIT,
+            );
         }
         Ok(Rc::new(images))
     }
 }
-struct Engine {
-    cache: Rc<RefCell<Cache>>,
-    scale: f64,
-}
-impl ParagraphEngine for Engine {
-    fn name(&self) -> &'static str {
-        "coretext-wgpu"
-    }
-    fn supports_editing(&self) -> bool {
-        true
-    }
-    fn set_device_scale(&mut self, scale: f64) -> bool {
-        if !scale.is_finite() || scale <= 0. || scale > 8. || self.scale == scale {
-            return false;
-        }
-        self.scale = scale;
-        true
-    }
-    fn layout(
+impl NativeTextCache for Cache {
+    const ENGINE_NAME: &'static str = "coretext-wgpu";
+
+    fn layout_for_engine(
         &mut self,
         request: Arc<ParagraphRequest>,
+        _scale: f64,
     ) -> std::result::Result<Rc<dyn NativeParagraph>, ParagraphError> {
-        self.cache
-            .borrow_mut()
-            .layout(request)
-            .map(|p| p as Rc<dyn NativeParagraph>)
+        self.layout(request)
+            .map(|paragraph| paragraph as Rc<dyn NativeParagraph>)
     }
+
     fn register_font(&mut self, asset: &FontAsset) {
-        let mut cache = self.cache.borrow_mut();
-        if cache.font_assets.iter().any(|registered| {
+        if self.font_assets.iter().any(|registered| {
             registered.family() == asset.family() && std::ptr::eq(registered.bytes(), asset.bytes())
         }) {
             return;
         }
-        match cache.fonts.register(asset.bytes(), asset.family()) {
+        match self.fonts.register(asset.bytes(), asset.family()) {
             Ok(()) => {
-                cache.font_assets.push(asset.clone());
-                cache.clear();
+                self.font_assets.push(asset.clone());
+                self.clear();
             }
             Err(error) => tracing::warn!(%error, "CoreText rejected application font"),
         }
     }
+
     fn clear(&mut self) {
-        self.cache.borrow_mut().clear();
+        self.families.clear();
+        self.layouts.clear();
+        self.rasters.clear();
+        self.intrinsic.clear();
     }
 }
 impl Renderer {
     /// Install shared CoreText measurement/editing geometry (experimental).
     pub fn configure_text(&mut self, text: &mut TextContext, scale: f64) -> Result<()> {
-        if !scale.is_finite() || scale <= 0. || scale > 8. {
+        if !valid_device_scale(scale) {
             return Err(Error::InvalidInput {
                 reason: "invalid CoreText device scale".into(),
             });
@@ -697,8 +631,7 @@ impl Renderer {
             .get_or_insert_with(|| Rc::new(RefCell::new(Cache::new())))
             .clone();
         text.set_paragraph_engine(Box::new(Engine { cache, scale }));
-        self.prepared_cache.clear();
-        self.invalidate_scene_damage();
+        self.invalidate_native_text_scene();
         Ok(())
     }
     pub(crate) fn macos_paragraph_images(
@@ -708,9 +641,7 @@ impl Renderer {
         phase: f64,
         clip: [f64; 4],
     ) -> Result<PreparedParagraph> {
-        if !scale.is_finite()
-            || scale <= 0.
-            || scale > 8.
+        if !valid_device_scale(scale)
             || !phase.is_finite()
             || !(0. ..1.).contains(&phase)
             || clip.iter().any(|v| !v.is_finite() || v.abs() > 1e9)
@@ -745,8 +676,7 @@ impl Renderer {
         if let Some(c) = &self.macos_paragraphs {
             c.borrow_mut().clear();
         }
-        self.prepared_cache.clear();
-        self.invalidate_scene_damage();
+        self.invalidate_native_text_scene();
     }
     /// Inspect bounded Rust-owned CoreText caches, excluding native/GPU allocations.
     pub fn macos_text_cache_stats(&self) -> MacosTextCacheStats {
@@ -754,14 +684,17 @@ impl Renderer {
             .as_ref()
             .map_or_else(MacosTextCacheStats::default, |c| {
                 let c = c.borrow();
+                let (layouts, layout_bytes) = c.layouts.stats();
+                let (rasters, raster_bytes) = c.rasters.stats();
+                let (intrinsic_entries, intrinsic_bytes) = c.intrinsic.stats();
                 MacosTextCacheStats {
-                    layouts: c.layouts.len(),
-                    layout_bytes: c.layout_bytes,
-                    rasters: c.rasters.len(),
-                    raster_bytes: c.raster_bytes,
+                    layouts,
+                    layout_bytes,
+                    rasters,
+                    raster_bytes,
                     rasterizations: c.rasterizations,
-                    intrinsic_entries: c.intrinsic.len(),
-                    intrinsic_bytes: c.intrinsic_bytes,
+                    intrinsic_entries,
+                    intrinsic_bytes,
                     intrinsic_measurements: c.intrinsic_measurements,
                 }
             })
@@ -771,6 +704,7 @@ impl Renderer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use plico_renderer::paragraph::ParagraphEngine;
     fn request() -> Arc<ParagraphRequest> {
         Arc::new(ParagraphRequest {
             font_revision: 0,
@@ -924,8 +858,8 @@ mod tests {
         assert!(offscreen.is_empty());
         assert_eq!(calls, c.rasterizations);
         c.clear();
-        assert!(c.layouts.is_empty() && c.rasters.is_empty());
-        assert_eq!((c.layout_bytes, c.raster_bytes), (0, 0));
+        assert_eq!(c.layouts.stats(), (0, 0));
+        assert_eq!(c.rasters.stats(), (0, 0));
         assert!(p.caret_rect(1).is_some());
         assert!(
             !c.images(p, request.color, 1.25, 0.25, clip)
@@ -1094,14 +1028,13 @@ mod tests {
         let resized = c.layout(Arc::new(r.clone())).unwrap();
         assert_eq!(resized.metrics().intrinsic, widths);
         assert_eq!(c.intrinsic_measurements, 1);
-        assert_eq!(c.intrinsic.len(), 1);
+        assert_eq!(c.intrinsic.stats().0, 1);
         r.letter_spacing = 1.;
         let spaced = c.layout(Arc::new(r)).unwrap();
         assert!(spaced.metrics().intrinsic[1] > widths[1]);
         assert_eq!(c.intrinsic_measurements, 2);
         c.clear();
-        assert!(c.intrinsic.is_empty());
-        assert_eq!(c.intrinsic_bytes, 0);
+        assert_eq!(c.intrinsic.stats(), (0, 0));
     }
     #[test]
     fn line_limits_preserve_intrinsics_and_clamp_hidden_editing_and_rasters() {

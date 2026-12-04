@@ -1,6 +1,6 @@
 use kurbo::{Affine, Rect, RoundedRect, Stroke};
 use peniko::{BlendMode, Color};
-use plico_renderer::{PaintScene, Scene};
+use plico_renderer::Scene;
 use plico_wgpu::{Draw, Quad, Renderer};
 
 fn ring(rect: [f32; 4], radius: f32) -> Quad {
@@ -68,7 +68,6 @@ fn split_rings_preserve_damage_and_cropped_layer_coordinates() {
             0.8,
             Affine::IDENTITY,
             &Rect::new(80., 50., 940., 650.),
-            None,
             None,
         );
         scene.stroke(

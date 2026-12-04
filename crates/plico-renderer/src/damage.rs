@@ -599,9 +599,7 @@ impl SceneDamageTracker {
                     ..
                 } => {
                     let isolated_gaussian = self.isolated_gaussian_damage
-                        && filter.as_deref().is_some_and(|filter| {
-                            crate::filter::GaussianBlur::from_filter(filter).is_some()
-                        });
+                        && filter.is_some_and(crate::filter::GaussianBlur::is_valid);
                     if layer_requires_full_damage(*blend, filter.is_some() && !isolated_gaussian) {
                         self.regions.add(DamageRegion::Full);
                         self.nonlocal = true;
@@ -895,7 +893,7 @@ fn clip_region(clip: Option<Rect>) -> DamageRegion {
 #[cfg(test)]
 mod tracker_tests {
     use super::*;
-    use crate::{PaintCommand, PaintScene, Scene};
+    use crate::{PaintCommand, Scene};
     use kurbo::{Affine, Shape};
     use peniko::{Color, Fill};
     fn bounds(command: &PaintCommand) -> Option<Rect> {
@@ -972,7 +970,6 @@ mod tracker_tests {
                     Affine::IDENTITY,
                     &Rect::new(0., 0., 40., 40.),
                     None,
-                    None,
                 );
                 layer.append_scene(scene(x), Affine::IDENTITY);
                 layer.pop_layer();
@@ -1001,7 +998,6 @@ mod tracker_tests {
             Affine::IDENTITY,
             &Rect::new(0., 0., 40., 40.),
             None,
-            None,
         );
         multiply.pop_layer();
         assert!(multiply.has_nonlocal_effects());
@@ -1023,13 +1019,10 @@ mod tracker_tests {
             1.,
             Affine::IDENTITY,
             &Rect::new(10., 10., 20., 20.),
-            Some(std::sync::Arc::new(crate::filter::Filter::from_primitive(
-                crate::filter::FilterPrimitive::GaussianBlur {
-                    std_deviation: 1.,
-                    edge_mode: crate::filter::EdgeMode::None,
-                },
-            ))),
-            None,
+            Some(crate::filter::GaussianBlur {
+                sigma: 1.,
+                edge: crate::filter::BlurEdge::Transparent,
+            }),
         );
         s.pop_layer();
         assert_eq!(tracker.update(&s, 100, 100, bounds), DamageRegion::Full);
@@ -1050,13 +1043,10 @@ mod tracker_tests {
             1.,
             Affine::IDENTITY,
             &Rect::new(0., 0., 10., 10.),
-            Some(std::sync::Arc::new(crate::filter::Filter::from_primitive(
-                crate::filter::FilterPrimitive::GaussianBlur {
-                    std_deviation: 1.,
-                    edge_mode: crate::filter::EdgeMode::None,
-                },
-            ))),
-            None,
+            Some(crate::filter::GaussianBlur {
+                sigma: 1.,
+                edge: crate::filter::BlurEdge::Transparent,
+            }),
         );
         filtered.pop_layer();
         let mut inner = Scene::new();
@@ -1196,15 +1186,10 @@ mod tracker_tests {
                 1.,
                 Affine::IDENTITY,
                 &Rect::new(5., 5., 55., 55.),
-                Some(
-                    GaussianBlur {
-                        sigma: 2.,
-                        edge: BlurEdge::Transparent,
-                    }
-                    .into_filter()
-                    .into(),
-                ),
-                None,
+                Some(GaussianBlur {
+                    sigma: 2.,
+                    edge: BlurEdge::Transparent,
+                }),
             );
             for x in [10., 23.].into_iter().skip(usize::from(!include_first)) {
                 frame.fill(

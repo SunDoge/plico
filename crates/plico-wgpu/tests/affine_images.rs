@@ -2,7 +2,7 @@ use kurbo::{Affine, Circle, Rect, Shape};
 use peniko::{
     Blob, Extend, Fill, ImageAlphaType, ImageBrush, ImageData, ImageFormat, ImageQuality,
 };
-use plico_renderer::{PaintScene, Scene};
+use plico_renderer::Scene;
 use plico_wgpu::Renderer;
 use std::sync::Arc;
 fn source() -> (ImageData, Vec<u8>) {
@@ -124,7 +124,6 @@ fn affine_image_motion_clips_and_mask_restoration_match_full_redraw() {
             0.75,
             Affine::IDENTITY,
             &Circle::new((40., 32.), 25.),
-            None,
             None,
         );
         if frame < 6 {
@@ -287,7 +286,6 @@ fn moving_dashed_image_strokes_restore_parent_masks_and_match_full_redraw() {
             0.75,
             Affine::IDENTITY,
             &Circle::new((40., 32.), 27.),
-            None,
             None,
         );
         if frame < 7 {

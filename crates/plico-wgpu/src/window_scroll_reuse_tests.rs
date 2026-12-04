@@ -1,7 +1,7 @@
 use super::*;
 use crate::scene::scroll_reuse_tests::{ScrollingCards, wheel};
 use kurbo::{Affine, Rect};
-use plico_renderer::{FrameSource, PaintScene, TextContext};
+use plico_renderer::{FrameSource, TextContext};
 use std::sync::atomic::{AtomicBool, Ordering};
 use winit::{
     application::ApplicationHandler,

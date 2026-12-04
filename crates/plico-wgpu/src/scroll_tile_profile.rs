@@ -2,7 +2,7 @@
 //! Reference: Longbridge GPUI Fast 9eae254, scroll-layers.md and gpui_wgpu fast/layers (Apache-2.0).
 use super::Renderer;
 use kurbo::{Affine, Rect};
-use plico_renderer::{ExternalSurface, PaintScene, Scene};
+use plico_renderer::{ExternalSurface, Scene};
 use std::{num::NonZeroUsize, sync::Arc, time::Instant};
 
 const TILE: i32 = 512;

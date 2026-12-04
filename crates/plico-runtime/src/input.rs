@@ -8,7 +8,7 @@ mod ime_geometry;
 mod vertical;
 mod viewport;
 mod word;
-use plico_renderer::{ClipboardRequest, ImeEvent, ImeState, PaintScene, Point, WidgetImePurpose};
+use plico_renderer::{ClipboardRequest, ImeEvent, ImeState, Point, WidgetImePurpose};
 use viewport::{InputLayout, Shaped, Typography, Viewport};
 use zeroize::{Zeroize, Zeroizing};
 

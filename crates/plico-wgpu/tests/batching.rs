@@ -1,5 +1,5 @@
 use peniko::{Blob, ImageAlphaType, ImageBrush, ImageData, ImageFormat};
-use plico_renderer::{PaintScene, Scene};
+use plico_renderer::Scene;
 use plico_wgpu::{Draw, Quad, Renderer, image::ImageQuad};
 use std::sync::Arc;
 fn image(rgba: [u8; 4]) -> ImageData {
@@ -120,7 +120,6 @@ fn layer_local_slot_maps_cannot_alias_parent_bindings() {
         0.5,
         Affine::IDENTITY,
         &Rect::new(8., 0., 16., 8.),
-        None,
         None,
     );
     for _ in 0..2 {

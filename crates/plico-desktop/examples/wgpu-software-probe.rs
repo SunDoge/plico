@@ -1,9 +1,12 @@
 //! Paced wgpu software-adapter probe. Pin Lavapipe's ICD externally; this probe
 //! never changes driver selection. All animation uses the injected clock.
 use plico::prelude::*;
-use plico_desktop::{EffectPayload, EffectQueue, EffectRequest, HostView, Source, WindowOptions};
-use plico_renderer::{FrameSource, Scene, TextContext};
-use std::time::{Duration, Instant};
+use plico_desktop::{EffectPayload, EffectQueue, EffectRequest, HostView, WindowOptions};
+use std::time::Duration;
+
+#[path = "support/paced.rs"]
+mod paced;
+use paced::Paced;
 static EFFECT: ShaderAsset = ShaderAsset::new(
     "fn plico_effect(uv: vec2<f32>) -> vec4<f32> { let wave = 0.5 + 0.5 * sin(uv.x * 12.0 - plico.resolution_time_scale.z * 2.0); return vec4<f32>(0.1, wave * 0.6 + 0.2, 0.9, 1.0); }",
 );
@@ -100,45 +103,6 @@ impl HostView for Demo {
         };
     }
 }
-// Keep both renderers at a 60 Hz deadline, including uncapped Xvfb surfaces.
-struct Paced {
-    source: Source<Demo>,
-    next: Instant,
-    active: bool,
-}
-impl FrameSource for Paced {
-    fn build_frame(
-        &mut self,
-        text: &mut TextContext,
-        w: u32,
-        h: u32,
-    ) -> Vec<plico_renderer::layout::PlacedNode> {
-        self.source.build_frame(text, w, h)
-    }
-    fn render_frame(
-        &mut self,
-        scene: &mut Scene,
-        text: &mut TextContext,
-        size: (u32, u32),
-        scale: f64,
-    ) -> Result<(usize, f64, f64), plico_renderer::FrameSourceError> {
-        let result = self.source.render_frame(scene, text, size, scale);
-        self.next = Instant::now() + Duration::from_secs_f64(1. / 60.);
-        result.map_err(|error| plico_renderer::FrameSourceError::new(error.to_string()))
-    }
-    fn base_color(&self) -> peniko::Color {
-        self.source.base_color()
-    }
-    fn handle_event(&mut self, event: plico_renderer::UiEvent) -> plico_renderer::EventResponse {
-        self.source.handle_event(event)
-    }
-    fn animation_deadline(&self) -> Option<Instant> {
-        self.active.then_some(self.next)
-    }
-    fn take_effect(&mut self) -> Option<EffectRequest> {
-        self.source.take_effect()
-    }
-}
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let options = Options::parse();
     if !["idle", "geometry", "animation", "scroll", "both", "shader"]
@@ -160,11 +124,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         effects: EffectQueue::default(),
     };
     plico_desktop::run_source(
-        Paced {
-            source: Source::new(app),
-            next: Instant::now(),
-            active,
-        },
+        Paced::new(app, active),
         WindowOptions::new()
             .title("Plico CPU fallback comparison")
             .initial_inner_size(800, 700),
@@ -175,6 +135,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use plico_desktop::Source;
+    use plico_renderer::{Scene, TextContext};
     #[test]
     fn each_workload_builds_valid_ui_across_clock_ticks() {
         for workload in ["idle", "geometry", "animation", "scroll", "both", "shader"] {

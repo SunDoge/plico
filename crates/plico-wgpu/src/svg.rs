@@ -1,28 +1,26 @@
 //! Cached resvg raster fallback for retained SVG trees. No Vello scene translation.
+use crate::byte_lru::ByteLru;
 use crate::{Error, Result};
 use peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
 use plico_renderer::SvgDocument;
-use std::{num::NonZeroUsize, sync::Arc};
+use std::sync::Arc;
 struct Raster {
     _document: SvgDocument,
     image: ImageData,
-    bytes: usize,
 }
 pub(crate) struct SvgCache {
-    entries: lru::LruCache<(usize, u32, u32, u16), Raster>,
-    bytes: usize,
+    entries: ByteLru<(usize, u32, u32, u16), Raster>,
 }
 impl Default for SvgCache {
     fn default() -> Self {
         Self {
-            entries: lru::LruCache::new(NonZeroUsize::new(128).unwrap()),
-            bytes: 0,
+            entries: ByteLru::new(128),
         }
     }
 }
 impl SvgCache {
     pub fn stats(&self) -> (usize, usize) {
-        (self.entries.len(), self.bytes)
+        self.entries.stats()
     }
     #[tracing::instrument(level = "debug", target = "plico::perf", name = "wgpu.svg", skip_all)]
     pub fn raster(
@@ -81,23 +79,15 @@ impl SvgCache {
             width: cw,
             height: ch,
         };
-        while self.bytes + bytes > 64 * 1024 * 1024
-            || self.entries.len() == self.entries.cap().get()
-        {
-            let Some((_, entry)) = self.entries.pop_lru() else {
-                break;
-            };
-            self.bytes -= entry.bytes;
-        }
         self.entries.put(
             key,
             Raster {
                 _document: document.clone(),
                 image: image.clone(),
-                bytes,
             },
+            bytes,
+            64 * 1024 * 1024,
         );
-        self.bytes += bytes;
         Ok(image)
     }
 }

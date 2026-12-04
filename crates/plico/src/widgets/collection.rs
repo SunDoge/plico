@@ -1,7 +1,7 @@
 mod row_selection;
 use crate::Key;
 pub(crate) use row_selection::RowSpan;
-use std::{collections::HashSet, sync::Arc, time::Duration};
+use std::{collections::HashSet, hash::Hash, sync::Arc, time::Duration};
 
 /// Type-to-select for collections, following MyGO ui/input.go and ui/list.go.
 /// The owner supplies the active row, its accessible labels and a logical clock.
@@ -57,6 +57,25 @@ impl PrefixSearch {
             .chain(0..start)
             .find(|&index| matches(index, prefix))
     }
+}
+
+/// Apply a non-range selection while keeping the no-change path allocation free.
+pub(super) fn choose_key<K: Eq + Hash + Clone>(
+    chosen: &mut HashSet<K>,
+    key: &K,
+    toggle: bool,
+) -> bool {
+    if toggle {
+        if !chosen.remove(key) {
+            chosen.insert(key.clone());
+        }
+    } else if chosen.len() != 1 || !chosen.contains(key) {
+        chosen.clear();
+        chosen.insert(key.clone());
+    } else {
+        return false;
+    }
+    true
 }
 
 /// The item identities captured when a pointer drag begins. A selected item

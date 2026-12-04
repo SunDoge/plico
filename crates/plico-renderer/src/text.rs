@@ -11,7 +11,7 @@
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 
-use crate::{Glyph, PaintScene, Scene};
+use crate::{Glyph, Scene};
 use kurbo::{Affine, Rect, Vec2};
 use lru::LruCache;
 use parley::{

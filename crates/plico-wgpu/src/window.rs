@@ -42,6 +42,25 @@ fn surface_alpha_mode(
         })
 }
 
+#[cfg(any(all(target_os = "linux", feature = "window"), test))]
+fn paced_surface_present_mode(
+    wayland_clock: bool,
+    backend: wgpu::Backend,
+    supported: &[wgpu::PresentMode],
+) -> wgpu::PresentMode {
+    // The Wayland frame clock already paces submissions to the output. When
+    // the compositor is late, keep the latest frame without waiting on the
+    // UI thread for a FIFO swapchain slot during Vulkan presentation.
+    if wayland_clock
+        && backend == wgpu::Backend::Vulkan
+        && supported.contains(&wgpu::PresentMode::Mailbox)
+    {
+        wgpu::PresentMode::Mailbox
+    } else {
+        wgpu::PresentMode::Fifo
+    }
+}
+
 // Host maintenance uses a one-shot wake, never an idle polling loop.
 #[cfg(any(target_os = "macos", target_os = "linux", test))]
 #[derive(Default)]
@@ -221,7 +240,13 @@ impl WgpuWindow {
             && window
                 .display_handle()
                 .is_ok_and(|handle| matches!(handle.as_raw(), RawDisplayHandle::Wayland(_)));
-        // Preserve queued frames when render time varies across refreshes.
+        #[cfg(all(target_os = "linux", feature = "window"))]
+        let present_mode = paced_surface_present_mode(
+            wayland_clock,
+            renderer.adapter_info().backend,
+            &caps.present_modes,
+        );
+        #[cfg(not(all(target_os = "linux", feature = "window")))]
         let present_mode = wgpu::PresentMode::Fifo;
         let config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT
@@ -454,7 +479,16 @@ impl WgpuWindow {
         self.composition.as_ref().map(Composition::underlay)
     }
 
-    fn configure_window_surface(&self) -> Result<()> {
+    fn configure_window_surface(&mut self) -> Result<()> {
+        #[cfg(all(target_os = "linux", feature = "window"))]
+        if self.wayland_clock && self.renderer.adapter_info().backend == wgpu::Backend::Vulkan {
+            let caps = self.renderer.surface_capabilities(&self.surface);
+            self.config.present_mode = paced_surface_present_mode(
+                true,
+                self.renderer.adapter_info().backend,
+                &caps.present_modes,
+            );
+        }
         self.renderer.configure_surface(&self.surface, &self.config);
         #[cfg(target_os = "windows")]
         if let Some(composition) = &self.composition {
@@ -764,14 +798,18 @@ impl WgpuWindow {
         self.retained_size = Some([size.width, size.height]);
         let present_started = profile_surface.then(std::time::Instant::now);
         self.window.pre_present_notify();
+        let queue_present_started = profile_surface.then(std::time::Instant::now);
         self.renderer.present(frame);
-        if let Some(start) = present_started {
+        if let (Some(start), Some(queue_start)) = (present_started, queue_present_started) {
+            let end = std::time::Instant::now();
             tracing::trace!(
                 target: "plico::perf::surface",
                 prepare_scene_ms,
                 encode_scene_ms,
                 acquire_ms,
-                surface_present_ms = start.elapsed().as_secs_f64() * 1e3,
+                pre_present_notify_ms = (queue_start - start).as_secs_f64() * 1e3,
+                queue_present_ms = (end - queue_start).as_secs_f64() * 1e3,
+                surface_present_ms = (end - start).as_secs_f64() * 1e3,
                 "wgpu surface timing"
             );
         }
@@ -1053,6 +1091,29 @@ mod scroll_reuse_tests;
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn mailbox_requires_paced_wayland_vulkan_and_surface_support() {
+        use wgpu::{Backend, PresentMode};
+
+        let modes = [PresentMode::Fifo, PresentMode::Mailbox];
+        assert_eq!(
+            super::paced_surface_present_mode(true, Backend::Vulkan, &modes),
+            PresentMode::Mailbox
+        );
+        assert_eq!(
+            super::paced_surface_present_mode(false, Backend::Vulkan, &modes),
+            PresentMode::Fifo
+        );
+        assert_eq!(
+            super::paced_surface_present_mode(true, Backend::Gl, &modes),
+            PresentMode::Fifo
+        );
+        assert_eq!(
+            super::paced_surface_present_mode(true, Backend::Vulkan, &modes[..1]),
+            PresentMode::Fifo
+        );
+    }
+
     #[cfg(all(target_os = "linux", feature = "window"))]
     #[test]
     #[ignore = "requires an X11 display and working wgpu adapter (can run under Xvfb)"]
@@ -1174,7 +1235,7 @@ mod tests {
                     release.send(()).unwrap();
                     nonblocking
                 });
-                use plico_renderer::PaintScene;
+
                 let mut changed = Scene::new();
                 changed.fill(
                     peniko::Fill::NonZero,

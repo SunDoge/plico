@@ -7,8 +7,7 @@ use kurbo::{Affine, Circle, Rect, Shape};
 use peniko::{Color as PaintColor, Fill};
 use plico::prelude::*;
 use plico_renderer::{
-    FrameSource, PaintCommand, PaintScene, Scene, TextContext, paragraph::ParagraphRequest,
-    style::Paint,
+    FrameSource, PaintCommand, Scene, TextContext, paragraph::ParagraphRequest, style::Paint,
 };
 use plico_runtime::{NativeView, Source};
 use plico_wgpu::{Error, Renderer};
@@ -203,7 +202,6 @@ fn real_source_shared_scene_uses_native_measurement_and_rejects_unsupported_pain
         1.,
         Affine::IDENTITY,
         &Circle::new((20., 20.), 8.),
-        None,
         None,
     );
     bad.pop_layer();

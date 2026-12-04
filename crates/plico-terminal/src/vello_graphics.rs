@@ -1,6 +1,6 @@
 use kurbo::{Affine, Rect};
 use peniko::{Blob, ImageAlphaType, ImageBrush, ImageData, ImageFormat};
-use plico_renderer::{PaintScene, Scene};
+use plico_renderer::Scene;
 use rio_graphics::{GraphicOverlay, kitty_image_key};
 use rio_vt::ansi::graphics::{
     AtlasPlacement, KittyPlacement, OverlayViewport, atlas_overlay_geometry, clip_overlay_to_rect,

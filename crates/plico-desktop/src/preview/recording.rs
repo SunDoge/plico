@@ -36,53 +36,56 @@ impl MotionBlur {
             .map(move |i| -f64::from(i) * angle / (360. * f64::from(count)))
     }
 
+    /// Blend same-sized captures using premultiplied RGBA and integer rounding.
+    /// The last sample carries any weight left by a shortened shutter.
+    #[doc(hidden)]
+    pub fn blend_ending_at<T, E>(
+        self,
+        earlier: impl Iterator<Item = T>,
+        endpoint: T,
+        sums: &mut Vec<u16>,
+        mut capture: impl FnMut(T) -> Result<CapturedFrame, E>,
+    ) -> Result<CapturedFrame, E> {
+        let count = u16::from(self.samples.max(1));
+        let mut weight = count;
+        sums.clear();
+        for sample in earlier.take(usize::from(count - 1)) {
+            let frame = capture(sample)?;
+            if weight == count {
+                sums.extend(frame.rgba().iter().copied().map(u16::from));
+            } else {
+                debug_assert_eq!(sums.len(), frame.rgba().len());
+                for (sum, pixel) in sums.iter_mut().zip(frame.rgba()) {
+                    *sum += u16::from(*pixel);
+                }
+            }
+            weight -= 1;
+        }
+        let mut last = capture(endpoint)?;
+        if weight < count {
+            debug_assert_eq!(sums.len(), last.rgba().len());
+            for (pixel, sum) in last.rgba_mut().iter_mut().zip(sums) {
+                *pixel = ((*sum + u16::from(*pixel) * weight + count / 2) / count) as u8;
+            }
+        }
+        Ok(last)
+    }
+
     fn expose(
         self,
         nominal: Duration,
         end: Duration,
         fps: u32,
         sums: &mut Vec<u16>,
-        mut capture: impl FnMut(Duration) -> Result<CapturedFrame, PreviewError>,
+        capture: impl FnMut(Duration) -> Result<CapturedFrame, PreviewError>,
     ) -> Result<CapturedFrame, PreviewError> {
-        if self.samples <= 1 || nominal.is_zero() {
-            return capture(nominal.min(end));
-        }
-        let count = u16::from(self.samples);
         let endpoint = nominal.min(end);
-        let mut endpoint_weight = 1;
-        for (sample, offset) in self
+        // Sample the final pose once even when the script ends between frames.
+        let earlier = self
             .sample_offsets()
-            .take(usize::from(count - 1))
-            .enumerate()
-        {
-            let before = Duration::from_secs_f64(-offset / f64::from(fps));
-            let time = nominal.saturating_sub(before);
-            if time >= endpoint {
-                // The scenario may end between output frames. Evaluate its final pose once.
-                endpoint_weight = count - sample as u16;
-                break;
-            }
-            let frame = capture(time)?;
-            if sample == 0 {
-                sums.clear();
-                sums.extend(frame.rgba().iter().copied().map(u16::from));
-            } else {
-                for (sum, pixel) in sums.iter_mut().zip(frame.rgba()) {
-                    *sum += u16::from(*pixel);
-                }
-            }
-        }
-        let last = capture(endpoint)?;
-        if endpoint_weight == count {
-            return Ok(last);
-        }
-        let (width, height) = (last.width(), last.height());
-        let mut pixels = last.into_rgba();
-        for (pixel, sum) in pixels.iter_mut().zip(sums.iter()) {
-            *pixel = ((*sum + u16::from(*pixel) * endpoint_weight + count / 2) / count) as u8;
-        }
-        CapturedFrame::from_premultiplied_rgba(width, height, pixels)
-            .map_err(|source| PreviewError::Capture { source })
+            .map(|offset| nominal.saturating_sub(Duration::from_secs_f64(-offset / f64::from(fps))))
+            .take_while(|time| *time < endpoint);
+        self.blend_ending_at(earlier, endpoint, sums, capture)
     }
 }
 impl<S> PreviewScenario<S> {

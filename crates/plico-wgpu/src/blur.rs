@@ -1,4 +1,6 @@
 //! Separable premultiplied Gaussian image filtering, entirely on the GPU.
+
+use crate::bindings;
 /// The compute pipeline, or the render-pass pipeline on backends without
 /// compute support (WebGL2): the same convolution drawn by a fullscreen
 /// triangle into a render attachment.
@@ -96,12 +98,17 @@ impl Workspace {
 }
 impl Blur {
     pub fn new(device: &wgpu::Device) -> Self {
-        Self::with_source(device, include_str!("blur.wgsl"), false, &[])
+        Self::with_source(
+            device,
+            concat!(include_str!("blur.wgsl"), include_str!("blur_edge.wgsl")),
+            false,
+            &[],
+        )
     }
     pub fn for_backdrop(device: &wgpu::Device) -> Self {
         Self::with_source(
             device,
-            include_str!("blur.wgsl"),
+            concat!(include_str!("blur.wgsl"), include_str!("blur_edge.wgsl")),
             false,
             &[("FIXED_CLAMP", 1.)],
         )
@@ -110,7 +117,10 @@ impl Blur {
     pub fn tiled(device: &wgpu::Device) -> Self {
         Self::with_source(
             device,
-            include_str!("../tests/assets/blur-tiled.wgsl"),
+            concat!(
+                include_str!("../tests/assets/blur-tiled.wgsl"),
+                include_str!("blur_edge.wgsl")
+            ),
             true,
             &[],
         )
@@ -142,33 +152,29 @@ impl Blur {
         } else {
             let render = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("Plico Gaussian blur pass"),
-                source: wgpu::ShaderSource::Wgsl(include_str!("blur_pass.wgsl").into()),
+                source: wgpu::ShaderSource::Wgsl(
+                    concat!(
+                        include_str!("fullscreen_vertex.wgsl"),
+                        include_str!("blur_pass.wgsl"),
+                        include_str!("blur_edge.wgsl")
+                    )
+                    .into(),
+                ),
             });
-            let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("Plico blur pass layout"),
-                entries: &[
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 0,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Texture {
-                            sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                            view_dimension: wgpu::TextureViewDimension::D2,
-                            multisampled: false,
-                        },
-                        count: None,
-                    },
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 1,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Buffer {
-                            ty: wgpu::BufferBindingType::Uniform,
-                            has_dynamic_offset: false,
-                            min_binding_size: wgpu::BufferSize::new(16),
-                        },
-                        count: None,
-                    },
+            let layout = bindings::layout(
+                device,
+                Some("Plico blur pass layout"),
+                [
+                    (
+                        wgpu::ShaderStages::FRAGMENT,
+                        bindings::sampled(wgpu::TextureViewDimension::D2, false),
+                    ),
+                    (
+                        wgpu::ShaderStages::FRAGMENT,
+                        bindings::uniform_slot(wgpu::BufferSize::new(16)),
+                    ),
                 ],
-            });
+            );
             let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("Plico blur pass pipeline"),
                 bind_group_layouts: &[Some(&layout)],
@@ -179,7 +185,7 @@ impl Blur {
                 "Plico Gaussian blur pass",
                 &layout,
                 &render,
-                wgpu::TextureFormat::Rgba8Unorm,
+                (wgpu::TextureFormat::Rgba8Unorm, None),
                 ("vs", "fs"),
                 &[],
             ))
@@ -263,38 +269,25 @@ impl Blur {
             };
             let destination = &destinations[axis];
             match &self.pass {
-                Pass::Compute(pipeline) => device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("Plico pooled blur axis"),
-                    layout: &pipeline.get_bind_group_layout(0),
-                    entries: &[
-                        wgpu::BindGroupEntry {
-                            binding: 0,
-                            resource: wgpu::BindingResource::TextureView(input),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 1,
-                            resource: wgpu::BindingResource::TextureView(destination),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 2,
-                            resource: uniforms[axis].as_entire_binding(),
-                        },
+                Pass::Compute(pipeline) => bindings::group(
+                    device,
+                    Some("Plico pooled blur axis"),
+                    &pipeline.get_bind_group_layout(0),
+                    [
+                        wgpu::BindingResource::TextureView(input),
+                        wgpu::BindingResource::TextureView(destination),
+                        uniforms[axis].as_entire_binding(),
                     ],
-                }),
-                Pass::Render(pipeline) => device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("Plico pooled blur axis"),
-                    layout: &pipeline.get_bind_group_layout(0),
-                    entries: &[
-                        wgpu::BindGroupEntry {
-                            binding: 0,
-                            resource: wgpu::BindingResource::TextureView(input),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 1,
-                            resource: uniforms[axis].as_entire_binding(),
-                        },
+                ),
+                Pass::Render(pipeline) => bindings::group(
+                    device,
+                    Some("Plico pooled blur axis"),
+                    &pipeline.get_bind_group_layout(0),
+                    [
+                        wgpu::BindingResource::TextureView(input),
+                        uniforms[axis].as_entire_binding(),
                     ],
-                }),
+                ),
             }
         });
         // Only the isolated-filter unit profiler reads these query buffers.
@@ -495,19 +488,12 @@ impl Blur {
                     pass.dispatch_workgroups(size.width.div_ceil(8), rows.div_ceil(8), 1);
                 }
                 Pass::Render(pipeline) => {
-                    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                        label: Some("Plico Gaussian axis"),
-                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                            view: &workspace.destinations[axis],
-                            resolve_target: None,
-                            depth_slice: None,
-                            ops: wgpu::Operations {
-                                load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                                store: wgpu::StoreOp::Store,
-                            },
-                        })],
-                        ..Default::default()
-                    });
+                    let mut pass = crate::pass::color(
+                        encoder,
+                        Some("Plico Gaussian axis"),
+                        &workspace.destinations[axis],
+                        wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    );
                     pass.set_pipeline(pipeline);
                     pass.set_bind_group(0, &workspace.binds[axis], &[]);
                     pass.draw(0..3, 0..1);

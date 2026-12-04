@@ -61,19 +61,12 @@ impl Context {
         let covers_target = tx == 0 && ty == 0 && w == size[0] && h == size[1];
         // A full copy initializes every pixel of the reused target.
         if !covers_target {
-            let _clear = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("initialize group context"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                ..Default::default()
-            });
+            let _clear = crate::pass::color(
+                encoder,
+                Some("initialize group context"),
+                view,
+                wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+            );
         }
         if w > 0 && h > 0 {
             encoder.copy_texture_to_texture(

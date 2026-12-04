@@ -523,27 +523,22 @@ impl Renderer {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("Plico quad draw"),
                     timestamp_writes: color_stamp.as_ref().map(|stamp| stamp.render()),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &view,
-                        depth_slice: None,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: if regions.is_some()
-                                || segment_start > 0
-                                || self.inherited_backdrop.is_some()
-                            {
-                                wgpu::LoadOp::Load
-                            } else {
-                                wgpu::LoadOp::Clear(wgpu::Color {
-                                    r: f64::from(clear[0]),
-                                    g: f64::from(clear[1]),
-                                    b: f64::from(clear[2]),
-                                    a: f64::from(clear[3]),
-                                })
-                            },
-                            store: wgpu::StoreOp::Store,
+                    color_attachments: &[Some(crate::pass::color_attachment(
+                        &view,
+                        if regions.is_some()
+                            || segment_start > 0
+                            || self.inherited_backdrop.is_some()
+                        {
+                            wgpu::LoadOp::Load
+                        } else {
+                            wgpu::LoadOp::Clear(wgpu::Color {
+                                r: f64::from(clear[0]),
+                                g: f64::from(clear[1]),
+                                b: f64::from(clear[2]),
+                                a: f64::from(clear[3]),
+                            })
                         },
-                    })],
+                    ))],
                     ..Default::default()
                 });
                 let full = [[0, 0, width, height]];
@@ -736,15 +731,10 @@ impl Renderer {
                                     timestamp_writes: color_stamp
                                         .as_ref()
                                         .map(|stamp| stamp.render()),
-                                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                                        view: &view,
-                                        depth_slice: None,
-                                        resolve_target: None,
-                                        ops: wgpu::Operations {
-                                            load: wgpu::LoadOp::Load,
-                                            store: wgpu::StoreOp::Store,
-                                        },
-                                    })],
+                                    color_attachments: &[Some(crate::pass::color_attachment(
+                                        &view,
+                                        wgpu::LoadOp::Load,
+                                    ))],
                                     ..Default::default()
                                 });
                                 pass.set_vertex_buffer(

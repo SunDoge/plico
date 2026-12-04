@@ -356,7 +356,7 @@ pub struct Renderer {
     blitter: Option<crate::blit::Blitter>,
     backdrop_compositor: Option<crate::backdrop_composite::Compositor>,
     backdrop_prefilter: Option<crate::backdrop_prefilter::Prefilter>,
-    backdrop_batch_prefilter: Option<crate::backdrop_batch::Prefilter>,
+    backdrop_batch_prefilter: Option<crate::mipmap::MipGenerator<true>>,
     backdrop_gaussian: Option<crate::backdrop_gaussian::GaussianBackdrops>,
     pub(crate) backdrop_read_keys: std::collections::HashMap<
         plico_renderer::ShaderEffectId,

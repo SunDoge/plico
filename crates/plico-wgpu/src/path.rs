@@ -1,4 +1,5 @@
 //! Bounded CPU coverage fallback for uncommon paths; text stays native.
+use crate::byte_lru::ByteLru;
 use crate::mask::CoveragePixels;
 use crate::{Error, Result};
 use kurbo::{Affine, PathEl, Rect, Shape};
@@ -7,7 +8,6 @@ use plico_renderer::PaintCommand;
 use resvg::tiny_skia as sk;
 use std::{
     hash::{Hash, Hasher},
-    num::NonZeroUsize,
     sync::Arc,
 };
 
@@ -18,11 +18,9 @@ struct Raster {
     local_bounds: Option<Rect>,
     image: RasterImage,
     format: RasterFormat,
-    bytes: usize,
 }
 pub(crate) struct PathCache {
-    entries: lru::LruCache<u64, Raster>,
-    bytes: usize,
+    entries: ByteLru<u64, Raster>,
     pub(crate) atlas: crate::path_atlas::TransformedAtlas,
 }
 
@@ -76,8 +74,7 @@ pub(crate) struct TransformedPath {
 impl Default for PathCache {
     fn default() -> Self {
         Self {
-            entries: lru::LruCache::new(NonZeroUsize::new(256).unwrap()),
-            bytes: 0,
+            entries: ByteLru::new(256),
             atlas: Default::default(),
         }
     }
@@ -140,7 +137,7 @@ fn skia_path(elements: &[PathEl]) -> Option<sk::Path> {
 
 impl PathCache {
     pub fn stats(&self) -> (usize, usize) {
-        (self.entries.len(), self.bytes)
+        self.entries.stats()
     }
 
     pub(crate) fn raster_transformed(
@@ -711,15 +708,7 @@ impl PathCache {
                 height: height as u32,
             })
         };
-        while self.bytes + bytes > 64 * 1024 * 1024
-            || self.entries.len() == self.entries.cap().get()
-        {
-            let Some((_, entry)) = self.entries.pop_lru() else {
-                break;
-            };
-            self.bytes -= entry.bytes;
-        }
-        if let Some(old) = self.entries.put(
+        self.entries.put(
             key,
             Raster {
                 command: if local_key.is_some() {
@@ -730,12 +719,10 @@ impl PathCache {
                 local_bounds: local_key.map(|_| bounds),
                 image: image.clone(),
                 format,
-                bytes,
             },
-        ) {
-            self.bytes -= old.bytes;
-        }
-        self.bytes += bytes;
+            bytes,
+            64 * 1024 * 1024,
+        );
         Ok(Some(Rasterized {
             image,
             bounds,
@@ -993,7 +980,6 @@ mod tests {
     use peniko::{Color, Gradient, InterpolationAlphaSpace};
     #[test]
     fn clipped_raster_dimensions_follow_resize_and_fractional_viewports() {
-        use plico_renderer::PaintScene;
         let mut scene = plico_renderer::Scene::new();
         scene.fill(
             Fill::NonZero,
@@ -1033,7 +1019,6 @@ mod tests {
 
     #[test]
     fn coverage_raster_preserves_white_alpha_without_rgba_storage() {
-        use plico_renderer::PaintScene;
         let mut scene = plico_renderer::Scene::new();
         let viewport = Rect::new(3.25, 3.5, 100., 90.);
         let oval = kurbo::Ellipse::new((32.3, 48.6), (29.7, 37.1), 0.42);
@@ -1116,7 +1101,7 @@ mod tests {
         let gradient =
             Gradient::new_linear((0., 0.), (16., 0.)).with_stops([Color::BLACK, Color::WHITE]);
         let mut scene = plico_renderer::Scene::new();
-        use plico_renderer::PaintScene;
+
         scene.fill(
             Fill::NonZero,
             Affine::IDENTITY,
@@ -1140,7 +1125,7 @@ mod tests {
         }
         let (third, _) = cache.raster(&changed).unwrap().unwrap();
         assert_ne!(first.data.id(), third.data.id());
-        assert_eq!(cache.entries.len(), 2);
+        assert_eq!(cache.entries.stats().0, 2);
     }
     #[test]
     fn two_circle_radial_sampling_matches_tiny_skia_across_topologies_and_extend() {
@@ -1246,7 +1231,7 @@ mod tests {
                     < 1e-6
             );
         }
-        use plico_renderer::PaintScene;
+
         let mut scene = plico_renderer::Scene::new();
         scene.fill(
             Fill::NonZero,
@@ -1342,7 +1327,7 @@ mod tests {
         ]);
         let color = GradientPaint::new(&wide).unwrap().sample((5., 0.).into());
         assert!(color.iter().all(|v| *v >= 0. && *v <= 0.5));
-        use plico_renderer::PaintScene;
+
         let mut cache = PathCache::default();
         let mut ids = Vec::new();
         for cs in [Cs::Srgb, Cs::Oklab, Cs::Srgb] {

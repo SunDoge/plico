@@ -8,7 +8,7 @@ mod tests {
     use plico_renderer::scene::*;
     use plico_renderer::style::{CornerRadii, IrLength};
     use plico_renderer::style::{Paint, PaintTransform};
-    use plico_renderer::{PaintScene, Scene, TextContext};
+    use plico_renderer::{Scene, TextContext};
     fn placed_node(paint: Paint) -> PlacedNode {
         PlacedNode {
             node_id: taffy::tree::NodeId::from(0_u64),

@@ -4,9 +4,7 @@
 //! Run with `cargo run -p plico-wgpu --example continuous_shadow_profile`.
 use kurbo::{Affine, Rect, Shape};
 use peniko::{Color, Fill};
-use plico_renderer::{
-    PaintScene, Scene, ShadowProfile, corner_shape::corner_shape, style::CornerRadii,
-};
+use plico_renderer::{Scene, ShadowProfile, corner_shape::corner_shape, style::CornerRadii};
 use std::time::Instant;
 
 fn panel(scene: &mut Scene, rect: Rect, radius: f64, smoothing: f32) {

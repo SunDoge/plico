@@ -1,8 +1,6 @@
 use kurbo::{Affine, Rect};
 use peniko::{Color, Fill};
-use plico_renderer::{
-    PaintScene, Scene, ShadowProfile, corner_shape::corner_shape, style::CornerRadii,
-};
+use plico_renderer::{Scene, ShadowProfile, corner_shape::corner_shape, style::CornerRadii};
 use plico_wgpu::Renderer;
 
 #[test]

@@ -1,6 +1,6 @@
 //! Retained animated-image surface. IO and decoding remain in the host worker.
 use crate::{
-    PaintContext, PaintScene, WakeCallback, Widget, WidgetChanges,
+    PaintContext, WakeCallback, Widget, WidgetChanges,
     animated_image::{AnimatedImage, ImagePlayer},
 };
 use kurbo::{Affine, Rect};

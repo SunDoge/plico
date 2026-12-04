@@ -1,6 +1,5 @@
 //! Parsed, reusable SVG scene fragments.
-//! Parsing, retained documents and fidelity reports are backend-neutral;
-//! backends rasterize or project the retained tree however they need.
+//! The renderer retains the normalized document and backends rasterize it.
 
 #![warn(missing_docs)]
 
@@ -10,79 +9,8 @@ pub use network::NetworkSvgError;
 use std::fmt;
 use std::sync::Arc;
 
-use snafu::{ResultExt, Snafu};
-
 use crate::SvgDocument;
 pub use usvg;
-
-/// A feature which could not be represented faithfully by a GPU adapter.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[non_exhaustive]
-pub enum UnsupportedFeature {
-    /// SVG pattern paints are not translated yet.
-    PatternPaint,
-    /// The clip path is nested or contains more than one path.
-    ComplexClipPath,
-    /// Vello GPU mask layers are not implemented and would panic.
-    Mask,
-    /// SVG filter graphs do not map safely to the current Vello GPU filter API.
-    Filter,
-}
-
-/// A non-fatal loss of SVG fidelity.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Diagnostic {
-    /// Unsupported feature encountered by the adapter.
-    pub feature: UnsupportedFeature,
-    /// SVG element id when the source supplied one.
-    pub node_id: Option<String>,
-}
-
-/// Summary returned after appending an SVG tree.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct RenderReport {
-    /// Number of fill, stroke, and image draw commands emitted.
-    pub draw_count: usize,
-    /// Non-fatal fidelity losses encountered during conversion.
-    pub diagnostics: Vec<Diagnostic>,
-}
-
-impl RenderReport {}
-
-/// Failure to parse or decode an SVG resource.
-#[derive(Debug, Snafu)]
-#[non_exhaustive]
-pub enum Error {
-    /// The SVG document is invalid.
-    #[snafu(display("invalid SVG: {source}"))]
-    Svg {
-        /// Parser error.
-        source: usvg::Error,
-    },
-    /// An embedded raster image could not be decoded.
-    #[snafu(display("cannot decode embedded raster image in node {node_id:?}: {source}"))]
-    RasterImage {
-        /// SVG image element id, when present.
-        node_id: Option<String>,
-        /// Decoder error.
-        source: image::ImageError,
-    },
-    /// Vello GPU stores image dimensions as `u16`.
-    #[snafu(display("embedded raster image in node {node_id:?} is too large: {width}x{height}"))]
-    RasterImageTooLarge {
-        /// SVG image element id, when present.
-        node_id: Option<String>,
-        /// Decoded width.
-        width: u32,
-        /// Decoded height.
-        height: u32,
-    },
-}
-
-/// Parse `svg` with caller-provided [`usvg::Options`].
-pub fn parse(svg: &str, options: &usvg::Options) -> Result<usvg::Tree, Error> {
-    usvg::Tree::from_str(svg, options).context(SvgSnafu)
-}
 
 /// A static SVG that has already been normalized by `usvg` and encoded into a
 /// backend-neutral scene. Keeping this in the retained paint state avoids XML parsing on
@@ -152,7 +80,9 @@ mod tests {
         .unwrap();
         assert_eq!(image.size(), [24.0, 24.0]);
     }
-}
 
-#[cfg(all(test, target_arch = "wasm32"))]
-mod adapter_tests;
+    #[test]
+    fn rejects_invalid_svg() {
+        assert!(SvgImage::parse("<svg>").is_err());
+    }
+}

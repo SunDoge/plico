@@ -1,6 +1,6 @@
 use kurbo::Affine;
 use peniko::Color as PaintColor;
-use plico_renderer::{PaintScene, Scene};
+use plico_renderer::Scene;
 use plico_wgpu::Renderer;
 
 #[test]

@@ -1,9 +1,4 @@
-//! Wabou's retained 2D paint command stream.
-//!
-//! Vello GPU builds viewport-specific strips eagerly, so widgets cannot retain
-//! and append a `vello_gpu::Scene` directly. This small command stream is the
-//! stable fragment boundary owned by Wabou; the window and headless renderers
-//! replay it straight into Vello GPU at the end of a frame.
+//! Retained 2D operations replayed by the renderer.
 
 use std::sync::Arc;
 
@@ -158,8 +153,8 @@ pub enum PaintCommand {
         transform: Affine,
         /// Clip outline.
         clip: PaintShape,
-        /// Optional Vello GPU filter.
-        filter: Option<Arc<crate::filter::Filter>>,
+        /// Optional Gaussian filter applied to this layer.
+        filter: Option<crate::filter::GaussianBlur>,
     },
     /// Begin a clip-only scope.
     PushClip { transform: Affine, clip: PaintShape },
@@ -733,108 +728,17 @@ pub struct ShadowProfile {
     pub corner_smoothing: f32,
 }
 
-/// Minimal paint sink shared by Wabou scene construction and the Vello GPU replay.
-pub trait PaintScene {
-    /// Remove prior premultiplied color and alpha within this outline.
-    fn erase(&mut self, transform: Affine, shape: &impl Shape, opacity: f32) {
-        self.push_layer(
-            BlendMode::new(peniko::Mix::Normal, peniko::Compose::DestOut),
-            opacity,
-            transform,
-            &shape.bounding_box(),
-            None,
-            None,
-        );
-        self.fill(Fill::NonZero, transform, Color::WHITE, None, shape);
-        self.pop_layer();
+fn own_brush(brush: BrushRef<'_>) -> Brush {
+    match brush {
+        BrushRef::Solid(color) => Brush::Solid(color),
+        BrushRef::Gradient(gradient) => Brush::Gradient(gradient.clone()),
+        BrushRef::Image(image) => Brush::Image(image.to_owned()),
     }
+}
 
-    /// Remove every recorded operation.
-    fn reset(&mut self);
-    /// Push an isolated clipped layer.
-    fn push_layer(
-        &mut self,
-        blend: impl Into<BlendMode>,
-        alpha: f32,
-        transform: Affine,
-        clip: &impl Shape,
-        filter: Option<Arc<crate::filter::Filter>>,
-        backdrop_filter: Option<Arc<crate::filter::Filter>>,
-    );
-    /// Push a clip-only scope.
-    fn push_clip_layer(&mut self, transform: Affine, clip: &impl Shape);
-    /// Pop the most recent layer or clip.
-    fn pop_layer(&mut self);
-    /// Stroke a shape.
-    fn stroke<'a>(
-        &mut self,
-        style: &Stroke,
-        transform: Affine,
-        brush: impl Into<BrushRef<'a>>,
-        brush_transform: Option<Affine>,
-        shape: &impl Shape,
-    );
-    /// Fill a shape.
-    fn fill<'a>(
-        &mut self,
-        fill: Fill,
-        transform: Affine,
-        brush: impl Into<BrushRef<'a>>,
-        brush_transform: Option<Affine>,
-        shape: &impl Shape,
-    );
-    /// Draw positioned glyphs.
-    #[allow(clippy::too_many_arguments)]
-    fn draw_glyphs<'a, 's: 'a>(
-        &'s mut self,
-        font: &'a FontData,
-        font_size: f32,
-        hint: bool,
-        normalized_coords: &'a [NormalizedCoord],
-        embolden: Vec2,
-        style: impl Into<StyleRef<'a>>,
-        brush: impl Into<BrushRef<'a>>,
-        brush_alpha: f32,
-        transform: Affine,
-        glyph_transform: Option<Affine>,
-        glyphs: impl Iterator<Item = Glyph> + Clone,
-    );
-
-    /// Draw positioned glyphs already collected for a command.
-    ///
-    /// The default delegates through [`Self::draw_glyphs`]; scenes that store
-    /// the glyphs in the command move the buffer in without a second collect.
-    #[allow(clippy::too_many_arguments)]
-    fn draw_glyphs_vec<'a, 's: 'a>(
-        &'s mut self,
-        font: &'a FontData,
-        font_size: f32,
-        hint: bool,
-        normalized_coords: &'a [NormalizedCoord],
-        embolden: Vec2,
-        style: impl Into<StyleRef<'a>>,
-        brush: impl Into<BrushRef<'a>>,
-        brush_alpha: f32,
-        transform: Affine,
-        glyph_transform: Option<Affine>,
-        glyphs: Vec<Glyph>,
-    ) {
-        self.draw_glyphs(
-            font,
-            font_size,
-            hint,
-            normalized_coords,
-            embolden,
-            style,
-            brush,
-            brush_alpha,
-            transform,
-            glyph_transform,
-            glyphs.into_iter(),
-        )
-    }
+impl Scene {
     /// Draw a continuous-corner blurred box shadow.
-    fn draw_box_shadow(
+    pub fn draw_box_shadow(
         &mut self,
         transform: Affine,
         rect: Rect,
@@ -853,8 +757,9 @@ pub trait PaintScene {
             },
         );
     }
+
     /// Paint the blurred complement of a continuous rounded hole inside bounds.
-    fn draw_inset_box_shadow(
+    pub fn draw_inset_box_shadow(
         &mut self,
         transform: Affine,
         bounds: Rect,
@@ -875,202 +780,14 @@ pub trait PaintScene {
             },
         );
     }
-    /// Draw a shadow using the authored continuous-corner profile.
-    fn draw_box_shadow_profile(
-        &mut self,
-        transform: Affine,
-        rect: Rect,
-        brush: Color,
-        profile: ShadowProfile,
-    );
-    /// Draw a clipped hole complement using the authored corner profile.
-    fn draw_inset_box_shadow_profile(
-        &mut self,
-        transform: Affine,
-        bounds: Rect,
-        hole: Rect,
-        brush: Color,
-        profile: ShadowProfile,
-    );
+
     /// Draw an image or SVG with grayscale sampling.
-    fn draw_grayscale_picture(&mut self, source: PictureSource, transform: Affine) {
+    pub fn draw_grayscale_picture(&mut self, source: PictureSource, transform: Affine) {
         self.draw_filtered_picture(source, transform, None, true);
-    }
-    /// Use the source alpha as a tint mask, optionally desaturating the result.
-    fn draw_filtered_picture(
-        &mut self,
-        source: PictureSource,
-        transform: Affine,
-        tint: Option<Color>,
-        grayscale: bool,
-    );
-    /// Draw a retained SVG document.
-    fn draw_svg(&mut self, document: SvgDocument, transform: Affine);
-    /// Draw a retained custom WGSL effect.
-    fn draw_shader_effect(&mut self, effect: ShaderEffect, transform: Affine);
-    /// Draw a backend-owned GPU surface.
-    fn draw_external_surface(
-        &mut self,
-        _surface: ExternalSurface,
-        _transform: Affine,
-        _alpha: f32,
-    ) {
-        panic!("external GPU surface sent to an incompatible painter");
-    }
-    /// Native paragraph commands require a compatible host painter.
-    fn draw_paragraph(
-        &mut self,
-        _request: Arc<crate::paragraph::ParagraphRequest>,
-        _transform: Affine,
-    ) {
-        panic!("native paragraph sent to a non-native painter");
-    }
-
-    /// Append a reusable subtree. Ordinary painters may expand it immediately;
-    /// the backend-neutral Scene retains it as one cheap command.
-    fn append_cached_scene(&mut self, scene: Scene, transform: Affine) {
-        self.append_scene(scene, transform);
-    }
-
-    /// Append a retained fragment under `transform`.
-    fn append_scene(&mut self, scene: Scene, transform: Affine) {
-        for command in scene.commands {
-            match command {
-                PaintCommand::Fragment {
-                    scene: fragment,
-                    transform: local,
-                } => self.append_scene(fragment, transform * local),
-                PaintCommand::Paragraph {
-                    request,
-                    transform: local,
-                }
-                | PaintCommand::MovingParagraph {
-                    request,
-                    transform: local,
-                    ..
-                } => self.draw_paragraph(request, transform * local),
-                PaintCommand::PushLayer {
-                    blend,
-                    alpha,
-                    transform: local,
-                    clip,
-                    filter,
-                } => self.push_layer(blend, alpha, transform * local, &clip, filter, None),
-                PaintCommand::PushClip {
-                    transform: local,
-                    clip,
-                } => self.push_clip_layer(transform * local, &clip),
-                PaintCommand::PopLayer => self.pop_layer(),
-                PaintCommand::Stroke {
-                    style,
-                    transform: local,
-                    brush,
-                    brush_transform,
-                    shape,
-                } => self.stroke(&style, transform * local, &brush, brush_transform, &shape),
-                PaintCommand::Fill {
-                    fill,
-                    transform: local,
-                    brush,
-                    brush_transform,
-                    shape,
-                } => self.fill(fill, transform * local, &brush, brush_transform, &shape),
-                PaintCommand::Erase {
-                    transform: local,
-                    shape,
-                    opacity,
-                } => {
-                    self.erase(transform * local, &shape, opacity);
-                }
-                PaintCommand::GlyphRun {
-                    font,
-                    font_size,
-                    hint,
-                    normalized_coords,
-                    embolden,
-                    style,
-                    brush,
-                    brush_alpha,
-                    transform: local,
-                    glyph_transform,
-                    glyphs,
-                } => self.draw_glyphs(
-                    &font,
-                    font_size,
-                    hint,
-                    &normalized_coords,
-                    embolden,
-                    &style,
-                    &brush,
-                    brush_alpha,
-                    transform * local,
-                    glyph_transform,
-                    glyphs.iter().copied(),
-                ),
-                PaintCommand::BoxShadow {
-                    transform: local,
-                    rect,
-                    brush,
-                    radius,
-                    std_dev,
-                    corner_smoothing,
-                    ..
-                } => self.draw_box_shadow_profile(
-                    transform * local,
-                    rect,
-                    brush,
-                    ShadowProfile {
-                        radius,
-                        std_dev,
-                        corner_smoothing,
-                    },
-                ),
-                PaintCommand::InsetBoxShadow {
-                    transform: local,
-                    bounds,
-                    hole,
-                    brush,
-                    radius,
-                    std_dev,
-                    corner_smoothing,
-                } => {
-                    self.draw_inset_box_shadow_profile(
-                        transform * local,
-                        bounds,
-                        hole,
-                        brush,
-                        ShadowProfile {
-                            radius,
-                            std_dev,
-                            corner_smoothing,
-                        },
-                    );
-                }
-                PaintCommand::FilteredPicture {
-                    source,
-                    tint,
-                    grayscale,
-                    transform: local,
-                } => self.draw_filtered_picture(source, transform * local, tint, grayscale),
-                PaintCommand::Svg {
-                    document,
-                    transform: local,
-                } => self.draw_svg(document, transform * local),
-                PaintCommand::Shader {
-                    effect,
-                    transform: local,
-                } => self.draw_shader_effect(effect, transform * local),
-                PaintCommand::ExternalSurface {
-                    surface,
-                    transform: local,
-                    alpha,
-                } => self.draw_external_surface(surface, transform * local, alpha),
-            }
-        }
     }
 
     /// Draw an image at its intrinsic size.
-    fn draw_image(&mut self, image: ImageBrushRef<'_>, transform: Affine) {
+    pub fn draw_image(&mut self, image: ImageBrushRef<'_>, transform: Affine) {
         let bounds = Rect::new(
             0.0,
             0.0,
@@ -1079,22 +796,9 @@ pub trait PaintScene {
         );
         self.fill(Fill::NonZero, transform, image, None, &bounds);
     }
-}
 
-fn own_brush(brush: BrushRef<'_>) -> Brush {
-    match brush {
-        BrushRef::Solid(color) => Brush::Solid(color),
-        BrushRef::Gradient(gradient) => Brush::Gradient(gradient.clone()),
-        BrushRef::Image(image) => Brush::Image(image.to_owned()),
-    }
-}
-
-impl PaintScene for Scene {
-    fn erase(&mut self, transform: Affine, shape: &impl Shape, opacity: f32) {
-        Scene::erase(self, transform, shape, opacity);
-    }
-
-    fn draw_paragraph(
+    /// Record a paragraph for the host-native text provider.
+    pub fn draw_paragraph(
         &mut self,
         request: Arc<crate::paragraph::ParagraphRequest>,
         transform: Affine,
@@ -1102,19 +806,20 @@ impl PaintScene for Scene {
         self.commands
             .push(PaintCommand::Paragraph { request, transform });
     }
-    fn reset(&mut self) {
+    /// Remove every recorded operation.
+    pub fn reset(&mut self) {
         self.commands.clear();
         self.scroll_paint = None;
     }
 
-    fn push_layer(
+    /// Push an isolated clipped layer.
+    pub fn push_layer(
         &mut self,
         blend: impl Into<BlendMode>,
         alpha: f32,
         transform: Affine,
         clip: &impl Shape,
-        filter: Option<Arc<crate::filter::Filter>>,
-        _backdrop_filter: Option<Arc<crate::filter::Filter>>,
+        filter: Option<crate::filter::GaussianBlur>,
     ) {
         self.commands.push(PaintCommand::PushLayer {
             blend: blend.into(),
@@ -1125,18 +830,21 @@ impl PaintScene for Scene {
         });
     }
 
-    fn push_clip_layer(&mut self, transform: Affine, clip: &impl Shape) {
+    /// Push a clip-only scope.
+    pub fn push_clip_layer(&mut self, transform: Affine, clip: &impl Shape) {
         self.commands.push(PaintCommand::PushClip {
             transform,
             clip: PaintShape::record(clip, self.tolerance),
         });
     }
 
-    fn pop_layer(&mut self) {
+    /// Pop the most recent layer or clip.
+    pub fn pop_layer(&mut self) {
         self.commands.push(PaintCommand::PopLayer);
     }
 
-    fn stroke<'a>(
+    /// Stroke a shape.
+    pub fn stroke<'a>(
         &mut self,
         style: &Stroke,
         transform: Affine,
@@ -1153,7 +861,8 @@ impl PaintScene for Scene {
         });
     }
 
-    fn fill<'a>(
+    /// Fill a shape.
+    pub fn fill<'a>(
         &mut self,
         fill: Fill,
         transform: Affine,
@@ -1170,7 +879,9 @@ impl PaintScene for Scene {
         });
     }
 
-    fn draw_glyphs<'a, 's: 'a>(
+    /// Draw positioned glyphs.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_glyphs<'a, 's: 'a>(
         &'s mut self,
         font: &'a FontData,
         font_size: f32,
@@ -1198,7 +909,9 @@ impl PaintScene for Scene {
             glyphs.collect(),
         );
     }
-    fn draw_glyphs_vec<'a, 's: 'a>(
+    /// Record positioned glyphs without collecting them a second time.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_glyphs_vec<'a, 's: 'a>(
         &'s mut self,
         font: &'a FontData,
         font_size: f32,
@@ -1227,7 +940,8 @@ impl PaintScene for Scene {
         });
     }
 
-    fn draw_box_shadow_profile(
+    /// Draw a shadow using the authored continuous-corner profile.
+    pub fn draw_box_shadow_profile(
         &mut self,
         transform: Affine,
         rect: Rect,
@@ -1236,7 +950,8 @@ impl PaintScene for Scene {
     ) {
         self.box_shadow(transform, rect, brush, profile, true);
     }
-    fn draw_inset_box_shadow_profile(
+    /// Draw a clipped hole complement using the authored corner profile.
+    pub fn draw_inset_box_shadow_profile(
         &mut self,
         transform: Affine,
         bounds: Rect,
@@ -1255,7 +970,8 @@ impl PaintScene for Scene {
         });
     }
 
-    fn draw_filtered_picture(
+    /// Use the source alpha as a tint mask, optionally desaturating the result.
+    pub fn draw_filtered_picture(
         &mut self,
         source: PictureSource,
         transform: Affine,
@@ -1270,14 +986,16 @@ impl PaintScene for Scene {
         });
     }
 
-    fn draw_svg(&mut self, document: SvgDocument, transform: Affine) {
+    /// Draw a retained SVG document.
+    pub fn draw_svg(&mut self, document: SvgDocument, transform: Affine) {
         self.commands.push(PaintCommand::Svg {
             document,
             transform,
         });
     }
 
-    fn append_scene(&mut self, scene: Scene, transform: Affine) {
+    /// Append a retained fragment under `transform`.
+    pub fn append_scene(&mut self, scene: Scene, transform: Affine) {
         for command in scene.commands {
             match command {
                 PaintCommand::Fragment {
@@ -1289,20 +1007,18 @@ impl PaintScene for Scene {
         }
     }
 
-    fn append_cached_scene(&mut self, scene: Scene, transform: Affine) {
+    /// Retain a reusable subtree as one command.
+    pub fn append_cached_scene(&mut self, scene: Scene, transform: Affine) {
         if !scene.commands.is_empty() {
             self.commands
                 .push(PaintCommand::Fragment { scene, transform });
         }
     }
 
-    fn draw_shader_effect(&mut self, effect: ShaderEffect, transform: Affine) {
+    /// Draw a retained custom WGSL effect.
+    pub fn draw_shader_effect(&mut self, effect: ShaderEffect, transform: Affine) {
         self.commands
             .push(PaintCommand::Shader { effect, transform });
-    }
-
-    fn draw_external_surface(&mut self, surface: ExternalSurface, transform: Affine, alpha: f32) {
-        Scene::draw_external_surface(self, surface, transform, alpha);
     }
 }
 

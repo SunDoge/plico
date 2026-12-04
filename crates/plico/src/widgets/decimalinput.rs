@@ -1,6 +1,7 @@
 //! MyGO DecimalInput port from ui/decimal.go at 74c3f26d8725e839a611e7ce0ef38388a906db20.
 //! See third_party/mygo-LICENSE.
 
+use super::numberinput::stepped_field;
 use crate::{DecimalValidation, TextBuffer, numeric::editor_steps, prelude::*};
 use num_bigint::{BigInt, Sign};
 use std::borrow::Cow;
@@ -179,10 +180,8 @@ pub fn decimal_input(
         entry.sync(value);
     }
     let before = parse_decimal(value, limits.scale).ok();
-    let metrics = cx.theme().metrics;
     let old_fault = entry.fault;
     let old_revision = entry.buffer.revision();
-    let mut direction = 0_i32;
     use DecimalValidation::{AtLeast, AtMost, DecimalPlaces, InvalidNumber, WholeNumber};
     let localizer = cx.localizer();
     let message = match old_fault {
@@ -199,46 +198,22 @@ pub fn decimal_input(
             limits.scale,
         ))),
     };
-    let response = row(cx)
-        .gap(metrics.space(1))
-        .shrink(0.)
-        .align(Align::Center)
-        .children(|cx| {
-            let response = text_input(cx, label, &entry.buffer)
-                .width(metrics.space(20))
-                .min_width(0.)
-                .shrink(1.)
-                .numeric_editor(limits.semantic_range(before.as_ref()))
-                .validation_error(message)
-                .response();
-            for (symbol, action, sign, bound) in [
-                ("−", "Decrease", -1, &limits.min),
-                ("+", "Increase", 1, &limits.max),
-            ] {
-                let at_limit = before
-                    .as_ref()
-                    .zip(bound.as_ref())
-                    .is_some_and(|(value, bound)| {
-                        if sign < 0 {
-                            value <= bound
-                        } else {
-                            value >= bound
-                        }
-                    });
-                if button(cx)
-                    .text(symbol)
-                    .aria_label(format!("{action} {label}"))
-                    .padding_y(metrics.space(1))
-                    .padding_x(metrics.space(2))
-                    .disabled(at_limit)
-                    .clicked()
-                {
-                    direction = sign;
-                }
-            }
-            response
-        })
-        .inner;
+    let current = before.as_ref();
+    let (response, direction) = stepped_field(
+        cx,
+        label,
+        &entry.buffer,
+        limits.semantic_range(current),
+        [
+            current
+                .zip(limits.min.as_ref())
+                .is_some_and(|(value, min)| value <= min),
+            current
+                .zip(limits.max.as_ref())
+                .is_some_and(|(value, max)| value >= max),
+        ],
+        message,
+    );
     let mut current = before.clone();
     if response.changed() {
         let parsed = entry.buffer.with_value(|text| {

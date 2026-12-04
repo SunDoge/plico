@@ -95,7 +95,8 @@ impl App {
                 primary,
                 source,
             } => {
-                let request = self.handle_pointer_moved(
+                let request = self.handle_pointer_motion(
+                    PointerPhase::Move,
                     position,
                     pointer_source_properties(device_id, primary, &source),
                 );
@@ -109,7 +110,8 @@ impl App {
                 primary,
                 kind,
             } => {
-                let request = self.handle_pointer_entered(
+                let request = self.handle_pointer_motion(
+                    PointerPhase::Enter,
                     position,
                     pointer_kind_properties(device_id, primary, kind),
                 );

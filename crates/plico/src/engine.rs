@@ -1018,6 +1018,12 @@ impl Engine {
             .and_then(|e| self.nodes.get(*e))
             .map(|n| n.style.numeric_revision)
     }
+    pub(crate) fn set_numeric(&mut self, entity: Entity, range: crate::NumericRange) {
+        self.nodes
+            .get_mut(entity)
+            .unwrap()
+            .set_numeric(Some(range), Changes::PAINT);
+    }
     /// Window edges covered by system UI, in logical pixels.
     pub fn safe_area(&self) -> crate::Edges<f32> {
         self.safe_area

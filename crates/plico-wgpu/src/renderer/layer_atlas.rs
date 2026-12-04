@@ -138,7 +138,7 @@ type AtlasLayer = (usize, (std::rc::Rc<crate::image::GpuImage>, [f32; 4]));
 #[ignore = "manual release benchmark; requires a working wgpu adapter"]
 fn profile_prepared_layer_discovery() {
     use kurbo::{Affine, Rect};
-    use plico_renderer::{PaintScene, Scene};
+    use plico_renderer::Scene;
     use std::hint::black_box;
 
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
@@ -164,7 +164,6 @@ fn profile_prepared_layer_discovery() {
             0.5,
             Affine::IDENTITY,
             &clip,
-            None,
             None,
         );
         fill(&mut scene, &clip);
@@ -489,19 +488,14 @@ impl Renderer {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("Plico isolated color atlas"),
             timestamp_writes: stamp.as_ref().map(|s| s.render()),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &target.view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: if preserve {
-                        wgpu::LoadOp::Load
-                    } else {
-                        wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
-                    },
-                    store: wgpu::StoreOp::Store,
+            color_attachments: &[Some(crate::pass::color_attachment(
+                &target.view,
+                if preserve {
+                    wgpu::LoadOp::Load
+                } else {
+                    wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
                 },
-            })],
+            ))],
             ..Default::default()
         });
         for ((tile, buffers), scratch) in tiles

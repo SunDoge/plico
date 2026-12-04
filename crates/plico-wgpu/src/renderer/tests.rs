@@ -407,7 +407,7 @@ fn profile_interior_clip() {
 #[ignore = "requires a working wgpu adapter"]
 fn abandoned_prepared_frames_preserve_partial_damage_and_pixels() {
     use super::*;
-    use plico_renderer::{PaintScene, Scene};
+    use plico_renderer::Scene;
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let size = [128, 128];
     let background = [0., 0., 0., 1.];
@@ -678,7 +678,7 @@ use super::*;
 fn frame_timing_reports_color_backdrop_and_foreground_in_one_sample() {
     use kurbo::{Affine, Rect};
     use plico_renderer::{
-        PaintScene, Scene,
+        Scene,
         filter::{BlurEdge, GaussianBlur},
     };
 
@@ -695,15 +695,10 @@ fn frame_timing_reports_color_backdrop_and_foreground_in_one_sample() {
             1.,
             Affine::IDENTITY,
             &Rect::new(4., 4., 36., 28.),
-            Some(
-                GaussianBlur {
-                    sigma,
-                    edge: BlurEdge::Transparent,
-                }
-                .into_filter()
-                .into(),
-            ),
-            None,
+            Some(GaussianBlur {
+                sigma,
+                edge: BlurEdge::Transparent,
+            }),
         );
         scene.fill(
             peniko::Fill::NonZero,
@@ -774,7 +769,7 @@ fn frame_timing_reports_color_backdrop_and_foreground_in_one_sample() {
 fn animated_transparent_blur_reuses_nearby_layer_sizes_without_bleeding() {
     use kurbo::{Affine, Rect};
     use plico_renderer::{
-        PaintScene, Scene,
+        Scene,
         filter::{BlurEdge, GaussianBlur},
     };
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
@@ -792,15 +787,10 @@ fn animated_transparent_blur_reuses_nearby_layer_sizes_without_bleeding() {
             1.,
             Affine::IDENTITY,
             &Rect::new(4., 4., 4. + f64::from(width), 28.),
-            Some(
-                GaussianBlur {
-                    sigma: 2.,
-                    edge: BlurEdge::Transparent,
-                }
-                .into_filter()
-                .into(),
-            ),
-            None,
+            Some(GaussianBlur {
+                sigma: 2.,
+                edge: BlurEdge::Transparent,
+            }),
         );
         scene.fill(
             peniko::Fill::NonZero,
@@ -848,7 +838,7 @@ fn animated_transparent_blur_reuses_nearby_layer_sizes_without_bleeding() {
 fn isolated_blur_damage_includes_changes_in_the_sampling_halo() {
     use kurbo::{Affine, Rect};
     use plico_renderer::{
-        PaintScene, Scene,
+        Scene,
         filter::{BlurEdge, GaussianBlur},
     };
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
@@ -861,15 +851,10 @@ fn isolated_blur_damage_includes_changes_in_the_sampling_halo() {
             1.,
             Affine::IDENTITY,
             &clip,
-            Some(
-                GaussianBlur {
-                    sigma: 3.,
-                    edge: BlurEdge::Transparent,
-                }
-                .into_filter()
-                .into(),
-            ),
-            None,
+            Some(GaussianBlur {
+                sigma: 3.,
+                edge: BlurEdge::Transparent,
+            }),
         );
         scene.fill(
             peniko::Fill::NonZero,
@@ -912,7 +897,7 @@ fn isolated_blur_damage_includes_changes_in_the_sampling_halo() {
 fn transparent_blur_bounds_follow_ink_without_clipping_offscreen_samples() {
     use kurbo::{Affine, Rect};
     use plico_renderer::{
-        PaintScene, Scene,
+        Scene,
         filter::{BlurEdge, GaussianBlur},
     };
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
@@ -923,8 +908,7 @@ fn transparent_blur_bounds_follow_ink_without_clipping_offscreen_samples() {
             opacity,
             Affine::IDENTITY,
             &Rect::new(0., 0., 240., 180.),
-            Some(GaussianBlur { sigma: 8., edge }.into_filter().into()),
-            None,
+            Some(GaussianBlur { sigma: 8., edge }),
         );
         scene.fill(
             peniko::Fill::NonZero,
@@ -959,7 +943,7 @@ fn transparent_blur_bounds_follow_ink_without_clipping_offscreen_samples() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn accepted_material_replacement_invalidates_layers_and_damage_but_rejection_does_not() {
-    use plico_renderer::{PaintScene, Scene};
+    use plico_renderer::Scene;
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut scene = Scene::new();
     scene.push_layer(
@@ -967,7 +951,6 @@ fn accepted_material_replacement_invalidates_layers_and_damage_but_rejection_doe
         0.5,
         kurbo::Affine::IDENTITY,
         &kurbo::Rect::new(0., 0., 16., 16.),
-        None,
         None,
     );
     scene.fill(
@@ -1602,7 +1585,7 @@ fn cache_trim_dispatches_completed_work_and_preserves_retained_pixels() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn geometry_trim_releases_peak_capacity_preserves_pixels_and_keeps_pipelines_hot() {
-    use plico_renderer::{PaintScene, Scene};
+    use plico_renderer::Scene;
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut scene = Scene::new();
     for _ in 0..1024 {
@@ -1656,7 +1639,7 @@ fn geometry_trim_releases_peak_capacity_preserves_pixels_and_keeps_pipelines_hot
 #[ignore = "requires a working wgpu adapter"]
 fn encoded_layers_release_scene_owners_before_submission_and_after_failure() {
     use kurbo::{Affine, Rect};
-    use plico_renderer::{PaintScene, Scene};
+    use plico_renderer::Scene;
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut scene = Scene::new();
     for alpha in [0.8, 0.7] {
@@ -1665,7 +1648,6 @@ fn encoded_layers_release_scene_owners_before_submission_and_after_failure() {
             alpha,
             Affine::IDENTITY,
             &Rect::new(0., 0., 32., 32.),
-            None,
             None,
         );
     }
@@ -1857,7 +1839,7 @@ fn encoded_frames_release_temporary_image_owners_on_success_and_failure() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn startup_frame_is_complete_before_exposure_without_readback_allocation() {
-    use plico_renderer::{PaintScene, Scene};
+    use plico_renderer::Scene;
     let mut scene = Scene::new();
     scene.fill(
         peniko::Fill::NonZero,
@@ -1942,7 +1924,7 @@ fn failed_acquisition_discards_encoded_work_and_requires_a_fresh_frame() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn trimming_idle_target_releases_storage_and_rebuilds_unchanged_scene_pixels() {
-    use plico_renderer::{PaintScene, Scene};
+    use plico_renderer::Scene;
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut scene = Scene::new();
     scene.fill(
@@ -2173,10 +2155,9 @@ fn tiled_gaussian_matches_direct_sampling_for_edges_and_partial_tiles() {
     use kurbo::{Affine, Rect};
     use peniko::{BlendMode, Color, Fill};
     use plico_renderer::{
-        PaintScene, Scene,
+        Scene,
         filter::{BlurEdge, GaussianBlur},
     };
-    use std::sync::Arc;
     let mut tiled = pollster::block_on(Renderer::new()).unwrap();
     let mut reference = pollster::block_on(Renderer::new()).unwrap();
     tiled.blur = Some(crate::blur::Blur::tiled(&tiled.device));
@@ -2193,8 +2174,7 @@ fn tiled_gaussian_matches_direct_sampling_for_edges_and_partial_tiles() {
                 0.7,
                 Affine::IDENTITY,
                 &Rect::new(1.5, 2.25, 46.5, 30.75),
-                Some(Arc::new(GaussianBlur { sigma, edge }.into_filter())),
-                None,
+                Some(GaussianBlur { sigma, edge }),
             );
             scene.fill(
                 Fill::NonZero,
@@ -2225,7 +2205,7 @@ fn tiled_gaussian_matches_direct_sampling_for_edges_and_partial_tiles() {
 fn transparent_blur_replays_moving_ink_without_sampling_stale_rows() {
     use kurbo::{Affine, Rect};
     use plico_renderer::{
-        PaintScene, Scene,
+        Scene,
         filter::{BlurEdge, GaussianBlur},
     };
 
@@ -2243,15 +2223,10 @@ fn transparent_blur_replays_moving_ink_without_sampling_stale_rows() {
             0.8,
             Affine::IDENTITY,
             &Rect::new(12.5, 28.25, 61.75, 66.),
-            Some(
-                GaussianBlur {
-                    sigma: 12.,
-                    edge: BlurEdge::Transparent,
-                }
-                .into_filter()
-                .into(),
-            ),
-            None,
+            Some(GaussianBlur {
+                sigma: 12.,
+                edge: BlurEdge::Transparent,
+            }),
         );
         scene.fill(
             peniko::Fill::NonZero,
@@ -2286,10 +2261,10 @@ fn profile_gaussian_workspace_cost() {
     use kurbo::{Affine, Rect};
     use peniko::{BlendMode, Color, Fill};
     use plico_renderer::{
-        PaintScene, Scene,
+        Scene,
         filter::{BlurEdge, GaussianBlur},
     };
-    use std::{sync::Arc, time::Instant};
+    use std::time::Instant;
     fn percentiles(values: &mut [f64]) -> (f64, f64) {
         values.sort_by(f64::total_cmp);
         (
@@ -2331,14 +2306,10 @@ fn profile_gaussian_workspace_cost() {
                     0.8,
                     Affine::IDENTITY,
                     &Rect::new(8., 8., width as f64 - 8., height as f64 - 8.),
-                    Some(Arc::new(
-                        GaussianBlur {
-                            sigma,
-                            edge: BlurEdge::Transparent,
-                        }
-                        .into_filter(),
-                    )),
-                    None,
+                    Some(GaussianBlur {
+                        sigma,
+                        edge: BlurEdge::Transparent,
+                    }),
                 );
                 scene.fill(
                     Fill::NonZero,
@@ -2533,7 +2504,7 @@ fn recording_readback_preserves_submitted_frames_and_recycles_staging() {
 #[ignore = "requires a working wgpu adapter"]
 fn isolated_color_atlas_matches_separate_passes_with_partial_damage() {
     use kurbo::{Affine, Rect};
-    use plico_renderer::{PaintScene, Scene};
+    use plico_renderer::Scene;
 
     let mut batched = pollster::block_on(Renderer::new()).unwrap();
     let mut separate = pollster::block_on(Renderer::new()).unwrap();
@@ -2574,7 +2545,6 @@ fn isolated_color_atlas_matches_separate_passes_with_partial_damage() {
                 Affine::IDENTITY,
                 &clip,
                 None,
-                None,
             );
             let nudge = if x == 22. {
                 frame.saturating_sub(1).min(2) + u32::from(frame == 7)
@@ -2598,7 +2568,6 @@ fn isolated_color_atlas_matches_separate_passes_with_partial_damage() {
                 0.71,
                 Affine::IDENTITY,
                 &clip,
-                None,
                 None,
             );
             for rect in [

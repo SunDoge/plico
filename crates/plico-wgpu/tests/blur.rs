@@ -1,11 +1,10 @@
 use kurbo::{Affine, Rect};
 use peniko::{BlendMode, Color, Fill};
 use plico_renderer::{
-    PaintScene, Scene,
+    Scene,
     filter::{BlurEdge, GaussianBlur},
 };
 use plico_wgpu::Renderer;
-use std::sync::Arc;
 fn scene(offset: f64, sigma: f32) -> Scene {
     let mut s = Scene::new();
     s.push_layer(
@@ -13,14 +12,10 @@ fn scene(offset: f64, sigma: f32) -> Scene {
         0.5,
         Affine::IDENTITY,
         &Rect::new(8., 8., 56., 56.),
-        Some(Arc::new(
-            GaussianBlur {
-                sigma,
-                edge: BlurEdge::Transparent,
-            }
-            .into_filter(),
-        )),
-        None,
+        Some(GaussianBlur {
+            sigma,
+            edge: BlurEdge::Transparent,
+        }),
     );
     s.fill(
         Fill::NonZero,
@@ -87,14 +82,10 @@ fn filter_reads_outside_final_clip_but_composites_only_inside() {
         1.,
         Affine::IDENTITY,
         &Rect::new(16., 8., 48., 56.),
-        Some(Arc::new(
-            GaussianBlur {
-                sigma: 3.,
-                edge: BlurEdge::Transparent,
-            }
-            .into_filter(),
-        )),
-        None,
+        Some(GaussianBlur {
+            sigma: 3.,
+            edge: BlurEdge::Transparent,
+        }),
     );
     s.fill(
         Fill::NonZero,
@@ -183,14 +174,10 @@ fn viewport_cropping_happens_after_filter_sampling() {
                 1.,
                 Affine::IDENTITY,
                 &Rect::new(0., 0., 32., 32.),
-                Some(Arc::new(
-                    GaussianBlur {
-                        sigma: 3.,
-                        edge: BlurEdge::Transparent,
-                    }
-                    .into_filter(),
-                )),
-                None,
+                Some(GaussianBlur {
+                    sigma: 3.,
+                    edge: BlurEdge::Transparent,
+                }),
             );
             if nested {
                 scene.push_layer(
@@ -198,7 +185,6 @@ fn viewport_cropping_happens_after_filter_sampling() {
                     0.75,
                     Affine::IDENTITY,
                     &Rect::new(-32., -32., 64., 64.),
-                    None,
                     None,
                 );
             }

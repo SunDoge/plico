@@ -1,6 +1,6 @@
 use kurbo::{Affine, Rect};
 use peniko::{BlendMode, Color, Fill};
-use plico_renderer::{PaintScene, Scene, ShaderEffectId, ShaderEffectSource, TextContext};
+use plico_renderer::{Scene, ShaderEffectId, ShaderEffectSource, TextContext};
 use plico_wgpu::Renderer;
 fn effect(text: &mut TextContext, id: ShaderEffectId) -> Scene {
     let source = ShaderEffectSource::with_backdrop(
@@ -35,7 +35,6 @@ fn opacity_groups_sample_prior_context_and_mix_premultiplied_alpha_once() {
                     Affine::IDENTITY,
                     &Rect::new(10., 10., 70., 70.),
                     None,
-                    None,
                 );
                 if nested {
                     scene.push_layer(
@@ -43,7 +42,6 @@ fn opacity_groups_sample_prior_context_and_mix_premultiplied_alpha_once() {
                         0.5,
                         Affine::IDENTITY,
                         &Rect::new(20., 20., 60., 60.),
-                        None,
                         None,
                     );
                 }
@@ -111,7 +109,6 @@ fn grouped_effect_and_foreground_crossfade_together_and_release_contexts() {
             Affine::IDENTITY,
             &Rect::new(10., 10., 70., 70.),
             None,
-            None,
         );
         append(&mut s);
         s.pop_layer();
@@ -156,7 +153,6 @@ fn changing_prior_and_later_ink_matches_full_replay_for_nested_groups() {
             Affine::IDENTITY,
             &Rect::new(0., 0., 100., 80.),
             None,
-            None,
         );
         fill(
             &mut s,
@@ -168,7 +164,6 @@ fn changing_prior_and_later_ink_matches_full_replay_for_nested_groups() {
             0.4,
             Affine::IDENTITY,
             &Rect::new(20., 20., 60., 60.),
-            None,
             None,
         );
         s.append_scene(effect(&mut text, id), Affine::translate((20., 20.)));
@@ -221,7 +216,6 @@ fn small_backdrop_group_replays_its_input_alongside_unrelated_damage() {
             0.5,
             Affine::IDENTITY,
             &Rect::new(0., 0., 256., 192.),
-            None,
             None,
         );
         scene.append_scene(effect.clone(), Affine::translate((24., 32.)));

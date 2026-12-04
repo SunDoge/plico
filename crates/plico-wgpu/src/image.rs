@@ -1,4 +1,5 @@
 //! Immutable image resources, separate from the glyph atlas and bounded by bytes.
+use crate::bindings;
 use crate::{Error, Quad, Result};
 use peniko::{Extend, ImageAlphaType, ImageData, ImageFormat, ImageQuality, WeakBlob};
 use rustc_hash::FxHashSet;
@@ -615,20 +616,15 @@ impl TextureEntry {
             ..Default::default()
         });
         let view = self.texture.create_view(&Default::default());
-        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("Plico image binding"),
+        let bind = bindings::group(
+            device,
+            Some("Plico image binding"),
             layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&sampler),
-                },
+            [
+                wgpu::BindingResource::TextureView(&view),
+                wgpu::BindingResource::Sampler(&sampler),
             ],
-        });
+        );
 
         let image = Rc::new(GpuImage {
             bind,
@@ -661,20 +657,15 @@ impl GpuImage {
             min_filter: wgpu::FilterMode::Nearest,
             ..Default::default()
         });
-        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("Plico isolated layer"),
+        let bind = bindings::group(
+            device,
+            Some("Plico isolated layer"),
             layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&sampler),
-                },
+            [
+                wgpu::BindingResource::TextureView(view),
+                wgpu::BindingResource::Sampler(&sampler),
             ],
-        });
+        );
         Rc::new(Self {
             bind,
             mip_levels: 1,

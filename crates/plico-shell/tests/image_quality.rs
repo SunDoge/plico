@@ -2,7 +2,7 @@
 #![cfg(not(target_arch = "wasm32"))]
 use kurbo::Affine;
 use peniko::{Color, ImageQuality};
-use plico_renderer::{PaintScene, Scene, image::RasterImage};
+use plico_renderer::{Scene, image::RasterImage};
 fn render(
     image: &RasterImage,
     transform: Affine,

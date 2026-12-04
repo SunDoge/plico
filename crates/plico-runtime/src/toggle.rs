@@ -2,7 +2,7 @@
 use kurbo::{Affine, BezPath, Cap, Join, Rect, RoundedRect, Stroke};
 use peniko::{BlendMode, Fill};
 use plico::{Kind, Style, Theme};
-use plico_renderer::{PaintScene, Scene};
+use plico_renderer::Scene;
 
 use super::recipe;
 
@@ -149,7 +149,6 @@ pub(crate) fn paint(
                 progress as f32,
                 Affine::IDENTITY,
                 &Rect::new(x, y, x + g.width, y + g.height),
-                None,
                 None,
             );
         }

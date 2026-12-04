@@ -16,7 +16,7 @@ use parley::PositionedLayoutItem;
 use peniko::Color;
 use plico_renderer::style::TextAlign;
 use plico_renderer::text::{TextRun, layout_text_styled};
-use plico_renderer::{PaintCommand, PaintContext, PaintScene, Scene, TextContext};
+use plico_renderer::{PaintCommand, PaintContext, Scene, TextContext};
 use plico_shell::renderer;
 use serde::Deserialize;
 use skrifa::{FontRef, MetadataProvider, string::StringId};

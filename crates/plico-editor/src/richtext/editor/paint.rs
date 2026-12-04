@@ -9,7 +9,7 @@ use crate::richtext::{ListKind, ParagraphStyle, Text};
 use kurbo::{Affine, BezPath, Rect, RoundedRect};
 use parley::{Affinity, PositionedLayoutItem, Selection};
 use peniko::{Color, Fill};
-use plico_renderer::{PaintContext, PaintScene, Point, text::layout_text};
+use plico_renderer::{PaintContext, Point, text::layout_text};
 
 impl RichTextEditor {
     pub(super) fn paint_document(&self, cx: &mut PaintContext<'_>, view: &View) {
