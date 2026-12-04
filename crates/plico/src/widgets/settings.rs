@@ -46,7 +46,7 @@ impl SettingsSection<'_, '_> {
                     text(cx, title).font_size(m.font_size + 2).weight(650);
                     if let Some(description) = description {
                         text(cx, description)
-                            .font_size(m.font_size)
+                            .font_size(m.label_size)
                             .color(Color::Muted);
                     }
                 };
@@ -115,7 +115,7 @@ impl SettingsRow<'_, '_> {
                     text(cx, label).font_size(m.font_size).weight(550);
                     if let Some(description) = description {
                         text(cx, description)
-                            .font_size(m.font_size)
+                            .font_size(m.label_size)
                             .color(Color::Muted);
                     }
                 };

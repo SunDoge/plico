@@ -1404,7 +1404,7 @@ pub(crate) fn style_joined_menu_arrow(
 pub(super) fn style_input(style: &mut Style, theme: Theme) {
     let m = theme.metrics;
     m.apply_control_frame(style);
-    style.padding_x = Some(m.space(3) as f32);
+    style.padding_x = Some(f32::from(m.spacing) * 2.5);
     style.border_width = 1.;
     style.background = Some(Color::Panel);
 }

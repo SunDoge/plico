@@ -6,13 +6,20 @@ use plico::{Engine, Key, Kind, Theme, prelude::*};
 fn default_metrics_form_one_concentric_four_point_system() {
     let metrics = plico::Metrics::default();
     assert_eq!(metrics.spacing, 4);
-    assert_eq!(metrics.control_small(), 30);
-    assert_eq!(metrics.control_medium(), 36);
-    assert_eq!(metrics.control_large(), 44);
-    assert_eq!(metrics.radius, 10);
-    assert_eq!(metrics.panel_radius(), 14);
-    assert_eq!(metrics.surface_radius(), 18);
-    assert_eq!(metrics.inset_radius(metrics.panel_radius(), 4), 10);
+    if cfg!(target_os = "macos") {
+        assert_eq!(metrics, plico::Metrics::macos());
+    } else {
+        assert_eq!(metrics.control_small(), 30);
+        assert_eq!(metrics.control_medium(), 36);
+        assert_eq!(metrics.control_large(), 44);
+        assert_eq!(metrics.radius, 10);
+    }
+    assert_eq!(metrics.panel_radius(), metrics.radius + 4);
+    assert_eq!(metrics.surface_radius(), metrics.radius + 8);
+    assert_eq!(
+        metrics.inset_radius(metrics.panel_radius(), 4),
+        metrics.radius
+    );
     assert_eq!(
         [
             metrics.icon_small(),
@@ -57,7 +64,7 @@ fn light_and_dark_control_faces_keep_mygo_interaction_colors() {
         assert_eq!(theme.control_pressed, pressed);
         assert_eq!(theme.danger, danger);
         assert_eq!(theme.metrics.spacing, 4);
-        assert_eq!(theme.metrics.radius, 10);
+        assert_eq!(theme.metrics, plico::Metrics::default());
     }
 }
 
@@ -87,13 +94,22 @@ fn default_primary_button_text_has_contrast_in_all_active_states() {
 #[test]
 fn ordinary_controls_use_reference_padding_without_shadows() {
     let mut engine = Engine::default();
+    let metrics = plico::Metrics::macos();
     let buffer = TextBuffer::new();
+    let mut popup = PopoverState::default();
+    let mut selected = 1;
+    let choices = [SelectOption::new("one", 1, "One")];
+    engine.set_theme(Theme {
+        metrics,
+        ..Theme::light()
+    });
     engine
         .frame_declarations(|cx| {
             button(cx).text("Ordinary");
             button(cx).text("Primary").primary();
             button(cx).text("Toolbar").ghost();
             text_input(cx, "Name", &buffer);
+            select(cx, &mut popup, "Choice", &mut selected, &choices);
         })
         .unwrap();
     let children = engine.node(engine.root()).unwrap().children;
@@ -101,10 +117,14 @@ fn ordinary_controls_use_reference_padding_without_shadows() {
         .iter()
         .map(|e| engine.node(*e).unwrap().style)
         .collect();
+    assert_eq!((metrics.font_size, metrics.label_size), (13, 12));
+    assert_eq!(styles.len(), 5);
     for style in &styles {
         assert_eq!(style.shadow, None);
         assert_eq!(style.ambient_shadow, None);
-        assert_eq!(style.radius, 10.);
+        assert_eq!(style.radius, 6.);
+        assert_eq!(style.min_height, Some(32.));
+        assert_eq!(style.font_size, 13);
     }
     assert_eq!(styles[0].padding_x, Some(14.));
     assert_eq!(styles[0].padding_y, Some(6.));
@@ -113,7 +133,7 @@ fn ordinary_controls_use_reference_padding_without_shadows() {
     assert_eq!(styles[1].border_width, 0.);
     assert_eq!(styles[2].background, None);
     assert_eq!(styles[2].border_width, 0.);
-    assert_eq!(styles[3].padding_x, Some(12.));
+    assert_eq!(styles[3].padding_x, Some(10.));
     assert_eq!(styles[3].padding_y, Some(6.));
     assert_eq!(engine.node(children[3]).unwrap().kind, Kind::TextInput);
 }
@@ -268,7 +288,7 @@ fn calendar_uses_mygo_day_geometry_and_accent_selection_without_an_extra_card() 
     }
     let day = find(&engine, engine.root(), true, false).unwrap();
     assert_eq!(day.height, Some(28.));
-    assert_eq!(day.radius, 10.);
+    assert_eq!(day.radius, f32::from(plico::Metrics::default().radius));
     assert_eq!(day.foreground, Color::OnAccent);
     assert_eq!(day.border_width, 0.);
     assert_eq!(

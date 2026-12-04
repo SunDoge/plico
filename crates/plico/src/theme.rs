@@ -28,21 +28,39 @@ pub struct Metrics {
 }
 impl Default for Metrics {
     fn default() -> Self {
-        Self {
-            spacing: 4,
-            radius: 10,
-            font_size: 13,
-            label_size: 12,
-            title_size: 28,
-            control_height: 36,
-            interaction_ms: 140,
-            tooltip_delay_ms: 0,
-            focus_ring_width: 2.,
-            focus_ring_offset: 1.,
+        if cfg!(target_os = "macos") {
+            Self::macos()
+        } else {
+            Self::STANDARD
         }
     }
 }
 impl Metrics {
+    const STANDARD: Self = Self {
+        spacing: 4,
+        radius: 10,
+        font_size: 13,
+        label_size: 12,
+        title_size: 28,
+        control_height: 36,
+        interaction_ms: 140,
+        tooltip_delay_ms: 0,
+        focus_ring_width: 2.,
+        focus_ring_offset: 1.,
+    };
+
+    /// Desktop metrics for macOS, in logical points. Also useful for previews.
+    /// MyGO (2b2ff53d) pairs 13-point text with a six-point corner radius
+    /// and six-point vertical padding. The shared 32-point minimum keeps
+    /// buttons and fields aligned even when their border widths differ.
+    pub const fn macos() -> Self {
+        Self {
+            radius: 6,
+            control_height: 32,
+            ..Self::STANDARD
+        }
+    }
+
     pub fn resolved_focus_ring_width(self) -> f32 {
         if self.focus_ring_width.is_finite() && self.focus_ring_width > 0. {
             self.focus_ring_width
@@ -59,7 +77,7 @@ impl Metrics {
             label_size: 11,
             title_size: 24,
             control_height: 30,
-            ..Self::default()
+            ..Self::STANDARD
         }
     }
     pub const fn space(self, units: u16) -> u16 {
