@@ -12,8 +12,26 @@ pub(super) struct Leaf<'u, 'e, 't> {
     pub(super) spans: Vec<crate::TextSpan>,
     pub(super) inline_links: Option<std::sync::Arc<[crate::InlineLink]>>,
     pub(super) material: Option<crate::LiquidGlass>,
+    pub(super) node_anchor: Option<u64>,
 }
 impl Leaf<'_, '_, '_> {
+    fn set_key(&mut self, key: Key) {
+        if self.key != key {
+            self.node_anchor = None;
+        }
+        self.key = key;
+    }
+
+    fn retained_entity(&self) -> Option<(&Engine, Entity)> {
+        let ui = self.ui.as_ref()?;
+        let entity = ui.engine.find_identity(Identity {
+            parent: ui.parent,
+            scope: ui.scope,
+            key: self.key,
+        })?;
+        Some((ui.engine, entity))
+    }
+
     fn native_menu(
         &mut self,
         label: &str,
@@ -88,6 +106,7 @@ impl Leaf<'_, '_, '_> {
     ) -> Response {
         let ui = self.ui.take().expect("one declaration");
         let mut style = self.style;
+        style.anchor_id = style.anchor_id.or(self.node_anchor);
         if styled {
             style.align.get_or_insert(Align::Center);
             style.justify.get_or_insert(Justify::Center);
@@ -136,6 +155,9 @@ impl Leaf<'_, '_, '_> {
             style,
             Cow::Borrowed(""),
         );
+        if self.node_anchor.is_some() {
+            ui.engine.observe_node_reference(entity);
+        }
         if autofocus {
             ui.engine.autofocus_request = Some(entity);
         }
@@ -196,9 +218,14 @@ impl Leaf<'_, '_, '_> {
         } else {
             text
         };
-        let entity = ui.engine.declare(
-            ui.parent, self.key, ui.scope, self.kind, self.style, declared,
-        );
+        let mut style = self.style;
+        style.anchor_id = style.anchor_id.or(self.node_anchor);
+        let entity = ui
+            .engine
+            .declare(ui.parent, self.key, ui.scope, self.kind, style, declared);
+        if self.node_anchor.is_some() {
+            ui.engine.observe_node_reference(entity);
+        }
         ui.engine.set_spans(entity, &self.spans);
         ui.engine.set_inline_links(entity, self.inline_links.take());
         ui.engine.set_grid(entity, None);
@@ -323,7 +350,7 @@ macro_rules! common {
                 self.grid_column(crate::GridLine::Auto, crate::GridLine::Span(count))
             }
             pub fn key(mut self, key: impl Into<Key>) -> Self {
-                self.inner.key = key.into();
+                self.inner.set_key(key.into());
                 self
             }
             pub fn shrink(mut self, value: f32) -> Self {
@@ -454,6 +481,72 @@ common!(Text);
 common!(Button);
 common!(ButtonBase);
 common!(Toggle);
+macro_rules! styleable_leaf {
+    ($($builder:ident),+ $(,)?) => {
+        $(impl $builder<'_, '_, '_> {
+            /// Apply a reusable snippet to the style prepared by this widget.
+            pub fn style(mut self, edit: impl FnOnce(&mut Style)) -> Self {
+                edit(&mut self.inner.style);
+                self
+            }
+
+            /// Replace the complete style. Use [Self::style] to edit the theme defaults.
+            pub fn replace_style(mut self, style: Style) -> Self {
+                self.inner.style = style;
+                self
+            }
+
+            /// Bind the node for cross-node queries and popup anchoring.
+            /// Create the handle in the same parent and component scope.
+            pub fn handle(mut self, handle: NodeHandle) -> Self {
+                if self.inner.ui.as_ref().is_some_and(|cx| handle.belongs_to(cx)) {
+                    self.inner.key = handle.identity.key;
+                    self.inner.node_anchor = Some(handle.anchor);
+                }
+                self
+            }
+
+            /// Apply a builder configuration when the condition is true.
+            pub fn when(self, condition: bool, edit: impl FnOnce(Self) -> Self) -> Self {
+                if condition { edit(self) } else { self }
+            }
+
+        })+
+    };
+}
+styleable_leaf!(Text, Button, ButtonBase);
+
+macro_rules! interactive_leaf {
+    ($($builder:ident),+ $(,)?) => {
+        $(impl $builder<'_, '_, '_> {
+            /// Read hover for this control's retained identity before declaring it.
+            pub fn is_hovered(&self) -> bool {
+                !self.inner.style.disabled
+                    && self.inner.retained_entity().is_some_and(|(engine, entity)| engine.hovered(entity))
+            }
+
+            /// Read keyboard focus for this control's retained identity.
+            pub fn is_focused(&self) -> bool {
+                !self.inner.style.disabled
+                    && self.inner.retained_entity().is_some_and(|(engine, entity)| engine.focused() == Some(entity))
+            }
+
+            /// Apply a builder configuration while this control is hovered.
+            pub fn when_hovered(self, edit: impl FnOnce(Self) -> Self) -> Self {
+                let hovered = self.is_hovered();
+                self.when(hovered, edit)
+            }
+
+            /// Apply a builder configuration while this control owns keyboard focus.
+            pub fn when_focused(self, edit: impl FnOnce(Self) -> Self) -> Self {
+                let focused = self.is_focused();
+                self.when(focused, edit)
+            }
+        })+
+    };
+}
+interactive_leaf!(Button, ButtonBase);
+
 impl<'u, 'e, 't> Button<'u, 'e, 't> {
     /// Request keyboard focus when this enabled button is first mounted.
     pub fn autofocus(mut self, enabled: bool) -> Self {
@@ -657,7 +750,7 @@ impl crate::ImplicitKey for Text<'_, '_, '_> {
         self.inner.key
     }
     fn set_key(mut self, key: Key) -> Self {
-        self.inner.key = key;
+        self.inner.set_key(key);
         self
     }
 }
@@ -803,7 +896,7 @@ impl crate::ImplicitKey for Button<'_, '_, '_> {
         self.inner.key
     }
     fn set_key(mut self, key: Key) -> Self {
-        self.inner.key = key;
+        self.inner.set_key(key);
         self
     }
 }
@@ -812,7 +905,7 @@ impl crate::ImplicitKey for ButtonBase<'_, '_, '_> {
         self.inner.key
     }
     fn set_key(mut self, key: Key) -> Self {
-        self.inner.key = key;
+        self.inner.set_key(key);
         self
     }
 }
@@ -835,7 +928,7 @@ impl crate::ImplicitKey for CheckboxIndicator<'_, '_, '_> {
     }
 
     fn set_key(mut self, key: Key) -> Self {
-        self.inner.key = key;
+        self.inner.set_key(key);
         self
     }
 }
@@ -879,7 +972,7 @@ impl crate::ImplicitKey for Toggle<'_, '_, '_> {
         self.inner.key
     }
     fn set_key(mut self, key: Key) -> Self {
-        self.inner.key = key;
+        self.inner.set_key(key);
         self
     }
 }
@@ -1002,7 +1095,7 @@ impl crate::ImplicitKey for Image<'_, '_> {
         self.inner.key
     }
     fn set_key(mut self, key: Key) -> Self {
-        self.inner.key = key;
+        self.inner.set_key(key);
         self
     }
 }
@@ -1111,7 +1204,7 @@ impl crate::ImplicitKey for Svg<'_, '_> {
         self.inner.key
     }
     fn set_key(mut self, key: Key) -> Self {
-        self.inner.key = key;
+        self.inner.set_key(key);
         self
     }
 }
@@ -1157,7 +1250,7 @@ impl Svg<'_, '_> {
         self
     }
     pub fn key(mut self, key: impl Into<Key>) -> Self {
-        self.inner.key = key.into();
+        self.inner.set_key(key.into());
         self
     }
     pub fn size(mut self, width: f32, height: f32) -> Self {
@@ -1675,7 +1768,7 @@ impl crate::ImplicitKey for Shader<'_, '_, '_> {
         self.inner.key
     }
     fn set_key(mut self, key: Key) -> Self {
-        self.inner.key = key;
+        self.inner.set_key(key);
         self
     }
 }
@@ -2099,7 +2192,7 @@ impl crate::ImplicitKey for Slider<'_, '_, '_> {
         self.inner.key
     }
     fn set_key(mut self, key: Key) -> Self {
-        self.inner.key = key;
+        self.inner.set_key(key);
         self
     }
 }

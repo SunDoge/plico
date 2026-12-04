@@ -45,6 +45,12 @@ impl Default for CuiShowcase {
     }
 }
 
+fn workspace_column(width: f32, grow: f32, min_width: f32) -> impl FnOnce(&mut Style) {
+    move |style| {
+        style.width(width).grow(grow).min_width(min_width).gap(16);
+    }
+}
+
 #[component]
 #[rustfmt::skip]
 pub fn page(cx: &mut UiContext, state: &mut CuiShowcase) {
@@ -55,17 +61,17 @@ pub fn page(cx: &mut UiContext, state: &mut CuiShowcase) {
                 .color(Color::Muted);
         };
         row(cx).width_percent(100.).gap(16).wrap(true).align(Align::Start) + |cx| {
-            column(cx).width(300.).grow(1.).min_width(280.).gap(16) + |cx| {
+            column(cx).style(workspace_column(300., 1., 280.)) + |cx| {
                 runner_card(cx, state);
                 notification_card(cx, state);
                 cache_card(cx);
             };
-            column(cx).width(420.).grow(1.35).min_width(360.).gap(16) + |cx| {
+            column(cx).style(workspace_column(420., 1.35, 360.)) + |cx| {
                 metric_cards(cx);
                 schedule_card(cx, state);
                 build_chart(cx);
             };
-            column(cx).width(320.).grow(1.).min_width(300.).gap(16) + |cx| {
+            column(cx).style(workspace_column(320., 1., 300.)) + |cx| {
                 reviewers_card(cx);
                 release_card(cx, state);
                 coverage_card(cx, state);

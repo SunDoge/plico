@@ -6,6 +6,36 @@ type PreviewFn = fn(&mut UiContext<'_>);
 
 include!(concat!(env!("OUT_DIR"), "/component_previews.rs"));
 
+fn liquid_preview_surface(
+    width: f32,
+    padding: u16,
+    gap: u16,
+    color: u32,
+) -> impl FnOnce(&mut Style) {
+    move |style| {
+        style
+            .width_percent(100.)
+            .max_width(px(width))
+            .padding(padding)
+            .gap(gap)
+            .align(Align::Center)
+            .radius(14.)
+            .background(Color::Literal(color));
+    }
+}
+
+fn motion_viewport(width: f32, height: f32) -> impl FnOnce(&mut Style) {
+    move |style| {
+        style
+            .width_percent(100.)
+            .max_width(width)
+            .height(height)
+            .radius(10.)
+            .border(1., Color::Border)
+            .clip(true);
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ComponentPreview(usize);
 

@@ -70,11 +70,11 @@ macro_rules! __plico_text_style_methods {
             self
         }
     };
-    (@method borrowed ($($path:ident).+) [$(#[$doc:meta])*] $name:ident($ty:ty) => $field:ident) => {
+    (@method borrowed ($($path:ident).*) [$(#[$doc:meta])*] $name:ident($ty:ty) => $field:ident) => {
         $(#[$doc])*
         #[inline(always)]
         pub fn $name(&mut self, value: $ty) -> &mut Self {
-            $crate::__plico_text_style_methods!(@set self.$($path).+, $field, value);
+            $crate::__plico_text_style_methods!(@set self$(.$path)*, $field, value);
             self
         }
     };

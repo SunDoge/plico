@@ -26,6 +26,10 @@ impl Default for ComponentKit {
         }
     }
 }
+fn kit_column(style: &mut Style) {
+    style.width(0.).grow(1.).min_width(320.).gap(16);
+}
+
 #[component]
 #[rustfmt::skip]
 pub fn page(cx: &mut UiContext, state: &mut ComponentKit) {
@@ -43,7 +47,7 @@ pub fn page(cx: &mut UiContext, state: &mut ComponentKit) {
             switch(cx, "Animate placeholders", &mut state.animated);
         };
         row(cx).width_percent(100.).gap(16).wrap(true).align(Align::Start) + |cx| {
-            column(cx).width(0.).grow(1.).min_width(320.).gap(16) + |cx| {
+            column(cx).style(kit_column) + |cx| {
                 panel(cx, Some("Feedback")).description(
                     "State and recovery actions stay with the application.") + |cx|
                 {
@@ -66,7 +70,7 @@ pub fn page(cx: &mut UiContext, state: &mut ComponentKit) {
                     text!(cx, "Page {} of 1,000,000,000", state.page).color(Color::Muted);
                 };
             };
-            column(cx).width(0.).grow(1.).min_width(320.).gap(16) + |cx| {
+            column(cx).style(kit_column) + |cx| {
                 panel(cx, Some("Empty state")) + |cx| {
                     if state.cleared {
                         text(cx, "Filters cleared").color(Color::Success);

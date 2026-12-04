@@ -6,9 +6,7 @@ use plico::{prelude::*, widgets::liquid};
 #[component]
 #[rustfmt::skip]
 pub(super) fn preview(cx: &mut UiContext) {
-    column(cx).width_percent(100.).max_width(px(400.)).padding(14).gap(8).align(Align::Center).radius(14.)
-        .background(Color::Literal(0x7f849e)) + |cx|
-    {
+    column(cx).style(super::liquid_preview_surface(400., 14, 8, 0x7f849e)) + |cx| {
         liquid::clear_button(cx, "Play", &crate::icons::PLAY);
         liquid::button(cx, "Continue");
         liquid::button_group(cx, false) + |cx| {

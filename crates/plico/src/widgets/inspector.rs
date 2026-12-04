@@ -120,21 +120,10 @@ fn dock<R>(
                 layout::overlays(cx, root, &children, &layouts);
                 let width = cx.layout_size().unwrap_or(cx.viewport_size())[0];
                 let panel_width = resize::width(width, requested_width.get());
-                let panel_area = column(cx);
-                let panel_area = if below {
-                    panel_area
-                        .width_percent(100.)
-                        .height_percent(55.)
-                        .min_height(0.)
-                } else {
-                    panel_area.width(panel_width)
-                };
-                let target = panel_area
+                let target = column(cx)
                     .shrink(0.)
                     .min_width(0.)
-                    .padding(8)
-                    .gap(6)
-                    .background(Color::Panel)
+                    .style(|style| dock_panel_style(style, below, panel_width))
                     .children(|cx| {
                         panel(
                             cx,
@@ -156,6 +145,15 @@ fn dock<R>(
             result
         })
         .inner
+}
+
+fn dock_panel_style(style: &mut Style, below: bool, width: f32) {
+    if below {
+        style.width_percent(100.).height_percent(55.).min_height(0.);
+    } else {
+        style.width(width);
+    }
+    style.padding(8).gap(6).background(Color::Panel);
 }
 
 fn panel(

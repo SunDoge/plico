@@ -15,9 +15,7 @@ pub(super) fn preview(cx: &mut UiContext) {
         )
     });
     let (mut menu, mut settings, mut select, mut value) = source.get();
-    column(cx).width_percent(100.).max_width(px(390.)).padding(14).gap(10).align(Align::Center).radius(14.)
-        .background(Color::Literal(0xe1d6e7)) + |cx|
-    {
+    column(cx).style(super::liquid_preview_surface(390., 14, 10, 0xe1d6e7)) + |cx| {
         row(cx).gap(10).wrap(true) + |cx| {
             liquid::dropdown_menu(cx, &mut menu, "Actions") + |cx| {
                 menu_item(cx, "Duplicate");

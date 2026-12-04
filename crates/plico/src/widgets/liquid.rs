@@ -753,6 +753,16 @@ enum GlassToggle {
     Circle,
 }
 
+fn toggle_outline(width: f32, height: f32, radius: f32) -> impl FnOnce(&mut Style) {
+    move |style| {
+        style
+            .width(width)
+            .height(height)
+            .radius(radius)
+            .corner_smoothing(0.);
+    }
+}
+
 fn paint_toggle_lens(
     cx: &mut UiContext,
     [x, y, width, height]: [f32; 4],
@@ -765,10 +775,7 @@ fn paint_toggle_lens(
     let clear = 1. - settings.tint_opacity;
     column(cx)
         .absolute(x, y)
-        .width(width)
-        .height(height)
-        .radius(radius)
-        .corner_smoothing(0.)
+        .style(toggle_outline(width, height, radius))
         .shadow(crate::BoxShadow {
             offset_x: 0.,
             offset_y: (11. + 11. * press) * optics_scale,
@@ -890,10 +897,7 @@ fn toggle(
             let reduced_transparency = cx.display_preferences().reduce_transparency;
             column(cx)
                 .position(Position::Relative)
-                .width(width)
-                .height(height)
-                .radius(radius)
-                .corner_smoothing(0.)
+                .style(toggle_outline(width, height, radius))
                 .background(if is_switch { track } else { well })
                 .background_alpha(if is_switch {
                     1.
@@ -905,10 +909,7 @@ fn toggle(
                 .children(|cx| {
                     column(cx)
                         .absolute(0., 0.)
-                        .width(width)
-                        .height(height)
-                        .radius(radius)
-                        .corner_smoothing(0.)
+                        .style(toggle_outline(width, height, radius))
                         .background(Color::Literal(0x3291ff))
                         .opacity(on.clamp(0., 1.))
                         .end();

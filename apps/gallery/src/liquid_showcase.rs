@@ -507,7 +507,9 @@ fn demo(cx: &mut UiContext, title: &str, s: &mut Showcase, w: f32, compact: bool
         }
         "Badge" => {
             let width = (w - 56.).clamp(120., 320.);
+            let card = cx.node_handle("badge-card");
             column(cx)
+                .handle(card)
                 .width(width)
                 .position(Position::Relative)
                 .radius(28.)
@@ -515,7 +517,6 @@ fn demo(cx: &mut UiContext, title: &str, s: &mut Showcase, w: f32, compact: bool
                 .padding(24)
                 .gap(8)
                 .children(|cx| {
-                    let hovered = cx.hovered_within();
                     const MONTHS: [&str; 12] = [
                         "Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos",
                         "Eylül", "Ekim", "Kasım", "Aralık",
@@ -530,6 +531,7 @@ fn demo(cx: &mut UiContext, title: &str, s: &mut Showcase, w: f32, compact: bool
                         .inset_top(-10.)
                         .inset_right(-10.)
                         .children(|cx| {
+                            let hovered = cx.is_hovered(card);
                             liquid::tinted_badge(cx, "New", 64., Color::Literal(0xea580c), hovered)
                         });
                 });
@@ -843,6 +845,20 @@ fn demo(cx: &mut UiContext, title: &str, s: &mut Showcase, w: f32, compact: bool
         _ => unreachable!(),
     }
 }
+fn stage_surface(background: Color) -> impl FnOnce(&mut Style) {
+    move |style| {
+        style.radius(28.).background(background);
+    }
+}
+
+fn center_stage_content(style: &mut Style) {
+    style
+        .position(Position::Relative)
+        .align(Align::Center)
+        .justify(Justify::Center)
+        .gap(10);
+}
+
 #[component]
 pub fn page(cx: &mut UiContext, s: &mut Showcase, dark: bool, collapsed: bool) {
     let width = (cx.viewport_width() - if collapsed { 64. } else { 224. } - 48.).max(1.);
@@ -871,8 +887,7 @@ pub fn page(cx: &mut UiContext, s: &mut Showcase, dark: bool, collapsed: bool) {
                 .width_percent(100.)
                 .height(if width >= 640. { 520. } else { 360. })
                 .shrink(0.)
-                .radius(28.)
-                .background(stage)
+                .style(stage_surface(stage))
                 .clip(true)
                 .children(|cx| {
                     column(cx)
@@ -905,16 +920,10 @@ pub fn page(cx: &mut UiContext, s: &mut Showcase, dark: bool, collapsed: bool) {
                                     } else {
                                         280.
                                     })
-                                    .radius(28.)
-                                    .background(stage)
+                                    .style(stage_surface(stage))
                                     .children(|cx| {
-                                        column(cx)
-                                            .grow(1.)
-                                            .position(Position::Relative)
-                                            .align(Align::Center)
-                                            .justify(Justify::Center)
-                                            .gap(10)
-                                            .children(|cx| {
+                                        column(cx).grow(1.).style(center_stage_content).children(
+                                            |cx| {
                                                 if matches!(
                                                     title,
                                                     "Select"
@@ -931,7 +940,8 @@ pub fn page(cx: &mut UiContext, s: &mut Showcase, dark: bool, collapsed: bool) {
                                                     (width - 16. * (cols - 1) as f32) / cols as f32,
                                                     false,
                                                 );
-                                            });
+                                            },
+                                        );
                                         text(cx, title)
                                             .padding_x(28)
                                             .padding_bottom(24)
@@ -1081,16 +1091,12 @@ pub fn wall(cx: &mut UiContext, s: &mut Showcase, dark: bool, collapsed: bool) {
                                     column(cx)
                                         .min_width(0.)
                                         .height(PANEL_HEIGHT)
-                                        .radius(28.)
-                                        .background(stage)
+                                        .style(stage_surface(stage))
                                         .children(|cx| {
                                             column(cx)
                                                 .height(0.)
                                                 .grow(1.)
-                                                .position(Position::Relative)
-                                                .align(Align::Center)
-                                                .justify(Justify::Center)
-                                                .gap(10)
+                                                .style(center_stage_content)
                                                 .children(|cx| match title {
                                                     "Button" => {
                                                         grid_backdrop(cx, dark);
