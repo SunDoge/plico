@@ -1031,8 +1031,11 @@ pub struct Style {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub border_edges: Option<[f32; 4]>,
     #[invalidates(PAINT)]
-    #[invalidates(border_color as border_alpha_key, PAINT)]
+    #[invalidates(border_color as border_paint_key, PAINT)]
     pub border_color: Color,
+    /// Optional color overrides `[top, right, bottom, left]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub border_edge_colors: Option<[Option<Color>; 4]>,
     #[invalidates(PAINT)]
     pub hover_background: Option<Color>,
     #[invalidates(PAINT)]
@@ -1273,6 +1276,7 @@ impl Default for Style {
             border_width: 0.,
             border_edges: None,
             border_color: Color::Border,
+            border_edge_colors: None,
             hover_background: None,
             pressed_background: None,
             font_size: 16,
@@ -1363,6 +1367,24 @@ impl Style {
     /// Resolve per-side border widths `[top, right, bottom, left]`.
     pub fn resolved_border_widths(self) -> [f32; 4] {
         self.border_edges.unwrap_or([self.border_width; 4])
+    }
+
+    pub(crate) fn set_border(&mut self, width: f32, color: Color) {
+        self.border_width = width;
+        self.border_edges = None;
+        self.border_color = color;
+        self.border_edge_colors = None;
+    }
+
+    pub(crate) fn set_border_edges(&mut self, widths: [f32; 4], color: Color) {
+        self.border_edges = Some(widths);
+        self.border_color = color;
+        self.border_edge_colors = None;
+    }
+
+    pub(crate) fn set_border_side(&mut self, side: usize, width: f32, color: Color) {
+        self.border_edges.get_or_insert([self.border_width; 4])[side] = width;
+        self.border_edge_colors.get_or_insert([None; 4])[side] = Some(color);
     }
 
     /// Whether any border side has a positive width.
@@ -1461,11 +1483,17 @@ impl Style {
             && self.letter_spacing.is_finite()
             && self.background_gradient.is_none_or(LinearGradient::valid)
     }
-    pub(crate) fn border_alpha_key(self) -> u32 {
-        self.border_alpha.to_bits()
+    fn border_paint_key(self) -> (u32, Option<[Option<Color>; 4]>) {
+        (self.border_alpha.to_bits(), self.border_edge_colors)
     }
     pub(crate) fn themed(self, kind: Kind) -> bool {
         (self.has_border() && !matches!(self.border_color, Color::Literal(_)))
+            || self.border_edge_colors.is_some_and(|colors| {
+                colors
+                    .into_iter()
+                    .flatten()
+                    .any(|c| !matches!(c, Color::Literal(_)))
+            })
             || kind.leaf() && !matches!(self.foreground, Color::Literal(_))
             || self
                 .background

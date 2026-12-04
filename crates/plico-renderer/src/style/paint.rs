@@ -384,7 +384,7 @@ impl DeclaredPaint {
         let inherited = self.resolve_inherited(parent);
         Paint {
             background: self.background,
-            background_gradient: None,
+            box_decoration: None,
             opacity: self.opacity,
             transform: self.transform.clone(),
             transform_origin: self.transform_origin.clone(),
@@ -628,6 +628,15 @@ impl PaintFlags {
     }
 }
 
+/// Box colors stored out of line so ordinary paint keeps the same size.
+#[derive(Default)]
+pub struct BoxDecoration {
+    /// Two-stop linear gradient `(angle_deg, start, end)`.
+    pub background_gradient: Option<(f32, Color, Color)>,
+    /// Color overrides in `[top, right, bottom, left]` order.
+    pub border_edge_colors: Option<[Option<Color>; 4]>,
+}
+
 /// Fully resolved paint used by layout and rendering.
 ///
 /// Inherited properties are concrete values — no `Option` meaning "inherit"
@@ -646,8 +655,8 @@ pub struct Paint {
     pub sticky_push: bool,
     /// Resolved background fill.
     pub background: Option<Color>,
-    /// Optional two-stop linear gradient background `(angle_deg, start, end)`.
-    pub background_gradient: Option<Arc<(f32, Color, Color)>>,
+    /// Additional colors for non-uniform borders and gradient backgrounds.
+    pub box_decoration: Option<Arc<BoxDecoration>>,
     /// Node opacity before ancestor composition.
     pub opacity: f32,
     /// Resolved static transform list.
@@ -749,7 +758,7 @@ impl Clone for Paint {
             sticky_insets: self.sticky_insets.clone(),
             sticky_push: self.sticky_push,
             background: self.background,
-            background_gradient: self.background_gradient.clone(),
+            box_decoration: self.box_decoration.clone(),
             opacity: self.opacity,
             transform: self.transform.clone(),
             transform_origin: self.transform_origin.clone(),
@@ -804,7 +813,7 @@ impl Clone for Paint {
             sticky_insets,
             sticky_push,
             background,
-            background_gradient,
+            box_decoration,
             opacity,
             transform,
             transform_origin,
@@ -854,10 +863,10 @@ impl Clone for Paint {
         *corner_smoothing = source.corner_smoothing;
         *background = source.background;
         if !matches!(
-            (background_gradient.as_ref(), source.background_gradient.as_ref()),
+            (box_decoration.as_ref(), source.box_decoration.as_ref()),
             (Some(a), Some(b)) if Arc::ptr_eq(a, b)
         ) {
-            background_gradient.clone_from(&source.background_gradient);
+            box_decoration.clone_from(&source.box_decoration);
         }
         *opacity = source.opacity;
         transform.clone_from(&source.transform);

@@ -664,8 +664,8 @@ fn draw_node_box(scene: &mut Scene, node: &PlacedNode, transform: Affine, device
             );
         }
     }
-    if let Some(gradient) = node.paint.background_gradient.as_deref() {
-        let &(angle_deg, start, end) = gradient;
+    let decoration = node.paint.box_decoration.as_deref();
+    if let Some((angle_deg, start, end)) = decoration.and_then(|d| d.background_gradient) {
         let rad = f64::from(angle_deg).to_radians();
         let dx = rad.sin();
         let dy = -rad.cos();
@@ -733,7 +733,20 @@ fn draw_node_box(scene: &mut Scene, node: &PlacedNode, transform: Affine, device
     let [top, right, bottom, left] = node
         .paint_border_widths
         .map(|width| snap_border_width(width, device_scale));
-    if top > 0.0 && top == right && top == bottom && top == left {
+    let edge_colors = decoration.and_then(|d| d.border_edge_colors.as_ref());
+    let top_color = edge_colors
+        .and_then(|edges| edges[0])
+        .unwrap_or(border_color);
+    if top > 0.0
+        && top == right
+        && top == bottom
+        && top == left
+        && edge_colors.is_none_or(|edges| {
+            edges[1..]
+                .iter()
+                .all(|color| color.unwrap_or(border_color) == top_color)
+        })
+    {
         let width = f64::from(top);
         if node.paint.corner_smoothing > 0. {
             // An even-odd ring keeps the outer contour identical to the fill,
@@ -749,7 +762,7 @@ fn draw_node_box(scene: &mut Scene, node: &PlacedNode, transform: Affine, device
                 let shape = corner_shape(inner, radii.inset(top), node.paint.corner_smoothing);
                 ring.extend(shape.into_bez_path().elements().iter().copied());
             }
-            scene.fill(Fill::EvenOdd, transform, border_color, None, &ring);
+            scene.fill(Fill::EvenOdd, transform, top_color, None, &ring);
             return;
         }
         let half = width / 2.0;
@@ -762,7 +775,7 @@ fn draw_node_box(scene: &mut Scene, node: &PlacedNode, transform: Affine, device
         scene.stroke_paint_shape(
             &Stroke::new(width),
             transform,
-            border_color,
+            top_color,
             corner_shape(inset, radii.inset(half as f32), node.paint.corner_smoothing)
                 .with_aligned_edges(),
         );
@@ -785,13 +798,32 @@ fn draw_node_box(scene: &mut Scene, node: &PlacedNode, transform: Affine, device
         rect.x1 as f32,
         rect.y1 as f32,
     );
+    let [_, right_color, bottom_color, left_color] = edge_colors
+        .map_or([border_color; 4], |edges| {
+            edges.map(|color| color.unwrap_or(border_color))
+        });
     let sides = [
-        (top, (x0, y0 + top * 0.5), (x1, y0 + top * 0.5)),
-        (right, (x1 - right * 0.5, y0), (x1 - right * 0.5, y1)),
-        (bottom, (x0, y1 - bottom * 0.5), (x1, y1 - bottom * 0.5)),
-        (left, (x0 + left * 0.5, y0), (x0 + left * 0.5, y1)),
+        (top, top_color, (x0, y0 + top * 0.5), (x1, y0 + top * 0.5)),
+        (
+            right,
+            right_color,
+            (x1 - right * 0.5, y0),
+            (x1 - right * 0.5, y1),
+        ),
+        (
+            bottom,
+            bottom_color,
+            (x0, y1 - bottom * 0.5),
+            (x1, y1 - bottom * 0.5),
+        ),
+        (
+            left,
+            left_color,
+            (x0 + left * 0.5, y0),
+            (x0 + left * 0.5, y1),
+        ),
     ];
-    for (width, from, to) in sides {
+    for (width, color, from, to) in sides {
         if width > 0.0 {
             let line = kurbo::Line::new(
                 (f64::from(from.0), f64::from(from.1)),
@@ -800,7 +832,7 @@ fn draw_node_box(scene: &mut Scene, node: &PlacedNode, transform: Affine, device
             scene.stroke(
                 &Stroke::new(f64::from(width)),
                 transform,
-                border_color,
+                color,
                 None,
                 &line,
             );
@@ -2051,7 +2083,10 @@ mod tests {
     #[test]
     fn background_gradient_emits_linear_gradient_fill() {
         let mut node = test_node(0, [0., 0., 120., 40.]);
-        node.paint.background_gradient = Some(Arc::new((180., Color::WHITE, Color::BLACK)));
+        node.paint.box_decoration = Some(Arc::new(crate::style::BoxDecoration {
+            background_gradient: Some((180., Color::WHITE, Color::BLACK)),
+            ..Default::default()
+        }));
         node.paint.border_radii = CornerRadii {
             top_left: 8.,
             top_right: 0.,
@@ -2069,6 +2104,36 @@ mod tests {
                 ..
             }
         )));
+    }
+
+    #[test]
+    fn equal_width_border_sides_keep_their_own_colors() {
+        let mut node = test_node(0, [0., 0., 120., 40.]);
+        node.paint.background = None;
+        node.paint.border = Some((2., Color::BLACK));
+        let red = Color::from_rgb8(255, 0, 0);
+        let blue = Color::from_rgb8(0, 0, 255);
+        node.paint.box_decoration = Some(Arc::new(crate::style::BoxDecoration {
+            border_edge_colors: Some([Some(red), None, Some(blue), None]),
+            ..Default::default()
+        }));
+        node.paint_border_widths = [2.; 4];
+
+        let mut scene = Scene::new();
+        draw_node_box(&mut scene, &node, Affine::IDENTITY, 1.);
+
+        let colors: Vec<_> = scene
+            .commands
+            .iter()
+            .filter_map(|command| match command {
+                crate::PaintCommand::Stroke {
+                    brush: peniko::Brush::Solid(color),
+                    ..
+                } => Some(*color),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(colors, [red, Color::BLACK, blue, Color::BLACK]);
     }
 
     #[test]

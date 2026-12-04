@@ -521,59 +521,28 @@ macro_rules! common {
                 self
             }
             pub fn border(mut self, width: f32, color: Color) -> Self {
-                self.inner.style.border_width = width;
-                self.inner.style.border_edges = None;
-                self.inner.style.border_color = color;
+                self.inner.style.set_border(width, color);
                 self
             }
             /// Set explicit per-side border widths `[top, right, bottom, left]`.
             pub fn border_edges(mut self, edges: [f32; 4], color: Color) -> Self {
-                self.inner.style.border_edges = Some(edges);
-                self.inner.style.border_color = color;
+                self.inner.style.set_border_edges(edges, color);
                 self
             }
             pub fn border_top(mut self, width: f32, color: Color) -> Self {
-                let mut edges = self
-                    .inner
-                    .style
-                    .border_edges
-                    .unwrap_or([self.inner.style.border_width; 4]);
-                edges[0] = width;
-                self.inner.style.border_edges = Some(edges);
-                self.inner.style.border_color = color;
+                self.inner.style.set_border_side(0, width, color);
                 self
             }
             pub fn border_right(mut self, width: f32, color: Color) -> Self {
-                let mut edges = self
-                    .inner
-                    .style
-                    .border_edges
-                    .unwrap_or([self.inner.style.border_width; 4]);
-                edges[1] = width;
-                self.inner.style.border_edges = Some(edges);
-                self.inner.style.border_color = color;
+                self.inner.style.set_border_side(1, width, color);
                 self
             }
             pub fn border_bottom(mut self, width: f32, color: Color) -> Self {
-                let mut edges = self
-                    .inner
-                    .style
-                    .border_edges
-                    .unwrap_or([self.inner.style.border_width; 4]);
-                edges[2] = width;
-                self.inner.style.border_edges = Some(edges);
-                self.inner.style.border_color = color;
+                self.inner.style.set_border_side(2, width, color);
                 self
             }
             pub fn border_left(mut self, width: f32, color: Color) -> Self {
-                let mut edges = self
-                    .inner
-                    .style
-                    .border_edges
-                    .unwrap_or([self.inner.style.border_width; 4]);
-                edges[3] = width;
-                self.inner.style.border_edges = Some(edges);
-                self.inner.style.border_color = color;
+                self.inner.style.set_border_side(3, width, color);
                 self
             }
             /// Set line height as a font-size multiplier (e.g. `1.4`).
@@ -930,9 +899,7 @@ impl<'u, 'e, 't> Button<'u, 'e, 't> {
         style.hover_background = Some(Color::ControlHover);
         style.pressed_background = Some(Color::ControlPressed);
         style.declare_foreground(Color::Foreground);
-        style.border_width = 1.;
-        style.border_edges = None;
-        style.border_color = Color::Border;
+        style.set_border(1., Color::Border);
         self
     }
     /// Destructive action appearance using `Color::Danger` with theme-derived
@@ -946,8 +913,7 @@ impl<'u, 'e, 't> Button<'u, 'e, 't> {
         style.hover_background = Some(hover);
         style.pressed_background = Some(pressed);
         style.declare_foreground(Color::OnAccent);
-        style.border_width = 0.;
-        style.border_edges = None;
+        style.set_border(0., style.border_color);
         self
     }
     pub fn disabled(mut self, disabled: bool) -> Self {
@@ -981,17 +947,17 @@ impl Text<'_, '_, '_> {
         self
     }
 
-    /// Hero/display typography scaled from the active theme's base font size.
+    /// Hero/display typography above the active theme's title size.
     pub fn hero(mut self) -> Self {
-        let base = self
+        let title = self
             .inner
             .ui
             .as_ref()
             .expect("text context")
             .theme()
             .metrics
-            .font_size;
-        self.inner.style.declare_font_size(base.saturating_add(13));
+            .title_size;
+        self.inner.style.declare_font_size(title.saturating_add(6));
         self.inner.style.declare_font_weight(700);
         self.inner.style.line_height = Some((1.15, true));
         self.inner.style.letter_spacing = -0.4;
@@ -1000,15 +966,15 @@ impl Text<'_, '_, '_> {
 
     /// Page or detail-header title typography.
     pub fn title(mut self) -> Self {
-        let base = self
+        let size = self
             .inner
             .ui
             .as_ref()
             .expect("text context")
             .theme()
             .metrics
-            .font_size;
-        self.inner.style.declare_font_size(base.saturating_add(7));
+            .title_size;
+        self.inner.style.declare_font_size(size);
         self.inner.style.declare_font_weight(700);
         self.inner.style.line_height = Some((1.22, true));
         self.inner.style.letter_spacing = -0.2;

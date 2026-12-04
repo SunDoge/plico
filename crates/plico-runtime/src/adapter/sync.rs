@@ -847,6 +847,15 @@ pub(crate) fn make_paint(
         )
     };
     let sticky = sticky_insets.vertical() || sticky_insets.horizontal();
+    let border_color = |color| {
+        let color = match kind {
+            Kind::TextInput if color == Token::Border => {
+                rgb(crate::recipe::input_border(theme, focus, hovered))
+            }
+            _ => resolve(color, theme),
+        };
+        color.multiply_alpha(style.border_alpha)
+    };
     let mut p = Paint {
         text: (!text.is_empty()
             && style.checkbox_indicator_size.is_none()
@@ -868,13 +877,21 @@ pub(crate) fn make_paint(
         background: style
             .background
             .map(|c| resolve(c, theme).multiply_alpha(style.background_alpha)),
-        background_gradient: style.background_gradient.map(|g| {
-            Arc::new((
-                g.angle_deg,
-                resolve(g.start, theme).multiply_alpha(style.background_alpha),
-                resolve(g.end, theme).multiply_alpha(style.background_alpha),
-            ))
-        }),
+        box_decoration: (style.background_gradient.is_some() || style.border_edge_colors.is_some())
+            .then(|| {
+                Arc::new(plico_renderer::style::BoxDecoration {
+                    background_gradient: style.background_gradient.map(|g| {
+                        (
+                            g.angle_deg,
+                            resolve(g.start, theme).multiply_alpha(style.background_alpha),
+                            resolve(g.end, theme).multiply_alpha(style.background_alpha),
+                        )
+                    }),
+                    border_edge_colors: style
+                        .border_edge_colors
+                        .map(|edges| edges.map(|color| color.map(border_color))),
+                })
+            }),
         opacity: style.opacity,
         // Absence is the canonical identity representation. Besides making
         // the retained state truthful, this lets scene encoding reuse the
@@ -898,17 +915,11 @@ pub(crate) fn make_paint(
         border: style.has_border().then(|| {
             // Explicit invalid or custom borders (Danger, literals) stay
             // exactly as declared; the default border follows the recipe.
-            let color = match kind {
-                Kind::TextInput if style.border_color == Token::Border => {
-                    rgb(crate::recipe::input_border(theme, focus, hovered))
-                }
-                _ => resolve(style.border_color, theme),
-            };
             let width = style
                 .resolved_border_widths()
                 .into_iter()
                 .fold(0.0_f32, f32::max);
-            (width, color.multiply_alpha(style.border_alpha))
+            (width, border_color(style.border_color))
         }),
         text_align: match style.text_align {
             Some(plico::Align::Center) => plico_renderer::style::TextAlign::Center,

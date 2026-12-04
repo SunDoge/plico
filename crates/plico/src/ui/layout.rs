@@ -305,8 +305,7 @@ impl Layout<'_, '_> {
             key: self.key,
             scope: self.ui.scope,
         }) {
-            self.style.border_width = width;
-            self.style.border_color = color;
+            self.style.set_border(width, color);
         }
         self
     }
@@ -561,55 +560,28 @@ impl Layout<'_, '_> {
         self
     }
     pub fn border(mut self, width: f32, color: Color) -> Self {
-        self.style.border_width = width;
-        self.style.border_edges = None;
-        self.style.border_color = color;
+        self.style.set_border(width, color);
         self
     }
     /// Set explicit per-side border widths `[top, right, bottom, left]`.
     pub fn border_edges(mut self, edges: [f32; 4], color: Color) -> Self {
-        self.style.border_edges = Some(edges);
-        self.style.border_color = color;
+        self.style.set_border_edges(edges, color);
         self
     }
     pub fn border_top(mut self, width: f32, color: Color) -> Self {
-        let mut edges = self
-            .style
-            .border_edges
-            .unwrap_or([self.style.border_width; 4]);
-        edges[0] = width;
-        self.style.border_edges = Some(edges);
-        self.style.border_color = color;
+        self.style.set_border_side(0, width, color);
         self
     }
     pub fn border_right(mut self, width: f32, color: Color) -> Self {
-        let mut edges = self
-            .style
-            .border_edges
-            .unwrap_or([self.style.border_width; 4]);
-        edges[1] = width;
-        self.style.border_edges = Some(edges);
-        self.style.border_color = color;
+        self.style.set_border_side(1, width, color);
         self
     }
     pub fn border_bottom(mut self, width: f32, color: Color) -> Self {
-        let mut edges = self
-            .style
-            .border_edges
-            .unwrap_or([self.style.border_width; 4]);
-        edges[2] = width;
-        self.style.border_edges = Some(edges);
-        self.style.border_color = color;
+        self.style.set_border_side(2, width, color);
         self
     }
     pub fn border_left(mut self, width: f32, color: Color) -> Self {
-        let mut edges = self
-            .style
-            .border_edges
-            .unwrap_or([self.style.border_width; 4]);
-        edges[3] = width;
-        self.style.border_edges = Some(edges);
-        self.style.border_color = color;
+        self.style.set_border_side(3, width, color);
         self
     }
     /// Paint a two-stop linear gradient background (`angle_deg`: 0 up, 90 right, 180 down).

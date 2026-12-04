@@ -417,11 +417,14 @@ mod tests {
     #[test]
     fn per_corner_radii_per_side_borders_gradients_and_typography_presets_invalidate_properly() {
         let mut engine = Engine::default();
+        let mut theme = Theme::light();
+        theme.metrics.title_size = 32;
+        engine.set_theme(theme);
         engine
             .frame(|ui| {
                 column(ui)
                     .radius_left(10.)
-                    .border_bottom(2., Color::Border)
+                    .border_bottom(2., Color::Danger)
                     .border_right(1., Color::Border)
                     .background_gradient(180., Color::Panel, Color::Surface)
                     .end();
@@ -429,6 +432,11 @@ mod tests {
                 text(ui, "Code").mono().line_height(1.5).letter_spacing(0.4);
                 text(ui, "Section").overline();
                 button(ui).text("Delete").danger();
+                text(ui, "Title").title();
+                button(ui)
+                    .text("Restore uniform border")
+                    .border_top(4., Color::Danger)
+                    .border(2., Color::Border);
             })
             .unwrap();
         let children: Vec<_> = engine.node(engine.root()).unwrap().children.to_vec();
@@ -449,6 +457,15 @@ mod tests {
         let border_diff = border_next.diff(panel);
         assert!(border_diff.changes.contains(Changes::LAYOUT));
         assert!(border_diff.changes.contains(Changes::PAINT));
+        assert_eq!(
+            panel.border_edge_colors,
+            Some([None, Some(Color::Border), Some(Color::Danger), None])
+        );
+        let mut recolored = panel;
+        recolored.set_border_side(2, 2., Color::Success);
+        let diff = recolored.diff(panel);
+        assert_eq!(diff.changes, Changes::PAINT);
+        assert!(diff.properties.contains(StyleProperties::BORDER_COLOR));
 
         let mut grad_next = panel;
         grad_next.background_gradient =
@@ -477,5 +494,14 @@ mod tests {
         let danger = engine.node(children[4]).unwrap().style;
         assert_eq!(danger.background, Some(Color::Danger));
         assert_eq!(danger.foreground, Color::OnAccent);
+
+        let title = engine.node(children[5]).unwrap().style;
+        assert_eq!(title.font_size, 32);
+        assert!(hero.font_size > title.font_size);
+
+        let uniform = engine.node(children[6]).unwrap().style;
+        assert_eq!(uniform.resolved_border_widths(), [2.; 4]);
+        assert_eq!(uniform.border_color, Color::Border);
+        assert_eq!(uniform.border_edge_colors, None);
     }
 }

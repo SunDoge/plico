@@ -267,7 +267,8 @@ fn fine_grained_style_primitives_flow_into_placed_layout_and_paint() {
                 .width(240.)
                 .height(80.)
                 .radius_left(10.)
-                .border_bottom(2., Color::Border)
+                .border_top(2., Color::Accent)
+                .border_bottom(2., Color::Danger)
                 .border_alpha(0.5)
                 .background_gradient(180., Color::Panel, Color::Surface)
                 .children(|ui| {
@@ -283,9 +284,9 @@ fn fine_grained_style_primitives_flow_into_placed_layout_and_paint() {
     let placed = tester.placed_nodes();
     let card = placed
         .iter()
-        .find(|n| n.paint.background_gradient.is_some())
+        .find(|n| n.paint.box_decoration.is_some())
         .expect("gradient card should be placed");
-    assert_eq!(card.border_widths, [0., 0., 2., 0.]);
+    assert_eq!(card.border_widths, [2., 0., 2., 0.]);
     assert_eq!(
         card.paint.border_radii,
         CornerRadii {
@@ -296,7 +297,20 @@ fn fine_grained_style_primitives_flow_into_placed_layout_and_paint() {
         }
     );
     assert!(card.paint.border.is_some());
-    assert!(card.paint.border.unwrap().1.components[3] < 0.6);
+    let theme = Theme::default();
+    assert_eq!(
+        card.paint
+            .box_decoration
+            .as_ref()
+            .unwrap()
+            .border_edge_colors,
+        Some([
+            Some(super::resolve(Color::Accent, theme).multiply_alpha(0.5)),
+            None,
+            Some(super::resolve(Color::Danger, theme).multiply_alpha(0.5)),
+            None,
+        ])
+    );
 
     let code = placed
         .iter()

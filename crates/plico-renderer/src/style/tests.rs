@@ -4,7 +4,7 @@ use super::*;
 fn retained_paint_records_stay_compact() {
     if usize::BITS == 64 {
         // Foreground Gaussian sigma and corner easing added two inline f32s
-        // (400 -> 416 bytes); `background_gradient: Option<Arc<...>>` adds one
+        // (400 -> 416 bytes); `box_decoration: Option<Arc<...>>` adds one
         // pointer-sized slot (416 -> 424 bytes).
         assert!(
             std::mem::size_of::<Paint>() <= 424,
