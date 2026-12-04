@@ -1,11 +1,11 @@
-//! Executable-owned worker. No code from a reloadable module runs on this thread.
+//! Background worker for the services demo.
 use plico_dev::services::{HostService, Wake};
 use services_demo::{TaskCommand, TaskSnapshot, TaskStatus};
 use std::{
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicU64, Ordering},
-        mpsc::{self, Receiver, Sender, SyncSender},
+        mpsc::{self, Receiver, SyncSender},
     },
     thread::{self, JoinHandle},
     time::Duration,
@@ -15,10 +15,6 @@ struct Update {
     id: u64,
     progress: u8,
     status: TaskStatus,
-}
-enum Ticks {
-    Realtime,
-    Controlled(Receiver<()>),
 }
 pub struct TaskService {
     snapshot: TaskSnapshot,
@@ -31,14 +27,6 @@ pub struct TaskService {
 }
 impl TaskService {
     pub fn new() -> Self {
-        Self::spawn(Ticks::Realtime)
-    }
-    #[allow(dead_code)]
-    pub fn controlled() -> (Self, Sender<()>) {
-        let (tx, rx) = mpsc::channel();
-        (Self::spawn(Ticks::Controlled(rx)), tx)
-    }
-    fn spawn(ticks: Ticks) -> Self {
         let (job_tx, job_rx) = mpsc::sync_channel(1);
         let (updates_tx, updates) = mpsc::sync_channel(128);
         let cancel = Arc::new(AtomicBool::new(false));
@@ -48,19 +36,7 @@ impl TaskService {
         let worker = thread::spawn(move || {
             while let Ok(id) = job_rx.recv() {
                 for step in 1..=50 {
-                    match &ticks {
-                        Ticks::Realtime => thread::sleep(Duration::from_millis(200)),
-                        Ticks::Controlled(rx) => loop {
-                            if worker_cancel.load(Ordering::Acquire) {
-                                break;
-                            }
-                            match rx.recv_timeout(Duration::from_millis(10)) {
-                                Ok(()) => break,
-                                Err(mpsc::RecvTimeoutError::Disconnected) => return,
-                                Err(mpsc::RecvTimeoutError::Timeout) => {}
-                            }
-                        },
-                    }
+                    thread::sleep(Duration::from_millis(200));
                     let cancelled = worker_cancel.load(Ordering::Acquire);
                     let status = if cancelled {
                         TaskStatus::Cancelled
