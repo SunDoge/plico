@@ -2,7 +2,9 @@
 use super::*;
 
 mod attachment;
+mod visible_anchors;
 use attachment::{edges, place_axis};
+use visible_anchors::VisibleAnchors;
 
 fn side_attachment(
     anchor: [f32; 4],
@@ -63,17 +65,18 @@ impl Adapter {
             .filter_map(|placement| Some((placement.root, *self.reverse.get(&placement.anchor)?)))
     }
 
-    fn popup_anchor_bounds(&self, engine: &Engine, token: u64) -> Option<(NodeId, [f32; 4])> {
-        let visible = self
-            .placed
-            .iter()
-            .find(|p| {
-                self.reverse
-                    .get(&p.node_id)
-                    .and_then(|&e| engine.node(e))
-                    .is_some_and(|node| node.style.anchor_id == Some(token))
-            })
-            .map(|p| p.node_id);
+    fn popup_anchor_bounds(
+        &self,
+        engine: &Engine,
+        token: u64,
+        anchors: &mut Option<VisibleAnchors>,
+    ) -> Option<(NodeId, [f32; 4])> {
+        let mut nodes = self.placed.iter().map(|p| p.node_id);
+        let anchor_id = |node| engine.node(*self.reverse.get(&node)?)?.style.anchor_id;
+        let visible = match anchors {
+            Some(anchors) => anchors.find(nodes, token, anchor_id),
+            None => nodes.find(|&node| anchor_id(node) == Some(token)),
+        };
         let id = visible.or_else(|| {
             let original = modal::find_anchor(engine, engine.root(), token)?;
             self.backend_id(engine.toolbar_overflow_proxy(original)?)
@@ -86,6 +89,7 @@ impl Adapter {
         engine: &Engine,
         root: Entity,
         previous: Option<&PopupPlacement>,
+        anchors: &mut Option<VisibleAnchors>,
     ) -> Option<(NodeId, [f32; 4])> {
         let token = engine.node(root)?.style.popup_anchor?;
         if let Some(previous) = previous
@@ -97,7 +101,7 @@ impl Adapter {
         {
             return Some((previous.anchor, bounds));
         }
-        self.popup_anchor_bounds(engine, token)
+        self.popup_anchor_bounds(engine, token, anchors)
     }
 
     pub(super) fn position_popovers(
@@ -161,6 +165,7 @@ impl Adapter {
         if roots.is_empty() {
             return;
         }
+        let mut anchors = (roots.len() > 1).then(VisibleAnchors::default);
         let viewport = [width, height];
         // Measure at viewport constraints first; a previously flipped/clamped panel must
         // be allowed to grow again when the window or anchor moves.
@@ -202,7 +207,7 @@ impl Adapter {
                     && let Some((_, bounds)) = overlay
                         .style
                         .popup_anchor
-                        .and_then(|token| self.popup_anchor_bounds(engine, token))
+                        .and_then(|token| self.popup_anchor_bounds(engine, token, &mut anchors))
                 {
                     let anchor_width = (bounds[2] - bounds[0]).clamp(0., maximum);
                     if fit_select {
@@ -224,7 +229,7 @@ impl Adapter {
             }
         }
         if measure {
-            self.relayout_popovers(engine, tcx, width, height);
+            self.relayout_popovers(engine, tcx, width, height, &mut anchors);
         }
         let mut fresh_projection = measure;
         // Full-viewport absolute portals are independent when every anchor
@@ -235,8 +240,12 @@ impl Adapter {
                 roots
                     .iter()
                     .map(|&root| {
-                        let anchor =
-                            self.popup_placement_anchor(engine, root, retained.get(&root))?;
+                        let anchor = self.popup_placement_anchor(
+                            engine,
+                            root,
+                            retained.get(&root),
+                            &mut anchors,
+                        )?;
                         let entity = *self.reverse.get(&anchor.0)?;
                         let inside_popup =
                             std::iter::successors(Some(entity), |&e| engine.parent(e))
@@ -251,7 +260,7 @@ impl Adapter {
         for (index, root) in roots.into_iter().enumerate() {
             let previous = retained.remove(&root);
             let anchor = independent_anchors.as_ref().map_or_else(
-                || self.popup_placement_anchor(engine, root, previous.as_ref()),
+                || self.popup_placement_anchor(engine, root, previous.as_ref(), &mut anchors),
                 |anchors| Some(anchors[index]),
             );
             let Some((anchor_id, anchor_bounds)) = anchor else {
@@ -384,7 +393,7 @@ impl Adapter {
                     if self.set_popup_layout_style(id, style.clone())
                         || self.tree.dirty(id).unwrap()
                     {
-                        self.relayout_popovers(engine, tcx, width, height);
+                        self.relayout_popovers(engine, tcx, width, height, &mut anchors);
                         fresh_projection = true;
                     }
                     let measured = self.placed[self.placed_indices[&id]].rect;
@@ -494,7 +503,7 @@ impl Adapter {
                 }
                 None
             } else {
-                self.relayout_popovers(engine, tcx, width, height);
+                self.relayout_popovers(engine, tcx, width, height, &mut anchors);
                 fresh_projection = true;
                 content.and_then(|id| self.popup_content(id))
             };
@@ -869,12 +878,16 @@ impl Adapter {
         tcx: &mut TextContext,
         width: f32,
         height: f32,
+        anchors: &mut Option<VisibleAnchors>,
     ) {
         let root = self.nodes[&engine.root()].id;
         self.compute_engine_layout(engine, tcx, [width, height]);
         self.stats.layout_runs += 1;
         let composed = self.rebuild_placed(root);
         self.update_presentation(composed);
+        if let Some(anchors) = anchors {
+            anchors.clear();
+        }
     }
 
     fn relayout_independent_popovers(
