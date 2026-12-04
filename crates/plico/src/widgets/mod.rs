@@ -25,6 +25,11 @@ pub use layout::{divider, scroll, scroll_both, scroll_horizontal, spacer};
 
 mod cloth;
 pub use cloth::{ClothMotion, ClothSurface, cloth_surface};
+mod transitions;
+pub use transitions::{
+    SlideEdge, SwitchTransition, animated_switch, animated_switch_with, sliding_pane,
+    sliding_pane_with,
+};
 
 /// Declare a vertical container; consume it with `+ |cx| { ... }` or `.children(...)`.
 pub fn column<'u, 'e>(cx: &'u mut crate::UiContext<'e>) -> crate::Layout<'u, 'e> {
