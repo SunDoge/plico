@@ -57,6 +57,7 @@ pub struct PresentationTick {
 }
 
 pub mod image;
+mod image_pixels;
 #[cfg(all(target_os = "macos", feature = "system-text"))]
 mod macos_paragraph;
 pub mod mask;
@@ -72,6 +73,7 @@ pub use macos_paragraph::MacosTextCacheStats;
 pub use paragraph::ParagraphCacheStats;
 #[cfg(all(target_os = "windows", feature = "system-text"))]
 pub use windows_paragraph::WindowsTextCacheStats;
+mod coverage_pixels;
 mod path;
 mod path_atlas;
 pub mod scene;
@@ -292,11 +294,15 @@ pub enum Draw<'a> {
     /// A quad whose alpha removes destination coverage.
     Erase(&'a Quad),
     Image(&'a image::ImageQuad),
+    #[doc(hidden)]
+    CoveragePath(&'a image::CoveragePath),
     ExternalImage(&'a image::ExternalImageQuad),
     Layer(&'a scene::PreparedLayer),
     Effect(&'a plico_renderer::ShaderEffect, &'a Quad),
     /// Replace the active coverage mask; masks do not themselves paint pixels.
     SetMask(&'a mask::CoverageMask),
+    #[doc(hidden)]
+    SetCoverage(&'a mask::CoverageMask<mask::CoveragePixels>),
     ResetMask,
     #[cfg(all(target_os = "linux", feature = "system-text"))]
     Text(text::TextRun<'a>),

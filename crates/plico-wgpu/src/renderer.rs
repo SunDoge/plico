@@ -125,6 +125,33 @@ impl FrameUniform {
         Self::SIZE
     }
 }
+/// CPU staging and bindings for one active color target. Saved slots keep
+/// allocation capacity between encodes and give up all resource ownership.
+#[derive(Default)]
+struct PassScratch {
+    instances: Vec<Instance>,
+    scissors: Vec<InstanceScissor>,
+    images: Vec<std::rc::Rc<crate::image::GpuImage>>,
+    image_slots: std::collections::HashMap<usize, usize>,
+    backdrops: Vec<plico_renderer::ShaderEffect>,
+    deferred_layers: Vec<crate::scene::PreparedLayer>,
+}
+impl PassScratch {
+    fn instance_bytes(&self) -> usize {
+        self.instances.capacity() * std::mem::size_of::<Instance>()
+            + self.scissors.capacity() * std::mem::size_of::<InstanceScissor>()
+    }
+    fn clear_images(&mut self) {
+        self.image_slots.clear();
+        self.images.clear();
+    }
+    fn clear_references(&mut self) {
+        self.clear_images();
+        self.backdrops.clear();
+        self.deferred_layers.clear();
+    }
+}
+
 struct LayerBuffers {
     frame: FrameUniform,
     bind: wgpu::BindGroup,
@@ -136,12 +163,16 @@ struct LayerTarget {
     image: std::rc::Rc<crate::image::GpuImage>,
     blur: Option<(crate::blur::Workspace, std::rc::Rc<crate::image::GpuImage>)>,
     buffers: LayerBuffers,
+    contents: Option<layers::LayerContents>,
 }
 impl LayerTarget {
     fn bytes(&self) -> u64 {
-        let textures = u64::from(self.target.size[0])
-            * u64::from(self.target.size[1])
-            * if self.blur.is_some() { 12 } else { 4 };
+        let planes = match &self.blur {
+            Some((workspace, _)) if workspace.output == self.target.texture => 2,
+            Some(_) => 3,
+            None => 1,
+        };
+        let textures = u64::from(self.target.size[0]) * u64::from(self.target.size[1]) * 4 * planes;
         let buffers =
             (self.buffers.capacity * std::mem::size_of::<Instance>()) as u64 + FrameUniform::SIZE;
         textures + buffers
@@ -151,8 +182,9 @@ impl LayerTarget {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct LayerPoolStats {
     pub allocations: u64,
+    /// Reuses of a pooled color target, including sampling a submitted raster.
     pub reuses: u64,
-    /// Cumulative two-texture blur workspace creations.
+    /// Cumulative foreground blur workspaces.
     pub filter_allocations: u64,
     /// Cumulative blur workspace reuses.
     pub filter_reuses: u64,
@@ -274,10 +306,11 @@ pub(crate) fn draw_intersects(draw: &crate::Draw<'_>, regions: &[[u32; 4]]) -> b
     match draw {
         crate::Draw::Quad(q) | crate::Draw::Erase(q) => quad(q),
         crate::Draw::Image(image) => quad(&image.quad),
+        crate::Draw::CoveragePath(path) => quad(&path.quad),
         crate::Draw::ExternalImage(image) => quad(&image.quad),
         crate::Draw::Layer(layer) => quad(&layer.quad),
         crate::Draw::Effect(_, q) => quad(q),
-        crate::Draw::SetMask(_) | crate::Draw::ResetMask => true,
+        crate::Draw::SetMask(_) | crate::Draw::SetCoverage(_) | crate::Draw::ResetMask => true,
         #[cfg(all(target_os = "linux", feature = "system-text"))]
         crate::Draw::Text(run) => run
             .ink_bounds()
@@ -295,14 +328,6 @@ pub(crate) fn rect_intersects_regions(rect: kurbo::Rect, regions: &[[u32; 4]]) -
                 && rect.y1 > f64::from(y)
         })
 }
-/// Owns an independent wgpu device, a persistent render target and instance buffer.
-/// CPU readback is for experiments; it is not the future window submission path.
-/// Prepared scenes retained for replay, keyed by (frame size, exact root-clip
-/// bits). Each key holds the root scene plus rebuilt isolated-layer variants,
-/// distinguished by command identity rather than the key itself.
-pub(crate) type PreparedCache =
-    std::collections::HashMap<([u32; 2], [u64; 4]), Vec<std::rc::Rc<crate::scene::PreparedScene>>>;
-
 #[cfg(not(target_arch = "wasm32"))]
 struct ClassPipelineWorker {
     cancelled: std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -366,19 +391,11 @@ pub struct Renderer {
     target: Option<Target>,
     instances: wgpu::Buffer,
     capacity: usize,
-    /// Backdrop-reading effects collected during encode, in paint order.
-    backdrop_effects: Vec<plico_renderer::ShaderEffect>,
-    deferred_layers: Vec<crate::scene::PreparedLayer>,
     inherited_backdrop: Option<crate::backdrop_context::Context>,
     backdrop_contexts: Vec<Option<crate::backdrop_context::Context>>,
     context_charged: Vec<bool>,
-    /// Reused instance staging vector: every frame keeps the capacity the
-    /// previous frame grew instead of allocating from empty. Rust pattern:
-    /// std::mem::take + clear + write back on success.
-    instance_scratch: Vec<Instance>,
-    /// CPU-only per-instance scissors. The vector is retained beside instance
-    /// staging so ordinary frames do not allocate a sidecar from empty.
-    scissor_scratch: Vec<InstanceScissor>,
+    pass_scratch: PassScratch,
+    layer_pass_scratch: Vec<PassScratch>,
     /// Reused per-layer painter-order plans. Nested isolated layers use their
     /// own depth slot, so preparing a child cannot invalidate its parent's plan.
     occlusion_scratch: Vec<Vec<OcclusionInfo>>,
@@ -389,6 +406,8 @@ pub struct Renderer {
     /// Comparison switch retaining raster masks for otherwise reducible leaf
     /// rounded clips.
     pub(crate) force_no_analytic_clip_reduction: bool,
+    #[cfg(test)]
+    pub(crate) force_isolated_opacity: bool,
     compilations: usize,
     #[cfg(all(target_os = "linux", feature = "system-text"))]
     pub(crate) paragraphs: Option<std::rc::Rc<std::cell::RefCell<crate::paragraph::Cache>>>,
@@ -400,8 +419,7 @@ pub struct Renderer {
         Option<std::rc::Rc<std::cell::RefCell<crate::macos_paragraph::Cache>>>,
     #[cfg(all(target_arch = "wasm32", feature = "web"))]
     pub(crate) web_paragraphs: Option<std::rc::Rc<std::cell::RefCell<crate::web_text::Cache>>>,
-    pub(crate) prepared_cache: PreparedCache,
-    pub(crate) prepared_live_scratch: std::collections::HashSet<*const crate::scene::PreparedScene>,
+    pub(crate) prepared_cache: crate::scene::PreparedCache,
     pub(crate) scene_preparations: u64,
     pub(crate) scene_cache_hits: u64,
     pub(crate) scene_damage: plico_renderer::damage::SceneDamageTracker,
@@ -416,12 +434,17 @@ pub struct Renderer {
     pub(crate) scene_prepare_depth: u8,
     layer_depth: u8,
     blur: Option<crate::blur::Blur>,
+    in_place_foreground_blur: bool,
     frame_layer_bytes: u64,
     layer_pool: Vec<Option<LayerTarget>>,
+    frame_layer_rasters: rustc_hash::FxHashMap<layers::LayerRasterKey, usize>,
     layer_atlas: Option<layer_atlas::LayerAtlas>,
     #[cfg(test)]
     force_separate_layers: bool,
+    #[cfg(test)]
+    force_layer_repaint: bool,
     layer_used: Vec<bool>,
+    pending_layer_writes: Vec<usize>,
     layer_allocations: u64,
     layer_reuses: u64,
     filter_allocations: u64,
@@ -429,8 +452,6 @@ pub struct Renderer {
     effects: Option<crate::shader::ShaderRenderer>,
     frame_effect_draws: usize,
     frame_effect_bytes: u64,
-    frame_images: Vec<std::rc::Rc<crate::image::GpuImage>>,
-    frame_image_slots: std::collections::HashMap<usize, usize>,
     batch_stats: FrameBatchStats,
     frame_budget: plico_renderer::FrameBudgetSample,
     gpu_timer: Option<gpu_timer::GpuTimer>,
@@ -470,6 +491,7 @@ impl Renderer {
             self.scroll_reuse.submitted = Some(frame);
         }
         self.images.commit_pending_mips();
+        self.finish_layer_writes(true);
         if let Some(gaussian) = &mut self.backdrop_gaussian {
             gaussian.commit_frame();
         }
@@ -1017,6 +1039,8 @@ mod effects;
 mod encode;
 mod gpu_timer;
 mod layer_atlas;
+#[cfg(test)]
+mod layer_cache_tests;
 pub use gpu_timer::{ForegroundGpuTiming, GpuPassTotal, GpuStageSample};
 mod layers;
 mod render;

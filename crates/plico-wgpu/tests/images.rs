@@ -3,6 +3,73 @@ use peniko::{Blob, ImageAlphaType, ImageBrush, ImageData, ImageFormat, ImageQual
 use plico_renderer::{PaintScene, Scene};
 use plico_wgpu::Renderer;
 use std::sync::Arc;
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn straight_rgba_and_bgra_uploads_match_premultiplied_rgba() {
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let size = [65, 3];
+    let source: Vec<u8> = (0..size[0] * size[1])
+        .flat_map(|i| {
+            [
+                (i * 37) as u8,
+                (i * 71) as u8,
+                (i * 113) as u8,
+                (i * 17) as u8,
+            ]
+        })
+        .collect();
+    let expect: Vec<u8> = source
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .flat_map(|&[r, g, b, a]| {
+            let scale = |channel| ((u16::from(channel) * u16::from(a) + 127) / 255) as u8;
+            [scale(r), scale(g), scale(b), a]
+        })
+        .collect();
+    let mut bgra = source.clone();
+    for pixel in bgra.as_chunks_mut::<4>().0 {
+        pixel.swap(0, 2);
+    }
+    let render = |renderer: &mut Renderer, data, format, alpha_type| {
+        let mut scene = Scene::new();
+        let mut brush = ImageBrush::new(ImageData {
+            data: Blob::new(Arc::new(data)),
+            width: size[0],
+            height: size[1],
+            format,
+            alpha_type,
+        });
+        brush.sampler.quality = ImageQuality::Low;
+        scene.draw_image((&brush).into(), Affine::IDENTITY);
+        renderer.render_scene(&scene, size, [0.; 4], false).unwrap()
+    };
+    let reference = render(
+        &mut renderer,
+        expect,
+        ImageFormat::Rgba8,
+        ImageAlphaType::AlphaPremultiplied,
+    );
+    assert_eq!(
+        reference,
+        render(
+            &mut renderer,
+            source,
+            ImageFormat::Rgba8,
+            ImageAlphaType::Alpha
+        )
+    );
+    assert_eq!(
+        reference,
+        render(
+            &mut renderer,
+            bgra,
+            ImageFormat::Bgra8,
+            ImageAlphaType::Alpha
+        )
+    );
+}
 fn mitchell(x: f64) -> f64 {
     let x = x.abs();
     let b = 1. / 3.;

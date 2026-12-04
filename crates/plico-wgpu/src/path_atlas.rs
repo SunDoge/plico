@@ -5,6 +5,9 @@ use peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
 use rustc_hash::FxHashMap;
 use std::{num::NonZeroUsize, sync::Arc};
 
+mod uploads;
+use uploads::{MaskUpload, select_uploads};
+
 const WIDTH: u32 = 512;
 const MAX_HEIGHT: u32 = 512;
 const MAX_PATH_SIDE: u32 = 128;
@@ -178,8 +181,8 @@ impl Page {
 }
 
 /// Long-lived masks grow from the top; transient masks grow from the bottom.
-/// The renderer resets transient rows only after submitting the previous
-/// frame, so queue order keeps those writes after its draws.
+/// The renderer reclaims transient rows only after submitting the previous
+/// frame, so queue order keeps replacement writes after its draws.
 pub(crate) struct MaskAtlas {
     texture: wgpu::Texture,
     pub(crate) binding: std::rc::Rc<crate::image::GpuImage>,
@@ -190,6 +193,7 @@ pub(crate) struct MaskAtlas {
     lasting: MaskShelves,
     transient: MaskShelves,
     dirty: Vec<MaskUpload>,
+    upload_scratch: Vec<MaskUpload>,
     pub(crate) full: bool,
     pub(crate) unsubmitted: bool,
 }
@@ -243,11 +247,6 @@ impl MaskShelves {
     }
 }
 
-struct MaskUpload {
-    rect: [u32; 4],
-    texels: u32,
-}
-
 impl MaskAtlas {
     pub(crate) const BYTES: usize = (WIDTH * MAX_HEIGHT) as usize;
 
@@ -259,11 +258,15 @@ impl MaskAtlas {
         -(1. + x + y * WIDTH as f32)
     }
 
-    pub(crate) fn accepts(image: &peniko::ImageData, texture_limit: u32) -> bool {
-        image.width > 0
-            && image.height > 0
-            && image.width <= MAX_PATH_SIDE
-            && image.height <= MAX_PATH_SIDE
+    pub(crate) fn accepts(image: &ImageData, texture_limit: u32) -> bool {
+        Self::accepts_size([image.width, image.height], texture_limit)
+    }
+
+    pub(crate) fn accepts_size([width, height]: [u32; 2], texture_limit: u32) -> bool {
+        width > 0
+            && height > 0
+            && width <= MAX_PATH_SIDE
+            && height <= MAX_PATH_SIDE
             && texture_limit >= WIDTH
     }
 
@@ -293,13 +296,25 @@ impl MaskAtlas {
             lasting: MaskShelves::default(),
             transient: MaskShelves::default(),
             dirty: Vec::new(),
+            upload_scratch: Vec::new(),
             full: false,
             unsubmitted: false,
         }
     }
 
-    pub(crate) fn begin_frame(&mut self) {
+    pub(crate) fn begin_frame(&mut self, mut retains_source: impl FnMut(u64) -> bool) {
         debug_assert!(!self.unsubmitted);
+        if self
+            .transient_slots
+            .keys()
+            .all(|&(id, _, _)| retains_source(id))
+        {
+            // The occupied rows still have their current users. Reclaim the
+            // whole transient area once a source expires to pack new uploads
+            // together instead of leaving holes between live tiles.
+            self.previous_transient.clear();
+            return;
+        }
         std::mem::swap(&mut self.previous_transient, &mut self.transient_slots);
         self.transient_slots.clear();
         self.transient.rows.clear();
@@ -307,7 +322,45 @@ impl MaskAtlas {
     }
 
     pub(crate) fn place(&mut self, image: &ImageData, retain: bool) -> Option<([f32; 4], bool)> {
-        let key = (image.data.id(), image.width, image.height);
+        self.place_tile(
+            image.data.id(),
+            [image.width, image.height],
+            retain,
+            |destination, stride| {
+                crate::coverage_pixels::copy_tile(
+                    image.data.data(),
+                    [image.width, image.height],
+                    destination,
+                    stride,
+                );
+            },
+        )
+    }
+
+    pub(crate) fn place_coverage(
+        &mut self,
+        image: &crate::mask::CoveragePixels,
+        retain: bool,
+    ) -> Option<([f32; 4], bool)> {
+        let size = [image.width, image.height];
+        self.place_tile(image.data.id(), size, retain, |destination, stride| {
+            crate::coverage_pixels::copy_coverage_tile(
+                image.data.data(),
+                size,
+                destination,
+                stride,
+            );
+        })
+    }
+
+    fn place_tile(
+        &mut self,
+        id: u64,
+        [source_width, source_height]: [u32; 2],
+        retain: bool,
+        write: impl FnOnce(&mut [u8], usize),
+    ) -> Option<([f32; 4], bool)> {
+        let key = (id, source_width, source_height);
         if let Some(&tile) = self
             .slots
             .get(&key)
@@ -319,7 +372,7 @@ impl MaskAtlas {
         if self.full {
             return None;
         }
-        let (width, height) = (image.width + 2, image.height + 2);
+        let (width, height) = (source_width + 2, source_height + 2);
         let free = MAX_HEIGHT - self.lasting.reserved - self.transient.reserved;
         let lasting = retain || self.previous_transient.contains_key(&key);
         let origin = lasting
@@ -336,65 +389,24 @@ impl MaskAtlas {
         };
         let [x, y] = origin;
         self.unsubmitted = true;
-        let source = image.data.data();
-        for row in 0..height {
-            let src_y = row.saturating_sub(1).min(image.height - 1);
-            let offset = ((y + row) * WIDTH + x) as usize;
-            let output = &mut self.pixels[offset..][..width as usize];
-            let start = (src_y * image.width * 4) as usize;
-            let input = &source[start..][..(image.width * 4) as usize];
-            for (out, rgba) in output[1..width as usize - 1]
-                .iter_mut()
-                .zip(input.as_chunks::<4>().0)
-            {
-                *out = rgba[3];
-            }
-            output[0] = output[1];
-            output[width as usize - 1] = output[width as usize - 2];
-        }
-        let (right, bottom) = (x + width, y + height);
-        let texels = width * height;
-        let pending = [x, y, right, bottom];
-        let merged = self.dirty.last_mut().is_some_and(|previous| {
-            let [left, top, right, bottom] = previous.rect;
-            let bounds = [
-                left.min(x),
-                top.min(y),
-                right.max(pending[2]),
-                bottom.max(pending[3]),
-            ];
-            let covered = (bounds[2] - bounds[0]) * (bounds[3] - bounds[1]);
-            let added = previous.texels + texels;
-            if covered > 2 * added {
-                return false;
-            }
-            previous.rect = bounds;
-            previous.texels = added;
-            true
-        });
-        if !merged {
-            self.dirty.push(MaskUpload {
-                rect: pending,
-                texels,
-            });
-        }
+        write(&mut self.pixels[(y * WIDTH + x) as usize..], WIDTH as usize);
+        self.dirty
+            .push(MaskUpload::new([x, y, x + width, y + height]));
         let tile = [
             (x + 1) as f32 / WIDTH as f32,
             (y + 1) as f32 / MAX_HEIGHT as f32,
-            image.width as f32 / WIDTH as f32,
-            image.height as f32 / MAX_HEIGHT as f32,
+            source_width as f32 / WIDTH as f32,
+            source_height as f32 / MAX_HEIGHT as f32,
         ];
         slots.insert(key, tile);
         Some((tile, false))
     }
 
     pub(crate) fn upload(&mut self, queue: &wgpu::Queue) -> u64 {
-        let uploads = self.dirty.len() as u64;
-        for MaskUpload {
-            rect: [x, y, right, bottom],
-            ..
-        } in self.dirty.drain(..)
-        {
+        let plan = select_uploads(&mut self.dirty, &mut self.upload_scratch);
+        let uploads = plan.len() as u64;
+        for upload in plan {
+            let [x, y, right, bottom] = upload.rect;
             let width = right - x;
             let height = bottom - y;
             let start = (y * WIDTH + x) as usize;
@@ -419,6 +431,7 @@ impl MaskAtlas {
                 },
             );
         }
+        self.dirty.clear();
         uploads
     }
 }

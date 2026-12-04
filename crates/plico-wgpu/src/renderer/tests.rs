@@ -544,6 +544,7 @@ fn stable_native_raster_windows_preserve_clipped_gpu_pixels() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn coverage_masks_use_one_gpu_byte_per_pixel_without_aliasing_rgba_images() {
+    use crate::Draw;
     use peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let image = ImageData {
@@ -583,6 +584,44 @@ fn coverage_masks_use_one_gpu_byte_per_pixel_without_aliasing_rgba_images() {
             renderer.image_cache_stats().1
         ),
         (2, 10)
+    );
+
+    // A wide mask bypasses the atlas and exercises the direct R8 upload.
+    let width = 130;
+    let alpha: Vec<_> = (0..width).map(|i| (i * 17) as u8).collect();
+    let rect = [0., 0., width as f32, 1.];
+    let rgba = crate::mask::CoverageMask {
+        rect,
+        image: ImageData {
+            data: Blob::new(std::sync::Arc::new(crate::coverage_pixels::expand_white(
+                &alpha,
+            ))),
+            format: ImageFormat::Rgba8,
+            alpha_type: ImageAlphaType::AlphaPremultiplied,
+            width,
+            height: 1,
+        },
+    };
+    let coverage = crate::mask::CoverageMask {
+        rect,
+        image: crate::mask::CoveragePixels::new(alpha.clone(), width, 1),
+    };
+    let fill = crate::Quad::new(rect, [1., 0., 0., 1.]);
+    let render = |renderer: &mut Renderer, mask| {
+        renderer
+            .render_items(&[mask, Draw::Quad(&fill)], [width, 1], [0.; 4], 0.)
+            .unwrap()
+    };
+    let expected = render(&mut renderer, Draw::SetMask(&rgba));
+    let actual = render(&mut renderer, Draw::SetCoverage(&coverage));
+    assert_eq!(actual, expected);
+    assert!(
+        actual
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(alpha)
+            .all(|(rgba, alpha)| { rgba[0].abs_diff(alpha) <= 1 && rgba[3].abs_diff(alpha) <= 1 })
     );
 }
 
@@ -739,6 +778,12 @@ fn animated_transparent_blur_reuses_nearby_layer_sizes_without_bleeding() {
         filter::{BlurEdge, GaussianBlur},
     };
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let mut separate = pollster::block_on(Renderer::new()).unwrap();
+    // Exercise both allocation plans with the same driver and animated clip.
+    renderer.in_place_foreground_blur = true;
+    renderer.force_layer_repaint = true;
+    separate.in_place_foreground_blur = false;
+    separate.force_layer_repaint = true;
     let mut previous = None;
     for width in 25..=28 {
         let mut scene = Scene::new();
@@ -768,6 +813,12 @@ fn animated_transparent_blur_reuses_nearby_layer_sizes_without_bleeding() {
         let rgba = renderer
             .render_scene(&scene, [48, 40], [0.; 4], false)
             .unwrap();
+        assert_eq!(
+            rgba,
+            separate
+                .render_scene(&scene, [48, 40], [0.; 4], false)
+                .unwrap()
+        );
         let alpha = |x: u32, y: u32| rgba[((y * 48 + x) * 4 + 3) as usize];
         assert_eq!(alpha(16, 16), 255);
         assert_eq!(alpha(4 + width, 16), 0);
@@ -777,6 +828,13 @@ fn animated_transparent_blur_reuses_nearby_layer_sizes_without_bleeding() {
             budget.foreground_filter_samples,
             budget.foreground_filter_pixels * 17
         );
+        let layer = renderer.layer_pool.iter().flatten().next().unwrap();
+        let (blur, sampled_image) = layer.blur.as_ref().unwrap();
+        assert_eq!(blur.output, layer.target.texture);
+        assert!(std::rc::Rc::ptr_eq(sampled_image, &layer.image));
+        let [width, height] = layer.target.size.map(u64::from);
+        assert_eq!(renderer.layer_frame_bytes(), width * height * 8);
+        assert_eq!(separate.layer_frame_bytes(), width * height * 12);
         let stats = renderer.layer_pool_stats();
         if let Some(allocations) = previous {
             assert_eq!((stats.allocations, stats.filter_allocations), allocations);
@@ -1642,6 +1700,14 @@ fn encoded_layers_release_scene_owners_before_submission_and_after_failure() {
         1,
         "isolated and backdrop-reading child layers share the frame submission"
     );
+    let scratch_bytes = renderer
+        .layer_pass_scratch
+        .iter()
+        .map(PassScratch::instance_bytes)
+        .collect::<Vec<_>>();
+    assert_eq!(scratch_bytes.len(), 2);
+    assert!(scratch_bytes.iter().all(|&bytes| bytes > 0));
+    assert!(renderer.instance_storage_bytes().1 >= scratch_bytes.iter().sum::<usize>());
     assert_eq!(
         renderer.frame_budget().command_buffers,
         1,
@@ -1694,6 +1760,12 @@ fn encoded_layers_release_scene_owners_before_submission_and_after_failure() {
         }
         let encoder = renderer.encode_frame(&draws, [32, 32], [0.; 4], 0.);
         assert_eq!(encoder.is_err(), fail);
+        for scratch in &renderer.layer_pass_scratch {
+            assert!(scratch.images.is_empty());
+            assert!(scratch.image_slots.is_empty());
+            assert!(scratch.backdrops.is_empty());
+            assert!(scratch.deferred_layers.is_empty());
+        }
         drop(draws);
         drop(prepared);
         renderer.trim_raster_cache();
@@ -1713,6 +1785,21 @@ fn encoded_layers_release_scene_owners_before_submission_and_after_failure() {
             .unwrap(),
         expected
     );
+    renderer
+        .render_scene(&Scene::new(), [32, 32], [0.; 4], false)
+        .unwrap();
+    assert_eq!(renderer.occlusion_scratch.len(), 3);
+    assert_eq!(
+        renderer
+            .layer_pass_scratch
+            .iter()
+            .map(PassScratch::instance_bytes)
+            .collect::<Vec<_>>(),
+        scratch_bytes
+    );
+    renderer.trim_geometry_buffers();
+    assert!(renderer.layer_pass_scratch.is_empty());
+    assert!(renderer.occlusion_scratch.is_empty());
 }
 
 #[test]
@@ -1737,8 +1824,8 @@ fn encoded_frames_release_temporary_image_owners_on_success_and_failure() {
         .render_items(&[Draw::Image(&image)], [16, 16], [0.; 4], 0.)
         .unwrap();
     assert_eq!(&pixels[..4], &[255, 0, 0, 255]);
-    assert!(renderer.frame_images.is_empty());
-    assert!(renderer.frame_image_slots.is_empty());
+    assert!(renderer.pass_scratch.images.is_empty());
+    assert!(renderer.pass_scratch.image_slots.is_empty());
     // A second upload fails after the first image has entered the pass table.
     let mut truncated = ImageQuad::new(image.quad, image.image.clone());
     truncated.image.width = 2;
@@ -1752,8 +1839,8 @@ fn encoded_frames_release_temporary_image_owners_on_success_and_failure() {
             )
             .is_err()
     );
-    assert!(renderer.frame_images.is_empty());
-    assert!(renderer.frame_image_slots.is_empty());
+    assert!(renderer.pass_scratch.images.is_empty());
+    assert!(renderer.pass_scratch.image_slots.is_empty());
     assert!(
         renderer.pending_gpu_slot.is_none(),
         "a failed shared encoder must release its timestamp slot"
@@ -2316,7 +2403,12 @@ fn profile_gaussian_workspace_cost() {
                     .poll(wgpu::PollType::wait_indefinitely())
                     .unwrap();
                 completion.push(start.elapsed().as_secs_f64() * 1000.);
-                if let Some(time) = renderer.layer_pool.iter().flatten().find_map(|entry| {
+                if let Some(stage) = renderer
+                    .take_gpu_stage_sample()
+                    .filter(|stage| !stage.foreground.is_empty())
+                {
+                    gpu.push(stage.foreground.iter().map(|pass| pass.elapsed_ms).sum());
+                } else if let Some(time) = renderer.layer_pool.iter().flatten().find_map(|entry| {
                     entry
                         .blur
                         .as_ref()
@@ -2447,14 +2539,60 @@ fn isolated_color_atlas_matches_separate_passes_with_partial_damage() {
     let mut separate = pollster::block_on(Renderer::new()).unwrap();
     separate.force_separate_layers = true;
 
-    for frame in 0..4 {
+    let mut fills = Scene::new();
+    for index in 0..160 {
+        let x = f64::from(index % 120);
+        let y = 70. + f64::from(index / 120);
+        fills.fill(
+            peniko::Fill::NonZero,
+            Affine::IDENTITY,
+            peniko::Color::WHITE,
+            None,
+            &Rect::new(x, y, x + 1., y + 1.),
+        );
+    }
+    assert!(fills.is_plain_fill_run());
+
+    for frame in 0..8_u32 {
+        // Seed standalone rasters, then let the atlas planner reuse them
+        // before testing retained atlas tiles.
+        batched.force_separate_layers = frame == 0;
         let mut scene = Scene::new();
-        for (x, y, color) in [
+        let mut layers = [
             (7., 11., peniko::Color::from_rgba8(210, 101, 12, 190)),
             (22., 17., peniko::Color::from_rgba8(13, 51, 202, 255)),
             (42., 20., peniko::Color::from_rgba8(2, 192, 61, 145)),
-        ] {
+        ];
+        if frame >= 6 {
+            layers.reverse();
+        }
+        for (x, y, color) in layers {
             let clip = Rect::new(x, y, x + 23., y + 31.);
+            scene.push_layer(
+                peniko::BlendMode::default(),
+                if matches!(frame, 1 | 4) { 0.65 } else { 0.71 },
+                Affine::IDENTITY,
+                &clip,
+                None,
+                None,
+            );
+            let nudge = if x == 22. {
+                frame.saturating_sub(1).min(2) + u32::from(frame == 7)
+            } else {
+                frame.saturating_sub(1).min(1)
+            };
+            let nudge = f64::from(nudge);
+            for rect in [
+                Rect::new(x - 4., y - 5., x + 13., y + 22.),
+                Rect::new(x + 5. + nudge, y + 8., x + 24., y + 36.),
+            ] {
+                scene.fill(peniko::Fill::NonZero, Affine::IDENTITY, color, None, &rect);
+            }
+            scene.pop_layer();
+            scene.append_cached_scene(fills.clone(), Affine::IDENTITY);
+        }
+        if frame == 5 {
+            let clip = Rect::new(77., 10., 181., 46.);
             scene.push_layer(
                 peniko::BlendMode::default(),
                 0.71,
@@ -2463,28 +2601,62 @@ fn isolated_color_atlas_matches_separate_passes_with_partial_damage() {
                 None,
                 None,
             );
-            let nudge = f64::from(frame);
             for rect in [
-                Rect::new(x - 4., y - 5., x + 13., y + 22.),
-                Rect::new(x + 5. + nudge, y + 8., x + 24., y + 36.),
+                Rect::new(77., 10., 151., 36.),
+                Rect::new(108., 24., 181., 46.),
             ] {
-                scene.fill(peniko::Fill::NonZero, Affine::IDENTITY, color, None, &rect);
+                scene.fill(
+                    peniko::Fill::NonZero,
+                    Affine::IDENTITY,
+                    peniko::Color::from_rgba8(55, 27, 124, 210),
+                    None,
+                    &rect,
+                );
             }
             scene.pop_layer();
         }
 
-        let size = [128, 80];
+        let size = [192, 80];
         let background = [0.4, 0.3, 0.5, 0.6];
+        let prepared = batched.prepare_scene(&scene, size).unwrap();
+        let draws = DrawSource::Prepared(&prepared);
+        let indexed: Vec<_> = draws.layers().map(|(index, _)| index).collect();
+        let traversed: Vec<_> = draws
+            .iter()
+            .enumerate()
+            .filter_map(|(index, draw)| matches!(draw, crate::Draw::Layer(_)).then_some(index))
+            .collect();
+        assert_eq!(indexed.len(), if frame == 5 { 4 } else { 3 });
+        assert_eq!(indexed, traversed);
+
         let expected = separate
             .render_scene(&scene, size, background, frame > 0)
             .unwrap();
+        if frame == 3 {
+            let unsubmitted = batched
+                .plan_scene_frame(&scene, size, background, false)
+                .unwrap();
+            drop(batched.encode_scene_plan(unsubmitted).unwrap());
+            batched.invalidate_scene_damage();
+        }
         let actual = batched
             .render_scene(&scene, size, background, frame > 0)
             .unwrap();
         assert_eq!(actual, expected, "frame {frame}");
-        assert_eq!(batched.batch_stats().layer_color_passes, 1);
-        assert!(batched.batch_stats().layer_atlas_cleared_pixels <= 128 * 32);
-        assert_eq!(separate.batch_stats().layer_color_passes, 3);
+        let expected_passes = [3, 0, 1, 1, 0, 1, 0, 1][frame as usize];
+        assert_eq!(batched.batch_stats().layer_color_passes, expected_passes);
+        let clear = batched.batch_stats().layer_atlas_cleared_pixels;
+        match frame {
+            2 => assert_eq!(clear, 128 * 32),
+            3 => assert_eq!(clear, 24 * 32),
+            4 => assert_eq!(clear, 0),
+            // The wider tile grows the sheet to 256×64. Only that tile's
+            // padded area is cleared after copying the retained contents.
+            5 => assert_eq!(clear, 112 * 40),
+            6 => assert_eq!(clear, 0),
+            7 => assert_eq!(clear, 24 * 32),
+            _ => {}
+        }
     }
     batched.trim_layer_pool();
     assert_eq!(batched.layer_pool_stats().entries, 0);

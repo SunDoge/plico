@@ -139,7 +139,7 @@ fn layer_local_slot_maps_cannot_alias_parent_bindings() {
         Affine::translate((24., 0.)) * Affine::scale(8.),
     );
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    for _ in 0..3 {
+    for frame in 0..3 {
         let pixels = renderer
             .render_scene(&scene, [32, 8], [0.; 4], false)
             .unwrap();
@@ -159,9 +159,10 @@ fn layer_local_slot_maps_cannot_alias_parent_bindings() {
             }
         }
         let stats = renderer.batch_stats();
-        assert_eq!(stats.passes, 2);
-        assert_eq!(stats.instances, 6);
-        assert_eq!(stats.draw_calls, 5);
+        let cold = frame == 0;
+        assert_eq!(stats.passes, if cold { 2 } else { 1 });
+        assert_eq!(stats.instances, if cold { 6 } else { 4 });
+        assert_eq!(stats.draw_calls, if cold { 5 } else { 4 });
     }
     renderer.trim_layer_pool();
     renderer
@@ -235,6 +236,37 @@ fn transient_masks_do_not_displace_a_reused_clip() {
     let stable = mask(0., 192);
     let fill = Quad::new([0., 0., 160., 80.], [1.; 4]);
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let expired = mask(80., 64);
+    renderer
+        .render_items(
+            &[
+                Draw::SetMask(&expired),
+                Draw::Quad(&fill),
+                Draw::SetMask(&stable),
+                Draw::Quad(&fill),
+            ],
+            [160, 80],
+            [0.; 4],
+            0.,
+        )
+        .unwrap();
+    let uploads = renderer.image_cache_stats().2;
+    let pixels = renderer
+        .render_items(
+            &[
+                Draw::SetMask(&stable),
+                Draw::Quad(&fill),
+                Draw::SetMask(&expired),
+                Draw::Quad(&fill),
+            ],
+            [160, 80],
+            [0.; 4],
+            0.,
+        )
+        .unwrap();
+    assert_eq!(renderer.image_cache_stats().2, uploads);
+    assert_eq!(&pixels[..4], &[192; 4]);
+    assert_eq!(&pixels[80 * 4..81 * 4], &[64; 4]);
     for alpha in 1..=64 {
         let changing = mask(80., alpha);
         let pixels = renderer

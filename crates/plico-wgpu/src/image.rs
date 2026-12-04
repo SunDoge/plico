@@ -24,6 +24,14 @@ pub struct ImageQuad {
     pub alpha: f32,
 }
 
+/// Tint applied to device-space path coverage during composition.
+pub struct CoveragePath {
+    pub(crate) quad: Quad,
+    pub(crate) image: crate::mask::CoveragePixels,
+    pub(crate) tint: [u8; 4],
+    pub(crate) grayscale: bool,
+}
+
 #[derive(Clone, Copy)]
 pub enum ImageTint {
     /// Straight RGBA color for an image alpha mask.
@@ -70,6 +78,7 @@ pub(crate) struct ImageSampling {
 type Key = (u64, u32, u32, u8);
 const TEXTURE_CACHE_ENTRIES: usize = 256;
 const TEXTURE_CACHE_BYTES: usize = 128 * 1024 * 1024;
+const ALPHA_ONLY: u8 = 1 << 6;
 
 fn source_key(image: &ImageData, mipmaps: bool, alpha_only: bool) -> Key {
     (
@@ -78,9 +87,13 @@ fn source_key(image: &ImageData, mipmaps: bool, alpha_only: bool) -> Key {
         image.height,
         image.format as u8
             | ((image.alpha_type as u8) << 4)
-            | (u8::from(alpha_only) << 6)
+            | (u8::from(alpha_only) * ALPHA_ONLY)
             | (u8::from(mipmaps) << 7),
     )
+}
+enum UploadSource<'a> {
+    Image(&'a ImageData),
+    Coverage(&'a crate::mask::CoveragePixels),
 }
 pub(crate) struct GpuImage {
     pub bind: wgpu::BindGroup,
@@ -181,7 +194,14 @@ impl ImageCache {
         image: &ImageData,
         sampling: ImageSampling,
     ) -> Result<Rc<GpuImage>> {
-        self.get_internal(device, queue, layout, image, sampling, false)
+        self.get_internal(
+            device,
+            queue,
+            layout,
+            UploadSource::Image(image),
+            sampling,
+            false,
+        )
     }
     pub fn get_mask(
         &mut self,
@@ -194,7 +214,7 @@ impl ImageCache {
             device,
             queue,
             layout,
-            image,
+            UploadSource::Image(image),
             ImageSampling {
                 quality: ImageQuality::Low,
                 extend: [Extend::Pad; 2],
@@ -203,23 +223,70 @@ impl ImageCache {
             true,
         )
     }
+    pub(crate) fn validate_coverage(
+        device: &wgpu::Device,
+        image: &crate::mask::CoveragePixels,
+    ) -> Result<()> {
+        let limit = device.limits().max_texture_dimension_2d;
+        if image.width == 0 || image.height == 0 || image.width > limit || image.height > limit {
+            return Err(Error::InvalidInput {
+                reason: "coverage exceeds texture dimensions".into(),
+            });
+        }
+        Ok(())
+    }
+
+    pub fn get_coverage(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        layout: &wgpu::BindGroupLayout,
+        image: &crate::mask::CoveragePixels,
+    ) -> Result<Rc<GpuImage>> {
+        self.get_internal(
+            device,
+            queue,
+            layout,
+            UploadSource::Coverage(image),
+            ImageSampling {
+                quality: ImageQuality::Low,
+                extend: [Extend::Pad; 2],
+                mipmaps: false,
+            },
+            true,
+        )
+    }
+
     fn get_internal(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         layout: &wgpu::BindGroupLayout,
-        image: &ImageData,
+        source: UploadSource<'_>,
         sampling: ImageSampling,
         alpha_only: bool,
     ) -> Result<Rc<GpuImage>> {
-        self.frame_sources.insert(image.data.id());
         let ImageSampling {
             quality,
             extend,
             mipmaps,
         } = sampling;
         // Pixel identity excludes sampler policy. Bindings share one source texture.
-        let key = source_key(image, mipmaps, alpha_only);
+        let (data, width, height, key) = match source {
+            UploadSource::Image(image) => (
+                &image.data,
+                image.width,
+                image.height,
+                source_key(image, mipmaps, alpha_only),
+            ),
+            UploadSource::Coverage(image) => (
+                &image.data,
+                image.width,
+                image.height,
+                (image.data.id(), image.width, image.height, ALPHA_ONLY),
+            ),
+        };
+        self.frame_sources.insert(data.id());
         if let Some(entry) = self.entries.get_mut(&key) {
             entry.used = self.frame;
             if entry.deferred_mips && quality != ImageQuality::Low {
@@ -232,50 +299,49 @@ impl ImageCache {
             self.binding_creations += u64::from(created);
             return Ok(image);
         }
-        let _upload = tracing::debug_span!(target: "plico::perf", "wgpu.upload_image",
-            width=image.width, height=image.height)
-        .entered();
-        let bytes = Self::validate_source(device, image)?;
-        // write_texture copies/owns its staging data before returning. Already
-        // premultiplied RGBA can borrow source bytes for this call, avoiding a
-        // full-image temporary allocation and a no-op per-pixel conversion walk.
-        let preparation = tracing::debug_span!(target: "plico::perf", "wgpu.prepare_image_bytes",
-            bytes, format=?image.format, alpha=?image.alpha_type)
-        .entered();
-        let mut pixels = if alpha_only {
-            // Coverage uses one channel on the GPU. Keep shared RGBA CPU
-            // sources compatible with vector raster/mask intersection code.
-            std::borrow::Cow::Owned(
-                image.data.data()[..bytes]
-                    .as_chunks::<4>()
-                    .0
-                    .iter()
-                    .map(|pixel| pixel[3])
-                    .collect::<Vec<u8>>(),
-            )
-        } else if image.format == ImageFormat::Rgba8 && image.alpha_type != ImageAlphaType::Alpha {
-            std::borrow::Cow::Borrowed(&image.data.data()[..bytes])
-        } else {
-            let mut pixels = image.data.data()[..bytes].to_vec();
-            for p in pixels.as_chunks_mut::<4>().0 {
-                if image.format == ImageFormat::Bgra8 {
-                    p.swap(0, 2);
-                }
-                if image.alpha_type == ImageAlphaType::Alpha {
-                    for c in 0..3 {
-                        p[c] = ((u16::from(p[c]) * u16::from(p[3]) + 127) / 255) as u8;
+        let _upload =
+            tracing::debug_span!(target: "plico::perf", "wgpu.upload_image", width, height)
+                .entered();
+        let mut pixels = match source {
+            UploadSource::Coverage(image) => {
+                Self::validate_coverage(device, image)?;
+                std::borrow::Cow::Borrowed(data.data())
+            }
+            UploadSource::Image(image) => {
+                let bytes = Self::validate_source(device, image)?;
+                let _preparation =
+                    tracing::debug_span!(target: "plico::perf", "wgpu.prepare_image_bytes",
+                    bytes, format=?image.format, alpha=?image.alpha_type)
+                    .entered();
+                let source = &data.data()[..bytes];
+                if alpha_only {
+                    std::borrow::Cow::Owned(crate::coverage_pixels::extract_alpha(source))
+                } else if image.format == ImageFormat::Rgba8
+                    && image.alpha_type != ImageAlphaType::Alpha
+                {
+                    std::borrow::Cow::Borrowed(source)
+                } else {
+                    let mut pixels = source.to_vec();
+                    if image.alpha_type == ImageAlphaType::Alpha {
+                        crate::image_pixels::premultiply_rgba(
+                            &mut pixels,
+                            image.format == ImageFormat::Bgra8,
+                        );
+                    } else {
+                        for pixel in pixels.as_chunks_mut::<4>().0 {
+                            pixel.swap(0, 2);
+                        }
                     }
+                    std::borrow::Cow::Owned(pixels)
                 }
             }
-            std::borrow::Cow::Owned(pixels)
         };
-        drop(preparation);
         // Small glyph/run images and coverage masks do not need a mip chain.
-        // Keep the full allocation within the same per-source/cache budget.
-        let mut sizes = vec![[image.width, image.height]];
-        let mut texture_bytes = if alpha_only { bytes / 4 } else { bytes };
-        if mipmaps && Self::supports_mipmaps(image) {
-            let mut size = [image.width, image.height];
+        let mut sizes = vec![[width, height]];
+        let bytes = pixels.len();
+        let mut texture_bytes = bytes;
+        if mipmaps && width.min(height) >= 64 {
+            let mut size = [width, height];
             while size != [1, 1] {
                 size = [(size[0] / 2).max(1), (size[1] / 2).max(1)];
                 texture_bytes += size[0] as usize * size[1] as usize * 4;
@@ -311,8 +377,8 @@ impl ImageCache {
                 device.create_texture(&wgpu::TextureDescriptor {
                     label: Some("Plico immutable image"),
                     size: wgpu::Extent3d {
-                        width: image.width,
-                        height: image.height,
+                        width,
+                        height,
                         depth_or_array_layers: 1,
                     },
                     mip_level_count: sizes.len() as u32,
@@ -406,7 +472,7 @@ impl ImageCache {
         }
         let mut entry = if let Some(mut previous) = previous {
             previous.deferred_mips = deferred_mips;
-            previous.source = image.data.downgrade();
+            previous.source = data.downgrade();
             previous.used = self.frame;
             previous
         } else {
@@ -414,7 +480,7 @@ impl ImageCache {
             TextureEntry {
                 deferred_mips,
                 texture,
-                source: image.data.downgrade(),
+                source: data.downgrade(),
                 used: self.frame,
                 bytes,
                 primary: None,
@@ -432,8 +498,11 @@ impl ImageCache {
         self.frame = self.frame.wrapping_add(1);
         self.frame_sources.clear();
     }
-    pub fn retain_source(&mut self, image: &ImageData) {
-        self.frame_sources.insert(image.data.id());
+    pub fn retain_source(&mut self, id: u64) {
+        self.frame_sources.insert(id);
+    }
+    pub(crate) fn retains_source(&self, id: u64) -> bool {
+        self.frame_sources.contains(&id)
     }
     pub fn finish_frame(&mut self) {
         const GRACE_FRAMES: u64 = 240;
@@ -619,31 +688,7 @@ pub(crate) fn area_reduce(source: &[u8], size: [u32; 2], target: [u32; 2]) -> Ve
     let [sw, sh] = size;
     let [dw, dh] = target;
     if sw == dw * 2 && sh == dh * 2 {
-        let stride = sw as usize * 4;
-        let mut output = vec![0; dw as usize * dh as usize * 4];
-        for (rows, destination) in source
-            .chunks_exact(stride * 2)
-            .zip(output.chunks_exact_mut(dw as usize * 4))
-        {
-            let (top, bottom) = rows.split_at(stride);
-            for ((a, b), pixel) in top
-                .as_chunks::<8>()
-                .0
-                .iter()
-                .zip(bottom.as_chunks::<8>().0)
-                .zip(destination.as_chunks_mut::<4>().0)
-            {
-                for channel in 0..4 {
-                    pixel[channel] = ((u16::from(a[channel])
-                        + u16::from(a[channel + 4])
-                        + u16::from(b[channel])
-                        + u16::from(b[channel + 4])
-                        + 2)
-                        / 4) as u8;
-                }
-            }
-        }
-        output
+        crate::image_pixels::reduce_rgba_2x(source, target)
     } else {
         area_reduce_weighted(source, size, target)
     }
@@ -741,7 +786,15 @@ mod mip_tests {
     }
     #[test]
     fn even_reduction_matches_exact_area_weights_across_complete_chains() {
-        for size in [[64, 64], [128, 96], [257, 193], [2, 128], [128, 2]] {
+        for size in [
+            [14, 40],
+            [62, 66],
+            [64, 64],
+            [128, 96],
+            [257, 193],
+            [2, 128],
+            [128, 2],
+        ] {
             let mut pixels: Vec<u8> = (0..size[0] * size[1] * 4)
                 .map(|i| ((i * 73 + i / 7) % 256) as u8)
                 .collect();

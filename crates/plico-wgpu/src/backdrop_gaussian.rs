@@ -12,6 +12,10 @@ struct SnapshotKey {
 #[derive(Clone, Copy)]
 pub(crate) struct ReadKey {
     pub command: usize,
+    pub rect: [f32; 4],
+    pub sampling: crate::renderer::backdrop::BackdropSampling,
+    pub capture_region: [u32; 4],
+    pub size: [u32; 2],
     pub unchanged_region: Option<[u32; 4]>,
 }
 
@@ -23,6 +27,16 @@ pub(crate) struct Request {
 }
 
 impl Request {
+    fn snapshot_key(self) -> Option<SnapshotKey> {
+        let (effect, command) = self.key?;
+        Some(SnapshotKey {
+            effect,
+            command,
+            region: self.region,
+            plan: self.plan,
+        })
+    }
+
     fn passes(self) -> u64 {
         gaussian_passes(self.plan)
     }
@@ -92,7 +106,9 @@ impl GaussianBackdrops {
                 && (!self.committed
                     || !reads.get(&key.effect).is_some_and(|read| {
                         read.is_some_and(|read| {
-                            read.command == key.command && read.unchanged_region == Some(key.region)
+                            read.command == key.command
+                                && read.unchanged_region == Some(key.region)
+                                && read.sampling.gaussian == Some(key.plan)
                         })
                     }))
             {
@@ -108,14 +124,17 @@ impl GaussianBackdrops {
     }
 
     fn slot(&mut self, device: &wgpu::Device, size: [u32; 2], down: u32, blurred: bool) -> usize {
-        if let Some(index) = self
-            .slots
-            .iter()
-            .enumerate()
-            .filter(|(_, slot)| !slot.used && slot.size == size && slot.down == down)
-            .min_by_key(|(_, slot)| slot.snapshot_key.is_some())
-            .map(|(index, _)| index)
-        {
+        // begin_frame keeps keys only for readers with valid carried input.
+        // A capture earlier in painter order must leave those slots available.
+        let mut replacement = None;
+        let exact = self.slots.iter().enumerate().find_map(|(index, slot)| {
+            if slot.used || slot.snapshot_key.is_some() {
+                return None;
+            }
+            replacement.get_or_insert(index);
+            (slot.size == size && slot.down == down).then_some(index)
+        });
+        if let Some(index) = exact {
             let slot = &mut self.slots[index];
             slot.used = true;
             let allocated_blur = blurred && slot.blur.is_none();
@@ -134,14 +153,7 @@ impl GaussianBackdrops {
             return index;
         }
 
-        let index = self
-            .slots
-            .iter()
-            .enumerate()
-            .filter(|(_, slot)| !slot.used)
-            .min_by_key(|(_, slot)| slot.snapshot_key.is_some())
-            .map(|(index, _)| index)
-            .unwrap_or(self.slots.len());
+        let index = replacement.unwrap_or(self.slots.len());
         {
             let snapshot = device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("Plico fixed backdrop snapshot"),
@@ -232,36 +244,27 @@ impl GaussianBackdrops {
         index
     }
 
+    fn snapshot_index(&self, key: SnapshotKey) -> Option<usize> {
+        self.slots
+            .iter()
+            .position(|slot| !slot.used && slot.snapshot_key == Some(key))
+    }
+
+    pub fn has_snapshot(&self, request: Request) -> bool {
+        request
+            .snapshot_key()
+            .is_some_and(|key| self.snapshot_index(key).is_some())
+    }
+
     pub fn reuse_snapshot(
         &mut self,
-        region: [u32; 4],
-        plan: plico_renderer::BackdropGaussian,
-        effect: plico_renderer::ShaderEffectId,
-        command: usize,
+        request: Request,
     ) -> Option<(wgpu::TextureView, wgpu::TextureView)> {
-        let key = SnapshotKey {
-            effect,
-            command,
-            region,
-            plan,
-        };
-        let slot = self
-            .slots
-            .iter_mut()
-            .find(|slot| !slot.used && slot.snapshot_key == Some(key))?;
-        slot.used = true;
-        self.reuses += 1 + u64::from(plan.down > 1) + 2 * u64::from(plan.reduced_sigma > 0.);
-        let original = slot.snapshot_view.clone();
-        let view = if plan.reduced_sigma > 0. {
-            slot.blur
-                .as_ref()
-                .expect("cached filtered backdrop")
-                .output_view()
-                .clone()
-        } else {
-            original.clone()
-        };
-        Some((view, original))
+        let index = self.snapshot_index(request.snapshot_key()?)?;
+        self.slots[index].used = true;
+        let (filtered, original, passes) = self.views(index, request.plan);
+        self.reuses += 1 + passes;
+        Some((filtered, original))
     }
 
     pub fn encode(
@@ -319,21 +322,12 @@ impl GaussianBackdrops {
         source: &wgpu::Texture,
         request: Request,
     ) -> usize {
-        let Request { region, plan, key } = request;
+        let Request { region, plan, .. } = request;
         let [left, top, width, height] = region;
         debug_assert!(matches!(plan.down, 1 | 2 | 4 | 8));
         debug_assert!(width.is_multiple_of(plan.down) && height.is_multiple_of(plan.down));
-        let snapshot_key = key.map(|(effect, command)| SnapshotKey {
-            effect,
-            command,
-            region,
-            plan,
-        });
-        let matching = snapshot_key.and_then(|key| {
-            self.slots
-                .iter()
-                .position(|slot| !slot.used && slot.snapshot_key == Some(key))
-        });
+        let snapshot_key = request.snapshot_key();
+        let matching = snapshot_key.and_then(|key| self.snapshot_index(key));
         let index = matching.unwrap_or_else(|| {
             self.slot(device, [width, height], plan.down, plan.reduced_sigma > 0.)
         });

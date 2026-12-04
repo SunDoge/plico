@@ -245,6 +245,9 @@ impl Renderer {
         #[cfg(target_arch = "wasm32")]
         let class_pipelines = Self::class_pipelines(&device, &layout, class_common);
         let gpu_timer = gpu_timer::GpuTimer::new(&device, gpu_stage_timer_requested());
+        // A storage-capable color target saved memory on a discrete GPU, but
+        // raised paced completion misses on the integrated GPU we measured.
+        let in_place_foreground_blur = info.device_type == wgpu::DeviceType::DiscreteGpu;
         let mut renderer = Self {
             #[cfg(not(target_arch = "wasm32"))]
             _class_pipeline_worker: class_pipeline_worker,
@@ -282,14 +285,14 @@ impl Renderer {
             target: None,
             instances,
             capacity,
-            instance_scratch: Vec::new(),
-            scissor_scratch: Vec::new(),
+            pass_scratch: PassScratch::default(),
+            layer_pass_scratch: Vec::new(),
             occlusion_scratch: Vec::new(),
             force_no_occlusion_culling: false,
             force_no_ring_splitting: false,
             force_no_analytic_clip_reduction: false,
-            backdrop_effects: Vec::new(),
-            deferred_layers: Vec::new(),
+            #[cfg(test)]
+            force_isolated_opacity: false,
             inherited_backdrop: None,
             backdrop_contexts: Vec::new(),
             context_charged: Vec::new(),
@@ -302,8 +305,7 @@ impl Renderer {
             macos_paragraphs: None,
             #[cfg(all(target_arch = "wasm32", feature = "web"))]
             web_paragraphs: None,
-            prepared_cache: std::collections::HashMap::new(),
-            prepared_live_scratch: std::collections::HashSet::new(),
+            prepared_cache: crate::scene::PreparedCache::default(),
             scene_preparations: 0,
             scene_cache_hits: 0,
             scene_damage: Default::default(),
@@ -318,12 +320,17 @@ impl Renderer {
             scene_prepare_depth: 0,
             layer_depth: 0,
             blur: None,
+            in_place_foreground_blur,
             frame_layer_bytes: 0,
             layer_pool: Vec::new(),
+            frame_layer_rasters: Default::default(),
             layer_atlas: None,
             #[cfg(test)]
             force_separate_layers: false,
+            #[cfg(test)]
+            force_layer_repaint: false,
             layer_used: Vec::new(),
+            pending_layer_writes: Vec::new(),
             layer_allocations: 0,
             layer_reuses: 0,
             filter_allocations: 0,
@@ -331,8 +338,6 @@ impl Renderer {
             effects: None,
             frame_effect_draws: 0,
             frame_effect_bytes: 0,
-            frame_images: Vec::new(),
-            frame_image_slots: Default::default(),
             batch_stats: Default::default(),
             frame_budget: plico_renderer::FrameBudgetSample::default(),
             gpu_timer,
@@ -350,10 +355,6 @@ impl Renderer {
     }
     pub fn adapter_info(&self) -> &wgpu::AdapterInfo {
         &self.info
-    }
-    /// Total prepared scenes retained across cache keys.
-    pub(crate) fn prepared_len(&self) -> usize {
-        self.prepared_cache.values().map(Vec::len).sum()
     }
     /// Successful pipeline compilations, for checking that frames do not recompile shaders.
     pub fn pipeline_compilations(&self) -> usize {
@@ -645,8 +646,10 @@ impl Renderer {
             mapped_at_creation: false,
         })
     }
-    pub(super) fn target(&mut self, size: [u32; 2]) {
-        if self.target.as_ref().is_some_and(|t| t.size == size) {
+    pub(super) fn target(&mut self, size: [u32; 2], extra_usage: wgpu::TextureUsages) {
+        if self.target.as_ref().is_some_and(|target| {
+            target.size == size && target.texture.usage().contains(extra_usage)
+        }) {
             return;
         }
         let root = self.layer_depth == 0;
@@ -668,7 +671,8 @@ impl Renderer {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                 | wgpu::TextureUsages::COPY_DST
                 | wgpu::TextureUsages::COPY_SRC
-                | wgpu::TextureUsages::TEXTURE_BINDING,
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | extra_usage,
             view_formats: &[],
         });
         let pitch = (width * 4).div_ceil(256) * 256;

@@ -1,38 +1,69 @@
 use super::*;
 
-pub(crate) fn backdrop_region(
-    rect: [f32; 4],
-    effect: &plico_renderer::ShaderEffect,
-    size: [u32; 2],
-) -> [u32; 4] {
-    let [x, y, width, height] = rect;
-    // Match MyGO's backdrop dependency: a Gaussian can read three sigma
-    // beyond the output, plus one texel for area reduction/interpolation.
-    let gaussian = effect.backdrop_gaussian_plan();
-    let reach = gaussian
-        .map(|plan| plan.reach)
-        .or_else(|| {
-            effect
-                .prefilter_backdrop()
-                .map(|sigma| (3. * sigma * effect.device_scale()).ceil() + 1.)
-        })
-        .unwrap_or_default();
-    let desired_left = (x - reach).floor() as i64;
-    let desired_top = (y - reach).floor() as i64;
-    let mut desired_width = ((x + width + reach).ceil() as i64 - desired_left).max(1) as u32;
-    let mut desired_height = ((y + height + reach).ceil() as i64 - desired_top).max(1) as u32;
-    if let Some(plan) = gaussian {
-        desired_width = desired_width.div_ceil(plan.down) * plan.down;
-        desired_height = desired_height.div_ceil(plan.down) * plan.down;
+/// Sampling requirements resolved while preparing the laid-out scene.
+#[derive(Clone, Copy)]
+pub(crate) struct BackdropSampling {
+    pub(crate) gaussian: Option<plico_renderer::BackdropGaussian>,
+    prefilter_sigma: Option<f32>,
+    pub(crate) reach: f32,
+}
+
+impl BackdropSampling {
+    pub(crate) fn new(effect: &plico_renderer::ShaderEffect) -> Self {
+        let gaussian = effect.backdrop_gaussian_plan();
+        let prefilter = effect.prefilter_backdrop();
+        let scale = effect.device_scale();
+        let reach = gaussian
+            .map(|plan| plan.reach)
+            .or_else(|| prefilter.map(|sigma| (3. * sigma * scale).ceil() + 1.))
+            .unwrap_or_default();
+        Self {
+            gaussian,
+            prefilter_sigma: prefilter.map(|sigma| sigma * scale),
+            reach,
+        }
     }
-    // Slide an edge-clipped window inward instead of shrinking it. Equal-size
-    // effects then retain equal-size snapshots and can share an array capture;
-    // the mapping still addresses their original physical coordinates.
-    let width = desired_width.min(size[0].max(1));
-    let height = desired_height.min(size[1].max(1));
-    let left = desired_left.clamp(0, i64::from(size[0].saturating_sub(width))) as u32;
-    let top = desired_top.clamp(0, i64::from(size[1].saturating_sub(height))) as u32;
-    [left, top, width, height]
+
+    pub(crate) fn region(self, rect: [f32; 4], size: [u32; 2]) -> [u32; 4] {
+        let [x, y, width, height] = rect;
+        let reach = self.reach;
+        let desired_left = (x - reach).floor() as i64;
+        let desired_top = (y - reach).floor() as i64;
+        let down = self.gaussian.map_or(1, |plan| plan.down);
+        let extent = |end: f32, start: i64, limit: u32| {
+            let limit = limit.max(1);
+            let span = (end.ceil() as i64)
+                .saturating_sub(start)
+                .clamp(1, i64::from(limit)) as u32;
+            span.div_ceil(down).saturating_mul(down).min(limit)
+        };
+        // Slide an edge-clipped window inward instead of shrinking it. Equal-size
+        // effects then retain equal-size snapshots and can share an array capture;
+        // the mapping still addresses their original physical coordinates.
+        let width = extent(x + width + reach, desired_left, size[0]);
+        let height = extent(y + height + reach, desired_top, size[1]);
+        let left = desired_left.clamp(0, i64::from(size[0].saturating_sub(width))) as u32;
+        let top = desired_top.clamp(0, i64::from(size[1].saturating_sub(height))) as u32;
+        [left, top, width, height]
+    }
+
+    pub(super) fn fixed_plan(
+        self,
+        device: &wgpu::Device,
+        [_, _, width, height]: [u32; 4],
+        force_generic: bool,
+    ) -> Option<plico_renderer::BackdropGaussian> {
+        self.gaussian.filter(|plan| {
+            !force_generic
+                && width.is_multiple_of(plan.down)
+                && height.is_multiple_of(plan.down)
+                && crate::backdrop_gaussian::GaussianBackdrops::supported(device)
+        })
+    }
+
+    pub(super) fn levels(self, [_, _, width, height]: [u32; 4]) -> u32 {
+        crate::backdrop_prefilter::levels(width, height, self.prefilter_sigma)
+    }
 }
 
 fn output_scissor(
@@ -85,6 +116,34 @@ pub(super) fn effect_output_scissor(
 }
 
 impl Renderer {
+    pub(super) fn backdrop_sampling(
+        &self,
+        effect: &plico_renderer::ShaderEffect,
+        rect: [f32; 4],
+        origin: [f32; 2],
+        size: [u32; 2],
+    ) -> (
+        BackdropSampling,
+        [u32; 4],
+        Option<crate::backdrop_gaussian::ReadKey>,
+    ) {
+        if self.layer_depth == 0
+            && origin == [0.; 2]
+            && let Some(read) = self.backdrop_read_keys.get(&effect.id()).copied().flatten()
+            && read.rect == rect
+            && read.size == size
+        {
+            return (read.sampling, read.capture_region, Some(read));
+        }
+        let [x, y, width, height] = rect;
+        let sampling = BackdropSampling::new(effect);
+        (
+            sampling,
+            sampling.region([x - origin[0], y - origin[1], width, height], size),
+            None,
+        )
+    }
+
     pub(super) fn plan_backdrops(
         &self,
         instances: &[Instance],
@@ -92,56 +151,16 @@ impl Renderer {
         size: [u32; 2],
         enabled: bool,
     ) -> crate::backdrop_batch::Plan {
-        if !enabled || self.backdrop_effects.len() < 2 {
-            return crate::backdrop_batch::Plan {
-                groups: Vec::new(),
-                members: Vec::new(),
-            };
+        if !enabled || self.pass_scratch.backdrops.len() < 2 {
+            return crate::backdrop_batch::Plan::default();
         }
         let mut requests = Vec::new();
-        let mut writes = Vec::with_capacity(instances.len());
         for (index, i) in instances.iter().enumerate() {
-            let [x, y, w, h] = i.rect;
-            let [cx, cy, cw, ch] = i.clip;
-            let output = if i.color[3] == 2. {
-                // The fused shader draws strictly inside this integer scissor,
-                // so its writes have no additional vertex coverage fringe.
-                effect_output_scissor(*i, origin, size).map(|[x, y, w, h]| {
-                    kurbo::Rect::new(
-                        f64::from(x),
-                        f64::from(y),
-                        f64::from(x + w),
-                        f64::from(y + h),
-                    )
-                })
-            } else {
-                let mut output = kurbo::Rect::new(
-                    f64::from(x - origin[0] - 1.),
-                    f64::from(y - origin[1] - 1.),
-                    f64::from(x + w - origin[0] + 1.),
-                    f64::from(y + h - origin[1] + 1.),
-                )
-                .intersect(kurbo::Rect::new(
-                    f64::from(cx - origin[0] - 1.),
-                    f64::from(cy - origin[1] - 1.),
-                    f64::from(cx + cw - origin[0] + 1.),
-                    f64::from(cy + ch - origin[1] + 1.),
-                ));
-                if i.clip_params[2] != 0. {
-                    let [mx, my, mw, mh] = i.mask_rect;
-                    output = output.intersect(kurbo::Rect::new(
-                        f64::from(mx - origin[0]),
-                        f64::from(my - origin[1]),
-                        f64::from(mx + mw - origin[0]),
-                        f64::from(my + mh - origin[1]),
-                    ));
-                }
-                (output.width() > 0. && output.height() > 0.).then_some(output)
-            };
-            writes.push(output);
-            if i.color[3] != 2. || output.is_none() {
+            if i.color[3] != 2. || effect_output_scissor(*i, origin, size).is_none() {
                 continue;
             }
+            let [x, y, w, h] = i.rect;
+            let [cx, cy, cw, ch] = i.clip;
             // Match the actual marker's visibility test, not the AA-inflated
             // write bound: an offscreen future member must never be copied early.
             if x.max(cx).max(origin[0]) >= (x + w).min(cx + cw).min(origin[0] + size[0] as f32)
@@ -149,54 +168,76 @@ impl Renderer {
             {
                 continue;
             }
-            let effect = &self.backdrop_effects[i.config[3] as usize];
-            let region = backdrop_region([x - origin[0], y - origin[1], w, h], effect, size);
-            let [_, _, width, height] = region;
-            let gaussian = fixed_plan(&self.device, effect, region, self.force_generic_backdrop);
-            if gaussian.is_none() && effect.backdrop_gaussian_plan().is_some() {
+            let effect = &self.pass_scratch.backdrops[i.config[3] as usize];
+            let (sampling, region, read) = self.backdrop_sampling(effect, i.rect, origin, size);
+            let gaussian = sampling.fixed_plan(&self.device, region, self.force_generic_backdrop);
+            if gaussian.is_none() && sampling.gaussian.is_some() {
                 continue;
             }
-            let read = (self.layer_depth == 0)
-                .then(|| self.backdrop_read_keys.get(&effect.id()).copied().flatten())
-                .flatten();
-            if gaussian.is_some() && read.is_some_and(|read| read.unchanged_region == Some(region))
+            let gaussian = gaussian.map(|plan| crate::backdrop_gaussian::Request {
+                region,
+                plan,
+                key: read.map(|read| (effect.id(), read.command)),
+            });
+            if let (Some(request), Some(read), Some(pool)) =
+                (gaussian, read, self.backdrop_gaussian.as_ref())
+                && read.unchanged_region == Some(region)
+                && pool.has_snapshot(request)
             {
-                // Keep readers with an unchanged input on the retained snapshot path.
+                // An unchanged input can still require a capture after a cache trim.
                 continue;
             }
             requests.push(crate::backdrop_batch::Request {
                 instance: index,
                 region,
-                gaussian: gaussian.map(|plan| crate::backdrop_gaussian::Request {
-                    region,
-                    plan,
-                    key: read.map(|read| (effect.id(), read.command)),
-                }),
-                levels: crate::backdrop_prefilter::levels(
-                    width,
-                    height,
-                    effect
-                        .prefilter_backdrop()
-                        .map(|sigma| sigma * effect.device_scale()),
-                ),
+                gaussian,
+                levels: sampling.levels(region),
             });
         }
-        crate::backdrop_batch::Plan::new(&requests, &writes, instances.len())
+        crate::backdrop_batch::Plan::new(&requests, |index| {
+            backdrop_write_bounds(instances[index], origin, size)
+        })
     }
 }
 
-pub(super) fn fixed_plan(
-    device: &wgpu::Device,
-    effect: &plico_renderer::ShaderEffect,
-    [_, _, width, height]: [u32; 4],
-    force_generic: bool,
-) -> Option<plico_renderer::BackdropGaussian> {
-    effect.backdrop_gaussian_plan().filter(|plan| {
-        !force_generic
-            && width.is_multiple_of(plan.down)
-            && height.is_multiple_of(plan.down)
-            && crate::backdrop_gaussian::GaussianBackdrops::supported(device)
-    })
+fn backdrop_write_bounds(i: Instance, origin: [f32; 2], size: [u32; 2]) -> Option<kurbo::Rect> {
+    let [x, y, w, h] = i.rect;
+    let [cx, cy, cw, ch] = i.clip;
+    if i.color[3] == 2. {
+        // The fused shader draws strictly inside this integer scissor,
+        // so its writes have no additional vertex coverage fringe.
+        effect_output_scissor(i, origin, size).map(|[x, y, w, h]| {
+            kurbo::Rect::new(
+                f64::from(x),
+                f64::from(y),
+                f64::from(x + w),
+                f64::from(y + h),
+            )
+        })
+    } else {
+        let mut output = kurbo::Rect::new(
+            f64::from(x - origin[0] - 1.),
+            f64::from(y - origin[1] - 1.),
+            f64::from(x + w - origin[0] + 1.),
+            f64::from(y + h - origin[1] + 1.),
+        )
+        .intersect(kurbo::Rect::new(
+            f64::from(cx - origin[0] - 1.),
+            f64::from(cy - origin[1] - 1.),
+            f64::from(cx + cw - origin[0] + 1.),
+            f64::from(cy + ch - origin[1] + 1.),
+        ));
+        if i.clip_params[2] != 0. {
+            let [mx, my, mw, mh] = i.mask_rect;
+            output = output.intersect(kurbo::Rect::new(
+                f64::from(mx - origin[0]),
+                f64::from(my - origin[1]),
+                f64::from(mx + mw - origin[0]),
+                f64::from(my + mh - origin[1]),
+            ));
+        }
+        (output.width() > 0. && output.height() > 0.).then_some(output)
+    }
 }
 
 pub(super) fn account_fixed_snapshot(
@@ -238,7 +279,7 @@ impl Renderer {
         let mask_bind = RunMask::of(&i).binding(
             &self.atlas_texture.bind,
             self.path_masks.as_ref(),
-            &self.frame_images,
+            &self.pass_scratch.images,
         );
         let [x, y, w, h] = i.rect;
         let composite = [
@@ -356,6 +397,7 @@ pub(super) fn capture_backdrop(
     effect: &plico_renderer::ShaderEffect,
     region: [u32; 4],
     plan: Option<plico_renderer::BackdropGaussian>,
+    levels: u32,
     command: Option<usize>,
 ) -> BackdropSnapshot {
     let [left, top, width, height] = region;
@@ -377,13 +419,7 @@ pub(super) fn capture_backdrop(
         account_fixed_snapshot(stats, region, plan, passes);
         (view, original)
     } else {
-        let mip_levels = crate::backdrop_prefilter::levels(
-            width,
-            height,
-            effect
-                .prefilter_backdrop()
-                .map(|sigma| sigma * effect.device_scale()),
-        );
+        let mip_levels = levels;
         stats.backdrop_copies += 1;
         stats.backdrop_textures += 1;
         stats.backdrop_mip_passes += u64::from(mip_levels - 1);
@@ -488,7 +524,20 @@ pub(super) fn draw_backdrop(
 
 #[cfg(test)]
 mod tests {
-    use super::output_scissor;
+    use super::{BackdropSampling, output_scissor};
+
+    #[test]
+    fn backdrop_region_bounds_large_transformed_effects_by_the_target() {
+        let sampling = BackdropSampling {
+            gaussian: None,
+            prefilter_sigma: None,
+            reach: 1.,
+        };
+        assert_eq!(
+            sampling.region([-1e30, -1e30, 2e30, 2e30], [400, 180]),
+            [0, 0, 400, 180]
+        );
+    }
 
     #[test]
     fn effect_output_scissor_intersects_canvas_clip_mask_origin_and_target() {

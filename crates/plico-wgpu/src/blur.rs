@@ -214,6 +214,27 @@ impl Blur {
         source: &wgpu::Texture,
         size: [u32; 2],
     ) -> Workspace {
+        self.workspace_with_output(device, source, size, None)
+    }
+
+    pub fn foreground_workspace(
+        &self,
+        device: &wgpu::Device,
+        source: &wgpu::Texture,
+        size: [u32; 2],
+    ) -> Workspace {
+        // The layer's unfiltered raster has no readers after the first axis.
+        // Keep one temporary per layer, then write the second axis back.
+        self.workspace_with_output(device, source, size, Some(source))
+    }
+
+    fn workspace_with_output(
+        &self,
+        device: &wgpu::Device,
+        source: &wgpu::Texture,
+        size: [u32; 2],
+        output: Option<&wgpu::Texture>,
+    ) -> Workspace {
         let storage = matches!(self.pass, Pass::Compute(_));
         let usage = wgpu::TextureUsages::TEXTURE_BINDING
             | if storage {
@@ -238,7 +259,7 @@ impl Blur {
             })
         };
         let temporary = allocate();
-        let output = allocate();
+        let output = output.cloned().unwrap_or_else(allocate);
         let uniforms = std::array::from_fn(|_| {
             device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("Plico pooled blur parameters"),

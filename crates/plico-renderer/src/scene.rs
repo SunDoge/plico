@@ -2953,6 +2953,75 @@ mod tests {
     }
 
     #[test]
+    fn presented_opacity_group_keeps_its_child_snapshot() {
+        use crate::paint::{PaintCommand, prepared::PreparedCommands};
+
+        let mut tree = taffy::TaffyTree::<()>::new();
+        let mut parent = test_node(0, [0., 0., 40., 40.]);
+        parent.node_id = tree.new_leaf(taffy::Style::default()).unwrap();
+        parent.paint.background = None;
+        parent.paint.opacity = 0.6;
+        let mut child = test_node(1, [4., 4., 36., 36.]);
+        child.node_id = tree.new_leaf(taffy::Style::default()).unwrap();
+        child.parent_node_id = Some(parent.node_id);
+        let mut sibling = test_node(0, [64., 0., 100., 40.]);
+        sibling.node_id = tree.new_leaf(taffy::Style::default()).unwrap();
+        let mut nodes = [parent, child, sibling];
+        crate::layout::refresh_presentations(&mut nodes);
+        let mut parts = SceneParts::default();
+        let mut scratch = SceneScratch::default();
+        let mut text = TextContext::new();
+        let mut scene = Scene::new();
+        patch_presented_scene(
+            &mut scene,
+            &nodes,
+            &[],
+            &mut text,
+            (100, 100),
+            Color::TRANSPARENT,
+            1.,
+            &mut parts,
+            &mut scratch,
+            None,
+            &[],
+        );
+
+        let replay = PreparedCommands::expand_for_replay(&scene, None, true);
+        assert_eq!(replay.len(), 4);
+        assert!(matches!(
+            replay.get(1),
+            Some(PaintCommand::Fragment { scene, .. })
+                if scene.shares_commands_with(&parts.by_node[&nodes[1].node_id].scene)
+        ));
+        assert_eq!(scene.flattened().commands, encoded(&nodes).commands);
+
+        nodes[2].paint.background = Some(Color::WHITE);
+        patch_presented_scene(
+            &mut scene,
+            &nodes,
+            &[],
+            &mut text,
+            (100, 100),
+            Color::TRANSPARENT,
+            1.,
+            &mut parts,
+            &mut scratch,
+            Some(&HashSet::from([nodes[2].node_id])),
+            &[],
+        );
+        let updated = PreparedCommands::expand_for_replay(&scene, None, true);
+        let [
+            Some(PaintCommand::Fragment { scene: before, .. }),
+            Some(PaintCommand::Fragment { scene: after, .. }),
+        ] = [replay.get(1), updated.get(1)]
+        else {
+            panic!("expected a retained body in both frames");
+        };
+        assert!(before.shares_commands_with(after));
+        assert_eq!(scene.flattened().commands, encoded(&nodes).commands);
+    }
+
+    #[test]
     fn presented_scene_reuses_the_transform_shared_with_hit_testing() {
         let mut parent = test_node(0, [0., 0., 40., 40.]);
         parent.paint.runtime_transform = Some([1., 0., 0., 1., 12., 3.]);

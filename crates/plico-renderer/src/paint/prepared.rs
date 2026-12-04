@@ -240,18 +240,26 @@ impl<'a> ReplayProjection<'a> {
                     _ => None,
                 });
                 let effective = transform * *local;
+                // Keep an entire isolated layer body as a snapshot. Balanced
+                // scopes cannot close the surrounding layer prematurely.
+                let isolated_body = index > 0
+                    && matches!(scene.commands[index - 1], PaintCommand::PushLayer { .. })
+                    && matches!(scene.commands.get(index + 1), Some(PaintCommand::PopLayer))
+                    && expanded.scope_depth == 0
+                    && expanded.scope_floor == 0;
                 let retain = self.skip == 0
-                    && self.depth == 0
                     && effective == Affine::IDENTITY
-                    && (child.is_clipped_fill_run()
-                        || previous_child.is_some_and(|old| {
-                            child.shares_commands_with(old) && child.is_plain_fill_run()
-                        }));
+                    && (isolated_body
+                        || self.depth == 0
+                            && (child.is_clipped_fill_run()
+                                || previous_child.is_some_and(|old| {
+                                    child.shares_commands_with(old) && child.is_plain_fill_run()
+                                })));
                 if !retain {
                     let visit_child = self.output.is_some()
                         || self.skip != 0
                         || expanded.has_clip
-                        || expanded.clip_depth != 0
+                        || expanded.scope_depth != 0
                         || !expanded.local_fills
                         || previous_child.is_some() && expanded.commands >= 128;
                     if visit_child && self.visit(child, previous_child, effective) {
@@ -353,6 +361,53 @@ mod tests {
     use crate::PaintScene;
     use kurbo::Rect;
     use peniko::{Color, Fill};
+
+    #[test]
+    fn replay_preserves_only_balanced_identity_layer_bodies() {
+        let clip = Rect::new(0., 0., 12., 12.);
+        let mut balanced = Scene::new();
+        balanced.push_layer(
+            peniko::Compose::SrcOver,
+            0.7,
+            Affine::IDENTITY,
+            &clip,
+            None,
+            None,
+        );
+        balanced.fill(Fill::NonZero, Affine::IDENTITY, Color::WHITE, None, &clip);
+        balanced.pop_layer();
+        let mut premature_close = Scene::new();
+        premature_close.pop_layer();
+        premature_close.push_clip_layer(Affine::IDENTITY, &clip);
+
+        for (child, transform, retained) in [
+            (&balanced, Affine::IDENTITY, true),
+            (&balanced, Affine::translate((1., 0.)), false),
+            (&premature_close, Affine::IDENTITY, false),
+        ] {
+            let mut root = Scene::new();
+            root.push_layer(
+                peniko::Compose::SrcOver,
+                0.5,
+                Affine::IDENTITY,
+                &clip,
+                None,
+                None,
+            );
+            root.append_cached_scene(child.clone(), transform);
+            root.pop_layer();
+            let replay = PreparedCommands::expand_for_replay(&root, None, true);
+            if retained {
+                assert_eq!(replay.len(), 3);
+                assert!(matches!(
+                    replay.get(1),
+                    Some(PaintCommand::Fragment { scene, .. }) if scene.shares_commands_with(child)
+                ));
+            } else {
+                assert!(replay.same_commands(&PreparedCommands::expand(&root, None)));
+            }
+        }
+    }
 
     #[test]
     fn retained_fills_share_the_expanded_buffer_without_hiding_changes() {

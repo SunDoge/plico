@@ -884,7 +884,7 @@ fn general_path_coverage_matches_tiny_skia_and_reuses_integer_motion() {
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut paint = sk::Paint::default();
     paint.set_color_rgba8(180, 30, 80, 160);
-    for scale in [1., 1.25, 2.] {
+    for scale in [1., 1.25, 2., 4.] {
         let mut uploads = 0;
         for dx in [7.25, 8.25, 8.5] {
             let mut scene = Scene::new();
@@ -896,9 +896,9 @@ fn general_path_coverage_matches_tiny_skia_and_reuses_integer_motion() {
                 &shape,
             );
             let pixels = renderer
-                .render_scene(&scene, [128, 96], [0.; 4], true)
+                .render_scene(&scene, [224, 176], [0.; 4], true)
                 .unwrap();
-            let mut reference = sk::Pixmap::new(128, 96).unwrap();
+            let mut reference = sk::Pixmap::new(224, 176).unwrap();
             reference.fill_path(
                 &path,
                 &paint,
@@ -1010,8 +1010,71 @@ fn solid_path_reuses_coverage_when_color_and_opacity_change() {
         let pixels = renderer.render_scene(&scene, size, [0.; 4], true).unwrap();
         let center = (24 * 48 + 24) * 4;
         assert_eq!(pixels[center..center + 4], pixel);
-        assert_eq!(renderer.raster_cache_stats()[0].0, 1);
+        assert_eq!(renderer.raster_cache_stats()[0], (1, 32 * 32));
         assert_eq!(renderer.image_cache_stats().2, 1);
+    }
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn clipping_and_painting_share_identical_path_coverage() {
+    let size = [224, 224];
+    for radius in [24., 82.] {
+        let shape = Circle::new((112., 112.), radius).to_path(0.05);
+        let transform = Affine::translate((0.25, 0.5));
+        let scene = |mask_first, fill_rule| {
+            let clipped = |scene: &mut Scene| {
+                scene.push_clip_layer(transform, &shape);
+                scene.fill(
+                    Fill::NonZero,
+                    Affine::IDENTITY,
+                    PaintColor::from_rgba8(50, 100, 230, 132),
+                    None,
+                    &Rect::new(0., 0., 224., 224.),
+                );
+                scene.pop_layer();
+            };
+            let paint = |scene: &mut Scene| {
+                scene.fill(
+                    fill_rule,
+                    transform,
+                    PaintColor::from_rgba8(210, 60, 40, 180),
+                    None,
+                    &shape,
+                );
+            };
+            let mut scene = Scene::new();
+            if mask_first {
+                clipped(&mut scene);
+                paint(&mut scene);
+            } else {
+                paint(&mut scene);
+                clipped(&mut scene);
+            }
+            scene
+        };
+
+        let mut shared = pollster::block_on(Renderer::new()).unwrap();
+        let mut separate = pollster::block_on(Renderer::new()).unwrap();
+        for mask_first in [true, false] {
+            // The circle has the same pixels under both fill rules, but the
+            // differing rule keeps the oracle's mask and paint rasters separate.
+            let expected = separate
+                .render_scene(&scene(mask_first, Fill::EvenOdd), size, [0.; 4], false)
+                .unwrap();
+            let actual = shared
+                .render_scene(&scene(mask_first, Fill::NonZero), size, [0.; 4], true)
+                .unwrap();
+            assert_eq!(actual, expected, "radius={radius}, mask_first={mask_first}");
+            let (shared_count, shared_bytes) = shared.raster_cache_stats()[0];
+            assert_eq!(shared_count, 1);
+            assert_eq!(separate.raster_cache_stats()[0], (2, shared_bytes * 2));
+            assert_eq!(shared.image_cache_stats().2, 1);
+            if radius > 64. {
+                assert_eq!(shared.image_cache_stats().1, shared_bytes);
+                assert_eq!(separate.image_cache_stats().2, 2);
+            }
+        }
     }
 }
 

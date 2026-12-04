@@ -1,15 +1,32 @@
 //! Coverage-mask intersection for nonrectangular clip stacks.
 use crate::{Error, Result};
 use kurbo::Rect;
-use peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
+use peniko::{Blob, ImageData};
 use std::{num::NonZeroUsize, rc::Rc, sync::Arc};
 /// A retained physical-pixel alpha mask. Rect must be integer aligned, with
 /// dimensions equal to the source image. Drawing outside it has zero coverage.
-pub struct CoverageMask {
-    pub image: ImageData,
+pub struct CoverageMask<T = ImageData> {
+    pub image: T,
     pub rect: [f32; 4],
 }
-impl CoverageMask {
+/// Physical coverage stored in row-major order, one byte per pixel.
+#[derive(Clone)]
+pub struct CoveragePixels {
+    pub(crate) data: Blob<u8>,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+}
+impl CoveragePixels {
+    pub(crate) fn new(data: Vec<u8>, width: u32, height: u32) -> Self {
+        debug_assert_eq!(data.len(), width as usize * height as usize);
+        Self {
+            data: Blob::new(Arc::new(data)),
+            width,
+            height,
+        }
+    }
+}
+impl<T> CoverageMask<T> {
     pub(crate) fn bounds(&self) -> Rect {
         let [x, y, w, h] = self.rect;
         Rect::new(x as f64, y as f64, (x + w) as f64, (y + h) as f64)
@@ -17,9 +34,9 @@ impl CoverageMask {
 }
 type Key = (u64, u64, i64, i64);
 pub(crate) struct MaskCache {
-    entries: lru::LruCache<Key, (ImageData, usize)>,
+    entries: lru::LruCache<Key, (CoveragePixels, usize)>,
     bytes: usize,
-    empty: Option<ImageData>,
+    empty: Option<CoveragePixels>,
 }
 impl Default for MaskCache {
     fn default() -> Self {
@@ -37,10 +54,10 @@ impl MaskCache {
     #[tracing::instrument(level = "debug", target = "plico::perf", name = "wgpu.mask", skip_all)]
     pub fn intersect(
         &mut self,
-        image: ImageData,
+        image: CoveragePixels,
         bounds: Rect,
-        parent: Option<&CoverageMask>,
-    ) -> Result<Rc<CoverageMask>> {
+        parent: Option<&CoverageMask<CoveragePixels>>,
+    ) -> Result<Rc<CoverageMask<CoveragePixels>>> {
         let Some(parent) = parent else {
             // The child raster already covers its own bounds; keep whatever
             // fractional edge the clip geometry produced clamped to it.
@@ -78,13 +95,7 @@ impl MaskCache {
             return Ok(Rc::new(CoverageMask {
                 image: self
                     .empty
-                    .get_or_insert_with(|| ImageData {
-                        data: Blob::new(Arc::new(vec![0; 4])),
-                        format: ImageFormat::Rgba8,
-                        alpha_type: ImageAlphaType::AlphaPremultiplied,
-                        width: 1,
-                        height: 1,
-                    })
+                    .get_or_insert_with(|| CoveragePixels::new(vec![0], 1, 1))
                     .clone(),
                 rect: [0., 0., 1., 1.],
             }));
@@ -116,42 +127,29 @@ impl MaskCache {
             image.clone()
         } else {
             let (w, h) = (rect.width() as u32, rect.height() as u32);
-            let bytes = w as usize * h as usize * 4;
-            if bytes > 64 * 1024 * 1024 {
+            let bytes = width * height;
+            // Keep the original limit on the covered area.
+            if bytes > 16 * 1024 * 1024 {
                 return Err(Error::InvalidInput {
-                    reason: "clip intersection exceeds 64 MiB".into(),
+                    reason: "clip intersection exceeds 16 MiB".into(),
                 });
             }
-            let mut pixels = vec![0; bytes];
-            for y in 0..h {
-                for x in 0..w {
-                    let child = ((y as usize + (rect.y0 - bounds.y0) as usize)
-                        * image.width as usize
-                        + x as usize
-                        + (rect.x0 - bounds.x0) as usize)
-                        * 4
-                        + 3;
-                    let parent_index = ((y as usize + (rect.y0 - outer.y0) as usize)
-                        * parent.image.width as usize
-                        + x as usize
-                        + (rect.x0 - outer.x0) as usize)
-                        * 4
-                        + 3;
-                    let alpha = ((u16::from(image.data.data()[child])
-                        * u16::from(parent.image.data.data()[parent_index])
-                        + 127)
-                        / 255) as u8;
-                    let i = (y as usize * w as usize + x as usize) * 4;
-                    pixels[i..i + 4].fill(alpha);
-                }
+            let mut pixels = Vec::with_capacity(bytes);
+            let child_pixels = image.data.data();
+            let parent_pixels = parent.image.data.data();
+            for y in 0..height {
+                let child = (child_y + y) * image.width as usize + child_x;
+                let outer = (parent_y + y) * parent.image.width as usize + parent_x;
+                pixels.extend(
+                    child_pixels[child..child + width]
+                        .iter()
+                        .zip(&parent_pixels[outer..outer + width])
+                        .map(|(&inner, &outer)| {
+                            ((u16::from(inner) * u16::from(outer) + 127) / 255) as u8
+                        }),
+                );
             }
-            let image = ImageData {
-                data: Blob::new(Arc::new(pixels)),
-                format: ImageFormat::Rgba8,
-                alpha_type: ImageAlphaType::AlphaPremultiplied,
-                width: w,
-                height: h,
-            };
+            let image = CoveragePixels::new(pixels, w, h);
             while self.bytes + bytes > 64 * 1024 * 1024
                 || self.entries.len() == self.entries.cap().get()
             {
@@ -173,5 +171,32 @@ impl MaskCache {
                 rect.height() as f32,
             ],
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn translated_intersection_retains_one_byte_per_pixel() {
+        let mut cache = MaskCache::default();
+        let outer = cache
+            .intersect(
+                CoveragePixels::new(vec![0, 64, 128, 255, 255, 192, 128, 0], 4, 2),
+                Rect::new(0., 0., 4., 2.),
+                None,
+            )
+            .unwrap();
+        let pixels = CoveragePixels::new(vec![0, 32, 64, 255, 128, 0], 3, 2);
+        let bounds = Rect::new(2., 0., 5., 2.);
+        let first = cache
+            .intersect(pixels.clone(), bounds, Some(&outer))
+            .unwrap();
+        assert_eq!(first.rect, [2., 0., 2., 2.]);
+        assert_eq!(first.image.data.data(), &[0, 32, 128, 0]);
+        assert_eq!(cache.stats(), (1, 4));
+        let second = cache.intersect(pixels, bounds, Some(&outer)).unwrap();
+        assert_eq!(first.image.data.id(), second.image.data.id());
     }
 }

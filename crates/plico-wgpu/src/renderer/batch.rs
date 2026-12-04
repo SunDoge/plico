@@ -85,9 +85,10 @@ fn draw_clip_radii(draw: crate::Draw<'_>) -> [f32; 4] {
             quad(value)
         }
         crate::Draw::Image(image) => quad(&image.quad),
+        crate::Draw::CoveragePath(path) => quad(&path.quad),
         crate::Draw::ExternalImage(image) => quad(&image.quad),
         crate::Draw::Layer(layer) => quad(&layer.quad),
-        crate::Draw::SetMask(_) | crate::Draw::ResetMask => [0.; 4],
+        crate::Draw::SetMask(_) | crate::Draw::SetCoverage(_) | crate::Draw::ResetMask => [0.; 4],
         #[cfg(all(target_os = "linux", feature = "system-text"))]
         crate::Draw::Text(run) => run.clip.map_or([0.; 4], |clip| {
             shrink_radii([clip[2], clip[3]], run.clip_radii)
@@ -111,6 +112,10 @@ fn draw_info(draw: crate::Draw<'_>, mask: Option<[f32; 4]>) -> OcclusionInfo {
             visible: quad(&value.quad),
             ..Default::default()
         },
+        crate::Draw::CoveragePath(path) => OcclusionInfo {
+            visible: quad(&path.quad),
+            ..Default::default()
+        },
         crate::Draw::ExternalImage(value) => OcclusionInfo {
             visible: quad(&value.quad),
             ..Default::default()
@@ -131,7 +136,9 @@ fn draw_info(draw: crate::Draw<'_>, mask: Option<[f32; 4]>) -> OcclusionInfo {
             barrier: effect.reads_backdrop(),
             ..Default::default()
         },
-        crate::Draw::SetMask(_) | crate::Draw::ResetMask => OcclusionInfo::default(),
+        crate::Draw::SetMask(_) | crate::Draw::SetCoverage(_) | crate::Draw::ResetMask => {
+            OcclusionInfo::default()
+        }
         #[cfg(all(target_os = "linux", feature = "system-text"))]
         crate::Draw::Text(run) => {
             let visible = run.ink_bounds().and_then(|bounds| {
@@ -175,9 +182,13 @@ fn validate_culled_draw(renderer: &Renderer, draw: crate::Draw<'_>, _size: [u32;
             validate_image_draw(image)?;
             crate::image::ImageCache::validate_source(&renderer.device, &image.image).map(|_| ())
         }
+        crate::Draw::CoveragePath(path) => {
+            path.quad.validate()?;
+            crate::image::ImageCache::validate_coverage(&renderer.device, &path.image)
+        }
         crate::Draw::ExternalImage(image) => image.quad.validate(),
         crate::Draw::Layer(layer) => layer.quad.validate(),
-        crate::Draw::SetMask(_) | crate::Draw::ResetMask => Ok(()),
+        crate::Draw::SetMask(_) | crate::Draw::SetCoverage(_) | crate::Draw::ResetMask => Ok(()),
         #[cfg(all(target_os = "linux", feature = "system-text"))]
         crate::Draw::Text(run) => {
             if !run.scale.is_finite()
@@ -264,6 +275,7 @@ fn plan_occlusion(items: DrawSource<'_>, plan: &mut Vec<OcclusionInfo>) -> u64 {
     for (index, draw) in items.iter().enumerate() {
         match draw {
             crate::Draw::SetMask(value) => mask = Some(value.rect),
+            crate::Draw::SetCoverage(value) => mask = Some(value.rect),
             crate::Draw::ResetMask => mask = None,
             crate::Draw::Quad(value) if opaque_core(value, mask.is_some()).is_some() => {
                 last_cover = index;
@@ -281,11 +293,23 @@ fn plan_occlusion(items: DrawSource<'_>, plan: &mut Vec<OcclusionInfo>) -> u64 {
         plan.push(draw_info(draw, mask));
         match draw {
             crate::Draw::SetMask(value) => mask = Some(value.rect),
+            crate::Draw::SetCoverage(value) => mask = Some(value.rect),
             crate::Draw::ResetMask => mask = None,
             _ => {}
         }
     }
     mark_occluded(plan)
+}
+
+fn validate_mask_rect(rect: [f32; 4], size: [u32; 2]) -> Result<()> {
+    if !rect.iter().all(|v| v.is_finite() && v.fract() == 0.)
+        || rect[2..] != size.map(|value| value as f32)
+    {
+        return Err(Error::InvalidInput {
+            reason: "invalid mask rectangle".into(),
+        });
+    }
+    Ok(())
 }
 
 impl Renderer {
@@ -297,14 +321,37 @@ impl Renderer {
             return Ok(None);
         }
         crate::image::ImageCache::validate_source(&self.device, image)?;
-        let atlas = self.path_masks.get_or_insert_with(|| {
+        let placed = self.coverage_atlas().place(image, retain);
+        Ok(self.count_mask_hit(placed))
+    }
+
+    fn pack_coverage(
+        &mut self,
+        image: &crate::mask::CoveragePixels,
+        retain: bool,
+    ) -> Option<[f32; 4]> {
+        if !crate::path_atlas::MaskAtlas::accepts_size(
+            [image.width, image.height],
+            self.layer_texture_limit(),
+        ) {
+            return None;
+        }
+        let placed = self.coverage_atlas().place_coverage(image, retain);
+        self.count_mask_hit(placed)
+    }
+
+    fn coverage_atlas(&mut self) -> &mut crate::path_atlas::MaskAtlas {
+        self.path_masks.get_or_insert_with(|| {
             self.images.count_shared_binding();
             crate::path_atlas::MaskAtlas::new(&self.device, &self.atlas_texture.layout)
-        });
-        Ok(atlas.place(image, retain).map(|(tile, hit)| {
+        })
+    }
+
+    fn count_mask_hit(&mut self, placed: Option<([f32; 4], bool)>) -> Option<[f32; 4]> {
+        placed.map(|(tile, hit)| {
             self.images.hits += u64::from(hit);
             tile
-        }))
+        })
     }
 
     pub(super) fn prepare_instances(
@@ -429,23 +476,29 @@ impl Renderer {
     pub fn instance_storage_bytes(&self) -> (u64, usize) {
         (
             self.instances.size(),
-            self.instance_scratch.capacity() * std::mem::size_of::<Instance>()
-                + self.scissor_scratch.capacity() * std::mem::size_of::<InstanceScissor>(),
+            self.pass_scratch.instance_bytes()
+                + self
+                    .layer_pass_scratch
+                    .iter()
+                    .map(PassScratch::instance_bytes)
+                    .sum::<usize>()
+                + self
+                    .layer_atlas
+                    .as_ref()
+                    .map_or(0, |atlas| atlas.staging_bytes()),
         )
     }
     /// Return the instance stream to startup capacity and release CPU frame scratch.
     /// Retained pixels and pipelines stay valid. Encoded/submitted commands own
     /// their old GPU buffers independently until that work is released.
     pub fn trim_geometry_buffers(&mut self) {
-        self.clear_frame_references();
         self.instance_upload = None;
-        self.instance_scratch = Vec::new();
-        self.scissor_scratch = Vec::new();
+        self.pass_scratch = PassScratch::default();
+        self.layer_pass_scratch = Vec::new();
         self.occlusion_scratch = Vec::new();
-        self.frame_images = Vec::new();
-        self.frame_image_slots = Default::default();
-        self.backdrop_effects = Vec::new();
-        self.deferred_layers = Vec::new();
+        if let Some(atlas) = &mut self.layer_atlas {
+            atlas.trim_scratch();
+        }
         if self.capacity > INITIAL_INSTANCE_CAPACITY {
             self.capacity = INITIAL_INSTANCE_CAPACITY;
             self.instances = Self::instance_buffer(&self.device, self.capacity);
@@ -464,13 +517,10 @@ impl Renderer {
         self.batch_stats
     }
     pub(super) fn clear_frame_images(&mut self) {
-        self.frame_image_slots.clear();
-        self.frame_images.clear();
+        self.pass_scratch.clear_images();
     }
     pub(super) fn clear_frame_references(&mut self) {
-        self.clear_frame_images();
-        self.backdrop_effects.clear();
-        self.deferred_layers.clear();
+        self.pass_scratch.clear_references();
     }
     fn intern_frame_image(&mut self, image: std::rc::Rc<crate::image::GpuImage>) -> usize {
         // Pointer identity is local to this pass, and every registered resource
@@ -478,12 +528,12 @@ impl Renderer {
         // map and owners are saved/restored together for nested layers.
         // No pointer is dereferenced or retained as a cross-frame resource ID.
         let identity = std::rc::Rc::as_ptr(&image) as usize;
-        if let Some(slot) = self.frame_image_slots.get(&identity) {
+        if let Some(slot) = self.pass_scratch.image_slots.get(&identity) {
             return *slot;
         }
-        let slot = self.frame_images.len();
-        self.frame_images.push(image);
-        self.frame_image_slots.insert(identity, slot);
+        let slot = self.pass_scratch.images.len();
+        self.pass_scratch.images.push(image);
+        self.pass_scratch.image_slots.insert(identity, slot);
         slot
     }
     pub(super) fn encode_items(
@@ -494,13 +544,14 @@ impl Renderer {
         encoder: &mut wgpu::CommandEncoder,
     ) -> Result<PreparedInstances> {
         let [width, height] = size;
-        let mut instances = std::mem::take(&mut self.instance_scratch);
+        let mut instances = std::mem::take(&mut self.pass_scratch.instances);
         instances.clear();
-        let mut scissors = std::mem::take(&mut self.scissor_scratch);
+        let mut scissors = std::mem::take(&mut self.pass_scratch.scissors);
         scissors.clear();
         self.clear_frame_references();
         let depth = self.layer_depth as usize;
-        self.occlusion_scratch.resize_with(depth + 1, Vec::new);
+        self.occlusion_scratch
+            .resize_with(self.occlusion_scratch.len().max(depth + 1), Vec::new);
         let culled = if self.force_no_occlusion_culling {
             self.occlusion_scratch[depth].clear();
             0
@@ -544,17 +595,7 @@ impl Renderer {
             let first = instances.len();
             match &item {
                 crate::Draw::SetMask(mask) => {
-                    let [x, y, w, h] = mask.rect;
-                    if ![x, y, w, h]
-                        .iter()
-                        .all(|v| v.is_finite() && v.fract() == 0.)
-                        || w != mask.image.width as f32
-                        || h != mask.image.height as f32
-                    {
-                        return Err(Error::InvalidInput {
-                            reason: "invalid mask rectangle".into(),
-                        });
-                    }
+                    validate_mask_rect(mask.rect, [mask.image.width, mask.image.height])?;
                     let placement = match self.pack_mask(&mask.image, false)? {
                         Some(tile) => crate::path_atlas::MaskAtlas::clip_placement(tile),
                         None => {
@@ -566,6 +607,22 @@ impl Renderer {
                             )?;
                             self.intern_frame_image(image) as f32 + 1.
                         }
+                    };
+                    active_mask = Some((placement, mask.rect));
+                }
+                crate::Draw::SetCoverage(mask) => {
+                    validate_mask_rect(mask.rect, [mask.image.width, mask.image.height])?;
+                    let tile = self.pack_coverage(&mask.image, false);
+                    let placement = if let Some(tile) = tile {
+                        crate::path_atlas::MaskAtlas::clip_placement(tile)
+                    } else {
+                        let image = self.images.get_coverage(
+                            &self.device,
+                            &self.queue,
+                            &self.atlas_texture.layout,
+                            &mask.image,
+                        )?;
+                        self.intern_frame_image(image) as f32 + 1.
                     };
                     active_mask = Some((placement, mask.rect));
                 }
@@ -677,7 +734,7 @@ impl Renderer {
                         // splits the pass at it, copies the target and renders
                         // the effect between the two halves (mygo's Backdrop
                         // step between batches).
-                        self.backdrop_effects.push((*effect).clone());
+                        self.pass_scratch.backdrops.push((*effect).clone());
                         instances.push(Instance {
                             mask_rect: [0.; 4],
                             radii: [0.; 4],
@@ -685,7 +742,7 @@ impl Renderer {
                             color: [0., 0., 0., 2.], // kind: backdrop marker
                             color2: [0.; 4],
                             border: [0.; 4],
-                            config: [6., 0., 0., (self.backdrop_effects.len() - 1) as f32],
+                            config: [6., 0., 0., (self.pass_scratch.backdrops.len() - 1) as f32],
                             clip: q.clip.unwrap_or([0., 0., width as f32, height as f32]),
                             uv: [0.; 4],
                             gradient: [0.; 4],
@@ -721,8 +778,8 @@ impl Renderer {
                     let deferred = layer.scene.reads_backdrop();
                     let mut atlas_tile = [0.; 4];
                     let slot = if deferred {
-                        let slot = self.deferred_layers.len();
-                        self.deferred_layers.push((*layer).clone());
+                        let slot = self.pass_scratch.deferred_layers.len();
+                        self.pass_scratch.deferred_layers.push((*layer).clone());
                         slot
                     } else if batched_layers.peek().is_some_and(|(i, _)| *i == index) {
                         let (_, (image, tile)) = batched_layers.next().unwrap();
@@ -842,6 +899,38 @@ impl Renderer {
                                 0.
                             },
                         ],
+                    });
+                }
+                crate::Draw::CoveragePath(path) => {
+                    let q = &path.quad;
+                    q.validate()?;
+                    if q.rect[2] <= 0. || q.rect[3] <= 0. {
+                        continue;
+                    }
+                    let tile = self.pack_coverage(&path.image, true);
+                    let resource = if tile.is_some() {
+                        self.path_masks.as_ref().unwrap().binding.clone()
+                    } else {
+                        self.images.get_coverage(
+                            &self.device,
+                            &self.queue,
+                            &self.atlas_texture.layout,
+                            &path.image,
+                        )?
+                    };
+                    let slot = self.intern_frame_image(resource);
+                    instances.push(Instance {
+                        mask_rect: [0.; 4],
+                        radii: shrink_radii([q.rect[2], q.rect[3]], q.radii),
+                        rect: q.rect,
+                        color: path.tint.map(|byte| f32::from(byte) / 255.),
+                        color2: [1., f32::from(path.grayscale), 3., 1.],
+                        border: tile.unwrap_or([0.; 4]),
+                        config: [q.radii[0], 0., 4., slot as f32],
+                        clip: q.clip.unwrap_or([0., 0., width as f32, height as f32]),
+                        uv: [0., 0., 1., 1.],
+                        gradient: [0.; 4],
+                        clip_params: [f32::from(q.clip_antialias), 0., 0., -1.],
                     });
                 }
                 crate::Draw::ExternalImage(image) => {

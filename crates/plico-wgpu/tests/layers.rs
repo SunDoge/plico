@@ -30,29 +30,52 @@ fn subpixel_gaussian_keeps_rgba8_coverage_and_skips_filter_dispatches() {
             None,
             &Rect::new(1., 2., 15.25, 20.5),
         );
+        // Both neighboring taps differ from the center at this isolated pixel.
+        scene.fill(
+            Fill::NonZero,
+            Affine::IDENTITY,
+            PaintColor::WHITE,
+            None,
+            &Rect::new(27., 27., 28., 28.),
+        );
         scene.pop_layer();
         scene
     };
     let expected = renderer
         .render_scene(&scene_with_filter(None), [48, 40], [0.; 4], false)
         .unwrap();
-    for edge in [
-        BlurEdge::Transparent,
-        BlurEdge::Clamp,
-        BlurEdge::Repeat,
-        BlurEdge::Mirror,
-    ] {
-        let actual = renderer
-            .render_scene(
-                &scene_with_filter(Some(GaussianBlur { sigma: 0.25, edge })),
-                [48, 40],
-                [0.; 4],
-                false,
-            )
-            .unwrap();
-        assert_eq!(actual, expected, "{edge:?}");
-        assert_eq!(renderer.batch_stats().foreground_filter_samples, 0);
+    for sigma in [0.25, 0.2685] {
+        for edge in [
+            BlurEdge::Transparent,
+            BlurEdge::Clamp,
+            BlurEdge::Repeat,
+            BlurEdge::Mirror,
+        ] {
+            let actual = renderer
+                .render_scene(
+                    &scene_with_filter(Some(GaussianBlur { sigma, edge })),
+                    [48, 40],
+                    [0.; 4],
+                    false,
+                )
+                .unwrap();
+            assert_eq!(actual, expected, "{sigma} {edge:?}");
+            assert_eq!(renderer.batch_stats().foreground_filter_samples, 0);
+        }
     }
+    let just_above_cutoff = renderer
+        .render_scene(
+            &scene_with_filter(Some(GaussianBlur {
+                sigma: 0.27,
+                edge: BlurEdge::Transparent,
+            })),
+            [48, 40],
+            [0.; 4],
+            false,
+        )
+        .unwrap();
+    assert_ne!(just_above_cutoff, expected);
+    assert!(renderer.batch_stats().foreground_filter_samples > 0);
     let blurred = renderer
         .render_scene(
             &scene_with_filter(Some(GaussianBlur {
@@ -180,13 +203,18 @@ fn isolated_opacity_is_applied_once_after_child_overlap_and_nested_groups() {
         .render_scene(&scene, [64, 32], [0.; 4], true)
         .unwrap();
     let pixel = |x: usize| &pixels[(16 * 64 + x) * 4..(16 * 64 + x) * 4 + 4];
-    assert_eq!(pixel(4), [128, 0, 0, 128]);
+    let red = pixel(4);
+    assert!((127..=128).contains(&red[3]));
+    assert_eq!(red, [red[3], 0, 0, red[3]]);
+    let overlap = pixel(20);
+    assert!((127..=128).contains(&overlap[3]));
     assert_eq!(
-        pixel(20),
-        [0, 0, 128, 128],
+        overlap,
+        [0, 0, overlap[3], overlap[3]],
         "overlap was attenuated per child instead of per group"
     );
-    assert_eq!(renderer.layer_frame_bytes(), (64 * 32 + 24 * 32) * 4);
+    // The outer group overlaps. The inner group has one pixel-aligned fill.
+    assert_eq!(renderer.layer_frame_bytes(), 64 * 32 * 4);
     for (a, b) in pixel(50).iter().zip([0_u8, 64, 0, 64]) {
         assert!(a.abs_diff(b) <= 1);
     }
@@ -486,11 +514,11 @@ fn layer_pool_reuses_distinct_live_targets_and_releases_removed_groups() {
 #[ignore = "requires a working wgpu adapter"]
 fn damage_skips_unaffected_layer_rendering_before_texture_work() {
     use peniko::BlendMode;
-    let make = |alpha| {
+    let make = |alpha, blue| {
         let mut scene = Scene::new();
         for (x, a, color) in [
             (4., 0.5, PaintColor::from_rgba8(200, 0, 0, 255)),
-            (64., alpha, PaintColor::from_rgba8(0, 0, 200, 255)),
+            (64., alpha, PaintColor::from_rgba8(0, 0, blue, 255)),
         ] {
             scene.push_layer(
                 BlendMode::default(),
@@ -513,11 +541,11 @@ fn damage_skips_unaffected_layer_rendering_before_texture_work() {
     };
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     renderer
-        .render_scene(&make(0.4), [96, 40], [1.; 4], true)
+        .render_scene(&make(0.4, 200), [96, 40], [1.; 4], true)
         .unwrap();
     let before = renderer.layer_pool_stats();
     let actual = renderer
-        .render_scene(&make(0.7), [96, 40], [1.; 4], true)
+        .render_scene(&make(0.7, 200), [96, 40], [1.; 4], true)
         .unwrap();
     let after = renderer.layer_pool_stats();
     assert_eq!(after.allocations, before.allocations);
@@ -526,12 +554,26 @@ fn damage_skips_unaffected_layer_rendering_before_texture_work() {
         1,
         "unchanged sibling layer was rendered"
     );
+    assert_eq!(renderer.layer_frame_bytes(), 0);
+    assert_eq!(renderer.batch_stats().layer_color_passes, 0);
+    assert_eq!(
+        actual,
+        pollster::block_on(Renderer::new())
+            .unwrap()
+            .render_scene(&make(0.7, 200), [96, 40], [1.; 4], false)
+            .unwrap()
+    );
+
+    let changed = make(0.7, 225);
+    let actual = renderer
+        .render_scene(&changed, [96, 40], [1.; 4], true)
+        .unwrap();
     assert_eq!(renderer.layer_frame_bytes(), 24 * 24 * 4);
     assert_eq!(
         actual,
         pollster::block_on(Renderer::new())
             .unwrap()
-            .render_scene(&make(0.7), [96, 40], [1.; 4], false)
+            .render_scene(&changed, [96, 40], [1.; 4], false)
             .unwrap()
     );
 }

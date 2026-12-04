@@ -325,15 +325,20 @@ impl CommandBuffer {
                     PaintCommand::PushClip { .. } => ExpandedSize {
                         commands: 1,
                         local_fills: true,
-                        clip_depth: 1,
+                        scope_depth: 1,
                         has_clip: true,
+                        ..Default::default()
+                    },
+                    PaintCommand::PushLayer { .. } => ExpandedSize {
+                        commands: 1,
+                        scope_depth: 1,
                         ..Default::default()
                     },
                     PaintCommand::PopLayer => ExpandedSize {
                         commands: 1,
                         local_fills: true,
-                        clip_depth: -1,
-                        clip_floor: -1,
+                        scope_depth: -1,
+                        scope_floor: -1,
                         ..Default::default()
                     },
                     _ => ExpandedSize {
@@ -347,29 +352,34 @@ impl CommandBuffer {
                 size.commands += next.commands;
                 size.local_fills &= next.local_fills;
                 size.has_clip |= next.has_clip;
-                size.clip_floor = size.clip_floor.min(size.clip_depth + next.clip_floor);
-                size.clip_depth += next.clip_depth;
+                size.scope_floor = size.scope_floor.min(size.scope_depth + next.scope_floor);
+                size.scope_depth += next.scope_depth;
             }
             size
         })
     }
 
     fn matches_retained(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.0, &other.0)
-            || self.len() == other.len()
-                && self.iter().zip(other.iter()).all(|(a, b)| match (a, b) {
-                    (
-                        PaintCommand::Fragment {
-                            scene: a,
-                            transform: ta,
-                        },
-                        PaintCommand::Fragment {
-                            scene: b,
-                            transform: tb,
-                        },
-                    ) => ta == tb && a.commands.matches_retained(&b.commands),
-                    _ => a == b,
-                })
+        Arc::ptr_eq(&self.0, &other.0) || self.matches_retained_slice(&other.0.commands)
+    }
+
+    /// Compare a flattened scope before allocating a separate command buffer.
+    #[doc(hidden)]
+    pub fn matches_retained_slice(&self, other: &[PaintCommand]) -> bool {
+        self.len() == other.len()
+            && self.iter().zip(other).all(|(a, b)| match (a, b) {
+                (
+                    PaintCommand::Fragment {
+                        scene: a,
+                        transform: ta,
+                    },
+                    PaintCommand::Fragment {
+                        scene: b,
+                        transform: tb,
+                    },
+                ) => ta == tb && a.commands.matches_retained(&b.commands),
+                _ => a == b,
+            })
     }
 }
 
@@ -379,8 +389,8 @@ struct ExpandedSize {
     leading_fills: usize,
     local_fills: bool,
     has_clip: bool,
-    clip_depth: i64,
-    clip_floor: i64,
+    scope_depth: i64,
+    scope_floor: i64,
 }
 
 impl From<Vec<PaintCommand>> for CommandBuffer {
@@ -463,6 +473,13 @@ impl Scene {
         Arc::ptr_eq(&self.commands.0, &other.commands.0)
     }
 
+    /// Lookup hint for a snapshot held alive by the cache entry. Confirm by
+    /// calling `shares_commands_with` before reusing backend resources.
+    #[doc(hidden)]
+    pub fn command_storage_address(&self) -> usize {
+        Arc::as_ptr(&self.commands.0) as usize
+    }
+
     /// Compare a retained render snapshot without visiting shared subtrees.
     #[doc(hidden)]
     pub fn matches_retained_commands(&self, other: &Self) -> bool {
@@ -495,8 +512,8 @@ impl Scene {
         size.commands >= 128
             && size.local_fills
             && size.has_clip
-            && size.clip_depth == 0
-            && size.clip_floor == 0
+            && size.scope_depth == 0
+            && size.scope_floor == 0
     }
 
     /// Whether shaders, filters, or unclassified blends require conservative redraw.

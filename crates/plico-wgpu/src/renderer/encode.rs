@@ -1,6 +1,6 @@
 use super::backdrop::{
-    BackdropSnapshot, GroupComposite, account_fixed_snapshot, backdrop_region, capture_backdrop,
-    draw_backdrop, effect_output_scissor, fixed_plan,
+    BackdropSnapshot, GroupComposite, account_fixed_snapshot, capture_backdrop, draw_backdrop,
+    effect_output_scissor,
 };
 use super::effects::visit_images;
 use super::ring::intersect_scissor;
@@ -119,6 +119,7 @@ impl Renderer {
         self.batch_stats = FrameBatchStats::default();
         self.frame_budget = plico_renderer::FrameBudgetSample::default();
         if self.layer_depth == 0 {
+            self.finish_layer_writes(false);
             self.poll_class_pipelines();
             self.frame_prefix_commands.clear();
             self.poll_gpu_budget();
@@ -136,14 +137,14 @@ impl Renderer {
         let counters = (self.layer_allocations, self.layer_reuses);
         if !unchanged {
             self.images.begin_frame();
+            visit_images(items, &mut |image| self.images.retain_source(image));
             if let Some(masks) = &mut self.path_masks {
                 if masks.full || masks.unsubmitted {
                     self.path_masks = None;
                 } else {
-                    masks.begin_frame();
+                    masks.begin_frame(|id| self.images.retains_source(id));
                 }
             }
-            visit_images(items, &mut |image| self.images.retain_source(image));
             self.prepare_effect_frame(items)?;
         }
         let result = self.encode_frame_at(items, size, background, time, regions, shift);
@@ -161,6 +162,7 @@ impl Renderer {
             self.frame_prefix_commands.push(mips);
         }
         if result.is_err() {
+            self.finish_layer_writes(false);
             self.frame_prefix_commands.clear();
             self.instance_upload = None;
             self.cancel_gpu_budget();
@@ -180,11 +182,7 @@ impl Renderer {
             }
         }
         if self.layer_depth == 0 && (!unchanged || result.is_err()) {
-            self.trim_idle_layers(
-                items
-                    .iter()
-                    .any(|item| matches!(item, crate::Draw::Layer(_))),
-            );
+            self.trim_idle_layers(items.layers().next().is_some());
         }
         if !unchanged {
             let mut bytes = 0u64;
@@ -266,6 +264,7 @@ impl Renderer {
             time,
             regions,
             [0.; 2],
+            wgpu::TextureUsages::empty(),
             &mut encoder,
         )?;
         if let Some(staging) = &mut self.instance_upload {
@@ -285,18 +284,20 @@ impl Renderer {
         time: f32,
         regions: Option<&[[u32; 4]]>,
         origin: [f32; 2],
+        target_usage: wgpu::TextureUsages,
         encoder: &mut wgpu::CommandEncoder,
     ) -> Result<()> {
         if self.layer_depth == 0 {
             self.frame_layer_bytes = 0;
             self.context_charged.fill(false);
-            self.layer_used.clear();
-            self.layer_used.resize(self.layer_pool.len(), false);
         }
         self.validate_frame(items.len(), size, background, time)?;
         let [width, height] = size;
         // If the persistent target was recreated, partial preservation is impossible.
         let regions = regions.filter(|_| self.target.as_ref().is_some_and(|t| t.size == size));
+        if self.layer_depth == 0 {
+            self.reserve_layer_rasters(items);
+        }
         let selected;
         let items = if let Some(regions) = regions.filter(|regions| !regions.is_empty()) {
             selected = items.select_damage(regions);
@@ -306,9 +307,9 @@ impl Renderer {
         };
         let prepare_started = Instant::now();
         let mut prepared = if regions.is_some_and(|r| r.is_empty()) {
-            let mut instances = std::mem::take(&mut self.instance_scratch);
+            let mut instances = std::mem::take(&mut self.pass_scratch.instances);
             instances.clear();
-            let mut scissors = std::mem::take(&mut self.scissor_scratch);
+            let mut scissors = std::mem::take(&mut self.pass_scratch.scissors);
             scissors.clear();
             PreparedInstances {
                 instances,
@@ -481,7 +482,7 @@ impl Renderer {
         self.frame_budget.upload_ms += upload_started.elapsed().as_secs_f64() * 1e3;
         self.frame_budget.upload_bytes +=
             (upload_count * std::mem::size_of::<Instance>()) as u64 + frame_upload_bytes;
-        self.target(size);
+        self.target(size, target_usage);
         let view = self
             .target
             .as_ref()
@@ -658,35 +659,25 @@ impl Renderer {
                                 first = end;
                                 continue;
                             };
-                            let effect = self.backdrop_effects[effect_index].clone();
-                            let [x, y, w, h] = marker.rect;
-                            let region = backdrop_region(
-                                [x - origin[0], y - origin[1], w, h],
-                                &effect,
-                                size,
-                            );
-                            let plan = fixed_plan(
+                            let effect = self.pass_scratch.backdrops[effect_index].clone();
+                            let (sampling, region, cache) =
+                                self.backdrop_sampling(&effect, marker.rect, origin, size);
+                            let plan = sampling.fixed_plan(
                                 &self.device,
-                                &effect,
                                 region,
                                 self.force_generic_backdrop,
                             );
-                            let cache = if self.layer_depth == 0 {
-                                self.backdrop_read_keys.get(&effect.id()).copied().flatten()
-                            } else {
-                                None
-                            };
-                            let member = backdrop_plan.members.get(run.start).copied().flatten();
+                            let member = backdrop_plan.member(run.start);
                             let cached = if let (Some(plan), Some(read), Some(gaussian)) =
                                 (plan, cache, self.backdrop_gaussian.as_mut())
                                 && read.unchanged_region == Some(region)
                             {
-                                let snapshot = gaussian.reuse_snapshot(
-                                    region,
-                                    plan,
-                                    effect.id(),
-                                    read.command,
-                                );
+                                let snapshot =
+                                    gaussian.reuse_snapshot(crate::backdrop_gaussian::Request {
+                                        region,
+                                        plan,
+                                        key: Some((effect.id(), read.command)),
+                                    });
                                 if snapshot.is_some() {
                                     account_fixed_snapshot(&mut self.batch_stats, region, plan, 0);
                                 }
@@ -732,6 +723,7 @@ impl Renderer {
                                         &effect,
                                         region,
                                         plan,
+                                        sampling.levels(region),
                                         cache.map(|read| read.command),
                                     )
                                 };
@@ -783,7 +775,7 @@ impl Renderer {
                                 run.mask.binding(
                                     &self.atlas_texture.bind,
                                     self.path_masks.as_ref(),
-                                    &self.frame_images,
+                                    &self.pass_scratch.images,
                                 ),
                                 marker,
                                 origin,
@@ -821,7 +813,8 @@ impl Renderer {
             let Some(marker) = marker else {
                 break;
             };
-            let layer = self.deferred_layers[instances[marker].config[3] as usize].clone();
+            let layer =
+                self.pass_scratch.deferred_layers[instances[marker].config[3] as usize].clone();
             let input = layer.backdrop_context_bounds();
             let capture_stamp = self.backdrop_gpu_stamp();
             if let Some(stamp) = &capture_stamp {
@@ -873,8 +866,8 @@ impl Renderer {
         }
         // Keep this frame's grown capacity for the next frame's staging vector.
         // Error paths drop the buffer instead; the next frame simply reallocates.
-        self.instance_scratch = instance_data;
-        self.scissor_scratch = scissors;
+        self.pass_scratch.instances = instance_data;
+        self.pass_scratch.scissors = scissors;
         Ok(())
     }
     #[allow(clippy::too_many_arguments)]
@@ -946,12 +939,14 @@ impl Renderer {
         };
         let atlas_bind = &self.atlas_texture.bind;
         let texture_bind = match run.texture {
-            RunTexture::Image(slot) => &self.frame_images[slot].bind,
+            RunTexture::Image(slot) => &self.pass_scratch.images[slot].bind,
             RunTexture::Unused | RunTexture::Atlas => atlas_bind,
         };
-        let mask_bind = run
-            .mask
-            .binding(atlas_bind, self.path_masks.as_ref(), &self.frame_images);
+        let mask_bind = run.mask.binding(
+            atlas_bind,
+            self.path_masks.as_ref(),
+            &self.pass_scratch.images,
+        );
         pass.set_pipeline(pipeline);
         pass.set_bind_group(1, texture_bind, &[]);
         pass.set_bind_group(2, mask_bind, &[]);

@@ -535,6 +535,7 @@ impl SceneDamageTracker {
         let mut dependencies = Vec::new();
         let mut clips = Vec::new();
         let mut clip: Option<Rect> = None;
+        let mut previous_prepared_layer = false;
         let mut changes = 0;
         for (index, command) in commands
             .iter_from(unchanged_fills)
@@ -574,6 +575,8 @@ impl SceneDamageTracker {
             } else {
                 None
             };
+            let follows_prepared_layer =
+                std::mem::replace(&mut previous_prepared_layer, group.is_some());
             let input = group
                 .and_then(|(input, _)| input)
                 .or_else(|| match command {
@@ -646,6 +649,15 @@ impl SceneDamageTracker {
                         None => self.regions.add(DamageRegion::Full),
                     }
                     bounds
+                }
+                // A retained body inside a prepared atomic layer contributes
+                // its version to the diff. The outer layer already contributes
+                // the complete output ink and any input from the parent.
+                PaintCommand::Fragment { .. }
+                    if follows_prepared_layer
+                        && matches!(commands.get(index + 1), Some(PaintCommand::PopLayer)) =>
+                {
+                    DamageRegion::Empty
                 }
                 PaintCommand::Fragment { scene, .. }
                     if !scene.is_local_fill_run() && scene.has_nonlocal_effects() =>

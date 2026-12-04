@@ -1,21 +1,31 @@
 use super::*;
 
-pub(super) fn visit_images(items: DrawSource<'_>, visit: &mut impl FnMut(&peniko::ImageData)) {
-    for draw in items.iter() {
+pub(super) fn visit_images(items: DrawSource<'_>, visit: &mut impl FnMut(u64)) {
+    let draws = match items {
+        DrawSource::Prepared(scene) => return scene.visit_image_sources(visit),
+        DrawSource::Borrowed(draws) => draws,
+    };
+    for draw in draws {
         match draw {
-            crate::Draw::Image(image) => visit(&image.image),
-            crate::Draw::SetMask(mask) => visit(&mask.image),
-            crate::Draw::Layer(layer) => visit_images(DrawSource::Prepared(&layer.scene), visit),
+            crate::Draw::Image(image) => visit(image.image.data.id()),
+            crate::Draw::CoveragePath(image) => visit(image.image.data.id()),
+            crate::Draw::SetMask(mask) => visit(mask.image.data.id()),
+            crate::Draw::SetCoverage(mask) => visit(mask.image.data.id()),
+            crate::Draw::Layer(layer) => layer.scene.visit_image_sources(visit),
             _ => {}
         }
     }
 }
 
 fn visit_effects(items: DrawSource<'_>, visit: &mut impl FnMut(&plico_renderer::ShaderEffect)) {
-    for draw in items.iter() {
+    let draws = match items {
+        DrawSource::Prepared(scene) => return scene.visit_effect_sources(visit),
+        DrawSource::Borrowed(draws) => draws,
+    };
+    for draw in draws {
         match draw {
             crate::Draw::Effect(effect, _) => visit(effect),
-            crate::Draw::Layer(layer) => visit_effects(DrawSource::Prepared(&layer.scene), visit),
+            crate::Draw::Layer(layer) => layer.scene.visit_effect_sources(visit),
             _ => {}
         }
     }

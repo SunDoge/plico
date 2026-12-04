@@ -1,21 +1,50 @@
 //! Supported shared paint replay. Unsupported operations are errors, never omissions.
+use crate::renderer::backdrop::BackdropSampling;
 use crate::renderer::scroll_reuse::{ScrollFrame, ScrollShift};
 use crate::{Draw, Error, Quad, QuadGeometry, Renderer, Result};
 use kurbo::{Affine, Rect, Shape};
 use peniko::Brush;
 use plico_renderer::paint::prepared::{MatchingFillPrefix, PreparedCommands};
 use plico_renderer::{PaintCommand, PaintShape, PrimitiveShape, Scene};
+use std::cell::OnceCell;
+
+mod flat_opacity;
+mod prepared_cache;
+mod resources;
+pub(crate) use prepared_cache::PreparedCache;
+use prepared_cache::PreparedKey;
+
+#[derive(Clone, Copy)]
+enum SceneSource<'a> {
+    Retained(&'a Scene),
+    Isolated(&'a Scene),
+    Layer(&'a [PaintCommand]),
+}
+
+impl SceneSource<'_> {
+    fn matches(self, retained: &Scene) -> bool {
+        match self {
+            Self::Retained(scene) | Self::Isolated(scene) => {
+                retained.matches_retained_commands(scene)
+            }
+            Self::Layer(commands) => retained.commands.matches_retained_slice(commands),
+        }
+    }
+
+    fn into_owned(self) -> Scene {
+        match self {
+            Self::Retained(scene) | Self::Isolated(scene) => scene.clone(),
+            Self::Layer(commands) => {
+                let mut scene = Scene::new();
+                scene.commands.extend(commands.iter().cloned());
+                scene
+            }
+        }
+    }
+}
 
 fn backdrop_input_bounds(effect: &plico_renderer::ShaderEffect, output: Rect) -> Rect {
-    let reach = effect
-        .backdrop_gaussian_plan()
-        .map(|plan| f64::from(plan.reach))
-        .or_else(|| {
-            effect
-                .prefilter_backdrop()
-                .map(|sigma| f64::from((3. * sigma * effect.device_scale()).ceil() + 1.))
-        })
-        .unwrap_or_default();
+    let reach = f64::from(BackdropSampling::new(effect).reach);
     output.inflate(reach, reach)
 }
 
@@ -32,81 +61,105 @@ impl<'a> DrawSource<'a> {
             Self::Prepared(scene) => scene.draw_count(),
         }
     }
-    pub(crate) fn may_have_layers(self) -> bool {
-        match self {
-            Self::Borrowed(_) => true,
-            Self::Prepared(scene) => !scene.payloads.layers.is_empty(),
-        }
-    }
-
     pub(crate) fn iter(self) -> impl ExactSizeIterator<Item = Draw<'a>> + Clone {
+        let mut runs = match self {
+            Self::Borrowed(_) => &[][..],
+            Self::Prepared(scene) => scene.replay_runs.as_slice(),
+        };
+        let mut inserted = 0;
         (0..self.len()).map(move |index| match self {
             Self::Borrowed(items) => items[index],
-            Self::Prepared(scene) => scene.draw_at(index),
+            Self::Prepared(scene) => {
+                // Ranges and skipped indices (nth) move forward. Resolve each
+                // top-level fragment boundary once rather than once per draw.
+                while let Some((run, tail)) = runs.split_first() {
+                    if index < run.start {
+                        break;
+                    }
+                    if index < run.end() {
+                        return run.scene.draw_at(index - run.start);
+                    }
+                    runs = tail;
+                    inserted = run.inserted;
+                }
+                scene.local_draw_at(index - inserted)
+            }
         })
     }
 
+    /// Preserve indices in the supplied painter order, including when damage
+    /// culling has already selected a subset of the draws.
+    pub(crate) fn layers(self) -> impl Iterator<Item = (usize, &'a PreparedLayer)> {
+        let (prepared, borrowed) = match self {
+            Self::Prepared(scene) => (Some(scene), &[][..]),
+            Self::Borrowed(items) => (None, items),
+        };
+        prepared
+            .into_iter()
+            .flat_map(|scene| {
+                scene
+                    .layer_indices
+                    .iter()
+                    .copied()
+                    .zip(&scene.payloads.layers)
+            })
+            .chain(
+                borrowed
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(index, draw)| match draw {
+                        Draw::Layer(layer) => Some((index, *layer)),
+                        _ => None,
+                    }),
+            )
+    }
+
     pub(crate) fn select_damage(self, regions: &[[u32; 4]]) -> Vec<Draw<'a>> {
-        use crate::renderer::{draw_intersects, rect_intersects_regions};
-        let visible = |draw: &Draw<'_>| draw_intersects(draw, regions);
-        let Self::Prepared(scene) = self else {
-            return self.iter().filter(visible).collect();
-        };
-        if !scene.replay_runs.is_empty() {
-            let mut selected = Vec::new();
-            let mut start = 0;
-            for run in &scene.replay_runs {
-                selected.extend(
-                    (start..run.start)
-                        .map(|index| scene.draw_at(index))
-                        .filter(visible),
-                );
-                if run
-                    .bounds
-                    .is_none_or(|bounds| rect_intersects_regions(bounds, regions))
-                {
-                    selected.extend(Self::Prepared(&run.scene).select_damage(regions));
-                }
-                start = run.end();
-            }
-            selected.extend(
-                (start..scene.draw_count())
-                    .map(|index| scene.draw_at(index))
-                    .filter(visible),
-            );
-            return selected;
-        }
-        let Some((leading, len)) = &scene.payloads.quads.leading else {
-            return self.iter().filter(visible).collect();
-        };
-        let mut selected = Vec::new();
-        for (quads, bounds) in leading.quads[..*len]
-            .chunks(QUAD_BLOCK_LEN)
-            .zip(&leading.bounds)
-        {
-            if bounds.is_none_or(|bounds| rect_intersects_regions(bounds, regions)) {
-                selected.extend(quads.iter().map(Draw::Quad).filter(visible));
+        match self {
+            Self::Borrowed(items) => items
+                .iter()
+                .copied()
+                .filter(|draw| crate::renderer::draw_intersects(draw, regions))
+                .collect(),
+            Self::Prepared(scene) => {
+                let mut selected = Vec::new();
+                scene.append_damage_draws(regions, &mut selected);
+                selected
             }
         }
-        selected.extend(self.iter().skip(*len).filter(visible));
-        selected
     }
 }
 
 /// Retained prepared draws. Font layouts remain owned until the frame is discarded.
 pub struct PreparedScene {
+    key: PreparedKey,
+    isolated_snapshot: bool,
     draws: Vec<PreparedDraw>,
     payloads: Payloads,
+    layer_indices: Vec<usize>,
+    has_effects: bool,
+    reusable_raster: bool,
+    content_bounds: OnceCell<Option<Rect>>,
     replay_runs: Vec<ReplayRun>,
     source: Scene,
     flattened: PreparedCommands,
     reused_fills: Option<MatchingFillPrefix>,
     ink: Vec<Option<Rect>>,
     backdrop_groups: Vec<(usize, Rect, Rect)>,
-    backdrop_shaders: Vec<(usize, plico_renderer::ShaderEffectId, [f32; 4])>,
+    backdrop_shaders: Vec<BackdropRead>,
+    backdrop_bounds: Option<Rect>,
+    backdrop_size: [u32; 2],
     #[cfg(all(target_os = "linux", feature = "system-text"))]
     paragraph_generation: Option<u64>,
 }
+struct BackdropRead {
+    command: usize,
+    id: plico_renderer::ShaderEffectId,
+    rect: [f32; 4],
+    sampling: BackdropSampling,
+    region: [u32; 4],
+}
+
 /// An independently clipped sequence, replayed directly in painter order.
 struct ReplayRun {
     scene: std::rc::Rc<PreparedScene>,
@@ -135,11 +188,11 @@ pub struct PreparedLayer {
 
 impl PreparedLayer {
     pub(crate) fn raster_filter(&self) -> Option<plico_renderer::filter::GaussianBlur> {
-        // RGBA8 quantizes after each axis. At sigma 0.25 the kernel has
-        // only the center and neighbors at ±1, with a combined neighbor
-        // weight under 0.00068. Even black beside white moves by less than
-        // half a byte per axis. Keep the prepared source and clip unchanged.
-        self.blur.filter(|blur| blur.sigma > 0.25)
+        // At sigma 0.2685, the normalized weight of all non-center taps
+        // moves a channel by at most 0.4951 RGBA8 levels, even at full
+        // contrast. Each axis quantizes back to the original pixel.
+        // Keep the prepared source and clip unchanged.
+        self.blur.filter(|blur| blur.sigma > 0.2685)
     }
 
     pub(crate) fn backdrop_context_bounds(&self) -> Rect {
@@ -159,6 +212,8 @@ struct Payloads {
     layers: Vec<PreparedLayer>,
     effects: Vec<(plico_renderer::ShaderEffect, Quad)>,
     images: Vec<crate::image::ImageQuad>,
+    coverage_paths: Vec<crate::image::CoveragePath>,
+    masks: Vec<std::rc::Rc<crate::mask::CoverageMask<crate::mask::CoveragePixels>>>,
     external_images: Vec<crate::image::ExternalImageQuad>,
     #[cfg(all(target_os = "linux", feature = "system-text"))]
     text: Vec<PreparedText>,
@@ -276,8 +331,9 @@ enum PreparedDraw {
     Layer(usize),
     Effect(usize),
     Image(usize),
+    CoveragePath(usize),
     ExternalImage(usize),
-    SetMask(std::rc::Rc<crate::mask::CoverageMask>),
+    SetMask(usize),
     ResetMask,
     #[cfg(all(target_os = "linux", feature = "system-text"))]
     Text(usize),
@@ -289,6 +345,12 @@ fn stash<T>(table: &mut Vec<T>, value: T) -> usize {
 }
 fn image_draw(payloads: &mut Payloads, image: crate::image::ImageQuad) -> PreparedDraw {
     PreparedDraw::Image(stash(&mut payloads.images, image))
+}
+fn mask_draw(
+    payloads: &mut Payloads,
+    mask: std::rc::Rc<crate::mask::CoverageMask<crate::mask::CoveragePixels>>,
+) -> PreparedDraw {
+    PreparedDraw::SetMask(stash(&mut payloads.masks, mask))
 }
 fn external_image_draw(
     payloads: &mut Payloads,
@@ -306,6 +368,7 @@ impl PreparedDraw {
             Self::Layer(index) => payloads.layers[*index].quad.clip_radii = radii,
             Self::Effect(index) => payloads.effects[*index].1.clip_radii = radii,
             Self::Image(index) => payloads.images[*index].quad.clip_radii = radii,
+            Self::CoveragePath(index) => payloads.coverage_paths[*index].quad.clip_radii = radii,
             Self::ExternalImage(index) => payloads.external_images[*index].quad.clip_radii = radii,
             Self::SetMask(_) | Self::ResetMask => {}
             #[cfg(all(target_os = "linux", feature = "system-text"))]
@@ -320,6 +383,7 @@ impl PreparedDraw {
             Self::Layer(i) => device_rect(payloads.layers[*i].quad.rect),
             Self::Effect(i) => device_rect(payloads.effects[*i].1.rect),
             Self::Image(i) => device_rect(payloads.images[*i].quad.rect),
+            Self::CoveragePath(i) => device_rect(payloads.coverage_paths[*i].quad.rect),
             Self::ExternalImage(i) => device_rect(payloads.external_images[*i].quad.rect),
             #[cfg(all(target_os = "linux", feature = "system-text"))]
             Self::Text(i) => payloads.text[*i]
@@ -345,48 +409,33 @@ pub struct PreparedStorageStats {
     pub ink_bytes: usize,
 }
 impl PreparedScene {
-    /// Conservative submitted ink, including AA, scissor and mask limits.
-    /// Opacity groups use it to avoid allocating a viewport-sized target for
-    /// a small disabled control whose logical group clip spans the window.
+    /// The input footprint of backdrop effects, including effects in child layers.
     pub(crate) fn backdrop_bounds(&self) -> Option<Rect> {
-        let mut bounds = None::<Rect>;
-        for (effect, quad) in &self.payloads.effects {
-            if effect.reads_backdrop() {
-                let [x, y, w, h] = quad.rect;
-                let rect = backdrop_input_bounds(
-                    effect,
-                    Rect::new(x as f64, y as f64, (x + w) as f64, (y + h) as f64),
-                );
-                bounds = Some(bounds.map_or(rect, |old| old.union(rect)));
-            }
-        }
-        for layer in &self.payloads.layers {
-            if let Some(rect) = layer.scene.backdrop_bounds() {
-                bounds = Some(bounds.map_or(rect, |old| old.union(rect)));
-            }
-        }
-        bounds
+        self.backdrop_bounds
     }
     pub(crate) fn reads_backdrop(&self) -> bool {
-        self.payloads
-            .effects
-            .iter()
-            .any(|(effect, _)| effect.reads_backdrop())
-            || self
-                .payloads
-                .layers
-                .iter()
-                .any(|layer| layer.scene.reads_backdrop())
+        self.backdrop_bounds.is_some()
     }
     pub(crate) fn occlusion_cullable(&self) -> bool {
-        self.payloads.effects.is_empty()
-            && self
-                .payloads
-                .layers
-                .iter()
-                .all(|layer| layer.scene.occlusion_cullable())
+        !self.has_effects
     }
+    pub(crate) fn reusable_raster(&self) -> bool {
+        self.reusable_raster
+    }
+    pub(crate) fn is_atlas_leaf(&self) -> bool {
+        // Directly replayed fragments contain only fills and balanced clips.
+        self.payloads.layers.is_empty()
+            && self.payloads.effects.is_empty()
+            && self.payloads.external_images.is_empty()
+    }
+    /// Cache the clipped submitted ink when a parent first needs bounds.
     fn content_bounds(&self) -> Option<Rect> {
+        *self
+            .content_bounds
+            .get_or_init(|| self.compute_content_bounds())
+    }
+
+    fn compute_content_bounds(&self) -> Option<Rect> {
         let mut mask = None;
         let mut result = self
             .replay_runs
@@ -402,7 +451,7 @@ impl PreparedScene {
             };
             let clip = match draw {
                 PreparedDraw::SetMask(value) => {
-                    mask = Some(value.bounds());
+                    mask = Some(self.payloads.masks[*value].bounds());
                     continue;
                 }
                 PreparedDraw::ResetMask => {
@@ -413,6 +462,7 @@ impl PreparedScene {
                 PreparedDraw::Layer(i) => self.payloads.layers[*i].quad.clip,
                 PreparedDraw::Effect(i) => self.payloads.effects[*i].1.clip,
                 PreparedDraw::Image(i) => self.payloads.images[*i].quad.clip,
+                PreparedDraw::CoveragePath(i) => self.payloads.coverage_paths[*i].quad.clip,
                 PreparedDraw::ExternalImage(i) => self.payloads.external_images[*i].quad.clip,
                 #[cfg(all(target_os = "linux", feature = "system-text"))]
                 PreparedDraw::Text(i) => Some(self.payloads.text[*i].clip),
@@ -460,13 +510,14 @@ impl PreparedScene {
                 PaintCommand::Shader { effect, transform } if effect.reads_backdrop() => {
                     if let Ok(slot) = self
                         .backdrop_shaders
-                        .binary_search_by_key(&index, |&(i, _, _)| i)
+                        .binary_search_by_key(&index, |read| read.command)
                     {
-                        let [x, y, width, height] = crate::renderer::backdrop::backdrop_region(
-                            self.backdrop_shaders[slot].2,
-                            effect,
-                            size,
-                        );
+                        let read = &self.backdrop_shaders[slot];
+                        let [x, y, width, height] = if size == self.backdrop_size {
+                            read.region
+                        } else {
+                            read.sampling.region(read.rect, size)
+                        };
                         return Some(Rect::new(
                             f64::from(x),
                             f64::from(y),
@@ -508,18 +559,21 @@ impl PreparedScene {
             + data.layers.capacity() * size_of::<PreparedLayer>()
             + data.effects.capacity() * size_of::<(plico_renderer::ShaderEffect, Quad)>()
             + data.images.capacity() * size_of::<crate::image::ImageQuad>()
+            + data.coverage_paths.capacity() * size_of::<crate::image::CoveragePath>()
+            + data.masks.capacity()
+                * size_of::<std::rc::Rc<crate::mask::CoverageMask<crate::mask::CoveragePixels>>>()
             + data.external_images.capacity() * size_of::<crate::image::ExternalImageQuad>();
         #[cfg(all(target_os = "linux", feature = "system-text"))]
         let bytes = bytes + data.text.capacity() * size_of::<PreparedText>();
         PreparedStorageStats {
             draws: self.draw_count(),
             order_bytes: self.draws.capacity() * size_of::<PreparedDraw>()
-                + self.replay_runs.capacity() * size_of::<ReplayRun>(),
+                + self.replay_runs.capacity() * size_of::<ReplayRun>()
+                + self.layer_indices.capacity() * size_of::<usize>(),
             payload_bytes: bytes,
             ink_bytes: self.ink.capacity() * size_of::<Option<Rect>>()
                 + self.backdrop_groups.capacity() * size_of::<(usize, Rect, Rect)>()
-                + self.backdrop_shaders.capacity()
-                    * size_of::<(usize, plico_renderer::ShaderEffectId, [f32; 4])>(),
+                + self.backdrop_shaders.capacity() * size_of::<BackdropRead>(),
         }
     }
     pub fn draws(&self) -> Vec<Draw<'_>> {
@@ -535,6 +589,48 @@ impl PreparedScene {
             + self.replay_runs.last().map_or(0, |run| run.inserted)
     }
 
+    fn append_damage_draws<'a>(&'a self, regions: &[[u32; 4]], selected: &mut Vec<Draw<'a>>) {
+        use crate::renderer::{draw_intersects, rect_intersects_regions};
+
+        let meets = |bounds: &Option<Rect>| {
+            bounds.is_none_or(|bounds| rect_intersects_regions(bounds, regions))
+        };
+        let visible = |draw: &Draw<'_>| draw_intersects(draw, regions);
+        let leading = self.payloads.quads.leading_len();
+        if let Some((root, len)) = &self.payloads.quads.leading {
+            for (quads, bounds) in root.quads[..*len].chunks(QUAD_BLOCK_LEN).zip(&root.bounds) {
+                if meets(bounds) {
+                    selected.extend(quads.iter().map(Draw::Quad).filter(visible));
+                }
+            }
+        }
+
+        let mut start = 0;
+        let mut inserted = 0;
+        // A run's start indexes the combined stream. Convert it once to a
+        // point between local draws, keeping masks and painter order intact.
+        for run in &self.replay_runs {
+            let end = run.start - leading - inserted;
+            selected.extend(
+                self.draws[start..end]
+                    .iter()
+                    .map(|draw| self.draw_for(draw))
+                    .filter(visible),
+            );
+            if meets(&run.bounds) {
+                run.scene.append_damage_draws(regions, selected);
+            }
+            start = end;
+            inserted = run.inserted;
+        }
+        selected.extend(
+            self.draws[start..]
+                .iter()
+                .map(|draw| self.draw_for(draw))
+                .filter(visible),
+        );
+    }
+
     fn draw_at(&self, index: usize) -> Draw<'_> {
         let previous_run = self.replay_runs.partition_point(|run| run.start <= index);
         let index = if let Some(run) = previous_run
@@ -548,12 +644,21 @@ impl PreparedScene {
         } else {
             index
         };
+        self.local_draw_at(index)
+    }
+
+    fn local_draw_at(&self, index: usize) -> Draw<'_> {
         let data = &self.payloads;
         let leading = data.quads.leading_len();
         if index < leading {
             return Draw::Quad(&data.quads[index]);
         }
-        match &self.draws[index - leading] {
+        self.draw_for(&self.draws[index - leading])
+    }
+
+    fn draw_for(&self, draw: &PreparedDraw) -> Draw<'_> {
+        let data = &self.payloads;
+        match draw {
             PreparedDraw::Quad(i) => Draw::Quad(&data.quads[*i]),
             PreparedDraw::Erase(i) => Draw::Erase(&data.quads[*i]),
             PreparedDraw::Layer(i) => Draw::Layer(&data.layers[*i]),
@@ -562,8 +667,9 @@ impl PreparedScene {
                 Draw::Effect(effect, q)
             }
             PreparedDraw::Image(i) => Draw::Image(&data.images[*i]),
+            PreparedDraw::CoveragePath(i) => Draw::CoveragePath(&data.coverage_paths[*i]),
             PreparedDraw::ExternalImage(i) => Draw::ExternalImage(&data.external_images[*i]),
-            PreparedDraw::SetMask(mask) => Draw::SetMask(mask),
+            PreparedDraw::SetMask(mask) => Draw::SetCoverage(&data.masks[*mask]),
             PreparedDraw::ResetMask => Draw::ResetMask,
             #[cfg(all(target_os = "linux", feature = "system-text"))]
             PreparedDraw::Text(i) => Draw::Text(data.text[*i].run()),
@@ -1107,87 +1213,68 @@ impl Renderer {
         #[cfg(all(target_os = "linux", feature = "system-text"))]
         self.begin_font_prefetch();
         let prepared = self.prepare_scene_with_clip(
-            scene,
+            SceneSource::Retained(scene),
             size,
             Rect::new(0., 0., size[0] as f64, size[1] as f64),
-        )?;
-        // Keep reusable subtrees of the current graph, not historical pages
-        // and viewport sizes whose rasters may otherwise outlive LRU eviction.
-        fn collect(
-            scene: &std::rc::Rc<PreparedScene>,
-            live: &mut std::collections::HashSet<*const PreparedScene>,
-        ) {
-            if !live.insert(std::rc::Rc::as_ptr(scene)) {
-                return;
-            }
-            for layer in &scene.payloads.layers {
-                collect(&layer.scene, live);
-            }
-            for run in &scene.replay_runs {
-                collect(&run.scene, live);
-            }
+            None,
+        );
+        match &prepared {
+            Ok(root) => self.prepared_cache.publish(root),
+            Err(_) => self.prepared_cache.discard_staged(),
         }
-        let mut live = std::mem::take(&mut self.prepared_live_scratch);
-        live.clear();
-        collect(&prepared, &mut live);
-        self.prepared_cache.retain(|_, entries| {
-            entries.retain(|entry| live.contains(&std::rc::Rc::as_ptr(entry)));
-            !entries.is_empty()
-        });
-        self.prepared_live_scratch = live;
-        Ok(prepared)
+        prepared
     }
     fn prepare_scene_with_clip(
         &mut self,
-        scene: &Scene,
+        source: SceneSource<'_>,
         size: [u32; 2],
         root_clip: Rect,
+        preferred: Option<&std::rc::Rc<PreparedScene>>,
     ) -> Result<std::rc::Rc<PreparedScene>> {
         if self.scene_prepare_depth > 16 {
             return Err(unsupported(0, "layer preparation depth exceeds 16"));
         }
         self.scene_prepare_depth += 1;
-        let result = self.prepare_scene_inner(scene, size, root_clip);
+        let result = self.prepare_scene_inner(source, size, root_clip, preferred);
         self.scene_prepare_depth -= 1;
         result
     }
     fn prepare_scene_inner(
         &mut self,
-        scene: &Scene,
+        source: SceneSource<'_>,
         size: [u32; 2],
         root_clip: Rect,
+        preferred: Option<&std::rc::Rc<PreparedScene>>,
     ) -> Result<std::rc::Rc<PreparedScene>> {
-        // Keyed by (size, root clip). The root scene and an unfiltered
-        // layer's child share that key, so each key holds a short list of
-        // prepared variants and identity is still `shares_commands_with`;
-        // a single value per key would ping-pong between them and frames
-        // with layers would never hit.
-        let key = (size, root_clip_key(root_clip));
+        // Root and child layers at the same viewport can have different paint
+        // content. Scope depth partitions the probe without replacing the exact
+        // comparison of retained commands.
+        let key = (size, root_clip_key(root_clip), self.scene_prepare_depth);
         #[cfg(all(target_os = "linux", feature = "system-text"))]
         let paragraph_generation = self.paragraph_generation();
-        // Identity is Arc equality for the retained scene itself (the common
-        // fast path) and full command equality for rebuilt slices: PushLayer
-        // children are reassembled every frame, so their Arc identity changes
-        // even when the content does not. Commands hold internal Arcs, so
-        // element comparison is cheap and clone-stable.
-        if let Some(cached) = self.prepared_cache.get(&key).and_then(|entries| {
-            entries.iter().find(|prepared| {
+        let preferred = preferred.filter(|scene| scene.key == key);
+        let snapshot = match source {
+            SceneSource::Isolated(scene) => Some(scene),
+            _ => None,
+        };
+        if let Some(cached) = self
+            .prepared_cache
+            .find(key, preferred, snapshot, |prepared| {
                 #[cfg(all(target_os = "linux", feature = "system-text"))]
                 if prepared.paragraph_generation != paragraph_generation {
                     return false;
                 }
-                prepared.source.matches_retained_commands(scene)
+                source.matches(&prepared.source)
             })
-        }) {
+        {
             self.scene_cache_hits += 1;
-            return Ok(cached.clone());
+            return Ok(cached);
         }
-        let source = scene.clone();
-        let previous = self
-            .prepared_cache
-            .get(&key)
-            .and_then(|entries| entries.last())
-            .cloned();
+        let isolated_snapshot = snapshot.is_some();
+        let source = source.into_owned();
+        let previous = preferred
+            .cloned()
+            .or_else(|| self.prepared_cache.previous(key));
         let retained = previous.as_ref().map(|previous| {
             let (minimum, count) = previous
                 .payloads
@@ -1199,7 +1286,7 @@ impl Renderer {
                 });
             (&previous.source, &previous.flattened, minimum..=count)
         });
-        let flattened = PreparedCommands::expand_for_replay(scene, retained, true);
+        let flattened = PreparedCommands::expand_for_replay(&source, retained, true);
         let scene = &flattened;
         #[cfg(all(target_os = "linux", feature = "system-text"))]
         let previous_text_scene = previous
@@ -1212,9 +1299,12 @@ impl Renderer {
             .peekable();
         let mut clips = vec![root_clip];
         let mut analytic_clips = vec![[0.; 4]];
-        let mut masks: Vec<Option<std::rc::Rc<crate::mask::CoverageMask>>> = vec![None];
+        let mut masks: Vec<
+            Option<std::rc::Rc<crate::mask::CoverageMask<crate::mask::CoveragePixels>>>,
+        > = vec![None];
         let mut draws = Vec::new();
         let mut payloads = Payloads::default();
+        let mut layer_indices = Vec::new();
         let mut pending_paths = Vec::new();
         let mut transformed_paths = Vec::new();
         let mut backdrop_groups = Vec::new();
@@ -1360,19 +1450,27 @@ impl Renderer {
                         }
                         _ => unreachable!(),
                     }
-                    let coverage =
-                        self.paths
-                            .raster(&mask_command)
-                            .map_err(|error| match error {
-                                Error::Unsupported { reason, .. } => unsupported(index, reason),
-                                other => other,
-                            })?;
+                    let coverage = self
+                        .paths
+                        .raster_coverage(
+                            &mask_command,
+                            Rect::new(
+                                f64::NEG_INFINITY,
+                                f64::NEG_INFINITY,
+                                f64::INFINITY,
+                                f64::INFINITY,
+                            ),
+                        )
+                        .map_err(|error| match error {
+                            Error::Unsupported { reason, .. } => unsupported(index, reason),
+                            other => other,
+                        })?;
                     if let Some((coverage, bounds)) = coverage {
                         let mask = self.masks.intersect(coverage, bounds, parent.as_deref())?;
                         let bounds = mask.bounds();
                         let q = quad(bounds, [0.; 4], Affine::IDENTITY, clip, index)?;
                         *ink_slot = Some(bounds);
-                        draws.push(PreparedDraw::SetMask(mask));
+                        draws.push(mask_draw(&mut payloads, mask));
                         draws.push(image_draw(
                             &mut payloads,
                             crate::image::ImageQuad {
@@ -1388,7 +1486,7 @@ impl Renderer {
                             },
                         ));
                         draws.push(match parent {
-                            Some(mask) => PreparedDraw::SetMask(mask),
+                            Some(mask) => mask_draw(&mut payloads, mask),
                             None => PreparedDraw::ResetMask,
                         });
                     } else {
@@ -1486,38 +1584,49 @@ impl Renderer {
                         Error::Unsupported { reason, .. } => unsupported(index, reason),
                         other => other,
                     })?;
-                if let Some(crate::path::RasterizedPath {
+                if let Some(crate::path::Rasterized {
                     image,
                     bounds,
                     tint: path_tint,
                 }) = raster
                 {
                     let q = quad(bounds, [0.; 4], Affine::IDENTITY, clip, index)?;
-                    if !self.has_image_texture(&image)
-                        && !(matches!(
-                            tint.or(path_tint),
-                            Some(crate::image::ImageTint::PathCoverage(_))
-                        ) && crate::path_atlas::MaskAtlas::accepts(
-                            &image,
-                            self.layer_texture_limit(),
-                        ))
-                    {
-                        pending_paths.push(payloads.images.len());
+                    match image {
+                        crate::path::RasterImage::Coverage(image) => {
+                            let Some(crate::image::ImageTint::PathCoverage(tint)) = path_tint
+                            else {
+                                unreachable!("a painted coverage raster has a path tint");
+                            };
+                            draws.push(PreparedDraw::CoveragePath(stash(
+                                &mut payloads.coverage_paths,
+                                crate::image::CoveragePath {
+                                    quad: q,
+                                    image,
+                                    tint,
+                                    grayscale,
+                                },
+                            )));
+                        }
+                        crate::path::RasterImage::Color(image) => {
+                            if !self.has_image_texture(&image) {
+                                pending_paths.push(payloads.images.len());
+                            }
+                            draws.push(image_draw(
+                                &mut payloads,
+                                crate::image::ImageQuad {
+                                    grayscale,
+                                    tint: tint.or(path_tint),
+                                    quad: q,
+                                    image,
+                                    uv: [0., 0., 1., 1.],
+                                    uv_transform: None,
+                                    quality: peniko::ImageQuality::Low,
+                                    extend: [peniko::Extend::Pad; 2],
+                                    alpha: 1.,
+                                },
+                            ));
+                        }
                     }
-                    draws.push(image_draw(
-                        &mut payloads,
-                        crate::image::ImageQuad {
-                            grayscale,
-                            tint: tint.or(path_tint),
-                            quad: q,
-                            image,
-                            uv: [0., 0., 1., 1.],
-                            uv_transform: None,
-                            quality: peniko::ImageQuality::Low,
-                            extend: [peniko::Extend::Pad; 2],
-                            alpha: 1.,
-                        },
-                    ));
                 }
             } else {
                 match command {
@@ -1581,7 +1690,7 @@ impl Renderer {
                                 brush_transform: None,
                                 shape: shape.clone(),
                             };
-                            let raster = self.paths.raster_clipped(&fill, clip).map_err(
+                            let raster = self.paths.raster_coverage(&fill, clip).map_err(
                                 |error| match error {
                                     Error::Unsupported { reason, .. } => unsupported(index, reason),
                                     other => other,
@@ -1595,10 +1704,10 @@ impl Renderer {
                                 let mut q = quad(bounds, [0.; 4], Affine::IDENTITY, clip, index)?;
                                 q.colors = colors;
                                 *ink_slot = Some(bounds);
-                                draws.push(PreparedDraw::SetMask(mask));
+                                draws.push(mask_draw(&mut payloads, mask));
                                 draws.push(PreparedDraw::Erase(payloads.quads.push(q)));
                                 draws.push(match parent {
-                                    Some(mask) => PreparedDraw::SetMask(mask.clone()),
+                                    Some(mask) => mask_draw(&mut payloads, mask.clone()),
                                     None => PreparedDraw::ResetMask,
                                 });
                             } else {
@@ -1799,16 +1908,32 @@ impl Renderer {
                         if *alpha == 0. {
                             continue;
                         }
-                        let mut child = Scene::new();
-                        child
-                            .commands
-                            .extend(children[..end - index - 1].iter().cloned());
+                        let commands = &children[..end - index - 1];
+                        let child = match commands {
+                            [PaintCommand::Fragment { scene, transform }]
+                                if *transform == Affine::IDENTITY =>
+                            {
+                                SceneSource::Isolated(scene)
+                            }
+                            _ => SceneSource::Layer(commands),
+                        };
+                        // The previous sibling at this position is a lookup
+                        // hint. The exact match still permits reorder and reuse.
+                        let preferred_child = previous
+                            .as_ref()
+                            .and_then(|scene| scene.payloads.layers.get(payloads.layers.len()))
+                            .map(|layer| &layer.scene);
                         // The viewport is an output clip, not a limit on source
                         // samples needed by a filter. Carry its halo through
                         // nested groups and include it in prepared-cache identity.
                         let reach = blur.map_or(0., |b| (4. * b.sigma as f64).ceil());
                         let child = self
-                            .prepare_scene_with_clip(&child, size, root_clip.inflate(reach, reach))
+                            .prepare_scene_with_clip(
+                                child,
+                                size,
+                                root_clip.inflate(reach, reach),
+                                preferred_child,
+                            )
                             .map_err(|error| match error {
                                 Error::Unsupported { command, reason } => {
                                     unsupported(index + 1 + command, reason)
@@ -1832,7 +1957,7 @@ impl Renderer {
                                 shape: shape.clone(),
                             };
                             if let Some((image, bounds)) =
-                                self.paths.raster_clipped(&command, root_clip)?
+                                self.paths.raster_coverage(&command, root_clip)?
                             {
                                 let mask =
                                     self.masks.intersect(image, bounds, parent.as_deref())?;
@@ -1842,6 +1967,24 @@ impl Renderer {
                             } else {
                                 layer_clip = Rect::ZERO;
                             }
+                        }
+                        let can_flatten = blur.is_none()
+                            && blend.compose == peniko::Compose::SrcOver
+                            && composite_mask.is_none()
+                            && *analytic_clips.last().unwrap() == [0.; 4];
+                        #[cfg(test)]
+                        let can_flatten = can_flatten && !self.force_isolated_opacity;
+                        if can_flatten
+                            && let Some((fills, bounds)) =
+                                flat_opacity::flat_opacity(&child, layer_clip, *alpha)
+                        {
+                            *ink_slot = Some(bounds);
+                            draws.extend(
+                                fills
+                                    .into_iter()
+                                    .map(|quad| PreparedDraw::Quad(payloads.quads.push(quad))),
+                            );
+                            continue;
                         }
                         // Filter sources still need their entire sampling halo.
                         // Unfiltered opacity groups only need the submitted ink;
@@ -1868,7 +2011,7 @@ impl Renderer {
                             continue;
                         }
                         if let Some(mask) = &composite_mask {
-                            draws.push(PreparedDraw::SetMask(mask.clone()));
+                            draws.push(mask_draw(&mut payloads, mask.clone()));
                         }
                         let bounds = Rect::new(
                             target_bounds.x0.floor() - reach,
@@ -1944,9 +2087,10 @@ impl Renderer {
                         // Damage follows the visible output, not the layer's
                         // layout clip or the extra padding in its texture slot.
                         *ink_slot = Some(unfiltered_ink.unwrap_or(bounds).intersect(output_clip));
+                        layer_indices.push(reused_root_fills + draws.len() + inserted);
                         draws.push(layer_draw(&mut payloads, layer));
                         draws.push(match parent {
-                            Some(mask) => PreparedDraw::SetMask(mask),
+                            Some(mask) => mask_draw(&mut payloads, mask),
                             None => PreparedDraw::ResetMask,
                         });
                     }
@@ -1966,7 +2110,12 @@ impl Renderer {
                             }) {
                             (cached.scene.clone(), cached.bounds)
                         } else {
-                            let prepared = self.prepare_scene_with_clip(run, size, root_clip)?;
+                            let prepared = self.prepare_scene_with_clip(
+                                SceneSource::Retained(run),
+                                size,
+                                root_clip,
+                                None,
+                            )?;
                             let bounds = prepared
                                 .content_bounds()
                                 .map(|bounds| bounds.inflate(1., 1.));
@@ -2023,7 +2172,7 @@ impl Renderer {
                                 brush_transform: None,
                                 shape: shape.clone(),
                             };
-                            let raster = self.paths.raster_clipped(&command, root_clip).map_err(
+                            let raster = self.paths.raster_coverage(&command, root_clip).map_err(
                                 |error| match error {
                                     Error::Unsupported { reason, .. } => unsupported(index, reason),
                                     other => other,
@@ -2036,7 +2185,7 @@ impl Renderer {
                                 clips.push(clip.intersect(bounds));
                                 analytic_clips.push([0.; 4]);
                                 masks.push(Some(mask.clone()));
-                                draws.push(PreparedDraw::SetMask(mask));
+                                draws.push(mask_draw(&mut payloads, mask));
                             } else {
                                 clips.push(Rect::ZERO);
                                 analytic_clips.push([0.; 4]);
@@ -2059,7 +2208,7 @@ impl Renderer {
                         };
                         if !same {
                             draws.push(match restored {
-                                Some(mask) => PreparedDraw::SetMask(mask.clone()),
+                                Some(mask) => mask_draw(&mut payloads, mask.clone()),
                                 None => PreparedDraw::ResetMask,
                             });
                         }
@@ -2164,7 +2313,14 @@ impl Renderer {
                             clip.height() as f32,
                         ]);
                         if effect.reads_backdrop() {
-                            backdrop_shaders.push((index, effect.id(), q.rect));
+                            let sampling = BackdropSampling::new(effect);
+                            backdrop_shaders.push(BackdropRead {
+                                command: index,
+                                id: effect.id(),
+                                rect: q.rect,
+                                sampling,
+                                region: sampling.region(q.rect, size),
+                            });
                         }
                         draws.push(PreparedDraw::Effect(stash(
                             &mut payloads.effects,
@@ -2512,9 +2668,36 @@ impl Renderer {
             draws = draws.split_off(root_fills);
             ink = ink.split_off(root_fills);
         }
+        let backdrop_bounds = backdrop_shaders
+            .iter()
+            .map(|read| {
+                let reach = f64::from(read.sampling.reach);
+                device_rect(read.rect).inflate(reach, reach)
+            })
+            .chain(
+                payloads
+                    .layers
+                    .iter()
+                    .filter_map(|layer| layer.scene.backdrop_bounds()),
+            )
+            .reduce(|a, b| a.union(b));
+        let has_effects = !payloads.effects.is_empty()
+            || payloads.layers.iter().any(|layer| layer.scene.has_effects);
+        let reusable_raster = !has_effects
+            && payloads.external_images.is_empty()
+            && payloads
+                .layers
+                .iter()
+                .all(|layer| layer.scene.reusable_raster());
         let prepared = std::rc::Rc::new(PreparedScene {
+            key,
+            isolated_snapshot,
             draws,
             payloads,
+            layer_indices,
+            has_effects,
+            reusable_raster,
+            content_bounds: OnceCell::new(),
             replay_runs,
             source,
             flattened,
@@ -2522,26 +2705,15 @@ impl Renderer {
             ink,
             backdrop_groups,
             backdrop_shaders,
+            backdrop_bounds,
+            backdrop_size: size,
             #[cfg(all(target_os = "linux", feature = "system-text"))]
             paragraph_generation: self.paragraph_generation(),
         });
         let storage = prepared.storage_stats();
         tracing::trace!(target:"plico::perf",draws=storage.draws,order_bytes=storage.order_bytes,payload_bytes=storage.payload_bytes,ink_bytes=storage.ink_bytes,reused_root_fills,"wgpu prepared scene storage");
         self.scene_preparations += 1;
-        // Bounded by clearing: normal frames hold a root scene plus a few
-        // isolated layers; anything past these bounds is churn, not reuse.
-        if self.prepared_len() >= 16
-            || self
-                .prepared_cache
-                .get(&key)
-                .is_some_and(|entries| entries.len() >= 4)
-        {
-            self.prepared_cache.clear();
-        }
-        self.prepared_cache
-            .entry(key)
-            .or_default()
-            .push(prepared.clone());
+        self.prepared_cache.stage(&prepared);
         Ok(prepared)
     }
 }
@@ -2621,24 +2793,27 @@ impl Renderer {
                 .any(|cmd| matches!(cmd, PaintCommand::ExternalSurface { .. }))
         {
             let clean = self.scene_damage.unchanged_backdrop_inputs();
-            for &(index, id, rect) in &prepared.backdrop_shaders {
-                let unchanged_region = if clean.binary_search(&index).is_ok()
-                    && let Some(PaintCommand::Shader { effect, .. }) =
-                        prepared.flattened.iter_from(index).next()
-                {
-                    Some(crate::renderer::backdrop::backdrop_region(
-                        rect, effect, size,
-                    ))
+            for read in &prepared.backdrop_shaders {
+                let capture_region = if size == prepared.backdrop_size {
+                    read.region
                 } else {
-                    None
+                    read.sampling.region(read.rect, size)
                 };
+                let unchanged_region = clean
+                    .binary_search(&read.command)
+                    .is_ok()
+                    .then_some(capture_region);
                 // A scene fragment can be appended twice with the same ID.
                 // Only an unambiguous reader can use its command index as a key.
                 self.backdrop_read_keys
-                    .entry(id)
+                    .entry(read.id)
                     .and_modify(|key| *key = None)
                     .or_insert(Some(crate::backdrop_gaussian::ReadKey {
-                        command: index,
+                        command: read.command,
+                        rect: read.rect,
+                        sampling: read.sampling,
+                        capture_region,
+                        size,
                         unchanged_region,
                     }));
             }
@@ -2960,8 +3135,14 @@ mod storage_profile {
             }
         }
         let prepared = PreparedScene {
+            key: Default::default(),
+            isolated_snapshot: false,
             draws,
             payloads,
+            layer_indices: Vec::new(),
+            has_effects: false,
+            reusable_raster: true,
+            content_bounds: OnceCell::new(),
             replay_runs: Vec::new(),
             source: Scene::new(),
             flattened: PreparedCommands::default(),
@@ -2969,6 +3150,8 @@ mod storage_profile {
             ink: Vec::new(),
             backdrop_groups: Vec::new(),
             backdrop_shaders: Vec::new(),
+            backdrop_bounds: None,
+            backdrop_size: [0; 2],
             #[cfg(all(target_os = "linux", feature = "system-text"))]
             paragraph_generation: None,
         };
@@ -3070,13 +3253,25 @@ mod storage_profile {
             }
             run
         };
-        for clipped in [false, true] {
+        for (clipped, with_prefix) in [(false, false), (true, false), (true, true)] {
             let mut renderer = pollster::block_on(Renderer::new()).unwrap();
             let mut reference = pollster::block_on(Renderer::new()).unwrap();
             let back = tile_run(1., peniko::Color::from_rgba8(79, 118, 92, 150), clipped);
             let front = tile_run(41., peniko::Color::from_rgba8(96, 107, 153, 146), clipped);
             let frame = |x| {
                 let mut scene = Scene::new();
+                if with_prefix {
+                    for i in 0..80 {
+                        let x = f64::from(i);
+                        scene.fill(
+                            peniko::Fill::NonZero,
+                            Affine::IDENTITY,
+                            peniko::Color::from_rgba8(35, 68, 91, 180),
+                            None,
+                            &Rect::new(x, 14., x + 1., 24.),
+                        );
+                    }
+                }
                 scene.append_cached_scene(back.clone(), Affine::IDENTITY);
                 scene.fill(
                     peniko::Fill::NonZero,
@@ -3094,9 +3289,25 @@ mod storage_profile {
             let next = renderer.prepare_scene(&frame(76.), size).unwrap();
             assert_eq!(first.replay_runs.len(), 2);
             assert_eq!(next.replay_runs.len(), 2);
+            assert_eq!(
+                next.payloads.quads.leading_len(),
+                if with_prefix { 80 } else { 0 }
+            );
             for (previous, current) in first.replay_runs.iter().zip(&next.replay_runs) {
                 assert!(std::rc::Rc::ptr_eq(&previous.scene, &current.scene));
             }
+            let second_run = next.replay_runs[1].start;
+            let expected = next.draw_at(second_run);
+            let mut stream = next.draw_iter();
+            let first_after_skip = stream.nth(second_run).unwrap();
+            let same_draw = |actual| match (expected, actual) {
+                (Draw::Quad(a), Draw::Quad(b)) => std::ptr::eq(a, b),
+                (Draw::SetCoverage(a), Draw::SetCoverage(b)) => std::ptr::eq(a, b),
+                _ => false,
+            };
+            assert!(same_draw(first_after_skip));
+            assert!(same_draw(next.draw_iter().clone().nth(second_run).unwrap()));
+            assert_eq!(stream.len(), next.draw_count() - second_run - 1);
             for x in [6., 33., 76.] {
                 let scene = frame(x);
                 let actual = renderer.render_scene(&scene, size, bg, true).unwrap();
