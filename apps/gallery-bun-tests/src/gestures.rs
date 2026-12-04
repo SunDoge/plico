@@ -1,12 +1,8 @@
 //! Exercise the same touch and native gesture events that a window dispatches.
 use crate::session::{Session, test_error};
-use napi::bindgen_prelude::{Error, Result};
+use napi::bindgen_prelude::Result;
 use napi_derive::napi;
-use plico::Modifiers;
-use plico_renderer::platform::event::{
-    GestureEvent, GesturePhase, Point, PointerButton, PointerEvent, PointerId, PointerPhase,
-    PointerProperties, PointerType, UiEvent,
-};
+use plico_renderer::platform::event::{GestureEvent, GesturePhase, Point, PointerPhase, UiEvent};
 
 #[napi(string_enum = "lowercase")]
 pub enum TouchPhase {
@@ -56,9 +52,6 @@ impl Session {
         contact: Option<u32>,
         primary: Option<bool>,
     ) -> Result<()> {
-        if !x.is_finite() || !y.is_finite() {
-            return Err(Error::from_reason("touch coordinates must be finite"));
-        }
         let phase = match phase {
             TouchPhase::Down => PointerPhase::Down,
             TouchPhase::Move => PointerPhase::Move,
@@ -66,24 +59,12 @@ impl Session {
             TouchPhase::Cancel => PointerPhase::Cancel,
         };
         self.tester
-            .dispatch_event(UiEvent::Pointer(PointerEvent {
+            .touch_at(
                 phase,
-                position: Point { x, y },
-                button: matches!(phase, PointerPhase::Down | PointerPhase::Up)
-                    .then_some(PointerButton::Primary),
-                buttons: u32::from(matches!(phase, PointerPhase::Down | PointerPhase::Move)),
-                modifiers: Modifiers::empty(),
-                properties: PointerProperties {
-                    id: PointerId {
-                        lo: contact.unwrap_or(1),
-                        hi: 0,
-                    },
-                    pointer_type: PointerType::Touch,
-                    primary: primary.unwrap_or(true),
-                    ..Default::default()
-                },
-            }))
-            .map(drop)
+                Point { x, y },
+                contact.unwrap_or(1),
+                primary.unwrap_or(true),
+            )
             .map_err(test_error)
     }
 

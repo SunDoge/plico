@@ -20,16 +20,9 @@ pub struct ImeSnapshot {
     pub multiline: bool,
 }
 
-fn byte_offset(text: &str, offset: f64) -> Result<usize> {
-    let mut units = 0usize;
-    for (byte, ch) in text.char_indices() {
-        if units as f64 == offset {
-            return Ok(byte);
-        }
-        units += ch.len_utf16();
-    }
-    if units as f64 == offset {
-        Ok(text.len())
+fn utf16_offset(text: &str, offset: f64) -> Result<usize> {
+    if offset.fract() == 0. && (0. ..=text.len() as f64).contains(&offset) {
+        Ok(offset as usize)
     } else {
         Err(Error::from_reason(
             "IME offset must be a UTF-16 character boundary inside the preedit",
@@ -41,13 +34,12 @@ fn byte_offset(text: &str, offset: f64) -> Result<usize> {
 impl Session {
     #[napi]
     pub fn ime_preedit(&mut self, text: String, selection: Option<ImeSelection>) -> Result<()> {
-        let cursor = match selection {
-            Some(s) => Some((byte_offset(&text, s.anchor)?, byte_offset(&text, s.head)?)),
+        let selection = match selection {
+            Some(s) => Some([utf16_offset(&text, s.anchor)?, utf16_offset(&text, s.head)?]),
             None => None,
         };
         self.tester
-            .dispatch_event(UiEvent::Ime(ImeEvent::Preedit { text, cursor }))
-            .map(drop)
+            .ime_preedit_utf16(text, selection)
             .map_err(test_error)
     }
 

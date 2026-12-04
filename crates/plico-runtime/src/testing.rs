@@ -9,7 +9,10 @@ use plico::ClipboardContent;
 
 use crate::{HostView, Source};
 use plico::{ViewNode, VirtualClock};
-use plico_renderer::platform::accessibility::{LiveAnnouncements, LiveRegions};
+use plico_renderer::platform::{
+    accessibility::{LiveAnnouncements, LiveRegions},
+    event::{PointerId, PointerType},
+};
 use plico_renderer::{
     EventResponse, FrameSource, KeyEvent, KeyPhase, Modifiers, Point, PointerButton, PointerEvent,
     PointerPhase, PointerProperties, Scene, SemanticAction, SemanticNode, SemanticRole,
@@ -137,6 +140,8 @@ pub enum Error {
     Viewport,
     #[snafu(display("pointer coordinates must be finite"))]
     PointerPosition,
+    #[snafu(display("IME offset {offset} must be a UTF-16 character boundary inside the preedit"))]
+    ImeOffset { offset: usize },
     #[snafu(display(
         "target {role} {label:?} is not hit-testable at ({x:.1}, {y:.1}); hit {hit:?}"
     ))]
@@ -780,6 +785,37 @@ impl<V: HostView> Tester<V> {
         self.source.ime_state()
     }
 
+    /// Deliver preedit text with the host's directed UTF-16 selection.
+    pub fn ime_preedit_utf16(
+        &mut self,
+        text: String,
+        selection: Option<[usize; 2]>,
+    ) -> Result<(), Error> {
+        fn byte_offset(text: &str, offset: usize) -> Result<usize, Error> {
+            let mut units = 0;
+            for (byte, character) in text.char_indices() {
+                if units == offset {
+                    return Ok(byte);
+                }
+                units += character.len_utf16();
+            }
+            if units == offset {
+                Ok(text.len())
+            } else {
+                Err(Error::ImeOffset { offset })
+            }
+        }
+
+        let cursor = match selection {
+            Some([anchor, head]) => Some((byte_offset(&text, anchor)?, byte_offset(&text, head)?)),
+            None => None,
+        };
+        self.dispatch_event(UiEvent::Ime(
+            plico_renderer::platform::event::ImeEvent::Preedit { text, cursor },
+        ))
+        .map(drop)
+    }
+
     /// Whether the real runtime currently requests further animation frames.
     pub fn has_animation(&self) -> bool {
         self.source.has_anim()
@@ -822,6 +858,34 @@ impl<V: HostView> Tester<V> {
         let response = route_event(&mut self.source, &mut self.clipboard, event);
         self.frame()?;
         Ok(response)
+    }
+
+    /// Send one touch contact through the same input router as a native window.
+    pub fn touch_at(
+        &mut self,
+        phase: PointerPhase,
+        position: Point,
+        contact: u32,
+        primary: bool,
+    ) -> Result<(), Error> {
+        if !position.x.is_finite() || !position.y.is_finite() {
+            return Err(Error::PointerPosition);
+        }
+        self.dispatch_event(UiEvent::Pointer(PointerEvent {
+            phase,
+            position,
+            button: matches!(phase, PointerPhase::Down | PointerPhase::Up)
+                .then_some(PointerButton::Primary),
+            buttons: u32::from(matches!(phase, PointerPhase::Down | PointerPhase::Move)),
+            modifiers: Modifiers::empty(),
+            properties: PointerProperties {
+                id: PointerId { lo: contact, hi: 0 },
+                pointer_type: PointerType::Touch,
+                primary,
+                ..Default::default()
+            },
+        }))
+        .map(drop)
     }
     pub fn execute(&mut self, command: Command) -> Result<SemanticSnapshot, Error> {
         self.apply_command(&command)?;
