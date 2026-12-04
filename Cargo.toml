@@ -49,8 +49,8 @@ serde = "1"
 serde_json = "1"
 slotmap = "1.1.1"
 snafu = "0.9.2"
-# Keep calc disabled: Plico and nsh-core 0.5 share the non-calc Taffy surface.
-taffy = { version = "0.15.0", default-features = false, features = ["block_layout", "content_size", "detailed_layout_info", "flexbox", "flexbox_balance", "float_layout", "grid", "std", "taffy_tree"] }
+# Plico exposes fixed and percentage lengths through the non-calc API.
+taffy = { version = "0.16.1", default-features = false, features = ["block_layout", "content_size", "detailed_layout_info", "flexbox", "flexbox_balance", "float_layout", "grid", "std", "taffy_tree"] }
 tracing = "0.1"
 url = "2.5.8"
 usvg = { version = "0.48.1", default-features = false, features = ["text"] }
