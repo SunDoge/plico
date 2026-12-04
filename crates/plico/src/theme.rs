@@ -289,6 +289,25 @@ impl Theme {
         };
         Color::rgba(mix(24) as u8, mix(16) as u8, mix(8) as u8, mix(0) as u8)
     }
+    /// Resolve any color (literal or semantic token) and scale its alpha by
+    /// `alpha` in `0..=1`.
+    pub fn with_alpha(self, color: Color, alpha: f32) -> Color {
+        let [r, g, b, a] = self.resolve_rgba(color).to_be_bytes();
+        let next = (f32::from(a) * alpha.clamp(0., 1.)).round().clamp(0., 255.) as u8;
+        Color::rgba(r, g, b, next)
+    }
+    /// Derive a soft, dark-mode-aware tinted surface from any semantic or
+    /// literal color (for badges, callouts, and subtle highlights).
+    pub fn subtle(self, color: Color) -> Color {
+        let amount = if self.is_dark() { 0.22 } else { 0.12 };
+        self.blend(Color::Panel, color, amount)
+    }
+    /// Derive a soft, dark-mode-aware tinted hairline border from any semantic
+    /// or literal color.
+    pub fn subtle_border(self, color: Color) -> Color {
+        let amount = if self.is_dark() { 0.38 } else { 0.28 };
+        self.blend(Color::Border, color, amount)
+    }
     /// Resolve an sRGB color to packed `0xRRGGBBAA`.
     pub const fn resolve_rgba(self, color: Color) -> u32 {
         match color {
@@ -320,5 +339,143 @@ impl Theme {
             Color::Warning => self.warning,
             Color::Danger => self.danger,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Changes, Engine, StyleProperties, prelude::*};
+
+    #[test]
+    fn color_and_theme_alpha_and_subtle_helpers_work_in_light_and_dark() {
+        let light = Theme::light();
+        let dark = Theme::dark();
+
+        assert_eq!(
+            Color::Literal(0x2563eb).with_alpha(0.5),
+            Color::rgba(0x25, 0x63, 0xeb, 128)
+        );
+        assert_eq!(
+            Color::rgba(0x25, 0x63, 0xeb, 200).with_alpha(0.5),
+            Color::rgba(0x25, 0x63, 0xeb, 100)
+        );
+        assert_eq!(
+            light.with_alpha(Color::Accent, 0.25),
+            Color::rgba(0x25, 0x63, 0xeb, 64)
+        );
+
+        for theme in [light, dark] {
+            let subtle = theme.subtle(Color::Warning);
+            assert_ne!(theme.resolve(subtle), theme.panel);
+            assert_ne!(theme.resolve(subtle), theme.warning);
+            let subtle_border = theme.subtle_border(Color::Accent);
+            assert_ne!(theme.resolve(subtle_border), theme.border);
+            assert_ne!(theme.resolve(subtle_border), theme.accent);
+        }
+    }
+
+    #[test]
+    fn border_alpha_invalidates_paint_and_builders_set_fixed_size_and_secondary() {
+        let mut engine = Engine::default();
+        engine
+            .frame(|ui| {
+                column(ui)
+                    .square(32.)
+                    .border(1., Color::Accent)
+                    .border_alpha(0.3)
+                    .end();
+                button(ui).text("Clear").secondary().fixed_size(88., 28.);
+            })
+            .unwrap();
+        let children: Vec<_> = engine.node(engine.root()).unwrap().children.to_vec();
+        let box_style = engine.node(children[0]).unwrap().style;
+        assert_eq!(box_style.width, Some(32.));
+        assert_eq!(box_style.min_width, Some(32.));
+        assert_eq!(box_style.max_width, Some(32.));
+        assert_eq!(box_style.height, Some(32.));
+        assert_eq!(box_style.min_height, Some(32.));
+        assert_eq!(box_style.max_height, Some(32.));
+        assert_eq!(box_style.shrink, 0.);
+        assert_eq!(box_style.border_alpha, 0.3);
+        assert!(box_style.valid());
+
+        let mut changed = box_style;
+        changed.border_alpha = 0.6;
+        let diff = changed.diff(box_style);
+        assert!(diff.changes.contains(Changes::PAINT));
+        assert!(diff.properties.contains(StyleProperties::BORDER_COLOR));
+
+        let btn_style = engine.node(children[1]).unwrap().style;
+        assert_eq!(btn_style.background, Some(Color::Control));
+        assert_eq!(btn_style.border_width, 1.);
+        assert_eq!(btn_style.border_color, Color::Border);
+        assert_eq!(btn_style.width, Some(88.));
+        assert_eq!(btn_style.height, Some(28.));
+    }
+
+    #[test]
+    fn per_corner_radii_per_side_borders_gradients_and_typography_presets_invalidate_properly() {
+        let mut engine = Engine::default();
+        engine
+            .frame(|ui| {
+                column(ui)
+                    .radius_left(10.)
+                    .border_bottom(2., Color::Border)
+                    .border_right(1., Color::Border)
+                    .background_gradient(180., Color::Panel, Color::Surface)
+                    .end();
+                text(ui, "Hero").hero();
+                text(ui, "Code").mono().line_height(1.5).letter_spacing(0.4);
+                text(ui, "Section").overline();
+                button(ui).text("Delete").danger();
+            })
+            .unwrap();
+        let children: Vec<_> = engine.node(engine.root()).unwrap().children.to_vec();
+
+        let panel = engine.node(children[0]).unwrap().style;
+        assert_eq!(panel.corner_radii, Some(CornerRadii::left(10.)));
+        assert_eq!(panel.resolved_border_widths(), [0., 1., 2., 0.]);
+        assert!(panel.has_border());
+        assert!(panel.background_gradient.is_some());
+        assert!(panel.valid());
+
+        let mut panel_next = panel;
+        panel_next.corner_radii = Some(CornerRadii::top(10.));
+        assert!(panel_next.diff(panel).changes.contains(Changes::PAINT));
+
+        let mut border_next = panel;
+        border_next.border_edges = Some([1., 1., 2., 0.]);
+        let border_diff = border_next.diff(panel);
+        assert!(border_diff.changes.contains(Changes::LAYOUT));
+        assert!(border_diff.changes.contains(Changes::PAINT));
+
+        let mut grad_next = panel;
+        grad_next.background_gradient =
+            Some(LinearGradient::new(90., Color::Panel, Color::Surface));
+        assert!(grad_next.diff(panel).changes.contains(Changes::PAINT));
+
+        let hero = engine.node(children[1]).unwrap().style;
+        assert!(hero.font_size > Theme::light().metrics.font_size);
+        assert_eq!(hero.font_weight, 700);
+        assert_eq!(hero.line_height, Some((1.15, true)));
+        assert!(hero.letter_spacing < 0.);
+
+        let mono = engine.node(children[2]).unwrap().style;
+        assert_eq!(mono.font_family, FontFamily::Monospace);
+        assert!(mono.tabular_nums);
+        assert_eq!(mono.line_height, Some((1.5, true)));
+        assert_eq!(mono.letter_spacing, 0.4);
+        let mut mono_next = mono;
+        mono_next.tabular_nums = false;
+        assert!(mono_next.diff(mono).changes.contains(Changes::MEASURE));
+
+        let overline = engine.node(children[3]).unwrap().style;
+        assert_eq!(overline.foreground, Color::Muted);
+        assert!(overline.letter_spacing > 0.);
+
+        let danger = engine.node(children[4]).unwrap().style;
+        assert_eq!(danger.background, Some(Color::Danger));
+        assert_eq!(danger.foreground, Color::OnAccent);
     }
 }

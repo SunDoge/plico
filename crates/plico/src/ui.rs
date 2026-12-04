@@ -1128,12 +1128,23 @@ impl<'e> UiContext<'e> {
     /// this directly with its generated site identity.
     #[doc(hidden)]
     pub fn scope<R>(&mut self, site: u64, build: impl FnOnce(&mut UiContext<'_>) -> R) -> R {
+        let mut build = Some(build);
+        let mut result = None;
+        self.scope_erased(site, &mut |ui| {
+            result = Some(build.take().expect("scope runs once")(ui));
+        });
+        result.expect("scope produced a value")
+    }
+
+    // Share scope stack management across closure types and downstream crates.
+    #[inline(never)]
+    fn scope_erased(&mut self, site: u64, build: &mut dyn FnMut(&mut UiContext<'_>)) {
         let scope =
             crate::macro_support::site_id("plico.scope", 0) ^ self.scope.rotate_left(17) ^ site;
         let parent = self.parent;
         let previous_auto = self.engine.nodes.get(parent).unwrap().auto;
         self.engine.nodes.get_mut(parent).unwrap().auto = 0;
-        let (result, accordion_index) = {
+        let accordion_index = {
             let mut ui = UiContext {
                 engine: &mut *self.engine,
                 localizer: self.localizer,
@@ -1149,12 +1160,11 @@ impl<'e> UiContext<'e> {
                 form_columns: self.form_columns,
                 validation_field: self.validation_field,
             };
-            let result = build(&mut ui);
-            (result, ui.accordion_index)
+            build(&mut ui);
+            ui.accordion_index
         };
         self.accordion_index = accordion_index;
         self.engine.nodes.get_mut(parent).unwrap().auto = previous_auto;
-        result
     }
 
     /// Stable logical group for repeated components in a dynamic list; no layout node.

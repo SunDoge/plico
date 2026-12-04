@@ -664,6 +664,25 @@ fn draw_node_box(scene: &mut Scene, node: &PlacedNode, transform: Affine, device
             );
         }
     }
+    if let Some(gradient) = node.paint.background_gradient.as_deref() {
+        let &(angle_deg, start, end) = gradient;
+        let rad = f64::from(angle_deg).to_radians();
+        let dx = rad.sin();
+        let dy = -rad.cos();
+        let cx = (rect.x0 + rect.x1) * 0.5;
+        let cy = (rect.y0 + rect.y1) * 0.5;
+        let half_len = (rect.width() * dx.abs() + rect.height() * dy.abs()) * 0.5;
+        let p0 = (cx - dx * half_len, cy - dy * half_len);
+        let p1 = (cx + dx * half_len, cy + dy * half_len);
+        let gradient = peniko::Gradient::new_linear(p0, p1).with_stops([start, end]);
+        scene.fill_paint_shape(
+            Fill::NonZero,
+            transform,
+            &gradient,
+            None,
+            corner_shape(rect, radii, node.paint.corner_smoothing).with_aligned_edges(),
+        );
+    }
     for shadow in node
         .paint
         .shadows
@@ -995,42 +1014,45 @@ pub fn layout_node_text(
     node: &PlacedNode,
 ) -> Option<Arc<parley::Layout<[u8; 4]>>> {
     let text = node.paint.text.as_ref()?;
-    Some(if node.paint.text_max_lines > 0 {
-        crate::text::layout_text_styled_clamped(
-            tcx,
-            text.clone(),
-            node.paint.font_size,
-            node.paint.font_weight,
-            node.paint.font_italic,
-            node.paint.letter_spacing,
-            node.paint.line_height,
-            node.paint.text_align,
-            crate::text::brush_for_color(node.paint.text_color),
-            node.paint.text_runs.clone(),
-            node.paint.font_family.as_ref(),
-            (node.paint.wrap_text || node.paint.text_ellipsis || node.paint.text_max_lines > 0)
-                .then_some(node.content_size[0].max(0.0)),
-            node.paint.text_max_lines,
-            !node.paint.text_clip_lines,
-        )
-    } else {
-        crate::text::layout_text_styled_overflow(
-            tcx,
-            text.clone(),
-            node.paint.font_size,
-            node.paint.font_weight,
-            node.paint.font_italic,
-            node.paint.letter_spacing,
-            node.paint.line_height,
-            node.paint.text_align,
-            crate::text::brush_for_color(node.paint.text_color),
-            node.paint.text_runs.clone(),
-            node.paint.font_family.as_ref(),
-            (node.paint.wrap_text || node.paint.text_ellipsis)
-                .then_some(node.content_size[0].max(0.0)),
-            node.paint.text_ellipsis,
-        )
-    })
+    let tabular = node.paint.flags.contains(PaintFlags::TABULAR_NUMS);
+    Some(tcx.with_tabular_nums(tabular, |tcx| {
+        if node.paint.text_max_lines > 0 {
+            crate::text::layout_text_styled_clamped(
+                tcx,
+                text.clone(),
+                node.paint.font_size,
+                node.paint.font_weight,
+                node.paint.font_italic,
+                node.paint.letter_spacing,
+                node.paint.line_height,
+                node.paint.text_align,
+                crate::text::brush_for_color(node.paint.text_color),
+                node.paint.text_runs.clone(),
+                node.paint.font_family.as_ref(),
+                (node.paint.wrap_text || node.paint.text_ellipsis || node.paint.text_max_lines > 0)
+                    .then_some(node.content_size[0].max(0.0)),
+                node.paint.text_max_lines,
+                !node.paint.text_clip_lines,
+            )
+        } else {
+            crate::text::layout_text_styled_overflow(
+                tcx,
+                text.clone(),
+                node.paint.font_size,
+                node.paint.font_weight,
+                node.paint.font_italic,
+                node.paint.letter_spacing,
+                node.paint.line_height,
+                node.paint.text_align,
+                crate::text::brush_for_color(node.paint.text_color),
+                node.paint.text_runs.clone(),
+                node.paint.font_family.as_ref(),
+                (node.paint.wrap_text || node.paint.text_ellipsis)
+                    .then_some(node.content_size[0].max(0.0)),
+                node.paint.text_ellipsis,
+            )
+        }
+    }))
 }
 
 fn draw_underline(
@@ -2024,6 +2046,29 @@ mod tests {
         };
         assert_eq!(style.width, 3.);
         assert_eq!(shape.as_rounded_rect().unwrap().radii().top_left, 7.5);
+    }
+
+    #[test]
+    fn background_gradient_emits_linear_gradient_fill() {
+        let mut node = test_node(0, [0., 0., 120., 40.]);
+        node.paint.background_gradient = Some(Arc::new((180., Color::WHITE, Color::BLACK)));
+        node.paint.border_radii = CornerRadii {
+            top_left: 8.,
+            top_right: 0.,
+            bottom_right: 0.,
+            bottom_left: 8.,
+        };
+
+        let mut scene = Scene::new();
+        draw_node_box(&mut scene, &node, Affine::IDENTITY, 1.);
+
+        assert!(scene.commands.iter().any(|cmd| matches!(
+            cmd,
+            crate::PaintCommand::Fill {
+                brush: peniko::Brush::Gradient(_),
+                ..
+            }
+        )));
     }
 
     #[test]

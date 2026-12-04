@@ -311,11 +311,14 @@ impl Adapter {
                     width: length(visual_style.gap),
                     height: length(visual_style.gap),
                 },
-                border: Rect {
-                    left: length(visual_style.border_width),
-                    right: length(visual_style.border_width),
-                    top: length(visual_style.border_width),
-                    bottom: length(visual_style.border_width),
+                border: {
+                    let [top, right, bottom, left] = visual_style.resolved_border_widths();
+                    Rect {
+                        left: length(left),
+                        right: length(right),
+                        top: length(top),
+                        bottom: length(bottom),
+                    }
                 },
                 padding: Rect {
                     left: length(visual_style.horizontal_padding()),
@@ -853,6 +856,8 @@ pub(crate) fn make_paint(
         font_size: style.font_size as f32,
         font_weight: style.font_weight as f32,
         font_family: Some(font_family),
+        letter_spacing: style.letter_spacing,
+        line_height: style.line_height,
         text_color: resolve(style.foreground, theme),
         backdrop_blur: style.backdrop_blur,
         foreground_blur: style.foreground_blur,
@@ -863,6 +868,13 @@ pub(crate) fn make_paint(
         background: style
             .background
             .map(|c| resolve(c, theme).multiply_alpha(style.background_alpha)),
+        background_gradient: style.background_gradient.map(|g| {
+            Arc::new((
+                g.angle_deg,
+                resolve(g.start, theme).multiply_alpha(style.background_alpha),
+                resolve(g.end, theme).multiply_alpha(style.background_alpha),
+            ))
+        }),
         opacity: style.opacity,
         // Absence is the canonical identity representation. Besides making
         // the retained state truthful, this lets scene encoding reuse the
@@ -870,11 +882,20 @@ pub(crate) fn make_paint(
         // and an identity matrix for every ordinary node.
         runtime_transform: (runtime_transform != [1., 0., 0., 1., 0., 0.])
             .then_some(runtime_transform),
-        border_radii: style.layout.joined_edge.map_or_else(
-            || CornerRadii::uniform(style.radius),
-            |edge| CornerRadii::outside(style.radius, edge.outer_right()),
-        ),
-        border: (style.border_width > 0.).then(|| {
+        border_radii: if let Some(radii) = style.corner_radii {
+            CornerRadii {
+                top_left: radii.top_left,
+                top_right: radii.top_right,
+                bottom_right: radii.bottom_right,
+                bottom_left: radii.bottom_left,
+            }
+        } else {
+            style.layout.joined_edge.map_or_else(
+                || CornerRadii::uniform(style.radius),
+                |edge| CornerRadii::outside(style.radius, edge.outer_right()),
+            )
+        },
+        border: style.has_border().then(|| {
             // Explicit invalid or custom borders (Danger, literals) stay
             // exactly as declared; the default border follows the recipe.
             let color = match kind {
@@ -883,7 +904,11 @@ pub(crate) fn make_paint(
                 }
                 _ => resolve(style.border_color, theme),
             };
-            (style.border_width, color)
+            let width = style
+                .resolved_border_widths()
+                .into_iter()
+                .fold(0.0_f32, f32::max);
+            (width, color.multiply_alpha(style.border_alpha))
         }),
         text_align: match style.text_align {
             Some(plico::Align::Center) => plico_renderer::style::TextAlign::Center,
@@ -892,12 +917,15 @@ pub(crate) fn make_paint(
         },
         wrap_text: !style.text_ellipsis && !style.text_no_wrap,
         text_ellipsis: style.text_ellipsis,
-        flags: (if style.text_underline() {
-            PaintFlags::UNDERLINE
-        } else {
-            PaintFlags::empty()
-        })
-        .with_joined_edge(style.layout.joined_edge),
+        flags: {
+            let mut flags = if style.text_underline() {
+                PaintFlags::UNDERLINE
+            } else {
+                PaintFlags::empty()
+            };
+            flags.set(PaintFlags::TABULAR_NUMS, style.tabular_nums);
+            flags.with_joined_edge(style.layout.joined_edge)
+        },
         ..Default::default()
     };
     for (shadow, inset) in [

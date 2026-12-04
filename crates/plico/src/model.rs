@@ -2,6 +2,9 @@ use crate::Entity;
 fn is_false(value: &bool) -> bool {
     !*value
 }
+fn default_alpha_one() -> f32 {
+    1.
+}
 
 /// Attaches a stable call-site identity to a builder for automatic node keys.
 ///
@@ -204,6 +207,96 @@ impl Color {
         } else {
             Self::Rgba(rgba)
         }
+    }
+    /// Scale the alpha channel of a literal sRGB or RGBA color by `alpha` in `0..=1`.
+    /// For semantic theme tokens, resolve through [`crate::Theme::with_alpha`].
+    pub fn with_alpha(self, alpha: f32) -> Self {
+        let scale = alpha.clamp(0., 1.);
+        match self {
+            Self::Literal(rgb) => Self::rgba(
+                ((rgb >> 16) & 255) as u8,
+                ((rgb >> 8) & 255) as u8,
+                (rgb & 255) as u8,
+                (scale * 255.).round().clamp(0., 255.) as u8,
+            ),
+            Self::Rgba(rgba) => {
+                let [r, g, b, a] = rgba.to_be_bytes();
+                let next = (f32::from(a) * scale).round().clamp(0., 255.) as u8;
+                Self::rgba(r, g, b, next)
+            }
+            other => other,
+        }
+    }
+}
+/// Logical corner radii in clockwise order, starting at the top left.
+#[cfg_attr(
+    feature = "archive",
+    derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)
+)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct CornerRadii {
+    pub top_left: f32,
+    pub top_right: f32,
+    pub bottom_right: f32,
+    pub bottom_left: f32,
+}
+impl CornerRadii {
+    pub const fn new(top_left: f32, top_right: f32, bottom_right: f32, bottom_left: f32) -> Self {
+        Self {
+            top_left,
+            top_right,
+            bottom_right,
+            bottom_left,
+        }
+    }
+    pub const fn uniform(radius: f32) -> Self {
+        Self::new(radius, radius, radius, radius)
+    }
+    pub const fn top(radius: f32) -> Self {
+        Self::new(radius, radius, 0., 0.)
+    }
+    pub const fn bottom(radius: f32) -> Self {
+        Self::new(0., 0., radius, radius)
+    }
+    pub const fn left(radius: f32) -> Self {
+        Self::new(radius, 0., 0., radius)
+    }
+    pub const fn right(radius: f32) -> Self {
+        Self::new(0., radius, radius, 0.)
+    }
+    pub fn valid(self) -> bool {
+        [
+            self.top_left,
+            self.top_right,
+            self.bottom_right,
+            self.bottom_left,
+        ]
+        .into_iter()
+        .all(|v| v.is_finite() && v >= 0.)
+    }
+}
+/// A two-stop linear gradient background. `angle_deg` follows CSS convention:
+/// `0` points up, `90` points right, `180` points down.
+#[cfg_attr(
+    feature = "archive",
+    derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)
+)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct LinearGradient {
+    pub angle_deg: f32,
+    pub start: Color,
+    pub end: Color,
+}
+impl LinearGradient {
+    pub const fn new(angle_deg: f32, start: Color, end: Color) -> Self {
+        Self {
+            angle_deg,
+            start,
+            end,
+        }
+    }
+    pub fn valid(self) -> bool {
+        self.angle_deg.is_finite()
     }
 }
 /// Initial presentation for a newly mounted group. Geometry is laid out at
@@ -717,6 +810,10 @@ pub struct Style {
     /// Background tint alpha, independent of child opacity.
     #[invalidates(PAINT)]
     pub background_alpha: f32,
+    /// Border tint alpha, independent of child opacity. Invalidated via
+    /// `border_color`'s property bit so `StyleProperties` stays within 128 bits.
+    #[serde(default = "default_alpha_one")]
+    pub border_alpha: f32,
     #[serde(default, skip_serializing_if = "is_false")]
     #[invalidates(PAINT)]
     pub image_cover: bool,
@@ -909,6 +1006,10 @@ pub struct Style {
     pub scale: [f32; 2],
     #[invalidates(radius as corner_recipe, PAINT)]
     pub radius: f32,
+    /// Optional per-corner radii overriding uniform `radius`. Invalidated via
+    /// `radius`'s `corner_recipe`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub corner_radii: Option<CornerRadii>,
     /// Tween explicit dimensions, spacing and paint properties; zero snaps.
     #[invalidates(PAINT)]
     pub transition_ms: u16,
@@ -923,16 +1024,31 @@ pub struct Style {
     pub padding_x: Option<f32>,
     #[invalidates(padding_y as vertical_padding, LAYOUT, HIT_TEST, SEMANTICS)]
     pub padding_y: Option<f32>,
-    #[invalidates(LAYOUT, HIT_TEST, SEMANTICS, PAINT)]
+    #[invalidates(border_width as resolved_border_widths, LAYOUT, HIT_TEST, SEMANTICS, PAINT)]
     pub border_width: f32,
+    /// Optional per-side border widths `[top, right, bottom, left]` overriding
+    /// uniform `border_width`. Invalidated via `border_width`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub border_edges: Option<[f32; 4]>,
     #[invalidates(PAINT)]
+    #[invalidates(border_color as border_alpha_key, PAINT)]
     pub border_color: Color,
     #[invalidates(PAINT)]
     pub hover_background: Option<Color>,
     #[invalidates(PAINT)]
     pub pressed_background: Option<Color>,
     #[invalidates(MEASURE, LAYOUT, PAINT, SEMANTICS)]
+    #[invalidates(font_size as typography_key, MEASURE, LAYOUT, PAINT, SEMANTICS)]
     pub font_size: u16,
+    /// Optional line height `(value, is_relative_multiplier)`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line_height: Option<(f32, bool)>,
+    /// Extra tracking between glyphs in logical pixels.
+    #[serde(default)]
+    pub letter_spacing: f32,
+    /// Enable OpenType tabular figures (`tnum`) so digits align in columns.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub tabular_nums: bool,
     /// Keep this paragraph on one line and paint an ellipsis at its width limit.
     #[serde(default, skip_serializing_if = "is_false")]
     #[invalidates(MEASURE, LAYOUT, PAINT, SEMANTICS)]
@@ -948,7 +1064,11 @@ pub struct Style {
     #[invalidates(PAINT)]
     pub foreground: Color,
     #[invalidates(PAINT)]
+    #[invalidates(background as background_gradient_key, PAINT)]
     pub background: Option<Color>,
+    /// Optional linear gradient background painted over the node's box.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background_gradient: Option<LinearGradient>,
     #[invalidates(PAINT, SEMANTICS, HIT_TEST)]
     pub disabled: bool,
     /// Styled composite button; native hosts may animate its disabled attenuation.
@@ -1076,6 +1196,7 @@ impl Default for Style {
             sticky_percent: Default::default(),
             sticky_push: false,
             background_alpha: 1.,
+            border_alpha: 1.,
             image_cover: false,
             image_placement: Default::default(),
             component_tooltip: false,
@@ -1142,6 +1263,7 @@ impl Default for Style {
             translate: [0., 0.],
             scale: [1., 1.],
             radius: 0.,
+            corner_radii: None,
             transition_ms: 0,
             enter_from: None,
             gap: 0.,
@@ -1149,15 +1271,20 @@ impl Default for Style {
             padding_x: None,
             padding_y: None,
             border_width: 0.,
+            border_edges: None,
             border_color: Color::Border,
             hover_background: None,
             pressed_background: None,
             font_size: 16,
+            line_height: None,
+            letter_spacing: 0.,
+            tabular_nums: false,
             text_ellipsis: false,
             text_no_wrap: false,
             text_align: None,
             foreground: Color::Foreground,
             background: None,
+            background_gradient: None,
             disabled: false,
             styled_button: false,
             material_background: false,
@@ -1229,8 +1356,31 @@ impl Style {
         }
     }
 
-    fn corner_recipe(self) -> (f32, Option<JoinedEdge>) {
-        (self.radius, self.layout.joined_edge)
+    fn corner_recipe(self) -> (f32, Option<CornerRadii>, Option<JoinedEdge>) {
+        (self.radius, self.corner_radii, self.layout.joined_edge)
+    }
+
+    /// Resolve per-side border widths `[top, right, bottom, left]`.
+    pub fn resolved_border_widths(self) -> [f32; 4] {
+        self.border_edges.unwrap_or([self.border_width; 4])
+    }
+
+    /// Whether any border side has a positive width.
+    pub fn has_border(self) -> bool {
+        self.resolved_border_widths().iter().any(|&w| w > 0.)
+    }
+
+    fn typography_key(self) -> (Option<(u32, bool)>, u32, bool) {
+        (
+            self.line_height.map(|(v, rel)| (v.to_bits(), rel)),
+            self.letter_spacing.to_bits(),
+            self.tabular_nums,
+        )
+    }
+
+    fn background_gradient_key(self) -> Option<(u32, Color, Color)> {
+        self.background_gradient
+            .map(|g| (g.angle_deg.to_bits(), g.start, g.end))
     }
 
     /// Whether the paragraph has a continuous underline.
@@ -1285,6 +1435,8 @@ impl Style {
             && self.inset_shadow.is_none_or(BoxShadow::valid)
             && self.background_alpha.is_finite()
             && (0. ..=1.).contains(&self.background_alpha)
+            && self.border_alpha.is_finite()
+            && (0. ..=1.).contains(&self.border_alpha)
             && self.enter_from.is_none_or(Presentation::valid)
             && self.opacity.is_finite()
             && (0. ..=1.).contains(&self.opacity)
@@ -1292,20 +1444,35 @@ impl Style {
             && self.scale.iter().all(|v| v.is_finite() && *v >= 0.)
             && self.radius.is_finite()
             && self.radius >= 0.
+            && self.corner_radii.is_none_or(CornerRadii::valid)
             && self.gap.is_finite()
             && self.gap >= 0.
             && self.padding.is_finite()
             && self.padding >= 0.
             && self.border_width.is_finite()
             && self.border_width >= 0.
+            && self
+                .border_edges
+                .is_none_or(|edges| edges.into_iter().all(|w| w.is_finite() && w >= 0.))
             && self.font_size > 0
+            && self
+                .line_height
+                .is_none_or(|(v, _)| v.is_finite() && v > 0.)
+            && self.letter_spacing.is_finite()
+            && self.background_gradient.is_none_or(LinearGradient::valid)
+    }
+    pub(crate) fn border_alpha_key(self) -> u32 {
+        self.border_alpha.to_bits()
     }
     pub(crate) fn themed(self, kind: Kind) -> bool {
-        (self.border_width > 0. && !matches!(self.border_color, Color::Literal(_)))
+        (self.has_border() && !matches!(self.border_color, Color::Literal(_)))
             || kind.leaf() && !matches!(self.foreground, Color::Literal(_))
             || self
                 .background
                 .is_some_and(|c| !matches!(c, Color::Literal(_)))
+            || self.background_gradient.is_some_and(|g| {
+                !matches!(g.start, Color::Literal(_)) || !matches!(g.end, Color::Literal(_))
+            })
     }
 }
 #[derive(Debug, Default, Clone, Copy, PartialEq)]

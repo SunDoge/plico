@@ -129,6 +129,7 @@ struct TextLayoutKey {
     color: [u8; 4],
     runs: Arc<[TextRunKey]>,
     font_family: Option<Arc<str>>,
+    tabular_nums: bool,
 }
 
 /// Shared application font data registered once per text context.
@@ -192,6 +193,7 @@ pub struct TextContext {
     /// Scratch state used by Parley while constructing layouts.
     pub layout_cx: LayoutContext,
     loaded_fonts: std::collections::HashSet<(u64, Option<Arc<str>>)>,
+    tabular_nums: bool,
     cache: LruCache<TextLayoutKey, Arc<Layout<[u8; 4]>>>,
     intrinsic_width_cache: LruCache<(TextLayoutKey, bool), [f32; 2]>,
     ellipsis_cache: LruCache<TextLayoutKey, Arc<Layout<[u8; 4]>>>,
@@ -310,12 +312,23 @@ impl TextContext {
             font_cx,
             layout_cx: LayoutContext::new(),
             loaded_fonts: Default::default(),
+            tabular_nums: false,
             cache: LruCache::new(NonZeroUsize::new(2048).unwrap()),
             intrinsic_width_cache: LruCache::new(NonZeroUsize::new(2048).unwrap()),
             ellipsis_cache: LruCache::new(NonZeroUsize::new(1024).unwrap()),
             clamp_cache: LruCache::new(NonZeroUsize::new(1024).unwrap()),
             glyph_cache: LruCache::new(NonZeroUsize::new(2048).unwrap()),
         }
+    }
+
+    /// Run a text shaping/measurement closure with OpenType tabular figures (`tnum`)
+    /// enabled or disabled, restoring the previous setting afterward.
+    pub fn with_tabular_nums<R>(&mut self, enabled: bool, f: impl FnOnce(&mut Self) -> R) -> R {
+        let previous = self.tabular_nums;
+        self.tabular_nums = enabled;
+        let out = f(self);
+        self.tabular_nums = previous;
+        out
     }
 
     /// Stable diagnostic name for the active ordinary-text raster backend.
@@ -350,8 +363,10 @@ impl TextContext {
     }
     /// Select the same paragraph backend for measurement, hit testing and paint.
     pub(crate) fn uses_native_paragraph(&self, paint: &crate::style::Paint) -> bool {
-        // Host paragraph rasterizers do not yet expose span decorations.
-        self.has_native_paragraphs() && !paint.text_runs.iter().any(|run| run.strikethrough)
+        // Host paragraph rasterizers do not yet expose tabular figures or span decorations.
+        self.has_native_paragraphs()
+            && !paint.flags.contains(crate::style::PaintFlags::TABULAR_NUMS)
+            && !paint.text_runs.iter().any(|run| run.strikethrough)
     }
     /// Whether the native provider also supplies caret geometry for editors.
     pub fn has_native_editing(&self) -> bool {
@@ -726,6 +741,7 @@ fn text_layout_key(
     runs: &[TextRun],
     font_family: Option<&Arc<str>>,
     max_width: Option<f32>,
+    tabular_nums: bool,
 ) -> TextLayoutKey {
     TextLayoutKey {
         text,
@@ -759,6 +775,7 @@ fn text_layout_key(
                 .into()
         },
         font_family: font_family.cloned(),
+        tabular_nums,
     }
 }
 
@@ -797,6 +814,7 @@ pub fn layout_text_styled_with_spacing(
         &runs,
         font_family,
         max_width,
+        tcx.tabular_nums,
     );
     if let Some(layout) = tcx.cache.get(&key) {
         #[cfg(feature = "profiling")]
@@ -836,6 +854,11 @@ pub fn layout_text_styled_with_spacing(
     builder.push_default(StyleProperty::FontFamily(parley::FontFamily::from(
         font_family.map_or(DEFAULT_UI_FONT_FAMILY, |family| family.as_ref()),
     )));
+    if tcx.tabular_nums {
+        builder.push_default(StyleProperty::FontFeatures(parley::FontFeatures::from(
+            "'tnum' 1",
+        )));
+    }
     if let Some((value, relative)) = line_height {
         builder.push_default(StyleProperty::LineHeight(if relative {
             parley::LineHeight::FontSizeRelative(value)
@@ -956,6 +979,7 @@ pub fn measure_text_intrinsic_widths(
         &runs,
         font_family,
         None,
+        tcx.tabular_nums,
     );
     if let Some(widths) = tcx.intrinsic_width_cache.get(&(key.clone(), wrap)) {
         return *widths;
@@ -1041,6 +1065,7 @@ pub fn layout_text_styled_clamped(
         &runs,
         font_family,
         max_width,
+        tcx.tabular_nums,
     );
     if let Some(layout) = tcx.clamp_cache.get(&(key.clone(), max_lines, ellipsis)) {
         return layout.clone();
@@ -1195,6 +1220,7 @@ pub fn layout_text_styled_overflow(
         &runs,
         font_family,
         Some(max_width),
+        tcx.tabular_nums,
     );
     if let Some(layout) = tcx.ellipsis_cache.get(&overflow_key) {
         return layout.clone();

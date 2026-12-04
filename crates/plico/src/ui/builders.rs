@@ -52,7 +52,6 @@ impl Leaf<'_, '_, '_> {
         .inner
     }
 
-    #[inline(always)]
     fn children<R>(
         &mut self,
         name: &str,
@@ -62,13 +61,31 @@ impl Leaf<'_, '_, '_> {
         self.children_with_response(name, styled, |cx, _| build(cx))
     }
 
-    #[inline(always)]
     fn children_with_response<R>(
         &mut self,
         name: &str,
         styled: bool,
         build: impl FnOnce(&mut UiContext<'_>, Response) -> R,
     ) -> InnerResponse<R> {
+        let mut build = Some(build);
+        let mut inner = None;
+        let response = self.children_with_response_erased(name, styled, &mut |cx, response| {
+            inner = Some(build.take().expect("leaf children run once")(cx, response));
+        });
+        InnerResponse {
+            inner: inner.expect("leaf children were built"),
+            response,
+        }
+    }
+
+    // Share button/glass/autofocus setup across closure types and downstream crates.
+    #[inline(never)]
+    fn children_with_response_erased(
+        &mut self,
+        name: &str,
+        styled: bool,
+        build: &mut dyn FnMut(&mut UiContext<'_>, Response),
+    ) -> Response {
         let ui = self.ui.take().expect("one declaration");
         let mut style = self.style;
         if styled {
@@ -135,7 +152,7 @@ impl Leaf<'_, '_, '_> {
         };
         ui.engine.set_grid(entity, None);
         ui.engine.set_spans(entity, &[]);
-        let inner = ui.with_parent(entity, style, true, |cx| {
+        ui.with_parent(entity, style, true, |cx| {
             if let Some(mut glass) = material {
                 if glass.interactive && !style.disabled {
                     glass.show_interactive(
@@ -158,16 +175,14 @@ impl Leaf<'_, '_, '_> {
                     glass.show(cx, style.radius, style.corner_smoothing);
                 }
             }
-            build(cx, response)
+            build(cx, response);
         });
-        InnerResponse { inner, response }
+        response
     }
-    #[inline(always)]
     fn finish(&mut self) -> (Entity, bool) {
         let ui = self.ui.take().unwrap();
         self.finish_controlled(ui, None)
     }
-    #[inline(always)]
     fn finish_controlled(
         &mut self,
         ui: &mut UiContext<'_>,
@@ -217,7 +232,6 @@ pub struct Text<'u, 'e, 't> {
     pub(super) inner: Leaf<'u, 'e, 't>,
 }
 impl Text<'_, '_, '_> {
-    #[inline(always)]
     pub fn spans(mut self, spans: &[crate::TextSpan]) -> Self {
         self.inner.spans.extend_from_slice(spans);
         self
@@ -235,7 +249,6 @@ impl Text<'_, '_, '_> {
     }
 
     /// Keep this paragraph on one line and truncate at the width limit.
-    #[inline(always)]
     pub fn ellipsis(mut self, enabled: bool) -> Self {
         self.inner.style.text_ellipsis = enabled;
         self
@@ -270,7 +283,6 @@ impl Text<'_, '_, '_> {
         self.inner.style.text_align = Some(align);
         self
     }
-    #[inline(always)]
     pub(crate) fn semantic_role(mut self, role: crate::WidgetRole) -> Self {
         self.inner.style.role = Some(role);
         self
@@ -293,250 +305,202 @@ macro_rules! common {
             }
             /// Offset the keyboard focus ring from the control edge in logical pixels.
             /// Negative offsets draw the ring inside clipped containers.
-            #[inline(always)]
             pub fn focus_ring_offset(mut self, offset: f32) -> Self {
                 self.inner.style.focus_ring_offset = offset.is_finite().then_some(offset);
                 self
             }
-            #[inline(always)]
             pub fn min_width(mut self, value: impl Into<crate::Length>) -> Self {
                 self.inner.style.set_dimension("min_width", value.into());
                 self
             }
-            #[inline(always)]
             pub fn max_width(mut self, value: impl Into<crate::Length>) -> Self {
                 self.inner.style.set_dimension("max_width", value.into());
                 self
             }
-            #[inline(always)]
             pub fn max_height(mut self, value: impl Into<crate::Length>) -> Self {
                 self.inner.style.set_dimension("max_height", value.into());
                 self
             }
-            #[inline(always)]
             pub fn height_percent(mut self, value: f32) -> Self {
                 self.inner
                     .style
                     .set_dimension("height", crate::Length::Percent(value));
                 self
             }
-            #[inline(always)]
             pub fn display(mut self, value: crate::Display) -> Self {
                 self.inner.style.layout.display = value;
                 self
             }
-            #[inline(always)]
             pub fn flex_direction(mut self, value: crate::FlexDirection) -> Self {
                 self.inner.style.layout.flex_direction = Some(value);
                 self
             }
-            #[inline(always)]
             pub fn flex_wrap(mut self, value: crate::FlexWrap) -> Self {
                 self.inner.style.layout.flex_wrap = Some(value);
                 self
             }
-            #[inline(always)]
             pub fn box_sizing(mut self, value: crate::BoxSizing) -> Self {
                 self.inner.style.layout.box_sizing = value;
                 self
             }
-            #[inline(always)]
             pub fn direction(mut self, value: crate::Direction) -> Self {
                 self.inner.style.layout.direction = value;
                 self
             }
             /// Position this leaf relative to its immediate containing block.
-            #[inline(always)]
             pub fn absolute(mut self, left: f32, top: f32) -> Self {
                 self.inner.style.absolute = Some([left, top]);
                 self.inner.style.layout.position = crate::Position::Absolute;
                 self
             }
-            #[inline(always)]
             pub fn position(mut self, value: crate::Position) -> Self {
                 self.inner.style.layout.position = value;
                 self
             }
-            #[inline(always)]
             pub fn clip(mut self, value: bool) -> Self {
                 self.inner.style.clip = value;
                 self
             }
-            #[inline(always)]
             pub fn grid_flow(mut self, value: crate::GridFlow) -> Self {
                 self.inner.style.layout.grid_flow = value;
                 self
             }
-            #[inline(always)]
             pub fn align_self(mut self, value: crate::Align) -> Self {
                 self.inner.style.layout.align_self = Some(value);
                 self
             }
-            #[inline(always)]
             pub fn justify_self(mut self, value: crate::Align) -> Self {
                 self.inner.style.layout.justify_self = Some(value);
                 self
             }
-            #[inline(always)]
             pub fn justify_items(mut self, value: crate::Align) -> Self {
                 self.inner.style.layout.justify_items = Some(value);
                 self
             }
-            #[inline(always)]
             pub fn align_content(mut self, value: crate::Justify) -> Self {
                 self.inner.style.layout.align_content = Some(value);
                 self
             }
-            #[inline(always)]
             pub fn aspect_ratio(mut self, value: f32) -> Self {
                 self.inner.style.layout.aspect_ratio = Some(value);
                 self
             }
-            #[inline(always)]
             pub fn flex_basis(mut self, value: impl Into<crate::Length>) -> Self {
                 self.inner.style.layout.flex_basis = value.into();
                 self
             }
-            #[inline(always)]
             pub fn flex_line_count(mut self, value: u16) -> Self {
                 self.inner.style.layout.flex_line_count = value;
                 self
             }
-            #[inline(always)]
             pub fn column_gap(mut self, value: impl Into<crate::Length>) -> Self {
                 self.inner.style.layout.gap[0] = Some(value.into());
                 self
             }
-            #[inline(always)]
             pub fn row_gap(mut self, value: impl Into<crate::Length>) -> Self {
                 self.inner.style.layout.gap[1] = Some(value.into());
                 self
             }
-            #[inline(always)]
             pub fn margin(mut self, value: impl Into<crate::Length>) -> Self {
                 self.inner
                     .style
                     .set_edges("margin", crate::Edges::all(value.into()));
                 self
             }
-            #[inline(always)]
             pub fn margin_edges(mut self, value: crate::Edges<crate::Length>) -> Self {
                 self.inner.style.set_edges("margin", value);
                 self
             }
-            #[inline(always)]
             pub fn margin_left(mut self, value: impl Into<crate::Length>) -> Self {
                 self.inner.style.set_edge("margin", "left", value.into());
                 self
             }
-            #[inline(always)]
             pub fn margin_right(mut self, value: impl Into<crate::Length>) -> Self {
                 self.inner.style.set_edge("margin", "right", value.into());
                 self
             }
-            #[inline(always)]
             pub fn margin_top(mut self, value: impl Into<crate::Length>) -> Self {
                 self.inner.style.set_edge("margin", "top", value.into());
                 self
             }
-            #[inline(always)]
             pub fn margin_bottom(mut self, value: impl Into<crate::Length>) -> Self {
                 self.inner.style.set_edge("margin", "bottom", value.into());
                 self
             }
-            #[inline(always)]
             pub fn padding_edges(mut self, value: crate::Edges<crate::Length>) -> Self {
                 self.inner.style.set_edges("padding", value);
                 self
             }
-            #[inline(always)]
             pub fn padding_left(mut self, value: impl Into<crate::Length>) -> Self {
                 self.inner.style.set_edge("padding", "left", value.into());
                 self
             }
-            #[inline(always)]
             pub fn padding_right(mut self, value: impl Into<crate::Length>) -> Self {
                 self.inner.style.set_edge("padding", "right", value.into());
                 self
             }
-            #[inline(always)]
             pub fn padding_top(mut self, value: impl Into<crate::Length>) -> Self {
                 self.inner.style.set_edge("padding", "top", value.into());
                 self
             }
-            #[inline(always)]
             pub fn padding_bottom(mut self, value: impl Into<crate::Length>) -> Self {
                 self.inner.style.set_edge("padding", "bottom", value.into());
                 self
             }
-            #[inline(always)]
             pub fn inset(mut self, value: impl Into<crate::Length>) -> Self {
                 self.inner
                     .style
                     .set_edges("inset", crate::Edges::all(value.into()));
                 self
             }
-            #[inline(always)]
             pub fn inset_edges(mut self, value: crate::Edges<crate::Length>) -> Self {
                 self.inner.style.set_edges("inset", value);
                 self
             }
-            #[inline(always)]
             pub fn inset_left(mut self, value: impl Into<crate::Length>) -> Self {
                 self.inner.style.set_edge("inset", "left", value.into());
                 self
             }
-            #[inline(always)]
             pub fn inset_right(mut self, value: impl Into<crate::Length>) -> Self {
                 self.inner.style.set_edge("inset", "right", value.into());
                 self
             }
-            #[inline(always)]
             pub fn inset_top(mut self, value: impl Into<crate::Length>) -> Self {
                 self.inner.style.set_edge("inset", "top", value.into());
                 self
             }
-            #[inline(always)]
             pub fn inset_bottom(mut self, value: impl Into<crate::Length>) -> Self {
                 self.inner.style.set_edge("inset", "bottom", value.into());
                 self
             }
-            #[inline(always)]
             pub fn grid_row(mut self, start: crate::GridLine, end: crate::GridLine) -> Self {
                 self.inner.style.layout.grid_row = [start, end];
                 self
             }
-            #[inline(always)]
             pub fn row_span(self, count: u16) -> Self {
                 self.grid_row(crate::GridLine::Auto, crate::GridLine::Span(count))
             }
-            #[inline(always)]
             pub fn grid_column(mut self, start: crate::GridLine, end: crate::GridLine) -> Self {
                 self.inner.style.layout.grid_column = [start, end];
                 self
             }
-            #[inline(always)]
             pub fn column_span(self, count: u16) -> Self {
                 self.grid_column(crate::GridLine::Auto, crate::GridLine::Span(count))
             }
-            #[inline(always)]
             pub fn key(mut self, key: impl Into<Key>) -> Self {
                 self.inner.key = key.into();
                 self
             }
-            #[inline(always)]
             pub fn width_percent(mut self, value: f32) -> Self {
                 self.inner
                     .style
                     .set_dimension("width", crate::Length::Percent(value));
                 self
             }
-            #[inline(always)]
             pub fn grow(mut self, value: f32) -> Self {
                 self.inner.style.grow = value;
                 self
             }
-            #[inline(always)]
             pub fn shrink(mut self, value: f32) -> Self {
                 self.inner.style.shrink = value;
                 if self.inner.kind == Kind::ButtonBase {
@@ -544,55 +508,116 @@ macro_rules! common {
                 }
                 self
             }
-            #[inline(always)]
             pub fn padding(mut self, value: impl Into<crate::Length>) -> Self {
                 self.inner.style.set_spacing("padding", value.into());
                 self
             }
-            #[inline(always)]
             pub fn padding_x(mut self, value: impl Into<crate::Length>) -> Self {
                 self.inner.style.set_spacing("padding_x", value.into());
                 self
             }
-            #[inline(always)]
             pub fn padding_y(mut self, value: impl Into<crate::Length>) -> Self {
                 self.inner.style.set_spacing("padding_y", value.into());
                 self
             }
-            #[inline(always)]
             pub fn border(mut self, width: f32, color: Color) -> Self {
                 self.inner.style.border_width = width;
+                self.inner.style.border_edges = None;
                 self.inner.style.border_color = color;
                 self
             }
-            #[inline(always)]
+            /// Set explicit per-side border widths `[top, right, bottom, left]`.
+            pub fn border_edges(mut self, edges: [f32; 4], color: Color) -> Self {
+                self.inner.style.border_edges = Some(edges);
+                self.inner.style.border_color = color;
+                self
+            }
+            pub fn border_top(mut self, width: f32, color: Color) -> Self {
+                let mut edges = self
+                    .inner
+                    .style
+                    .border_edges
+                    .unwrap_or([self.inner.style.border_width; 4]);
+                edges[0] = width;
+                self.inner.style.border_edges = Some(edges);
+                self.inner.style.border_color = color;
+                self
+            }
+            pub fn border_right(mut self, width: f32, color: Color) -> Self {
+                let mut edges = self
+                    .inner
+                    .style
+                    .border_edges
+                    .unwrap_or([self.inner.style.border_width; 4]);
+                edges[1] = width;
+                self.inner.style.border_edges = Some(edges);
+                self.inner.style.border_color = color;
+                self
+            }
+            pub fn border_bottom(mut self, width: f32, color: Color) -> Self {
+                let mut edges = self
+                    .inner
+                    .style
+                    .border_edges
+                    .unwrap_or([self.inner.style.border_width; 4]);
+                edges[2] = width;
+                self.inner.style.border_edges = Some(edges);
+                self.inner.style.border_color = color;
+                self
+            }
+            pub fn border_left(mut self, width: f32, color: Color) -> Self {
+                let mut edges = self
+                    .inner
+                    .style
+                    .border_edges
+                    .unwrap_or([self.inner.style.border_width; 4]);
+                edges[3] = width;
+                self.inner.style.border_edges = Some(edges);
+                self.inner.style.border_color = color;
+                self
+            }
+            /// Set line height as a font-size multiplier (e.g. `1.4`).
+            pub fn line_height(mut self, factor: f32) -> Self {
+                self.inner.style.line_height = Some((factor, true));
+                self
+            }
+            /// Set an absolute line height in logical pixels.
+            pub fn line_height_px(mut self, px: f32) -> Self {
+                self.inner.style.line_height = Some((px, false));
+                self
+            }
+            /// Set extra tracking between glyphs in logical pixels.
+            pub fn letter_spacing(mut self, px: f32) -> Self {
+                self.inner.style.letter_spacing = px;
+                self
+            }
+            /// Enable OpenType tabular figures (`tnum`) for aligned numeric columns.
+            pub fn tabular_nums(mut self, enabled: bool) -> Self {
+                self.inner.style.tabular_nums = enabled;
+                self
+            }
             pub fn hover_background(mut self, color: Color) -> Self {
                 self.inner.style.hover_background = Some(color);
                 self
             }
-            #[inline(always)]
             pub fn pressed_background(mut self, color: Color) -> Self {
                 self.inner.style.pressed_background = Some(color);
                 self
             }
-            #[inline(always)]
             pub fn min_height(mut self, value: impl Into<crate::Length>) -> Self {
                 self.inner.style.set_dimension("min_height", value.into());
                 self
             }
-            #[inline(always)]
             pub fn height(mut self, value: impl Into<crate::Length>) -> Self {
                 self.inner.style.set_dimension("height", value.into());
                 self
             }
             /// Move the rendered node from its layout position, preserving
             /// the resting text raster phase during fractional translation.
-            #[inline(always)]
             pub fn translate(mut self, x: f32, y: f32) -> Self {
                 self.inner.style.translate = [x, y];
                 self
             }
-            #[inline(always)]
             pub fn scale(mut self, x: f32, y: f32) -> Self {
                 self.inner.style.scale = [x, y];
                 self
@@ -602,12 +627,10 @@ macro_rules! common {
                 self.inner.style.cursor = Some(cursor);
                 self
             }
-            #[inline(always)]
             pub fn corner_smoothing(mut self, value: f32) -> Self {
                 self.inner.style.corner_smoothing = value;
                 self
             }
-            #[inline(always)]
             pub fn elevation(mut self, elevation: crate::Elevation) -> Self {
                 elevation.apply(&mut self.inner.style);
                 self
@@ -618,7 +641,6 @@ macro_rules! common {
                 self
             }
             /// Clear contact, ambient and inset shadows.
-            #[inline(always)]
             pub fn no_shadow(mut self) -> Self {
                 self.inner.style.shadow = None;
                 self.inner.style.ambient_shadow = None;
@@ -626,40 +648,95 @@ macro_rules! common {
                 self
             }
             /// Blur this node and its content, in logical Gaussian sigma units.
-            #[inline(always)]
             pub fn blur(mut self, sigma: f32) -> Self {
                 self.inner.style.foreground_blur = sigma;
                 self
             }
             /// Add a broad ambient shadow beneath the primary contact shadow.
-            #[inline(always)]
             pub fn ambient_shadow(mut self, shadow: crate::BoxShadow) -> Self {
                 self.inner.style.ambient_shadow = Some(shadow);
                 self
             }
             /// An outer box shadow, excluded from the control interior.
-            #[inline(always)]
             pub fn shadow(mut self, shadow: crate::BoxShadow) -> Self {
                 self.inner.style.shadow = Some(shadow);
                 self
             }
-            #[inline(always)]
             pub fn radius(mut self, px: f32) -> Self {
                 self.inner.style.radius = px;
+                self.inner.style.corner_radii = None;
+                self
+            }
+            /// Set explicit per-corner radii.
+            pub fn corner_radii(mut self, radii: crate::CornerRadii) -> Self {
+                self.inner.style.corner_radii = Some(radii);
+                self
+            }
+            pub fn radius_corners(
+                mut self,
+                top_left: f32,
+                top_right: f32,
+                bottom_right: f32,
+                bottom_left: f32,
+            ) -> Self {
+                self.inner.style.corner_radii = Some(crate::CornerRadii::new(
+                    top_left,
+                    top_right,
+                    bottom_right,
+                    bottom_left,
+                ));
+                self
+            }
+            pub fn radius_top(mut self, px: f32) -> Self {
+                self.inner.style.corner_radii = Some(crate::CornerRadii::top(px));
+                self
+            }
+            pub fn radius_bottom(mut self, px: f32) -> Self {
+                self.inner.style.corner_radii = Some(crate::CornerRadii::bottom(px));
+                self
+            }
+            pub fn radius_left(mut self, px: f32) -> Self {
+                self.inner.style.corner_radii = Some(crate::CornerRadii::left(px));
+                self
+            }
+            pub fn radius_right(mut self, px: f32) -> Self {
+                self.inner.style.corner_radii = Some(crate::CornerRadii::right(px));
+                self
+            }
+            /// Paint a two-stop linear gradient background (`angle_deg`: 0 up, 90 right, 180 down).
+            pub fn background_gradient(mut self, angle_deg: f32, start: Color, end: Color) -> Self {
+                self.inner.style.background_gradient =
+                    Some(crate::LinearGradient::new(angle_deg, start, end));
                 self
             }
             /// Tint only the background, preserving opaque control content.
-            #[inline(always)]
             pub fn background_alpha(mut self, alpha: f32) -> Self {
                 self.inner.style.background_alpha = alpha;
                 self
             }
-            #[inline(always)]
+            /// Tint only the border, preserving opaque control content.
+            pub fn border_alpha(mut self, alpha: f32) -> Self {
+                self.inner.style.border_alpha = alpha;
+                self
+            }
+            /// Lock width and height to exact pixel dimensions with `shrink(0.)`.
+            pub fn fixed_size(self, width: f32, height: f32) -> Self {
+                self.width(width)
+                    .min_width(width)
+                    .max_width(width)
+                    .height(height)
+                    .min_height(height)
+                    .max_height(height)
+                    .shrink(0.)
+            }
+            /// Lock width and height to a fixed square of `size` pixels with `shrink(0.)`.
+            pub fn square(self, size: f32) -> Self {
+                self.fixed_size(size, size)
+            }
             pub fn background(mut self, color: Color) -> Self {
                 self.inner.style.background = Some(color);
                 self
             }
-            #[inline(always)]
             pub fn motion(self, preset: Motion) -> Self {
                 self.transition(preset.duration_ms())
             }
@@ -668,12 +745,10 @@ macro_rules! common {
                 self
             }
 
-            #[inline(always)]
             pub fn transition(mut self, milliseconds: u16) -> Self {
                 self.inner.style.transition_ms = milliseconds;
                 self
             }
-            #[inline(always)]
             pub fn width(mut self, value: impl Into<crate::Length>) -> Self {
                 self.inner.style.set_dimension("width", value.into());
                 self
@@ -733,7 +808,6 @@ impl<'u, 'e, 't> Button<'u, 'e, 't> {
         self
     }
     /// Standard text content; shares the same container as custom children.
-    #[inline(always)]
     pub fn text(mut self, text: impl Into<Cow<'t, str>>) -> Self {
         self.inner.text = text.into();
         self
@@ -755,19 +829,16 @@ impl<'u, 'e, 't> Button<'u, 'e, 't> {
         self
     }
     /// Decorative leading icon, sized to match the button's text.
-    #[inline(always)]
     pub fn icon(mut self, asset: &crate::SvgAsset) -> Self {
         self.icon = Some(*asset);
         self
     }
     /// Accessible name override, required for a button with only an icon.
-    #[inline(always)]
     pub fn aria_label(mut self, label: impl Into<Cow<'t, str>>) -> Self {
         self.accessible_name = Some(label.into());
         self
     }
     /// Custom content replaces shortcut content. An explicit accessible name wins.
-    #[inline(always)]
     pub fn children<R>(mut self, build: impl FnOnce(&mut UiContext<'_>) -> R) -> InnerResponse<R> {
         let name = self
             .accessible_name
@@ -796,7 +867,6 @@ impl<'u, 'e, 't> Button<'u, 'e, 't> {
             })
             .response
     }
-    #[inline(always)]
     pub fn primary(mut self) -> Self {
         let ui = self.inner.ui.as_ref().expect("button context");
         let accented = ui.theme().emphasizes_primary(ui.window_active());
@@ -845,7 +915,6 @@ impl<'u, 'e, 't> Button<'u, 'e, 't> {
         self
     }
     /// MyGO toolbar appearance: transparent at rest, filled on hover or press.
-    #[inline(always)]
     pub fn ghost(mut self) -> Self {
         self.inner.style.background = None;
         self.inner.style.hover_background = Some(Color::ControlHover);
@@ -853,7 +922,34 @@ impl<'u, 'e, 't> Button<'u, 'e, 't> {
         self.inner.style.border_width = 0.;
         self
     }
-    #[inline(always)]
+    /// Secondary action appearance: subtle filled surface with a 1 px hairline
+    /// border so non-primary actions remain visibly clickable at rest.
+    pub fn secondary(mut self) -> Self {
+        let style = &mut self.inner.style;
+        style.background = Some(Color::Control);
+        style.hover_background = Some(Color::ControlHover);
+        style.pressed_background = Some(Color::ControlPressed);
+        style.declare_foreground(Color::Foreground);
+        style.border_width = 1.;
+        style.border_edges = None;
+        style.border_color = Color::Border;
+        self
+    }
+    /// Destructive action appearance using `Color::Danger` with theme-derived
+    /// hover and pressed fills.
+    pub fn danger(mut self) -> Self {
+        let theme = self.inner.ui.as_ref().expect("button context").theme();
+        let hover = theme.blend(Color::Danger, Color::Foreground, 0.12);
+        let pressed = theme.blend(Color::Danger, Color::Foreground, 0.22);
+        let style = &mut self.inner.style;
+        style.background = Some(Color::Danger);
+        style.hover_background = Some(hover);
+        style.pressed_background = Some(pressed);
+        style.declare_foreground(Color::OnAccent);
+        style.border_width = 0.;
+        style.border_edges = None;
+        self
+    }
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.inner.style.disabled |= disabled;
         self
@@ -870,7 +966,6 @@ impl crate::ImplicitKey for Text<'_, '_, '_> {
     fn key_of(&self) -> Key {
         self.inner.key
     }
-    #[inline(always)]
     fn set_key(mut self, key: Key) -> Self {
         self.inner.key = key;
         self
@@ -885,12 +980,138 @@ impl Text<'_, '_, '_> {
         self.inner.style.semantic_hidden = true;
         self
     }
+
+    /// Hero/display typography scaled from the active theme's base font size.
+    pub fn hero(mut self) -> Self {
+        let base = self
+            .inner
+            .ui
+            .as_ref()
+            .expect("text context")
+            .theme()
+            .metrics
+            .font_size;
+        self.inner.style.declare_font_size(base.saturating_add(13));
+        self.inner.style.declare_font_weight(700);
+        self.inner.style.line_height = Some((1.15, true));
+        self.inner.style.letter_spacing = -0.4;
+        self
+    }
+
+    /// Page or detail-header title typography.
+    pub fn title(mut self) -> Self {
+        let base = self
+            .inner
+            .ui
+            .as_ref()
+            .expect("text context")
+            .theme()
+            .metrics
+            .font_size;
+        self.inner.style.declare_font_size(base.saturating_add(7));
+        self.inner.style.declare_font_weight(700);
+        self.inner.style.line_height = Some((1.22, true));
+        self.inner.style.letter_spacing = -0.2;
+        self
+    }
+
+    /// Section heading typography.
+    pub fn heading(mut self) -> Self {
+        let base = self
+            .inner
+            .ui
+            .as_ref()
+            .expect("text context")
+            .theme()
+            .metrics
+            .font_size;
+        self.inner.style.declare_font_size(base.saturating_add(3));
+        self.inner.style.declare_font_weight(650);
+        self.inner.style.line_height = Some((1.3, true));
+        self
+    }
+
+    /// Compact subheading or card-header typography.
+    pub fn subheading(mut self) -> Self {
+        let base = self
+            .inner
+            .ui
+            .as_ref()
+            .expect("text context")
+            .theme()
+            .metrics
+            .font_size;
+        self.inner.style.declare_font_size(base);
+        self.inner.style.declare_font_weight(600);
+        self.inner.style.line_height = Some((1.35, true));
+        self
+    }
+
+    /// Standard body copy with comfortable reading line height.
+    pub fn body(mut self) -> Self {
+        let base = self
+            .inner
+            .ui
+            .as_ref()
+            .expect("text context")
+            .theme()
+            .metrics
+            .font_size;
+        self.inner.style.declare_font_size(base);
+        self.inner.style.declare_font_weight(400);
+        self.inner.style.line_height = Some((1.45, true));
+        self
+    }
+
+    /// Quiet secondary caption typography.
+    pub fn caption(mut self) -> Self {
+        let label = self
+            .inner
+            .ui
+            .as_ref()
+            .expect("text context")
+            .theme()
+            .metrics
+            .label_size;
+        self.inner.style.declare_font_size(label);
+        self.inner.style.declare_font_weight(400);
+        self.inner.style.declare_foreground(Color::Muted);
+        self.inner.style.line_height = Some((1.35, true));
+        self
+    }
+
+    /// Quiet eyebrow/section label with subtle positive tracking.
+    pub fn overline(mut self) -> Self {
+        let label = self
+            .inner
+            .ui
+            .as_ref()
+            .expect("text context")
+            .theme()
+            .metrics
+            .label_size;
+        self.inner
+            .style
+            .declare_font_size(label.saturating_sub(1).max(10));
+        self.inner.style.declare_font_weight(650);
+        self.inner.style.declare_foreground(Color::Muted);
+        self.inner.style.letter_spacing = 0.5;
+        self
+    }
+
+    /// Monospace typography with tabular numerals enabled for codes, keys, and metrics.
+    pub fn mono(mut self) -> Self {
+        self.inner
+            .style
+            .declare_font_family(crate::FontFamily::Monospace);
+        self.inner.style.tabular_nums = true;
+        self
+    }
 }
 impl crate::ImplicitKey for Button<'_, '_, '_> {
     fn key_of(&self) -> Key {
         self.inner.key
     }
-    #[inline(always)]
     fn set_key(mut self, key: Key) -> Self {
         self.inner.key = key;
         self
@@ -900,7 +1121,6 @@ impl crate::ImplicitKey for ButtonBase<'_, '_, '_> {
     fn key_of(&self) -> Key {
         self.inner.key
     }
-    #[inline(always)]
     fn set_key(mut self, key: Key) -> Self {
         self.inner.key = key;
         self
@@ -968,7 +1188,6 @@ impl crate::ImplicitKey for Toggle<'_, '_, '_> {
     fn key_of(&self) -> Key {
         self.inner.key
     }
-    #[inline(always)]
     fn set_key(mut self, key: Key) -> Self {
         self.inner.key = key;
         self
@@ -981,18 +1200,15 @@ impl Toggle<'_, '_, '_> {
         self
     }
 
-    #[inline(always)]
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.inner.style.disabled |= disabled;
         self
     }
     /// Space between the indicator and the label.
-    #[inline(always)]
     pub fn gap(mut self, pixels: u16) -> Self {
         self.inner.style.gap = pixels as f32;
         self
     }
-    #[inline(always)]
     fn finish(&mut self, ui: &mut UiContext<'_>) -> (Entity, ToggleResponse) {
         let enabled = !self.inner.style.disabled && !ui.inherited.disabled;
         let focused = ui.engine.focused();
@@ -1095,7 +1311,6 @@ impl crate::ImplicitKey for Image<'_, '_> {
     fn key_of(&self) -> Key {
         self.inner.key
     }
-    #[inline(always)]
     fn set_key(mut self, key: Key) -> Self {
         self.inner.key = key;
         self
@@ -1187,7 +1402,6 @@ impl Image<'_, '_> {
         self.fit(crate::ImageFit::Cover)
     }
     /// Display size in logical pixels. Images are contained by default.
-    #[inline(always)]
     pub fn size(mut self, width: f32, height: f32) -> Self {
         self.inner.style.width = Some(width);
         self.inner.style.height = Some(height);
@@ -1206,7 +1420,6 @@ impl crate::ImplicitKey for Svg<'_, '_> {
     fn key_of(&self) -> Key {
         self.inner.key
     }
-    #[inline(always)]
     fn set_key(mut self, key: Key) -> Self {
         self.inner.key = key;
         self
@@ -1253,18 +1466,15 @@ impl Svg<'_, '_> {
         self.inner.style.semantic_hidden = true;
         self
     }
-    #[inline(always)]
     pub fn key(mut self, key: impl Into<Key>) -> Self {
         self.inner.key = key.into();
         self
     }
-    #[inline(always)]
     pub fn size(mut self, width: f32, height: f32) -> Self {
         self.inner.style.width = Some(width);
         self.inner.style.height = Some(height);
         self
     }
-    #[inline(always)]
     pub fn width_percent(mut self, value: f32) -> Self {
         self.inner
             .style
@@ -1272,17 +1482,14 @@ impl Svg<'_, '_> {
         self
     }
     /// Set the icon foreground, or resolve currentColor in a full-color SVG.
-    #[inline(always)]
     pub fn color(mut self, color: Color) -> Self {
         self.inner.style.declare_foreground(color);
         self
     }
-    #[inline(always)]
     pub fn opacity(mut self, value: f32) -> Self {
         self.inner.style.opacity = value;
         self
     }
-    #[inline(always)]
     pub fn motion(mut self, preset: Motion) -> Self {
         self.inner.style.transition_ms = preset.duration_ms();
         self
@@ -1567,20 +1774,17 @@ impl ButtonBase<'_, '_, '_> {
         self.inner.material = Some(material);
         self
     }
-    #[inline(always)]
     pub(crate) fn semantic_role(mut self, role: crate::WidgetRole) -> Self {
         self.inner.style.role = Some(role);
         self
     }
 
     /// Activate using the pointer without moving focus out of an editor.
-    #[inline(always)]
     pub fn keep_pointer_focus(mut self) -> Self {
         self.inner.style.pointer_keeps_focus = true;
         self
     }
 
-    #[inline(always)]
     pub(crate) fn track_pointer_drag(mut self) -> Self {
         self.inner.style.tracks_pointer_drag = true;
         self
@@ -1593,19 +1797,16 @@ impl ButtonBase<'_, '_, '_> {
             .tab_stop(false)
     }
 
-    #[inline(always)]
     pub(crate) fn tab_stop(mut self, value: bool) -> Self {
         self.inner.style.tab_stop = value;
         self
     }
 
-    #[inline(always)]
     pub(crate) fn semantic_hidden(mut self, value: bool) -> Self {
         self.inner.style.semantic_hidden = value;
         self
     }
 
-    #[inline(always)]
     pub(crate) fn tree_branch(mut self, open: &mut bool) -> Self {
         let ui = self.inner.ui.as_deref_mut().expect("tree row context");
         if !self.inner.style.disabled
@@ -1672,7 +1873,6 @@ impl ButtonBase<'_, '_, '_> {
     }
 
     /// Expose disclosure state to assistive technology.
-    #[inline(always)]
     pub fn expanded(mut self, value: bool) -> Self {
         self.inner.style.expanded = Some(value);
         self
@@ -1682,27 +1882,22 @@ impl ButtonBase<'_, '_, '_> {
         self.inner.style.checked = value;
         self
     }
-    #[inline(always)]
     pub fn selected(mut self, value: bool) -> Self {
         self.inner.style.selected = Some(value);
         self
     }
-    #[inline(always)]
     pub fn gap(mut self, value: impl Into<crate::Length>) -> Self {
         self.inner.style.set_spacing("gap", value.into());
         self
     }
-    #[inline(always)]
     pub fn align(mut self, value: Align) -> Self {
         self.inner.style.align = Some(value);
         self
     }
-    #[inline(always)]
     pub fn justify(mut self, value: Justify) -> Self {
         self.inner.style.justify = Some(value);
         self
     }
-    #[inline(always)]
     pub fn disabled(mut self, value: bool) -> Self {
         self.inner.style.disabled |= value;
         self
@@ -1718,7 +1913,6 @@ impl ButtonBase<'_, '_, '_> {
         self.inner.native_menu(&name, self.styled, build, items)
     }
 
-    #[inline(always)]
     pub fn children<R>(mut self, build: impl FnOnce(&mut UiContext<'_>) -> R) -> InnerResponse<R> {
         let name = std::mem::take(&mut self.inner.text);
         self.inner.children(&name, self.styled, build)
@@ -1790,7 +1984,6 @@ impl crate::ImplicitKey for Shader<'_, '_, '_> {
     fn key_of(&self) -> Key {
         self.inner.key
     }
-    #[inline(always)]
     fn set_key(mut self, key: Key) -> Self {
         self.inner.key = key;
         self
@@ -1820,7 +2013,6 @@ impl Shader<'_, '_, '_> {
         self.params.paint_outset = [x, y];
         self
     }
-    #[inline(always)]
     /// Build backdrop prefilter levels up to this logical-pixel sigma.
     /// The asset must declare backdrop reading; layout and hit testing are unchanged.
     pub fn prefilter_backdrop(mut self, max_sigma: f32) -> Self {
@@ -1849,17 +2041,14 @@ impl Shader<'_, '_, '_> {
         }
         self
     }
-    #[inline(always)]
     pub fn time(mut self, time: f32) -> Self {
         self.params.time = time;
         self
     }
-    #[inline(always)]
     pub fn speed(mut self, speed: f32) -> Self {
         self.params.speed = speed;
         self
     }
-    #[inline(always)]
     pub fn animated(mut self, animated: bool) -> Self {
         self.params.animated = animated;
         self
@@ -1878,7 +2067,6 @@ impl Shader<'_, '_, '_> {
         self.params.frame_interval_ms = milliseconds;
         self
     }
-    #[inline(always)]
     pub fn paused(mut self, paused: bool) -> Self {
         self.params.paused = paused;
         self
@@ -2278,7 +2466,6 @@ impl crate::ImplicitKey for Slider<'_, '_, '_> {
     fn key_of(&self) -> Key {
         self.inner.key
     }
-    #[inline(always)]
     fn set_key(mut self, key: Key) -> Self {
         self.inner.key = key;
         self
@@ -2295,7 +2482,6 @@ impl Slider<'_, '_, '_> {
 
     /// Keep native slider input, keyboard handling and semantics while a
     /// composed parent supplies the track and thumb visuals.
-    #[inline(always)]
     pub fn unstyled(mut self) -> Self {
         self.inner.style.control_chrome = false;
         self.inner.style.background = None;
@@ -2308,12 +2494,10 @@ impl Slider<'_, '_, '_> {
         self
     }
 
-    #[inline(always)]
     pub fn step(mut self, step: f64) -> Self {
         self.range.step = step;
         self
     }
-    #[inline(always)]
     pub fn vertical(mut self, vertical: bool) -> Self {
         self.range.vertical = vertical;
         if vertical && !self.inner.style.layout.slider_content_box {
@@ -2322,17 +2506,14 @@ impl Slider<'_, '_, '_> {
         }
         self
     }
-    #[inline(always)]
     pub fn reversed(mut self, reversed: bool) -> Self {
         self.range.reversed = reversed;
         self
     }
-    #[inline(always)]
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.inner.style.disabled |= disabled;
         self
     }
-    #[inline(always)]
     fn finish(&mut self, ui: &mut UiContext<'_>) -> (Entity, crate::SliderResponse) {
         let before = *self.value;
         let before_high = self.range.high;

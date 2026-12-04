@@ -280,44 +280,50 @@ fn compute_layout_with_widget_measurement(
                                     }
                                 }
                             }
+                            let tabular =
+                                paint.flags.contains(crate::style::PaintFlags::TABULAR_NUMS);
                             let intrinsic = if known.width.is_none() {
                                 let [min_content, max_content] =
-                                    crate::text::measure_text_intrinsic_widths(
-                                        measure.text(),
-                                        text.clone(),
-                                        paint.font_size,
-                                        paint.font_weight,
-                                        paint.font_italic,
-                                        paint.letter_spacing,
-                                        paint.line_height,
-                                        paint.text_align,
-                                        crate::text::brush_for_color(paint.text_color),
-                                        paint.text_runs.clone(),
-                                        paint.font_family.as_ref(),
-                                        wraps,
-                                    );
+                                    measure.text().with_tabular_nums(tabular, |tcx| {
+                                        crate::text::measure_text_intrinsic_widths(
+                                            tcx,
+                                            text.clone(),
+                                            paint.font_size,
+                                            paint.font_weight,
+                                            paint.font_italic,
+                                            paint.letter_spacing,
+                                            paint.line_height,
+                                            paint.text_align,
+                                            crate::text::brush_for_color(paint.text_color),
+                                            paint.text_runs.clone(),
+                                            paint.font_family.as_ref(),
+                                            wraps,
+                                        )
+                                    });
                                 [min_content, max_content]
                             } else {
                                 [0.0, 0.0]
                             };
                             let (measured_width, layout_width) =
                                 text_measurement_width(known.width, avail.width, wraps, intrinsic);
-                            let l = crate::text::layout_text_styled_clamped(
-                                measure.text(),
-                                text.clone(),
-                                paint.font_size,
-                                paint.font_weight,
-                                paint.font_italic,
-                                paint.letter_spacing,
-                                paint.line_height,
-                                paint.text_align,
-                                crate::text::brush_for_color(paint.text_color),
-                                paint.text_runs.clone(),
-                                paint.font_family.as_ref(),
-                                layout_width,
-                                paint.text_max_lines,
-                                !paint.text_clip_lines,
-                            );
+                            let l = measure.text().with_tabular_nums(tabular, |tcx| {
+                                crate::text::layout_text_styled_clamped(
+                                    tcx,
+                                    text.clone(),
+                                    paint.font_size,
+                                    paint.font_weight,
+                                    paint.font_italic,
+                                    paint.letter_spacing,
+                                    paint.line_height,
+                                    paint.text_align,
+                                    crate::text::brush_for_color(paint.text_color),
+                                    paint.text_runs.clone(),
+                                    paint.font_family.as_ref(),
+                                    layout_width,
+                                    paint.text_max_lines,
+                                    !paint.text_clip_lines,
+                                )
+                            });
                             return Size {
                                 width: measured_width,
                                 height: known.height.unwrap_or_else(|| l.height()),
@@ -410,22 +416,25 @@ fn compute_layout_with_widget_measurement(
                         last: metrics.baselines[1].map(|b| top + b),
                     };
                 } else {
-                    let layout = crate::text::layout_text_styled_clamped(
-                        tcx,
-                        text.clone(),
-                        paint.font_size,
-                        paint.font_weight,
-                        paint.font_italic,
-                        paint.letter_spacing,
-                        paint.line_height,
-                        paint.text_align,
-                        crate::text::brush_for_color(paint.text_color),
-                        paint.text_runs.clone(),
-                        paint.font_family.as_ref(),
-                        (paint.text.is_some() && paint.wrap_text).then_some(width),
-                        paint.text_max_lines,
-                        !paint.text_clip_lines,
-                    );
+                    let tabular = paint.flags.contains(crate::style::PaintFlags::TABULAR_NUMS);
+                    let layout = tcx.with_tabular_nums(tabular, |tcx| {
+                        crate::text::layout_text_styled_clamped(
+                            tcx,
+                            text.clone(),
+                            paint.font_size,
+                            paint.font_weight,
+                            paint.font_italic,
+                            paint.letter_spacing,
+                            paint.line_height,
+                            paint.text_align,
+                            crate::text::brush_for_color(paint.text_color),
+                            paint.text_runs.clone(),
+                            paint.font_family.as_ref(),
+                            (paint.text.is_some() && paint.wrap_text).then_some(width),
+                            paint.text_max_lines,
+                            !paint.text_clip_lines,
+                        )
+                    });
                     let top = line_top(layout.height());
                     result.baselines = taffy::tree::Baselines {
                         first: layout

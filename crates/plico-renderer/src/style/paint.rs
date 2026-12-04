@@ -384,6 +384,7 @@ impl DeclaredPaint {
         let inherited = self.resolve_inherited(parent);
         Paint {
             background: self.background,
+            background_gradient: None,
             opacity: self.opacity,
             transform: self.transform.clone(),
             transform_origin: self.transform_origin.clone(),
@@ -596,6 +597,8 @@ bitflags::bitflags! {
         const IMAGE_COVER = 1 << 5;
         /// Built-in widget chrome may extend past the node's rounded border.
         const WIDGET_OVERFLOW = 1 << 6;
+        /// Shape digits with OpenType tabular figures (`tnum`).
+        const TABULAR_NUMS = 1 << 7;
     }
 }
 
@@ -643,6 +646,8 @@ pub struct Paint {
     pub sticky_push: bool,
     /// Resolved background fill.
     pub background: Option<Color>,
+    /// Optional two-stop linear gradient background `(angle_deg, start, end)`.
+    pub background_gradient: Option<Arc<(f32, Color, Color)>>,
     /// Node opacity before ancestor composition.
     pub opacity: f32,
     /// Resolved static transform list.
@@ -744,6 +749,7 @@ impl Clone for Paint {
             sticky_insets: self.sticky_insets.clone(),
             sticky_push: self.sticky_push,
             background: self.background,
+            background_gradient: self.background_gradient.clone(),
             opacity: self.opacity,
             transform: self.transform.clone(),
             transform_origin: self.transform_origin.clone(),
@@ -798,6 +804,7 @@ impl Clone for Paint {
             sticky_insets,
             sticky_push,
             background,
+            background_gradient,
             opacity,
             transform,
             transform_origin,
@@ -846,6 +853,12 @@ impl Clone for Paint {
         *foreground_blur = source.foreground_blur;
         *corner_smoothing = source.corner_smoothing;
         *background = source.background;
+        if !matches!(
+            (background_gradient.as_ref(), source.background_gradient.as_ref()),
+            (Some(a), Some(b)) if Arc::ptr_eq(a, b)
+        ) {
+            background_gradient.clone_from(&source.background_gradient);
+        }
         *opacity = source.opacity;
         transform.clone_from(&source.transform);
         transform_origin.clone_from(&source.transform_origin);

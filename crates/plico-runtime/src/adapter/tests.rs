@@ -253,3 +253,56 @@ fn profile_linear_asset_cache_liveness() {
         median(&mut linear),
     );
 }
+
+#[test]
+fn fine_grained_style_primitives_flow_into_placed_layout_and_paint() {
+    use crate::testing::Tester;
+    use plico::prelude::*;
+    use plico_renderer::style::{CornerRadii, PaintFlags};
+
+    struct View;
+    impl crate::HostView for View {
+        fn show(&mut self, ui: &mut UiContext<'_>) {
+            column(ui)
+                .width(240.)
+                .height(80.)
+                .radius_left(10.)
+                .border_bottom(2., Color::Border)
+                .border_alpha(0.5)
+                .background_gradient(180., Color::Panel, Color::Surface)
+                .children(|ui| {
+                    text(ui, "522 · 719")
+                        .mono()
+                        .line_height(1.5)
+                        .letter_spacing(0.75);
+                });
+        }
+    }
+
+    let tester = Tester::new(View, 320, 200).unwrap();
+    let placed = tester.placed_nodes();
+    let card = placed
+        .iter()
+        .find(|n| n.paint.background_gradient.is_some())
+        .expect("gradient card should be placed");
+    assert_eq!(card.border_widths, [0., 0., 2., 0.]);
+    assert_eq!(
+        card.paint.border_radii,
+        CornerRadii {
+            top_left: 10.,
+            top_right: 0.,
+            bottom_right: 0.,
+            bottom_left: 10.,
+        }
+    );
+    assert!(card.paint.border.is_some());
+    assert!(card.paint.border.unwrap().1.components[3] < 0.6);
+
+    let code = placed
+        .iter()
+        .find(|n| n.paint.text.as_deref() == Some("522 · 719"))
+        .expect("text node should be placed");
+    assert_eq!(code.paint.line_height, Some((1.5, true)));
+    assert_eq!(code.paint.letter_spacing, 0.75);
+    assert!(code.paint.flags.contains(PaintFlags::TABULAR_NUMS));
+}

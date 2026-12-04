@@ -134,10 +134,10 @@ pub use engine::{DragContact, Engine};
 #[doc(hidden)]
 pub use engine::{TableCellInput, TableColumnInput};
 pub use model::{
-    Align, BoxShadow, Changes, Color, CubicBezier, Easing, FocusAxis, FontFamily, FrameDelta,
-    FrameError, FrameStats, ImplicitKey, Justify, Key, Kind, Motion, NodeChange, NodeRef,
-    Presentation, Size, SliderSpec, SliderThumb, Snap, Style, StyleDiff, StyleProperties, TextSpan,
-    UnmatchedPaths, WidgetRole,
+    Align, BoxShadow, Changes, Color, CornerRadii, CubicBezier, Easing, FocusAxis, FontFamily,
+    FrameDelta, FrameError, FrameStats, ImplicitKey, Justify, Key, Kind, LinearGradient, Motion,
+    NodeChange, NodeRef, Presentation, Size, SliderSpec, SliderThumb, Snap, Style, StyleDiff,
+    StyleProperties, TextSpan, UnmatchedPaths, WidgetRole,
 };
 #[doc(hidden)]
 pub use model::{JoinedEdge, TableColumnControl};
@@ -316,6 +316,7 @@ pub mod prelude {
         DropAction, DropData, DropFormat, DropResponse, MenuMark, NativeDragOffer,
         NativeDragOptions, NativeDragOutcome, NativeDragResponse, NativeDrop, NativeDropResponse,
     };
+    pub use crate::{CornerRadii, LinearGradient};
 }
 
 mod capabilities;
