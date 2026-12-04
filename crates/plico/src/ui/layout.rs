@@ -74,7 +74,7 @@ impl Layout<'_, '_> {
     /// Read the retained hover snapshot and subscribe this layout to hover feedback.
     pub fn is_hovered(&mut self) -> bool {
         self.observe_hover = true;
-        !self.style.disabled && self.previous_hovered_within()
+        !self.style.disabled && self.ui.engine.hovered_identity(self.identity())
     }
 
     /// Read keyboard focus for this layout's retained identity.
@@ -339,10 +339,6 @@ impl Layout<'_, '_> {
         let anchor = self.ui.anchor_token(self.key);
         self.style.anchor_id = Some(anchor);
         (self, anchor)
-    }
-
-    pub(crate) fn previous_hovered_within(&self) -> bool {
-        self.ui.engine.hovered_identity(self.identity())
     }
 
     pub(crate) fn focus_group(mut self, axis: crate::FocusAxis) -> Self {

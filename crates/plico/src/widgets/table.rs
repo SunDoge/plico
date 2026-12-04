@@ -1039,8 +1039,8 @@ impl<'u> Table<'u, '_> {
                                 } else {
                                     line.background(Color::ControlPressed)
                                 };
-                            } else if selectable && !cell_select && line.previous_hovered_within() {
-                                line = line.background(Color::ControlHover);
+                            } else if selectable {
+                                line = line.when_hovered(|line| line.background(Color::ControlHover));
                             }
                             line.children(|cx| {
                                 let backing = frozen_backing(cx, &widths);

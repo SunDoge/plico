@@ -29,8 +29,8 @@ pub(super) fn preview(cx: &mut UiContext) {
     {
         switch(cx, "Right to left", &mut rtl);
         column(cx).direction(if rtl { Direction::Rtl } else { Direction::Ltr }) + |cx| {
-            let anchor = cx.popover_anchor("review settings");
-            let trigger = button_base(cx, "Review settings").popover_anchor(anchor).expanded(open.is_open())
+            let trigger_node = cx.node_handle("review settings");
+            let trigger = button_base(cx, "Review settings").handle(trigger_node).expanded(open.is_open())
                 .padding(8).radius(f32::from(theme.metrics.radius)).background(Color::Control)
                 .hover_background(Color::ControlHover) + |cx|
             {
@@ -44,7 +44,7 @@ pub(super) fn preview(cx: &mut UiContext) {
                 }
                 cx.request_rebuild();
             }
-            popover_base(cx, anchor, &mut open).title("Review preferences")
+            popover_base(cx, trigger_node.popover_anchor(), &mut open).title("Review preferences")
                 .attach_to(AttachmentPoint::TopEnd, AttachmentPoint::TopStart).attach_edge_margin(12.)
                 .attached_origin().anchor_gap(8.).panel_style(style) + |cx|
             {

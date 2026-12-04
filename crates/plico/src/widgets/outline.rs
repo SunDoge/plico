@@ -599,8 +599,8 @@ impl<'u> Outline<'u, '_> {
                             } else {
                                 line.background(Color::ControlPressed)
                             };
-                        } else if selectable && line.previous_hovered_within() {
-                            line = line.background(Color::ControlHover);
+                        } else if selectable {
+                            line = line.when_hovered(|line| line.background(Color::ControlHover));
                         }
                         line.children(|cx| {
                             let details = OutlineRow {

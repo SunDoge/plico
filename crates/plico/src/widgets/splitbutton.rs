@@ -213,7 +213,7 @@ impl<S> SplitButton<'_, '_, '_, S> {
     ) -> (Response, R) {
         let theme = self.theme;
         let toolbar = self.toolbar;
-        let visible = !toolbar || self.layout.previous_hovered_within();
+        let visible = !toolbar || self.layout.is_hovered();
         let accented = self.primary && visible && theme.emphasizes_primary(self.window_active);
         let joined = JoinedButtonFace {
             primary: self.primary,

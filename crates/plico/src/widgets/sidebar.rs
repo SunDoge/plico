@@ -83,15 +83,19 @@ pub fn sidebar_section(
                     .ellipsis(true)
                     .semantic_hidden();
             };
+            let header_style = |style: &mut Style| {
+                style
+                    .width_percent(100.)
+                    .min_width(0.)
+                    .align(Align::Center)
+                    .padding_x(m.space(2))
+                    .padding_y(m.space(1));
+            };
             if let Some(open) = open.as_deref_mut() {
                 button_base(cx, title)
                     .tab_stop(false)
                     .keep_pointer_focus()
-                    .width_percent(100.)
-                    .min_width(0.)
-                    .padding_x(m.space(2))
-                    .padding_y(m.space(1))
-                    .align(Align::Center)
+                    .style(header_style)
                     .radius(m.radius as f32)
                     .tree_depth(depth)
                     .semantic_role(WidgetRole::TreeItem)
@@ -122,11 +126,7 @@ pub fn sidebar_section(
                     });
             } else {
                 row(cx)
-                    .width_percent(100.)
-                    .min_width(0.)
-                    .align(Align::Center)
-                    .padding_x(m.space(2))
-                    .padding_y(m.space(1))
+                    .style(header_style)
                     .semantic_role(WidgetRole::TreeItem)
                     .tree_depth(depth)
                     .aria_label(title)
