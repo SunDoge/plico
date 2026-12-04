@@ -1,0 +1,461 @@
+//! Contiguous command runs for backends that replay expanded paint streams.
+
+use super::{Affine, Arc, CommandBuffer, PaintCommand, Scene};
+use std::sync::Weak;
+
+/// An expanded command stream with an optional immutable prefix borrowed from
+/// an earlier frame. The suffix remains contiguous for clip and layer replay.
+#[derive(Clone, Default)]
+pub struct PreparedCommands {
+    leading: Option<(CommandBuffer, usize)>,
+    tail: CommandBuffer,
+}
+
+struct Identity {
+    leading: Option<(Weak<super::CommandStorage>, usize)>,
+    tail: Weak<super::CommandStorage>,
+}
+
+/// Witness that a prefix was compared against these exact command snapshots.
+pub struct MatchingFillPrefix {
+    previous: Identity,
+    current: Identity,
+    len: usize,
+}
+
+impl MatchingFillPrefix {
+    pub fn count(&self) -> usize {
+        self.len
+    }
+
+    pub(crate) fn matches(&self, previous: &PreparedCommands, current: &PreparedCommands) -> bool {
+        previous.matches(&self.previous) && current.matches(&self.current)
+    }
+}
+
+impl From<&Scene> for PreparedCommands {
+    fn from(scene: &Scene) -> Self {
+        Self {
+            leading: None,
+            tail: scene.commands.clone(),
+        }
+    }
+}
+
+impl PreparedCommands {
+    /// Expand the current source, sharing its leading fills when the
+    /// previous prepared stream came from the supplied source snapshot.
+    pub fn expand(
+        scene: &Scene,
+        previous: Option<(&Scene, &Self, std::ops::RangeInclusive<usize>)>,
+    ) -> Self {
+        Self::expand_for_replay(scene, previous, false)
+    }
+
+    pub fn expand_for_replay(
+        scene: &Scene,
+        previous: Option<(&Scene, &Self, std::ops::RangeInclusive<usize>)>,
+        retain_runs: bool,
+    ) -> Self {
+        if !scene
+            .commands
+            .iter()
+            .any(|command| matches!(command, PaintCommand::Fragment { .. }))
+        {
+            return Self::from(scene);
+        }
+        let leading = previous
+            .as_ref()
+            .and_then(|(previous_source, previous, range)| {
+                let (buffer, len) = previous.first_buffer();
+                let len = retained_prefix(scene, previous_source, (*range.end()).min(len));
+                (len >= *range.start()).then(|| (buffer.clone(), len))
+            });
+        let skip = leading.as_ref().map_or(0, |(_, len)| *len);
+        let previous_source = previous.map(|(source, _, _)| source);
+        if retain_runs {
+            let mut scan = ReplayProjection::new(skip, None);
+            if scan.visit(scene, previous_source, Affine::IDENTITY) {
+                let mut tail = Vec::new();
+                let mut projection = ReplayProjection::new(skip, Some(&mut tail));
+                projection.visit(scene, previous_source, Affine::IDENTITY);
+                debug_assert_eq!(projection.skip, 0);
+                return Self {
+                    leading,
+                    tail: tail.into(),
+                };
+            }
+        }
+        if leading.is_some() {
+            let mut tail = Vec::new();
+            let mut skip = skip;
+            expand_suffix(scene, Affine::IDENTITY, &mut skip, &mut tail);
+            debug_assert_eq!(skip, 0);
+            return Self {
+                leading,
+                tail: tail.into(),
+            };
+        }
+        Self::from(&scene.flattened())
+    }
+
+    fn first_buffer(&self) -> (&CommandBuffer, usize) {
+        self.leading
+            .as_ref()
+            .map_or((&self.tail, self.tail.len()), |(buffer, len)| {
+                (buffer, *len)
+            })
+    }
+
+    fn leading_slice(&self) -> &[PaintCommand] {
+        self.leading
+            .as_ref()
+            .map_or(&[], |(buffer, len)| &buffer[..*len])
+    }
+
+    pub fn len(&self) -> usize {
+        self.leading_slice().len() + self.tail.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    pub fn get(&self, index: usize) -> Option<&PaintCommand> {
+        let leading = self.leading_slice();
+        if index < leading.len() {
+            leading.get(index)
+        } else {
+            self.tail.get(index - leading.len())
+        }
+    }
+
+    pub fn iter_from(&self, index: usize) -> impl Iterator<Item = &PaintCommand> + Clone {
+        let leading = self.leading_slice();
+        leading[index.min(leading.len())..]
+            .iter()
+            .chain(&self.tail[index.saturating_sub(leading.len())..])
+    }
+
+    /// Every clip and layer starts in this suffix. The prefix contains fills only.
+    pub fn contiguous_tail_from(&self, index: usize) -> &[PaintCommand] {
+        &self.tail[index - self.leading_slice().len()..]
+    }
+
+    pub(crate) fn same_commands(&self, other: &Self) -> bool {
+        if self.leading.is_none() && other.leading.is_none() {
+            return self.tail.matches_retained(&other.tail);
+        }
+        let shared = self.shared_leading(other).max(other.shared_leading(self));
+        self.len() == other.len() && self.iter_from(shared).eq(other.iter_from(shared))
+    }
+
+    pub fn matching_fill_prefix(&self, previous: &Self, limit: usize) -> MatchingFillPrefix {
+        let shared = self.shared_leading(previous).min(limit);
+        let len = shared
+            + self
+                .iter_from(shared)
+                .zip(previous.iter_from(shared))
+                .take(limit - shared)
+                .take_while(|(current, old)| {
+                    matches!(old, PaintCommand::Fill { .. }) && current == old
+                })
+                .count();
+        MatchingFillPrefix {
+            previous: previous.identity(),
+            current: self.identity(),
+            len,
+        }
+    }
+
+    fn shared_leading(&self, other: &Self) -> usize {
+        let Some((buffer, len)) = &self.leading else {
+            return 0;
+        };
+        let (other_buffer, other_len) = other.first_buffer();
+        if Arc::ptr_eq(&buffer.0, &other_buffer.0) {
+            (*len).min(other_len)
+        } else {
+            0
+        }
+    }
+
+    fn identity(&self) -> Identity {
+        Identity {
+            leading: self
+                .leading
+                .as_ref()
+                .map(|(buffer, len)| (Arc::downgrade(&buffer.0), *len)),
+            tail: Arc::downgrade(&self.tail.0),
+        }
+    }
+
+    fn matches(&self, identity: &Identity) -> bool {
+        if identity.tail.as_ptr() != Arc::as_ptr(&self.tail.0) {
+            return false;
+        }
+        match (&self.leading, &identity.leading) {
+            (Some((buffer, len)), Some((pointer, expected))) => {
+                *len == *expected && pointer.as_ptr() == Arc::as_ptr(&buffer.0)
+            }
+            (None, None) => true,
+            _ => false,
+        }
+    }
+}
+
+// Projection shares balanced clips at the root and shares solid fill runs
+// that survived from the previous source. The contiguous leading fills keep
+// their lower-cost replay path. The same walk is used to probe and emit.
+struct ReplayProjection<'a> {
+    skip: usize,
+    depth: i64,
+    output: Option<&'a mut Vec<PaintCommand>>,
+}
+
+impl<'a> ReplayProjection<'a> {
+    fn new(skip: usize, output: Option<&'a mut Vec<PaintCommand>>) -> Self {
+        Self {
+            skip,
+            depth: 0,
+            output,
+        }
+    }
+
+    /// Returns true only when probing and a retained run was found.
+    fn visit(&mut self, scene: &Scene, previous: Option<&Scene>, transform: Affine) -> bool {
+        for (index, command) in scene.commands.iter().enumerate() {
+            if let PaintCommand::Fragment {
+                scene: child,
+                transform: local,
+            } = command
+            {
+                let expanded = child.commands.expanded_size();
+                if self.skip >= expanded.commands {
+                    self.skip -= expanded.commands;
+                    continue;
+                }
+                let previous_child = previous.and_then(|scene| match scene.commands.get(index) {
+                    Some(PaintCommand::Fragment { scene, .. }) => Some(scene),
+                    _ => None,
+                });
+                let effective = transform * *local;
+                // Keep an entire isolated layer body as a snapshot. Balanced
+                // scopes cannot close the surrounding layer prematurely.
+                let isolated_body = index > 0
+                    && matches!(scene.commands[index - 1], PaintCommand::PushLayer { .. })
+                    && matches!(scene.commands.get(index + 1), Some(PaintCommand::PopLayer))
+                    && expanded.scope_depth == 0
+                    && expanded.scope_floor == 0;
+                let retain = self.skip == 0
+                    && effective == Affine::IDENTITY
+                    && (isolated_body
+                        || self.depth == 0
+                            && (child.is_clipped_fill_run()
+                                || previous_child.is_some_and(|old| {
+                                    child.shares_commands_with(old) && child.is_plain_fill_run()
+                                })));
+                if !retain {
+                    let visit_child = self.output.is_some()
+                        || self.skip != 0
+                        || expanded.has_clip
+                        || expanded.scope_depth != 0
+                        || !expanded.local_fills
+                        || previous_child.is_some() && expanded.commands >= 128;
+                    if visit_child && self.visit(child, previous_child, effective) {
+                        return true;
+                    }
+                    continue;
+                }
+                if self.output.is_none() {
+                    return true;
+                }
+            } else if self.skip != 0 {
+                self.skip -= 1;
+                continue;
+            }
+
+            match command {
+                PaintCommand::PushLayer { .. } | PaintCommand::PushClip { .. } => self.depth += 1,
+                PaintCommand::PopLayer => self.depth -= 1,
+                _ => {}
+            }
+            if let Some(output) = self.output.as_mut() {
+                output.push(if transform == Affine::IDENTITY {
+                    command.clone()
+                } else {
+                    command.clone().transformed(transform)
+                });
+            }
+        }
+        false
+    }
+}
+
+fn retained_prefix(current: &Scene, previous: &Scene, limit: usize) -> usize {
+    let mut count = 0;
+    for (current, previous) in current.commands.iter().zip(previous.commands.iter()) {
+        let available = limit - count;
+        if available == 0 {
+            break;
+        }
+        match (current, previous) {
+            (
+                PaintCommand::Fragment {
+                    scene: a,
+                    transform: ta,
+                },
+                PaintCommand::Fragment {
+                    scene: b,
+                    transform: tb,
+                },
+            ) if ta == tb => {
+                let old = b.commands.expanded_size();
+                let new = a.commands.expanded_size();
+                let available = available.min(old.commands).min(new.commands);
+                let equal = if a.shares_commands_with(b) {
+                    available.min(old.leading_fills)
+                } else {
+                    retained_prefix(a, b, available)
+                };
+                count += equal;
+                if equal != available || old.commands != new.commands {
+                    break;
+                }
+            }
+            (PaintCommand::Fill { .. }, PaintCommand::Fill { .. }) if current == previous => {
+                count += 1
+            }
+            _ => break,
+        }
+    }
+    count
+}
+
+fn expand_suffix(scene: &Scene, transform: Affine, skip: &mut usize, out: &mut Vec<PaintCommand>) {
+    for command in &scene.commands {
+        match command {
+            PaintCommand::Fragment {
+                scene,
+                transform: local,
+            } => {
+                if *skip > 0 {
+                    let len = scene.commands.expanded_size().commands;
+                    if len <= *skip {
+                        *skip -= len;
+                        continue;
+                    }
+                }
+                expand_suffix(scene, transform * *local, skip, out);
+            }
+            _ if *skip > 0 => *skip -= 1,
+            command if transform == Affine::IDENTITY => out.push(command.clone()),
+            command => out.push(command.clone().transformed(transform)),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::PaintScene;
+    use kurbo::Rect;
+    use peniko::{Color, Fill};
+
+    #[test]
+    fn replay_preserves_only_balanced_identity_layer_bodies() {
+        let clip = Rect::new(0., 0., 12., 12.);
+        let mut balanced = Scene::new();
+        balanced.push_layer(
+            peniko::Compose::SrcOver,
+            0.7,
+            Affine::IDENTITY,
+            &clip,
+            None,
+            None,
+        );
+        balanced.fill(Fill::NonZero, Affine::IDENTITY, Color::WHITE, None, &clip);
+        balanced.pop_layer();
+        let mut premature_close = Scene::new();
+        premature_close.pop_layer();
+        premature_close.push_clip_layer(Affine::IDENTITY, &clip);
+
+        for (child, transform, retained) in [
+            (&balanced, Affine::IDENTITY, true),
+            (&balanced, Affine::translate((1., 0.)), false),
+            (&premature_close, Affine::IDENTITY, false),
+        ] {
+            let mut root = Scene::new();
+            root.push_layer(
+                peniko::Compose::SrcOver,
+                0.5,
+                Affine::IDENTITY,
+                &clip,
+                None,
+                None,
+            );
+            root.append_cached_scene(child.clone(), transform);
+            root.pop_layer();
+            let replay = PreparedCommands::expand_for_replay(&root, None, true);
+            if retained {
+                assert_eq!(replay.len(), 3);
+                assert!(matches!(
+                    replay.get(1),
+                    Some(PaintCommand::Fragment { scene, .. }) if scene.shares_commands_with(child)
+                ));
+            } else {
+                assert!(replay.same_commands(&PreparedCommands::expand(&root, None)));
+            }
+        }
+    }
+
+    #[test]
+    fn retained_fills_share_the_expanded_buffer_without_hiding_changes() {
+        let fill = |scene: &mut Scene, x| {
+            scene.fill(
+                Fill::NonZero,
+                Affine::translate((x, 0.)),
+                Color::WHITE,
+                None,
+                &Rect::new(0., 0., 4., 4.),
+            );
+        };
+        let mut leaf = Scene::new();
+        fill(&mut leaf, 4.);
+        fill(&mut leaf, 8.);
+        let mut shared = Scene::new();
+        shared.append_cached_scene(leaf.clone(), Affine::scale(2.));
+        shared.append_cached_scene(leaf.clone(), Affine::translate((20., 0.)));
+        let frame = |shared: &Scene, offset| {
+            let mut scene = Scene::new();
+            fill(&mut scene, 0.);
+            scene.append_cached_scene(shared.clone(), Affine::translate((12., 0.)));
+            fill(&mut scene, offset);
+            scene
+        };
+
+        let initial = frame(&shared, 28.);
+        let previous = PreparedCommands::expand(&initial, None);
+        let next = frame(&shared, 32.);
+        let retained = PreparedCommands::expand(&next, Some((&initial, &previous, 2..=5)));
+        assert_eq!(retained.shared_leading(&previous), 5);
+        assert!(retained.same_commands(&PreparedCommands::expand(&next, None)));
+        assert_eq!(retained.matching_fill_prefix(&previous, 5).count(), 5);
+
+        // Change a copy of a scene whose expanded size was already cached.
+        let mut edited = shared.clone();
+        edited.commands.clear();
+        edited.append_cached_scene(leaf, Affine::translate((30., 0.)));
+        let changed = frame(&edited, 36.);
+        let expanded = PreparedCommands::expand(&changed, Some((&next, &retained, 2..=5)));
+        assert_eq!(expanded.shared_leading(&retained), 0);
+        assert!(expanded.same_commands(&PreparedCommands::expand(&changed, None)));
+
+        let mut longer = shared.clone();
+        fill(&mut longer, 44.);
+        let inserted = frame(&longer, 28.);
+        let expanded = PreparedCommands::expand(&inserted, Some((&initial, &previous, 2..=6)));
+        assert_eq!(expanded.shared_leading(&previous), 5);
+        assert!(expanded.same_commands(&PreparedCommands::expand(&inserted, None)));
+    }
+}

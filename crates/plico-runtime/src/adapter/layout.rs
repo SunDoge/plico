@@ -202,6 +202,57 @@ impl Adapter {
         Some(true)
     }
 
+    /// Project viewport portals after a fresh full projection and a layout
+    /// that only changed absolute descendants of those portals.
+    pub(crate) fn patch_popup_portals(
+        &mut self,
+        root: NodeId,
+        portals: &[(NodeId, taffy::Layout)],
+    ) -> Option<()> {
+        if self.scroll_elastic.is_some() || self.sticky_vertical_shifted {
+            return None;
+        }
+        let parent = &self.placed[*self.placed_indices.get(&root)?];
+        let mut patches = Vec::with_capacity(portals.len());
+        for &(id, previous_layout) in portals {
+            let start = *self.placed_indices.get(&id)?;
+            let previous = &self.placed[start];
+            if previous.parent_node_id != Some(root) {
+                return None;
+            }
+            let end = self.placed[start + 1..]
+                .iter()
+                .position(|node| node.depth <= previous.depth)
+                .map_or(self.placed.len(), |offset| start + 1 + offset);
+            let replacement = flatten_subtree_with_scroll(
+                &self.tree,
+                previous,
+                &previous_layout,
+                std::iter::once(parent),
+                &self.scroll_offsets,
+            );
+            if replacement
+                .iter()
+                .chain(&self.placed[start..end])
+                .any(|node| node.paint.sticky_insets.vertical())
+            {
+                return None;
+            }
+            patches.push((start, end, replacement));
+        }
+        patches.sort_unstable_by_key(|(start, _, _)| *start);
+        for (start, end, replacement) in patches.into_iter().rev() {
+            self.stats.flatten_visits += replacement.len();
+            self.placed.splice(start..end, replacement);
+        }
+        self.reindex_placed();
+        for &(id, _) in portals {
+            self.update_presentation_subtree(id);
+        }
+        self.update_presentation(true);
+        Some(())
+    }
+
     /// Exclude a table row's frozen strip from the useful part of its
     /// horizontal port. A target in the strip does not need to scroll.
     pub(crate) fn inline_reveal_port(

@@ -1,5 +1,7 @@
+#[path = "../../../tests/support/wheel.rs"]
+mod wheel_events;
 use plico::{Key, prelude::*};
-use plico_renderer::{GesturePhase, Point, SemanticRole, UiEvent, WheelDeltaMode, WheelEvent};
+use plico_renderer::{Point, SemanticRole, UiEvent, WheelDeltaMode};
 use plico_runtime::{HostView, testing::Tester};
 use std::time::Duration;
 
@@ -105,14 +107,11 @@ fn click_name<V: HostView>(ui: &mut Tester<V>, label: &str) {
 }
 
 fn scroll<V: HostView>(ui: &mut Tester<V>, delta_x: f64, delta_y: f64) {
-    ui.dispatch_event(UiEvent::Wheel(WheelEvent {
-        position: Point { x: 118., y: 116. },
-        delta_x,
-        delta_y,
-        delta_mode: WheelDeltaMode::Pixel,
-        phase: GesturePhase::Changed,
-        modifiers: Modifiers::empty(),
-    }))
+    ui.dispatch_event(wheel_events::scroll(
+        Point { x: 118., y: 116. },
+        [delta_x, delta_y],
+        WheelDeltaMode::Pixel,
+    ))
     .unwrap();
 }
 

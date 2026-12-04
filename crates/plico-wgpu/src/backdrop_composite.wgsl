@@ -25,17 +25,25 @@ fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let world = position.xy + state.flags.xy;
     var coverage = 1.;
     if state.flags.w > 0.5 {
-        let p = world - state.clip.xy;
-        let c = clamp(min(state.clip.zw, p + 0.5) - max(vec2f(0.), p - 0.5), vec2f(0.), vec2f(1.));
-        coverage = c.x * c.y;
+        if state.flags.w > 1.5 {
+            coverage = plico_shape_coverage(world - state.clip.xy, state.clip.zw, state.mask);
+        } else {
+            coverage = plico_shape_coverage(world - state.clip.xy, state.clip.zw, vec4f(0.));
+        }
     } else if any(world < state.clip.xy) || any(world >= state.clip.xy + state.clip.zw) {
         discard;
     }
-    if state.flags.z > 0.5 {
+    if state.flags.z != 0. {
         if any(world < state.mask.xy) || any(world >= state.mask.xy + state.mask.zw) {
             discard;
         }
-        coverage *= textureSampleLevel(clip_mask, clip_sampler, (world - state.mask.xy) / state.mask.zw, 0.).r;
+        coverage *= plico_sample_clip_mask(
+                clip_mask,
+                clip_sampler,
+                world - state.mask.xy,
+                state.mask.zw,
+                state.flags.z,
+            );
     }
     if coverage <= 0. {
         discard;
@@ -43,10 +51,7 @@ fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let uv = (position.xy - state.region.xy) / state.region.zw;
     let dimensions = vec2i(textureDimensions(output));
     let pixel = textureLoad(output, clamp(vec2i(uv * vec2f(dimensions)), vec2i(0), dimensions - 1), 0);
-    var at = position.xy - max(floor(state.region.xy), vec2f(0.));
-    if state.blend.y > 0.5 {
-        at = position.xy + state.blend.zw;
-    }
+    let at = position.xy + state.blend.zw;
     let previous = textureLoad(backdrop, vec2i(at), 0);
     return mix(previous, pixel, coverage * state.blend.x);
 }

@@ -1,9 +1,13 @@
+#[path = "../../../tests/support/key.rs"]
+mod key_events;
+#[path = "../../../tests/support/pointer.rs"]
+mod pointer_events;
 use gallery::{Gallery, Page};
 use plico::widgets::text;
 use plico_desktop::{HostView, Source};
 use plico_renderer::{
-    FrameSource, KeyEvent, KeyLocation, KeyPhase, Modifiers, Point, PointerButton, PointerEvent,
-    PointerPhase, SemanticAction, SemanticRole, SemanticToggleState, TextContext, UiEvent,
+    FrameSource, Modifiers, Point, PointerButton, PointerPhase, SemanticAction, SemanticRole,
+    SemanticToggleState, TextContext, UiEvent,
 };
 fn frame(s: &mut Source<Gallery>, tcx: &mut TextContext, width: u32) {
     s.build_frame(tcx, width, 780);
@@ -25,14 +29,13 @@ fn named(s: &Source<Gallery>, role: SemanticRole, label: &str) -> plico_renderer
         .clone()
 }
 fn pointer(phase: PointerPhase, x: f64, y: f64) -> UiEvent {
-    UiEvent::Pointer(PointerEvent {
+    pointer_events::event(
         phase,
-        position: Point { x, y },
-        button: Some(PointerButton::Primary),
-        buttons: if phase == PointerPhase::Down { 1 } else { 0 },
-        modifiers: Modifiers::empty(),
-        properties: Default::default(),
-    })
+        Point { x, y },
+        Some(PointerButton::Primary),
+        if phase == PointerPhase::Down { 1 } else { 0 },
+        Modifiers::empty(),
+    )
 }
 fn click(s: &mut Source<Gallery>, tcx: &mut TextContext, role: SemanticRole, label: &str) {
     let b = named(s, role, label).bounds;
@@ -44,22 +47,14 @@ fn click(s: &mut Source<Gallery>, tcx: &mut TextContext, role: SemanticRole, lab
     frame(s, tcx, 920);
 }
 fn key(key: &str, shift: bool) -> UiEvent {
-    UiEvent::Key(KeyEvent {
-        phase: KeyPhase::Down,
-        key: key.into(),
-        key_without_modifiers: key.into(),
-        code: key.into(),
-        text: None,
-        text_with_all_modifiers: None,
-        location: KeyLocation::Standard,
-        modifiers: if shift {
+    key_events::press(
+        key,
+        if shift {
             Modifiers::SHIFT
         } else {
             Modifiers::empty()
         },
-        repeat: false,
-        synthetic: false,
-    })
+    )
 }
 #[test]
 fn real_pointer_counter_reset_and_disabled() {

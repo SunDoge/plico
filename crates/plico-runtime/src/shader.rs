@@ -3,7 +3,101 @@ use super::*;
 use plico::ShaderParams;
 use plico_renderer::PaintScene;
 use plico_renderer::{ShaderEffectId, ShaderEffectSource, widget::PaintContext};
-use std::time::Duration;
+use std::{collections::VecDeque, time::Duration};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct ProgramOptions {
+    module: bool,
+    reads_backdrop: bool,
+    prefilter_backdrop: Option<u32>,
+    builtin: Option<plico::ShaderBuiltin>,
+}
+
+#[derive(Default)]
+pub(super) struct ProgramCache {
+    entries: VecDeque<Program>,
+}
+
+struct Program {
+    authored: Box<str>,
+    options: ProgramOptions,
+    source: ShaderEffectSource,
+}
+
+impl ProgramCache {
+    fn validate(
+        &mut self,
+        authored: &str,
+        params: &ShaderParams,
+    ) -> Result<ShaderEffectSource, String> {
+        let options = ProgramOptions {
+            module: params.module,
+            reads_backdrop: params.reads_backdrop,
+            prefilter_backdrop: params.prefilter_backdrop.map(f32::to_bits),
+            builtin: params.builtin,
+        };
+        if let Some(index) = self
+            .entries
+            .iter()
+            .position(|entry| entry.options == options && entry.authored.as_ref() == authored)
+        {
+            let entry = self.entries.remove(index).expect("matched shader program");
+            let source = entry.source.clone();
+            self.entries.push_front(entry);
+            return Ok(source);
+        }
+
+        #[cfg(feature = "profiling")]
+        let _span =
+            tracing::trace_span!(target: "plico::perf", "shader.validate", source_bytes = authored.len())
+                .entered();
+        let source = if params.module {
+            ShaderEffectSource::new_module(authored)
+        } else {
+            ShaderEffectSource::with_backdrop(authored, params.reads_backdrop)
+        }?
+        .with_backdrop_prefilter(params.prefilter_backdrop)?
+        .with_builtin(params.builtin)?;
+        // The authored input is limited to 64 KiB by ShaderEffectSource.
+        // Keep recently unmounted programs without retaining surface state.
+        const MAX_PROGRAMS: usize = 16;
+        if self.entries.len() == MAX_PROGRAMS {
+            self.entries.pop_back();
+        }
+        self.entries.push_front(Program {
+            authored: authored.into(),
+            options,
+            source: source.clone(),
+        });
+        Ok(source)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shader_program_cache_reuses_validated_wgsl_across_surface_values() {
+        let body = "fn plico_effect(uv: vec2f) -> vec4f { return vec4f(uv, 0., 1.); }";
+        let mut cache = ProgramCache::default();
+        let mut params = ShaderParams::default();
+        let original = cache.validate(body, &params).unwrap();
+        params.values.push(0.5);
+        let reused = cache.validate(body, &params).unwrap();
+        assert!(Arc::ptr_eq(original.wgsl(), reused.wgsl()));
+
+        params.reads_backdrop = true;
+        params.prefilter_backdrop = Some(3.);
+        let backdrop = cache.validate(body, &params).unwrap();
+        assert!(!Arc::ptr_eq(original.wgsl(), backdrop.wgsl()));
+        params.prefilter_backdrop = Some(5.);
+        let larger_backdrop = cache.validate(body, &params).unwrap();
+        assert_ne!(backdrop, larger_backdrop);
+        params.module = true;
+        assert!(cache.validate(body, &params).is_err());
+    }
+}
 
 struct ScalarTransition {
     from: f32,
@@ -205,7 +299,8 @@ impl Adapter {
             surface.sampled = now;
             surface.visible = visible;
             surface.sample_values(now, self.shader_motion_enabled);
-            let program_changed = surface.authored != logical.text
+            let authored_changed = surface.authored != logical.text;
+            let program_changed = authored_changed
                 || surface.params.source_path != params.source_path
                 || surface.params.module != params.module
                 || surface.params.reads_backdrop != params.reads_backdrop
@@ -217,13 +312,7 @@ impl Adapter {
                 || surface.params.transitions != params.transitions;
             if program_changed || values_changed {
                 let result = if program_changed || surface.error.is_some() {
-                    if params.module {
-                        ShaderEffectSource::new_module(logical.text)
-                    } else {
-                        ShaderEffectSource::with_backdrop(logical.text, params.reads_backdrop)
-                    }
-                    .and_then(|source| source.with_backdrop_prefilter(params.prefilter_backdrop))
-                    .and_then(|source| source.with_builtin(params.builtin))
+                    self.shader_programs.validate(logical.text, params)
                 } else {
                     surface
                         .source
@@ -294,8 +383,10 @@ impl Adapter {
                         });
                     }
                 }
-                surface.authored.clear();
-                surface.authored.push_str(logical.text);
+                if authored_changed {
+                    surface.authored.clear();
+                    surface.authored.push_str(logical.text);
+                }
                 surface.painted = None;
             }
             if &surface.params != params {

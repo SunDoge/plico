@@ -40,6 +40,53 @@ fn compare(
 
 #[test]
 #[ignore = "requires a working wgpu adapter"]
+fn removed_ink_reaches_a_shifted_backdrop_without_repainting_the_suffix() {
+    let size = [256, 160];
+    let mut text = TextContext::new();
+    let pane = pane(
+        &mut text,
+        ShaderEffectId::new(),
+        Rect::new(16., 18., 68., 64.),
+        1.,
+        0.,
+    );
+    let mut partial = pollster::block_on(Renderer::new()).unwrap();
+    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    for (frame, show_ink) in [false, true, false, true].into_iter().enumerate() {
+        let mut scene = Scene::new();
+        fill(
+            &mut scene,
+            Rect::new(0., 0., 256., 160.),
+            Color::from_rgb8(20, 60, 100),
+            1.,
+        );
+        scene.push_clip_layer(Affine::IDENTITY, &Rect::new(6., 8., 90., 80.));
+        if show_ink {
+            fill(
+                &mut scene,
+                Rect::new(33., 34., 53., 52.),
+                Color::from_rgb8(255, 200, 0),
+                1.,
+            );
+        }
+        scene.append_scene(pane.clone(), Affine::IDENTITY);
+        scene.pop_layer();
+        fill(
+            &mut scene,
+            Rect::new(104., 0., 256., 160.),
+            Color::from_rgb8(130, 20, 44),
+            1.,
+        );
+        compare(&mut partial, &mut full, &scene, size, frame);
+        if frame > 0 {
+            assert!(partial.scene_damage_coverage(size) < 0.25);
+            assert_eq!(partial.batch_stats().backdrop_copies, 1);
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
 fn stable_backdrop_snapshots_reuse_textures_until_the_pool_is_trimmed() {
     for separate in [false, true] {
         let mut renderer = pollster::block_on(Renderer::new()).unwrap();
@@ -308,6 +355,59 @@ fn masked_cropped_opacity_groups_do_not_read_stale_foreground_outside_the_output
     }
 }
 
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn consecutive_groups_composite_before_the_next_backdrop_capture() {
+    let mut text = TextContext::new();
+    let mut scene = Scene::new();
+    let pane_bounds = Rect::new(12., 12., 84., 84.);
+    fill(
+        &mut scene,
+        Rect::new(0., 0., 112., 96.),
+        Color::from_rgb8(100, 100, 100),
+        1.,
+    );
+    for index in 0..2 {
+        if index == 1 {
+            fill(
+                &mut scene,
+                Rect::new(20., 34., 76., 62.),
+                Color::from_rgb8(200, 100, 60),
+                1.,
+            );
+        }
+        scene.push_layer(
+            peniko::BlendMode::default(),
+            0.5,
+            Affine::IDENTITY,
+            &pane_bounds,
+            None,
+            None,
+        );
+        scene.append_scene(
+            pane(&mut text, ShaderEffectId::new(), pane_bounds, 1., 0.),
+            Affine::IDENTITY,
+        );
+        scene.pop_layer();
+    }
+
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let output = renderer
+        .render_scene(&scene, [112, 96], [1.; 4], false)
+        .unwrap();
+    for (x, y, expected) in [(48, 48, [180, 95, 60, 255]), (48, 78, [81, 90, 100, 255])] {
+        let offset = (y * 112 + x) * 4;
+        let pixel = &output[offset..offset + 4];
+        for (&actual, expected) in pixel.iter().zip(expected) {
+            assert!(
+                actual.abs_diff(expected) <= 1,
+                "pixel ({x}, {y}): {pixel:?}"
+            );
+        }
+    }
+    assert_eq!(renderer.batch_stats().passes, 7);
+}
+
 fn blur_surface(
     text: &mut TextContext,
     id: ShaderEffectId,
@@ -390,6 +490,8 @@ fn same_stage_arrays_preserve_private_uv_mips_and_interleaved_foreground_exactly
                 assert_eq!(batched.batch_stats().backdrop_shared_reads, 4);
                 assert_eq!(batched.batch_stats().backdrop_textures, 6);
                 assert_eq!(reference.batch_stats().backdrop_textures, 8);
+                assert_eq!(batched.batch_stats().passes, 7);
+                assert_eq!(reference.batch_stats().passes, 9);
                 assert!(
                     batched.batch_stats().backdrop_mip_passes
                         < reference.batch_stats().backdrop_mip_passes

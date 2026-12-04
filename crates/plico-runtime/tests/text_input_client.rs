@@ -1,11 +1,13 @@
 #[path = "text_input_client/builtin_geometry.rs"]
 mod builtin_geometry;
+#[path = "../../../tests/support/pointer.rs"]
+mod pointer_events;
 #[path = "text_input_client/queries.rs"]
 mod queries;
 use plico::prelude::*;
 use plico_renderer::{
-    FrameSource, ImeEvent, Point, PointerButton, PointerEvent, PointerPhase, SemanticAction,
-    SemanticRole, TextContext, UiEvent,
+    FrameSource, ImeEvent, Point, PointerButton, PointerPhase, SemanticAction, SemanticRole,
+    TextContext, UiEvent,
 };
 use plico_runtime::{HostView, Source};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -418,14 +420,13 @@ fn custom_client_routes_native_input_and_restarts_composition_on_rebinding() {
         x: f64::from(editor.bounds[0] + 12.),
         y: f64::from(editor.bounds[1] + 12.),
     };
-    let down = source.handle_event(UiEvent::Pointer(PointerEvent {
-        phase: PointerPhase::Down,
-        position: point,
-        button: Some(PointerButton::Primary),
-        buttons: 1,
-        modifiers: Modifiers::empty(),
-        properties: Default::default(),
-    }));
+    let down = source.handle_event(pointer_events::event(
+        PointerPhase::Down,
+        point,
+        Some(PointerButton::Primary),
+        1,
+        Modifiers::empty(),
+    ));
     assert!(down.handled);
     assert_eq!(down.text_input, Some(true));
     source.prepare_layout(&mut text, (360, 160)).unwrap();

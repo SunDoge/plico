@@ -44,10 +44,8 @@ impl Renderer {
     pub(crate) fn prime_scene_plan(
         &mut self,
         plan: crate::scene::SceneFramePlan,
-        format: wgpu::TextureFormat,
     ) -> Result<wgpu::CommandEncoder> {
         let result = (|| {
-            self.prepare_present(format)?;
             let mut encoder = self.encode_scene_plan(plan)?;
             let submit_started = Instant::now();
             let slot = self.end_gpu_budget(&mut encoder);
@@ -122,11 +120,40 @@ impl Renderer {
             .as_mut()
             .unwrap()
             .encode(&self.device, &mut encoder, view, destination);
+        self.submit_present_commands(encoder, submit_started);
+        Ok(())
+    }
+
+    #[cfg(any(feature = "surface", test))]
+    #[tracing::instrument(
+        level = "debug",
+        target = "plico::perf",
+        name = "wgpu.submit",
+        fields(method = "texture_copy"),
+        skip_all
+    )]
+    pub(crate) fn submit_present_copy(
+        &mut self,
+        mut encoder: wgpu::CommandEncoder,
+        destination: &wgpu::Texture,
+    ) {
+        let submit_started = Instant::now();
+        let source = &self.target.as_ref().unwrap().texture;
+        debug_assert_eq!(source.format(), destination.format());
+        debug_assert_eq!(source.size(), destination.size());
+        encoder.copy_texture_to_texture(
+            source.as_image_copy(),
+            destination.as_image_copy(),
+            source.size(),
+        );
+        self.submit_present_commands(encoder, submit_started);
+    }
+
+    fn submit_present_commands(&mut self, mut encoder: wgpu::CommandEncoder, started: Instant) {
         let slot = self.end_gpu_budget(&mut encoder);
         self.submit_frame_commands(encoder);
         self.arm_gpu_budget(slot);
-        self.frame_budget.submit_ms += submit_started.elapsed().as_secs_f64() * 1e3;
-        Ok(())
+        self.frame_budget.submit_ms += started.elapsed().as_secs_f64() * 1e3;
     }
 }
 

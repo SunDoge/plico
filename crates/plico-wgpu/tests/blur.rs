@@ -69,7 +69,9 @@ fn zero_sigma_is_identity_and_large_sigma_is_rejected_before_submission() {
     let pixels = r
         .render_scene(&scene(0., 0.), [64, 64], [0.; 4], false)
         .unwrap();
-    assert_eq!(pixels[(32 * 64 + 32) * 4 + 3], 128);
+    // Half opacity can round to either adjacent RGBA8 value.
+    assert!((127..=128).contains(&pixels[(32 * 64 + 32) * 4 + 3]));
+    assert_eq!(r.batch_stats().foreground_filter_samples, 0);
     assert!(matches!(
         r.render_scene(&scene(0., 65.), [64, 64], [0.; 4], false),
         Err(plico_wgpu::Error::Unsupported { .. })

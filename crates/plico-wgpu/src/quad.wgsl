@@ -18,6 +18,7 @@ var clip_sampler: sampler;
 struct QuadGeometry {
     position: vec4f,
     local: vec2f,
+    size: vec2f,
 }
 struct Vertex {
     @builtin(position) position: vec4f,
@@ -44,15 +45,30 @@ struct Vertex {
     @interpolate(flat)
     @location(11) radii: vec4f,
 }
-fn quad_geometry(index: u32, rect: vec4f) -> QuadGeometry {
+fn quad_local(index: u32, size: vec2f) -> vec2f {
     let corners = array<vec2f, 6>(vec2f(0, 0), vec2f(1, 0), vec2f(0, 1), vec2f(0, 1), vec2f(1, 0), vec2f(1, 1));
     // Include the 1px antialiasing fringe, rather than clipping it at the quad.
-    let local = corners[index] * (rect.zw + 2.) - 1.;
-    let world = rect.xy + local;
-    return QuadGeometry(
-            vec4f((world - frame.origin.xy) / frame.size_time_scale.xy * vec2f(2, -2) + vec2f(-1, 1), 0, 1),
-            local,
-        );
+    return corners[index] * (size + 2.) - 1.;
+}
+
+fn quad_position(world: vec2f) -> vec4f {
+    return vec4f((world - frame.origin.xy) / frame.size_time_scale.xy * vec2f(2, -2) + vec2f(-1, 1), 0, 1);
+}
+
+fn quad_geometry(index: u32, rect: vec4f) -> QuadGeometry {
+    let local = quad_local(index, rect.zw);
+    return QuadGeometry(quad_position(rect.xy + local), local, rect.zw);
+}
+
+fn oriented_quad_geometry(index: u32, rect: vec4f, orientation: vec4f) -> QuadGeometry {
+    if orientation.z <= 0. {
+        return quad_geometry(index, rect);
+    }
+    let local = quad_local(index, orientation.zw);
+    let delta = local - orientation.zw * 0.5;
+    let center = rect.xy + rect.zw * 0.5;
+    let world = center + orientation.x * delta + orientation.y * vec2f(-delta.y, delta.x);
+    return QuadGeometry(quad_position(world), local, orientation.zw);
 }
 @vertex
 fn vs_main(
@@ -69,13 +85,13 @@ fn vs_main(
     @location(9) mask_rect: vec4f,
     @location(10) radii: vec4f,
 ) -> Vertex {
-    let geometry = quad_geometry(index, rect);
+    let geometry = oriented_quad_geometry(index, rect, select(vec4f(0.), uv, config.z == 0.));
     let local = geometry.local;
     let world = rect.xy + local;
     var out: Vertex;
     out.position = geometry.position;
     out.local = local;
-    out.size = rect.zw;
+    out.size = geometry.size;
     out.color = color;
     out.color2 = color2;
     out.clip_params = clip_params;
@@ -91,31 +107,75 @@ fn vs_main(
     out.clip = clip;
     return out;
 }
-// Per-corner radius: top-left, top-right, bottom-right, bottom-left, selected
-// by the point's quadrant. The CPU shrinks overlapping adjacent corners first.
-fn corner_radius(p: vec2f, size: vec2f, radii: vec4f) -> f32 {
-    let top = select(radii.x, radii.y, p.x >= size.x * 0.5);
-    let bottom = select(radii.w, radii.z, p.x >= size.x * 0.5);
-    return select(bottom, top, p.y < size.y * 0.5);
-}
-fn distance_to_round_rect(p: vec2f, size: vec2f, radii: vec4f) -> f32 {
-    // Most controls share one radius; skip the per-corner quadrant selects
-    // and only evaluate them for explicitly asymmetric boxes.
-    var radius = radii.x;
-    if any(radii != vec4f(radii.x)) {
-        radius = corner_radius(p, size, radii);
-    }
-    let r = clamp(radius, 0., min(size.x, size.y) * 0.5);
-    let q = abs(p - size * 0.5) - size * 0.5 + r;
-    return length(max(q, vec2f(0))) + min(max(q.x, q.y), 0.) - r;
-}
 fn coverage(p: vec2f, size: vec2f, radii: vec4f) -> f32 {
-    if all(radii <= vec4f(0.)) {
-        // Exact pixel-area coverage for an axis-aligned rectangle, including corners.
-        let c = clamp(min(size, p + 0.5) - max(vec2f(0), p - 0.5), vec2f(0), vec2f(1));
-        return c.x * c.y;
+    return plico_shape_coverage(p, size, radii);
+}
+
+fn projected_pixel_cdf(position: f32, sides: vec2f) -> f32 {
+    // Projecting the pixel square onto the normal gives a trapezoid.
+    // Its shoulders become triangles except at an axis-aligned edge.
+    let major = max(sides.x, sides.y);
+    let minor = min(sides.x, sides.y);
+    let reach = max(0.5 * (major + minor) - abs(position), 0.);
+    let shoulder = min(reach, minor);
+    let tail = (max(reach - minor, 0.) + 0.5 * shoulder * shoulder / max(minor, 1e-6)) / major;
+    return select(tail, 1. - tail, position >= 0.);
+}
+
+fn circle_interval(midpoint: f32, perpendicular: f32, gain: f32, radius: f32, sides: vec2f) -> f32 {
+    let reach = sqrt(max(radius * radius - perpendicular * perpendicular, 0.));
+    let low = (midpoint - reach) * gain;
+    let high = (midpoint + reach) * gain;
+    return projected_pixel_cdf(high, sides) - projected_pixel_cdf(low, sides);
+}
+
+fn elliptical_ring_coverage(p: vec2f, axes: vec4f, inner_ratio: f32) -> f32 {
+    let minor = axes.xy;
+    let major = vec2f(-minor.y, minor.x);
+    let circle = vec2f(dot(p, minor), dot(p, major)) * axes.zw;
+    let gradient = circle * axes.zw;
+    // Intersect the physical normal with both circles in normalized
+    // coordinates, then use the pixel's area along that normal. Both sides
+    // contribute even when the ellipse becomes narrower than a pixel.
+    var normal = vec2f(1., 0.);
+    if length(gradient) > 1e-8 {
+        normal = normalize(gradient);
     }
-    return clamp(0.5 - distance_to_round_rect(p, size, radii), 0., 1.);
+    // For a subpixel ellipse, resolve the narrow cross-section even at
+    // its centerline, where its gradient otherwise points along the tip.
+    let thin = clamp(2. * axes.z - 1., 0., 1.);
+    let across = vec2f(select(-1., 1., normal.x >= 0.), 0.);
+    normal = normalize(mix(normal, across, thin));
+    let step = normal * axes.zw;
+    let gain = 1. / length(step);
+    let direction = step * gain;
+    let midpoint = -dot(circle, direction);
+    let perpendicular = dot(circle, vec2f(-direction.y, direction.x));
+    let sides = abs(minor * normal.x + major * normal.y);
+    let outer = circle_interval(midpoint, perpendicular, gain, 1., sides);
+    let inner = circle_interval(midpoint, perpendicular, gain, inner_ratio, sides);
+    return max(outer - inner, 0.);
+}
+
+fn circular_arc_coverage(p: vec2f, radius: f32, half_width: f32, directions: vec4f, flags: f32) -> f32 {
+    let start = directions.xy;
+    let end = directions.zw;
+    let from_start = dot(p, vec2f(-start.y, start.x));
+    let from_end = dot(p, vec2f(end.y, -end.x));
+    let long = flags >= 2.;
+    let round = flags == 1. || flags == 3.;
+    let radial_distance = abs(length(p) - radius);
+    if round {
+        let inside = select(min(from_start, from_end), max(from_start, from_end), long) >= 0.;
+        var distance = radial_distance;
+        if !inside {
+            distance = min(length(p - radius * start), length(p - radius * end));
+        }
+        return clamp(0.5 + half_width - distance, 0., 1.);
+    }
+    let edges = clamp(vec2f(0.5) + vec2f(from_start, from_end), vec2f(0.), vec2f(1.));
+    let angular = clamp(edges.x + edges.y - select(1., 0., long), 0., 1.);
+    return min(angular, clamp(0.5 + half_width - radial_distance, 0., 1.));
 }
 // Continuous-corner field and Illinois inverse adapted from MyGO
 // internal/gpu/metal/shader.metal at ee3d4bd9 (MIT), Copyright 2026 MyGo
@@ -321,12 +381,22 @@ fn image_coordinate(x: i32, size: i32, mode: f32) -> i32 {
     let p = ((x % (2 * size)) + 2 * size) % (2 * size);
     return min(p, 2 * size - 1 - p);
 }
-fn image_color(sampled: vec4f, grayscale: f32, masked: f32, tint: vec3f) -> vec4f {
-    let pixel = select(sampled, vec4f(tint * sampled.a, sampled.a), masked > 0.5);
-    if grayscale > 0.5 {
-        return vec4f(vec3f(dot(pixel.rgb, vec3f(0.2126, 0.7152, 0.0722))), pixel.a);
+fn image_color(sampled: vec4f, params: vec4f, color: vec4f) -> vec4f {
+    var pixel: vec4f;
+    var opacity = color.a;
+    if params.z > 1.5 {
+        // Match the byte-coverage rounding of the CPU path rasterizer.
+        let coverage_byte = round(select(sampled.a, sampled.r, params.z > 2.5) * 255.);
+        let color_bytes = round(color * 255.);
+        pixel = floor((coverage_byte * color_bytes + 255.) / 256.) / 255.;
+        opacity = params.w;
+    } else {
+        pixel = select(sampled, vec4f(color.rgb * sampled.a, sampled.a), params.z > 0.5);
     }
-    return pixel;
+    if params.y > 0.5 {
+        pixel = vec4f(vec3f(dot(pixel.rgb, vec3f(0.2126, 0.7152, 0.0722))), pixel.a);
+    }
+    return pixel * opacity;
 }
 
 fn image_uv_axis(value: f32, mode: f32) -> f32 {
@@ -362,6 +432,18 @@ fn bicubic(uv: vec2f, extend: vec2f, level: i32) -> vec4f {
     let alpha = clamp(result.a, 0., 1.);
     return vec4f(clamp(result.rgb, vec3f(0.), vec3f(alpha)), alpha);
 }
+fn sample_isolated_tile(local: vec2f, tile: vec4f) -> vec4f {
+    let coord = vec2i(tile.xy) + vec2i(clamp(floor(local), vec2f(0.), tile.zw - 1.));
+    return textureLoad(glyph_atlas, coord, 0);
+}
+
+fn image_uv(uv: vec2f, extend: vec2f, atlas_tile: vec4f) -> vec2f {
+    if atlas_tile.z > 0. {
+        return atlas_tile.xy + clamp(uv, vec2f(0.), vec2f(1.)) * atlas_tile.zw;
+    }
+    return vec2f(image_uv_axis(uv.x, extend.x), image_uv_axis(uv.y, extend.y));
+}
+
 fn clip_coverage(world: vec2f, clip: vec4f, clip_params: vec4f, mask_rect: vec4f) -> f32 {
     var alpha = 1.;
     if clip_params.x > 1.5 {
@@ -377,12 +459,12 @@ fn clip_coverage(world: vec2f, clip: vec4f, clip_params: vec4f, mask_rect: vec4f
     } else if clip_params.x >= 0. && (any(world < clip.xy) || any(world >= clip.xy + clip.zw)) {
         return 0.;
     }
-    if clip_params.z > 0. {
+    if clip_params.z != 0. {
         let m = mask_rect;
         if any(world < m.xy) || any(world >= m.xy + m.zw) {
             return 0.;
         }
-        alpha *= textureSampleLevel(clip_mask, clip_sampler, (world - m.xy) / m.zw, 0.).r;
+        alpha *= plico_sample_clip_mask(clip_mask, clip_sampler, world - m.xy, m.zw, clip_params.z);
     }
     return alpha;
 }
@@ -393,10 +475,27 @@ fn fs_main(input: Vertex) -> @location(0) vec4f {
     let source_size = vec2f(textureDimensions(glyph_atlas, 0));
     let footprint = max(length(dpdx(input.uv) * source_size), length(dpdy(input.uv) * source_size));
     let lod = clamp(log2(max(footprint, 1.)), 0., max(input.color2.x - 1., 0.));
-    let world = input.position.xy + frame.origin.xy;
+    let world = (input.position.xy - frame.origin.zw) + frame.origin.xy;
     let clip_alpha = clip_coverage(world, input.clip, input.clip_params, input.mask_rect);
     if clip_alpha <= 0. {
         discard;
+    }
+    if input.config.z == 8. {
+        let half_width = input.config.y;
+        let covered = circular_arc_coverage(
+                input.local - input.border.xy,
+                input.border.z,
+                half_width,
+                input.gradient,
+                input.config.w,
+            );
+        let alpha = input.color.a * covered * clip_alpha;
+        return vec4f(input.color.rgb * alpha, alpha);
+    }
+    if input.config.z == 7. {
+        let covered = elliptical_ring_coverage(input.local - input.size * 0.5, input.gradient, input.config.y);
+        let alpha = input.color.a * covered * clip_alpha;
+        return vec4f(input.color.rgb * alpha, alpha);
     }
     if input.config.z >= 6. {
         let hole = input.gradient;
@@ -429,9 +528,11 @@ fn fs_main(input: Vertex) -> @location(0) vec4f {
     }
     if input.config.z >= 4. {
         let extend = input.gradient.xy;
-        let uv = vec2f(image_uv_axis(input.uv.x, extend.x), image_uv_axis(input.uv.y, extend.y));
+        let uv = image_uv(input.uv, extend, input.border);
         var pixel: vec4f;
-        if input.clip_params.w > 0.5 {
+        if input.clip_params.w < -1.5 {
+            pixel = sample_isolated_tile(input.local, input.border);
+        } else if input.clip_params.w > 0.5 {
             let lower = i32(floor(lod));
             let upper = min(lower + 1, i32(max(input.color2.x, 1.)) - 1);
             pixel = bicubic(uv, extend, lower);
@@ -441,8 +542,8 @@ fn fs_main(input: Vertex) -> @location(0) vec4f {
         } else {
             pixel = textureSampleLevel(glyph_atlas, glyph_sampler, uv, select(lod, 0., input.clip_params.w < -0.5));
         }
-        pixel = image_color(pixel, input.color2.y, input.color2.z, input.color.rgb);
-        return pixel * input.color.a * coverage(input.local, input.size, input.radii) * clip_alpha;
+        pixel = image_color(pixel, input.color2, input.color);
+        return pixel * coverage(input.local, input.size, input.radii) * clip_alpha;
     }
     if input.config.z >= 2. {
         let glyph = textureSampleLevel(glyph_atlas, glyph_sampler, input.uv, 0.);

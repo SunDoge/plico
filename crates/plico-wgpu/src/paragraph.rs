@@ -39,10 +39,21 @@ pub struct ParagraphCacheStats {
 pub(crate) struct Cache {
     context: LayoutContext,
     entries: lru::LruCache<(u64, u64), Rc<Paragraph>>,
+    prefetched: lru::LruCache<FontsetKey, ()>,
+    can_prefetch: bool,
     asset_error: Option<String>,
+    generation: u64,
     fonts: Vec<FontAsset>,
     stats: ParagraphCacheStats,
     byte_limit: usize,
+}
+
+#[derive(PartialEq, Eq, Hash)]
+struct FontsetKey {
+    family: Arc<str>,
+    weight: u16,
+    italic: bool,
+    pixels: u64,
 }
 struct Paragraph {
     request: Arc<ParagraphRequest>,
@@ -96,7 +107,10 @@ impl Cache {
         Ok(Self {
             context: LayoutContext::new().map_err(|e| rejected(e.to_string()))?,
             entries: lru::LruCache::new(NonZeroUsize::new(512).unwrap()),
+            prefetched: lru::LruCache::new(NonZeroUsize::new(16).unwrap()),
+            can_prefetch: true,
             asset_error: None,
+            generation: 0,
             fonts: Vec::new(),
             stats: ParagraphCacheStats::default(),
             byte_limit: PARAGRAPH_BYTES,
@@ -104,7 +118,43 @@ impl Cache {
     }
     fn clear_entries(&mut self) {
         self.entries.clear();
+        self.prefetched.clear();
+        self.generation = self.generation.wrapping_add(1);
         self.stats.rust_payload_bytes = 0;
+    }
+    fn prefetch_next_scale(
+        &mut self,
+        request: &ParagraphRequest,
+        density: f64,
+        previous: &GlyphLayout,
+    ) {
+        if !self.can_prefetch || !request.text.is_ascii() || !request.runs.is_empty() {
+            return;
+        }
+        // The retained text raster watch uses eight density steps per octave.
+        let next = density * (1.0_f64 / 8.).exp2();
+        let pixels = f64::from(request.font_size) * next;
+        if pixels > 512. {
+            return;
+        }
+        let weight = request.font_weight as u16;
+        let key = FontsetKey {
+            family: request.family.clone(),
+            weight,
+            italic: request.italic,
+            pixels: pixels.to_bits(),
+        };
+        if self.prefetched.put(key, ()).is_some() {
+            return;
+        }
+        let mut native = TextRequest::new(&request.text);
+        native.family = &request.family;
+        native.size = f64::from(request.font_size);
+        native.weight = weight;
+        native.italic = request.italic;
+        native.scale = next;
+        self.context.prefetch_latin_font(&native, previous);
+        self.can_prefetch = false;
     }
     fn layout(
         &mut self,
@@ -283,6 +333,12 @@ impl ParagraphEngine for Engine {
     }
 }
 impl Renderer {
+    pub(crate) fn paragraph_generation(&self) -> Option<u64> {
+        self.paragraphs
+            .as_ref()
+            .map(|cache| cache.borrow().generation)
+    }
+
     /// Inspect paragraph payload separately from the raster atlas and positioned glyphs.
     pub fn paragraph_cache_stats(&self) -> ParagraphCacheStats {
         self.paragraphs
@@ -351,6 +407,25 @@ impl Renderer {
             .layout(request, scale)
             .map_err(|source| Error::Paragraph { source })?;
         Ok(p.layout.clone())
+    }
+
+    pub(crate) fn prefetch_motion_font(
+        &mut self,
+        request: &ParagraphRequest,
+        density: f64,
+        previous: &GlyphLayout,
+    ) {
+        if let Some(cache) = &self.paragraphs {
+            cache
+                .borrow_mut()
+                .prefetch_next_scale(request, density, previous);
+        }
+    }
+
+    pub(crate) fn begin_font_prefetch(&mut self) {
+        if let Some(cache) = &self.paragraphs {
+            cache.borrow_mut().can_prefetch = true;
+        }
     }
 }
 

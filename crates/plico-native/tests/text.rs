@@ -165,7 +165,7 @@ fn native_layout_options_align_space_and_ellipsize_at_the_target_scale() {
                 },
             )
             .unwrap();
-        assert!(center.glyphs[0].x > start.glyphs[0].x + 20. * scale);
+        assert!(center.glyphs()[0].x > start.glyphs()[0].x + 20. * scale);
         let spaced = context
             .layout_styled(
                 &request,

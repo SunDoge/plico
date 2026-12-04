@@ -1,8 +1,12 @@
+#[path = "../../../tests/support/key.rs"]
+mod key_events;
+#[path = "../../../tests/support/pointer.rs"]
+mod pointer_events;
 use plico::prelude::*;
 use plico_desktop::{HostView, Source};
 use plico_renderer::{
-    FrameSource, KeyEvent, KeyLocation, KeyPhase, Modifiers, Point, PointerButton, PointerEvent,
-    PointerPhase, SemanticAction, SemanticRole, TextContext, UiEvent,
+    FrameSource, Modifiers, Point, PointerButton, PointerPhase, SemanticAction, SemanticRole,
+    TextContext, UiEvent,
 };
 use std::time::Duration;
 #[derive(Default)]
@@ -60,17 +64,16 @@ fn bounds(s: &Source<Demo>, name: &str) -> [f32; 4] {
         .bounds
 }
 fn pointer(phase: PointerPhase, r: [f32; 4]) -> UiEvent {
-    UiEvent::Pointer(PointerEvent {
+    pointer_events::event(
         phase,
-        position: Point {
+        Point {
             x: (r[0] + r[2]) as f64 / 2.,
             y: (r[1] + r[3]) as f64 / 2.,
         },
-        button: Some(PointerButton::Primary),
-        buttons: 1,
-        modifiers: Modifiers::empty(),
-        properties: Default::default(),
-    })
+        Some(PointerButton::Primary),
+        1,
+        Modifiers::empty(),
+    )
 }
 fn hover(s: &mut Source<Demo>, name: &str) {
     s.handle_event(pointer(PointerPhase::Move, bounds(s, name)));
@@ -79,18 +82,7 @@ fn visible(nodes: &[plico_renderer::layout::PlacedNode], text: &str) -> bool {
     nodes.iter().any(|n| n.paint.text.as_deref() == Some(text))
 }
 fn key(name: &str) -> UiEvent {
-    UiEvent::Key(KeyEvent {
-        phase: KeyPhase::Down,
-        key: name.into(),
-        code: name.into(),
-        key_without_modifiers: name.into(),
-        text: None,
-        text_with_all_modifiers: None,
-        location: KeyLocation::Standard,
-        modifiers: Modifiers::empty(),
-        repeat: false,
-        synthetic: false,
-    })
+    key_events::press(name, Modifiers::empty())
 }
 #[test]
 fn injected_clock_delay_after_long_idle_and_waiting_frames_do_not_redeclare() {

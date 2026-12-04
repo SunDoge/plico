@@ -1,10 +1,10 @@
 //! Variable rows learn their real Taffy geometry instead of requiring the app
 //! to duplicate content height calculations.
+#[path = "../../../tests/support/wheel.rs"]
+mod wheel_events;
 use plico::prelude::*;
 use plico::{Easing, VirtualClock};
-use plico_renderer::{
-    FrameSource, GesturePhase, Point, Scene, TextContext, UiEvent, WheelDeltaMode, WheelEvent,
-};
+use plico_renderer::{FrameSource, Point, Scene, TextContext, WheelDeltaMode};
 use plico_runtime::{HostView, Source};
 use std::{ops::Range, time::Duration};
 
@@ -133,14 +133,11 @@ fn prepending_rows_keeps_the_anchor_item_at_the_same_visual_position() {
     }
     assert!(
         source
-            .handle_event(UiEvent::Wheel(WheelEvent {
-                position: Point { x: 50., y: 50. },
-                delta_x: 0.,
-                delta_y: 400.,
-                delta_mode: WheelDeltaMode::Pixel,
-                phase: GesturePhase::Changed,
-                modifiers: Default::default(),
-            }))
+            .handle_event(wheel_events::scroll(
+                Point { x: 50., y: 50. },
+                [0., 400.],
+                WheelDeltaMode::Pixel
+            ))
             .handled
     );
     for _ in 0..4 {
@@ -219,14 +216,11 @@ fn follow_end_tracks_growth_until_the_user_scrolls_away() {
 
     assert!(
         source
-            .handle_event(UiEvent::Wheel(WheelEvent {
-                position: Point { x: 50., y: 50. },
-                delta_x: 0.,
-                delta_y: -120.,
-                delta_mode: WheelDeltaMode::Pixel,
-                phase: GesturePhase::Changed,
-                modifiers: Default::default(),
-            }))
+            .handle_event(wheel_events::scroll(
+                Point { x: 50., y: 50. },
+                [0., -120.],
+                WheelDeltaMode::Pixel
+            ))
             .handled
     );
     for _ in 0..3 {
@@ -250,14 +244,11 @@ fn follow_end_tracks_growth_until_the_user_scrolls_away() {
 
     assert!(
         source
-            .handle_event(UiEvent::Wheel(WheelEvent {
-                position: Point { x: 50., y: 50. },
-                delta_x: 0.,
-                delta_y: 10_000.,
-                delta_mode: WheelDeltaMode::Pixel,
-                phase: GesturePhase::Changed,
-                modifiers: Default::default(),
-            }))
+            .handle_event(wheel_events::scroll(
+                Point { x: 50., y: 50. },
+                [0., 10_000.],
+                WheelDeltaMode::Pixel
+            ))
             .handled
     );
     for _ in 0..3 {
@@ -340,14 +331,11 @@ fn fixed_list_follow_end_uses_the_same_user_scroll_contract() {
     let appended_end = offset(&source);
     assert!((appended_end - 1_000.).abs() < 0.5);
 
-    source.handle_event(UiEvent::Wheel(WheelEvent {
-        position: Point { x: 50., y: 50. },
-        delta_x: 0.,
-        delta_y: -120.,
-        delta_mode: WheelDeltaMode::Pixel,
-        phase: GesturePhase::Changed,
-        modifiers: Default::default(),
-    }));
+    source.handle_event(wheel_events::scroll(
+        Point { x: 50., y: 50. },
+        [0., -120.],
+        WheelDeltaMode::Pixel,
+    ));
     for _ in 0..3 {
         source
             .render_frame(&mut scene, &mut text_context, (300, 160), 1.)
@@ -376,14 +364,11 @@ fn fixed_list_prepend_follows_the_anchor_business_key() {
             .render_frame(&mut scene, &mut text_context, (300, 160), 1.)
             .unwrap();
     }
-    source.handle_event(UiEvent::Wheel(WheelEvent {
-        position: Point { x: 50., y: 50. },
-        delta_x: 0.,
-        delta_y: 400.,
-        delta_mode: WheelDeltaMode::Pixel,
-        phase: GesturePhase::Changed,
-        modifiers: Default::default(),
-    }));
+    source.handle_event(wheel_events::scroll(
+        Point { x: 50., y: 50. },
+        [0., 400.],
+        WheelDeltaMode::Pixel,
+    ));
     for _ in 0..3 {
         source
             .render_frame(&mut scene, &mut text_context, (300, 160), 1.)
@@ -462,14 +447,11 @@ fn fixed_list_keeps_the_section_header_and_the_next_one_pushes_it() {
             .render_frame(&mut scene, &mut text_context, (300, 160), 1.)
             .unwrap();
     }
-    source.handle_event(UiEvent::Wheel(WheelEvent {
-        position: Point { x: 50., y: 50. },
-        delta_x: 0.,
-        delta_y: 390.,
-        delta_mode: WheelDeltaMode::Pixel,
-        phase: GesturePhase::Changed,
-        modifiers: Default::default(),
-    }));
+    source.handle_event(wheel_events::scroll(
+        Point { x: 50., y: 50. },
+        [0., 390.],
+        WheelDeltaMode::Pixel,
+    ));
     for _ in 0..3 {
         source
             .render_frame(&mut scene, &mut text_context, (300, 160), 1.)
@@ -545,14 +527,11 @@ fn variable_list_measures_and_pins_the_header_above_its_virtual_range() {
             .render_frame(&mut scene, &mut text_context, (300, 160), 1.)
             .unwrap();
     }
-    source.handle_event(UiEvent::Wheel(WheelEvent {
-        position: Point { x: 50., y: 50. },
-        delta_x: 0.,
-        delta_y: 300.,
-        delta_mode: WheelDeltaMode::Pixel,
-        phase: GesturePhase::Changed,
-        modifiers: Default::default(),
-    }));
+    source.handle_event(wheel_events::scroll(
+        Point { x: 50., y: 50. },
+        [0., 300.],
+        WheelDeltaMode::Pixel,
+    ));
     for _ in 0..5 {
         source
             .render_frame(&mut scene, &mut text_context, (300, 160), 1.)

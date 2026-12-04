@@ -20,6 +20,12 @@ fn geometry(list: &Drawing) -> Vec<f64> {
                 }
                 match paint {
                     PathPaint::Fill { opacity, .. } => points.push(f64::from(*opacity)),
+                    PathPaint::TransformedFill {
+                        transform, opacity, ..
+                    } => {
+                        points.extend(transform.as_coeffs());
+                        points.push(f64::from(*opacity));
+                    }
                     PathPaint::Stroke { width, .. } => points.push(*width),
                     PathPaint::Conic { angle, center, .. } => {
                         points.extend([*angle, center.x, center.y])
@@ -37,6 +43,43 @@ fn geometry(list: &Drawing) -> Vec<f64> {
                     f64::from(*opacity),
                 ]);
             }
+            DrawingCommand::RoundedStroke {
+                rect,
+                opacity,
+                width,
+                ..
+            } => {
+                let r = rect.bounding_box();
+                points.extend([
+                    r.x0,
+                    r.y0,
+                    r.x1,
+                    r.y1,
+                    rect.radii().top_left,
+                    f64::from(*opacity),
+                    *width,
+                ]);
+            }
+            DrawingCommand::PushTransform(transform) => points.extend(transform.as_coeffs()),
+            DrawingCommand::ArcStroke {
+                arc,
+                opacity,
+                width,
+                ..
+            } => {
+                points.extend([
+                    arc.center.x,
+                    arc.center.y,
+                    arc.radii.x,
+                    arc.radii.y,
+                    arc.start_angle,
+                    arc.sweep_angle,
+                    arc.x_rotation,
+                    *width,
+                    f64::from(*opacity),
+                ]);
+            }
+            DrawingCommand::PopTransform => {}
             _ => panic!("unexpected clip"),
         }
     }
@@ -127,6 +170,32 @@ fn actual_widget_holds_and_resumes_and_stops_requesting_frames_at_rest() {
     let (rest, moving) = frame(900, false, true);
     assert!(!moving);
     assert_eq!(frame(1200, false, true), (rest, false));
+}
+
+#[test]
+fn retained_sampling_preserves_drawings_held_by_the_host() {
+    let mut engine = Engine::default();
+    engine.enable_retained_drawing_animation();
+    engine
+        .frame_declarations(|cx| {
+            loading_indicator(cx, LoadingKind::Morph, "Working", LoadingOptions::default());
+        })
+        .unwrap();
+    let entity = engine.node(engine.root()).unwrap().children[0];
+    let initial = engine.drawing(entity).unwrap().clone();
+    let original = (*initial).clone();
+    let mut dirty = Vec::new();
+    for ms in [100, 240, 310] {
+        engine.set_time(FrameTime {
+            now: Duration::from_millis(ms),
+            ..Default::default()
+        });
+        dirty.clear();
+        engine.sample_animated_drawings(&mut dirty);
+        assert_eq!(dirty, [entity]);
+        assert_eq!(*initial, original);
+    }
+    assert_ne!(engine.drawing(entity).unwrap().as_ref(), &original);
 }
 
 #[test]

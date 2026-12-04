@@ -9,6 +9,49 @@ struct SnapshotKey {
     plan: plico_renderer::BackdropGaussian,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct ReadKey {
+    pub command: usize,
+    pub rect: [f32; 4],
+    pub sampling: crate::renderer::backdrop::BackdropSampling,
+    pub capture_region: [u32; 4],
+    pub size: [u32; 2],
+    pub unchanged_region: Option<[u32; 4]>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Request {
+    pub region: [u32; 4],
+    pub plan: plico_renderer::BackdropGaussian,
+    pub key: Option<(plico_renderer::ShaderEffectId, usize)>,
+}
+
+impl Request {
+    fn snapshot_key(self) -> Option<SnapshotKey> {
+        let (effect, command) = self.key?;
+        Some(SnapshotKey {
+            effect,
+            command,
+            region: self.region,
+            plan: self.plan,
+        })
+    }
+
+    fn passes(self) -> u64 {
+        gaussian_passes(self.plan)
+    }
+
+    pub(crate) fn bytes(self) -> u64 {
+        let [_, _, width, height] = self.region;
+        let area = u64::from(width) * u64::from(height);
+        4 * (area + self.passes() * (area / u64::from(self.plan.down).pow(2)))
+    }
+}
+
+fn gaussian_passes(plan: plico_renderer::BackdropGaussian) -> u64 {
+    u64::from(plan.down > 1) + 2 * u64::from(plan.reduced_sigma > 0.)
+}
+
 struct Slot {
     size: [u32; 2],
     down: u32,
@@ -44,7 +87,7 @@ impl GaussianBackdrops {
         Self {
             reduction_shader,
             downsample: [None, None, None],
-            blur: Blur::new(device),
+            blur: Blur::for_backdrop(device),
             slots: Vec::new(),
             allocations: 0,
             reuses: 0,
@@ -52,11 +95,23 @@ impl GaussianBackdrops {
         }
     }
 
-    pub fn begin_frame(&mut self) {
+    pub fn begin_frame(
+        &mut self,
+        reads: &std::collections::HashMap<plico_renderer::ShaderEffectId, Option<ReadKey>>,
+    ) {
         for slot in &mut self.slots {
-            // The prefix comparison is relative to the preceding scene.
-            // A skipped reader or an abandoned encoder has no such snapshot.
-            if !self.committed || !slot.used {
+            // A skipped reader can carry its snapshot forward when the exact
+            // input region stayed clean in the current scene's painter prefix.
+            if let Some(key) = slot.snapshot_key
+                && (!self.committed
+                    || !reads.get(&key.effect).is_some_and(|read| {
+                        read.is_some_and(|read| {
+                            read.command == key.command
+                                && read.unchanged_region == Some(key.region)
+                                && read.sampling.gaussian == Some(key.plan)
+                        })
+                    }))
+            {
                 slot.snapshot_key = None;
             }
             slot.used = false;
@@ -69,11 +124,17 @@ impl GaussianBackdrops {
     }
 
     fn slot(&mut self, device: &wgpu::Device, size: [u32; 2], down: u32, blurred: bool) -> usize {
-        if let Some(index) = self
-            .slots
-            .iter()
-            .position(|slot| !slot.used && slot.size == size && slot.down == down)
-        {
+        // begin_frame keeps keys only for readers with valid carried input.
+        // A capture earlier in painter order must leave those slots available.
+        let mut replacement = None;
+        let exact = self.slots.iter().enumerate().find_map(|(index, slot)| {
+            if slot.used || slot.snapshot_key.is_some() {
+                return None;
+            }
+            replacement.get_or_insert(index);
+            (slot.size == size && slot.down == down).then_some(index)
+        });
+        if let Some(index) = exact {
             let slot = &mut self.slots[index];
             slot.used = true;
             let allocated_blur = blurred && slot.blur.is_none();
@@ -92,11 +153,7 @@ impl GaussianBackdrops {
             return index;
         }
 
-        let index = self
-            .slots
-            .iter()
-            .position(|slot| !slot.used)
-            .unwrap_or(self.slots.len());
+        let index = replacement.unwrap_or(self.slots.len());
         {
             let snapshot = device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("Plico fixed backdrop snapshot"),
@@ -187,31 +244,90 @@ impl GaussianBackdrops {
         index
     }
 
-    #[allow(clippy::too_many_arguments)]
+    fn snapshot_index(&self, key: SnapshotKey) -> Option<usize> {
+        self.slots
+            .iter()
+            .position(|slot| !slot.used && slot.snapshot_key == Some(key))
+    }
+
+    pub fn has_snapshot(&self, request: Request) -> bool {
+        request
+            .snapshot_key()
+            .is_some_and(|key| self.snapshot_index(key).is_some())
+    }
+
+    pub fn reuse_snapshot(
+        &mut self,
+        request: Request,
+    ) -> Option<(wgpu::TextureView, wgpu::TextureView)> {
+        let index = self.snapshot_index(request.snapshot_key()?)?;
+        self.slots[index].used = true;
+        let (filtered, original, passes) = self.views(index, request.plan);
+        self.reuses += 1 + passes;
+        Some((filtered, original))
+    }
+
     pub fn encode(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         source: &wgpu::Texture,
-        region: [u32; 4],
-        plan: plico_renderer::BackdropGaussian,
-        key: Option<(plico_renderer::ShaderEffectId, usize, bool)>,
-    ) -> (wgpu::TextureView, wgpu::TextureView, u64, u64, bool) {
+        request: Request,
+    ) -> (wgpu::TextureView, wgpu::TextureView, u64) {
+        let index = self.capture(device, encoder, source, request);
+        let passes = request.passes();
+        if passes > 0 {
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("Plico fixed backdrop Gaussian"),
+                ..Default::default()
+            });
+            self.dispatch(queue, &mut pass, index, request.plan);
+        }
+        self.views(index, request.plan)
+    }
+
+    pub fn encode_group(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        source: &wgpu::Texture,
+        requests: &[Request],
+    ) -> Vec<(wgpu::TextureView, wgpu::TextureView, u64)> {
+        let slots: Vec<_> = requests
+            .iter()
+            .map(|&request| self.capture(device, encoder, source, request))
+            .collect();
+        if requests.iter().any(|request| request.passes() > 0) {
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("Plico independent backdrop Gaussians"),
+                ..Default::default()
+            });
+            for (&slot, request) in slots.iter().zip(requests) {
+                self.dispatch(queue, &mut pass, slot, request.plan);
+            }
+        }
+        slots
+            .into_iter()
+            .zip(requests)
+            .map(|(slot, request)| self.views(slot, request.plan))
+            .collect()
+    }
+
+    fn capture(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        source: &wgpu::Texture,
+        request: Request,
+    ) -> usize {
+        let Request { region, plan, .. } = request;
         let [left, top, width, height] = region;
         debug_assert!(matches!(plan.down, 1 | 2 | 4 | 8));
         debug_assert!(width.is_multiple_of(plan.down) && height.is_multiple_of(plan.down));
-        let snapshot_key = key.map(|(effect, command, _)| SnapshotKey {
-            effect,
-            command,
-            region,
-            plan,
-        });
-        let matching = snapshot_key.and_then(|key| {
-            self.slots
-                .iter()
-                .position(|slot| !slot.used && slot.snapshot_key == Some(key))
-        });
+        let snapshot_key = request.snapshot_key();
+        let matching = snapshot_key.and_then(|key| self.snapshot_index(key));
         let index = matching.unwrap_or_else(|| {
             self.slot(device, [width, height], plan.down, plan.reduced_sigma > 0.)
         });
@@ -221,21 +337,6 @@ impl GaussianBackdrops {
         let slot = &mut self.slots[index];
         slot.used = true;
         slot.snapshot_key = snapshot_key;
-        let copied = matching.is_none() || !key.is_some_and(|(_, _, clean)| clean);
-        let reduced_size = [width.div_ceil(plan.down), height.div_ceil(plan.down)];
-        let base = u64::from(width) * u64::from(height) * 4;
-        let reduced = u64::from(reduced_size[0]) * u64::from(reduced_size[1]) * 4;
-        let bytes = base
-            + u64::from(plan.down > 1) * reduced
-            + u64::from(plan.reduced_sigma > 0.) * reduced * 2;
-        let original = slot.snapshot_view.clone();
-        let workspace = slot.blur.as_mut().filter(|_| plan.reduced_sigma > 0.);
-        let view = workspace
-            .as_ref()
-            .map_or_else(|| original.clone(), |work| work.output_view().clone());
-        if !copied {
-            return (view, original, 0, bytes, false);
-        }
         encoder.copy_texture_to_texture(
             wgpu::TexelCopyTextureInfo {
                 texture: source,
@@ -247,50 +348,61 @@ impl GaussianBackdrops {
                 },
                 aspect: wgpu::TextureAspect::All,
             },
-            wgpu::TexelCopyTextureInfo {
-                texture: &slot.snapshot,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
+            slot.snapshot.as_image_copy(),
             wgpu::Extent3d {
                 width,
                 height,
                 depth_or_array_layers: 1,
             },
         );
-        let passes = u64::from(plan.down > 1) + 2 * u64::from(workspace.is_some());
-        if passes != 0 {
-            // Writes to the reduction and horizontal textures become visible to
-            // the next dispatch through wgpu's per-dispatch usage tracking.
-            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("Plico fixed backdrop Gaussian"),
-                ..Default::default()
-            });
-            if plan.down > 1 {
-                pass.set_pipeline(
-                    self.downsample[plan.down.ilog2() as usize - 1]
-                        .as_ref()
-                        .unwrap(),
-                );
-                pass.set_bind_group(0, slot.down_bind.as_ref().unwrap(), &[]);
-                pass.dispatch_workgroups(
-                    reduced_size[0].div_ceil(8),
-                    reduced_size[1].div_ceil(8),
-                    1,
-                );
-            }
-            if let Some(workspace) = workspace {
-                self.blur.dispatch_backdrop_axes(
-                    queue,
-                    &mut pass,
-                    workspace,
-                    plan.reduced_sigma,
-                    plan.radius,
-                );
-            }
+        index
+    }
+
+    fn dispatch(
+        &mut self,
+        queue: &wgpu::Queue,
+        pass: &mut wgpu::ComputePass<'_>,
+        index: usize,
+        plan: plico_renderer::BackdropGaussian,
+    ) {
+        let slot = &mut self.slots[index];
+        if plan.down > 1 {
+            pass.set_pipeline(
+                self.downsample[plan.down.ilog2() as usize - 1]
+                    .as_ref()
+                    .unwrap(),
+            );
+            pass.set_bind_group(0, slot.down_bind.as_ref().unwrap(), &[]);
+            pass.dispatch_workgroups(
+                (slot.size[0] / plan.down).div_ceil(8),
+                (slot.size[1] / plan.down).div_ceil(8),
+                1,
+            );
         }
-        (view, original, passes, bytes, true)
+        if let Some(workspace) = slot.blur.as_mut().filter(|_| plan.reduced_sigma > 0.) {
+            self.blur.dispatch_backdrop_axes(
+                queue,
+                pass,
+                workspace,
+                plan.reduced_sigma,
+                plan.radius,
+            );
+        }
+    }
+
+    fn views(
+        &self,
+        index: usize,
+        plan: plico_renderer::BackdropGaussian,
+    ) -> (wgpu::TextureView, wgpu::TextureView, u64) {
+        let slot = &self.slots[index];
+        let original = slot.snapshot_view.clone();
+        let blurred = slot
+            .blur
+            .as_ref()
+            .filter(|_| plan.reduced_sigma > 0.)
+            .map_or_else(|| original.clone(), |work| work.output_view().clone());
+        (blurred, original, gaussian_passes(plan))
     }
 
     pub fn clear(&mut self) {

@@ -1,3 +1,5 @@
+#[path = "../../../tests/support/pointer.rs"]
+mod pointer_events;
 use plico::prelude::*;
 use plico_renderer::SemanticRole;
 use plico_runtime::{
@@ -134,10 +136,7 @@ fn color_well_anchors_its_picker_and_restores_focus_on_close() {
 
 #[test]
 fn square_applies_the_release_even_if_the_pointer_moves_before_the_next_frame() {
-    use plico_renderer::{
-        FrameSource, Point, PointerButton, PointerEvent, PointerPhase, PointerProperties,
-        TextContext, UiEvent,
-    };
+    use plico_renderer::{FrameSource, Point, PointerButton, PointerPhase, TextContext};
     use plico_runtime::Source;
 
     let mut source = Source::new(Tint {
@@ -161,14 +160,13 @@ fn square_applies_the_release_even_if_the_pointer_moves_before_the_next_frame() 
         y: y1 - 1.,
     };
     let event = |phase, position| {
-        UiEvent::Pointer(PointerEvent {
+        pointer_events::event(
             phase,
             position,
-            button: (phase != PointerPhase::Move).then_some(PointerButton::Primary),
-            buttons: u32::from(phase == PointerPhase::Down),
-            modifiers: plico::Modifiers::empty(),
-            properties: PointerProperties::default(),
-        })
+            (phase != PointerPhase::Move).then_some(PointerButton::Primary),
+            u32::from(phase == PointerPhase::Down),
+            plico::Modifiers::empty(),
+        )
     };
     source.handle_event(event(PointerPhase::Down, top_right));
     source.build_frame(&mut text, 500, 450);

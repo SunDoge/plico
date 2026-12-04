@@ -1,8 +1,10 @@
+#[path = "../../../tests/support/wheel.rs"]
+mod wheel_events;
 use plico::prelude::*;
 use plico_desktop::{HostView, Source};
 use plico_renderer::{
-    FrameSource, GesturePhase, Modifiers, Point, SemanticAction, SemanticRole, TextContext,
-    UiEvent, WheelDeltaMode, WheelEvent,
+    FrameSource, Modifiers, Point, SemanticAction, SemanticRole, TextContext, UiEvent,
+    WheelDeltaMode,
 };
 struct Demo {
     count: usize,
@@ -27,14 +29,7 @@ impl HostView for Demo {
     }
 }
 fn wheel(delta: f64) -> UiEvent {
-    UiEvent::Wheel(WheelEvent {
-        position: Point { x: 20., y: 20. },
-        delta_x: 0.,
-        delta_y: delta,
-        delta_mode: WheelDeltaMode::Pixel,
-        phase: GesturePhase::Changed,
-        modifiers: Modifiers::empty(),
-    })
+    wheel_events::scroll(Point { x: 20., y: 20. }, [0., delta], WheelDeltaMode::Pixel)
 }
 #[test]
 fn wheel_reflattens_without_taffy_and_keyboard_focus_reveals_clipped_items() {

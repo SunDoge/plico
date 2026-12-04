@@ -1,9 +1,11 @@
 //! Real host geometry and retained-frame scheduling, without a GPU/window.
+#[path = "../../../tests/support/pointer.rs"]
+mod pointer_events;
 use plico::{
     UiContext, VirtualClock,
     widgets::{Toast, ToastHost, toast_viewport},
 };
-use plico_renderer::{FrameSource, Point, PointerEvent, PointerPhase, Scene, TextContext, UiEvent};
+use plico_renderer::{FrameSource, Point, PointerPhase, Scene, TextContext};
 use plico_runtime::{HostView, Source};
 use std::time::Duration;
 
@@ -44,16 +46,7 @@ fn hovering_noninteractive_toast_content_pauses_without_spinning_and_exit_keeps_
     // This is the card body, not a button. Normal interactive hit-testing
     // declines it; the explicitly observed group still gets hover feedback.
     assert!(source.hit_test(point).is_none());
-    let event = |phase| {
-        UiEvent::Pointer(PointerEvent {
-            phase,
-            position: point,
-            button: None,
-            buttons: 0,
-            modifiers: Default::default(),
-            properties: Default::default(),
-        })
-    };
+    let event = |phase| pointer_events::event(phase, point, None, 0, Default::default());
     assert!(
         source
             .handle_event(event(PointerPhase::Move))

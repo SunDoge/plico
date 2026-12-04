@@ -17,7 +17,7 @@ pub mod layout;
 pub use plico_motion as motion;
 pub mod paint;
 mod paint_shape;
-pub use paint_shape::{PaintShape, PrimitiveShape};
+pub use paint_shape::{PaintShape, PrimitiveShape, RecordedPathMetadata};
 pub mod paragraph;
 pub mod platform;
 pub use platform::accessibility::SemanticRelations;

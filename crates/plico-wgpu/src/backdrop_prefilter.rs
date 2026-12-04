@@ -1,10 +1,16 @@
 //! Transient backdrop area pyramid. Render passes also work without compute.
-pub(crate) struct Prefilter {
-    pipeline: wgpu::RenderPipeline,
-    layout: wgpu::BindGroupLayout,
+pub(crate) enum Prefilter {
+    Compute(crate::mipmap::MipGenerator),
+    Render {
+        pipeline: wgpu::RenderPipeline,
+        layout: wgpu::BindGroupLayout,
+    },
 }
 impl Prefilter {
     pub fn new(device: &wgpu::Device) -> Self {
+        if crate::mipmap::MipGenerator::supported(device) {
+            return Self::Compute(crate::mipmap::MipGenerator::new(device));
+        }
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("Plico backdrop prefilter"),
             entries: &[wgpu::BindGroupLayoutEntry {
@@ -27,32 +33,16 @@ impl Prefilter {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("Plico backdrop area prefilter"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: wgpu::TextureFormat::Rgba8Unorm,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
-        Self { pipeline, layout }
+        let pipeline = crate::pipeline::fullscreen_color(
+            device,
+            "Plico backdrop area prefilter",
+            &pipeline_layout,
+            &shader,
+            wgpu::TextureFormat::Rgba8Unorm,
+            ("vs", "fs"),
+            &[],
+        );
+        Self::Render { pipeline, layout }
     }
     pub fn encode(
         &self,
@@ -60,6 +50,13 @@ impl Prefilter {
         encoder: &mut wgpu::CommandEncoder,
         texture: &wgpu::Texture,
     ) {
+        let (pipeline, layout) = match self {
+            Self::Compute(generator) => {
+                generator.encode(device, encoder, texture);
+                return;
+            }
+            Self::Render { pipeline, layout } => (pipeline, layout),
+        };
         let view = |level| {
             texture.create_view(&wgpu::TextureViewDescriptor {
                 base_mip_level: level,
@@ -72,7 +69,7 @@ impl Prefilter {
             let destination = view(level);
             let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("Plico backdrop prefilter step"),
-                layout: &self.layout,
+                layout,
                 entries: &[wgpu::BindGroupEntry {
                     binding: 0,
                     resource: wgpu::BindingResource::TextureView(&source),
@@ -91,7 +88,7 @@ impl Prefilter {
                 })],
                 ..Default::default()
             });
-            pass.set_pipeline(&self.pipeline);
+            pass.set_pipeline(pipeline);
             pass.set_bind_group(0, &bind, &[]);
             pass.draw(0..3, 0..1);
         }

@@ -1,4 +1,5 @@
 //! Bounded CPU coverage fallback for uncommon paths; text stays native.
+use crate::mask::CoveragePixels;
 use crate::{Error, Result};
 use kurbo::{Affine, PathEl, Rect, Shape};
 use peniko::{Blob, Brush, Fill, ImageAlphaType, ImageData, ImageFormat};
@@ -9,20 +10,75 @@ use std::{
     num::NonZeroUsize,
     sync::Arc,
 };
+
 struct Raster {
     command: PaintCommand,
-    image: ImageData,
+    // A transformed mask is keyed before device-space placement. Its
+    // raster bounds are needed to map the cached pixels into the world.
+    local_bounds: Option<Rect>,
+    image: RasterImage,
+    format: RasterFormat,
     bytes: usize,
 }
 pub(crate) struct PathCache {
     entries: lru::LruCache<u64, Raster>,
     bytes: usize,
+    pub(crate) atlas: crate::path_atlas::TransformedAtlas,
+}
+
+#[derive(Clone)]
+pub(crate) enum RasterImage {
+    Color(ImageData),
+    Coverage(CoveragePixels),
+}
+impl RasterImage {
+    fn matches_size(&self, size: [u32; 2]) -> bool {
+        match self {
+            Self::Color(image) => [image.width, image.height] == size,
+            Self::Coverage(image) => [image.width, image.height] == size,
+        }
+    }
+
+    fn color(self) -> ImageData {
+        match self {
+            Self::Color(image) => image,
+            Self::Coverage(_) => unreachable!("coverage raster requested as color"),
+        }
+    }
+}
+#[derive(Clone, Copy, Hash, PartialEq, Eq)]
+enum RasterFormat {
+    Color,
+    Tint,
+    TransformedTint,
+    Coverage,
+}
+pub(crate) struct Rasterized<T> {
+    pub image: T,
+    pub bounds: Rect,
+    pub tint: Option<crate::image::ImageTint>,
+}
+pub(crate) type RasterizedPath = Rasterized<ImageData>;
+impl Rasterized<RasterImage> {
+    fn color(self) -> RasterizedPath {
+        RasterizedPath {
+            image: self.image.color(),
+            bounds: self.bounds,
+            tint: self.tint,
+        }
+    }
+}
+pub(crate) struct TransformedPath {
+    pub raster: RasterizedPath,
+    pub bounds: Rect,
+    pub uv: Affine,
 }
 impl Default for PathCache {
     fn default() -> Self {
         Self {
             entries: lru::LruCache::new(NonZeroUsize::new(256).unwrap()),
             bytes: 0,
+            atlas: Default::default(),
         }
     }
 }
@@ -37,10 +93,191 @@ fn unsupported(reason: &str) -> Error {
         reason: reason.into(),
     }
 }
+
+fn coverage_tint(c: peniko::Color) -> Result<crate::image::ImageTint> {
+    let [r, g, b, a] = c.components;
+    let color =
+        sk::Color::from_rgba(r, g, b, a).ok_or_else(|| invalid("path color outside 0..=1"))?;
+    let premul = color.premultiply().to_color_u8();
+    Ok(crate::image::ImageTint::PathCoverage([
+        premul.red(),
+        premul.green(),
+        premul.blue(),
+        premul.alpha(),
+    ]))
+}
+
+fn points(element: &PathEl) -> impl Iterator<Item = kurbo::Point> {
+    let (points, count) = match *element {
+        PathEl::MoveTo(p) | PathEl::LineTo(p) => ([p, p, p], 1),
+        PathEl::QuadTo(p, q) => ([p, q, q], 2),
+        PathEl::CurveTo(p, q, r) => ([p, q, r], 3),
+        PathEl::ClosePath => ([kurbo::Point::ZERO; 3], 0),
+    };
+    points.into_iter().take(count)
+}
+
+fn append_path_element(builder: &mut sk::PathBuilder, element: PathEl) {
+    match element {
+        PathEl::MoveTo(p) => builder.move_to(p.x as f32, p.y as f32),
+        PathEl::LineTo(p) => builder.line_to(p.x as f32, p.y as f32),
+        PathEl::QuadTo(p, q) => builder.quad_to(p.x as f32, p.y as f32, q.x as f32, q.y as f32),
+        PathEl::CurveTo(p, q, r) => builder.cubic_to(
+            p.x as f32, p.y as f32, q.x as f32, q.y as f32, r.x as f32, r.y as f32,
+        ),
+        PathEl::ClosePath => builder.close(),
+    }
+}
+
+fn skia_path(elements: &[PathEl]) -> Option<sk::Path> {
+    let mut builder =
+        sk::PathBuilder::with_capacity(elements.len(), elements.len().saturating_mul(2));
+    for &element in elements {
+        append_path_element(&mut builder, element);
+    }
+    builder.finish()
+}
+
 impl PathCache {
     pub fn stats(&self) -> (usize, usize) {
         (self.entries.len(), self.bytes)
     }
+
+    pub(crate) fn raster_transformed(
+        &mut self,
+        command: &PaintCommand,
+    ) -> Result<Option<TransformedPath>> {
+        let PaintCommand::Fill {
+            shape,
+            transform,
+            brush,
+            brush_transform,
+            fill,
+        } = command
+        else {
+            return Ok(None);
+        };
+        if !shape.reuses_coverage() || !transform.is_finite() {
+            return Ok(None);
+        }
+        let _span = tracing::debug_span!(target: "plico::perf", "wgpu.transformed_path").entered();
+        let [a, b, c, d, _, _] = transform.as_coeffs();
+        let scale = a.hypot(b);
+        if !scale.is_finite()
+            || scale < 0.125
+            || (c.hypot(d) - scale).abs() > scale * 1e-9
+            || (a * c + b * d).abs() > scale * scale * 1e-9
+        {
+            return Ok(None);
+        }
+        // Rasterize at about twice device resolution. Bucketing density
+        // keeps rotation and small scale changes on the same mask.
+        let density = 2. * scale.log2().round().exp2();
+        let Some(metadata) = shape.recorded_path_metadata() else {
+            return Ok(None);
+        };
+        if !density.is_finite() {
+            return Ok(None);
+        }
+        let mut hash = rustc_hash::FxHasher::default();
+        density.to_bits().hash(&mut hash);
+        std::mem::discriminant(fill).hash(&mut hash);
+        std::mem::discriminant(brush).hash(&mut hash);
+        let (local_brush, tint) = match brush {
+            Brush::Solid(color) if brush_transform.is_none() => (
+                Brush::Solid(peniko::Color::WHITE),
+                Some(coverage_tint(*color)?),
+            ),
+            Brush::Gradient(gradient) => {
+                // Sweep gradients move with their local outline. Tinting a
+                // coverage-only texture would lose their spatial variation.
+                let peniko::GradientKind::Sweep(sweep) = gradient.kind else {
+                    return Ok(None);
+                };
+                for component in brush_transform.unwrap_or(Affine::IDENTITY).as_coeffs() {
+                    component.to_bits().hash(&mut hash);
+                }
+                sweep.center.x.to_bits().hash(&mut hash);
+                sweep.center.y.to_bits().hash(&mut hash);
+                sweep.start_angle.to_bits().hash(&mut hash);
+                sweep.end_angle.to_bits().hash(&mut hash);
+                std::mem::discriminant(&gradient.extend).hash(&mut hash);
+                gradient.interpolation_cs.hash(&mut hash);
+                gradient.interpolation_alpha_space.hash(&mut hash);
+                std::mem::discriminant(&gradient.hue_direction).hash(&mut hash);
+                for stop in gradient.stops.iter() {
+                    stop.offset.to_bits().hash(&mut hash);
+                    stop.color.cs.hash(&mut hash);
+                    stop.color.flags.hash(&mut hash);
+                    for component in stop.color.components {
+                        component.to_bits().hash(&mut hash);
+                    }
+                }
+                (brush.clone(), None)
+            }
+            _ => return Ok(None),
+        };
+        metadata.content_hash.hash(&mut hash);
+        let key = hash.finish();
+        let local = PaintCommand::Fill {
+            shape: shape.clone(),
+            fill: *fill,
+            transform: Affine::scale(density),
+            brush: local_brush,
+            brush_transform: *brush_transform,
+        };
+        let mut raster = if let Some(entry) = self.entries.get(&key)
+            && let Some(bounds) = entry.local_bounds
+            && entry.command == local
+        {
+            let _hit = tracing::debug_span!(target: "plico::perf", "wgpu.path_mask_hit").entered();
+            RasterizedPath {
+                image: entry.image.clone().color(),
+                bounds,
+                tint: None,
+            }
+        } else {
+            let path_bounds = shape.bounding_box();
+            // Colored paths have their own texture and do not need to fit
+            // the small coverage-mask atlas at high DPI.
+            let max_side = if tint.is_some() { 120. } else { 240. };
+            if !path_bounds.is_finite()
+                || path_bounds.width().max(path_bounds.height()) * density > max_side
+            {
+                return Ok(None);
+            }
+            let Some(raster) = self.raster_impl(
+                &local,
+                Rect::new(
+                    f64::NEG_INFINITY,
+                    f64::NEG_INFINITY,
+                    f64::INFINITY,
+                    f64::INFINITY,
+                ),
+                if tint.is_some() {
+                    RasterFormat::TransformedTint
+                } else {
+                    RasterFormat::Color
+                },
+                Some(key),
+            )?
+            else {
+                return Ok(None);
+            };
+            raster.color()
+        };
+        raster.tint = tint;
+        let pixel_to_world = *transform * Affine::scale(1. / density);
+        let bounds = pixel_to_world.transform_rect_bbox(raster.bounds);
+        let uv = Affine::scale_non_uniform(
+            1. / f64::from(raster.image.width),
+            1. / f64::from(raster.image.height),
+        ) * Affine::translate((-raster.bounds.x0, -raster.bounds.y0))
+            * pixel_to_world.inverse();
+        Ok(Some(TransformedPath { raster, bounds, uv }))
+    }
+
+    #[cfg(test)]
     pub fn raster(&mut self, command: &PaintCommand) -> Result<Option<(ImageData, Rect)>> {
         self.raster_clipped(
             command,
@@ -52,16 +289,60 @@ impl PathCache {
             ),
         )
     }
-    /// Raster with a visible-frame clip: allocations cover the intersection
-    /// of the path bounds and `viewport` instead of the whole path. Scenes
-    /// pass their root clip so large off-screen geometry cannot exceed the
-    /// 64 MiB limit when only a small part is visible.
-    #[tracing::instrument(level = "debug", target = "plico::perf", name = "wgpu.path", skip_all)]
+    #[cfg(test)]
     pub fn raster_clipped(
         &mut self,
         command: &PaintCommand,
         viewport: Rect,
     ) -> Result<Option<(ImageData, Rect)>> {
+        Ok(self
+            .raster_for_scene(command, viewport, false)?
+            .map(|raster| (raster.image.color(), raster.bounds)))
+    }
+
+    /// Raster with a visible-frame clip: allocations cover the intersection
+    /// of the path bounds and `viewport` instead of the whole path. Scenes
+    /// pass their root clip so large off-screen geometry cannot exceed the
+    /// 64 MiB limit when only a small part is visible. When the caller can
+    /// apply a tint, use coverage alone as the cached solid path image.
+    #[tracing::instrument(level = "debug", target = "plico::perf", name = "wgpu.path", skip_all)]
+    pub fn raster_for_scene(
+        &mut self,
+        command: &PaintCommand,
+        viewport: Rect,
+        color_mask: bool,
+    ) -> Result<Option<Rasterized<RasterImage>>> {
+        let format = if color_mask {
+            RasterFormat::Tint
+        } else {
+            RasterFormat::Color
+        };
+        self.raster_impl(command, viewport, format, None)
+    }
+
+    #[tracing::instrument(level = "debug", target = "plico::perf", name = "wgpu.path", skip_all)]
+    pub fn raster_coverage(
+        &mut self,
+        command: &PaintCommand,
+        viewport: Rect,
+    ) -> Result<Option<(CoveragePixels, Rect)>> {
+        Ok(self
+            .raster_impl(command, viewport, RasterFormat::Coverage, None)?
+            .map(|raster| {
+                let RasterImage::Coverage(image) = raster.image else {
+                    unreachable!("color raster requested as coverage");
+                };
+                (image, raster.bounds)
+            }))
+    }
+
+    fn raster_impl(
+        &mut self,
+        command: &PaintCommand,
+        viewport: Rect,
+        format: RasterFormat,
+        local_key: Option<u64>,
+    ) -> Result<Option<Rasterized<RasterImage>>> {
         let (shape, transform, brush, brush_transform, stroke) = match command {
             PaintCommand::Fill {
                 shape,
@@ -84,8 +365,22 @@ impl PathCache {
             Brush::Gradient(g) => Some(GradientPaint::new(g)?),
             _ => return Err(unsupported("image general path brush")),
         };
-        let color = match brush {
-            Brush::Solid(c) => *c,
+        let mask_color = match (format, brush) {
+            (RasterFormat::Tint | RasterFormat::TransformedTint, Brush::Solid(color)) => {
+                Some(*color)
+            }
+            _ => None,
+        };
+        // Key the storage by the pixels it contains. Clipping and painting
+        // produce the same coverage when their geometry and raster grid agree.
+        let format = match (format, mask_color.is_some()) {
+            (RasterFormat::Tint, true) => RasterFormat::Coverage,
+            (RasterFormat::Tint | RasterFormat::TransformedTint, false) => RasterFormat::Color,
+            _ => format,
+        };
+        let is_coverage = format == RasterFormat::Coverage;
+        let color = match (format, brush) {
+            (RasterFormat::Color, Brush::Solid(color)) => *color,
             _ => peniko::Color::WHITE,
         };
         let brush_matrix = brush_transform.unwrap_or(Affine::IDENTITY);
@@ -103,37 +398,46 @@ impl PathCache {
         if ![a, b, c, d, e, f].iter().all(|v| v.is_finite()) || (a * d - b * c).abs() < 1e-12 {
             return Err(invalid("nonfinite or singular path transform"));
         }
-        let mut builder = sk::PathBuilder::new();
-        let mut hash = std::collections::hash_map::DefaultHasher::new();
-        for el in shape.path_elements(0.1) {
-            let points: &[kurbo::Point] = match &el {
-                PathEl::MoveTo(p) | PathEl::LineTo(p) => std::slice::from_ref(p),
-                PathEl::QuadTo(p, q) => &[*p, *q],
-                PathEl::CurveTo(p, q, r) => &[*p, *q, *r],
-                PathEl::ClosePath => &[],
+        let recorded = shape.recorded_path_elements();
+        // Keep the normalized command for exact equality on a potential hit.
+        let mut hash = rustc_hash::FxHasher::default();
+        format.hash(&mut hash);
+        let eager = if let Some(elements) = recorded {
+            let metadata = shape
+                .recorded_path_metadata()
+                .expect("recorded path metadata");
+            if metadata.max_abs_coordinate.is_none_or(|value| value > 1e7) {
+                return Err(invalid("path coordinate exceeds fallback precision limit"));
+            }
+            if local_key.is_none() {
+                metadata.content_hash.hash(&mut hash);
+            }
+            if metadata.has_segments {
+                // Materialize the rasterizer's path only on a cache miss.
+                None
+            } else {
+                let Some(path) = skia_path(elements) else {
+                    return Ok(None);
+                };
+                Some(path)
+            }
+        } else {
+            let mut builder = sk::PathBuilder::new();
+            for element in shape.path_elements(0.1) {
+                for p in points(&element) {
+                    if !p.x.is_finite() || !p.y.is_finite() || p.x.abs() > 1e7 || p.y.abs() > 1e7 {
+                        return Err(invalid("path coordinate exceeds fallback precision limit"));
+                    }
+                    p.x.to_bits().hash(&mut hash);
+                    p.y.to_bits().hash(&mut hash);
+                }
+                std::mem::discriminant(&element).hash(&mut hash);
+                append_path_element(&mut builder, element);
+            }
+            let Some(path) = builder.finish() else {
+                return Ok(None);
             };
-            for p in points {
-                if !p.x.is_finite() || !p.y.is_finite() || p.x.abs() > 1e7 || p.y.abs() > 1e7 {
-                    return Err(invalid("path coordinate exceeds fallback precision limit"));
-                }
-                p.x.to_bits().hash(&mut hash);
-                p.y.to_bits().hash(&mut hash);
-            }
-            std::mem::discriminant(&el).hash(&mut hash);
-            match el {
-                PathEl::MoveTo(p) => builder.move_to(p.x as f32, p.y as f32),
-                PathEl::LineTo(p) => builder.line_to(p.x as f32, p.y as f32),
-                PathEl::QuadTo(p, q) => {
-                    builder.quad_to(p.x as f32, p.y as f32, q.x as f32, q.y as f32)
-                }
-                PathEl::CurveTo(p, q, r) => builder.cubic_to(
-                    p.x as f32, p.y as f32, q.x as f32, q.y as f32, r.x as f32, r.y as f32,
-                ),
-                PathEl::ClosePath => builder.close(),
-            }
-        }
-        let Some(path) = builder.finish() else {
-            return Ok(None);
+            Some(path)
         };
         let mut bounds = transform.transform_rect_bbox(shape.bounding_box());
         if let Some(stroke) = stroke {
@@ -239,10 +543,19 @@ impl PathCache {
         for v in color.components {
             v.to_bits().hash(&mut hash);
         }
+        let tint = mask_color.map(coverage_tint).transpose()?;
         let mut normalized = command.clone();
         match &mut normalized {
-            PaintCommand::Fill { transform, .. } | PaintCommand::Stroke { transform, .. } => {
-                *transform = local
+            PaintCommand::Fill {
+                transform, brush, ..
+            }
+            | PaintCommand::Stroke {
+                transform, brush, ..
+            } => {
+                *transform = local;
+                if is_coverage || tint.is_some() {
+                    *brush = Brush::Solid(color);
+                }
             }
             _ => unreachable!(),
         }
@@ -262,100 +575,141 @@ impl PathCache {
             }
             _ => unreachable!(),
         }
-        let key = hash.finish();
-        if let Some(entry) = self.entries.get(&key)
+        let key = local_key.unwrap_or_else(|| hash.finish());
+        if local_key.is_none()
+            && let Some(entry) = self.entries.get(&key)
+            && entry.local_bounds.is_none()
             && entry.command == normalized
-            && entry.image.width == width as u32
-            && entry.image.height == height as u32
+            && entry.format == format
+            && entry.image.matches_size([width as u32, height as u32])
         {
-            return Ok(Some((entry.image.clone(), bounds)));
+            let _hit = tracing::debug_span!(target: "plico::perf", "wgpu.path_mask_hit").entered();
+            return Ok(Some(Rasterized {
+                image: entry.image.clone(),
+                bounds,
+                tint,
+            }));
         }
-        let mut pixmap = sk::Pixmap::new(width as u32, height as u32)
-            .ok_or_else(|| invalid("path raster allocation failed"))?;
-        let mut paint = sk::Paint::default();
-        let [r, g, b, a] = color.components;
-        paint.set_color(
-            sk::Color::from_rgba(r, g, b, a).ok_or_else(|| invalid("path color outside 0..=1"))?,
-        );
+        let Some(path) = eager.or_else(|| recorded.and_then(skia_path)) else {
+            return Ok(None);
+        };
+        let _raster = tracing::debug_span!(
+            target: "plico::perf",
+            "wgpu.path_mask_raster",
+            width,
+            height,
+            stroke = stroke.is_some(),
+            gradient = gradient.is_some(),
+            local = local_key.is_some(),
+        )
+        .entered();
         let [a, b, c, d, e, f] = local.as_coeffs();
         let transform =
             sk::Transform::from_row(a as f32, b as f32, c as f32, d as f32, e as f32, f as f32);
-        if let Some(style) = stroke {
-            let dash = if style.dash_pattern.is_empty() {
-                None
+        let rule = match command {
+            PaintCommand::Fill {
+                fill: Fill::EvenOdd,
+                ..
+            } => sk::FillRule::EvenOdd,
+            _ => sk::FillRule::Winding,
+        };
+        let pixels = if (tint.is_some() || is_coverage) && stroke.is_none() {
+            let mut mask = sk::Mask::new(width as u32, height as u32)
+                .ok_or_else(|| invalid("path mask allocation failed"))?;
+            mask.fill_path(&path, rule, true, transform);
+            if is_coverage {
+                mask.take()
             } else {
-                if style.dash_pattern.len() % 2 != 0 {
-                    return Err(unsupported("odd-length stroke dash pattern"));
-                }
-                Some(
-                    sk::StrokeDash::new(
-                        style.dash_pattern.iter().map(|v| *v as f32).collect(),
-                        style.dash_offset as f32,
-                    )
-                    .ok_or_else(|| invalid("invalid stroke dash pattern"))?,
-                )
-            };
-            let stroke = sk::Stroke {
-                width: style.width as f32,
-                miter_limit: style.miter_limit as f32,
-                line_cap: match style.start_cap {
-                    kurbo::Cap::Butt => sk::LineCap::Butt,
-                    kurbo::Cap::Round => sk::LineCap::Round,
-                    kurbo::Cap::Square => sk::LineCap::Square,
-                },
-                line_join: match style.join {
-                    kurbo::Join::Miter => sk::LineJoin::Miter,
-                    kurbo::Join::Round => sk::LineJoin::Round,
-                    kurbo::Join::Bevel => sk::LineJoin::Bevel,
-                },
-                dash,
-            };
-            pixmap.stroke_path(&path, &paint, &stroke, transform, None);
+                crate::coverage_pixels::expand_white(mask.data())
+            }
         } else {
-            let rule = match command {
-                PaintCommand::Fill {
-                    fill: Fill::EvenOdd,
-                    ..
-                } => sk::FillRule::EvenOdd,
-                _ => sk::FillRule::Winding,
-            };
-            pixmap.fill_path(&path, &paint, rule, transform, None);
-        }
-        if let Some(gradient) = &gradient {
-            let inverse = (local * brush_matrix).inverse();
-            if !inverse.as_coeffs().iter().all(|v| v.is_finite()) {
-                return Err(invalid("gradient brush inverse exceeds precision limit"));
+            let mut pixmap = sk::Pixmap::new(width as u32, height as u32)
+                .ok_or_else(|| invalid("path raster allocation failed"))?;
+            let mut paint = sk::Paint::default();
+            let [r, g, b, a] = color.components;
+            paint.set_color(
+                sk::Color::from_rgba(r, g, b, a)
+                    .ok_or_else(|| invalid("path color outside 0..=1"))?,
+            );
+            if let Some(style) = stroke {
+                let dash = if style.dash_pattern.is_empty() {
+                    None
+                } else {
+                    if style.dash_pattern.len() % 2 != 0 {
+                        return Err(unsupported("odd-length stroke dash pattern"));
+                    }
+                    Some(
+                        sk::StrokeDash::new(
+                            style.dash_pattern.iter().map(|v| *v as f32).collect(),
+                            style.dash_offset as f32,
+                        )
+                        .ok_or_else(|| invalid("invalid stroke dash pattern"))?,
+                    )
+                };
+                let stroke = sk::Stroke {
+                    width: style.width as f32,
+                    miter_limit: style.miter_limit as f32,
+                    line_cap: match style.start_cap {
+                        kurbo::Cap::Butt => sk::LineCap::Butt,
+                        kurbo::Cap::Round => sk::LineCap::Round,
+                        kurbo::Cap::Square => sk::LineCap::Square,
+                    },
+                    line_join: match style.join {
+                        kurbo::Join::Miter => sk::LineJoin::Miter,
+                        kurbo::Join::Round => sk::LineJoin::Round,
+                        kurbo::Join::Bevel => sk::LineJoin::Bevel,
+                    },
+                    dash,
+                };
+                pixmap.stroke_path(&path, &paint, &stroke, transform, None);
+            } else {
+                pixmap.fill_path(&path, &paint, rule, transform, None);
             }
-            for (i, pixel) in pixmap
-                .data_mut()
-                .as_chunks_mut::<4>()
-                .0
-                .iter_mut()
-                .enumerate()
-            {
-                let coverage = pixel[3] as f32 / 255.;
-                if coverage == 0. {
-                    continue;
+            if let Some(gradient) = &gradient {
+                let inverse = (local * brush_matrix).inverse();
+                if !inverse.as_coeffs().iter().all(|v| v.is_finite()) {
+                    return Err(invalid("gradient brush inverse exceeds precision limit"));
                 }
-                let point = inverse
-                    * kurbo::Point::new(
-                        (i % width as usize) as f64 + 0.5,
-                        (i / width as usize) as f64 + 0.5,
-                    );
-                let color = gradient.sample(point);
-                for channel in 0..4 {
-                    pixel[channel] =
-                        (color[channel] * coverage * 255.).round().clamp(0., 255.) as u8;
+                for (i, pixel) in pixmap
+                    .data_mut()
+                    .as_chunks_mut::<4>()
+                    .0
+                    .iter_mut()
+                    .enumerate()
+                {
+                    let coverage = pixel[3] as f32 / 255.;
+                    if coverage == 0. {
+                        continue;
+                    }
+                    let point = inverse
+                        * kurbo::Point::new(
+                            (i % width as usize) as f64 + 0.5,
+                            (i / width as usize) as f64 + 0.5,
+                        );
+                    let color = gradient.sample(point);
+                    for channel in 0..4 {
+                        pixel[channel] =
+                            (color[channel] * coverage * 255.).round().clamp(0., 255.) as u8;
+                    }
                 }
             }
-        }
-        let bytes = pixmap.data().len();
-        let image = ImageData {
-            data: Blob::new(Arc::new(pixmap.take())),
-            format: ImageFormat::Rgba8,
-            alpha_type: ImageAlphaType::AlphaPremultiplied,
-            width: width as u32,
-            height: height as u32,
+            if is_coverage {
+                crate::coverage_pixels::extract_alpha(pixmap.data())
+            } else {
+                pixmap.take()
+            }
+        };
+        let bytes = pixels.len();
+        let image = if is_coverage {
+            RasterImage::Coverage(CoveragePixels::new(pixels, width as u32, height as u32))
+        } else {
+            RasterImage::Color(ImageData {
+                data: Blob::new(Arc::new(pixels)),
+                format: ImageFormat::Rgba8,
+                alpha_type: ImageAlphaType::AlphaPremultiplied,
+                width: width as u32,
+                height: height as u32,
+            })
         };
         while self.bytes + bytes > 64 * 1024 * 1024
             || self.entries.len() == self.entries.cap().get()
@@ -368,15 +722,25 @@ impl PathCache {
         if let Some(old) = self.entries.put(
             key,
             Raster {
-                command: normalized,
+                command: if local_key.is_some() {
+                    command.clone()
+                } else {
+                    normalized
+                },
+                local_bounds: local_key.map(|_| bounds),
                 image: image.clone(),
+                format,
                 bytes,
             },
         ) {
             self.bytes -= old.bytes;
         }
         self.bytes += bytes;
-        Ok(Some((image, bounds)))
+        Ok(Some(Rasterized {
+            image,
+            bounds,
+            tint,
+        }))
     }
 }
 
@@ -646,7 +1010,7 @@ mod tests {
             Rect::new(0.25, 0.75, 120.5, 80.5),
         ] {
             let (image, bounds) = cache
-                .raster_clipped(&scene.commands[0], viewport)
+                .raster_coverage(&scene.commands[0], viewport)
                 .unwrap()
                 .unwrap();
             assert_eq!(image.width as f64, bounds.width());
@@ -661,10 +1025,40 @@ mod tests {
         }
         assert!(
             cache
-                .raster_clipped(&scene.commands[0], Rect::new(600., 600., 700., 700.))
+                .raster_coverage(&scene.commands[0], Rect::new(600., 600., 700., 700.))
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn coverage_raster_preserves_white_alpha_without_rgba_storage() {
+        use plico_renderer::PaintScene;
+        let mut scene = plico_renderer::Scene::new();
+        let viewport = Rect::new(3.25, 3.5, 100., 90.);
+        let oval = kurbo::Ellipse::new((32.3, 48.6), (29.7, 37.1), 0.42);
+        scene.fill(Fill::EvenOdd, Affine::IDENTITY, Color::WHITE, None, &oval);
+        scene.stroke(
+            &kurbo::Stroke::new(2.5),
+            Affine::IDENTITY,
+            Color::WHITE,
+            None,
+            &oval,
+        );
+        let mut cache = PathCache::default();
+        for command in scene.commands.iter() {
+            let (color, original_bounds) =
+                cache.raster_clipped(command, viewport).unwrap().unwrap();
+            let (coverage, bounds) = cache.raster_coverage(command, viewport).unwrap().unwrap();
+            assert_eq!(bounds, original_bounds);
+            assert_eq!(coverage.data.data().len() * 4, color.data.data().len());
+            assert_eq!(
+                coverage.data.data(),
+                crate::coverage_pixels::extract_alpha(color.data.data())
+            );
+            let (same, _) = cache.raster_coverage(command, viewport).unwrap().unwrap();
+            assert_eq!(coverage.data.id(), same.data.id());
+        }
     }
 
     #[test]

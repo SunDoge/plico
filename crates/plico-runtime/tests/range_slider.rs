@@ -1,8 +1,12 @@
 //! Pointer and keyboard editing of the dual-thumb range slider.
+#[path = "../../../tests/support/key.rs"]
+mod key_events;
+#[path = "../../../tests/support/pointer.rs"]
+mod pointer_events;
 use plico::prelude::*;
 use plico_renderer::{
-    FrameSource, KeyEvent, KeyLocation, KeyPhase, Modifiers, Point, PointerButton, PointerEvent,
-    PointerPhase, PointerProperties, SemanticAction, SemanticRole, TextContext, UiEvent,
+    FrameSource, Modifiers, Point, PointerButton, PointerPhase, SemanticAction, SemanticRole,
+    TextContext, UiEvent,
 };
 use plico_runtime::{HostView, Source};
 
@@ -19,30 +23,17 @@ impl HostView for Demo {
 }
 
 fn pointer(phase: PointerPhase, x: f64, y: f64) -> UiEvent {
-    UiEvent::Pointer(PointerEvent {
+    pointer_events::event(
         phase,
-        position: Point { x, y },
-        button: matches!(phase, PointerPhase::Down | PointerPhase::Up)
-            .then_some(PointerButton::Primary),
-        buttons: u32::from(phase == PointerPhase::Down),
-        modifiers: Modifiers::empty(),
-        properties: PointerProperties::default(),
-    })
+        Point { x, y },
+        matches!(phase, PointerPhase::Down | PointerPhase::Up).then_some(PointerButton::Primary),
+        u32::from(phase == PointerPhase::Down),
+        Modifiers::empty(),
+    )
 }
 
 fn key(value: &str) -> UiEvent {
-    UiEvent::Key(KeyEvent {
-        phase: KeyPhase::Down,
-        key: value.into(),
-        code: value.into(),
-        key_without_modifiers: value.into(),
-        text: None,
-        text_with_all_modifiers: None,
-        location: KeyLocation::Standard,
-        modifiers: Modifiers::empty(),
-        repeat: false,
-        synthetic: false,
-    })
+    key_events::press(value, Modifiers::empty())
 }
 
 fn bounds(source: &Source<Demo>) -> [f32; 4] {

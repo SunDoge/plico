@@ -21,6 +21,8 @@ pub struct Layout<'u, 'e> {
     pub(super) scroll: Option<crate::ScrollState>,
 }
 impl Layout<'_, '_> {
+    super::style_methods::style_methods!(style);
+
     /// Receive pinch, rotation and double-tap events inside this layout. When
     /// enabled, capture scrolling and single-finger panning here as well.
     pub fn gesture_input(mut self, capture_scroll: bool) -> Self {
@@ -292,10 +294,6 @@ impl Layout<'_, '_> {
         }
         self
     }
-    pub fn elevation(mut self, elevation: crate::Elevation) -> Self {
-        elevation.apply(&mut self.style);
-        self
-    }
 
     /// Override this container's border while a descendant has native focus.
     /// Preserves the scoped identity and requires no application focus state.
@@ -338,170 +336,13 @@ impl Layout<'_, '_> {
         self.grid.get_or_insert_default().area = Some(name.into());
         self
     }
-    pub fn min_height(mut self, value: impl Into<crate::Length>) -> Self {
-        self.style.set_dimension("min_height", value.into());
-        self
-    }
-    pub fn display(mut self, value: crate::Display) -> Self {
-        self.style.layout.display = value;
-        self
-    }
-    pub fn flex_direction(mut self, value: crate::FlexDirection) -> Self {
-        self.style.layout.flex_direction = Some(value);
-        self
-    }
-    pub fn flex_wrap(mut self, value: crate::FlexWrap) -> Self {
-        self.style.layout.flex_wrap = Some(value);
-        self
-    }
-    pub fn box_sizing(mut self, value: crate::BoxSizing) -> Self {
-        self.style.layout.box_sizing = value;
-        self
-    }
-    pub fn direction(mut self, value: crate::Direction) -> Self {
-        self.style.layout.direction = value;
-        self
-    }
-    pub fn position(mut self, value: crate::Position) -> Self {
-        self.style.layout.position = value;
-        self
-    }
-    pub fn grid_flow(mut self, value: crate::GridFlow) -> Self {
-        self.style.layout.grid_flow = value;
-        self
-    }
-    pub fn align_self(mut self, value: crate::Align) -> Self {
-        self.style.layout.align_self = Some(value);
-        self
-    }
-    pub fn justify_self(mut self, value: crate::Align) -> Self {
-        self.style.layout.justify_self = Some(value);
-        self
-    }
-    pub fn justify_items(mut self, value: crate::Align) -> Self {
-        self.style.layout.justify_items = Some(value);
-        self
-    }
-    pub fn align_content(mut self, value: crate::Justify) -> Self {
-        self.style.layout.align_content = Some(value);
-        self
-    }
-    pub fn aspect_ratio(mut self, value: f32) -> Self {
-        self.style.layout.aspect_ratio = Some(value);
-        self
-    }
-    pub fn flex_basis(mut self, value: impl Into<crate::Length>) -> Self {
-        self.style.layout.flex_basis = value.into();
-        self
-    }
-    pub fn flex_line_count(mut self, value: u16) -> Self {
-        self.style.layout.flex_line_count = value;
-        self
-    }
-    pub fn column_gap(mut self, value: impl Into<crate::Length>) -> Self {
-        self.style.layout.gap[0] = Some(value.into());
-        self
-    }
-    pub fn row_gap(mut self, value: impl Into<crate::Length>) -> Self {
-        self.style.layout.gap[1] = Some(value.into());
-        self
-    }
-    pub fn margin(mut self, value: impl Into<crate::Length>) -> Self {
-        self.style
-            .set_edges("margin", crate::Edges::all(value.into()));
-        self
-    }
-    pub fn margin_edges(mut self, value: crate::Edges<crate::Length>) -> Self {
-        self.style.set_edges("margin", value);
-        self
-    }
-    pub fn margin_left(mut self, value: impl Into<crate::Length>) -> Self {
-        self.style.set_edge("margin", "left", value.into());
-        self
-    }
-    pub fn margin_right(mut self, value: impl Into<crate::Length>) -> Self {
-        self.style.set_edge("margin", "right", value.into());
-        self
-    }
-    pub fn margin_top(mut self, value: impl Into<crate::Length>) -> Self {
-        self.style.set_edge("margin", "top", value.into());
-        self
-    }
-    pub fn margin_bottom(mut self, value: impl Into<crate::Length>) -> Self {
-        self.style.set_edge("margin", "bottom", value.into());
-        self
-    }
-    pub fn padding_edges(mut self, value: crate::Edges<crate::Length>) -> Self {
-        self.style.set_edges("padding", value);
-        self
-    }
-    pub fn padding_left(mut self, value: impl Into<crate::Length>) -> Self {
-        self.style.set_edge("padding", "left", value.into());
-        self
-    }
-    pub fn padding_right(mut self, value: impl Into<crate::Length>) -> Self {
-        self.style.set_edge("padding", "right", value.into());
-        self
-    }
-    pub fn padding_top(mut self, value: impl Into<crate::Length>) -> Self {
-        self.style.set_edge("padding", "top", value.into());
-        self
-    }
-    pub fn padding_bottom(mut self, value: impl Into<crate::Length>) -> Self {
-        self.style.set_edge("padding", "bottom", value.into());
-        self
-    }
-    pub fn inset(mut self, value: impl Into<crate::Length>) -> Self {
-        self.style
-            .set_edges("inset", crate::Edges::all(value.into()));
-        self
-    }
-    pub fn inset_edges(mut self, value: crate::Edges<crate::Length>) -> Self {
-        self.style.set_edges("inset", value);
-        self
-    }
-    pub fn inset_left(mut self, value: impl Into<crate::Length>) -> Self {
-        self.style.set_edge("inset", "left", value.into());
-        self
-    }
-    pub fn inset_right(mut self, value: impl Into<crate::Length>) -> Self {
-        self.style.set_edge("inset", "right", value.into());
-        self
-    }
-    pub fn inset_top(mut self, value: impl Into<crate::Length>) -> Self {
-        self.style.set_edge("inset", "top", value.into());
-        self
-    }
-    pub fn inset_bottom(mut self, value: impl Into<crate::Length>) -> Self {
-        self.style.set_edge("inset", "bottom", value.into());
-        self
-    }
-    pub fn grid_row(mut self, start: crate::GridLine, end: crate::GridLine) -> Self {
-        self.style.layout.grid_row = [start, end];
-        self
-    }
     pub fn row_span(self, count: u16) -> Self {
         self.grid_row(crate::GridLine::Auto, crate::GridLine::Span(count))
-    }
-    pub fn grid_column(mut self, start: crate::GridLine, end: crate::GridLine) -> Self {
-        self.style.layout.grid_column = [start, end];
-        self
     }
     pub fn column_span(self, count: u16) -> Self {
         self.grid_column(crate::GridLine::Auto, crate::GridLine::Span(count))
     }
-    /// Move the rendered subtree relative to its layout position. Fractional
-    /// offsets retain the resting text raster phase. Use layout positioning
-    /// when the offset should define a new resting position.
-    pub fn translate(mut self, x: f32, y: f32) -> Self {
-        self.style.translate = [x, y];
-        self
-    }
 
-    pub fn scale(mut self, x: f32, y: f32) -> Self {
-        self.style.scale = [x, y];
-        self
-    }
     /// Match this container across parents by a stable key in this window.
     /// Declare one visible owner per key. On replacement, the host moves the
     /// incoming subtree from the previous owner's presented bounds.
@@ -545,22 +386,6 @@ impl Layout<'_, '_> {
     /// Inherit this generic family in descendant text and controls.
     pub fn font_family(mut self, family: crate::FontFamily) -> Self {
         self.style.declare_font_family(family);
-        self
-    }
-    pub fn padding(mut self, value: impl Into<crate::Length>) -> Self {
-        self.style.set_spacing("padding", value.into());
-        self
-    }
-    pub fn padding_x(mut self, value: impl Into<crate::Length>) -> Self {
-        self.style.set_spacing("padding_x", value.into());
-        self
-    }
-    pub fn padding_y(mut self, value: impl Into<crate::Length>) -> Self {
-        self.style.set_spacing("padding_y", value.into());
-        self
-    }
-    pub fn border(mut self, width: f32, color: Color) -> Self {
-        self.style.set_border(width, color);
         self
     }
     /// Set explicit per-side border widths `[top, right, bottom, left]`.
@@ -607,40 +432,6 @@ impl Layout<'_, '_> {
     /// Enable OpenType tabular figures (`tnum`) for aligned numeric columns.
     pub fn tabular_nums(mut self, enabled: bool) -> Self {
         self.style.tabular_nums = enabled;
-        self
-    }
-    pub fn width(mut self, value: impl Into<crate::Length>) -> Self {
-        self.style.set_dimension("width", value.into());
-        self
-    }
-    pub fn height(mut self, value: impl Into<crate::Length>) -> Self {
-        self.style.set_dimension("height", value.into());
-        self
-    }
-    pub fn width_percent(mut self, value: f32) -> Self {
-        self.style
-            .set_dimension("width", crate::Length::Percent(value));
-        self
-    }
-    pub fn height_percent(mut self, value: f32) -> Self {
-        self.style
-            .set_dimension("height", crate::Length::Percent(value));
-        self
-    }
-    pub fn min_width(mut self, value: impl Into<crate::Length>) -> Self {
-        self.style.set_dimension("min_width", value.into());
-        self
-    }
-    pub fn max_height(mut self, value: impl Into<crate::Length>) -> Self {
-        self.style.set_dimension("max_height", value.into());
-        self
-    }
-    pub fn max_width(mut self, value: impl Into<crate::Length>) -> Self {
-        self.style.set_dimension("max_width", value.into());
-        self
-    }
-    pub fn grow(mut self, value: f32) -> Self {
-        self.style.grow = value;
         self
     }
     pub fn shrink(mut self, value: f32) -> Self {
@@ -725,10 +516,6 @@ impl Layout<'_, '_> {
         self.style.pull_refresh = Some(refreshing);
         self
     }
-    pub fn clip(mut self, value: bool) -> Self {
-        self.style.clip = value;
-        self
-    }
     pub fn wrap(mut self, value: bool) -> Self {
         self.style.wrap = value;
         self
@@ -739,33 +526,6 @@ impl Layout<'_, '_> {
     }
     pub fn justify(mut self, value: Justify) -> Self {
         self.style.justify = Some(value);
-        self
-    }
-    /// An outer box shadow, excluded from the container interior.
-    pub fn shadow(mut self, shadow: crate::BoxShadow) -> Self {
-        self.style.shadow = Some(shadow);
-        self
-    }
-    /// Add a broad ambient shadow beneath the primary contact shadow.
-    pub fn ambient_shadow(mut self, shadow: crate::BoxShadow) -> Self {
-        self.style.ambient_shadow = Some(shadow);
-        self
-    }
-    /// Add an inner shadow clipped to the container contour.
-    pub fn inset_shadow(mut self, shadow: crate::BoxShadow) -> Self {
-        self.style.inset_shadow = Some(shadow);
-        self
-    }
-    /// Clear contact, ambient and inset shadows.
-    pub fn no_shadow(mut self) -> Self {
-        self.style.shadow = None;
-        self.style.ambient_shadow = None;
-        self.style.inset_shadow = None;
-        self
-    }
-    /// Blur this container and its content, in logical Gaussian sigma units.
-    pub fn blur(mut self, sigma: f32) -> Self {
-        self.style.foreground_blur = sigma;
         self
     }
     /// Blur the already-painted application backdrop behind this container.
@@ -836,11 +596,6 @@ impl Layout<'_, '_> {
         self.style.sticky_push = enabled;
         self
     }
-    /// Tint only the background; text and child controls remain opaque.
-    pub fn background_alpha(mut self, alpha: f32) -> Self {
-        self.style.background_alpha = alpha;
-        self
-    }
     /// Tint only the border; background and child controls remain opaque.
     pub fn border_alpha(mut self, alpha: f32) -> Self {
         self.style.border_alpha = alpha;
@@ -860,22 +615,8 @@ impl Layout<'_, '_> {
     pub fn square(self, size: f32) -> Self {
         self.fixed_size(size, size)
     }
-    /// Request a pointer cursor over this layout without making it clickable.
-    pub fn cursor(mut self, cursor: crate::CursorStyle) -> Self {
-        self.style.cursor = Some(cursor);
-        self
-    }
     pub fn opacity(mut self, value: f32) -> Self {
         self.style.opacity = value;
-        self
-    }
-    pub fn corner_smoothing(mut self, value: f32) -> Self {
-        self.style.corner_smoothing = value;
-        self
-    }
-    pub fn radius(mut self, px: f32) -> Self {
-        self.style.radius = px;
-        self.style.corner_radii = None;
         self
     }
     /// Set explicit per-corner radii `[top_left, top_right, bottom_right, bottom_left]`.
@@ -917,21 +658,7 @@ impl Layout<'_, '_> {
     pub fn motion(self, preset: Motion) -> Self {
         self.transition(preset.duration_ms())
     }
-    /// Mount at this presentation, then animate to the authored target using
-    /// the host's motion clock. Descendants share the group's transform.
-    pub fn enter_from(mut self, presentation: crate::Presentation) -> Self {
-        self.style.enter_from = Some(presentation);
-        self
-    }
 
-    pub fn transition(mut self, milliseconds: u16) -> Self {
-        self.style.transition_ms = milliseconds;
-        self
-    }
-    pub fn background(mut self, color: Color) -> Self {
-        self.style.background = Some(color);
-        self
-    }
     pub fn disabled(mut self, value: bool) -> Self {
         self.style.disabled |= value;
         self

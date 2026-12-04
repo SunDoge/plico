@@ -92,6 +92,13 @@ fn same_shape(a: &PaintShape, at: Affine, b: &PaintShape, bt: Affine) -> bool {
         (Some(PrimitiveShape::RoundedRect(a)), Some(PrimitiveShape::RoundedRect(b))) => {
             a.radii() == b.radii() && same_rect(a.rect(), at, b.rect(), bt)
         }
+        (Some(PrimitiveShape::CircularArc(a)), Some(PrimitiveShape::CircularArc(b))) => {
+            a.radii == b.radii
+                && a.start_angle == b.start_angle
+                && a.sweep_angle == b.sweep_angle
+                && a.x_rotation == b.x_rotation
+                && at * a.center == bt * b.center
+        }
         (None, None) => a
             .path_elements(0.1)
             .map(|part| at * part)

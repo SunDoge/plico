@@ -1,9 +1,11 @@
+#[path = "../../../tests/support/pointer.rs"]
+mod pointer_events;
 use plico::widgets::{button, column, text};
 use plico::{Color, UiContext};
 use plico_desktop::{HostView, Source};
 use plico_renderer::{
-    FrameSource, Modifiers, Point, PointerButton, PointerEvent, PointerPhase, SemanticRole,
-    TextContext, UiEvent, layout::PlacedNode,
+    FrameSource, Modifiers, Point, PointerButton, PointerPhase, SemanticRole, TextContext, UiEvent,
+    layout::PlacedNode,
 };
 use std::time::{Duration, Instant};
 #[derive(Default)]
@@ -39,14 +41,13 @@ impl HostView for Demo {
     }
 }
 fn pointer(phase: PointerPhase, x: f64) -> UiEvent {
-    UiEvent::Pointer(PointerEvent {
+    pointer_events::event(
         phase,
-        position: Point { x, y: 10. },
-        button: Some(PointerButton::Primary),
-        buttons: if phase == PointerPhase::Down { 1 } else { 0 },
-        modifiers: Modifiers::empty(),
-        properties: Default::default(),
-    })
+        Point { x, y: 10. },
+        Some(PointerButton::Primary),
+        if phase == PointerPhase::Down { 1 } else { 0 },
+        Modifiers::empty(),
+    )
 }
 fn animated_button(nodes: &[PlacedNode]) -> &PlacedNode {
     let label = nodes

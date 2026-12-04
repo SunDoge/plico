@@ -11,7 +11,7 @@ unicode-bidi = "0.3"
 peniko.workspace = true
 kurbo.workspace = true
 web-time = "1.1"
-plico.workspace = true
+plico = { workspace = true, features = ["taffy"] }
 zeroize = "1.9"
 plico-renderer.workspace = true
 plico-motion.workspace = true

@@ -1,11 +1,13 @@
+#[path = "../../../tests/support/key.rs"]
+mod key_events;
 use kurbo::{Rect, Shape};
 use plico::VirtualClock;
 use plico::prelude::*;
 use plico_desktop::{HostView, Source};
 use plico_renderer::layout::PlacedNode;
 use plico_renderer::{
-    FrameSource, KeyEvent, KeyLocation, KeyPhase, Modifiers, PaintCommand, SemanticAction,
-    SemanticRole, SemanticToggleState, TextContext, UiEvent,
+    FrameSource, Modifiers, PaintCommand, SemanticAction, SemanticRole, SemanticToggleState,
+    TextContext, UiEvent,
 };
 use std::time::Duration;
 #[derive(Default)]
@@ -54,18 +56,7 @@ fn indicator(p: &PlacedNode) -> Rect {
     }
 }
 fn key(key: &str) -> UiEvent {
-    UiEvent::Key(KeyEvent {
-        phase: KeyPhase::Down,
-        key: key.into(),
-        key_without_modifiers: key.into(),
-        code: key.into(),
-        text: None,
-        text_with_all_modifiers: None,
-        location: KeyLocation::Standard,
-        modifiers: Modifiers::empty(),
-        repeat: false,
-        synthetic: false,
-    })
+    key_events::press(key, Modifiers::empty())
 }
 #[test]
 fn keyboard_and_semantic_actions_apply_final_disabled_config_and_toggle_once() {

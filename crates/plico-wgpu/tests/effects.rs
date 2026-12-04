@@ -891,7 +891,7 @@ fn fixed_backdrop_reuses_only_the_unchanged_local_prefix() {
     let mut incremental = pollster::block_on(Renderer::new()).unwrap();
     let mut reference = pollster::block_on(Renderer::new()).unwrap();
     let size = [192, 160];
-    for frame in 0..5 {
+    for frame in 0_usize..6 {
         let mut scene = Scene::new();
         let mut fill = |rect: Rect, color| {
             scene.fill(Fill::NonZero, Affine::IDENTITY, color, None, &rect);
@@ -899,7 +899,7 @@ fn fixed_backdrop_reuses_only_the_unchanged_local_prefix() {
         fill(Rect::new(0., 0., 192., 160.), Color::from_rgb8(20, 90, 110));
         fill(
             Rect::new(24., 25., 43., 45.),
-            if frame >= 2 {
+            if frame >= 3 {
                 Color::WHITE
             } else {
                 Color::BLACK
@@ -907,15 +907,18 @@ fn fixed_backdrop_reuses_only_the_unchanged_local_prefix() {
         );
         fill(
             Rect::new(170., 121., 182., 131.),
-            if frame >= 3 {
+            if frame >= 1 {
                 Color::BLACK
             } else {
                 Color::WHITE
             },
         );
         let mut paint = plico_renderer::widget::PaintContext::new(48., 40., 1., &mut text);
-        paint.draw_shader_effect(id, source.clone(), frame as f32 * 0.1, Vec::new().into());
-        let x = if frame == 4 { 24. } else { 20. };
+        // The first update only paints the distant fill. The shader must
+        // still find its snapshot when its own animation resumes.
+        let time = frame.saturating_sub(1) as f32 * 0.1;
+        paint.draw_shader_effect(id, source.clone(), time, Vec::new().into());
+        let x = if frame >= 5 { 24. } else { 20. };
         scene.append_scene(paint.finish(), Affine::translate((x, 20.)));
 
         let actual = incremental
@@ -925,8 +928,65 @@ fn fixed_backdrop_reuses_only_the_unchanged_local_prefix() {
             .render_scene(&scene, size, [0.; 4], false)
             .unwrap();
         assert_eq!(actual, expected, "stale backdrop at frame {frame}");
-        let copied = matches!(frame, 0 | 2 | 4);
+        let copied = matches!(frame, 0 | 3 | 5);
         assert_eq!(incremental.batch_stats().backdrop_copies, u64::from(copied));
+        assert_eq!(incremental.batch_stats().passes, 1 + u64::from(copied));
+    }
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn resizing_one_glass_pane_preserves_the_next_panes_backdrop() {
+    use kurbo::{Affine, Rect};
+    use peniko::{Color, Fill};
+    use plico_renderer::{PaintScene, ShaderEffectId, ShaderEffectSource};
+
+    let source = ShaderEffectSource::with_backdrop(plico_renderer::shader::LIQUID_GLASS_WGSL, true)
+        .unwrap()
+        .with_backdrop_prefilter(Some(10.))
+        .unwrap()
+        .with_builtin(Some(plico::ShaderBuiltin::LiquidGlass))
+        .unwrap();
+    let mut text = TextContext::new();
+    let ids = [ShaderEffectId::new(), ShaderEffectId::new()];
+    let mut incremental = pollster::block_on(Renderer::new()).unwrap();
+    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let size = [352, 144];
+    let mut initial_entries = 0;
+    for (frame, left_width) in [40., 56., 40., 56.].into_iter().enumerate() {
+        let mut scene = Scene::new();
+        for (rect, color) in [
+            (Rect::new(0., 0., 352., 144.), Color::from_rgb8(20, 90, 110)),
+            (Rect::new(247., 26., 250., 79.), Color::WHITE),
+        ] {
+            scene.fill(Fill::NonZero, Affine::IDENTITY, color, None, &rect);
+        }
+        for ((x, width), id) in [(20., left_width), (224., 56.)].into_iter().zip(ids) {
+            let mut paint = plico_renderer::widget::PaintContext::new(width, 56., 1., &mut text);
+            paint.draw_shader_effect(id, source.clone(), frame as f32 * 0.1, Vec::new().into());
+            scene.append_scene(paint.finish(), Affine::translate((x, 28.)));
+        }
+        let actual = incremental
+            .render_scene(&scene, size, [0.; 4], true)
+            .unwrap();
+        let expected = full.render_scene(&scene, size, [0.; 4], false).unwrap();
+        assert_eq!(actual, expected, "frame {frame}");
+        let captures = if frame == 0 { 2 } else { 1 };
+        assert_eq!(
+            incremental.batch_stats().backdrop_copies,
+            captures,
+            "frame {frame}",
+        );
+        assert_eq!(
+            incremental.batch_stats().backdrop_mip_passes,
+            2 * captures,
+            "frame {frame}",
+        );
+        let entries = incremental.layer_pool_stats().backdrop_entries;
+        if frame == 0 {
+            initial_entries = entries;
+        }
+        assert_eq!(entries, initial_entries, "pool grew at frame {frame}");
     }
 }
 
@@ -1241,10 +1301,12 @@ fn backdrop_inside_cropped_opacity_layer_uses_local_texture_coordinates() {
     let pixels = renderer
         .render_scene(&scene, [512, 256], [0.; 4], false)
         .unwrap();
-    assert_eq!(
-        &pixels[(136 * 512 + 328) * 4..(136 * 512 + 328) * 4 + 4],
-        &[128, 0, 0, 128]
-    );
+    let offset = (136 * 512 + 328) * 4;
+    let pixel = &pixels[offset..offset + 4];
+    // Half opacity is between two RGBA8 values. Keep the source color and
+    // premultiplication checks exact across drivers that round either way.
+    assert!((127..=128).contains(&pixel[3]), "pixel: {pixel:?}");
+    assert_eq!(pixel, &[pixel[3], 0, 0, pixel[3]]);
     assert!(renderer.layer_frame_bytes() < 4096);
 }
 
@@ -1443,5 +1505,107 @@ fn cropped_backdrops_preserve_pixel_positions_when_effect_canvas_extends_outside
             i / 4 % 48,
             i / 4 / 48
         );
+    }
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn fixed_gaussians_batch_only_independent_painter_prefixes() {
+    use kurbo::{Affine, Rect};
+    use peniko::{Color, Fill};
+    use plico_renderer::{PaintScene, ShaderEffectId, ShaderEffectSource};
+
+    let source = ShaderEffectSource::with_backdrop(plico_renderer::shader::LIQUID_GLASS_WGSL, true)
+        .unwrap()
+        .with_backdrop_prefilter(Some(10.))
+        .unwrap()
+        .with_builtin(Some(plico::ShaderBuiltin::LiquidGlass))
+        .unwrap();
+    let mut values = vec![0.; 20];
+    values[0] = 18.;
+    values[1] = 0.42;
+    values[4] = 1.6;
+    values[5] = 1.;
+    values[6] = 0.35;
+    values[7] = 36.;
+    values[8..11].copy_from_slice(&[0.98, 0.99, 1.]);
+    values[12] = 1.;
+    values[13] = 1.;
+    values[14] = 0.5;
+    let mut text = TextContext::new();
+    let mut separate = pollster::block_on(Renderer::new()).unwrap();
+    separate.force_separate_backdrops(true);
+    let mut batched = pollster::block_on(Renderer::new()).unwrap();
+    let size = [400, 180];
+    let ids = [ShaderEffectId::new(), ShaderEffectId::new()];
+
+    let mut make_scene = |write_x, time| {
+        let mut scene = Scene::new();
+        let paint = |scene: &mut Scene, rect, color| {
+            scene.fill(Fill::NonZero, Affine::IDENTITY, color, None, &rect);
+        };
+        paint(
+            &mut scene,
+            Rect::new(0., 0., 200., 180.),
+            Color::from_rgb8(240, 60, 20),
+        );
+        paint(
+            &mut scene,
+            Rect::new(200., 0., 400., 180.),
+            Color::from_rgb8(30, 100, 240),
+        );
+        for ((x, width), id) in [(20., 80.), (220., 120.)].into_iter().zip(ids) {
+            if x > 20. {
+                paint(
+                    &mut scene,
+                    Rect::new(write_x, 30., write_x + 33., 140.),
+                    Color::WHITE,
+                );
+            }
+            let mut pane = plico_renderer::widget::PaintContext::new(width, 120., 1., &mut text);
+            pane.draw_shader_effect(id, source.clone(), time, values.clone().into());
+            scene.append_scene(pane.finish(), Affine::translate((x, 30.)));
+        }
+        scene
+    };
+
+    for write_x in [142., 212., 142.] {
+        let scene = make_scene(write_x, 0.);
+        let expected = separate.render_scene(&scene, size, [0.; 4], false).unwrap();
+        let actual = batched.render_scene(&scene, size, [0.; 4], false).unwrap();
+        assert_eq!(actual, expected);
+        let intervening_write = write_x == 212.;
+        assert_eq!(
+            batched.batch_stats().backdrop_shared_reads,
+            if intervening_write { 0 } else { 2 }
+        );
+        assert_eq!(
+            batched.batch_stats().backdrop_color_resumes,
+            if intervening_write { 2 } else { 1 }
+        );
+    }
+
+    // Both inputs remain clean as the effects redraw. First reuse the actual
+    // snapshots, then trim them and capture both at a single pass boundary.
+    for (time, trim) in [(0.1, false), (0.2, true), (0.3, false)] {
+        if trim {
+            batched.trim_layer_pool();
+        }
+        let scene = make_scene(142., time);
+        let expected = separate.render_scene(&scene, size, [0.; 4], false).unwrap();
+        let actual = batched.render_scene(&scene, size, [0.; 4], true).unwrap();
+        assert_eq!(actual, expected, "time {time}");
+        let stats = batched.batch_stats();
+        assert_eq!(
+            stats.backdrop_copies,
+            if trim { 2 } else { 0 },
+            "time {time}"
+        );
+        assert_eq!(
+            stats.backdrop_shared_reads,
+            if trim { 2 } else { 0 },
+            "time {time}"
+        );
+        assert_eq!(stats.backdrop_color_resumes, u64::from(trim), "time {time}");
     }
 }

@@ -1,7 +1,9 @@
 //! Scrolling and unrelated layout animation must be committed in the same frame.
+#[path = "../../../tests/support/wheel.rs"]
+mod wheel_events;
 use plico::VirtualClock;
 use plico::prelude::*;
-use plico_renderer::{FrameSource, Point, Scene, TextContext, UiEvent, WheelEvent};
+use plico_renderer::{FrameSource, Point, Scene, TextContext, UiEvent};
 use plico_runtime::{HostView, Source};
 use std::time::Duration;
 
@@ -381,14 +383,11 @@ fn touch_fling_can_bounce_at_an_edge_and_reduced_motion_clamps_immediately() {
 
     let mut ui = elastic_demo();
     let initial = center(&ui, SemanticRole::Button, "Action");
-    ui.dispatch_event(UiEvent::Wheel(WheelEvent {
-        position: point_at(100., 150.),
-        delta_x: 0.,
-        delta_y: 29.,
-        delta_mode: plico_renderer::WheelDeltaMode::Pixel,
-        phase: plico_renderer::GesturePhase::Changed,
-        modifiers: Default::default(),
-    }))
+    ui.dispatch_event(wheel_events::scroll(
+        point_at(100., 150.),
+        [0., 29.],
+        plico_renderer::WheelDeltaMode::Pixel,
+    ))
     .unwrap();
     touch(&mut ui, Down, point_at(100., 130.));
     ui.advance(Duration::from_millis(10)).unwrap();
@@ -548,14 +547,11 @@ fn smooth_scroll_advances_during_unrelated_layout_changes() {
         .unwrap();
     assert!(
         source
-            .handle_event(UiEvent::Wheel(WheelEvent {
-                position: Point { x: 50., y: 50. },
-                delta_x: 0.,
-                delta_y: 120.,
-                delta_mode: plico_renderer::WheelDeltaMode::Line,
-                phase: plico_renderer::GesturePhase::Changed,
-                modifiers: Default::default(),
-            }))
+            .handle_event(wheel_events::scroll(
+                Point { x: 50., y: 50. },
+                [0., 120.],
+                plico_renderer::WheelDeltaMode::Line
+            ))
             .handled
     );
     let mut previous = 0.;
@@ -608,14 +604,11 @@ fn host_layout_animation_and_scroll_share_clock_without_redeclaring_each_frame()
         .unwrap();
     assert!(
         source
-            .handle_event(UiEvent::Wheel(WheelEvent {
-                position: Point { x: 50., y: 50. },
-                delta_x: 0.,
-                delta_y: 120.,
-                delta_mode: plico_renderer::WheelDeltaMode::Line,
-                phase: plico_renderer::GesturePhase::Changed,
-                modifiers: Default::default(),
-            }))
+            .handle_event(wheel_events::scroll(
+                Point { x: 50., y: 50. },
+                [0., 120.],
+                plico_renderer::WheelDeltaMode::Line
+            ))
             .handled
     );
     let shows = source.view().shows;

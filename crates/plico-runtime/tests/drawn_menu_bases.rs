@@ -1,4 +1,6 @@
 //! MyGO ui/popovermenu.go at 74c3f26d8725e839a611e7ce0ef38388a906db20.
+#[path = "../../../tests/support/pointer.rs"]
+mod pointer_events;
 use plico::Style;
 use plico::prelude::*;
 use plico_renderer::{SemanticNode, SemanticRole, SemanticToggleState};
@@ -470,23 +472,20 @@ fn group_navigation_chooses_the_checked_item_and_typeahead_uses_a_prefix() {
 
 #[test]
 fn drawn_context_menu_supports_pointer_and_keyboard_opening() {
-    use plico_renderer::{
-        Point, PointerButton, PointerEvent, PointerPhase, PointerProperties, UiEvent,
-    };
+    use plico_renderer::{Point, PointerButton, PointerPhase, UiEvent};
 
     let mut ui = Tester::new(Demo::default(), 500, 340).unwrap();
     let target = ui.find("Context target").unwrap();
     let [left, top, _, bottom] = target.bounds;
     let (x, y) = (f64::from(left) + 18., f64::from(top + bottom) * 0.5);
     for phase in [PointerPhase::Down, PointerPhase::Up] {
-        ui.dispatch_event(UiEvent::Pointer(PointerEvent {
+        ui.dispatch_event(pointer_events::event(
             phase,
-            position: Point { x, y },
-            button: Some(PointerButton::Secondary),
-            buttons: if phase == PointerPhase::Down { 2 } else { 0 },
-            modifiers: Modifiers::empty(),
-            properties: PointerProperties::default(),
-        }))
+            Point { x, y },
+            Some(PointerButton::Secondary),
+            if phase == PointerPhase::Down { 2 } else { 0 },
+            Modifiers::empty(),
+        ))
         .unwrap();
     }
     let menu = ui

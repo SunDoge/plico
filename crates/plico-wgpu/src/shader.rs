@@ -15,7 +15,11 @@ const EFFECT_UNIFORM_BYTES: u64 = (UNIFORM_FLOAT_COUNT * std::mem::size_of::<f32
 const MAPPING_BYTES: u64 = 32;
 const PIPELINE_CACHE_SIZE: usize = 16;
 const EFFECT_TEXTURE_FORMAT: TextureFormat = TextureFormat::Rgba8Unorm;
-const DIRECT_COMPOSITE_SUFFIX: &str = include_str!("direct_backdrop.wgsl");
+const DIRECT_COMPOSITE_SUFFIX: &str = concat!(
+    include_str!("shape_coverage.wgsl"),
+    include_str!("clip_mask.wgsl"),
+    include_str!("direct_backdrop.wgsl")
+);
 struct EffectTarget {
     _texture: Texture,
     view: TextureView,
@@ -85,6 +89,7 @@ pub struct ShaderRenderer {
     backdrop_sampler: wgpu::Sampler,
     pipelines: LruCache<Arc<str>, RenderPipeline>,
     direct_backdrop_pipelines: LruCache<Arc<str>, RenderPipeline>,
+    direct_regular_glass: Option<RenderPipeline>,
     direct_composite_layout: BindGroupLayout,
     direct_uniforms: Vec<DirectUniform>,
     direct_used: usize,
@@ -195,6 +200,7 @@ impl ShaderRenderer {
             direct_backdrop_pipelines: LruCache::new(
                 NonZeroUsize::new(PIPELINE_CACHE_SIZE).unwrap(),
             ),
+            direct_regular_glass: None,
             direct_composite_layout,
             direct_uniforms: Vec::new(),
             direct_used: 0,
@@ -222,7 +228,9 @@ impl ShaderRenderer {
         (
             count,
             bytes,
-            self.pipelines.len() + self.direct_backdrop_pipelines.len(),
+            self.pipelines.len()
+                + self.direct_backdrop_pipelines.len()
+                + usize::from(self.direct_regular_glass.is_some()),
         )
     }
     pub fn begin_frame(&mut self) {
@@ -264,7 +272,7 @@ impl ShaderRenderer {
     /// pixels in one pass. The copied backdrop remains a separate sampled
     /// texture, so this does not read from the active color attachment.
     #[allow(clippy::too_many_arguments)]
-    pub fn render_backdrop_direct(
+    pub(crate) fn render_backdrop_direct(
         &mut self,
         effect: &ShaderEffect,
         backdrop: &wgpu::TextureView,
@@ -276,9 +284,7 @@ impl ShaderRenderer {
         mask: &wgpu::BindGroup,
         device: &Device,
         queue: &Queue,
-        encoder: &mut CommandEncoder,
-        frame_view: &wgpu::TextureView,
-        frame_size: [u32; 2],
+        pass: &mut wgpu::RenderPass<'_>,
         scissor: [u32; 4],
     ) {
         let mip_limits = [
@@ -289,15 +295,7 @@ impl ShaderRenderer {
         ];
         let (uniforms, effect_bind, composite_bind) =
             self.direct_uniform(effect, [mapping, mip_limits], composite, mix, device, queue);
-        let pipeline = Self::direct_backdrop_pipeline(
-            &mut self.direct_backdrop_pipelines,
-            &self.layout,
-            &self.backdrop_layout,
-            &self.direct_composite_layout,
-            mask_layout,
-            device,
-            effect.source(),
-        );
+        let pipeline = self.direct_backdrop_pipeline(device, effect, mask_layout);
         let backdrop_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("Plico direct backdrop bind"),
             layout: &self.backdrop_layout,
@@ -324,21 +322,7 @@ impl ShaderRenderer {
                 },
             ],
         });
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("Plico direct backdrop effect"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: frame_view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Load,
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            ..Default::default()
-        });
         pass.set_scissor_rect(scissor[0], scissor[1], scissor[2], scissor[3]);
-        pass.set_viewport(0., 0., frame_size[0] as f32, frame_size[1] as f32, 0., 1.);
         pass.set_pipeline(&pipeline);
         pass.set_bind_group(0, &effect_bind, &[]);
         pass.set_bind_group(1, &backdrop_bind, &[]);
@@ -504,17 +488,47 @@ impl ShaderRenderer {
     }
 
     fn direct_backdrop_pipeline(
-        cache: &mut LruCache<Arc<str>, RenderPipeline>,
-        group_layout: &BindGroupLayout,
-        backdrop_layout: &BindGroupLayout,
-        composite_layout: &BindGroupLayout,
-        mask_layout: &BindGroupLayout,
+        &mut self,
         device: &Device,
-        source: &ShaderEffectSource,
+        effect: &ShaderEffect,
+        mask_layout: &BindGroupLayout,
     ) -> RenderPipeline {
-        if let Some(pipeline) = cache.get(source.wgsl()) {
+        let source = effect.source();
+        let layouts = [
+            Some(&self.layout),
+            Some(&self.backdrop_layout),
+            Some(&self.direct_composite_layout),
+            Some(mask_layout),
+        ];
+        if effect.is_regular_glass() {
+            // Builtin validation guarantees one canonical source for this slot.
+            return self
+                .direct_regular_glass
+                .get_or_insert_with(|| {
+                    Self::build_direct_backdrop_pipeline(
+                        device,
+                        &layouts,
+                        source,
+                        &[("PLICO_REGULAR_GLASS", 1.)],
+                    )
+                })
+                .clone();
+        }
+        if let Some(pipeline) = self.direct_backdrop_pipelines.get(source.wgsl()) {
             return pipeline.clone();
         }
+        let pipeline = Self::build_direct_backdrop_pipeline(device, &layouts, source, &[]);
+        self.direct_backdrop_pipelines
+            .put(source.wgsl().to_owned(), pipeline.clone());
+        pipeline
+    }
+
+    fn build_direct_backdrop_pipeline(
+        device: &Device,
+        layouts: &[Option<&BindGroupLayout>],
+        source: &ShaderEffectSource,
+        constants: &[(&str, f64)],
+    ) -> RenderPipeline {
         let source_with_composite = format!("{}\n{}", source.wgsl(), DIRECT_COMPOSITE_SUFFIX);
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Plico direct backdrop shader"),
@@ -522,41 +536,18 @@ impl ShaderRenderer {
         });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("Plico direct backdrop pipeline layout"),
-            bind_group_layouts: &[
-                Some(group_layout),
-                Some(backdrop_layout),
-                Some(composite_layout),
-                Some(mask_layout),
-            ],
+            bind_group_layouts: layouts,
             immediate_size: 0,
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("Plico direct backdrop pipeline"),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_main"),
-                buffers: &[],
-                compilation_options: Default::default(),
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_direct_composite"),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: EFFECT_TEXTURE_FORMAT,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-                compilation_options: Default::default(),
-            }),
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            multiview_mask: None,
-            cache: None,
-        });
-        cache.put(source.wgsl().to_owned(), pipeline.clone());
-        pipeline
+        crate::pipeline::fullscreen_color(
+            device,
+            "Plico direct backdrop pipeline",
+            &layout,
+            &shader,
+            EFFECT_TEXTURE_FORMAT,
+            ("vs_main", "fs_direct_composite"),
+            constants,
+        )
     }
 
     fn pipeline(
@@ -577,31 +568,15 @@ impl ShaderRenderer {
             bind_group_layouts: &[Some(group_layout)],
             immediate_size: 0,
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("Plico custom shader pipeline"),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_main"),
-                buffers: &[],
-                compilation_options: Default::default(),
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_main"),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: EFFECT_TEXTURE_FORMAT,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-                compilation_options: Default::default(),
-            }),
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        let pipeline = crate::pipeline::fullscreen_color(
+            device,
+            "Plico custom shader pipeline",
+            &layout,
+            &shader,
+            EFFECT_TEXTURE_FORMAT,
+            ("vs_main", "fs_main"),
+            &[],
+        );
         cache.put(source.wgsl().clone(), pipeline.clone());
         pipeline
     }

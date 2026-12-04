@@ -23,6 +23,7 @@ mod macos_frame_pass;
 #[cfg(all(target_os = "macos", feature = "surface"))]
 mod macos_transaction;
 mod mipmap;
+mod pipeline;
 mod renderer;
 #[cfg(all(feature = "recording", not(target_arch = "wasm32")))]
 mod retained_readback;
@@ -57,6 +58,7 @@ pub struct PresentationTick {
 }
 
 pub mod image;
+mod image_pixels;
 #[cfg(all(target_os = "macos", feature = "system-text"))]
 mod macos_paragraph;
 pub mod mask;
@@ -72,7 +74,9 @@ pub use macos_paragraph::MacosTextCacheStats;
 pub use paragraph::ParagraphCacheStats;
 #[cfg(all(target_os = "windows", feature = "system-text"))]
 pub use windows_paragraph::WindowsTextCacheStats;
+mod coverage_pixels;
 mod path;
+mod path_atlas;
 pub mod scene;
 mod svg;
 #[cfg(all(target_os = "linux", feature = "system-text"))]
@@ -80,7 +84,7 @@ pub mod text;
 mod texture;
 pub use external::ExternalTexture;
 pub use renderer::LayerPoolStats;
-pub use renderer::{FrameBatchStats, Renderer};
+pub use renderer::{ForegroundGpuTiming, FrameBatchStats, GpuPassTotal, GpuStageSample, Renderer};
 
 /// Native display connection kept alive by a window host.
 ///
@@ -134,12 +138,33 @@ pub enum Error {
 }
 pub type Result<T> = std::result::Result<T, Error>;
 
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) enum QuadGeometry {
+    #[default]
+    AxisAligned,
+    Rotated([f32; 4]),
+    EllipticalRing {
+        // Minor-axis direction followed by the reciprocal minor/major radii.
+        axes: [f32; 4],
+        inner_ratio: f32,
+    },
+    CircularArc {
+        directions: [f32; 4],
+        center: [f32; 2],
+        radius: f32,
+        half_width: f32,
+        round: bool,
+        long: bool,
+    },
+}
+
 /// Physical-pixel quad. Colors are straight sRGB RGBA, channels in 0..=1.
 /// The border is inside the rectangle.
 #[derive(Clone, Copy, Debug)]
 pub struct Quad {
     /// x, y, width, height; negative positions are allowed.
     pub rect: [f32; 4],
+    pub(crate) geometry: QuadGeometry,
     /// Circular corner radii: top-left, top-right, bottom-right, bottom-left.
     /// The renderer shrinks overlapping adjacent corners proportionally.
     pub radii: [f32; 4],
@@ -175,6 +200,7 @@ impl Quad {
     pub fn new(rect: [f32; 4], color: [f32; 4]) -> Self {
         Self {
             rect,
+            geometry: QuadGeometry::AxisAligned,
             radii: [0.; 4],
             shadow_sigma: 0.,
             shadow_smoothing: 0.,
@@ -194,7 +220,34 @@ impl Quad {
     fn validate(&self) -> Result<()> {
         let valid_rect = |r: [f32; 4]| r.iter().all(|v| v.is_finite()) && r[2] >= 0. && r[3] >= 0.;
         let valid_color = |c: [f32; 4]| c.iter().all(|v| v.is_finite() && (0. ..=1.).contains(v));
+        let valid_geometry = match self.geometry {
+            QuadGeometry::AxisAligned => true,
+            QuadGeometry::Rotated([cos, sin, w, h]) => {
+                [cos, sin, w, h].iter().all(|v| v.is_finite()) && w > 0. && h > 0.
+            }
+            QuadGeometry::EllipticalRing { axes, inner_ratio } => {
+                axes.iter().all(|v| v.is_finite())
+                    && axes[2] >= axes[3]
+                    && axes[3] > 0.
+                    && (0. ..1.).contains(&inner_ratio)
+            }
+            QuadGeometry::CircularArc {
+                directions,
+                center,
+                radius,
+                half_width,
+                ..
+            } => {
+                directions.iter().all(|v| v.is_finite())
+                    && center.iter().all(|v| v.is_finite())
+                    && radius.is_finite()
+                    && radius > 0.
+                    && half_width.is_finite()
+                    && half_width > 0.
+            }
+        };
         if !valid_rect(self.rect)
+            || !valid_geometry
             || self.clip.is_some_and(|r| !valid_rect(r))
             || (self.clip.is_none() && self.clip_radii != [0.; 4])
             || !self
@@ -242,11 +295,15 @@ pub enum Draw<'a> {
     /// A quad whose alpha removes destination coverage.
     Erase(&'a Quad),
     Image(&'a image::ImageQuad),
+    #[doc(hidden)]
+    CoveragePath(&'a image::CoveragePath),
     ExternalImage(&'a image::ExternalImageQuad),
     Layer(&'a scene::PreparedLayer),
     Effect(&'a plico_renderer::ShaderEffect, &'a Quad),
     /// Replace the active coverage mask; masks do not themselves paint pixels.
     SetMask(&'a mask::CoverageMask),
+    #[doc(hidden)]
+    SetCoverage(&'a mask::CoverageMask<mask::CoveragePixels>),
     ResetMask,
     #[cfg(all(target_os = "linux", feature = "system-text"))]
     Text(text::TextRun<'a>),

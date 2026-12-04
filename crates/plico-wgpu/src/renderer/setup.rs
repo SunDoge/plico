@@ -1,8 +1,21 @@
 use super::*;
 
+const QUAD_WGSL: &str = concat!(
+    include_str!("../shape_coverage.wgsl"),
+    include_str!("../clip_mask.wgsl"),
+    include_str!("../quad.wgsl")
+);
+
 /// `PLICO_GPU_TIMER=1` requests timestamp queries for ad-hoc frame profiling.
 fn gpu_timer_requested() -> bool {
     std::env::var_os("PLICO_GPU_TIMER").is_some_and(|value| value != "0")
+}
+
+fn gpu_stage_timer_requested() -> bool {
+    matches!(
+        std::env::var("PLICO_GPU_TIMER").as_deref(),
+        Ok("layers" | "draws")
+    )
 }
 
 fn power_preference() -> wgpu::PowerPreference {
@@ -64,6 +77,21 @@ impl Renderer {
             .await
             .context(crate::AdapterSnafu)?;
         let info = adapter.get_info();
+        let mut features = wgpu::Features::empty();
+        if profiling || gpu_timer_requested() {
+            features |= wgpu::Features::TIMESTAMP_QUERY;
+        }
+        if gpu_stage_timer_requested() {
+            features |= adapter.features() & wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS;
+        }
+        if std::env::var("PLICO_GPU_TIMER").as_deref() == Ok("draws") {
+            features |= adapter.features() & wgpu::Features::TIMESTAMP_QUERY_INSIDE_PASSES;
+        }
+        if info.backend == wgpu::Backend::Vulkan
+            && info.device_type == wgpu::DeviceType::IntegratedGpu
+        {
+            features |= wgpu::Features::MAPPABLE_PRIMARY_BUFFERS;
+        }
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("Plico experimental quad renderer"),
@@ -75,11 +103,7 @@ impl Renderer {
                     // while still supporting our 8x8 kernels and single color target.
                     wgpu::Limits::default().or_worse_values_from(&adapter.limits())
                 },
-                required_features: if profiling || gpu_timer_requested() {
-                    adapter.features() & wgpu::Features::TIMESTAMP_QUERY
-                } else {
-                    wgpu::Features::empty()
-                },
+                required_features: adapter.features() & features,
                 ..Default::default()
             })
             .await
@@ -104,7 +128,7 @@ impl Renderer {
                 ty: wgpu::BindingType::Buffer {
                     ty: wgpu::BufferBindingType::Uniform,
                     has_dynamic_offset: false,
-                    min_binding_size: wgpu::BufferSize::new(48),
+                    min_binding_size: wgpu::BufferSize::new(FrameUniform::SIZE),
                 },
                 count: None,
             }],
@@ -125,7 +149,11 @@ impl Renderer {
                 module: &clear_shader,
                 entry_point: Some("vs"),
                 compilation_options: Default::default(),
-                buffers: &[],
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<Instance>() as u64,
+                    step_mode: wgpu::VertexStepMode::Instance,
+                    attributes: &wgpu::vertex_attr_array![0 => Float32x4],
+                })],
             },
             primitive: Default::default(),
             depth_stencil: None,
@@ -153,44 +181,44 @@ impl Renderer {
             ],
             immediate_size: 0,
         });
-        let frame = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("quad frame"),
-            size: 48,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let frame = FrameUniform::new(&device, "quad frame");
         let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
             layout: &group,
             entries: &[wgpu::BindGroupEntry {
                 binding: 0,
-                resource: frame.as_entire_binding(),
+                resource: frame.buffer.as_entire_binding(),
             }],
         });
         let capacity = INITIAL_INSTANCE_CAPACITY;
         let instances = Self::instance_buffer(&device, capacity);
         // Everything up to the general fragment entry point is shared vertex
         // and SDF code; class fragments below are strict subsets of it.
-        let quad_source = include_str!("../quad.wgsl");
+        let quad_source = QUAD_WGSL;
         let class_common = &quad_source[..quad_source
             .rfind("@fragment")
             .expect("the quad shader defines one fragment entry point")];
         #[cfg(not(target_arch = "wasm32"))]
-        let (class_pipelines, class_pipeline_rx) = {
+        let (class_pipelines, class_pipeline_rx, class_pipeline_worker) = {
             let (sender, receiver) = std::sync::mpsc::channel();
             let warm_device = device.clone();
             let warm_layout = layout.clone();
             let warm_common = class_common.to_owned();
+            let cancelled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let cancel_worker = cancelled.clone();
             let worker = std::thread::Builder::new()
                 .name("plico-class-pipelines".into())
                 .spawn(move || {
-                    for (class, source, vertex, label) in Self::class_pipeline_specs() {
+                    for (class, source, entry_points, label) in Self::class_pipeline_specs() {
+                        if cancel_worker.load(std::sync::atomic::Ordering::Relaxed) {
+                            break;
+                        }
                         let pipeline = Self::class_pipeline(
                             &warm_device,
                             &warm_layout,
                             &warm_common,
                             source,
-                            vertex,
+                            entry_points,
                             label,
                         );
                         if sender.send((class, pipeline)).is_err() {
@@ -198,19 +226,31 @@ impl Renderer {
                         }
                     }
                 });
-            if worker.is_ok() {
-                (std::array::from_fn(|_| None), receiver)
-            } else {
-                (
+            match worker {
+                Ok(thread) => (
+                    std::array::from_fn(|_| None),
+                    receiver,
+                    Some(ClassPipelineWorker {
+                        cancelled,
+                        thread: Some(thread),
+                    }),
+                ),
+                Err(_) => (
                     Self::class_pipelines(&device, &layout, class_common),
                     receiver,
-                )
+                    None,
+                ),
             }
         };
         #[cfg(target_arch = "wasm32")]
         let class_pipelines = Self::class_pipelines(&device, &layout, class_common);
-        let gpu_timer = gpu_timer::GpuTimer::new(&device);
+        let gpu_timer = gpu_timer::GpuTimer::new(&device, gpu_stage_timer_requested());
+        // A storage-capable color target saved memory on a discrete GPU, but
+        // raised paced completion misses on the integrated GPU we measured.
+        let in_place_foreground_blur = info.device_type == wgpu::DeviceType::DiscreteGpu;
         let mut renderer = Self {
+            #[cfg(not(target_arch = "wasm32"))]
+            _class_pipeline_worker: class_pipeline_worker,
             device,
             queue,
             info,
@@ -245,14 +285,14 @@ impl Renderer {
             target: None,
             instances,
             capacity,
-            instance_scratch: Vec::new(),
-            scissor_scratch: Vec::new(),
+            pass_scratch: PassScratch::default(),
+            layer_pass_scratch: Vec::new(),
             occlusion_scratch: Vec::new(),
             force_no_occlusion_culling: false,
             force_no_ring_splitting: false,
             force_no_analytic_clip_reduction: false,
-            backdrop_effects: Vec::new(),
-            deferred_layers: Vec::new(),
+            #[cfg(test)]
+            force_isolated_opacity: false,
             inherited_backdrop: None,
             backdrop_contexts: Vec::new(),
             context_charged: Vec::new(),
@@ -265,14 +305,14 @@ impl Renderer {
             macos_paragraphs: None,
             #[cfg(all(target_arch = "wasm32", feature = "web"))]
             web_paragraphs: None,
-            prepared_cache: std::collections::HashMap::new(),
-            prepared_live_scratch: std::collections::HashSet::new(),
+            prepared_cache: crate::scene::PreparedCache::default(),
             scene_preparations: 0,
             scene_cache_hits: 0,
             scene_damage: Default::default(),
             scene_background: None,
             scroll_reuse: Default::default(),
             images: Default::default(),
+            path_masks: None,
             svgs: Default::default(),
             paths: Default::default(),
             glyphs: Default::default(),
@@ -280,9 +320,17 @@ impl Renderer {
             scene_prepare_depth: 0,
             layer_depth: 0,
             blur: None,
+            in_place_foreground_blur,
             frame_layer_bytes: 0,
             layer_pool: Vec::new(),
+            frame_layer_rasters: Default::default(),
+            layer_atlas: None,
+            #[cfg(test)]
+            force_separate_layers: false,
+            #[cfg(test)]
+            force_layer_repaint: false,
             layer_used: Vec::new(),
+            pending_layer_writes: Vec::new(),
             layer_allocations: 0,
             layer_reuses: 0,
             filter_allocations: 0,
@@ -290,13 +338,12 @@ impl Renderer {
             effects: None,
             frame_effect_draws: 0,
             frame_effect_bytes: 0,
-            frame_images: Vec::new(),
-            frame_image_slots: Default::default(),
             batch_stats: Default::default(),
             frame_budget: plico_renderer::FrameBudgetSample::default(),
             gpu_timer,
             pending_gpu_slot: None,
             frame_prefix_commands: Vec::new(),
+            instance_upload: None,
             atlas_texture,
             #[cfg(all(target_os = "linux", feature = "system-text"))]
             atlas: None,
@@ -308,10 +355,6 @@ impl Renderer {
     }
     pub fn adapter_info(&self) -> &wgpu::AdapterInfo {
         &self.info
-    }
-    /// Total prepared scenes retained across cache keys.
-    pub(crate) fn prepared_len(&self) -> usize {
-        self.prepared_cache.values().map(Vec::len).sum()
     }
     /// Successful pipeline compilations, for checking that frames do not recompile shaders.
     pub fn pipeline_compilations(&self) -> usize {
@@ -374,7 +417,7 @@ impl Renderer {
                 message: "material exceeds 64 KiB".into(),
             });
         }
-        let source = include_str!("../quad.wgsl")
+        let source = QUAD_WGSL
             .replace("// PLICO_INTERFACE", crate::MATERIAL_INTERFACE)
             .replace("// PLICO_MATERIAL", material);
         let module = naga::front::wgsl::parse_str(&source).map_err(|e| Error::Shader {
@@ -432,7 +475,7 @@ impl Renderer {
         device: &wgpu::Device,
         layout: &wgpu::PipelineLayout,
         shader: &wgpu::ShaderModule,
-        vertex_entry: &str,
+        entry_points: (&str, &str),
         blend: &wgpu::BlendState,
         label: &str,
     ) -> wgpu::RenderPipeline {
@@ -442,7 +485,7 @@ impl Renderer {
             layout: Some(layout),
             vertex: wgpu::VertexState {
                 module: shader,
-                entry_point: Some(vertex_entry),
+                entry_point: Some(entry_points.0),
                 compilation_options: Default::default(),
                 buffers: &[Some(wgpu::VertexBufferLayout {
                     array_stride: std::mem::size_of::<Instance>() as u64,
@@ -455,7 +498,7 @@ impl Renderer {
             multisample: Default::default(),
             fragment: Some(wgpu::FragmentState {
                 module: shader,
-                entry_point: Some("fs_main"),
+                entry_point: Some(entry_points.1),
                 compilation_options: Default::default(),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: wgpu::TextureFormat::Rgba8Unorm,
@@ -472,7 +515,7 @@ impl Renderer {
         layout: &wgpu::PipelineLayout,
         common: &str,
         class: &str,
-        vertex_entry: &str,
+        entry_points: (&str, &str),
         label: &str,
     ) -> wgpu::RenderPipeline {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -483,7 +526,7 @@ impl Renderer {
             device,
             layout,
             &shader,
-            vertex_entry,
+            entry_points,
             &wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING,
             label,
         )
@@ -493,37 +536,43 @@ impl Renderer {
             (
                 PipelineClass::Plain,
                 PLAIN_CLASS_SHADER,
-                "vs_plain",
+                ("vs_plain", "fs_main"),
                 "Plico plain quads",
             ),
             (
                 PipelineClass::Glyph,
                 GLYPH_CLASS_SHADER,
-                "vs_glyph",
+                ("vs_glyph", "fs_main"),
                 "Plico glyph quads",
             ),
             (
                 PipelineClass::Image,
                 IMAGE_CLASS_SHADER,
-                "vs_image",
+                ("vs_image", "fs_main"),
                 "Plico image quads",
             ),
             (
                 PipelineClass::Fill,
                 FILL_CLASS_SHADER,
-                "vs_fill",
+                ("vs_fill", "fs_main"),
                 "Plico fill quads",
             ),
             (
                 PipelineClass::Shadow,
                 SHADOW_CLASS_SHADER,
-                "vs_shadow",
+                ("vs_shadow", "fs_main"),
                 "Plico shadow quads",
+            ),
+            (
+                PipelineClass::Contour,
+                SHADOW_CLASS_SHADER,
+                ("vs_shadow", "fs_contour"),
+                "Plico continuous contour fills",
             ),
             (
                 PipelineClass::ColorGlyph,
                 COLOR_GLYPH_CLASS_SHADER,
-                "vs_color_glyph",
+                ("vs_color_glyph", "fs_main"),
                 "Plico color glyph quads",
             ),
         ]
@@ -534,8 +583,9 @@ impl Renderer {
         common: &str,
     ) -> [Option<wgpu::RenderPipeline>; PipelineClass::COUNT] {
         let mut pipelines = std::array::from_fn(|_| None);
-        for (class, source, vertex, label) in Self::class_pipeline_specs() {
-            let pipeline = Self::class_pipeline(device, layout, common, source, vertex, label);
+        for (class, source, entry_points, label) in Self::class_pipeline_specs() {
+            let pipeline =
+                Self::class_pipeline(device, layout, common, source, entry_points, label);
             pipelines[class.slot().expect("class pipeline must be specialized")] = Some(pipeline);
         }
         pipelines
@@ -549,7 +599,7 @@ impl Renderer {
             &self.device,
             &self.layout,
             shader,
-            "vs_main",
+            ("vs_main", "fs_main"),
             &blend,
             "Plico SDF quads",
         )
@@ -596,8 +646,10 @@ impl Renderer {
             mapped_at_creation: false,
         })
     }
-    pub(super) fn target(&mut self, size: [u32; 2]) {
-        if self.target.as_ref().is_some_and(|t| t.size == size) {
+    pub(super) fn target(&mut self, size: [u32; 2], extra_usage: wgpu::TextureUsages) {
+        if self.target.as_ref().is_some_and(|target| {
+            target.size == size && target.texture.usage().contains(extra_usage)
+        }) {
             return;
         }
         let root = self.layer_depth == 0;
@@ -619,7 +671,8 @@ impl Renderer {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                 | wgpu::TextureUsages::COPY_DST
                 | wgpu::TextureUsages::COPY_SRC
-                | wgpu::TextureUsages::TEXTURE_BINDING,
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | extra_usage,
             view_formats: &[],
         });
         let pitch = (width * 4).div_ceil(256) * 256;

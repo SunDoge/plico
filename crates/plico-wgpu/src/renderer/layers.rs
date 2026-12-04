@@ -1,23 +1,200 @@
 use super::*;
+use plico_renderer::filter::{BlurEdge, GaussianBlur};
+use std::rc::{Rc, Weak};
+
+type FilterKey = (u32, BlurEdge, Option<[u32; 4]>);
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) struct LayerRasterKey {
+    scene: *const crate::scene::PreparedScene,
+    rect: [u32; 4],
+    filter: Option<(u32, u32, Option<[u32; 4]>)>,
+}
+
+impl LayerRasterKey {
+    fn new(
+        scene: *const crate::scene::PreparedScene,
+        rect: [f32; 4],
+        filter: Option<FilterKey>,
+    ) -> Self {
+        Self {
+            scene,
+            rect: rect.map(|value| if value == 0. { 0 } else { value.to_bits() }),
+            filter: filter.map(|(sigma, edge, ink)| (sigma, edge as u32, ink)),
+        }
+    }
+
+    fn for_layer(layer: &crate::scene::PreparedLayer, filter: Option<FilterKey>) -> Self {
+        Self::new(Rc::as_ptr(&layer.scene), layer.quad.rect, filter)
+    }
+}
+
+/// The prepared scene is the version of the pixels. Keep only a weak reference
+/// so the texture pool cannot extend the lifetime of paint sources.
+pub(super) struct LayerVersion {
+    scene: Weak<crate::scene::PreparedScene>,
+    rect: [f32; 4],
+    filter: Option<FilterKey>,
+}
+
+pub(super) struct LayerContents {
+    version: LayerVersion,
+    submitted: bool,
+}
+
+impl LayerVersion {
+    fn filter_key(
+        layer: &crate::scene::PreparedLayer,
+        blur: Option<GaussianBlur>,
+    ) -> Option<FilterKey> {
+        blur.map(|blur| (blur.sigma.to_bits(), blur.edge, layer.source_ink))
+    }
+
+    pub(super) fn new(layer: &crate::scene::PreparedLayer, filter: Option<FilterKey>) -> Self {
+        Self {
+            scene: Rc::downgrade(&layer.scene),
+            rect: layer.quad.rect,
+            filter,
+        }
+    }
+
+    pub(super) fn matches(
+        &self,
+        layer: &crate::scene::PreparedLayer,
+        filter: Option<FilterKey>,
+    ) -> bool {
+        self.scene.as_ptr() == Rc::as_ptr(&layer.scene)
+            && self.rect == layer.quad.rect
+            && self.filter == filter
+    }
+
+    fn key(&self) -> LayerRasterKey {
+        LayerRasterKey::new(self.scene.as_ptr(), self.rect, self.filter)
+    }
+}
+
+impl LayerTarget {
+    fn submitted_raster(&self, filtered: bool) -> LayerRaster {
+        if filtered {
+            let (workspace, image) = self.blur.as_ref().expect("submitted filtered raster");
+            LayerRaster {
+                image: image.clone(),
+                view: workspace.output_view().clone(),
+            }
+        } else {
+            LayerRaster {
+                image: self.image.clone(),
+                view: self.target.view.clone(),
+            }
+        }
+    }
+}
 
 impl Renderer {
+    /// A texture the frame still references must survive earlier allocations.
+    /// Index only submitted snapshots, before selecting draws for damage.
+    pub(super) fn reserve_layer_rasters(&mut self, items: DrawSource<'_>) {
+        self.frame_layer_rasters.clear();
+        self.layer_used.clear();
+        self.layer_used.resize(self.layer_pool.len(), false);
+        #[cfg(test)]
+        if self.force_layer_repaint {
+            return;
+        }
+        for (slot, entry) in self.layer_pool.iter().enumerate() {
+            if let Some(contents) = entry.as_ref().and_then(|entry| entry.contents.as_ref())
+                && contents.submitted
+                && contents.version.scene.strong_count() != 0
+            {
+                self.frame_layer_rasters
+                    .entry(contents.version.key())
+                    .or_insert(slot);
+            }
+        }
+        if !self.frame_layer_rasters.is_empty() {
+            Self::mark_referenced_layer_rasters(
+                items,
+                &self.frame_layer_rasters,
+                &mut self.layer_used,
+            );
+        }
+    }
+
+    fn mark_referenced_layer_rasters(
+        items: DrawSource<'_>,
+        rasters: &rustc_hash::FxHashMap<LayerRasterKey, usize>,
+        used: &mut [bool],
+    ) {
+        for (_, layer) in items.layers() {
+            let filter = LayerVersion::filter_key(layer, layer.raster_filter());
+            if let Some(&slot) = rasters.get(&LayerRasterKey::for_layer(layer, filter)) {
+                used[slot] = true;
+            } else {
+                Self::mark_referenced_layer_rasters(
+                    DrawSource::Prepared(&layer.scene),
+                    rasters,
+                    used,
+                );
+            }
+        }
+    }
+
+    pub(super) fn reuse_layer_raster(
+        &mut self,
+        layer: &crate::scene::PreparedLayer,
+        filter: Option<GaussianBlur>,
+    ) -> Option<LayerRaster> {
+        if !layer.scene.reusable_raster() {
+            return None;
+        }
+        #[cfg(test)]
+        if self.force_layer_repaint {
+            return None;
+        }
+        let key = LayerVersion::filter_key(layer, filter);
+        let &slot = self
+            .frame_layer_rasters
+            .get(&LayerRasterKey::for_layer(layer, key))?;
+        let entry = self.layer_pool.get(slot)?.as_ref()?;
+        let contents = entry.contents.as_ref()?;
+        if !contents.submitted || !contents.version.matches(layer, key) {
+            return None;
+        }
+        // Keep this target available for every sample recorded in this frame.
+        self.layer_used[slot] = true;
+        self.layer_reuses += 1;
+        Some(entry.submitted_raster(filter.is_some()))
+    }
+
+    pub(super) fn finish_layer_writes(&mut self, submitted: bool) {
+        if let Some(atlas) = &mut self.layer_atlas {
+            atlas.finish_writes(submitted);
+        }
+        for slot in self.pending_layer_writes.drain(..) {
+            if let Some(Some(entry)) = self.layer_pool.get_mut(slot) {
+                if submitted {
+                    if let Some(contents) = &mut entry.contents {
+                        contents.submitted = true;
+                    }
+                } else {
+                    entry.contents = None;
+                }
+            }
+        }
+    }
+
     pub(crate) fn layer_texture_limit(&self) -> u32 {
         self.device.limits().max_texture_dimension_2d
     }
 
-    fn new_layer_buffers(&self) -> LayerBuffers {
-        let frame = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("Plico layer frame"),
-            size: 48,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+    pub(super) fn new_layer_buffers(&self) -> LayerBuffers {
+        let frame = FrameUniform::new(&self.device, "Plico layer frame");
         let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("Plico layer frame bind"),
             layout: &self.frame_layout,
             entries: &[wgpu::BindGroupEntry {
                 binding: 0,
-                resource: frame.as_entire_binding(),
+                resource: frame.buffer.as_entire_binding(),
             }],
         });
         LayerBuffers {
@@ -41,6 +218,10 @@ impl Renderer {
             filter_reuses: self.filter_reuses,
             ..Default::default()
         };
+        if let Some(atlas) = &self.layer_atlas {
+            stats.entries += 1;
+            stats.retained_bytes += atlas.bytes();
+        }
         for entry in self.layer_pool.iter().flatten() {
             stats.entries += 1;
             stats.retained_bytes += entry.bytes();
@@ -87,13 +268,19 @@ impl Renderer {
         if let Some(compositor) = &mut self.backdrop_compositor {
             compositor.clear_uniforms();
         }
+        self.layer_atlas = None;
+        self.pending_layer_writes.clear();
         self.layer_pool.clear();
+        self.frame_layer_rasters.clear();
         self.layer_used.clear();
         self.clear_frame_images();
     }
     pub(super) fn trim_idle_layers(&mut self, keep: bool) {
         if !keep {
+            self.layer_atlas = None;
+            self.pending_layer_writes.clear();
             self.layer_pool.clear();
+            self.frame_layer_rasters.clear();
             self.layer_used.clear();
             return;
         }
@@ -185,6 +372,7 @@ impl Renderer {
         layer: &crate::scene::PreparedLayer,
         inherited: Option<crate::backdrop_context::Context>,
         encoder: &mut wgpu::CommandEncoder,
+        filters: Option<&mut Vec<crate::blur::ComputeJob>>,
     ) -> Result<LayerRaster> {
         let [x, y, width, height] = layer.quad.rect;
         let size = [width as u32, height as u32];
@@ -194,13 +382,20 @@ impl Renderer {
             height = size[1]
         )
         .entered();
-        let bytes = u64::from(size[0])
-            * u64::from(size[1])
-            * if layer.blur.is_some_and(|b| b.sigma > 0.) {
-                12
-            } else {
-                4
-            };
+        let raster_filter = layer.raster_filter();
+        let filter_key = LayerVersion::filter_key(layer, raster_filter);
+        let reusable = inherited.is_none() && layer.scene.reusable_raster();
+        #[cfg(test)]
+        let reusable = reusable && !self.force_layer_repaint;
+        let in_place = self.in_place_foreground_blur;
+        let planes = if raster_filter.is_none() {
+            1
+        } else if in_place {
+            2
+        } else {
+            3
+        };
+        let bytes = u64::from(size[0]) * u64::from(size[1]) * 4 * planes;
         if self.layer_depth >= 16 {
             return Err(Error::InvalidInput {
                 reason: format!(
@@ -210,6 +405,11 @@ impl Renderer {
                     size[1]
                 ),
             });
+        }
+        if inherited.is_none()
+            && let Some(raster) = self.reuse_layer_raster(layer, raster_filter)
+        {
+            return Ok(raster);
         }
         if self.frame_layer_bytes + bytes > 128 * 1024 * 1024 {
             return Err(Error::InvalidInput {
@@ -227,27 +427,49 @@ impl Renderer {
         self.layer_depth += 1;
         // A texture used earlier in this frame may still be sampled by its
         // parent. Only entries from prior frames are eligible for reuse.
-        let slot = self
-            .layer_pool
-            .iter()
-            .enumerate()
-            .position(|(index, entry)| {
-                !self.layer_used[index]
-                    && entry
-                        .as_ref()
-                        .is_some_and(|entry| entry.target.size == size)
-            })
-            .or_else(|| {
-                self.layer_pool
-                    .iter()
-                    .enumerate()
-                    .position(|(index, entry)| !self.layer_used[index] && entry.is_none())
-            })
-            .unwrap_or_else(|| {
-                self.layer_pool.push(None);
-                self.layer_used.push(false);
-                self.layer_pool.len() - 1
-            });
+        let target_usage = if in_place
+            && raster_filter.is_some()
+            && crate::mipmap::MipGenerator::supported(&self.device)
+        {
+            wgpu::TextureUsages::STORAGE_BINDING
+        } else {
+            wgpu::TextureUsages::empty()
+        };
+        let compatible = |entry: &LayerTarget| {
+            entry.target.size == size && entry.target.texture.usage().contains(target_usage)
+        };
+        let slot =
+            self.layer_pool
+                .iter()
+                .enumerate()
+                .position(|(index, entry)| {
+                    !self.layer_used[index]
+                        && entry.as_ref().is_some_and(|entry| {
+                            compatible(entry)
+                                && entry.contents.as_ref().is_none_or(|contents| {
+                                    contents.version.scene.strong_count() == 0
+                                })
+                        })
+                })
+                .or_else(|| {
+                    self.layer_pool
+                        .iter()
+                        .enumerate()
+                        .position(|(index, entry)| {
+                            !self.layer_used[index] && entry.as_ref().is_some_and(compatible)
+                        })
+                })
+                .or_else(|| {
+                    self.layer_pool
+                        .iter()
+                        .enumerate()
+                        .position(|(index, entry)| !self.layer_used[index] && entry.is_none())
+                })
+                .unwrap_or_else(|| {
+                    self.layer_pool.push(None);
+                    self.layer_used.push(false);
+                    self.layer_pool.len() - 1
+                });
         self.layer_used[slot] = true;
         let saved = self.layer_pool[slot].take();
         let parent_target = self.target.take();
@@ -267,12 +489,15 @@ impl Renderer {
             instances: std::mem::replace(&mut self.instances, child_buffers.instances),
             capacity: std::mem::replace(&mut self.capacity, child_buffers.capacity),
         };
-        let parent_images = std::mem::take(&mut self.frame_images);
-        let parent_slots = std::mem::take(&mut self.frame_image_slots);
-        // encode_items clears/rebuilds the marker table for each render target.
-        // Child layers must not discard the parent's pending backdrop markers.
-        let parent_backdrops = std::mem::take(&mut self.backdrop_effects);
-        let parent_layers = std::mem::take(&mut self.deferred_layers);
+        // Keep the parent's tables paired with its in-progress draw indices,
+        // and reuse one fully released scratch slot per nested depth.
+        let depth = usize::from(self.layer_depth);
+        self.layer_pass_scratch.resize_with(
+            self.layer_pass_scratch.len().max(depth),
+            PassScratch::default,
+        );
+        let child = std::mem::take(&mut self.layer_pass_scratch[depth - 1]);
+        let parent_scratch = std::mem::replace(&mut self.pass_scratch, child);
         let parent_context = std::mem::replace(&mut self.inherited_backdrop, inherited);
         let encoded = self.encode_frame_into(
             DrawSource::Prepared(&layer.scene),
@@ -281,6 +506,7 @@ impl Renderer {
             0.,
             None,
             [x, y],
+            target_usage,
             encoder,
         );
         let mut resource = cached_image;
@@ -290,41 +516,82 @@ impl Renderer {
                 image.clone()
             } else {
                 self.layer_allocations += 1;
-                let image = crate::image::GpuImage::from_layer(
+                let image = crate::image::GpuImage::from_view(
                     &self.device,
                     &self.atlas_texture.layout,
-                    &self.target.as_ref().expect("encoded layer target").texture,
+                    &self.target.as_ref().expect("encoded layer target").view,
                 );
                 resource = Some(image.clone());
                 image
             };
-            let (image, texture) = if let Some(blur) = layer.blur.filter(|b| b.sigma > 0.) {
+            let (image, view) = if let Some(blur) = raster_filter {
                 let pipeline = self
                     .blur
                     .get_or_insert_with(|| crate::blur::Blur::new(&self.device));
                 if workspace.is_none() {
-                    let work = pipeline.workspace(
-                        &self.device,
-                        &self.target.as_ref().unwrap().texture,
-                        size,
-                    );
-                    let image = crate::image::GpuImage::from_layer(
-                        &self.device,
-                        &self.atlas_texture.layout,
-                        &work.output,
-                    );
-                    workspace = Some((work, image));
+                    let target = &self.target.as_ref().unwrap().texture;
+                    workspace = Some(if in_place {
+                        (
+                            pipeline.foreground_workspace(&self.device, target, size),
+                            image.clone(),
+                        )
+                    } else {
+                        let work = pipeline.workspace(&self.device, target, size);
+                        let filtered = crate::image::GpuImage::from_view(
+                            &self.device,
+                            &self.atlas_texture.layout,
+                            work.output_view(),
+                        );
+                        (work, filtered)
+                    });
                     self.filter_allocations += 1;
                 } else {
                     self.filter_reuses += 1;
                 }
                 let (work, image) = workspace.as_mut().unwrap();
-                pipeline.encode(&self.queue, encoder, work, blur.sigma, blur.edge);
-                (image.clone(), work.output.clone())
+                let profile =
+                    if pipeline.supports_pass_timing() {
+                        self.pending_gpu_slot.zip(self.gpu_timer.as_mut()).and_then(
+                            |(slot, timer)| timer.foreground_pass(slot, [x, y], size, blur.sigma),
+                        )
+                    } else {
+                        None
+                    };
+                let pixels =
+                    if let Some(filters) = filters.filter(|_| pipeline.supports_pass_timing()) {
+                        pipeline.queue_compute_job(
+                            &self.queue,
+                            work,
+                            blur,
+                            layer.source_ink,
+                            filters,
+                            profile,
+                        )
+                    } else {
+                        let timestamps = profile.as_ref().map(|(query_set, start)| {
+                            wgpu::ComputePassTimestampWrites {
+                                query_set,
+                                beginning_of_pass_write_index: Some(*start),
+                                end_of_pass_write_index: Some(*start + 1),
+                            }
+                        });
+                        pipeline.encode(
+                            &self.queue,
+                            encoder,
+                            work,
+                            blur,
+                            layer.source_ink,
+                            timestamps,
+                        )
+                    };
+                let taps = 2 * (4. * blur.sigma).ceil() as u64 + 1;
+                self.batch_stats.foreground_filter_pixels += pixels;
+                self.batch_stats.foreground_filter_samples += pixels * taps;
+                (image.clone(), work.output_view().clone())
             } else {
-                (image, self.target.as_ref().unwrap().texture.clone())
+                (image, self.target.as_ref().unwrap().view.clone())
             };
-            LayerRaster { image, texture }
+            LayerRaster { image, view }
         });
         let child_buffers = LayerBuffers {
             frame: std::mem::replace(&mut self.frame, parent_buffers.frame),
@@ -333,18 +600,25 @@ impl Renderer {
             capacity: std::mem::replace(&mut self.capacity, parent_buffers.capacity),
         };
         if let (Some(target), Some(image)) = (self.target.take(), resource) {
+            let contents = (result.is_ok() && reusable).then(|| LayerContents {
+                version: LayerVersion::new(layer, filter_key),
+                submitted: false,
+            });
+            if contents.is_some() {
+                self.pending_layer_writes.push(slot);
+            }
             self.layer_pool[slot] = Some(LayerTarget {
                 target,
                 image,
                 blur: workspace,
                 buffers: child_buffers,
+                contents,
             });
         }
         self.target = parent_target;
-        self.frame_images = parent_images;
-        self.frame_image_slots = parent_slots;
-        self.backdrop_effects = parent_backdrops;
-        self.deferred_layers = parent_layers;
+        self.pass_scratch.clear_references();
+        self.layer_pass_scratch[depth - 1] =
+            std::mem::replace(&mut self.pass_scratch, parent_scratch);
         self.inherited_backdrop = parent_context;
         self.layer_depth -= 1;
         result

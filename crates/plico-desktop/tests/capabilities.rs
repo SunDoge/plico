@@ -1,9 +1,8 @@
+#[path = "../../../tests/support/key.rs"]
+mod key_events;
 use plico::prelude::*;
 use plico_desktop::{HostView, Source};
-use plico_renderer::{
-    FrameSource, KeyEvent, KeyLocation, KeyPhase, Modifiers, SemanticAction, SemanticRole,
-    TextContext, UiEvent,
-};
+use plico_renderer::{FrameSource, Modifiers, SemanticAction, SemanticRole, TextContext, UiEvent};
 #[derive(Default)]
 struct Demo {
     input: TextBuffer,
@@ -27,18 +26,7 @@ impl HostView for Demo {
     }
 }
 fn tab() -> UiEvent {
-    UiEvent::Key(KeyEvent {
-        phase: KeyPhase::Down,
-        key: "Tab".into(),
-        code: "Tab".into(),
-        key_without_modifiers: "Tab".into(),
-        text: None,
-        text_with_all_modifiers: None,
-        location: KeyLocation::Standard,
-        modifiers: Modifiers::empty(),
-        repeat: false,
-        synthetic: false,
-    })
+    key_events::press("Tab", Modifiers::empty())
 }
 #[test]
 fn tab_navigation_and_assistive_activation_use_distinct_capabilities() {

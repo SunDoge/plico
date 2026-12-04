@@ -1,9 +1,9 @@
 //! Sticky headers: the top edge stays in the scroll port until its parent
 //! pushes it away.
+#[path = "../../../tests/support/wheel.rs"]
+mod wheel_events;
 use plico::prelude::*;
-use plico_renderer::{
-    FrameSource, GesturePhase, Modifiers, Point, TextContext, UiEvent, WheelDeltaMode, WheelEvent,
-};
+use plico_renderer::{FrameSource, Point, TextContext, UiEvent, WheelDeltaMode};
 use plico_runtime::{HostView, Source};
 
 struct Demo;
@@ -35,14 +35,7 @@ impl HostView for Demo {
 }
 
 fn wheel(y: f64) -> UiEvent {
-    UiEvent::Wheel(WheelEvent {
-        position: Point { x: 150., y },
-        delta_x: 0.,
-        delta_y: 100.,
-        delta_mode: WheelDeltaMode::Pixel,
-        phase: GesturePhase::Changed,
-        modifiers: Modifiers::empty(),
-    })
+    wheel_events::scroll(Point { x: 150., y }, [0., 100.], WheelDeltaMode::Pixel)
 }
 
 fn placed_y(source: &Source<Demo>, sticky: bool) -> f32 {

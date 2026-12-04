@@ -1,16 +1,9 @@
 //! Native children with component-generated identity.
-use plico::{Engine, Entity, prelude::*};
+#[path = "support/children_identity.rs"]
+mod children_identity;
+use children_identity::{check_identity, check_renamed_context, find};
+use plico::{Engine, prelude::*};
 
-fn find(engine: &Engine, label: &str) -> Entity {
-    fn walk(engine: &Engine, id: Entity, label: &str) -> Option<Entity> {
-        let node = engine.node(id).unwrap();
-        if node.text == label {
-            return Some(id);
-        }
-        node.children.iter().find_map(|id| walk(engine, *id, label))
-    }
-    walk(engine, engine.root(), label).unwrap()
-}
 #[component]
 #[rustfmt::skip]
 fn native(cx: &mut UiContext, extra: bool, clicks: &mut usize) {
@@ -28,20 +21,7 @@ fn native(cx: &mut UiContext, extra: bool, clicks: &mut usize) {
 }
 #[test]
 fn native_closures_preserve_identity_and_queued_clicks_across_branches() {
-    let mut engine = Engine::default();
-    let mut clicks = 0;
-    engine
-        .frame_declarations(|cx| native(cx, true, &mut clicks))
-        .unwrap();
-    let stable = find(&engine, "Stable");
-    let nested = find(&engine, "Nested");
-    engine.queue_click(stable);
-    engine
-        .frame_declarations(|cx| native(cx, false, &mut clicks))
-        .unwrap();
-    assert_eq!(find(&engine, "Stable"), stable);
-    assert_eq!(find(&engine, "Nested"), nested);
-    assert_eq!(clicks, 1);
+    check_identity(native);
 }
 #[component]
 #[rustfmt::skip]
@@ -55,11 +35,7 @@ fn renamed(cx: &mut UiContext, extra: bool) {
 }
 #[test]
 fn renamed_context_preserves_identity() {
-    let mut engine = Engine::default();
-    engine.frame_declarations(|cx| renamed(cx, true)).unwrap();
-    let stable = find(&engine, "Stable");
-    engine.frame_declarations(|cx| renamed(cx, false)).unwrap();
-    assert_eq!(find(&engine, "Stable"), stable);
+    check_renamed_context(renamed);
 }
 
 #[test]

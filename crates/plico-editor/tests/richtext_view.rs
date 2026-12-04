@@ -1,5 +1,7 @@
 #[path = "richtext_view/ime_geometry.rs"]
 mod ime_geometry;
+#[path = "../../../tests/support/pointer.rs"]
+mod pointer_events;
 use plico::{
     KeyEvent, KeyPhase, Modifiers, Theme,
     prelude::{UiContext, button_base, column},
@@ -30,9 +32,7 @@ fn harness(document: Document, size: [f32; 2]) -> WidgetHarness<RichTextEditor> 
 
 #[test]
 fn read_only_editor_preserves_selection_clipboard_and_links_without_editing() {
-    use plico_renderer::{
-        Point, PointerButton, PointerEvent, PointerPhase, platform::EffectPayload,
-    };
+    use plico_renderer::{Point, PointerButton, PointerPhase, platform::EffectPayload};
 
     let text = Text::from_html("<p><a href=\"https://example.com\">Guide</a></p>");
     let document = Document::new(text);
@@ -97,17 +97,16 @@ fn read_only_editor_preserves_selection_clipboard_and_links_without_editing() {
     );
 
     for phase in [PointerPhase::Down, PointerPhase::Up] {
-        view.event(&UiEvent::Pointer(PointerEvent {
+        view.event(&pointer_events::event(
             phase,
-            position: Point {
+            Point {
                 x: f64::from(x) + 2.,
                 y: f64::from((y0 + y1) / 2.),
             },
-            button: Some(PointerButton::Primary),
-            buttons: u32::from(phase == PointerPhase::Down),
-            modifiers: Modifiers::empty(),
-            properties: Default::default(),
-        }));
+            Some(PointerButton::Primary),
+            u32::from(phase == PointerPhase::Down),
+            Modifiers::empty(),
+        ));
     }
     assert_eq!(
         view.widget_mut().take_effect().unwrap().payload,
@@ -554,9 +553,7 @@ fn paragraph_keyboard_edits_preserve_structure_and_undo_atomically() {
 
 #[test]
 fn a_click_opens_a_link_but_dragging_or_clicking_after_the_text_does_not() {
-    use plico_renderer::{
-        Point, PointerButton, PointerEvent, PointerPhase, platform::EffectPayload,
-    };
+    use plico_renderer::{Point, PointerButton, PointerPhase, platform::EffectPayload};
 
     let document = Document::new(Text::from_paragraphs([Paragraph {
         runs: vec![Run::new(
@@ -578,17 +575,16 @@ fn a_click_opens_a_link_but_dragging_or_clicking_after_the_text_does_not() {
     view.paint();
     let [x, y0, _, y1] = view.widget().ime_cursor_area().unwrap();
     let event = |phase, x| {
-        UiEvent::Pointer(PointerEvent {
+        pointer_events::event(
             phase,
-            position: Point {
+            Point {
                 x,
                 y: f64::from((y0 + y1) / 2.),
             },
-            button: Some(PointerButton::Primary),
-            buttons: if phase == PointerPhase::Up { 0 } else { 1 },
-            modifiers: Modifiers::empty(),
-            properties: Default::default(),
-        })
+            Some(PointerButton::Primary),
+            if phase == PointerPhase::Up { 0 } else { 1 },
+            Modifiers::empty(),
+        )
     };
     let x = f64::from(x) + 2.;
     view.event(&event(PointerPhase::Down, x));
@@ -943,22 +939,20 @@ fn selection_pointer(
     position: plico_renderer::Point,
     phase: plico_renderer::PointerPhase,
 ) -> UiEvent {
-    use plico_renderer::{PointerButton, PointerEvent, PointerPhase};
-    UiEvent::Pointer(PointerEvent {
+    use plico_renderer::{PointerButton, PointerPhase};
+    pointer_events::event(
         phase,
         position,
-        button: matches!(phase, PointerPhase::Down | PointerPhase::Up)
-            .then_some(PointerButton::Primary),
-        buttons: u32::from(matches!(phase, PointerPhase::Down | PointerPhase::Move)),
-        modifiers: Modifiers::empty(),
-        properties: Default::default(),
-    })
+        matches!(phase, PointerPhase::Down | PointerPhase::Up).then_some(PointerButton::Primary),
+        u32::from(matches!(phase, PointerPhase::Down | PointerPhase::Move)),
+        Modifiers::empty(),
+    )
 }
 
 #[test]
 fn hosted_rich_text_menu_routes_to_its_window_and_applies_current_edit_commands() {
     use plico_renderer::{
-        Point, PointerButton, PointerEvent, PointerPhase, WindowMetrics,
+        Point, PointerButton, PointerPhase, WindowMetrics,
         platform::{
             ClipboardContent, ContextMenuItem, EffectCompletion, EffectPayload, EffectResult,
             EffectScope, MenuPosition, effect::MenuKeyboardFocus, initial_window_resource_key,
@@ -998,14 +992,13 @@ fn hosted_rich_text_menu_routes_to_its_window_and_applies_current_edit_commands(
     let inside = caret_position(&mut host, 2);
     let outside = caret_position(&mut host, 8);
     let click = |point| {
-        UiEvent::Pointer(PointerEvent {
-            phase: PointerPhase::Down,
-            position: point,
-            button: Some(PointerButton::Secondary),
-            buttons: 2,
-            modifiers: Modifiers::empty(),
-            properties: Default::default(),
-        })
+        pointer_events::event(
+            PointerPhase::Down,
+            point,
+            Some(PointerButton::Secondary),
+            2,
+            Modifiers::empty(),
+        )
     };
     let enabled = |items: &[ContextMenuItem], command: &str| {
         items.iter().find_map(|item| match item {

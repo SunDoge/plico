@@ -180,20 +180,29 @@ impl WgpuWindow {
         let surface = Arc::new(surface);
         let renderer = pollster::block_on(Renderer::new_for_surface(&instance, &surface))?;
         let caps = renderer.surface_capabilities(&surface);
-        let format = caps
-            .formats
-            .iter()
-            .copied()
-            .find(|f| {
-                matches!(
-                    f,
-                    wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Rgba8Unorm
-                )
-            })
-            .or_else(|| caps.formats.first().copied())
-            .ok_or_else(|| Error::Surface {
-                message: "no compatible surface formats".into(),
-            })?;
+        // A matching Vulkan drawable can receive the retained pixels as a
+        // texture copy, without sampling them in a second render pass.
+        let copy_present = cfg!(target_os = "linux")
+            && renderer.adapter_info().backend == wgpu::Backend::Vulkan
+            && caps.usages.contains(wgpu::TextureUsages::COPY_DST)
+            && caps.formats.contains(&wgpu::TextureFormat::Rgba8Unorm);
+        let format = if copy_present {
+            Some(wgpu::TextureFormat::Rgba8Unorm)
+        } else {
+            caps.formats
+                .iter()
+                .copied()
+                .find(|f| {
+                    matches!(
+                        f,
+                        wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Rgba8Unorm
+                    )
+                })
+                .or_else(|| caps.formats.first().copied())
+        }
+        .ok_or_else(|| Error::Surface {
+            message: "no compatible surface formats".into(),
+        })?;
         let alpha_mode = surface_alpha_mode(
             transparent,
             renderer.adapter_info().backend,
@@ -215,7 +224,12 @@ impl WgpuWindow {
         // Preserve queued frames when render time varies across refreshes.
         let present_mode = wgpu::PresentMode::Fifo;
         let config = wgpu::SurfaceConfiguration {
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | if copy_present {
+                    wgpu::TextureUsages::COPY_DST
+                } else {
+                    wgpu::TextureUsages::empty()
+                },
             format,
             color_space: wgpu::SurfaceColorSpace::Srgb,
             width: size.width.max(1),
@@ -497,7 +511,10 @@ impl WgpuWindow {
             return Ok(false);
         }
         self.resize(size.width, size.height);
-        self.renderer.prepare_present(self.config.format)?;
+        let copy_present = self.config.usage.contains(wgpu::TextureUsages::COPY_DST);
+        if !copy_present {
+            self.renderer.prepare_present(self.config.format)?;
+        }
         if initial {
             self.abandon_pending_frame();
             self.renderer.invalidate_scene_damage();
@@ -670,7 +687,7 @@ impl WgpuWindow {
         let encoder = if initial {
             let encoder = self
                 .renderer
-                .prime_scene_plan(plan.expect("initial frame has a plan"), self.config.format)?;
+                .prime_scene_plan(plan.expect("initial frame has a plan"))?;
             self.retained_size = Some([size.width, size.height]);
             self.initial_frame_ready = true;
             self.window.show();
@@ -734,15 +751,16 @@ impl WgpuWindow {
                 });
             }
         };
-        let submitted = self.renderer.submit_to_view(
+        if copy_present {
+            self.renderer.submit_present_copy(encoder, &frame.texture);
+        } else if let Err(error) = self.renderer.submit_to_view(
             encoder,
             &frame.texture.create_view(&Default::default()),
             self.config.format,
-        );
-        if submitted.is_err() {
+        ) {
             self.renderer.invalidate_scene_damage();
+            return Err(error);
         }
-        submitted?;
         self.retained_size = Some([size.width, size.height]);
         let present_started = profile_surface.then(std::time::Instant::now);
         self.window.pre_present_notify();

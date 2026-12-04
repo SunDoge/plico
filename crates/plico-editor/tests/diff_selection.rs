@@ -1,10 +1,11 @@
+#[path = "../../../tests/support/pointer.rs"]
+mod pointer_events;
 use std::time::Duration;
 
 use plico::prelude::*;
 use plico_editor::{DiffDocument, DiffLayout, DiffLineRange, DiffSide, DiffState, diff_view};
 use plico_renderer::{
-    GesturePhase, Point, PointerButton, PointerEvent, PointerPhase, UiEvent, WheelDeltaMode,
-    WheelEvent,
+    GesturePhase, Point, PointerButton, PointerPhase, UiEvent, WheelDeltaMode, WheelEvent,
 };
 use plico_runtime::{HostView, testing::Tester};
 
@@ -58,14 +59,13 @@ fn range(side: DiffSide, start: usize, end: usize) -> Option<DiffLineRange> {
 
 fn shift_down(ui: &mut Tester<SelectionView>, label: &str) {
     let position = gutter(ui, label);
-    ui.dispatch_event(UiEvent::Pointer(PointerEvent {
-        phase: PointerPhase::Down,
+    ui.dispatch_event(pointer_events::event(
+        PointerPhase::Down,
         position,
-        button: Some(PointerButton::Primary),
-        buttons: 1,
-        modifiers: Modifiers::SHIFT,
-        properties: Default::default(),
-    }))
+        Some(PointerButton::Primary),
+        1,
+        Modifiers::SHIFT,
+    ))
     .unwrap();
 }
 

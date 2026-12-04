@@ -1,8 +1,9 @@
+#[path = "../../../tests/support/wheel.rs"]
+mod wheel_events;
 use plico::prelude::*;
 use plico::{Easing, VirtualClock};
 use plico_renderer::{
-    FrameSource, GesturePhase, Point, Scene, TextContext, UiEvent, WheelDeltaMode, WheelEvent,
-    WindowMetrics,
+    FrameSource, Point, Scene, TextContext, UiEvent, WheelDeltaMode, WindowMetrics,
 };
 use plico_runtime::{HostView, Source};
 use std::{ops::Range, time::Duration};
@@ -184,14 +185,11 @@ fn reveal_scroll_headers_and_reduced_motion_take_precedence() {
     let mut list = TestList::new(false, false);
     let header = list.y(0);
     let before_scroll = list.y(2);
-    list.source.handle_event(UiEvent::Wheel(WheelEvent {
-        position: Point { x: 50., y: 50. },
-        delta_x: 0.,
-        delta_y: 20.,
-        delta_mode: WheelDeltaMode::Pixel,
-        phase: GesturePhase::Changed,
-        modifiers: Default::default(),
-    }));
+    list.source.handle_event(wheel_events::scroll(
+        Point { x: 50., y: 50. },
+        [0., 20.],
+        WheelDeltaMode::Pixel,
+    ));
     list.frame();
     list.clock.advance(DURATION).unwrap();
     list.frame();

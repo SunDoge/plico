@@ -127,6 +127,12 @@ fn indexed_color(index: u8) -> TerminalColor {
     TerminalColor::rgb(gray, gray, gray)
 }
 
+pub(crate) fn terminal_indexed_color(index: u8, colors: &TermColors) -> TerminalColor {
+    colors[index as usize]
+        .map(from_f32)
+        .unwrap_or_else(|| indexed_color(index))
+}
+
 fn from_f32([r, g, b, a]: [f32; 4]) -> TerminalColor {
     TerminalColor::rgba(
         (r * 255.0).round().clamp(0.0, 255.0) as u8,

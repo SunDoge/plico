@@ -1,8 +1,7 @@
+#[path = "../../../tests/support/pointer.rs"]
+mod pointer_events;
 use plico::prelude::*;
-use plico_renderer::{
-    FrameSource, Point, PointerButton, PointerEvent, PointerPhase, PointerProperties, TextContext,
-    UiEvent,
-};
+use plico_renderer::{FrameSource, Point, PointerButton, PointerPhase, TextContext, UiEvent};
 use plico_runtime::{HostView, Source};
 
 #[derive(Default)]
@@ -24,14 +23,13 @@ impl HostView for Demo {
     }
 }
 fn pointer(phase: PointerPhase, x: f64) -> UiEvent {
-    UiEvent::Pointer(PointerEvent {
+    pointer_events::event(
         phase,
-        position: Point { x, y: 20. },
-        button: Some(PointerButton::Secondary),
-        buttons: if phase == PointerPhase::Down { 2 } else { 0 },
-        modifiers: Modifiers::empty(),
-        properties: PointerProperties::default(),
-    })
+        Point { x, y: 20. },
+        Some(PointerButton::Secondary),
+        if phase == PointerPhase::Down { 2 } else { 0 },
+        Modifiers::empty(),
+    )
 }
 fn frame(s: &mut Source<Demo>, t: &mut TextContext) {
     s.build_frame(t, 300, 200);

@@ -1,8 +1,12 @@
+#[path = "../../../tests/support/key.rs"]
+mod key_events;
+#[path = "../../../tests/support/pointer.rs"]
+mod pointer_events;
 use plico::prelude::*;
 use plico_desktop::{HostView, Source};
 use plico_renderer::{
-    ClipboardRequest, FrameSource, KeyEvent, KeyLocation, KeyPhase, Modifiers, Point,
-    PointerButton, PointerEvent, PointerPhase, PointerProperties, TextContext, UiEvent,
+    ClipboardRequest, FrameSource, Modifiers, Point, PointerButton, PointerPhase, TextContext,
+    UiEvent,
 };
 #[derive(Default)]
 struct Document {
@@ -46,33 +50,23 @@ impl HostView for Document {
     }
 }
 fn pointer(phase: PointerPhase, x: f64, y: f64) -> UiEvent {
-    UiEvent::Pointer(PointerEvent {
+    pointer_events::event(
         phase,
-        position: Point { x, y },
-        button: matches!(phase, PointerPhase::Down | PointerPhase::Up)
-            .then_some(PointerButton::Primary),
-        buttons: 1,
-        modifiers: Modifiers::empty(),
-        properties: PointerProperties::default(),
-    })
+        Point { x, y },
+        matches!(phase, PointerPhase::Down | PointerPhase::Up).then_some(PointerButton::Primary),
+        1,
+        Modifiers::empty(),
+    )
 }
 fn key(value: &str) -> UiEvent {
-    UiEvent::Key(KeyEvent {
-        phase: KeyPhase::Down,
-        key: value.into(),
-        key_without_modifiers: value.into(),
-        code: value.into(),
-        text: None,
-        text_with_all_modifiers: None,
-        location: KeyLocation::Standard,
-        modifiers: if value == "Escape" {
+    key_events::press(
+        value,
+        if value == "Escape" {
             Modifiers::empty()
         } else {
             Modifiers::CONTROL
         },
-        repeat: false,
-        synthetic: false,
-    })
+    )
 }
 fn origin(s: &Source<Document>, prefix: &str) -> [f64; 2] {
     let p = s

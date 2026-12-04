@@ -1,10 +1,9 @@
+#[path = "../../../tests/support/key.rs"]
+mod key_events;
 use plico::VirtualClock;
 use plico::prelude::*;
 use plico_desktop::{HostView, Source};
-use plico_renderer::{
-    FrameSource, KeyEvent, KeyLocation, KeyPhase, Modifiers, SemanticAction, SemanticRole,
-    TextContext, UiEvent,
-};
+use plico_renderer::{FrameSource, Modifiers, SemanticAction, SemanticRole, TextContext, UiEvent};
 
 #[derive(Default)]
 struct TreeDemo {
@@ -27,18 +26,7 @@ impl HostView for TreeDemo {
 }
 
 fn key(name: &str) -> UiEvent {
-    UiEvent::Key(KeyEvent {
-        phase: KeyPhase::Down,
-        key: name.into(),
-        code: name.into(),
-        key_without_modifiers: name.into(),
-        text: None,
-        text_with_all_modifiers: None,
-        location: KeyLocation::Standard,
-        modifiers: Modifiers::empty(),
-        repeat: false,
-        synthetic: false,
-    })
+    key_events::press(name, Modifiers::empty())
 }
 
 fn id(source: &Source<TreeDemo>, role: SemanticRole, label: &str) -> u64 {

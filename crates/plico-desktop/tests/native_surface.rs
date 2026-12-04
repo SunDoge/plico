@@ -1,4 +1,6 @@
 #![cfg(not(target_arch = "wasm32"))]
+#[path = "../../../tests/support/pointer.rs"]
+mod pointer_events;
 use plico::prelude::*;
 use plico_desktop::{HostView, SurfaceSource};
 use plico_renderer::platform::effect::{
@@ -6,8 +8,7 @@ use plico_renderer::platform::effect::{
 };
 use plico_renderer::{
     EffectRequest, FrameSource, Modifiers, PaintContext, PaintScene, Point, PointerButton,
-    PointerEvent, PointerPhase, Scene, TextContext, UiEvent, Widget, WidgetEventResult,
-    WidgetGeometry,
+    PointerPhase, Scene, TextContext, UiEvent, Widget, WidgetEventResult, WidgetGeometry,
 };
 
 struct Demo {
@@ -93,14 +94,13 @@ impl Widget for Native {
     }
 }
 fn pointer(x: f64, y: f64) -> UiEvent {
-    UiEvent::Pointer(PointerEvent {
-        phase: PointerPhase::Down,
-        position: Point { x, y },
-        button: Some(PointerButton::Primary),
-        buttons: 1,
-        modifiers: Modifiers::empty(),
-        properties: Default::default(),
-    })
+    pointer_events::event(
+        PointerPhase::Down,
+        Point { x, y },
+        Some(PointerButton::Primary),
+        1,
+        Modifiers::empty(),
+    )
 }
 #[test]
 fn layout_local_input_ime_and_visibility_preserve_native_instance() {

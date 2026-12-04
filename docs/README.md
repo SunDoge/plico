@@ -105,7 +105,7 @@
 
 - [WASM / 浏览器](web.md)：WebGL2 gallery、rAF 宿主、输入桥接与当前范围。
 
-- [原生依赖](native-dependencies.md)：已清理项、仍有用途的依赖与 capability feature 候选。
+- [原生依赖](native-dependencies.md)：桌面平台构建要求、依赖用途与检查命令。
 - [Terminal](terminal.md)：独立 PTY widget、Plico 示例与原生验证。
 - [窗口圆角](window-corners.md)：launcher/custom headerbar 的透明 client-area 圆角。
 

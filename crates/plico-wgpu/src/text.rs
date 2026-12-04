@@ -20,6 +20,17 @@ pub struct TextRun<'a> {
     pub(crate) text_offset: [f64; 2],
 }
 impl<'a> TextRun<'a> {
+    /// Native ink plus slack for phase quantization and antialiasing.
+    pub(crate) fn ink_bounds(&self) -> Option<[f64; 4]> {
+        let [left, top, right, bottom] = self.layout.ink_bounds()?;
+        Some([
+            self.origin[0] + left * self.scale - 4.,
+            self.origin[1] + top * self.scale * self.vertical_ratio - 4.,
+            self.origin[0] + right * self.scale + 4.,
+            self.origin[1] + bottom * self.scale * self.vertical_ratio + 4.,
+        ])
+    }
+
     pub fn new(layout: &'a GlyphLayout, origin: [f64; 2], color: [f32; 4]) -> Self {
         Self {
             layout,

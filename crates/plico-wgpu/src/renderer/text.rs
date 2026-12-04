@@ -61,7 +61,7 @@ impl Renderer {
         }
         let atlas = self.atlas.as_mut().unwrap();
         let side = plico_native::text::atlas::ATLAS_SIZE as f32;
-        for glyph in &run.layout.glyphs {
+        for glyph in run.layout.glyphs() {
             let x = glyph.x * run.scale + run.origin[0];
             let y = glyph.y * run.scale * run.vertical_ratio + run.origin[1];
             let (x, y, phase) = if run.continuous || run.scale != 1. {

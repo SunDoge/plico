@@ -27,6 +27,11 @@ fn fixture() -> Vec<Quad> {
     // joining the following small shadow through the general pipeline.
     let mut gradient = Quad::new([8., 12., 140., 130.], [1., 0.4, 0.2, 1.]);
     gradient.colors[1] = [0.2, 0.4, 1., 1.];
+    let mut contour = Quad::new([14.25, 18.5, 171., 104.75], [0.6, 0.1, 0.3, 0.55]);
+    contour.radii = [21.5; 4];
+    contour.shadow_smoothing = 1.;
+    contour.clip = Some([5.5, 10., 165., 109.25]);
+    contour.clip_antialias = true;
     let mut shadow = Quad::new([56., 128., 64., 8.], [0., 0., 0., 0.5]);
     shadow.shadow_sigma = 1.;
     let mut inset = Quad::new([120., 72., 60., 60.], [0., 0., 0., 0.6]);
@@ -40,6 +45,7 @@ fn fixture() -> Vec<Quad> {
         square,
         bordered,
         gradient,
+        contour,
         shadow,
         inset,
     ]
@@ -51,7 +57,7 @@ fn warm_classes(renderer: &mut Renderer, quads: &[Quad], size: [u32; 2]) -> Vec<
         let pixels = renderer.render(quads, size, [0.05; 4], 0.).unwrap();
         let stats = renderer.batch_stats();
         last = stats;
-        if stats.plain_draw_calls == 1 && stats.fill_draw_calls == 1 && stats.shadow_draw_calls == 1
+        if stats.plain_draw_calls == 1 && stats.fill_draw_calls == 2 && stats.shadow_draw_calls == 1
         {
             return pixels;
         }
@@ -233,8 +239,8 @@ fn specialized_class_pipelines_are_pixel_identical_to_the_general_shader() {
         "adjacent plain fills share one run"
     );
     assert_eq!(
-        stats.fill_draw_calls, 1,
-        "adjacent border/gradient fills share one specialized run"
+        stats.fill_draw_calls, 2,
+        "border and gradient fills share a run; the contour fill has its own"
     );
     assert_eq!(stats.shadow_draw_calls, 1);
     assert!(
@@ -254,7 +260,7 @@ fn specialized_class_pipelines_are_pixel_identical_to_the_general_shader() {
     renderer.force_general_pipelines(false);
     renderer.render(&quads, size, [0.05; 4], 0.).unwrap();
     assert_eq!(renderer.batch_stats().plain_draw_calls, 1);
-    assert_eq!(renderer.batch_stats().fill_draw_calls, 1);
+    assert_eq!(renderer.batch_stats().fill_draw_calls, 2);
     assert_eq!(renderer.batch_stats().shadow_draw_calls, 1);
 }
 

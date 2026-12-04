@@ -702,6 +702,15 @@ does not identify whether occupancy, shared-memory accesses, barriers or another
 hardware/compiler interaction caused the regression. Further work should test
 filtering/sampling alternatives with the same pixel oracle and timestamp protocol.
 
+Two follow-up experiments used the same GPU timestamp probe with warm workspaces.
+The first computed the symmetric weights once per workgroup and kept the original
+texture loads and accumulation order. At 384×256 and sigma 18, GPU p50 increased
+from about 4.30 ms to 5.91 ms. The second generated weights per invocation with a
+multiplicative recurrence anchored to the direct formula every eight taps. At
+384×256 and sigma 3, its GPU p50 was about 0.55 ms versus 0.43–0.50 ms for direct
+evaluation. The existing four-edge-mode pixel test passed with both experiments.
+Neither candidate was retained.
+
 ## Filter source halo at viewport edges
 
 A regression fixture exposed premature viewport clipping: a white rectangle wholly

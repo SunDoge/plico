@@ -1,8 +1,9 @@
+#[path = "../../../tests/support/pointer.rs"]
+mod pointer_events;
 use plico::prelude::*;
 use plico_desktop::{HostView, Source};
 use plico_renderer::{
-    FrameSource, Modifiers, Point, PointerButton, PointerEvent, PointerPhase, SemanticRole,
-    TextContext, UiEvent,
+    FrameSource, Modifiers, Point, PointerButton, PointerPhase, SemanticRole, TextContext, UiEvent,
 };
 use std::time::Duration;
 struct Demo {
@@ -56,14 +57,13 @@ impl HostView for Demo {
     }
 }
 fn pointer(phase: PointerPhase, x: f64, y: f64) -> UiEvent {
-    UiEvent::Pointer(PointerEvent {
+    pointer_events::event(
         phase,
-        position: Point { x, y },
-        button: Some(PointerButton::Primary),
-        buttons: if phase == PointerPhase::Down { 1 } else { 0 },
-        modifiers: Modifiers::empty(),
-        properties: Default::default(),
-    })
+        Point { x, y },
+        Some(PointerButton::Primary),
+        if phase == PointerPhase::Down { 1 } else { 0 },
+        Modifiers::empty(),
+    )
 }
 #[test]
 fn host_motion_updates_nested_paint_hits_and_semantics_without_layout_or_declaration() {

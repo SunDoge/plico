@@ -2,7 +2,9 @@
 use super::*;
 
 mod attachment;
+mod visible_anchors;
 use attachment::{edges, place_axis};
+use visible_anchors::VisibleAnchors;
 
 fn side_attachment(
     anchor: [f32; 4],
@@ -63,22 +65,43 @@ impl Adapter {
             .filter_map(|placement| Some((placement.root, *self.reverse.get(&placement.anchor)?)))
     }
 
-    fn popup_anchor_bounds(&self, engine: &Engine, token: u64) -> Option<(NodeId, [f32; 4])> {
-        let visible = self
-            .placed
-            .iter()
-            .find(|p| {
-                self.reverse
-                    .get(&p.node_id)
-                    .and_then(|&e| engine.node(e))
-                    .is_some_and(|node| node.style.anchor_id == Some(token))
-            })
-            .map(|p| p.node_id);
+    fn popup_anchor_bounds(
+        &self,
+        engine: &Engine,
+        token: u64,
+        anchors: &mut Option<VisibleAnchors>,
+    ) -> Option<(NodeId, [f32; 4])> {
+        let mut nodes = self.placed.iter().map(|p| p.node_id);
+        let anchor_id = |node| engine.node(*self.reverse.get(&node)?)?.style.anchor_id;
+        let visible = match anchors {
+            Some(anchors) => anchors.find(nodes, token, anchor_id),
+            None => nodes.find(|&node| anchor_id(node) == Some(token)),
+        };
         let id = visible.or_else(|| {
             let original = modal::find_anchor(engine, engine.root(), token)?;
             self.backend_id(engine.toolbar_overflow_proxy(original)?)
         })?;
         self.visual_bounds(id).map(|bounds| (id, bounds))
+    }
+
+    fn popup_placement_anchor(
+        &self,
+        engine: &Engine,
+        root: Entity,
+        previous: Option<&PopupPlacement>,
+        anchors: &mut Option<VisibleAnchors>,
+    ) -> Option<(NodeId, [f32; 4])> {
+        let token = engine.node(root)?.style.popup_anchor?;
+        if let Some(previous) = previous
+            && let Some(entity) = self.reverse.get(&previous.anchor)
+            && engine
+                .node(*entity)
+                .is_some_and(|node| node.style.anchor_id == Some(token))
+            && let Some(bounds) = self.visual_bounds(previous.anchor)
+        {
+            return Some((previous.anchor, bounds));
+        }
+        self.popup_anchor_bounds(engine, token, anchors)
     }
 
     pub(super) fn position_popovers(
@@ -142,6 +165,7 @@ impl Adapter {
         if roots.is_empty() {
             return;
         }
+        let mut anchors = (roots.len() > 1).then(VisibleAnchors::default);
         let viewport = [width, height];
         // Measure at viewport constraints first; a previously flipped/clamped panel must
         // be allowed to grow again when the window or anchor moves.
@@ -158,7 +182,7 @@ impl Adapter {
                 if retained.contains_key(root) {
                     continue;
                 }
-                measure = true;
+                measure |= self.tree.dirty(id).unwrap();
                 let mut style = self.tree.style(id).unwrap().clone();
                 style.position = Position::Absolute;
                 let overlay = engine.node(*root).unwrap();
@@ -183,7 +207,7 @@ impl Adapter {
                     && let Some((_, bounds)) = overlay
                         .style
                         .popup_anchor
-                        .and_then(|token| self.popup_anchor_bounds(engine, token))
+                        .and_then(|token| self.popup_anchor_bounds(engine, token, &mut anchors))
                 {
                     let anchor_width = (bounds[2] - bounds[0]).clamp(0., maximum);
                     if fit_select {
@@ -201,24 +225,44 @@ impl Adapter {
                         .unwrap_or(f32::MAX)
                         .min(viewport[1] - 2. * vertical_edge),
                 );
-                self.tree.set_style(id, style).unwrap();
+                measure |= self.set_popup_layout_style(id, style);
             }
         }
         if measure {
-            self.relayout_popovers(engine, tcx, width, height);
+            self.relayout_popovers(engine, tcx, width, height, &mut anchors);
         }
-        for root in roots {
-            let token = engine.node(root).unwrap().style.popup_anchor.unwrap();
+        let mut fresh_projection = measure;
+        // Full-viewport absolute portals are independent when every anchor
+        // lives outside them. Resolve those anchors once and commit placement
+        // together. A nested anchor needs the previous panel's final geometry.
+        let independent_anchors = (roots.len() > 1)
+            .then(|| {
+                roots
+                    .iter()
+                    .map(|&root| {
+                        let anchor = self.popup_placement_anchor(
+                            engine,
+                            root,
+                            retained.get(&root),
+                            &mut anchors,
+                        )?;
+                        let entity = *self.reverse.get(&anchor.0)?;
+                        let inside_popup =
+                            std::iter::successors(Some(entity), |&e| engine.parent(e))
+                                .any(|e| roots.contains(&e));
+                        (!inside_popup).then_some(anchor)
+                    })
+                    .collect::<Option<Vec<_>>>()
+            })
+            .flatten();
+        let mut deferred_content = Vec::new();
+        let mut deferred_portals = Vec::new();
+        for (index, root) in roots.into_iter().enumerate() {
             let previous = retained.remove(&root);
-            let cached_anchor = previous.as_ref().and_then(|p| {
-                let node = engine.node(*self.reverse.get(&p.anchor)?)?;
-                if node.style.anchor_id != Some(token) {
-                    return None;
-                }
-                self.visual_bounds(p.anchor)
-                    .map(|bounds| (p.anchor, bounds))
-            });
-            let anchor = cached_anchor.or_else(|| self.popup_anchor_bounds(engine, token));
+            let anchor = independent_anchors.as_ref().map_or_else(
+                || self.popup_placement_anchor(engine, root, previous.as_ref(), &mut anchors),
+                |anchors| Some(anchors[index]),
+            );
             let Some((anchor_id, anchor_bounds)) = anchor else {
                 continue;
             };
@@ -346,8 +390,12 @@ impl Adapter {
                     panel_width = inline.available;
                     style.max_size.height =
                         length(panel_style.max_height.unwrap_or(f32::MAX).min(bottom - top));
-                    self.tree.set_style(id, style.clone()).unwrap();
-                    self.relayout_popovers(engine, tcx, width, height);
+                    if self.set_popup_layout_style(id, style.clone())
+                        || self.tree.dirty(id).unwrap()
+                    {
+                        self.relayout_popovers(engine, tcx, width, height, &mut anchors);
+                        fresh_projection = true;
+                    }
                     let measured = self.placed[self.placed_indices[&id]].rect;
                     measured[3] - measured[1]
                 } else {
@@ -404,12 +452,13 @@ impl Adapter {
                         .unwrap_or(f32::MAX),
                 ),
             );
-            self.tree.set_style(id, style).unwrap();
+            let mut placement_changed = self.set_popup_layout_style(id, style);
             let paint = self.tree.get_node_context_mut(id).unwrap();
             let origin = origin.map(|value| IrLength::Percent { value });
             if paint.transform_origin != origin {
                 paint.transform_origin = origin;
                 self.scene_dirty_nodes.insert(id);
+                placement_changed = true;
             }
             let children = &engine.node(*panel).unwrap().children;
             let face = children
@@ -439,18 +488,25 @@ impl Adapter {
                 bridge_style.inset.top = length(edge - 2.);
                 bridge_style.size.width = length(bridge_width);
                 bridge_style.size.height = length(gap + 4.);
-                self.tree.set_style(bridge_id, bridge_style).unwrap();
+                placement_changed |= self.set_popup_layout_style(bridge_id, bridge_style);
             }
-            // Nested popovers can anchor into the panel just placed.
-            self.relayout_popovers(engine, tcx, width, height);
-            let content = content
-                .and_then(|id| self.placed_indices.get(&id))
-                .map(|&index| &self.placed[index])
-                .map(|node| PopupContent {
-                    id: node.node_id,
-                    clip: node.own_clip,
-                    radii: node.own_clip_radii,
-                });
+            // Without a fresh projection the placed clip may still hold the
+            // previous animation pose. Capture the resting clip after layout.
+            let resting_content = fresh_projection
+                || !(overlay.popup_motion || self.popup_motions.contains_key(&root));
+            let content = if !placement_changed && resting_content {
+                content.and_then(|id| self.popup_content(id))
+            } else if independent_anchors.is_some() {
+                deferred_portals.push(self.nodes[&root].id);
+                if let Some(id) = content {
+                    deferred_content.push((self.popup_placements.len(), id));
+                }
+                None
+            } else {
+                self.relayout_popovers(engine, tcx, width, height, &mut anchors);
+                fresh_projection = true;
+                content.and_then(|id| self.popup_content(id))
+            };
             self.popup_placements.push(PopupPlacement {
                 root,
                 anchor: anchor_id,
@@ -462,6 +518,27 @@ impl Adapter {
                 flip,
             });
         }
+        if !deferred_portals.is_empty() {
+            self.relayout_independent_popovers(
+                engine,
+                tcx,
+                viewport,
+                &deferred_portals,
+                fresh_projection,
+            );
+            for (index, id) in deferred_content {
+                self.popup_placements[index].content = self.popup_content(id);
+            }
+        }
+    }
+
+    fn popup_content(&self, id: NodeId) -> Option<PopupContent> {
+        let node = &self.placed[*self.placed_indices.get(&id)?];
+        Some(PopupContent {
+            id,
+            clip: node.own_clip,
+            radii: node.own_clip_radii,
+        })
     }
 
     pub(super) fn present_popovers(&mut self, engine: &Engine) {
@@ -786,16 +863,63 @@ impl Adapter {
         true
     }
 
+    // Taffy clears the node's and its ancestors' caches on every style write.
+    fn set_popup_layout_style(&mut self, id: NodeId, style: taffy::Style) -> bool {
+        if self.tree.style(id).unwrap() == &style {
+            return false;
+        }
+        self.tree.set_style(id, style).unwrap();
+        true
+    }
+
     fn relayout_popovers(
         &mut self,
         engine: &Engine,
         tcx: &mut TextContext,
         width: f32,
         height: f32,
+        anchors: &mut Option<VisibleAnchors>,
     ) {
         let root = self.nodes[&engine.root()].id;
         self.compute_engine_layout(engine, tcx, [width, height]);
         self.stats.layout_runs += 1;
+        let composed = self.rebuild_placed(root);
+        self.update_presentation(composed);
+        if let Some(anchors) = anchors {
+            anchors.clear();
+        }
+    }
+
+    fn relayout_independent_popovers(
+        &mut self,
+        engine: &Engine,
+        tcx: &mut TextContext,
+        viewport: [f32; 2],
+        portals: &[NodeId],
+        fresh_projection: bool,
+    ) {
+        let root = self.nodes[&engine.root()].id;
+        let root_layout = self.tree.layout(root).ok().copied();
+        let previous = fresh_projection.then(|| {
+            portals
+                .iter()
+                .map(|&id| {
+                    (self.tree.parent(id) == Some(root)
+                        && self.tree.style(id).ok()?.position == Position::Absolute)
+                        .then_some((id, *self.tree.layout(id).ok()?))
+                })
+                .collect::<Option<Vec<_>>>()
+        });
+        self.compute_engine_layout(engine, tcx, viewport);
+        self.stats.layout_runs += 1;
+        // Absolute viewport portals cannot displace their siblings. If their
+        // overflow changed the root's geometry, project its whole tree.
+        if root_layout.as_ref() == self.tree.layout(root).ok()
+            && let Some(Some(previous)) = previous
+            && self.patch_popup_portals(root, &previous).is_some()
+        {
+            return;
+        }
         let composed = self.rebuild_placed(root);
         self.update_presentation(composed);
     }

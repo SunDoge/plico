@@ -1,8 +1,12 @@
 //! Container arrow/Home/End traversal and Response focus reporting.
+#[path = "../../../tests/support/key.rs"]
+mod key_events;
+#[path = "../../../tests/support/pointer.rs"]
+mod pointer_events;
 use plico::prelude::*;
 use plico_renderer::{
-    FrameSource, KeyEvent, KeyLocation, KeyPhase, Modifiers, Point, PointerButton, PointerEvent,
-    PointerPhase, SemanticAction, SemanticRole, TextContext, UiEvent, WindowMetrics,
+    FrameSource, KeyEvent, KeyPhase, Modifiers, Point, PointerButton, PointerPhase, SemanticAction,
+    SemanticRole, TextContext, UiEvent, WindowMetrics,
 };
 use plico_runtime::{HostView, Source};
 
@@ -154,15 +158,14 @@ fn liquid_tabs_use_physical_drag_releases_in_both_inline_directions() {
         let c = center(&source, "C");
         assert_eq!(c.x > a.x, direction == Direction::Ltr);
         let pointer = |source: &mut Source<Glass>, phase, position, buttons| {
-            source.handle_event(UiEvent::Pointer(PointerEvent {
+            source.handle_event(pointer_events::event(
                 phase,
                 position,
-                button: matches!(phase, PointerPhase::Down | PointerPhase::Up)
+                matches!(phase, PointerPhase::Down | PointerPhase::Up)
                     .then_some(PointerButton::Primary),
                 buttons,
-                modifiers: Modifiers::empty(),
-                properties: Default::default(),
-            }));
+                Modifiers::empty(),
+            ));
         };
         pointer(&mut source, PointerPhase::Down, a, 1);
         source.build_frame(&mut text, 450, 240);
@@ -225,18 +228,7 @@ impl HostView for Demo {
 }
 
 fn key(value: &str) -> UiEvent {
-    UiEvent::Key(KeyEvent {
-        phase: KeyPhase::Down,
-        key: value.into(),
-        code: value.into(),
-        key_without_modifiers: value.into(),
-        text: None,
-        text_with_all_modifiers: None,
-        location: KeyLocation::Standard,
-        modifiers: Modifiers::empty(),
-        repeat: false,
-        synthetic: false,
-    })
+    key_events::press(value, Modifiers::empty())
 }
 
 fn focus(source: &mut Source<Demo>, label: &str, role: SemanticRole, text: &mut TextContext) {
@@ -332,7 +324,7 @@ fn tab_strip_and_radio_group_move_focus_with_arrows() {
 
 #[test]
 fn custom_tabs_use_one_stop_and_skip_disabled_tabs_in_rtl() {
-    use plico_renderer::{Point, PointerButton, PointerEvent, PointerPhase};
+    use plico_renderer::{Point, PointerButton, PointerPhase};
 
     struct Custom {
         selected: usize,
@@ -396,14 +388,13 @@ fn custom_tabs_use_one_stop_and_skip_disabled_tabs_in_rtl() {
         y: f64::from((top + bottom) * 0.5),
     };
     for phase in [PointerPhase::Down, PointerPhase::Up] {
-        source.handle_event(UiEvent::Pointer(PointerEvent {
+        source.handle_event(pointer_events::event(
             phase,
             position,
-            button: Some(PointerButton::Primary),
-            buttons: u32::from(phase == PointerPhase::Down),
-            modifiers: Modifiers::empty(),
-            properties: Default::default(),
-        }));
+            Some(PointerButton::Primary),
+            u32::from(phase == PointerPhase::Down),
+            Modifiers::empty(),
+        ));
     }
     source.build_frame(&mut text, 720, 400);
     assert_eq!(source.view().selected, 3);

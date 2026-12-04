@@ -138,12 +138,16 @@ impl LoadingKind {
         if !cx.presentation_visible() {
             return;
         }
-        if !options.paused && !still {
-            cx.request_animation_frame();
-        }
         let h = options.height();
         let [w, h] = cx.layout_size().unwrap_or([h * self.aspect() as f32, h]);
-        cx.draw(self.drawing(w as f64, h as f64, elapsed, still, options));
+        if !options.paused && !still {
+            cx.draw_animated_into(move |now, drawing| {
+                let elapsed = now.saturating_sub(state.start);
+                self.draw_into(f64::from(w), f64::from(h), elapsed, false, options, drawing);
+            });
+        } else {
+            cx.draw(self.drawing(f64::from(w), f64::from(h), elapsed, still, options));
+        }
     }
 
     fn drawing(
@@ -154,10 +158,24 @@ impl LoadingKind {
         still: bool,
         options: LoadingOptions,
     ) -> Drawing {
+        let mut drawing = Drawing::default();
+        self.draw_into(width, height, elapsed, still, options, &mut drawing);
+        drawing
+    }
+
+    fn draw_into(
+        self,
+        width: f64,
+        height: f64,
+        elapsed: Duration,
+        still: bool,
+        options: LoadingOptions,
+        drawing: &mut Drawing,
+    ) {
         let aspect = self.aspect();
         let s = height.min(width / aspect);
         if s <= 0. {
-            return Drawing::default();
+            return;
         }
         let period = if options.duration.is_zero() {
             self.cycle()
@@ -176,10 +194,9 @@ impl LoadingKind {
             still,
             options,
             color: options.color,
-            paint: Drawing::default(),
+            paint: drawing,
         };
         self.render(&mut frame);
-        frame.paint
     }
 }
 

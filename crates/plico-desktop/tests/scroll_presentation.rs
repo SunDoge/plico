@@ -1,9 +1,11 @@
+#[path = "../../../tests/support/wheel.rs"]
+mod wheel_events;
 use plico::VirtualClock;
 use plico::prelude::*;
 use plico_desktop::{HostView, Source};
 use plico_renderer::{
-    FrameSource, GesturePhase, Modifiers, Point, PointerButton, PointerEvent, PointerPhase, Scene,
-    TextContext, UiEvent, WheelDeltaMode, WheelEvent,
+    FrameSource, Modifiers, Point, PointerButton, PointerEvent, PointerPhase, Scene, TextContext,
+    UiEvent, WheelDeltaMode,
 };
 use std::time::Duration;
 
@@ -62,14 +64,7 @@ impl HostView for Demo {
     }
 }
 fn wheel(delta: f64) -> UiEvent {
-    UiEvent::Wheel(WheelEvent {
-        position: Point { x: 20., y: 20. },
-        delta_x: 0.,
-        delta_y: delta,
-        delta_mode: WheelDeltaMode::Line,
-        phase: GesturePhase::Changed,
-        modifiers: Modifiers::empty(),
-    })
+    wheel_events::scroll(Point { x: 20., y: 20. }, [0., delta], WheelDeltaMode::Line)
 }
 fn sample(s: &mut Source<Demo>, text: &mut TextContext) {
     s.render_frame(&mut Scene::new(), text, (600, 400), 1.)

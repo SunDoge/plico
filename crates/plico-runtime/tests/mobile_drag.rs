@@ -1,9 +1,8 @@
 //! Parent-space movement and input delivery between presentation frames.
+#[path = "../../../tests/support/pointer.rs"]
+mod pointer_events;
 use plico::{prelude::*, widgets::mobile::page_view};
-use plico_renderer::{
-    FrameSource, Point, PointerButton, PointerEvent, PointerPhase, SemanticRole, TextContext,
-    UiEvent,
-};
+use plico_renderer::{FrameSource, Point, PointerButton, PointerPhase, SemanticRole, TextContext};
 use plico_runtime::{HostView, Source};
 
 #[derive(Default)]
@@ -42,15 +41,13 @@ fn send(source: &mut Source<ScaledPager>, phase: PointerPhase, x: f64, y: f64) {
 }
 
 fn pointer(source: &mut Source<ScaledPager>, phase: PointerPhase, x: f64, y: f64, held: bool) {
-    source.handle_event(UiEvent::Pointer(PointerEvent {
+    source.handle_event(pointer_events::event(
         phase,
-        position: Point { x, y },
-        button: matches!(phase, PointerPhase::Up | PointerPhase::Down)
-            .then_some(PointerButton::Primary),
-        buttons: u32::from(held),
-        modifiers: Default::default(),
-        properties: Default::default(),
-    }));
+        Point { x, y },
+        matches!(phase, PointerPhase::Up | PointerPhase::Down).then_some(PointerButton::Primary),
+        u32::from(held),
+        Default::default(),
+    ));
 }
 
 #[test]

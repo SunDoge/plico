@@ -615,6 +615,10 @@ pub struct FrameBudgetSample {
     pub passes: u64,
     /// Isolated-layer texture payload charged to this frame.
     pub layer_bytes: u64,
+    /// Output pixels written across both axes of foreground Gaussian filtering.
+    pub foreground_filter_pixels: u64,
+    /// Nominal Gaussian taps over those pixels, including transparent edges.
+    pub foreground_filter_samples: u64,
     /// Non-backdrop custom-effect target payload used by this frame.
     pub effect_bytes: u64,
     /// Backdrop snapshots copied by this frame.
