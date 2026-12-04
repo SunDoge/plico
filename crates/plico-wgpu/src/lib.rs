@@ -23,6 +23,7 @@ mod macos_frame_pass;
 #[cfg(all(target_os = "macos", feature = "surface"))]
 mod macos_transaction;
 mod mipmap;
+mod pipeline;
 mod renderer;
 #[cfg(all(feature = "recording", not(target_arch = "wasm32")))]
 mod retained_readback;

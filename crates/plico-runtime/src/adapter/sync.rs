@@ -406,7 +406,7 @@ impl Adapter {
                     bottom: length(visual_style.vertical_padding()),
                 };
             }
-            layout_style::apply(&mut style, visual_style, n.grid);
+            plico::taffy_layout::apply(&mut style, visual_style, n.grid);
             if let Some([w, h]) = picture_size
                 && h > 0.
             {

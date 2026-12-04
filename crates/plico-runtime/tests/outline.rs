@@ -1,5 +1,7 @@
+#[path = "../../../tests/support/pointer.rs"]
+mod pointer_events;
 use plico::{Key, prelude::*};
-use plico_renderer::{Point, PointerButton, PointerEvent, PointerPhase, SemanticRole, UiEvent};
+use plico_renderer::{Point, PointerButton, PointerPhase, SemanticRole, UiEvent};
 use plico_runtime::{
     HostView,
     testing::{Command, Tester},
@@ -104,17 +106,16 @@ fn an_alt_click_on_a_custom_disclosure_recursively_expands_without_moving_select
     let before = ui.snapshot().focus;
     let root = ui.get_by_role(SemanticRole::TreeItem, "Project").unwrap();
     for phase in [PointerPhase::Down, PointerPhase::Up] {
-        ui.dispatch_event(UiEvent::Pointer(PointerEvent {
+        ui.dispatch_event(pointer_events::event(
             phase,
-            position: Point {
+            Point {
                 x: f64::from(root.bounds[0]) + 10.,
                 y: f64::from(root.bounds[1]) + 10.,
             },
-            button: Some(PointerButton::Primary),
-            buttons: u32::from(phase == PointerPhase::Down),
-            modifiers: Modifiers::ALT,
-            properties: Default::default(),
-        }))
+            Some(PointerButton::Primary),
+            u32::from(phase == PointerPhase::Down),
+            Modifiers::ALT,
+        ))
         .unwrap();
     }
     assert!(ui.view().tree.is_expanded(&1));

@@ -4,7 +4,7 @@ mod retained;
 mod viewport;
 pub use golden::{GoldenError, GoldenTolerance, PixelDiff};
 use image::ImageEncoder as _;
-use plico_renderer::{FrameSource, Scene, TextContext};
+use plico_renderer::{FrameSource, Scene, TextContext, image::unpremultiply_rgba8};
 pub use retained::CaptureReuseStats;
 use retained::RetainedCapture;
 use snafu::Snafu;
@@ -73,7 +73,7 @@ impl CapturedFrame {
 
     fn write_png_path(&self, path: &Path) -> image::ImageResult<()> {
         let mut pixels = self.rgba().to_vec();
-        unpremultiply(&mut pixels);
+        unpremultiply_rgba8(&mut pixels);
         let mut writer = BufWriter::new(File::create(path)?);
         image::codecs::png::PngEncoder::new(&mut writer).write_image(
             &pixels,
@@ -100,7 +100,7 @@ impl CapturedFrame {
     /// Convert captured pixels to straight alpha in place, reusing the readback allocation.
     pub fn into_straight_rgba(self) -> Vec<u8> {
         let mut pixels = self.into_rgba();
-        unpremultiply(&mut pixels);
+        unpremultiply_rgba8(&mut pixels);
         pixels
     }
 
@@ -126,19 +126,6 @@ impl CapturedFrame {
             height,
             rgba: rgba.into(),
         })
-    }
-}
-
-fn unpremultiply(pixels: &mut [u8]) {
-    for pixel in pixels.as_chunks_mut::<4>().0 {
-        let alpha = u32::from(pixel[3]);
-        if alpha == 0 {
-            pixel.fill(0);
-        } else if alpha < 255 {
-            for c in &mut pixel[..3] {
-                *c = ((u32::from(*c) * 255 + alpha / 2) / alpha).min(255) as u8;
-            }
-        }
     }
 }
 

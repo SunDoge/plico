@@ -4,6 +4,7 @@ use std::borrow::Cow;
 mod builders;
 mod input;
 mod layout;
+mod style_methods;
 pub use builders::*;
 use input::StringBinding;
 pub use input::{Input, InputResponse};

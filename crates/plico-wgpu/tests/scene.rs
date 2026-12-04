@@ -1,4 +1,8 @@
 #![cfg(all(feature = "system-text", target_os = "linux"))]
+#[path = "../../../tests/support/key.rs"]
+mod key_events;
+#[path = "../../../tests/support/wheel.rs"]
+mod wheel_events;
 use kurbo::{Affine, Circle, Rect, Shape};
 use peniko::{Color as PaintColor, Fill};
 use plico::prelude::*;
@@ -1722,9 +1726,7 @@ fn disjoint_clip_masks_are_empty_and_pop_restores_the_parent() {
 #[test]
 #[ignore = "requires a working wgpu adapter and system fonts"]
 fn native_input_uses_one_geometry_for_drawing_editing_and_ime_at_multiple_dpi() {
-    use plico_renderer::{
-        ImeEvent, KeyEvent, KeyLocation, KeyPhase, Modifiers, SemanticAction, SemanticRole, UiEvent,
-    };
+    use plico_renderer::{ImeEvent, Modifiers, SemanticAction, SemanticRole, UiEvent};
     #[derive(Default)]
     struct Form {
         value: String,
@@ -1808,20 +1810,7 @@ fn native_input_uses_one_geometry_for_drawing_editing_and_ime_at_multiple_dpi() 
             .render_frame(&mut scene, &mut text, (320, 100), scale)
             .unwrap();
         assert_eq!(source.view().0.value, format!("{value}日本"));
-        let key = |value: &str| {
-            UiEvent::Key(KeyEvent {
-                phase: KeyPhase::Down,
-                key: value.into(),
-                code: value.into(),
-                key_without_modifiers: value.into(),
-                text: None,
-                text_with_all_modifiers: None,
-                location: KeyLocation::Standard,
-                modifiers: Modifiers::CONTROL,
-                repeat: false,
-                synthetic: false,
-            })
-        };
+        let key = |value: &str| key_events::press(value, Modifiers::CONTROL);
         source.handle_event(key("a"));
         source.prepare_for_event(&mut text).unwrap();
         source
@@ -1897,7 +1886,7 @@ fn native_password_input_shapes_only_masked_presentation() {
 #[test]
 #[ignore = "requires a working wgpu adapter and system fonts"]
 fn native_scroll_matches_full_replay_and_reuses_warm_glyphs_across_dpi() {
-    use plico_renderer::{GesturePhase, Modifiers, Point, UiEvent, WheelDeltaMode, WheelEvent};
+    use plico_renderer::{Point, WheelDeltaMode};
     use std::time::Duration;
 
     #[derive(Default)]
@@ -1958,14 +1947,11 @@ fn native_scroll_matches_full_replay_and_reuses_warm_glyphs_across_dpi() {
         for frame in 0..48 {
             if frame % 12 == 0 {
                 source.prepare_for_event(&mut text).unwrap();
-                source.handle_event(UiEvent::Wheel(WheelEvent {
+                source.handle_event(wheel_events::scroll(
                     position,
-                    delta_x: 0.,
-                    delta_y: if frame % 24 == 0 { 96. } else { -96. },
-                    delta_mode: WheelDeltaMode::Pixel,
-                    phase: GesturePhase::Changed,
-                    modifiers: Modifiers::empty(),
-                }));
+                    [0., if frame % 24 == 0 { 96. } else { -96. }],
+                    WheelDeltaMode::Pixel,
+                ));
             }
             clock.advance(Duration::from_millis(16)).unwrap();
             source

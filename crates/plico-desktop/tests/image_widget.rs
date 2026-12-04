@@ -1,4 +1,4 @@
-use plico::{Engine, ImageAsset, prelude::*};
+use plico::{ImageAsset, prelude::*};
 use plico_renderer::FrameSource as _;
 
 fn test_png() -> &'static ImageAsset {
@@ -13,45 +13,6 @@ fn test_png() -> &'static ImageAsset {
         ];
         ImageAsset::new(PNG)
     })
-}
-
-fn find_image(engine: &Engine) -> plico::Entity {
-    fn walk(engine: &Engine, id: plico::Entity) -> Option<plico::Entity> {
-        if engine.node(id).unwrap().kind == plico::Kind::Image {
-            return Some(id);
-        }
-        engine
-            .node(id)
-            .unwrap()
-            .children
-            .iter()
-            .find_map(|&c| walk(engine, c))
-    }
-    walk(engine, engine.root()).unwrap()
-}
-
-#[test]
-fn image_node_carries_lossless_asset_bytes() {
-    let asset = test_png().clone();
-    let encoded = asset.encoded();
-    assert_eq!(ImageAsset::decode(&encoded).unwrap(), asset.data());
-    let mut engine = Engine::default();
-    engine
-        .frame_declarations(|cx| {
-            image(cx, &asset).size(32., 32.);
-        })
-        .unwrap();
-    let node = engine.node(find_image(&engine)).unwrap();
-    assert_eq!(node.text, encoded);
-    assert_eq!(node.style.width, Some(32.));
-    assert_eq!(node.style.height, Some(32.));
-    let first = find_image(&engine);
-    engine
-        .frame_declarations(|cx| {
-            image(cx, &asset).size(32., 32.);
-        })
-        .unwrap();
-    assert_eq!(first, find_image(&engine));
 }
 
 #[test]

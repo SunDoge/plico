@@ -1,3 +1,5 @@
+#[path = "../../../tests/support/pointer.rs"]
+mod pointer_events;
 use plico::{
     DropAction, DropData, DropFormat, NativeDragEvent, NativeDragOffer, NativeDragOutcome,
     NativeDrop, prelude::*,
@@ -215,16 +217,15 @@ impl HostView for NativeSource {
 }
 
 fn move_pressed(ui: &mut Tester<NativeSource>, x: f64) -> plico_renderer::EventResponse {
-    use plico_renderer::{Point, PointerEvent, PointerPhase, PointerProperties};
+    use plico_renderer::{Point, PointerPhase};
 
-    ui.dispatch_event(UiEvent::Pointer(PointerEvent {
-        phase: PointerPhase::Move,
-        position: Point { x, y: 20. },
-        button: None,
-        buttons: 1,
-        modifiers: plico_renderer::Modifiers::empty(),
-        properties: PointerProperties::default(),
-    }))
+    ui.dispatch_event(pointer_events::event(
+        PointerPhase::Move,
+        Point { x, y: 20. },
+        None,
+        1,
+        plico_renderer::Modifiers::empty(),
+    ))
     .unwrap()
 }
 

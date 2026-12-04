@@ -171,14 +171,13 @@ fn hosted_widget_queries_follow_slot_focus_and_content_origin() {
         y: y + 12.,
     };
     assert_eq!(source.ime_text_for_range(5000..5002), None);
-    source.handle_event(UiEvent::Pointer(PointerEvent {
-        phase: PointerPhase::Down,
-        position: point,
-        button: Some(PointerButton::Primary),
-        buttons: 1,
-        modifiers: Modifiers::empty(),
-        properties: Default::default(),
-    }));
+    source.handle_event(pointer_events::event(
+        PointerPhase::Down,
+        point,
+        Some(PointerButton::Primary),
+        1,
+        Modifiers::empty(),
+    ));
     let reversed = Range {
         start: 5002,
         end: 5000,

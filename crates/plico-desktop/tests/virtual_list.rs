@@ -1,8 +1,8 @@
+#[path = "../../../tests/support/wheel.rs"]
+mod wheel_events;
 use plico::prelude::*;
 use plico_desktop::{HostView, Source};
-use plico_renderer::{
-    FrameSource, GesturePhase, Modifiers, Point, TextContext, UiEvent, WheelDeltaMode, WheelEvent,
-};
+use plico_renderer::{FrameSource, Point, TextContext, UiEvent, WheelDeltaMode};
 
 struct Demo {
     count: usize,
@@ -29,14 +29,7 @@ impl HostView for Demo {
     }
 }
 fn wheel(delta: f64) -> UiEvent {
-    UiEvent::Wheel(WheelEvent {
-        position: Point { x: 20., y: 20. },
-        delta_x: 0.,
-        delta_y: delta,
-        delta_mode: WheelDeltaMode::Pixel,
-        phase: GesturePhase::Changed,
-        modifiers: Modifiers::empty(),
-    })
+    wheel_events::scroll(Point { x: 20., y: 20. }, [0., delta], WheelDeltaMode::Pixel)
 }
 #[test]
 fn large_list_scrolls_to_real_rows_and_clamps_after_shrink() {

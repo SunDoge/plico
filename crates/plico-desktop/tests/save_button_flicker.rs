@@ -1,26 +1,24 @@
 //! Hover-stability of the workspace action row: hovering the "Save changes"
 //! button must not move any button's geometry between frames, and the
 //! enabled/primary restyle after a save must not unmount or resize buttons.
+#[path = "../../../tests/support/pointer.rs"]
+mod pointer_events;
 use gallery::{Gallery, Page};
 use plico_desktop::Source;
-use plico_renderer::Modifiers;
 use plico_renderer::{
-    FrameSource, Point, PointerButton, PointerEvent, PointerPhase, PointerProperties, TextContext,
-    UiEvent,
+    FrameSource, Modifiers, Point, PointerButton, PointerPhase, TextContext, UiEvent,
 };
 use std::sync::Arc;
 use std::time::Duration;
 
 fn pointer(phase: PointerPhase, x: f64, y: f64) -> UiEvent {
-    UiEvent::Pointer(PointerEvent {
+    pointer_events::event(
         phase,
-        position: Point { x, y },
-        button: matches!(phase, PointerPhase::Down | PointerPhase::Up)
-            .then_some(PointerButton::Primary),
-        buttons: 1,
-        modifiers: Modifiers::empty(),
-        properties: PointerProperties::default(),
-    })
+        Point { x, y },
+        matches!(phase, PointerPhase::Down | PointerPhase::Up).then_some(PointerButton::Primary),
+        1,
+        Modifiers::empty(),
+    )
 }
 fn frame(s: &mut Source<Gallery>, tcx: &mut TextContext) -> Vec<(String, [f32; 4])> {
     let nodes = s.build_frame(tcx, 1120, 820);

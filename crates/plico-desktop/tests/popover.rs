@@ -1,9 +1,8 @@
+#[path = "../../../tests/support/key.rs"]
+mod key_events;
 use plico::prelude::*;
 use plico_desktop::{HostView, Source};
-use plico_renderer::{
-    FrameSource, KeyEvent, KeyLocation, KeyPhase, Modifiers, SemanticAction, SemanticRole,
-    TextContext, UiEvent,
-};
+use plico_renderer::{FrameSource, Modifiers, SemanticAction, SemanticRole, TextContext, UiEvent};
 use std::time::Duration;
 #[derive(Default)]
 struct Demo {
@@ -52,18 +51,7 @@ fn action(s: &mut Source<Demo>, label: &str, focus: bool) {
     }));
 }
 fn key(name: &str) -> UiEvent {
-    UiEvent::Key(KeyEvent {
-        phase: KeyPhase::Down,
-        key: name.into(),
-        code: name.into(),
-        key_without_modifiers: name.into(),
-        text: None,
-        text_with_all_modifiers: None,
-        location: KeyLocation::Standard,
-        modifiers: Modifiers::empty(),
-        repeat: false,
-        synthetic: false,
-    })
+    key_events::press(name, Modifiers::empty())
 }
 #[test]
 fn anchored_panel_flips_clamps_and_routes_action_in_placed_geometry() {

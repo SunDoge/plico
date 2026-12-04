@@ -1,7 +1,9 @@
+#[path = "../../../tests/support/pointer.rs"]
+mod pointer_events;
 use plico::prelude::*;
 use plico_renderer::{
-    FrameSource, Point, PointerButton, PointerEvent, PointerPhase, PointerProperties,
-    SemanticAction, SemanticRole, TextContext, UiEvent,
+    FrameSource, Point, PointerButton, PointerPhase, SemanticAction, SemanticRole, TextContext,
+    UiEvent,
 };
 use plico_runtime::{HostView, Source};
 #[derive(Default)]
@@ -33,15 +35,13 @@ fn pointer(phase: PointerPhase) -> UiEvent {
     pointer_at(phase, 20., 20.)
 }
 fn pointer_at(phase: PointerPhase, x: f64, y: f64) -> UiEvent {
-    UiEvent::Pointer(PointerEvent {
+    pointer_events::event(
         phase,
-        position: Point { x, y },
-        button: matches!(phase, PointerPhase::Down | PointerPhase::Up)
-            .then_some(PointerButton::Primary),
-        buttons: u32::from(phase == PointerPhase::Down),
-        modifiers: Modifiers::empty(),
-        properties: PointerProperties::default(),
-    })
+        Point { x, y },
+        matches!(phase, PointerPhase::Down | PointerPhase::Up).then_some(PointerButton::Primary),
+        u32::from(phase == PointerPhase::Down),
+        Modifiers::empty(),
+    )
 }
 
 #[derive(Default)]

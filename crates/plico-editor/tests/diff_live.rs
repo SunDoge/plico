@@ -1,10 +1,12 @@
+#[path = "../../../tests/support/pointer.rs"]
+mod pointer_events;
 use plico::prelude::*;
 use plico_editor::{
     CodeEditor, CodeEditorState, DiffDocument, DiffReviewAction, DiffState, diff_view,
 };
 use plico_renderer::{
-    FrameSource, ImeEvent, KeyEvent, KeyLocation, KeyPhase, Point, PointerButton, PointerEvent,
-    PointerPhase, TextContext, UiEvent,
+    FrameSource, ImeEvent, KeyEvent, KeyLocation, KeyPhase, Point, PointerButton, PointerPhase,
+    TextContext, UiEvent,
 };
 use plico_runtime::{HostView, SurfaceSource, testing::Tester};
 
@@ -149,17 +151,16 @@ fn host_editor_events_refresh_the_live_diff_on_the_next_frame() {
     source.build_frame(&mut text, 620, 500);
     let [x, y, _, _] = source.viewport_rect().unwrap();
     for phase in [PointerPhase::Down, PointerPhase::Up] {
-        source.handle_event(UiEvent::Pointer(PointerEvent {
+        source.handle_event(pointer_events::event(
             phase,
-            position: Point {
+            Point {
                 x: f64::from(x) + 60.,
                 y: f64::from(y) + 12.,
             },
-            button: Some(PointerButton::Primary),
-            buttons: u32::from(phase == PointerPhase::Down),
-            modifiers: Modifiers::empty(),
-            properties: Default::default(),
-        }));
+            Some(PointerButton::Primary),
+            u32::from(phase == PointerPhase::Down),
+            Modifiers::empty(),
+        ));
     }
     source.handle_event(UiEvent::Ime(ImeEvent::Preedit {
         text: "更".into(),

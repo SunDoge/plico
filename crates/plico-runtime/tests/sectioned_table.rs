@@ -1,8 +1,9 @@
+#[path = "../../../tests/support/key.rs"]
+mod key_events;
+#[path = "../../../tests/support/wheel.rs"]
+mod wheel_events;
 use plico::{Key, prelude::*};
-use plico_renderer::{
-    GesturePhase, KeyEvent, KeyLocation, KeyPhase, Point, SemanticRole, UiEvent, WheelDeltaMode,
-    WheelEvent,
-};
+use plico_renderer::{Point, SemanticRole, WheelDeltaMode};
 use plico_runtime::{HostView, testing::Tester};
 
 const ROWS: usize = 51;
@@ -78,32 +79,18 @@ fn table_for_test(fixed: bool, cells: bool) -> Tester<Sectioned> {
 }
 
 fn scroll(ui: &mut Tester<Sectioned>, delta: f64) {
-    ui.dispatch_event(UiEvent::Wheel(WheelEvent {
-        position: Point { x: 123., y: 100. },
-        delta_x: 0.,
-        delta_y: delta,
-        delta_mode: WheelDeltaMode::Pixel,
-        phase: GesturePhase::Changed,
-        modifiers: Modifiers::empty(),
-    }))
+    ui.dispatch_event(wheel_events::scroll(
+        Point { x: 123., y: 100. },
+        [0., delta],
+        WheelDeltaMode::Pixel,
+    ))
     .unwrap();
     ui.settle().unwrap();
 }
 
 fn key(ui: &mut Tester<Sectioned>, name: &str, modifiers: Modifiers) {
-    ui.dispatch_event(UiEvent::Key(KeyEvent {
-        phase: KeyPhase::Down,
-        key: name.into(),
-        code: name.into(),
-        key_without_modifiers: name.into(),
-        text: None,
-        text_with_all_modifiers: None,
-        location: KeyLocation::Standard,
-        modifiers,
-        repeat: false,
-        synthetic: false,
-    }))
-    .unwrap();
+    ui.dispatch_event(key_events::press(name, modifiers))
+        .unwrap();
 }
 
 #[test]

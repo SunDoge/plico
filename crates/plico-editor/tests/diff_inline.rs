@@ -1,8 +1,10 @@
+#[path = "../../../tests/support/pointer.rs"]
+mod pointer_events;
 use plico::prelude::*;
 use plico_editor::{CodeEditor, CodeEditorState, DiffLayout, DiffState, diff_view};
 use plico_renderer::{
-    FrameSource, ImeEvent, KeyEvent, KeyLocation, KeyPhase, Point, PointerButton, PointerEvent,
-    PointerPhase, TextContext, UiEvent,
+    FrameSource, ImeEvent, KeyEvent, KeyLocation, KeyPhase, Point, PointerButton, PointerPhase,
+    TextContext, UiEvent,
 };
 use plico_runtime::{HostView, SurfaceSource};
 
@@ -68,14 +70,13 @@ impl HostedDiff {
 
     fn click(&mut self, position: Point) {
         for phase in [PointerPhase::Down, PointerPhase::Up] {
-            self.source.handle_event(UiEvent::Pointer(PointerEvent {
+            self.source.handle_event(pointer_events::event(
                 phase,
                 position,
-                button: Some(PointerButton::Primary),
-                buttons: u32::from(phase == PointerPhase::Down),
-                modifiers: Modifiers::empty(),
-                properties: Default::default(),
-            }));
+                Some(PointerButton::Primary),
+                u32::from(phase == PointerPhase::Down),
+                Modifiers::empty(),
+            ));
         }
     }
 

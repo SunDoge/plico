@@ -255,7 +255,7 @@ fn terminal_selection_colors_are_themeable_and_removable() {
 #[test]
 fn sgr_underline_color_does_not_recolor_strikeout() {
     let foreground = Color::from_rgb8(10, 20, 30);
-    let underline = ColorRgb {
+    let underline = rio_vt::config::colors::ColorRgb {
         r: 200,
         g: 40,
         b: 50,
@@ -270,8 +270,8 @@ fn sgr_underline_color_does_not_recolor_strikeout() {
         style,
         foreground,
         &colors,
-        named_color(NamedColor::Foreground, true),
-        named_color(NamedColor::Background, false),
+        color::terminal_named_color(NamedColor::Foreground, true),
+        color::terminal_named_color(NamedColor::Background, false),
         None,
     );
 
@@ -284,8 +284,8 @@ fn sgr_underline_color_does_not_recolor_strikeout() {
             style,
             foreground,
             &colors,
-            named_color(NamedColor::Foreground, true),
-            named_color(NamedColor::Background, false),
+            color::terminal_named_color(NamedColor::Foreground, true),
+            color::terminal_named_color(NamedColor::Background, false),
             Some(selected),
         ),
         (selected, selected)

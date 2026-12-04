@@ -297,6 +297,7 @@ pub struct Button<'u, 'e, 't> {
 macro_rules! common {
     ($name:ident) => {
         impl $name<'_, '_, '_> {
+            super::style_methods::style_methods!(inner.style);
             crate::macro_support::text_style_methods!(owned(inner.style));
             /// Override the theme color for this control's keyboard focus ring.
             pub fn focus_ring_color(mut self, color: Color) -> Self {
@@ -309,180 +310,14 @@ macro_rules! common {
                 self.inner.style.focus_ring_offset = offset.is_finite().then_some(offset);
                 self
             }
-            pub fn min_width(mut self, value: impl Into<crate::Length>) -> Self {
-                self.inner.style.set_dimension("min_width", value.into());
-                self
-            }
-            pub fn max_width(mut self, value: impl Into<crate::Length>) -> Self {
-                self.inner.style.set_dimension("max_width", value.into());
-                self
-            }
-            pub fn max_height(mut self, value: impl Into<crate::Length>) -> Self {
-                self.inner.style.set_dimension("max_height", value.into());
-                self
-            }
-            pub fn height_percent(mut self, value: f32) -> Self {
-                self.inner
-                    .style
-                    .set_dimension("height", crate::Length::Percent(value));
-                self
-            }
-            pub fn display(mut self, value: crate::Display) -> Self {
-                self.inner.style.layout.display = value;
-                self
-            }
-            pub fn flex_direction(mut self, value: crate::FlexDirection) -> Self {
-                self.inner.style.layout.flex_direction = Some(value);
-                self
-            }
-            pub fn flex_wrap(mut self, value: crate::FlexWrap) -> Self {
-                self.inner.style.layout.flex_wrap = Some(value);
-                self
-            }
-            pub fn box_sizing(mut self, value: crate::BoxSizing) -> Self {
-                self.inner.style.layout.box_sizing = value;
-                self
-            }
-            pub fn direction(mut self, value: crate::Direction) -> Self {
-                self.inner.style.layout.direction = value;
-                self
-            }
             /// Position this leaf relative to its immediate containing block.
             pub fn absolute(mut self, left: f32, top: f32) -> Self {
                 self.inner.style.absolute = Some([left, top]);
                 self.inner.style.layout.position = crate::Position::Absolute;
                 self
             }
-            pub fn position(mut self, value: crate::Position) -> Self {
-                self.inner.style.layout.position = value;
-                self
-            }
-            pub fn clip(mut self, value: bool) -> Self {
-                self.inner.style.clip = value;
-                self
-            }
-            pub fn grid_flow(mut self, value: crate::GridFlow) -> Self {
-                self.inner.style.layout.grid_flow = value;
-                self
-            }
-            pub fn align_self(mut self, value: crate::Align) -> Self {
-                self.inner.style.layout.align_self = Some(value);
-                self
-            }
-            pub fn justify_self(mut self, value: crate::Align) -> Self {
-                self.inner.style.layout.justify_self = Some(value);
-                self
-            }
-            pub fn justify_items(mut self, value: crate::Align) -> Self {
-                self.inner.style.layout.justify_items = Some(value);
-                self
-            }
-            pub fn align_content(mut self, value: crate::Justify) -> Self {
-                self.inner.style.layout.align_content = Some(value);
-                self
-            }
-            pub fn aspect_ratio(mut self, value: f32) -> Self {
-                self.inner.style.layout.aspect_ratio = Some(value);
-                self
-            }
-            pub fn flex_basis(mut self, value: impl Into<crate::Length>) -> Self {
-                self.inner.style.layout.flex_basis = value.into();
-                self
-            }
-            pub fn flex_line_count(mut self, value: u16) -> Self {
-                self.inner.style.layout.flex_line_count = value;
-                self
-            }
-            pub fn column_gap(mut self, value: impl Into<crate::Length>) -> Self {
-                self.inner.style.layout.gap[0] = Some(value.into());
-                self
-            }
-            pub fn row_gap(mut self, value: impl Into<crate::Length>) -> Self {
-                self.inner.style.layout.gap[1] = Some(value.into());
-                self
-            }
-            pub fn margin(mut self, value: impl Into<crate::Length>) -> Self {
-                self.inner
-                    .style
-                    .set_edges("margin", crate::Edges::all(value.into()));
-                self
-            }
-            pub fn margin_edges(mut self, value: crate::Edges<crate::Length>) -> Self {
-                self.inner.style.set_edges("margin", value);
-                self
-            }
-            pub fn margin_left(mut self, value: impl Into<crate::Length>) -> Self {
-                self.inner.style.set_edge("margin", "left", value.into());
-                self
-            }
-            pub fn margin_right(mut self, value: impl Into<crate::Length>) -> Self {
-                self.inner.style.set_edge("margin", "right", value.into());
-                self
-            }
-            pub fn margin_top(mut self, value: impl Into<crate::Length>) -> Self {
-                self.inner.style.set_edge("margin", "top", value.into());
-                self
-            }
-            pub fn margin_bottom(mut self, value: impl Into<crate::Length>) -> Self {
-                self.inner.style.set_edge("margin", "bottom", value.into());
-                self
-            }
-            pub fn padding_edges(mut self, value: crate::Edges<crate::Length>) -> Self {
-                self.inner.style.set_edges("padding", value);
-                self
-            }
-            pub fn padding_left(mut self, value: impl Into<crate::Length>) -> Self {
-                self.inner.style.set_edge("padding", "left", value.into());
-                self
-            }
-            pub fn padding_right(mut self, value: impl Into<crate::Length>) -> Self {
-                self.inner.style.set_edge("padding", "right", value.into());
-                self
-            }
-            pub fn padding_top(mut self, value: impl Into<crate::Length>) -> Self {
-                self.inner.style.set_edge("padding", "top", value.into());
-                self
-            }
-            pub fn padding_bottom(mut self, value: impl Into<crate::Length>) -> Self {
-                self.inner.style.set_edge("padding", "bottom", value.into());
-                self
-            }
-            pub fn inset(mut self, value: impl Into<crate::Length>) -> Self {
-                self.inner
-                    .style
-                    .set_edges("inset", crate::Edges::all(value.into()));
-                self
-            }
-            pub fn inset_edges(mut self, value: crate::Edges<crate::Length>) -> Self {
-                self.inner.style.set_edges("inset", value);
-                self
-            }
-            pub fn inset_left(mut self, value: impl Into<crate::Length>) -> Self {
-                self.inner.style.set_edge("inset", "left", value.into());
-                self
-            }
-            pub fn inset_right(mut self, value: impl Into<crate::Length>) -> Self {
-                self.inner.style.set_edge("inset", "right", value.into());
-                self
-            }
-            pub fn inset_top(mut self, value: impl Into<crate::Length>) -> Self {
-                self.inner.style.set_edge("inset", "top", value.into());
-                self
-            }
-            pub fn inset_bottom(mut self, value: impl Into<crate::Length>) -> Self {
-                self.inner.style.set_edge("inset", "bottom", value.into());
-                self
-            }
-            pub fn grid_row(mut self, start: crate::GridLine, end: crate::GridLine) -> Self {
-                self.inner.style.layout.grid_row = [start, end];
-                self
-            }
             pub fn row_span(self, count: u16) -> Self {
                 self.grid_row(crate::GridLine::Auto, crate::GridLine::Span(count))
-            }
-            pub fn grid_column(mut self, start: crate::GridLine, end: crate::GridLine) -> Self {
-                self.inner.style.layout.grid_column = [start, end];
-                self
             }
             pub fn column_span(self, count: u16) -> Self {
                 self.grid_column(crate::GridLine::Auto, crate::GridLine::Span(count))
@@ -491,37 +326,11 @@ macro_rules! common {
                 self.inner.key = key.into();
                 self
             }
-            pub fn width_percent(mut self, value: f32) -> Self {
-                self.inner
-                    .style
-                    .set_dimension("width", crate::Length::Percent(value));
-                self
-            }
-            pub fn grow(mut self, value: f32) -> Self {
-                self.inner.style.grow = value;
-                self
-            }
             pub fn shrink(mut self, value: f32) -> Self {
                 self.inner.style.shrink = value;
                 if self.inner.kind == Kind::ButtonBase {
                     self.inner.style.layout.shrink_control = true;
                 }
-                self
-            }
-            pub fn padding(mut self, value: impl Into<crate::Length>) -> Self {
-                self.inner.style.set_spacing("padding", value.into());
-                self
-            }
-            pub fn padding_x(mut self, value: impl Into<crate::Length>) -> Self {
-                self.inner.style.set_spacing("padding_x", value.into());
-                self
-            }
-            pub fn padding_y(mut self, value: impl Into<crate::Length>) -> Self {
-                self.inner.style.set_spacing("padding_y", value.into());
-                self
-            }
-            pub fn border(mut self, width: f32, color: Color) -> Self {
-                self.inner.style.set_border(width, color);
                 self
             }
             /// Set explicit per-side border widths `[top, right, bottom, left]`.
@@ -573,69 +382,6 @@ macro_rules! common {
                 self.inner.style.pressed_background = Some(color);
                 self
             }
-            pub fn min_height(mut self, value: impl Into<crate::Length>) -> Self {
-                self.inner.style.set_dimension("min_height", value.into());
-                self
-            }
-            pub fn height(mut self, value: impl Into<crate::Length>) -> Self {
-                self.inner.style.set_dimension("height", value.into());
-                self
-            }
-            /// Move the rendered node from its layout position, preserving
-            /// the resting text raster phase during fractional translation.
-            pub fn translate(mut self, x: f32, y: f32) -> Self {
-                self.inner.style.translate = [x, y];
-                self
-            }
-            pub fn scale(mut self, x: f32, y: f32) -> Self {
-                self.inner.style.scale = [x, y];
-                self
-            }
-            /// Override the platform cursor while this control is hovered or pressed.
-            pub fn cursor(mut self, cursor: crate::CursorStyle) -> Self {
-                self.inner.style.cursor = Some(cursor);
-                self
-            }
-            pub fn corner_smoothing(mut self, value: f32) -> Self {
-                self.inner.style.corner_smoothing = value;
-                self
-            }
-            pub fn elevation(mut self, elevation: crate::Elevation) -> Self {
-                elevation.apply(&mut self.inner.style);
-                self
-            }
-            /// Add an inner shadow clipped to the control contour.
-            pub fn inset_shadow(mut self, shadow: crate::BoxShadow) -> Self {
-                self.inner.style.inset_shadow = Some(shadow);
-                self
-            }
-            /// Clear contact, ambient and inset shadows.
-            pub fn no_shadow(mut self) -> Self {
-                self.inner.style.shadow = None;
-                self.inner.style.ambient_shadow = None;
-                self.inner.style.inset_shadow = None;
-                self
-            }
-            /// Blur this node and its content, in logical Gaussian sigma units.
-            pub fn blur(mut self, sigma: f32) -> Self {
-                self.inner.style.foreground_blur = sigma;
-                self
-            }
-            /// Add a broad ambient shadow beneath the primary contact shadow.
-            pub fn ambient_shadow(mut self, shadow: crate::BoxShadow) -> Self {
-                self.inner.style.ambient_shadow = Some(shadow);
-                self
-            }
-            /// An outer box shadow, excluded from the control interior.
-            pub fn shadow(mut self, shadow: crate::BoxShadow) -> Self {
-                self.inner.style.shadow = Some(shadow);
-                self
-            }
-            pub fn radius(mut self, px: f32) -> Self {
-                self.inner.style.radius = px;
-                self.inner.style.corner_radii = None;
-                self
-            }
             /// Set explicit per-corner radii.
             pub fn corner_radii(mut self, radii: crate::CornerRadii) -> Self {
                 self.inner.style.corner_radii = Some(radii);
@@ -678,11 +424,6 @@ macro_rules! common {
                     Some(crate::LinearGradient::new(angle_deg, start, end));
                 self
             }
-            /// Tint only the background, preserving opaque control content.
-            pub fn background_alpha(mut self, alpha: f32) -> Self {
-                self.inner.style.background_alpha = alpha;
-                self
-            }
             /// Tint only the border, preserving opaque control content.
             pub fn border_alpha(mut self, alpha: f32) -> Self {
                 self.inner.style.border_alpha = alpha;
@@ -702,25 +443,8 @@ macro_rules! common {
             pub fn square(self, size: f32) -> Self {
                 self.fixed_size(size, size)
             }
-            pub fn background(mut self, color: Color) -> Self {
-                self.inner.style.background = Some(color);
-                self
-            }
             pub fn motion(self, preset: Motion) -> Self {
                 self.transition(preset.duration_ms())
-            }
-            pub fn enter_from(mut self, presentation: crate::Presentation) -> Self {
-                self.inner.style.enter_from = Some(presentation);
-                self
-            }
-
-            pub fn transition(mut self, milliseconds: u16) -> Self {
-                self.inner.style.transition_ms = milliseconds;
-                self
-            }
-            pub fn width(mut self, value: impl Into<crate::Length>) -> Self {
-                self.inner.style.set_dimension("width", value.into());
-                self
             }
         }
     };

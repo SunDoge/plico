@@ -1,6 +1,8 @@
+#[path = "../../../tests/support/pointer.rs"]
+mod pointer_events;
 use plico::prelude::*;
 use plico_renderer::{
-    FrameSource, Modifiers, Point, PointerEvent, PointerPhase, SemanticAction, TextContext, UiEvent,
+    FrameSource, Modifiers, Point, PointerPhase, SemanticAction, TextContext, UiEvent,
 };
 use plico_runtime::{HostView, Source};
 #[derive(Default)]
@@ -23,14 +25,13 @@ fn user_input_and_accessibility_actions_count_but_frames_and_hover_do_not() {
     source.build_frame(&mut text, 400, 300);
     source.build_frame(&mut text, 400, 300);
     let pointer = |phase, buttons| {
-        UiEvent::Pointer(PointerEvent {
+        pointer_events::event(
             phase,
-            position: Point { x: 2., y: 2. },
-            button: None,
+            Point { x: 2., y: 2. },
+            None,
             buttons,
-            modifiers: Modifiers::empty(),
-            properties: Default::default(),
-        })
+            Modifiers::empty(),
+        )
     };
     source.handle_event(pointer(PointerPhase::Move, 0));
     source.handle_event(UiEvent::Focus(true));

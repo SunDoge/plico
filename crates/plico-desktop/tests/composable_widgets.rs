@@ -1,8 +1,12 @@
+#[path = "../../../tests/support/key.rs"]
+mod key_events;
+#[path = "../../../tests/support/pointer.rs"]
+mod pointer_events;
 use plico::prelude::*;
 use plico_desktop::{HostView, Source};
 use plico_renderer::{
-    FrameSource, KeyEvent, KeyLocation, KeyPhase, Modifiers, Point, PointerButton, PointerEvent,
-    PointerPhase, SemanticAction, SemanticRole, TextContext, UiEvent,
+    FrameSource, Modifiers, Point, PointerButton, PointerPhase, SemanticAction, SemanticRole,
+    TextContext, UiEvent,
 };
 static ICON: SvgAsset = SvgAsset::new(
     r##"<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18"><path d="M1 1h16v16H1Z" fill="#ffffff"/></svg>"##,
@@ -34,28 +38,16 @@ impl HostView for Demo {
     }
 }
 fn pointer(phase: PointerPhase, x: f64, y: f64) -> UiEvent {
-    UiEvent::Pointer(PointerEvent {
+    pointer_events::event(
         phase,
-        position: Point { x, y },
-        button: Some(PointerButton::Primary),
-        buttons: if phase == PointerPhase::Down { 1 } else { 0 },
-        modifiers: Modifiers::empty(),
-        properties: Default::default(),
-    })
+        Point { x, y },
+        Some(PointerButton::Primary),
+        if phase == PointerPhase::Down { 1 } else { 0 },
+        Modifiers::empty(),
+    )
 }
 fn key(value: &str) -> UiEvent {
-    UiEvent::Key(KeyEvent {
-        key: value.into(),
-        key_without_modifiers: value.into(),
-        text: None,
-        text_with_all_modifiers: None,
-        synthetic: false,
-        code: value.into(),
-        location: KeyLocation::Standard,
-        phase: KeyPhase::Down,
-        modifiers: Modifiers::empty(),
-        repeat: false,
-    })
+    key_events::press(value, Modifiers::empty())
 }
 #[test]
 fn clicking_an_svg_child_and_keyboard_activation_target_the_composite_parent() {

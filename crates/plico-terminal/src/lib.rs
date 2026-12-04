@@ -29,7 +29,7 @@ use plico_renderer::{
 };
 use rio_vt::ansi::CursorShape;
 use rio_vt::config::colors::term::TermColors;
-use rio_vt::config::colors::{AnsiColor, ColorRgb, NamedColor};
+use rio_vt::config::colors::{AnsiColor, NamedColor};
 use rio_vt::crosswords::grid::Scroll;
 use rio_vt::crosswords::grid::row::Row;
 use rio_vt::crosswords::pos::{Column, CursorState, Line, Pos, Side};
@@ -75,8 +75,6 @@ pub use session::{
 use vello_graphics::KittyLayer;
 mod clock_bridge;
 pub use widget::terminal_widget;
-#[cfg(test)]
-use widget::vello_color;
 
 const DEFAULT_COLUMNS: usize = 80;
 const DEFAULT_ROWS: usize = 24;

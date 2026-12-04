@@ -1,6 +1,8 @@
+#[path = "../../../tests/support/pointer.rs"]
+mod pointer_events;
 use plico::prelude::*;
 use plico_renderer::{
-    Point, PointerButton, PointerEvent, PointerPhase, SemanticRole, UiEvent, WindowMetrics,
+    Point, PointerButton, PointerPhase, SemanticRole, UiEvent, WindowMetrics,
     platform::{
         EffectCompletion, EffectId, EffectPayload, EffectRequest, EffectResult, EffectScope,
         initial_window_resource_key,
@@ -84,14 +86,13 @@ impl HostView for HeaderTable {
 }
 
 fn pointer(ui: &mut Tester<HeaderTable>, phase: PointerPhase, x: f64) {
-    ui.dispatch_event(UiEvent::Pointer(PointerEvent {
+    ui.dispatch_event(pointer_events::event(
         phase,
-        position: Point { x, y: 16. },
-        button: Some(PointerButton::Secondary),
-        buttons: if phase == PointerPhase::Down { 2 } else { 0 },
-        modifiers: Modifiers::empty(),
-        properties: Default::default(),
-    }))
+        Point { x, y: 16. },
+        Some(PointerButton::Secondary),
+        if phase == PointerPhase::Down { 2 } else { 0 },
+        Modifiers::empty(),
+    ))
     .unwrap();
 }
 

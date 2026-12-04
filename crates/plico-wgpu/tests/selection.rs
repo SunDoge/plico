@@ -1,9 +1,13 @@
 #![cfg(all(feature = "system-text", target_os = "linux"))]
+#[path = "../../../tests/support/key.rs"]
+mod key_events;
+#[path = "../../../tests/support/pointer.rs"]
+mod pointer_events;
 use plico::VirtualClock;
 use plico::prelude::*;
 use plico_renderer::{
     ClipboardRequest, FrameSource, KeyEvent, KeyLocation, KeyPhase, Modifiers, Point,
-    PointerButton, PointerEvent, PointerPhase, PointerProperties, Scene, TextContext, UiEvent,
+    PointerButton, PointerPhase, Scene, TextContext, UiEvent,
 };
 use plico_runtime::{HostView, Source};
 use std::time::Duration;
@@ -64,14 +68,13 @@ fn native_word_selection_highlights_and_copies_at_fractional_dpi() {
         let shows = source.view().shows;
         for _ in 0..2 {
             for phase in [PointerPhase::Down, PointerPhase::Up] {
-                source.handle_event(UiEvent::Pointer(PointerEvent {
+                source.handle_event(pointer_events::event(
                     phase,
                     position,
-                    button: Some(PointerButton::Primary),
-                    buttons: u32::from(phase == PointerPhase::Down),
-                    modifiers: Modifiers::empty(),
-                    properties: PointerProperties::default(),
-                }));
+                    Some(PointerButton::Primary),
+                    u32::from(phase == PointerPhase::Down),
+                    Modifiers::empty(),
+                ));
             }
             clock.advance(Duration::from_millis(100)).unwrap();
         }
@@ -112,18 +115,7 @@ fn native_word_selection_highlights_and_copies_at_fractional_dpi() {
             synthetic: false,
         }));
         assert!(matches!(response.clipboard, Some(ClipboardRequest::Write(s)) if s == "two"));
-        source.handle_event(UiEvent::Key(KeyEvent {
-            phase: KeyPhase::Down,
-            key: "Escape".into(),
-            code: "Escape".into(),
-            key_without_modifiers: "Escape".into(),
-            text: None,
-            text_with_all_modifiers: None,
-            location: KeyLocation::Standard,
-            modifiers: Modifiers::empty(),
-            repeat: false,
-            synthetic: false,
-        }));
+        source.handle_event(key_events::press("Escape", Modifiers::empty()));
         source
             .render_frame(&mut scene, &mut text, (size[0], size[1]), scale)
             .unwrap();

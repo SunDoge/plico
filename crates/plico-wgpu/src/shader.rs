@@ -539,34 +539,15 @@ impl ShaderRenderer {
             bind_group_layouts: layouts,
             immediate_size: 0,
         });
-        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("Plico direct backdrop pipeline"),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_main"),
-                buffers: &[],
-                compilation_options: Default::default(),
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_direct_composite"),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: EFFECT_TEXTURE_FORMAT,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-                compilation_options: wgpu::PipelineCompilationOptions {
-                    constants,
-                    ..Default::default()
-                },
-            }),
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            multiview_mask: None,
-            cache: None,
-        })
+        crate::pipeline::fullscreen_color(
+            device,
+            "Plico direct backdrop pipeline",
+            &layout,
+            &shader,
+            EFFECT_TEXTURE_FORMAT,
+            ("vs_main", "fs_direct_composite"),
+            constants,
+        )
     }
 
     fn pipeline(
@@ -587,31 +568,15 @@ impl ShaderRenderer {
             bind_group_layouts: &[Some(group_layout)],
             immediate_size: 0,
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("Plico custom shader pipeline"),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_main"),
-                buffers: &[],
-                compilation_options: Default::default(),
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_main"),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: EFFECT_TEXTURE_FORMAT,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-                compilation_options: Default::default(),
-            }),
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        let pipeline = crate::pipeline::fullscreen_color(
+            device,
+            "Plico custom shader pipeline",
+            &layout,
+            &shader,
+            EFFECT_TEXTURE_FORMAT,
+            ("vs_main", "fs_main"),
+            &[],
+        );
         cache.put(source.wgsl().clone(), pipeline.clone());
         pipeline
     }

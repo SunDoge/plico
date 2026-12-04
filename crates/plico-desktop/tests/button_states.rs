@@ -1,8 +1,9 @@
+#[path = "../../../tests/support/pointer.rs"]
+mod pointer_events;
 use plico::{Theme, VirtualClock, prelude::*};
 use plico_desktop::{HostView, Source};
 use plico_renderer::{
-    FrameSource, Modifiers, Point, PointerButton, PointerEvent, PointerPhase, PointerProperties,
-    TextContext, UiEvent,
+    FrameSource, Modifiers, Point, PointerButton, PointerPhase, TextContext, UiEvent,
 };
 use std::time::Duration;
 struct Buttons {
@@ -28,15 +29,13 @@ impl HostView for Buttons {
     }
 }
 fn pointer(phase: PointerPhase) -> UiEvent {
-    UiEvent::Pointer(PointerEvent {
+    pointer_events::event(
         phase,
-        position: Point { x: 20., y: 20. },
-        button: matches!(phase, PointerPhase::Down | PointerPhase::Up)
-            .then_some(PointerButton::Primary),
-        buttons: u32::from(phase == PointerPhase::Down),
-        modifiers: Modifiers::empty(),
-        properties: PointerProperties::default(),
-    })
+        Point { x: 20., y: 20. },
+        matches!(phase, PointerPhase::Down | PointerPhase::Up).then_some(PointerButton::Primary),
+        u32::from(phase == PointerPhase::Down),
+        Modifiers::empty(),
+    )
 }
 fn setup() -> (Source<Buttons>, VirtualClock, TextContext) {
     let clock = VirtualClock::default();

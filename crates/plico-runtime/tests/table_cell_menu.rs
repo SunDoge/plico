@@ -1,7 +1,10 @@
+#[path = "../../../tests/support/pointer.rs"]
+mod pointer_events;
+#[path = "../../../tests/support/wheel.rs"]
+mod wheel_events;
 use plico::{Key, prelude::*};
 use plico_renderer::{
-    GesturePhase, Point, PointerButton, PointerEvent, PointerPhase, SemanticRole, UiEvent,
-    WheelDeltaMode, WheelEvent,
+    Point, PointerButton, PointerPhase, SemanticRole, WheelDeltaMode,
     platform::{EffectCompletion, EffectPayload, EffectRequest, EffectResult},
 };
 use plico_runtime::{HostView, testing::Tester};
@@ -107,14 +110,13 @@ fn fixture(selectable: bool, select_cells: bool, nested: bool) -> Tester<MenuTab
 }
 
 fn secondary(ui: &mut Tester<MenuTable>, phase: PointerPhase, point: Point) {
-    ui.dispatch_event(UiEvent::Pointer(PointerEvent {
+    ui.dispatch_event(pointer_events::event(
         phase,
-        position: point,
-        button: Some(PointerButton::Secondary),
-        buttons: if phase == PointerPhase::Down { 2 } else { 0 },
-        modifiers: Modifiers::empty(),
-        properties: Default::default(),
-    }))
+        point,
+        Some(PointerButton::Secondary),
+        if phase == PointerPhase::Down { 2 } else { 0 },
+        Modifiers::empty(),
+    ))
     .unwrap();
 }
 
@@ -145,14 +147,11 @@ fn padding_is_a_menu_target_without_selection_and_result_tracks_item_after_unmou
     let menu = ui.take_effect().unwrap();
     assert_eq!(ui.view().table.selected, None);
     ui.update_view(|view| view.order.swap(1, 80)).unwrap();
-    ui.dispatch_event(UiEvent::Wheel(WheelEvent {
-        position: Point { x: 180., y: 100. },
-        delta_x: 0.,
-        delta_y: 640.,
-        delta_mode: WheelDeltaMode::Pixel,
-        phase: GesturePhase::Changed,
-        modifiers: Modifiers::empty(),
-    }))
+    ui.dispatch_event(wheel_events::scroll(
+        Point { x: 180., y: 100. },
+        [0., 640.],
+        WheelDeltaMode::Pixel,
+    ))
     .unwrap();
     choose(&mut ui, menu, "Cell command");
     assert_eq!(

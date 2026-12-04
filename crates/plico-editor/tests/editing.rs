@@ -1,7 +1,9 @@
+#[path = "../../../tests/support/pointer.rs"]
+mod pointer_events;
 use plico_editor::{CodeEditor, CodeEditorState};
 use plico_renderer::{
     ImeEvent, KeyEvent, KeyLocation, KeyPhase, Modifiers, PaintContext, Point, PointerButton,
-    PointerEvent, PointerPhase, TextContext, UiEvent, Widget, WidgetGeometry,
+    PointerPhase, TextContext, UiEvent, Widget, WidgetGeometry,
 };
 
 fn key(editor: &mut CodeEditor, name: &str, modifiers: Modifiers) {
@@ -102,14 +104,13 @@ fn click_hit_testing_uses_shaped_positions_after_edit_without_paint() {
     prepare(&mut e, &mut tcx);
     e.handle_event(&UiEvent::TextInput("XYZ".into()));
     e.prepare_for_event(&mut tcx);
-    e.handle_event(&UiEvent::Pointer(PointerEvent {
-        phase: PointerPhase::Down,
-        position: Point { x: 60., y: 15. },
-        button: Some(PointerButton::Primary),
-        buttons: 1,
-        properties: Default::default(),
-        modifiers: Modifiers::empty(),
-    }));
+    e.handle_event(&pointer_events::event(
+        PointerPhase::Down,
+        Point { x: 60., y: 15. },
+        Some(PointerButton::Primary),
+        1,
+        Modifiers::empty(),
+    ));
     assert_eq!(s.selection(), [0, 0]);
     e.handle_event(&UiEvent::TextInput("!".into()));
     assert_eq!(s.text(), "!XYZabc世界");

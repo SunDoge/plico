@@ -1,9 +1,11 @@
+#[path = "../../../tests/support/pointer.rs"]
+mod pointer_events;
 use peniko::Color as PaintColor;
 use plico::{VirtualClock, prelude::*};
 use plico_desktop::{HostView, Source};
 use plico_renderer::{
-    FrameSource, Modifiers, Point, PointerButton, PointerEvent, PointerPhase, SemanticAction,
-    SemanticRole, TextContext, UiEvent,
+    FrameSource, Modifiers, Point, PointerButton, PointerPhase, SemanticAction, SemanticRole,
+    TextContext, UiEvent,
 };
 use std::{sync::Arc, time::Duration};
 
@@ -39,14 +41,13 @@ impl HostView for Demo {
     }
 }
 fn pointer(phase: PointerPhase) -> UiEvent {
-    UiEvent::Pointer(PointerEvent {
+    pointer_events::event(
         phase,
-        position: Point { x: 24., y: 18. },
-        button: Some(PointerButton::Primary),
-        buttons: u32::from(phase == PointerPhase::Down),
-        modifiers: Modifiers::empty(),
-        properties: Default::default(),
-    })
+        Point { x: 24., y: 18. },
+        Some(PointerButton::Primary),
+        u32::from(phase == PointerPhase::Down),
+        Modifiers::empty(),
+    )
 }
 fn rgb(value: u32) -> PaintColor {
     PaintColor::from_rgb8((value >> 16) as u8, (value >> 8) as u8, value as u8)

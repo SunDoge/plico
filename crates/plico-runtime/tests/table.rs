@@ -1,7 +1,11 @@
+#[path = "../../../tests/support/pointer.rs"]
+mod pointer_events;
+#[path = "../../../tests/support/wheel.rs"]
+mod wheel_events;
 use plico::{Key, prelude::*};
 use plico_renderer::{
-    GesturePhase, Point, PointerButton, PointerEvent, PointerPhase, SemanticRole,
-    SemanticSortDirection, UiEvent, WheelDeltaMode, WheelEvent,
+    GesturePhase, Point, PointerButton, PointerPhase, SemanticRole, SemanticSortDirection, UiEvent,
+    WheelDeltaMode, WheelEvent,
 };
 use plico_runtime::{HostView, testing::Tester};
 
@@ -129,14 +133,13 @@ fn center(bounds: [f32; 4]) -> (f64, f64) {
 fn click_modified(ui: &mut Tester<Files>, name: &str, modifiers: Modifiers) {
     let (x, y) = center(header(ui, name).bounds);
     for phase in [PointerPhase::Down, PointerPhase::Up] {
-        ui.dispatch_event(UiEvent::Pointer(PointerEvent {
+        ui.dispatch_event(pointer_events::event(
             phase,
-            position: Point { x, y },
-            button: Some(PointerButton::Primary),
-            buttons: u32::from(phase == PointerPhase::Down),
+            Point { x, y },
+            Some(PointerButton::Primary),
+            u32::from(phase == PointerPhase::Down),
             modifiers,
-            properties: Default::default(),
-        }))
+        ))
         .unwrap();
     }
 }
@@ -353,14 +356,11 @@ fn frozen_columns_stay_at_the_leading_edge_and_receive_hits_over_scrolling_colum
             .get_by_role(SemanticRole::Label, "Filename 1")
             .unwrap()
             .bounds;
-        ui.dispatch_event(UiEvent::Wheel(WheelEvent {
-            position: Point { x: 120., y: 100. },
-            delta_x: sign * 80.,
-            delta_y: 0.,
-            delta_mode: WheelDeltaMode::Pixel,
-            phase: GesturePhase::Changed,
-            modifiers: Modifiers::empty(),
-        }))
+        ui.dispatch_event(wheel_events::scroll(
+            Point { x: 120., y: 100. },
+            [sign * 80., 0.],
+            WheelDeltaMode::Pixel,
+        ))
         .unwrap();
         assert_eq!(header(&ui, "Name").bounds, name);
         assert_eq!(header(&ui, "Size").bounds, size);
@@ -482,14 +482,11 @@ fn wide_tables_mount_only_window_frozen_and_focused_cells_with_stable_positions(
         ui.release_at(x, y).unwrap();
         assert_eq!(ui.snapshot().focus, Some(kept.id));
 
-        ui.dispatch_event(UiEvent::Wheel(WheelEvent {
-            position: Point { x: 100., y: 72. },
-            delta_x: delta * 4_800.,
-            delta_y: 0.,
-            delta_mode: WheelDeltaMode::Pixel,
-            phase: GesturePhase::Changed,
-            modifiers: Modifiers::empty(),
-        }))
+        ui.dispatch_event(wheel_events::scroll(
+            Point { x: 100., y: 72. },
+            [delta * 4_800., 0.],
+            WheelDeltaMode::Pixel,
+        ))
         .unwrap();
         let headers = ui.all_by_role(SemanticRole::ColumnHeader);
         assert_eq!(headers.len(), 200);
@@ -521,14 +518,11 @@ fn wide_tables_mount_only_window_frozen_and_focused_cells_with_stable_positions(
         assert_eq!(ui.snapshot().focus, Some(kept.id));
         assert!(ui.view().built < 85);
 
-        ui.dispatch_event(UiEvent::Wheel(WheelEvent {
-            position: Point { x: 100., y: 72. },
-            delta_x: delta * 1_200.,
-            delta_y: 0.,
-            delta_mode: WheelDeltaMode::Line,
-            phase: GesturePhase::Changed,
-            modifiers: Modifiers::empty(),
-        }))
+        ui.dispatch_event(wheel_events::scroll(
+            Point { x: 100., y: 72. },
+            [delta * 1_200., 0.],
+            WheelDeltaMode::Line,
+        ))
         .unwrap();
         ui.settle().unwrap();
         assert!(
@@ -606,14 +600,13 @@ fn point_at_cell(ui: &Tester<Files>, row: usize, header_name: &str) -> (f64, f64
 fn select_cell(ui: &mut Tester<Files>, row: usize, title: &str, modifiers: Modifiers) {
     let (x, y) = point_at_cell(ui, row, title);
     for phase in [PointerPhase::Down, PointerPhase::Up] {
-        ui.dispatch_event(UiEvent::Pointer(PointerEvent {
+        ui.dispatch_event(pointer_events::event(
             phase,
-            position: Point { x, y },
-            button: Some(PointerButton::Primary),
-            buttons: u32::from(phase == PointerPhase::Down),
+            Point { x, y },
+            Some(PointerButton::Primary),
+            u32::from(phase == PointerPhase::Down),
             modifiers,
-            properties: Default::default(),
-        }))
+        ))
         .unwrap();
     }
 }
@@ -774,14 +767,13 @@ fn secondary_cell_activation_respects_the_existing_block_and_keep_selection() {
     let secondary = |ui: &mut Tester<Files>, row, name| {
         let (x, y) = point_at_cell(ui, row, name);
         for phase in [PointerPhase::Down, PointerPhase::Up] {
-            ui.dispatch_event(UiEvent::Pointer(PointerEvent {
+            ui.dispatch_event(pointer_events::event(
                 phase,
-                position: Point { x, y },
-                button: Some(PointerButton::Secondary),
-                buttons: if phase == PointerPhase::Down { 2 } else { 0 },
-                modifiers: Modifiers::empty(),
-                properties: Default::default(),
-            }))
+                Point { x, y },
+                Some(PointerButton::Secondary),
+                if phase == PointerPhase::Down { 2 } else { 0 },
+                Modifiers::empty(),
+            ))
             .unwrap();
         }
     };

@@ -471,12 +471,99 @@ impl<'u, 'e> crate::ImplicitKey for VirtualList<'u, 'e> {
         self
     }
 }
+macro_rules! virtual_list_options {
+    () => {
+        /// Read and control the list's scrolling offset in logical pixels.
+        pub fn track_scroll(mut self, state: &crate::ScrollState) -> Self {
+            self.layout = self.layout.track_scroll(state);
+            self
+        }
+
+        pub fn height(mut self, height: f32) -> Self {
+            assert!(
+                height.is_finite() && height > 0.,
+                "list height must be finite and positive"
+            );
+            self.height = height;
+            self
+        }
+
+        /// Grow to fill the parent's remaining height instead of a fixed viewport.
+        /// Windowing uses the viewport height observed on the previous frame; the
+        /// `height` value remains the fallback until the host reports one.
+        pub fn fill(mut self) -> Self {
+            self.fill = true;
+            self
+        }
+
+        /// Make each row a vertical snap target, including unmounted rows.
+        pub fn scroll_snap(mut self, mode: crate::Snap) -> Self {
+            self.snap = mode;
+            self
+        }
+
+        /// Set the alignment of row snap targets. Defaults to start.
+        pub fn snap_align(mut self, align: crate::Align) -> Self {
+            assert!(matches!(
+                align,
+                crate::Align::Start | crate::Align::Center | crate::Align::End
+            ));
+            self.snap_align = align;
+            self
+        }
+
+        /// Restrict snapping to these row indices, each with its own alignment.
+        /// Later entries override earlier entries for the same row.
+        /// Without this call, all rows use the alignment set by `snap_align`.
+        pub fn snap_targets(
+            mut self,
+            targets: impl IntoIterator<Item = (usize, crate::Align)>,
+        ) -> Self {
+            self.snap_targets = Some(SnapTargets::new(targets, self.count));
+            self
+        }
+
+        pub fn overscan(mut self, rows: usize) -> Self {
+            self.overscan = rows;
+            self
+        }
+
+        /// Start at the end and follow appended rows until the user scrolls away.
+        pub fn follow_end(mut self) -> Self {
+            self.follow_end = true;
+            self
+        }
+
+        /// Follow the end through a shared keyed animation channel. Retargeting an
+        /// in-flight append remains continuous; reduced motion snaps to the end.
+        pub fn follow_end_with(mut self, animation: Animation) -> Self {
+            self.follow_end = true;
+            self.follow_animation = Some(animation);
+            self
+        }
+
+        /// Animate displacement of mounted rows after inserts, removals, or reordering.
+        /// The key passed to `rows` must identify an item across edits.
+        pub fn move_animation(mut self, animation: Animation) -> Self {
+            self.move_animation = Some(animation);
+            self
+        }
+
+        pub fn width(mut self, width: f32) -> Self {
+            self.layout = self.layout.width(width);
+            self
+        }
+
+        /// Size the viewport across its parent, including zero-basis growing cells.
+        pub fn width_percent(mut self, width: f32) -> Self {
+            self.layout = self.layout.width_percent(width);
+            self
+        }
+    };
+}
+
 impl<'u, 'e> VirtualList<'u, 'e> {
-    /// Read and control the list's scrolling offset in logical pixels.
-    pub fn track_scroll(mut self, state: &crate::ScrollState) -> Self {
-        self.layout = self.layout.track_scroll(state);
-        self
-    }
+    virtual_list_options!();
 
     pub(crate) fn new(cx: &'u mut UiContext<'e>, count: usize, row_height: f32) -> Self {
         assert!(
@@ -505,46 +592,6 @@ impl<'u, 'e> VirtualList<'u, 'e> {
             page: None,
         }
     }
-    pub fn height(mut self, height: f32) -> Self {
-        assert!(
-            height.is_finite() && height > 0.,
-            "list height must be finite and positive"
-        );
-        self.height = height;
-        self
-    }
-    /// Grow to fill the parent's remaining height instead of a fixed viewport.
-    /// Windowing uses the viewport height observed on the previous frame; the
-    /// `height` value remains the fallback until the host reports one.
-    pub fn fill(mut self) -> Self {
-        self.fill = true;
-        self
-    }
-    /// Make each row a vertical snap target, including unmounted rows.
-    pub fn scroll_snap(mut self, mode: crate::Snap) -> Self {
-        self.snap = mode;
-        self
-    }
-    /// Set the alignment of row snap targets. Defaults to start.
-    pub fn snap_align(mut self, align: crate::Align) -> Self {
-        assert!(matches!(
-            align,
-            crate::Align::Start | crate::Align::Center | crate::Align::End
-        ));
-        self.snap_align = align;
-        self
-    }
-
-    /// Restrict snapping to these row indices, each with its own alignment.
-    /// Later entries override earlier entries for the same row.
-    /// Without this call, all rows use the alignment set by `snap_align`.
-    pub fn snap_targets(
-        mut self,
-        targets: impl IntoIterator<Item = (usize, crate::Align)>,
-    ) -> Self {
-        self.snap_targets = Some(SnapTargets::new(targets, self.count));
-        self
-    }
 
     /// Reveal a row without moving keyboard focus. Pass Some only on selection
     /// changes; None leaves wheel/trackpad scrolling under the user's control.
@@ -559,41 +606,7 @@ impl<'u, 'e> VirtualList<'u, 'e> {
         self.keep = index;
         self
     }
-    pub fn overscan(mut self, rows: usize) -> Self {
-        self.overscan = rows;
-        self
-    }
 
-    /// Start at the end and follow appended rows until the user scrolls away.
-    pub fn follow_end(mut self) -> Self {
-        self.follow_end = true;
-        self
-    }
-
-    /// Follow the end through a shared keyed animation channel. Retargeting an
-    /// in-flight append remains continuous; reduced motion snaps to the end.
-    pub fn follow_end_with(mut self, animation: Animation) -> Self {
-        self.follow_end = true;
-        self.follow_animation = Some(animation);
-        self
-    }
-
-    /// Animate displacement of mounted rows after inserts, removals, or reordering.
-    /// The key passed to `rows` must identify an item across edits.
-    pub fn move_animation(mut self, animation: Animation) -> Self {
-        self.move_animation = Some(animation);
-        self
-    }
-
-    pub fn width(mut self, width: f32) -> Self {
-        self.layout = self.layout.width(width);
-        self
-    }
-    /// Size the viewport across its parent, including zero-basis growing cells.
-    pub fn width_percent(mut self, width: f32) -> Self {
-        self.layout = self.layout.width_percent(width);
-        self
-    }
     /// Business keys must be unique among siblings. The row callback runs only
     /// for the rendered range; each row has a clipped, non-shrinking fixed box.
     pub fn rows<K: Into<Key>>(
@@ -898,11 +911,7 @@ impl<'u, 'e> crate::ImplicitKey for VariableVirtualList<'u, 'e> {
 }
 
 impl<'u, 'e> VariableVirtualList<'u, 'e> {
-    /// Read and control the list's scrolling offset in logical pixels.
-    pub fn track_scroll(mut self, state: &crate::ScrollState) -> Self {
-        self.layout = self.layout.track_scroll(state);
-        self
-    }
+    virtual_list_options!();
 
     pub(crate) fn new(cx: &'u mut UiContext<'e>, count: usize, estimated_row_height: f32) -> Self {
         assert!(
@@ -929,46 +938,6 @@ impl<'u, 'e> VariableVirtualList<'u, 'e> {
             snap_targets: None,
             page: None,
         }
-    }
-
-    pub fn height(mut self, height: f32) -> Self {
-        assert!(
-            height.is_finite() && height > 0.,
-            "list height must be finite and positive"
-        );
-        self.height = height;
-        self
-    }
-
-    pub fn fill(mut self) -> Self {
-        self.fill = true;
-        self
-    }
-
-    /// Make each row a vertical snap target, including unmounted rows.
-    pub fn scroll_snap(mut self, mode: crate::Snap) -> Self {
-        self.snap = mode;
-        self
-    }
-    /// Set the alignment of row snap targets. Defaults to start.
-    pub fn snap_align(mut self, align: crate::Align) -> Self {
-        assert!(matches!(
-            align,
-            crate::Align::Start | crate::Align::Center | crate::Align::End
-        ));
-        self.snap_align = align;
-        self
-    }
-
-    /// Restrict snapping to these row indices, each with its own alignment.
-    /// Later entries override earlier entries for the same row.
-    /// Without this call, all rows use the alignment set by `snap_align`.
-    pub fn snap_targets(
-        mut self,
-        targets: impl IntoIterator<Item = (usize, crate::Align)>,
-    ) -> Self {
-        self.snap_targets = Some(SnapTargets::new(targets, self.count));
-        self
     }
 
     pub fn reveal(mut self, index: Option<usize>) -> Self {
@@ -1007,43 +976,6 @@ impl<'u, 'e> VariableVirtualList<'u, 'e> {
     /// Move the viewport by logical pixels this frame, for example during an edge drag.
     pub fn scroll_by(mut self, delta: f32) -> Self {
         self.scroll_delta = delta;
-        self
-    }
-
-    pub fn overscan(mut self, rows: usize) -> Self {
-        self.overscan = rows;
-        self
-    }
-
-    /// Start at the end and keep following appended or growing rows while the
-    /// user remains there. Scrolling away from the end suspends following;
-    /// scrolling back resumes it.
-    pub fn follow_end(mut self) -> Self {
-        self.follow_end = true;
-        self
-    }
-
-    /// Animated variant of [`Self::follow_end`].
-    pub fn follow_end_with(mut self, animation: Animation) -> Self {
-        self.follow_end = true;
-        self.follow_animation = Some(animation);
-        self
-    }
-
-    /// Animate displacement of mounted rows after inserts, removals, or reordering.
-    /// The key passed to `rows` must identify an item across edits.
-    pub fn move_animation(mut self, animation: Animation) -> Self {
-        self.move_animation = Some(animation);
-        self
-    }
-
-    pub fn width(mut self, width: f32) -> Self {
-        self.layout = self.layout.width(width);
-        self
-    }
-
-    pub fn width_percent(mut self, width: f32) -> Self {
-        self.layout = self.layout.width_percent(width);
         self
     }
 

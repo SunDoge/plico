@@ -93,7 +93,10 @@ fn placement(v: crate::GridLine) -> GridPlacement {
         crate::GridLine::Span(v) => span(v),
     }
 }
-pub(crate) fn apply(style: &mut Style, authored: crate::Style, grid: Option<&crate::GridTemplate>) {
+/// Apply portable layout properties over the backend's node defaults.
+#[doc(hidden)]
+#[inline]
+pub fn apply(style: &mut Style, authored: NodeStyle, grid: Option<&crate::GridTemplate>) {
     let l = authored.layout;
     style.display = match l.display {
         crate::Display::Flex => Display::Flex,

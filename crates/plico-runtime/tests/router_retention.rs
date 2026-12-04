@@ -1,8 +1,8 @@
 //! History retention through native text and scroll input (MyGO ui/router_test.go).
+#[path = "../../../tests/support/wheel.rs"]
+mod wheel_events;
 use plico::prelude::*;
-use plico_renderer::{
-    GesturePhase, Modifiers, Point, SemanticRole, UiEvent, WheelDeltaMode, WheelEvent,
-};
+use plico_renderer::{Point, SemanticRole, WheelDeltaMode};
 use plico_runtime::{HostView, testing::Tester};
 
 struct Pages(Router<usize>);
@@ -36,17 +36,14 @@ fn sparse_history_preserves_native_draft_and_scroll_then_evicts_after_ten_built_
     ui.type_text("unfinished").unwrap();
     ui.click("Outside").unwrap();
     let line = ui.find("Line 1").unwrap();
-    ui.dispatch_event(UiEvent::Wheel(WheelEvent {
-        position: Point {
+    ui.dispatch_event(wheel_events::scroll(
+        Point {
             x: f64::from(line.bounds[0] + 2.),
             y: f64::from(line.bounds[1] + 2.),
         },
-        delta_x: 0.,
-        delta_y: 60.,
-        delta_mode: WheelDeltaMode::Pixel,
-        phase: GesturePhase::Changed,
-        modifiers: Modifiers::empty(),
-    }))
+        [0., 60.],
+        WheelDeltaMode::Pixel,
+    ))
     .unwrap();
     let offset = |ui: &Tester<Pages>| {
         ui.placed_nodes()

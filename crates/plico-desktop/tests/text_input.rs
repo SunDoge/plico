@@ -1,8 +1,10 @@
+#[path = "../../../tests/support/key.rs"]
+mod key_events;
 use plico::prelude::*;
 use plico_desktop::{HostView, Source};
 use plico_renderer::{
-    FrameSource, ImeEvent, KeyEvent, KeyLocation, KeyPhase, Modifiers, SemanticAction,
-    SemanticRole, TextContext, UiEvent, WidgetImePurpose,
+    FrameSource, ImeEvent, Modifiers, SemanticAction, SemanticRole, TextContext, UiEvent,
+    WidgetImePurpose,
 };
 #[derive(Default)]
 struct Form {
@@ -23,18 +25,7 @@ impl HostView for Form {
     }
 }
 fn key(value: &str, modifiers: Modifiers) -> UiEvent {
-    UiEvent::Key(KeyEvent {
-        phase: KeyPhase::Down,
-        key: value.into(),
-        code: value.into(),
-        key_without_modifiers: value.into(),
-        text: None,
-        text_with_all_modifiers: None,
-        location: KeyLocation::Standard,
-        modifiers,
-        repeat: false,
-        synthetic: false,
-    })
+    key_events::press(value, modifiers)
 }
 fn focus(s: &mut Source<Form>, label: &str) {
     let id = s

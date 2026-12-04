@@ -6,30 +6,9 @@ use plico_renderer::{
     WidgetStyle,
 };
 
-pub(crate) fn vello_color(color: TerminalColor) -> Color {
-    let [r, g, b, a] = color.components();
-    Color::from_rgba8(r, g, b, a)
-}
-
 fn terminal_color_from_vello(color: Color) -> TerminalColor {
     let [r, g, b, a] = color.to_rgba8().to_u8_array();
     TerminalColor::rgba(r, g, b, a)
-}
-
-fn vello_terminal_ansi_color(
-    color: AnsiColor,
-    foreground: bool,
-    colors: &TermColors,
-    theme_foreground: TerminalColor,
-    theme_background: TerminalColor,
-) -> Color {
-    vello_color(color::resolve_ansi_color(
-        color,
-        foreground,
-        colors,
-        theme_foreground,
-        theme_background,
-    ))
 }
 
 impl TerminalInputResult {
@@ -265,14 +244,14 @@ impl TerminalWidget {
         default_background: Color,
         device_scale: f64,
     ) {
-        let mut foreground = vello_terminal_ansi_color(
+        let mut foreground = terminal_ansi_color(
             style.fg,
             true,
             colors,
             self.theme_foreground,
             self.theme_background,
         );
-        let mut background = vello_terminal_ansi_color(
+        let mut background = terminal_ansi_color(
             style.bg,
             false,
             colors,
@@ -322,8 +301,8 @@ impl TerminalWidget {
             style,
             foreground,
             colors,
-            vello_color(self.theme_foreground),
-            vello_color(self.theme_background),
+            self.theme_foreground,
+            self.theme_background,
             selected
                 .then_some(self.selection_foreground)
                 .flatten()
@@ -405,7 +384,7 @@ impl TerminalWidget {
         ) else {
             return;
         };
-        let color = vello_terminal_ansi_color(
+        let color = terminal_ansi_color(
             AnsiColor::Named(NamedColor::Cursor),
             true,
             colors,
@@ -513,7 +492,7 @@ impl Widget for TerminalWidget {
                 terminal.lines_evicted() as i64 + terminal.history_size() as i64,
             )
         };
-        let default_background = vello_terminal_ansi_color(
+        let default_background = terminal_ansi_color(
             AnsiColor::Named(NamedColor::Background),
             false,
             &colors,
@@ -643,11 +622,9 @@ impl Widget for TerminalWidget {
             return WidgetChanges::empty();
         }
         self.theme_foreground = terminal_color_from_vello(style.color);
-        self.theme_background = terminal_color_from_vello(
-            style
-                .background
-                .unwrap_or_else(|| named_color(NamedColor::Background, false)),
-        );
+        self.theme_background = terminal_color_from_vello(style.background.unwrap_or_else(|| {
+            vello_color(color::terminal_named_color(NamedColor::Background, false))
+        }));
         WidgetChanges::REDRAW
     }
 

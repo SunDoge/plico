@@ -1,25 +1,12 @@
 //! MyGO's date input: an ISO date field whose popover calendar chooses a day.
+#[path = "support/find_named.rs"]
+mod find_named;
+use find_named::find;
 use plico::prelude::*;
 use plico::{CalendarDate, Engine, Entity, PopoverState};
 
 fn frame(engine: &mut Engine, view: impl FnOnce(&mut UiContext<'_>)) {
     engine.frame_declarations(view).unwrap();
-}
-
-fn find(engine: &Engine, label: &str) -> Option<Entity> {
-    fn walk(engine: &Engine, id: Entity, label: &str, found: &mut Option<Entity>) {
-        let node = engine.node(id).unwrap();
-        if node.text == label && found.is_none() {
-            *found = Some(id);
-        }
-        let children = node.children.to_vec();
-        for child in children {
-            walk(engine, child, label, found);
-        }
-    }
-    let mut found = None;
-    walk(engine, engine.root(), label, &mut found);
-    found
 }
 
 fn named(engine: &Engine, label: &str) -> Entity {

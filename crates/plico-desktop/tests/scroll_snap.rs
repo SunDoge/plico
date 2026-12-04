@@ -1,9 +1,9 @@
+#[path = "../../../tests/support/wheel.rs"]
+mod wheel_events;
 use plico::VirtualClock;
 use plico::prelude::*;
 use plico_desktop::{HostView, Source};
-use plico_renderer::{
-    FrameSource, GesturePhase, Point, TextContext, UiEvent, WheelDeltaMode, WheelEvent,
-};
+use plico_renderer::{FrameSource, Modifiers, Point, TextContext, UiEvent, WheelDeltaMode};
 use std::time::Duration;
 
 struct Cards {
@@ -55,14 +55,7 @@ fn setup(mode: Snap) -> (Source<Cards>, VirtualClock, TextContext) {
 }
 
 fn wheel(dy: f64, mode: WheelDeltaMode) -> UiEvent {
-    UiEvent::Wheel(WheelEvent {
-        position: Point { x: 20., y: 20. },
-        delta_x: 0.,
-        delta_y: dy,
-        delta_mode: mode,
-        phase: GesturePhase::Changed,
-        modifiers: Modifiers::empty(),
-    })
+    wheel_events::scroll(Point { x: 20., y: 20. }, [0., dy], mode)
 }
 
 fn offset(source: &Source<Cards>) -> f32 {

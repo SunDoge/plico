@@ -1,5 +1,10 @@
 use super::*;
 
+pub(super) fn vello_color(color: TerminalColor) -> Color {
+    let [r, g, b, a] = color.components();
+    Color::from_rgba8(r, g, b, a)
+}
+
 pub(super) fn cell_text(square: Square, extra: Option<&Extras>) -> String {
     let mut text = String::from(square.c());
     if let Some(extra) = extra {
@@ -98,8 +103,8 @@ pub(super) fn draw_cell_decorations(
     style: rio_vt::crosswords::style::Style,
     foreground: Color,
     colors: &TermColors,
-    theme_foreground: Color,
-    theme_background: Color,
+    theme_foreground: TerminalColor,
+    theme_background: TerminalColor,
     decoration_override: Option<Color>,
 ) {
     let (strike_color, underline_color) = decoration_colors(
@@ -207,8 +212,8 @@ pub(super) fn decoration_colors(
     style: Style,
     foreground: Color,
     colors: &TermColors,
-    theme_foreground: Color,
-    theme_background: Color,
+    theme_foreground: TerminalColor,
+    theme_background: TerminalColor,
     decoration_override: Option<Color>,
 ) -> (Color, Color) {
     let strike = decoration_override.unwrap_or(foreground);
@@ -222,101 +227,24 @@ pub(super) fn decoration_colors(
     (strike, underline)
 }
 
-pub(super) fn ansi_color(color: AnsiColor, foreground: bool) -> Color {
-    match color {
-        AnsiColor::Spec(ColorRgb { r, g, b }) => Color::from_rgb8(r, g, b),
-        AnsiColor::Indexed(index) => indexed_color(index),
-        AnsiColor::Named(name) => named_color(name, foreground),
-    }
-}
-
 pub(super) fn terminal_ansi_color(
     color: AnsiColor,
     foreground: bool,
     colors: &TermColors,
-    theme_foreground: Color,
-    theme_background: Color,
+    theme_foreground: TerminalColor,
+    theme_background: TerminalColor,
 ) -> Color {
-    let override_index = match color {
-        AnsiColor::Indexed(index) => Some(index as usize),
-        AnsiColor::Named(name) => Some(name as usize),
-        AnsiColor::Spec(_) => None,
-    };
-    override_index
-        .and_then(|index| colors[index])
-        .map(color_from_array)
-        .unwrap_or_else(|| match color {
-            AnsiColor::Named(
-                NamedColor::Foreground | NamedColor::LightForeground | NamedColor::DimForeground,
-            ) => theme_foreground,
-            AnsiColor::Named(NamedColor::Background) => theme_background,
-            _ => ansi_color(color, foreground),
-        })
+    vello_color(color::resolve_ansi_color(
+        color,
+        foreground,
+        colors,
+        theme_foreground,
+        theme_background,
+    ))
 }
 
 pub(super) fn terminal_indexed_color(index: u8, colors: &TermColors) -> Color {
-    colors[index as usize]
-        .map(color_from_array)
-        .unwrap_or_else(|| indexed_color(index))
-}
-
-pub(super) fn color_from_array([r, g, b, a]: [f32; 4]) -> Color {
-    Color::from_rgba8(
-        (r * 255.0).round().clamp(0.0, 255.0) as u8,
-        (g * 255.0).round().clamp(0.0, 255.0) as u8,
-        (b * 255.0).round().clamp(0.0, 255.0) as u8,
-        (a * 255.0).round().clamp(0.0, 255.0) as u8,
-    )
-}
-
-pub(super) fn named_color(color: NamedColor, foreground: bool) -> Color {
-    let fallback = if foreground { 0xe2e8f0 } else { 0x0f172a };
-    let rgb = match color {
-        NamedColor::Black | NamedColor::DimBlack => 0x1e293b,
-        NamedColor::Red | NamedColor::DimRed => 0xef4444,
-        NamedColor::Green | NamedColor::DimGreen => 0x22c55e,
-        NamedColor::Yellow | NamedColor::DimYellow => 0xeab308,
-        NamedColor::Blue | NamedColor::DimBlue => 0x3b82f6,
-        NamedColor::Magenta | NamedColor::DimMagenta => 0xd946ef,
-        NamedColor::Cyan | NamedColor::DimCyan => 0x06b6d4,
-        NamedColor::White | NamedColor::DimWhite => 0xcbd5e1,
-        NamedColor::LightBlack => 0x64748b,
-        NamedColor::LightRed => 0xf87171,
-        NamedColor::LightGreen => 0x4ade80,
-        NamedColor::LightYellow => 0xfacc15,
-        NamedColor::LightBlue => 0x60a5fa,
-        NamedColor::LightMagenta => 0xe879f9,
-        NamedColor::LightCyan => 0x22d3ee,
-        NamedColor::LightWhite => 0xf8fafc,
-        NamedColor::Foreground | NamedColor::LightForeground | NamedColor::DimForeground => {
-            fallback
-        }
-        NamedColor::Background => 0x0f172a,
-        NamedColor::Cursor => 0xe2e8f0,
-    };
-    Color::from_rgb8((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)
-}
-
-pub(super) fn indexed_color(index: u8) -> Color {
-    if index < 16 {
-        const TABLE: [u32; 16] = [
-            0x1e293b, 0xef4444, 0x22c55e, 0xeab308, 0x3b82f6, 0xd946ef, 0x06b6d4, 0xcbd5e1,
-            0x64748b, 0xf87171, 0x4ade80, 0xfacc15, 0x60a5fa, 0xe879f9, 0x22d3ee, 0xf8fafc,
-        ];
-        let rgb = TABLE[index as usize];
-        return Color::from_rgb8((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8);
-    }
-    if index < 232 {
-        let value = index - 16;
-        let component = |n: u8| if n == 0 { 0 } else { 55 + n * 40 };
-        return Color::from_rgb8(
-            component(value / 36),
-            component((value / 6) % 6),
-            component(value % 6),
-        );
-    }
-    let gray = 8 + (index - 232) * 10;
-    Color::from_rgb8(gray, gray, gray)
+    vello_color(color::terminal_indexed_color(index, colors))
 }
 
 pub(super) fn dim(color: Color) -> Color {

@@ -6,6 +6,8 @@ use image::ImageEncoder as _;
 use peniko::Color;
 use plico_renderer::Scene;
 #[cfg(feature = "wgpu")]
+pub(crate) use plico_renderer::image::unpremultiply_rgba8 as unpremultiply;
+#[cfg(feature = "wgpu")]
 use snafu::OptionExt;
 use snafu::ResultExt;
 
@@ -105,22 +107,6 @@ pub(crate) fn write_png_file(
         .context(crate::error::SavePngSnafu {
             path: path.to_owned(),
         })
-}
-
-#[cfg(feature = "wgpu")]
-pub(crate) fn unpremultiply(pixels: &mut [u8]) {
-    for pixel in pixels.as_chunks_mut::<4>().0 {
-        let alpha = u32::from(pixel[3]);
-        if alpha == 255 {
-            continue;
-        }
-        for channel in &mut pixel[..3] {
-            *channel = (u32::from(*channel) * 255 + alpha / 2)
-                .checked_div(alpha)
-                .unwrap_or(0)
-                .min(255) as u8;
-        }
-    }
 }
 
 #[cfg(test)]

@@ -6,6 +6,38 @@ use std::sync::Arc;
 
 use peniko::{Blob, ImageAlphaType, ImageBrush, ImageData, ImageFormat};
 
+/// Convert premultiplied RGBA8 pixels to straight alpha in place.
+#[inline]
+pub fn unpremultiply_rgba8(pixels: &mut [u8]) {
+    // Round each reciprocal up. A channel numerator is at most 65,152,
+    // so the excess introduced by the multiply is less than 1 / 255.
+    // That's below the distance from any non-integer quotient to the next integer.
+    const RECIPROCALS: [u64; 256] = {
+        let mut values = [0; 256];
+        let mut alpha = 1;
+        while alpha < values.len() {
+            values[alpha] = (1_u64 << 24).div_ceil(alpha as u64);
+            alpha += 1;
+        }
+        values
+    };
+    for pixel in pixels.as_chunks_mut::<4>().0 {
+        let alpha = usize::from(pixel[3]);
+        if alpha == 0 {
+            pixel.fill(0);
+            continue;
+        }
+        if alpha == 255 {
+            continue;
+        }
+        let reciprocal = RECIPROCALS[alpha];
+        for channel in &mut pixel[..3] {
+            let numerator = u64::from(*channel) * 255 + (alpha / 2) as u64;
+            *channel = ((numerator * reciprocal) >> 24).min(255) as u8;
+        }
+    }
+}
+
 /// Decode policy. Exceeding a limit returns an error; pixels are never reduced.
 #[derive(Clone, Copy, Debug)]
 pub struct DecodeLimits {
@@ -419,5 +451,20 @@ mod tests {
         let decoded = RasterImage::decode(&bytes).unwrap();
         assert_eq!(decoded.size(), [1., 2.]);
         assert_eq!(decoded.rgba(), &[255, 0, 0, 255, 0, 255, 0, 255]);
+    }
+
+    #[test]
+    fn reciprocal_unpremultiplication_matches_rounded_division() {
+        for alpha in 0..=255_u8 {
+            for component in 0..=255_u8 {
+                let expected = (u32::from(component) * 255 + u32::from(alpha) / 2)
+                    .checked_div(u32::from(alpha))
+                    .unwrap_or(0)
+                    .min(255) as u8;
+                let mut pixel = [component, component, component, alpha];
+                unpremultiply_rgba8(&mut pixel);
+                assert_eq!(pixel, [expected, expected, expected, alpha]);
+            }
+        }
     }
 }
