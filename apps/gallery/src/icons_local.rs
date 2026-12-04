@@ -3,7 +3,7 @@
 // License: the adjacent .rs.LICENSE file.
 use ::plico::SvgAsset;
 
-pub const ARCHIVE_RESTORE: SvgAsset = SvgAsset::new(
+pub const ALARM_CLOCK: SvgAsset = SvgAsset::new(
     r#"<svg
   xmlns="http://www.w3.org/2000/svg"
   width="24"
@@ -15,15 +15,16 @@ pub const ARCHIVE_RESTORE: SvgAsset = SvgAsset::new(
   stroke-linecap="round"
   stroke-linejoin="round"
 >
-  <rect width="20" height="5" x="2" y="3" rx="1" />
-  <path d="M4 8v11a2 2 0 0 0 2 2h2" />
-  <path d="M20 8v11a2 2 0 0 1-2 2h-2" />
-  <path d="m9 15 3-3 3 3" />
-  <path d="M12 12v9" />
+  <circle cx="12" cy="13" r="8" />
+  <path d="M12 9v4l2 2" />
+  <path d="M5 3 2 6" />
+  <path d="m22 6-3-3" />
+  <path d="M6.38 18.7 4 21" />
+  <path d="M17.64 18.67 20 21" />
 </svg>
 "#,
 );
-pub const ARCHIVE: SvgAsset = SvgAsset::new(
+pub const BELL_OFF: SvgAsset = SvgAsset::new(
     r#"<svg
   xmlns="http://www.w3.org/2000/svg"
   width="24"
@@ -35,13 +36,14 @@ pub const ARCHIVE: SvgAsset = SvgAsset::new(
   stroke-linecap="round"
   stroke-linejoin="round"
 >
-  <rect width="20" height="5" x="2" y="3" rx="1" />
-  <path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8" />
-  <path d="M10 12h4" />
+  <path d="M10.268 21a2 2 0 0 0 3.464 0" />
+  <path d="M17 17H4a1 1 0 0 1-.74-1.673C4.59 13.956 6 12.499 6 8a6 6 0 0 1 .258-1.742" />
+  <path d="m2 2 20 20" />
+  <path d="M8.668 3.01A6 6 0 0 1 18 8c0 2.687.77 4.653 1.707 6.05" />
 </svg>
 "#,
 );
-pub const CHECK: SvgAsset = SvgAsset::new(
+pub const CLOCK: SvgAsset = SvgAsset::new(
     r#"<svg
   xmlns="http://www.w3.org/2000/svg"
   width="24"
@@ -53,11 +55,12 @@ pub const CHECK: SvgAsset = SvgAsset::new(
   stroke-linecap="round"
   stroke-linejoin="round"
 >
-  <path d="M20 6 9 17l-5-5" />
+  <circle cx="12" cy="12" r="10" />
+  <path d="M12 6v6l4 2" />
 </svg>
 "#,
 );
-pub const CHEVRON_RIGHT: SvgAsset = SvgAsset::new(
+pub const CLOUD: SvgAsset = SvgAsset::new(
     r#"<svg
   xmlns="http://www.w3.org/2000/svg"
   width="24"
@@ -69,11 +72,11 @@ pub const CHEVRON_RIGHT: SvgAsset = SvgAsset::new(
   stroke-linecap="round"
   stroke-linejoin="round"
 >
-  <path d="m9 18 6-6-6-6" />
+  <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" />
 </svg>
 "#,
 );
-pub const FOLDER: SvgAsset = SvgAsset::new(
+pub const ELLIPSIS: SvgAsset = SvgAsset::new(
     r#"<svg
   xmlns="http://www.w3.org/2000/svg"
   width="24"
@@ -85,11 +88,13 @@ pub const FOLDER: SvgAsset = SvgAsset::new(
   stroke-linecap="round"
   stroke-linejoin="round"
 >
-  <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
+  <circle cx="12" cy="12" r="1" />
+  <circle cx="19" cy="12" r="1" />
+  <circle cx="5" cy="12" r="1" />
 </svg>
 "#,
 );
-pub const LAYOUT_GRID: SvgAsset = SvgAsset::new(
+pub const FLAG: SvgAsset = SvgAsset::new(
     r#"<svg
   xmlns="http://www.w3.org/2000/svg"
   width="24"
@@ -101,14 +106,11 @@ pub const LAYOUT_GRID: SvgAsset = SvgAsset::new(
   stroke-linecap="round"
   stroke-linejoin="round"
 >
-  <rect width="7" height="7" x="3" y="3" rx="1" />
-  <rect width="7" height="7" x="14" y="3" rx="1" />
-  <rect width="7" height="7" x="14" y="14" rx="1" />
-  <rect width="7" height="7" x="3" y="14" rx="1" />
+  <path d="M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528" />
 </svg>
 "#,
 );
-pub const LOCK: SvgAsset = SvgAsset::new(
+pub const HEADPHONES: SvgAsset = SvgAsset::new(
     r#"<svg
   xmlns="http://www.w3.org/2000/svg"
   width="24"
@@ -120,12 +122,11 @@ pub const LOCK: SvgAsset = SvgAsset::new(
   stroke-linecap="round"
   stroke-linejoin="round"
 >
-  <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
-  <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+  <path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3" />
 </svg>
 "#,
 );
-pub const MOON: SvgAsset = SvgAsset::new(
+pub const LIST: SvgAsset = SvgAsset::new(
     r#"<svg
   xmlns="http://www.w3.org/2000/svg"
   width="24"
@@ -137,11 +138,16 @@ pub const MOON: SvgAsset = SvgAsset::new(
   stroke-linecap="round"
   stroke-linejoin="round"
 >
-  <path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401" />
+  <path d="M3 5h.01" />
+  <path d="M3 12h.01" />
+  <path d="M3 19h.01" />
+  <path d="M8 5h13" />
+  <path d="M8 12h13" />
+  <path d="M8 19h13" />
 </svg>
 "#,
 );
-pub const PLUS: SvgAsset = SvgAsset::new(
+pub const MAIL_OPEN: SvgAsset = SvgAsset::new(
     r#"<svg
   xmlns="http://www.w3.org/2000/svg"
   width="24"
@@ -153,12 +159,12 @@ pub const PLUS: SvgAsset = SvgAsset::new(
   stroke-linecap="round"
   stroke-linejoin="round"
 >
-  <path d="M5 12h14" />
-  <path d="M12 5v14" />
+  <path d="M21.2 8.4c.5.38.8.97.8 1.6v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V10a2 2 0 0 1 .8-1.6l8-6a2 2 0 0 1 2.4 0l8 6Z" />
+  <path d="m22 10-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 10" />
 </svg>
 "#,
 );
-pub const ROTATE_CCW: SvgAsset = SvgAsset::new(
+pub const MESSAGE_SQUARE: SvgAsset = SvgAsset::new(
     r#"<svg
   xmlns="http://www.w3.org/2000/svg"
   width="24"
@@ -170,12 +176,11 @@ pub const ROTATE_CCW: SvgAsset = SvgAsset::new(
   stroke-linecap="round"
   stroke-linejoin="round"
 >
-  <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-  <path d="M3 3v5h5" />
+  <path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z" />
 </svg>
 "#,
 );
-pub const SAVE: SvgAsset = SvgAsset::new(
+pub const NAVIGATION: SvgAsset = SvgAsset::new(
     r#"<svg
   xmlns="http://www.w3.org/2000/svg"
   width="24"
@@ -187,13 +192,11 @@ pub const SAVE: SvgAsset = SvgAsset::new(
   stroke-linecap="round"
   stroke-linejoin="round"
 >
-  <path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" />
-  <path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7" />
-  <path d="M7 3v4a1 1 0 0 0 1 1h7" />
+  <polygon points="3 11 22 2 13 21 11 13 3 11" />
 </svg>
 "#,
 );
-pub const SETTINGS: SvgAsset = SvgAsset::new(
+pub const PENCIL: SvgAsset = SvgAsset::new(
     r#"<svg
   xmlns="http://www.w3.org/2000/svg"
   width="24"
@@ -205,12 +208,12 @@ pub const SETTINGS: SvgAsset = SvgAsset::new(
   stroke-linecap="round"
   stroke-linejoin="round"
 >
-  <path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" />
-  <circle cx="12" cy="12" r="3" />
+  <path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" />
+  <path d="m15 5 4 4" />
 </svg>
 "#,
 );
-pub const SLIDERS_HORIZONTAL: SvgAsset = SvgAsset::new(
+pub const SHARE_2: SvgAsset = SvgAsset::new(
     r#"<svg
   xmlns="http://www.w3.org/2000/svg"
   width="24"
@@ -222,19 +225,15 @@ pub const SLIDERS_HORIZONTAL: SvgAsset = SvgAsset::new(
   stroke-linecap="round"
   stroke-linejoin="round"
 >
-  <path d="M10 5H3" />
-  <path d="M12 19H3" />
-  <path d="M14 3v4" />
-  <path d="M16 17v4" />
-  <path d="M21 12h-9" />
-  <path d="M21 19h-5" />
-  <path d="M21 5h-7" />
-  <path d="M8 10v4" />
-  <path d="M8 12H3" />
+  <circle cx="18" cy="5" r="3" />
+  <circle cx="6" cy="12" r="3" />
+  <circle cx="18" cy="19" r="3" />
+  <line x1="8.59" x2="15.42" y1="13.51" y2="17.49" />
+  <line x1="15.41" x2="8.59" y1="6.51" y2="10.49" />
 </svg>
 "#,
 );
-pub const SPARKLES: SvgAsset = SvgAsset::new(
+pub const SUNRISE: SvgAsset = SvgAsset::new(
     r#"<svg
   xmlns="http://www.w3.org/2000/svg"
   width="24"
@@ -246,14 +245,18 @@ pub const SPARKLES: SvgAsset = SvgAsset::new(
   stroke-linecap="round"
   stroke-linejoin="round"
 >
-  <path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z" />
-  <path d="M20 2v4" />
-  <path d="M22 4h-4" />
-  <circle cx="4" cy="20" r="2" />
+  <path d="M12 2v8" />
+  <path d="m4.93 10.93 1.41 1.41" />
+  <path d="M2 18h2" />
+  <path d="M20 18h2" />
+  <path d="m19.07 10.93-1.41 1.41" />
+  <path d="M22 22H2" />
+  <path d="m8 6 4-4 4 4" />
+  <path d="M16 18a4 4 0 0 0-8 0" />
 </svg>
 "#,
 );
-pub const SUN: SvgAsset = SvgAsset::new(
+pub const TAG: SvgAsset = SvgAsset::new(
     r#"<svg
   xmlns="http://www.w3.org/2000/svg"
   width="24"
@@ -265,15 +268,28 @@ pub const SUN: SvgAsset = SvgAsset::new(
   stroke-linecap="round"
   stroke-linejoin="round"
 >
-  <circle cx="12" cy="12" r="4" />
-  <path d="M12 2v2" />
-  <path d="M12 20v2" />
-  <path d="m4.93 4.93 1.41 1.41" />
-  <path d="m17.66 17.66 1.41 1.41" />
-  <path d="M2 12h2" />
-  <path d="M20 12h2" />
-  <path d="m6.34 17.66-1.41 1.41" />
-  <path d="m19.07 4.93-1.41 1.41" />
+  <path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z" />
+  <circle cx="7.5" cy="7.5" r=".5" fill="currentColor" />
+</svg>
+"#,
+);
+pub const TRASH: SvgAsset = SvgAsset::new(
+    r#"<svg
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M10 11v6" />
+  <path d="M14 11v6" />
+  <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+  <path d="M3 6h18" />
+  <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
 </svg>
 "#,
 );

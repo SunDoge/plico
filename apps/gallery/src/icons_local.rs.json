@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "provider": "lucide",
+  "repository": "https://github.com/lucide-icons/lucide",
+  "commit": "02eb9161b57917ccaa262f1bf070507cddde3b08",
+  "rust_crate": "plico",
+  "files": {
+    "alarm-clock.svg": "28b99c01c718b004fbeb35afd06a7deb5d854ae81d4dc31fe043c8074353d45d",
+    "bell-off.svg": "14ad2775c3a594f09a79c195531778ae51302f847a9c558f720340d1e450bd6a",
+    "clock.svg": "e9d3e3acf4d1c280fcf8092293439dc0a4756a908ceb859de144b12451cd1cb9",
+    "cloud.svg": "28a34022ed00177eb1f218eea5d2b7af30d09b529187fe32219e4dd8ea2b9740",
+    "ellipsis.svg": "4f495cc72013ffdfec677f03b33a150f7b4dd741979283fd6853a09024bca112",
+    "flag.svg": "e99f1de2fea87cd2e3decc28a1f021a2a8182f907b3b350f604909de2030d8b9",
+    "headphones.svg": "7719585dafa921805aefc21fc3262bbcc621507610a653b84e1632236650b35a",
+    "list.svg": "ff97a7379eb962ddc3863bb59f0f45875ac8da91aac8a38a67361e7118d2d627",
+    "mail-open.svg": "e6e601542021faa6753ccb4c2009e2a1db00031cdbda4bcb85225028969daf7f",
+    "message-square.svg": "5812a3be783fdcd73efd2b6026e03131e4b8c6649e7d52aa2dc7bf2e2023a59d",
+    "navigation.svg": "3c1adf655f06c733013ddf00848c3efe905ed70d7b3eba7a6be5e60e65880503",
+    "pencil.svg": "7e1ca7a6f5c1eb949671df762f2baadd32f5bd841d43153c3a15279af7d78d0c",
+    "share-2.svg": "de283acf45610a564ade56bc55bb94e7cf4040bc942efe9163fd98cdfe07672c",
+    "sunrise.svg": "0ca8d5d0b0eda9f79c87c07b04cfcdbd968fda13d942668b4ddfba36817ed8e1",
+    "tag.svg": "85e11c07b29f5b67410e0f14c84799d9406320cd4575b7c8322f31910e0582cc",
+    "trash.svg": "27299f69ad7c6272be64b1b8e2d48cbd6dcf0ef0d4f92827a1affa945c91700e"
+  },
+  "rust_sha256": "9b3404567f12c76ad7bdfb93dbeee974e1c3611dc47170b7a0304c85da19a20d",
+  "license_sha256": "b495047bd93a9b06913511076f504daba17d5bbeb3e0650f3bb53a4220329c57"
+}

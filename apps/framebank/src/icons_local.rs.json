@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "provider": "lucide",
+  "repository": "https://github.com/lucide-icons/lucide",
+  "commit": "02eb9161b57917ccaa262f1bf070507cddde3b08",
+  "rust_crate": "plico",
+  "files": {
+    "aperture.svg": "4bf4b9978b6f9eeb4421e70762b1bbc70a98ed5bd92e5382f1cd7f72cb5e2252",
+    "external-link.svg": "3891241b8c3bfc3a8a930078f26ffc5a7e9763da6d0162ace2050b28d4c1d1fe",
+    "film.svg": "85cfa80821b34f512bd401a1249957c9f2f612497602ecc31dff39517823ee52",
+    "image.svg": "619c9db58c879dce6250376ba67d9c9102ca6dbb3b1efb9294c9f180e22273a5",
+    "info.svg": "bc977a64eb96f3e9c1041ffd09a3fceb70e3e65c02b571f76064062ed31f3cb9",
+    "maximize.svg": "1f790856b0de805ab62e871609f1990b89d227d472022e57a11fde015aad4826",
+    "volume-2.svg": "fb404f9c128a0579de67b399177631e5edb3502fdc247ceb30e8b15754b46071",
+    "volume-x.svg": "f382e421b7aae01172989f2b749ee87e44c0c82c16970b13a9ad5a323b613be0",
+    "zoom-in.svg": "91206ae20013e2c84f2f5d09db5a7200f11698a84fc4e857b06fab2ce7c933f1",
+    "zoom-out.svg": "28e7849b55bb9b34cb24be83b4e8ef58f2ae164fc451fbd60e026bfb507d2921"
+  },
+  "rust_sha256": "7eba3c478c56872c017916590923bd6e1211d98d056661246988931878079fdb",
+  "license_sha256": "b495047bd93a9b06913511076f504daba17d5bbeb3e0650f3bb53a4220329c57"
+}

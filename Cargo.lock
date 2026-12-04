@@ -714,6 +714,7 @@ dependencies = [
  "libc",
  "plico",
  "plico-desktop",
+ "plico-example-icons",
  "plico-fltk",
  "plico-motion",
  "plico-nsh",
@@ -3822,6 +3823,7 @@ dependencies = [
  "plico",
  "plico-desktop",
  "plico-dev",
+ "plico-example-icons",
  "plico-renderer",
  "plico-runtime",
  "plico-video",
@@ -3996,6 +3998,7 @@ dependencies = [
  "plico-desktop",
  "plico-dev",
  "plico-editor",
+ "plico-example-icons",
  "plico-game",
  "plico-i18n",
  "plico-markdown",
@@ -5872,6 +5875,7 @@ version = "0.7.0"
 dependencies = [
  "plico",
  "plico-desktop",
+ "plico-example-icons",
  "plico-renderer",
  "plico-shell",
  "snafu",
@@ -8075,6 +8079,7 @@ dependencies = [
  "kurbo",
  "linebender_resource_handle",
  "num-bigint",
+ "plico-example-icons",
  "plico-macros",
  "plico-platform",
  "portable-atomic",
@@ -8175,6 +8180,7 @@ dependencies = [
  "plico",
  "plico-app-host",
  "plico-dev",
+ "plico-example-icons",
  "plico-platform",
  "plico-renderer",
  "plico-runtime",
@@ -8226,6 +8232,13 @@ dependencies = [
  "unicode-script",
  "unicode-segmentation",
  "uuid",
+]
+
+[[package]]
+name = "plico-example-icons"
+version = "0.7.0"
+dependencies = [
+ "plico",
 ]
 
 [[package]]
@@ -10064,6 +10077,7 @@ dependencies = [
  "plico",
  "plico-desktop",
  "plico-dev",
+ "plico-example-icons",
  "plico-renderer",
  "plico-shell",
  "serde",
@@ -10115,6 +10129,7 @@ dependencies = [
  "plico",
  "plico-desktop",
  "plico-dev",
+ "plico-example-icons",
  "snafu",
  "usage-rs",
 ]
@@ -10928,6 +10943,7 @@ version = "0.7.0"
 dependencies = [
  "plico",
  "plico-desktop",
+ "plico-example-icons",
  "plico-renderer",
  "plico-terminal",
  "serde_json",

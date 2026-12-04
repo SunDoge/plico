@@ -49,6 +49,11 @@ SvgAsset 的 Rust 依赖名，默认 plico，支持依赖重命名。仅在生�
 输出名为 kebab-case 图标名的 SCREAMING_SNAKE_CASE；数字开头加 ICON_。
 不提供全量 registry、名称运行时查找或预加载，也不通过扫描 Rust 推测使用集合。
 
+工作区内的示例和测试从 `plico-example-icons` 共用重复的 Lucide 资产。应用的
+`icons.rs` 保留原来的常量名，独有图标由 CLI 生成到 `icons_local.rs`，
+例如 `cargo plico icons add lucide:bell --output apps/gallery/src/icons_local.rs`。
+共享资产的清单和许可证随 `crates/plico-example-icons/src/lib.rs` 一起提交。
+
 ## 离线与维护
 
 有本地下载缓存时可以直接生成，不需要网络：

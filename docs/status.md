@@ -200,7 +200,8 @@ cargo test --workspace --all-features --exclude plico-lvgl --exclude lvgl-esp32p
 cargo run -p gallery
 cargo plico new /tmp/my-app
 cargo plico dev /tmp/my-app --no-watch
-cargo plico icons check --output apps/gallery/src/icons.rs
+cargo plico icons check --output apps/gallery/src/icons_local.rs
+cargo plico icons check --output crates/plico-example-icons/src/lib.rs
 ```
 
 具体行为和局限见 [文档索引](README.md)、[声明模型](declaration-model-choice.md)、
