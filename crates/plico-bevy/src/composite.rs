@@ -9,7 +9,7 @@ use bevy::{
         view::ViewTarget,
     },
 };
-use plico_wgpu::{bindings, pipeline};
+use plico_wgpu_bevy::{bindings, pipeline};
 
 #[derive(Resource, Default)]
 pub(crate) struct Compositor {
@@ -80,7 +80,7 @@ impl Compositor {
             );
             self.source = Some((source.clone(), bind));
         }
-        let mut pass = plico_wgpu::pass::color(
+        let mut pass = plico_wgpu_bevy::pass::color(
             encoder,
             Some("Plico on Bevy"),
             destination,
@@ -147,7 +147,7 @@ mod tests {
                 .await
                 .unwrap();
             let mut renderer =
-                plico_wgpu::Renderer::from_device(adapter, device.clone(), queue.clone())
+                plico_wgpu_bevy::Renderer::from_device(adapter, device.clone(), queue.clone())
                     .await
                     .unwrap();
             let mut compositor = Compositor::default();

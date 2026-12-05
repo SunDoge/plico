@@ -46,16 +46,14 @@ impl Renderer {
         plan: crate::scene::SceneFramePlan,
     ) -> Result<wgpu::CommandEncoder> {
         let result = (|| {
-            let mut encoder = self.encode_scene_plan(plan)?;
+            let encoder = self.encode_scene_plan(plan)?;
             let submit_started = Instant::now();
-            let slot = self.end_gpu_budget(&mut encoder);
-            let submission = self.submit_frame_commands(encoder);
-            self.arm_gpu_budget(slot);
+            let submission = self.submit_frame_commands(encoder)?;
             self.frame_budget.submit_ms += submit_started.elapsed().as_secs_f64() * 1e3;
             let wait_started = Instant::now();
             self.device
                 .poll(wgpu::PollType::Wait {
-                    submission_index: Some(submission),
+                    submission_index: submission,
                     timeout: Some(std::time::Duration::from_secs(1)),
                 })
                 .map_err(|source| Error::Poll { source })?;
@@ -120,8 +118,7 @@ impl Renderer {
             .as_mut()
             .unwrap()
             .encode(&self.device, &mut encoder, view, destination);
-        self.submit_present_commands(encoder, submit_started);
-        Ok(())
+        self.submit_present_commands(encoder, submit_started)
     }
 
     #[cfg(any(feature = "surface", test))]
@@ -136,7 +133,7 @@ impl Renderer {
         &mut self,
         mut encoder: wgpu::CommandEncoder,
         destination: &wgpu::Texture,
-    ) {
+    ) -> Result<()> {
         let submit_started = Instant::now();
         let source = &self.target.as_ref().unwrap().texture;
         debug_assert_eq!(source.format(), destination.format());
@@ -146,14 +143,17 @@ impl Renderer {
             destination.as_image_copy(),
             source.size(),
         );
-        self.submit_present_commands(encoder, submit_started);
+        self.submit_present_commands(encoder, submit_started)
     }
 
-    fn submit_present_commands(&mut self, mut encoder: wgpu::CommandEncoder, started: Instant) {
-        let slot = self.end_gpu_budget(&mut encoder);
-        self.submit_frame_commands(encoder);
-        self.arm_gpu_budget(slot);
+    fn submit_present_commands(
+        &mut self,
+        encoder: wgpu::CommandEncoder,
+        started: Instant,
+    ) -> Result<()> {
+        self.submit_frame_commands(encoder)?;
         self.frame_budget.submit_ms += started.elapsed().as_secs_f64() * 1e3;
+        Ok(())
     }
 }
 

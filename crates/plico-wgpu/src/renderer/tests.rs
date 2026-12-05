@@ -334,6 +334,8 @@ fn profile_interior_clip() {
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
+        #[cfg(not(plico_wgpu_30))]
+        texture_binding_view_dimension: None,
         format: wgpu::TextureFormat::Rgba8Unorm,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
         view_formats: &[],
@@ -1091,6 +1093,8 @@ fn profile_explicit_staging_against_queue_write_texture() {
                     mip_level_count: 1,
                     sample_count: 1,
                     dimension: wgpu::TextureDimension::D2,
+                    #[cfg(not(plico_wgpu_30))]
+                    texture_binding_view_dimension: None,
                     format: wgpu::TextureFormat::Rgba8Unorm,
                     usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::COPY_SRC,
                     view_formats: &[],
@@ -1336,6 +1340,8 @@ fn gpu_mip_levels_match_cpu_area_reference_and_preserve_premultiplication() {
             mip_level_count: levels,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
+            #[cfg(not(plico_wgpu_30))]
+            texture_binding_view_dimension: None,
             format: wgpu::TextureFormat::Rgba8Unorm,
             usage: wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::STORAGE_BINDING
@@ -1997,6 +2003,8 @@ fn scene_present_skip_requires_valid_retained_target() {
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
+        #[cfg(not(plico_wgpu_30))]
+        texture_binding_view_dimension: None,
         format: wgpu::TextureFormat::Rgba8Unorm,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
         view_formats: &[],
@@ -2062,6 +2070,8 @@ fn gpu_present_preserves_encoded_pixels_on_unorm_and_srgb_targets() {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
+            #[cfg(not(plico_wgpu_30))]
+            texture_binding_view_dimension: None,
             format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                 | wgpu::TextureUsages::COPY_SRC
@@ -2071,7 +2081,7 @@ fn gpu_present_preserves_encoded_pixels_on_unorm_and_srgb_targets() {
         let draws = [crate::Draw::Quad(&q)];
         if copy {
             let encoder = renderer.encode_frame(&draws, size, [0.; 4], 0.).unwrap();
-            renderer.submit_present_copy(encoder, &texture);
+            renderer.submit_present_copy(encoder, &texture).unwrap();
         } else {
             renderer
                 .render_to_view(
@@ -2291,6 +2301,8 @@ fn profile_gaussian_workspace_cost() {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
+            #[cfg(not(plico_wgpu_30))]
+            texture_binding_view_dimension: None,
             format: wgpu::TextureFormat::Rgba8Unorm,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],

@@ -471,8 +471,9 @@ pub struct Renderer {
 impl Renderer {
     pub(super) fn submit_frame_commands(
         &mut self,
-        encoder: wgpu::CommandEncoder,
-    ) -> wgpu::SubmissionIndex {
+        mut encoder: wgpu::CommandEncoder,
+    ) -> Result<Option<wgpu::SubmissionIndex>> {
+        let slot = self.end_gpu_budget(&mut encoder);
         let final_command = tracing::debug_span!(target: "plico::perf", "wgpu.finish_commands")
             .in_scope(|| encoder.finish());
         let prefixes = std::mem::take(&mut self.frame_prefix_commands);
@@ -484,6 +485,16 @@ impl Renderer {
             .queue
             .submit(prefixes.into_iter().chain(std::iter::once(final_command)));
         drop(submit_guard);
+        #[cfg(plico_wgpu_30)]
+        let submission = Some(submission);
+        let submitted =
+            submission.is_some() || self.adapter_info().backend == wgpu::Backend::BrowserWebGpu;
+        self.finish_gpu_budget(slot, submitted);
+        if !submitted {
+            self.finish_layer_writes(false);
+            self.invalidate_scene_damage();
+            return Err(Error::Submission);
+        }
         if let Some(masks) = &mut self.path_masks {
             masks.unsubmitted = false;
         }

@@ -385,6 +385,8 @@ impl ImageCache {
                     mip_level_count: sizes.len() as u32,
                     sample_count: 1,
                     dimension: wgpu::TextureDimension::D2,
+                    #[cfg(not(plico_wgpu_30))]
+                    texture_binding_view_dimension: None,
                     format: if alpha_only {
                         wgpu::TextureFormat::R8Unorm
                     } else {

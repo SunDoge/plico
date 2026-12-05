@@ -19,7 +19,7 @@ impl RetainedFrameReadback {
         size: [u32; 2],
         pitch: u32,
         reuse: Option<Self>,
-    ) -> Self {
+    ) -> Option<Self> {
         let buffer_size = u64::from(pitch) * u64::from(size[1]);
         let buffer = reuse
             .filter(|previous| previous.device == *device && previous.buffer.size() >= buffer_size)
@@ -53,14 +53,14 @@ impl RetainedFrameReadback {
                 depth_or_array_layers: 1,
             },
         );
-        let submission = queue.submit([encoder.finish()]);
-        Self {
+        let submission = queue.submit([encoder.finish()])?;
+        Some(Self {
             device: device.clone(),
             buffer,
             submission,
             size,
             pitch,
-        }
+        })
     }
 
     /// Physical dimensions of the copied frame.

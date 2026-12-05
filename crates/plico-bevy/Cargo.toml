@@ -15,9 +15,9 @@ bevy = { version = "0.20.1", default-features = false, features = ["std", "bevy_
 plico.workspace = true
 plico-renderer.workspace = true
 plico-runtime.workspace = true
-plico-wgpu = { path = "../plico-wgpu" }
+plico-wgpu-bevy = { path = "wgpu30" }
 peniko.workspace = true
-wgpu.workspace = true
+wgpu = "30.0.2"
 pollster = "1.0"
 snafu.workspace = true
 tracing.workspace = true

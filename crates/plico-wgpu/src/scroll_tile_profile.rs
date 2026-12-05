@@ -64,6 +64,8 @@ impl Tiles {
                         mip_level_count: 1,
                         sample_count: 1,
                         dimension: wgpu::TextureDimension::D2,
+                        #[cfg(not(plico_wgpu_30))]
+                        texture_binding_view_dimension: None,
                         format: wgpu::TextureFormat::Rgba8Unorm,
                         usage: wgpu::TextureUsages::COPY_DST
                             | wgpu::TextureUsages::TEXTURE_BINDING
@@ -100,7 +102,7 @@ impl Tiles {
                             depth_or_array_layers: 1,
                         },
                     );
-                    renderer.submit_frame_commands(encoder);
+                    renderer.submit_frame_commands(encoder).unwrap();
                     self.rasterized += 1;
                     let surface = ExternalSurface::new(
                         self.rasterized as u64,
@@ -346,11 +348,11 @@ fn profile_changing_scroll_tile_phases() {
             let offset = f64::from(frame) * 3.03125;
             let start = Instant::now();
             let encoder = mode.encode(&mut renderer, &mut tiles, clip, offset, target);
-            let submission = renderer.submit_frame_commands(encoder);
+            let submission = renderer.submit_frame_commands(encoder).unwrap();
             renderer
                 .device
                 .poll(wgpu::PollType::Wait {
-                    submission_index: Some(submission),
+                    submission_index: submission,
                     timeout: Some(std::time::Duration::from_secs(1)),
                 })
                 .unwrap();

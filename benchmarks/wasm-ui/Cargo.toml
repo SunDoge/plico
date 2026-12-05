@@ -49,7 +49,7 @@ plico-renderer = { path = "../../crates/plico-renderer", optional = true }
 plico-wgpu = { path = "../../crates/plico-wgpu", default-features = false, optional = true }
 pollster = { version = "1", optional = true }
 image = { version = "0.25", default-features = false, features = ["png"], optional = true }
-wgpu = { version = "30", optional = true }
+wgpu = { version = "31.0.1", optional = true }
 plico-desktop = { path = "../../crates/plico-desktop", default-features = false, features = ["wgpu"] }
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter"] }
 

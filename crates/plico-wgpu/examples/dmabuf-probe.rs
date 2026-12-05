@@ -10,6 +10,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         testkit::GbmAllocator,
     };
 
+    tracing_subscriber::fmt()
+        .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
+        .with_writer(std::io::stderr)
+        .init();
+
     const WIDTH: u32 = 256;
     const HEIGHT: u32 = 256;
 
@@ -24,10 +29,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ..Default::default()
     }))?;
     let adapter_name = adapter.get_info().name;
-    let (device, queue, caps) = wgpu_dmabuf::device::open_device(&adapter, &Default::default())?;
-    if !caps.dmabuf {
-        return Err("Vulkan adapter does not expose DMA-BUF external memory".into());
-    }
+    let (device, queue) = pollster::block_on(adapter.request_device(&Default::default()))?;
 
     let allocator = GbmAllocator::open_default().ok_or("no usable DRM render node")?;
     let buffer = allocator.allocate_linear(WIDTH, HEIGHT, Fourcc::Argb8888, |x, y| {
@@ -43,11 +45,58 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .into());
     }
-    let texture = wgpu_dmabuf::import(
-        &device,
-        &buffer.dmabuf,
-        wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
-    )?;
+    let [plane] = buffer.dmabuf.planes.as_slice() else {
+        return Err("expected one ARGB8888 plane".into());
+    };
+    let desc = wgpu::TextureDescriptor {
+        label: Some("Plico DMA-BUF probe"),
+        size: wgpu::Extent3d {
+            width: WIDTH,
+            height: HEIGHT,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        texture_binding_view_dimension: None,
+        format: wgpu::TextureFormat::Bgra8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    };
+    let uses = wgpu::TextureUses::RESOURCE | wgpu::TextureUses::COPY_SRC;
+    let hal_desc = wgpu::hal::TextureDescriptor {
+        label: desc.label,
+        size: desc.size,
+        mip_level_count: desc.mip_level_count,
+        sample_count: desc.sample_count,
+        dimension: desc.dimension,
+        format: desc.format,
+        usage: uses,
+        memory_flags: wgpu::hal::MemoryFlags::empty(),
+        texture_binding_view_dimension: None,
+        view_formats: Vec::new(),
+    };
+    type Vulkan = wgpu::hal::api::Vulkan;
+    let hal_texture = {
+        // SAFETY: the descriptor matches the GBM allocation above. Vulkan
+        // owns the duplicated fd; the GBM object keeps its original handle.
+        let hal_device = unsafe { device.as_hal::<Vulkan>() }.ok_or("expected Vulkan device")?;
+        unsafe {
+            hal_device.texture_from_dmabuf_fd(
+                plane.fd.try_clone()?,
+                &hal_desc,
+                buffer.dmabuf.modifier,
+                u64::from(plane.stride),
+                u64::from(plane.offset),
+            )
+        }
+        .map_err(|error| format!("DMA-BUF import on {adapter_name}: {error}"))?
+    };
+    // SAFETY: the same Vulkan device imported the matching descriptor. The
+    // CPU-filled shared image is initialized in GENERAL layout (the combined
+    // read uses), so core must preserve its contents on first access.
+    let texture =
+        unsafe { device.create_texture_from_hal::<Vulkan>(hal_texture, &desc, uses, true) };
 
     let mut renderer = pollster::block_on(Renderer::from_device(adapter, device, queue))?;
     let resource = Arc::new(ExternalTexture::new(texture, [WIDTH, HEIGHT]));
@@ -77,7 +126,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     println!(
-        "PASS: GBM {WIDTH}x{HEIGHT} ARGB8888 DMA-BUF imported into wgpu and composed by Plico on {adapter_name}; caps={caps:?}"
+        "PASS: GBM {WIDTH}x{HEIGHT} ARGB8888 DMA-BUF imported into wgpu and composed by Plico on {adapter_name}"
     );
     Ok(())
 }

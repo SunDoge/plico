@@ -17,7 +17,7 @@ linux-webview = ["plico-desktop/linux-webview"]
 [workspace]
 resolver = "3"
 members = ["apps/*", "crates/*"]
-exclude = ["crates/plico-desktop/reference", "vendor/global-hotkey"]
+exclude = ["crates/plico-bevy/wgpu30", "crates/plico-desktop/reference", "vendor/global-hotkey"]
 # The main development targets: core engine, CLI, and the gallery app.
 default-members = [".", "apps/gallery", "crates/plico", "crates/plico-cli"]
 
@@ -35,7 +35,7 @@ ffmpeg-sidecar = { version = "2.7.0", default-features = false }
 image = { version = "0.25", default-features = false }
 interprocess = "2.4.3"
 kurbo = "0.13.1"
-naga = { version = "30", features = ["wgsl-in"] }
+naga = { version = "31", features = ["wgsl-in"] }
 notify-rust = "=4.18.2"
 open = "5.4.4"
 parley = { version = "0.12", features = ["bytemuck", "complex-scripts"] }
@@ -54,7 +54,7 @@ taffy = { version = "0.16.1", default-features = false, features = ["block_layou
 tracing = "0.1"
 url = "2.5.8"
 usvg = { version = "0.48.1", default-features = false, features = ["text"] }
-wgpu = "30.0.2"
+wgpu = "31.0.1"
 winit = "=0.31.0-beta.4"
 zeroize = "1.9"
 

@@ -142,6 +142,8 @@ pub enum Error {
     InvalidInput { reason: String },
     #[snafu(display("invalid WGSL material: {message}"))]
     Shader { message: String },
+    #[snafu(display("GPU command submission failed"))]
+    Submission,
     #[snafu(display("GPU wait failed: {source}"))]
     Poll { source: wgpu::PollError },
     #[snafu(display("GPU readback failed: {message}"))]

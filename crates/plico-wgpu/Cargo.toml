@@ -6,6 +6,9 @@ license.workspace = true
 publish = false
 description = "Experimental instanced-quad wgpu renderer for Plico"
 
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(plico_wgpu_30)'] }
+
 [features]
 default = ["system-text"]
 system-text = ["dep:plico-native"]

@@ -20,7 +20,7 @@ impl Blitter {
             source: wgpu::ShaderSource::Wgsl(
                 format!(
                     "const TARGET_SRGB:bool={};\n{}",
-                    format.is_srgb(),
+                    format.remove_srgb_suffix() != format,
                     include_str!("blit.wgsl")
                 )
                 .into(),
