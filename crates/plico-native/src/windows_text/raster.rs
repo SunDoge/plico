@@ -862,6 +862,7 @@ mod tests {
             params: unsafe { context.factory.CreateRenderingParams() }.unwrap(),
             scale: 1.,
             phase: [0.; 2],
+            hint: true,
             units: 0,
             visible_units: None,
             ellipsis: None,
