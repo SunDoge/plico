@@ -22,6 +22,8 @@ use tray_icon::{
 #[cfg(target_os = "macos")]
 mod macos;
 mod session;
+#[cfg(target_os = "linux")]
+mod tray_host;
 
 /// Native system events that can occur while the application's window is hidden.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -136,13 +138,22 @@ struct Shared {
     enabled: AtomicBool,
     busy: AtomicBool,
     stopped: AtomicBool,
+    wake_pending: AtomicBool,
     wake: Mutex<Option<WakeCallback>>,
 }
 impl Shared {
     fn wake(&self) {
-        if let Some(wake) = self.wake.lock().ok().and_then(|slot| slot.clone()) {
+        if let Some(wake) = self.wake.lock().ok().and_then(|slot| slot.clone())
+            && !self.wake_pending.swap(true, Ordering::AcqRel)
+        {
             wake();
         }
+    }
+
+    fn begin_poll(&self) {
+        // Clear before draining so a producer racing with the last dequeue
+        // either belongs to this poll or schedules a new one.
+        self.wake_pending.swap(false, Ordering::AcqRel);
     }
 }
 enum Command {
@@ -160,8 +171,9 @@ pub struct DesktopHandle {
 impl DesktopHandle {
     /// Update close policy immediately, including while the window is hidden.
     pub fn set_close_to_tray(&self, enabled: bool) {
-        self.shared.close.store(enabled, Ordering::Relaxed);
-        self.shared.wake();
+        if self.shared.close.swap(enabled, Ordering::Relaxed) != enabled {
+            self.shared.wake();
+        }
     }
     /// Permit or suppress new notifications. Already delivered notifications remain native-owned.
     pub fn set_notifications_enabled(&self, enabled: bool) {
@@ -219,7 +231,8 @@ pub struct DesktopExtension {
     toggles: HashMap<String, CheckMenuItem>,
     available: Arc<AtomicBool>,
     session_monitor: Option<session::Monitor>,
-    watcher_stop: Option<mpsc::Sender<()>>,
+    #[cfg(target_os = "linux")]
+    tray_host: Option<tray_host::Monitor>,
     hidden: bool,
     owns_callbacks: bool,
 }
@@ -238,6 +251,7 @@ pub fn integration(
             enabled: AtomicBool::new(options.notifications_enabled),
             busy: AtomicBool::new(false),
             stopped: AtomicBool::new(false),
+            wake_pending: AtomicBool::new(false),
             wake: Mutex::new(None),
         }),
     };
@@ -250,7 +264,8 @@ pub fn integration(
         toggles: HashMap::new(),
         available: Arc::new(AtomicBool::new(!cfg!(target_os = "linux"))),
         session_monitor: None,
-        watcher_stop: None,
+        #[cfg(target_os = "linux")]
+        tray_host: None,
         hidden: false,
         owns_callbacks: false,
     };
@@ -428,28 +443,21 @@ impl ShellExtension for DesktopExtension {
         }
         #[cfg(target_os = "linux")]
         {
-            let (stop, receiver) = mpsc::channel();
-            self.watcher_stop = Some(stop);
             let available = self.available.clone();
             let shared = self.client.shared.clone();
-            std::thread::spawn(move || {
-                loop {
-                    let present = status_notifier_host();
-                    if available.swap(present, Ordering::Relaxed) != present {
-                        shared.wake();
-                    }
-                    if !matches!(
-                        receiver.recv_timeout(std::time::Duration::from_secs(3)),
-                        Err(mpsc::RecvTimeoutError::Timeout)
-                    ) {
-                        break;
-                    }
+            match tray_host::Monitor::start(move |present| {
+                if available.swap(present, Ordering::Relaxed) != present {
+                    shared.wake();
                 }
-            });
+            }) {
+                Ok(monitor) => self.tray_host = Some(monitor),
+                Err(error) => tracing::warn!(%error, "Could not observe tray host availability"),
+            }
         }
         Ok(())
     }
     fn poll(&mut self, context: &mut ExtensionContext<'_>) {
+        self.client.shared.begin_poll();
         while let Ok(command) = self.commands.try_recv() {
             match command {
                 Command::Open => self.restore(context),
@@ -513,9 +521,8 @@ impl DesktopExtension {
     fn release(&mut self) {
         self.client.shared.stopped.store(true, Ordering::Release);
         self.session_monitor.take();
-        if let Some(stop) = self.watcher_stop.take() {
-            let _ = stop.send(());
-        }
+        #[cfg(target_os = "linux")]
+        self.tray_host.take();
         self.icon.take();
         if self.owns_callbacks {
             MenuEvent::set_event_handler(None::<fn(MenuEvent)>);
@@ -530,21 +537,6 @@ impl Drop for DesktopExtension {
         self.release();
     }
 }
-#[cfg(target_os = "linux")]
-fn status_notifier_host() -> bool {
-    (|| -> zbus::Result<bool> {
-        let bus = zbus::blocking::Connection::session()?;
-        let proxy = zbus::blocking::Proxy::new(
-            &bus,
-            "org.kde.StatusNotifierWatcher",
-            "/StatusNotifierWatcher",
-            "org.kde.StatusNotifierWatcher",
-        )?;
-        proxy.get_property("IsStatusNotifierHostRegistered")
-    })()
-    .unwrap_or(false)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -625,5 +617,29 @@ mod tests {
             client.try_recv(),
             Some(DesktopEvent::NotificationActivated(42))
         );
+    }
+
+    #[test]
+    fn native_wakes_coalesce_until_the_next_poll() {
+        use std::sync::atomic::AtomicUsize;
+
+        let (_, extension) = integration(options()).unwrap();
+        let shared = &extension.client.shared;
+        let signals = Arc::new(AtomicUsize::new(0));
+        *shared.wake.lock().unwrap() = Some(Arc::new({
+            let signals = signals.clone();
+            move || {
+                signals.fetch_add(1, Ordering::Relaxed);
+            }
+        }));
+        for _ in 0..8 {
+            shared.wake();
+        }
+        assert_eq!(signals.load(Ordering::Relaxed), 1);
+        shared.begin_poll();
+        extension.client.set_close_to_tray(true); // Already enabled.
+        assert_eq!(signals.load(Ordering::Relaxed), 1);
+        extension.client.set_close_to_tray(false);
+        assert_eq!(signals.load(Ordering::Relaxed), 2);
     }
 }

@@ -696,16 +696,17 @@ impl ApplicationHandler for MultiWindowApp {
             self.dismiss_popup(None, false);
         }
         let now = Instant::now();
-        let mut earliest = self.poll_performance_hud(now);
+        let mut schedule = WakeSchedule::default();
+        schedule.require(self.poll_performance_hud(now));
         #[cfg(any(target_os = "windows", target_os = "linux"))]
-        if let Some(deadline) = self.poll_popup_focus(now) {
-            earliest = Some(earliest.map_or(deadline, |old| old.min(deadline)));
-        }
+        schedule.require(self.poll_popup_focus(now));
         for app in self.windows.values_mut() {
-            if let FrameWake::Deadline(deadline) = app.service_frame_wake(event_loop, now) {
-                earliest = Some(earliest.map_or(deadline, |old: Instant| old.min(deadline)));
-            }
+            schedule.add(app.service_frame_wake(event_loop, now));
         }
-        event_loop.set_control_flow(earliest.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
+        event_loop.set_control_flow(
+            schedule
+                .deadline()
+                .map_or(ControlFlow::Wait, ControlFlow::WaitUntil),
+        );
     }
 }

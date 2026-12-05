@@ -307,7 +307,7 @@ impl App {
         &mut self,
         event_loop: &dyn ActiveEventLoop,
         now: Instant,
-    ) -> FrameWake {
+    ) -> WindowWake {
         let wake = self.service_frame_deadline(now);
         if let Some(window) = self.state.as_ref().map(|shell| shell.window().id())
             && let Some(request) = self.source.take_native_drag()
@@ -320,9 +320,9 @@ impl App {
         wake
     }
 
-    fn service_frame_deadline(&mut self, now: Instant) -> FrameWake {
-        let wake = self.next_frame_wake(now);
-        if wake != FrameWake::Redraw {
+    fn service_frame_deadline(&mut self, now: Instant) -> WindowWake {
+        let mut wake = self.next_frame_wake(now);
+        if wake.frame != FrameWake::Redraw {
             return wake;
         }
         if let Some(shell) = &self.state {
@@ -334,15 +334,17 @@ impl App {
             // is no longer drawn, even on hosts without an Occluded event.
             self.redraw();
             let now = Instant::now();
-            return match self.next_frame_wake(now) {
-                FrameWake::Redraw => FrameWake::Deadline(now),
-                wake => wake,
-            };
+            let mut next = self.next_frame_wake(now);
+            if next.frame == FrameWake::Redraw {
+                next.frame = FrameWake::Deadline(now);
+            }
+            return next;
         }
-        FrameWake::Idle
+        wake.frame = FrameWake::Idle;
+        wake
     }
 
-    fn next_frame_wake(&mut self, now: Instant) -> FrameWake {
+    fn next_frame_wake(&mut self, now: Instant) -> WindowWake {
         let maintenance = self.state.as_mut().and_then(|shell| shell.maintain(now));
         let visible = self.state.is_some()
             && self.lifecycle.presence() == WindowPresence::Visible
@@ -382,7 +384,10 @@ impl App {
                 shell.animation_frame_ready(waiting || has_animation && wake == FrameWake::Redraw);
             wake = display_wait_wake(wake, has_animation, waiting, ready);
         }
-        wake.with_maintenance(maintenance)
+        WindowWake {
+            frame: wake,
+            maintenance,
+        }
     }
 
     pub(super) fn drain_proxy_wake_up(&mut self) -> bool {

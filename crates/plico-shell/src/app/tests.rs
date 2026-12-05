@@ -768,29 +768,48 @@ fn invisible_windows_stop_frame_timers_and_resume_with_one_fresh_frame() {
 #[test]
 fn maintenance_wakes_host_without_suppressing_frames_or_earlier_timers() {
     let now = Instant::now();
-    let early = now + std::time::Duration::from_secs(1);
-    let late = now + std::time::Duration::from_secs(2);
-    assert_eq!(
-        FrameWake::Idle.with_maintenance(Some(late)),
-        FrameWake::Deadline(late)
-    );
-    assert_eq!(
-        FrameWake::Redraw.with_maintenance(Some(late)),
-        FrameWake::Redraw
-    );
-    assert_eq!(
-        FrameWake::Deadline(early).with_maintenance(Some(late)),
-        FrameWake::Deadline(early)
-    );
-    assert_eq!(
-        FrameWake::Deadline(late).with_maintenance(Some(early)),
-        FrameWake::Deadline(early)
-    );
-    assert_eq!(FrameWake::Idle.with_maintenance(None), FrameWake::Idle);
-    assert_eq!(
-        FrameWake::Deadline(early).with_maintenance(None),
-        FrameWake::Deadline(early)
-    );
+    let at = |ms| now + std::time::Duration::from_millis(ms);
+    let deadline = |strict: Option<Instant>, maintenance| {
+        let mut schedule = WakeSchedule::default();
+        schedule.add(WindowWake {
+            frame: strict.map_or(FrameWake::Idle, FrameWake::Deadline),
+            maintenance,
+        });
+        schedule.deadline()
+    };
+    assert_eq!(deadline(None, None), None);
+    assert_eq!(deadline(None, Some(at(2000))), Some(at(2000)));
+    assert_eq!(deadline(Some(at(1900)), Some(at(2000))), Some(at(1900)));
+    assert_eq!(deadline(Some(at(2200)), Some(at(2000))), Some(at(2200)));
+    assert_eq!(deadline(Some(at(2201)), Some(at(2000))), Some(at(2000)));
+    assert_eq!(deadline(Some(at(2201)), None), Some(at(2201)));
+}
+
+#[test]
+fn maintenance_reuses_the_event_loop_wake_across_windows() {
+    let now = Instant::now();
+    let at = |ms| now + std::time::Duration::from_millis(ms);
+    let cleanup = |ms| WindowWake {
+        frame: FrameWake::Idle,
+        maintenance: Some(at(ms)),
+    };
+    let ui = |ms| WindowWake {
+        frame: FrameWake::Deadline(at(ms)),
+        maintenance: None,
+    };
+    for order in [[2000, 2100, 2400], [2400, 2100, 2000], [2100, 2400, 2000]] {
+        let mut schedule = WakeSchedule::default();
+        for ms in order {
+            schedule.add(cleanup(ms));
+        }
+        schedule.add(cleanup(2000));
+        assert_eq!(schedule.deadline(), Some(at(2100)));
+        schedule.add(ui(2160));
+        assert_eq!(schedule.deadline(), Some(at(2160)));
+        // HUD and popup timers participate with the same strict semantics.
+        schedule.require(Some(at(1970)));
+        assert_eq!(schedule.deadline(), Some(at(1970)));
+    }
 }
 
 #[cfg(all(target_os = "linux", feature = "wgpu"))]
