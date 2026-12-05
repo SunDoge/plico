@@ -85,6 +85,16 @@ fn prefix(r: &mut impl Read, dst: &mut [u8]) -> io::Result<usize> {
     Ok(count)
 }
 
+pub(crate) fn id3_payload_offset(header: &[u8]) -> Option<u64> {
+    if header.len() < 10 || !header.starts_with(b"ID3") {
+        return None;
+    }
+    let size = header[6..10]
+        .iter()
+        .fold(0u64, |value, byte| (value << 7) | u64::from(byte & 0x7f));
+    Some(10 + size)
+}
+
 pub(crate) fn probe(reader: &mut impl AudioReader) -> io::Result<(Option<Format>, u64)> {
     let start = reader.stream_position()?;
     let mut head = [0; 16];
@@ -95,16 +105,12 @@ pub(crate) fn probe(reader: &mut impl AudioReader) -> io::Result<(Option<Format>
     let mut after = [0; 16];
     let mut length = 0;
     let mut payload = start;
-    if count >= 10 && head.starts_with(b"ID3") {
-        let size = head[6..10]
-            .iter()
-            .fold(0u64, |v, b| (v << 7) | u64::from(b & 0x7f));
-        if let Some(offset) = start.checked_add(10 + size)
-            && reader.seek(SeekFrom::Start(offset)).is_ok()
-        {
-            payload = offset;
-            length = prefix(reader, &mut after).unwrap_or(0);
-        }
+    if let Some(offset) =
+        id3_payload_offset(&head[..count]).and_then(|size| start.checked_add(size))
+        && reader.seek(SeekFrom::Start(offset)).is_ok()
+    {
+        payload = offset;
+        length = prefix(reader, &mut after).unwrap_or(0);
     }
     reader.seek(SeekFrom::Start(start))?;
     let registered = REGISTERED.lock().unwrap();
