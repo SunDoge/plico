@@ -1,29 +1,17 @@
-//! Rust-side widget trait — the Qt-Quick / Slint pattern.
-//!
-//! Performance-sensitive widgets (TextInput, Canvas, ListView, ScrollView, …)
-//! are implemented in Rust. They paint a retained Wabou `Scene` fragment every frame;
-//! `build_scene` composites it at the node's border-box origin. QuickJS +
-//! SolidJS compose these widgets into apps via the binary protocol (tree
-//! structure + property values + event handlers), while the Rust widget does
-//! the actual rendering + interaction.
-//!
-//! The node's standard bg+border+clip (from classes/inline styles) still
-//! render; the widget paints its **content** on top, inside the content box.
+//! Native widget contract for measurement, retained painting and input.
+//! Widgets render content inside a layout slot and report invalidation to the host.
 
 #![warn(missing_docs)]
 
 use std::sync::Arc;
 use web_time::Instant;
 
-pub use crate::platform::widget::{
-    WidgetAccessibility, WidgetImePurpose, WidgetImeState, WidgetTextSelection,
-    WidgetTextSelectionKind,
-};
+use crate::Scene;
+pub use crate::platform::widget::{WidgetAccessibility, WidgetImePurpose, WidgetImeState};
 use crate::style::{Paint, TextAlign};
 use crate::text::SingleLineTextMetrics;
 use crate::text::TextContext;
 use crate::{ClipboardRequest, EffectCompletion, EffectRequest, UiEvent, WakeCallback};
-use crate::{PaintScene, Scene};
 use kurbo::{Affine, Rect};
 use peniko::{Blob, Color, ImageAlphaType, ImageBrush, ImageData, ImageFormat};
 
@@ -448,16 +436,41 @@ impl<'a> PaintContext<'a> {
         layout: &std::sync::Arc<parley::Layout<[u8; 4]>>,
         origin: [f64; 2],
     ) {
+        let transform = self.positioned_glyph_transform(origin);
+        let glyphs = self
+            .text
+            .native_weight_glyph_scene_scaled(layout, self.device_scale);
+        self.scene.append_cached_scene((*glyphs).clone(), transform);
+    }
+
+    /// Paint shaped text inside an existing clip of the content viewport.
+    /// Long layouts can omit windows of glyphs proven outside the viewport by
+    /// the host rasterizer. With other host transforms the full layout is drawn.
+    pub fn draw_text_layout_in_viewport(
+        &mut self,
+        layout: &std::sync::Arc<parley::Layout<[u8; 4]>>,
+        origin: [f64; 2],
+    ) {
+        if matches!(self.local_to_window.as_coeffs(), [1., 0., 0., 1., ..]) {
+            let transform = self.positioned_glyph_transform(origin);
+            let viewport = Rect::new(0., 0., self.width.into(), self.height.into());
+            if self.text.append_visible_glyphs(
+                &mut self.scene,
+                layout,
+                self.device_scale,
+                transform,
+                viewport,
+            ) {
+                return;
+            }
+        }
+        self.draw_text_layout(layout, origin);
+    }
+
+    fn positioned_glyph_transform(&self, origin: [f64; 2]) -> Affine {
         let destination_to_output = Affine::scale(self.device_scale) * self.local_to_window;
         let text_to_output = destination_to_output * Affine::translate((origin[0], origin[1]));
-        crate::scene::draw_text_layout_into(
-            &mut self.scene,
-            self.text,
-            layout,
-            destination_to_output,
-            text_to_output,
-            self.device_scale,
-        );
+        destination_to_output.inverse() * text_to_output * Affine::scale(self.device_scale.recip())
     }
 
     /// Finish the fragment, balancing a context-owned clip if present.
@@ -531,36 +544,6 @@ impl WidgetNodeEvent {
     }
 }
 
-/// Factory stored by the host to construct one widget per matching node.
-pub type WidgetFactory = Arc<dyn Fn() -> Box<dyn Widget>>;
-
-/// Static registration supplied by an optional native-widget crate.
-///
-/// The application host remains statically linked while feature crates expose
-/// one small value that carries both the native tag and widget constructor.
-#[derive(Clone, Copy)]
-pub struct NativeWidgetPlugin {
-    tag: &'static str,
-    factory: fn() -> Box<dyn Widget>,
-}
-
-impl NativeWidgetPlugin {
-    /// Define a native-widget plugin from its stable tag and constructor.
-    pub const fn new(tag: &'static str, factory: fn() -> Box<dyn Widget>) -> Self {
-        Self { tag, factory }
-    }
-
-    /// Native element tag consumed by the generated Solid component.
-    pub const fn tag(self) -> &'static str {
-        self.tag
-    }
-
-    /// Construct one independent widget instance.
-    pub fn create(self) -> Box<dyn Widget> {
-        (self.factory)()
-    }
-}
-
 bitflags::bitflags! {
     /// Framework work invalidated by a widget callback.
     ///
@@ -570,7 +553,7 @@ bitflags::bitflags! {
     pub struct WidgetChanges: u16 {
         /// The widget consumed the input event.
         const HANDLED = 1 << 0;
-        /// [`Widget::current_value`] changed and must be synchronized to JS.
+        /// The widget changed its value.
         const VALUE = 1 << 1;
         /// The widget scene fragment must be painted again.
         const REDRAW = 1 << 2;
@@ -582,7 +565,7 @@ bitflags::bitflags! {
         const LAYOUT = 1 << 5;
         /// Accessibility semantics must be republished.
         const SEMANTICS = 1 << 6;
-        /// [`Widget::text_selection`] changed and must be synchronized to JS.
+        /// The widget changed its selection.
         const SELECTION = 1 << 7;
         /// Rebuild the declarative host after a callback updates its view state.
         const HOST_VIEW = 1 << 8;
@@ -622,7 +605,7 @@ impl WidgetEventResult {
         self.changes.contains(WidgetChanges::HANDLED)
     }
 
-    /// Whether the host must synchronize [`Widget::current_value`] to JS.
+    /// Whether the widget changed its value.
     pub const fn value_changed(&self) -> bool {
         self.changes.contains(WidgetChanges::VALUE)
     }
@@ -732,14 +715,6 @@ impl WidgetEventResult {
     }
 }
 
-/// Deserialize a `widgetConfig` payload into a widget-specific derived type.
-///
-/// Prefer a concrete type with `#[serde(deny_unknown_fields)]`: configuration
-/// errors then stay at the JS/Rust boundary instead of becoming latent bugs.
-pub fn decode_widget_config<T: serde::de::DeserializeOwned>(json: &str) -> Result<T, String> {
-    serde_json::from_str(json).map_err(|error| error.to_string())
-}
-
 /// A Rust-side widget that measures, paints, and handles native interaction.
 ///
 /// The host owns box layout, transforms, clipping, focus routing, and scene
@@ -825,31 +800,6 @@ pub trait Widget {
         WidgetChanges::empty()
     }
 
-    /// An attribute was set or changed. Called after `CreateElement` for each
-    /// initial attribute, and on subsequent `SetAttribute` ops. This is how JS
-    /// passes parameters to the widget — e.g. `<chart data={...} color="red" />`
-    /// triggers `attribute_changed("data", ...)` + `attribute_changed("color", "red")`.
-    fn attribute_changed(&mut self, _name: &str, _value: &str) -> WidgetChanges {
-        WidgetChanges::empty()
-    }
-
-    /// An attribute was removed (via `RemoveAttribute`). Default: ignore.
-    fn attribute_removed(&mut self, _name: &str) -> WidgetChanges {
-        WidgetChanges::empty()
-    }
-
-    /// The complete `widgetConfig` object changed. Implementations should
-    /// deserialize it into a widget-specific type, normally with
-    /// [`decode_widget_config`].
-    fn config_changed(&mut self, _json: &str) -> Result<WidgetChanges, String> {
-        Ok(WidgetChanges::empty())
-    }
-
-    /// `widgetConfig` was removed. Default: ignore.
-    fn config_removed(&mut self) -> WidgetChanges {
-        WidgetChanges::empty()
-    }
-
     /// Release host-owned side effects before the node is removed.
     ///
     /// The applier drains host actions produced here while node routing still
@@ -862,24 +812,6 @@ pub trait Widget {
     /// from the value delivered previously.
     fn style_changed(&mut self, _style: &WidgetStyle) -> WidgetChanges {
         WidgetChanges::empty()
-    }
-
-    /// Return the widget's current value for synchronization to JS.
-    ///
-    /// The applier reads this after a callback returns [`WidgetChanges::VALUE`]
-    /// and dispatches an input event with `{"value": ...}`. Returning `None`
-    /// opts out even when the value flag was set.
-    fn current_value(&self) -> Option<&str> {
-        None
-    }
-
-    /// Current native presentation selection for synchronization to JS.
-    ///
-    /// The JavaScript document model remains authoritative. Widgets should
-    /// report pointer-driven selection here and accept the resulting controlled
-    /// selection through their configuration.
-    fn text_selection(&self) -> Option<WidgetTextSelection> {
-        None
     }
 
     /// Native semantics that cannot be inferred from the host element.
@@ -1084,16 +1016,6 @@ impl<W: Widget> WidgetHarness<W> {
         self.widget.mounted()
     }
 
-    /// Set an attribute directly on the widget.
-    pub fn set_attribute(&mut self, name: &str, value: &str) -> WidgetChanges {
-        self.widget.attribute_changed(name, value)
-    }
-
-    /// Remove an attribute directly from the widget.
-    pub fn remove_attribute(&mut self, name: &str) -> WidgetChanges {
-        self.widget.attribute_removed(name)
-    }
-
     /// Deliver a visibility transition.
     pub fn set_visible(&mut self, visible: bool) -> WidgetChanges {
         self.widget.visibility_changed(visible)
@@ -1136,26 +1058,6 @@ mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
 
-    #[derive(Debug, PartialEq, serde::Deserialize)]
-    #[serde(rename_all = "camelCase", deny_unknown_fields)]
-    struct TestConfig {
-        read_only: bool,
-        tab_width: u8,
-    }
-
-    #[test]
-    fn widget_config_deserializes_into_a_derived_type() {
-        let config: TestConfig = decode_widget_config(r#"{"readOnly":true,"tabWidth":4}"#).unwrap();
-        assert_eq!(
-            config,
-            TestConfig {
-                read_only: true,
-                tab_width: 4,
-            }
-        );
-        assert!(decode_widget_config::<TestConfig>(r#"{"unknown":true}"#).is_err());
-    }
-
     #[test]
     fn paint_context_carries_frame_geometry_and_normalizes_scale() {
         let mut text = TextContext::new();
@@ -1165,6 +1067,38 @@ mod tests {
         assert_eq!(paint.width(), 320.0);
         assert_eq!(paint.height(), 180.0);
         assert_eq!(paint.device_scale(), f64::EPSILON);
+    }
+
+    #[test]
+    fn widget_text_retains_glyphs_across_fractional_scroll_positions() {
+        let mut text = TextContext::new();
+        let layout = crate::text::layout_text(&mut text, "Plico עברית 漢字 🙂", 13.);
+        let scale = 1.5;
+        let parent = Affine::translate((18.25, 61.5));
+        let mut fragments = Vec::new();
+        for y in [-3.5, -9.75] {
+            let mut paint = PaintContext::new(180., 30., scale, &mut text);
+            paint.local_to_window = parent;
+            paint.draw_text_layout(&layout, [0.25, y]);
+            let recorded = paint.finish();
+            let [crate::PaintCommand::Fragment { scene, .. }] = recorded.commands.as_slice() else {
+                panic!("expected one retained glyph fragment");
+            };
+            fragments.push(scene.clone());
+
+            let output = Affine::scale(scale) * parent;
+            let mut direct = Scene::new();
+            crate::scene::draw_text_layout_into(
+                &mut direct,
+                &mut text,
+                &layout,
+                output,
+                output * Affine::translate((0.25, y)),
+                scale,
+            );
+            assert_eq!(recorded.flattened(), direct);
+        }
+        assert!(fragments[0].shares_commands_with(&fragments[1]));
     }
 
     #[test]

@@ -6,8 +6,8 @@ use std::{
 };
 use taffy::NodeId;
 
+use crate::Scene;
 use crate::corner_shape::corner_shape;
-use crate::{PaintScene, Scene};
 use kurbo::{Affine, Rect, Shape, Stroke};
 use peniko::{BlendMode, Color, Fill};
 
@@ -95,19 +95,6 @@ fn widget_clip(node: &PlacedNode) -> Option<([f32; 4], CornerRadii)> {
     node.own_clip.map(|clip| (clip, node.own_clip_radii))
 }
 
-fn append_widget(scene: &mut Scene, widget: &Scene, transform: Affine) {
-    // Widget fragments are already clipped in content-local coordinates by
-    // PaintContext. Wrapping an appended fragment in a second rounded layer
-    // duplicates clip and draw-info encoding on every frame, including the
-    // transient scene produced for IME preedit text.
-    append_fragment(scene, widget, Some(transform));
-}
-
-/// Append one retained backend-neutral scene fragment.
-fn append_fragment(scene: &mut Scene, fragment: &Scene, transform: Option<Affine>) {
-    scene.append_scene(fragment.clone(), transform.unwrap_or(Affine::IDENTITY));
-}
-
 fn shadow_geometry(rect: Rect, node_radius: f64, shadow: &Shadow) -> (Rect, f64, f64) {
     let spread = f64::from(shadow.spread);
     let shadow_rect = Rect::new(
@@ -162,10 +149,21 @@ fn visual_bounds(node: &PlacedNode) -> Rect {
         .filter(|_| outline > 0.)
         .map_or(0., |edge| f64::from(edge.border_width()));
     let mut bounds = border_box.inflate(outline + joined_border, outline + joined_border);
-    if let Some(widget) = &node.paint.widget
-        && let Some(crate::PaintCommand::PushClip { transform, clip }) = widget.commands.first()
-    {
-        let local = transform.transform_rect_bbox(clip.bounding_box());
+    if let Some(local) = node.paint.widget.as_ref().and_then(|widget| {
+        if let Some(ink) = widget.local_ink_bounds() {
+            // Retain overhanging label glyphs around a measured control box.
+            if node.paint.text.is_some() {
+                let overhang = f64::from(node.paint.font_size.max(0.));
+                bounds = bounds.inflate(overhang, overhang);
+            }
+            Some(ink)
+        } else {
+            let crate::PaintCommand::PushClip { transform, clip } = widget.commands.first()? else {
+                return None;
+            };
+            Some(transform.transform_rect_bbox(clip.bounding_box()))
+        }
+    }) {
         bounds = bounds.union(
             local
                 + kurbo::Vec2::new(
@@ -193,10 +191,11 @@ fn visual_bounds(node: &PlacedNode) -> Rect {
 fn paint_is_cullable(node: &PlacedNode) -> bool {
     node.paint.vector_path.is_none()
         && node.paint.widget.as_ref().is_none_or(|widget| {
-            matches!(
-                widget.commands.first(),
-                Some(crate::PaintCommand::PushClip { .. })
-            )
+            widget.local_ink_bounds().is_some()
+                || matches!(
+                    widget.commands.first(),
+                    Some(crate::PaintCommand::PushClip { .. })
+                )
         })
 }
 
@@ -326,8 +325,26 @@ pub struct SceneParts {
     by_node: HashMap<NodeId, ScenePart>,
     leaf_run_owners: HashMap<NodeId, NodeId>,
     viewport: Option<(u32, u32, u64)>,
+    scroll_root: Option<NodeId>,
+    scroll_ancestors: Vec<NodeId>,
     pub rebuilt: usize,
     pub reused: usize,
+}
+
+impl SceneParts {
+    /// Keep the moving port and its enclosing clips in the main paint stream.
+    pub fn set_scroll_root(
+        &mut self,
+        root: Option<NodeId>,
+        ancestors: impl Iterator<Item = NodeId>,
+    ) {
+        if self.scroll_root != root {
+            self.viewport = None;
+        }
+        self.scroll_root = root;
+        self.scroll_ancestors.clear();
+        self.scroll_ancestors.extend(ancestors);
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -941,9 +958,16 @@ fn draw_text_at_raster_scale(scene: &mut Scene, tcx: &mut TextContext, enc: &Enc
             (a > 0. && (a - d).abs() < 1e-9 && b.abs() < 1e-9 && c.abs() < 1e-9)
                 .then(|| (a * raster_factor * 10000.).round() / 10000.)
         });
-        let request = if let Some(density) = raster_density {
+        let [a, b, c, d, _, _] = origin.as_coeffs();
+        // MyGO 8c9f7d31 fits resting text to the device grid and paints
+        // scaled text from outlines without changing its layout.
+        let raster_unhinted = [a, b, c, d] != [device_scale, 0., 0., device_scale]
+            && ((a.hypot(b) - device_scale).abs() > 1e-9
+                || (c.hypot(d) - device_scale).abs() > 1e-9);
+        let request = if raster_density.is_some() || raster_unhinted {
             let mut request = (*request).clone();
-            request.raster_scale_hint = Some(density);
+            request.raster_scale_hint = raster_density;
+            request.raster_unhinted = raster_unhinted;
             Arc::new(request)
         } else {
             request
@@ -1163,23 +1187,15 @@ fn draw_backdrop(scene: &mut Scene, node: &PlacedNode, transform: Affine, device
         node.paint.border_radii,
         node.paint.corner_smoothing,
     );
-    scene.push_layer(BlendMode::default(), 1., transform, &clip, None, None);
-    let filter =
-        crate::filter::Filter::from_primitive(crate::filter::FilterPrimitive::GaussianBlur {
-            std_deviation: sigma.min(64.),
-            edge_mode: crate::filter::EdgeMode::None,
-        });
+    scene.push_layer(BlendMode::default(), 1., transform, &clip, None);
+    let filter = crate::filter::GaussianBlur {
+        sigma: sigma.min(64.),
+        edge: crate::filter::BlurEdge::Transparent,
+    };
     // Filter only the card's own extent: the output is confined by the outer
     // rounded clip anyway, so a viewport-wide filter layer would blur the whole
     // frame at vsync cost for a panel-sized result.
-    scene.push_layer(
-        BlendMode::default(),
-        1.,
-        transform,
-        &clip,
-        Some(Arc::new(filter)),
-        None,
-    );
+    scene.push_layer(BlendMode::default(), 1., transform, &clip, Some(filter));
     scene.append_scene(background, Affine::IDENTITY);
     scene.pop_layer();
     scene.pop_layer();
@@ -1580,6 +1596,27 @@ impl Encoder<'_> {
             *cursor = self.flights[i].end;
             return;
         }
+        if let Some(parts) = self.parts.as_ref() {
+            let id = batch.nodes[*cursor].node_id;
+            let moving_port = parts.scroll_root == Some(id);
+            if moving_port || parts.scroll_ancestors.contains(&id) {
+                // Ancestors are emitted directly but can still reuse their
+                // other children. The port keeps its flat scroll-copy span.
+                let saved = if moving_port { self.parts.take() } else { None };
+                self.encode_subtree_inner::<SUBTREE_CULL>(
+                    scene,
+                    batch,
+                    cursor,
+                    parent_transform,
+                    inherited_clip,
+                    inherited_text,
+                );
+                if moving_port {
+                    self.parts = saved;
+                }
+                return;
+            }
+        }
         if let Some(parts) = self.parts.as_mut() {
             let start = *cursor;
             let n = &batch.nodes[start];
@@ -1890,8 +1927,7 @@ fn encode_node(scene: &mut Scene, tcx: &mut TextContext, enc: &EncodeCtx<'_>) ->
         let filter = crate::filter::GaussianBlur {
             sigma: sigma.min(64.),
             edge: crate::filter::BlurEdge::Transparent,
-        }
-        .into_filter();
+        };
         // Filtering and opacity share one isolated layer. Expanded bounds keep
         // the halo outside the source box instead of clipping it at the glyph edge.
         scene.push_layer(
@@ -1899,12 +1935,11 @@ fn encode_node(scene: &mut Scene, tcx: &mut TextContext, enc: &EncodeCtx<'_>) ->
             opacity,
             *node_transform,
             &visual_bounds(n),
-            Some(Arc::new(filter)),
-            None,
+            Some(filter),
         );
         layers += 1;
     } else if opacity < 1.0 {
-        scene.push_layer(BlendMode::default(), opacity, device, &bg, None, None);
+        scene.push_layer(BlendMode::default(), opacity, device, &bg, None);
         layers += 1;
     }
 
@@ -1989,9 +2024,8 @@ fn encode_node(scene: &mut Scene, tcx: &mut TextContext, enc: &EncodeCtx<'_>) ->
                 &corner_shape(widget_clip, radii, n.paint.corner_smoothing),
             );
         }
-        append_widget(
-            scene,
-            ws,
+        scene.append_cached_scene(
+            (**ws).clone(),
             *node_transform
                 * Affine::translate((n.content_origin[0] as f64, n.content_origin[1] as f64)),
         );
@@ -2008,6 +2042,16 @@ fn encode_node(scene: &mut Scene, tcx: &mut TextContext, enc: &EncodeCtx<'_>) ->
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn editing_shared_widget_commands_discards_only_the_edited_ink_bounds() {
+        let bounds = super::Rect::new(-5., 0., 10., 20.);
+        let original = super::Scene::new().with_local_ink_bounds(bounds);
+        let mut edited = original.clone();
+        edited.commands.push(crate::PaintCommand::PopLayer);
+        assert_eq!(edited.local_ink_bounds(), None);
+        assert_eq!(original.local_ink_bounds(), Some(bounds));
+    }
+
     #[test]
     fn text_raster_watches_reuse_a_bucket_then_restore_exact_density() {
         let node = taffy::NodeId::from(1_u64);
@@ -3117,6 +3161,7 @@ mod tests {
             Color::TRANSPARENT,
             1.,
         );
+        let scene = scene.flattened();
         let crate::PaintCommand::Fill {
             transform, shape, ..
         } = &scene.commands[0]
@@ -3204,12 +3249,7 @@ mod tests {
             .collect();
         assert_eq!(filters.len(), 1);
         assert_eq!(filters[0].0, 0.5);
-        assert_eq!(
-            crate::filter::GaussianBlur::from_filter(filters[0].1)
-                .unwrap()
-                .sigma,
-            3.
-        );
+        assert_eq!(filters[0].1.sigma, 3.);
         let mut edge = test_node(0, [-9., 20., -1., 40.]);
         assert!(!paints_viewport(
             &edge,

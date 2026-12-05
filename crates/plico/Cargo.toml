@@ -38,4 +38,5 @@ unicode-segmentation = "1.12"
 portable-atomic = { version = "1", features = ["std"] }
 
 [dev-dependencies]
+plico-example-icons.workspace = true
 serde_json.workspace = true

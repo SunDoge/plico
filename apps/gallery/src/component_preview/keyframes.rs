@@ -18,9 +18,7 @@ pub(super) fn preview(cx: &mut UiContext) {
     if button(cx).text("Replay the sequence").clicked() {
         run.set(run.get().wrapping_add(1));
     }
-    column(cx).width_percent(100.).max_width(360.).height(220.).radius(10.).border(1., Color::Border).clip(true)
-    + |cx|
-    {
+    column(cx).style(super::motion_viewport(360., 220.)) + |cx| {
         let value = cx.keyframes(
             "pose",
             &FRAMES,

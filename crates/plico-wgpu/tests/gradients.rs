@@ -1,6 +1,6 @@
 use kurbo::{Affine, Rect, Shape};
 use peniko::{Color, Fill, Gradient, InterpolationAlphaSpace};
-use plico_renderer::{PaintScene, Scene};
+use plico_renderer::Scene;
 use plico_wgpu::Renderer;
 #[test]
 #[ignore = "requires a working wgpu adapter"]

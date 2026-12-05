@@ -17,6 +17,8 @@ pub struct ParagraphRequest {
     pub font_revision: u64,
     /// Paint-only physical raster density for an active transform. Layout stays logical.
     pub raster_scale_hint: Option<f64>,
+    /// Paint-only grid-fitting override for scaled text.
+    pub raster_unhinted: bool,
     /// Original UTF-8 contents.
     pub text: Arc<str>,
     /// Base font size.
@@ -52,6 +54,7 @@ impl ParagraphRequest {
         Some(Self {
             font_revision: 0,
             raster_scale_hint: None,
+            raster_unhinted: false,
             text: paint.text.clone()?,
             font_size: paint.font_size,
             font_weight: paint.font_weight,

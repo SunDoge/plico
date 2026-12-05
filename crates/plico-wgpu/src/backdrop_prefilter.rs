@@ -1,4 +1,6 @@
 //! Transient backdrop area pyramid. Render passes also work without compute.
+
+use crate::bindings;
 pub(crate) enum Prefilter {
     Compute(crate::mipmap::MipGenerator),
     Render {
@@ -11,22 +13,24 @@ impl Prefilter {
         if crate::mipmap::MipGenerator::supported(device) {
             return Self::Compute(crate::mipmap::MipGenerator::new(device));
         }
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("Plico backdrop prefilter"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            }],
-        });
+        let layout = bindings::layout(
+            device,
+            Some("Plico backdrop prefilter"),
+            [(
+                wgpu::ShaderStages::FRAGMENT,
+                bindings::sampled(wgpu::TextureViewDimension::D2, false),
+            )],
+        );
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("backdrop area prefilter"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("backdrop_prefilter.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(
+                concat!(
+                    include_str!("fullscreen_vertex.wgsl"),
+                    include_str!("backdrop_prefilter.wgsl"),
+                    include_str!("prefilter_area.wgsl")
+                )
+                .into(),
+            ),
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
@@ -38,7 +42,7 @@ impl Prefilter {
             "Plico backdrop area prefilter",
             &pipeline_layout,
             &shader,
-            wgpu::TextureFormat::Rgba8Unorm,
+            (wgpu::TextureFormat::Rgba8Unorm, None),
             ("vs", "fs"),
             &[],
         );
@@ -57,37 +61,22 @@ impl Prefilter {
             }
             Self::Render { pipeline, layout } => (pipeline, layout),
         };
-        let view = |level| {
-            texture.create_view(&wgpu::TextureViewDescriptor {
-                base_mip_level: level,
-                mip_level_count: Some(1),
-                ..Default::default()
-            })
-        };
+        let view = |level| crate::mipmap::mip_view(texture, level, None);
         for level in 1..texture.mip_level_count() {
             let source = view(level - 1);
             let destination = view(level);
-            let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("Plico backdrop prefilter step"),
+            let bind = bindings::group(
+                device,
+                Some("Plico backdrop prefilter step"),
                 layout,
-                entries: &[wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&source),
-                }],
-            });
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("Plico backdrop prefilter step"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &destination,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                ..Default::default()
-            });
+                [wgpu::BindingResource::TextureView(&source)],
+            );
+            let mut pass = crate::pass::color(
+                encoder,
+                Some("Plico backdrop prefilter step"),
+                &destination,
+                wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+            );
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, &bind, &[]);
             pass.draw(0..3, 0..1);

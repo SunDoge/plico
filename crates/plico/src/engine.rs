@@ -1018,6 +1018,12 @@ impl Engine {
             .and_then(|e| self.nodes.get(*e))
             .map(|n| n.style.numeric_revision)
     }
+    pub(crate) fn set_numeric(&mut self, entity: Entity, range: crate::NumericRange) {
+        self.nodes
+            .get_mut(entity)
+            .unwrap()
+            .set_numeric(Some(range), Changes::PAINT);
+    }
     /// Window edges covered by system UI, in logical pixels.
     pub fn safe_area(&self) -> crate::Edges<f32> {
         self.safe_area
@@ -1277,6 +1283,14 @@ impl Engine {
         let error = self.validation_errors.get(&entity)?;
         error.field.is_none().then_some(error.message.as_str())
     }
+    /// Whether this node requested another declaration sample for motion.
+    #[doc(hidden)]
+    pub fn node_animation_requested(&self, entity: Entity) -> bool {
+        self.nodes
+            .get(entity)
+            .is_some_and(|node| node.animation_requested)
+    }
+
     pub fn time(&self) -> crate::FrameTime {
         self.time
     }
@@ -2413,6 +2427,7 @@ impl Engine {
         node.auto = 0;
         node.touched = self.epoch;
         node.wake_at = None;
+        node.animation_requested = false;
         node.retained_exit = false;
         if node.kind != kind {
             self.bitmaps.remove(&entity);
@@ -2901,6 +2916,7 @@ impl Engine {
         let root = self.nodes.get_mut(frame_root).unwrap();
         root.touched = self.epoch;
         root.wake_at = None;
+        root.animation_requested = false;
         root.retained_exit = false;
         root.auto = 0;
         root.scroll_observed.set([false; 2]);

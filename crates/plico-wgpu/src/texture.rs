@@ -1,3 +1,4 @@
+use crate::bindings;
 /// One atlas binding shared by every instance. A 1px dummy costs little when no
 /// text is drawn. Replacing the binding does not require recompiling pipelines.
 pub(crate) struct AtlasTexture {
@@ -9,28 +10,21 @@ pub(crate) struct AtlasTexture {
     pub side: u32,
 }
 impl AtlasTexture {
-    pub fn new(device: &wgpu::Device) -> Self {
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("Plico glyph atlas layout"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
+    pub fn binding_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+        bindings::layout(
+            device,
+            Some("Plico glyph atlas layout"),
+            [
+                (
+                    wgpu::ShaderStages::FRAGMENT,
+                    bindings::sampled(wgpu::TextureViewDimension::D2, true),
+                ),
+                (wgpu::ShaderStages::FRAGMENT, bindings::FILTERING_SAMPLER),
             ],
-        });
+        )
+    }
+
+    pub fn new(device: &wgpu::Device, layout: wgpu::BindGroupLayout) -> Self {
         let (_texture, bind) = Self::allocate(device, &layout, 1);
         Self {
             layout,
@@ -56,6 +50,8 @@ impl AtlasTexture {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
+            #[cfg(not(plico_wgpu_30))]
+            texture_binding_view_dimension: None,
             format: wgpu::TextureFormat::Rgba8Unorm,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
@@ -67,20 +63,15 @@ impl AtlasTexture {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: None,
+        let bind = bindings::group(
+            device,
+            None,
             layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&sampler),
-                },
+            [
+                wgpu::BindingResource::TextureView(&view),
+                wgpu::BindingResource::Sampler(&sampler),
             ],
-        });
+        );
         (texture, bind)
     }
     #[cfg(all(target_os = "linux", feature = "system-text"))]

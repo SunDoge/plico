@@ -19,9 +19,101 @@ pub struct Layout<'u, 'e> {
     pub(super) copy_source_label: Option<String>,
     pub(super) embedded_view: Option<crate::EmbeddedViewKey>,
     pub(super) scroll: Option<crate::ScrollState>,
+    pub(super) observe_hover: bool,
+    pub(super) node_anchor: Option<u64>,
 }
+macro_rules! layout_style_methods {
+    ($($field:ident).+) => {
+        layout_style_methods!(@methods [mut self] [Self] [self] $(.$field)+);
+    };
+    (@borrowed) => {
+        layout_style_methods!(@methods [&mut self] [&mut Self] [self]);
+    };
+    (@methods [$($receiver:tt)+] [$($ret:tt)+] [$this:ident] $(.$field:ident)*) => {
+        pub fn gap($($receiver)+, value: impl Into<crate::Length>) -> $($ret)+ {
+            $this$(.$field)*.set_spacing("gap", value.into());
+            $this
+        }
+
+        pub fn align($($receiver)+, value: Align) -> $($ret)+ {
+            $this$(.$field)*.align = Some(value);
+            $this
+        }
+
+        pub fn justify($($receiver)+, value: Justify) -> $($ret)+ {
+            $this$(.$field)*.justify = Some(value);
+            $this
+        }
+    };
+}
+impl Style {
+    layout_style_methods!(@borrowed);
+}
+
 impl Layout<'_, '_> {
     super::style_methods::style_methods!(style);
+    layout_style_methods!(style);
+
+    /// Apply a reusable snippet to this layout's existing style.
+    pub fn style(mut self, edit: impl FnOnce(&mut Style)) -> Self {
+        edit(&mut self.style);
+        self
+    }
+
+    /// Replace the complete style. Use [Self::style] to edit inherited values.
+    pub fn replace_style(mut self, style: Style) -> Self {
+        self.style = style;
+        self
+    }
+
+    /// Apply a builder configuration when the condition is true.
+    pub fn when(self, condition: bool, edit: impl FnOnce(Self) -> Self) -> Self {
+        if condition { edit(self) } else { self }
+    }
+
+    /// Read the retained hover snapshot and subscribe this layout to hover feedback.
+    pub fn is_hovered(&mut self) -> bool {
+        self.observe_hover = true;
+        !self.style.disabled && self.ui.engine.hovered_identity(self.identity())
+    }
+
+    /// Read keyboard focus for this layout's retained identity.
+    pub fn is_focused(&self) -> bool {
+        !self.style.disabled
+            && self.ui.engine.focused().is_some_and(|focused| {
+                self.ui.engine.find_identity(self.identity()) == Some(focused)
+            })
+    }
+
+    /// Apply a builder configuration when the pointer is over this layout.
+    pub fn when_hovered(mut self, edit: impl FnOnce(Self) -> Self) -> Self {
+        let hovered = self.is_hovered();
+        self.when(hovered, edit)
+    }
+
+    /// Apply a builder configuration while this layout owns keyboard focus.
+    pub fn when_focused(self, edit: impl FnOnce(Self) -> Self) -> Self {
+        let focused = self.is_focused();
+        self.when(focused, edit)
+    }
+
+    /// Give this layout a name that can be queried by other declarations.
+    /// The handle must be created in this layout's parent and component scope.
+    pub fn handle(mut self, handle: NodeHandle) -> Self {
+        if handle.belongs_to(self.ui) {
+            self.key = handle.identity.key;
+            self.node_anchor = Some(handle.anchor);
+        }
+        self
+    }
+
+    fn identity(&self) -> Identity {
+        Identity {
+            parent: self.ui.parent,
+            scope: self.ui.scope,
+            key: self.key,
+        }
+    }
 
     /// Receive pinch, rotation and double-tap events inside this layout. When
     /// enabled, capture scrolling and single-finger panning here as well.
@@ -249,14 +341,6 @@ impl Layout<'_, '_> {
         (self, anchor)
     }
 
-    pub(crate) fn previous_hovered_within(&self) -> bool {
-        self.ui.engine.hovered_identity(crate::model::Identity {
-            parent: self.ui.parent,
-            key: self.key,
-            scope: self.ui.scope,
-        })
-    }
-
     pub(crate) fn focus_group(mut self, axis: crate::FocusAxis) -> Self {
         self.style.focus_axis = Some(axis);
         self
@@ -375,13 +459,8 @@ impl Layout<'_, '_> {
         }
         self
     }
-    pub fn key(mut self, key: impl Into<Key>) -> Self {
-        self.key = key.into();
-        self
-    }
-    pub fn gap(mut self, value: impl Into<crate::Length>) -> Self {
-        self.style.set_spacing("gap", value.into());
-        self
+    pub fn key(self, key: impl Into<Key>) -> Self {
+        crate::ImplicitKey::set_key(self, key.into())
     }
     /// Inherit this generic family in descendant text and controls.
     pub fn font_family(mut self, family: crate::FontFamily) -> Self {
@@ -518,14 +597,6 @@ impl Layout<'_, '_> {
     }
     pub fn wrap(mut self, value: bool) -> Self {
         self.style.wrap = value;
-        self
-    }
-    pub fn align(mut self, value: Align) -> Self {
-        self.style.align = Some(value);
-        self
-    }
-    pub fn justify(mut self, value: Justify) -> Self {
-        self.style.justify = Some(value);
         self
     }
     /// Blur the already-painted application backdrop behind this container.
@@ -825,7 +896,8 @@ impl Layout<'_, '_> {
 
     // Share container setup across closure types and downstream crates.
     #[inline(never)]
-    fn children_erased(self, build: &mut dyn FnMut(&mut UiContext<'_>)) -> Response {
+    fn children_erased(mut self, build: &mut dyn FnMut(&mut UiContext<'_>)) -> Response {
+        self.style.anchor_id = self.style.anchor_id.or(self.node_anchor);
         let entity = self.ui.engine.declare(
             self.ui.parent,
             self.key,
@@ -834,6 +906,11 @@ impl Layout<'_, '_> {
             self.style,
             Cow::Borrowed(""),
         );
+        if self.node_anchor.is_some() {
+            self.ui.engine.observe_node_reference(entity);
+        } else if self.observe_hover {
+            self.ui.engine.hovered_within(entity);
+        }
         self.ui.engine.bind_scroll(entity, self.scroll);
         self.ui
             .engine
@@ -883,11 +960,7 @@ impl Layout<'_, '_> {
             }
             node.pending_changes |= Changes::SEMANTICS;
         }
-        if node.numeric != self.numeric {
-            node.numeric = self.numeric;
-            node.style.numeric_revision = node.style.numeric_revision.wrapping_add(1);
-            node.pending_changes |= Changes::SEMANTICS;
-        }
+        node.set_numeric(self.numeric, Changes::empty());
         self.ui.engine.set_grid(entity, self.grid.as_ref());
         let activated = (self.style.clickable_layout
             || self.style.pull_refresh == Some(false)
@@ -937,6 +1010,9 @@ impl crate::ImplicitKey for Layout<'_, '_> {
         self.key
     }
     fn set_key(mut self, key: Key) -> Self {
+        if self.key != key {
+            self.node_anchor = None;
+        }
         self.key = key;
         self
     }

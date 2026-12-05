@@ -4,7 +4,7 @@
 //! them; both paths must produce the same pixels.
 use kurbo::{Affine, Rect};
 use peniko::{Color, Fill};
-use plico_renderer::{PaintScene, Scene};
+use plico_renderer::Scene;
 use plico_wgpu::Renderer;
 
 fn sheet() -> (Scene, Scene) {

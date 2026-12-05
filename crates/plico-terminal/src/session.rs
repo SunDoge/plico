@@ -106,6 +106,20 @@ impl TerminalInvalidation {
     }
 }
 
+fn attribute_invalidation(name: &str) -> TerminalInvalidation {
+    match name {
+        "font-size" | "line-height" | "font-family" => TerminalInvalidation::MEASURE_AND_REDRAW,
+        "command"
+        | "args"
+        | "cwd"
+        | "selection-background"
+        | "selection-foreground"
+        | "inherit-theme"
+        | "cursor-blink" => TerminalInvalidation::REDRAW,
+        _ => TerminalInvalidation::default(),
+    }
+}
+
 impl TerminalWidget {
     /// Update renderer-measured cell metrics without exposing a backend text
     /// context to the terminal session.
@@ -119,6 +133,7 @@ impl TerminalWidget {
         self.metrics_dirty = false;
     }
 
+    /// Apply one terminal-specific launch or appearance option.
     pub fn apply_native_attribute(&mut self, name: &str, value: &str) -> TerminalInvalidation {
         match name {
             "command" if !self.launch_started || self.spawn_error.is_some() => {
@@ -215,17 +230,64 @@ impl TerminalWidget {
             }
             _ => {}
         }
+        attribute_invalidation(name)
+    }
+
+    /// Restore one terminal option to its default.
+    pub fn reset_native_attribute(&mut self, name: &str) -> TerminalInvalidation {
         match name {
-            "font-size" | "line-height" | "font-family" => TerminalInvalidation::MEASURE_AND_REDRAW,
-            "command"
-            | "args"
-            | "cwd"
-            | "selection-background"
-            | "selection-foreground"
-            | "inherit-theme"
-            | "cursor-blink" => TerminalInvalidation::REDRAW,
-            _ => TerminalInvalidation::default(),
+            "command" if !self.launch_started || self.spawn_error.is_some() => {
+                let _ = self.apply_native_attribute("command", "");
+            }
+            "args" if !self.launch_started || self.spawn_error.is_some() => {
+                let _ = self.apply_native_attribute("args", "[]");
+            }
+            "cwd" if !self.launch_started || self.spawn_error.is_some() => {
+                let _ = self.apply_native_attribute("cwd", "");
+            }
+            "command" | "args" | "cwd" => {
+                tracing::warn!(
+                    attribute = name,
+                    "ignored terminal launch option removal after PTY start"
+                );
+            }
+            "allow-clipboard-read" => self.allow_clipboard_read = false,
+            "cursor-blink" => {
+                self.cursor_blink = None;
+                let terminal_blinking = self.terminal.lock().blinking_cursor;
+                self.schedule_cursor_blink(terminal_blinking);
+            }
+            "sync-window-title" => {
+                if self.sync_window_title {
+                    self.effects
+                        .push(EffectPayload::window(WindowCommand::RestoreTitle));
+                }
+                self.sync_window_title = false;
+            }
+            "selection-background" => {
+                self.selection_background = DEFAULT_SELECTION_BACKGROUND;
+            }
+            "selection-foreground" => self.selection_foreground = None,
+            "inherit-theme" => {
+                self.inherit_theme = false;
+                self.theme_foreground = color::terminal_named_color(NamedColor::Foreground, true);
+                self.theme_background = color::terminal_named_color(NamedColor::Background, false);
+            }
+            "font-size" => {
+                self.font_size = DEFAULT_FONT_SIZE;
+                self.metrics_dirty = true;
+            }
+            "line-height" => {
+                self.explicit_line_height = None;
+                self.metrics_dirty = true;
+            }
+            "font-family" => {
+                self.font_family = Arc::from("monospace");
+                self.metrics_dirty = true;
+            }
+            _ => {}
         }
+        attribute_invalidation(name)
     }
 
     pub fn dispatch_native_event(&mut self, event: &UiEvent) -> TerminalInputResult {

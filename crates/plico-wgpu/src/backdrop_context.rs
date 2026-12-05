@@ -20,6 +20,8 @@ impl Context {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
+            #[cfg(not(plico_wgpu_30))]
+            texture_binding_view_dimension: None,
             format: wgpu::TextureFormat::Rgba8Unorm,
             usage: wgpu::TextureUsages::COPY_DST
                 | wgpu::TextureUsages::COPY_SRC
@@ -61,19 +63,12 @@ impl Context {
         let covers_target = tx == 0 && ty == 0 && w == size[0] && h == size[1];
         // A full copy initializes every pixel of the reused target.
         if !covers_target {
-            let _clear = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("initialize group context"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                ..Default::default()
-            });
+            let _clear = crate::pass::color(
+                encoder,
+                Some("initialize group context"),
+                view,
+                wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+            );
         }
         if w > 0 && h > 0 {
             encoder.copy_texture_to_texture(

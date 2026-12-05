@@ -1,4 +1,6 @@
 //! Streaming Symphonia adapter for MyGO's compressed audio families.
+mod flac;
+
 use crate::{Decoder, Error, Result};
 use std::io::{self, Read, Seek, SeekFrom};
 use symphonia::{
@@ -9,7 +11,7 @@ use symphonia::{
             Decoder as PacketDecoder,
         },
         errors::Error as CodecError,
-        formats::{FormatOptions, FormatReader},
+        formats::{FormatOptions, FormatReader, SeekMode, SeekTo},
         io::{MediaSource, MediaSourceStream, ReadOnlySource},
     },
     default::{get_codecs, get_probe},
@@ -18,13 +20,14 @@ use symphonia::{
 /// Interleaved f32 decoder for MP3, FLAC, Ogg/Vorbis, ADTS AAC and MP4 audio.
 /// Files and byte cursors support exact backward seeks: restart the demuxer and
 /// replay up to the requested frame, including the codec's overlap/bit reservoir.
-/// Forward seeks use pending decoded samples and never rewind.
+/// Native FLAC can locate a nearby packet before decoding a distant seek.
 pub struct CompressedDecoder {
     stream: Option<Stream>,
     spec: SignalSpec,
     position: u64,
     length: Option<u64>,
     seekable: bool,
+    native_flac: bool,
     eof: bool,
 }
 
@@ -40,7 +43,8 @@ impl CompressedDecoder {
     /// Probe compressed data by content. A file starts at byte zero.
     pub fn new(source: impl MediaSource + 'static) -> Result<Self> {
         let seekable = source.is_seekable();
-        let reader = MediaSourceStream::new(Box::new(source), Default::default());
+        let (source, native_flac) = flac::for_playback(Box::new(source))?;
+        let reader = MediaSourceStream::new(source, Default::default());
         let (stream, spec, length) = Stream::open(reader)?;
         Ok(Self {
             stream: Some(stream),
@@ -48,6 +52,7 @@ impl CompressedDecoder {
             spec,
             length,
             seekable,
+            native_flac,
             eof: false,
         })
     }
@@ -56,6 +61,49 @@ impl CompressedDecoder {
     /// Containers that keep required headers at the end may require a seekable source.
     pub fn from_reader(source: impl Read + Send + Sync + 'static) -> Result<Self> {
         Self::new(ReadOnlySource::new(source))
+    }
+
+    fn rewind(&mut self) -> Result<()> {
+        let stream = self.stream.take().ok_or(Error::Invalid {
+            reason: "compressed stream could not be reopened",
+        })?;
+        let mut reader = stream.format.into_inner();
+        reader.seek(SeekFrom::Start(0))?;
+        let (stream, spec, _) = Stream::open(reader)?;
+        if spec != self.spec {
+            return Err(Error::Invalid {
+                reason: "audio format changed on rewind",
+            });
+        }
+        self.stream = Some(stream);
+        self.position = 0;
+        self.eof = false;
+        Ok(())
+    }
+
+    fn seek_flac_packet(&mut self, frame: u64) -> Result<()> {
+        let stream = self.stream.as_mut().ok_or(Error::Invalid {
+            reason: "compressed stream could not be reopened",
+        })?;
+        let seek = stream.format.seek(
+            SeekMode::Accurate,
+            SeekTo::TimeStamp {
+                ts: frame,
+                track_id: stream.track,
+            },
+        );
+        match seek {
+            Ok(packet) if packet.actual_ts <= frame && packet.track_id == stream.track => {
+                stream.codec.reset();
+                stream.offset = stream.samples.len();
+                self.position = packet.actual_ts;
+                self.eof = false;
+                Ok(())
+            }
+            // A failed seek may have moved the reader. Restore the ordinary
+            // replay path from byte zero rather than continuing at that offset.
+            _ => self.rewind(),
+        }
     }
 
     fn available(&mut self) -> Result<&mut Stream> {
@@ -224,26 +272,27 @@ impl Decoder for CompressedDecoder {
                 reason: "seek out of range",
             });
         }
-        if frame < self.position {
+        // Nearby forward seeks can reuse buffered PCM. For a distant native
+        // FLAC seek, bracket the packet by timestamp as MyGO does rather than
+        // replaying all intervening packets. Other codecs preserve their
+        // existing overlap, priming and container timestamp behavior.
+        let replay_cost = if frame < self.position {
+            frame
+        } else {
+            frame - self.position
+        };
+        if self.native_flac
+            && self.length.is_some_and(|length| frame < length)
+            && replay_cost >= u64::from(self.spec.rate)
+        {
+            self.seek_flac_packet(frame)?;
+        } else if frame < self.position {
             if !self.seekable {
                 return Err(Error::Invalid {
                     reason: "compressed stream cannot rewind",
                 });
             }
-            let stream = self.stream.take().ok_or(Error::Invalid {
-                reason: "compressed stream could not be reopened",
-            })?;
-            let mut reader = stream.format.into_inner();
-            reader.seek(SeekFrom::Start(0))?;
-            let (stream, spec, _) = Stream::open(reader)?;
-            if spec != self.spec {
-                return Err(Error::Invalid {
-                    reason: "audio format changed on rewind",
-                });
-            }
-            self.stream = Some(stream);
-            self.position = 0;
-            self.eof = false;
+            self.rewind()?;
         }
         let ch = self.spec.channels.count();
         while self.position < frame {
@@ -267,5 +316,68 @@ fn codec_error(error: CodecError) -> Error {
     match error {
         CodecError::IoError(error) => error.into(),
         error => io::Error::new(io::ErrorKind::InvalidData, error).into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    #[test]
+    fn flac_packet_seek_matches_the_sequential_samples() {
+        let bytes = include_bytes!("../tests/codecs-fixtures/tone.flac");
+        let mut reference = CompressedDecoder::new(Cursor::new(bytes)).unwrap();
+        let mut decoder = CompressedDecoder::new(Cursor::new(bytes)).unwrap();
+        assert!(decoder.native_flac);
+        for frame in [6_031, 4_367, 7_600, 5_011] {
+            decoder.seek_flac_packet(frame).unwrap();
+            assert!(decoder.position > 0);
+            decoder.seek_frame(frame).unwrap();
+            reference.seek_frame(frame).unwrap();
+            let mut expected = [0.; 16];
+            let mut actual = [0.; 16];
+            assert_eq!(
+                reference.read_samples(&mut expected).unwrap(),
+                expected.len()
+            );
+            assert_eq!(decoder.read_samples(&mut actual).unwrap(), actual.len());
+            assert_eq!(actual, expected);
+        }
+    }
+
+    #[test]
+    #[ignore = "set PLICO_FLAC_BENCH_INPUT to a seekable native FLAC of at least 4 seconds"]
+    fn benchmark_flac_seek() {
+        use std::{hint::black_box, sync::Arc, time::Instant};
+
+        let path = std::env::var_os("PLICO_FLAC_BENCH_INPUT").expect("benchmark input path");
+        let bytes: Arc<[u8]> = std::fs::read(path).unwrap().into();
+        let input = CompressedDecoder::new(Cursor::new(bytes.clone())).unwrap();
+        let total = input.frame_count().expect("FLAC frame count");
+        assert!(total >= 4 * u64::from(input.sample_rate()));
+        let targets = [total * 9 / 10, total * 3 / 4, total / 3, total * 4 / 5];
+        let mut timings = [[0.; 11]; 2];
+        for run in 0..timings[0].len() {
+            for native in [run % 2 != 0, run % 2 == 0] {
+                let mut audio = CompressedDecoder::new(Cursor::new(bytes.clone())).unwrap();
+                audio.native_flac = native;
+                let mut samples = [0.; 64];
+                let start = Instant::now();
+                for frame in targets {
+                    audio.seek_frame(black_box(frame)).unwrap();
+                    assert!(audio.read_samples(&mut samples).unwrap() > 0);
+                    black_box(&samples);
+                }
+                timings[usize::from(native)][run] = start.elapsed().as_secs_f64() * 1_000.;
+            }
+        }
+        for (name, mut times) in ["replay", "packet seek"].into_iter().zip(timings) {
+            times.sort_by(f64::total_cmp);
+            eprintln!(
+                "{name}: {:.3} ms per four seeks (median)",
+                times[times.len() / 2]
+            );
+        }
     }
 }

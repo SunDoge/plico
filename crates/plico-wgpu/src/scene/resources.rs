@@ -1,26 +1,49 @@
 use super::PreparedScene;
 use plico_renderer::ShaderEffect;
+use rustc_hash::FxHashSet;
 
 impl PreparedScene {
     /// Image retention tracks source IDs. The order of the draws using each
     /// resource is irrelevant here and stays in the painter stream.
     pub(crate) fn visit_image_sources(&self, visit: &mut impl FnMut(u64)) {
-        for image in &self.payloads.images {
-            visit(image.image.data.id());
-        }
-        for path in &self.payloads.coverage_paths {
-            visit(path.image.data.id());
-        }
-        for mask in &self.payloads.masks {
-            visit(mask.image.data.id());
+        let count = self.payloads.images.len()
+            + self.payloads.coverage_paths.len()
+            + self.payloads.masks.len();
+        // Build the table on reuse. Small or mostly unique payloads can
+        // continue visiting their source IDs directly without extra storage.
+        let cached = (count >= 128 && self.image_sources_visited.replace(true))
+            .then(|| {
+                self.image_sources.get_or_init(|| {
+                    let sources: FxHashSet<_> = self.local_image_sources().collect();
+                    (sources.len() <= count / 2).then(|| sources.into_iter().collect())
+                })
+            })
+            .and_then(Option::as_deref);
+        if let Some(sources) = cached {
+            sources.iter().copied().for_each(&mut *visit);
+        } else {
+            self.local_image_sources().for_each(&mut *visit);
         }
         for layer in &self.payloads.layers {
             layer.scene.visit_image_sources(visit);
         }
-        // Replayed fill runs can carry coverage masks even without image draws.
         for run in &self.replay_runs {
             run.scene.visit_image_sources(visit);
         }
+    }
+
+    fn local_image_sources(&self) -> impl Iterator<Item = u64> + '_ {
+        self.payloads
+            .images
+            .iter()
+            .map(|image| image.image.data.id())
+            .chain(
+                self.payloads
+                    .coverage_paths
+                    .iter()
+                    .map(|path| path.image.data.id()),
+            )
+            .chain(self.payloads.masks.iter().map(|mask| mask.image.data.id()))
     }
 
     /// Keep one visit per occurrence. Effect targets and resource budgets
@@ -45,13 +68,20 @@ mod tests {
     use crate::{Draw, Renderer};
     use kurbo::{Affine, Circle, Rect, Shape};
     use peniko::{Blob, ImageAlphaType, ImageBrush, ImageData, ImageFormat};
-    use plico_renderer::{PaintScene, Scene, ShaderEffectId, ShaderEffectSource, TextContext};
+    use plico_renderer::{Scene, ShaderEffectId, ShaderEffectSource, TextContext};
     use std::{collections::HashMap, sync::Arc};
 
     #[test]
     #[ignore = "requires a working wgpu adapter"]
-    fn resource_tables_match_painter_stream_occurrences() {
+    fn resource_tables_preserve_sources_when_replay_runs_deduplicate() {
         let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+        let image = ImageBrush::new(ImageData {
+            data: Blob::new(Arc::new(vec![255; 4])),
+            format: ImageFormat::Rgba8,
+            alpha_type: ImageAlphaType::AlphaPremultiplied,
+            width: 1,
+            height: 1,
+        });
         let mut run = Scene::new();
         run.push_clip_layer(Affine::IDENTITY, &Circle::new((24., 24.), 21.));
         for i in 0..160 {
@@ -64,6 +94,7 @@ mod tests {
                 None,
                 &Rect::new(x, y, x + 2., y + 4.),
             );
+            run.draw_image((&image).into(), Affine::translate((x, y)));
         }
         run.pop_layer();
 
@@ -78,13 +109,6 @@ mod tests {
             [].into(),
         );
         let effect = paint.finish();
-        let image = ImageBrush::new(ImageData {
-            data: Blob::new(Arc::new(vec![255; 4])),
-            format: ImageFormat::Rgba8,
-            alpha_type: ImageAlphaType::AlphaPremultiplied,
-            width: 1,
-            height: 1,
-        });
         let mut scene = Scene::new();
         scene.append_cached_scene(run.clone(), Affine::IDENTITY);
         scene.push_layer(
@@ -92,7 +116,6 @@ mod tests {
             0.5,
             Affine::IDENTITY,
             &Rect::new(0., 0., 64., 64.),
-            None,
             None,
         );
         scene.draw_image((&image).into(), Affine::scale(32.));
@@ -128,23 +151,33 @@ mod tests {
             }
         }
 
-        let mut expected_images = HashMap::new();
+        let mut expected_images = FxHashSet::default();
         let mut expected_effects = HashMap::new();
         walk(
             &prepared,
-            &mut |image| *expected_images.entry(image).or_insert(0) += 1,
+            &mut |image| {
+                expected_images.insert(image);
+            },
             &mut |effect| *expected_effects.entry(effect.id()).or_insert(0) += 1,
         );
-        let mut images = HashMap::new();
         let mut effects = HashMap::new();
-        prepared.visit_image_sources(&mut |image| *images.entry(image).or_insert(0) += 1);
         prepared.visit_effect_sources(&mut |effect| *effects.entry(effect.id()).or_insert(0) += 1);
-        assert_eq!(images, expected_images);
         assert!(
-            images.len() >= 3,
+            expected_images.len() >= 3,
             "includes a bitmap, a replayed clip mask, and painted coverage"
         );
         assert_eq!(effects, expected_effects);
         assert_eq!(effects.get(&id), Some(&2));
+
+        for pass in 0..3 {
+            let mut images = HashMap::new();
+            prepared.visit_image_sources(&mut |image| *images.entry(image).or_insert(0) += 1);
+            assert_eq!(images.len(), expected_images.len());
+            assert!(expected_images.iter().all(|id| images.contains_key(id)));
+            if pass > 0 {
+                // One visit from each replayed run, plus one from the isolated layer.
+                assert_eq!(images[&image.image.data.id()], 3);
+            }
+        }
     }
 }

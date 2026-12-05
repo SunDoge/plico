@@ -65,8 +65,6 @@ struct Settings {
     frame_count: u64,
     fps: f64,
     motion_blur: MotionBlur,
-    width: u32,
-    height: u32,
     theme: Theme,
     backdrop: Option<peniko::Color>,
     preferences: plico::DisplayPreferences,
@@ -95,8 +93,6 @@ impl Settings {
             frame_count: comp.frame_count,
             fps: num as f64 / den as f64,
             motion_blur: comp.motion_blur,
-            width: comp.width,
-            height: comp.height,
             theme,
             backdrop,
             preferences: comp.preferences,
@@ -128,6 +124,7 @@ where
     clock: VirtualClock,
     source: Source<CompositionView<F>>,
     capture: CaptureSession,
+    shutter_sums: Vec<u16>,
 }
 
 impl<'a, F: FnMut(&mut UiContext<'_>, Frame)> Runner<&'a mut F> {
@@ -167,29 +164,21 @@ where
             source,
             cancellation: None,
             capture: CaptureSession::default(),
+            shutter_sums: Vec::new(),
         }
     }
 
     fn render(&mut self, index: u64) -> Result<CapturedFrame, Error> {
-        let offsets = self.settings.motion_blur.sample_offsets();
-        let samples = offsets.len();
-        if samples == 1 {
+        let shutter = self.settings.motion_blur;
+        if shutter.samples <= 1 {
             return self.render_sample(index, 0.);
         }
-        let mut sum = vec![0_u32; self.settings.width as usize * self.settings.height as usize * 4];
-        for subframe in offsets {
-            let frame = self.render_sample(index, subframe)?;
-            for (sum, value) in sum.iter_mut().zip(frame.rgba()) {
-                *sum += u32::from(*value);
-            }
-        }
-        let half = (samples / 2) as u32;
-        let pixels = sum
-            .into_iter()
-            .map(|value| ((value + half) / samples as u32) as u8)
-            .collect();
-        CapturedFrame::from_premultiplied_rgba(self.settings.width, self.settings.height, pixels)
-            .map_err(|source| Error::Capture { source })
+        let mut sums = std::mem::take(&mut self.shutter_sums);
+        let frame = shutter.blend_ending_at(shutter.sample_offsets(), -0., &mut sums, |offset| {
+            self.render_sample(index, offset)
+        });
+        self.shutter_sums = sums;
+        frame
     }
 
     fn set_frame(&mut self, index: u64, subframe: f64) -> Result<(), Error> {

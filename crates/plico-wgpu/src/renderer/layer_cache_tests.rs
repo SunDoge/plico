@@ -5,7 +5,7 @@ use super::*;
 fn inserted_layer_preserves_the_later_layers_submitted_texture() {
     use kurbo::{Affine, Rect};
     use plico_renderer::{
-        PaintScene, Scene,
+        Scene,
         filter::{BlurEdge, GaussianBlur},
     };
 
@@ -19,9 +19,7 @@ fn inserted_layer_preserves_the_later_layers_submitted_texture() {
         let blur = GaussianBlur {
             sigma: 2.,
             edge: BlurEdge::Transparent,
-        }
-        .into_filter()
-        .into();
+        };
         for (visible, x, color) in [
             (inserted, 16., peniko::Color::from_rgb8(36, 75, 200)),
             (true, 72., peniko::Color::from_rgb8(205, 72, 16)),
@@ -33,8 +31,7 @@ fn inserted_layer_preserves_the_later_layers_submitted_texture() {
                     0.7,
                     Affine::IDENTITY,
                     &bounds.inset(8.),
-                    Some(std::sync::Arc::clone(&blur)),
-                    None,
+                    Some(blur),
                 );
                 scene.fill(
                     peniko::Fill::NonZero,
@@ -65,7 +62,7 @@ fn inserted_layer_preserves_the_later_layers_submitted_texture() {
 fn isolated_layer_reuses_only_submitted_rasters() {
     use kurbo::{Affine, Rect};
     use plico_renderer::{
-        PaintScene, Scene,
+        Scene,
         filter::{BlurEdge, GaussianBlur},
     };
 
@@ -81,15 +78,10 @@ fn isolated_layer_reuses_only_submitted_rasters() {
             opacity,
             Affine::IDENTITY,
             &Rect::new(8., 6., 88., 58.),
-            Some(
-                GaussianBlur {
-                    sigma,
-                    edge: BlurEdge::Transparent,
-                }
-                .into_filter()
-                .into(),
-            ),
-            None,
+            Some(GaussianBlur {
+                sigma,
+                edge: BlurEdge::Transparent,
+            }),
         );
         scene.fill(
             peniko::Fill::NonZero,
@@ -150,7 +142,7 @@ fn isolated_layer_reuses_only_submitted_rasters() {
 fn prepared_layer_versions_survive_a_busy_frame() {
     use kurbo::{Affine, Rect};
     use plico_renderer::{
-        PaintScene, Scene,
+        Scene,
         filter::{BlurEdge, GaussianBlur},
     };
 
@@ -170,15 +162,10 @@ fn prepared_layer_versions_survive_a_busy_frame() {
                 opacity,
                 Affine::IDENTITY,
                 &clip,
-                Some(
-                    GaussianBlur {
-                        sigma: 2.,
-                        edge: BlurEdge::Transparent,
-                    }
-                    .into_filter()
-                    .into(),
-                ),
-                None,
+                Some(GaussianBlur {
+                    sigma: 2.,
+                    edge: BlurEdge::Transparent,
+                }),
             );
             let y = if column == 3 { moving } else { 17. };
             scene.fill(
@@ -210,7 +197,6 @@ fn prepared_layer_versions_survive_a_busy_frame() {
                 f32::NAN,
                 Affine::IDENTITY,
                 &Rect::new(0., 0., 10., 10.),
-                None,
                 None,
             );
             rejected.pop_layer();

@@ -113,15 +113,56 @@ pub(super) enum FrameWake {
     Deadline(Instant),
 }
 
-impl FrameWake {
-    // Maintenance wakes only the host. It must not become an application
-    // redraw or replace an earlier UI deadline.
-    pub(super) fn with_maintenance(self, deadline: Option<Instant>) -> Self {
-        match (self, deadline) {
-            (Self::Idle, Some(deadline)) => Self::Deadline(deadline),
-            (Self::Deadline(frame), Some(maintenance)) => Self::Deadline(frame.min(maintenance)),
-            _ => self,
+pub(super) struct WindowWake {
+    pub(super) frame: FrameWake,
+    pub(super) maintenance: Option<Instant>,
+}
+
+/// Collect wake deadlines across the event loop. Like MyGO's Metal trim timer
+/// (79450a1d), GPU cleanup tolerates up to 10% of the two-second idle period.
+/// Use that allowance only when an already scheduled wake can do both jobs.
+#[derive(Default)]
+pub(super) struct WakeSchedule {
+    strict: Option<Instant>,
+    maintenance: [Option<Instant>; 2],
+}
+
+impl WakeSchedule {
+    const TRIM_SLACK: Duration = Duration::from_millis(200);
+
+    pub(super) fn require(&mut self, deadline: Option<Instant>) {
+        if let Some(deadline) = deadline {
+            self.strict = Some(self.strict.map_or(deadline, |old| old.min(deadline)));
         }
+    }
+
+    pub(super) fn add(&mut self, wake: WindowWake) {
+        if let FrameWake::Deadline(deadline) = wake.frame {
+            self.require(Some(deadline));
+        }
+        let Some(deadline) = wake.maintenance else {
+            return;
+        };
+        match self.maintenance {
+            [Some(first), next] if first < deadline => {
+                self.maintenance[1] = Some(next.map_or(deadline, |old| old.min(deadline)));
+            }
+            [Some(first), _] if first == deadline => {}
+            [first, _] => self.maintenance = [Some(deadline), first],
+        }
+    }
+
+    pub(super) fn deadline(&self) -> Option<Instant> {
+        let [Some(first), next] = self.maintenance else {
+            return self.strict;
+        };
+        let in_slack = |at: &Instant| at.saturating_duration_since(first) <= Self::TRIM_SLACK;
+        // Earlier UI wakes stay exact. Prefer an existing UI wake within the
+        // allowed interval, then another cleanup, and otherwise wake at first.
+        self.strict
+            .filter(in_slack)
+            .or_else(|| next.filter(in_slack))
+            .or(Some(first))
     }
 }
 

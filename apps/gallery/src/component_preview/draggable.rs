@@ -12,9 +12,7 @@ pub(super) fn preview(cx: &mut UiContext) {
     let mut selected = preset.get();
     segmented_control(cx, &mut selected, &["Smooth", "Snappy", "Bouncy"]).label("Spring").changed();
     preset.set(selected);
-    column(cx).width_percent(100.).max_width(322.).height(110.).radius(10.).border(1., Color::Border).clip(true)
-    + |cx|
-    {
+    column(cx).style(super::motion_viewport(322., 110.)) + |cx| {
         let width = cx.layout_size().map_or(322., |size| size[0]);
         let travel = (width - 122.).clamp(0., 200.);
         let mut driver = motion.get();

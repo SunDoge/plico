@@ -1,5 +1,5 @@
 //! Allocation comparison for prepared command traversal, not a GUI/frame benchmark.
-use plico_renderer::{PaintScene, Scene};
+use plico_renderer::Scene;
 use std::{
     alloc::{GlobalAlloc, Layout, System},
     cell::Cell,

@@ -39,6 +39,13 @@ impl StyleMotions {
     pub fn active(&self) -> bool {
         self.arena.is_active() || self.buttons.active()
     }
+    pub(crate) fn active_for(&self, entity: Entity) -> bool {
+        self.buttons.active_for(entity)
+            || self
+                .entries
+                .get(&entity)
+                .is_some_and(|entry| self.arena.is_running(entry.id))
+    }
     pub fn advance(&mut self, now: Instant) -> bool {
         // Include the final exact sample even though active becomes false.
         let dirty = self.active();

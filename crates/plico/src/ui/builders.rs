@@ -12,8 +12,26 @@ pub(super) struct Leaf<'u, 'e, 't> {
     pub(super) spans: Vec<crate::TextSpan>,
     pub(super) inline_links: Option<std::sync::Arc<[crate::InlineLink]>>,
     pub(super) material: Option<crate::LiquidGlass>,
+    pub(super) node_anchor: Option<u64>,
 }
 impl Leaf<'_, '_, '_> {
+    fn set_key(&mut self, key: Key) {
+        if self.key != key {
+            self.node_anchor = None;
+        }
+        self.key = key;
+    }
+
+    fn retained_entity(&self) -> Option<(&Engine, Entity)> {
+        let ui = self.ui.as_ref()?;
+        let entity = ui.engine.find_identity(Identity {
+            parent: ui.parent,
+            scope: ui.scope,
+            key: self.key,
+        })?;
+        Some((ui.engine, entity))
+    }
+
     fn native_menu(
         &mut self,
         label: &str,
@@ -88,6 +106,7 @@ impl Leaf<'_, '_, '_> {
     ) -> Response {
         let ui = self.ui.take().expect("one declaration");
         let mut style = self.style;
+        style.anchor_id = style.anchor_id.or(self.node_anchor);
         if styled {
             style.align.get_or_insert(Align::Center);
             style.justify.get_or_insert(Justify::Center);
@@ -136,6 +155,9 @@ impl Leaf<'_, '_, '_> {
             style,
             Cow::Borrowed(""),
         );
+        if self.node_anchor.is_some() {
+            ui.engine.observe_node_reference(entity);
+        }
         if autofocus {
             ui.engine.autofocus_request = Some(entity);
         }
@@ -196,9 +218,14 @@ impl Leaf<'_, '_, '_> {
         } else {
             text
         };
-        let entity = ui.engine.declare(
-            ui.parent, self.key, ui.scope, self.kind, self.style, declared,
-        );
+        let mut style = self.style;
+        style.anchor_id = style.anchor_id.or(self.node_anchor);
+        let entity = ui
+            .engine
+            .declare(ui.parent, self.key, ui.scope, self.kind, style, declared);
+        if self.node_anchor.is_some() {
+            ui.engine.observe_node_reference(entity);
+        }
         ui.engine.set_spans(entity, &self.spans);
         ui.engine.set_inline_links(entity, self.inline_links.take());
         ui.engine.set_grid(entity, None);
@@ -323,7 +350,7 @@ macro_rules! common {
                 self.grid_column(crate::GridLine::Auto, crate::GridLine::Span(count))
             }
             pub fn key(mut self, key: impl Into<Key>) -> Self {
-                self.inner.key = key.into();
+                self.inner.set_key(key.into());
                 self
             }
             pub fn shrink(mut self, value: f32) -> Self {
@@ -454,6 +481,72 @@ common!(Text);
 common!(Button);
 common!(ButtonBase);
 common!(Toggle);
+macro_rules! styleable_leaf {
+    ($($builder:ident),+ $(,)?) => {
+        $(impl $builder<'_, '_, '_> {
+            /// Apply a reusable snippet to the style prepared by this widget.
+            pub fn style(mut self, edit: impl FnOnce(&mut Style)) -> Self {
+                edit(&mut self.inner.style);
+                self
+            }
+
+            /// Replace the complete style. Use [Self::style] to edit the theme defaults.
+            pub fn replace_style(mut self, style: Style) -> Self {
+                self.inner.style = style;
+                self
+            }
+
+            /// Bind the node for cross-node queries and popup anchoring.
+            /// Create the handle in the same parent and component scope.
+            pub fn handle(mut self, handle: NodeHandle) -> Self {
+                if self.inner.ui.as_ref().is_some_and(|cx| handle.belongs_to(cx)) {
+                    self.inner.key = handle.identity.key;
+                    self.inner.node_anchor = Some(handle.anchor);
+                }
+                self
+            }
+
+            /// Apply a builder configuration when the condition is true.
+            pub fn when(self, condition: bool, edit: impl FnOnce(Self) -> Self) -> Self {
+                if condition { edit(self) } else { self }
+            }
+
+        })+
+    };
+}
+styleable_leaf!(Text, Button, ButtonBase);
+
+macro_rules! interactive_leaf {
+    ($($builder:ident),+ $(,)?) => {
+        $(impl $builder<'_, '_, '_> {
+            /// Read hover for this control's retained identity before declaring it.
+            pub fn is_hovered(&self) -> bool {
+                !self.inner.style.disabled
+                    && self.inner.retained_entity().is_some_and(|(engine, entity)| engine.hovered(entity))
+            }
+
+            /// Read keyboard focus for this control's retained identity.
+            pub fn is_focused(&self) -> bool {
+                !self.inner.style.disabled
+                    && self.inner.retained_entity().is_some_and(|(engine, entity)| engine.focused() == Some(entity))
+            }
+
+            /// Apply a builder configuration while this control is hovered.
+            pub fn when_hovered(self, edit: impl FnOnce(Self) -> Self) -> Self {
+                let hovered = self.is_hovered();
+                self.when(hovered, edit)
+            }
+
+            /// Apply a builder configuration while this control owns keyboard focus.
+            pub fn when_focused(self, edit: impl FnOnce(Self) -> Self) -> Self {
+                let focused = self.is_focused();
+                self.when(focused, edit)
+            }
+        })+
+    };
+}
+interactive_leaf!(Button, ButtonBase);
+
 impl<'u, 'e, 't> Button<'u, 'e, 't> {
     /// Request keyboard focus when this enabled button is first mounted.
     pub fn autofocus(mut self, enabled: bool) -> Self {
@@ -657,7 +750,7 @@ impl crate::ImplicitKey for Text<'_, '_, '_> {
         self.inner.key
     }
     fn set_key(mut self, key: Key) -> Self {
-        self.inner.key = key;
+        self.inner.set_key(key);
         self
     }
 }
@@ -803,7 +896,7 @@ impl crate::ImplicitKey for Button<'_, '_, '_> {
         self.inner.key
     }
     fn set_key(mut self, key: Key) -> Self {
-        self.inner.key = key;
+        self.inner.set_key(key);
         self
     }
 }
@@ -812,7 +905,7 @@ impl crate::ImplicitKey for ButtonBase<'_, '_, '_> {
         self.inner.key
     }
     fn set_key(mut self, key: Key) -> Self {
-        self.inner.key = key;
+        self.inner.set_key(key);
         self
     }
 }
@@ -835,7 +928,7 @@ impl crate::ImplicitKey for CheckboxIndicator<'_, '_, '_> {
     }
 
     fn set_key(mut self, key: Key) -> Self {
-        self.inner.key = key;
+        self.inner.set_key(key);
         self
     }
 }
@@ -879,7 +972,7 @@ impl crate::ImplicitKey for Toggle<'_, '_, '_> {
         self.inner.key
     }
     fn set_key(mut self, key: Key) -> Self {
-        self.inner.key = key;
+        self.inner.set_key(key);
         self
     }
 }
@@ -1002,7 +1095,7 @@ impl crate::ImplicitKey for Image<'_, '_> {
         self.inner.key
     }
     fn set_key(mut self, key: Key) -> Self {
-        self.inner.key = key;
+        self.inner.set_key(key);
         self
     }
 }
@@ -1111,7 +1204,7 @@ impl crate::ImplicitKey for Svg<'_, '_> {
         self.inner.key
     }
     fn set_key(mut self, key: Key) -> Self {
-        self.inner.key = key;
+        self.inner.set_key(key);
         self
     }
 }
@@ -1157,7 +1250,7 @@ impl Svg<'_, '_> {
         self
     }
     pub fn key(mut self, key: impl Into<Key>) -> Self {
-        self.inner.key = key.into();
+        self.inner.set_key(key.into());
         self
     }
     pub fn size(mut self, width: f32, height: f32) -> Self {
@@ -1675,7 +1768,7 @@ impl crate::ImplicitKey for Shader<'_, '_, '_> {
         self.inner.key
     }
     fn set_key(mut self, key: Key) -> Self {
-        self.inner.key = key;
+        self.inner.set_key(key);
         self
     }
 }
@@ -1776,6 +1869,25 @@ impl Drop for Shader<'_, '_, '_> {
 }
 
 impl UiContext<'_> {
+    fn declare_numeric(
+        &mut self,
+        key: Key,
+        kind: Kind,
+        mut style: Style,
+        label: Cow<'_, str>,
+    ) -> Entity {
+        let identity = Identity {
+            parent: self.parent,
+            key,
+            scope: self.scope,
+        };
+        if let Some(revision) = self.engine.lookup_numeric(identity) {
+            style.numeric_revision = revision;
+        }
+        self.engine
+            .declare(self.parent, key, self.scope, kind, style, label)
+    }
+
     /// Declare a composed scalar editor. The container owns one numeric value,
     /// keyboard focus, arrow/Home/End handling and slider accessibility; its
     /// children provide all visuals and pointer targets.
@@ -1833,22 +1945,7 @@ impl UiContext<'_> {
         } else {
             numeric.value = numeric.normalize(numeric.value);
         }
-        let identity = Identity {
-            parent: self.parent,
-            key,
-            scope: self.scope,
-        };
-        if let Some(revision) = self.engine.lookup_numeric(identity) {
-            style.numeric_revision = revision;
-        }
-        let entity = self.engine.declare(
-            self.parent,
-            key,
-            self.scope,
-            Kind::ValueControl,
-            style,
-            Cow::Borrowed(label),
-        );
+        let entity = self.declare_numeric(key, Kind::ValueControl, style, Cow::Borrowed(label));
         let input = (!style.disabled)
             .then(|| self.engine.value(entity))
             .flatten();
@@ -1867,12 +1964,7 @@ impl UiContext<'_> {
         let focused = self.engine.focused() == Some(entity);
         let inner = self.with_parent(entity, &style, false, |cx| build(cx, value));
         numeric.value = *value;
-        let node = self.engine.nodes.get_mut(entity).unwrap();
-        if node.numeric != Some(numeric) {
-            node.numeric = Some(numeric);
-            node.style.numeric_revision = node.style.numeric_revision.wrapping_add(1);
-            node.pending_changes |= Changes::PAINT | Changes::SEMANTICS;
-        }
+        self.engine.set_numeric(entity, numeric);
         if before != *value {
             self.request_rebuild();
         }
@@ -1974,22 +2066,7 @@ impl<'e> UiContext<'e> {
             range.value = snapshot.snap_to_grid(snapshot.value);
             range.high = snapshot.high.map(|high| snapshot.snap_to_grid(high));
         }
-        let identity = Identity {
-            parent: self.parent,
-            key,
-            scope: self.scope,
-        };
-        if let Some(revision) = self.engine.lookup_numeric(identity) {
-            style.numeric_revision = revision;
-        }
-        let entity = self.engine.declare(
-            self.parent,
-            key,
-            self.scope,
-            Kind::Slider,
-            style,
-            Cow::Borrowed(label),
-        );
+        let entity = self.declare_numeric(key, Kind::Slider, style, Cow::Borrowed(label));
         let input = if style.disabled {
             None
         } else {
@@ -2012,12 +2089,7 @@ impl<'e> UiContext<'e> {
             range.value = range.value.min(high);
             range.high = Some(high);
         }
-        let node = self.engine.nodes.get_mut(entity).unwrap();
-        if node.numeric != Some(*range) {
-            node.numeric = Some(*range);
-            node.style.numeric_revision = node.style.numeric_revision.wrapping_add(1);
-            node.pending_changes |= Changes::PAINT | Changes::SEMANTICS;
-        }
+        self.engine.set_numeric(entity, *range);
         self.engine.set_grid(entity, None);
         (entity, input.map(|_| range.value))
     }
@@ -2042,22 +2114,7 @@ impl<'e> UiContext<'e> {
             range.value = snapshot.snap_to_grid(snapshot.value);
             range.high = snapshot.high.map(|high| snapshot.snap_to_grid(high));
         }
-        let identity = Identity {
-            parent: self.parent,
-            key,
-            scope: self.scope,
-        };
-        if let Some(revision) = self.engine.lookup_numeric(identity) {
-            style.numeric_revision = revision;
-        }
-        let entity = self.engine.declare(
-            self.parent,
-            key,
-            self.scope,
-            Kind::ValueControl,
-            style,
-            Cow::Borrowed(label),
-        );
+        let entity = self.declare_numeric(key, Kind::ValueControl, style, Cow::Borrowed(label));
         let input = (!style.disabled)
             .then(|| self.engine.value(entity))
             .flatten();
@@ -2075,12 +2132,7 @@ impl<'e> UiContext<'e> {
         {
             range.high = Some(range.snap_to_grid(high).max(range.value));
         }
-        let node = self.engine.nodes.get_mut(entity).unwrap();
-        if node.numeric != Some(*range) {
-            node.numeric = Some(*range);
-            node.style.numeric_revision = node.style.numeric_revision.wrapping_add(1);
-            node.pending_changes |= Changes::PAINT | Changes::SEMANTICS;
-        }
+        self.engine.set_numeric(entity, *range);
         self.engine.set_grid(entity, None);
 
         let low = range.value;
@@ -2111,22 +2163,11 @@ impl<'e> UiContext<'e> {
                 thumb_style.absolute = Some([0., 0.]);
                 thumb_style.width_percent = Some(100.);
                 thumb_style.height_percent = Some(100.);
-                let thumb_identity = Identity {
-                    parent: entity,
+                let thumb_entity = cx.declare_numeric(
                     key,
-                    scope: cx.scope,
-                };
-                if let Some(revision) = cx.engine.lookup_numeric(thumb_identity) {
-                    thumb_style.numeric_revision = revision;
-                }
-                let name = format!("{label} {suffix}");
-                let thumb_entity = cx.engine.declare(
-                    entity,
-                    key,
-                    cx.scope,
                     Kind::ValueControl,
                     thumb_style,
-                    Cow::Owned(name),
+                    Cow::Owned(format!("{label} {suffix}")),
                 );
                 let numeric = crate::NumericRange {
                     min,
@@ -2137,13 +2178,7 @@ impl<'e> UiContext<'e> {
                     vertical: range.vertical,
                     reversed: range.reversed,
                 };
-                let thumb_node = cx.engine.nodes.get_mut(thumb_entity).unwrap();
-                if thumb_node.numeric != Some(numeric) {
-                    thumb_node.numeric = Some(numeric);
-                    thumb_node.style.numeric_revision =
-                        thumb_node.style.numeric_revision.wrapping_add(1);
-                    thumb_node.pending_changes |= Changes::PAINT | Changes::SEMANTICS;
-                }
+                cx.engine.set_numeric(thumb_entity, numeric);
                 cx.engine.set_grid(thumb_entity, None);
                 thumb_entity
             })
@@ -2157,7 +2192,7 @@ impl crate::ImplicitKey for Slider<'_, '_, '_> {
         self.inner.key
     }
     fn set_key(mut self, key: Key) -> Self {
-        self.inner.key = key;
+        self.inner.set_key(key);
         self
     }
 }

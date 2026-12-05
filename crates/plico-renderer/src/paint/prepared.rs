@@ -204,9 +204,8 @@ impl PreparedCommands {
     }
 }
 
-// Projection shares balanced clips at the root and shares solid fill runs
-// that survived from the previous source. The contiguous leading fills keep
-// their lower-cost replay path. The same walk is used to probe and emit.
+// Projection shares local runs at the root. Solid leading fills keep their
+// lower-cost contiguous replay path. The same walk is used to probe and emit.
 struct ReplayProjection<'a> {
     skip: usize,
     depth: i64,
@@ -251,16 +250,21 @@ impl<'a> ReplayProjection<'a> {
                     && effective == Affine::IDENTITY
                     && (isolated_body
                         || self.depth == 0
-                            && (child.is_clipped_fill_run()
-                                || previous_child.is_some_and(|old| {
-                                    child.shares_commands_with(old) && child.is_plain_fill_run()
-                                })));
+                            && (child.is_clipped_replay_run()
+                                || child.is_unclipped_replay_run()
+                                    && (previous_child
+                                        .is_some_and(|old| child.shares_commands_with(old))
+                                        || (expanded.leading_fills < expanded.commands
+                                            || expanded.has_image_fill)
+                                            && child.commands.iter().all(|command| {
+                                                !matches!(command, PaintCommand::Fragment { .. })
+                                            }))));
                 if !retain {
                     let visit_child = self.output.is_some()
                         || self.skip != 0
                         || expanded.has_clip
                         || expanded.scope_depth != 0
-                        || !expanded.local_fills
+                        || !expanded.local_draws
                         || previous_child.is_some() && expanded.commands >= 128;
                     if visit_child && self.visit(child, previous_child, effective) {
                         return true;
@@ -358,7 +362,7 @@ fn expand_suffix(scene: &Scene, transform: Affine, skip: &mut usize, out: &mut V
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::PaintScene;
+
     use kurbo::Rect;
     use peniko::{Color, Fill};
 
@@ -366,14 +370,7 @@ mod tests {
     fn replay_preserves_only_balanced_identity_layer_bodies() {
         let clip = Rect::new(0., 0., 12., 12.);
         let mut balanced = Scene::new();
-        balanced.push_layer(
-            peniko::Compose::SrcOver,
-            0.7,
-            Affine::IDENTITY,
-            &clip,
-            None,
-            None,
-        );
+        balanced.push_layer(peniko::Compose::SrcOver, 0.7, Affine::IDENTITY, &clip, None);
         balanced.fill(Fill::NonZero, Affine::IDENTITY, Color::WHITE, None, &clip);
         balanced.pop_layer();
         let mut premature_close = Scene::new();
@@ -386,14 +383,7 @@ mod tests {
             (&premature_close, Affine::IDENTITY, false),
         ] {
             let mut root = Scene::new();
-            root.push_layer(
-                peniko::Compose::SrcOver,
-                0.5,
-                Affine::IDENTITY,
-                &clip,
-                None,
-                None,
-            );
+            root.push_layer(peniko::Compose::SrcOver, 0.5, Affine::IDENTITY, &clip, None);
             root.append_cached_scene(child.clone(), transform);
             root.pop_layer();
             let replay = PreparedCommands::expand_for_replay(&root, None, true);

@@ -24,7 +24,6 @@ web-demo = { path = "../../apps/web-demo", optional = true }
 rkyv = { workspace = true, optional = true }
 plico-wgpu = { path = "../plico-wgpu", default-features = false, features = ["web"], optional = true }
 plico.workspace = true
-plico-dev.workspace = true
 js-sys = { version = "0.3", optional = true }
 plico-runtime = { path = "../plico-runtime" }
 plico-app-host = { workspace = true, optional = true }

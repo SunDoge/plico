@@ -543,7 +543,7 @@ impl Adapter {
 
     pub(super) fn present_popovers(&mut self, engine: &Engine) {
         self.effect_poses.clear();
-        self.popup_motion_active = false;
+        self.popup_motion_owners.clear();
         self.popup_motions.retain(|entity, _| {
             engine.node(*entity).is_some_and(|popup| {
                 popup.style.popup_motion || popup.style.liquid_popup && popup.style.modal_open
@@ -590,7 +590,13 @@ impl Adapter {
             if centered != matches!(motion, PopupMotion::Morph(_)) {
                 *motion = PopupMotion::new(centered);
             }
-            self.popup_motion_active |= motion.sample(engine.time().now, popup_style.modal_open);
+            if motion.sample(engine.time().now, popup_style.modal_open) {
+                self.popup_motion_owners.push(placement.root);
+                self.popup_motion_owners
+                    .extend(self.reverse.get(&placement.anchor).copied());
+                self.popup_motion_owners
+                    .extend(self.reverse.get(&placement.panel).copied());
+            }
             if let PopupMotion::Morph(morph) = motion {
                 let [lead, cross, calm, throw, carry] = morph.frame(
                     self.reverse
@@ -816,7 +822,7 @@ impl Adapter {
         }
         for id in changed {
             self.scene_dirty_nodes.insert(id);
-            self.hit.get_mut().dirty = true;
+            self.hit.get_mut().invalidate_bounds();
             self.stats.changes |= plico::Changes::TRANSFORM | plico::Changes::HIT_TEST;
             self.update_presentation_subtree(id);
         }
@@ -884,7 +890,7 @@ impl Adapter {
         self.compute_engine_layout(engine, tcx, [width, height]);
         self.stats.layout_runs += 1;
         let composed = self.rebuild_placed(root);
-        self.update_presentation(composed);
+        self.update_presentation(composed, false);
         if let Some(anchors) = anchors {
             anchors.clear();
         }
@@ -921,7 +927,7 @@ impl Adapter {
             return;
         }
         let composed = self.rebuild_placed(root);
-        self.update_presentation(composed);
+        self.update_presentation(composed, false);
     }
 }
 

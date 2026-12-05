@@ -1609,6 +1609,7 @@ pub(crate) struct Node {
     pub horizontal_pan: bool,
     pub context_menu: bool,
     pub wake_at: Option<std::time::Duration>,
+    pub animation_requested: bool,
     pub retained_exit: bool,
     pub order_dirty: bool,
     /// Invalidation accumulated where declarations mutate the node, drained by
@@ -1625,6 +1626,14 @@ impl Node {
         if self.semantic_label.as_deref().unwrap_or("") != label {
             self.semantic_label = (!label.is_empty()).then(|| label.into());
             self.pending_changes |= Changes::SEMANTICS;
+        }
+    }
+
+    pub(crate) fn set_numeric(&mut self, range: Option<crate::NumericRange>, changes: Changes) {
+        if self.numeric != range {
+            self.numeric = range;
+            self.style.numeric_revision = self.style.numeric_revision.wrapping_add(1);
+            self.pending_changes |= changes | Changes::SEMANTICS;
         }
     }
 
@@ -1651,6 +1660,7 @@ impl Node {
             horizontal_pan: false,
             context_menu: false,
             wake_at: None,
+            animation_requested: false,
             retained_exit: false,
             order_dirty: true,
             // A fresh node paints for the first time: every channel is stale.

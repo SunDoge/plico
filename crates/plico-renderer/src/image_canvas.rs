@@ -1,8 +1,8 @@
 //! Retained raster canvas with original-pixel rectangle editing.
 //! IO, OCR, persistence and undo belong to the host application.
 use crate::{
-    PaintContext, PaintScene, PointerButton, PointerId, PointerPhase, Scene, UiEvent, WakeCallback,
-    Widget, WidgetChanges, WidgetEventResult, WidgetGeometry, image::RasterImage,
+    PaintContext, PointerButton, PointerId, PointerPhase, Scene, UiEvent, WakeCallback, Widget,
+    WidgetChanges, WidgetEventResult, WidgetGeometry, image::RasterImage,
 };
 use kurbo::{Affine, Rect, Stroke};
 use peniko::{Color, Fill};

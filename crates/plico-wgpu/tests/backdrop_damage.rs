@@ -1,6 +1,6 @@
 use kurbo::{Affine, Rect};
 use peniko::{Color, Fill};
-use plico_renderer::{PaintScene, Scene, ShaderEffectId, ShaderEffectSource, TextContext};
+use plico_renderer::{Scene, ShaderEffectId, ShaderEffectSource, TextContext};
 use plico_wgpu::Renderer;
 
 fn pane(text: &mut TextContext, id: ShaderEffectId, rect: Rect, scale: f64, time: f32) -> Scene {
@@ -320,7 +320,6 @@ fn masked_cropped_opacity_groups_do_not_read_stale_foreground_outside_the_output
                 Affine::scale(scale),
                 &Rect::new(14., 14., 114., 110.),
                 None,
-                None,
             );
             fill(
                 &mut scene,
@@ -381,7 +380,6 @@ fn consecutive_groups_composite_before_the_next_backdrop_capture() {
             0.5,
             Affine::IDENTITY,
             &pane_bounds,
-            None,
             None,
         );
         scene.append_scene(
@@ -601,7 +599,6 @@ fn grouped_arrays_inside_cropped_opacity_and_distinct_masks_match_separate_snaps
                 Affine::scale(scale),
                 &Rect::new(14., 14., 280., 130.),
                 None,
-                None,
             );
             fill(
                 &mut scene,
@@ -745,6 +742,7 @@ fn profile_backdrop_architecture() {
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
+                texture_binding_view_dimension: None,
                 format: wgpu::TextureFormat::Rgba8Unorm,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
                 view_formats: &[],

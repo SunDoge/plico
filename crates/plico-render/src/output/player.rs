@@ -74,11 +74,7 @@ impl<F: FnMut(&mut UiContext<'_>, Frame) + Clone + 'static> FrameDecoder for Dec
         }
         let index = self.next;
         let image = self.runner.render(index)?;
-        let bitmap = Bitmap::from_rgba(
-            self.runner.settings.width,
-            self.runner.settings.height,
-            image.into_straight_rgba(),
-        )?;
+        let bitmap = Bitmap::from_rgba(image.width(), image.height(), image.into_straight_rgba())?;
         self.next += 1;
         Ok(Some(VideoFrame {
             image: bitmap,

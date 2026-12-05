@@ -3,9 +3,7 @@ use super::*;
 #[ignore = "requires system fonts and a working wgpu adapter"]
 fn child_layer_cannot_recycle_parent_glyph_uvs() {
     use kurbo::{Affine, Rect};
-    use plico_renderer::{
-        PaintCommand, PaintScene, Scene, paragraph::ParagraphRequest, style::Paint,
-    };
+    use plico_renderer::{PaintCommand, Scene, paragraph::ParagraphRequest, style::Paint};
     use std::sync::Arc;
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let request = |text: &str, color| {
@@ -43,7 +41,6 @@ fn child_layer_cannot_recycle_parent_glyph_uvs() {
         0.5,
         Affine::IDENTITY,
         &Rect::new(0., 0., 256., 64.),
-        None,
         None,
     );
     scene.commands.push(PaintCommand::Paragraph {

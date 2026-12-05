@@ -7,8 +7,8 @@ mod horizontal;
 mod ime_geometry;
 mod vertical;
 mod viewport;
-mod word;
-use plico_renderer::{ClipboardRequest, ImeEvent, ImeState, PaintScene, Point, WidgetImePurpose};
+pub(super) mod word;
+use plico_renderer::{ClipboardRequest, ImeEvent, ImeState, Point, WidgetImePurpose};
 use viewport::{InputLayout, Shaped, Typography, Viewport};
 use zeroize::{Zeroize, Zeroizing};
 
@@ -202,6 +202,22 @@ struct GeometryKey {
     focused: bool,
     read_only: bool,
     text_color: peniko::Color,
+}
+
+fn input_clip(node: &PlacedNode, multiline: bool) -> [f32; 4] {
+    // MyGO editor_layout.go clips to the inner border, not the padded
+    // content box. Font descenders may legitimately use that padding.
+    if multiline {
+        [0., 0., node.content_size[0], node.content_size[1]]
+    } else {
+        let border = node.paint.border.map_or(0., |(width, _)| width);
+        [
+            node.rect[0] + border - node.content_origin[0],
+            node.rect[1] + border - node.content_origin[1],
+            node.rect[2] - border - node.content_origin[0],
+            node.rect[3] - border - node.content_origin[1],
+        ]
+    }
 }
 pub(super) struct Geometry {
     key: GeometryKey,
@@ -657,6 +673,51 @@ impl Adapter {
         });
     }
 
+    pub(super) fn reuse_projected_input(
+        &mut self,
+        index: usize,
+        epoch: usize,
+        engine: &Engine,
+    ) -> bool {
+        let node = &self.placed[index];
+        let entity = self.reverse[&node.node_id];
+        let Some(geometry) = self.input_layouts.get(&entity) else {
+            return false;
+        };
+        let key = &geometry.key;
+        // The scroll-only caller already proved paint and declarations
+        // stable. Focus and buffer revisions can still change at input time.
+        if self.focused == Some(entity)
+            || key.focused
+            || node.paint.widget.is_none()
+            || key.epoch != epoch
+            || key.size != node.content_size
+            || key.clip != input_clip(node, key.multiline)
+            || geometry.requested_scroll.is_some()
+        {
+            return false;
+        }
+        let Some((buffer, placeholder)) = engine.input(entity) else {
+            return false;
+        };
+        if key.revision != buffer.revision() || geometry.placeholder.as_ref() != placeholder {
+            return false;
+        }
+        // Pure projection reset the placed scroll metrics. Restore them for
+        // editors with an internal range or differing projected state.
+        if geometry.scroll_range != [0.; 2]
+            || node.scroll.range != [0.; 2]
+            || node.scroll.offset != [0.; 2]
+            || node.scroll.scrollable != [false; 2]
+        {
+            self.project_input_scrollbar(index, entity);
+        }
+        self.stats.input_align_checks += 1;
+        self.stats.input_reuses += 1;
+        self.stats.input_scroll_reuses += 1;
+        true
+    }
+
     pub(super) fn align_input(&mut self, index: usize, tcx: &mut TextContext, engine: &Engine) {
         self.stats.input_align_checks += 1;
         let node = &self.placed[index];
@@ -668,27 +729,14 @@ impl Adapter {
         let focused = self.focused == Some(entity) && !style.disabled;
         let multiline = buffer.is_multiline();
         let no_wrap = multiline && style.input_no_wrap;
-        // MyGO editor_layout.go clips to the inner border, not the padded
-        // content box. Font descenders may legitimately use that padding.
-        let border = node.paint.border.map_or(0., |(width, _)| width);
-        let clip = if multiline {
-            [0., 0., node.content_size[0], node.content_size[1]]
-        } else {
-            [
-                node.rect[0] + border - node.content_origin[0],
-                node.rect[1] + border - node.content_origin[1],
-                node.rect[2] - border - node.content_origin[0],
-                node.rect[3] - border - node.content_origin[1],
-            ]
-        };
         let key = GeometryKey {
             revision: buffer.revision(),
-            multiline: buffer.is_multiline(),
+            multiline,
             no_wrap,
             rtl_no_wrap: no_wrap && style.layout.direction == plico::Direction::Rtl,
             epoch: tcx.cache_generation(),
             size: node.content_size,
-            clip,
+            clip: input_clip(node, multiline),
             font_family: node.paint.font_family.clone(),
             font_size: node.paint.font_size,
             font_weight: node.paint.font_weight,
@@ -2176,6 +2224,13 @@ mod multiline_tests {
         frame(&mut source);
         assert_eq!(scroll(&source).range[1], 0.);
         assert!(!source.adapter.scrollbars.states.contains_key(&id));
+        source.update(|view| view.0.set("line\n".repeat(100).into()));
+        frame(&mut source);
+        assert!(source.adapter.scrollbars.states.contains_key(&id));
+        let thumb = anchor(&source);
+        pointer(&mut source, PointerPhase::Move, thumb);
+        frame(&mut source);
+        assert_eq!(scroll(&source).opacity, 1.);
     }
 
     #[test]

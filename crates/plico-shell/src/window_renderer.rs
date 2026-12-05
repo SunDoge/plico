@@ -62,6 +62,24 @@ impl WindowRenderer {
         None
     }
 
+    pub(crate) fn device_lost(&self) -> bool {
+        #[cfg(feature = "wgpu")]
+        {
+            self.surface.device_lost()
+        }
+        #[cfg(not(feature = "wgpu"))]
+        false
+    }
+
+    pub(crate) fn recover_device(&mut self) -> crate::Result<bool> {
+        #[cfg(feature = "wgpu")]
+        {
+            self.surface.recover_device().map_err(renderer_error)
+        }
+        #[cfg(not(feature = "wgpu"))]
+        Ok(false)
+    }
+
     pub(crate) fn defers_initial_show(&self) -> bool {
         cfg!(all(target_os = "macos", feature = "wgpu"))
     }

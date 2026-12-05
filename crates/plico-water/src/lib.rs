@@ -14,13 +14,13 @@ use plico_renderer::{
     ExternalSurface, FrameTime, GpuContext, KeyPhase, PaintContext, PointerButton, PointerPhase,
     UiEvent, WakeCallback, Widget, WidgetChanges, WidgetEventResult, WidgetGeometry,
 };
-use plico_wgpu::{ExternalGpuContext, ExternalTexture};
+use plico_wgpu::{ExternalGpuContext, ExternalTexture, bindings};
 use std::{
     collections::VecDeque,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
-use wgpu::util::DeviceExt;
+use wgpu::BindingResource;
 
 const SIMULATION_SIZE: u32 = 256;
 const CAUSTIC_SIZE: u32 = 1024;
@@ -486,6 +486,7 @@ impl Engine {
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
+                texture_binding_view_dimension: None,
                 format: wgpu::TextureFormat::Rgba16Float,
                 usage: wgpu::TextureUsages::TEXTURE_BINDING
                     | wgpu::TextureUsages::STORAGE_BINDING
@@ -523,34 +524,26 @@ impl Engine {
             new_sphere: [-0.4, -0.75, 0.2, 0.25],
             control: [0.; 4],
         };
-        let sim_params = std::array::from_fn(|_index| {
-            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("Plico water simulation pass params"),
-                contents: bytemuck::bytes_of(&initial_sim),
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            })
+        let sim_params = std::array::from_fn(|_| {
+            bindings::uniform(
+                device,
+                Some("Plico water simulation pass params"),
+                &initial_sim,
+            )
         });
         let sim_layout = sim_pipeline.get_bind_group_layout(0);
         let sim_bind = std::array::from_fn(|slot| {
             std::array::from_fn(|index| {
-                device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("Plico water simulation bind group"),
-                    layout: &sim_layout,
-                    entries: &[
-                        wgpu::BindGroupEntry {
-                            binding: 0,
-                            resource: wgpu::BindingResource::TextureView(&state_views[index]),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 1,
-                            resource: wgpu::BindingResource::TextureView(&state_views[1 - index]),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 2,
-                            resource: sim_params[slot].as_entire_binding(),
-                        },
+                bindings::group(
+                    device,
+                    Some("Plico water simulation bind group"),
+                    &sim_layout,
+                    [
+                        BindingResource::TextureView(&state_views[index]),
+                        BindingResource::TextureView(&state_views[1 - index]),
+                        sim_params[slot].as_entire_binding(),
                     ],
-                })
+                )
             })
         });
         let caustic_texture = device.create_texture(&wgpu::TextureDescriptor {
@@ -563,6 +556,7 @@ impl Engine {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
+            texture_binding_view_dimension: None,
             format: wgpu::TextureFormat::Rgba16Float,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
@@ -598,6 +592,7 @@ impl Engine {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
+            texture_binding_view_dimension: None,
             format: wgpu::TextureFormat::Rgba8Unorm,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                 | wgpu::TextureUsages::TEXTURE_BINDING

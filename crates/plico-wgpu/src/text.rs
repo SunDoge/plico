@@ -18,6 +18,7 @@ pub struct TextRun<'a> {
     /// True permits continuous bitmap movement, at the cost of sampling softness.
     pub continuous: bool,
     pub(crate) text_offset: [f64; 2],
+    pub(crate) unhinted: bool,
 }
 impl<'a> TextRun<'a> {
     /// Native ink plus slack for phase quantization and antialiasing.
@@ -43,6 +44,7 @@ impl<'a> TextRun<'a> {
             clip_antialias: false,
             continuous: false,
             text_offset: [0.; 2],
+            unhinted: false,
         }
     }
 }

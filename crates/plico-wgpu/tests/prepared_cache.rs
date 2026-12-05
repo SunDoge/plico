@@ -3,7 +3,7 @@
 //! isolated groups never hit; the keyed map must serve both.
 use kurbo::{Affine, Rect};
 use peniko::{BlendMode, Color, Fill};
-use plico_renderer::{PaintScene, Scene};
+use plico_renderer::Scene;
 use plico_wgpu::Renderer;
 
 /// A root scene containing an isolated layer: blue sheet, an opacity group
@@ -23,7 +23,6 @@ fn layered_scene(alpha: f32) -> Scene {
         alpha,
         Affine::IDENTITY,
         &Rect::new(4., 4., 12., 12.),
-        None,
         None,
     );
     scene.fill(

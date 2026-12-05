@@ -29,12 +29,11 @@ pub mod source;
 pub mod style;
 pub mod svg;
 pub mod text;
-pub mod vector_path;
 pub mod widget;
 pub use crate::platform::{EffectCompletion, EffectRequest};
 pub use paint::{
-    ExternalSurface, Glyph, NormalizedCoord, PaintCommand, PaintScene, PictureSource, Scene,
-    ShadowProfile, SvgDocument,
+    ExternalSurface, Glyph, NormalizedCoord, PaintCommand, PictureSource, Scene, ShadowProfile,
+    SvgDocument,
 };
 pub use shader::{BackdropGaussian, ShaderEffect, ShaderEffectId, ShaderEffectSource};
 pub use source::{
@@ -49,14 +48,10 @@ pub use source::{
 };
 pub use text::TextContext;
 pub use widget::{
-    MeasureContext, NativeWidgetPlugin, PaintContext, Widget, WidgetAccessibility,
-    WidgetAvailableSpace, WidgetChanges, WidgetEventResult, WidgetFactory, WidgetGeometry,
-    WidgetHarness, WidgetImePurpose, WidgetImeState, WidgetNodeEvent, WidgetRasterImage,
-    WidgetRasterImageError, WidgetStyle, WidgetTextSelection, WidgetTextSelectionKind,
-    decode_widget_config,
+    MeasureContext, PaintContext, Widget, WidgetAccessibility, WidgetAvailableSpace, WidgetChanges,
+    WidgetEventResult, WidgetGeometry, WidgetHarness, WidgetImePurpose, WidgetImeState,
+    WidgetNodeEvent, WidgetRasterImage, WidgetRasterImageError, WidgetStyle,
 };
-
-mod style_ir;
 
 pub mod image_canvas;
 pub mod image_surface;

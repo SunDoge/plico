@@ -81,7 +81,9 @@ impl Renderer {
             {
                 continue;
             }
-            let entry = atlas.get(glyph, phase).context(crate::TextSnafu)?;
+            let entry = atlas
+                .get_with_hinting(glyph, phase, !run.unhinted)
+                .context(crate::TextSnafu)?;
             let [ax, ay, w, h] = entry.rect;
             let rect = [
                 (x + entry.origin[0] as f64 * run.scale) as f32,

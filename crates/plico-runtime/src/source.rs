@@ -65,7 +65,7 @@ pub struct FrameDiagnostics {
 /// Read-only counters for the retained hit-test acceleration structure.
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HitTestDiagnostics {
-    /// Number of retained acceleration-structure rebuilds.
+    /// Number of hit-test topology rebuilds. Bounds-only updates do not count.
     pub rebuilds: usize,
     /// Candidate nodes checked by the most recent hit-test work.
     pub checks: usize,
@@ -365,6 +365,42 @@ impl<V: HostView> Source<V> {
     pub fn set_multi_click_settings(&mut self, settings: plico_renderer::MultiClickSettings) {
         self.adapter.set_multi_click_settings(settings);
     }
+    /// Motion scoped to the retained target and its descendants. Autonomous
+    /// shader redraws and unrelated host wakeups do not prevent completion.
+    pub(crate) fn target_motion_pending(&self, target: Entity) -> bool {
+        let mut pending = vec![target];
+        while let Some(entity) = pending.pop() {
+            let Some(node) = self.engine.node(entity) else {
+                continue;
+            };
+            if self.engine.node_animation_requested(entity)
+                || self.adapter.motions.active_for(entity)
+                || self.adapter.popup_motion_owners.contains(&entity)
+                || self.adapter.input_scroll_motions.contains_key(&entity)
+                || self.adapter.backend_id(entity).is_some_and(|id| {
+                    self.adapter.picture_motions.contains_key(&id)
+                        || self.adapter.tracked_scroll_motions.contains_key(&id)
+                        || (0..2).any(|axis| self.adapter.scroll_motions.contains_key(&(id, axis)))
+                        || self.adapter.shared_matches.active_for(id)
+                        || self
+                            .adapter
+                            .scroll_fling
+                            .as_ref()
+                            .is_some_and(|fling| fling.port == id)
+                        || self
+                            .adapter
+                            .scroll_elastic
+                            .as_ref()
+                            .is_some_and(|elastic| elastic.port == id && elastic.animating())
+                })
+            {
+                return true;
+            }
+            pending.extend(node.children.iter().copied());
+        }
+        false
+    }
+
     /// Disable theme, property and scroll transitions (host accessibility policy).
     pub fn set_reduced_motion(&mut self, reduced: bool) {
         self.requested_reduced_motion = reduced;
@@ -597,7 +633,7 @@ impl<V: HostView> Source<V> {
         }
         let motion_dirty = self.adapter.motions.advance(now)
             || !self.adapter.picture_motions.is_empty()
-            || self.adapter.popup_motion_active
+            || !self.adapter.popup_motion_owners.is_empty()
             || self.adapter.shared_matches.active;
         let scroll = self
             .adapter
@@ -644,6 +680,7 @@ impl<V: HostView> Source<V> {
                 || self.adapter.scroll_dirty
                 || !self.adapter.input_scroll_dirty.is_empty()
                 || self.adapter.selection_dirty
+                || self.adapter.selection_paragraphs_dirty
                 || self.declarations_pending
             {
                 self.update_backend_with_scroll_replay(tcx, width, height)?;
@@ -900,16 +937,21 @@ impl<V: HostView> Source<V> {
         // immutable subtrees so one drawing sample need not rebuild them.
         let retained_drawing =
             snapshot.is_none() && layers[0].len() >= 128 && self.engine.has_animated_drawings();
+        let scroll_root =
+            (snapshot.is_none() && !self.adapter.scene_full_dirty && flights.is_empty())
+                .then_some(self.adapter.scene_scroll_root)
+                .flatten();
         if !flights.is_empty()
             || snapshot.is_none() && !self.adapter.popup_motions.is_empty()
             || retained_drawing
+            || scroll_root.is_some()
         {
             let stats = self.adapter.stats;
             let can_patch = !openings_changed
                 && self.declarations_reused
                 && !self.adapter.scene_full_dirty
                 && stats.layout_runs == 0
-                && stats.flatten_visits == 0
+                && (stats.flatten_visits == 0 || scroll_root.is_some())
                 && stats.created == 0
                 && stats.removed == 0
                 && self
@@ -923,6 +965,12 @@ impl<V: HostView> Source<V> {
                     .flat_map(|&id| self.adapter.placed_chain(id).map(|node| node.node_id))
                     .collect()
             });
+            let ancestors = scroll_root.into_iter().flat_map(|id| {
+                self.adapter
+                    .placed_ancestors(id)
+                    .map(|ancestor| ancestor.node_id)
+            });
+            self.scene_parts.set_scroll_root(scroll_root, ancestors);
             plico_renderer::scene::patch_presented_scene(
                 scene,
                 layers[0],
@@ -1284,7 +1332,7 @@ impl<V: HostView> FrameSource for Source<V> {
             || self.transition.active()
             || self.adapter.motions.active()
             || !self.adapter.picture_motions.is_empty()
-            || self.adapter.popup_motion_active
+            || !self.adapter.popup_motion_owners.is_empty()
             || self.adapter.shared_matches.active
             || !self.adapter.scroll_motions.is_empty()
             || !self.adapter.tracked_scroll_motions.is_empty()
@@ -1298,6 +1346,7 @@ impl<V: HostView> FrameSource for Source<V> {
                 .as_ref()
                 .is_some_and(crate::scroll_motion::ScrollElastic::animating)
             || self.adapter.table_cell_scroll_pending(&self.engine)
+            || self.adapter.text_selection_scroll_pending(&self.engine)
             || self.adapter.collection_drag_scroll_pending(&self.engine)
             || self.adapter.shader_active()
             || self

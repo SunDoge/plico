@@ -3,6 +3,43 @@
 
 运行 `cargo run -p gallery`，进入 **Layout**。页面展示命名 Grid 区域、1fr/2fr 比例、Flex basis 动画、auto margin 和实际文字 baseline；缩窄窗口可以观察约束的结果，内容区支持滚动。
 
+## 复用样式与节点状态
+
+`Style` 是普通值。样式函数接收 `&mut Style`，可在函数里用普通的 `if` 决定是否设置某个属性。
+布局、`Button`、`ButtonBase` 和 `Text` 的 `.style(fn)` 会直接编辑构造器准备好的样式，保留未修改的主题和继承值。
+`.replace_style(style)` 用于替换完整样式。独立构造的 `Style::new()` 从框架默认值开始。
+
+```rust
+use plico::prelude::*;
+
+fn card_chrome(s: &mut Style, selected: bool) {
+    s.radius(12.).padding(12);
+    if selected {
+        s.border(1., Color::Accent);
+    }
+    s.gap(8).background(Color::Panel);
+}
+
+#[component]
+fn cards(cx: &mut UiContext, selected: bool) {
+    let card = cx.node_handle("details");
+    column(cx)
+        .handle(card)
+        .style(|s| card_chrome(s, selected))
+        .when_hovered(|card| card.background(Color::ControlHover))
+        + |cx| {
+            text(cx, "Details");
+        };
+    if let Some(rect) = cx.rect(card) {
+        text!(cx, "Card width: {:.0}", rect[2] - rect[0]);
+    }
+}
+```
+
+`when_hovered` 和 `when_focused` 读取当前声明对应的 retained 节点状态。动态列表应先确定业务 key，再读状态。布局的 hover 包含后代和可见范围，按钮的 hover 对应控件自身的命中状态。
+
+`NodeHandle` 是作用域内的布局名称。先用 `cx.node_handle(key)` 声明名称，再在同一父节点和组件作用域下通过布局、`Button`、`ButtonBase` 或 `Text` 的 `.handle(handle)` 绑定。之后可以从其他节点查询 `cx.is_hovered(handle)`、`cx.is_node_focused(handle)` 和 `cx.rect(handle)`。查不到节点时返回 `false` 或 `None`。`handle.popover_anchor()` 可传给已支持 `PopoverAnchor` 的弹层 API。
+
 ## 尺寸与四边间距
 
 `width / height / min_width / min_height / max_width / max_height` 在容器和常用叶子 builder 上统一接受数值或 `Length`。数值表示逻辑像素，`percent(50.)` 表示 50%，`AUTO` 恢复自动值。`width_percent` 和 `height_percent` 继续保留。setter 最后一次调用生效，像素和百分比不会残留互相覆盖。

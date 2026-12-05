@@ -2,6 +2,8 @@
 use crate::paint::prepared::{MatchingFillPrefix, PreparedCommands};
 use kurbo::Rect;
 
+mod clip_edit;
+
 /// Conservative locality contract shared by flattened commands and fragments.
 /// Additive source pixels affect only their own coverage, like source-over.
 pub(crate) fn layer_requires_full_damage(blend: peniko::BlendMode, filtered: bool) -> bool {
@@ -155,6 +157,9 @@ impl DamageRects {
         self.rects.clear();
     }
     fn add(&mut self, region: DamageRegion) {
+        self.add_with_merge(region, true);
+    }
+    fn add_with_merge(&mut self, region: DamageRegion, merge_touching: bool) {
         if self.full {
             return;
         }
@@ -174,7 +179,12 @@ impl DamageRects {
         let mut i = 0;
         while i < self.rects.len() {
             let old = self.rects[i];
-            if old.x0 <= rect.x1 && rect.x0 <= old.x1 && old.y0 <= rect.y1 && rect.y0 <= old.y1 {
+            let merge = if merge_touching {
+                old.x0 <= rect.x1 && rect.x0 <= old.x1 && old.y0 <= rect.y1 && rect.y0 <= old.y1
+            } else {
+                !old.intersect(rect).is_zero_area()
+            };
+            if merge {
                 rect = rect.union(self.rects.swap_remove(i));
                 i = 0;
             } else {
@@ -196,7 +206,7 @@ impl DamageRects {
             }
             let b = self.rects.swap_remove(best.1);
             let a = self.rects.swap_remove(best.0);
-            self.add(DamageRegion::Rect(a.union(b)));
+            self.add_with_merge(DamageRegion::Rect(a.union(b)), merge_touching);
         }
     }
     /// Whether the complete target must be redrawn.
@@ -255,6 +265,8 @@ pub struct SceneDamageTracker {
     old_contexts: Vec<Option<Rect>>,
     nonlocal: bool,
     isolated_gaussian_damage: bool,
+    clip_strip_damage: bool,
+    clip_regions: DamageRects,
     size: Option<(u32, u32)>,
 }
 impl DamageRegion {
@@ -379,6 +391,13 @@ impl SceneDamageTracker {
         self.contexts.clear();
         self.nonlocal = false;
         self.size = None;
+    }
+
+    /// Enable strip damage if rectangular clips only affect final coverage of
+    /// ordinary fills and SVGs, without changing their underlying raster.
+    #[doc(hidden)]
+    pub fn set_clip_strip_damage(&mut self, enabled: bool) {
+        self.clip_strip_damage = enabled;
     }
 
     /// Read-only check against the retained target's validated history.
@@ -512,6 +531,13 @@ impl SceneDamageTracker {
             .as_ref()
             .filter(|_| !self.regions.is_full())
             .and_then(|old| ShiftedCommands::detect(old, commands, unchanged_fills));
+        let mut clip_edit = (self.clip_strip_damage
+            && !self.regions.is_full()
+            && self
+                .previous
+                .as_ref()
+                .is_some_and(|old| old.len() == commands.len()))
+        .then(clip_edit::ClipEdit::default);
         if shifted.is_some() {
             // A new suffix index may overlap a still-live old index.
             // Reuse scratch buffers to keep those old bounds readable.
@@ -587,9 +613,13 @@ impl SceneDamageTracker {
                 })
                 .filter(|r| finite(*r))
                 .map(|r| DamageRegion::Rect(r.inflate(1., 1.)).for_surface(width, height));
-            let same_command = old_index
-                .and_then(|index| self.previous.as_ref()?.get(index))
-                .is_some_and(|old| same_damage_command(old, command));
+            let old_command = old_index.and_then(|index| self.previous.as_ref()?.get(index));
+            let same_command = old_command.is_some_and(|old| same_damage_command(old, command));
+            if let Some(edit) = &mut clip_edit
+                && !edit.observe(command, old_command.filter(|_| !same_command))
+            {
+                clip_edit = None;
+            }
             let bounds = match command {
                 PaintCommand::PushLayer {
                     transform,
@@ -599,9 +629,7 @@ impl SceneDamageTracker {
                     ..
                 } => {
                     let isolated_gaussian = self.isolated_gaussian_damage
-                        && filter.as_deref().is_some_and(|filter| {
-                            crate::filter::GaussianBlur::from_filter(filter).is_some()
-                        });
+                        && filter.is_some_and(crate::filter::GaussianBlur::is_valid);
                     if layer_requires_full_damage(*blend, filter.is_some() && !isolated_gaussian) {
                         self.regions.add(DamageRegion::Full);
                         self.nonlocal = true;
@@ -660,7 +688,7 @@ impl SceneDamageTracker {
                     DamageRegion::Empty
                 }
                 PaintCommand::Fragment { scene, .. }
-                    if !scene.is_local_fill_run() && scene.has_nonlocal_effects() =>
+                    if !scene.is_local_replay_run() && scene.has_nonlocal_effects() =>
                 {
                     self.nonlocal = true;
                     self.regions.add(DamageRegion::Full);
@@ -758,6 +786,18 @@ impl SceneDamageTracker {
         if !clips.is_empty() {
             self.regions.add(DamageRegion::Full);
         }
+        let mut clip_strip = false;
+        if let Some(edit) = clip_edit.filter(|_| !self.regions.is_full()) {
+            self.clip_regions.clear();
+            self.clip_regions.limit = self.regions.limit;
+            edit.add_damage(width, height, &mut self.clip_regions);
+            if !self.clip_regions.rects().is_empty()
+                && coverage(&self.clip_regions) < coverage(&self.regions)
+            {
+                std::mem::swap(&mut self.regions, &mut self.clip_regions);
+                clip_strip = true;
+            }
+        }
         // Restoring a dirty output can replay an otherwise unchanged reader.
         // Its entire input must be clean at that point in painter order. Repeat
         // with atomic text/stroke expansion until coverage reaches a fixed point;
@@ -816,6 +856,7 @@ impl SceneDamageTracker {
                 largest_change_coverage = largest_change.0,
                 largest_change_index = largest_change.1,
                 largest_change_kind = largest_change.2,
+                clip_strip,
                 "scene damage growth"
             );
         }
@@ -839,10 +880,10 @@ impl SceneDamageTracker {
             let damage = self.regions.rects[index];
             let mut expanded = false;
             for (command, bounds) in commands.clone().zip(&self.bounds[fill_prefix..]) {
-                // A clipped run of solid fills has no atomic text or stroke
-                // coverage that can be split by the outer damage scissor.
+                // Local replay runs contain no atomic text or stroke coverage
+                // that can be split by the outer damage scissor.
                 if let PaintCommand::Fragment { scene, .. } = command
-                    && scene.is_local_fill_run()
+                    && scene.is_local_replay_run()
                 {
                     continue;
                 }
@@ -895,7 +936,7 @@ fn clip_region(clip: Option<Rect>) -> DamageRegion {
 #[cfg(test)]
 mod tracker_tests {
     use super::*;
-    use crate::{PaintCommand, PaintScene, Scene};
+    use crate::{PaintCommand, Scene};
     use kurbo::{Affine, Shape};
     use peniko::{Color, Fill};
     fn bounds(command: &PaintCommand) -> Option<Rect> {
@@ -972,7 +1013,6 @@ mod tracker_tests {
                     Affine::IDENTITY,
                     &Rect::new(0., 0., 40., 40.),
                     None,
-                    None,
                 );
                 layer.append_scene(scene(x), Affine::IDENTITY);
                 layer.pop_layer();
@@ -1001,7 +1041,6 @@ mod tracker_tests {
             Affine::IDENTITY,
             &Rect::new(0., 0., 40., 40.),
             None,
-            None,
         );
         multiply.pop_layer();
         assert!(multiply.has_nonlocal_effects());
@@ -1023,13 +1062,10 @@ mod tracker_tests {
             1.,
             Affine::IDENTITY,
             &Rect::new(10., 10., 20., 20.),
-            Some(std::sync::Arc::new(crate::filter::Filter::from_primitive(
-                crate::filter::FilterPrimitive::GaussianBlur {
-                    std_deviation: 1.,
-                    edge_mode: crate::filter::EdgeMode::None,
-                },
-            ))),
-            None,
+            Some(crate::filter::GaussianBlur {
+                sigma: 1.,
+                edge: crate::filter::BlurEdge::Transparent,
+            }),
         );
         s.pop_layer();
         assert_eq!(tracker.update(&s, 100, 100, bounds), DamageRegion::Full);
@@ -1050,13 +1086,10 @@ mod tracker_tests {
             1.,
             Affine::IDENTITY,
             &Rect::new(0., 0., 10., 10.),
-            Some(std::sync::Arc::new(crate::filter::Filter::from_primitive(
-                crate::filter::FilterPrimitive::GaussianBlur {
-                    std_deviation: 1.,
-                    edge_mode: crate::filter::EdgeMode::None,
-                },
-            ))),
-            None,
+            Some(crate::filter::GaussianBlur {
+                sigma: 1.,
+                edge: crate::filter::BlurEdge::Transparent,
+            }),
         );
         filtered.pop_layer();
         let mut inner = Scene::new();
@@ -1196,15 +1229,10 @@ mod tracker_tests {
                 1.,
                 Affine::IDENTITY,
                 &Rect::new(5., 5., 55., 55.),
-                Some(
-                    GaussianBlur {
-                        sigma: 2.,
-                        edge: BlurEdge::Transparent,
-                    }
-                    .into_filter()
-                    .into(),
-                ),
-                None,
+                Some(GaussianBlur {
+                    sigma: 2.,
+                    edge: BlurEdge::Transparent,
+                }),
             );
             for x in [10., 23.].into_iter().skip(usize::from(!include_first)) {
                 frame.fill(

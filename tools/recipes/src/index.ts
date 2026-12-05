@@ -143,3 +143,5 @@ export function validate(plan: Plan<unknown>): void {
     }
   }
 }
+
+export { recordFrames, type Recording, type RecordingFrame, type RecordingSource } from "./recording.ts";

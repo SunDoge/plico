@@ -7,8 +7,8 @@ use plico_renderer::platform::effect::{
     EffectCompletion, EffectId, EffectPayload, EffectResult, EffectScope,
 };
 use plico_renderer::{
-    EffectRequest, FrameSource, Modifiers, PaintContext, PaintScene, Point, PointerButton,
-    PointerPhase, Scene, TextContext, UiEvent, Widget, WidgetEventResult, WidgetGeometry,
+    EffectRequest, FrameSource, Modifiers, PaintContext, Point, PointerButton, PointerPhase, Scene,
+    TextContext, UiEvent, Widget, WidgetEventResult, WidgetGeometry,
 };
 
 struct Demo {

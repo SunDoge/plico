@@ -1,4 +1,5 @@
 //! MyGO-style fixed backdrop Gaussian: area reduction, then two separable axes.
+use crate::bindings;
 use crate::blur::{Blur, Workspace};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -165,6 +166,8 @@ impl GaussianBackdrops {
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
+                #[cfg(not(plico_wgpu_30))]
+                texture_binding_view_dimension: None,
                 format: wgpu::TextureFormat::Rgba8Unorm,
                 usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
@@ -182,6 +185,8 @@ impl GaussianBackdrops {
                     mip_level_count: 1,
                     sample_count: 1,
                     dimension: wgpu::TextureDimension::D2,
+                    #[cfg(not(plico_wgpu_30))]
+                    texture_binding_view_dimension: None,
                     format: wgpu::TextureFormat::Rgba8Unorm,
                     usage: wgpu::TextureUsages::TEXTURE_BINDING
                         | wgpu::TextureUsages::STORAGE_BINDING,
@@ -201,22 +206,17 @@ impl GaussianBackdrops {
                             cache: None,
                         })
                     });
-                let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("Plico fixed backdrop reduction"),
-                    layout: &pipeline.get_bind_group_layout(0),
-                    entries: &[
-                        wgpu::BindGroupEntry {
-                            binding: 0,
-                            resource: wgpu::BindingResource::TextureView(&snapshot_view),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 1,
-                            resource: wgpu::BindingResource::TextureView(
-                                &reduced.create_view(&Default::default()),
-                            ),
-                        },
+                let bind = bindings::group(
+                    device,
+                    Some("Plico fixed backdrop reduction"),
+                    &pipeline.get_bind_group_layout(0),
+                    [
+                        wgpu::BindingResource::TextureView(&snapshot_view),
+                        wgpu::BindingResource::TextureView(
+                            &reduced.create_view(&Default::default()),
+                        ),
                     ],
-                });
+                );
                 (Some(reduced), Some(bind))
             } else {
                 (None, None)

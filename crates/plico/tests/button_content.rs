@@ -1,7 +1,5 @@
-#[allow(dead_code)]
-#[path = "support/icons.rs"]
-mod icons;
 use plico::{Engine, Entity, FrameError, Kind, prelude::*};
+use plico_example_icons as icons;
 
 fn root_child(engine: &Engine, index: usize) -> Entity {
     engine.node(engine.root()).unwrap().children[index]

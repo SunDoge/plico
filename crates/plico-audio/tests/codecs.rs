@@ -164,3 +164,75 @@ fn explicitly_signaled_he_aac_tracks_do_not_open_as_low_complexity_audio() {
         );
     }
 }
+
+#[test]
+fn native_flac_skips_large_metadata_bodies_and_rewind_preserves_pcm() {
+    use std::{
+        io::{self, Read, Seek, SeekFrom},
+        sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering},
+        },
+    };
+    use symphonia::core::io::MediaSource;
+
+    struct Counted {
+        cursor: Cursor<Vec<u8>>,
+        bytes_read: Arc<AtomicUsize>,
+    }
+
+    impl Read for Counted {
+        fn read(&mut self, destination: &mut [u8]) -> io::Result<usize> {
+            let count = self.cursor.read(destination)?;
+            self.bytes_read.fetch_add(count, Ordering::Relaxed);
+            Ok(count)
+        }
+    }
+
+    impl Seek for Counted {
+        fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
+            self.cursor.seek(position)
+        }
+    }
+
+    impl MediaSource for Counted {
+        fn is_seekable(&self) -> bool {
+            true
+        }
+        fn byte_len(&self) -> Option<u64> {
+            Some(self.cursor.get_ref().len() as u64)
+        }
+    }
+
+    let original = include_bytes!("codecs-fixtures/tone.flac");
+    let mut data = original[..42].to_vec();
+    let last = data[4] & 0x80;
+    data[4] &= !0x80;
+    data.extend_from_slice(&[last | 1, 8, 0, 0]); // 512 KiB of padding.
+    data.resize(data.len() + 512 * 1024, 0);
+    data.extend_from_slice(&original[42..]);
+    let mut tagged = b"ID3\x04\0\0\0\x40\0\0".to_vec(); // 1 MiB of ID3 padding.
+    tagged.resize(10 + 1024 * 1024, 0);
+    tagged.extend_from_slice(&data);
+
+    let mut reference = CompressedDecoder::new(Cursor::new(original)).unwrap();
+    let mut expected = [0.; 32];
+    reference.read_samples(&mut expected).unwrap();
+    for (label, bytes) in [("FLAC", data), ("ID3 + FLAC", tagged)] {
+        let bytes_read = Arc::new(AtomicUsize::new(0));
+        let mut audio = CompressedDecoder::new(Counted {
+            cursor: Cursor::new(bytes),
+            bytes_read: bytes_read.clone(),
+        })
+        .unwrap();
+        let mut first = [0.; 32];
+        assert_eq!(audio.read_samples(&mut first).unwrap(), first.len());
+        assert_eq!(first, expected);
+        audio.seek_frame(0).unwrap();
+        assert_eq!(audio.read_samples(&mut first).unwrap(), first.len());
+        assert_eq!(first, expected);
+        let read = bytes_read.load(Ordering::Relaxed);
+        eprintln!("{label}: {read} bytes read for open, playback and rewind");
+        assert!(read < 64 * 1024);
+    }
+}

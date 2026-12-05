@@ -80,6 +80,8 @@ mod motion;
 mod timeline;
 pub use materials::{BackdropBlur, Elevation, GlassStyle, LiquidGlass, ScrollEdgeSide};
 mod router;
+#[doc(hidden)]
+pub use input::visual_word_boundary;
 pub use input::{InputEdit, InputNavigation, InputPresentation, TextBuffer};
 pub use layout::*;
 pub use modal::{
@@ -173,7 +175,7 @@ where
 pub use engine::View;
 pub use ui::{
     Button, ButtonBase, CheckState, CheckboxIndicator, Image, InnerResponse, Input, InputResponse,
-    Layout, Response, Shader, Slider, Svg, Text, Toggle, ToggleResponse, UiContext,
+    Layout, NodeHandle, Response, Shader, Slider, Svg, Text, Toggle, ToggleResponse, UiContext,
 };
 /// Implementation surface that `plico-macros` generated code links against.
 ///
@@ -302,16 +304,16 @@ pub mod prelude {
         Edges, Elevation, FlexDirection, FlexWrap, FocusAxis, FontFamily, GlassStyle, GridFlow,
         GridLine, GridTemplate, ImageFit, ImplicitKey, InnerResponse, InputNavigation,
         InputResponse, Justify, KeyEvent, KeyLocation, KeyPhase, Length, LiquidGlass, Metrics,
-        ModalState, Modifiers, Motion, PinnedRect, Placement, PopoverAnchor, PopoverState,
-        Position, Presentation, REPEAT_FOREVER, Response, Route, Router, RouterTransition,
-        ScrollAlign, ScrollEdgeSide, ScrollIntoViewOptions, ScrollPosition, ScrollState,
-        SelectOption, SelectResponse, ShaderAsset, Shortcut, ShortcutMap, SliderResponse, Snap,
-        SpringOptions, StandardShortcut, SvgAsset, TextBuffer, TextClientEdit,
-        TextInputCharacterRect, TextInputClient, TextInputSnapshot, TextReplacement, Theme,
-        TimeOfDay, Timeline, TimelineOffset, TimelineOptions, ToggleResponse, Track, TrackSize,
-        Tween, UiContext, ValueControlResponse, VirtualList, VirtualListResponse, VisibleRegion,
-        Widget, after_previous, at_label, at_time, component, fr, minmax, percent, px, text,
-        with_previous,
+        ModalState, Modifiers, Motion, NodeHandle, PinnedRect, Placement, PopoverAnchor,
+        PopoverState, Position, Presentation, REPEAT_FOREVER, Response, Route, Router,
+        RouterTransition, ScrollAlign, ScrollEdgeSide, ScrollIntoViewOptions, ScrollPosition,
+        ScrollState, SelectOption, SelectResponse, ShaderAsset, Shortcut, ShortcutMap,
+        SliderResponse, Snap, SpringOptions, StandardShortcut, Style, SvgAsset, TextBuffer,
+        TextClientEdit, TextInputCharacterRect, TextInputClient, TextInputSnapshot,
+        TextReplacement, Theme, TimeOfDay, Timeline, TimelineOffset, TimelineOptions,
+        ToggleResponse, Track, TrackSize, Tween, UiContext, ValueControlResponse, VirtualList,
+        VirtualListResponse, VisibleRegion, Widget, after_previous, at_label, at_time, component,
+        fr, minmax, percent, px, text, with_previous,
     };
     pub use crate::{
         ContextMenuCommand, ContextMenuItem, ContextMenuSelection, DragImage, DragResponse,

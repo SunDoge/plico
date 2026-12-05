@@ -1,4 +1,5 @@
 //! Same-stage snapshots with independent read regions.
+use crate::mipmap::MipGenerator;
 use kurbo::Rect;
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Request {
@@ -120,78 +121,12 @@ impl Plan {
     }
 }
 
-pub(crate) struct Prefilter {
-    pipeline: wgpu::ComputePipeline,
-}
-impl Prefilter {
-    pub fn new(device: &wgpu::Device) -> Self {
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("batched backdrop prefilter"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("backdrop_batch.wgsl").into()),
-        });
-        Self {
-            pipeline: device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some("Plico batched backdrop prefilter"),
-                layout: None,
-                module: &shader,
-                entry_point: Some("main"),
-                compilation_options: Default::default(),
-                cache: None,
-            }),
-        }
-    }
-    fn encode(
-        &self,
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
-        texture: &wgpu::Texture,
-    ) {
-        let layout = self.pipeline.get_bind_group_layout(0);
-        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-            label: Some("batched backdrop mip"),
-            ..Default::default()
-        });
-        pass.set_pipeline(&self.pipeline);
-        for level in 1..texture.mip_level_count() {
-            let view = |mip| {
-                texture.create_view(&wgpu::TextureViewDescriptor {
-                    dimension: Some(wgpu::TextureViewDimension::D2Array),
-                    base_mip_level: mip,
-                    mip_level_count: Some(1),
-                    ..Default::default()
-                })
-            };
-            let input = view(level - 1);
-            let output = view(level);
-            let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("batched backdrop mip"),
-                layout: &layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(&input),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::TextureView(&output),
-                    },
-                ],
-            });
-            pass.set_bind_group(0, &bind, &[]);
-            pass.dispatch_workgroups(
-                (texture.width() >> level).max(1).div_ceil(8),
-                (texture.height() >> level).max(1).div_ceil(8),
-                texture.depth_or_array_layers(),
-            );
-        }
-    }
-}
 pub(crate) fn capture(
     device: &wgpu::Device,
     encoder: &mut wgpu::CommandEncoder,
     source: &wgpu::Texture,
     requests: &[Request],
-    prefilter: &mut Option<Prefilter>,
+    prefilter: &mut Option<MipGenerator<true>>,
     textures: &mut crate::backdrop_pool::Pool,
 ) -> Vec<wgpu::TextureView> {
     let [_, _, width, height] = requests[0].region;
@@ -234,8 +169,8 @@ pub(crate) fn capture(
     }
     if levels > 1 {
         prefilter
-            .get_or_insert_with(|| Prefilter::new(device))
-            .encode(device, encoder, &texture);
+            .get_or_insert_with(|| MipGenerator::new(device))
+            .encode_mips(device, encoder, &texture);
     }
     requests
         .iter()

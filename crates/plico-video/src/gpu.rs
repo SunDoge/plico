@@ -383,6 +383,7 @@ impl Engine {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
+            texture_binding_view_dimension: None,
             format: wgpu::TextureFormat::Rgba8Unorm,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                 | wgpu::TextureUsages::TEXTURE_BINDING
@@ -407,7 +408,9 @@ impl Engine {
                 },
                 size,
             );
-            let initialized = gpu.queue.submit([]);
+            let initialized = gpu.queue.submit([]).ok_or_else(|| Error::Gpu {
+                message: "could not submit GPU texture initialization".into(),
+            })?;
             gpu.device
                 .poll(wgpu::PollType::Wait {
                     submission_index: Some(initialized),
@@ -431,6 +434,7 @@ impl Engine {
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
+                texture_binding_view_dimension: None,
                 format: wgpu::TextureFormat::Rgba8Unorm,
                 usage: wgpu::TextureUsages::COPY_DST
                     | wgpu::TextureUsages::COPY_SRC
@@ -876,6 +880,7 @@ fn create_imported_gl_texture(
         format: descriptor.format,
         usage: wgpu::TextureUses::COLOR_TARGET | wgpu::TextureUses::RESOURCE,
         memory_flags: wgpu::hal::MemoryFlags::empty(),
+        texture_binding_view_dimension: Some(wgpu::TextureViewDimension::D2),
         view_formats: descriptor.view_formats.to_vec(),
     };
     let cleanup_device = gpu.device.clone();
@@ -894,6 +899,7 @@ fn create_imported_gl_texture(
             hal_texture,
             descriptor,
             wgpu::TextureUses::RESOURCE,
+            true,
         )
     })
 }

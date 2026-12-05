@@ -2,7 +2,7 @@ use plico::{InputEdit, Modifiers};
 
 // MyGO ui/editor_navigation.go. Shift extends the selection, additional
 // modifiers (including Ctrl+Alt from AltGr) do not form a word shortcut.
-pub(super) fn shortcut(key: &str, modifiers: Modifiers, mac: bool) -> Option<InputEdit> {
+pub(crate) fn shortcut(key: &str, modifiers: Modifiers, mac: bool) -> Option<InputEdit> {
     let expected = if mac {
         Modifiers::ALT
     } else {

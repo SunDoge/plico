@@ -1,8 +1,6 @@
 use kurbo::{Affine, PathEl, Point, Rect, Shape};
 use peniko::Color;
-use plico_renderer::{
-    PaintScene, Scene, ShadowProfile, corner_shape::corner_shape, style::CornerRadii,
-};
+use plico_renderer::{Scene, ShadowProfile, corner_shape::corner_shape, style::CornerRadii};
 use plico_wgpu::Renderer;
 
 // Independent reference: flatten the CPU contour, intersect each horizontal

@@ -2,6 +2,8 @@
 
 #![warn(missing_docs)]
 
+mod png_thumbnail;
+
 use std::sync::Arc;
 
 use peniko::{Blob, ImageAlphaType, ImageBrush, ImageData, ImageFormat};
@@ -87,6 +89,16 @@ pub(crate) fn memory_limit() -> image::ImageError {
     ))
 }
 
+fn thumbnail_dimensions(width: u32, height: u32, max_side: u32) -> Option<[u32; 2]> {
+    let longest = u64::from(width.max(height));
+    let max_side = u64::from(max_side);
+    if max_side == 0 || max_side >= longest {
+        return None;
+    }
+    let scaled = |side| (u64::from(side) * max_side / longest).max(1) as u32;
+    Some([scaled(width), scaled(height)])
+}
+
 /// A decoded RGBA image retained by the host and shared by every node using it.
 #[derive(Clone, Debug)]
 pub struct RasterImage {
@@ -118,7 +130,14 @@ impl RasterImage {
         max_side: u32,
     ) -> image::ImageResult<Self> {
         limits.check_input(bytes)?;
-        let (image, opaque) = match image::guess_format(bytes)? {
+        let format = image::guess_format(bytes)?;
+        if format == image::ImageFormat::Png
+            && max_side > 0
+            && let Some((image, opaque)) = png_thumbnail::decode(bytes, limits, max_side)
+        {
+            return Ok(Self::from_decoded(image, opaque));
+        }
+        let (image, opaque) = match format {
             image::ImageFormat::Png => {
                 let decoder = image::codecs::png::PngDecoder::new(std::io::Cursor::new(bytes))?;
                 Self::decode_with(decoder, limits)?
@@ -165,20 +184,22 @@ impl RasterImage {
             }
         };
         let (width, height) = image.dimensions();
-        let longest = u64::from(width.max(height));
-        let image = if max_side > 0 && u64::from(max_side) < longest {
-            let scaled = |side| (u64::from(side) * u64::from(max_side) / longest).max(1) as u32;
-            image::imageops::thumbnail(&image, scaled(width), scaled(height))
+        let image = if let Some([width, height]) = thumbnail_dimensions(width, height, max_side) {
+            image::imageops::thumbnail(&image, width, height)
         } else {
             image
         };
+        Ok(Self::from_decoded(image, opaque))
+    }
+
+    fn from_decoded(image: image::RgbaImage, opaque: bool) -> Self {
         let mut raster = Self::from_rgba(image);
         if opaque {
             // The decoder supplied no alpha channel. RGBA expansion fills it
             // with 255, so these bytes already satisfy premultiplied alpha.
             raster.brush.image.alpha_type = ImageAlphaType::AlphaPremultiplied;
         }
-        Ok(raster)
+        raster
     }
 
     fn decode_with(

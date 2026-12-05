@@ -2,9 +2,13 @@
 //! Runs for 18 seconds at a 60 Hz deadline; measure after window/font warmup.
 use plico::prelude::*;
 use plico_desktop::{
-    EffectPayload, EffectQueue, EffectRequest, HostView, Source, WindowCommand, WindowOptions,
+    EffectPayload, EffectQueue, EffectRequest, HostView, WindowCommand, WindowOptions,
 };
 use std::time::Duration;
+
+#[path = "support/paced.rs"]
+mod paced;
+use paced::Paced;
 
 #[derive(Default)]
 struct Demo {
@@ -79,46 +83,6 @@ fn spinner(cx: &mut UiContext, seconds: f64) {
         }
     };
 }
-// The probe has no editable controls. Use the shell's deadline path to hold
-// both A/B runs at 60 Hz, including Xvfb where FIFO may be effectively uncapped.
-// This is benchmark pacing, not an application-wide frame limiter.
-struct Paced {
-    source: Source<Demo>,
-    next: std::time::Instant,
-}
-impl plico_renderer::FrameSource for Paced {
-    fn build_frame(
-        &mut self,
-        tcx: &mut plico_renderer::TextContext,
-        w: u32,
-        h: u32,
-    ) -> Vec<plico_renderer::layout::PlacedNode> {
-        self.source.build_frame(tcx, w, h)
-    }
-    fn render_frame(
-        &mut self,
-        scene: &mut plico_renderer::Scene,
-        text: &mut plico_renderer::TextContext,
-        size: (u32, u32),
-        scale: f64,
-    ) -> Result<(usize, f64, f64), plico_renderer::FrameSourceError> {
-        let result = self.source.render_frame(scene, text, size, scale);
-        self.next = std::time::Instant::now() + Duration::from_secs_f64(1. / 60.);
-        result.map_err(|error| plico_renderer::FrameSourceError::new(error.to_string()))
-    }
-    fn base_color(&self) -> peniko::Color {
-        self.source.base_color()
-    }
-    fn handle_event(&mut self, event: plico_renderer::UiEvent) -> plico_renderer::EventResponse {
-        self.source.handle_event(event)
-    }
-    fn animation_deadline(&self) -> Option<std::time::Instant> {
-        Some(self.next)
-    }
-    fn take_effect(&mut self) -> Option<EffectRequest> {
-        self.source.take_effect()
-    }
-}
 fn main() -> Result<(), plico_desktop::DesktopError> {
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -126,10 +90,7 @@ fn main() -> Result<(), plico_desktop::DesktopError> {
         )
         .init();
     plico_desktop::run_source(
-        Paced {
-            source: Source::new(Demo::default()),
-            next: std::time::Instant::now(),
-        },
+        Paced::new(Demo::default(), true),
         WindowOptions::new()
             .title("Plico wgpu damage probe")
             .initial_inner_size(1280, 800),
@@ -139,6 +100,7 @@ fn main() -> Result<(), plico_desktop::DesktopError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use plico_desktop::Source;
     use plico_renderer::FrameSource;
     #[test]
     fn animation_probe_advances_and_requests_real_frames() {
@@ -159,7 +121,9 @@ mod tests {
         let mut scene = plico_renderer::Scene::new();
         for frame in 0..60 {
             clock.advance(Duration::from_millis(16)).unwrap();
-            source.render_frame(&mut scene, &mut text, (720, 500), 1.75);
+            source
+                .render_frame(&mut scene, &mut text, (720, 500), 1.75)
+                .unwrap();
             assert!(source.has_anim(), "frame {frame}");
             assert!(source.view().frames >= frame + 1);
         }

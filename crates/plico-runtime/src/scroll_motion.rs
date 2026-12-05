@@ -141,7 +141,7 @@ impl TouchSamples {
 }
 
 pub(super) struct ScrollFling {
-    port: NodeId,
+    pub(super) port: NodeId,
     velocity: [f64; 2],
     at: Duration,
 }
@@ -658,6 +658,13 @@ impl crate::Adapter {
         result.changed |= self.advance_scroll_elastic(now, engine);
         result.declarations |= declares_fling;
         self.settle_scroll_snap(now, engine, &mut result);
+        if let Some(port) = self.advance_text_selection_scroll(now, engine) {
+            result.changed = true;
+            result.declarations |= self
+                .reverse
+                .get(&port)
+                .is_some_and(|&entity| engine.observes_scroll_axis(entity, 1));
+        }
         let cell_scrolled = self.advance_table_cell_scroll(now, engine);
         let drag_scrolled = self.advance_collection_drag(now, engine);
         if cell_scrolled || drag_scrolled {
@@ -751,7 +758,6 @@ impl crate::Adapter {
         scale: f64,
     ) {
         use kurbo::{Affine, Line, Rect, Stroke};
-        use plico_renderer::PaintScene;
 
         let Some(elastic) = &self.scroll_elastic else {
             return;

@@ -1,4 +1,5 @@
 //! Bounded CPU coverage fallback for uncommon paths; text stays native.
+use crate::byte_lru::ByteLru;
 use crate::mask::CoveragePixels;
 use crate::{Error, Result};
 use kurbo::{Affine, PathEl, Rect, Shape};
@@ -7,7 +8,6 @@ use plico_renderer::PaintCommand;
 use resvg::tiny_skia as sk;
 use std::{
     hash::{Hash, Hasher},
-    num::NonZeroUsize,
     sync::Arc,
 };
 
@@ -18,11 +18,9 @@ struct Raster {
     local_bounds: Option<Rect>,
     image: RasterImage,
     format: RasterFormat,
-    bytes: usize,
 }
 pub(crate) struct PathCache {
-    entries: lru::LruCache<u64, Raster>,
-    bytes: usize,
+    entries: ByteLru<u64, Raster>,
     pub(crate) atlas: crate::path_atlas::TransformedAtlas,
 }
 
@@ -68,16 +66,25 @@ impl Rasterized<RasterImage> {
         }
     }
 }
-pub(crate) struct TransformedPath {
-    pub raster: RasterizedPath,
-    pub bounds: Rect,
-    pub uv: Affine,
+pub(crate) enum TransformedPath {
+    Draw {
+        raster: RasterizedPath,
+        bounds: Rect,
+        uv: Affine,
+    },
+    Hidden,
+    Fallback,
+}
+
+enum RasterVisibility {
+    Unrestricted,
+    Clipped(Rect),
+    Hidden,
 }
 impl Default for PathCache {
     fn default() -> Self {
         Self {
-            entries: lru::LruCache::new(NonZeroUsize::new(256).unwrap()),
-            bytes: 0,
+            entries: ByteLru::new(256),
             atlas: Default::default(),
         }
     }
@@ -94,6 +101,15 @@ fn unsupported(reason: &str) -> Error {
     }
 }
 
+fn padded_pixel_bounds(bounds: Rect) -> Rect {
+    bounds.expand().inflate(2., 2.)
+}
+
+fn outside_path_clip(bounds: Rect, clip: Rect) -> bool {
+    // Allow the same edge margin as draw damage culling.
+    bounds.is_finite() && bounds.intersect(clip.inflate(2., 2.)).is_zero_area()
+}
+
 fn coverage_tint(c: peniko::Color) -> Result<crate::image::ImageTint> {
     let [r, g, b, a] = c.components;
     let color =
@@ -105,6 +121,40 @@ fn coverage_tint(c: peniko::Color) -> Result<crate::image::ImageTint> {
         premul.blue(),
         premul.alpha(),
     ]))
+}
+
+fn skia_stroke(style: &kurbo::Stroke) -> Result<sk::Stroke> {
+    let dash = if style.dash_pattern.is_empty() {
+        None
+    } else {
+        if !style.dash_pattern.len().is_multiple_of(2) {
+            return Err(unsupported("odd-length stroke dash pattern"));
+        }
+        Some(
+            sk::StrokeDash::new(
+                style.dash_pattern.iter().map(|v| *v as f32).collect(),
+                style.dash_offset as f32,
+            )
+            .ok_or_else(|| invalid("invalid stroke dash pattern"))?,
+        )
+    };
+    let line_cap = match style.start_cap {
+        kurbo::Cap::Butt => sk::LineCap::Butt,
+        kurbo::Cap::Round => sk::LineCap::Round,
+        kurbo::Cap::Square => sk::LineCap::Square,
+    };
+    let line_join = match style.join {
+        kurbo::Join::Miter => sk::LineJoin::Miter,
+        kurbo::Join::Round => sk::LineJoin::Round,
+        kurbo::Join::Bevel => sk::LineJoin::Bevel,
+    };
+    Ok(sk::Stroke {
+        width: style.width as f32,
+        miter_limit: style.miter_limit as f32,
+        line_cap,
+        line_join,
+        dash,
+    })
 }
 
 fn points(element: &PathEl) -> impl Iterator<Item = kurbo::Point> {
@@ -140,13 +190,14 @@ fn skia_path(elements: &[PathEl]) -> Option<sk::Path> {
 
 impl PathCache {
     pub fn stats(&self) -> (usize, usize) {
-        (self.entries.len(), self.bytes)
+        self.entries.stats()
     }
 
     pub(crate) fn raster_transformed(
         &mut self,
         command: &PaintCommand,
-    ) -> Result<Option<TransformedPath>> {
+        clip: Rect,
+    ) -> Result<TransformedPath> {
         let PaintCommand::Fill {
             shape,
             transform,
@@ -155,10 +206,10 @@ impl PathCache {
             fill,
         } = command
         else {
-            return Ok(None);
+            return Ok(TransformedPath::Fallback);
         };
         if !shape.reuses_coverage() || !transform.is_finite() {
-            return Ok(None);
+            return Ok(TransformedPath::Fallback);
         }
         let _span = tracing::debug_span!(target: "plico::perf", "wgpu.transformed_path").entered();
         let [a, b, c, d, _, _] = transform.as_coeffs();
@@ -168,16 +219,16 @@ impl PathCache {
             || (c.hypot(d) - scale).abs() > scale * 1e-9
             || (a * c + b * d).abs() > scale * scale * 1e-9
         {
-            return Ok(None);
+            return Ok(TransformedPath::Fallback);
         }
         // Rasterize at about twice device resolution. Bucketing density
         // keeps rotation and small scale changes on the same mask.
         let density = 2. * scale.log2().round().exp2();
         let Some(metadata) = shape.recorded_path_metadata() else {
-            return Ok(None);
+            return Ok(TransformedPath::Fallback);
         };
         if !density.is_finite() {
-            return Ok(None);
+            return Ok(TransformedPath::Fallback);
         }
         let mut hash = rustc_hash::FxHasher::default();
         density.to_bits().hash(&mut hash);
@@ -192,7 +243,7 @@ impl PathCache {
                 // Sweep gradients move with their local outline. Tinting a
                 // coverage-only texture would lose their spatial variation.
                 let peniko::GradientKind::Sweep(sweep) = gradient.kind else {
-                    return Ok(None);
+                    return Ok(TransformedPath::Fallback);
                 };
                 for component in brush_transform.unwrap_or(Affine::IDENTITY).as_coeffs() {
                     component.to_bits().hash(&mut hash);
@@ -215,8 +266,9 @@ impl PathCache {
                 }
                 (brush.clone(), None)
             }
-            _ => return Ok(None),
+            _ => return Ok(TransformedPath::Fallback),
         };
+        let pixel_to_world = *transform * Affine::scale(1. / density);
         metadata.content_hash.hash(&mut hash);
         let key = hash.finish();
         let local = PaintCommand::Fill {
@@ -244,8 +296,11 @@ impl PathCache {
             if !path_bounds.is_finite()
                 || path_bounds.width().max(path_bounds.height()) * density > max_side
             {
-                return Ok(None);
+                return Ok(TransformedPath::Fallback);
             }
+            let local_bounds = Affine::scale(density).transform_rect_bbox(path_bounds);
+            let bounds = pixel_to_world.transform_rect_bbox(padded_pixel_bounds(local_bounds));
+            let hidden = outside_path_clip(bounds, clip);
             let Some(raster) = self.raster_impl(
                 &local,
                 Rect::new(
@@ -260,21 +315,32 @@ impl PathCache {
                     RasterFormat::Color
                 },
                 Some(key),
+                if hidden {
+                    RasterVisibility::Hidden
+                } else {
+                    RasterVisibility::Unrestricted
+                },
             )?
             else {
-                return Ok(None);
+                return Ok(if hidden {
+                    TransformedPath::Hidden
+                } else {
+                    TransformedPath::Fallback
+                });
             };
             raster.color()
         };
         raster.tint = tint;
-        let pixel_to_world = *transform * Affine::scale(1. / density);
         let bounds = pixel_to_world.transform_rect_bbox(raster.bounds);
+        if outside_path_clip(bounds, clip) {
+            return Ok(TransformedPath::Hidden);
+        }
         let uv = Affine::scale_non_uniform(
             1. / f64::from(raster.image.width),
             1. / f64::from(raster.image.height),
         ) * Affine::translate((-raster.bounds.x0, -raster.bounds.y0))
             * pixel_to_world.inverse();
-        Ok(Some(TransformedPath { raster, bounds, uv }))
+        Ok(TransformedPath::Draw { raster, bounds, uv })
     }
 
     #[cfg(test)]
@@ -296,20 +362,22 @@ impl PathCache {
         viewport: Rect,
     ) -> Result<Option<(ImageData, Rect)>> {
         Ok(self
-            .raster_for_scene(command, viewport, false)?
+            .raster_for_scene(command, viewport, viewport, false)?
             .map(|raster| (raster.image.color(), raster.bounds)))
     }
 
     /// Raster with a visible-frame clip: allocations cover the intersection
     /// of the path bounds and `viewport` instead of the whole path. Scenes
     /// pass their root clip so large off-screen geometry cannot exceed the
-    /// 64 MiB limit when only a small part is visible. When the caller can
-    /// apply a tint, use coverage alone as the cached solid path image.
+    /// 64 MiB limit when only a small part is visible. The active clip can
+    /// reject hidden paths without changing the raster grid of visible ones.
+    /// When the caller can apply a tint, cache coverage alone for solid paths.
     #[tracing::instrument(level = "debug", target = "plico::perf", name = "wgpu.path", skip_all)]
     pub fn raster_for_scene(
         &mut self,
         command: &PaintCommand,
         viewport: Rect,
+        clip: Rect,
         color_mask: bool,
     ) -> Result<Option<Rasterized<RasterImage>>> {
         let format = if color_mask {
@@ -317,7 +385,13 @@ impl PathCache {
         } else {
             RasterFormat::Color
         };
-        self.raster_impl(command, viewport, format, None)
+        self.raster_impl(
+            command,
+            viewport,
+            format,
+            None,
+            RasterVisibility::Clipped(clip),
+        )
     }
 
     #[tracing::instrument(level = "debug", target = "plico::perf", name = "wgpu.path", skip_all)]
@@ -327,7 +401,13 @@ impl PathCache {
         viewport: Rect,
     ) -> Result<Option<(CoveragePixels, Rect)>> {
         Ok(self
-            .raster_impl(command, viewport, RasterFormat::Coverage, None)?
+            .raster_impl(
+                command,
+                viewport,
+                RasterFormat::Coverage,
+                None,
+                RasterVisibility::Unrestricted,
+            )?
             .map(|raster| {
                 let RasterImage::Coverage(image) = raster.image else {
                     unreachable!("color raster requested as coverage");
@@ -342,6 +422,7 @@ impl PathCache {
         viewport: Rect,
         format: RasterFormat,
         local_key: Option<u64>,
+        visibility: RasterVisibility,
     ) -> Result<Option<Rasterized<RasterImage>>> {
         let (shape, transform, brush, brush_transform, stroke) = match command {
             PaintCommand::Fill {
@@ -460,12 +541,7 @@ impl PathCache {
         if bounds.width() <= 0. || bounds.height() <= 0. {
             return Ok(None);
         }
-        bounds = Rect::new(
-            bounds.x0.floor() - 2.,
-            bounds.y0.floor() - 2.,
-            bounds.x1.ceil() + 2.,
-            bounds.y1.ceil() + 2.,
-        );
+        bounds = padded_pixel_bounds(bounds);
         let clipped = bounds.intersect(viewport);
         if clipped.width() <= 0. || clipped.height() <= 0. {
             return Ok(None);
@@ -487,6 +563,20 @@ impl PathCache {
             || width * height * 4. > 64. * 1024. * 1024.
         {
             return Err(invalid("path raster exceeds dimensions/64 MiB limit"));
+        }
+        let hidden = match visibility {
+            RasterVisibility::Hidden => true,
+            RasterVisibility::Clipped(clip) => outside_path_clip(bounds, clip),
+            RasterVisibility::Unrestricted => false,
+        };
+        // Simple paints can be rejected without hashing the raster key or
+        // building the backend's path. Other paints validate below.
+        if hidden
+            && let Brush::Solid(color) = brush
+            && color.components.iter().all(|v| (0. ..=1.).contains(v))
+            && stroke.is_none_or(|style| style.dash_pattern.is_empty())
+        {
+            return Ok(None);
         }
         // Cropping the right/bottom edge changes the image but not the local
         // transform. Extents therefore participate in cache identity as well.
@@ -583,6 +673,9 @@ impl PathCache {
             && entry.format == format
             && entry.image.matches_size([width as u32, height as u32])
         {
+            if hidden {
+                return Ok(None);
+            }
             let _hit = tracing::debug_span!(target: "plico::perf", "wgpu.path_mask_hit").entered();
             return Ok(Some(Rasterized {
                 image: entry.image.clone(),
@@ -593,6 +686,24 @@ impl PathCache {
         let Some(path) = eager.or_else(|| recorded.and_then(skia_path)) else {
             return Ok(None);
         };
+        // Preserve raster-time validation for the clipped paths, but do
+        // not allocate a pixmap or run the stroker/gradient sampler for them.
+        let [r, g, b, a] = color.components;
+        let pixel_color =
+            sk::Color::from_rgba(r, g, b, a).ok_or_else(|| invalid("path color outside 0..=1"))?;
+        let stroke = stroke.map(skia_stroke).transpose()?;
+        let gradient = gradient
+            .map(|gradient| {
+                let inverse = (local * brush_matrix).inverse();
+                if !inverse.as_coeffs().iter().all(|v| v.is_finite()) {
+                    return Err(invalid("gradient brush inverse exceeds precision limit"));
+                }
+                Ok((gradient, inverse))
+            })
+            .transpose()?;
+        if hidden {
+            return Ok(None);
+        }
         let _raster = tracing::debug_span!(
             target: "plico::perf",
             "wgpu.path_mask_raster",
@@ -626,50 +737,13 @@ impl PathCache {
             let mut pixmap = sk::Pixmap::new(width as u32, height as u32)
                 .ok_or_else(|| invalid("path raster allocation failed"))?;
             let mut paint = sk::Paint::default();
-            let [r, g, b, a] = color.components;
-            paint.set_color(
-                sk::Color::from_rgba(r, g, b, a)
-                    .ok_or_else(|| invalid("path color outside 0..=1"))?,
-            );
-            if let Some(style) = stroke {
-                let dash = if style.dash_pattern.is_empty() {
-                    None
-                } else {
-                    if style.dash_pattern.len() % 2 != 0 {
-                        return Err(unsupported("odd-length stroke dash pattern"));
-                    }
-                    Some(
-                        sk::StrokeDash::new(
-                            style.dash_pattern.iter().map(|v| *v as f32).collect(),
-                            style.dash_offset as f32,
-                        )
-                        .ok_or_else(|| invalid("invalid stroke dash pattern"))?,
-                    )
-                };
-                let stroke = sk::Stroke {
-                    width: style.width as f32,
-                    miter_limit: style.miter_limit as f32,
-                    line_cap: match style.start_cap {
-                        kurbo::Cap::Butt => sk::LineCap::Butt,
-                        kurbo::Cap::Round => sk::LineCap::Round,
-                        kurbo::Cap::Square => sk::LineCap::Square,
-                    },
-                    line_join: match style.join {
-                        kurbo::Join::Miter => sk::LineJoin::Miter,
-                        kurbo::Join::Round => sk::LineJoin::Round,
-                        kurbo::Join::Bevel => sk::LineJoin::Bevel,
-                    },
-                    dash,
-                };
-                pixmap.stroke_path(&path, &paint, &stroke, transform, None);
+            paint.set_color(pixel_color);
+            if let Some(stroke) = &stroke {
+                pixmap.stroke_path(&path, &paint, stroke, transform, None);
             } else {
                 pixmap.fill_path(&path, &paint, rule, transform, None);
             }
-            if let Some(gradient) = &gradient {
-                let inverse = (local * brush_matrix).inverse();
-                if !inverse.as_coeffs().iter().all(|v| v.is_finite()) {
-                    return Err(invalid("gradient brush inverse exceeds precision limit"));
-                }
+            if let Some((gradient, inverse)) = gradient {
                 for (i, pixel) in pixmap
                     .data_mut()
                     .as_chunks_mut::<4>()
@@ -711,15 +785,7 @@ impl PathCache {
                 height: height as u32,
             })
         };
-        while self.bytes + bytes > 64 * 1024 * 1024
-            || self.entries.len() == self.entries.cap().get()
-        {
-            let Some((_, entry)) = self.entries.pop_lru() else {
-                break;
-            };
-            self.bytes -= entry.bytes;
-        }
-        if let Some(old) = self.entries.put(
+        self.entries.put(
             key,
             Raster {
                 command: if local_key.is_some() {
@@ -730,12 +796,10 @@ impl PathCache {
                 local_bounds: local_key.map(|_| bounds),
                 image: image.clone(),
                 format,
-                bytes,
             },
-        ) {
-            self.bytes -= old.bytes;
-        }
-        self.bytes += bytes;
+            bytes,
+            64 * 1024 * 1024,
+        );
         Ok(Some(Rasterized {
             image,
             bounds,
@@ -993,7 +1057,6 @@ mod tests {
     use peniko::{Color, Gradient, InterpolationAlphaSpace};
     #[test]
     fn clipped_raster_dimensions_follow_resize_and_fractional_viewports() {
-        use plico_renderer::PaintScene;
         let mut scene = plico_renderer::Scene::new();
         scene.fill(
             Fill::NonZero,
@@ -1033,7 +1096,6 @@ mod tests {
 
     #[test]
     fn coverage_raster_preserves_white_alpha_without_rgba_storage() {
-        use plico_renderer::PaintScene;
         let mut scene = plico_renderer::Scene::new();
         let viewport = Rect::new(3.25, 3.5, 100., 90.);
         let oval = kurbo::Ellipse::new((32.3, 48.6), (29.7, 37.1), 0.42);
@@ -1116,7 +1178,7 @@ mod tests {
         let gradient =
             Gradient::new_linear((0., 0.), (16., 0.)).with_stops([Color::BLACK, Color::WHITE]);
         let mut scene = plico_renderer::Scene::new();
-        use plico_renderer::PaintScene;
+
         scene.fill(
             Fill::NonZero,
             Affine::IDENTITY,
@@ -1140,7 +1202,7 @@ mod tests {
         }
         let (third, _) = cache.raster(&changed).unwrap().unwrap();
         assert_ne!(first.data.id(), third.data.id());
-        assert_eq!(cache.entries.len(), 2);
+        assert_eq!(cache.entries.stats().0, 2);
     }
     #[test]
     fn two_circle_radial_sampling_matches_tiny_skia_across_topologies_and_extend() {
@@ -1246,7 +1308,7 @@ mod tests {
                     < 1e-6
             );
         }
-        use plico_renderer::PaintScene;
+
         let mut scene = plico_renderer::Scene::new();
         scene.fill(
             Fill::NonZero,
@@ -1342,7 +1404,7 @@ mod tests {
         ]);
         let color = GradientPaint::new(&wide).unwrap().sample((5., 0.).into());
         assert!(color.iter().all(|v| *v >= 0. && *v <= 0.5));
-        use plico_renderer::PaintScene;
+
         let mut cache = PathCache::default();
         let mut ids = Vec::new();
         for cs in [Cs::Srgb, Cs::Oklab, Cs::Srgb] {
@@ -1368,3 +1430,7 @@ mod tests {
         assert_eq!(ids[0], ids[2]);
     }
 }
+
+#[cfg(test)]
+#[path = "path_clip_profile.rs"]
+mod clip_profile;

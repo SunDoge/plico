@@ -34,7 +34,7 @@ pub enum PlicoSystems {
 #[derive(Debug, snafu::Snafu)]
 pub enum Error {
     #[snafu(display("Plico GPU rendering failed: {source}"))]
-    Render { source: plico_wgpu::Error },
+    Render { source: plico_wgpu_bevy::Error },
     #[snafu(display("Plico UI declaration failed: {source}"))]
     Declaration { source: plico_runtime::SourceError },
     #[snafu(display("Plico clock failed: {source}"))]
@@ -49,7 +49,7 @@ pub struct PlicoUi<V: plico::View + 'static> {
     source: Source<NativeView<V>>,
     clock: plico::VirtualClock,
     text: TextContext,
-    renderer: Option<plico_wgpu::Renderer>,
+    renderer: Option<plico_wgpu_bevy::Renderer>,
     textures: Vec<Arc<OutputTexture>>,
     size: [u32; 2],
     scale: f64,
@@ -214,7 +214,7 @@ fn prepare<V: plico::View + 'static>(
             .map_err(|source| Error::Clock { source })?;
         if ui.renderer.is_none() {
             ui.renderer = Some(
-                pollster::block_on(plico_wgpu::Renderer::from_device(
+                pollster::block_on(plico_wgpu_bevy::Renderer::from_device(
                     adapter.as_ref().clone().into_inner(),
                     device.wgpu_device().clone(),
                     queue.as_ref().clone().into_inner(),

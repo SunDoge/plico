@@ -1,11 +1,13 @@
 //! Rich text editor for an explicitly sized native SurfaceSource slot.
 mod accessibility;
+mod attachment_windows;
 mod clipboard;
 mod ime;
 mod input;
 mod layout;
 mod menu;
 mod paint;
+mod selection_paint;
 
 use super::{Document, Text, sequence::Tree};
 use clipboard::Clipboard;
@@ -63,6 +65,7 @@ pub struct RichTextEditor {
     read_only_changed: bool,
     theme: Theme,
     size: [f32; 2],
+    layout_width: f32,
     heights: ParagraphHeights,
     measured: BTreeMap<usize, Measured>,
     shaped_indices: BTreeSet<usize>,
@@ -99,6 +102,7 @@ impl RichTextEditor {
             read_only_changed: false,
             theme: Theme::default(),
             size: [0.; 2],
+            layout_width: 0.,
             heights: ParagraphHeights::default(),
             measured: BTreeMap::new(),
             shaped_indices: BTreeSet::new(),
@@ -180,8 +184,8 @@ impl RichTextEditor {
     }
 
     fn view(&self) -> View {
-        let (text, selection, attributes) = self.document.view_snapshot();
         if self.composition.text.is_empty() || !self.focused {
+            let (text, selection) = self.document.view_snapshot();
             return View {
                 composition_base: None,
                 text,
@@ -190,6 +194,7 @@ impl RichTextEditor {
                 marked: None,
             };
         }
+        let (text, selection, attributes) = self.document.composition_snapshot();
         let range = ordered(selection);
         let marked = range.start..range.start + self.composition.text.chars().count();
         let caret = marked.start + self.composition.cursor;
@@ -214,13 +219,28 @@ impl RichTextEditor {
             self.font_generation = Some(tcx.cache_generation());
             self.shown = None;
         }
-        if self.shown.as_ref().is_none_or(|shown| !shown.same(text)) {
+        let width = self.size[0];
+        let resized = self.layout_width != width;
+        self.layout_width = width;
+        if resized || self.shown.as_ref().is_none_or(|shown| !shown.same(text)) {
             let (anchor, offset) = self.scroll_anchor();
             if let Some(shown) = self.shown.take() {
+                let theme = self.theme;
                 self.measured.retain(|&index, old| {
-                    index < text.paragraph_count()
-                        && Arc::ptr_eq(&old.leaf, text.leaf_at(index).1)
-                        && code_neighbors(&shown, index) == code_neighbors(text, index)
+                    if index >= text.paragraph_count()
+                        || !Arc::ptr_eq(&old.leaf, text.leaf_at(index).1)
+                        || code_neighbors(&shown, index) != code_neighbors(text, index)
+                    {
+                        return false;
+                    }
+                    if resized {
+                        let Some(shaped) = &mut old.shaped else {
+                            return false;
+                        };
+                        shaped.rewrap(width, &text.paragraph(index).unwrap().style, theme);
+                        old.height = shaped.height;
+                    }
+                    true
                 });
             } else {
                 self.measured.clear();
@@ -330,6 +350,9 @@ impl RichTextEditor {
     }
 
     fn shaped(&self, index: usize) -> Option<&Shaped> {
+        if self.layout_width != self.size[0] {
+            return None;
+        }
         self.measured.get(&index)?.shaped.as_ref()
     }
 
@@ -394,9 +417,6 @@ impl Widget for RichTextEditor {
     }
 
     fn layout_changed(&mut self, geometry: WidgetGeometry) {
-        if self.size[0] != geometry.content_size[0] {
-            self.shown = None;
-        }
         self.size = geometry.content_size;
         self.menu.local_to_window = geometry.local_to_window;
     }

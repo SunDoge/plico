@@ -4,9 +4,7 @@
 //! Run with `cargo run -p plico-wgpu --example continuous_shadow_profile`.
 use kurbo::{Affine, Rect, Shape};
 use peniko::{Color, Fill};
-use plico_renderer::{
-    PaintScene, Scene, ShadowProfile, corner_shape::corner_shape, style::CornerRadii,
-};
+use plico_renderer::{Scene, ShadowProfile, corner_shape::corner_shape, style::CornerRadii};
 use std::time::Instant;
 
 fn panel(scene: &mut Scene, rect: Rect, radius: f64, smoothing: f32) {
@@ -88,6 +86,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
+                texture_binding_view_dimension: None,
                 format: wgpu::TextureFormat::Rgba8Unorm,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
                 view_formats: &[],

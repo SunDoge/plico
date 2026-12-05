@@ -10,16 +10,6 @@ var source: texture_2d<f32>;
 var destination: texture_storage_2d<rgba8unorm, write>;
 @group(0) @binding(2)
 var<uniform> params: Params;
-fn coordinate(x: i32, n: i32) -> i32 {
-    if params.edge == 1u {
-        return clamp(x, 0, n - 1);
-    }
-    if params.edge == 2u {
-        return ((x % n) + n) % n;
-    }
-    let v = ((x % (2 * n)) + 2 * n) % (2 * n);
-    return min(v, 2 * n - 1 - v);
-}
 // One line tile plus a four-sigma halo: 544 RGBA values = 8704 bytes.
 var<workgroup> samples: array<vec4f, 544>;
 @compute @workgroup_size(32)

@@ -2,7 +2,7 @@
 use kurbo::{Affine, BezPath, Cap, Join, Rect, RoundedRect, Stroke};
 use peniko::{BlendMode, Fill};
 use plico::{Kind, Style, Theme};
-use plico_renderer::{PaintScene, Scene};
+use plico_renderer::Scene;
 
 use super::recipe;
 
@@ -62,6 +62,7 @@ pub(crate) fn paint(
     // Scene fragments are relative to content origin; indicator lives in left padding.
     let x = -g.width - g.gap;
     let y = (line_height as f64 - g.height) / 2.;
+    let mut ink = Rect::new(x, y, x + g.width, y + g.height);
     let mut scene = Scene::default();
     let radius = if kind == Kind::Switch {
         g.height / 2.
@@ -93,18 +94,25 @@ pub(crate) fn paint(
         );
     }
     if kind == Kind::Switch {
+        const SHADOW_SIGMA: f64 = 1.5;
+        const SHADOW_DROP: f64 = 1.;
         // MyGO's switch knob stays white in both appearances.
         let face = 0xffffff;
         let center = g.height / 2.;
         let cx = x + center + (g.width - g.height) * progress;
         let cy = y + center;
         let r = center - g.unit / 2.;
+        let knob = Rect::new(cx - r, cy - r, cx + r, cy + r);
+        // The analytic shadow quad extends four standard deviations.
+        let shadow_ink =
+            knob.inflate(4. * SHADOW_SIGMA, 4. * SHADOW_SIGMA) + kurbo::Vec2::new(0., SHADOW_DROP);
+        ink = ink.union(shadow_ink);
         scene.draw_box_shadow(
-            Affine::translate((0., 1.)),
-            Rect::new(cx - r, cy - r, cx + r, cy + r),
+            Affine::translate((0., SHADOW_DROP)),
+            knob,
             peniko::Color::from_rgba8(0, 0, 0, 64),
             r,
-            1.5,
+            SHADOW_SIGMA,
         );
         scene.fill(
             Fill::NonZero,
@@ -150,7 +158,6 @@ pub(crate) fn paint(
                 Affine::IDENTITY,
                 &Rect::new(x, y, x + g.width, y + g.height),
                 None,
-                None,
             );
         }
         scene.stroke(
@@ -166,7 +173,7 @@ pub(crate) fn paint(
             scene.pop_layer();
         }
     }
-    scene
+    scene.with_local_ink_bounds(ink.inflate(1., 1.))
 }
 
 #[cfg(test)]

@@ -1,7 +1,14 @@
 //! System-shaped glyphs and a fixed-budget, phase-quantized raster atlas.
-use cairo::{Antialias, Context, FontOptions, Format, HintMetrics, HintStyle, ImageSurface};
+use cairo::{
+    Antialias, Context, FontOptions, Format, HintMetrics, HintStyle, ImageSurface, ScaledFont,
+};
 use pango::prelude::*;
-use std::{cell::RefCell, collections::HashMap, rc::Rc};
+use pangocairo::prelude::PangoCairoFontExt;
+use std::{cell::RefCell, collections::HashMap, num::NonZeroUsize, rc::Rc};
+
+#[cfg(test)]
+#[path = "atlas/profile.rs"]
+mod profile;
 
 /// Fixed atlas side in physical texels.
 pub const ATLAS_SIZE: u32 = 2048;
@@ -64,7 +71,9 @@ struct LineClip {
 /// Four horizontal raster phases; vertical raster origins are pixel-aligned.
 pub struct Atlas {
     shaper: LayoutContext,
-    entries: HashMap<(pango::Font, u32, u8), Entry>,
+    raster_glyph: pango::GlyphString,
+    entries: HashMap<(pango::Font, u32, u8, bool), Entry>,
+    unhinted_fonts: lru::LruCache<pango::Font, ScaledFont>,
     /// Premultiplied RGBA8 atlas storage.
     pub pixels: Vec<u8>,
     cursor: [u32; 2],
@@ -79,9 +88,13 @@ impl Atlas {
     /// Create a private system-font context with grayscale AA and medium hinting.
     pub fn new() -> Result<Self> {
         let shaper = LayoutContext::new()?;
+        let mut raster_glyph = pango::GlyphString::new();
+        raster_glyph.set_size(1);
         Ok(Self {
             shaper,
+            raster_glyph,
             entries: HashMap::new(),
+            unhinted_fonts: lru::LruCache::new(NonZeroUsize::new(64).unwrap()),
             pixels: vec![0; (ATLAS_SIZE * ATLAS_SIZE * 4) as usize],
             cursor: [2, 2],
             row_height: 0,
@@ -108,25 +121,45 @@ impl Atlas {
     }
     /// Rasterize or retrieve a glyph at one of four horizontal subpixel phases.
     pub fn get(&mut self, glyph: &Glyph, phase: u8) -> Result<Entry> {
+        self.get_with_hinting(glyph, phase, true)
+    }
+    /// Rasterize the retained glyph with or without pixel-grid fitting.
+    pub fn get_with_hinting(&mut self, glyph: &Glyph, phase: u8, hint: bool) -> Result<Entry> {
         if phase >= 4 {
             return Err(super::Error::InvalidRequest);
         }
-        let key = (glyph.font.clone(), glyph.id, phase);
+        let key = (glyph.font.clone(), glyph.id, phase, hint);
         if let Some(entry) = self.entries.get(&key) {
             return Ok(*entry);
         }
-        let mut string = pango::GlyphString::new();
-        string.set_size(1);
+        // Pango paints special IDs itself (e.g. missing-glyph boxes).
+        let unhinted = if !hint
+            && glyph.id != pango::ffi::PANGO_GLYPH_EMPTY
+            && glyph.id & pango::ffi::PANGO_GLYPH_UNKNOWN_FLAG == 0
+        {
+            self.unhinted_font(&glyph.font)?
+        } else {
+            None
+        };
+        let string = &mut self.raster_glyph;
         string.glyph_info_mut()[0].set_glyph(glyph.id);
         let geometry = string.glyph_info_mut()[0].geometry_mut();
         geometry.set_width(0);
         geometry.set_x_offset(0);
         geometry.set_y_offset(0);
-        let (ink, _) = string.extents(&glyph.font);
-        let left = (ink.x() as f64 / UNIT).floor() as i32 - 2;
-        let top = (ink.y() as f64 / UNIT).floor() as i32 - 2;
-        let width = (ink.width() as f64 / UNIT).ceil() as u32 + 6;
-        let height = (ink.height() as f64 / UNIT).ceil() as u32 + 6;
+        let [x, y, w, h] = if let Some(font) = &unhinted {
+            let ink = font.glyph_extents(&[cairo::Glyph::new(glyph.id.into(), 0., 0.)]);
+            font.status()
+                .map_err(|source| super::Error::Cairo { source })?;
+            [ink.x_bearing(), ink.y_bearing(), ink.width(), ink.height()]
+        } else {
+            let (ink, _) = string.extents(&glyph.font);
+            [ink.x(), ink.y(), ink.width(), ink.height()].map(|v| f64::from(v) / UNIT)
+        };
+        let left = x.floor() as i32 - 2;
+        let top = y.floor() as i32 - 2;
+        let width = w.ceil() as u32 + 6;
+        let height = h.ceil() as u32 + 6;
         if self.cursor[0] + width + 2 > ATLAS_SIZE {
             self.cursor = [2, self.cursor[1] + self.row_height + 2];
             self.row_height = 0;
@@ -134,71 +167,74 @@ impl Atlas {
         if width + 4 > ATLAS_SIZE || self.cursor[1] + height + 2 > ATLAS_SIZE {
             return Err(super::Error::AtlasFull);
         }
+        let mut draw = |surface: &ImageSurface, shade| -> Result<()> {
+            let cr = Context::new(surface).map_err(|source| super::Error::Cairo { source })?;
+            cr.set_source_rgba(shade, shade, shade, 1.);
+            let x = -left as f64 + phase as f64 / 4.;
+            let y = -top as f64;
+            if let Some(font) = &unhinted {
+                cr.set_scaled_font(font);
+                cr.show_glyphs(&[cairo::Glyph::new(glyph.id.into(), x, y)])
+                    .map_err(|source| super::Error::Cairo { source })?;
+            } else {
+                cr.move_to(x, y);
+                pangocairo::functions::show_glyph_string(&cr, &glyph.font, string);
+            }
+            Ok(())
+        };
         let mut surface = ImageSurface::create(Format::ARgb32, width as i32, height as i32)
             .map_err(|source| super::Error::Cairo { source })?;
-        {
-            let cr = Context::new(&surface).map_err(|source| super::Error::Cairo { source })?;
-            cr.set_source_rgba(1., 1., 1., 1.);
-            cr.move_to(-left as f64 + phase as f64 / 4., -top as f64);
-            pangocairo::functions::show_glyph_string(&cr, &glyph.font, &mut string);
-        }
+        draw(&surface, 1.)?;
         surface.flush();
         let stride = surface.stride() as usize;
         let data = surface
             .data()
             .map_err(|source| super::Error::Pixels { source })?;
+        let row_bytes = width as usize * 4;
+        let atlas_stride = ATLAS_SIZE as usize * 4;
+        let atlas_x = self.cursor[0] as usize * 4;
+        let atlas_y = self.cursor[1] as usize;
         let mut colored = false;
-        for y in 0..height as usize {
-            for x in 0..width as usize {
-                let offset = y * stride + x * 4;
-                let argb = u32::from_ne_bytes(
-                    data[offset..offset + 4]
-                        .try_into()
-                        .expect("four-byte pixel"),
-                );
-                let a = (argb >> 24) as u8;
-                let r = (argb >> 16) as u8;
-                let g = (argb >> 8) as u8;
-                let b = argb as u8;
-                colored |= r != g || g != b;
-                let dest = (((self.cursor[1] as usize + y) * ATLAS_SIZE as usize)
-                    + self.cursor[0] as usize
-                    + x)
-                    * 4;
-                // Keep premultiplied Cairo pixels, including color-font glyphs.
-                self.pixels[dest..dest + 4].copy_from_slice(&[r, g, b, a]);
+        let mut has_ink = false;
+        let source_rows = data.chunks_exact(stride).take(height as usize);
+        let atlas_rows = self.pixels[atlas_y * atlas_stride..].chunks_exact_mut(atlas_stride);
+        // Copy tight rows like MyGO's Cairo raster path, preserving native
+        // premultiplied color and avoiding per-pixel strided indexing.
+        for (src, dst) in source_rows.zip(atlas_rows) {
+            let (src, _) = src[..row_bytes].as_chunks::<4>();
+            let (dst, _) = dst[atlas_x..atlas_x + row_bytes].as_chunks_mut::<4>();
+            for (&pixel, out) in src.iter().zip(dst) {
+                let [a, r, g, b] = u32::from_ne_bytes(pixel).to_be_bytes();
+                colored |= (r != g) | (g != b);
+                has_ink |= pixel != [0; 4];
+                *out = [r, g, b, a];
             }
         }
         // A color glyph can be entirely grayscale (e.g. a white/black symbol).
         // RGB equality alone cannot distinguish it from a tintable mask. Probe
         // with black foreground: fixed-color pixels stay unchanged, while a
         // monochrome glyph follows the foreground. This is cold-cache work only.
-        if !colored {
+        if !colored && has_ink {
             let mut black = ImageSurface::create(Format::ARgb32, width as i32, height as i32)
                 .map_err(|source| super::Error::Cairo { source })?;
-            {
-                let cr = Context::new(&black).map_err(|source| super::Error::Cairo { source })?;
-                cr.set_source_rgba(0., 0., 0., 1.);
-                cr.move_to(-left as f64 + phase as f64 / 4., -top as f64);
-                pangocairo::functions::show_glyph_string(&cr, &glyph.font, &mut string);
-            }
+            draw(&black, 0.)?;
             black.flush();
             let black_stride = black.stride() as usize;
             let black_data = black
                 .data()
                 .map_err(|source| super::Error::Pixels { source })?;
-            'rows: for y in 0..height as usize {
-                for x in 0..width as usize {
-                    let offset = y * stride + x * 4;
-                    if data[offset..offset + 4] != [0; 4]
-                        && data[offset..offset + 4]
-                            == black_data[y * black_stride + x * 4..y * black_stride + x * 4 + 4]
-                    {
-                        colored = true;
-                        break 'rows;
-                    }
-                }
-            }
+            colored = data
+                .chunks_exact(stride)
+                .zip(black_data.chunks_exact(black_stride))
+                .take(height as usize)
+                .any(|(white, black)| {
+                    let (white, _) = white[..row_bytes].as_chunks::<4>();
+                    let (black, _) = black[..row_bytes].as_chunks::<4>();
+                    white
+                        .iter()
+                        .zip(black)
+                        .any(|(&light, &dark)| light != [0; 4] && light == dark)
+                });
         }
         let entry = Entry {
             rect: [self.cursor[0], self.cursor[1], width, height],
@@ -212,6 +248,31 @@ impl Atlas {
         self.dirty.push(entry.rect);
         self.entries.insert(key, entry);
         Ok(entry)
+    }
+
+    fn unhinted_font(&mut self, font: &pango::Font) -> Result<Option<ScaledFont>> {
+        if let Some(cached) = self.unhinted_fonts.get(font) {
+            return Ok(Some(cached.clone()));
+        }
+        let Some(native) = font
+            .dynamic_cast_ref::<pangocairo::Font>()
+            .and_then(|f| f.scaled_font())
+        else {
+            return Ok(None);
+        };
+        let mut options = native
+            .font_options()
+            .map_err(|source| super::Error::Cairo { source })?;
+        options.set_hint_style(HintStyle::None);
+        let scaled = ScaledFont::new(
+            &native.font_face(),
+            &native.font_matrix(),
+            &native.ctm(),
+            &options,
+        )
+        .map_err(|source| super::Error::Cairo { source })?;
+        self.unhinted_fonts.put(font.clone(), scaled.clone());
+        Ok(Some(scaled))
     }
 }
 impl Atlas {

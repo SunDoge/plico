@@ -281,7 +281,11 @@ pub struct FrameBatchStats {
 // Preserve scope markers while culling expensive child layers before encoding.
 // The later instance filter remains useful for glyph-level pruning.
 pub(crate) fn draw_intersects(draw: &crate::Draw<'_>, regions: &[[u32; 4]]) -> bool {
-    let intersects = |rect: [f64; 4], clip: Option<[f32; 4]>| {
+    draw_damage_bounds(draw).is_none_or(|bounds| rect_intersects_regions(bounds, regions))
+}
+
+pub(crate) fn draw_damage_bounds(draw: &crate::Draw<'_>) -> Option<kurbo::Rect> {
+    let bounds = |rect: [f64; 4], clip: Option<[f32; 4]>| {
         let [mut x0, mut y0, mut x1, mut y1] = rect;
         if let Some([x, y, w, h]) = clip {
             x0 = x0.max(x as f64 - 1.);
@@ -289,11 +293,11 @@ pub(crate) fn draw_intersects(draw: &crate::Draw<'_>, regions: &[[u32; 4]]) -> b
             x1 = x1.min((x + w) as f64 + 1.);
             y1 = y1.min((y + h) as f64 + 1.);
         }
-        rect_intersects_regions(kurbo::Rect::new(x0, y0, x1, y1), regions)
+        kurbo::Rect::new(x0, y0, x1, y1)
     };
     let quad = |q: &Quad| {
         let [x, y, w, h] = q.rect;
-        intersects(
+        Some(bounds(
             [
                 x as f64 - 1.,
                 y as f64 - 1.,
@@ -301,7 +305,7 @@ pub(crate) fn draw_intersects(draw: &crate::Draw<'_>, regions: &[[u32; 4]]) -> b
                 (y + h) as f64 + 1.,
             ],
             q.clip,
-        )
+        ))
     };
     match draw {
         crate::Draw::Quad(q) | crate::Draw::Erase(q) => quad(q),
@@ -310,11 +314,12 @@ pub(crate) fn draw_intersects(draw: &crate::Draw<'_>, regions: &[[u32; 4]]) -> b
         crate::Draw::ExternalImage(image) => quad(&image.quad),
         crate::Draw::Layer(layer) => quad(&layer.quad),
         crate::Draw::Effect(_, q) => quad(q),
-        crate::Draw::SetMask(_) | crate::Draw::SetCoverage(_) | crate::Draw::ResetMask => true,
+        crate::Draw::SetMask(_) | crate::Draw::SetCoverage(_) | crate::Draw::ResetMask => None,
         #[cfg(all(target_os = "linux", feature = "system-text"))]
-        crate::Draw::Text(run) => run
-            .ink_bounds()
-            .is_some_and(|bounds| intersects(bounds, run.clip)),
+        crate::Draw::Text(run) => Some(
+            run.ink_bounds()
+                .map_or(kurbo::Rect::ZERO, |ink| bounds(ink, run.clip)),
+        ),
     }
 }
 
@@ -346,9 +351,7 @@ impl Drop for ClassPipelineWorker {
 }
 
 pub struct Renderer {
-    // Drop the compiler before releasing the renderer's GPU resources.
-    #[cfg(not(target_arch = "wasm32"))]
-    _class_pipeline_worker: Option<ClassPipelineWorker>,
+    pipelines: std::rc::Rc<DevicePipelines>,
     device: wgpu::Device,
     queue: wgpu::Queue,
     info: wgpu::AdapterInfo,
@@ -356,7 +359,7 @@ pub struct Renderer {
     blitter: Option<crate::blit::Blitter>,
     backdrop_compositor: Option<crate::backdrop_composite::Compositor>,
     backdrop_prefilter: Option<crate::backdrop_prefilter::Prefilter>,
-    backdrop_batch_prefilter: Option<crate::backdrop_batch::Prefilter>,
+    backdrop_batch_prefilter: Option<crate::mipmap::MipGenerator<true>>,
     backdrop_gaussian: Option<crate::backdrop_gaussian::GaussianBackdrops>,
     pub(crate) backdrop_read_keys: std::collections::HashMap<
         plico_renderer::ShaderEffectId,
@@ -365,28 +368,20 @@ pub struct Renderer {
     backdrop_pool: crate::backdrop_pool::Pool,
     force_separate_backdrops: bool,
     force_generic_backdrop: bool,
-    frame_layout: wgpu::BindGroupLayout,
-    layout: wgpu::PipelineLayout,
     frame: FrameUniform,
     bind: wgpu::BindGroup,
-    pipeline: Option<wgpu::RenderPipeline>,
+    pipeline: wgpu::RenderPipeline,
     plus_pipeline: Option<wgpu::RenderPipeline>,
     erase_pipeline: Option<wgpu::RenderPipeline>,
-    /// Static specialized pipelines indexed by `PipelineClass::slot`. They
-    /// never recompile and are not part of `pipeline_compilations`.
-    class_pipelines: [Option<wgpu::RenderPipeline>; PipelineClass::COUNT],
-    /// Native backends compile class pipelines away from startup. Until each
-    /// arrives, its runs use the pixel-identical general pipeline.
-    #[cfg(not(target_arch = "wasm32"))]
-    class_pipeline_rx: std::sync::mpsc::Receiver<(PipelineClass, wgpu::RenderPipeline)>,
+    #[cfg(test)]
+    class_pipelines_pending: bool,
     /// Comparison switch disabling class specialization (mygo's NoClasses).
     force_general: bool,
     #[cfg(test)]
     profile_no_batch_cull: bool,
     #[cfg(test)]
     profile_no_clip_skip: bool,
-    material_module: Option<wgpu::ShaderModule>,
-    clear_pipeline: wgpu::RenderPipeline,
+    material_module: wgpu::ShaderModule,
     source: String,
     target: Option<Target>,
     instances: wgpu::Buffer,
@@ -429,7 +424,7 @@ pub struct Renderer {
     path_masks: Option<crate::path_atlas::MaskAtlas>,
     pub(crate) svgs: crate::svg::SvgCache,
     pub(crate) paths: crate::path::PathCache,
-    pub(crate) glyphs: crate::glyphs::GlyphCache,
+    pub(crate) glyphs: std::rc::Rc<std::cell::RefCell<crate::glyphs::GlyphCache>>,
     pub(crate) masks: crate::mask::MaskCache,
     pub(crate) scene_prepare_depth: u8,
     layer_depth: u8,
@@ -471,8 +466,9 @@ pub struct Renderer {
 impl Renderer {
     pub(super) fn submit_frame_commands(
         &mut self,
-        encoder: wgpu::CommandEncoder,
-    ) -> wgpu::SubmissionIndex {
+        mut encoder: wgpu::CommandEncoder,
+    ) -> Result<Option<wgpu::SubmissionIndex>> {
+        let slot = self.end_gpu_budget(&mut encoder);
         let final_command = tracing::debug_span!(target: "plico::perf", "wgpu.finish_commands")
             .in_scope(|| encoder.finish());
         let prefixes = std::mem::take(&mut self.frame_prefix_commands);
@@ -484,6 +480,16 @@ impl Renderer {
             .queue
             .submit(prefixes.into_iter().chain(std::iter::once(final_command)));
         drop(submit_guard);
+        #[cfg(plico_wgpu_30)]
+        let submission = Some(submission);
+        let submitted =
+            submission.is_some() || self.adapter_info().backend == wgpu::Backend::BrowserWebGpu;
+        self.finish_gpu_budget(slot, submitted);
+        if !submitted {
+            self.finish_layer_writes(false);
+            self.invalidate_scene_damage();
+            return Err(Error::Submission);
+        }
         if let Some(masks) = &mut self.path_masks {
             masks.unsubmitted = false;
         }
@@ -495,7 +501,7 @@ impl Renderer {
         if let Some(gaussian) = &mut self.backdrop_gaussian {
             gaussian.commit_frame();
         }
-        submission
+        Ok(submission)
     }
 }
 /// The specialized plain-fill fragment: the strict subset of the general
@@ -1042,15 +1048,19 @@ mod layer_atlas;
 #[cfg(test)]
 mod layer_cache_tests;
 pub use gpu_timer::{ForegroundGpuTiming, GpuPassTotal, GpuStageSample};
+mod device_pipelines;
 mod layers;
 mod render;
 mod ring;
 mod scroll_compare;
 pub(crate) mod scroll_reuse;
 mod setup;
+pub(crate) use device_pipelines::DevicePipelines;
 mod surface;
 mod text;
 
+#[cfg(test)]
+mod image_liveness_tests;
 #[cfg(test)]
 mod tests;
 

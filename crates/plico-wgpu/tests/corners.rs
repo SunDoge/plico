@@ -3,7 +3,7 @@
 //! "nonuniform corner radii" rejection.
 use kurbo::{Affine, RoundedRect};
 use peniko::{Color, Fill};
-use plico_renderer::{PaintScene, Scene};
+use plico_renderer::Scene;
 use plico_wgpu::{Quad, Renderer};
 
 fn pixel(image: &[u8], size: [u32; 2], x: u32, y: u32) -> u8 {

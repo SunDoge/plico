@@ -3,13 +3,16 @@
 
 #![warn(missing_docs)]
 
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
 use taffy::geometry::Size;
 use taffy::{AvailableSpace, NodeId, TaffyTree, TraversePartialTree};
 
 use crate::style::{CornerRadii, Paint};
 use crate::text::TextContext;
+
+mod native_text;
+use native_text::measure_native_text;
 
 fn text_measurement_width(
     known_width: Option<f32>,
@@ -205,6 +208,7 @@ fn compute_layout_with_widget_measurement(
         root,
         available,
         move |input, id, ctx: Option<&mut Paint>, style| {
+            let mut measured_native = None;
             let mut result = taffy::compute_leaf_layout(
                 input,
                 style,
@@ -246,39 +250,19 @@ fn compute_layout_with_widget_measurement(
                                 height: content_known(known.height, avail.height),
                             };
                             let wraps = paint.wrap_text || paint.text_max_lines > 0;
-                            if measure.text().uses_native_paragraph(paint) {
-                                let request =
-                                    measure.text().paragraph_request(paint, None).unwrap();
-                                let mut intrinsic_request = request.clone();
-                                intrinsic_request.max_lines = 0;
-                                intrinsic_request.ellipsis = false;
-                                if let Some(intrinsic_paragraph) = measure
-                                    .text()
-                                    .native_paragraph(std::sync::Arc::new(intrinsic_request))
-                                {
-                                    let intrinsic = intrinsic_paragraph.metrics().intrinsic;
-                                    let intrinsic =
-                                        if wraps { intrinsic } else { [intrinsic[1]; 2] };
-                                    let (width, layout_width) = text_measurement_width(
-                                        known.width,
-                                        avail.width,
-                                        wraps,
-                                        intrinsic,
-                                    );
-                                    let mut request = request;
-                                    request.width = layout_width;
-                                    if let Some(paragraph) = measure
-                                        .text()
-                                        .native_paragraph(std::sync::Arc::new(request))
-                                    {
-                                        return Size {
-                                            width,
-                                            height: known
-                                                .height
-                                                .unwrap_or(paragraph.metrics().height),
-                                        };
-                                    }
-                                }
+                            if measure.text().uses_native_paragraph(paint)
+                                && let Some((width, layout_width, metrics)) = measure_native_text(
+                                    measure.text(),
+                                    paint,
+                                    known.width,
+                                    avail.width,
+                                )
+                            {
+                                measured_native = Some((layout_width, metrics));
+                                return Size {
+                                    width,
+                                    height: known.height.unwrap_or(metrics.height),
+                                };
                             }
                             let tabular =
                                 paint.flags.contains(crate::style::PaintFlags::TABULAR_NUMS);
@@ -397,15 +381,17 @@ fn compute_layout_with_widget_measurement(
                     } else {
                         paint
                     };
-                    let request = tcx
-                        .paragraph_request(
-                            paint,
-                            (paint.wrap_text || paint.text_ellipsis || paint.text_max_lines > 0)
-                                .then_some(width),
-                        )
-                        .unwrap();
-                    tcx.native_paragraph(std::sync::Arc::new(request))
-                        .map(|p| p.metrics())
+                    let width =
+                        (paint.wrap_text || paint.text_ellipsis || paint.text_max_lines > 0)
+                            .then_some(width);
+                    if let Some((_, metrics)) =
+                        measured_native.filter(|(measured_width, _)| *measured_width == width)
+                    {
+                        Some(metrics)
+                    } else {
+                        let request = tcx.paragraph_request(paint, width).unwrap();
+                        tcx.native_paragraph(Arc::new(request)).map(|p| p.metrics())
+                    }
                 } else {
                     None
                 };
@@ -485,12 +471,66 @@ pub fn flatten_with_elastic_scroll_into(
     elastic: Option<(NodeId, [f32; 2])>,
     out: &mut Vec<PlacedNode>,
 ) {
-    #[cfg(feature = "profiling")]
-    let _span = tracing::trace_span!(target: "plico::layout", "layout.flatten").entered();
+    project_scroll_into(tree, root, scroll_offsets, elastic, out);
+}
+
+/// Rebuild scroll geometry and report whether node topology and scroll-axis indices
+/// are stable across the projection.
+#[doc(hidden)]
+pub fn project_scroll_into(
+    tree: &TaffyTree<Paint>,
+    root: NodeId,
+    scroll_offsets: &HashMap<NodeId, [f32; 2]>,
+    elastic: Option<(NodeId, [f32; 2])>,
+    out: &mut Vec<PlacedNode>,
+) -> bool {
     let mut output = FlattenOutput {
         nodes: out,
         used: 0,
+        same_index: true,
+        retained_order: false,
     };
+    project_scroll(tree, root, scroll_offsets, elastic, &mut output);
+    let same_index = output.same_index && output.used == output.nodes.len();
+    output.nodes.truncate(output.used);
+    same_index
+}
+
+/// Reproject a complete placed tree in its existing paint order.
+///
+/// The caller must ensure that the tree and sibling paint order have not
+/// changed since placement. Returns false if the geometry no longer places
+/// every node. In that case, run a fresh projection before reading geometry.
+#[doc(hidden)]
+pub fn try_project_retained_scroll_into(
+    tree: &TaffyTree<Paint>,
+    root: NodeId,
+    scroll_offsets: &HashMap<NodeId, [f32; 2]>,
+    elastic: Option<(NodeId, [f32; 2])>,
+    out: &mut Vec<PlacedNode>,
+) -> bool {
+    if out.len() != tree.total_node_count() || out.first().is_none_or(|node| node.node_id != root) {
+        return false;
+    }
+    let mut output = FlattenOutput {
+        nodes: out,
+        used: 0,
+        same_index: true,
+        retained_order: true,
+    };
+    project_scroll(tree, root, scroll_offsets, elastic, &mut output);
+    output.same_index && output.used == output.nodes.len()
+}
+
+fn project_scroll(
+    tree: &TaffyTree<Paint>,
+    root: NodeId,
+    scroll_offsets: &HashMap<NodeId, [f32; 2]>,
+    elastic: Option<(NodeId, [f32; 2])>,
+    output: &mut FlattenOutput<'_>,
+) {
+    #[cfg(feature = "profiling")]
+    let _span = tracing::trace_span!(target: "plico::layout", "layout.flatten").entered();
     walk(
         tree,
         root,
@@ -502,9 +542,8 @@ pub fn flatten_with_elastic_scroll_into(
         Some((kurbo::Affine::IDENTITY, 1.)),
         scroll_offsets,
         elastic,
-        &mut output,
+        output,
     );
-    output.nodes.truncate(output.used);
 }
 
 /// Refresh composed transforms and opacity for a preorder placed-node list.
@@ -550,6 +589,8 @@ pub fn flatten_subtree_with_scroll<'a>(
     let mut output = FlattenOutput {
         nodes: &mut nodes,
         used: 0,
+        same_index: false,
+        retained_order: false,
     };
     let mut ancestors = ancestors.peekable();
     let parent = ancestors.peek().copied();
@@ -600,6 +641,8 @@ pub fn flatten_subtree_with_scroll<'a>(
 struct FlattenOutput<'a> {
     nodes: &'a mut Vec<PlacedNode>,
     used: usize,
+    same_index: bool,
+    retained_order: bool,
 }
 /// Depth-first walk accumulating absolute positions. `x0`,`y0` is the absolute
 /// border-box origin of the *parent*. A node's own border-box origin is
@@ -765,10 +808,20 @@ fn walk(
     } else {
         0.
     };
-    let scroll = scroll_offsets
-        .get(&node)
-        .copied()
-        .unwrap_or([from_right, 0.]);
+    // Only scrollports can translate their descendants. A retained offset
+    // may briefly outlive an overflow style change during layout.
+    let scroll = if scrollable == [false; 2] {
+        [0.; 2]
+    } else {
+        let [x, y] = scroll_offsets
+            .get(&node)
+            .copied()
+            .unwrap_or([from_right, 0.]);
+        [
+            if scrollable[0] { x } else { 0. },
+            if scrollable[1] { y } else { 0. },
+        ]
+    };
     let stretch = elastic
         .filter(|(port, _)| *port == node)
         .map_or([0.; 2], |(_, offset)| offset);
@@ -819,6 +872,10 @@ fn walk(
             ..Default::default()
         };
         if let Some(slot) = out.nodes.get_mut(out.used) {
+            out.same_index &= slot.node_id == node
+                && slot.parent_node_id == parent_node_id
+                && slot.depth == depth
+                && slot.scroll.scrollable == scrollable;
             slot.node_id = node;
             slot.parent_node_id = parent_node_id;
             slot.depth = depth;
@@ -839,6 +896,7 @@ fn walk(
             slot.scroll = metrics;
             slot.paint.clone_from(paint);
         } else {
+            out.same_index = false;
             out.nodes.push(PlacedNode {
                 node_id: node,
                 parent_node_id,
@@ -880,21 +938,36 @@ fn walk(
     {
         return;
     }
+    let visit = |child, out: &mut FlattenOutput<'_>| {
+        walk(
+            tree,
+            child,
+            Some(node),
+            depth + 1,
+            x0 - scroll_left,
+            y0 - scroll_top,
+            child_clip,
+            presentation,
+            scroll_offsets,
+            elastic,
+            out,
+        );
+    };
+    if out.retained_order {
+        while let Some(child) = out.nodes.get(out.used)
+            && child.parent_node_id == Some(node)
+        {
+            let previous = out.used;
+            visit(child.node_id, out);
+            if out.used == previous {
+                break;
+            }
+        }
+        return;
+    }
     if tree.child_count(node) < 2 {
         for child in tree.child_ids(node) {
-            walk(
-                tree,
-                child,
-                Some(node),
-                depth + 1,
-                x0 - scroll_left,
-                y0 - scroll_top,
-                child_clip,
-                presentation,
-                scroll_offsets,
-                elastic,
-                out,
-            );
+            visit(child, out);
         }
         return;
     }
@@ -913,29 +986,14 @@ fn walk(
         previous = Some(key);
         sorted
     });
-    let mut visit = |child| {
-        walk(
-            tree,
-            child,
-            Some(node),
-            depth + 1,
-            x0 - scroll_left,
-            y0 - scroll_top,
-            child_clip,
-            presentation,
-            scroll_offsets,
-            elastic,
-            out,
-        );
-    };
     if ordered {
         for child in tree.child_ids(node) {
-            visit(child);
+            visit(child, out);
         }
     } else {
         // Stable order for equal z values is part of paint and hit-test order.
         for child in ordered_children(tree, node) {
-            visit(child);
+            visit(child, out);
         }
     }
 }
@@ -1176,7 +1234,7 @@ mod tests {
             tree.set_node_context(node, Some(Paint::default())).unwrap();
         }
         let mut scroll = HashMap::new();
-        scroll.insert(container, [0.0, 50.0]);
+        scroll.insert(container, [20.0, 50.0]);
         let mut text = TextContext::new();
         let placed =
             compute_and_walk_with_scroll(&mut tree, root, 200.0, 200.0, &mut text, &scroll);
@@ -1187,6 +1245,15 @@ mod tests {
             Some([f32::NEG_INFINITY, 0.0, f32::INFINITY, 100.0])
         );
         assert_eq!(placed[2].clip_depth, Some(1));
+
+        let mut style = tree.style(container).unwrap().clone();
+        style.overflow.y = taffy::Overflow::Visible;
+        tree.set_style(container, style).unwrap();
+        let placed =
+            compute_and_walk_with_scroll(&mut tree, root, 200.0, 200.0, &mut text, &scroll);
+        assert_eq!(placed[1].scroll.offset, [0.; 2]);
+        assert_eq!(placed[2].rect, [0.0, 0.0, 100.0, 300.0]);
+        assert_eq!(placed[2].clip, None);
     }
 
     #[test]
@@ -1360,6 +1427,56 @@ mod tests {
     }
 
     #[test]
+    fn scroll_projection_checks_parent_even_when_preorder_ids_match() {
+        let mut tree = TaffyTree::new();
+        let style = taffy::Style {
+            size: Size {
+                width: taffy::Dimension::length(20.),
+                height: taffy::Dimension::length(20.),
+            },
+            flex_shrink: 0.,
+            ..Default::default()
+        };
+        let parent = tree
+            .new_leaf_with_context(style.clone(), Paint::default())
+            .unwrap();
+        let child = tree
+            .new_leaf_with_context(style.clone(), Paint::default())
+            .unwrap();
+        let root = tree.new_with_children(style, &[parent, child]).unwrap();
+        tree.set_node_context(root, Some(Paint::default())).unwrap();
+        let offsets = HashMap::new();
+        let available = Size {
+            width: AvailableSpace::MaxContent,
+            height: AvailableSpace::MaxContent,
+        };
+        tree.compute_layout(root, available).unwrap();
+        let mut placed = flatten_with_scroll(&tree, root, &offsets);
+        assert!(project_scroll_into(
+            &tree,
+            root,
+            &offsets,
+            None,
+            &mut placed
+        ));
+        let ids: Vec<_> = placed.iter().map(|node| node.node_id).collect();
+        assert_eq!(ids, [root, parent, child]);
+
+        tree.remove_child(root, child).unwrap();
+        tree.add_child(parent, child).unwrap();
+        tree.compute_layout(root, available).unwrap();
+        assert!(!project_scroll_into(
+            &tree,
+            root,
+            &offsets,
+            None,
+            &mut placed
+        ));
+        assert!(ids.into_iter().eq(placed.iter().map(|node| node.node_id)));
+        assert_eq!(placed[2].parent_node_id, Some(parent));
+    }
+
+    #[test]
     fn reused_flatten_slots_match_fresh_scene_after_paint_order_and_clip_changes() {
         use crate::{
             Scene,
@@ -1458,8 +1575,18 @@ mod tests {
             )
             .unwrap();
             let offsets = HashMap::from([(root, [0., (frame * 2) as f32])]);
-            flatten_with_scroll_into(&tree, root, &offsets, &mut out);
+            let previous_index: Vec<_> = out
+                .iter()
+                .map(|node: &PlacedNode| (node.node_id, node.scroll.scrollable))
+                .collect();
+            let same_index = project_scroll_into(&tree, root, &offsets, None, &mut out);
             let mut fresh = flatten_with_scroll(&tree, root, &offsets);
+            assert_eq!(
+                same_index,
+                previous_index.iter().copied().eq(fresh
+                    .iter()
+                    .map(|node| (node.node_id, node.scroll.scrollable)))
+            );
             refresh_presentations(&mut fresh);
             assert_eq!(out.len(), fresh.len());
             for (a, b) in out.iter().zip(&fresh) {
@@ -1512,6 +1639,98 @@ mod tests {
                 "frame {frame}: stale geometry or Paint in reused slot"
             );
         }
+    }
+
+    #[test]
+    fn retained_scroll_order_matches_fresh_geometry_and_scene() {
+        use crate::{Scene, scene::build_scene, style::PaintTransform};
+        use peniko::Color;
+
+        let mut tree = TaffyTree::new();
+        let fixed = |width, height| taffy::Style {
+            size: Size {
+                width: taffy::Dimension::length(width),
+                height: taffy::Dimension::length(height),
+            },
+            flex_shrink: 0.,
+            ..Default::default()
+        };
+        let front_paint = Paint {
+            background: Some(Color::BLACK),
+            z_index: 2,
+            transform: vec![PaintTransform::Scale(0.9, 1.1)],
+            ..Paint::default()
+        };
+        let front = tree
+            .new_leaf_with_context(fixed(180., 24.), front_paint)
+            .unwrap();
+        let back = tree
+            .new_leaf_with_context(fixed(160., 30.), Paint::default())
+            .unwrap();
+        let mut inner_style = fixed(100., 24.);
+        inner_style.overflow.x = taffy::Overflow::Scroll;
+        inner_style.direction = taffy::Direction::Rtl;
+        let inner = tree.new_with_children(inner_style, &[front, back]).unwrap();
+        let inner_paint = Paint {
+            border_radii: CornerRadii::uniform(8.),
+            opacity: 0.75,
+            ..Paint::default()
+        };
+        tree.set_node_context(inner, Some(inner_paint)).unwrap();
+        let tail = tree
+            .new_leaf_with_context(fixed(100., 90.), Paint::default())
+            .unwrap();
+        let mut root_style = fixed(100., 70.);
+        root_style.flex_direction = taffy::FlexDirection::Column;
+        root_style.overflow.y = taffy::Overflow::Scroll;
+        let root = tree.new_with_children(root_style, &[inner, tail]).unwrap();
+        tree.set_node_context(root, Some(Paint::default())).unwrap();
+        tree.compute_layout(
+            root,
+            Size {
+                width: AvailableSpace::MaxContent,
+                height: AvailableSpace::MaxContent,
+            },
+        )
+        .unwrap();
+
+        let mut out = flatten_with_scroll(&tree, root, &HashMap::new());
+        let ids: Vec<_> = out.iter().map(|node| node.node_id).collect();
+        assert_eq!(ids, [root, inner, back, front, tail]);
+        let mut text = TextContext::new();
+        for offset in [0., 8.5, 23.25, 1.5] {
+            let offsets = HashMap::from([(root, [0., offset]), (inner, [16. + offset, 0.])]);
+            let elastic = Some((root, [0., -0.5 * offset]));
+            assert!(try_project_retained_scroll_into(
+                &tree, root, &offsets, elastic, &mut out
+            ));
+            let mut fresh = Vec::new();
+            flatten_with_elastic_scroll_into(&tree, root, &offsets, elastic, &mut fresh);
+            assert_eq!(out.len(), fresh.len());
+            for (actual, expected) in out.iter().zip(&fresh) {
+                assert_eq!(actual.node_id, expected.node_id);
+                assert_eq!(actual.rect, expected.rect);
+                assert_eq!(actual.content_origin, expected.content_origin);
+                assert_eq!(actual.clip, expected.clip);
+                assert_eq!(actual.own_clip, expected.own_clip);
+                assert_eq!(actual.world_transform, expected.world_transform);
+                assert_eq!(actual.world_opacity, expected.world_opacity);
+                assert_eq!(actual.scroll, expected.scroll);
+            }
+            let (mut actual, mut expected) = (Scene::new(), Scene::new());
+            build_scene(&mut actual, &out, &mut text, 100, 70, Color::WHITE);
+            build_scene(&mut expected, &fresh, &mut text, 100, 70, Color::WHITE);
+            assert_eq!(actual, expected);
+        }
+
+        out.pop();
+        assert!(!try_project_retained_scroll_into(
+            &tree,
+            root,
+            &HashMap::new(),
+            None,
+            &mut out
+        ));
     }
 
     #[test]

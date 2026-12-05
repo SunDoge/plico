@@ -1,6 +1,6 @@
 //! Wrapped editor paragraphs, indexed by UTF-8 start and measured on demand.
 use plico_renderer::{
-    PaintScene, Scene, TextContext,
+    Scene, TextContext,
     paragraph::{ParagraphHeights, ParagraphLayout, ParagraphMetrics, ParagraphRequest},
     style::{Paint, TextAlign},
 };

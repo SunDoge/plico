@@ -1,4 +1,4 @@
-use super::{Affine, PaintFlags, PaintScene, PlacedNode, Rect, Scene, corner_shape, snap_box};
+use super::{Affine, PaintFlags, PlacedNode, Rect, Scene, corner_shape, snap_box};
 
 // MyGO ui/paint.go fitIn/placeIn and ui/svg.go drawSVG, revision 74c3f26d.
 pub(super) fn draw_picture(
@@ -51,7 +51,6 @@ pub(super) fn draw_picture(
                     opacity,
                     transform,
                     &bounds,
-                    None,
                     None,
                 );
             }

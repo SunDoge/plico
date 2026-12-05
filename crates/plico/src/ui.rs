@@ -4,11 +4,13 @@ use std::borrow::Cow;
 mod builders;
 mod input;
 mod layout;
+mod node_handle;
 mod style_methods;
 pub use builders::*;
 use input::StringBinding;
 pub use input::{Input, InputResponse};
 pub use layout::*;
+pub use node_handle::NodeHandle;
 
 #[derive(Clone, Copy)]
 pub(crate) struct InheritedLayout {
@@ -683,6 +685,8 @@ impl<'e> UiContext<'e> {
             copy_source_label: None,
             embedded_view: None,
             scroll: None,
+            observe_hover: false,
+            node_anchor: None,
         }
     }
     #[inline(always)]
@@ -881,6 +885,11 @@ impl<'e> UiContext<'e> {
     /// for app declarations such as [`Self::loop_progress`] and
     /// [`Self::animate`] that must sample the injected clock again.
     pub fn request_animation_frame(&mut self) {
+        self.engine
+            .nodes
+            .get_mut(self.parent)
+            .unwrap()
+            .animation_requested = true;
         self.engine.animation_requests = self.engine.animation_requests.wrapping_add(1);
         self.engine.changes.insert(Changes::ANIMATE);
     }
@@ -1364,6 +1373,7 @@ impl<'e> UiContext<'e> {
             spans: Vec::new(),
             inline_links: None,
             material: None,
+            node_anchor: None,
         }
     }
 }

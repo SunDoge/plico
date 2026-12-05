@@ -1,4 +1,5 @@
 use super::*;
+use crate::bindings;
 use plico_renderer::filter::{BlurEdge, GaussianBlur};
 use std::rc::{Rc, Weak};
 
@@ -189,14 +190,12 @@ impl Renderer {
 
     pub(super) fn new_layer_buffers(&self) -> LayerBuffers {
         let frame = FrameUniform::new(&self.device, "Plico layer frame");
-        let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("Plico layer frame bind"),
-            layout: &self.frame_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: frame.buffer.as_entire_binding(),
-            }],
-        });
+        let bind = bindings::group(
+            &self.device,
+            Some("Plico layer frame bind"),
+            &self.pipelines.frame_layout,
+            [frame.buffer.as_entire_binding()],
+        );
         LayerBuffers {
             frame,
             bind,

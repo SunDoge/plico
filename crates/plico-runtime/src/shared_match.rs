@@ -16,6 +16,16 @@ pub(crate) struct SharedMatches {
     pub(crate) reduced: bool,
 }
 
+impl SharedMatches {
+    pub(crate) fn active_for(&self, id: NodeId) -> bool {
+        self.active
+            && self
+                .records
+                .values()
+                .any(|record| record.flying && record.owner == id)
+    }
+}
+
 struct Match {
     owner: NodeId,
     last: SharedElementGeometry,
@@ -186,7 +196,7 @@ impl Adapter {
             index += 1;
         }
         self.scene_dirty_nodes.insert(id);
-        self.hit.get_mut().dirty = true;
+        self.hit.get_mut().invalidate_bounds();
         self.stats.changes |= plico::Changes::TRANSFORM | plico::Changes::HIT_TEST;
         index
     }

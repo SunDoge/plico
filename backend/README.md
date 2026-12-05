@@ -19,12 +19,12 @@ Rust crate 统一位于根目录 `crates/plico-*`；本目录保留来源、许�
 ## 组成
 
 - plico-renderer：Taffy 布局、Parley 文字、paint scene、widget 和 FrameSource。
-- plico-shell：Winit 窗口、平台输入、无窗口捕获与 Vello GPU 呈现。
+- plico-shell：Winit 窗口、平台输入、无窗口捕获与 wgpu 呈现。
 - plico-motion：活跃动画 arena 与补间。
 - plico-terminal：按需使用的 rio-vt / PTY 终端，已移除旧 runtime/protocol 依赖，见 [终端文档](../docs/terminal.md)。
 - plico-renderer::platform：平台、事件、语义 contracts 和带类型的资源句柄（原 wabou-shell-api）。
 
-已移除旧 JS/TypeScript bindgen、QuickJS host API、二进制 UI protocol、utility-class stylesheet 编译器和旧可选 widget 实现。renderer 仍使用的 IrColor/IrLength/IrValue 位于 style_ir 模块；CPU telemetry 位于 shell 模块。未使用的生成 TS 与协议/样式 fixtures 同步删除。Plico 自己的组件、布局和动画继续通过 Rust API 声明。
+已移除旧 JS/TypeScript bindgen、QuickJS host API、二进制 UI protocol、CSS 编译与级联、以及旧宿主的浮层、矢量路径和 widget 注册协议。渲染器的变换长度类型 `IrLength` 位于 `plico_renderer::style`，CPU telemetry 位于 shell 模块。Plico 的组件、布局和动画通过 Rust API 声明。
 
 ## 来源和许可
 

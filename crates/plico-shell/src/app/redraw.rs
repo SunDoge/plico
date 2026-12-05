@@ -2,7 +2,6 @@ use super::*;
 
 impl App {
     pub(super) fn redraw(&mut self) {
-        self.drain_embedded_view_tab_exits();
         #[cfg(target_os = "linux")]
         let started = Instant::now();
         let frame_measurement = crate::telemetry::span("frame", "redraw.cpu");
@@ -21,6 +20,10 @@ impl App {
         );
         #[cfg(feature = "profiling")]
         let _frame_guard = frame_span.enter();
+        if !self.recover_gpu(Instant::now()) {
+            return;
+        }
+        self.drain_embedded_view_tab_exits();
         let resized = self
             .state
             .as_mut()
@@ -170,6 +173,10 @@ impl App {
             }
         }
         if let Some(message) = shell.initial_show_error() {
+            if shell.renderer.device_lost() {
+                shell.window().request_redraw();
+                return;
+            }
             // A failed hidden startup must not become an invisible animation
             // loop continually submitting work (e.g. after a GPU wait timeout).
             self.fail_initial_frame(crate::Error::Renderer { message });

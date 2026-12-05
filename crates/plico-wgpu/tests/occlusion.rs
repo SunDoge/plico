@@ -1,5 +1,5 @@
 use peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
-use plico_renderer::{PaintScene, Scene};
+use plico_renderer::Scene;
 use plico_wgpu::{Draw, Quad, Renderer, image::ImageQuad};
 use std::sync::Arc;
 
@@ -98,7 +98,6 @@ fn hidden_isolated_layer_allocates_no_offscreen_target() {
         0.6,
         Affine::IDENTITY,
         &Rect::new(20., 20., 140., 110.),
-        None,
         None,
     );
     scene.fill(

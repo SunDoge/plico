@@ -1,10 +1,14 @@
 use super::*;
-use crate::session::{TerminalInputResult, TerminalInvalidation};
+
+mod row_cache;
+
+use crate::session::TerminalInputResult;
 use plico_renderer::text::{TextContext, layout_text_styled};
 use plico_renderer::{
     Widget, WidgetChanges, WidgetEventResult, WidgetImePurpose, WidgetImeState, WidgetNodeEvent,
     WidgetStyle,
 };
+pub(super) use row_cache::RowPaintCache;
 
 fn terminal_color_from_vello(color: Color) -> TerminalColor {
     let [r, g, b, a] = color.to_rgba8().to_u8_array();
@@ -27,17 +31,6 @@ impl TerminalInputResult {
             Self::Clipboard(plico_renderer::ClipboardRequest::WriteContent(content)) => {
                 WidgetEventResult::copy_content(content)
             }
-        }
-    }
-}
-
-impl TerminalInvalidation {
-    fn into_widget(self) -> WidgetChanges {
-        match (self.measure, self.redraw) {
-            (true, true) => WidgetChanges::MEASURE | WidgetChanges::REDRAW,
-            (true, false) => WidgetChanges::MEASURE,
-            (false, true) => WidgetChanges::REDRAW,
-            (false, false) => WidgetChanges::empty(),
         }
     }
 }
@@ -125,75 +118,72 @@ impl TerminalWidget {
         self.set_font_metrics(layout.width(), line_height);
     }
 
-    /// Apply one terminal configuration attribute independently of a shell
-    /// widget trait. Native adapters translate the returned invalidation into
-    /// their own layout and paint scheduling model.
-    fn draw_visible_rows(
+    fn draw_row(
         &self,
         context: &mut RowPaintContext<'_>,
         selection: Option<SelectionRange>,
         display_offset: usize,
+        row_index: usize,
     ) {
-        for (row_index, row) in self.visible_rows.iter().enumerate() {
-            let y = row_index as f32 * self.line_height;
-            for column in 0..self.size.columns.min(row.inner.len()) {
-                let square = row[Column(column)];
-                let point = Pos::new(
-                    Line(row_index as i32 - display_offset as i32),
-                    Column(column),
-                );
-                let selected = selection
-                    .is_some_and(|selection| selection_contains_square(selection, point, square));
-                let (character, style) = match square.content_tag() {
-                    ContentTag::Codepoint => (
-                        square.c(),
-                        self.visible_styles
-                            .get(row_index)
-                            .and_then(|styles| styles.get(column))
-                            .copied()
-                            .unwrap_or_default(),
-                    ),
-                    ContentTag::BgPalette => {
-                        let background =
-                            terminal_indexed_color(square.bg_palette_index(), context.colors);
-                        self.draw_background_cell(
-                            context.scene,
-                            column,
-                            row_index,
-                            background,
-                            selected,
-                            context.device_scale,
-                        );
-                        continue;
-                    }
-                    ContentTag::BgRgb => {
-                        let (red, green, blue) = square.bg_rgb();
-                        self.draw_background_cell(
-                            context.scene,
-                            column,
-                            row_index,
-                            Color::from_rgb8(red, green, blue),
-                            selected,
-                            context.device_scale,
-                        );
-                        continue;
-                    }
-                };
-                self.draw_codepoint_cell(
-                    context.scene,
-                    context.text,
-                    square,
-                    character,
-                    style,
-                    column,
-                    row_index,
-                    y,
-                    selected,
-                    context.colors,
-                    context.default_background,
-                    context.device_scale,
-                );
-            }
+        let row = &self.visible_rows[row_index];
+        let y = row_index as f32 * self.line_height;
+        for column in 0..self.size.columns.min(row.inner.len()) {
+            let square = row[Column(column)];
+            let point = Pos::new(
+                Line(row_index as i32 - display_offset as i32),
+                Column(column),
+            );
+            let selected = selection
+                .is_some_and(|selection| selection_contains_square(selection, point, square));
+            let (character, style) = match square.content_tag() {
+                ContentTag::Codepoint => (
+                    square.c(),
+                    self.visible_styles
+                        .get(row_index)
+                        .and_then(|styles| styles.get(column))
+                        .copied()
+                        .unwrap_or_default(),
+                ),
+                ContentTag::BgPalette => {
+                    let background =
+                        terminal_indexed_color(square.bg_palette_index(), context.colors);
+                    self.draw_background_cell(
+                        context.scene,
+                        column,
+                        row_index,
+                        background,
+                        selected,
+                        context.device_scale,
+                    );
+                    continue;
+                }
+                ContentTag::BgRgb => {
+                    let (red, green, blue) = square.bg_rgb();
+                    self.draw_background_cell(
+                        context.scene,
+                        column,
+                        row_index,
+                        Color::from_rgb8(red, green, blue),
+                        selected,
+                        context.device_scale,
+                    );
+                    continue;
+                }
+            };
+            self.draw_codepoint_cell(
+                context.scene,
+                context.text,
+                square,
+                character,
+                style,
+                column,
+                row_index,
+                y,
+                selected,
+                context.colors,
+                context.default_background,
+                context.device_scale,
+            );
         }
     }
 
@@ -528,7 +518,9 @@ impl Widget for TerminalWidget {
             scale,
         );
 
-        self.draw_visible_rows(
+        let mut row_cache = std::mem::take(&mut self.row_paint_cache);
+        row_cache.draw_rows(
+            self,
             &mut RowPaintContext {
                 scene: &mut scene,
                 text: tcx,
@@ -539,6 +531,7 @@ impl Widget for TerminalWidget {
             selection,
             display_offset,
         );
+        self.row_paint_cache = row_cache;
 
         self.draw_cursor(&mut scene, &cursor, display_offset, &colors);
 
@@ -552,15 +545,11 @@ impl Widget for TerminalWidget {
         );
 
         self.draw_spawn_error(&mut scene, tcx, width, device_scale);
-        cx.scene_mut().append_scene(scene, Affine::IDENTITY);
+        cx.scene_mut().append_cached_scene(scene, Affine::IDENTITY);
     }
 
     fn handle_event(&mut self, event: &UiEvent) -> WidgetEventResult {
         self.handle_native_event(event).into_widget()
-    }
-
-    fn attribute_changed(&mut self, name: &str, value: &str) -> WidgetChanges {
-        self.apply_native_attribute(name, value).into_widget()
     }
 
     fn accepts_focus(&self) -> bool {
@@ -700,74 +689,6 @@ impl Widget for TerminalWidget {
         }
     }
 
-    fn attribute_removed(&mut self, name: &str) -> WidgetChanges {
-        match name {
-            "command" if !self.launch_started || self.spawn_error.is_some() => {
-                let _ = self.attribute_changed("command", "");
-            }
-            "args" if !self.launch_started || self.spawn_error.is_some() => {
-                let _ = self.attribute_changed("args", "[]");
-            }
-            "cwd" if !self.launch_started || self.spawn_error.is_some() => {
-                let _ = self.attribute_changed("cwd", "");
-            }
-            "command" | "args" | "cwd" => {
-                tracing::warn!(
-                    attribute = name,
-                    "ignored terminal launch option removal after PTY start"
-                );
-            }
-            "allow-clipboard-read" => self.allow_clipboard_read = false,
-            "cursor-blink" => {
-                self.cursor_blink = None;
-                let terminal_blinking = self.terminal.lock().blinking_cursor;
-                self.schedule_cursor_blink(terminal_blinking);
-            }
-            "sync-window-title" => {
-                if self.sync_window_title {
-                    self.effects
-                        .push(EffectPayload::window(WindowCommand::RestoreTitle));
-                }
-                self.sync_window_title = false;
-            }
-            "selection-background" => {
-                self.selection_background = DEFAULT_SELECTION_BACKGROUND;
-            }
-            "selection-foreground" => self.selection_foreground = None,
-            "inherit-theme" => {
-                self.inherit_theme = false;
-                self.theme_foreground = color::terminal_named_color(NamedColor::Foreground, true);
-                self.theme_background = color::terminal_named_color(NamedColor::Background, false);
-            }
-            "font-size" => {
-                self.font_size = DEFAULT_FONT_SIZE;
-                self.metrics_dirty = true;
-            }
-            "line-height" => {
-                self.explicit_line_height = None;
-                self.metrics_dirty = true;
-            }
-            "font-family" => {
-                self.font_family = Arc::from("monospace");
-                self.metrics_dirty = true;
-            }
-            _ => {}
-        }
-        match name {
-            "font-size" | "line-height" | "font-family" => {
-                WidgetChanges::MEASURE | WidgetChanges::REDRAW
-            }
-            "command"
-            | "args"
-            | "cwd"
-            | "selection-background"
-            | "selection-foreground"
-            | "inherit-theme"
-            | "cursor-blink" => WidgetChanges::REDRAW,
-            _ => WidgetChanges::empty(),
-        }
-    }
-
     fn unmount(&mut self) {
         self.shutdown_pty();
         if self.sync_window_title {
@@ -793,7 +714,7 @@ impl TerminalWidget {
     ) -> Scene {
         let mut cx = plico_renderer::PaintContext::new(width, height, device_scale, text);
         <Self as Widget>::paint(self, &mut cx);
-        cx.finish()
+        cx.finish().flattened()
     }
 }
 

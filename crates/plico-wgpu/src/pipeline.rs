@@ -1,10 +1,12 @@
-/// Single-target replacement pass with a vertex-buffer-free fullscreen triangle.
-pub(crate) fn fullscreen_color(
+pub const FULLSCREEN_VERTEX_WGSL: &str = include_str!("fullscreen_vertex.wgsl");
+
+/// Single-target pass with a vertex-buffer-free fullscreen triangle.
+pub fn fullscreen_color(
     device: &wgpu::Device,
     label: &str,
     layout: &wgpu::PipelineLayout,
     shader: &wgpu::ShaderModule,
-    format: wgpu::TextureFormat,
+    (format, blend): (wgpu::TextureFormat, Option<wgpu::BlendState>),
     (vertex, fragment): (&str, &str),
     constants: &[(&str, f64)],
 ) -> wgpu::RenderPipeline {
@@ -29,7 +31,7 @@ pub(crate) fn fullscreen_color(
             },
             targets: &[Some(wgpu::ColorTargetState {
                 format,
-                blend: None,
+                blend,
                 write_mask: wgpu::ColorWrites::ALL,
             })],
         }),

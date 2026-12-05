@@ -175,7 +175,12 @@ impl Document {
         }
     }
 
-    pub(super) fn view_snapshot(&self) -> (Text, [usize; 2], Attributes) {
+    pub(super) fn view_snapshot(&self) -> (Text, [usize; 2]) {
+        let state = self.0.lock().unwrap();
+        (state.current.text.clone(), state.current.selection)
+    }
+
+    pub(super) fn composition_snapshot(&self) -> (Text, [usize; 2], Attributes) {
         let state = self.0.lock().unwrap();
         let snapshot = &state.current;
         (

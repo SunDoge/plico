@@ -68,6 +68,10 @@ Scene fragment，或由普通 `.scroll_y()` 生成、能够逐条验证为精确
 滚动条所在的窄条单独重画。复杂合成、外部 surface、内容更新、可见命令序列改变或
 分数相位变化时沿用常规 damage 路径。
 
+参考 MyGO `67bf4527` 对整组绘制随容器平移的处理，视口移位也可复用随内容移动的矩形
+透明度组。子内容须通过原有独立性检查，混合模式须为普通 SourceOver。带滤镜、非矩形
+遮罩或非等比缩放的组继续走常规回放。原地改变透明度同样会使移位证明失效。
+
 帧编码使用同一个 encoder 先搬移上一帧重叠区域，再画新露出的条带。
 提交后才更新可用快照。取消等待、目标失效和调整窗口尺寸会清除快照。
 单独读回已呈现的像素不会提交尚在等待 drawable 的帧。
@@ -101,6 +105,16 @@ X11 窗口在 Intel Vulkan 上验证了连续提交、换向和相位换档。�
 实窗用例验证正确性，真实页面的触控板命中率和掉帧率仍需测量。
 
 ## 复现
+
+在 Intel ARL 核显上，含 56 个隔离图层行、SVG、渐变和虚线的场景每帧移动 6 个
+物理像素。两次交替 A/B 中，每轮 240 帧有 235 帧复用已提交像素。图层绘制通道
+从 2,855 次降为 295 次，GPU 时间中位数从 1.700–2.117 ms 降到 0.846–0.847 ms。
+RTX 5080 上的 GPU 中位数从 0.060 ms 降到 0.020 ms。两块 GPU 上两种路径均与
+全量绘制逐帧一致。测试调用正式提交路径，输出到离屏纹理。
+
+```sh
+cargo test --locked --release -p plico-wgpu --lib profile_isolated_scroll_copy -- --ignored --nocapture
+```
 
 ```sh
 WGPU_BACKEND=vulkan PLICO_POWER_PREFERENCE=low cargo test --locked --release \

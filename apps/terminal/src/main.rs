@@ -4,7 +4,7 @@ pub mod icons;
 mod native {
     use plico::prelude::*;
     use plico_desktop::{HostView, SurfaceSource, WindowOptions};
-    use plico_renderer::{Widget, WidgetNodeEvent};
+    use plico_renderer::WidgetNodeEvent;
     use plico_terminal::{TerminalWidget, event};
     use snafu::{ResultExt, Snafu};
     #[derive(usage_rs::Cli)]
@@ -75,14 +75,14 @@ mod native {
         let args = Args::parse();
         let mut terminal = TerminalWidget::lazy_default_shell();
         if let Some(command) = args.command {
-            terminal.attribute_changed("command", &command);
+            terminal.apply_native_attribute("command", &command);
         }
         if let Some(arguments) = args.command_args {
             let _: Vec<String> = serde_json::from_str(&arguments).context(ArgumentsSnafu)?;
-            terminal.attribute_changed("args", &arguments);
+            terminal.apply_native_attribute("args", &arguments);
         }
         if let Some(cwd) = args.cwd {
-            terminal.attribute_changed("cwd", &cwd);
+            terminal.apply_native_attribute("cwd", &cwd);
         }
         let source = SurfaceSource::new(
             Chrome {

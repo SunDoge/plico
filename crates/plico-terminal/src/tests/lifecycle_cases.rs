@@ -14,9 +14,9 @@ fn lazy_terminal_collects_initial_process_attributes_before_launch() {
     assert!(!widget.launch_started);
     assert!(widget.pty_send.is_none());
 
-    widget.attribute_changed("command", "ssh");
-    widget.attribute_changed("args", r#"["-t","example.com"]"#);
-    widget.attribute_changed("cwd", "/tmp/project");
+    widget.apply_native_attribute("command", "ssh");
+    widget.apply_native_attribute("args", r#"["-t","example.com"]"#);
+    widget.apply_native_attribute("cwd", "/tmp/project");
 
     assert_eq!(
         widget.launch,
@@ -177,13 +177,13 @@ fn unmount_shuts_down_and_reaps_the_terminal_process() {
 #[test]
 fn removing_unlaunched_process_attributes_restores_launch_defaults() {
     let mut widget = TerminalWidget::lazy_default_shell();
-    widget.attribute_changed("command", "ssh");
-    widget.attribute_changed("args", r#"["example.com"]"#);
-    widget.attribute_changed("cwd", "/tmp/project");
+    widget.apply_native_attribute("command", "ssh");
+    widget.apply_native_attribute("args", r#"["example.com"]"#);
+    widget.apply_native_attribute("cwd", "/tmp/project");
 
-    widget.attribute_removed("command");
-    widget.attribute_removed("args");
-    widget.attribute_removed("cwd");
+    widget.reset_native_attribute("command");
+    widget.reset_native_attribute("args");
+    widget.reset_native_attribute("cwd");
 
     assert_eq!(widget.launch, Some(LaunchConfig::default_shell()));
     assert!(!widget.launch_started);
@@ -193,7 +193,7 @@ fn removing_unlaunched_process_attributes_restores_launch_defaults() {
 #[test]
 fn invalid_lazy_terminal_args_block_launch_until_corrected() {
     let mut widget = TerminalWidget::lazy_default_shell();
-    widget.attribute_changed("args", "not-json");
+    widget.apply_native_attribute("args", "not-json");
     widget.ensure_launched();
     assert!(!widget.launch_started);
     assert!(
@@ -203,7 +203,7 @@ fn invalid_lazy_terminal_args_block_launch_until_corrected() {
             .is_some_and(|error| { error.starts_with("invalid terminal args JSON:") })
     );
 
-    widget.attribute_changed("args", r#"["-l"]"#);
+    widget.apply_native_attribute("args", r#"["-l"]"#);
     assert!(widget.launch_error.is_none());
     assert!(widget.spawn_error.is_none());
     assert_eq!(widget.launch.as_ref().unwrap().args, ["-l"]);
@@ -212,7 +212,7 @@ fn invalid_lazy_terminal_args_block_launch_until_corrected() {
 #[test]
 fn failed_terminal_spawn_can_be_reconfigured_without_retrying_each_frame() {
     let mut widget = TerminalWidget::lazy_default_shell();
-    widget.attribute_changed("command", "/plico/definitely/missing-terminal-command");
+    widget.apply_native_attribute("command", "/plico/definitely/missing-terminal-command");
     widget.ensure_launched();
 
     assert!(widget.launch_started);
@@ -220,7 +220,7 @@ fn failed_terminal_spawn_can_be_reconfigured_without_retrying_each_frame() {
     widget.ensure_launched();
     assert!(widget.launch_started, "a failed launch remains attempted");
 
-    widget.attribute_changed("command", "/bin/sh");
+    widget.apply_native_attribute("command", "/bin/sh");
     assert!(!widget.launch_started);
     assert!(widget.spawn_error.is_none());
     assert_eq!(widget.launch.as_ref().unwrap().command, "/bin/sh");
@@ -231,7 +231,7 @@ fn missing_working_directory_reports_the_path_before_spawning_env() {
     let missing =
         std::env::temp_dir().join(format!("plico-terminal-missing-cwd-{}", std::process::id()));
     let mut widget = TerminalWidget::lazy_default_shell();
-    widget.attribute_changed("cwd", &missing.display().to_string());
+    widget.apply_native_attribute("cwd", &missing.display().to_string());
     widget.ensure_launched();
 
     let error = widget.spawn_error.as_deref().expect("spawn error");
@@ -359,7 +359,7 @@ fn osc_titles_are_node_scoped_while_clipboard_store_remains_a_host_action() {
     );
 
     let mut synced = TerminalWidget::headless(20, 4);
-    synced.attribute_changed("sync-window-title", "true");
+    synced.apply_native_attribute("sync-window-title", "true");
     synced.feed(b"\x1b]0;synced shell\x07");
     synced.poll_async();
     assert_eq!(
@@ -368,13 +368,13 @@ fn osc_titles_are_node_scoped_while_clipboard_store_remains_a_host_action() {
             "synced shell".into()
         )))
     );
-    synced.attribute_removed("sync-window-title");
+    synced.reset_native_attribute("sync-window-title");
     assert!(!synced.sync_window_title);
     assert_eq!(
         synced.take_effect().map(|request| request.payload),
         Some(EffectPayload::window(WindowCommand::RestoreTitle))
     );
-    synced.attribute_changed("sync-window-title", "true");
+    synced.apply_native_attribute("sync-window-title", "true");
     synced.unmount();
     assert_eq!(
         synced.take_effect().map(|request| request.payload),
@@ -590,7 +590,7 @@ fn osc_clipboard_read_requires_opt_in_and_formats_the_reply() {
     assert_eq!(denied.take_input(), b"\x1b]52;c;\x07");
 
     let mut allowed = TerminalWidget::headless(20, 4);
-    allowed.attribute_changed("allow-clipboard-read", "true");
+    allowed.apply_native_attribute("allow-clipboard-read", "true");
     allowed.feed(b"\x1b]52;c;?\x07");
     assert!(allowed.poll_async());
     let request = allowed.take_effect().expect("clipboard read request");
@@ -602,7 +602,7 @@ fn osc_clipboard_read_requires_opt_in_and_formats_the_reply() {
     });
     assert_eq!(allowed.take_input(), b"\x1b]52;c;aGVsbG8=\x07");
 
-    allowed.attribute_removed("allow-clipboard-read");
+    allowed.reset_native_attribute("allow-clipboard-read");
     assert!(!allowed.allow_clipboard_read);
 }
 
@@ -644,7 +644,7 @@ fn host_theme_defaults_are_opt_in_and_osc_overrides_them() {
         widget.theme_foreground,
         color::terminal_named_color(NamedColor::Foreground, true)
     );
-    widget.attribute_changed("inherit-theme", "true");
+    widget.apply_native_attribute("inherit-theme", "true");
     widget.style_changed(&WidgetStyle::from(&paint));
     assert_eq!(
         widget.theme_foreground,
@@ -655,7 +655,7 @@ fn host_theme_defaults_are_opt_in_and_osc_overrides_them() {
         TerminalColor::rgb(0x44, 0x55, 0x66)
     );
 
-    widget.attribute_changed("inherit-theme", "false");
+    widget.apply_native_attribute("inherit-theme", "false");
     assert_eq!(
         widget.theme_foreground,
         color::terminal_named_color(NamedColor::Foreground, true)
@@ -664,7 +664,7 @@ fn host_theme_defaults_are_opt_in_and_osc_overrides_them() {
         widget.theme_background,
         color::terminal_named_color(NamedColor::Background, false)
     );
-    widget.attribute_changed("inherit-theme", "true");
+    widget.apply_native_attribute("inherit-theme", "true");
     widget.style_changed(&WidgetStyle::from(&paint));
 
     widget.feed(b"\x1b]10;#010203\x07\x1b]10;?\x07\x1b]11;?\x07");
@@ -684,7 +684,7 @@ fn host_theme_defaults_are_opt_in_and_osc_overrides_them() {
         ),
         Color::from_rgb8(1, 2, 3)
     );
-    widget.attribute_removed("inherit-theme");
+    widget.reset_native_attribute("inherit-theme");
     assert!(!widget.inherit_theme);
     assert_eq!(
         widget.theme_foreground,
@@ -728,11 +728,11 @@ fn cursor_blink_override_can_keep_live_terminals_stable() {
     assert!(widget.poll_async());
     assert!(widget.next_cursor_blink.is_some());
 
-    widget.attribute_changed("cursor-blink", "false");
+    widget.apply_native_attribute("cursor-blink", "false");
     assert!(widget.cursor_on);
     assert!(widget.next_cursor_blink.is_none());
 
-    widget.attribute_removed("cursor-blink");
+    widget.reset_native_attribute("cursor-blink");
     assert!(widget.next_cursor_blink.is_some());
 }
 

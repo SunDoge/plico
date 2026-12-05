@@ -1,7 +1,7 @@
 //! Retained node synchronization and paint construction.
 use super::*;
 use plico_renderer::style::PaintFlags;
-use plico_renderer::{PaintScene, Scene, style::MotionTransform};
+use plico_renderer::{Scene, style::MotionTransform};
 
 impl Adapter {
     pub(super) fn sync_sampled_drawings(&mut self, engine: &Engine) {
@@ -43,28 +43,37 @@ impl Adapter {
         }
         self.stats.sync_visits += 1;
         let n = engine.node(e).unwrap();
-        self.selection_dirty |= if n.style.selectable {
+        self.selection_paragraphs_dirty |= if n.style.selectable {
             self.selectable_nodes.insert(e)
         } else {
             self.selectable_nodes.remove(&e)
         };
-        self.selection_dirty |= self.nodes.get(&e).is_some_and(|retained| {
+        self.selection_paragraphs_dirty |= self.nodes.get(&e).is_some_and(|retained| {
             retained.paint_key.style.selection_excluded != n.style.selection_excluded
         });
+        let range_slider = matches!(n.kind, Kind::Slider | Kind::ValueControl)
+            && n.numeric.is_some_and(|range| range.high.is_some());
         for (set, member) in [
             (
                 &mut self.control_align_nodes,
                 super::aligns_control_text(n.kind, &n.style),
             ),
             (&mut self.input_align_nodes, n.kind == Kind::TextInput),
+        ] {
+            self.align_indices_dirty |= if member {
+                set.insert(e)
+            } else {
+                set.remove(&e)
+            };
+        }
+        for (set, member) in [
             (&mut self.collection_editors, n.style.collection_editor),
             (&mut self.refresh_nodes, n.style.pull_refresh.is_some()),
             (
                 &mut self.slider_nodes,
-                n.kind == Kind::Slider
-                    || (n.kind == Kind::ValueControl
-                        && n.numeric.is_some_and(|range| range.high.is_some())),
+                n.kind == Kind::Slider || range_slider,
             ),
+            (&mut self.range_slider_nodes, range_slider),
             (&mut self.shader_nodes, n.kind == Kind::Shader),
             (
                 &mut self.tooltip_nodes,
@@ -265,113 +274,20 @@ impl Adapter {
         });
         let style = rebuild_layout.then(|| {
             self.stats.layout_style_builds += 1;
-            let mut style = taffy::Style {
-                display: Display::Flex,
-                overflow: taffy::geometry::Point {
-                    x: if visual_style.scroll_x {
-                        taffy::Overflow::Scroll
-                    } else if visual_style.clip || visual_style.scroll_y {
-                        taffy::Overflow::Hidden
-                    } else {
-                        taffy::Overflow::Visible
-                    },
-                    y: if visual_style.scroll_y {
-                        taffy::Overflow::Scroll
-                    } else if visual_style.clip || visual_style.scroll_x {
-                        taffy::Overflow::Hidden
-                    } else {
-                        taffy::Overflow::Visible
-                    },
-                },
-                flex_direction: if matches!(n.kind, Kind::Row | Kind::ButtonBase) {
-                    FlexDirection::Row
-                } else {
-                    FlexDirection::Column
-                },
-                align_items: visual_style.align.map_or_else(
-                    || {
-                        if matches!(
-                            n.kind,
-                            Kind::Root | Kind::Column | Kind::Dialog | Kind::TooltipAnchor
-                        ) {
-                            AlignItems::STRETCH
-                        } else {
-                            AlignItems::CENTER
-                        }
-                    },
-                    |align| match align {
-                        plico::Align::Start => AlignItems::START,
-                        plico::Align::Center => AlignItems::CENTER,
-                        plico::Align::End => AlignItems::END,
-                        plico::Align::Stretch => AlignItems::STRETCH,
-                        plico::Align::Baseline => AlignItems::BASELINE,
-                    },
-                ),
-                justify_content: visual_style
-                    .justify
-                    .map_or(JustifyContent::NORMAL, |justify| match justify {
-                        plico::Justify::Start => JustifyContent::START,
-                        plico::Justify::Center => JustifyContent::CENTER,
-                        plico::Justify::End => JustifyContent::END,
-                        plico::Justify::SpaceBetween => JustifyContent::SPACE_BETWEEN,
-                        plico::Justify::SpaceAround => JustifyContent::SPACE_AROUND,
-                        plico::Justify::SpaceEvenly => JustifyContent::SPACE_EVENLY,
-                        plico::Justify::Stretch => JustifyContent::STRETCH,
-                    }),
-                flex_wrap: if visual_style.wrap {
-                    FlexWrap::Wrap
-                } else {
-                    FlexWrap::NoWrap
-                },
-                flex_grow: visual_style.grow,
-                min_size: Size {
-                    width: visual_style.min_width.map_or(length(0.), length),
-                    height: visual_style.min_height.map_or(auto(), length),
-                },
-                max_size: Size {
-                    width: visual_style.max_width.map_or(auto(), length),
-                    height: visual_style.max_height.map_or(auto(), length),
-                },
-                gap: Size {
-                    width: length(visual_style.gap),
-                    height: length(visual_style.gap),
-                },
-                border: {
-                    let [top, right, bottom, left] = visual_style.resolved_border_widths();
-                    Rect {
-                        left: length(left),
-                        right: length(right),
-                        top: length(top),
-                        bottom: length(bottom),
-                    }
-                },
-                padding: Rect {
-                    left: length(visual_style.horizontal_padding()),
-                    right: length(visual_style.horizontal_padding()),
-                    top: length(visual_style.vertical_padding()),
-                    bottom: length(visual_style.vertical_padding()),
-                },
-                size: Size {
-                    width: visual_style.width_percent.map_or_else(
-                        || visual_style.width.map_or(auto(), length),
-                        |v| percent(v / 100.),
-                    ),
-                    height: visual_style.height_percent.map_or_else(
-                        || visual_style.height.map_or(auto(), length),
-                        |v| percent(v / 100.),
-                    ),
-                },
-                flex_shrink: if is_control && !visual_style.layout.shrink_control {
-                    0.
-                } else {
-                    visual_style.shrink
-                },
-                ..Default::default()
+            let mut style = plico::taffy_layout::base_style(n.kind, visual_style);
+            if visual_style.align.is_none() && matches!(n.kind, Kind::Dialog | Kind::TooltipAnchor)
+            {
+                style.align_items = AlignItems::STRETCH;
+            }
+            let [top, right, bottom, left] = visual_style.resolved_border_widths();
+            style.border = Rect {
+                left: length(left),
+                right: length(right),
+                top: length(top),
+                bottom: length(bottom),
             };
-            if let Some([left, top]) = visual_style.absolute {
-                style.position = Position::Absolute;
-                style.inset.left = length(left);
-                style.inset.top = length(top);
+            if is_control && !visual_style.layout.shrink_control {
+                style.flex_shrink = 0.;
             }
             if visual_style.overlay {
                 style.position = Position::Absolute;
@@ -399,12 +315,6 @@ impl Adapter {
                 && (visual_style.control_chrome || !matches!(n.kind, Kind::Switch | Kind::Checkbox))
             {
                 style.min_size.height = visual_style.min_height.map_or(length(36.), length);
-                style.padding = Rect {
-                    left: length(visual_style.horizontal_padding()),
-                    right: length(visual_style.horizontal_padding()),
-                    top: length(visual_style.vertical_padding()),
-                    bottom: length(visual_style.vertical_padding()),
-                };
             }
             plico::taffy_layout::apply(&mut style, visual_style, n.grid);
             if let Some([w, h]) = picture_size
@@ -456,36 +366,11 @@ impl Adapter {
         };
         let visual_style = key.style;
         let font_family = resolve_font_family(visual_style.font_family, &self.font_family);
-        if !self.nodes.contains_key(&e) {
-            let id = self
-                .tree
-                .new_leaf_with_context(
-                    style.as_ref().expect("new node layout").clone(),
-                    Paint::default(),
-                )
-                .unwrap();
-            self.nodes.insert(
-                e,
-                Retained {
-                    id,
-                    style: style.as_ref().expect("new node layout").clone(),
-                    paint_key: key.clone(),
-                    spans: n.spans.to_vec(),
-                    text: Arc::from(n.content),
-                    children: Vec::new(),
-                    layout: None,
-                    toggle_line_height: None,
-                    had_grid: n.grid.is_some(),
-                },
-            );
-            // Force the initial paint write, even for an empty label.
-            self.reverse.insert(id, e);
-            self.geometry_dirty = true;
-            self.stats.created += 1;
+        let build_paint = |text, svg, image| {
             let mut paint = make_paint(
                 n.kind,
                 visual_style,
-                self.nodes[&e].text.clone(),
+                text,
                 engine.theme(),
                 (key.hovered, key.pressed, key.focused, key.checked_progress),
                 font_family.clone(),
@@ -508,9 +393,38 @@ impl Adapter {
                 .flags
                 .set(PaintFlags::IMAGE_COVER, visual_style.image_cover);
             paint.intrinsic_size = picture_size;
-            paint.svg = svg.clone();
-            paint.image = image.clone();
+            paint.svg = svg;
+            paint.image = image;
             paint.set_picture_placement(visual_style.image_placement);
+            paint
+        };
+        if !self.nodes.contains_key(&e) {
+            let id = self
+                .tree
+                .new_leaf_with_context(
+                    style.as_ref().expect("new node layout").clone(),
+                    Paint::default(),
+                )
+                .unwrap();
+            self.nodes.insert(
+                e,
+                Retained {
+                    id,
+                    style: style.as_ref().expect("new node layout").clone(),
+                    paint_key: key.clone(),
+                    spans: n.spans.to_vec(),
+                    text: Arc::from(n.content),
+                    children: Vec::new(),
+                    layout: None,
+                    toggle_geometry: None,
+                    had_grid: n.grid.is_some(),
+                },
+            );
+            // Force the initial paint write, even for an empty label.
+            self.reverse.insert(id, e);
+            self.geometry_dirty = true;
+            self.stats.created += 1;
+            let mut paint = build_paint(self.nodes[&e].text.clone(), svg.clone(), image.clone());
             paint.widget = key
                 .drawing
                 .as_deref()
@@ -608,40 +522,12 @@ impl Adapter {
             self.stats.changes.insert(plico::Changes::PAINT);
             // This is the single retained paint mutation path: invalidate all
             // text-affecting values conservatively, including rich runs/theme.
-            self.control_metrics.remove(&e);
+            self.control_metrics.remove(&retained.id);
             if retained.text.as_ref() != n.content {
                 retained.text = Arc::from(n.content);
             }
-            let mut paint = make_paint(
-                n.kind,
-                key.style,
-                retained.text.clone(),
-                engine.theme(),
-                (key.hovered, key.pressed, key.focused, key.checked_progress),
-                font_family.clone(),
-            );
-            if styled_button || key.focus_progress > 0. {
-                set_focus_ring(
-                    &mut paint,
-                    &visual_style,
-                    engine.theme(),
-                    key.focus_progress,
-                );
-            }
-            paint.text_runs = rich_runs(n.spans, visual_style, engine.theme());
-            paint
-                .flags
-                .set(PaintFlags::CENTERED_BASELINE, key.centered_baseline);
+            let mut paint = build_paint(retained.text.clone(), svg, image);
             retained.spans = n.spans.to_vec();
-            paint.raster_scale_correction = raster_correction.unwrap_or(1.);
-            paint.motion_transform = motion_transform;
-            paint
-                .flags
-                .set(PaintFlags::IMAGE_COVER, visual_style.image_cover);
-            paint.intrinsic_size = picture_size;
-            paint.svg = svg;
-            paint.image = image;
-            paint.set_picture_placement(visual_style.image_placement);
             // Paint-only changes must not invalidate Taffy's text measurement cache.
             let old = self.tree.get_node_context(retained.id).unwrap();
             paint.widget = if drawing_changed || key.theme != retained.paint_key.theme {

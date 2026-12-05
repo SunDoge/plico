@@ -126,7 +126,7 @@ pub(crate) fn decorate_linux_client_scene(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use plico_renderer::PaintScene;
+
     #[cfg(all(target_os = "linux", feature = "wgpu"))]
     #[test]
     #[ignore = "requires an X11 display and working wgpu adapter; Xvfb is sufficient"]

@@ -2,6 +2,8 @@
 use crate::heading;
 use plico::prelude::*;
 
+static ART_GLASS: plico::ShaderAsset = plico::shader_asset!("../assets/shaders/art-glass.wgsl");
+
 static SEARCH_ICON: plico::SvgAsset = plico::SvgAsset::new(
     r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>"#,
 );
@@ -78,6 +80,7 @@ pub fn page(cx: &mut UiContext, state: &mut Playground) {
             ("lens", "Liquid lens"),
             ("search", "Liquid search"),
             ("edge", "Edge light"),
+            ("art-glass", "Art glass"),
         ] {
             cx.keyed(id, |cx| {
                 let control = button(cx).text(label);
@@ -124,6 +127,10 @@ pub fn page(cx: &mut UiContext, state: &mut Playground) {
                 .corner_smoothing(1.).clip(true).background(Color::Literal(0x050609)) + |cx|
             {
                 match state.study.as_str() {
+                    "art-glass" => {
+                        shader(cx, &ART_GLASS).width_percent(100.).height_percent(100.).animated(true)
+                            .paused(state.paused);
+                    }
                     "dots" => {
                         shader(cx, &plico::effects::fluid_dots()).width_percent(100.).height_percent(100.)
                             .animated(true).paused(state.paused);
@@ -248,6 +255,7 @@ pub fn page(cx: &mut UiContext, state: &mut Playground) {
             };
         }
         text(cx, match state.study.as_str() {
+            "art-glass" => "Refractive glass spheres with opal inclusions, glitter rings and defocused lights.",
             "dots" => "Six dots merge in pairs, gather and burst using damped spring equations.",
             "lens" => "Curved refraction, spectral separation, a dark upper mirror and an equatorial highlight.",
             "search" => "Drag down from the top edge, release or scrub the drop: gradient-aware smooth union blends the top edge into a capsule. The final field accepts text.",
@@ -266,6 +274,7 @@ mod tests {
             plico::effects::fluid_dots(),
             plico::effects::liquid_lens(),
             plico::effects::edge_light(),
+            super::ART_GLASS,
         ] {
             plico_renderer::shader::ShaderEffectSource::with_backdrop(
                 asset.source(),

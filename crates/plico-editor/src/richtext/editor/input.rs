@@ -201,7 +201,7 @@ impl RichTextEditor {
                 before_bytes,
                 after_bytes,
             }) => {
-                let (text, [_, caret], _) = self.document.view_snapshot();
+                let (text, [_, caret]) = self.document.view_snapshot();
                 let context = surrounding(
                     &text,
                     [caret; 2],
@@ -417,7 +417,7 @@ impl RichTextEditor {
 
     fn key(&mut self, key: &KeyEvent) -> WidgetEventResult {
         let extend = key.modifiers.shift();
-        let (text, selection, _) = self.document.view_snapshot();
+        let (text, selection) = self.document.view_snapshot();
         let range = ordered(selection);
         let caret = selection[1];
         if !self.composition.text.is_empty() {
@@ -830,7 +830,7 @@ impl RichTextEditor {
         let Some(lines) = self.vertical_lines(key) else {
             return;
         };
-        let (document, selection, _) = self.document.view_snapshot();
+        let (document, selection) = self.document.view_snapshot();
         let (caret, affinity) = self.vertical_start(selection, lines, key.modifiers.shift());
         let (index, start, _) = document.locate(caret);
         self.ensure(text, &document, index);

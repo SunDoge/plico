@@ -16,6 +16,7 @@ serde = { workspace = true, features = ["derive"] }
 snafu.workspace = true
 
 [dev-dependencies]
+plico-example-icons.workspace = true
 wgpu.workspace = true
 tempfile.workspace = true
 usage-rs.workspace = true

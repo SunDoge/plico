@@ -15,7 +15,7 @@ pub fn show(cx: &mut UiContext, expanded: &mut bool) {
             "Tracks, constraints and alignment — with real layout."),
     ).font_size(13).color(Color::Muted);
     column(cx).height(0.).grow(1.).scroll_y(true).padding_right(24).gap(16) + |cx| {
-        column(cx).padding(18).gap(12).radius(14.).background(Color::Panel) + |cx| {
+        column(cx).style(playground_card).children(|cx| {
             row(cx).gap(12).justify(Justify::SpaceBetween) + |cx| {
                 text(cx, l.text("a-workspace-in-three-areas", "A workspace in three areas")).font_size(16).weight(650);
                 badge(cx, "CSS Grid");
@@ -60,8 +60,8 @@ pub fn show(cx: &mut UiContext, expanded: &mut bool) {
                     text(cx, "named areas · independent row / column gaps").font_size(10).color(Color::Muted);
                 })
             })
-        };
-        column(cx).padding(18).gap(12).radius(14.).background(Color::Panel) + |cx| {
+        });
+        column(cx).style(playground_card) + |cx| {
             row(cx).justify(Justify::SpaceBetween) + |cx| {
                 text(cx, l.text("a-flexible-toolbar", "A flexible toolbar")).font_size(16).weight(650);
                 badge(cx, "Flexbox");
@@ -84,7 +84,7 @@ pub fn show(cx: &mut UiContext, expanded: &mut bool) {
                         .text("the-leading-item-animates-its-basis-the-trailing-item-stays-at-the-far-edge", "The leading item animates its basis; the trailing item stays at the far edge."),
             ).width_percent(100.).font_size(12).color(Color::Muted);
         };
-        column(cx).padding(18).gap(12).radius(14.).background(Color::Panel).children(|cx| {
+        column(cx).style(playground_card).children(|cx| {
             text(cx, l.text("one-typographic-baseline", "One typographic baseline")).font_size(16).weight(650);
             row(cx).gap(14).align(Align::Baseline).children(|cx| {
                 text(cx, "Small").font_size(12).color(Color::Muted);
@@ -93,4 +93,12 @@ pub fn show(cx: &mut UiContext, expanded: &mut bool) {
             })
         })
     };
+}
+
+fn playground_card(style: &mut Style) {
+    style
+        .padding(18)
+        .gap(12)
+        .radius(14.)
+        .background(Color::Panel);
 }

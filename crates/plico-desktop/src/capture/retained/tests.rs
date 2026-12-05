@@ -1,7 +1,7 @@
 use super::*;
 use kurbo::{Affine, Rect};
 use peniko::{Color, Fill};
-use plico_renderer::{PaintScene, layout::PlacedNode};
+use plico_renderer::layout::PlacedNode;
 
 struct Fixture {
     scene: Scene,
@@ -146,6 +146,7 @@ fn nested_external_surface_updates_even_with_an_unchanged_handle_and_revision() 
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
+        texture_binding_view_dimension: None,
         format: wgpu::TextureFormat::Rgba8Unorm,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],

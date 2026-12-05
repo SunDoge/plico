@@ -300,15 +300,12 @@ impl TableState {
                     modifiers.primary_shortcut(),
                     cfg!(target_os = "macos"),
                 );
-            } else if !modifiers.shift() && modifiers.primary_shortcut() {
-                if !selection.remove(&item) {
-                    selection.insert(item);
-                }
-                changed = true;
-            } else if selection.len() != 1 || !selection.contains(&item) {
-                selection.clear();
-                selection.insert(item);
-                changed = true;
+            } else {
+                changed |= super::collection::choose_key(
+                    selection,
+                    &item,
+                    !modifiers.shift() && modifiers.primary_shortcut(),
+                );
             }
         }
         self.selected = Some(item);
@@ -1042,8 +1039,8 @@ impl<'u> Table<'u, '_> {
                                 } else {
                                     line.background(Color::ControlPressed)
                                 };
-                            } else if selectable && !cell_select && line.previous_hovered_within() {
-                                line = line.background(Color::ControlHover);
+                            } else if selectable {
+                                line = line.when_hovered(|line| line.background(Color::ControlHover));
                             }
                             line.children(|cx| {
                                 let backing = frozen_backing(cx, &widths);

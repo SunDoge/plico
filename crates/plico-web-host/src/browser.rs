@@ -393,6 +393,69 @@ impl HostView for GalleryView {
     }
 }
 
+// wasm-bindgen expands the same input and frame bindings for each browser host.
+#[cfg(any(feature = "gallery", feature = "component-previews", feature = "split"))]
+macro_rules! export_input_bindings {
+    ($host:ident) => {
+        #[wasm_bindgen]
+        impl $host {
+            pub fn frame(
+                &mut self,
+                time: f64,
+                width: u32,
+                height: u32,
+                scale: f64,
+            ) -> Result<bool, JsValue> {
+                self.host.frame(time, width, height, scale)
+            }
+            pub fn selected_text(&self) -> Option<String> {
+                self.host.selected_text()
+            }
+            pub fn next_frame_delay_ms(&self) -> f64 {
+                self.host.next_frame_delay_ms()
+            }
+            pub fn pointer(
+                &mut self,
+                time: f64,
+                event: web_sys::PointerEvent,
+            ) -> Result<(), JsValue> {
+                self.host.pointer(time, &event)
+            }
+            pub fn key(
+                &mut self,
+                time: f64,
+                event: web_sys::KeyboardEvent,
+            ) -> Result<bool, JsValue> {
+                self.host.key(time, &event)
+            }
+            pub fn visibility(&mut self, time: f64, hidden: bool) -> Result<(), JsValue> {
+                self.host.visibility(time, hidden)
+            }
+            pub fn set_reduced_motion(&mut self, reduced: bool) {
+                self.host.set_reduced_motion(reduced);
+            }
+            pub fn wheel(
+                &mut self,
+                time: f64,
+                event: web_sys::WheelEvent,
+            ) -> Result<bool, JsValue> {
+                self.host.wheel(time, &event)
+            }
+            pub fn paste(&mut self, time: f64, text: String) -> Result<bool, JsValue> {
+                self.host.paste(time, text)
+            }
+            pub fn cut_selection(&mut self, time: f64) -> Result<(), JsValue> {
+                self.host.cut_selection(time)
+            }
+            pub fn focus(&mut self, time: f64, focused: bool) -> Result<(), JsValue> {
+                self.host.focus(time, focused)
+            }
+        }
+    };
+}
+#[cfg(feature = "split")]
+pub(crate) use export_input_bindings;
+
 /// Optional gallery binding; applications can wrap WebHost with their own wasm-bindgen API.
 #[cfg(any(feature = "gallery", feature = "component-previews"))]
 #[wasm_bindgen]
@@ -439,36 +502,6 @@ impl Gallery {
     pub fn load_font(&mut self, bytes: Vec<u8>) {
         self.host.load_font(bytes);
     }
-    pub fn frame(
-        &mut self,
-        time: f64,
-        width: u32,
-        height: u32,
-        scale: f64,
-    ) -> Result<bool, JsValue> {
-        self.host.frame(time, width, height, scale)
-    }
-    pub fn selected_text(&self) -> Option<String> {
-        self.host.selected_text()
-    }
-    pub fn next_frame_delay_ms(&self) -> f64 {
-        self.host.next_frame_delay_ms()
-    }
-    pub fn pointer(&mut self, time: f64, event: web_sys::PointerEvent) -> Result<(), JsValue> {
-        self.host.pointer(time, &event)
-    }
-    pub fn key(&mut self, time: f64, event: web_sys::KeyboardEvent) -> Result<bool, JsValue> {
-        self.host.key(time, &event)
-    }
-    pub fn visibility(&mut self, time: f64, hidden: bool) -> Result<(), JsValue> {
-        self.host.visibility(time, hidden)
-    }
-    pub fn set_reduced_motion(&mut self, reduced: bool) {
-        self.host.set_reduced_motion(reduced);
-    }
-    pub fn wheel(&mut self, time: f64, event: web_sys::WheelEvent) -> Result<bool, JsValue> {
-        self.host.wheel(time, &event)
-    }
     pub fn input_anchor(&self) -> Option<InputAnchor> {
         let (client, [x, y, _, bottom], secret) = self.host.source.input_anchor()?;
         Some(InputAnchor {
@@ -498,18 +531,9 @@ impl Gallery {
         self.host.dispatch(time, UiEvent::Ime(event))?;
         Ok(())
     }
-    pub fn paste(&mut self, time: f64, text: String) -> Result<bool, JsValue> {
-        self.host.paste(time, text)
-    }
-    pub fn cut_selection(&mut self, time: f64) -> Result<(), JsValue> {
-        self.host.cut_selection(time)
-    }
     pub fn text(&mut self, time: f64, text: String) -> Result<(), JsValue> {
         self.host.dispatch(time, UiEvent::TextInput(text))?;
         Ok(())
-    }
-    pub fn focus(&mut self, time: f64, focused: bool) -> Result<(), JsValue> {
-        self.host.focus(time, focused)
     }
     pub fn debug_state(&self) -> String {
         #[cfg(feature = "gallery")]
@@ -532,3 +556,6 @@ impl Gallery {
         serde_json::to_string(&nodes).unwrap()
     }
 }
+
+#[cfg(any(feature = "gallery", feature = "component-previews"))]
+export_input_bindings!(Gallery);

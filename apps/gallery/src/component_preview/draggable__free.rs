@@ -11,9 +11,7 @@ pub(super) fn preview(cx: &mut UiContext) {
     let mut enabled = snapping.get();
     checkbox(cx, "Snap to points", &mut enabled);
     snapping.set(enabled);
-    column(cx).width_percent(100.).max_width(320.).height(180.).radius(10.).border(1., Color::Border).clip(true)
-    + |cx|
-    {
+    column(cx).style(super::motion_viewport(320., 180.)) + |cx| {
         let width = cx.layout_size().map_or(320., |size| size[0]);
         let x = (width - 72.).max(0.);
         let y = 108.;

@@ -1,5 +1,6 @@
 //! Canvas-backed ordinary text. Measurement and rasterization use one layout.
 //! Caret geometry currently assumes LTR visual order; full bidi editing is pending.
+use crate::byte_lru::ByteLru;
 use crate::{Error, Renderer, Result};
 use kurbo::Rect;
 use peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
@@ -11,7 +12,7 @@ use plico_renderer::{
     style::TextAlign,
     text::FontAsset,
 };
-use std::{cell::RefCell, num::NonZeroUsize, rc::Rc, sync::Arc};
+use std::{cell::RefCell, rc::Rc, sync::Arc};
 use unicode_segmentation::UnicodeSegmentation;
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement};
@@ -339,10 +340,8 @@ type Key = (u64, u64, u8);
 pub(crate) struct Cache {
     canvas: HtmlCanvasElement,
     ctx: CanvasRenderingContext2d,
-    paragraphs: lru::LruCache<u64, Rc<Paragraph>>,
-    images: lru::LruCache<Key, (Arc<ParagraphRequest>, ImageData, [f64; 2])>,
-    bytes: usize,
-    paragraph_bytes: usize,
+    paragraphs: ByteLru<u64, Rc<Paragraph>>,
+    images: ByteLru<Key, (Arc<ParagraphRequest>, ImageData, [f64; 2])>,
 }
 impl Cache {
     fn new() -> std::result::Result<Self, ParagraphError> {
@@ -350,10 +349,8 @@ impl Cache {
         Ok(Self {
             canvas,
             ctx,
-            paragraphs: lru::LruCache::new(NonZeroUsize::new(256).unwrap()),
-            images: lru::LruCache::new(NonZeroUsize::new(256).unwrap()),
-            bytes: 0,
-            paragraph_bytes: 0,
+            paragraphs: ByteLru::new(256),
+            images: ByteLru::new(256),
         })
     }
     fn layout(
@@ -366,19 +363,7 @@ impl Cache {
         }
         let p = Rc::new(Paragraph::new(&self.ctx, r)?);
         let bytes = p.bytes();
-        while self.paragraph_bytes + bytes > 8 * 1024 * 1024 || self.paragraphs.len() >= 256 {
-            if let Some((_, old)) = self.paragraphs.pop_lru() {
-                self.paragraph_bytes -= old.bytes();
-            } else {
-                break;
-            }
-        }
-        if bytes <= 8 * 1024 * 1024 {
-            if let Some(old) = self.paragraphs.put(key, p.clone()) {
-                self.paragraph_bytes -= old.bytes();
-            }
-            self.paragraph_bytes += bytes;
-        }
+        self.paragraphs.put(key, p.clone(), bytes, 8 * 1024 * 1024);
         Ok(p)
     }
     pub(crate) fn image(
@@ -435,13 +420,6 @@ impl Cache {
             .map_err(|_| error("Canvas text readback failed"))?
             .data()
             .0;
-        while self.bytes + bytes as usize > 32 * 1024 * 1024 || self.images.len() >= 256 {
-            if let Some((_, (_, old, _))) = self.images.pop_lru() {
-                self.bytes -= (old.width * old.height * 4) as usize;
-            } else {
-                break;
-            }
-        }
         let image = ImageData {
             data: Blob::new(Arc::new(data)),
             format: ImageFormat::Rgba8,
@@ -449,10 +427,12 @@ impl Cache {
             width,
             height,
         };
-        if let Some((_, old, _)) = self.images.put(key, (r, image.clone(), at)) {
-            self.bytes -= (old.width * old.height * 4) as usize;
-        }
-        self.bytes += bytes as usize;
+        self.images.put(
+            key,
+            (r, image.clone(), at),
+            bytes as usize,
+            32 * 1024 * 1024,
+        );
         Ok(Some((image, at)))
     }
 }
@@ -478,8 +458,6 @@ impl ParagraphEngine for Engine {
         let mut c = self.0.borrow_mut();
         c.paragraphs.clear();
         c.images.clear();
-        c.bytes = 0;
-        c.paragraph_bytes = 0;
     }
 }
 impl Renderer {
@@ -493,6 +471,7 @@ impl Renderer {
             text.set_paragraph_engine(Box::new(Engine(
                 self.web_paragraphs.as_ref().unwrap().clone(),
             )));
+            self.install_positioned_ink_measurer(text);
         }
         Ok(())
     }

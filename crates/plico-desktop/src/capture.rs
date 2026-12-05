@@ -93,6 +93,9 @@ impl CapturedFrame {
     pub fn rgba(&self) -> &[u8] {
         &self.rgba
     }
+    pub(crate) fn rgba_mut(&mut self) -> &mut [u8] {
+        Arc::make_mut(&mut self.rgba).as_mut_slice()
+    }
     pub fn into_rgba(self) -> Vec<u8> {
         Arc::unwrap_or_clone(self.rgba)
     }

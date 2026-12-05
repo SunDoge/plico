@@ -2,7 +2,7 @@ use super::recipe;
 use super::*;
 use kurbo::{Affine, Rect, RoundedRect, Stroke};
 use peniko::{Color as PaintColor, Fill};
-use plico_renderer::{PaintScene, Point, style::PaintFlags};
+use plico_renderer::{Point, style::PaintFlags};
 
 /// Kept for one pointer grab and cleared on release or cancellation.
 #[derive(Clone, Copy)]
@@ -93,11 +93,11 @@ impl Adapter {
             };
             self.stats.slider_visits += 1;
             let node = &mut self.placed[index];
+            if node.paint.widget.is_some() {
+                continue;
+            }
             let n = engine.node(entity).unwrap();
-            if !matches!(n.kind, Kind::Slider | Kind::ValueControl)
-                || !n.style.control_chrome
-                || node.paint.widget.is_some()
-            {
+            if !matches!(n.kind, Kind::Slider | Kind::ValueControl) || !n.style.control_chrome {
                 continue;
             }
             let Some(range) = n.numeric else {
@@ -155,6 +155,8 @@ impl Adapter {
                 )
             };
             let mut scene = Scene::default();
+            let track_rect = span(0., length);
+            let mut ink = track_rect;
             for i in 0..ticks {
                 let pos =
                     f64::from(track.position(i as f64 / ticks.saturating_sub(1).max(1) as f64));
@@ -165,6 +167,7 @@ impl Adapter {
                 } else {
                     Rect::new(pos - 0.5, start, pos + 0.5, end)
                 };
+                ink = ink.union(tick);
                 scene.fill(
                     Fill::NonZero,
                     Affine::IDENTITY,
@@ -194,7 +197,7 @@ impl Adapter {
                 Affine::IDENTITY,
                 rgb(theme.border),
                 None,
-                &span(0., length).to_rounded_rect(radius as f64),
+                &track_rect.to_rounded_rect(radius as f64),
             );
             let fill = if let Some(high_at) = high_at {
                 span(at.min(high_at), at.max(high_at))
@@ -225,9 +228,11 @@ impl Adapter {
                 let rim_alpha = resting_rim + (held_rim - resting_rim) * held;
                 let rim = paint_color(0, rim_alpha);
                 let k = knob_rect(knob_at, held);
+                ink = ink.union(k.inflate(0.5, 0.5));
                 let rad = k.width().min(k.height()) / 2.;
                 if held < 1. {
                     let shadow_rect = Rect::new(k.x0, k.y0 + 1., k.x1, k.y1 + 1.);
+                    ink = ink.union(shadow_rect);
                     scene.fill(
                         Fill::NonZero,
                         Affine::IDENTITY,
@@ -266,7 +271,7 @@ impl Adapter {
                     );
                 }
             }
-            let fragment = Arc::new(scene);
+            let fragment = Arc::new(scene.with_local_ink_bounds(ink.inflate(1., 1.)));
             // The pressed lens grows past the slider box at either end.
             node.paint.flags.insert(PaintFlags::WIDGET_OVERFLOW);
             node.paint.widget = Some(fragment.clone());
@@ -282,7 +287,7 @@ impl Adapter {
     /// not expose two full-track controls on top of each other.
     fn align_range_thumb_bounds(&mut self, engine: &Engine) {
         let mut changed = false;
-        for &owner in &self.slider_nodes {
+        for &owner in &self.range_slider_nodes {
             let Some(node) = engine.node(owner) else {
                 continue;
             };
@@ -350,7 +355,7 @@ impl Adapter {
             }
         }
         if changed {
-            self.hit.get_mut().dirty = true;
+            self.hit.get_mut().invalidate_bounds();
             self.invalidate_semantics();
         }
     }

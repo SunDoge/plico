@@ -114,14 +114,28 @@ impl Renderer {
     /// entries and raster/position payload bytes. Source bytes may be shared
     /// file mappings; this is not process RSS or newly allocated memory.
     pub fn positioned_glyph_cache_stats(&self) -> (usize, usize, usize, usize) {
-        self.glyphs.stats()
+        self.glyphs.borrow().stats()
+    }
+
+    #[cfg(any(
+        all(
+            feature = "system-text",
+            any(target_os = "linux", target_os = "macos", target_os = "windows")
+        ),
+        all(feature = "web", target_arch = "wasm32"),
+    ))]
+    pub(crate) fn install_positioned_ink_measurer(&self, text: &mut plico_renderer::TextContext) {
+        let glyphs = std::rc::Rc::downgrade(&self.glyphs);
+        text.set_positioned_ink_measurer(move |command| {
+            glyphs.upgrade()?.borrow_mut().measure_ink(command)
+        });
     }
     /// Drop native positioned-font and bitmap caches; retained scenes can still
     /// own already prepared bitmap resources.
     pub fn trim_positioned_glyph_cache(&mut self) {
         #[cfg(not(target_arch = "wasm32"))]
         {
-            self.glyphs = Default::default();
+            *self.glyphs.borrow_mut() = Default::default();
         }
     }
     /// Live effect targets, pixel payload and cached pipelines.

@@ -24,6 +24,32 @@ use crate::{
 
 const ROOT_ID: NodeId = NodeId(0);
 
+pub(crate) fn semantic_node(
+    id: u64,
+    role: SemanticRole,
+    label: Option<String>,
+    bounds: [f32; 4],
+) -> SemanticNode {
+    SemanticNode {
+        id,
+        role,
+        label,
+        bounds,
+        disabled: false,
+        value: None,
+        numeric_value: None,
+        min_numeric_value: None,
+        max_numeric_value: None,
+        numeric_value_step: None,
+        children: Vec::new(),
+        controls: Vec::new(),
+        described_by: Vec::new(),
+        relations: None,
+        active_descendant: None,
+        states: Default::default(),
+    }
+}
+
 fn text_replacement(
     target: u64,
     range: TextReplacement,
@@ -944,22 +970,13 @@ mod tests {
             visible: Vec::new(),
         };
         let editor = |id| SemanticNode {
-            id,
-            role: SemanticRole::TextInput,
-            label: Some(format!("Editor {id}")),
             value: Some("a😀b".into()),
-            numeric_value: None,
-            min_numeric_value: None,
-            max_numeric_value: None,
-            numeric_value_step: None,
-            bounds: [0., 0., 120., 40.],
-            children: vec![],
-            controls: vec![],
-            described_by: vec![],
-            relations: None,
-            active_descendant: None,
-            disabled: false,
-            states: crate::SemanticStates::default(),
+            ..semantic_node(
+                id,
+                SemanticRole::TextInput,
+                Some(format!("Editor {id}")),
+                [0., 0., 120., 40.],
+            )
         };
         let before = SemanticSnapshot {
             nodes: vec![editor(2), editor(3)],
@@ -1128,42 +1145,21 @@ mod tests {
         let snapshot = SemanticSnapshot {
             revision: 1,
             nodes: vec![
-                crate::SemanticNode {
-                    id: 2,
-                    role: SemanticRole::Status,
-                    label: Some("Saved".into()),
+                SemanticNode {
                     value: Some("complete".into()),
-                    numeric_value: None,
-                    min_numeric_value: None,
-                    max_numeric_value: None,
-                    numeric_value_step: None,
-                    bounds: [0.0, 0.0, 100.0, 20.0],
-                    children: vec![],
-                    controls: vec![],
-                    described_by: Vec::new(),
-                    relations: None,
-                    active_descendant: None,
-                    disabled: false,
-                    states: crate::SemanticStates::default(),
+                    ..semantic_node(
+                        2,
+                        SemanticRole::Status,
+                        Some("Saved".into()),
+                        [0.0, 0.0, 100.0, 20.0],
+                    )
                 },
-                crate::SemanticNode {
-                    id: 3,
-                    role: SemanticRole::Alert,
-                    label: Some("Connection lost".into()),
-                    value: None,
-                    numeric_value: None,
-                    min_numeric_value: None,
-                    max_numeric_value: None,
-                    numeric_value_step: None,
-                    bounds: [0.0, 20.0, 100.0, 40.0],
-                    children: vec![],
-                    controls: vec![],
-                    described_by: Vec::new(),
-                    relations: None,
-                    active_descendant: None,
-                    disabled: false,
-                    states: crate::SemanticStates::default(),
-                },
+                semantic_node(
+                    3,
+                    SemanticRole::Alert,
+                    Some("Connection lost".into()),
+                    [0.0, 20.0, 100.0, 40.0],
+                ),
             ],
             root_children: vec![2, 3],
             ..SemanticSnapshot::default()
@@ -1188,22 +1184,13 @@ mod tests {
     #[test]
     fn search_editor_exposes_its_native_role_and_keeps_focusable_text() {
         let mut input = SemanticNode {
-            id: 2,
-            role: SemanticRole::TextInput,
-            label: Some("Search mail".into()),
             value: Some("invoice".into()),
-            numeric_value: None,
-            min_numeric_value: None,
-            max_numeric_value: None,
-            numeric_value_step: None,
-            bounds: [0.; 4],
-            children: vec![],
-            controls: vec![],
-            described_by: vec![],
-            relations: None,
-            active_descendant: None,
-            disabled: false,
-            states: Default::default(),
+            ..semantic_node(
+                2,
+                SemanticRole::TextInput,
+                Some("Search mail".into()),
+                [0.; 4],
+            )
         };
         assert_eq!(accesskit_node(&input, 1., None).role(), Role::TextInput);
         input.states.search = true;
@@ -1231,24 +1218,7 @@ mod tests {
 
     #[test]
     fn static_label_text_reaches_the_accesskit_value() {
-        let mut label = SemanticNode {
-            id: 2,
-            role: SemanticRole::Label,
-            label: Some("最后一行".into()),
-            value: None,
-            numeric_value: None,
-            min_numeric_value: None,
-            max_numeric_value: None,
-            numeric_value_step: None,
-            bounds: [0.; 4],
-            children: vec![],
-            controls: vec![],
-            described_by: vec![],
-            relations: None,
-            active_descendant: None,
-            disabled: false,
-            states: Default::default(),
-        };
+        let mut label = semantic_node(2, SemanticRole::Label, Some("最后一行".into()), [0.; 4]);
         assert_eq!(accesskit_node(&label, 1., None).value(), Some("最后一行"));
         label.value = Some("explicit value".into());
         assert_eq!(
@@ -1264,24 +1234,12 @@ mod tests {
     fn linux_csd_offsets_semantic_bounds_but_not_the_window_root() {
         let snapshot = SemanticSnapshot {
             revision: 1,
-            nodes: vec![crate::SemanticNode {
-                id: 2,
-                role: SemanticRole::Button,
-                label: Some("Save".into()),
-                value: None,
-                numeric_value: None,
-                min_numeric_value: None,
-                max_numeric_value: None,
-                numeric_value_step: None,
-                bounds: [2., 3., 42., 23.],
-                children: Vec::new(),
-                controls: Vec::new(),
-                described_by: Vec::new(),
-                relations: None,
-                active_descendant: None,
-                disabled: false,
-                states: crate::SemanticStates::default(),
-            }],
+            nodes: vec![semantic_node(
+                2,
+                SemanticRole::Button,
+                Some("Save".into()),
+                [2., 3., 42., 23.],
+            )],
             root_children: vec![2],
             ..SemanticSnapshot::default()
         };
@@ -1306,24 +1264,12 @@ mod tests {
 
     #[test]
     fn interactive_grid_cells_expose_actions_but_static_cells_do_not() {
-        let mut semantic = crate::SemanticNode {
-            id: 2,
-            role: SemanticRole::GridCell,
-            label: Some("B1 6".into()),
-            value: None,
-            numeric_value: None,
-            min_numeric_value: None,
-            max_numeric_value: None,
-            numeric_value_step: None,
-            bounds: [0.0, 0.0, 120.0, 44.0],
-            children: vec![],
-            controls: vec![],
-            described_by: Vec::new(),
-            relations: None,
-            active_descendant: None,
-            disabled: false,
-            states: crate::SemanticStates::default(),
-        };
+        let mut semantic = semantic_node(
+            2,
+            SemanticRole::GridCell,
+            Some("B1 6".into()),
+            [0.0, 0.0, 120.0, 44.0],
+        );
         for (direction, expected) in [
             (
                 crate::SemanticSortDirection::Ascending,
@@ -1393,22 +1339,7 @@ mod tests {
 
     #[test]
     fn interaction_states_reach_accesskit() {
-        let mut semantic = crate::SemanticNode {
-            id: 2,
-            role: SemanticRole::CheckBox,
-            label: Some("Partial selection".into()),
-            value: None,
-            numeric_value: None,
-            min_numeric_value: None,
-            max_numeric_value: None,
-            numeric_value_step: None,
-            bounds: [0.0, 0.0, 100.0, 20.0],
-            children: vec![],
-            controls: vec![],
-            described_by: Vec::new(),
-            relations: None,
-            active_descendant: None,
-            disabled: false,
+        let mut semantic = SemanticNode {
             states: crate::SemanticStates {
                 checked: Some(SemanticToggleState::Mixed),
                 selected: Some(true),
@@ -1418,6 +1349,12 @@ mod tests {
                 modal: Some(true),
                 ..crate::SemanticStates::default()
             },
+            ..semantic_node(
+                2,
+                SemanticRole::CheckBox,
+                Some("Partial selection".into()),
+                [0.0, 0.0, 100.0, 20.0],
+            )
         };
 
         let node = accesskit_node(&semantic, 1.0, None);
@@ -1506,23 +1443,17 @@ mod tests {
 
     #[test]
     fn numeric_range_reaches_accesskit() {
-        let semantic = crate::SemanticNode {
-            id: 2,
-            role: SemanticRole::ProgressBar,
-            label: Some("Build progress".into()),
+        let semantic = SemanticNode {
             value: Some("64 percent".into()),
             numeric_value: Some(64.0),
             min_numeric_value: Some(0.0),
             max_numeric_value: Some(100.0),
-            numeric_value_step: None,
-            bounds: [0.0, 0.0, 100.0, 8.0],
-            children: vec![],
-            controls: vec![],
-            described_by: Vec::new(),
-            relations: None,
-            active_descendant: None,
-            disabled: false,
-            states: crate::SemanticStates::default(),
+            ..semantic_node(
+                2,
+                SemanticRole::ProgressBar,
+                Some("Build progress".into()),
+                [0.0, 0.0, 100.0, 8.0],
+            )
         };
 
         let node = accesskit_node(&semantic, 1.0, None);
@@ -1550,17 +1481,7 @@ mod tests {
 
     #[test]
     fn composite_widget_relations_reach_accesskit_and_filter_hidden_targets() {
-        let semantic = crate::SemanticNode {
-            id: 2,
-            role: SemanticRole::ComboBox,
-            label: Some("Workspace".into()),
-            value: None,
-            numeric_value: None,
-            min_numeric_value: None,
-            max_numeric_value: None,
-            numeric_value_step: None,
-            bounds: [0.0, 0.0, 100.0, 20.0],
-            children: vec![],
+        let semantic = SemanticNode {
             controls: vec![3, 9],
             described_by: vec![3, 9],
             relations: Some(Box::new(plico_renderer::SemanticRelations {
@@ -1570,11 +1491,16 @@ mod tests {
                 keyboard_shortcut: Some("Ctrl+R".into()),
             })),
             active_descendant: Some(4),
-            disabled: false,
             states: crate::SemanticStates {
                 invalid: true,
                 ..Default::default()
             },
+            ..semantic_node(
+                2,
+                SemanticRole::ComboBox,
+                Some("Workspace".into()),
+                [0.0, 0.0, 100.0, 20.0],
+            )
         };
 
         let mut editable = semantic.clone();
@@ -1605,23 +1531,8 @@ mod tests {
 
     #[test]
     fn tooltip_description_tree_updates_keep_names_and_remove_closed_links() {
-        let semantic = |id, role, label: &str| crate::SemanticNode {
-            id,
-            role,
-            label: Some(label.into()),
-            value: None,
-            numeric_value: None,
-            min_numeric_value: None,
-            max_numeric_value: None,
-            numeric_value_step: None,
-            bounds: [0.0, 0.0, 100.0, 20.0],
-            children: Vec::new(),
-            controls: Vec::new(),
-            described_by: Vec::new(),
-            relations: None,
-            active_descendant: None,
-            disabled: false,
-            states: Default::default(),
+        let semantic = |id, role, label: &str| {
+            semantic_node(id, role, Some(label.into()), [0.0, 0.0, 100.0, 20.0])
         };
         let mut snapshot = SemanticSnapshot {
             revision: 1,
@@ -1706,23 +1617,13 @@ mod tests {
     #[test]
     fn focus_and_caption_updates_only_send_changed_nodes() {
         let nodes = (1..=1024)
-            .map(|id| SemanticNode {
-                id,
-                role: SemanticRole::Button,
-                label: Some(format!("Row {id}")),
-                value: None,
-                numeric_value: None,
-                min_numeric_value: None,
-                max_numeric_value: None,
-                numeric_value_step: None,
-                bounds: [0., id as f32, 100., id as f32 + 1.],
-                children: vec![],
-                controls: vec![],
-                described_by: vec![],
-                relations: None,
-                active_descendant: None,
-                disabled: false,
-                states: Default::default(),
+            .map(|id| {
+                semantic_node(
+                    id,
+                    SemanticRole::Button,
+                    Some(format!("Row {id}")),
+                    [0., id as f32, 100., id as f32 + 1.],
+                )
             })
             .collect();
         let before = SemanticSnapshot {
@@ -1759,23 +1660,14 @@ mod tests {
 
     #[test]
     fn publication_filters_dangling_structural_ids_before_accesskit() {
-        let semantic = |id, children| crate::SemanticNode {
-            id,
-            role: SemanticRole::Group,
-            label: Some(format!("node {id}")),
-            value: None,
-            numeric_value: None,
-            min_numeric_value: None,
-            max_numeric_value: None,
-            numeric_value_step: None,
-            bounds: [0.0, 0.0, 100.0, 20.0],
+        let semantic = |id, children| SemanticNode {
             children,
-            controls: Vec::new(),
-            described_by: Vec::new(),
-            relations: None,
-            active_descendant: None,
-            disabled: false,
-            states: Default::default(),
+            ..semantic_node(
+                id,
+                SemanticRole::Group,
+                Some(format!("node {id}")),
+                [0.0, 0.0, 100.0, 20.0],
+            )
         };
         let stale = 4_294_967_682;
         let initial = SemanticSnapshot {
@@ -1847,24 +1739,12 @@ mod tests {
             (SemanticRole::GridCell, Role::GridCell),
         ];
         for (index, (semantic, _)) in roles.iter().enumerate() {
-            let node = crate::SemanticNode {
-                id: index as u64 + 2,
-                role: *semantic,
-                label: Some(format!("table node {index}")),
-                value: None,
-                numeric_value: None,
-                min_numeric_value: None,
-                max_numeric_value: None,
-                numeric_value_step: None,
-                bounds: [0.0, index as f32 * 20.0, 100.0, index as f32 * 20.0 + 20.0],
-                children: vec![],
-                controls: vec![],
-                described_by: Vec::new(),
-                relations: None,
-                active_descendant: None,
-                disabled: false,
-                states: crate::SemanticStates::default(),
-            };
+            let node = semantic_node(
+                index as u64 + 2,
+                *semantic,
+                Some(format!("table node {index}")),
+                [0.0, index as f32 * 20.0, 100.0, index as f32 * 20.0 + 20.0],
+            );
             assert_eq!(accesskit_node(&node, 1.0, None).role(), roles[index].1);
         }
     }
@@ -1874,60 +1754,27 @@ mod tests {
         let snapshot = SemanticSnapshot {
             revision: 1,
             nodes: vec![
-                crate::SemanticNode {
-                    id: 2,
-                    role: SemanticRole::Button,
-                    label: Some("Background".into()),
-                    value: None,
-                    numeric_value: None,
-                    min_numeric_value: None,
-                    max_numeric_value: None,
-                    numeric_value_step: None,
-                    bounds: [0.0, 0.0, 50.0, 20.0],
-                    children: vec![],
-                    controls: vec![],
-                    described_by: Vec::new(),
-                    relations: None,
-                    active_descendant: None,
-                    disabled: false,
-                    states: crate::SemanticStates::default(),
-                },
-                crate::SemanticNode {
-                    id: 3,
-                    role: SemanticRole::Dialog,
-                    label: Some("Settings".into()),
-                    value: None,
-                    numeric_value: None,
-                    min_numeric_value: None,
-                    max_numeric_value: None,
-                    numeric_value_step: None,
-                    bounds: [10.0, 10.0, 90.0, 90.0],
+                semantic_node(
+                    2,
+                    SemanticRole::Button,
+                    Some("Background".into()),
+                    [0.0, 0.0, 50.0, 20.0],
+                ),
+                SemanticNode {
                     children: vec![4],
-                    controls: vec![],
-                    described_by: Vec::new(),
-                    relations: None,
-                    active_descendant: None,
-                    disabled: false,
-                    states: crate::SemanticStates::default(),
+                    ..semantic_node(
+                        3,
+                        SemanticRole::Dialog,
+                        Some("Settings".into()),
+                        [10.0, 10.0, 90.0, 90.0],
+                    )
                 },
-                crate::SemanticNode {
-                    id: 4,
-                    role: SemanticRole::Button,
-                    label: Some("Save".into()),
-                    value: None,
-                    numeric_value: None,
-                    min_numeric_value: None,
-                    max_numeric_value: None,
-                    numeric_value_step: None,
-                    bounds: [60.0, 60.0, 80.0, 75.0],
-                    children: vec![],
-                    controls: vec![],
-                    described_by: Vec::new(),
-                    relations: None,
-                    active_descendant: None,
-                    disabled: false,
-                    states: crate::SemanticStates::default(),
-                },
+                semantic_node(
+                    4,
+                    SemanticRole::Button,
+                    Some("Save".into()),
+                    [60.0, 60.0, 80.0, 75.0],
+                ),
             ],
             root_children: vec![2, 3],
             focus: Some(3),

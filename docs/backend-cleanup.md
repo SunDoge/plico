@@ -8,7 +8,9 @@
 
 删除 wabou-bindgen、wabou-bindgen-macros、wabou-host-api、wabou-protocol、wabou-style、wabou-telemetry 六个独立 crate。删除旧 JS 绑定生成入口、二进制 UI 协议、utility-class/stylesheet 编译器，以及 shell 的旧 widgets feature 和实现。对应的 Specta、QuickJS、协议 intern 等依赖与无引用 fixtures 一起移除。
 
-仍被原生后端使用的 ResourceKey 位于 renderer::platform；renderer 所需的三个样式 IR 值类型移入 style_ir；CPU 诊断保留在 shell::telemetry。原生资源句柄校验、样式值反序列化和诊断测试随模块保留。Plico 的 Clock/FrameTime 注入保持不变；删除的是旧 widgets 的 SharedClock hook，它没有接入 Plico 的时钟链路。
+原生资源句柄 `ResourceKey` 位于 `renderer::platform`，CPU 诊断位于 `shell::telemetry`。旧 CSS 行内值解析与级联应用只由旧测试调用，现已移除。渲染器直接初始化默认 `Paint`，并在 `renderer::style` 保留变换使用的 `IrLength` 及其反序列化格式。原生资源句柄校验和诊断测试随对应模块保留，组件时间仍由 Plico 的 `Clock` / `FrameTime` 注入。
+
+绘制操作直接定义在 `plico_renderer::Scene` 上。隔离图层按值接收可选的 `GaussianBlur`，背景模糊继续用独立的场景命令表达。原生终端的字符串配置由终端模块处理，通用 `Widget` trait 保留测量、绘制与宿主事件契约。
 
 gallery 是应用而不是后端依赖：main.rs 启动桌面入口，lib.rs 定义同一个静态 Gallery App。desktop 为默认 feature，关闭后仍可作为轻量 rlib；后端只在测试时依赖 gallery。capture/probe 参数由应用入口处理，CLI 只负责构建和转发。
 

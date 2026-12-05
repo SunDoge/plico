@@ -821,6 +821,13 @@ impl<V: HostView> Tester<V> {
         self.source.has_anim()
     }
 
+    /// Motion associated with an ID returned by this tester's semantic tree.
+    /// Removal resolves the wait once the retained node has left the frame.
+    pub fn target_motion_pending(&self, semantic_id: u64) -> bool {
+        self.source
+            .target_motion_pending(plico::Entity::from_raw(semantic_id))
+    }
+
     /// Earliest deterministic repaint requested by motion or deferred UI work.
     pub fn animation_deadline(&self) -> Option<web_time::Instant> {
         self.source.animation_deadline()

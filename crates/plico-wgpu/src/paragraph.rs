@@ -1,14 +1,16 @@
 //! Shared measurement/drawing cache. Geometry and paint retain the same native layout.
-use crate::{Error, Renderer, Result};
+use crate::byte_lru::ByteLru;
+use crate::{
+    Error, Renderer, Result,
+    native_text_engine::{Engine, NativeTextCache, rejected, valid_device_scale},
+};
 use plico_native::text::{
     TextRequest,
     atlas::{GlyphLayout, LayoutContext},
 };
 use plico_renderer::{
     TextContext,
-    paragraph::{
-        NativeParagraph, ParagraphEngine, ParagraphError, ParagraphMetrics, ParagraphRequest,
-    },
+    paragraph::{NativeParagraph, ParagraphError, ParagraphMetrics, ParagraphRequest},
     text::FontAsset,
 };
 use std::{
@@ -38,7 +40,7 @@ pub struct ParagraphCacheStats {
 }
 pub(crate) struct Cache {
     context: LayoutContext,
-    entries: lru::LruCache<(u64, u64), Rc<Paragraph>>,
+    entries: ByteLru<(u64, u64), Rc<Paragraph>>,
     prefetched: lru::LruCache<FontsetKey, ()>,
     can_prefetch: bool,
     asset_error: Option<String>,
@@ -59,7 +61,6 @@ struct Paragraph {
     request: Arc<ParagraphRequest>,
     layout: Rc<GlyphLayout>,
     metrics: OnceCell<ParagraphMetrics>,
-    payload_bytes: usize,
 }
 impl NativeParagraph for Paragraph {
     fn metrics(&self) -> ParagraphMetrics {
@@ -97,16 +98,12 @@ impl NativeParagraph for Paragraph {
             .collect()
     }
 }
-fn rejected(message: impl Into<String>) -> ParagraphError {
-    ParagraphError {
-        message: message.into(),
-    }
-}
+
 impl Cache {
     fn new() -> std::result::Result<Self, ParagraphError> {
         Ok(Self {
             context: LayoutContext::new().map_err(|e| rejected(e.to_string()))?,
-            entries: lru::LruCache::new(NonZeroUsize::new(512).unwrap()),
+            entries: ByteLru::new(512),
             prefetched: lru::LruCache::new(NonZeroUsize::new(16).unwrap()),
             can_prefetch: true,
             asset_error: None,
@@ -115,12 +112,6 @@ impl Cache {
             stats: ParagraphCacheStats::default(),
             byte_limit: PARAGRAPH_BYTES,
         })
-    }
-    fn clear_entries(&mut self) {
-        self.entries.clear();
-        self.prefetched.clear();
-        self.generation = self.generation.wrapping_add(1);
-        self.stats.rust_payload_bytes = 0;
     }
     fn prefetch_next_scale(
         &mut self,
@@ -253,13 +244,12 @@ impl Cache {
                 .layout_rich(&native, options, &spans)
                 .map_err(|e| rejected(e.to_string()))?,
         );
-        let payload_bytes = std::mem::size_of::<Paragraph>()
+        let payload_bytes = std::mem::size_of::<(Paragraph, usize)>()
             + layout.rust_payload_bytes()
             + geometry.text.len()
             + geometry.family.len()
             + geometry.runs.len() * std::mem::size_of::<plico_renderer::text::TextRun>();
         let p = Rc::new(Paragraph {
-            payload_bytes,
             request: Arc::new(geometry),
             // Paint only consumes the glyph layout. Intrinsic measurement
             // needs two extra Pango layouts and is shared lazily with UI layout.
@@ -267,69 +257,44 @@ impl Cache {
             layout,
         });
         if payload_bytes <= self.byte_limit {
-            while self.stats.rust_payload_bytes + payload_bytes > self.byte_limit
-                || self.entries.len() >= self.entries.cap().get()
-            {
-                if let Some((_, old)) = self.entries.pop_lru() {
-                    self.stats.rust_payload_bytes -= old.payload_bytes;
-                    self.stats.evictions += 1;
-                } else {
-                    break;
-                }
-            }
-            if let Some(old) = self.entries.put(key, p.clone()) {
-                self.stats.rust_payload_bytes -= old.payload_bytes;
-                self.stats.evictions += 1;
-            }
-            self.stats.rust_payload_bytes += payload_bytes;
+            self.stats.evictions +=
+                self.entries
+                    .put(key, p.clone(), payload_bytes, self.byte_limit);
         }
         Ok(p)
     }
 }
-struct Engine {
-    cache: Rc<RefCell<Cache>>,
-    scale: f64,
-}
-impl ParagraphEngine for Engine {
-    fn set_device_scale(&mut self, scale: f64) -> bool {
-        if self.scale == scale || !scale.is_finite() || scale <= 0. || scale > 8. {
-            return false;
-        }
-        self.scale = scale;
-        true
-    }
-    fn supports_editing(&self) -> bool {
-        true
-    }
-    fn name(&self) -> &'static str {
-        "pango-wgpu"
-    }
-    fn layout(
+impl NativeTextCache for Cache {
+    const ENGINE_NAME: &'static str = "pango-wgpu";
+
+    fn layout_for_engine(
         &mut self,
         request: Arc<ParagraphRequest>,
+        scale: f64,
     ) -> std::result::Result<Rc<dyn NativeParagraph>, ParagraphError> {
-        self.cache
-            .borrow_mut()
-            .layout(request, self.scale)
-            .map(|p| p as Rc<dyn NativeParagraph>)
+        self.layout(request, scale)
+            .map(|paragraph| paragraph as Rc<dyn NativeParagraph>)
     }
+
     fn register_font(&mut self, asset: &FontAsset) {
-        let mut cache = self.cache.borrow_mut();
-        if cache
+        if self
             .fonts
             .iter()
             .any(|font| font.family() == asset.family() && font.bytes() == asset.bytes())
         {
             return;
         }
-        match cache.context.register_font(asset.bytes(), asset.family()) {
-            Ok(()) => cache.fonts.push(asset.clone()),
-            Err(error) => cache.asset_error = Some(error.to_string()),
+        match self.context.register_font(asset.bytes(), asset.family()) {
+            Ok(()) => self.fonts.push(asset.clone()),
+            Err(error) => self.asset_error = Some(error.to_string()),
         }
-        cache.clear_entries();
+        self.clear();
     }
+
     fn clear(&mut self) {
-        self.cache.borrow_mut().clear_entries();
+        self.entries.clear();
+        self.prefetched.clear();
+        self.generation = self.generation.wrapping_add(1);
     }
 }
 impl Renderer {
@@ -345,8 +310,10 @@ impl Renderer {
             .as_ref()
             .map_or(ParagraphCacheStats::default(), |cache| {
                 let cache = cache.borrow();
+                let (layouts, rust_payload_bytes) = cache.entries.stats();
                 ParagraphCacheStats {
-                    layouts: cache.entries.len(),
+                    layouts,
+                    rust_payload_bytes,
                     fonts: cache.fonts.len(),
                     font_bytes: cache.fonts.iter().map(|f| f.bytes().len()).sum(),
                     ..cache.stats
@@ -357,11 +324,10 @@ impl Renderer {
     /// layout references remain valid; the next scene redraw repopulates glyphs.
     pub fn trim_text_cache(&mut self) {
         if let Some(cache) = &self.paragraphs {
-            cache.borrow_mut().clear_entries();
+            cache.borrow_mut().clear();
         }
         self.trim_native_atlas();
-        self.prepared_cache.clear();
-        self.invalidate_scene_damage();
+        self.invalidate_native_text_scene();
     }
 
     fn paragraph_cache(&mut self) -> Result<Rc<RefCell<Cache>>> {
@@ -375,19 +341,17 @@ impl Renderer {
     /// Install the system provider before Source layout. Call again after DPI changes.
     /// Layout failures remain observable via TextContext::take_native_paragraph_error.
     pub fn configure_text(&mut self, text: &mut TextContext, scale: f64) -> Result<()> {
-        if !scale.is_finite() || scale <= 0. || scale > 8. {
+        if !valid_device_scale(scale) {
             return Err(Error::InvalidInput {
                 reason: "invalid system text device scale".into(),
             });
         }
-        {
-            self.prepared_cache.clear();
-            self.invalidate_scene_damage();
-        }
+        self.invalidate_native_text_scene();
         text.set_paragraph_engine(Box::new(Engine {
             cache: self.paragraph_cache()?,
             scale,
         }));
+        self.install_positioned_ink_measurer(text);
         Ok(())
     }
     #[tracing::instrument(
@@ -450,25 +414,25 @@ mod tests {
     fn paragraph_payload_budget_evicts_without_invalidating_live_layouts() {
         let mut cache = Cache::new().unwrap();
         let first = cache.layout(request("AAA"), 1.).unwrap();
-        cache.byte_limit = first.payload_bytes * 2;
+        cache.byte_limit = cache.entries.stats().1 * 2;
         cache.layout(request("BBB"), 1.).unwrap();
         cache.layout(request("CCC"), 1.).unwrap();
-        assert!(cache.entries.len() <= 2);
-        assert!(cache.stats.rust_payload_bytes <= cache.byte_limit);
+        assert!(cache.entries.stats().0 <= 2);
+        assert!(cache.entries.stats().1 <= cache.byte_limit);
         assert!(cache.stats.evictions > 0);
         assert!(first.caret_rect(1).is_some());
         let hits = cache.stats.hits;
         cache.layout(request("CCC"), 1.).unwrap();
         assert_eq!(cache.stats.hits, hits + 1);
-        cache.clear_entries();
-        assert_eq!(cache.stats.rust_payload_bytes, 0);
+        cache.clear();
+        assert_eq!(cache.entries.stats().1, 0);
         assert!(first.caret_rect(1).is_some());
         cache.byte_limit = 1;
         let uncached = cache
             .layout(request("Large uncached paragraph"), 1.)
             .unwrap();
-        assert_eq!(cache.entries.len(), 0);
-        assert_eq!(cache.stats.rust_payload_bytes, 0);
+        assert_eq!(cache.entries.stats().0, 0);
+        assert_eq!(cache.entries.stats().1, 0);
         assert!(uncached.metrics.get().is_none());
         let measured = uncached.metrics();
         assert!(measured.width > 0.);

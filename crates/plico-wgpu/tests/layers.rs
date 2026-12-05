@@ -1,9 +1,7 @@
 #![cfg(all(feature = "system-text", target_os = "linux"))]
 use kurbo::{Affine, Circle, Rect};
 use peniko::{Color as PaintColor, Fill};
-use plico_renderer::{
-    PaintCommand, PaintScene, Scene, TextContext, paragraph::ParagraphRequest, style::Paint,
-};
+use plico_renderer::{PaintCommand, Scene, TextContext, paragraph::ParagraphRequest, style::Paint};
 use plico_wgpu::{Error, Renderer};
 use std::sync::Arc;
 
@@ -20,8 +18,7 @@ fn subpixel_gaussian_keeps_rgba8_coverage_and_skips_filter_dispatches() {
             0.8,
             Affine::IDENTITY,
             &Rect::new(2., 2., 43., 37.),
-            blur.map(|blur| blur.into_filter().into()),
-            None,
+            blur,
         );
         scene.fill(
             Fill::NonZero,
@@ -117,13 +114,9 @@ fn viewport_clipped_opacity_and_blur_damage_follow_the_isolated_output() {
             None,
             &viewport,
         );
-        let blur = (sigma > 0.).then(|| {
-            GaussianBlur {
-                sigma,
-                edge: BlurEdge::Transparent,
-            }
-            .into_filter()
-            .into()
+        let blur = (sigma > 0.).then_some(GaussianBlur {
+            sigma,
+            edge: BlurEdge::Transparent,
         });
         scene.push_layer(
             peniko::BlendMode::default(),
@@ -131,7 +124,6 @@ fn viewport_clipped_opacity_and_blur_damage_follow_the_isolated_output() {
             Affine::IDENTITY,
             &viewport,
             blur,
-            None,
         );
         scene.fill(
             Fill::NonZero,
@@ -166,7 +158,6 @@ fn isolated_opacity_is_applied_once_after_child_overlap_and_nested_groups() {
         Affine::IDENTITY,
         &Rect::new(0., 0., 64., 32.),
         None,
-        None,
     );
     scene.fill(
         Fill::NonZero,
@@ -187,7 +178,6 @@ fn isolated_opacity_is_applied_once_after_child_overlap_and_nested_groups() {
         0.5,
         Affine::IDENTITY,
         &Rect::new(40., 0., 64., 32.),
-        None,
         None,
     );
     scene.fill(
@@ -254,7 +244,6 @@ fn isolated_groups_preserve_native_text_masks_images_and_damage() {
             Affine::IDENTITY,
             &Circle::new((52. + frame as f64, 44.), 38.),
             None,
-            None,
         );
         scene.draw_image(
             (&image).into(),
@@ -315,7 +304,6 @@ fn layer_depth_limit_rejects_unbounded_recursion_and_recovers() {
                 1.,
                 Affine::IDENTITY,
                 &Rect::new(0., 0., 1., 1.),
-                None,
                 None,
             );
         }
@@ -382,14 +370,7 @@ fn cropped_layer_preserves_screen_space_text_phase_and_uses_a_cropped_pool_slot(
         .render_scene(&direct, [128, 96], [1.; 4], false)
         .unwrap();
     let mut group = Scene::new();
-    group.push_layer(
-        BlendMode::default(),
-        1.,
-        Affine::IDENTITY,
-        &clip,
-        None,
-        None,
-    );
+    group.push_layer(BlendMode::default(), 1., Affine::IDENTITY, &clip, None);
     group.commands.push(PaintCommand::Paragraph {
         request,
         transform: Affine::translate((24.25, 22.5)) * Affine::scale(1.25),
@@ -418,7 +399,6 @@ fn layer_pool_reuses_distinct_live_targets_and_releases_removed_groups() {
             Affine::IDENTITY,
             &Rect::new(8., 8., 40., 40.),
             None,
-            None,
         );
         scene.fill(
             Fill::NonZero,
@@ -432,7 +412,6 @@ fn layer_pool_reuses_distinct_live_targets_and_releases_removed_groups() {
             0.6,
             Affine::IDENTITY,
             &Rect::new(12., 12., 24., 24.),
-            None,
             None,
         );
         scene.fill(
@@ -450,7 +429,6 @@ fn layer_pool_reuses_distinct_live_targets_and_releases_removed_groups() {
             0.7 - frame as f32 * 0.01,
             Affine::IDENTITY,
             &Rect::new(48., 8., right, 40.),
-            None,
             None,
         );
         scene.fill(
@@ -526,7 +504,6 @@ fn damage_skips_unaffected_layer_rendering_before_texture_work() {
                 Affine::IDENTITY,
                 &Rect::new(x, 4., x + 24., 28.),
                 None,
-                None,
             );
             scene.fill(
                 Fill::NonZero,
@@ -586,14 +563,7 @@ fn pool_eviction_keeps_current_frame_layers_distinct_and_alive() {
     // Exceed the combined capacity of the atlas batch and standalone pool.
     for x in 0..204_u32 {
         let rect = Rect::new(x as f64, 0., x as f64 + 1., 1.);
-        scene.push_layer(
-            BlendMode::default(),
-            0.5,
-            Affine::IDENTITY,
-            &rect,
-            None,
-            None,
-        );
+        scene.push_layer(BlendMode::default(), 0.5, Affine::IDENTITY, &rect, None);
         scene.fill(
             Fill::NonZero,
             Affine::IDENTITY,
@@ -648,7 +618,6 @@ fn additive_groups_isolate_children_restore_source_over_and_match_damage() {
                     Affine::translate((frame as f64 * 0.25, 0.)),
                     &Rect::new(0., 0., 48., 32.),
                     None,
-                    None,
                 );
                 scene.fill(
                     Fill::NonZero,
@@ -662,7 +631,6 @@ fn additive_groups_isolate_children_restore_source_over_and_match_damage() {
                     1.,
                     Affine::IDENTITY,
                     &Rect::new(12., 0., 32., 32.),
-                    None,
                     None,
                 );
                 scene.fill(
@@ -755,7 +723,6 @@ fn additive_groups_isolate_children_restore_source_over_and_match_damage() {
             0.75,
             Affine::IDENTITY,
             &Rect::new(0., 0., 4., 4.),
-            None,
             None,
         );
         scene.fill(
@@ -860,14 +827,7 @@ fn small_opacity_groups_at_retina_resolution_fit_the_unchanged_frame_budget() {
     let mut reference = Scene::new();
     for i in 0..16 {
         let rect = Rect::new(24.5, 24.5 + i as f64 * 100., 424.5, 104.5 + i as f64 * 100.);
-        grouped.push_layer(
-            BlendMode::default(),
-            0.5,
-            Affine::IDENTITY,
-            &viewport,
-            None,
-            None,
-        );
+        grouped.push_layer(BlendMode::default(), 0.5, Affine::IDENTITY, &viewport, None);
         grouped.fill(
             Fill::NonZero,
             Affine::IDENTITY,

@@ -1,5 +1,6 @@
 //! Wgpu execution backend for renderer-neutral custom shader effects.
 
+use crate::bindings;
 use std::{num::NonZeroUsize, sync::Arc};
 
 use lru::LruCache;
@@ -49,6 +50,8 @@ impl EffectTarget {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
+            #[cfg(not(plico_wgpu_30))]
+            texture_binding_view_dimension: None,
             format: EFFECT_TEXTURE_FORMAT,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
@@ -60,14 +63,12 @@ impl EffectTarget {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("Plico custom shader bind group"),
+        let bind_group = bindings::group(
+            device,
+            Some("Plico custom shader bind group"),
             layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: uniforms.as_entire_binding(),
-            }],
-        });
+            [uniforms.as_entire_binding()],
+        );
         Self {
             _texture: texture,
             view,
@@ -106,62 +107,29 @@ pub struct ShaderRenderer {
 #[allow(missing_docs)]
 impl ShaderRenderer {
     pub fn new(device: &Device) -> Self {
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("Plico custom shader layout"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            }],
-        });
+        let layout = bindings::layout(
+            device,
+            Some("Plico custom shader layout"),
+            [(wgpu::ShaderStages::VERTEX_FRAGMENT, bindings::UNIFORM)],
+        );
         // Backdrop readers: the sampled frame region as a texture+sampler,
         // matching the prelude's group-1 bindings.
-        let backdrop_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("Plico shader backdrop layout"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 3,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
+        let backdrop_layout = bindings::layout(
+            device,
+            Some("Plico shader backdrop layout"),
+            [
+                (
+                    wgpu::ShaderStages::FRAGMENT,
+                    bindings::sampled(wgpu::TextureViewDimension::D2, true),
+                ),
+                (wgpu::ShaderStages::FRAGMENT, bindings::FILTERING_SAMPLER),
+                (wgpu::ShaderStages::FRAGMENT, bindings::UNIFORM),
+                (
+                    wgpu::ShaderStages::FRAGMENT,
+                    bindings::sampled(wgpu::TextureViewDimension::D2, true),
+                ),
             ],
-        });
+        );
         let backdrop_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("Plico shader backdrop sampler"),
             address_mode_u: wgpu::AddressMode::ClampToEdge,
@@ -172,20 +140,11 @@ impl ShaderRenderer {
             mipmap_filter: wgpu::MipmapFilterMode::Linear,
             ..Default::default()
         });
-        let direct_composite_layout =
-            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("Plico direct backdrop composite layout"),
-                entries: &[wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                }],
-            });
+        let direct_composite_layout = bindings::layout(
+            device,
+            Some("Plico direct backdrop composite layout"),
+            [(wgpu::ShaderStages::FRAGMENT, bindings::UNIFORM)],
+        );
         let alignment = u64::from(device.limits().min_uniform_buffer_offset_alignment).max(16);
         let direct_mapping_offset = EFFECT_UNIFORM_BYTES.next_multiple_of(alignment);
         let direct_composite_offset =
@@ -296,32 +255,21 @@ impl ShaderRenderer {
         let (uniforms, effect_bind, composite_bind) =
             self.direct_uniform(effect, [mapping, mip_limits], composite, mix, device, queue);
         let pipeline = self.direct_backdrop_pipeline(device, effect, mask_layout);
-        let backdrop_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("Plico direct backdrop bind"),
-            layout: &self.backdrop_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(backdrop),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&self.backdrop_sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                        buffer: &uniforms,
-                        offset: self.direct_mapping_offset,
-                        size: std::num::NonZeroU64::new(MAPPING_BYTES),
-                    }),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: wgpu::BindingResource::TextureView(original_backdrop),
-                },
+        let backdrop_bind = bindings::group(
+            device,
+            Some("Plico direct backdrop bind"),
+            &self.backdrop_layout,
+            [
+                wgpu::BindingResource::TextureView(backdrop),
+                wgpu::BindingResource::Sampler(&self.backdrop_sampler),
+                wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: &uniforms,
+                    offset: self.direct_mapping_offset,
+                    size: std::num::NonZeroU64::new(MAPPING_BYTES),
+                }),
+                wgpu::BindingResource::TextureView(original_backdrop),
             ],
-        });
+        );
         pass.set_scissor_rect(scissor[0], scissor[1], scissor[2], scissor[3]);
         pass.set_pipeline(&pipeline);
         pass.set_bind_group(0, &effect_bind, &[]);
@@ -387,22 +335,12 @@ impl ShaderRenderer {
         queue.write_buffer(&target.uniforms, 0, bytemuck::cast_slice(&uniforms));
 
         {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("Plico custom shader pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &target.view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
+            let mut pass = crate::pass::color(
+                encoder,
+                Some("Plico custom shader pass"),
+                &target.view,
+                wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+            );
             pass.set_pipeline(&pipeline);
             pass.set_bind_group(0, &target.bind_group, &[]);
             pass.draw(0..3, 0..1);
@@ -429,30 +367,26 @@ impl ShaderRenderer {
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
-            let effect_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("Plico direct shader uniform bind"),
-                layout: &self.layout,
-                entries: &[wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                        buffer: &buffer,
-                        offset: 0,
-                        size: std::num::NonZeroU64::new(EFFECT_UNIFORM_BYTES),
-                    }),
-                }],
-            });
-            let composite_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("Plico direct shader composite bind"),
-                layout: &self.direct_composite_layout,
-                entries: &[wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                        buffer: &buffer,
-                        offset: self.direct_composite_offset,
-                        size: std::num::NonZeroU64::new(crate::backdrop_composite::COMPOSITE_BYTES),
-                    }),
-                }],
-            });
+            let effect_bind = bindings::group(
+                device,
+                Some("Plico direct shader uniform bind"),
+                &self.layout,
+                [wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: &buffer,
+                    offset: 0,
+                    size: std::num::NonZeroU64::new(EFFECT_UNIFORM_BYTES),
+                })],
+            );
+            let composite_bind = bindings::group(
+                device,
+                Some("Plico direct shader composite bind"),
+                &self.direct_composite_layout,
+                [wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: &buffer,
+                    offset: self.direct_composite_offset,
+                    size: std::num::NonZeroU64::new(crate::backdrop_composite::COMPOSITE_BYTES),
+                })],
+            );
             self.direct_uniforms.push(DirectUniform {
                 buffer,
                 effect_bind,
@@ -544,7 +478,7 @@ impl ShaderRenderer {
             "Plico direct backdrop pipeline",
             &layout,
             &shader,
-            EFFECT_TEXTURE_FORMAT,
+            (EFFECT_TEXTURE_FORMAT, None),
             ("vs_main", "fs_direct_composite"),
             constants,
         )
@@ -573,7 +507,7 @@ impl ShaderRenderer {
             "Plico custom shader pipeline",
             &layout,
             &shader,
-            EFFECT_TEXTURE_FORMAT,
+            (EFFECT_TEXTURE_FORMAT, None),
             ("vs_main", "fs_main"),
             &[],
         );

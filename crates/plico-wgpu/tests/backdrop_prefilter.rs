@@ -1,6 +1,6 @@
 use kurbo::{Affine, Rect};
 use peniko::{Color, Fill};
-use plico_renderer::{PaintScene, Scene, ShaderEffectId, ShaderEffectSource, TextContext};
+use plico_renderer::{Scene, ShaderEffectId, ShaderEffectSource, TextContext};
 use plico_wgpu::Renderer;
 
 fn effect(
@@ -228,7 +228,6 @@ fn prefiltered_blur_keeps_crop_mapping_parent_mask_and_moving_partial_damage() {
                 0.8,
                 Affine::IDENTITY,
                 &Rect::new(12., 10., 84., 72.),
-                None,
                 None,
             );
             scene.push_clip_layer(

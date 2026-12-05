@@ -210,6 +210,8 @@ impl Adapter {
 
     pub(super) fn sync_modal_focus(&mut self, engine: &Engine, previous_focus: Option<Entity>) {
         self.restore_passive_popup_focus(engine, previous_focus);
+        let previous_inactive =
+            (!self.selectable_nodes.is_empty()).then(|| self.inactive_overlays.clone());
         self.inactive_overlays.clear();
         self.passive_popups.clear();
         self.tips.open_tooltip_popups.clear();
@@ -253,6 +255,12 @@ impl Adapter {
             .zip(&roots)
             .take_while(|((old, _), new)| old == *new)
             .count();
+        if let Some(previous_inactive) = previous_inactive {
+            self.selection_paragraphs_dirty |= shared != roots.len()
+                || shared != self.modal_stack.len()
+                || previous_inactive != self.inactive_overlays
+                || self.departing_popup.is_some();
+        }
         while self.modal_stack.len() > shared {
             let (removed, restore) = self.modal_stack.pop().unwrap();
             if self.departing_popup != Some(removed) {
@@ -585,6 +593,7 @@ impl Adapter {
         engine.queue_click(root);
         self.inactive_overlays
             .extend(self.modal_stack.drain(start..).map(|(root, _)| root));
+        self.selection_paragraphs_dirty |= !self.selectable_nodes.is_empty();
         self.pressed = None;
         self.hovered = None;
         self.backdrop_pressed = None;
@@ -672,6 +681,7 @@ impl Adapter {
                     engine.queue_click(menu);
                     self.inactive_overlays
                         .extend(self.modal_stack.drain(start..).map(|(root, _)| root));
+                    self.selection_paragraphs_dirty |= !self.selectable_nodes.is_empty();
                     self.focused = restore;
                     self.reveal_focus = true;
                     return None;
@@ -832,6 +842,7 @@ impl Adapter {
                 }
                 engine.queue_click(root);
                 self.departing_popup = Some(root);
+                self.selection_paragraphs_dirty |= !self.selectable_nodes.is_empty();
                 // Restore the trigger before ordinary traversal. The closing popup
                 // remains mounted for animation but must not trap focus.
                 self.focused = self.modal_stack.last().and_then(|(_, restore)| *restore);

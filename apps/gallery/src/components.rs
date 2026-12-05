@@ -1,6 +1,6 @@
 //! Application components use public context-first constructors, like any widget library.
 use plico::widgets::{button, button_base, column, icon, row, text};
-use plico::{Align, Color, Response, SvgAsset, UiContext, component};
+use plico::{Align, Color, Response, Style, SvgAsset, UiContext, component};
 
 #[component]
 #[rustfmt::skip]
@@ -18,12 +18,18 @@ pub fn project_tile(cx: &mut UiContext, name: &str, description: &str, selected:
             row(cx).width_percent(100.).min_width(0.).gap(m.spacing) + |cx| {
                 icon(cx, &crate::icons::FOLDER).size(16., 16.)
                     .color(if selected { Color::Accent } else { Color::Muted });
-                text(cx, name).width(0.).grow(1.).min_width(0.).ellipsis(true).font_size(m.font_size)
-                    .weight(650).color(foreground);
+                text(cx, name).width(0.).grow(1.).min_width(0.).ellipsis(true).style(|s| {
+                    tile_label(s, m.font_size, foreground);
+                    s.weight(650);
+                });
             };
-            text(cx, description).font_size(m.font_size).color(Color::Muted);
+            text(cx, description).style(|s| tile_label(s, m.font_size, Color::Muted));
         };
     }).response
+}
+
+fn tile_label(style: &mut Style, font_size: u16, color: Color) {
+    style.font_size(font_size).color(color);
 }
 
 /// An application component; SVG inherits the button's foreground color.
@@ -35,7 +41,10 @@ pub fn icon_button(
     enabled: bool,
     primary: bool,
 ) -> Response {
-    let control = button(cx).icon(image).text(label).disabled(!enabled);
-    let control = if primary { control.primary() } else { control };
-    control.response()
+    button(cx)
+        .icon(image)
+        .text(label)
+        .disabled(!enabled)
+        .when(primary, |control| control.primary())
+        .response()
 }

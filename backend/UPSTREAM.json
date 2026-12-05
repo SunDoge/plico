@@ -124,7 +124,7 @@
   ],
   "plico_module_moves": {
     "wabou-host-api::ResourceKey": "wabou-renderer::platform::ResourceKey",
-    "wabou-style::ir": "wabou-renderer/src/style_ir.rs",
+    "wabou-style::ir::IrLength": "crates/plico-renderer/src/style.rs",
     "wabou-telemetry": "wabou-shell::telemetry",
     "wabou-shell-api": "wabou-renderer::platform"
   }

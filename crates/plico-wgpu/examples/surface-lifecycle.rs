@@ -5,7 +5,7 @@ mod memory;
 
 use kurbo::{Affine, Rect};
 use peniko::{Color, Fill};
-use plico_renderer::{PaintScene, Scene, WakeCallback};
+use plico_renderer::{Scene, WakeCallback};
 use plico_wgpu::WgpuWindow;
 use raw_window_handle::HasWindowHandle;
 use snafu::Snafu;

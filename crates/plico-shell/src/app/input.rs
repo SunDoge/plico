@@ -27,8 +27,9 @@ impl App {
         }
     }
 
-    pub(super) fn handle_pointer_moved(
+    pub(super) fn handle_pointer_motion(
         &mut self,
+        phase: PointerPhase,
         position: PhysicalPosition<f64>,
         properties: PointerProperties,
     ) -> Option<NativeDragRequest> {
@@ -39,30 +40,7 @@ impl App {
             .map_or(0, |state| state.1);
         self.update_pointer_state(position, buttons, properties);
         let response = self.dispatch_event(UiEvent::Pointer(PointerEvent {
-            phase: PointerPhase::Move,
-            position,
-            button: None,
-            buttons,
-            modifiers: self.modifiers,
-            properties,
-        }));
-        self.sync_pointer_cursor();
-        response.start_native_drag
-    }
-
-    pub(super) fn handle_pointer_entered(
-        &mut self,
-        position: PhysicalPosition<f64>,
-        properties: PointerProperties,
-    ) -> Option<NativeDragRequest> {
-        let position = self.logical_pointer_position(position);
-        let buttons = self
-            .pointer_states
-            .get(&properties.id)
-            .map_or(0, |state| state.1);
-        self.update_pointer_state(position, buttons, properties);
-        let response = self.dispatch_event(UiEvent::Pointer(PointerEvent {
-            phase: PointerPhase::Enter,
+            phase,
             position,
             button: None,
             buttons,
@@ -230,12 +208,16 @@ impl App {
             .embedded_views
             .as_mut()
             .is_some_and(|views| views.sync_registration(self.source.as_mut()));
+        let device_lost = self
+            .state
+            .as_ref()
+            .is_some_and(|shell| shell.renderer.device_lost());
         preferences_changed
             | surface_ready
             | underlays_changed
             | self.poll_modal_effects()
             | self.poll_effect_completions()
-            | self.source.poll_async()
+            | ((!device_lost || self.gpu_recovery.waiting()) && self.source.poll_async())
             | self.drain_effects()
     }
 }

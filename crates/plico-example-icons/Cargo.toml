@@ -1,0 +1,10 @@
+[package]
+name = "plico-example-icons"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Pinned Lucide assets used by multiple Plico examples and tests"
+publish = false
+
+[dependencies]
+plico.workspace = true

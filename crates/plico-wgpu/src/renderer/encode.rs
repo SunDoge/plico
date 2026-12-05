@@ -120,7 +120,6 @@ impl Renderer {
         self.frame_budget = plico_renderer::FrameBudgetSample::default();
         if self.layer_depth == 0 {
             self.finish_layer_writes(false);
-            self.poll_class_pipelines();
             self.frame_prefix_commands.clear();
             self.poll_gpu_budget();
             self.backdrop_pool.begin_frame();
@@ -523,27 +522,22 @@ impl Renderer {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("Plico quad draw"),
                     timestamp_writes: color_stamp.as_ref().map(|stamp| stamp.render()),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &view,
-                        depth_slice: None,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: if regions.is_some()
-                                || segment_start > 0
-                                || self.inherited_backdrop.is_some()
-                            {
-                                wgpu::LoadOp::Load
-                            } else {
-                                wgpu::LoadOp::Clear(wgpu::Color {
-                                    r: f64::from(clear[0]),
-                                    g: f64::from(clear[1]),
-                                    b: f64::from(clear[2]),
-                                    a: f64::from(clear[3]),
-                                })
-                            },
-                            store: wgpu::StoreOp::Store,
+                    color_attachments: &[Some(crate::pass::color_attachment(
+                        &view,
+                        if regions.is_some()
+                            || segment_start > 0
+                            || self.inherited_backdrop.is_some()
+                        {
+                            wgpu::LoadOp::Load
+                        } else {
+                            wgpu::LoadOp::Clear(wgpu::Color {
+                                r: f64::from(clear[0]),
+                                g: f64::from(clear[1]),
+                                b: f64::from(clear[2]),
+                                a: f64::from(clear[3]),
+                            })
                         },
-                    })],
+                    ))],
                     ..Default::default()
                 });
                 let full = [[0, 0, width, height]];
@@ -562,7 +556,7 @@ impl Renderer {
                 );
                 if !clear_regions.is_empty() && segment_start == 0 {
                     // One replacement draw clears all disjoint rectangles.
-                    pass.set_pipeline(&self.clear_pipeline);
+                    pass.set_pipeline(&self.pipelines.clear_pipeline);
                     pass.draw(0..6, draw_count as u32..upload_count as u32);
                     self.batch_stats.clears += clear_regions.len() as u64;
                     self.batch_stats.clear_draw_calls += 1;
@@ -736,15 +730,10 @@ impl Renderer {
                                     timestamp_writes: color_stamp
                                         .as_ref()
                                         .map(|stamp| stamp.render()),
-                                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                                        view: &view,
-                                        depth_slice: None,
-                                        resolve_target: None,
-                                        ops: wgpu::Operations {
-                                            load: wgpu::LoadOp::Load,
-                                            store: wgpu::StoreOp::Store,
-                                        },
-                                    })],
+                                    color_attachments: &[Some(crate::pass::color_attachment(
+                                        &view,
+                                        wgpu::LoadOp::Load,
+                                    ))],
                                     ..Default::default()
                                 });
                                 pass.set_vertex_buffer(
@@ -930,12 +919,13 @@ impl Renderer {
                 false,
             )
         } else {
-            let general = self.pipeline.as_ref().expect("material installed");
             let specialized = run
                 .class
                 .slot()
-                .and_then(|slot| self.class_pipelines[slot].as_ref());
-            (specialized.unwrap_or(general), specialized.is_some())
+                .and_then(|slot| self.pipelines.classes[slot].get());
+            #[cfg(test)]
+            let specialized = specialized.filter(|_| !self.class_pipelines_pending);
+            (specialized.unwrap_or(&self.pipeline), specialized.is_some())
         };
         let atlas_bind = &self.atlas_texture.bind;
         let texture_bind = match run.texture {

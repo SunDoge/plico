@@ -448,10 +448,14 @@ impl Renderer {
         Some(slot)
     }
 
-    /// Request the timing readback after the encoder has been submitted.
-    pub(super) fn arm_gpu_budget(&mut self, slot: Option<usize>) {
+    /// Read back timings only when the encoder was submitted.
+    pub(super) fn finish_gpu_budget(&mut self, slot: Option<usize>, submitted: bool) {
         if let (Some(slot), Some(timer)) = (slot, self.gpu_timer.as_mut()) {
-            timer.request_map(slot);
+            if submitted {
+                timer.request_map(slot);
+            } else {
+                timer.cancel(slot);
+            }
         }
     }
 

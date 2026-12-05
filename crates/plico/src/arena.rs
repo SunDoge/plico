@@ -4,6 +4,12 @@ slotmap::new_key_type! {
     pub struct Entity;
 }
 impl Entity {
+    /// Decode an opaque ID produced by `raw`. Look it up in its original arena.
+    #[doc(hidden)]
+    pub fn from_raw(raw: u64) -> Self {
+        slotmap::KeyData::from_ffi(raw).into()
+    }
+
     /// Opaque encoding for host semantic IDs; never use it as a cross-reload identity.
     pub fn raw(self) -> u64 {
         self.data().as_ffi()

@@ -4,8 +4,8 @@
 //! through `persisted_state` - is one host-owned file, loaded before the
 //! first frame and saved when the window closes and the app quits. A
 //! damaged file is ignored and replaced by the next save; a failed save
-//! keeps the bytes for the next one. Writes are atomic (temporary file +
-//! rename), exactly as `window_state.rs` writes geometry.
+//! keeps the bytes for the next one. State and window geometry both write
+//! to a temporary file before replacing the destination.
 
 use crate::{ExtensionContext, ShellExtension, WindowResourceKey};
 
@@ -44,10 +44,7 @@ impl PersistedStatePersistence {
             tracing::warn!(path = %parent.display(), %error, "failed to create persisted state directory");
             return;
         }
-        let temporary = self.path.with_extension("plico.tmp");
-        let result =
-            std::fs::write(&temporary, &bytes).and_then(|()| replace_file(&temporary, &self.path));
-        match result {
+        match write_replacement(&self.path, "plico.tmp", &bytes) {
             Ok(()) => self.last_saved = Some(bytes),
             Err(error) => {
                 tracing::warn!(path = %self.path.display(), %error, "failed to persist state")
@@ -114,9 +111,15 @@ impl ShellExtension for PersistedStatePersistence {
     }
 }
 
-fn replace_file(source: &std::path::Path, destination: &std::path::Path) -> std::io::Result<()> {
+pub(crate) fn write_replacement(
+    destination: &std::path::Path,
+    extension: &str,
+    bytes: &[u8],
+) -> std::io::Result<()> {
+    let temporary = destination.with_extension(extension);
+    std::fs::write(&temporary, bytes)?;
     if cfg!(windows) && destination.exists() {
         std::fs::remove_file(destination)?;
     }
-    std::fs::rename(source, destination)
+    std::fs::rename(temporary, destination)
 }

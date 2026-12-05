@@ -1,15 +1,22 @@
 use plico::prelude::*;
 use plico_renderer::{
-    FrameSource, ImeEvent, Scene, SemanticAction, SemanticRole, TextContext, UiEvent,
+    FrameSource, ImeEvent, Point, PointerButton, PointerPhase, Scene, SemanticAction, SemanticRole,
+    TextContext, UiEvent, WheelDeltaMode,
 };
 use plico_runtime::{HostView, Source};
 use std::sync::Arc;
+
+#[path = "../../../tests/support/pointer.rs"]
+mod pointer_events;
+#[path = "../../../tests/support/wheel.rs"]
+mod wheel_events;
 struct Form {
     buffers: Vec<TextBuffer>,
     offset: f32,
     width: f32,
     placeholder: &'static str,
     selectable: bool,
+    scroll: bool,
     dark: bool,
     checked: bool,
     font: u16,
@@ -22,6 +29,7 @@ impl Form {
             width: 250.,
             placeholder: "Hint",
             selectable: false,
+            scroll: false,
             dark: false,
             checked: false,
             font: 14,
@@ -38,7 +46,13 @@ impl HostView for Form {
     }
     #[component]
     fn show(&mut self, cx: &mut UiContext<'_>) {
-        column(cx).gap(8).children(|cx| {
+        let form = column(cx).gap(8);
+        let form = if self.scroll {
+            form.height(240.).scroll_y(true)
+        } else {
+            form
+        };
+        form.children(|cx| {
             column(cx).height(self.offset).children(|_| {});
             column(cx).selectable(self.selectable).children(|cx| {
                 text(cx, "Selectable label");
@@ -139,6 +153,40 @@ fn moving_unchanged_inputs_reuses_local_fragments_and_focus_geometry() {
     ));
 }
 #[test]
+fn parent_scroll_reuses_unfocused_inputs_and_moves_the_focused_caret() {
+    let mut form = Form::new(20);
+    form.scroll = true;
+    let mut source = Source::new(form);
+    let mut text = TextContext::new();
+    frame(&mut source, &mut text);
+    focus(&mut source, "Field 0");
+    frame(&mut source, &mut text);
+
+    let fragment = input(&source, "Field 1").paint.widget.clone().unwrap();
+    let caret = source.ime_state().unwrap().cursor_area;
+    assert!(
+        source
+            .handle_event(wheel_events::scroll(
+                Point { x: 300., y: 120. },
+                [0., 12.25],
+                WheelDeltaMode::Pixel,
+            ))
+            .handled
+    );
+    frame(&mut source, &mut text);
+    assert_eq!(stats(&source).layout_runs, 0);
+    assert_eq!(stats(&source).input_rebuilds, 0);
+    assert_eq!(stats(&source).input_scroll_reuses, 19);
+    assert!(Arc::ptr_eq(
+        input(&source, "Field 1").paint.widget.as_ref().unwrap(),
+        &fragment,
+    ));
+    let next = source.ime_state().unwrap().cursor_area;
+    assert!((next[1] - caret[1] + 12.25).abs() < 1.);
+    assert!((next[3] - caret[3] + 12.25).abs() < 1.);
+}
+
+#[test]
 fn input_fragment_cache_invalidates_for_context_style_size_and_buffer_rebinding() {
     let mut s = Source::new(Form::new(2));
     s.set_reduced_motion(true);
@@ -191,6 +239,122 @@ fn enabling_and_removing_last_selectable_owner_updates_selection_index() {
     frame(&mut s, &mut text);
     assert_eq!(stats(&s).selection_visits, 0);
     assert!(s.selected_text().is_none());
+}
+
+#[test]
+fn scrolling_read_only_text_reuses_local_selection_and_moves_hit_geometry() {
+    struct Document(&'static str);
+    impl HostView for Document {
+        #[component]
+        fn show(&mut self, cx: &mut UiContext) {
+            column(cx)
+                .width(240.)
+                .height(150.)
+                .scroll_y(true)
+                .selectable(true)
+                + |cx| {
+                    text(cx, "First paragraph").height(30.).shrink(0.);
+                    text(cx, self.0).height(30.).shrink(0.);
+                    for row in 0_u64..30 {
+                        text(cx, "Ordinary row").key(row).height(30.).shrink(0.);
+                    }
+                };
+        }
+    }
+
+    let mut source = Source::new(Document("Second paragraph"));
+    let mut text = TextContext::new();
+    let mut scene = Scene::new();
+    let paragraph = |source: &Source<Document>, label| {
+        source
+            .placed_nodes()
+            .iter()
+            .position(|node| node.paint.text.as_deref() == Some(label))
+            .unwrap()
+    };
+    let drag = |source: &mut Source<Document>, text: &mut TextContext, label, end| {
+        let node = &source.placed_nodes()[paragraph(source, label)];
+        let layout = plico_renderer::scene::layout_node_paragraph(text, node).unwrap();
+        let caret = |byte| {
+            let rect = layout.caret_rect(byte).unwrap();
+            Point {
+                x: f64::from(node.content_origin[0] + rect[0]) + 0.1,
+                y: f64::from(node.content_origin[1] + (rect[1] + rect[3]) * 0.5),
+            }
+        };
+        let (start, end) = (caret(0), caret(end));
+        for (phase, position, button, buttons) in [
+            (PointerPhase::Down, start, Some(PointerButton::Primary), 1),
+            (PointerPhase::Move, end, None, 1),
+            (PointerPhase::Up, end, Some(PointerButton::Primary), 0),
+        ] {
+            source.handle_event(pointer_events::event(
+                phase,
+                position,
+                button,
+                buttons,
+                Modifiers::empty(),
+            ));
+        }
+    };
+
+    source
+        .render_frame(&mut scene, &mut text, (300, 180), 1.)
+        .unwrap();
+    drag(&mut source, &mut text, "First paragraph", 5);
+    source
+        .render_frame(&mut scene, &mut text, (300, 180), 1.)
+        .unwrap();
+    assert_eq!(source.selected_text().as_deref(), Some("First"));
+    let first = paragraph(&source, "First paragraph");
+    let local = source.placed_nodes()[first].paint.selection_rects.clone();
+    let origin = source.placed_nodes()[first].content_origin;
+    assert!(!local.is_empty());
+
+    assert!(
+        source
+            .handle_event(wheel_events::scroll(
+                Point { x: 210., y: 100. },
+                [0., 15.25],
+                WheelDeltaMode::Pixel,
+            ))
+            .handled
+    );
+    source
+        .render_frame(&mut scene, &mut text, (300, 180), 1.)
+        .unwrap();
+    assert!(stats(&source).flatten_visits > 0);
+    assert_eq!(stats(&source).selection_visits, 0);
+    assert_eq!(source.selected_text().as_deref(), Some("First"));
+    let node = &source.placed_nodes()[first];
+    assert_eq!(node.content_origin[1], origin[1] - 15.25);
+    assert!(Arc::ptr_eq(&node.paint.selection_rects, &local));
+
+    drag(&mut source, &mut text, "Second paragraph", 6);
+    assert_eq!(source.selected_text().as_deref(), Some("Second"));
+    source
+        .render_frame(&mut scene, &mut text, (300, 180), 1.)
+        .unwrap();
+    assert_eq!(stats(&source).selection_visits, 0);
+    assert!(
+        source.placed_nodes()[first]
+            .paint
+            .selection_rects
+            .is_empty()
+    );
+    let second = paragraph(&source, "Second paragraph");
+    assert!(
+        !source.placed_nodes()[second]
+            .paint
+            .selection_rects
+            .is_empty()
+    );
+    source.update(|view| view.0 = "Replacement");
+    source
+        .render_frame(&mut scene, &mut text, (300, 180), 1.)
+        .unwrap();
+    assert!(stats(&source).selection_visits > 0);
+    assert!(source.selected_text().is_none());
 }
 
 #[test]

@@ -1,4 +1,5 @@
 mod ime;
+mod visible_lines;
 use crate::{
     CodeEditorState,
     diff::background::ComparisonService,
@@ -10,8 +11,8 @@ use kurbo::{Affine, Rect};
 use parley::{Affinity, Cursor, Layout, Selection};
 use peniko::{Color, Fill};
 use plico_renderer::{
-    ImeEvent, KeyPhase, PaintContext, PaintScene, Point, PointerButton, PointerPhase, TextContext,
-    UiEvent, WakeCallback, Widget, WidgetChanges, WidgetEventResult, WidgetGeometry,
+    ImeEvent, KeyPhase, PaintContext, Point, PointerButton, PointerPhase, TextContext, UiEvent,
+    WakeCallback, Widget, WidgetChanges, WidgetEventResult, WidgetGeometry,
     style::TextAlign,
     text::{TextRun, layout_text_styled},
 };
@@ -30,14 +31,7 @@ const HIGHLIGHT_LIMIT: usize = 256 * 1024;
 static SYNTAX: LazyLock<SyntaxSet> = LazyLock::new(SyntaxSet::load_defaults_newlines);
 static THEMES: LazyLock<ThemeSet> = LazyLock::new(ThemeSet::load_defaults);
 
-struct ShapedLine {
-    number: usize,
-    start: usize,
-    end: usize,
-    text: Arc<str>,
-    layout: Arc<Layout<[u8; 4]>>,
-    number_layout: Arc<Layout<[u8; 4]>>,
-}
+use visible_lines::VisibleLines;
 /// Native code surface. Attach to an explicitly sized slot with `SurfaceSource`.
 /// Single cursor, no soft wrapping; Parley owns all visual hit testing.
 pub struct CodeEditor {
@@ -46,7 +40,7 @@ pub struct CodeEditor {
     family: Arc<str>,
     size: [f32; 2],
     scroll: [f32; 2],
-    lines: Vec<ShapedLine>,
+    lines: VisibleLines,
     styles: Vec<Arc<[TextRun]>>,
     highlighted_revision: Option<u64>,
     cache: Option<(u64, usize, String, usize, usize)>,
@@ -90,7 +84,7 @@ impl CodeEditor {
             family: Arc::from("monospace"),
             size: [0.; 2],
             scroll: [0.; 2],
-            lines: Vec::new(),
+            lines: VisibleLines::default(),
             styles: Vec::new(),
             highlighted_revision: None,
             cache: None,
@@ -251,42 +245,14 @@ impl CodeEditor {
             head_key,
         );
         let count = (rows + 2).min(buffer.last_line().saturating_sub(first) + 1);
-        if self.cache.as_ref() != Some(&key) || self.lines.len() != count {
-            self.lines.clear();
-            for number in first..first + count {
-                let start = buffer.offset_of_line(number);
-                let content = buffer.line_content(number);
-                let content = content.trim_end_matches(['\r', '\n']);
-                let end = start + content.len();
-                let composing = !self.preedit.is_empty();
-                let value = content.to_owned();
-                let text: Arc<str> = Arc::from(value);
-                let runs = if composing {
-                    Arc::from([])
-                } else {
-                    self.styles
-                        .get(number)
-                        .cloned()
-                        .unwrap_or_else(|| Arc::from([]))
-                };
-                let layout =
-                    Self::shape(tcx, text.clone(), runs, &self.family, [216, 222, 233, 255]);
-                let number_layout = Self::shape(
-                    tcx,
-                    Arc::from((number + 1).to_string()),
-                    Arc::from([]),
-                    &self.family,
-                    [110, 124, 145, 255],
-                );
-                self.lines.push(ShapedLine {
-                    number,
-                    start,
-                    end,
-                    text,
-                    layout,
-                    number_layout,
-                });
-            }
+        if self.cache.as_ref() != Some(&key) || !self.lines.matches(tcx, count) {
+            let styles = if self.preedit.is_empty() {
+                &self.styles[..]
+            } else {
+                &[]
+            };
+            self.lines
+                .refresh(tcx, buffer, first..first + count, styles, &self.family);
             self.cache = Some(key);
         }
         if let Some((target, x, shift)) = self.pending_vertical.take()

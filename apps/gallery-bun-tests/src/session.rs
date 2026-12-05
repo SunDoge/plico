@@ -144,6 +144,22 @@ impl Session {
             .map_err(test_error)
     }
 
+    /// Pin an accessibility target to its current retained identity.
+    #[napi]
+    pub fn motion_target(&self, target: Target) -> Result<String> {
+        self.find(&target)
+            .map(|node| node.id.to_string())
+            .map_err(test_error)
+    }
+
+    #[napi]
+    pub fn target_motion_pending(&self, id: String) -> Result<bool> {
+        let id = id
+            .parse::<u64>()
+            .map_err(|_| Error::from_reason("invalid motion target ID"))?;
+        Ok(self.tester.target_motion_pending(id))
+    }
+
     #[napi]
     pub fn frame_pending(&self) -> bool {
         self.tester.frame_pending()

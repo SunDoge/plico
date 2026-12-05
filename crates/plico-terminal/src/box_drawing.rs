@@ -6,7 +6,7 @@
 
 use kurbo::{Affine, Rect};
 use peniko::{Color, Fill};
-use plico_renderer::{PaintScene, Scene};
+use plico_renderer::Scene;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Arms {

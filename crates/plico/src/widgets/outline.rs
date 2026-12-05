@@ -243,15 +243,12 @@ impl<K: Clone + Eq + Hash> OutlineState<K> {
                     modifiers.primary_shortcut(),
                     cfg!(target_os = "macos"),
                 );
-            } else if !modifiers.shift() && modifiers.primary_shortcut() {
-                if !keys.remove(&item) {
-                    keys.insert(item.clone());
-                }
-                changed = true;
-            } else if keys.len() != 1 || !keys.contains(&item) {
-                keys.clear();
-                keys.insert(item.clone());
-                changed = true;
+            } else {
+                changed |= super::collection::choose_key(
+                    keys,
+                    &item,
+                    !modifiers.shift() && modifiers.primary_shortcut(),
+                );
             }
         }
         if !modifiers.shift() || anchor.is_none() {
@@ -602,8 +599,8 @@ impl<'u> Outline<'u, '_> {
                             } else {
                                 line.background(Color::ControlPressed)
                             };
-                        } else if selectable && line.previous_hovered_within() {
-                            line = line.background(Color::ControlHover);
+                        } else if selectable {
+                            line = line.when_hovered(|line| line.background(Color::ControlHover));
                         }
                         line.children(|cx| {
                             let details = OutlineRow {

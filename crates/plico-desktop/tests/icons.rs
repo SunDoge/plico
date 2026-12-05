@@ -1,8 +1,6 @@
-#[allow(dead_code)]
-#[path = "support/icons.rs"]
-mod icons;
 use plico::{VirtualClock, prelude::*};
 use plico_desktop::{HostView, Source};
+use plico_example_icons as icons;
 use plico_renderer::svg::{SvgImage, usvg};
 use plico_renderer::{FrameSource, PaintCommand, TextContext};
 use std::{sync::Arc, time::Duration};
@@ -83,7 +81,7 @@ fn check_color(s: &Source<Demo>) -> Option<u32> {
 #[test]
 fn representative_lucide_icons_parse_and_current_color_preserves_explicit_paints() {
     for asset in [
-        icons::CHECK,
+        plico::icons::CHECK,
         icons::PLUS,
         icons::ROTATE_CCW,
         icons::SAVE,
@@ -93,7 +91,7 @@ fn representative_lucide_icons_parse_and_current_color_preserves_explicit_paints
         icons::LAYOUT_GRID,
         icons::SLIDERS_HORIZONTAL,
         icons::SPARKLES,
-        icons::CHEVRON_RIGHT,
+        plico::icons::CHEVRON_RIGHT,
         icons::MOON,
         icons::SUN,
         icons::LOCK,

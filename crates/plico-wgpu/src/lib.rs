@@ -8,8 +8,11 @@ mod backdrop_context;
 mod backdrop_gaussian;
 mod backdrop_pool;
 mod backdrop_prefilter;
+#[doc(hidden)]
+pub mod bindings;
 mod blit;
 mod blur;
+mod byte_lru;
 mod external;
 #[cfg(any(all(target_os = "macos", feature = "surface"), test))]
 mod frame_pass;
@@ -23,7 +26,15 @@ mod macos_frame_pass;
 #[cfg(all(target_os = "macos", feature = "surface"))]
 mod macos_transaction;
 mod mipmap;
-mod pipeline;
+#[doc(hidden)]
+pub mod pass;
+#[doc(hidden)]
+pub mod pipeline;
+#[cfg(all(test, target_os = "linux"))]
+mod portable_glyphs;
+#[cfg(test)]
+#[path = "glyphs/profile.rs"]
+mod positioned_glyph_profile;
 mod renderer;
 #[cfg(all(feature = "recording", not(target_arch = "wasm32")))]
 mod retained_readback;
@@ -64,6 +75,11 @@ mod macos_paragraph;
 pub mod mask;
 #[cfg(any(all(target_os = "macos", feature = "system-text"), test))]
 mod native_raster_window;
+#[cfg(all(
+    feature = "system-text",
+    any(target_os = "linux", target_os = "macos", target_os = "windows")
+))]
+mod native_text_engine;
 #[cfg(all(target_os = "linux", feature = "system-text"))]
 mod paragraph;
 #[cfg(all(target_os = "windows", feature = "system-text"))]
@@ -131,6 +147,8 @@ pub enum Error {
     InvalidInput { reason: String },
     #[snafu(display("invalid WGSL material: {message}"))]
     Shader { message: String },
+    #[snafu(display("GPU command submission failed"))]
+    Submission,
     #[snafu(display("GPU wait failed: {source}"))]
     Poll { source: wgpu::PollError },
     #[snafu(display("GPU readback failed: {message}"))]

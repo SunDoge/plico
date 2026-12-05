@@ -76,7 +76,7 @@ mod tests {
     use crate::Renderer;
     use kurbo::{Affine, Rect};
     use peniko::{BlendMode, Color, Fill};
-    use plico_renderer::{PaintScene, Scene};
+    use plico_renderer::Scene;
 
     #[test]
     #[ignore = "requires a working wgpu adapter"]
@@ -97,7 +97,6 @@ mod tests {
                 alpha,
                 Affine::IDENTITY,
                 &Rect::new(clip_x, 5., 44., 25.),
-                None,
                 None,
             );
             for (rect, color) in [

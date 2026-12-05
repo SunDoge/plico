@@ -139,10 +139,7 @@ mod tests {
     #[test]
     #[ignore = "requires a working wgpu adapter"]
     fn retained_filtered_layer_does_not_expand_unrelated_damage() {
-        use plico_renderer::{
-            PaintScene,
-            filter::{BlurEdge, GaussianBlur},
-        };
+        use plico_renderer::filter::{BlurEdge, GaussianBlur};
 
         let mut renderer = pollster::block_on(Renderer::new()).unwrap();
         let mut oracle = pollster::block_on(Renderer::new()).unwrap();
@@ -155,15 +152,10 @@ mod tests {
             1.,
             Affine::IDENTITY,
             &clip,
-            Some(
-                GaussianBlur {
-                    sigma: 2.,
-                    edge: BlurEdge::Transparent,
-                }
-                .into_filter()
-                .into(),
-            ),
-            None,
+            Some(GaussianBlur {
+                sigma: 2.,
+                edge: BlurEdge::Transparent,
+            }),
         );
         body.fill(
             peniko::Fill::NonZero,
@@ -175,14 +167,7 @@ mod tests {
         body.pop_layer();
         let frame = |x| {
             let mut scene = Scene::new();
-            scene.push_layer(
-                peniko::Compose::SrcOver,
-                0.7,
-                Affine::IDENTITY,
-                &clip,
-                None,
-                None,
-            );
+            scene.push_layer(peniko::Compose::SrcOver, 0.7, Affine::IDENTITY, &clip, None);
             scene.append_cached_scene(body.clone(), Affine::IDENTITY);
             scene.pop_layer();
             scene.fill(
@@ -212,8 +197,6 @@ mod tests {
     #[test]
     #[ignore = "requires a working wgpu adapter"]
     fn retained_layer_body_survives_reorder_and_invalidates_after_edit() {
-        use plico_renderer::PaintScene;
-
         let mut renderer = pollster::block_on(Renderer::new()).unwrap();
         let mut oracle = pollster::block_on(Renderer::new()).unwrap();
         let size = [64, 48];
@@ -240,7 +223,6 @@ mod tests {
                     alpha,
                     Affine::IDENTITY,
                     &clip,
-                    None,
                     None,
                 );
                 root.append_cached_scene(child.clone(), Affine::IDENTITY);

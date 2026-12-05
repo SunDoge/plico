@@ -1,6 +1,10 @@
 use super::*;
 
 impl Renderer {
+    pub(crate) fn validate_image_source(&self, image: &peniko::ImageData) -> Result<()> {
+        crate::image::ImageCache::validate_source(&self.device, image).map(|_| ())
+    }
+
     pub(crate) fn has_image_texture(&self, image: &peniko::ImageData) -> bool {
         self.images.has_color_texture(image)
     }

@@ -1,8 +1,6 @@
-#[allow(dead_code)]
-#[path = "support/icons.rs"]
-mod icons;
 use plico::prelude::*;
 use plico_desktop::{HostView, Source};
+use plico_example_icons as icons;
 use plico_renderer::{FrameSource, SemanticAction, SemanticRole, TextContext};
 
 #[derive(Default)]

@@ -7,14 +7,14 @@ impl Renderer {
         reuse: Option<crate::RetainedFrameReadback>,
     ) -> Option<crate::RetainedFrameReadback> {
         let target = self.target.as_ref()?;
-        Some(crate::RetainedFrameReadback::copy(
+        crate::RetainedFrameReadback::copy(
             &self.device,
             &self.queue,
             &target.texture,
             target.size,
             target.pitch,
             reuse,
-        ))
+        )
     }
 
     /// Render one backdrop-reading effect between the halves of the frame
@@ -130,15 +130,18 @@ impl Renderer {
             },
         );
         let submit_started = Instant::now();
-        if includes_frame {
-            let slot = self.end_gpu_budget(&mut encoder);
-            self.submit_frame_commands(encoder);
-            self.arm_gpu_budget(slot);
+        let submission = if includes_frame {
+            let submission = self.submit_frame_commands(encoder)?;
             self.frame_budget.submit_ms += submit_started.elapsed().as_secs_f64() * 1e3;
+            submission
         } else {
             // A retained snapshot must not submit or commit a deferred window frame.
-            self.queue.submit([encoder.finish()]);
+            let submission = self.queue.submit([encoder.finish()]);
+            #[cfg(plico_wgpu_30)]
+            let submission = Some(submission);
+            submission
         }
+        .ok_or(Error::Submission)?;
         let (tx, rx) = std::sync::mpsc::channel();
         readback
             .slice(..)
@@ -147,7 +150,10 @@ impl Renderer {
             });
         let wait_started = Instant::now();
         self.device
-            .poll(wgpu::PollType::wait_indefinitely())
+            .poll(wgpu::PollType::Wait {
+                submission_index: Some(submission),
+                timeout: None,
+            })
             .context(crate::PollSnafu)?;
         if includes_frame {
             self.frame_budget.wait_ms += wait_started.elapsed().as_secs_f64() * 1e3;

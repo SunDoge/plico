@@ -1,4 +1,4 @@
-use crate::{Animation, Key, Motion, UiContext, widgets::column};
+use crate::{Align, Animation, Key, Layout, Motion, Snap, UiContext, widgets::column};
 use std::ops::Range;
 
 mod page;
@@ -438,12 +438,7 @@ impl VariableListState {
     }
 }
 
-/// Fixed-height list. Rows outside the window are unmounted; keep their state in
-/// the application, keyed by business identity. Heights are logical pixels.
-pub struct VirtualList<'u, 'e> {
-    layout: crate::Layout<'u, 'e>,
-    count: usize,
-    row_height: f32,
+struct ListOptions {
     height: f32,
     fill: bool,
     overscan: usize,
@@ -452,9 +447,45 @@ pub struct VirtualList<'u, 'e> {
     follow_end: bool,
     follow_animation: Option<Animation>,
     move_animation: Option<Animation>,
-    snap: crate::Snap,
-    snap_align: crate::Align,
+    snap: Snap,
+    snap_align: Align,
     snap_targets: Option<SnapTargets>,
+}
+
+impl Default for ListOptions {
+    fn default() -> Self {
+        Self {
+            height: 240.,
+            fill: false,
+            overscan: 2,
+            reveal: None,
+            keep: None,
+            follow_end: false,
+            follow_animation: None,
+            move_animation: None,
+            snap: Snap::None,
+            snap_align: Align::Start,
+            snap_targets: None,
+        }
+    }
+}
+
+struct RowMount<'a> {
+    window: &'a MoveWindow,
+    moves: Option<&'a RowMoves>,
+    pinned_header: Option<usize>,
+    keep: Option<usize>,
+    snap: Option<(Align, Option<&'a SnapTargets>)>,
+    fixed_height: Option<f32>,
+}
+
+/// Fixed-height list. Rows outside the window are unmounted; keep their state in
+/// the application, keyed by business identity. Heights are logical pixels.
+pub struct VirtualList<'u, 'e> {
+    layout: crate::Layout<'u, 'e>,
+    count: usize,
+    row_height: f32,
+    options: ListOptions,
     pub(crate) page: Option<crate::LocalState<Option<ListPage>>>,
 }
 #[derive(Debug, Clone)]
@@ -472,7 +503,7 @@ impl<'u, 'e> crate::ImplicitKey for VirtualList<'u, 'e> {
     }
 }
 macro_rules! virtual_list_options {
-    () => {
+    ($keep_visibility:vis) => {
         /// Read and control the list's scrolling offset in logical pixels.
         pub fn track_scroll(mut self, state: &crate::ScrollState) -> Self {
             self.layout = self.layout.track_scroll(state);
@@ -484,7 +515,7 @@ macro_rules! virtual_list_options {
                 height.is_finite() && height > 0.,
                 "list height must be finite and positive"
             );
-            self.height = height;
+            self.options.height = height;
             self
         }
 
@@ -492,13 +523,13 @@ macro_rules! virtual_list_options {
         /// Windowing uses the viewport height observed on the previous frame; the
         /// `height` value remains the fallback until the host reports one.
         pub fn fill(mut self) -> Self {
-            self.fill = true;
+            self.options.fill = true;
             self
         }
 
         /// Make each row a vertical snap target, including unmounted rows.
         pub fn scroll_snap(mut self, mode: crate::Snap) -> Self {
-            self.snap = mode;
+            self.options.snap = mode;
             self
         }
 
@@ -508,7 +539,7 @@ macro_rules! virtual_list_options {
                 align,
                 crate::Align::Start | crate::Align::Center | crate::Align::End
             ));
-            self.snap_align = align;
+            self.options.snap_align = align;
             self
         }
 
@@ -519,33 +550,33 @@ macro_rules! virtual_list_options {
             mut self,
             targets: impl IntoIterator<Item = (usize, crate::Align)>,
         ) -> Self {
-            self.snap_targets = Some(SnapTargets::new(targets, self.count));
+            self.options.snap_targets = Some(SnapTargets::new(targets, self.count));
             self
         }
 
         pub fn overscan(mut self, rows: usize) -> Self {
-            self.overscan = rows;
+            self.options.overscan = rows;
             self
         }
 
         /// Start at the end and follow appended rows until the user scrolls away.
         pub fn follow_end(mut self) -> Self {
-            self.follow_end = true;
+            self.options.follow_end = true;
             self
         }
 
         /// Follow the end through a shared keyed animation channel. Retargeting an
         /// in-flight append remains continuous; reduced motion snaps to the end.
         pub fn follow_end_with(mut self, animation: Animation) -> Self {
-            self.follow_end = true;
-            self.follow_animation = Some(animation);
+            self.options.follow_end = true;
+            self.options.follow_animation = Some(animation);
             self
         }
 
         /// Animate displacement of mounted rows after inserts, removals, or reordering.
         /// The key passed to `rows` must identify an item across edits.
         pub fn move_animation(mut self, animation: Animation) -> Self {
-            self.move_animation = Some(animation);
+            self.options.move_animation = Some(animation);
             self
         }
 
@@ -559,11 +590,187 @@ macro_rules! virtual_list_options {
             self.layout = self.layout.width_percent(width);
             self
         }
+
+        /// Keep one additional keyed row outside the contiguous window without
+        /// changing its scroll position.
+        $keep_visibility fn keep_row(mut self, index: Option<usize>) -> Self {
+            self.options.keep = index;
+            self
+        }
+
+        /// Declare the rendered rows with unique business keys.
+        pub fn rows<K: Into<Key>>(
+            self,
+            key: impl FnMut(usize) -> K,
+            build: impl FnMut(&mut UiContext<'_>, usize),
+        ) -> VirtualListResponse {
+            self.rows_impl(key, None::<fn(usize) -> bool>, build)
+        }
+
+        /// Keep the current section header mounted and pinned. A following
+        /// header pushes the previous one away. Lookup scans at most 100,000
+        /// rows after invalidation.
+        pub fn rows_with_headers<K: Into<Key>>(
+            self,
+            key: impl FnMut(usize) -> K,
+            is_header: impl FnMut(usize) -> bool,
+            build: impl FnMut(&mut UiContext<'_>, usize),
+        ) -> VirtualListResponse {
+            self.rows_impl(key, Some(is_header), build)
+        }
     };
 }
 
+fn list_viewport<'u, 'e>(
+    layout: Layout<'u, 'e>,
+    fill: bool,
+    height: f32,
+    snap: Snap,
+) -> Layout<'u, 'e> {
+    layout
+        .height(if fill { 0. } else { height })
+        .grow(if fill { 1. } else { 0. })
+        .shrink(0.)
+        .scroll_y(true)
+        .scroll_snap(snap)
+        .motion(Motion::None)
+}
+
+fn sync_snap_rows(
+    cx: &mut UiContext<'_>,
+    mode: Snap,
+    align: Align,
+    targets: &Option<SnapTargets>,
+    geometry: impl FnOnce() -> SnapGeometry,
+) {
+    if mode == Snap::None {
+        cx.engine.virtual_snap_rows.remove(&cx.parent);
+        return;
+    }
+    VirtualSnapRows {
+        epoch: cx.engine.epoch,
+        align,
+        targets: targets.clone(),
+        geometry: geometry(),
+    }
+    .register(cx);
+}
+
+#[inline]
+fn place_row<'u, 'e>(
+    cx: &'u mut UiContext<'e>,
+    key_and_offset: (Key, f32),
+    alignment: Option<Align>,
+    top: Option<f32>,
+    is_header: impl FnOnce() -> bool,
+    fixed_height: Option<f32>,
+) -> Layout<'u, 'e> {
+    let (key, offset) = key_and_offset;
+    let mut layout = column(cx)
+        .key(key)
+        .width_percent(100.)
+        .shrink(0.)
+        .motion(Motion::None);
+    if let Some(height) = fixed_height {
+        layout = layout.height(height).clip(true);
+    }
+    if let Some(align) = alignment {
+        layout = layout.snap_align_y(align);
+    }
+    if let Some(top) = top {
+        layout.absolute(0., top)
+    } else if is_header() {
+        layout.sticky(0.).sticky_push(true)
+    } else if offset != 0. {
+        layout.translate(0., offset)
+    } else {
+        layout
+    }
+}
+
+#[inline]
+fn mount_rows(
+    cx: &mut UiContext<'_>,
+    mount: RowMount<'_>,
+    mut space: impl FnMut(usize, usize) -> f32,
+    mut key: impl FnMut(usize) -> Key,
+    mut header: Option<impl FnMut(usize) -> bool>,
+    mut build: impl FnMut(&mut UiContext<'_>, usize),
+) {
+    let RowMount {
+        window,
+        moves,
+        pinned_header,
+        keep,
+        snap,
+        fixed_height,
+    } = mount;
+    let [rows, before, before_header, after_header, after] = if fixed_height.is_some() {
+        [
+            "vlist-rows",
+            "vlist-before",
+            "vlist-before-header",
+            "vlist-before-rows",
+            "vlist-after",
+        ]
+    } else {
+        [
+            "variable-vlist-rows",
+            "variable-vlist-before",
+            "variable-vlist-before-header",
+            "variable-vlist-before-rows",
+            "variable-vlist-after",
+        ]
+    };
+    let mut row = |cx: &mut UiContext<'_>, index, top| {
+        let id = moves
+            .and_then(|moves| moves.row(index))
+            .unwrap_or_else(|| (key(index), 0.));
+        let alignment = snap.and_then(|(align, targets)| {
+            targets.map_or(Some(align), |targets| targets.alignment(index))
+        });
+        place_row(
+            cx,
+            id,
+            alignment,
+            top,
+            || header.as_mut().is_some_and(|header| header(index)),
+            fixed_height,
+        )
+        .children(|cx| build(cx, index));
+    };
+    let Range { start, end } = window.range;
+    if let Some(header) = pinned_header.filter(|&header| header < start) {
+        spacer(cx, before_header, space(0, header));
+        cx.keyed(rows, |cx| row(cx, header, None));
+        spacer(cx, after_header, space(header + 1, start));
+    } else {
+        spacer(cx, before, space(0, start));
+    }
+    // Business keys belong to a separate scope from the spacer identities.
+    cx.keyed(rows, |cx| {
+        for index in start..end {
+            row(cx, index, None);
+        }
+        if let Some(index) = keep.filter(|&index| {
+            index < window.count && !(start..end).contains(&index) && pinned_header != Some(index)
+        }) {
+            row(cx, index, Some(space(0, index)));
+        }
+    });
+    spacer(cx, after, space(end, window.count));
+}
+
+fn spacer(cx: &mut UiContext<'_>, key: &'static str, height: f32) {
+    column(cx)
+        .key(key)
+        .height(height)
+        .shrink(0.)
+        .children(|_| {});
+}
+
 impl<'u, 'e> VirtualList<'u, 'e> {
-    virtual_list_options!();
+    virtual_list_options!(pub(crate));
 
     pub(crate) fn new(cx: &'u mut UiContext<'e>, count: usize, row_height: f32) -> Self {
         assert!(
@@ -578,17 +785,7 @@ impl<'u, 'e> VirtualList<'u, 'e> {
             layout: column(cx),
             count,
             row_height,
-            height: 240.,
-            fill: false,
-            overscan: 2,
-            reveal: None,
-            keep: None,
-            follow_end: false,
-            follow_animation: None,
-            move_animation: None,
-            snap: crate::Snap::None,
-            snap_align: crate::Align::Start,
-            snap_targets: None,
+            options: ListOptions::default(),
             page: None,
         }
     }
@@ -596,49 +793,24 @@ impl<'u, 'e> VirtualList<'u, 'e> {
     /// Reveal a row without moving keyboard focus. Pass Some only on selection
     /// changes; None leaves wheel/trackpad scrolling under the user's control.
     pub fn reveal(mut self, index: Option<usize>) -> Self {
-        self.reveal = index;
+        self.options.reveal = index;
         self
-    }
-
-    /// Keep one additional keyed row across virtualization without growing
-    /// the contiguous window or changing its scroll position.
-    pub(crate) fn keep_row(mut self, index: Option<usize>) -> Self {
-        self.keep = index;
-        self
-    }
-
-    /// Business keys must be unique among siblings. The row callback runs only
-    /// for the rendered range; each row has a clipped, non-shrinking fixed box.
-    pub fn rows<K: Into<Key>>(
-        self,
-        key: impl FnMut(usize) -> K,
-        build: impl FnMut(&mut UiContext<'_>, usize),
-    ) -> VirtualListResponse {
-        self.rows_impl(key, None::<fn(usize) -> bool>, build)
-    }
-
-    /// Virtualize sectioned rows while keeping the current section header
-    /// mounted and pinned. A following header pushes the previous one away.
-    /// Header lookup is cached and scans at most 100,000 rows after invalidation.
-    pub fn rows_with_headers<K: Into<Key>>(
-        self,
-        key: impl FnMut(usize) -> K,
-        is_header: impl FnMut(usize) -> bool,
-        build: impl FnMut(&mut UiContext<'_>, usize),
-    ) -> VirtualListResponse {
-        self.rows_impl(key, Some(is_header), build)
     }
 
     fn rows_impl<K: Into<Key>>(
         self,
         mut key: impl FnMut(usize) -> K,
         mut is_header: Option<impl FnMut(usize) -> bool>,
-        mut build: impl FnMut(&mut UiContext<'_>, usize),
+        build: impl FnMut(&mut UiContext<'_>, usize),
     ) -> VirtualListResponse {
         let Self {
             layout,
             count,
             row_height,
+            options,
+            page,
+        } = self;
+        let ListOptions {
             height,
             fill,
             overscan,
@@ -650,44 +822,27 @@ impl<'u, 'e> VirtualList<'u, 'e> {
             snap,
             snap_align,
             snap_targets,
-            page,
-        } = self;
-        layout
-            .height(if fill { 0. } else { height })
-            .grow(if fill { 1. } else { 0. })
-            .shrink(0.)
-            .scroll_y(true)
-            .scroll_snap(snap)
-            .motion(Motion::None)
+        } = options;
+        list_viewport(layout, fill, height, snap)
             .children(|cx| {
                 let state = cx.state(FixedListState::default);
-                if snap != crate::Snap::None {
-                    VirtualSnapRows {
-                        epoch: cx.engine.epoch,
-                        align: snap_align,
-                        targets: snap_targets.clone(),
-                        geometry: SnapGeometry::Fixed {
-                            count,
-                            stride: row_height,
-                        },
+                sync_snap_rows(cx, snap, snap_align, &snap_targets, || {
+                    SnapGeometry::Fixed {
+                        count,
+                        stride: row_height,
                     }
-                    .register(cx);
-                } else {
-                    cx.engine.virtual_snap_rows.remove(&cx.parent);
-                }
+                });
                 let mut list = state.get();
                 if list.count != count {
                     list.count = count;
                     list.headers.invalidate();
                 }
+                let viewport = cx.scroll_viewport();
                 let height = if fill {
-                    cx.engine
-                        .scroll_viewport(cx.parent)
-                        .map_or(height, |v| v[1].max(1.))
+                    viewport.map_or(height, |v| v[1].max(1.))
                 } else {
                     height
                 };
-                let viewport = cx.engine.scroll_viewport(cx.parent);
                 let observed_offset = viewport.map(|value| value[0]);
                 let extent = count as f32 * row_height;
                 let mut offset = list
@@ -760,15 +915,9 @@ impl<'u, 'e> VirtualList<'u, 'e> {
                     variable: false,
                 };
                 let moves = move_animation.map(|animation| {
-                    let moves = cx.state(RowMoves::default);
-                    moves.value.borrow_mut().prepare(
-                        cx,
-                        animation,
-                        &mut window,
-                        &mut key,
-                        |index| (index as f32 * row_height, row_height),
-                    );
-                    moves
+                    RowMoves::begin(cx, animation, &mut window, &mut key, |index| {
+                        (index as f32 * row_height, row_height)
+                    })
                 });
                 let moves = moves.as_ref().map(|state| state.value.borrow());
                 let Range { start, end } = window.range;
@@ -787,77 +936,21 @@ impl<'u, 'e> VirtualList<'u, 'e> {
                 // above. Like MyGO's ListState, retaining that frame-local
                 // bookkeeping must not schedule a second declaration.
                 state.commit(list);
-                let mut row = |cx: &mut UiContext<'_>, index: usize, top: Option<f32>| {
-                    let (key, offset) = moves
-                        .as_ref()
-                        .and_then(|moves| moves.row(index))
-                        .unwrap_or_else(|| (key(index).into(), 0.));
-                    let layout = column(cx)
-                        .key(key)
-                        .height(row_height)
-                        .width_percent(100.)
-                        .shrink(0.)
-                        .clip(true)
-                        .motion(Motion::None);
-                    let layout = if snap != crate::Snap::None {
-                        match snap_targets
-                            .as_ref()
-                            .map_or(Some(snap_align), |targets| targets.alignment(index))
-                        {
-                            Some(align) => layout.snap_align_y(align),
-                            None => layout,
-                        }
-                    } else {
-                        layout
-                    };
-                    let layout = if let Some(top) = top {
-                        layout.absolute(0., top)
-                    } else if is_header.as_mut().is_some_and(|header| header(index)) {
-                        layout.sticky(0.).sticky_push(true)
-                    } else if offset != 0. {
-                        layout.translate(0., offset)
-                    } else {
-                        layout
-                    };
-                    layout.children(|cx| build(cx, index));
-                };
-                if let Some(header) = pinned_header.filter(|header| *header < start) {
-                    column(cx)
-                        .key("vlist-before-header")
-                        .height(header as f32 * row_height)
-                        .shrink(0.)
-                        .children(|_| {});
-                    cx.keyed("vlist-rows", |cx| row(cx, header, None));
-                    column(cx)
-                        .key("vlist-before-rows")
-                        .height((start - header - 1) as f32 * row_height)
-                        .shrink(0.)
-                        .children(|_| {});
-                } else {
-                    column(cx)
-                        .key("vlist-before")
-                        .height(start as f32 * row_height)
-                        .shrink(0.)
-                        .children(|_| {});
-                }
-                // Separate business keys from the two internal spacer identities.
-                cx.keyed("vlist-rows", |cx| {
-                    for index in start..end {
-                        row(cx, index, None);
-                    }
-                    if let Some(index) = keep.filter(|&index| {
-                        index < count
-                            && !(start..end).contains(&index)
-                            && pinned_header != Some(index)
-                    }) {
-                        row(cx, index, Some(index as f32 * row_height));
-                    }
-                });
-                column(cx)
-                    .key("vlist-after")
-                    .height((count - end) as f32 * row_height)
-                    .shrink(0.)
-                    .children(|_| {});
+                mount_rows(
+                    cx,
+                    RowMount {
+                        window: &window,
+                        moves: moves.as_deref(),
+                        pinned_header,
+                        keep,
+                        snap: (snap != Snap::None).then_some((snap_align, snap_targets.as_ref())),
+                        fixed_height: Some(row_height),
+                    },
+                    |from, to| (to - from) as f32 * row_height,
+                    |index| key(index).into(),
+                    is_header,
+                    build,
+                );
                 if let Some(page) = page {
                     *page.value.borrow_mut() = Some(ListPage::fixed(
                         cx.parent, count, row_height, offset, height,
@@ -882,20 +975,10 @@ pub struct VariableVirtualList<'u, 'e> {
     layout: crate::Layout<'u, 'e>,
     count: usize,
     estimated_row_height: f32,
-    height: f32,
-    fill: bool,
-    overscan: usize,
-    reveal: Option<usize>,
     reveal_region: Option<Range<f32>>,
     center_reveal: bool,
-    keep: Option<usize>,
     scroll_delta: f32,
-    follow_end: bool,
-    follow_animation: Option<Animation>,
-    move_animation: Option<Animation>,
-    snap: crate::Snap,
-    snap_align: crate::Align,
-    snap_targets: Option<SnapTargets>,
+    options: ListOptions,
     pub(crate) page: Option<crate::LocalState<Option<ListPage>>>,
 }
 
@@ -911,7 +994,7 @@ impl<'u, 'e> crate::ImplicitKey for VariableVirtualList<'u, 'e> {
 }
 
 impl<'u, 'e> VariableVirtualList<'u, 'e> {
-    virtual_list_options!();
+    virtual_list_options!(pub);
 
     pub(crate) fn new(cx: &'u mut UiContext<'e>, count: usize, estimated_row_height: f32) -> Self {
         assert!(
@@ -922,26 +1005,16 @@ impl<'u, 'e> VariableVirtualList<'u, 'e> {
             layout: column(cx),
             count,
             estimated_row_height,
-            height: 240.,
-            fill: false,
-            overscan: 2,
-            reveal: None,
             reveal_region: None,
             center_reveal: false,
-            keep: None,
             scroll_delta: 0.,
-            follow_end: false,
-            follow_animation: None,
-            move_animation: None,
-            snap: crate::Snap::None,
-            snap_align: crate::Align::Start,
-            snap_targets: None,
+            options: ListOptions::default(),
             page: None,
         }
     }
 
     pub fn reveal(mut self, index: Option<usize>) -> Self {
-        self.reveal = index;
+        self.options.reveal = index;
         self.reveal_region = None;
         self.center_reveal = false;
         self
@@ -950,7 +1023,7 @@ impl<'u, 'e> VariableVirtualList<'u, 'e> {
     /// Reveal a vertical span measured from the row's top in logical pixels.
     /// Useful for focusing content in a row taller than the viewport.
     pub fn reveal_region(mut self, index: usize, region: Range<f32>) -> Self {
-        self.reveal = Some(index);
+        self.options.reveal = Some(index);
         self.reveal_region =
             (region.start.is_finite() && region.end.is_finite() && region.end > region.start)
                 .then_some(region);
@@ -960,16 +1033,9 @@ impl<'u, 'e> VariableVirtualList<'u, 'e> {
 
     /// Center the requested row when possible within the scroll range.
     pub fn reveal_centered(mut self, index: Option<usize>) -> Self {
-        self.reveal = index;
+        self.options.reveal = index;
         self.reveal_region = None;
         self.center_reveal = true;
-        self
-    }
-
-    /// Keep one additional keyed row across virtualization without growing
-    /// the contiguous window or changing its scroll position.
-    pub fn keep_row(mut self, index: Option<usize>) -> Self {
-        self.keep = index;
         self
     }
 
@@ -977,26 +1043,6 @@ impl<'u, 'e> VariableVirtualList<'u, 'e> {
     pub fn scroll_by(mut self, delta: f32) -> Self {
         self.scroll_delta = delta;
         self
-    }
-
-    pub fn rows<K: Into<Key>>(
-        self,
-        key: impl FnMut(usize) -> K,
-        build: impl FnMut(&mut UiContext<'_>, usize),
-    ) -> VirtualListResponse {
-        self.rows_impl(key, None::<fn(usize) -> bool>, build)
-    }
-
-    /// Variable-height counterpart of [`VirtualList::rows_with_headers`].
-    /// The pinned header participates in sparse measurement just like a visible
-    /// row, so its learned height remains attached to its business position.
-    pub fn rows_with_headers<K: Into<Key>>(
-        self,
-        key: impl FnMut(usize) -> K,
-        is_header: impl FnMut(usize) -> bool,
-        build: impl FnMut(&mut UiContext<'_>, usize),
-    ) -> VirtualListResponse {
-        self.rows_impl(key, Some(is_header), build)
     }
 
     fn rows_impl<K: Into<Key>>(
@@ -1009,53 +1055,41 @@ impl<'u, 'e> VariableVirtualList<'u, 'e> {
             layout,
             count,
             estimated_row_height,
+            reveal_region,
+            center_reveal,
+            scroll_delta,
+            options,
+            page,
+        } = self;
+        let ListOptions {
             height,
             fill,
             overscan,
             reveal,
-            reveal_region,
-            center_reveal,
             keep,
-            scroll_delta,
             follow_end,
             follow_animation,
             move_animation,
             snap,
             snap_align,
             snap_targets,
-            page,
-        } = self;
-        layout
-            .height(if fill { 0. } else { height })
-            .grow(if fill { 1. } else { 0. })
-            .shrink(0.)
-            .scroll_y(true)
-            .scroll_snap(snap)
-            .motion(Motion::None)
+        } = options;
+        list_viewport(layout, fill, height, snap)
             .children(|cx| {
                 let state = cx.state(|| VariableListState::new(count, estimated_row_height));
-                if snap != crate::Snap::None {
-                    VirtualSnapRows {
-                        epoch: cx.engine.epoch,
-                        align: snap_align,
-                        targets: snap_targets.clone(),
-                        geometry: SnapGeometry::Variable(state.value.clone()),
-                    }
-                    .register(cx);
-                } else {
-                    cx.engine.virtual_snap_rows.remove(&cx.parent);
-                }
+                sync_snap_rows(cx, snap, snap_align, &snap_targets, || {
+                    SnapGeometry::Variable(state.value.clone())
+                });
                 // This private slot belongs to this list instance. Keep sparse height
                 // blocks and their prefix index in place as more rows are measured.
                 let list: &mut VariableListState = &mut state.value.borrow_mut();
                 list.heights.estimate = estimated_row_height;
+                let viewport = cx.scroll_viewport();
                 let viewport_height = if fill {
-                    cx.scroll_viewport()
-                        .map_or(height, |value| value[1].max(1.))
+                    viewport.map_or(height, |value| value[1].max(1.))
                 } else {
                     height
                 };
-                let viewport = cx.scroll_viewport();
                 let observed_offset = viewport.map(|value| value[0]);
                 let mut offset = list.follow.observe(follow_end, observed_offset);
 
@@ -1163,25 +1197,16 @@ impl<'u, 'e> VariableVirtualList<'u, 'e> {
                     variable: true,
                 };
                 let moves = move_animation.map(|animation| {
-                    let moves = cx.state(RowMoves::default);
-                    moves.value.borrow_mut().prepare(
-                        cx,
-                        animation,
-                        &mut window,
-                        &mut key,
-                        |index| {
-                            (
-                                list.heights.top(index) as f32,
-                                list.heights.height(index) as f32,
-                            )
-                        },
-                    );
-                    moves
+                    RowMoves::begin(cx, animation, &mut window, &mut key, |index| {
+                        (
+                            list.heights.top(index) as f32,
+                            list.heights.height(index) as f32,
+                        )
+                    })
                 });
                 let moves = moves.as_ref().map(|state| state.value.borrow());
                 let Range { start, end } = window.range;
                 let anchor_before = list.heights.top(visible_start) as f32;
-                let after = (list.heights.top(count) - list.heights.top(end)).max(0.) as f32;
                 list.anchor = visible_start;
                 list.anchor_key = (visible_start < count).then(|| key(visible_start).into());
                 let pinned_header = is_header.as_mut().and_then(|header| {
@@ -1191,82 +1216,33 @@ impl<'u, 'e> VariableVirtualList<'u, 'e> {
                 let mut measurements = Vec::with_capacity(
                     end.saturating_sub(start) + usize::from(pinned_header.is_some()),
                 );
-                let mut row = |cx: &mut UiContext<'_>, index: usize, top: Option<f32>| {
-                    let (key, offset) = moves
-                        .as_ref()
-                        .and_then(|moves| moves.row(index))
-                        .unwrap_or_else(|| (key(index).into(), 0.));
-                    let layout = column(cx)
-                        .key(key)
-                        .width_percent(100.)
-                        .shrink(0.)
-                        .motion(Motion::None);
-                    let layout = if snap != crate::Snap::None {
-                        match snap_targets
-                            .as_ref()
-                            .map_or(Some(snap_align), |targets| targets.alignment(index))
-                        {
-                            Some(align) => layout.snap_align_y(align),
-                            None => layout,
+                mount_rows(
+                    cx,
+                    RowMount {
+                        window: &window,
+                        moves: moves.as_deref(),
+                        pinned_header,
+                        keep,
+                        snap: (snap != Snap::None).then_some((snap_align, snap_targets.as_ref())),
+                        fixed_height: None,
+                    },
+                    |from, to| {
+                        let top = list.heights.top(to);
+                        if from == 0 {
+                            top as f32
+                        } else {
+                            (top - list.heights.top(from)).max(0.) as f32
                         }
-                    } else {
-                        layout
-                    };
-                    let layout = if let Some(top) = top {
-                        layout.absolute(0., top)
-                    } else if is_header.as_mut().is_some_and(|header| header(index)) {
-                        layout.sticky(0.).sticky_push(true)
-                    } else if offset != 0. {
-                        layout.translate(0., offset)
-                    } else {
-                        layout
-                    };
-                    layout.children(|cx| {
+                    },
+                    |index| key(index).into(),
+                    is_header,
+                    |cx, index| {
                         if let Some([_, measured]) = cx.layout_size() {
                             measurements.push((index, measured));
                         }
                         build(cx, index);
-                    });
-                };
-                if let Some(header) = pinned_header.filter(|header| *header < start) {
-                    column(cx)
-                        .key("variable-vlist-before-header")
-                        .height(list.heights.top(header) as f32)
-                        .shrink(0.)
-                        .children(|_| {});
-                    cx.keyed("variable-vlist-rows", |cx| row(cx, header, None));
-                    column(cx)
-                        .key("variable-vlist-before-rows")
-                        .height(
-                            (list.heights.top(start) - list.heights.top(header + 1)).max(0.) as f32,
-                        )
-                        .shrink(0.)
-                        .children(|_| {});
-                } else {
-                    column(cx)
-                        .key("variable-vlist-before")
-                        .height(list.heights.top(start) as f32)
-                        .shrink(0.)
-                        .children(|_| {});
-                }
-                cx.keyed("variable-vlist-rows", |cx| {
-                    for index in start..end {
-                        row(cx, index, None);
-                    }
-                    if let Some(index) = keep.filter(|&index| {
-                        index < count
-                            && !(start..end).contains(&index)
-                            && pinned_header != Some(index)
-                    }) {
-                        row(cx, index, Some(list.heights.top(index) as f32));
-                    }
-                });
-                drop(row);
-                column(cx)
-                    .key("variable-vlist-after")
-                    .height(after)
-                    .shrink(0.)
-                    .children(|_| {});
+                    },
+                );
 
                 let mut measurements_changed = false;
                 if !measurements.is_empty() {

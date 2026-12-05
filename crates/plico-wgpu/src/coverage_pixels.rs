@@ -1,4 +1,42 @@
-//! Byte-exact conversions between coverage and premultiplied-white RGBA.
+//! Byte-exact coverage operations for masks and atlas uploads.
+
+pub(crate) fn intersect(
+    child: &[u8],
+    parent: &[u8],
+    [child_stride, parent_stride]: [usize; 2],
+    [width, height]: [usize; 2],
+) -> Vec<u8> {
+    let mut pixels = Vec::with_capacity(width * height);
+    for y in 0..height {
+        let child_start = y * child_stride;
+        let parent_start = y * parent_stride;
+        let child = &child[child_start..][..width];
+        let parent = &parent[parent_start..][..width];
+
+        // Most rows inside rounded clips are completely opaque, as in
+        // MyGO's solid spans. Copy the other mask's coverage in those rows.
+        if width >= 128 && opaque_row(parent) {
+            pixels.extend_from_slice(child);
+        } else if width >= 128 && opaque_row(child) {
+            pixels.extend_from_slice(parent);
+        } else {
+            pixels.extend(child.iter().zip(parent).map(|(&child, &parent)| {
+                ((u16::from(child) * u16::from(parent) + 127) / 255) as u8
+            }));
+        }
+    }
+    pixels
+}
+
+#[inline]
+fn opaque_row(row: &[u8]) -> bool {
+    if row.first() != Some(&255) || row.last() != Some(&255) {
+        return false;
+    }
+    const OPAQUE: [u8; 32] = [255; 32];
+    let (blocks, tail) = row.as_chunks::<32>();
+    blocks.iter().all(|block| *block == OPAQUE) && tail.iter().all(|&alpha| alpha == 255)
+}
 
 pub(crate) fn copy_tile(source: &[u8], size: [u32; 2], destination: &mut [u8], stride: usize) {
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
@@ -110,6 +148,84 @@ fn copy_alpha_simd<S: fearless_simd::Simd>(simd: S, source: &[u8], destination: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn intersection_matches_all_pairs_of_coverage_values() {
+        let child: Vec<_> = (0..=255).cycle().take(256 * 256).collect();
+        let parent: Vec<_> = (0..=255).flat_map(|value| [value; 256]).collect();
+        let actual = intersect(&child, &parent, [256; 2], [256; 2]);
+        for (i, coverage) in actual.into_iter().enumerate() {
+            assert_eq!(
+                coverage,
+                ((u32::from(child[i]) * u32::from(parent[i]) + 127) / 255) as u8
+            );
+        }
+        for width in [1, 31, 32, 33, 127, 128, 129, 257] {
+            let actual = intersect(&child[7..], &parent[3..], [271, 263], [width, 17]);
+            for (i, coverage) in actual.into_iter().enumerate() {
+                let (y, x) = (i / width, i % width);
+                let child = u16::from(child[7 + y * 271 + x]);
+                let parent = u16::from(parent[3 + y * 263 + x]);
+                assert_eq!(coverage, ((child * parent + 127) / 255) as u8);
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "manual CPU benchmark"]
+    fn profile_clip_mask_intersection() {
+        use std::hint::black_box;
+        use std::time::Instant;
+
+        for [width, height] in [[64, 64], [241, 160], [1200, 800]] {
+            let stride = width + 12;
+            let child: Vec<_> = (0..stride * height).map(|i| (i * 97) as u8).collect();
+            let dense: Vec<_> = (0..stride * height).map(|i| (i * 211) as u8).collect();
+            let mut rounded = dense.clone();
+            // Model a crop through the interior of a rounded parent, with
+            // partial coverage near the top and bottom, and mixed child alpha.
+            for row in rounded.chunks_exact_mut(stride).skip(12).take(height - 24) {
+                row.fill(255);
+            }
+            for (label, parent) in [("rounded parent", rounded), ("dense alpha", dense)] {
+                let mut samples = [Vec::new(), Vec::new()];
+                for iteration in 0..200 {
+                    for step in 0..2 {
+                        let mode = (iteration % 2) ^ step;
+                        let child = black_box(&child[3..]);
+                        let parent = black_box(&parent[7..]);
+                        let start = Instant::now();
+                        let pixels = if mode == 0 {
+                            let mut pixels = Vec::with_capacity(width * height);
+                            for y in 0..height {
+                                let start = y * stride;
+                                pixels.extend(
+                                    child[start..][..width]
+                                        .iter()
+                                        .zip(&parent[start..][..width])
+                                        .map(|(&a, &b)| {
+                                            ((u16::from(a) * u16::from(b) + 127) / 255) as u8
+                                        }),
+                                );
+                            }
+                            pixels
+                        } else {
+                            intersect(child, parent, [stride; 2], [width, height])
+                        };
+                        samples[mode].push(start.elapsed());
+                        black_box(pixels);
+                    }
+                }
+                samples
+                    .iter_mut()
+                    .for_each(|samples| samples.sort_unstable());
+                eprintln!(
+                    "{label} {width}x{height}: baseline p50 {:.3?}; solid rows p50 {:.3?}",
+                    samples[0][100], samples[1][100],
+                );
+            }
+        }
+    }
 
     #[test]
     fn white_expansion_and_alpha_extraction_match_byte_references_with_tails() {

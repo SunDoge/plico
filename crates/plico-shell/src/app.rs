@@ -48,6 +48,7 @@ mod effects;
 mod embedded_views;
 mod event;
 mod event_translate;
+mod gpu_recovery;
 #[cfg(all(
     target_os = "linux",
     any(feature = "x11-clipboard", feature = "linux-webview")
@@ -77,8 +78,8 @@ pub mod windows_webview;
 pub use extensions::ShellExtension;
 
 use event_translate::{
-    CUSTOM_DECORATION_RESIZE_BORDER, FrameWake, allowed_external_url, button_mask,
-    button_source_properties, committed_key_text, display_wait_wake, gesture_phase,
+    CUSTOM_DECORATION_RESIZE_BORDER, FrameWake, WakeSchedule, WindowWake, allowed_external_url,
+    button_mask, button_source_properties, committed_key_text, display_wait_wake, gesture_phase,
     ime_client_changed, ime_cursor_rect, ime_hint_and_purpose, key_location, logical_key_name,
     modifiers as translate_modifiers, ms, namespaced_pointer_id, physical_key_name, pointer_button,
     pointer_kind_properties, pointer_navigation_key, pointer_source_properties, presentation_work,
@@ -143,6 +144,7 @@ pub struct App {
     /// not otherwise produce another frame, so allow exactly one recovery
     /// redraw without spinning forever while a window is occluded.
     present_retry_pending: bool,
+    gpu_recovery: gpu_recovery::GpuRecovery,
     clipboard: Option<arboard::Clipboard>,
     clipboard_formats: Option<clipboard_rs::ClipboardContext>,
     pending_windows: Vec<PendingWindowEffect>,
@@ -227,6 +229,7 @@ impl ApplicationHandler for App {
             self.source.set_embedded_view_tab_stops(&[]);
         }
         self.source.set_gpu_context(None);
+        self.gpu_recovery = Default::default();
         self.state = None;
     }
 
@@ -258,12 +261,13 @@ impl ApplicationHandler for App {
         // A reactive source keeps the redraw loop spinning at vsync while it has
         // pending rAF work; a static source idles (ControlFlow::Wait) until a
         // resize/close.
-        match self.service_frame_wake(event_loop, Instant::now()) {
-            FrameWake::Deadline(deadline) => {
-                event_loop.set_control_flow(ControlFlow::WaitUntil(deadline));
-            }
-            _ => event_loop.set_control_flow(ControlFlow::Wait),
-        }
+        let mut schedule = WakeSchedule::default();
+        schedule.add(self.service_frame_wake(event_loop, Instant::now()));
+        event_loop.set_control_flow(
+            schedule
+                .deadline()
+                .map_or(ControlFlow::Wait, ControlFlow::WaitUntil),
+        );
     }
 }
 

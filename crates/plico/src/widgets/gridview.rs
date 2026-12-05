@@ -418,10 +418,9 @@ impl GridView<'_, '_, '_> {
                         } else if cursor && focus_visible {
                             cell = cell.border(2., Color::Focus);
                         } else {
-                            cell = cell.padding(2.);
-                            if chosen.is_some() && cell.previous_hovered_within() {
-                                cell = cell.background(Color::ControlHover);
-                            }
+                            cell = cell.padding(2.).when(chosen.is_some(), |cell| {
+                                cell.when_hovered(|cell| cell.background(Color::ControlHover))
+                            });
                         }
                         cell.children(|cx| build(cx, index));
                     };
@@ -693,16 +692,7 @@ fn apply_event<'label>(
             return Some(target);
         }
         let item = key(target);
-        if toggle {
-            if !keys.remove(&item) {
-                keys.insert(item);
-            }
-            response.changed = true;
-        } else if keys.len() != 1 || !keys.contains(&item) {
-            keys.clear();
-            keys.insert(item);
-            response.changed = true;
-        }
+        response.changed |= super::collection::choose_key(keys, &item, toggle);
     }
     state.pivot = Some(target);
     Some(target)

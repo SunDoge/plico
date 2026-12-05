@@ -6,6 +6,9 @@ license.workspace = true
 publish = false
 description = "Experimental instanced-quad wgpu renderer for Plico"
 
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(plico_wgpu_30)'] }
+
 [features]
 default = ["system-text"]
 system-text = ["dep:plico-native"]
@@ -55,6 +58,9 @@ rustc-hash = "2"
 fearless_simd = "1.3"
 
 [target.'cfg(not(target_os = "linux"))'.dependencies]
+swash = "0.2.10"
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
 swash = "0.2.10"
 
 [dev-dependencies]

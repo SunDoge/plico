@@ -74,6 +74,8 @@ impl AtlasTarget {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
+            #[cfg(not(plico_wgpu_30))]
+            texture_binding_view_dimension: None,
             format: wgpu::TextureFormat::Rgba8Unorm,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                 | wgpu::TextureUsages::TEXTURE_BINDING
@@ -138,7 +140,7 @@ type AtlasLayer = (usize, (std::rc::Rc<crate::image::GpuImage>, [f32; 4]));
 #[ignore = "manual release benchmark; requires a working wgpu adapter"]
 fn profile_prepared_layer_discovery() {
     use kurbo::{Affine, Rect};
-    use plico_renderer::{PaintScene, Scene};
+    use plico_renderer::Scene;
     use std::hint::black_box;
 
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
@@ -164,7 +166,6 @@ fn profile_prepared_layer_discovery() {
             0.5,
             Affine::IDENTITY,
             &clip,
-            None,
             None,
         );
         fill(&mut scene, &clip);
@@ -489,19 +490,14 @@ impl Renderer {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("Plico isolated color atlas"),
             timestamp_writes: stamp.as_ref().map(|s| s.render()),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &target.view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: if preserve {
-                        wgpu::LoadOp::Load
-                    } else {
-                        wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
-                    },
-                    store: wgpu::StoreOp::Store,
+            color_attachments: &[Some(crate::pass::color_attachment(
+                &target.view,
+                if preserve {
+                    wgpu::LoadOp::Load
+                } else {
+                    wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
                 },
-            })],
+            ))],
             ..Default::default()
         });
         for ((tile, buffers), scratch) in tiles
@@ -520,7 +516,7 @@ impl Renderer {
                 scratch.instances.pop();
                 let clear = scratch.instances.len() as u32;
                 pass.set_scissor_rect(ox, oy, w, h);
-                pass.set_pipeline(&self.clear_pipeline);
+                pass.set_pipeline(&self.pipelines.clear_pipeline);
                 pass.draw(0..6, clear..clear + 1);
                 self.batch_stats.clears += 1;
                 self.batch_stats.clear_draw_calls += 1;

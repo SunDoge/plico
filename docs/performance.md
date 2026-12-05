@@ -379,6 +379,7 @@ trace_processor query -f scripts/perfetto/frame-budget.sql reports/showcase-wind
 
 查询将同一线程上的 surface 事件和紧随其后的帧完成事件配对。
 `acquire_ms` 与 `surface_present_ms` 分别覆盖取交换链纹理和交付呈现的调用。
+`surface_present_ms` 进一步拆成窗口通知 `pre_present_notify_ms` 和 wgpu 调用 `queue_present_ms`。
 `backdrop_filter_pixels` 累加预过滤各 pass 写入的像素，
 `backdrop_effect_pixels` 统计玻璃合成时裁剪矩形覆盖的物理像素。
 应用呈现间隔超过 1.5 个刷新周期计为长间隔，只读取对应显示器 Hz 的统计行。
@@ -392,6 +393,14 @@ GPU 时间戳异步返回，适合看整段分布。动画阶段统计按本次�
 两轮合计，reset 阶段 332 帧中有 8 个长间隔，active 阶段 1238 帧中有 10 个。
 reset 每帧平均预过滤约 25.3 万像素，active 约 15.3 万。样本表明回落阶段
 值得单独复测；surface present 的墙钟时间仍不能区分 GPU 排队和合成器等待。
+
+2026-12-04 在同一 Intel ARL/Vulkan 上使用独立 KWin 虚拟 Wayland 输出
+（1920×1080、60 Hz、1×），用 release 构建对比 Showcase 的呈现模式。
+两次均排除前 2 秒，FIFO 和 Mailbox 分别采集 780、815 帧。
+`queue_present_ms` 的 P95 从 14.57 ms 降到 0.07 ms，`acquire_ms` 的
+P95 从 0.04 ms 变为 0.05 ms，应用呈现间隔 P95 分别是 17.60、17.81 ms。
+带 Wayland 帧时钟的 Vulkan 窗口在交换链支持时使用 Mailbox，合成器落后时可以合并中间帧。
+实测覆盖虚拟输出上的主线程等待，实体显示器和端到端输入延迟待测。
 
 ## Damage 覆盖率测量
 

@@ -1,7 +1,6 @@
 use super::*;
 use plico_renderer::{
-    FrameSource, GesturePhase, Modifiers, PaintScene, Point, TextContext, UiEvent, WheelDeltaMode,
-    WheelEvent,
+    FrameSource, GesturePhase, Modifiers, Point, TextContext, UiEvent, WheelDeltaMode, WheelEvent,
 };
 
 pub(crate) fn wheel(delta: f64) -> UiEvent {
@@ -109,6 +108,98 @@ fn scroll(content: &Scene, offset: f64) -> Scene {
     scene.append_cached_scene(content.clone(), Affine::translate((0., offset)));
     scene.pop_layer();
     scene
+}
+
+#[test]
+fn scroll_copy_accepts_static_fills_inside_retained_sibling_fragments() {
+    use crate::renderer::scroll_reuse::ScrollFrame;
+    use peniko::{Color, Fill};
+
+    let mut rows = Scene::new();
+    rows.fill(
+        Fill::NonZero,
+        Affine::IDENTITY,
+        Color::BLACK,
+        None,
+        &Rect::new(20., 36., 80., 72.),
+    );
+    let frame = |offset, sidebar: Rect| {
+        let mut scene = scroll(&rows, offset);
+        let mut fragment = Scene::new();
+        fragment.fill(
+            Fill::NonZero,
+            Affine::IDENTITY,
+            Color::BLACK,
+            None,
+            &sidebar,
+        );
+        scene.append_cached_scene(fragment, Affine::IDENTITY);
+        ScrollFrame::new(&scene, [256, 240], [1.; 4])
+    };
+    let clear_sidebar = Rect::new(0., 0., 4., 12.);
+    let previous = frame(0., clear_sidebar).unwrap();
+    assert!(
+        frame(-6., clear_sidebar)
+            .unwrap()
+            .shift_from(&previous)
+            .is_some()
+    );
+    assert!(frame(-6., Rect::new(0., 0., 128., 128.)).is_none());
+}
+
+#[test]
+fn scroll_copy_proves_that_opacity_groups_move_intact() {
+    use crate::renderer::scroll_reuse::ScrollFrame;
+    use kurbo::Circle;
+    use peniko::{BlendMode, Color, Fill};
+    use plico_renderer::filter::{BlurEdge, GaussianBlur};
+
+    let bounds = Rect::new(20., 28., 200., 80.);
+    let body = |masked: bool, filtered: bool, alpha| {
+        let mut scene = Scene::new();
+        let filter = filtered.then_some(GaussianBlur {
+            sigma: 2.,
+            edge: BlurEdge::Transparent,
+        });
+        if masked {
+            scene.push_layer(
+                BlendMode::default(),
+                alpha,
+                Affine::IDENTITY,
+                &Circle::new((44., 60.), 20.),
+                filter,
+            );
+        } else {
+            scene.push_layer(
+                BlendMode::default(),
+                alpha,
+                Affine::IDENTITY,
+                &bounds,
+                filter,
+            );
+        }
+        scene.fill(Fill::NonZero, Affine::IDENTITY, Color::BLACK, None, &bounds);
+        scene.pop_layer();
+        scene
+    };
+    let frame = |body: &Scene, offset| ScrollFrame::new(&scroll(body, offset), [256, 240], [1.; 4]);
+    let content = body(false, false, 0.5);
+    let before = frame(&content, 0.25).unwrap();
+    assert!(
+        frame(&content, -5.75)
+            .unwrap()
+            .shift_from(&before)
+            .is_some()
+    );
+    assert!(frame(&content, -6.).unwrap().shift_from(&before).is_none());
+    assert!(
+        frame(&body(false, false, 0.7), -5.75)
+            .unwrap()
+            .shift_from(&before)
+            .is_none()
+    );
+    assert!(frame(&body(true, false, 0.5), -5.75).is_none());
+    assert!(frame(&body(false, true, 0.5), -5.75).is_none());
 }
 
 #[test]

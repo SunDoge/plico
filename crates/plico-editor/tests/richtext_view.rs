@@ -2,6 +2,8 @@
 mod ime_geometry;
 #[path = "../../../tests/support/pointer.rs"]
 mod pointer_events;
+#[path = "richtext_view/scroll_profile.rs"]
+mod scroll_profile;
 use plico::{
     KeyEvent, KeyPhase, Modifiers, Theme,
     prelude::{UiContext, button_base, column},
@@ -378,6 +380,88 @@ fn inline_images_and_typography_reach_the_scene() {
             .iter()
             .any(|command| matches!(command, PaintCommand::Stroke { .. }))
     );
+}
+
+#[test]
+fn wrapped_paragraph_paints_only_the_visible_inline_images() {
+    let document = Document::new(Text::new("wrapped text ".repeat(400)));
+    let attachment = Attachment {
+        image: Some(std::sync::Arc::new(
+            WidgetRasterImage::from_rgba8(2, 2, vec![255; 16]).unwrap(),
+        )),
+        width: 35.,
+        height: 20.,
+        name: String::new(),
+        url: String::new(),
+    };
+    let end = document.text().len();
+    document.set_selection(end, end);
+    document.insert_attachment(Attachment {
+        image: Some(std::sync::Arc::new(
+            WidgetRasterImage::from_rgba8(3, 2, vec![255; 24]).unwrap(),
+        )),
+        ..attachment.clone()
+    });
+    // Force the indexed attachment path, with unloaded objects between the
+    // first and last loaded ones.
+    for index in (400..4000).step_by(50).rev() {
+        document.set_selection(index, index);
+        document.insert_attachment(Attachment {
+            image: None,
+            ..attachment.clone()
+        });
+    }
+    document.set_selection(0, 0);
+    document.insert_attachment(attachment);
+    document.set_selection(0, 0);
+    let mut view = harness(document.clone(), [220., 90.]);
+    let image_widths = |scene: Scene| {
+        scene
+            .flattened()
+            .commands
+            .iter()
+            .filter_map(|command| match command {
+                PaintCommand::Fill {
+                    brush: peniko::Brush::Image(image),
+                    ..
+                } => Some(image.image.width),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(image_widths(view.paint()), [2]);
+    assert!(view.event(&key("End", Modifiers::CONTROL)).is_handled());
+    assert_eq!(image_widths(view.paint()), [3]);
+}
+
+#[test]
+fn whole_paragraph_selection_only_paints_visible_rows() {
+    use plico_renderer::{GesturePhase, Point, WheelDeltaMode, WheelEvent};
+
+    let document = Document::new(Text::new("Plico עברית e\u{301} ".repeat(500)));
+    document.set_selection(0, document.text().len());
+    let mut view = harness(document, [240., 100.]);
+    let _ = view.paint();
+    for delta_y in [-100_000., 800., 2500.] {
+        view.event(&UiEvent::Wheel(WheelEvent {
+            position: Point { x: 40., y: 40. },
+            delta_x: 0.,
+            delta_y,
+            delta_mode: WheelDeltaMode::Pixel,
+            phase: GesturePhase::Changed,
+            modifiers: Modifiers::empty(),
+        }));
+        let fills = view
+            .paint()
+            .commands
+            .iter()
+            .filter(|command| matches!(command, PaintCommand::Fill { .. }))
+            .count();
+        assert!(
+            (3..=12).contains(&fills),
+            "{fills} fills at scroll delta {delta_y}"
+        );
+    }
 }
 
 const SLOT: &str = "rich-text";

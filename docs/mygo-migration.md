@@ -36,6 +36,76 @@
 
 Rust 端可用 `CapturedFrame::match_golden` 验证参考 PNG，Bun 的 GPU addon 暴露相同的比较。覆盖通道容差、超差像素占比、不同尺寸、半透明像素、显式更新和失败图。Gallery 的 Skeleton 有固定时钟、无文字的参考图。[用法与测试](testing.md)
 
+## 运行时优化对照
+
+- 按 MyGO 的滚动状态与节点身份分离思路，纯滚动保持原有节点槽位时复用滚动、节点和控件对齐索引，命中测试仍刷新几何。[滚动探针与回归](scroll-presentation.md#纯滚动帧复用节点索引)
+
+- 对照 MyGO `a5300f2b` 和 `88d1f15e`，Plico 在一个矩形裁剪改变时保留重叠区像素，最多用四条不重叠的物理像素边带重画。此路径适用于静止实色填充与 SVG，遇到蒙版、隔离层、着色器或绘制内容更新时采用常规损伤计算。Intel ARL 上用正式提交路径做 600 个圆角块的 Release A/B。单边变化的损伤覆盖中位数从 67.0% 降到 1.06%，GPU 中位数从 0.813–0.814 ms 降到 0.515 ms。两边同时变化时，损伤覆盖从 65.4% 降到 1.42%，GPU 中位数从 0.813–0.815 ms 降到 0.517 ms。GPU 回归逐像素对照小数边界、多边扩缩与内容更新。[回归](../crates/plico-wgpu/tests/clip_strip.rs) · [基准](../crates/plico-wgpu/src/clip_reveal_profile.rs)
+- 单个矩形裁剪跳到不重叠的位置时保留常规计算得到的新旧区域，避免重画中间的空白。对角跳转的 Release 基准中，启用边带优化与关闭时的重绘覆盖均为 8.67%。同帧最多可检查八个变化的矩形裁剪，并在边带总面积更小时采用边带。相接的边带保持独立，重叠的边带先合并，避免重复混合。Intel ARL 上两个窗格同帧变化时，重绘覆盖从 66.60% 降到 0.93%，GPU 中位数从 1.069–1.070 ms 降到 0.514 ms。GPU 回归覆盖并列和嵌套裁剪、半透明内容、不重叠跳转以及部分移出窗口。[回归](../crates/plico-wgpu/tests/clip_strip.rs) · [基准](../crates/plico-wgpu/src/clip_reveal_profile.rs)
+- 裁剪边带也适用于静止的轴对齐位图，包括解析圆角图片、染色和灰度位图。复杂遮罩或位图更换走完整损伤计算。Intel ARL Release 下，1280×800 视口里 600 张半透明封面的裁剪边界每帧移动 4 px。三轮共 189 个计时帧，边带路径使覆盖率从 67.026% 降到 1.058%，GPU 中位耗时从 1.038–1.047 ms 降到 0.536–0.537 ms，CPU 到离屏提交从 0.214–0.226 ms 降到 0.147–0.150 ms。[像素回归](../crates/plico-wgpu/tests/clip_strip.rs) · [基准](../crates/plico-wgpu/src/clip_reveal_profile.rs)
+- 借鉴 MyGO `88d1f15e` 按批次检查损伤矩形，Plico 对重复用于局部重绘的大型绘制快照按 64 条命令缓存边界，跳过整块不可见命令。遮罩切换和片段插入仍按绘制顺序处理。32,768 条准备后命令、两个小损伤区的 Release CPU 基准中，筛选中位耗时从 219.313 µs 降到 2.053 µs，建索引一次约 480.269 µs，占 20 KiB。此计时覆盖命令筛选。GPU 回归比对带遮罩的保留片段与全量回放。[基准](../crates/plico-wgpu/src/scene/damage_selection.rs) · [回归](../crates/plico-wgpu/src/scene.rs)
+- 对照 MyGO `9560d804` 复用矩形裁剪范围的做法，Plico 在建索引时对块内连续共享裁剪的四边形先合并边界，再应用裁剪。出现不同裁剪或遮罩命令时，从该命令继续逐条处理。相同 32,768 条命令重复交替建索引时，共享裁剪样本的 Release 中位耗时从 138.956 µs 降到 103.272 µs，每块最后一条使用不同裁剪的样本从 149.252 µs 降到 124.051 µs。索引仍占 20 KiB，基准确保边界覆盖旧算法选中的命令。[构建基准](../crates/plico-wgpu/src/scene/damage_selection.rs)
+- 预热后的同一份 30,720 条命令快照，在 1280×800 视口以移动标记产生约 0.047% 的损伤。Release 交替 A/B 依次走正式 Scene 准备、损伤计算、编码和队列提交，每轮 141 帧。在 Intel ARL 上，CPU 到提交的中位耗时从 0.251–0.298 ms 降到 0.064–0.070 ms，在 RTX 5080 上从 0.158–0.240 ms 降到 0.022–0.023 ms。两个模式均与全量重绘逐帧比对；计时未含索引首次构建、GPU 完成等待或屏幕呈现。用 `cargo test --locked --release -p plico-wgpu --lib profile_retained_damage_submission -- --ignored --nocapture` 复测。[基准与回归](../crates/plico-wgpu/src/scene/damage_selection.rs)
+- 借鉴 MyGO `a5300f2b` 对静态绘制的复用，包含普通 SVG、染色或旋转 SVG 和实色填充的顶层片段现在可整体回放。平衡裁剪、资源快照和准备视口随片段保留。混有特效或隔离合成的命令流继续走原有路径。Intel ARL 上，含 1,560 个 SVG 图标和对应卡片的 1280×800 视口每轮计时 141 帧。预先展开的基线与保留版本的 CPU 到提交中位数分别为 0.500–0.627 ms 和 0.081–0.090 ms，重绘覆盖均为 0.041%。GPU 测试逐帧比较普通／旋转 SVG、圆角遮罩与视口尺寸变化。[回归与基准](../crates/plico-wgpu/tests/svg_visibility.rs)
+- 同一回放路径也支持不可变位图，包括普通图片、染色和灰度图片。GPU 回归逐帧比对平铺全量重绘，检查圆角裁剪、封面替换和视口缩放。Intel ARL 的 Release 基准在 1280×800 视口内用 16 张小图重复构成 2,304 个位图绘制，每轮计时 141 帧。重绘覆盖率均为 0.036%，预先展开的基线 CPU 到提交中位数为 0.328–0.380 ms，复用后为 0.069–0.081 ms。计时截至离屏提交，图片已解码。[回归与基准](../crates/plico-wgpu/tests/bitmap_replay.rs)
+- MyGO `14929e8d2` 的资源遍历按身份去重画布。Plico 将同样的思路用于图片缓存保活。含大量重复来源的准备快照，在再次使用时保留去重后的本地资源 ID，遮罩、路径覆盖和子图层仍一起计入。用上面的位图场景交替运行两版，已启用片段回放的 CPU 到提交中位数从 0.066–0.088 ms 降到 0.051–0.070 ms，四组重绘覆盖率均为 0.036%。[资源遍历与回归](../crates/plico-wgpu/src/scene/resources.rs)
+- 参考 MyGO `03871f9b7` 按采样需求生成位图低分辨率层。支持 GPU mipmap 生成时，Plico 对明确放大的轴对齐完整位图先绑定原始层，同一位图首次缩小显示时再用已上传的原始层生成低分辨率层。用 896×896 位图放大到 1024×1024 并反复上传新来源，Intel ARL Release 交替基准每轮 41 帧，CPU 到离屏提交的中位数从 0.573–0.589 ms 降到 0.231–0.290 ms，等到 GPU 完成从 2.804–2.857 ms 降到 1.969–2.066 ms。测试覆盖先放大再缩小并逐像素比较。[回归与基准](../crates/plico-wgpu/tests/image_mip_demand.rs)
+- 对照 MyGO `01769a2b` 和 `3021dee3` 将纹理生命周期检查移出绘制热路径的做法，Plico 用当帧绘制流持有的资源判定存活，缓存逐帧整理时省去这批资源的弱引用升级。离开场景且失去持有者的纹理仍即时回收，有持有者但未使用的纹理仍按 240 帧期限回收。256 张活动纹理的 Release 对照每轮 4,096 帧，缓存整理中位耗时从 2.732–2.743 µs 降到 0.846–1.394 µs。此计时仅覆盖缓存整理。[回归与基准](../crates/plico-wgpu/src/renderer/image_liveness_tests.rs)
+- 对照 MyGO `7c453ff0`，同一事件循环里的兼容窗口共享 wgpu Instance、Device、Queue、默认四边形管线和后台预编译的专用管线。交换链、帧缓存及自定义材质归各窗口所有。最后一个窗口关闭后池不再持有设备，后续窗口跳过已报告丢失的设备。Linux Xvfb、RTX 5080、Vulkan 下做 Release 对照，每种方案交替采样 12 次，96×64 第二窗口从原生窗口创建后到交换链配置完成的中位数分别为独立设备 96.035 ms、共享设备 7.719 ms、共享设备和管线 3.426 ms。回归验证双窗口独立呈现、自定义材质隔离、默认叠加和擦除管线复用及设备重建。[设备池](../crates/plico-wgpu/src/window_gpu.rs) · [回归和基准](../crates/plico-wgpu/src/window_gpu/tests.rs)
+- 共享设备按目标格式缓存呈现用的全屏拷贝管线。RGBA、BGRA 及其 sRGB 变体各自按需创建一次，每个窗口独立绑定当前帧纹理。Intel ARL 上的 Vulkan Release 微基准交替测量 48 次，独立创建管线的中位数为 114.704 µs，复用为 25 ns。计时只覆盖管线准备，像素回归覆盖两个渲染器交替使用这四种格式、改变帧内容和缩放尺寸，以及 Vulkan 的直接纹理复制路径。[缓存与基准](../crates/plico-wgpu/src/blit.rs) · [像素回归](../crates/plico-wgpu/src/renderer/tests.rs)
+- 借鉴 MyGO `6a9ae286` 中按当前裁剪范围生成遮罩的做法，Plico 将嵌套路径和隔离组的合成遮罩限制在父级可见范围内，保留抗锯齿余量和滤镜源采样范围。2400×1500 视口内逐帧移动椭圆的 Release CPU 基准中，每次栅格化产生的遮罩从 1,734,089 字节降到 29,177 字节，40 次采样的中位耗时从 170.678 µs 降到 15.644 µs。可运行 `cargo test --locked --release -p plico-wgpu --lib profile_nested_clip_raster_viewport -- --ignored --nocapture` 复测。GPU 回归覆盖小数边界、嵌套遮罩、隔离组透明度及局部重绘。[遮罩实现](../crates/plico-wgpu/src/scene.rs) · [GPU 回归](../crates/plico-wgpu/tests/scene.rs)
+- 对照 MyGO `21a7519b` 的实心像素段优化，嵌套遮罩中一侧完全不透明的宽行可直接复制另一侧的覆盖值。CPU 测试验证了 Alpha 的 65,536 种组合以及不同的行跨度和起始偏移。200 次 Release 采样中，1200×800 的模拟圆角父遮罩合成中位数从 63.582 µs 降到 39.032 µs，高密度半透明样本保持在约 63 µs。可用 `cargo test --locked --release -p plico-wgpu --lib profile_clip_mask_intersection -- --ignored --nocapture` 复测合成阶段。[合成与基准](../crates/plico-wgpu/src/coverage_pixels.rs)
+- 借鉴 MyGO `d41f1ee2` 的视口剔除，wgpu 在调用 resvg 前使用像素对齐后、含旋转和抗锯齿余量的绘制范围判断 SVG 是否可见。96 个独立 SVG 的 Release 冷缓存基准中，完整视口需要 96 次栅格化，窄视口只需 5 次。两种视口下准备阶段的 40 次采样中位数分别为 592.244 µs 和 34.522 µs。GPU 回归比对滚动的局部重绘像素，覆盖普通 SVG、旋转后部分露出的 SVG 和重新进入视口的 SVG。[实测与回归](../crates/plico-wgpu/tests/svg_visibility.rs)
+- 同一视口剔除覆盖位图。轴对齐位图跳过绘制条目，仿射位图在栅格化遮罩前退出，两条路径均校验视口外的图片来源。192 个位图命令各半使用轴对齐和旋转变换，Release 冷缓存样本中，全部可见和仅 10 个位图可见时分别生成 384 和 20 个绘制条目，含遮罩设置与恢复。40 次准备耗时中位数分别为 37.003 µs 和 23.950 µs。回归把滚动时重新露出的像素与完整视口的对应像素逐行比对。[实测与回归](../crates/plico-wgpu/tests/bitmap_visibility.rs)
+- 同样的视口剔除覆盖普通实体路径、可复用的旋转路径和无虚线实体描边。可见路径继续按原有栅格网格绘制，裁剪时计算描边外扩与抗锯齿余量。96 个独立路径的 Release 冷缓存对照中，完整视口和仅显示 5 个路径的窄视口的 CPU 准备中位数分别是 761.106 µs 和 52.633 µs。GPU 回归逐像素检查滚动中的局部重绘和进入可见区的路径，并验证中心线在裁剪区外的描边仍可绘制。[实测与回归](../crates/plico-wgpu/tests/path_visibility.rs)
+- 渐变和虚线描边在视口外仍校验参数，但跳过遮罩生成和像素采样。可复用的旋转渐变按变换后的遮罩范围判定可见性。包含线性渐变、旋转扫掠渐变和虚线描边的 96 个路径中，完整视口和仅显示 5 个路径的窄视口准备中位数分别是 2.055 ms 和 143.261 µs。像素回归覆盖滚动出入视口，错误回归检查不可见路径的非法渐变和虚线参数。[实测与回归](../crates/plico-wgpu/tests/path_visibility.rs)
+- 隔离图层先算合成输出的裁剪范围。完全不可见的图层跳过子场景准备，重新可见时才准备和校验子命令。可见图层保留滤镜的采样范围。96 个图层的 Release 冷缓存对照中，完整视口准备 96 个子场景，窄视口准备 5 个，中位耗时分别为 173.661 µs 和 10.702 µs。GPU 回归检查视口外源内容产生的可见模糊光晕、局部重绘，以及空遮罩图层后方的普通绘制。[实测与回归](../crates/plico-wgpu/tests/layer_visibility.rs)
+- 设备丢失通知会唤醒受影响的窗口。桌面宿主在重绘前为原窗口绑定新设备，清掉旧帧缓存，重新安装文字后端并向 UI 发布新 GPU 上下文。Xvfb 回归主动销毁共享设备，验证两个已打开的窗口恢复并共用新设备，窗口及各自的表面保持原身份。[窗口恢复](../crates/plico-wgpu/src/window.rs) · [宿主回归](../crates/plico-shell/src/app/tests/gpu_recovery.rs) 设备暂时无法重建时，可见窗口按 MyGO 的 1、2、4、8、16、30 秒退避重试。动画在等待期间不触发设备重建，隐藏窗口不为此额外唤醒。稳定运行一分钟后，后续失效从一秒重新开始。[退避调度](../crates/plico-shell/src/app/gpu_recovery.rs)
+- Linux 托盘订阅 D-Bus 的 StatusNotifier watcher 注册和退出事件，替代固定三秒轮询。借鉴 MyGO `79450a1d`，连续请求在下次宿主轮询前合并为一次唤醒。隔离 D-Bus 测试覆盖 watcher 晚上线、托盘宿主变化以及 watcher 交接。[监听器回归](../crates/plico-shell/src/desktop/tray_host/tests.rs)
+- 参考 MyGO `79450a1d` 的 Metal 清理计时器，Plico 允许两秒 GPU 空闲清理复用此后 200 ms 内已安排的事件循环唤醒。合并覆盖同一事件循环内的多个窗口，UI、HUD 和弹出窗口的截止时间保持精确。单独的清理仍在原时间唤醒。确定性测试覆盖边界、提早的 UI 截止时间和不同的窗口遍历顺序。[Plico 调度](../crates/plico-shell/src/app/event_translate.rs) · [GPU 空闲回收](../crates/plico-wgpu/src/window.rs)
+- 富文本对照 MyGO `1cda950d`，在段落排版后保存行内附件的位置，绘制时只提交与视口相交的对象。无附件的段落跳过对象扫描。可访问性使用同一组位置，段落内滚动回归验证了视口两端的不同图片。[排版实现](../crates/plico-editor/src/richtext/editor/layout.rs) · [滚动回归](../crates/plico-editor/tests/richtext_view.rs)
+- 附件较多的段落按视觉顺序为每 32 个附件缓存一组垂直范围。绘制先二分查找候选组，再逐项检查实际矩形。段落重新换行时同时重建索引。32,768 个附件的 Release 对照每轮交替采样 600 次，四轮的候选数中位数均由 32,768 降到 96，CPU 查询中位数从 12.25–12.47 µs 降到 0.119–0.120 µs。计时从查询开始到完成精确的垂直筛选。回归对比不同高度、乱序边界和小数滚动偏移下的候选结果，并验证 74 个附件的真实编辑器场景。用 `cargo test --locked --release -p plico-editor --lib profile_attachment_windows -- --ignored --nocapture` 复测。[索引](../crates/plico-editor/src/richtext/editor/attachment_windows.rs) · [基准与对照](../crates/plico-editor/src/richtext/editor/attachment_windows_tests.rs)
+- 富文本选区、背景和 IME 下划线按视口查询 Parley 的行范围。文字选区包含双向排版、组合字符、硬换行和行内附件时，逐项比对完整 Parley 选区几何。11,112 行混合文字样本的选区几何中位数从 19.435 µs 降到 7.473 µs。可运行 `cargo test --locked --release -p plico-editor --lib benchmark_viewport_selection -- --ignored --nocapture` 复测。[选区实现与基准](../crates/plico-editor/src/richtext/editor/selection_paint.rs)
+- 控件文字引用已缓存的字形片段，滚动只更新片段变换。Release 下，包含约 12.7 万条字形命令的混合文字长段落，120 次滚动的控件绘制记录中位数从 52.49 ms 降到 0.33 ms。含场景展开仍需 27.51 ms，首次整段排版、字形编码及绘制准备仍有窗口化空间。1.5× 缩放下的 GPU 回归验证了圆角裁剪内滚动像素与展开后全量重绘一致。可运行 `cargo test --locked --release -p plico-editor --test richtext_view benchmark_wrapped_paragraph_scroll -- --ignored --nocapture` 复测 CPU 路径。[滚动基准](../crates/plico-editor/tests/richtext_view/scroll_profile.rs) · [GPU 像素测试](../crates/plico-wgpu/tests/glyphs.rs)
+- wgpu 使用实际墨迹边界跳过裁剪区外的字形位图。Linux 在 Cairo 分配位图前剔除，便携后端在合成整条字形位图前剔除。同样亚像素相位的字形段可跨行复用位图。Linux Release 下，同一份 110 行样本从全部可见切到 160 px 高的视口，绘制条目从 329 降到 17，准备中位数从 1.093 ms 降到 0.252 ms。可运行 `cargo test --locked --release -p plico-wgpu --test glyphs profile_positioned_glyph_viewport -- --ignored --nocapture` 复测。[绘制准备和像素回归](../crates/plico-wgpu/tests/glyphs.rs)
+- 参考 MyGO `e577a4d7` 的 `textForeground` 复用字形排布缓冲，Plico 的 Cairo 和 Swash 字形缓存查找借用同一临时坐标缓冲和原字形轴数据，插入缓存时才复制。同时使用渲染器已有的 FxHasher，命中后仍逐项比较完整键。每组 128 个暖缓存运行，两版各四轮、每轮 500 次查找组，Release p50 在 Linux Cairo 从 90.8–96.2 µs 降到 40.5–40.9 µs，同机 Swash 从 77.0–82.1 µs 降到 44.3–44.5 µs。计时覆盖缓存查找，不含首次栅格化、纹理上传或 GPU 提交。复测命令为 `cargo test --locked --release -p plico-wgpu --lib positioned_glyph_cache_hits -- --ignored --nocapture`。[基准](../crates/plico-wgpu/src/glyphs/profile.rs)
+- 对照 MyGO `e577a4d7` 的 `scaledFont`，Linux 定位字形按字面、字体矩阵和 hinting 复用 Cairo 缩放字体。每个字面最多保留八种配置。测墨迹直接调用缩放字体，省掉临时画布，之后绘制也用同一字体。Release 各四轮、每轮 500 组，每组 24 个字形运行，p50 的跨轮中位数从 15.8 µs 降到 8.1 µs（仅测量），从 297.6 µs 降到 285.5 µs（测量和实际栅格化）。84 次绘制样本的尺寸、原点与 RGBA 像素摘要一致。复测命令为 `cargo test --locked --release -p plico-native --features linux-text --lib profile_positioned_scaled_font -- --ignored --nocapture`。[实现](../crates/plico-native/src/text/positioned.rs) · [基准](../crates/plico-native/src/text/positioned/profile.rs)
+- 对照 MyGO `e577a4d7` 的 Cairo 像素行复制，Linux 字形图集逐行复制预乘 RGBA，并复用单字形的 Pango 缓冲。全透明输出跳过黑底颜色探测，仍能区分有墨迹的固有灰度字形和普通遮罩。混合拉丁、中文和 emoji 以三个字号、四种亚像素相位产生 828 个图集未命中。在 Release 各四轮、每轮 50 组，p50 从 2.54–2.58 ms 降到 2.32–2.36 ms。两版图集像素、分配矩形、原点和颜色分类的摘要一致。复测命令为 `cargo test --locked --release -p plico-native --features linux-text --lib profile_cold_glyph_atlas -- --ignored --nocapture`。[实现](../crates/plico-native/src/text/atlas.rs) · [基准](../crates/plico-native/src/text/atlas/profile.rs)
+- 对照 MyGO `8c9f7d31`，Linux 和 Windows 的原生段落在 UI 变换缩放时绘制无网格拟合字形。仅设备 DPI 或平移保留常规字形。段落测量和编辑几何不接收该绘制标记，字形位图按是否拟合分别缓存。Linux GPU 回归覆盖 1.5× DPI、两个相近缩放和恢复静止。Windows 已交叉编译，实机像素验证待完成。[绘制标记](../crates/plico-renderer/src/scene.rs) · [回归](../crates/plico-wgpu/tests/scaled_text.rs)
+- 富文本将 Parley 排好的字形按 16 行分组，在场景展开前排除离开视口的分组。Linux 的墨迹范围来自 Cairo。非平移变换及无法测量的分组走完整绘制。240 px 视口内，混合文字样本首屏展开的字形命令从 129,546 条降到 302 条，暖滚动的绘制记录加场景展开中位数从 23.893 ms 降到 32.360 µs。首次编码与展开从 71.015 ms 增到 88.524 ms，这组数字均从排版结束后计时。GPU 回归覆盖 1.5× 像素密度、部分露出的组合附标、圆角裁剪、双向文字和删除线。可运行 `cargo test --locked --release -p plico-wgpu --test glyph_windows profile_glyph_window_scene_expansion -- --ignored --nocapture` 复测。[字形分组](../crates/plico-renderer/src/text/glyph_windows.rs) · [像素回归和基准](../crates/plico-wgpu/tests/glyph_windows.rs)
+- macOS、Windows 和 Web 接入同一套分组。便携后端用 Swash 的轮廓与彩色位图位置计算保守墨迹范围，按字形缓存测量。Linux 上执行同一份 Swash 代码验证了小数位移后的实际栅格像素覆盖。Release CPU 基准从 129,548 条命令降到 304 条，暖滚动的记录加展开中位数从 27.448 ms 降到 34.872 µs。三个目标均通过编译检查。可运行 `cargo test --locked --release -p plico-wgpu --lib profile_portable_glyph_windows -- --ignored --nocapture` 复测。[Swash 墨迹测量](../crates/plico-wgpu/src/portable_glyphs/ink.rs) · [测试与基准](../crates/plico-wgpu/src/portable_glyphs/tests.rs)
+- 富文本宽度变化时保留已塑形段落，只重新断行、对齐、调整行内图片尺寸和索引。样本包含中日韩文字、双向文字及彩色字形，Release 下重排中位数从完整塑形的 310.770 ms 降到 2.909 ms。与冷排版逐项比对断行、行指标、光标几何、图片位置和绘制命令。可运行 `cargo test --locked --release -p plico-editor --lib profile_rich_text_rewrap -- --ignored --nocapture` 复测。[重排测试与基准](../crates/plico-editor/src/richtext/editor/layout_tests.rs)
+- 对照 MyGO `4139cefe`，已知内容宽度的原生文本叶子跳过固有宽度探测，基线复用同一宽度的排版指标。两段带内边距的小数宽度文本在 Taffy 基线对齐回归中，原生排版请求从 18 次降至 12 次，文字高度与基线位置一致。[布局回归](../crates/plico-renderer/src/layout/native_text/tests.rs)
+- PNG 缩略图已有逐行解码。Markdown 表格直接消费解析器事件，已避免上游修复的二次拆分。MyGO 的近期 flex 快路径由自有排版引擎内部实现，Plico 继续用 Taffy 的布局契约。[PNG 实现](../crates/plico-renderer/src/image/png_thumbnail.rs) · [表格解析](../crates/plico-markdown/src/table.rs)
+
+### 滚动与图片列表的整帧对照
+
+用相同的 1280×800 场景对照 `223d9ae2` 与当前实现。滚动场景包含 56 个隔离图层行及 SVG、渐变和虚线。图片列表包含 864 张封面、圆角卡片和 SVG 徽标，分别测试裁剪边界移动及高亮移动。两个版本在每块 GPU 上以 ABBA 顺序运行，每场景每轮计时 240 帧。表中单位为毫秒，区间取两轮各自的中位数。[滚动与采样代码](../crates/plico-wgpu/src/scroll_visibility_profile.rs) · [图片列表](../crates/plico-wgpu/src/bitmap_board_profile.rs)
+
+| Vulkan 适配器 | 场景 | CPU 到离屏提交 | GPU 执行 | GPU 完成并回收计时 |
+| --- | --- | --- | --- | --- |
+| Intel ARL | 裁剪边界移动 | 1.445–1.626 → 0.392–0.449 | 2.314–2.316 → 0.479–0.481 | 4.465–4.550 → 1.238–1.266 |
+| Intel ARL | 高亮移动 | 0.345–0.350 → 0.079–0.092 | 0.465 → 0.466–0.467 | 1.159–1.196 → 0.883–0.899 |
+| Intel ARL | 隔离图层滚动 | 0.824–0.850 → 0.608–0.621 | 2.158–2.159 → 1.726–2.160 | 3.619–3.633 → 2.907–3.381 |
+| RTX 5080 | 裁剪边界移动 | 0.711–0.728 → 0.320–0.323 | 0.043 → 0.012 | 0.807–0.827 → 0.376–0.378 |
+| RTX 5080 | 高亮移动 | 0.265–0.272 → 0.025 | 0.011 → 0.012 | 0.319–0.329 → 0.071–0.072 |
+| RTX 5080 | 隔离图层滚动 | 0.418–0.424 → 0.304–0.343 | 0.060–0.061 → 0.061 | 0.549–0.551 → 0.434–0.509 |
+
+裁剪边界移动的重绘覆盖率从 83.210% 降到 1.079%。高亮移动约为 0.425%，滚动约为 65.021%，两组在各自的两版间一致。滚动的 RTX 5080 整帧 p95 仍有波动，基线为 1.959–1.993 ms，当前为 1.704–2.196 ms。
+
+各版的局部重绘逐帧等于全量重绘，同一适配器上两版的 48 帧像素哈希也一致。计时走正式提交路径，目标是离屏纹理，系统合成与物理屏幕呈现另计。复测可执行 `cargo test --locked --release -p plico-wgpu --lib profile_bitmap_board -- --ignored --nocapture --test-threads=1`，以及将测试筛选改为 `profile_scroll_visibility_end_to_end`。基线对照在 `223d9ae2` 的工作树复制两个测试文件，在 `damage_profile.rs` 注册模块，并用独立的 Cargo target 目录构建，以免共用构建产物。
+
+同一滚动场景也实测了原生 Wayland 窗口。使用独立 KWin 虚拟输出，窗口为 1280×800，Intel ARL Vulkan，每轮预热 24 帧并采样后续 144 次成功提交。基线和当前构建各跑两轮，按 ABBA 顺序交替。下表单位为毫秒，由窗口渲染器的分段 trace 统计。
+
+| 阶段 | 基线 p50 | 当前 p50 | 基线 p95 | 当前 p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Scene 准备 | 0.358–0.359 | 0.138–0.141 | 0.476–0.492 | 0.292–0.295 |
+| 绘制编码 | 0.181–0.183 | 0.182–0.184 | 0.238–0.240 | 0.268–0.278 |
+| 交换链 acquire | 0.032–0.033 | 0.032–0.034 | 0.043 | 0.042–0.043 |
+| 交换链 present 调用 | 0.055 | 0.054–0.055 | 0.078 | 0.067–0.071 |
+
+包含上述阶段的 `present()` 调用 p95 从 1.465–1.576 ms 降到 1.262–1.283 ms。应用提交间隔 p95 约 18 ms，基线和当前两轮的提交速率区间重叠。探针由 Wayland 重绘事件驱动，计数为应用成功提交次数。物理桌面锁屏，本次无法测量屏幕实际呈现。RTX 5080 在此虚拟输出上无法创建 Vulkan surface。可在未锁屏的 Wayland 会话运行 `RUST_LOG=plico::perf::surface=trace cargo test --locked --release -p plico-wgpu --features window --lib profile_native_wayland_scroll -- --ignored --nocapture --test-threads=1`。[窗口探针](../crates/plico-wgpu/src/window_scroll_profile.rs)
+
 ## plugins/game
 
 `plico_game::Camera` 将世界坐标映射到视口，提供指针逆变换、可见世界范围及裁切绘制。`integer_fit` 按物理像素计算画布放大倍数，视口小于画布时保留一倍像素并裁切。在 2× 密度下，通过 wgpu 实际读回验证了移动视角的 96×96 像素色块没有半覆盖边缘，旋转视角保持视口裁切。[摄像机与像素回归](../crates/plico-game/tests/camera.rs)
@@ -93,7 +163,8 @@ if let Some(dirs) = AppDirectories::resolve(&app, "resources") {
 ## audio
 
 - PCM WAVE 支持 8/16/24/32 位整数与 32/64 位浮点、扩展格式、按帧定位和 16 位 PCM 导出。波形分析逐批读取前两个声道，并保留最后一段不足整组的帧。Gallery 的 `audio-waveform` 可切换三种分辨率。[WAVE 契约](../crates/plico-audio/tests/wav.rs) · [展示页测试](../apps/gallery-bun-tests/tests/audio-waveform.test.ts)
-- 启用 `codecs` 后，`open_decoder` 可根据文件内容识别 MP3、FLAC、Ogg/Vorbis、ADTS AAC 和 MP4 音频。用项目自制的双声道样本验证了 AAC-LC、FLAC、ALAC 的 MP4 封装和分片 AAC MP4。向后定位从头解码到目标帧，耗时随位置增加。已验证六声道 FLAC 的源声道顺序、定位，以及播放与波形只使用前两路。与上游一样，明确声明 HE-AAC 或 HE-AAC v2 的 MP4 音轨不参与选轨；ADTS 中隐式 SBR 未验证。[编码夹具与定位测试](../crates/plico-audio/tests/codecs.rs)
+- 启用 `codecs` 后，`open_decoder` 可根据文件内容识别 MP3、FLAC、Ogg/Vorbis、ADTS AAC 和 MP4 音频。用项目自制的双声道样本验证了 AAC-LC、FLAC、ALAC 的 MP4 封装和分片 AAC MP4。已验证六声道 FLAC 的源声道顺序、定位，以及播放与波形只使用前两路。明确声明 HE-AAC 或 HE-AAC v2 的 MP4 音轨不参与选轨，ADTS 中隐式 SBR 未验证。[编码夹具与定位测试](../crates/plico-audio/tests/codecs.rs)
+- 参考 MyGO `a770edf3`，可定位的原生 FLAC 在打开时跳过 ID3 和可选 FLAC 元数据，长距离跳转直接定位到编码帧，再解码到准确的样本。定位失败会回退到顺序解码。Release 基准用已读入内存的 180 秒、48 kHz 双声道 FLAC 执行四次非单调跳转，取 11 轮中位数。正弦波从 103.924 ms 降到 0.112 ms，粉红噪声从 131.597 ms 降到 0.223 ms。设定 `PLICO_FLAC_BENCH_INPUT` 后可运行 `cargo test --locked --release -p plico-audio --features codecs --lib benchmark_flac_seek -- --ignored --nocapture` 复测。[解码路径与基准](../crates/plico-audio/src/codecs.rs) · [元数据跳读测试](../crates/plico-audio/tests/codecs.rs)
 - 应用可用 `register_format` 注册自己的文件签名与解码器。`open_decoder_with_format` 返回匹配名，`Sound::decode` 和 `Stream::open` 使用同一探测路径。支持单字节通配符、非零起始偏移和 ID3 标签后匹配，且自定义解码器仍从原始标签处读取。[注册与解码测试](../crates/plico-audio/tests/formats.rs)
 - `Stream` 在后台解码。混音器读取时能区分暂时缺数据和播放结束。跳转会丢弃过期的解码结果，选区循环保留一次前奏。[流式测试](../crates/plico-audio/tests/stream.rs)
 - `Player` 将内存音频或流混成 48 kHz 立体声。每个播放器独立控制速度、音量、左右平衡和循环。降采样使用有界 Kaiser 窗 sinc 滤波器；启动、暂停和增益变化按上游规则处理。块边界、声道能量、频率响应与采样精度都有离线测试。[混音](../crates/plico-audio/tests/mixer.rs) · [重采样](../crates/plico-audio/tests/resample.rs)

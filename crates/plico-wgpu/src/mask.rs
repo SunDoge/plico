@@ -1,8 +1,9 @@
 //! Coverage-mask intersection for nonrectangular clip stacks.
+use crate::byte_lru::ByteLru;
 use crate::{Error, Result};
 use kurbo::Rect;
 use peniko::{Blob, ImageData};
-use std::{num::NonZeroUsize, rc::Rc, sync::Arc};
+use std::{rc::Rc, sync::Arc};
 /// A retained physical-pixel alpha mask. Rect must be integer aligned, with
 /// dimensions equal to the source image. Drawing outside it has zero coverage.
 pub struct CoverageMask<T = ImageData> {
@@ -34,22 +35,20 @@ impl<T> CoverageMask<T> {
 }
 type Key = (u64, u64, i64, i64);
 pub(crate) struct MaskCache {
-    entries: lru::LruCache<Key, (CoveragePixels, usize)>,
-    bytes: usize,
+    entries: ByteLru<Key, CoveragePixels>,
     empty: Option<CoveragePixels>,
 }
 impl Default for MaskCache {
     fn default() -> Self {
         Self {
-            entries: lru::LruCache::new(NonZeroUsize::new(256).unwrap()),
-            bytes: 0,
+            entries: ByteLru::new(256),
             empty: None,
         }
     }
 }
 impl MaskCache {
     pub fn stats(&self) -> (usize, usize) {
-        (self.entries.len(), self.bytes)
+        self.entries.stats()
     }
     #[tracing::instrument(level = "debug", target = "plico::perf", name = "wgpu.mask", skip_all)]
     pub fn intersect(
@@ -123,7 +122,7 @@ impl MaskCache {
             (bounds.x0 - outer.x0) as i64,
             (bounds.y0 - outer.y0) as i64,
         );
-        let data = if let Some((image, _)) = self.entries.get(&key) {
+        let data = if let Some(image) = self.entries.get(&key) {
             image.clone()
         } else {
             let (w, h) = (rect.width() as u32, rect.height() as u32);
@@ -134,32 +133,17 @@ impl MaskCache {
                     reason: "clip intersection exceeds 16 MiB".into(),
                 });
             }
-            let mut pixels = Vec::with_capacity(bytes);
-            let child_pixels = image.data.data();
-            let parent_pixels = parent.image.data.data();
-            for y in 0..height {
-                let child = (child_y + y) * image.width as usize + child_x;
-                let outer = (parent_y + y) * parent.image.width as usize + parent_x;
-                pixels.extend(
-                    child_pixels[child..child + width]
-                        .iter()
-                        .zip(&parent_pixels[outer..outer + width])
-                        .map(|(&inner, &outer)| {
-                            ((u16::from(inner) * u16::from(outer) + 127) / 255) as u8
-                        }),
-                );
-            }
+            let child_stride = image.width as usize;
+            let parent_stride = parent.image.width as usize;
+            let pixels = crate::coverage_pixels::intersect(
+                &image.data.data()[child_y * child_stride + child_x..],
+                &parent.image.data.data()[parent_y * parent_stride + parent_x..],
+                [child_stride, parent_stride],
+                [width, height],
+            );
             let image = CoveragePixels::new(pixels, w, h);
-            while self.bytes + bytes > 64 * 1024 * 1024
-                || self.entries.len() == self.entries.cap().get()
-            {
-                let Some((_, (_, bytes))) = self.entries.pop_lru() else {
-                    break;
-                };
-                self.bytes -= bytes;
-            }
-            self.entries.put(key, (image.clone(), bytes));
-            self.bytes += bytes;
+            self.entries
+                .put(key, image.clone(), bytes, 64 * 1024 * 1024);
             image
         };
         Ok(Rc::new(CoverageMask {

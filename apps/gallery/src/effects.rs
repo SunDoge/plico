@@ -289,10 +289,8 @@ pub fn page(ui: &mut UiContext, state: &mut Effects) {
                 }
             };
             row(ui).width_percent(100.).shrink(0.).gap(16).align(Align::Stretch) + |ui| {
-                column(ui).width(0.).grow(1.).height(320.).clip(true).radius(18.)
-                    .background(Color::Literal(0x171126)) + |ui|
-                {
-                    column(ui).padding(16).gap(4).shrink(0.) + |ui| {
+                column(ui).style(shader_card(0x171126)) + |ui| {
+                    column(ui).shrink(0.).style(shader_caption) + |ui| {
                         text(ui, "Assistant orb").font_size(17).weight(650)
                             .color(Color::Literal(0xf4f1ff));
                         text(ui, "chat-glow orb.kage · glass, drifting blobs, specular rim")
@@ -305,16 +303,14 @@ pub fn page(ui: &mut UiContext, state: &mut Effects) {
                         plico::widgets::shader(ui, &ORB).width(208.).height(208.)
                             .values(&[state.energy as f32]).animated(true).paused(state.paused);
                     };
-                    row(ui).padding_x(16).gap(8).align(Align::Center).shrink(0.) + |ui| {
+                    row(ui).shrink(0.).style(shader_controls) + |ui| {
                         text(ui, "Energy").font_size(12).color(Color::Literal(0xb8b3d6));
                         slider(ui, "Orb energy", &mut state.energy, 0.0..=1.0).step(0.05).width(0.)
                             .grow(1.);
                     };
                 };
-                column(ui).width(0.).grow(1.).height(320.).clip(true).radius(18.)
-                    .background(Color::Literal(0x0b1424)) + |ui|
-                {
-                    column(ui).padding(16).gap(4).shrink(0.) + |ui| {
+                column(ui).style(shader_card(0x0b1424)) + |ui| {
+                    column(ui).shrink(0.).style(shader_caption) + |ui| {
                         text(ui, "Wind field").font_size(17).weight(650)
                             .color(Color::Literal(0xe6f6ff));
                         text(ui, "wind.kage · warped noise, luminous ribbons, drifting sparkles")
@@ -323,7 +319,7 @@ pub fn page(ui: &mut UiContext, state: &mut Effects) {
                     };
                     plico::widgets::shader(ui, &WIND).width_percent(100.).height(200.)
                         .values(&[state.glow as f32, state.hue as f32]).animated(true).paused(state.paused);
-                    row(ui).padding_x(16).gap(8).align(Align::Center).shrink(0.) + |ui| {
+                    row(ui).shrink(0.).style(shader_controls) + |ui| {
                         text(ui, "Glow").font_size(12).color(Color::Literal(0x9db9cc));
                         slider(ui, "Wind glow", &mut state.glow, 0.0..=1.0).step(0.05).width(0.)
                             .grow(1.);
@@ -338,6 +334,26 @@ pub fn page(ui: &mut UiContext, state: &mut Effects) {
                 .font_size(11).color(Color::Muted);
         }
     };
+}
+
+fn shader_card(background: u32) -> impl FnOnce(&mut Style) {
+    move |style| {
+        style
+            .width(0.)
+            .grow(1.)
+            .height(320.)
+            .clip(true)
+            .radius(18.)
+            .background(Color::Literal(background));
+    }
+}
+
+fn shader_caption(style: &mut Style) {
+    style.padding(16).gap(4);
+}
+
+fn shader_controls(style: &mut Style) {
+    style.padding_x(16).gap(8).align(Align::Center);
 }
 
 #[cfg(test)]

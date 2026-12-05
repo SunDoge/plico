@@ -1,7 +1,7 @@
 // Based on MyGO ui/list_move.go, MIT, revision
 // 644caa510bb98622cf1d33db39bd2195812cb303. See licenses/MyGo-MIT.txt.
 
-use crate::{Animation, Key, UiContext, motion::ValueChannel};
+use crate::{Animation, Key, LocalState, UiContext, motion::ValueChannel};
 use std::{
     collections::{HashMap, VecDeque},
     ops::Range,
@@ -41,7 +41,23 @@ pub(super) struct Window {
 }
 
 impl RowMoves {
-    pub(super) fn prepare<K: Into<Key>>(
+    #[track_caller]
+    pub(super) fn begin<K: Into<Key>>(
+        cx: &mut UiContext<'_>,
+        animation: Animation,
+        window: &mut Window,
+        key: &mut impl FnMut(usize) -> K,
+        geometry: impl FnMut(usize) -> (f32, f32),
+    ) -> LocalState<Self> {
+        let state = cx.state(Self::default);
+        state
+            .value
+            .borrow_mut()
+            .prepare(cx, animation, window, key, geometry);
+        state
+    }
+
+    fn prepare<K: Into<Key>>(
         &mut self,
         cx: &mut UiContext<'_>,
         animation: Animation,
