@@ -36,6 +36,20 @@
 
 Rust 端可用 `CapturedFrame::match_golden` 验证参考 PNG，Bun 的 GPU addon 暴露相同的比较。覆盖通道容差、超差像素占比、不同尺寸、半透明像素、显式更新和失败图。Gallery 的 Skeleton 有固定时钟、无文字的参考图。[用法与测试](testing.md)
 
+## 运行时优化对照
+
+- Linux 托盘订阅 D-Bus 的 StatusNotifier watcher 注册和退出事件，替代固定三秒轮询。借鉴 MyGO `79450a1d`，连续请求在下次宿主轮询前合并为一次唤醒。隔离 D-Bus 测试覆盖 watcher 晚上线、托盘宿主变化以及 watcher 交接。[监听器回归](../crates/plico-shell/src/desktop/tray_host/tests.rs)
+- 参考 MyGO `79450a1d` 的 Metal 清理计时器，Plico 允许两秒 GPU 空闲清理复用此后 200 ms 内已安排的事件循环唤醒。合并覆盖同一事件循环内的多个窗口，UI、HUD 和弹出窗口的截止时间保持精确。单独的清理仍在原时间唤醒。确定性测试覆盖边界、提早的 UI 截止时间和不同的窗口遍历顺序。[Plico 调度](../crates/plico-shell/src/app/event_translate.rs) · [GPU 空闲回收](../crates/plico-wgpu/src/window.rs)
+- 富文本对照 MyGO `1cda950d`，在段落排版后保存行内附件的位置，绘制时只提交与视口相交的对象。无附件的段落跳过对象扫描。可访问性使用同一组位置，段落内滚动回归验证了视口两端的不同图片。[排版实现](../crates/plico-editor/src/richtext/editor/layout.rs) · [滚动回归](../crates/plico-editor/tests/richtext_view.rs)
+- 富文本选区、背景和 IME 下划线按视口查询 Parley 的行范围。文字选区包含双向排版、组合字符、硬换行和行内附件时，逐项比对完整 Parley 选区几何。11,112 行混合文字样本的选区几何中位数从 19.435 µs 降到 7.473 µs。可运行 `cargo test --locked --release -p plico-editor --lib benchmark_viewport_selection -- --ignored --nocapture` 复测。[选区实现与基准](../crates/plico-editor/src/richtext/editor/selection_paint.rs)
+- 控件文字引用已缓存的字形片段，滚动只更新片段变换。Release 下，包含约 12.7 万条字形命令的混合文字长段落，120 次滚动的控件绘制记录中位数从 52.49 ms 降到 0.33 ms。含场景展开仍需 27.51 ms，首次整段排版、字形编码及绘制准备仍有窗口化空间。1.5× 缩放下的 GPU 回归验证了圆角裁剪内滚动像素与展开后全量重绘一致。可运行 `cargo test --locked --release -p plico-editor --test richtext_view benchmark_wrapped_paragraph_scroll -- --ignored --nocapture` 复测 CPU 路径。[滚动基准](../crates/plico-editor/tests/richtext_view/scroll_profile.rs) · [GPU 像素测试](../crates/plico-wgpu/tests/glyphs.rs)
+- wgpu 使用实际墨迹边界跳过裁剪区外的字形位图。Linux 在 Cairo 分配位图前剔除，便携后端在合成整条字形位图前剔除。同样亚像素相位的字形段可跨行复用位图。Linux Release 下，同一份 110 行样本从全部可见切到 160 px 高的视口，绘制条目从 329 降到 17，准备中位数从 1.093 ms 降到 0.252 ms。可运行 `cargo test --locked --release -p plico-wgpu --test glyphs profile_positioned_glyph_viewport -- --ignored --nocapture` 复测。[绘制准备和像素回归](../crates/plico-wgpu/tests/glyphs.rs)
+- 富文本将 Parley 排好的字形按 16 行分组，在场景展开前排除离开视口的分组。Linux 的墨迹范围来自 Cairo。非平移变换及无法测量的分组走完整绘制。240 px 视口内，混合文字样本首屏展开的字形命令从 129,546 条降到 302 条，暖滚动的绘制记录加场景展开中位数从 23.893 ms 降到 32.360 µs。首次编码与展开从 71.015 ms 增到 88.524 ms，这组数字均从排版结束后计时。GPU 回归覆盖 1.5× 像素密度、部分露出的组合附标、圆角裁剪、双向文字和删除线。可运行 `cargo test --locked --release -p plico-wgpu --test glyph_windows profile_glyph_window_scene_expansion -- --ignored --nocapture` 复测。[字形分组](../crates/plico-renderer/src/text/glyph_windows.rs) · [像素回归和基准](../crates/plico-wgpu/tests/glyph_windows.rs)
+- macOS、Windows 和 Web 接入同一套分组。便携后端用 Swash 的轮廓与彩色位图位置计算保守墨迹范围，按字形缓存测量。Linux 上执行同一份 Swash 代码验证了小数位移后的实际栅格像素覆盖。Release CPU 基准从 129,548 条命令降到 304 条，暖滚动的记录加展开中位数从 27.448 ms 降到 34.872 µs。三个目标均通过编译检查。可运行 `cargo test --locked --release -p plico-wgpu --lib profile_portable_glyph_windows -- --ignored --nocapture` 复测。[Swash 墨迹测量](../crates/plico-wgpu/src/portable_glyphs/ink.rs) · [测试与基准](../crates/plico-wgpu/src/portable_glyphs/tests.rs)
+- 富文本宽度变化时保留已塑形段落，只重新断行、对齐、调整行内图片尺寸和索引。样本包含中日韩文字、双向文字及彩色字形，Release 下重排中位数从完整塑形的 310.770 ms 降到 2.909 ms。与冷排版逐项比对断行、行指标、光标几何、图片位置和绘制命令。可运行 `cargo test --locked --release -p plico-editor --lib profile_rich_text_rewrap -- --ignored --nocapture` 复测。[重排测试与基准](../crates/plico-editor/src/richtext/editor/layout_tests.rs)
+- 对照 MyGO `4139cefe`，已知内容宽度的原生文本叶子跳过固有宽度探测，基线复用同一宽度的排版指标。两段带内边距的小数宽度文本在 Taffy 基线对齐回归中，原生排版请求从 18 次降至 12 次，文字高度与基线位置一致。[布局回归](../crates/plico-renderer/src/layout/native_text/tests.rs)
+- PNG 缩略图已有逐行解码。Markdown 表格直接消费解析器事件，已避免上游修复的二次拆分。MyGO 的近期 flex 快路径由自有排版引擎内部实现，Plico 继续用 Taffy 的布局契约。[PNG 实现](../crates/plico-renderer/src/image/png_thumbnail.rs) · [表格解析](../crates/plico-markdown/src/table.rs)
+
 ## plugins/game
 
 `plico_game::Camera` 将世界坐标映射到视口，提供指针逆变换、可见世界范围及裁切绘制。`integer_fit` 按物理像素计算画布放大倍数，视口小于画布时保留一倍像素并裁切。在 2× 密度下，通过 wgpu 实际读回验证了移动视角的 96×96 像素色块没有半覆盖边缘，旋转视角保持视口裁切。[摄像机与像素回归](../crates/plico-game/tests/camera.rs)
@@ -93,7 +107,8 @@ if let Some(dirs) = AppDirectories::resolve(&app, "resources") {
 ## audio
 
 - PCM WAVE 支持 8/16/24/32 位整数与 32/64 位浮点、扩展格式、按帧定位和 16 位 PCM 导出。波形分析逐批读取前两个声道，并保留最后一段不足整组的帧。Gallery 的 `audio-waveform` 可切换三种分辨率。[WAVE 契约](../crates/plico-audio/tests/wav.rs) · [展示页测试](../apps/gallery-bun-tests/tests/audio-waveform.test.ts)
-- 启用 `codecs` 后，`open_decoder` 可根据文件内容识别 MP3、FLAC、Ogg/Vorbis、ADTS AAC 和 MP4 音频。用项目自制的双声道样本验证了 AAC-LC、FLAC、ALAC 的 MP4 封装和分片 AAC MP4。向后定位从头解码到目标帧，耗时随位置增加。已验证六声道 FLAC 的源声道顺序、定位，以及播放与波形只使用前两路。与上游一样，明确声明 HE-AAC 或 HE-AAC v2 的 MP4 音轨不参与选轨；ADTS 中隐式 SBR 未验证。[编码夹具与定位测试](../crates/plico-audio/tests/codecs.rs)
+- 启用 `codecs` 后，`open_decoder` 可根据文件内容识别 MP3、FLAC、Ogg/Vorbis、ADTS AAC 和 MP4 音频。用项目自制的双声道样本验证了 AAC-LC、FLAC、ALAC 的 MP4 封装和分片 AAC MP4。已验证六声道 FLAC 的源声道顺序、定位，以及播放与波形只使用前两路。明确声明 HE-AAC 或 HE-AAC v2 的 MP4 音轨不参与选轨，ADTS 中隐式 SBR 未验证。[编码夹具与定位测试](../crates/plico-audio/tests/codecs.rs)
+- 参考 MyGO `a770edf3`，可定位的原生 FLAC 在打开时跳过 ID3 和可选 FLAC 元数据，长距离跳转直接定位到编码帧，再解码到准确的样本。定位失败会回退到顺序解码。Release 基准用已读入内存的 180 秒、48 kHz 双声道 FLAC 执行四次非单调跳转，取 11 轮中位数。正弦波从 103.924 ms 降到 0.112 ms，粉红噪声从 131.597 ms 降到 0.223 ms。设定 `PLICO_FLAC_BENCH_INPUT` 后可运行 `cargo test --locked --release -p plico-audio --features codecs --lib benchmark_flac_seek -- --ignored --nocapture` 复测。[解码路径与基准](../crates/plico-audio/src/codecs.rs) · [元数据跳读测试](../crates/plico-audio/tests/codecs.rs)
 - 应用可用 `register_format` 注册自己的文件签名与解码器。`open_decoder_with_format` 返回匹配名，`Sound::decode` 和 `Stream::open` 使用同一探测路径。支持单字节通配符、非零起始偏移和 ID3 标签后匹配，且自定义解码器仍从原始标签处读取。[注册与解码测试](../crates/plico-audio/tests/formats.rs)
 - `Stream` 在后台解码。混音器读取时能区分暂时缺数据和播放结束。跳转会丢弃过期的解码结果，选区循环保留一次前奏。[流式测试](../crates/plico-audio/tests/stream.rs)
 - `Player` 将内存音频或流混成 48 kHz 立体声。每个播放器独立控制速度、音量、左右平衡和循环。降采样使用有界 Kaiser 窗 sinc 滤波器；启动、暂停和增益变化按上游规则处理。块边界、声道能量、频率响应与采样精度都有离线测试。[混音](../crates/plico-audio/tests/mixer.rs) · [重采样](../crates/plico-audio/tests/resample.rs)
