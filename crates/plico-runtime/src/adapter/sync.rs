@@ -43,28 +43,37 @@ impl Adapter {
         }
         self.stats.sync_visits += 1;
         let n = engine.node(e).unwrap();
-        self.selection_dirty |= if n.style.selectable {
+        self.selection_paragraphs_dirty |= if n.style.selectable {
             self.selectable_nodes.insert(e)
         } else {
             self.selectable_nodes.remove(&e)
         };
-        self.selection_dirty |= self.nodes.get(&e).is_some_and(|retained| {
+        self.selection_paragraphs_dirty |= self.nodes.get(&e).is_some_and(|retained| {
             retained.paint_key.style.selection_excluded != n.style.selection_excluded
         });
+        let range_slider = matches!(n.kind, Kind::Slider | Kind::ValueControl)
+            && n.numeric.is_some_and(|range| range.high.is_some());
         for (set, member) in [
             (
                 &mut self.control_align_nodes,
                 super::aligns_control_text(n.kind, &n.style),
             ),
             (&mut self.input_align_nodes, n.kind == Kind::TextInput),
+        ] {
+            self.align_indices_dirty |= if member {
+                set.insert(e)
+            } else {
+                set.remove(&e)
+            };
+        }
+        for (set, member) in [
             (&mut self.collection_editors, n.style.collection_editor),
             (&mut self.refresh_nodes, n.style.pull_refresh.is_some()),
             (
                 &mut self.slider_nodes,
-                n.kind == Kind::Slider
-                    || (n.kind == Kind::ValueControl
-                        && n.numeric.is_some_and(|range| range.high.is_some())),
+                n.kind == Kind::Slider || range_slider,
             ),
+            (&mut self.range_slider_nodes, range_slider),
             (&mut self.shader_nodes, n.kind == Kind::Shader),
             (
                 &mut self.tooltip_nodes,
@@ -407,7 +416,7 @@ impl Adapter {
                     text: Arc::from(n.content),
                     children: Vec::new(),
                     layout: None,
-                    toggle_line_height: None,
+                    toggle_geometry: None,
                     had_grid: n.grid.is_some(),
                 },
             );
@@ -513,7 +522,7 @@ impl Adapter {
             self.stats.changes.insert(plico::Changes::PAINT);
             // This is the single retained paint mutation path: invalidate all
             // text-affecting values conservatively, including rich runs/theme.
-            self.control_metrics.remove(&e);
+            self.control_metrics.remove(&retained.id);
             if retained.text.as_ref() != n.content {
                 retained.text = Arc::from(n.content);
             }

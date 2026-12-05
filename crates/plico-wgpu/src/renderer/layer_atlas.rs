@@ -516,7 +516,7 @@ impl Renderer {
                 scratch.instances.pop();
                 let clear = scratch.instances.len() as u32;
                 pass.set_scissor_rect(ox, oy, w, h);
-                pass.set_pipeline(&self.clear_pipeline);
+                pass.set_pipeline(&self.pipelines.clear_pipeline);
                 pass.draw(0..6, clear..clear + 1);
                 self.batch_stats.clears += 1;
                 self.batch_stats.clear_draw_calls += 1;

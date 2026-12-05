@@ -8,6 +8,7 @@ use plico_renderer::paint::prepared::{MatchingFillPrefix, PreparedCommands};
 use plico_renderer::{PaintCommand, PaintShape, PrimitiveShape, Scene};
 use std::cell::OnceCell;
 
+mod damage_selection;
 mod flat_opacity;
 mod prepared_cache;
 mod resources;
@@ -135,6 +136,10 @@ pub struct PreparedScene {
     key: PreparedKey,
     isolated_snapshot: bool,
     draws: Vec<PreparedDraw>,
+    damage_blocks: OnceCell<Box<[Option<Rect>]>>,
+    damage_visited: std::cell::Cell<bool>,
+    image_sources: OnceCell<Option<Box<[u64]>>>,
+    image_sources_visited: std::cell::Cell<bool>,
     payloads: Payloads,
     layer_indices: Vec<usize>,
     has_effects: bool,
@@ -308,6 +313,7 @@ struct PreparedText {
     scale: f64,
     vertical_ratio: f64,
     text_offset: [f64; 2],
+    unhinted: bool,
     color: [f32; 4],
     clip: [f32; 4],
     clip_radii: [f32; 4],
@@ -319,6 +325,8 @@ impl PreparedText {
         run.scale = self.scale;
         run.vertical_ratio = self.vertical_ratio;
         run.text_offset = self.text_offset;
+        run.unhinted = self.unhinted;
+        run.continuous = self.unhinted;
         run.clip = Some(self.clip);
         run.clip_radii = self.clip_radii;
         run.clip_antialias = true;
@@ -570,8 +578,17 @@ impl PreparedScene {
             order_bytes: self.draws.capacity() * size_of::<PreparedDraw>()
                 + self.replay_runs.capacity() * size_of::<ReplayRun>()
                 + self.layer_indices.capacity() * size_of::<usize>(),
-            payload_bytes: bytes,
+            payload_bytes: bytes
+                + self
+                    .image_sources
+                    .get()
+                    .and_then(Option::as_deref)
+                    .map_or(0, std::mem::size_of_val),
             ink_bytes: self.ink.capacity() * size_of::<Option<Rect>>()
+                + self
+                    .damage_blocks
+                    .get()
+                    .map_or(0, |blocks| blocks.len() * size_of::<Option<Rect>>())
                 + self.backdrop_groups.capacity() * size_of::<(usize, Rect, Rect)>()
                 + self.backdrop_shaders.capacity() * size_of::<BackdropRead>(),
         }
@@ -587,48 +604,6 @@ impl PreparedScene {
         self.payloads.quads.leading_len()
             + self.draws.len()
             + self.replay_runs.last().map_or(0, |run| run.inserted)
-    }
-
-    fn append_damage_draws<'a>(&'a self, regions: &[[u32; 4]], selected: &mut Vec<Draw<'a>>) {
-        use crate::renderer::{draw_intersects, rect_intersects_regions};
-
-        let meets = |bounds: &Option<Rect>| {
-            bounds.is_none_or(|bounds| rect_intersects_regions(bounds, regions))
-        };
-        let visible = |draw: &Draw<'_>| draw_intersects(draw, regions);
-        let leading = self.payloads.quads.leading_len();
-        if let Some((root, len)) = &self.payloads.quads.leading {
-            for (quads, bounds) in root.quads[..*len].chunks(QUAD_BLOCK_LEN).zip(&root.bounds) {
-                if meets(bounds) {
-                    selected.extend(quads.iter().map(Draw::Quad).filter(visible));
-                }
-            }
-        }
-
-        let mut start = 0;
-        let mut inserted = 0;
-        // A run's start indexes the combined stream. Convert it once to a
-        // point between local draws, keeping masks and painter order intact.
-        for run in &self.replay_runs {
-            let end = run.start - leading - inserted;
-            selected.extend(
-                self.draws[start..end]
-                    .iter()
-                    .map(|draw| self.draw_for(draw))
-                    .filter(visible),
-            );
-            if meets(&run.bounds) {
-                run.scene.append_damage_draws(regions, selected);
-            }
-            start = end;
-            inserted = run.inserted;
-        }
-        selected.extend(
-            self.draws[start..]
-                .iter()
-                .map(|draw| self.draw_for(draw))
-                .filter(visible),
-        );
     }
 
     fn draw_at(&self, index: usize) -> Draw<'_> {
@@ -719,9 +694,10 @@ fn paragraph_raster(
     if !density.is_finite() || density <= 0. {
         return Err(unsupported(index, "invalid paragraph raster density"));
     }
-    let request = if request.raster_scale_hint.is_some() {
+    let request = if request.raster_scale_hint.is_some() || request.raster_unhinted {
         let mut request = (**request).clone();
         request.raster_scale_hint = None;
+        request.raster_unhinted = false;
         std::sync::Arc::new(request)
     } else {
         request.clone()
@@ -818,6 +794,21 @@ fn reduce_leaf_clip(
         rect,
         radii: radii.map(|radius| (radius * scale) as f32),
     })
+}
+
+/// Restrict a nested mask to the active clip, as MyGO rasterizes into the
+/// clip's scissor. Preserve a pixel for antialiased analytic edges and keep
+/// the root viewport (including any filter halo) as the outer limit.
+fn clip_raster_viewport(
+    root: Rect,
+    clip: Rect,
+    parent: Option<&crate::mask::CoverageMask<crate::mask::CoveragePixels>>,
+) -> Rect {
+    if clip.is_zero_area() {
+        return clip;
+    }
+    let viewport = root.intersect(clip.inflate(1., 1.));
+    parent.map_or(viewport, |parent| viewport.intersect(parent.bounds()))
 }
 
 // Mask cache storage includes raster padding. Analytical clips retain their
@@ -1309,7 +1300,7 @@ impl Renderer {
         let mut transformed_paths = Vec::new();
         let mut backdrop_groups = Vec::new();
         let mut backdrop_shaders = Vec::new();
-        let mut skip_until = 0;
+        let mut skip_children = 0;
         let mut root_fills = 0;
         let mut reused_fills = None;
         if let Some(previous) = &previous
@@ -1329,11 +1320,9 @@ impl Renderer {
         let mut replay_runs = Vec::new();
         let mut inserted = 0;
         let mut ink = vec![None; scene.len() - reused_root_fills];
-        for (offset, command) in scene.iter_from(reused_root_fills).enumerate() {
+        let mut commands = scene.iter_from(reused_root_fills).enumerate();
+        while let Some((offset, command)) = commands.nth(std::mem::take(&mut skip_children)) {
             let index = offset + reused_root_fills;
-            if index < skip_until {
-                continue;
-            }
             let ink_slot = &mut ink[index - reused_root_fills];
             let clip = *clips.last().unwrap();
             let first_draw = draws.len();
@@ -1432,6 +1421,7 @@ impl Renderer {
                         1. / image.image.width as f64,
                         1. / image.image.height as f64,
                     ) * source.inverse();
+                    let uv = uv.as_coeffs().map(|value| value as f32);
                     let parent = masks.last().unwrap().clone();
                     let mut mask_command = command.clone();
                     match &mut mask_command {
@@ -1452,7 +1442,7 @@ impl Renderer {
                     }
                     let coverage = self
                         .paths
-                        .raster_coverage(
+                        .raster_for_scene(
                             &mask_command,
                             Rect::new(
                                 f64::NEG_INFINITY,
@@ -1460,13 +1450,20 @@ impl Renderer {
                                 f64::INFINITY,
                                 f64::INFINITY,
                             ),
+                            clip,
+                            true,
                         )
                         .map_err(|error| match error {
                             Error::Unsupported { reason, .. } => unsupported(index, reason),
                             other => other,
                         })?;
-                    if let Some((coverage, bounds)) = coverage {
-                        let mask = self.masks.intersect(coverage, bounds, parent.as_deref())?;
+                    if let Some(raster) = coverage {
+                        let crate::path::RasterImage::Coverage(coverage) = raster.image else {
+                            unreachable!("white mask produces coverage pixels");
+                        };
+                        let mask =
+                            self.masks
+                                .intersect(coverage, raster.bounds, parent.as_deref())?;
                         let bounds = mask.bounds();
                         let q = quad(bounds, [0.; 4], Affine::IDENTITY, clip, index)?;
                         *ink_slot = Some(bounds);
@@ -1479,7 +1476,7 @@ impl Renderer {
                                 quad: q,
                                 image: image.image.clone(),
                                 uv: [0., 0., 1., 1.],
-                                uv_transform: Some(uv.as_coeffs().map(|v| v as f32)),
+                                uv_transform: Some(uv),
                                 quality: image.sampler.quality,
                                 extend: [image.sampler.x_extend, image.sampler.y_extend],
                                 alpha: image.sampler.alpha,
@@ -1490,6 +1487,8 @@ impl Renderer {
                             None => PreparedDraw::ResetMask,
                         });
                     } else {
+                        crate::image::validate_sampling(image.sampler.alpha, &uv)?;
+                        self.validate_image_source(&image.image)?;
                         *ink_slot = Some(Rect::ZERO);
                     }
                     continue;
@@ -1548,38 +1547,49 @@ impl Renderer {
                     draws.push(draw);
                     continue;
                 }
-                if tint.is_none()
-                    && let Some(path) = self.paths.raster_transformed(command)?
-                {
-                    let mut q = quad(path.bounds, [0.; 4], Affine::IDENTITY, clip, index)?;
-                    q.clip_radii = *analytic_clips.last().unwrap();
-                    *ink_slot = Some(path.bounds);
-                    // Keep the standalone texture for masks whose filter
-                    // needs its own mip chain.
-                    if path.raster.tint.is_some()
-                        && !crate::image::ImageCache::supports_mipmaps(&path.raster.image)
-                    {
-                        transformed_paths.push(payloads.images.len());
+                use crate::path::TransformedPath;
+                let transformed = if tint.is_none() {
+                    self.paths.raster_transformed(command, clip)?
+                } else {
+                    TransformedPath::Fallback
+                };
+                match transformed {
+                    TransformedPath::Draw { raster, bounds, uv } => {
+                        let mut q = quad(bounds, [0.; 4], Affine::IDENTITY, clip, index)?;
+                        q.clip_radii = *analytic_clips.last().unwrap();
+                        *ink_slot = Some(bounds);
+                        // Keep the standalone texture for masks whose filter
+                        // needs its own mip chain.
+                        if raster.tint.is_some()
+                            && !crate::image::ImageCache::supports_mipmaps(&raster.image)
+                        {
+                            transformed_paths.push(payloads.images.len());
+                        }
+                        draws.push(image_draw(
+                            &mut payloads,
+                            crate::image::ImageQuad {
+                                grayscale,
+                                tint: raster.tint,
+                                quad: q,
+                                image: raster.image,
+                                uv: [0., 0., 1., 1.],
+                                uv_transform: Some(uv.as_coeffs().map(|v| v as f32)),
+                                quality: peniko::ImageQuality::Medium,
+                                extend: [peniko::Extend::Pad; 2],
+                                alpha: 1.,
+                            },
+                        ));
+                        continue;
                     }
-                    draws.push(image_draw(
-                        &mut payloads,
-                        crate::image::ImageQuad {
-                            grayscale,
-                            tint: path.raster.tint,
-                            quad: q,
-                            image: path.raster.image,
-                            uv: [0., 0., 1., 1.],
-                            uv_transform: Some(path.uv.as_coeffs().map(|v| v as f32)),
-                            quality: peniko::ImageQuality::Medium,
-                            extend: [peniko::Extend::Pad; 2],
-                            alpha: 1.,
-                        },
-                    ));
-                    continue;
+                    TransformedPath::Hidden => {
+                        *ink_slot = Some(Rect::ZERO);
+                        continue;
+                    }
+                    TransformedPath::Fallback => {}
                 }
                 let raster = self
                     .paths
-                    .raster_for_scene(command, root_clip, tint.is_none())
+                    .raster_for_scene(command, root_clip, clip, tint.is_none())
                     .map_err(|error| match error {
                         Error::Unsupported { reason, .. } => unsupported(index, reason),
                         other => other,
@@ -1627,6 +1637,8 @@ impl Renderer {
                             ));
                         }
                     }
+                } else {
+                    *ink_slot = Some(Rect::ZERO);
                 }
             } else {
                 match command {
@@ -1767,25 +1779,32 @@ impl Renderer {
                             }
                             let iw = image.image.width as f64 * sx;
                             let ih = image.image.height as f64 * sy;
-                            draws.push(image_draw(
-                                &mut payloads,
-                                crate::image::ImageQuad {
-                                    grayscale,
-                                    tint,
-                                    quad: q,
-                                    image: image.image.clone(),
-                                    uv_transform: None,
-                                    quality: image.sampler.quality,
-                                    extend: [image.sampler.x_extend, image.sampler.y_extend],
-                                    alpha: image.sampler.alpha,
-                                    uv: [
-                                        ((rect.x0 - tx) / iw) as f32,
-                                        ((rect.y0 - ty) / ih) as f32,
-                                        (rect.width() / iw) as f32,
-                                        (rect.height() / ih) as f32,
-                                    ],
-                                },
-                            ));
+                            let draw = crate::image::ImageQuad {
+                                grayscale,
+                                tint,
+                                quad: q,
+                                image: image.image.clone(),
+                                uv_transform: None,
+                                quality: image.sampler.quality,
+                                extend: [image.sampler.x_extend, image.sampler.y_extend],
+                                alpha: image.sampler.alpha,
+                                uv: [
+                                    ((rect.x0 - tx) / iw) as f32,
+                                    ((rect.y0 - ty) / ih) as f32,
+                                    (rect.width() / iw) as f32,
+                                    (rect.height() / ih) as f32,
+                                ],
+                            };
+                            let bounds = device_rect(draw.quad.rect);
+                            if bounds.is_finite()
+                                && bounds.intersect(clip.inflate(2., 2.)).is_zero_area()
+                            {
+                                draw.validate()?;
+                                self.validate_image_source(&draw.image)?;
+                                *ink_slot = Some(bounds);
+                                continue;
+                            }
+                            draws.push(image_draw(&mut payloads, draw));
                         } else {
                             let mut q = quad(rect, radii, *transform, clip, index)?;
                             // Match MyGO's Painter.snap for analytical UI
@@ -1900,11 +1919,47 @@ impl Renderer {
                         }
                         let end =
                             end.ok_or_else(|| unsupported(index, "unclosed isolated layer"))?;
-                        skip_until = end + 1;
+                        // The child slice is consumed (or culled) by this layer.
+                        // Jump past it and the closing command in the parent.
+                        skip_children = end - index;
                         *ink_slot = Some(Rect::ZERO);
                         // The supported normal compositions leave the parent
                         // unchanged at zero opacity, even with a child filter.
                         if *alpha == 0. {
+                            continue;
+                        }
+                        let parent = masks.last().unwrap().clone();
+                        let mut layer_clip = clip;
+                        let mut composite_mask = parent.clone();
+                        if let Some((rect, radii)) = geometry(shape)
+                            && radii.iter().all(|r| *r == 0.)
+                            && uniform(*transform, index).is_ok()
+                        {
+                            layer_clip = layer_clip.intersect(transform.transform_rect_bbox(rect));
+                        } else {
+                            let command = PaintCommand::Fill {
+                                fill: peniko::Fill::NonZero,
+                                transform: *transform,
+                                brush: peniko::Color::WHITE.into(),
+                                brush_transform: None,
+                                shape: shape.clone(),
+                            };
+                            let viewport = clip_raster_viewport(root_clip, clip, parent.as_deref());
+                            if let Some((image, bounds)) =
+                                self.paths.raster_coverage(&command, viewport)?
+                            {
+                                let mask =
+                                    self.masks.intersect(image, bounds, parent.as_deref())?;
+                                let bounds = mask_clip_bounds(shape, *transform, mask.bounds());
+                                layer_clip = layer_clip.intersect(bounds);
+                                composite_mask = Some(mask);
+                            } else {
+                                layer_clip = Rect::ZERO;
+                            }
+                        }
+                        // A filter can pull source content into its output
+                        // clip, but it cannot draw outside that clip.
+                        if layer_clip.is_zero_area() {
                             continue;
                         }
                         let commands = &children[..end - index - 1];
@@ -1939,34 +1994,6 @@ impl Renderer {
                                 }
                                 other => other,
                             })?;
-                        let parent = masks.last().unwrap().clone();
-                        let mut layer_clip = clip;
-                        let mut composite_mask = parent.clone();
-                        if let Some((rect, radii)) = geometry(shape)
-                            && radii.iter().all(|r| *r == 0.)
-                            && uniform(*transform, index).is_ok()
-                        {
-                            layer_clip = layer_clip.intersect(transform.transform_rect_bbox(rect));
-                        } else {
-                            let command = PaintCommand::Fill {
-                                fill: peniko::Fill::NonZero,
-                                transform: *transform,
-                                brush: peniko::Color::WHITE.into(),
-                                brush_transform: None,
-                                shape: shape.clone(),
-                            };
-                            if let Some((image, bounds)) =
-                                self.paths.raster_coverage(&command, root_clip)?
-                            {
-                                let mask =
-                                    self.masks.intersect(image, bounds, parent.as_deref())?;
-                                let bounds = mask_clip_bounds(shape, *transform, mask.bounds());
-                                layer_clip = layer_clip.intersect(bounds);
-                                composite_mask = Some(mask);
-                            } else {
-                                layer_clip = Rect::ZERO;
-                            }
-                        }
                         let can_flatten = blur.is_none()
                             && blend.compose == peniko::Compose::SrcOver
                             && composite_mask.is_none()
@@ -2008,9 +2035,6 @@ impl Renderer {
                         };
                         if target_bounds.is_zero_area() {
                             continue;
-                        }
-                        if let Some(mask) = &composite_mask {
-                            draws.push(mask_draw(&mut payloads, mask.clone()));
                         }
                         let bounds = Rect::new(
                             target_bounds.x0.floor() - reach,
@@ -2086,6 +2110,9 @@ impl Renderer {
                         // Damage follows the visible output, not the layer's
                         // layout clip or the extra padding in its texture slot.
                         *ink_slot = Some(unfiltered_ink.unwrap_or(bounds).intersect(output_clip));
+                        if let Some(mask) = composite_mask {
+                            draws.push(mask_draw(&mut payloads, mask));
+                        }
                         layer_indices.push(reused_root_fills + draws.len() + inserted);
                         draws.push(layer_draw(&mut payloads, layer));
                         draws.push(match parent {
@@ -2098,7 +2125,7 @@ impl Renderer {
                         transform,
                     } if *transform == Affine::IDENTITY
                         && clips.len() == 1
-                        && run.is_local_fill_run() =>
+                        && run.is_local_replay_run() =>
                     {
                         let (prepared, bounds) = if let Some(cached) =
                             previous.as_ref().and_then(|previous| {
@@ -2171,7 +2198,9 @@ impl Renderer {
                                 brush_transform: None,
                                 shape: shape.clone(),
                             };
-                            let raster = self.paths.raster_coverage(&command, root_clip).map_err(
+                            let viewport =
+                                clip_raster_viewport(root_clip, clip, previous.as_deref());
+                            let raster = self.paths.raster_coverage(&command, viewport).map_err(
                                 |error| match error {
                                     Error::Unsupported { reason, .. } => unsupported(index, reason),
                                     other => other,
@@ -2353,16 +2382,30 @@ impl Renderer {
                         if q.rect[2] <= 0. || q.rect[3] <= 0. {
                             continue;
                         }
-                        let image = self.svgs.raster(
-                            document,
+                        let raster = crate::svg::SvgRasterSize::new(
                             q.rect[2] as u32,
                             q.rect[3] as u32,
                             rotation_ticks,
                         )?;
-                        q.rect[0] -= (image.width as f32 - q.rect[2]) * 0.5;
-                        q.rect[1] -= (image.height as f32 - q.rect[3]) * 0.5;
-                        q.rect[2] = image.width as f32;
-                        q.rect[3] = image.height as f32;
+                        let [width, height] = raster.output.map(|v| v as f32);
+                        q.rect[0] -= (width - q.rect[2]) * 0.5;
+                        q.rect[1] -= (height - q.rect[3]) * 0.5;
+                        q.rect[2] = width;
+                        q.rect[3] = height;
+                        if Rect::new(
+                            q.rect[0].into(),
+                            q.rect[1].into(),
+                            f64::from(q.rect[0]) + f64::from(width),
+                            f64::from(q.rect[1]) + f64::from(height),
+                        )
+                        // Allow a pixel of AA on both the clip and the quad.
+                        .intersect(clip.inflate(2., 2.))
+                        .is_zero_area()
+                        {
+                            *ink_slot = Some(Rect::ZERO);
+                            continue;
+                        }
+                        let image = self.svgs.raster(document, raster)?;
                         draws.push(image_draw(
                             &mut payloads,
                             crate::image::ImageQuad {
@@ -2420,6 +2463,7 @@ impl Renderer {
                             } else {
                                 let ([scale, sy], origin) = axis_scales(*transform, index)?;
                                 let moving_density = request.raster_scale_hint.is_some();
+                                let unhinted = request.raster_unhinted;
                                 let (request, density) = paragraph_raster(request, scale, index)?;
                                 let layout = self.paragraph_layout(request.clone(), density)?;
                                 if moving_density {
@@ -2432,6 +2476,7 @@ impl Renderer {
                                     scale: scale / density,
                                     vertical_ratio: sy / scale,
                                     text_offset,
+                                    unhinted,
                                     color: request.color.map(|c| c as f32 / 255.),
                                     clip,
                                     clip_radii: [0.; 4],
@@ -2442,17 +2487,18 @@ impl Renderer {
                         #[cfg(all(target_os = "windows", feature = "system-text"))]
                         {
                             let ([scale, sy], [x, y]) = axis_scales(*transform, index)?;
+                            let unhinted = request.raster_unhinted;
                             let (request, density) = paragraph_raster(request, scale, index)?;
                             let ratio = scale / density;
                             let ry = sy / density;
-                            let (base_x, phase) = if ratio == 1. {
+                            let (base_x, phase) = if ratio == 1. && !unhinted {
                                 let (base, phase) =
                                     crate::text_phase::horizontal(x, text_offset[0]);
                                 (base, f64::from(phase) * 0.25)
                             } else {
                                 (x, 0.)
                             };
-                            let base_y = if ry == 1. {
+                            let base_y = if ry == 1. && !unhinted {
                                 crate::text_phase::vertical(y, text_offset[1])
                             } else {
                                 y
@@ -2461,6 +2507,7 @@ impl Renderer {
                                 request.clone(),
                                 density,
                                 phase,
+                                unhinted,
                                 |[left, top, right, bottom]| {
                                     // Allow for native coordinate precision,
                                     // grid fitting and pixel snapping.
@@ -2659,6 +2706,7 @@ impl Renderer {
                 root_fills += 1;
             }
         }
+        drop(commands);
         if clips.len() != 1 || analytic_clips.len() != 1 {
             return Err(unsupported(scene.len(), "unclosed clip scopes"));
         }
@@ -2699,6 +2747,10 @@ impl Renderer {
             key,
             isolated_snapshot,
             draws,
+            damage_blocks: OnceCell::new(),
+            damage_visited: std::cell::Cell::new(false),
+            image_sources: OnceCell::new(),
+            image_sources_visited: std::cell::Cell::new(false),
             payloads,
             layer_indices,
             has_effects,
@@ -3144,6 +3196,10 @@ mod storage_profile {
             key: Default::default(),
             isolated_snapshot: false,
             draws,
+            damage_blocks: OnceCell::new(),
+            damage_visited: std::cell::Cell::new(false),
+            image_sources: OnceCell::new(),
+            image_sources_visited: std::cell::Cell::new(false),
             payloads,
             layer_indices: Vec::new(),
             has_effects: false,
@@ -3239,7 +3295,7 @@ mod storage_profile {
                     &Rect::new(left + 0.25, 5.5, left + 48.75, 47.5).to_rounded_rect(7.),
                 );
             }
-            for index in 0..160 {
+            for index in 0..320 {
                 let x = left + f64::from(index % 20) * 2.4;
                 let y = f64::from(index / 20) * 6.;
                 run.fill(
@@ -3310,6 +3366,30 @@ mod storage_profile {
             assert!(same_draw(first_after_skip));
             assert!(same_draw(next.draw_iter().clone().nth(second_run).unwrap()));
             assert_eq!(stream.len(), next.draw_count() - second_run - 1);
+            let regions = [[8, 10, 10, 15], [45, 26, 9, 17]];
+            let scan: Vec<_> = next
+                .draw_iter()
+                .filter(|draw| crate::renderer::draw_intersects(draw, &regions))
+                .collect();
+            for _ in 0..3 {
+                let indexed = DrawSource::Prepared(&next).select_damage(&regions);
+                assert_eq!(indexed.len(), scan.len());
+                assert!(indexed.into_iter().zip(&scan).all(|(actual, expected)| {
+                    match (actual, *expected) {
+                        (Draw::Quad(a), Draw::Quad(b)) => std::ptr::eq(a, b),
+                        (Draw::SetCoverage(a), Draw::SetCoverage(b)) => std::ptr::eq(a, b),
+                        (Draw::ResetMask, Draw::ResetMask) => true,
+                        _ => false,
+                    }
+                }));
+            }
+            if clipped {
+                assert!(
+                    next.replay_runs
+                        .iter()
+                        .all(|run| run.scene.damage_blocks.get().is_some())
+                );
+            }
             for x in [6., 33., 76.] {
                 let scene = frame(x);
                 let actual = renderer.render_scene(&scene, size, bg, true).unwrap();

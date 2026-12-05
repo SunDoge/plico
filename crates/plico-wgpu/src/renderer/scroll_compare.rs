@@ -33,6 +33,26 @@ pub(super) fn translated(previous: &PaintCommand, current: &PaintCommand, delta:
                 clip: other_clip,
             },
         ) => same_shape(clip, delta * *transform, other_clip, *other_transform),
+        (
+            PushLayer {
+                blend,
+                alpha,
+                transform,
+                clip,
+                filter: None,
+            },
+            PushLayer {
+                blend: other_blend,
+                alpha: other_alpha,
+                transform: other_transform,
+                clip: other_clip,
+                filter: None,
+            },
+        ) => {
+            blend == other_blend
+                && alpha == other_alpha
+                && same_shape(clip, delta * *transform, other_clip, *other_transform)
+        }
         (PopLayer, PopLayer) => true,
         (
             Paragraph { request, transform },

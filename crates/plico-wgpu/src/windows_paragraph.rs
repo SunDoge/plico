@@ -94,7 +94,7 @@ pub(crate) struct Cache {
     entries: ByteLru<(u64, u64), Rc<Paragraph>>,
     font_error: Option<String>,
     fonts: Vec<FontAsset>,
-    rasters: ByteLru<(u64, u64, u64), Raster>,
+    rasters: ByteLru<(u64, u64, u64, bool), Raster>,
     rasterizations: u64,
     colorizations: u64,
 }
@@ -118,7 +118,7 @@ impl Cache {
         phase: f64,
     ) -> std::result::Result<Rc<RunImages>, ParagraphError> {
         let paragraph = self.layout(request.clone(), scale)?;
-        self.raster_layout(paragraph, request.color, scale, phase)
+        self.raster_layout(paragraph, request.color, scale, phase, false)
     }
     fn raster_layout(
         &mut self,
@@ -126,11 +126,13 @@ impl Cache {
         color: [u8; 4],
         scale: f64,
         phase: f64,
+        unhinted: bool,
     ) -> std::result::Result<Rc<RunImages>, ParagraphError> {
         let key = (
             paragraph.request.fingerprint(),
             scale.to_bits(),
             phase.to_bits(),
+            unhinted,
         );
         if let Some(raster) = self.rasters.get(&key)
             && Rc::ptr_eq(&raster.paragraph, &paragraph)
@@ -143,7 +145,7 @@ impl Cache {
             _ => {
                 let coverage = paragraph
                     .layout
-                    .rasterize(scale as f32, [phase as f32, 0.])
+                    .rasterize_with_hinting(scale as f32, [phase as f32, 0.], !unhinted)
                     .map_err(|e| rejected(e.to_string()))?;
                 self.rasterizations += 1;
                 Rc::new(coverage)
@@ -383,6 +385,7 @@ impl Renderer {
         request: Arc<ParagraphRequest>,
         scale: f64,
         phase: f64,
+        unhinted: bool,
         visible: impl FnOnce([f32; 4]) -> bool,
     ) -> Result<Option<Rc<RunImages>>> {
         if self.windows_paragraphs.is_none() {
@@ -398,7 +401,7 @@ impl Renderer {
             return Ok(None);
         }
         cache
-            .raster_layout(paragraph, request.color, scale, phase)
+            .raster_layout(paragraph, request.color, scale, phase, unhinted)
             .map(Some)
             .map_err(|source| Error::Paragraph { source })
     }
@@ -496,6 +499,7 @@ mod tests {
         Arc::new(ParagraphRequest {
             font_revision: 0,
             raster_scale_hint: None,
+            raster_unhinted: false,
             text: "Hello ffi".into(),
             font_size: 16.,
             font_weight: 400.,

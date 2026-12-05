@@ -11,6 +11,7 @@ use kurbo::Rect;
 use peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
 use plico_renderer::{Glyph, PaintCommand};
 use std::{
+    borrow::Cow,
     hash::{Hash, Hasher},
     sync::Arc,
 };
@@ -27,20 +28,30 @@ mod ink;
 mod tests;
 
 #[derive(Clone, PartialEq)]
-struct Key {
+struct Key<'a> {
     font: u64,
     index: u32,
     size: f32,
-    coordinates: Vec<i16>,
+    coordinates: Cow<'a, [i16]>,
     glyph_transform: [f32; 6],
     embolden: f32,
     hint: bool,
     color: [f32; 4],
-    glyphs: Vec<Glyph>,
+    glyphs: Cow<'a, [Glyph]>,
+}
+
+impl Key<'_> {
+    fn into_owned(self) -> Key<'static> {
+        Key {
+            coordinates: Cow::Owned(self.coordinates.into_owned()),
+            glyphs: Cow::Owned(self.glyphs.into_owned()),
+            ..self
+        }
+    }
 }
 
 struct Raster {
-    key: Key,
+    key: Key<'static>,
     image: ImageData,
     origin: [i32; 2],
 }
@@ -48,6 +59,7 @@ struct Raster {
 pub(crate) struct GlyphCache {
     context: ScaleContext,
     rasters: ByteLru<u64, Raster>,
+    glyph_scratch: Vec<Glyph>,
     ink: ink::InkCache,
 }
 
@@ -56,6 +68,7 @@ impl Default for GlyphCache {
         Self {
             context: ScaleContext::new(),
             rasters: ByteLru::new(256),
+            glyph_scratch: Vec::new(),
             ink: ink::InkCache::default(),
         }
     }
@@ -164,27 +177,26 @@ impl GlyphCache {
             value[3] *= *brush_alpha;
             value
         };
+        self.glyph_scratch.clear();
+        self.glyph_scratch.extend(glyphs.iter().map(|glyph| Glyph {
+            id: glyph.id,
+            x: (a * f64::from(glyph.x) + c * f64::from(glyph.y) + x - shift[0]) as f32,
+            y: (b * f64::from(glyph.x) + d * f64::from(glyph.y) + y - shift[1]) as f32,
+        }));
         let key = Key {
             font: font.data.id(),
             index: font.index,
             size: *font_size * scale as f32,
-            coordinates: normalized_coords.to_vec(),
+            coordinates: Cow::Borrowed(normalized_coords),
             glyph_transform: [
                 ra as f32, rb as f32, rc as f32, rd as f32, re as f32, rf as f32,
             ],
             embolden: ((embolden.x + embolden.y) * 0.5 * scale) as f32,
             hint: *hint,
             color,
-            glyphs: glyphs
-                .iter()
-                .map(|glyph| Glyph {
-                    id: glyph.id,
-                    x: (a * f64::from(glyph.x) + c * f64::from(glyph.y) + x - shift[0]) as f32,
-                    y: (b * f64::from(glyph.x) + d * f64::from(glyph.y) + y - shift[1]) as f32,
-                })
-                .collect(),
+            glyphs: Cow::Borrowed(&self.glyph_scratch),
         };
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        let mut hasher = rustc_hash::FxHasher::default();
         key.font.hash(&mut hasher);
         key.index.hash(&mut hasher);
         key.size.to_bits().hash(&mut hasher);
@@ -196,7 +208,7 @@ impl GlyphCache {
         for value in key.color {
             value.to_bits().hash(&mut hasher);
         }
-        for glyph in &key.glyphs {
+        for glyph in key.glyphs.iter() {
             glyph.id.hash(&mut hasher);
             glyph.x.to_bits().hash(&mut hasher);
             glyph.y.to_bits().hash(&mut hasher);
@@ -242,7 +254,7 @@ impl GlyphCache {
         ];
         let mut rendered = Vec::with_capacity(key.glyphs.len());
         let mut bounds_i = [i32::MAX, i32::MAX, i32::MIN, i32::MIN];
-        for glyph in &key.glyphs {
+        for glyph in key.glyphs.iter() {
             let base_x = glyph.x.floor() as i32;
             let base_y = glyph.y.floor() as i32;
             let mut render = Render::new(&sources);
@@ -325,7 +337,7 @@ impl GlyphCache {
         self.rasters.put(
             id,
             Raster {
-                key,
+                key: key.into_owned(),
                 image: image.clone(),
                 origin,
             },

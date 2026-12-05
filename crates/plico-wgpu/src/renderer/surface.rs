@@ -11,6 +11,27 @@ impl Renderer {
     ) {
         surface.configure(&self.device, config);
     }
+    #[cfg(feature = "surface")]
+    pub(crate) fn configure_recovered_surface(
+        &self,
+        surface: &wgpu::Surface<'_>,
+        config: &wgpu::SurfaceConfiguration,
+    ) -> Result<()> {
+        let validation = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let internal = self.device.push_error_scope(wgpu::ErrorFilter::Internal);
+        let memory = self.device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+        self.configure_surface(surface, config);
+        let memory = pollster::block_on(memory.pop());
+        let internal = pollster::block_on(internal.pop());
+        let validation = pollster::block_on(validation.pop());
+        if let Some(error) = memory.or(internal).or(validation) {
+            return Err(Error::Surface {
+                message: error.to_string(),
+            });
+        }
+        Ok(())
+    }
+
     /// GPU-only submit to a window/offscreen view, without readback or CPU waiting.
     /// Destination must have the requested size and format and support RENDER_ATTACHMENT.
     #[tracing::instrument(name="plico_wgpu.render_to_view",skip_all,fields(width=size[0],height=size[1]))]
@@ -83,19 +104,15 @@ impl Renderer {
         self.invalidate_scene_damage();
     }
     pub(crate) fn prepare_present(&mut self, format: wgpu::TextureFormat) -> Result<()> {
-        if !matches!(
-            format,
-            wgpu::TextureFormat::Rgba8Unorm
-                | wgpu::TextureFormat::Rgba8UnormSrgb
-                | wgpu::TextureFormat::Bgra8Unorm
-                | wgpu::TextureFormat::Bgra8UnormSrgb
-        ) {
-            return Err(Error::InvalidInput {
-                reason: "unsupported present target format".into(),
-            });
-        }
         if self.blitter.as_ref().is_none_or(|b| b.format != format) {
-            self.blitter = Some(crate::blit::Blitter::new(&self.device, format));
+            let blitter = self
+                .pipelines
+                .blit
+                .blitter(&self.device, format)
+                .ok_or_else(|| Error::InvalidInput {
+                    reason: "unsupported present target format".into(),
+                })?;
+            self.blitter = Some(blitter);
         }
         Ok(())
     }

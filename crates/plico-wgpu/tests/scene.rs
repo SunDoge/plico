@@ -1652,6 +1652,52 @@ fn nested_path_clip_masks_match_cpu_intersection_and_damage() {
 }
 
 #[test]
+#[ignore = "requires a working wgpu adapter"]
+fn large_nested_clip_and_isolated_group_use_the_visible_ancestor_extent() {
+    let root = Rect::new(0., 0., 2400., 1500.);
+    let bounds = Rect::new(1000.25, 500.5, 1240.75, 660.25);
+    let inner = kurbo::Ellipse::new((2100., 580.), (1040., 710.), 0.1);
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let size = [2400, 1500];
+    for isolated in [false, true] {
+        renderer.trim_raster_cache();
+        let mut scene = Scene::new();
+        scene.push_clip_layer(Affine::IDENTITY, &bounds);
+        if isolated {
+            scene.push_layer(
+                peniko::Compose::SrcOver,
+                0.5,
+                Affine::IDENTITY,
+                &inner,
+                None,
+            );
+        } else {
+            scene.push_clip_layer(Affine::IDENTITY, &inner);
+        }
+        scene.fill(
+            Fill::NonZero,
+            Affine::IDENTITY,
+            PaintColor::WHITE,
+            None,
+            &root,
+        );
+        scene.pop_layer();
+        scene.pop_layer();
+
+        let pixels = renderer.render_scene(&scene, size, [0.; 4], false).unwrap();
+        let alpha = |x: usize, y: usize| pixels[(y * size[0] as usize + x) * 4 + 3];
+        assert_eq!(alpha(1200, 580), if isolated { 128 } else { 255 });
+        assert_eq!(alpha(1020, 580), 0, "outside the inner ellipse");
+        assert_eq!(alpha(1250, 580), 0, "outside the ancestor scissor");
+        let [(_, path_bytes), _, (_, mask_bytes)] = renderer.raster_cache_stats();
+        assert!(
+            (1..=42_000).contains(&(path_bytes + mask_bytes)),
+            "isolated={isolated}, path={path_bytes}, mask={mask_bytes}",
+        );
+    }
+}
+
+#[test]
 #[ignore = "requires a working wgpu adapter and system fonts"]
 fn native_text_respects_nonrectangular_clip_without_whole_layout_rasterization() {
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();

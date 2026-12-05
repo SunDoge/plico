@@ -8,14 +8,14 @@ use plico::{Capabilities, Color as Token, Engine, Entity, Kind, Theme};
 use plico_renderer::{
     EventResponse, KeyPhase, PointerButton, PointerPhase, TextContext, UiEvent,
     layout::{
-        PlacedNode, compute_layout_with_widgets, flatten_subtree_with_scroll,
-        flatten_with_elastic_scroll_into,
+        PlacedNode, compute_layout_with_widgets, flatten_subtree_with_scroll, project_scroll_into,
     },
     style::{CornerRadii, CursorStyle, Paint},
 };
 use std::{
     cell::RefCell,
     collections::{HashMap, HashSet},
+    num::NonZeroUsize,
     sync::Arc,
     time::Duration,
 };
@@ -82,11 +82,14 @@ pub struct BackendStats {
     pub text_measure_invalidations: usize,
     pub placed_node_clones: usize,
     pub selection_visits: usize,
+    /// Paragraphs whose local selection rectangles were generated this update.
+    pub selection_rect_builds: usize,
     pub slider_visits: usize,
     pub shader_visits: usize,
     pub tooltip_visits: usize,
     pub input_rebuilds: usize,
     pub input_reuses: usize,
+    pub input_scroll_reuses: usize,
     pub control_align_checks: usize,
     pub input_align_checks: usize,
     pub control_metric_builds: usize,
@@ -112,19 +115,23 @@ pub(super) enum SyncMode {
 pub(super) struct ControlMetrics {
     epoch: usize,
     width: f32,
+    center_horizontal: bool,
     metrics: Option<[f32; 3]>,
 }
 #[derive(Clone, Copy, Default)]
 pub(super) struct HitSubtree {
     end: usize,
-    first_child: Option<usize>,
-    next_sibling: Option<usize>,
+    parent: usize,
+    last_child: Option<NonZeroUsize>,
+    previous_sibling: Option<NonZeroUsize>,
     bounds: [f32; 4],
 }
 #[derive(Default)]
 pub(super) struct HitCache {
     pub(super) subtrees: Vec<HitSubtree>,
-    pub(super) dirty: bool,
+    block_members: Vec<Option<std::num::NonZeroU32>>,
+    blocks: Vec<hit::HitBlock>,
+    invalidation: hit::HitInvalidation,
     pub(super) builds: usize,
     pub(super) checks: usize,
     pub(super) pruned: usize,
@@ -149,7 +156,7 @@ pub(super) struct Retained {
     pub(super) text: Arc<str>,
     pub(super) children: Vec<NodeId>,
     pub(super) layout: Option<taffy::Layout>,
-    pub(super) toggle_line_height: Option<f32>,
+    pub(super) toggle_geometry: Option<(f32, bool)>,
     pub(super) had_grid: bool,
 }
 
@@ -274,9 +281,12 @@ pub struct Adapter {
     pub(super) input_pointers: input::InputPointers,
     pub(super) input_menu: Option<(plico::ContextMenuInvocation, input::InputMenuTarget)>,
     pub(super) input_menu_sequence: u64,
-    /// Selection state changed outside a frame; the next update must refresh
-    /// paragraphs and rects even when the backend otherwise did no work.
+    /// Selection endpoints or link focus changed outside a frame.
     pub(super) selection_dirty: bool,
+    /// Paragraph eligibility changed independently of layout and text geometry.
+    pub(super) selection_paragraphs_dirty: bool,
+    pub(super) placed_indices_changed: bool,
+    align_indices_dirty: bool,
     pub(super) tree: TaffyTree<Paint>,
     pub(super) nodes: HashMap<Entity, Retained>,
     pub placed: Vec<PlacedNode>,
@@ -350,9 +360,10 @@ pub struct Adapter {
     pub(super) active_custom_input: Option<crate::text_input_client::ActiveTextInput>,
     pub(super) input_scroll_dirty: Vec<NodeId>,
     pub(super) input_scroll_motions: HashMap<Entity, plico::TrackedScrollMotion>,
-    pub(super) control_metrics: HashMap<Entity, ControlMetrics>,
+    pub(super) control_metrics: HashMap<NodeId, ControlMetrics>,
     pub(super) selectable_nodes: HashSet<Entity>,
     pub(super) slider_nodes: HashSet<Entity>,
+    pub(super) range_slider_nodes: HashSet<Entity>,
     pub(super) shader_nodes: HashSet<Entity>,
     pub(super) tooltip_nodes: HashSet<Entity>,
     toolbar_nodes: HashSet<Entity>,
@@ -377,6 +388,7 @@ pub struct Adapter {
     pub(super) reverse: HashMap<NodeId, Entity>,
     pub(super) placed_indices: HashMap<NodeId, usize>,
     pub(super) scroll_indices: Vec<usize>,
+    vertical_sticky_indices: Vec<usize>,
     pub(super) control_align_nodes: HashSet<Entity>,
     pub(super) input_align_nodes: HashSet<Entity>,
     pub(super) collection_editors: HashSet<Entity>,
@@ -389,6 +401,7 @@ pub struct Adapter {
     pub(super) removed_node_ids: Vec<NodeId>,
     pub(crate) scene_dirty_nodes: HashSet<NodeId>,
     pub(crate) scene_full_dirty: bool,
+    pub(crate) scene_scroll_root: Option<NodeId>,
     pub(super) paint_dirty: Vec<NodeId>,
     pub(crate) sampled_drawings: Vec<Entity>,
     pub(super) last_theme: Option<Theme>,
@@ -412,7 +425,10 @@ impl Default for Adapter {
             input_pointers: Default::default(),
             input_menu: None,
             input_menu_sequence: 0,
-            selection_dirty: true,
+            selection_dirty: false,
+            selection_paragraphs_dirty: false,
+            placed_indices_changed: false,
+            align_indices_dirty: false,
             tree: TaffyTree::new(),
             nodes: HashMap::new(),
             placed: Vec::new(),
@@ -487,6 +503,7 @@ impl Default for Adapter {
             control_metrics: HashMap::new(),
             selectable_nodes: HashSet::new(),
             slider_nodes: HashSet::new(),
+            range_slider_nodes: HashSet::new(),
             shader_nodes: HashSet::new(),
             tooltip_nodes: HashSet::new(),
             toolbar_nodes: HashSet::new(),
@@ -511,6 +528,7 @@ impl Default for Adapter {
             reverse: HashMap::new(),
             placed_indices: HashMap::new(),
             scroll_indices: Vec::new(),
+            vertical_sticky_indices: Vec::new(),
             control_align_nodes: HashSet::new(),
             input_align_nodes: HashSet::new(),
             collection_editors: HashSet::new(),
@@ -523,6 +541,7 @@ impl Default for Adapter {
             removed_node_ids: Vec::new(),
             scene_dirty_nodes: HashSet::new(),
             scene_full_dirty: false,
+            scene_scroll_root: None,
             paint_dirty: Vec::new(),
             sampled_drawings: Vec::new(),
             last_theme: None,
@@ -658,6 +677,7 @@ impl Adapter {
         changes: plico::Changes,
     ) {
         self.stats = BackendStats::default();
+        self.placed_indices_changed = false;
         self.semantic.get_mut().epoch = self.semantic.get_mut().epoch.wrapping_add(1);
         self.popup_motion_changed = false;
         self.geometry_dirty = std::mem::take(&mut self.font_dirty);
@@ -682,6 +702,7 @@ impl Adapter {
         self.removed_node_ids.clear();
         self.scene_dirty_nodes.clear();
         self.scene_full_dirty = false;
+        self.scene_scroll_root = None;
         let start = Instant::now();
         let full = self.nodes.is_empty()
             || (changes.contains(plico::Changes::STRUCTURE) && declared.is_empty());
@@ -888,12 +909,13 @@ impl Adapter {
                 self.picture_motions.remove(&n.id);
                 self.input_layouts.remove(&e);
                 self.input_scroll_motions.remove(&e);
-                self.control_metrics.remove(&e);
+                self.control_metrics.remove(&n.id);
                 self.control_align_nodes.remove(&e);
                 self.input_align_nodes.remove(&e);
                 self.collection_editors.remove(&e);
-                self.selection_dirty |= self.selectable_nodes.remove(&e);
+                self.selection_paragraphs_dirty |= self.selectable_nodes.remove(&e);
                 self.slider_nodes.remove(&e);
+                self.range_slider_nodes.remove(&e);
                 self.slider_thumbs.remove(&e);
                 self.shader_nodes.remove(&e);
                 self.tooltip_nodes.remove(&e);
@@ -988,6 +1010,8 @@ impl Adapter {
         self.scroll_dirty |= snap_targets_changed;
         let start = Instant::now();
         let mut presentation_composed = false;
+        let mut scroll_patch = None;
+        let mut stable_selection_slots = !self.geometry_dirty && !self.scroll_dirty;
         if self.geometry_dirty {
             let root = self.nodes[&engine.root()].id;
             let probes = self.prepare_toolbar_probes(engine);
@@ -1015,14 +1039,18 @@ impl Adapter {
                 && self.scroll_elastic.is_none()
                 && !wide_structure
                 && !self.geometry_roots.is_empty();
-            let patch = attempt_patch.then(|| self.patch_dirty_geometry(engine));
-            let incremental = patch == Some(Some(true));
+            let patch = attempt_patch
+                .then(|| self.patch_dirty_geometry(engine))
+                .flatten();
+            stable_selection_slots = patch == Some(layout::GeometryPatch::StableSlots);
+            let incremental =
+                stable_selection_slots || patch == Some(layout::GeometryPatch::Subtrees);
             if !incremental {
-                self.scene_full_dirty = full || patch.flatten().is_none();
+                self.scene_full_dirty = full || patch.is_none();
                 presentation_composed = self.rebuild_placed(root);
                 self.cache_all_layouts();
             } else {
-                if self.stats.flatten_patches > 0 {
+                if !stable_selection_slots && self.stats.flatten_patches > 0 {
                     self.reindex_placed();
                 }
                 // A fixed-size measurement change can leave every Taffy box
@@ -1041,7 +1069,9 @@ impl Adapter {
             // those frames once nothing new sets it. Observers must not read
             // it as "this frame did layout work" - check stats instead.
         } else if self.scroll_dirty {
-            presentation_composed = self.rebuild_placed(self.nodes[&engine.root()].id);
+            scroll_patch = self.project_changed_scrollport();
+            presentation_composed =
+                scroll_patch.is_some() || self.rebuild_placed(self.nodes[&engine.root()].id);
         } else {
             for id in &self.paint_dirty {
                 if let Some(index) = self.placed_indices.get(id) {
@@ -1050,14 +1080,23 @@ impl Adapter {
                 }
             }
         }
+        if self.align_indices_dirty {
+            self.reindex_placed();
+        }
+        let stable_projection_visits = stable_selection_slots.then_some(self.stats.flatten_visits);
         if self.apply_tracked_scroll_requests(engine) {
+            scroll_patch = None;
             presentation_composed = self.rebuild_placed(self.nodes[&engine.root()].id);
             self.scroll_dirty = true;
         }
-        if resized || theme_changed || self.scroll_dirty {
+        if resized || theme_changed || self.scroll_dirty && scroll_patch.is_none() {
             self.scene_full_dirty = true;
         }
         if self.geometry_dirty || self.scroll_dirty {
+            let scroll_projection = !self.geometry_dirty
+                && self.stats.sync_visits == 0
+                && self.paint_dirty.is_empty()
+                && self.popup_placements.is_empty();
             #[cfg(feature = "profiling")]
             let _span =
                 tracing::trace_span!(target: "plico::layout", "backend.geometry_post").entered();
@@ -1108,14 +1147,23 @@ impl Adapter {
                 clamped |= self.sync_scroll_snap_layout(engine);
             }
             if clamped {
+                scroll_patch = None;
+                self.scene_full_dirty = true;
                 presentation_composed = self.rebuild_placed(self.nodes[&engine.root()].id);
             }
             self.scroll_dirty = false;
+            self.scene_scroll_root = scroll_patch
+                .as_ref()
+                .map(|range| self.placed[range.start].node_id);
             {
                 #[cfg(feature = "profiling")]
                 let _span =
                     tracing::trace_span!(target: "plico::layout", "backend.align").entered();
-                self.align_controls(tcx, engine);
+                let projected = (scroll_projection
+                    && self.popup_placements.is_empty()
+                    && !self.sticky_vertical_shifted)
+                    .then(|| scroll_patch.clone().unwrap_or(0..self.placed.len()));
+                self.align_controls(tcx, engine, projected);
             }
         } else {
             #[cfg(feature = "profiling")]
@@ -1185,7 +1233,7 @@ impl Adapter {
             self.position_popovers(engine, tcx, width, height);
             #[cfg(feature = "profiling")]
             let _span = tracing::trace_span!(target: "plico::layout", "backend.align").entered();
-            self.align_controls(tcx, engine);
+            self.align_controls(tcx, engine, None);
         }
         let presentation_changed = self.presentation_dirty;
         if self.presentation_dirty {
@@ -1195,8 +1243,17 @@ impl Adapter {
             self.scene_dirty_nodes
                 .extend(self.presentation_roots.iter().copied());
         }
-        if self.geometry_dirty || self.stats.flatten_visits > 0 || self.presentation_dirty {
-            self.update_presentation(presentation_composed);
+        let stable_projection = stable_projection_visits == Some(self.stats.flatten_visits);
+        // A stable patch registered its changed roots. Include any authored
+        // transform updates and recompose from the outermost affected roots.
+        if self.geometry_dirty
+            && !self.placed_indices_changed
+            && stable_projection
+            && !presentation_composed
+        {
+            self.update_presentation_roots();
+        } else if self.geometry_dirty || self.stats.flatten_visits > 0 || self.presentation_dirty {
+            self.update_presentation(presentation_composed, scroll_patch.is_some());
         }
         self.scene_dirty_nodes
             .extend(self.paint_dirty.iter().copied());
@@ -1208,18 +1265,33 @@ impl Adapter {
         self.update_scrollbars(engine);
         self.sync_custom_input_focus(engine);
         self.sync_scroll_refresh(engine);
-        // Layout/structure can move selection geometry. Paint-only leaf
-        // controls must not rebuild unrelated read-only paragraphs.
-        let selection_geometry_changed = self.stats.flatten_visits > 0
+        // Paragraph selection uses layout-local coordinates. A pure scroll
+        // with the same placed slots moves origins and clips only.
+        let projected_with_changes = self.stats.flatten_visits > 0
+            && (self.placed_indices_changed
+                || self.stats.sync_visits != 0
+                || !self.paint_dirty.is_empty());
+        let selection_geometry_changed = projected_with_changes
             || self.stats.layout_runs > 0
             || self.stats.created > 0
             || self.stats.removed > 0
             || self.stats.text_measure_invalidations > 0;
         self.reconcile_inline_focus(engine);
-        if self.selection_work_needed(engine, selection_geometry_changed) {
-            self.refresh_selection(engine, tcx);
+        let refresh_paragraphs =
+            self.selection_paragraphs_need_refresh(engine, selection_geometry_changed);
+        if refresh_paragraphs
+            && !(stable_projection && self.patch_selection_paragraphs(engine, tcx))
+        {
+            self.refresh_selection_paragraphs(engine, tcx);
+        }
+        if self.stats.flatten_visits > 0 {
+            self.retarget_text_selection_drag(engine);
+        }
+        if refresh_paragraphs || self.selection_dirty {
+            self.refresh_selection_rects(engine);
             self.selection_dirty = false;
         }
+        self.selection_paragraphs_dirty = false;
         self.align_sliders(engine);
         self.present_popovers(engine);
         self.present_shared_matches(engine);
@@ -1248,9 +1320,9 @@ impl Adapter {
             child_writes = self.stats.child_writes, layout_runs = self.stats.layout_runs,
             flatten_visits = self.stats.flatten_visits, paint_patches = self.stats.paint_patches,
             presentation_visits = self.stats.presentation_visits,
-            selection_visits = self.stats.selection_visits, slider_visits = self.stats.slider_visits,
+            selection_visits = self.stats.selection_visits, selection_rect_builds = self.stats.selection_rect_builds, slider_visits = self.stats.slider_visits,
             shader_visits = self.stats.shader_visits, tooltip_visits = self.stats.tooltip_visits, input_rebuilds = self.stats.input_rebuilds,
-            input_reuses = self.stats.input_reuses, scroll_visits = self.stats.scroll_visits,
+            input_reuses = self.stats.input_reuses, input_scroll_reuses = self.stats.input_scroll_reuses, scroll_visits = self.stats.scroll_visits,
             control_align_checks = self.stats.control_align_checks, input_align_checks = self.stats.input_align_checks,
             control_metric_builds = self.stats.control_metric_builds, control_metric_reuses = self.stats.control_metric_reuses,
             text_measure_invalidations = self.stats.text_measure_invalidations,

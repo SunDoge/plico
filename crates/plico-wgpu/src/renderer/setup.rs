@@ -1,12 +1,6 @@
 use super::*;
 use crate::bindings;
 
-const QUAD_WGSL: &str = concat!(
-    include_str!("../shape_coverage.wgsl"),
-    include_str!("../clip_mask.wgsl"),
-    include_str!("../quad.wgsl")
-);
-
 /// `PLICO_GPU_TIMER=1` requests timestamp queries for ad-hoc frame profiling.
 fn gpu_timer_requested() -> bool {
     std::env::var_os("PLICO_GPU_TIMER").is_some_and(|value| value != "0")
@@ -69,6 +63,15 @@ impl Renderer {
         surface: Option<&wgpu::Surface<'_>>,
         profiling: bool,
     ) -> Result<Self> {
+        let (adapter, device, queue) = Self::request_gpu(instance, surface, profiling).await?;
+        Self::from_device(adapter, device, queue).await
+    }
+
+    pub(crate) async fn request_gpu(
+        instance: &wgpu::Instance,
+        surface: Option<&wgpu::Surface<'_>>,
+        profiling: bool,
+    ) -> Result<(wgpu::Adapter, wgpu::Device, wgpu::Queue)> {
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {
                 power_preference: power_preference(),
@@ -109,7 +112,7 @@ impl Renderer {
             })
             .await
             .context(crate::DeviceSnafu)?;
-        Self::from_device(adapter, device, queue).await
+        Ok((adapter, device, queue))
     }
     /// Build GPU resources on a host-owned device and queue.
     ///
@@ -120,126 +123,43 @@ impl Renderer {
         device: wgpu::Device,
         queue: wgpu::Queue,
     ) -> Result<Self> {
+        let pipelines = DevicePipelines::new(&device).await?;
+        Ok(Self::with_pipelines(
+            adapter,
+            device,
+            queue,
+            std::rc::Rc::new(pipelines),
+            true,
+        ))
+    }
+
+    pub(crate) fn with_pipelines(
+        adapter: wgpu::Adapter,
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        pipelines: std::rc::Rc<DevicePipelines>,
+        compiled_defaults: bool,
+    ) -> Self {
         let info = adapter.get_info();
-        let group = bindings::layout(
-            &device,
-            Some("quad frame layout"),
-            [(
-                wgpu::ShaderStages::VERTEX_FRAGMENT,
-                bindings::uniform_slot(wgpu::BufferSize::new(FrameUniform::SIZE)),
-            )],
-        );
-        let clear_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("Plico damaged region replacement"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("../clear.wgsl").into()),
-        });
-        let clear_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: None,
-            bind_group_layouts: &[Some(&group)],
-            immediate_size: 0,
-        });
-        let clear_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("Plico replace background"),
-            layout: Some(&clear_layout),
-            vertex: wgpu::VertexState {
-                module: &clear_shader,
-                entry_point: Some("vs"),
-                compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: std::mem::size_of::<Instance>() as u64,
-                    step_mode: wgpu::VertexStepMode::Instance,
-                    attributes: &wgpu::vertex_attr_array![0 => Float32x4],
-                })],
-            },
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &clear_shader,
-                entry_point: Some("fs"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: wgpu::TextureFormat::Rgba8Unorm,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
-        let atlas_texture = crate::texture::AtlasTexture::new(&device);
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: None,
-            bind_group_layouts: &[
-                Some(&group),
-                Some(&atlas_texture.layout),
-                Some(&atlas_texture.layout),
-            ],
-            immediate_size: 0,
-        });
+        let atlas_texture =
+            crate::texture::AtlasTexture::new(&device, pipelines.atlas_layout.clone());
         let frame = FrameUniform::new(&device, "quad frame");
-        let bind = bindings::group(&device, None, &group, [frame.buffer.as_entire_binding()]);
+        let bind = bindings::group(
+            &device,
+            None,
+            &pipelines.frame_layout,
+            [frame.buffer.as_entire_binding()],
+        );
         let capacity = INITIAL_INSTANCE_CAPACITY;
         let instances = Self::instance_buffer(&device, capacity);
-        // Everything up to the general fragment entry point is shared vertex
-        // and SDF code; class fragments below are strict subsets of it.
-        let quad_source = QUAD_WGSL;
-        let class_common = &quad_source[..quad_source
-            .rfind("@fragment")
-            .expect("the quad shader defines one fragment entry point")];
-        #[cfg(not(target_arch = "wasm32"))]
-        let (class_pipelines, class_pipeline_rx, class_pipeline_worker) = {
-            let (sender, receiver) = std::sync::mpsc::channel();
-            let warm_device = device.clone();
-            let warm_layout = layout.clone();
-            let warm_common = class_common.to_owned();
-            let cancelled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-            let cancel_worker = cancelled.clone();
-            let worker = std::thread::Builder::new()
-                .name("plico-class-pipelines".into())
-                .spawn(move || {
-                    for (class, source, entry_points, label) in Self::class_pipeline_specs() {
-                        if cancel_worker.load(std::sync::atomic::Ordering::Relaxed) {
-                            break;
-                        }
-                        let pipeline = Self::class_pipeline(
-                            &warm_device,
-                            &warm_layout,
-                            &warm_common,
-                            source,
-                            entry_points,
-                            label,
-                        );
-                        if sender.send((class, pipeline)).is_err() {
-                            break;
-                        }
-                    }
-                });
-            match worker {
-                Ok(thread) => (
-                    std::array::from_fn(|_| None),
-                    receiver,
-                    Some(ClassPipelineWorker {
-                        cancelled,
-                        thread: Some(thread),
-                    }),
-                ),
-                Err(_) => (
-                    Self::class_pipelines(&device, &layout, class_common),
-                    receiver,
-                    None,
-                ),
-            }
-        };
-        #[cfg(target_arch = "wasm32")]
-        let class_pipelines = Self::class_pipelines(&device, &layout, class_common);
         let gpu_timer = gpu_timer::GpuTimer::new(&device, gpu_stage_timer_requested());
         // A storage-capable color target saved memory on a discrete GPU, but
         // raised paced completion misses on the integrated GPU we measured.
         let in_place_foreground_blur = info.device_type == wgpu::DeviceType::DiscreteGpu;
-        let mut renderer = Self {
-            #[cfg(not(target_arch = "wasm32"))]
-            _class_pipeline_worker: class_pipeline_worker,
+        Self {
+            pipeline: pipelines.default_pipeline.clone(),
+            material_module: pipelines.default_module.clone(),
+            pipelines,
             device,
             queue,
             info,
@@ -253,24 +173,18 @@ impl Renderer {
             backdrop_pool: Default::default(),
             force_separate_backdrops: false,
             force_generic_backdrop: false,
-            frame_layout: group,
-            layout,
             frame,
             bind,
-            pipeline: None,
             plus_pipeline: None,
             erase_pipeline: None,
-            class_pipelines,
-            #[cfg(not(target_arch = "wasm32"))]
-            class_pipeline_rx,
+            #[cfg(test)]
+            class_pipelines_pending: false,
             force_general: false,
             #[cfg(test)]
             profile_no_batch_cull: false,
             #[cfg(test)]
             profile_no_clip_skip: false,
-            material_module: None,
-            clear_pipeline,
-            source: String::new(),
+            source: DEFAULT_MATERIAL.into(),
             target: None,
             instances,
             capacity,
@@ -285,7 +199,7 @@ impl Renderer {
             inherited_backdrop: None,
             backdrop_contexts: Vec::new(),
             context_charged: Vec::new(),
-            compilations: 0,
+            compilations: usize::from(compiled_defaults),
             #[cfg(all(target_os = "linux", feature = "system-text"))]
             paragraphs: None,
             #[cfg(all(target_os = "windows", feature = "system-text"))]
@@ -297,7 +211,11 @@ impl Renderer {
             prepared_cache: crate::scene::PreparedCache::default(),
             scene_preparations: 0,
             scene_cache_hits: 0,
-            scene_damage: Default::default(),
+            scene_damage: {
+                let mut tracker = plico_renderer::damage::SceneDamageTracker::default();
+                tracker.set_clip_strip_damage(true);
+                tracker
+            },
             scene_background: None,
             scroll_reuse: Default::default(),
             images: Default::default(),
@@ -338,9 +256,7 @@ impl Renderer {
             atlas: None,
             #[cfg(all(target_os = "linux", feature = "system-text"))]
             text_stats: Default::default(),
-        };
-        renderer.set_material(DEFAULT_MATERIAL).await?;
-        Ok(renderer)
+        }
     }
     pub fn adapter_info(&self) -> &wgpu::AdapterInfo {
         &self.info
@@ -377,13 +293,6 @@ impl Renderer {
     }
     /// Publish class pipelines completed by the native background warmer.
     /// Frames encoded before a class arrives use the general pipeline.
-    pub(super) fn poll_class_pipelines(&mut self) {
-        #[cfg(not(target_arch = "wasm32"))]
-        while let Ok((class, pipeline)) = self.class_pipeline_rx.try_recv() {
-            self.class_pipelines[class.slot().expect("general pipeline is not warmed")] =
-                Some(pipeline);
-        }
-    }
     /// Disable same-stage backdrop batching for pixel/performance comparisons.
     pub fn force_separate_backdrops(&mut self, force: bool) {
         self.force_separate_backdrops = force;
@@ -401,57 +310,22 @@ impl Renderer {
         if material == self.source {
             return Ok(false);
         }
-        if material.len() > 64 * 1024 {
-            return Err(Error::Shader {
-                message: "material exceeds 64 KiB".into(),
-            });
+        if material == DEFAULT_MATERIAL {
+            self.pipeline = self.pipelines.default_pipeline.clone();
+            self.material_module = self.pipelines.default_module.clone();
+        } else {
+            let (shader, pipeline) =
+                DevicePipelines::compile_material(&self.device, &self.pipelines.layout, material)
+                    .await?;
+            self.pipeline = pipeline;
+            self.material_module = shader;
+            self.compilations += 1;
         }
-        let source = QUAD_WGSL
-            .replace("// PLICO_INTERFACE", crate::MATERIAL_INTERFACE)
-            .replace("// PLICO_MATERIAL", material);
-        let module = naga::front::wgsl::parse_str(&source).map_err(|e| Error::Shader {
-            message: e.emit_to_string(&source),
-        })?;
-        naga::valid::Validator::new(
-            naga::valid::ValidationFlags::all(),
-            naga::valid::Capabilities::default(),
-        )
-        .validate(&module)
-        .map_err(|e| Error::Shader {
-            message: e.to_string(),
-        })?;
-        if module
-            .global_variables
-            .iter()
-            .filter(|(_, g)| g.binding.is_some())
-            .count()
-            != 5
-            || module.entry_points.len() != 2
-        {
-            return Err(Error::Shader {
-                message: "materials cannot introduce bindings or entry points".into(),
-            });
-        }
-        let scope = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let shader = self
-            .device
-            .create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("Plico quad material"),
-                source: wgpu::ShaderSource::Wgsl(source.into()),
-            });
-        let pipeline =
-            self.material_pipeline(&shader, wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING);
-        if let Some(error) = scope.pop().await {
-            return Err(Error::Shader {
-                message: error.to_string(),
-            });
-        }
-        self.pipeline = Some(pipeline);
         self.plus_pipeline = None;
         self.erase_pipeline = None;
-        self.material_module = Some(shader);
         self.source = material.into();
-        self.compilations += 1;
+        self.scene_damage
+            .set_clip_strip_damage(material == DEFAULT_MATERIAL);
         {
             // The same declaration may produce different pixels under a new
             // material. Neither old layer pixels nor scene equality prove reuse.
@@ -460,173 +334,72 @@ impl Renderer {
         }
         Ok(true)
     }
-    fn quad_pipeline(
-        device: &wgpu::Device,
-        layout: &wgpu::PipelineLayout,
-        shader: &wgpu::ShaderModule,
-        entry_points: (&str, &str),
-        blend: &wgpu::BlendState,
-        label: &str,
+    fn blend_pipeline(
+        &mut self,
+        component: wgpu::BlendComponent,
+        erase: bool,
     ) -> wgpu::RenderPipeline {
-        let attributes = wgpu::vertex_attr_array![0=>Float32x4,1=>Float32x4,2=>Float32x4,3=>Float32x4,4=>Float32x4,5=>Float32x4,6=>Float32x4,7=>Float32x4,8=>Float32x4,9=>Float32x4,10=>Float32x4];
-        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some(label),
-            layout: Some(layout),
-            vertex: wgpu::VertexState {
-                module: shader,
-                entry_point: Some(entry_points.0),
-                compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: std::mem::size_of::<Instance>() as u64,
-                    step_mode: wgpu::VertexStepMode::Instance,
-                    attributes: &attributes,
-                })],
-            },
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: shader,
-                entry_point: Some(entry_points.1),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: wgpu::TextureFormat::Rgba8Unorm,
-                    blend: Some(*blend),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        })
-    }
-    fn class_pipeline(
-        device: &wgpu::Device,
-        layout: &wgpu::PipelineLayout,
-        common: &str,
-        class: &str,
-        entry_points: (&str, &str),
-        label: &str,
-    ) -> wgpu::RenderPipeline {
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some(label),
-            source: wgpu::ShaderSource::Wgsl(format!("{common}\n{class}").into()),
-        });
-        Self::quad_pipeline(
-            device,
-            layout,
-            &shader,
-            entry_points,
-            &wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING,
-            label,
-        )
-    }
-    fn class_pipeline_specs() -> [ClassPipelineSpec; PipelineClass::COUNT] {
-        [
-            (
-                PipelineClass::Plain,
-                PLAIN_CLASS_SHADER,
-                ("vs_plain", "fs_main"),
-                "Plico plain quads",
-            ),
-            (
-                PipelineClass::Glyph,
-                GLYPH_CLASS_SHADER,
-                ("vs_glyph", "fs_main"),
-                "Plico glyph quads",
-            ),
-            (
-                PipelineClass::Image,
-                IMAGE_CLASS_SHADER,
-                ("vs_image", "fs_main"),
-                "Plico image quads",
-            ),
-            (
-                PipelineClass::Fill,
-                FILL_CLASS_SHADER,
-                ("vs_fill", "fs_main"),
-                "Plico fill quads",
-            ),
-            (
-                PipelineClass::Shadow,
-                SHADOW_CLASS_SHADER,
-                ("vs_shadow", "fs_main"),
-                "Plico shadow quads",
-            ),
-            (
-                PipelineClass::Contour,
-                SHADOW_CLASS_SHADER,
-                ("vs_shadow", "fs_contour"),
-                "Plico continuous contour fills",
-            ),
-            (
-                PipelineClass::ColorGlyph,
-                COLOR_GLYPH_CLASS_SHADER,
-                ("vs_color_glyph", "fs_main"),
-                "Plico color glyph quads",
-            ),
-        ]
-    }
-    fn class_pipelines(
-        device: &wgpu::Device,
-        layout: &wgpu::PipelineLayout,
-        common: &str,
-    ) -> [Option<wgpu::RenderPipeline>; PipelineClass::COUNT] {
-        let mut pipelines = std::array::from_fn(|_| None);
-        for (class, source, entry_points, label) in Self::class_pipeline_specs() {
-            let pipeline =
-                Self::class_pipeline(device, layout, common, source, entry_points, label);
-            pipelines[class.slot().expect("class pipeline must be specialized")] = Some(pipeline);
+        let needs_compile = || {
+            DevicePipelines::quad_pipeline(
+                &self.device,
+                &self.pipelines.layout,
+                &self.material_module,
+                ("vs_main", "fs_main"),
+                &wgpu::BlendState {
+                    color: component,
+                    alpha: component,
+                },
+                "Plico SDF quads",
+            )
+        };
+        if self.source == DEFAULT_MATERIAL {
+            let cache = if erase {
+                &self.pipelines.erase
+            } else {
+                &self.pipelines.plus
+            };
+            let mut compiled = false;
+            let pipeline = cache
+                .get_or_init(|| {
+                    compiled = true;
+                    needs_compile()
+                })
+                .clone();
+            self.compilations += usize::from(compiled);
+            pipeline
+        } else {
+            let pipeline = needs_compile();
+            self.compilations += 1;
+            pipeline
         }
-        pipelines
     }
-    fn material_pipeline(
-        &self,
-        shader: &wgpu::ShaderModule,
-        blend: wgpu::BlendState,
-    ) -> wgpu::RenderPipeline {
-        Self::quad_pipeline(
-            &self.device,
-            &self.layout,
-            shader,
-            ("vs_main", "fs_main"),
-            &blend,
-            "Plico SDF quads",
-        )
-    }
+
     pub(super) fn ensure_plus_pipeline(&mut self) {
         if self.plus_pipeline.is_none() {
-            let component = wgpu::BlendComponent {
-                src_factor: wgpu::BlendFactor::One,
-                dst_factor: wgpu::BlendFactor::One,
-                operation: wgpu::BlendOperation::Add,
-            };
-            self.plus_pipeline = Some(self.material_pipeline(
-                self.material_module.as_ref().expect("material installed"),
-                wgpu::BlendState {
-                    color: component,
-                    alpha: component,
+            self.plus_pipeline = Some(self.blend_pipeline(
+                wgpu::BlendComponent {
+                    src_factor: wgpu::BlendFactor::One,
+                    dst_factor: wgpu::BlendFactor::One,
+                    operation: wgpu::BlendOperation::Add,
                 },
+                false,
             ));
-            self.compilations += 1;
         }
     }
+
     pub(super) fn ensure_erase_pipeline(&mut self) {
         if self.erase_pipeline.is_none() {
-            let component = wgpu::BlendComponent {
-                src_factor: wgpu::BlendFactor::Zero,
-                dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
-                operation: wgpu::BlendOperation::Add,
-            };
-            self.erase_pipeline = Some(self.material_pipeline(
-                self.material_module.as_ref().expect("material installed"),
-                wgpu::BlendState {
-                    color: component,
-                    alpha: component,
+            self.erase_pipeline = Some(self.blend_pipeline(
+                wgpu::BlendComponent {
+                    src_factor: wgpu::BlendFactor::Zero,
+                    dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+                    operation: wgpu::BlendOperation::Add,
                 },
+                true,
             ));
-            self.compilations += 1;
         }
     }
+
     pub(super) fn instance_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {
         device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("Plico quad instances"),

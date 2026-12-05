@@ -2,9 +2,19 @@
 //! This does not perform fallback, shaping or advance calculation.
 use super::Error;
 type Result<T> = std::result::Result<T, Error>;
-use cairo::{Antialias, Context, FontOptions, Format, HintMetrics, HintStyle, ImageSurface};
+#[cfg(test)]
+#[path = "positioned/profile.rs"]
+mod profile;
+
+use cairo::{
+    Antialias, Context, FontOptions, Format, HintMetrics, HintStyle, ImageSurface, Matrix,
+    ScaledFont,
+};
+use lru::LruCache;
 use snafu::ResultExt;
-use std::{borrow::Borrow, rc::Rc};
+use std::{borrow::Borrow, cell::RefCell, num::NonZeroUsize, rc::Rc};
+
+type ScaledFonts = LruCache<([u64; 6], bool), ScaledFont>;
 #[derive(Clone)]
 struct SharedBytes(Rc<dyn AsRef<[u8]>>);
 impl Borrow<[u8]> for SharedBytes {
@@ -52,6 +62,7 @@ pub struct RasterStyle {
 /// indices and normalized variable coordinates are explicit. Per-glyph matrices
 /// support synthetic skew; geometric emboldening is not implemented.
 pub struct Font {
+    scaled_fonts: RefCell<ScaledFonts>,
     face: cairo::FontFace,
     native: cairo::freetype::Face<SharedBytes>,
     _library: cairo::freetype::Library,
@@ -127,6 +138,7 @@ impl Font {
         face.set_user_data(&FONT_BYTES, Rc::new(native.clone()))
             .context(super::CairoSnafu)?;
         Ok(Self {
+            scaled_fonts: RefCell::new(LruCache::new(NonZeroUsize::new(8).unwrap())),
             face,
             native,
             _library: library,
@@ -221,10 +233,9 @@ impl Font {
             .iter()
             .map(|g| cairo::Glyph::new(g.id.into(), g.x, g.y))
             .collect();
-        let surface = ImageSurface::create(Format::ARgb32, 1, 1).context(super::CairoSnafu)?;
-        let context = Context::new(&surface).context(super::CairoSnafu)?;
-        self.configure(&context, size, hint, matrix)?;
-        let extents = context.glyph_extents(&glyphs).context(super::CairoSnafu)?;
+        let scaled_font = self.scaled_font(size, hint, matrix)?;
+        let extents = scaled_font.glyph_extents(&glyphs);
+        scaled_font.status().context(super::CairoSnafu)?;
         if extents.width() <= 0. || extents.height() <= 0. {
             return Ok(None);
         }
@@ -246,7 +257,7 @@ impl Font {
             ImageSurface::create(Format::ARgb32, w as i32, h as i32).context(super::CairoSnafu)?;
         {
             let context = Context::new(&surface).context(super::CairoSnafu)?;
-            self.configure(&context, size, hint, matrix)?;
+            context.set_scaled_font(&scaled_font);
             context.translate(-x, -y);
             context.set_source_rgba(
                 color[0] as f64,
@@ -293,7 +304,20 @@ impl Font {
             rgba,
         }))
     }
-    fn configure(&self, context: &Context, size: f64, hint: bool, matrix: [f64; 6]) -> Result<()> {
+    fn scaled_font(
+        &self,
+        size: f64,
+        hint: bool,
+        [a, b, c, d, e, f]: [f64; 6],
+    ) -> Result<ScaledFont> {
+        // Keep a few exact matrices per immutable FreeType face, following
+        // MyGO's scaledFont cache. Extents and drawing use the same font.
+        let values = [a * size, b * size, c * size, d * size, e, f];
+        let key = (values.map(f64::to_bits), hint);
+        let mut cache = self.scaled_fonts.borrow_mut();
+        if let Some(font) = cache.get(&key) {
+            return Ok(font.clone());
+        }
         let mut options = FontOptions::new().context(super::CairoSnafu)?;
         options.set_antialias(Antialias::Gray);
         options.set_hint_metrics(HintMetrics::Off);
@@ -302,18 +326,16 @@ impl Font {
         } else {
             HintStyle::None
         });
-        context.set_font_options(&options);
-        context.set_font_face(&self.face);
-        let [a, b, c, d, e, f] = matrix;
-        context.set_font_matrix(cairo::Matrix::new(
-            a * size,
-            b * size,
-            c * size,
-            d * size,
-            e,
-            f,
-        ));
-        Ok(())
+        let [a, b, c, d, e, f] = values;
+        let font = ScaledFont::new(
+            &self.face,
+            &Matrix::new(a, b, c, d, e, f),
+            &Matrix::identity(),
+            &options,
+        )
+        .context(super::CairoSnafu)?;
+        cache.put(key, font.clone());
+        Ok(font)
     }
 }
 
@@ -469,8 +491,13 @@ mod tests {
         let mut surface = ImageSurface::create(Format::ARgb32, 128, 96).unwrap();
         {
             let context = Context::new(&surface).unwrap();
-            font.configure(&context, 24., false, [1., 0., 0., 1., 0., 0.])
-                .unwrap();
+            let mut options = FontOptions::new().unwrap();
+            options.set_antialias(Antialias::Gray);
+            options.set_hint_metrics(HintMetrics::Off);
+            options.set_hint_style(HintStyle::None);
+            context.set_font_options(&options);
+            context.set_font_face(&font.face);
+            context.set_font_size(24.);
             context.set_source_rgba(1., 1., 1., 1.);
             for glyph in glyphs {
                 context.save().unwrap();

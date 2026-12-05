@@ -32,6 +32,9 @@ pub mod pass;
 pub mod pipeline;
 #[cfg(all(test, target_os = "linux"))]
 mod portable_glyphs;
+#[cfg(test)]
+#[path = "glyphs/profile.rs"]
+mod positioned_glyph_profile;
 mod renderer;
 #[cfg(all(feature = "recording", not(target_arch = "wasm32")))]
 mod retained_readback;

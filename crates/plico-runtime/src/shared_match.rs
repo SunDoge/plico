@@ -196,7 +196,7 @@ impl Adapter {
             index += 1;
         }
         self.scene_dirty_nodes.insert(id);
-        self.hit.get_mut().dirty = true;
+        self.hit.get_mut().invalidate_bounds();
         self.stats.changes |= plico::Changes::TRANSFORM | plico::Changes::HIT_TEST;
         index
     }

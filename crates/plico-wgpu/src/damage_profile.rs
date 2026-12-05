@@ -6,6 +6,15 @@ use peniko::{Color, Fill};
 use plico_renderer::{PaintCommand, Scene, paragraph::ParagraphRequest, style::Paint};
 use std::{sync::Arc, time::Instant};
 
+#[path = "bitmap_board_profile.rs"]
+mod bitmap_board;
+
+#[path = "clip_reveal_profile.rs"]
+mod clip_reveal;
+
+#[path = "scroll_visibility_profile.rs"]
+mod scroll_visibility;
+
 pub(super) fn label(scene: &mut Scene, text: String, x: f64, y: f64) {
     let request = ParagraphRequest::from_paint(
         &Paint {
@@ -277,10 +286,9 @@ fn profile_compare(batch_ab: bool) {
                             continue;
                         };
                         if renderer.blitter.is_none() {
-                            renderer.blitter = Some(crate::blit::Blitter::new(
-                                &renderer.device,
-                                wgpu::TextureFormat::Rgba8Unorm,
-                            ));
+                            renderer
+                                .prepare_present(wgpu::TextureFormat::Rgba8Unorm)
+                                .unwrap();
                         }
                         renderer.blitter.as_mut().unwrap().encode(
                             &renderer.device,

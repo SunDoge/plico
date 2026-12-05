@@ -193,7 +193,7 @@ impl Renderer {
         let bind = bindings::group(
             &self.device,
             Some("Plico layer frame bind"),
-            &self.frame_layout,
+            &self.pipelines.frame_layout,
             [frame.buffer.as_entire_binding()],
         );
         LayerBuffers {

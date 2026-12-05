@@ -280,6 +280,7 @@ pub struct CommandBuffer(Arc<CommandStorage>);
 struct CommandStorage {
     commands: Vec<PaintCommand>,
     expanded: std::sync::OnceLock<ExpandedSize>,
+    local_ink: Option<Rect>,
 }
 
 impl PartialEq for CommandBuffer {
@@ -297,6 +298,7 @@ impl CommandBuffer {
         if let Some(storage) = Arc::get_mut(&mut self.0) {
             storage.commands.clear();
             storage.expanded.take();
+            storage.local_ink = None;
         } else {
             self.0 = Arc::default();
         }
@@ -305,7 +307,7 @@ impl CommandBuffer {
     fn expanded_size(&self) -> ExpandedSize {
         *self.0.expanded.get_or_init(|| {
             let mut size = ExpandedSize {
-                local_fills: true,
+                local_draws: true,
                 ..Default::default()
             };
             for command in self.iter() {
@@ -314,12 +316,25 @@ impl CommandBuffer {
                     PaintCommand::Fill { brush, .. } => ExpandedSize {
                         commands: 1,
                         leading_fills: 1,
-                        local_fills: matches!(brush, Brush::Solid(_)),
+                        local_draws: matches!(brush, Brush::Solid(_) | Brush::Image(_)),
+                        has_image_fill: matches!(brush, Brush::Image(_)),
+                        ..Default::default()
+                    },
+                    PaintCommand::Svg { .. }
+                    | PaintCommand::FilteredPicture {
+                        source:
+                            PictureSource::Bitmap(_)
+                            | PictureSource::Svg(_)
+                            | PictureSource::RotatedSvg(..),
+                        ..
+                    } => ExpandedSize {
+                        commands: 1,
+                        local_draws: true,
                         ..Default::default()
                     },
                     PaintCommand::PushClip { .. } => ExpandedSize {
                         commands: 1,
-                        local_fills: true,
+                        local_draws: true,
                         scope_depth: 1,
                         has_clip: true,
                         ..Default::default()
@@ -331,7 +346,7 @@ impl CommandBuffer {
                     },
                     PaintCommand::PopLayer => ExpandedSize {
                         commands: 1,
-                        local_fills: true,
+                        local_draws: true,
                         scope_depth: -1,
                         scope_floor: -1,
                         ..Default::default()
@@ -345,8 +360,9 @@ impl CommandBuffer {
                     size.leading_fills += next.leading_fills;
                 }
                 size.commands += next.commands;
-                size.local_fills &= next.local_fills;
+                size.local_draws &= next.local_draws;
                 size.has_clip |= next.has_clip;
+                size.has_image_fill |= next.has_image_fill;
                 size.scope_floor = size.scope_floor.min(size.scope_depth + next.scope_floor);
                 size.scope_depth += next.scope_depth;
             }
@@ -382,8 +398,9 @@ impl CommandBuffer {
 struct ExpandedSize {
     commands: usize,
     leading_fills: usize,
-    local_fills: bool,
+    local_draws: bool,
     has_clip: bool,
+    has_image_fill: bool,
     scope_depth: i64,
     scope_floor: i64,
 }
@@ -393,6 +410,7 @@ impl From<Vec<PaintCommand>> for CommandBuffer {
         Self(Arc::new(CommandStorage {
             commands,
             expanded: Default::default(),
+            local_ink: None,
         }))
     }
 }
@@ -406,6 +424,7 @@ impl std::ops::DerefMut for CommandBuffer {
     fn deref_mut(&mut self) -> &mut Self::Target {
         let storage = Arc::make_mut(&mut self.0);
         storage.expanded.take();
+        storage.local_ink = None;
         &mut storage.commands
     }
 }
@@ -457,6 +476,20 @@ impl Default for Scene {
 }
 
 impl Scene {
+    /// Declare conservative ink bounds for a framework widget fragment.
+    /// Bounds include shadows and all antialiasing support in local coordinates.
+    /// Mutating the command buffer discards the declaration.
+    #[doc(hidden)]
+    pub fn with_local_ink_bounds(mut self, bounds: Rect) -> Self {
+        Arc::make_mut(&mut self.commands.0).local_ink =
+            (bounds.is_finite() && bounds.width() > 0. && bounds.height() > 0.).then_some(bounds);
+        self
+    }
+
+    pub(crate) fn local_ink_bounds(&self) -> Option<Rect> {
+        self.commands.0.local_ink
+    }
+
     #[doc(hidden)]
     pub fn scroll_paint(&self) -> Option<ScrollPaint> {
         self.scroll_paint
@@ -485,19 +518,32 @@ impl Scene {
     #[doc(hidden)]
     pub fn is_plain_fill_run(&self) -> bool {
         let size = self.commands.expanded_size();
-        size.commands >= 128 && size.leading_fills == size.commands && size.local_fills
+        size.commands >= 128
+            && size.leading_fills == size.commands
+            && size.local_draws
+            && !size.has_image_fill
     }
 
     #[doc(hidden)]
-    pub fn is_local_fill_run(&self) -> bool {
-        self.is_clipped_fill_run() || self.is_plain_fill_run()
+    pub fn is_unclipped_replay_run(&self) -> bool {
+        let size = self.commands.expanded_size();
+        size.commands >= 128
+            && size.local_draws
+            && !size.has_clip
+            && size.scope_depth == 0
+            && size.scope_floor == 0
+    }
+
+    #[doc(hidden)]
+    pub fn is_local_replay_run(&self) -> bool {
+        self.is_clipped_replay_run() || self.is_unclipped_replay_run()
     }
 
     /// A backend may replay this retained fragment directly at its current
     /// painter position. Its clips are balanced and it has no backdrop,
-    /// erasure, images, or isolated compositing.
+    /// erasure, live textures, or isolated compositing.
     #[doc(hidden)]
-    pub fn is_clipped_fill_run(&self) -> bool {
+    pub fn is_clipped_replay_run(&self) -> bool {
         if !matches!(self.commands.first(), Some(PaintCommand::PushClip { .. }))
             || !matches!(self.commands.last(), Some(PaintCommand::PopLayer))
         {
@@ -505,7 +551,7 @@ impl Scene {
         }
         let size = self.commands.expanded_size();
         size.commands >= 128
-            && size.local_fills
+            && size.local_draws
             && size.has_clip
             && size.scope_depth == 0
             && size.scope_floor == 0

@@ -822,7 +822,7 @@ impl Adapter {
         }
         for id in changed {
             self.scene_dirty_nodes.insert(id);
-            self.hit.get_mut().dirty = true;
+            self.hit.get_mut().invalidate_bounds();
             self.stats.changes |= plico::Changes::TRANSFORM | plico::Changes::HIT_TEST;
             self.update_presentation_subtree(id);
         }
@@ -890,7 +890,7 @@ impl Adapter {
         self.compute_engine_layout(engine, tcx, [width, height]);
         self.stats.layout_runs += 1;
         let composed = self.rebuild_placed(root);
-        self.update_presentation(composed);
+        self.update_presentation(composed, false);
         if let Some(anchors) = anchors {
             anchors.clear();
         }
@@ -927,7 +927,7 @@ impl Adapter {
             return;
         }
         let composed = self.rebuild_placed(root);
-        self.update_presentation(composed);
+        self.update_presentation(composed, false);
     }
 }
 

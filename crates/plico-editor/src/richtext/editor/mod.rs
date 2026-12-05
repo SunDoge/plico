@@ -1,5 +1,6 @@
 //! Rich text editor for an explicitly sized native SurfaceSource slot.
 mod accessibility;
+mod attachment_windows;
 mod clipboard;
 mod ime;
 mod input;

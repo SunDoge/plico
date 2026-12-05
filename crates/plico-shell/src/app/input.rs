@@ -208,12 +208,16 @@ impl App {
             .embedded_views
             .as_mut()
             .is_some_and(|views| views.sync_registration(self.source.as_mut()));
+        let device_lost = self
+            .state
+            .as_ref()
+            .is_some_and(|shell| shell.renderer.device_lost());
         preferences_changed
             | surface_ready
             | underlays_changed
             | self.poll_modal_effects()
             | self.poll_effect_completions()
-            | self.source.poll_async()
+            | ((!device_lost || self.gpu_recovery.waiting()) && self.source.poll_async())
             | self.drain_effects()
     }
 }

@@ -133,21 +133,14 @@ impl MaskCache {
                     reason: "clip intersection exceeds 16 MiB".into(),
                 });
             }
-            let mut pixels = Vec::with_capacity(bytes);
-            let child_pixels = image.data.data();
-            let parent_pixels = parent.image.data.data();
-            for y in 0..height {
-                let child = (child_y + y) * image.width as usize + child_x;
-                let outer = (parent_y + y) * parent.image.width as usize + parent_x;
-                pixels.extend(
-                    child_pixels[child..child + width]
-                        .iter()
-                        .zip(&parent_pixels[outer..outer + width])
-                        .map(|(&inner, &outer)| {
-                            ((u16::from(inner) * u16::from(outer) + 127) / 255) as u8
-                        }),
-                );
-            }
+            let child_stride = image.width as usize;
+            let parent_stride = parent.image.width as usize;
+            let pixels = crate::coverage_pixels::intersect(
+                &image.data.data()[child_y * child_stride + child_x..],
+                &parent.image.data.data()[parent_y * parent_stride + parent_x..],
+                [child_stride, parent_stride],
+                [width, height],
+            );
             let image = CoveragePixels::new(pixels, w, h);
             self.entries
                 .put(key, image.clone(), bytes, 64 * 1024 * 1024);

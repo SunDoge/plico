@@ -91,13 +91,11 @@ impl Adapter {
         }) {
             return false;
         }
-        let Some(first) = self.selection.paragraphs.iter().find(|p| p.group == owner) else {
+        let Some(first) = self.selection.group_paragraphs(owner).next() else {
             return false;
         };
         let inside_selection = if let Some(point) = point {
-            self.selected_ranges().iter().any(|&(entity, start, end)| {
-                entity == point.entity && (start..=end).contains(&point.byte)
-            })
+            self.selection.contains(point)
         } else {
             self.selection_owner() == Some(owner)
         };
@@ -108,6 +106,7 @@ impl Adapter {
             });
             self.selection.anchor = Some(caret);
             self.selection.head = Some(caret);
+            self.selection.keyboard = keyboard::Navigation::default();
             self.selection_dirty = true;
         }
         self.selection.dragging = false;
@@ -186,10 +185,7 @@ impl Adapter {
         })() else {
             return false;
         };
-        if !self.selected_ranges().iter().any(|&(entity, start, end)| {
-            entity == target.entity && (start..=end).contains(&target.byte)
-        }) && focused.is_some()
-        {
+        if !self.selection.contains(target) && focused.is_some() {
             self.selection.anchor = Some(target);
             self.selection.head = Some(target);
         }

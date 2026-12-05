@@ -80,6 +80,8 @@ mod motion;
 mod timeline;
 pub use materials::{BackdropBlur, Elevation, GlassStyle, LiquidGlass, ScrollEdgeSide};
 mod router;
+#[doc(hidden)]
+pub use input::visual_word_boundary;
 pub use input::{InputEdit, InputNavigation, InputPresentation, TextBuffer};
 pub use layout::*;
 pub use modal::{

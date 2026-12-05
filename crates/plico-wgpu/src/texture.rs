@@ -10,8 +10,8 @@ pub(crate) struct AtlasTexture {
     pub side: u32,
 }
 impl AtlasTexture {
-    pub fn new(device: &wgpu::Device) -> Self {
-        let layout = bindings::layout(
+    pub fn binding_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+        bindings::layout(
             device,
             Some("Plico glyph atlas layout"),
             [
@@ -21,7 +21,10 @@ impl AtlasTexture {
                 ),
                 (wgpu::ShaderStages::FRAGMENT, bindings::FILTERING_SAMPLER),
             ],
-        );
+        )
+    }
+
+    pub fn new(device: &wgpu::Device, layout: wgpu::BindGroupLayout) -> Self {
         let (_texture, bind) = Self::allocate(device, &layout, 1);
         Self {
             layout,

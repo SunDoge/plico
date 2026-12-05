@@ -219,11 +219,8 @@ fn unavailable_class_pipelines_fall_back_to_identical_general_pixels() {
         (layout, pixels)
     };
 
-    // Keep a sender alive so polling sees a genuinely pending warmup rather
-    // than a disconnected worker. Every exercised class must use the general pipeline.
-    let (_pending, receiver) = std::sync::mpsc::channel();
-    renderer.class_pipeline_rx = receiver;
-    renderer.class_pipelines = std::array::from_fn(|_| None);
+    // Keep all specialized pipelines logically unavailable for this frame.
+    renderer.class_pipelines_pending = true;
     renderer.force_general_pipelines(false);
     let fallback = renderer.render(&quads, [128, 128], [0.; 4], 0.).unwrap();
     assert_eq!(fallback, general);
@@ -577,6 +574,7 @@ fn coverage_masks_use_one_gpu_byte_per_pixel_without_aliasing_rgba_images() {
                 quality: peniko::ImageQuality::Low,
                 extend: [peniko::Extend::Pad; 2],
                 mipmaps: false,
+                sample_mips: false,
             },
         )
         .unwrap();
@@ -649,6 +647,7 @@ fn texture_count_pressure_preserves_large_image_uploads() {
         quality: peniko::ImageQuality::Low,
         extend: [peniko::Extend::Pad; 2],
         mipmaps: false,
+        sample_mips: false,
     };
     let device = &renderer.device;
     let queue = &renderer.queue;
@@ -1272,6 +1271,7 @@ fn profile_image_upload_cpu_and_gpu_wait() {
                             quality: peniko::ImageQuality::High,
                             extend: [peniko::Extend::Pad; 2],
                             mipmaps,
+                            sample_mips: mipmaps,
                         },
                     )
                     .unwrap();
@@ -2036,30 +2036,45 @@ fn scene_present_skip_requires_valid_retained_target() {
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn gpu_present_preserves_encoded_pixels_on_unorm_and_srgb_targets() {
-    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let first = pollster::block_on(Renderer::new()).unwrap();
+    let second = Renderer::with_pipelines(
+        first.adapter.clone(),
+        first.device.clone(),
+        first.queue.clone(),
+        first.pipelines.clone(),
+        false,
+    );
+    let mut renderers = [first, second];
     let mut q = Quad::new([2.25, 3.5, 24., 23.], [0.15, 0.35, 0.65, 0.7]);
     q.radii = [5.; 4];
     q.colors[1] = [0.65, 0.2, 0.1, 0.3];
-    let mut previous: Option<([u32; 2], wgpu::TextureView)> = None;
-    for (index, (size, format, copy)) in [
-        ([32, 32], wgpu::TextureFormat::Rgba8Unorm, false),
-        ([32, 32], wgpu::TextureFormat::Rgba8Unorm, true),
-        ([64, 48], wgpu::TextureFormat::Rgba8Unorm, true),
-        ([32, 32], wgpu::TextureFormat::Rgba8UnormSrgb, false),
-        ([32, 32], wgpu::TextureFormat::Bgra8Unorm, false),
-        ([32, 32], wgpu::TextureFormat::Bgra8UnormSrgb, false),
+    let mut previous = [None::<([u32; 2], wgpu::TextureView)>, None];
+    for (index, (window, size, format, copy)) in [
+        (0, [32, 32], wgpu::TextureFormat::Rgba8Unorm, false),
+        (0, [32, 32], wgpu::TextureFormat::Rgba8Unorm, true),
+        (0, [64, 48], wgpu::TextureFormat::Rgba8Unorm, true),
+        (1, [32, 32], wgpu::TextureFormat::Rgba8Unorm, false),
+        (1, [32, 32], wgpu::TextureFormat::Rgba8UnormSrgb, false),
+        (0, [32, 32], wgpu::TextureFormat::Rgba8UnormSrgb, false),
+        (0, [32, 32], wgpu::TextureFormat::Bgra8Unorm, false),
+        (1, [32, 32], wgpu::TextureFormat::Bgra8Unorm, false),
+        (0, [32, 32], wgpu::TextureFormat::Bgra8UnormSrgb, false),
+        (1, [48, 32], wgpu::TextureFormat::Bgra8UnormSrgb, false),
+        (1, [48, 32], wgpu::TextureFormat::Rgba8Unorm, false),
     ]
     .into_iter()
     .enumerate()
     {
+        let renderer = &mut renderers[window];
+        let previous = &mut previous[window];
         // Changed content catches a stale binding after target replacement.
-        q.colors[0][0] = 0.1 + index as f32 * 0.1;
+        q.colors[0][0] = 0.1 + index as f32 * 0.075;
         let expected = renderer.render(&[q], size, [0.; 4], 0.).unwrap();
         let source = renderer.target.as_ref().unwrap().view.clone();
-        if let Some((old_size, old_view)) = &previous {
+        if let Some((old_size, old_view)) = previous.as_ref() {
             assert_eq!(*old_size == size, *old_view == source);
         }
-        previous = Some((size, source));
+        *previous = Some((size, source));
         let texture = renderer.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("present oracle"),
             size: wgpu::Extent3d {

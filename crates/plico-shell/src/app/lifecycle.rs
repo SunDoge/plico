@@ -124,6 +124,7 @@ impl App {
             startup_error: Arc::new(Mutex::new(None)),
             frame_stats: FrameStats::default(),
             present_retry_pending: false,
+            gpu_recovery: Default::default(),
             clipboard: None,
             clipboard_formats: None,
             pending_windows: Vec::new(),

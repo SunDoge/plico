@@ -21,6 +21,7 @@ impl Adapter {
                 .reveal_scroll_target(engine, target, options)
                 .or(composed);
         }
+        self.clear_text_selection_reveal();
         composed
     }
 
@@ -73,6 +74,7 @@ impl Adapter {
             let target_bounds = self
                 .inline_focus_bounds(engine, target)
                 .or(caret)
+                .or_else(|| self.text_selection_reveal_bounds(target))
                 .unwrap_or(self.placed[self.placed_indices[&target_id]].rect);
             let mut next = scroll.offset;
             for (axis, offset) in next.iter_mut().enumerate() {

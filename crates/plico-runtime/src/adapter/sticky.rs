@@ -5,22 +5,18 @@ impl Adapter {
     /// Shift sticky nodes within their scroll port after each fresh flatten.
     /// Taffy lays them out in normal flow; this pass applies the CSS sticky
     /// vertical constraints and its containing-block limit.
-    pub(super) fn apply_sticky(&mut self) -> bool {
+    pub(super) fn apply_sticky(&mut self, recompose: bool) -> bool {
         let mut shifted = false;
-        let mut index = 0;
-        while index < self.placed.len() {
+        let mut pending = None;
+        for position in 0..self.vertical_sticky_indices.len() {
+            let index = self.vertical_sticky_indices[position];
             let node = &self.placed[index];
             let insets = &node.paint.sticky_insets;
-            if !insets.vertical() {
-                index += 1;
-                continue;
-            }
             let parent = node.parent_node_id;
             let Some(container) = parent
                 .and_then(|id| self.placed_indices.get(&id))
                 .map(|&i| &self.placed[i])
             else {
-                index += 1;
                 continue;
             };
             let mut port = container;
@@ -50,8 +46,11 @@ impl Adapter {
                 end += 1;
             }
             let next_sticky_top = push.then(|| {
-                self.placed[end..]
+                self.vertical_sticky_indices[position + 1..]
                     .iter()
+                    .copied()
+                    .skip_while(|&candidate| candidate < end)
+                    .map(|candidate| &self.placed[candidate])
                     .take_while(|candidate| candidate.depth >= depth)
                     .find(|candidate| {
                         candidate.depth == depth
@@ -75,6 +74,14 @@ impl Adapter {
             }
             if delta.abs() > 0.01 {
                 shifted = true;
+                // Nested sticky shifts belong to the enclosing pending
+                // range, so each affected subtree is recomposed just once.
+                if recompose
+                    && pending.is_none_or(|(_, end)| index >= end)
+                    && let Some((root, _)) = pending.replace((node.node_id, end))
+                {
+                    self.update_presentation_subtree(root);
+                }
                 for node in &mut self.placed[index..end] {
                     node.rect[1] += delta;
                     node.rect[3] += delta;
@@ -87,7 +94,9 @@ impl Adapter {
                     node.scroll.port[3] += delta;
                 }
             }
-            index += 1;
+        }
+        if let Some((root, _)) = pending {
+            self.update_presentation_subtree(root);
         }
         shifted
     }

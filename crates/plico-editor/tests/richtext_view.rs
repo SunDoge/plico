@@ -402,6 +402,15 @@ fn wrapped_paragraph_paints_only_the_visible_inline_images() {
         )),
         ..attachment.clone()
     });
+    // Force the indexed attachment path, with unloaded objects between the
+    // first and last loaded ones.
+    for index in (400..4000).step_by(50).rev() {
+        document.set_selection(index, index);
+        document.insert_attachment(Attachment {
+            image: None,
+            ..attachment.clone()
+        });
+    }
     document.set_selection(0, 0);
     document.insert_attachment(attachment);
     document.set_selection(0, 0);

@@ -181,6 +181,14 @@ fn rectangular_shape(shape: &PaintShape) -> Option<Rect> {
 // Background fills either cover the entire port with one color or cannot
 // affect the copied pixels. Overlays must be outside the port, including AA.
 fn static_fill(command: &PaintCommand, port: Rect, background: bool) -> bool {
+    if let PaintCommand::Fragment { scene, transform } = command
+        && *transform == Affine::IDENTITY
+    {
+        return scene
+            .commands
+            .iter()
+            .all(|child| static_fill(child, port, background));
+    }
     let PaintCommand::Fill {
         transform,
         shape,
@@ -212,6 +220,23 @@ fn independent(commands: &[PaintCommand]) -> bool {
     for command in commands {
         match command {
             PaintCommand::PushClip { .. } => depth += 1,
+            // A rectangular opacity group depends only on the children
+            // that translate with it. Other composites keep normal replay.
+            PaintCommand::PushLayer {
+                blend,
+                alpha,
+                transform,
+                clip,
+                filter: None,
+            } if blend.mix == peniko::Mix::Normal
+                && blend.compose == peniko::Compose::SrcOver
+                && (0. ..=1.).contains(alpha)
+                && rectangular_shape(clip)
+                    .is_some_and(|rect| axis_rect(*transform, rect).is_some())
+                && transform.as_coeffs()[0] == transform.as_coeffs()[3] =>
+            {
+                depth += 1;
+            }
             PaintCommand::PopLayer if depth > 0 => depth -= 1,
             PaintCommand::PopLayer
             | PaintCommand::ExternalSurface { .. }

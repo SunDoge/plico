@@ -1,5 +1,6 @@
 // Native paragraph layout following MyGO ui/richtext/view.go and heights.go.
 use super::super::{Attachment, ListKind, Paragraph, ParagraphStyle, Text};
+use super::attachment_windows::AttachmentWindows;
 use super::selection_paint::SelectionLines;
 use parley::{
     Affinity, Alignment, AlignmentOptions, Cursor, FontFamily, FontStyle, FontWeight, InlineBox,
@@ -39,6 +40,7 @@ pub(super) struct Shaped {
     pub attachments: Vec<Attachment>,
     pub attachment_offsets: Vec<usize>,
     pub positioned_attachments: Vec<PositionedInlineBox>,
+    pub attachment_windows: AttachmentWindows,
     pub selection_lines: SelectionLines,
     pub links: Vec<(Range<usize>, String)>,
 }
@@ -67,6 +69,7 @@ impl Shaped {
         wrap(layout, available, style.align);
         self.height = self.above + layout.height().max(layout_font_size(style, font)) + self.below;
         self.positioned_attachments = positioned_attachments(layout, &self.attachments);
+        self.attachment_windows = AttachmentWindows::new(&self.positioned_attachments);
         self.selection_lines = SelectionLines::new(layout);
     }
 }
@@ -268,6 +271,7 @@ pub(super) fn shape(
     let mut layout = builder.build(&text);
     wrap(&mut layout, available, style.align);
     let positioned_attachments = positioned_attachments(&layout, &attachments);
+    let attachment_windows = AttachmentWindows::new(&positioned_attachments);
     let height = above + layout.height().max(font_size) + below;
     let selection_lines = SelectionLines::new(&layout);
     Shaped {
@@ -281,6 +285,7 @@ pub(super) fn shape(
         attachments,
         attachment_offsets,
         positioned_attachments,
+        attachment_windows,
         selection_lines,
         links,
     }

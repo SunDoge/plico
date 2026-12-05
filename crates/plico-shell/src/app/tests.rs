@@ -1,4 +1,6 @@
 mod clipboard;
+#[cfg(all(target_os = "linux", feature = "wgpu"))]
+mod gpu_recovery;
 use super::event_translate::{
     FrameWake, allowed_external_url, content_pointer_position, frame_wake, namespaced_pointer_id,
     physical_key_name, pointer_source_properties, printable_key_text, resize_direction_at,

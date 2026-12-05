@@ -48,6 +48,23 @@ pub struct ExternalImageQuad {
     pub alpha: f32,
 }
 impl ImageQuad {
+    pub(crate) fn validate(&self) -> Result<()> {
+        self.quad.validate()?;
+        validate_sampling(self.alpha, &self.uv)?;
+        self.uv_transform
+            .map_or(Ok(()), |matrix| validate_sampling(self.alpha, &matrix))
+    }
+
+    pub(crate) fn may_minify(&self) -> bool {
+        // The fragment shader chooses LOD from physical-pixel derivatives.
+        // Keep a margin for interpolation precision and defer only when the
+        // full axis-aligned source is clearly magnified in both directions.
+        self.uv_transform.is_some()
+            || self.uv != [0., 0., 1., 1.]
+            || self.quad.rect[2] < self.image.width as f32 * 1.01
+            || self.quad.rect[3] < self.image.height as f32 * 1.01
+    }
+
     pub(crate) fn transformed_path_atlas_tile(&self) -> Option<[f32; 4]> {
         (self.uv_transform.is_some()
             && matches!(self.tint, Some(ImageTint::PathCoverage(_)))
@@ -71,10 +88,19 @@ impl ImageQuad {
         }
     }
 }
+pub(crate) fn validate_sampling(alpha: f32, uv: &[f32]) -> Result<()> {
+    if !(0. ..=1.).contains(&alpha) || !uv.iter().all(|value| value.is_finite()) {
+        return Err(Error::InvalidInput {
+            reason: "invalid image alpha/UV".into(),
+        });
+    }
+    Ok(())
+}
 pub(crate) struct ImageSampling {
     pub quality: ImageQuality,
     pub extend: [Extend; 2],
     pub mipmaps: bool,
+    pub sample_mips: bool,
 }
 type Key = (u64, u32, u32, u8);
 const TEXTURE_CACHE_ENTRIES: usize = 256;
@@ -220,6 +246,7 @@ impl ImageCache {
                 quality: ImageQuality::Low,
                 extend: [Extend::Pad; 2],
                 mipmaps: false,
+                sample_mips: false,
             },
             true,
         )
@@ -253,6 +280,7 @@ impl ImageCache {
                 quality: ImageQuality::Low,
                 extend: [Extend::Pad; 2],
                 mipmaps: false,
+                sample_mips: false,
             },
             true,
         )
@@ -271,7 +299,9 @@ impl ImageCache {
             quality,
             extend,
             mipmaps,
+            sample_mips,
         } = sampling;
+        let sample_mips = sample_mips && quality != ImageQuality::Low;
         // Pixel identity excludes sampler policy. Bindings share one source texture.
         let (data, width, height, key) = match source {
             UploadSource::Image(image) => (
@@ -287,10 +317,9 @@ impl ImageCache {
                 (image.data.id(), image.width, image.height, ALPHA_ONLY),
             ),
         };
-        self.frame_sources.insert(data.id());
         if let Some(entry) = self.entries.get_mut(&key) {
             entry.used = self.frame;
-            if entry.deferred_mips && quality != ImageQuality::Low {
+            if entry.deferred_mips && sample_mips {
                 self.pending_mips.push(entry.texture.clone());
                 entry.deferred_mips = false;
             }
@@ -439,8 +468,7 @@ impl ImageCache {
             drop(staging);
             previous_size = [width, height];
         }
-        // Low uses explicit LOD zero in the quad shader, even when minified.
-        let deferred_mips = gpu_mips && quality == ImageQuality::Low;
+        let deferred_mips = gpu_mips && !sample_mips;
         if gpu_mips && !deferred_mips {
             self.pending_mips.push(texture.clone());
         }
@@ -501,6 +529,7 @@ impl ImageCache {
         self.frame = self.frame.wrapping_add(1);
         self.frame_sources.clear();
     }
+    /// Register a source owned by the frame's draw stream through finish_frame.
     pub fn retain_source(&mut self, id: u64) {
         self.frame_sources.insert(id);
     }
@@ -516,6 +545,7 @@ impl ImageCache {
             .filter_map(|(key, entry)| {
                 if self.frame_sources.contains(&entry.source.id()) {
                     entry.used = self.frame;
+                    return None;
                 }
                 (self.frame.wrapping_sub(entry.used) > GRACE_FRAMES
                     || entry.source.upgrade().is_none())
@@ -590,7 +620,11 @@ impl TextureEntry {
         quality: ImageQuality,
         extend: [Extend; 2],
     ) -> (Rc<GpuImage>, bool) {
-        let key = quality as u8 | ((extend[0] as u8) << 2) | ((extend[1] as u8) << 4);
+        let base_only = self.deferred_mips;
+        let key = quality as u8
+            | ((extend[0] as u8) << 2)
+            | ((extend[1] as u8) << 4)
+            | (u8::from(base_only) << 6);
         if let Some((mode, image)) = &self.primary
             && *mode == key
         {
@@ -617,7 +651,15 @@ impl TextureEntry {
             mipmap_filter: wgpu::MipmapFilterMode::Linear,
             ..Default::default()
         });
-        let view = self.texture.create_view(&Default::default());
+        let mip_levels = if base_only {
+            1
+        } else {
+            self.texture.mip_level_count()
+        };
+        let view = self.texture.create_view(&wgpu::TextureViewDescriptor {
+            mip_level_count: Some(mip_levels),
+            ..Default::default()
+        });
         let bind = bindings::group(
             device,
             Some("Plico image binding"),
@@ -628,10 +670,7 @@ impl TextureEntry {
             ],
         );
 
-        let image = Rc::new(GpuImage {
-            bind,
-            mip_levels: self.texture.mip_level_count(),
-        });
+        let image = Rc::new(GpuImage { bind, mip_levels });
         if self.primary.is_none() {
             self.primary = Some((key, image.clone()));
         } else {

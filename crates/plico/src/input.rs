@@ -16,6 +16,7 @@ use std::{
     time::Duration,
 };
 use unicode_segmentation::UnicodeSegmentation;
+pub use word::visual_word_boundary;
 use zeroize::{Zeroize, Zeroizing};
 
 #[derive(Clone)]
@@ -499,8 +500,7 @@ impl TextBuffer {
                 right,
                 extend: shift,
             } => {
-                let forward = right != s.word_paragraph_rtl();
-                let at = s.word_edge(forward);
+                let at = s.visual_word_edge(right);
                 extend(&mut s, at, shift);
             }
             InputEdit::DeleteWord { forward } => {

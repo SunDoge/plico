@@ -152,18 +152,13 @@ impl Adapter {
         (inside, dragging || edge)
     }
     pub(super) fn scrollbar_pointer_changed(&mut self, engine: &Engine) -> bool {
-        let changed = self
-            .scroll_indices
-            .iter()
-            .chain(&self.input_align_indices)
-            .any(|&index| {
-                self.scrollbars
-                    .states
-                    .get(&self.placed[index].node_id)
-                    .is_some_and(|state| {
-                        (state.inside, state.pinned) != self.scrollbar_pointer(engine, index)
-                    })
-            });
+        // Editors that fit never acquire visibility state. Pointer movement
+        // only needs to check scrollbars that have already been projected.
+        let changed = self.scrollbars.states.iter().any(|(id, state)| {
+            self.placed_indices.get(id).is_some_and(|&index| {
+                (state.inside, state.pinned) != self.scrollbar_pointer(engine, index)
+            })
+        });
         self.scrollbars.dirty |= changed;
         self.scrollbars.dirty
     }

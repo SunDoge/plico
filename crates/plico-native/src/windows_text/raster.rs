@@ -141,6 +141,7 @@ struct Collector {
     params: IDWriteRenderingParams,
     scale: f32,
     phase: [f32; 2],
+    hint: bool,
     units: u32,
     visible_units: Option<u32>,
     ellipsis: Option<IDWriteInlineObject>,
@@ -513,6 +514,9 @@ impl Collector {
         {
             rendering = DWRITE_RENDERING_MODE_NATURAL_SYMMETRIC;
         }
+        if !self.hint && rendering != DWRITE_RENDERING_MODE_ALIASED {
+            grid = DWRITE_GRID_FIT_MODE_DISABLED;
+        }
         // SAFETY: run arrays and font remain valid throughout this callback.
         let analysis = unsafe {
             self.factory.CreateGlyphRunAnalysis(
@@ -584,6 +588,16 @@ impl Paragraph {
     /// No partial mask list is returned on native failure. Coverage correction and
     /// foreground compositing remain the consumer's responsibility.
     pub fn rasterize(&self, scale: f32, phase: [f32; 2]) -> Result<Rasterized> {
+        self.rasterize_with_hinting(scale, phase, true)
+    }
+
+    /// Rasterize with optional native grid fitting, preserving layout positions.
+    pub fn rasterize_with_hinting(
+        &self,
+        scale: f32,
+        phase: [f32; 2],
+        hint: bool,
+    ) -> Result<Rasterized> {
         if !scale.is_finite()
             || scale <= 0.
             || scale > 8.
@@ -618,6 +632,7 @@ impl Paragraph {
             params,
             scale,
             phase,
+            hint,
             units: self.source.encode_utf16().count() as u32,
             visible_units: self.visible_units,
             ellipsis: self.ellipsis.clone(),

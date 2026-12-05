@@ -111,7 +111,12 @@ impl RichTextEditor {
             }
 
             cx.draw_text_layout_in_viewport(&paragraph.layout, [x, y]);
-            for object in &paragraph.positioned_attachments {
+            for object in paragraph.attachment_windows.candidates(
+                &paragraph.positioned_attachments,
+                y,
+                bounds.y0,
+                bounds.y1,
+            ) {
                 let x0 = x + f64::from(object.x);
                 let y0 = y + f64::from(object.y);
                 let x1 = x0 + f64::from(object.width);

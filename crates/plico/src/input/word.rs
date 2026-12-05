@@ -58,6 +58,26 @@ fn distance<'a>(graphemes: impl Iterator<Item = &'a str>) -> usize {
     bytes
 }
 
+/// Return the next word boundary in the visual direction of the arrow.
+/// The starting offset must be a UTF-8 grapheme boundary.
+pub fn visual_word_boundary(text: &str, byte: usize, right: bool) -> Option<usize> {
+    let before = text.get(..byte)?;
+    let start = before
+        .rmatch_indices(['\n', '\r', '\u{85}', '\u{2028}', '\u{2029}'])
+        .next()
+        .map_or(0, |(at, separator)| at + separator.len());
+    let rtl = unicode_bidi::get_base_direction(&text[start..]) == unicode_bidi::Direction::Rtl;
+    Some(word_edge(text, byte, right != rtl))
+}
+
+fn word_edge(text: &str, byte: usize, forward: bool) -> usize {
+    if forward {
+        byte + distance(text[byte..].graphemes(true))
+    } else {
+        byte - distance(text[..byte].graphemes(true).rev())
+    }
+}
+
 impl State {
     pub(super) fn word_at(&self, byte: usize) -> std::ops::Range<usize> {
         let text = self.value.as_str();
@@ -95,21 +115,13 @@ impl State {
         if self.secret {
             return if forward { self.value.len() } else { 0 };
         }
-        if forward {
-            self.head + distance(self.value[self.head..].graphemes(true))
-        } else {
-            self.head - distance(self.value[..self.head].graphemes(true).rev())
-        }
+        word_edge(&self.value, self.head, forward)
     }
 
-    pub(super) fn word_paragraph_rtl(&self) -> bool {
+    pub(super) fn visual_word_edge(&self, right: bool) -> usize {
         if self.secret {
-            return false;
+            return self.word_edge(right);
         }
-        let start = self.value[..self.head]
-            .rmatch_indices(['\n', '\r', '\u{85}', '\u{2028}', '\u{2029}'])
-            .next()
-            .map_or(0, |(at, separator)| at + separator.len());
-        unicode_bidi::get_base_direction(&self.value[start..]) == unicode_bidi::Direction::Rtl
+        visual_word_boundary(&self.value, self.head, right).unwrap_or(self.head)
     }
 }

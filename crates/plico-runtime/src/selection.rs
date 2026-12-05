@@ -2,18 +2,52 @@
 use super::*;
 use plico::{SelectedText, SelectionCopyMode};
 use plico_renderer::{ClipboardRequest, Point, PointerId, PointerType};
-use std::{ops::Range, time::Duration};
+use std::{cell::Cell, ops::Range, time::Duration};
 use unicode_segmentation::UnicodeSegmentation;
 
+mod edge_scroll;
+mod keyboard;
 pub(super) mod link;
 mod menu;
+mod refresh;
 pub(crate) use menu::MenuTarget;
+
+#[cfg(test)]
+#[path = "selection/point_profile.rs"]
+mod point_profile;
 
 struct Paragraph {
     entity: Entity,
+    node: NodeId,
+    placed_index: usize,
     group: Entity,
+    group_index: usize,
     text: Arc<str>,
+    width: f32,
     layout: plico_renderer::paragraph::ParagraphLayout,
+    visual_carets: std::cell::OnceCell<Box<plico_renderer::paragraph::VisualCarets>>,
+    painted_range: Cell<Option<(usize, usize)>>,
+}
+
+impl Paragraph {
+    fn highlight_rects(
+        &self,
+        range: Range<usize>,
+        current: &[[f32; 4]],
+        builds: &mut usize,
+    ) -> Option<Arc<[[f32; 4]]>> {
+        let endpoints = (range.start, range.end);
+        if self.painted_range.get() == Some(endpoints) && !current.is_empty() {
+            return None;
+        }
+
+        // The placed node and its Taffy paint own these rectangles. An empty
+        // snapshot can mean cleared or replaced paint, so regenerate on demand.
+        *builds += 1;
+        let rects: Arc<[[f32; 4]]> = self.layout.selection_rects(range).into();
+        self.painted_range.set(Some(endpoints));
+        (current != rects.as_ref()).then_some(rects)
+    }
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Endpoint {
@@ -29,11 +63,25 @@ struct Press {
     count: u8,
 }
 #[derive(Default)]
+struct SelectionGroup {
+    document_order: Vec<usize>,
+    // Only needed if more than one selection group is present. The flat
+    // paragraph array already carries paint order for the one-group case.
+    paint_order: Vec<usize>,
+}
+
+#[derive(Default)]
 pub(super) struct TextSelection {
     paragraphs: Vec<Paragraph>,
+    paragraph_indices: HashMap<Entity, usize>,
+    layout_generation: usize,
+    groups: HashMap<Entity, SelectionGroup>,
+    highlighted: HashMap<NodeId, bool>,
     anchor: Option<Endpoint>,
     head: Option<Endpoint>,
     dragging: bool,
+    edge_drag: Option<edge_scroll::Drag>,
+    keyboard: keyboard::Navigation,
     last_press: Option<Press>,
     click_settings: plico_renderer::MultiClickSettings,
     unit: u8,
@@ -42,6 +90,82 @@ pub(super) struct TextSelection {
     menus: menu::Menus,
     links: link::Links,
 }
+
+impl TextSelection {
+    fn paragraph(&self, entity: Entity) -> Option<&Paragraph> {
+        self.paragraph_indices
+            .get(&entity)
+            .map(|&index| &self.paragraphs[index])
+    }
+
+    fn ordered_endpoints(&self) -> Option<((usize, usize), (usize, usize))> {
+        let locate = |point: Endpoint| {
+            self.paragraph_indices
+                .get(&point.entity)
+                .map(|&index| (index, point.byte))
+        };
+        let anchor = locate(self.anchor?)?;
+        let head = locate(self.head?)?;
+        let a = &self.paragraphs[anchor.0];
+        let h = &self.paragraphs[head.0];
+        if a.group != h.group {
+            return None;
+        }
+        if (a.group_index, anchor.1) <= (h.group_index, head.1) {
+            Some((anchor, head))
+        } else {
+            Some((head, anchor))
+        }
+    }
+
+    fn group_paragraphs(&self, group: Entity) -> impl DoubleEndedIterator<Item = &Paragraph> {
+        self.groups
+            .get(&group)
+            .into_iter()
+            .flat_map(|group| &group.document_order)
+            .map(|&index| &self.paragraphs[index])
+    }
+
+    fn ranges(&self) -> impl Iterator<Item = (&Paragraph, Range<usize>)> {
+        let paragraphs = &self.paragraphs;
+        self.ordered_endpoints()
+            .into_iter()
+            .flat_map(move |((first, start), (last, end))| {
+                let a = &paragraphs[first];
+                let b = &paragraphs[last];
+                self.groups[&a.group].document_order[a.group_index..=b.group_index]
+                    .iter()
+                    .map(move |&index| {
+                        let paragraph = &paragraphs[index];
+                        let start = if index == first { start } else { 0 };
+                        let end = if index == last {
+                            end
+                        } else {
+                            paragraph.text.len()
+                        };
+                        (paragraph, start..end)
+                    })
+            })
+    }
+
+    fn contains(&self, point: Endpoint) -> bool {
+        let Some((first, last)) = self.ordered_endpoints() else {
+            return false;
+        };
+        self.paragraph_indices
+            .get(&point.entity)
+            .is_some_and(|&index| {
+                let paragraph = &self.paragraphs[index];
+                let a = &self.paragraphs[first.0];
+                let b = &self.paragraphs[last.0];
+                paragraph.group == a.group
+                    && point.byte <= paragraph.text.len()
+                    && ((a.group_index, first.1)..=(b.group_index, last.1))
+                        .contains(&(paragraph.group_index, point.byte))
+            })
+    }
+}
+
 fn grapheme_floor(text: &str, byte: usize) -> usize {
     if byte >= text.len() {
         return text.len();
@@ -122,8 +246,12 @@ impl Adapter {
         }
         None
     }
-    pub(super) fn selection_work_needed(&self, engine: &Engine, geometry_changed: bool) -> bool {
-        if self.selection_dirty {
+    pub(super) fn selection_paragraphs_need_refresh(
+        &self,
+        engine: &Engine,
+        geometry_changed: bool,
+    ) -> bool {
+        if self.selection_paragraphs_dirty {
             return true;
         }
         if self.selectable_nodes.is_empty() && self.selection.paragraphs.is_empty() {
@@ -145,9 +273,10 @@ impl Adapter {
                     })
             })
     }
-    pub(super) fn refresh_selection(&mut self, engine: &Engine, tcx: &mut TextContext) {
+    pub(super) fn refresh_selection_paragraphs(&mut self, engine: &Engine, tcx: &mut TextContext) {
         #[cfg(feature = "profiling")]
-        let _span = tracing::trace_span!(target: "plico::layout", "backend.selection").entered();
+        let _span =
+            tracing::trace_span!(target: "plico::layout", "backend.selection.paragraphs").entered();
         // No selectable owner and no previous selection to invalidate. Avoid
         // walking/shaping every label after unrelated paint-only changes.
         if self.selectable_nodes.is_empty()
@@ -158,7 +287,11 @@ impl Adapter {
             return;
         }
         let mut paragraphs = Vec::new();
-        for p in &self.placed {
+        let mut paragraph_indices = HashMap::with_capacity(self.selection.paragraph_indices.len());
+        let generation = tcx.cache_generation();
+        let reuse_layouts = self.selection.layout_generation == generation;
+        let mut selected_text_replaced = false;
+        for (placed_index, p) in self.placed.iter().enumerate() {
             self.stats.selection_visits += 1;
             let entity = self.reverse[&p.node_id];
             if engine.node(entity).is_none_or(|n| {
@@ -168,169 +301,202 @@ impl Adapter {
             {
                 continue;
             }
-            if let Some(group) = self.selection_group(engine, p.node_id)
-                && let Some(layout) = plico_renderer::scene::layout_node_paragraph(tcx, p)
-                && let Some(text) = &p.paint.text
+            let (Some(group), Some(text)) = (
+                self.selection_group(engine, p.node_id),
+                p.paint.text.as_ref(),
+            ) else {
+                continue;
+            };
+            let width = p.content_size[0];
+            if let Some(old) = self.selection.paragraph(entity)
+                && (old.group != group
+                    || (!Arc::ptr_eq(&old.text, text) && !text.starts_with(old.text.as_ref())))
             {
-                paragraphs.push(Paragraph {
-                    entity,
-                    group,
-                    text: text.clone(),
-                    layout,
+                selected_text_replaced |= self.selection.selects_paragraph(old);
+            }
+            // Layout can move untouched paragraphs without changing their
+            // shaping. Dirty paint or a new font generation invalidates the
+            // local geometry even when the string and width are unchanged.
+            let previous = self
+                .selection
+                .paragraph_indices
+                .get(&entity)
+                .copied()
+                .filter(|_| reuse_layouts && !self.scene_dirty_nodes.contains(&p.node_id))
+                .and_then(|index| {
+                    let old = &mut self.selection.paragraphs[index];
+                    (old.node == p.node_id && old.width == width && Arc::ptr_eq(&old.text, text))
+                        .then_some(old)
                 });
+            let (layout, visual_carets, painted_range) = if let Some(old) = previous {
+                (
+                    old.layout.clone(),
+                    std::mem::take(&mut old.visual_carets),
+                    old.painted_range.get(),
+                )
+            } else {
+                let Some(layout) = plico_renderer::scene::layout_node_paragraph(tcx, p) else {
+                    continue;
+                };
+                (layout, std::cell::OnceCell::new(), None)
+            };
+            paragraph_indices.insert(entity, paragraphs.len());
+            paragraphs.push(Paragraph {
+                entity,
+                node: p.node_id,
+                placed_index,
+                group,
+                group_index: 0,
+                text: text.clone(),
+                width,
+                layout,
+                visual_carets,
+                painted_range: Cell::new(painted_range),
+            });
+        }
+        // Layout placement is in paint order. Like MyGO's collectSelectable,
+        // number paragraphs in declaration order for document operations.
+        let mut groups = HashMap::<Entity, SelectionGroup>::new();
+        if !paragraphs.is_empty() {
+            let mut pending = vec![engine.root()];
+            while let Some(entity) = pending.pop() {
+                if let Some(&index) = paragraph_indices.get(&entity) {
+                    let paragraph = &mut paragraphs[index];
+                    let group = &mut groups.entry(paragraph.group).or_default().document_order;
+                    paragraph.group_index = group.len();
+                    group.push(index);
+                }
+                if let Some(node) = engine.node(entity) {
+                    pending.extend(node.children.iter().rev().copied());
+                }
+            }
+        }
+        if groups.len() > 1 {
+            for (index, paragraph) in paragraphs.iter().enumerate() {
+                if let Some(group) = groups.get_mut(&paragraph.group) {
+                    group.paint_order.push(index);
+                }
             }
         }
         let valid = [self.selection.anchor, self.selection.head]
             .into_iter()
             .flatten()
             .all(|end| {
-                paragraphs
-                    .iter()
-                    .find(|p| p.entity == end.entity)
-                    .is_some_and(|p| {
-                        p.text.is_char_boundary(end.byte)
-                            && grapheme_floor(&p.text, end.byte) == end.byte
-                            && self
-                                .selection
-                                .paragraphs
-                                .iter()
-                                .find(|old| old.entity == p.entity)
-                                .is_none_or(|old| p.text.starts_with(old.text.as_ref()))
-                    })
+                paragraph_indices.get(&end.entity).is_some_and(|&index| {
+                    let p = &paragraphs[index];
+                    p.text.is_char_boundary(end.byte)
+                        && grapheme_floor(&p.text, end.byte) == end.byte
+                        && self.selection.paragraph(p.entity).is_none_or(|old| {
+                            p.group == old.group && p.text.starts_with(old.text.as_ref())
+                        })
+                })
             });
-        if !valid {
-            self.selection.anchor = None;
-            self.selection.head = None;
-            self.selection.dragging = false;
-            self.selection.last_press = None;
-            self.selection.start = None;
+        if !valid || selected_text_replaced {
+            self.selection.clear_invalid_selection();
         }
         self.selection.paragraphs = paragraphs;
-        let mut ranges = self.selected_ranges();
-        if let Some(focused) = self.inline_link_focus_range(engine) {
-            ranges.retain(|range| range.1 != range.2);
-            if !ranges.iter().any(|range| range.0 == focused.0) {
-                ranges.push(focused);
+        self.selection.paragraph_indices = paragraph_indices;
+        self.selection.layout_generation = generation;
+        self.selection.groups = groups;
+    }
+
+    pub(super) fn refresh_selection_rects(&mut self, engine: &Engine) {
+        #[cfg(feature = "profiling")]
+        let _span =
+            tracing::trace_span!(target: "plico::layout", "backend.selection.rects").entered();
+        let focus = self.inline_link_focus_range(engine);
+        // Only selected paragraphs can acquire a highlight. Keep the IDs of
+        // prior highlights so we can also clear paint that fell out of range.
+        let mut highlighted = std::mem::take(&mut self.selection.highlighted);
+        let mut focused = focus.and_then(|(entity, start, end)| {
+            let paragraph = self.selection.paragraph(entity)?;
+            Some((paragraph, start..end))
+        });
+        let mut ranges = self
+            .selection
+            .ranges()
+            .filter(|(_, range)| focus.is_none() || !range.is_empty());
+        while let Some((paragraph, range)) = ranges.next().or_else(|| focused.take()) {
+            if focused
+                .as_ref()
+                .is_some_and(|(link, _)| link.node == paragraph.node)
+            {
+                focused = None;
             }
-        }
-        if ranges.is_empty() {
-            // No selection anywhere: only stale rects need clearing, and the
-            // common case is that there are none to clear.
-            for p in &mut self.placed {
-                if p.paint.selection_rects.is_empty() {
-                    continue;
-                }
-                p.paint.selection_rects = empty_rects();
+            let Some(&index) = self.placed_indices.get(&paragraph.node) else {
+                continue;
+            };
+            let p = &mut self.placed[index];
+            if let Some(rects) = paragraph.highlight_rects(
+                range,
+                &p.paint.selection_rects,
+                &mut self.stats.selection_rect_builds,
+            ) {
                 self.tree
                     .get_node_context_mut(p.node_id)
                     .unwrap()
-                    .selection_rects = empty_rects();
+                    .selection_rects = rects.clone();
+                p.paint.selection_rects = rects;
                 self.scene_dirty_nodes.insert(p.node_id);
                 self.stats.paint_writes += 1;
             }
-        } else {
-            for p in &mut self.placed {
-                let entity = self.reverse[&p.node_id];
-                let rects: Arc<[[f32; 4]]> = if let Some((_, start, end)) =
-                    ranges.iter().find(|(e, _, _)| *e == entity)
-                    && let Some(para) = self
-                        .selection
-                        .paragraphs
-                        .iter()
-                        .find(|n| n.entity == entity)
-                {
-                    para.layout.selection_rects(*start..*end).into()
-                } else {
-                    empty_rects()
-                };
-                if p.paint.selection_rects != rects {
-                    self.tree
-                        .get_node_context_mut(p.node_id)
-                        .unwrap()
-                        .selection_rects = rects.clone();
-                    p.paint.selection_rects = rects;
-                    self.scene_dirty_nodes.insert(p.node_id);
+            if !p.paint.selection_rects.is_empty() {
+                highlighted.insert(p.node_id, true);
+            }
+        }
+        drop(ranges);
+        highlighted.retain(|&id, current| {
+            if std::mem::take(current) {
+                return true;
+            }
+            if let Some(paint) = self.tree.get_node_context_mut(id) {
+                paint.selection_rects = empty_rects();
+            }
+            if let Some(&index) = self.placed_indices.get(&id) {
+                let p = &mut self.placed[index];
+                if !p.paint.selection_rects.is_empty() {
+                    p.paint.selection_rects = empty_rects();
+                    self.scene_dirty_nodes.insert(id);
                     self.stats.paint_writes += 1;
                 }
             }
-        }
+            false
+        });
+        self.selection.highlighted = highlighted;
     }
-    fn selected_ranges(&self) -> Vec<(Entity, usize, usize)> {
-        let Some(a) = self.selection.anchor else {
-            return Vec::new();
-        };
-        let Some(b) = self.selection.head else {
-            return Vec::new();
-        };
-        let paras = &self.selection.paragraphs;
-        let Some(ai) = paras.iter().position(|p| p.entity == a.entity) else {
-            return Vec::new();
-        };
-        let Some(bi) = paras.iter().position(|p| p.entity == b.entity) else {
-            return Vec::new();
-        };
-        let ((ai, a), (bi, b)) = if (ai, a.byte) <= (bi, b.byte) {
-            ((ai, a), (bi, b))
-        } else {
-            ((bi, b), (ai, a))
-        };
-        paras
-            .iter()
-            .enumerate()
-            .skip(ai)
-            .take(bi - ai + 1)
-            .filter(|(_, p)| p.group == paras[ai].group)
-            .map(|(i, p)| {
-                (
-                    p.entity,
-                    if i == ai { a.byte } else { 0 },
-                    if i == bi { b.byte } else { p.text.len() },
-                )
-            })
-            .collect()
-    }
+
     /// Plain displayed text, with paragraph separators; never Markdown syntax.
     pub fn selected_text(&self) -> Option<String> {
         let parts: Vec<_> = self
-            .selected_ranges()
-            .iter()
-            .filter_map(|(e, a, b)| {
-                self.selection
-                    .paragraphs
-                    .iter()
-                    .find(|p| p.entity == *e)
-                    .map(|p| p.text[*a..*b].to_string())
-            })
+            .selection
+            .ranges()
+            .map(|(paragraph, range)| &paragraph.text[range])
             .collect();
         let text = parts.join("\n\n");
         (!text.is_empty()).then_some(text)
     }
     fn selection_owner(&self) -> Option<Entity> {
         let anchor = self.selection.anchor?;
-        self.selection
-            .paragraphs
-            .iter()
-            .find(|p| p.entity == anchor.entity)
-            .map(|p| p.group)
+        self.selection.paragraph(anchor.entity).map(|p| p.group)
     }
 
     fn select_all_text(&mut self, owner: Entity) {
-        let mut paragraphs = self
-            .selection
-            .paragraphs
-            .iter()
-            .filter(|p| p.group == owner);
+        self.selection.keyboard = keyboard::Navigation::default();
+        let mut paragraphs = self.selection.group_paragraphs(owner);
         if let Some(first) = paragraphs.next() {
             let last = paragraphs.next_back().unwrap_or(first);
-            self.selection.anchor = Some(Endpoint {
+            let anchor = Some(Endpoint {
                 entity: first.entity,
                 byte: 0,
             });
-            self.selection.head = Some(Endpoint {
+            let head = Some(Endpoint {
                 entity: last.entity,
                 byte: last.text.len(),
             });
-            self.selection_dirty = true;
+            drop(paragraphs);
+            self.selection_dirty |= (self.selection.anchor, self.selection.head) != (anchor, head);
+            self.selection.anchor = anchor;
+            self.selection.head = head;
         }
     }
 
@@ -339,20 +505,14 @@ impl Adapter {
         if let Some(group) = group
             && let Some(copy) = engine.selection_copy(group)
         {
-            let mut ranges = self.selected_ranges().into_iter().peekable();
             let parts: Vec<_> = self
                 .selection
-                .paragraphs
-                .iter()
-                .filter(|p| p.group == group)
-                .enumerate()
-                .filter_map(|(index, p)| {
-                    let (_, start, end) = ranges.next_if(|(entity, _, _)| *entity == p.entity)?;
-                    (start < end).then_some(SelectedText {
-                        index,
-                        text: &p.text,
-                        range: start..end,
-                    })
+                .ranges()
+                .filter(|(p, range)| p.group == group && !range.is_empty())
+                .map(|(p, range)| SelectedText {
+                    index: p.group_index,
+                    text: &p.text,
+                    range,
                 })
                 .collect();
             if let Some(content) = copy(&parts, mode) {
@@ -363,67 +523,87 @@ impl Adapter {
     }
 
     fn selection_point(&self, engine: &Engine, point: Point, dragging: bool) -> Option<Endpoint> {
-        let group = self.selection.anchor.and_then(|a| {
-            self.selection
-                .paragraphs
-                .iter()
-                .find(|p| p.entity == a.entity)
-                .map(|p| p.group)
-        });
+        let paragraphs = &self.selection.paragraphs;
+        let scoped = if dragging {
+            let owner = self.selection_owner()?;
+            let group = self.selection.groups.get(&owner)?;
+            (self.selection.groups.len() > 1).then_some(group.paint_order.as_slice())
+        } else {
+            None
+        };
+        let distance_to = |[left, top, right, bottom]: [f32; 4]| {
+            (point.y - f64::from(top)).min(0.).abs()
+                + (point.y - f64::from(bottom)).max(0.)
+                + (point.x - f64::from(left)).min(0.).abs()
+                + (point.x - f64::from(right)).max(0.)
+        };
         let mut best = None;
         let mut distance = f64::INFINITY;
-        for para in self.selection.paragraphs.iter().rev() {
-            if !self.modal_allows(engine, para.entity) || dragging && Some(para.group) != group {
-                continue;
-            }
-            let node = &self.placed[self.placed_indices[&self.nodes[&para.entity].id]];
-            let Some(bounds) = self.visible_bounds(node.node_id) else {
+        let mut parent_clip = None;
+        let len = scoped.map_or(paragraphs.len(), <[usize]>::len);
+        for index in (0..len).rev() {
+            let para = &paragraphs[scoped.map_or(index, |order| order[index])];
+            // Pure scrolling preserves placed slots. Check the identity so
+            // input can also run safely around a topology rebuild.
+            let Some(node) = self
+                .placed
+                .get(para.placed_index)
+                .filter(|node| node.node_id == para.node)
+                .or_else(|| {
+                    self.placed_indices
+                        .get(&para.node)
+                        .map(|&index| &self.placed[index])
+                })
+            else {
                 continue;
             };
-            let inside = self.visual_contains(node.node_id, point.x, point.y);
-            if !dragging && !inside {
+            let untransformed = node.world_transform == kurbo::Affine::IDENTITY;
+            let [left, top, right, bottom] = node.rect.map(f64::from);
+            let can_contain = !untransformed
+                || (point.x >= left && point.x < right && point.y >= top && point.y < bottom);
+            let inside = can_contain && self.visual_contains_node(node, point.x, point.y);
+            if !inside
+                && (!dragging
+                    || distance_to(if untransformed {
+                        node.rect
+                    } else {
+                        crate::presentation::node_visual_bounds(node)
+                    }) >= distance)
+            {
                 continue;
             }
-            let d = if inside {
-                0.
-            } else {
-                (point.y - f64::from(bounds[1])).min(0.).abs()
-                    + (point.y - f64::from(bounds[3])).max(0.)
-                    + (point.x - f64::from(bounds[0])).min(0.).abs()
-                    + (point.x - f64::from(bounds[2])).max(0.)
+            if !self.modal_allows(engine, para.entity) {
+                continue;
+            }
+            // Clipping only shrinks that visual box, so a paragraph rejected
+            // by its raw distance cannot become a better fallback.
+            let Some(bounds) = self.visible_bounds_with_parent_clip(node, &mut parent_clip) else {
+                continue;
             };
+            let d = if inside { 0. } else { distance_to(bounds) };
             if d >= distance {
                 continue;
             }
-            let local = self.layout_point(node.node_id, point.x, point.y)?;
-            let byte = para.layout.hit_test(
+            let local = self.layout_point(para.node, point.x, point.y)?;
+            best = Some((
+                para,
                 local.x as f32 - node.content_origin[0],
                 local.y as f32 - node.content_origin[1],
-            );
-            best = Some(Endpoint {
-                entity: para.entity,
-                byte,
-            });
+            ));
+            if d == 0. {
+                break;
+            }
             distance = d;
         }
-        best.map(|mut end| {
-            if let Some(para) = self
-                .selection
-                .paragraphs
-                .iter()
-                .find(|p| p.entity == end.entity)
-            {
-                end.byte = grapheme_floor(&para.text, end.byte);
-            }
-            end
+        best.map(|(paragraph, x, y)| Endpoint {
+            entity: paragraph.entity,
+            byte: grapheme_floor(&paragraph.text, paragraph.layout.hit_test(x, y)),
         })
     }
     fn selection_unit(&self, point: Endpoint, unit: u8) -> (Endpoint, Endpoint) {
         let range = self
             .selection
-            .paragraphs
-            .iter()
-            .find(|p| p.entity == point.entity)
+            .paragraph(point.entity)
             .map(|p| unit_range(&p.text, point.byte, unit))
             .unwrap_or(point.byte..point.byte);
         (
@@ -440,10 +620,8 @@ impl Adapter {
     fn endpoint_order(&self, point: Endpoint) -> (usize, usize) {
         (
             self.selection
-                .paragraphs
-                .iter()
-                .position(|p| p.entity == point.entity)
-                .unwrap_or(0),
+                .paragraph(point.entity)
+                .map_or(0, |paragraph| paragraph.group_index),
             point.byte,
         )
     }
@@ -472,6 +650,7 @@ impl Adapter {
         engine: &mut Engine,
         event: &UiEvent,
     ) -> Option<EventResponse> {
+        let old_selection = (self.selection.anchor, self.selection.head);
         let mut handled = false;
         let mut clipboard = None;
         match event {
@@ -506,6 +685,7 @@ impl Adapter {
                 }
                 match p.phase {
                     PointerPhase::Down if p.button == Some(PointerButton::Primary) => {
+                        self.selection.keyboard = keyboard::Navigation::default();
                         self.selection.menus.cancel_press();
                         self.selection.links.press = None;
                         if let Some(point) = point.filter(|_| hit.is_none()) {
@@ -565,6 +745,12 @@ impl Adapter {
                             }
                             self.selection.start = self.selection.anchor.zip(self.selection.head);
                             self.selection.dragging = true;
+                            self.selection.edge_drag = Some(edge_scroll::Drag {
+                                paragraph: point.entity,
+                                pointer: p.properties.id,
+                                position: p.position,
+                                last_tick: engine.time().now,
+                            });
                             if let Some((buffer, _)) = self.focused.and_then(|e| engine.input(e)) {
                                 buffer.edit(plico::InputEdit::ClearPreedit);
                             }
@@ -584,6 +770,15 @@ impl Adapter {
                         }
                     }
                     PointerPhase::Move if self.selection.dragging => {
+                        let already_scrolling = self.text_selection_scroll_pending(engine);
+                        if let Some(drag) = &mut self.selection.edge_drag
+                            && drag.pointer == p.properties.id
+                        {
+                            drag.position = p.position;
+                            if !already_scrolling {
+                                drag.last_tick = engine.time().now;
+                            }
+                        }
                         if let Some(point) = point {
                             self.drag_selection(point);
                         }
@@ -654,7 +849,10 @@ impl Adapter {
                 } else if k.key == "Escape" {
                     self.selection.anchor = None;
                     self.selection.head = None;
+                    self.selection.keyboard = keyboard::Navigation::default();
                     handled = true;
+                } else {
+                    handled = self.navigate_text_selection(engine, k);
                 }
             }
             UiEvent::Focus(false) => {
@@ -664,11 +862,13 @@ impl Adapter {
                 self.selection.dragging = false;
                 self.selection.last_press = None;
                 self.selection.start = None;
+                self.selection.keyboard = keyboard::Navigation::default();
             }
             _ => {}
         }
-        if handled {
-            self.selection_dirty = true;
+        self.selection_dirty |= old_selection != (self.selection.anchor, self.selection.head);
+        if !self.selection.dragging {
+            self.selection.edge_drag = None;
         }
         handled.then_some(EventResponse {
             handled: true,
@@ -703,6 +903,246 @@ mod tests {
         source.build_frame(&mut text, 400, 160);
         assert_eq!(source.adapter.selection.paragraphs.len(), 1);
         (source, clock, text)
+    }
+
+    #[test]
+    fn sibling_clip_reuse_matches_individual_bounds_with_transforms() {
+        struct Clipped;
+        impl HostView for Clipped {
+            #[component]
+            fn show(&mut self, cx: &mut UiContext) {
+                column(cx)
+                    .width(120)
+                    .height(45)
+                    .scroll_y(true)
+                    .translate(13., 7.)
+                    + |cx| {
+                        text(cx, "visible").height(24).shrink(0.);
+                        text(cx, "partly visible").height(24).shrink(0.);
+                        text(cx, "outside").height(24).shrink(0.);
+                    };
+                column(cx).width(120).height(35).clip(true)
+                    + |cx| {
+                        text(cx, "other parent").height(24).shrink(0.);
+                    };
+            }
+        }
+        let mut source = Source::new(Clipped);
+        source.build_frame(&mut TextContext::new(), 400, 160);
+        let mut parent_clip = None;
+        let mut checked = 0;
+        for node in source
+            .placed_nodes()
+            .iter()
+            .filter(|node| node.paint.text.is_some())
+        {
+            let expected = source.adapter.visible_bounds(node.node_id);
+            assert_eq!(
+                source
+                    .adapter
+                    .visible_bounds_with_parent_clip(node, &mut parent_clip),
+                expected
+            );
+            assert_eq!(
+                expected.is_none(),
+                node.paint.text.as_deref() == Some("outside")
+            );
+            checked += 1;
+        }
+        assert_eq!(checked, 4);
+    }
+
+    #[test]
+    fn refreshing_paragraphs_keeps_untouched_carets_until_font_generation_changes() {
+        struct Document(&'static str);
+        impl HostView for Document {
+            #[component]
+            fn show(&mut self, cx: &mut UiContext) {
+                column(cx).selectable(true)
+                    + |cx| {
+                        text(cx, "stable").width(160);
+                        text(cx, self.0).width(160);
+                    };
+            }
+        }
+        let mut source = Source::new(Document("before"));
+        let mut tcx = TextContext::new();
+        source.build_frame(&mut tcx, 300, 160);
+        for paragraph in &source.adapter.selection.paragraphs {
+            let carets =
+                plico_renderer::paragraph::VisualCarets::new(&paragraph.layout, &paragraph.text);
+            assert!(paragraph.visual_carets.set(Box::new(carets)).is_ok());
+        }
+        source.update(|doc| doc.0 = "after");
+        source.build_frame(&mut tcx, 300, 160);
+        let paragraphs = &source.adapter.selection.paragraphs;
+        assert!(paragraphs[0].visual_carets.get().is_some());
+        assert_eq!(paragraphs[1].text.as_ref(), "after");
+        assert!(paragraphs[1].visual_carets.get().is_none());
+
+        tcx.clear_caches();
+        source.build_frame(&mut tcx, 300, 160);
+        assert!(
+            source.adapter.selection.paragraphs[0]
+                .visual_carets
+                .get()
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn document_order_is_independent_of_paint_order() {
+        struct Document;
+        impl HostView for Document {
+            #[component]
+            fn show(&mut self, cx: &mut UiContext) {
+                column(cx).selectable(true)
+                    + |cx| {
+                        text(cx, "first");
+                        text(cx, "second");
+                        column(cx).selectable(true)
+                            + |cx| {
+                                text(cx, "nested scope");
+                            };
+                    };
+            }
+        }
+        let mut source = Source::new(Document);
+        let mut text = TextContext::new();
+        source.build_frame(&mut text, 400, 160);
+        let first = &source.adapter.selection.paragraphs[0];
+        let first_id = first.node;
+        let first_entity = first.entity;
+        let owner = first.group;
+        let second = &source.adapter.selection.paragraphs[1];
+        let first_rect = source.adapter.placed[first.placed_index].rect;
+        let second_rect = source.adapter.placed[second.placed_index].rect;
+        let first_paint = source.adapter.tree.get_node_context_mut(first_id).unwrap();
+        first_paint.z_index = 1;
+        first_paint.runtime_transform = Some([1., 0., 0., 1., 0., second_rect[1] - first_rect[1]]);
+        let root = source.adapter.backend_id(source.engine.root()).unwrap();
+        source.adapter.rebuild_placed(root);
+        source
+            .adapter
+            .refresh_selection_paragraphs(&source.engine, &mut text);
+        let paragraphs = &source.adapter.selection.paragraphs;
+        assert_eq!(paragraphs[0].text.as_ref(), "second");
+        assert_eq!(paragraphs[2].text.as_ref(), "first");
+        let next = source.adapter.selection.neighbor(2, true).unwrap();
+        assert_eq!(next.text.as_ref(), "second");
+        source.adapter.select_all_text(owner);
+        assert_eq!(source.selected_text().as_deref(), Some("first\n\nsecond"));
+        let overlap = Point {
+            x: f64::from(second_rect[0] + 2.),
+            y: f64::from(second_rect[1] + 2.),
+        };
+        let hit = source
+            .adapter
+            .selection_point(&source.engine, overlap, true)
+            .unwrap();
+        assert_eq!(hit.entity, first_entity);
+    }
+
+    #[test]
+    fn backward_selection_keeps_document_order_and_skips_nested_owner() {
+        struct Grouped;
+        impl HostView for Grouped {
+            #[component]
+            fn show(&mut self, cx: &mut UiContext) {
+                column(cx).copy_selection(|parts, _| {
+                    let [first, last] = parts else { return None };
+                    assert_eq!((first.index, last.index), (0, 1));
+                    assert_eq!(
+                        (
+                            &first.text[first.range.clone()],
+                            &last.text[last.range.clone()]
+                        ),
+                        ("rst", "las")
+                    );
+                    Some(plico::ClipboardContent {
+                        text: Some("two outer paragraphs".to_owned()),
+                        ..Default::default()
+                    })
+                }) + |cx| {
+                    text(cx, "first");
+                    column(cx).selectable(true)
+                        + |cx| {
+                            text(cx, "inner");
+                        };
+                    text(cx, "last");
+                };
+            }
+        }
+        let mut source = Source::new(Grouped);
+        let mut text = TextContext::new();
+        source.build_frame(&mut text, 400, 160);
+        let paragraphs = &source.adapter.selection.paragraphs;
+        assert_eq!(paragraphs.len(), 3);
+        let first = paragraphs[0].entity;
+        let last = paragraphs[2].entity;
+        source.adapter.selection.anchor = Some(Endpoint {
+            entity: last,
+            byte: 3,
+        });
+        source.adapter.selection.head = Some(Endpoint {
+            entity: first,
+            byte: 2,
+        });
+        source.adapter.selection_dirty = true;
+        source.build_frame(&mut text, 400, 160);
+        assert_eq!(source.selected_text().as_deref(), Some("rst\n\nlas"));
+        assert!(!source.adapter.selection.contains(Endpoint {
+            entity: source.adapter.selection.paragraphs[1].entity,
+            byte: 0,
+        }));
+        let Some(ClipboardRequest::WriteContent(content)) = source
+            .adapter
+            .copy_selection(&source.engine, SelectionCopyMode::Display)
+        else {
+            panic!("expected formatted selection");
+        };
+        assert_eq!(content.text.as_deref(), Some("two outer paragraphs"));
+        let highlighted: Vec<_> = source
+            .placed_nodes()
+            .iter()
+            .filter(|node| !node.paint.selection_rects.is_empty())
+            .filter_map(|node| node.paint.text.as_deref())
+            .collect();
+        assert_eq!(highlighted, ["first", "last"]);
+        assert_eq!(source.adapter.selection.highlighted.len(), 2);
+        assert_eq!(source.adapter.stats.selection_rect_builds, 2);
+
+        // Only the first paragraph changes. The other selected paragraph keeps
+        // its local rectangles even though the selection was extended backward.
+        source.adapter.selection.head = Some(Endpoint {
+            entity: first,
+            byte: 1,
+        });
+        source.adapter.selection_dirty = true;
+        source.build_frame(&mut text, 400, 160);
+        assert_eq!(source.selected_text().as_deref(), Some("irst\n\nlas"));
+        assert_eq!(source.adapter.stats.selection_rect_builds, 1);
+
+        let anchor = source.adapter.selection.anchor.take();
+        let head = source.adapter.selection.head.take();
+        source.adapter.selection_dirty = true;
+        source.build_frame(&mut text, 400, 160);
+        assert!(
+            source
+                .placed_nodes()
+                .iter()
+                .all(|node| node.paint.selection_rects.is_empty())
+        );
+        assert!(source.adapter.selection.highlighted.is_empty());
+        source.adapter.selection.anchor = anchor;
+        source.adapter.selection.head = head;
+        source.adapter.selection_dirty = true;
+        source.build_frame(&mut text, 400, 160);
+        assert_eq!(source.adapter.stats.selection_rect_builds, 2);
+
+        // A layout rebuild drops the old paragraph geometry cache.
+        source.build_frame(&mut text, 350, 160);
+        assert_eq!(source.adapter.stats.selection_rect_builds, 2);
     }
     fn point(source: &Source<Demo>, byte: usize) -> Point {
         let para = &source.adapter.selection.paragraphs[0];
@@ -800,6 +1240,8 @@ mod tests {
         click(&mut source, at);
         clock.advance(Duration::from_millis(100)).unwrap();
         pointer(&mut source, PointerPhase::Down, at);
+        // A slot hint from before reindexing must fall back to the node ID.
+        source.adapter.selection.paragraphs[0].placed_index = 0;
         let end = point(&source, 10);
         pointer(&mut source, PointerPhase::Move, end);
         assert_eq!(source.adapter.selected_text().as_deref(), Some("two three"));

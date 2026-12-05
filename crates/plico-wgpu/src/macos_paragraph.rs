@@ -710,6 +710,7 @@ mod tests {
         Arc::new(ParagraphRequest {
             font_revision: 0,
             raster_scale_hint: None,
+            raster_unhinted: false,
             text: "Hello ffi 中文🙂".into(),
             font_size: 16.,
             font_weight: 500.,
@@ -1133,6 +1134,7 @@ mod gpu_tests {
         let request = Arc::new(ParagraphRequest {
             font_revision: 0,
             raster_scale_hint: None,
+            raster_unhinted: false,
             text: "Scrolling UI".into(),
             font_size: 20.,
             font_weight: 500.,
@@ -1189,6 +1191,7 @@ mod gpu_tests {
             Arc::new(ParagraphRequest {
                 font_revision: 0,
                 raster_scale_hint: None,
+                raster_unhinted: false,
                 text: text.into(),
                 font_size: 20.,
                 font_weight: 500.,
@@ -1252,6 +1255,7 @@ mod gpu_tests {
         let request = Arc::new(ParagraphRequest {
             font_revision: 0,
             raster_scale_hint: None,
+            raster_unhinted: false,
             text: "CoreText S 中文 日本語🙂".into(),
             font_size: 20.,
             font_weight: 500.,

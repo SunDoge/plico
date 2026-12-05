@@ -6,30 +6,41 @@ use peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
 use plico_native::text::positioned::{Font, Glyph, RasterStyle};
 use plico_renderer::PaintCommand;
 use std::{
+    borrow::Cow,
     hash::{Hash, Hasher},
     num::NonZeroUsize,
     sync::Arc,
 };
+
 #[derive(PartialEq)]
-struct Key {
+struct Key<'a> {
     font: u64,
     index: u32,
     size: f64,
-    coordinates: Vec<i16>,
+    coordinates: Cow<'a, [i16]>,
     glyph_transform: [f64; 6],
     embolden: [f64; 2],
     hint: bool,
     color: [f32; 4],
-    glyphs: Vec<Glyph>,
+    glyphs: Cow<'a, [Glyph]>,
+}
+impl Key<'_> {
+    fn into_owned(self) -> Key<'static> {
+        Key {
+            coordinates: Cow::Owned(self.coordinates.into_owned()),
+            glyphs: Cow::Owned(self.glyphs.into_owned()),
+            ..self
+        }
+    }
 }
 struct Raster {
-    key: Key,
+    key: Key<'static>,
     image: ImageData,
     origin: [i32; 2],
 }
 
 struct MeasuredInk {
-    key: Key,
+    key: Key<'static>,
     bounds: Option<([i32; 2], [u32; 2])>,
 }
 
@@ -37,6 +48,7 @@ pub(crate) struct GlyphCache {
     fonts: lru::LruCache<(u64, u32, Vec<i16>), (Font, usize)>,
     rasters: ByteLru<u64, Raster>,
     measured_ink: ByteLru<u64, MeasuredInk>,
+    glyph_scratch: Vec<Glyph>,
     font_bytes: usize,
     sources: std::collections::HashMap<u64, (usize, usize)>,
 }
@@ -46,6 +58,7 @@ impl Default for GlyphCache {
             fonts: lru::LruCache::new(NonZeroUsize::new(32).unwrap()),
             rasters: ByteLru::new(256),
             measured_ink: ByteLru::new(4096),
+            glyph_scratch: Vec::new(),
             font_bytes: 0,
             sources: Default::default(),
         }
@@ -155,11 +168,19 @@ impl GlyphCache {
         }
         let mut color = color.components;
         color[3] *= brush_alpha;
+        // Reuse the physical-position buffer for lookups, like MyGO's
+        // retained painter glyphRun scratch. Only cache inserts own a copy.
+        self.glyph_scratch.clear();
+        self.glyph_scratch.extend(glyphs.iter().map(|g| Glyph {
+            id: g.id,
+            x: a * g.x as f64 + c * g.y as f64 + x - shift[0],
+            y: b * g.x as f64 + d * g.y as f64 + y - shift[1],
+        }));
         let key = Key {
             font: font.data.id(),
             index: font.index,
             size: *font_size as f64 * scale,
-            coordinates: normalized_coords.to_vec(),
+            coordinates: Cow::Borrowed(normalized_coords),
             glyph_transform: {
                 let combined =
                     kurbo::Affine::new([a / scale, b / scale, c / scale, d / scale, 0., 0.])
@@ -170,16 +191,9 @@ impl GlyphCache {
             embolden: [embolden.x, embolden.y],
             hint: *hint,
             color,
-            glyphs: glyphs
-                .iter()
-                .map(|g| Glyph {
-                    id: g.id,
-                    x: a * g.x as f64 + c * g.y as f64 + x - shift[0],
-                    y: b * g.x as f64 + d * g.y as f64 + y - shift[1],
-                })
-                .collect(),
+            glyphs: Cow::Borrowed(&self.glyph_scratch),
         };
-        let mut hash = std::collections::hash_map::DefaultHasher::new();
+        let mut hash = rustc_hash::FxHasher::default();
         key.font.hash(&mut hash);
         key.index.hash(&mut hash);
         key.size.to_bits().hash(&mut hash);
@@ -194,7 +208,7 @@ impl GlyphCache {
         for v in key.color {
             v.to_bits().hash(&mut hash);
         }
-        for g in &key.glyphs {
+        for g in key.glyphs.iter() {
             g.id.hash(&mut hash);
             g.x.to_bits().hash(&mut hash);
             g.y.to_bits().hash(&mut hash);
@@ -289,12 +303,12 @@ impl GlyphCache {
             let result = clipped.map(|(origin, size)| (None, bounds(origin, size)));
             if clip.is_zero_area() {
                 let bytes = std::mem::size_of::<MeasuredInk>()
-                    + key.glyphs.capacity() * std::mem::size_of::<Glyph>()
-                    + key.coordinates.capacity() * std::mem::size_of::<i16>();
+                    + std::mem::size_of_val(key.glyphs.as_ref())
+                    + std::mem::size_of_val(key.coordinates.as_ref());
                 self.measured_ink.put(
                     id,
                     MeasuredInk {
-                        key,
+                        key: key.into_owned(),
                         bounds: clipped,
                     },
                     bytes,
@@ -304,8 +318,8 @@ impl GlyphCache {
             return Ok(result);
         };
         let bytes = bitmap.rgba.len()
-            + key.glyphs.len() * std::mem::size_of::<Glyph>()
-            + key.coordinates.len() * std::mem::size_of::<i16>();
+            + std::mem::size_of_val(key.glyphs.as_ref())
+            + std::mem::size_of_val(key.coordinates.as_ref());
         let image = ImageData {
             data: Blob::new(Arc::new(bitmap.rgba)),
             format: ImageFormat::Rgba8,
@@ -317,7 +331,7 @@ impl GlyphCache {
         self.rasters.put(
             id,
             Raster {
-                key,
+                key: key.into_owned(),
                 image: image.clone(),
                 origin: bitmap.origin,
             },

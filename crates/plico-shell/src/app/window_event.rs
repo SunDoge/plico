@@ -353,6 +353,15 @@ impl App {
         if !visible {
             self.wayland_clock.reset();
         }
+        if let Some(shell) = &self.state
+            && shell.renderer.device_lost()
+        {
+            shell.animation_frame_ready(false);
+            let frame = self
+                .gpu_recovery
+                .wake(now, visible || shell.initial_show_pending());
+            return WindowWake { frame, maintenance };
+        }
         let source_animation = self.source.has_anim();
         let fallback = self.state.as_ref().and_then(Shell::presentation_deadline);
         let waits_for_tick = self

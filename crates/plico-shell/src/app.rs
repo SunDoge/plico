@@ -48,6 +48,7 @@ mod effects;
 mod embedded_views;
 mod event;
 mod event_translate;
+mod gpu_recovery;
 #[cfg(all(
     target_os = "linux",
     any(feature = "x11-clipboard", feature = "linux-webview")
@@ -143,6 +144,7 @@ pub struct App {
     /// not otherwise produce another frame, so allow exactly one recovery
     /// redraw without spinning forever while a window is occluded.
     present_retry_pending: bool,
+    gpu_recovery: gpu_recovery::GpuRecovery,
     clipboard: Option<arboard::Clipboard>,
     clipboard_formats: Option<clipboard_rs::ClipboardContext>,
     pending_windows: Vec<PendingWindowEffect>,
@@ -227,6 +229,7 @@ impl ApplicationHandler for App {
             self.source.set_embedded_view_tab_stops(&[]);
         }
         self.source.set_gpu_context(None);
+        self.gpu_recovery = Default::default();
         self.state = None;
     }
 

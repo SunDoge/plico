@@ -157,30 +157,14 @@ fn contains(outer: [f32; 4], inner: [f32; 4]) -> bool {
     outer[0] <= inner[0] && outer[1] <= inner[1] && outer[2] >= inner[2] && outer[3] >= inner[3]
 }
 
-fn validate_image_draw(image: &crate::image::ImageQuad) -> Result<()> {
-    image.quad.validate()?;
-    if !image.alpha.is_finite()
-        || !(0. ..=1.).contains(&image.alpha)
-        || !image.uv.iter().all(|value| value.is_finite())
-        || image
-            .uv_transform
-            .is_some_and(|matrix| matrix.iter().any(|value| !value.is_finite()))
-    {
-        return Err(Error::InvalidInput {
-            reason: "invalid image alpha/UV".into(),
-        });
-    }
-    Ok(())
-}
-
 fn validate_culled_draw(renderer: &Renderer, draw: crate::Draw<'_>, _size: [u32; 2]) -> Result<()> {
     match draw {
         crate::Draw::Quad(quad) | crate::Draw::Erase(quad) | crate::Draw::Effect(_, quad) => {
             quad.validate()
         }
         crate::Draw::Image(image) => {
-            validate_image_draw(image)?;
-            crate::image::ImageCache::validate_source(&renderer.device, &image.image).map(|_| ())
+            image.validate()?;
+            renderer.validate_image_source(&image.image)
         }
         crate::Draw::CoveragePath(path) => {
             path.quad.validate()?;
@@ -811,7 +795,7 @@ impl Renderer {
                 }
                 crate::Draw::Image(image) => {
                     let q = &image.quad;
-                    validate_image_draw(image)?;
+                    image.validate()?;
                     if q.rect[2] <= 0. || q.rect[3] <= 0. {
                         continue;
                     }
@@ -843,6 +827,7 @@ impl Renderer {
                                 extend: image.extend,
                                 // A mip chain would sample neighboring masks.
                                 mipmaps: atlas_tile.is_none(),
+                                sample_mips: image.may_minify(),
                             },
                         )?,
                     };

@@ -8644,6 +8644,7 @@ dependencies = [
  "usage-rs",
  "webkit2gtk",
  "webview2-com",
+ "wgpu 31.0.1",
  "windows 0.62.2",
  "windows-numerics",
  "windows-sys 0.61.2",

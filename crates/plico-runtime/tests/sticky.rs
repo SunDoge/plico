@@ -3,7 +3,7 @@
 #[path = "../../../tests/support/wheel.rs"]
 mod wheel_events;
 use plico::prelude::*;
-use plico_renderer::{FrameSource, Point, TextContext, UiEvent, WheelDeltaMode};
+use plico_renderer::{FrameSource, Point, Scene, TextContext, UiEvent, WheelDeltaMode};
 use plico_runtime::{HostView, Source};
 
 struct Demo;
@@ -372,6 +372,81 @@ fn pinned_boxes_retain_their_physical_margins_in_both_directions() {
                 -60.
             };
             source.handle_event(UiEvent::Wheel(scroll));
+        }
+    }
+}
+
+#[test]
+fn sticky_push_follows_the_current_sticky_siblings_after_reprojection() {
+    struct Sections {
+        pin_next: bool,
+    }
+    impl HostView for Sections {
+        #[component]
+        fn show(&mut self, cx: &mut UiContext) {
+            column(cx).width(300.).height(200.).scroll_y(true)
+                + |cx| {
+                    column(cx)
+                        .height(24.)
+                        .shrink(0.)
+                        .sticky(0.)
+                        .sticky_push(true)
+                        + |cx| {
+                            text(cx, "First");
+                        };
+                    column(cx).height(88.).shrink(0.).end();
+                    let next = column(cx).height(24.).shrink(0.);
+                    let next = if self.pin_next { next.sticky(0.) } else { next };
+                    next + |cx| {
+                        text(cx, "Next");
+                    };
+                    column(cx).height(600.).shrink(0.).end();
+                };
+        }
+    }
+
+    let mut source = Source::new(Sections { pin_next: true });
+    let mut text = TextContext::new();
+    let mut scene = Scene::new();
+    source
+        .render_frame(&mut scene, &mut text, (300, 200), 1.)
+        .unwrap();
+    let first_bottom = |source: &Source<Sections>| {
+        let nodes = source.placed_nodes();
+        let label = nodes
+            .iter()
+            .find(|node| node.paint.text.as_deref() == Some("First"))
+            .unwrap();
+        nodes
+            .iter()
+            .find(|node| Some(node.node_id) == label.parent_node_id)
+            .unwrap()
+            .rect[3]
+    };
+    for (pin_update, delta, bottom) in [
+        (None, 92., 20.),
+        (Some(false), 1., 24.),
+        (Some(true), 1., 18.),
+    ] {
+        if let Some(pin_next) = pin_update {
+            source.update(|view| view.pin_next = pin_next);
+        }
+        assert!(
+            source
+                .handle_event(wheel_events::scroll(
+                    Point { x: 150., y: 100. },
+                    [0., delta],
+                    WheelDeltaMode::Pixel,
+                ))
+                .handled
+        );
+        source
+            .render_frame(&mut scene, &mut text, (300, 200), 1.)
+            .unwrap();
+        assert_eq!(first_bottom(&source), bottom);
+        if pin_update.is_none() {
+            let visits = source.frame_diagnostics().backend.presentation_visits;
+            assert!(visits > 0 && visits < source.placed_nodes().len());
         }
     }
 }
