@@ -885,6 +885,11 @@ impl<'e> UiContext<'e> {
     /// for app declarations such as [`Self::loop_progress`] and
     /// [`Self::animate`] that must sample the injected clock again.
     pub fn request_animation_frame(&mut self) {
+        self.engine
+            .nodes
+            .get_mut(self.parent)
+            .unwrap()
+            .animation_requested = true;
         self.engine.animation_requests = self.engine.animation_requests.wrapping_add(1);
         self.engine.changes.insert(Changes::ANIMATE);
     }

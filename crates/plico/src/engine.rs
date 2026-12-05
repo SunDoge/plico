@@ -1283,6 +1283,14 @@ impl Engine {
         let error = self.validation_errors.get(&entity)?;
         error.field.is_none().then_some(error.message.as_str())
     }
+    /// Whether this node requested another declaration sample for motion.
+    #[doc(hidden)]
+    pub fn node_animation_requested(&self, entity: Entity) -> bool {
+        self.nodes
+            .get(entity)
+            .is_some_and(|node| node.animation_requested)
+    }
+
     pub fn time(&self) -> crate::FrameTime {
         self.time
     }
@@ -2419,6 +2427,7 @@ impl Engine {
         node.auto = 0;
         node.touched = self.epoch;
         node.wake_at = None;
+        node.animation_requested = false;
         node.retained_exit = false;
         if node.kind != kind {
             self.bitmaps.remove(&entity);
@@ -2907,6 +2916,7 @@ impl Engine {
         let root = self.nodes.get_mut(frame_root).unwrap();
         root.touched = self.epoch;
         root.wake_at = None;
+        root.animation_requested = false;
         root.retained_exit = false;
         root.auto = 0;
         root.scroll_observed.set([false; 2]);

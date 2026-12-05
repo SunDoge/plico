@@ -141,7 +141,7 @@ impl TouchSamples {
 }
 
 pub(super) struct ScrollFling {
-    port: NodeId,
+    pub(super) port: NodeId,
     velocity: [f64; 2],
     at: Duration,
 }

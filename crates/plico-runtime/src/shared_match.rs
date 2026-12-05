@@ -16,6 +16,16 @@ pub(crate) struct SharedMatches {
     pub(crate) reduced: bool,
 }
 
+impl SharedMatches {
+    pub(crate) fn active_for(&self, id: NodeId) -> bool {
+        self.active
+            && self
+                .records
+                .values()
+                .any(|record| record.flying && record.owner == id)
+    }
+}
+
 struct Match {
     owner: NodeId,
     last: SharedElementGeometry,

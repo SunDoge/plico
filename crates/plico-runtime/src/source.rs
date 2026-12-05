@@ -365,6 +365,42 @@ impl<V: HostView> Source<V> {
     pub fn set_multi_click_settings(&mut self, settings: plico_renderer::MultiClickSettings) {
         self.adapter.set_multi_click_settings(settings);
     }
+    /// Motion scoped to the retained target and its descendants. Autonomous
+    /// shader redraws and unrelated host wakeups do not prevent completion.
+    pub(crate) fn target_motion_pending(&self, target: Entity) -> bool {
+        let mut pending = vec![target];
+        while let Some(entity) = pending.pop() {
+            let Some(node) = self.engine.node(entity) else {
+                continue;
+            };
+            if self.engine.node_animation_requested(entity)
+                || self.adapter.motions.active_for(entity)
+                || self.adapter.popup_motion_owners.contains(&entity)
+                || self.adapter.input_scroll_motions.contains_key(&entity)
+                || self.adapter.backend_id(entity).is_some_and(|id| {
+                    self.adapter.picture_motions.contains_key(&id)
+                        || self.adapter.tracked_scroll_motions.contains_key(&id)
+                        || (0..2).any(|axis| self.adapter.scroll_motions.contains_key(&(id, axis)))
+                        || self.adapter.shared_matches.active_for(id)
+                        || self
+                            .adapter
+                            .scroll_fling
+                            .as_ref()
+                            .is_some_and(|fling| fling.port == id)
+                        || self
+                            .adapter
+                            .scroll_elastic
+                            .as_ref()
+                            .is_some_and(|elastic| elastic.port == id && elastic.animating())
+                })
+            {
+                return true;
+            }
+            pending.extend(node.children.iter().copied());
+        }
+        false
+    }
+
     /// Disable theme, property and scroll transitions (host accessibility policy).
     pub fn set_reduced_motion(&mut self, reduced: bool) {
         self.requested_reduced_motion = reduced;
@@ -597,7 +633,7 @@ impl<V: HostView> Source<V> {
         }
         let motion_dirty = self.adapter.motions.advance(now)
             || !self.adapter.picture_motions.is_empty()
-            || self.adapter.popup_motion_active
+            || !self.adapter.popup_motion_owners.is_empty()
             || self.adapter.shared_matches.active;
         let scroll = self
             .adapter
@@ -1284,7 +1320,7 @@ impl<V: HostView> FrameSource for Source<V> {
             || self.transition.active()
             || self.adapter.motions.active()
             || !self.adapter.picture_motions.is_empty()
-            || self.adapter.popup_motion_active
+            || !self.adapter.popup_motion_owners.is_empty()
             || self.adapter.shared_matches.active
             || !self.adapter.scroll_motions.is_empty()
             || !self.adapter.tracked_scroll_motions.is_empty()

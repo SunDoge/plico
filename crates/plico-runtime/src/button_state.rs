@@ -36,6 +36,9 @@ impl ButtonStates {
     pub fn active(&self) -> bool {
         !self.active.is_empty()
     }
+    pub(super) fn active_for(&self, entity: Entity) -> bool {
+        self.active.contains(&entity)
+    }
     pub fn clear(&mut self) {
         self.entries.clear();
         self.active.clear();

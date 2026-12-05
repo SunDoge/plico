@@ -78,6 +78,38 @@ frame.write_png(output)?;
 场景的 `after_ms` 决定精确的输入时刻，最后一步后的 `time_ms` 决定尾部停留时间。
 分辨率和 DPI 由 `viewport` 控制，采样范围包括终态。录制复用一个 GPU 和文字会话。
 
+### Bun 脚本并行等待
+
+脚本式离屏录制使用同一个虚拟时钟。`Promise.all` 可以同时等待多个目标，
+每个等待在对应的终态帧写入后完成。等待期间依然按输出 FPS 录下每一帧。
+
+```ts
+await recordMp4(ui, { output: "reports/buttons.mp4", fps: 60 }, async (recorder) => {
+  ui.hover("Standard");
+  await recorder.hold(65);
+  ui.hover("Primary");
+  await Promise.all([
+    recorder.waitForMotion({ target: { role: "button", label: "Standard" } }),
+    recorder.waitForMotion({ target: { role: "button", label: "Primary" } }),
+  ]);
+  await recorder.hold(250);
+});
+```
+
+```sh
+bun run --cwd apps/gallery-bun-tests build:gpu
+bun scripts/record-gallery-motion.ts reports/buttons.mp4
+```
+
+`recordFrames` 可以接入其他帧输出。Gallery 的 `recordMp4` 使用 GPU 测试插件采样并调用 FFmpeg。
+`waitForMotion` 用角色、标签和可选的 `occurrence` 固定目标身份，观察目标及其子树上的样式、声明、弹层、共享元素、图片和滚动动效。
+同一目标被重新设定时继续等它落位，目标退出 retained tree 后完成。
+如果关闭操作会立即从语义树隐藏目标，先取得等待 Promise，再触发关闭并 `await` 它。
+无关的背景刷新和自主 shader 循环不会阻塞等待。目标内部持续申请动画帧时会触发超时。
+`timeoutMs` 默认 5000，按虚拟时间在帧边界检查。宿主异步任务应另行等待。
+
+### JSON 场景录制
+
 ```sh
 cargo plico record apps/gallery \
   --scenario apps/gallery/scenarios/liquid-recording.json \

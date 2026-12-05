@@ -543,7 +543,7 @@ impl Adapter {
 
     pub(super) fn present_popovers(&mut self, engine: &Engine) {
         self.effect_poses.clear();
-        self.popup_motion_active = false;
+        self.popup_motion_owners.clear();
         self.popup_motions.retain(|entity, _| {
             engine.node(*entity).is_some_and(|popup| {
                 popup.style.popup_motion || popup.style.liquid_popup && popup.style.modal_open
@@ -590,7 +590,13 @@ impl Adapter {
             if centered != matches!(motion, PopupMotion::Morph(_)) {
                 *motion = PopupMotion::new(centered);
             }
-            self.popup_motion_active |= motion.sample(engine.time().now, popup_style.modal_open);
+            if motion.sample(engine.time().now, popup_style.modal_open) {
+                self.popup_motion_owners.push(placement.root);
+                self.popup_motion_owners
+                    .extend(self.reverse.get(&placement.anchor).copied());
+                self.popup_motion_owners
+                    .extend(self.reverse.get(&placement.panel).copied());
+            }
             if let PopupMotion::Morph(morph) = motion {
                 let [lead, cross, calm, throw, carry] = morph.frame(
                     self.reverse
