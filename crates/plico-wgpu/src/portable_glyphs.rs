@@ -21,6 +21,14 @@ use swash::{
     zeno::{Format, Transform, Vector},
 };
 
+#[cfg(any(
+    test,
+    all(
+        feature = "system-text",
+        any(target_os = "macos", target_os = "windows")
+    ),
+    all(feature = "web", target_arch = "wasm32"),
+))]
 #[path = "portable_glyphs/ink.rs"]
 mod ink;
 #[cfg(test)]
@@ -60,6 +68,14 @@ pub(crate) struct GlyphCache {
     context: ScaleContext,
     rasters: ByteLru<u64, Raster>,
     glyph_scratch: Vec<Glyph>,
+    #[cfg(any(
+        test,
+        all(
+            feature = "system-text",
+            any(target_os = "macos", target_os = "windows")
+        ),
+        all(feature = "web", target_arch = "wasm32"),
+    ))]
     ink: ink::InkCache,
 }
 
@@ -69,6 +85,14 @@ impl Default for GlyphCache {
             context: ScaleContext::new(),
             rasters: ByteLru::new(256),
             glyph_scratch: Vec::new(),
+            #[cfg(any(
+                test,
+                all(
+                    feature = "system-text",
+                    any(target_os = "macos", target_os = "windows")
+                ),
+                all(feature = "web", target_arch = "wasm32"),
+            ))]
             ink: ink::InkCache::default(),
         }
     }
@@ -95,6 +119,14 @@ fn over(dst: &mut [u8], src: [u8; 4]) {
 }
 
 impl GlyphCache {
+    #[cfg(any(
+        test,
+        all(
+            feature = "system-text",
+            any(target_os = "macos", target_os = "windows")
+        ),
+        all(feature = "web", target_arch = "wasm32"),
+    ))]
     pub(crate) fn measure_ink(&mut self, command: &PaintCommand) -> Option<Rect> {
         self.ink.measure(&mut self.context, command)
     }
