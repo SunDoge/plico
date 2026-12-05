@@ -20,6 +20,12 @@ use swash::{
     zeno::{Format, Transform, Vector},
 };
 
+#[path = "portable_glyphs/ink.rs"]
+mod ink;
+#[cfg(test)]
+#[path = "portable_glyphs/tests.rs"]
+mod tests;
+
 #[derive(Clone, PartialEq)]
 struct Key {
     font: u64,
@@ -42,6 +48,7 @@ struct Raster {
 pub(crate) struct GlyphCache {
     context: ScaleContext,
     rasters: ByteLru<u64, Raster>,
+    ink: ink::InkCache,
 }
 
 impl Default for GlyphCache {
@@ -49,6 +56,7 @@ impl Default for GlyphCache {
         Self {
             context: ScaleContext::new(),
             rasters: ByteLru::new(256),
+            ink: ink::InkCache::default(),
         }
     }
 }
@@ -74,12 +82,20 @@ fn over(dst: &mut [u8], src: [u8; 4]) {
 }
 
 impl GlyphCache {
+    pub(crate) fn measure_ink(&mut self, command: &PaintCommand) -> Option<Rect> {
+        self.ink.measure(&mut self.context, command)
+    }
+
     pub fn stats(&self) -> (usize, usize, usize, usize) {
         let (rasters, pixel_bytes) = self.rasters.stats();
         (0, 0, rasters, pixel_bytes)
     }
 
-    pub fn raster(&mut self, command: &PaintCommand) -> Result<Option<(ImageData, Rect)>> {
+    pub fn raster(
+        &mut self,
+        command: &PaintCommand,
+        clip: Rect,
+    ) -> Result<Option<(Option<ImageData>, Rect)>> {
         let PaintCommand::GlyphRun {
             font,
             font_size,
@@ -135,7 +151,11 @@ impl GlyphCache {
                 reason: "invalid positioned glyph transform or alpha".into(),
             });
         }
-        let shift = [x.floor(), y.floor()];
+        // Anchor the integer origin to the run to reuse identical glyphs on
+        // different lines without discarding the subpixel phase.
+        let first = &glyphs[0];
+        let [gx, gy] = [f64::from(first.x), f64::from(first.y)];
+        let shift = [(a * gx + c * gy + x).floor(), (b * gx + d * gy + y).floor()];
         let residual = kurbo::Affine::new([a / scale, b / scale, c / scale, d / scale, 0., 0.])
             * glyph_transform.unwrap_or(kurbo::Affine::IDENTITY);
         let [ra, rb, rc, rd, re, rf] = residual.as_coeffs();
@@ -182,21 +202,20 @@ impl GlyphCache {
             glyph.y.to_bits().hash(&mut hasher);
         }
         let id = hasher.finish();
-        let bounds = |origin: [i32; 2], image: &ImageData| {
+        let bounds = |origin: [i32; 2], [width, height]: [u32; 2]| {
             Rect::new(
                 shift[0] + f64::from(origin[0]),
                 shift[1] + f64::from(origin[1]),
-                shift[0] + f64::from(origin[0]) + f64::from(image.width),
-                shift[1] + f64::from(origin[1]) + f64::from(image.height),
+                shift[0] + f64::from(origin[0]) + f64::from(width),
+                shift[1] + f64::from(origin[1]) + f64::from(height),
             )
         };
         if let Some(raster) = self.rasters.get(&id)
             && raster.key == key
         {
-            return Ok(Some((
-                raster.image.clone(),
-                bounds(raster.origin, &raster.image),
-            )));
+            let ink = bounds(raster.origin, [raster.image.width, raster.image.height]);
+            let image = (!ink.intersect(clip).is_zero_area()).then(|| raster.image.clone());
+            return Ok(Some((image, ink)));
         }
 
         let font_ref = FontRef::from_index(font.data.as_ref(), font.index as usize)
@@ -256,6 +275,11 @@ impl GlyphCache {
                 reason: "positioned glyph raster exceeds 64 MiB".into(),
             });
         }
+        let origin = [bounds_i[0], bounds_i[1]];
+        let ink = bounds(origin, [width, height]);
+        if ink.intersect(clip).is_zero_area() {
+            return Ok(Some((None, ink)));
+        }
         let mut rgba = vec![0_u8; bytes];
         for (image, left, top) in rendered {
             for row in 0..image.placement.height as usize {
@@ -298,8 +322,6 @@ impl GlyphCache {
             width,
             height,
         };
-        let origin = [bounds_i[0], bounds_i[1]];
-        let rect = bounds(origin, &image);
         self.rasters.put(
             id,
             Raster {
@@ -310,6 +332,6 @@ impl GlyphCache {
             bytes,
             64 * 1024 * 1024,
         );
-        Ok(Some((image, rect)))
+        Ok(Some((Some(image), ink)))
     }
 }

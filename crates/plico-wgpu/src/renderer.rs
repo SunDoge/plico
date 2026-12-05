@@ -429,7 +429,7 @@ pub struct Renderer {
     path_masks: Option<crate::path_atlas::MaskAtlas>,
     pub(crate) svgs: crate::svg::SvgCache,
     pub(crate) paths: crate::path::PathCache,
-    pub(crate) glyphs: crate::glyphs::GlyphCache,
+    pub(crate) glyphs: std::rc::Rc<std::cell::RefCell<crate::glyphs::GlyphCache>>,
     pub(crate) masks: crate::mask::MaskCache,
     pub(crate) scene_prepare_depth: u8,
     layer_depth: u8,
@@ -506,7 +506,7 @@ impl Renderer {
         if let Some(gaussian) = &mut self.backdrop_gaussian {
             gaussian.commit_frame();
         }
-        submission
+        Ok(submission)
     }
 }
 /// The specialized plain-fill fragment: the strict subset of the general

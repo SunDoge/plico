@@ -278,23 +278,18 @@ impl VisualParagraph {
                     x = right;
                 }
             }
-            if !shaped.attachment_offsets.is_empty() {
-                for item in line.items() {
-                    if let parley::PositionedLayoutItem::InlineBox(object) = item
-                        && let Some(&byte) = shaped.attachment_offsets.get(object.id as usize)
-                    {
-                        let x = shaped.left + object.x;
-                        let y = top + object.y;
-                        result.characters.insert(
-                            byte,
-                            CharacterRect {
-                                bounds: [x, y, x + object.width, y + object.height],
-                                right_to_left: false,
-                            },
-                        );
-                    }
-                }
-            }
+        }
+        for object in &shaped.positioned_attachments {
+            let byte = shaped.attachment_offsets[object.id as usize];
+            let x = shaped.left + object.x;
+            let y = top + object.y;
+            result.characters.insert(
+                byte,
+                CharacterRect {
+                    bounds: [x, y, x + object.width, y + object.height],
+                    right_to_left: false,
+                },
+            );
         }
         if newline {
             let caret = parley::Cursor::from_byte_index(

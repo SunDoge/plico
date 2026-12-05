@@ -62,7 +62,7 @@ impl RichTextEditor {
             self.move_to(hit, affinity, false);
             changes |= WidgetChanges::SELECTION | WidgetChanges::REDRAW;
         }
-        let (text, [anchor, caret], _) = self.document.view_snapshot();
+        let (text, [anchor, caret]) = self.document.view_snapshot();
         let items = self.menu.labels.items(
             self.read_only,
             false,
@@ -116,7 +116,7 @@ impl RichTextEditor {
         if self.document.position_stamp() != pending.stamp {
             return;
         }
-        let (text, selection, _) = self.document.view_snapshot();
+        let (text, selection) = self.document.view_snapshot();
         let range = ordered(selection);
         match command.as_str() {
             "copy" => self.copy_rich(&text.slice(range)),

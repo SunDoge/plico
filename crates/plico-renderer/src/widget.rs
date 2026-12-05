@@ -436,16 +436,41 @@ impl<'a> PaintContext<'a> {
         layout: &std::sync::Arc<parley::Layout<[u8; 4]>>,
         origin: [f64; 2],
     ) {
+        let transform = self.positioned_glyph_transform(origin);
+        let glyphs = self
+            .text
+            .native_weight_glyph_scene_scaled(layout, self.device_scale);
+        self.scene.append_cached_scene((*glyphs).clone(), transform);
+    }
+
+    /// Paint shaped text inside an existing clip of the content viewport.
+    /// Long layouts can omit windows of glyphs proven outside the viewport by
+    /// the host rasterizer. With other host transforms the full layout is drawn.
+    pub fn draw_text_layout_in_viewport(
+        &mut self,
+        layout: &std::sync::Arc<parley::Layout<[u8; 4]>>,
+        origin: [f64; 2],
+    ) {
+        if matches!(self.local_to_window.as_coeffs(), [1., 0., 0., 1., ..]) {
+            let transform = self.positioned_glyph_transform(origin);
+            let viewport = Rect::new(0., 0., self.width.into(), self.height.into());
+            if self.text.append_visible_glyphs(
+                &mut self.scene,
+                layout,
+                self.device_scale,
+                transform,
+                viewport,
+            ) {
+                return;
+            }
+        }
+        self.draw_text_layout(layout, origin);
+    }
+
+    fn positioned_glyph_transform(&self, origin: [f64; 2]) -> Affine {
         let destination_to_output = Affine::scale(self.device_scale) * self.local_to_window;
         let text_to_output = destination_to_output * Affine::translate((origin[0], origin[1]));
-        crate::scene::draw_text_layout_into(
-            &mut self.scene,
-            self.text,
-            layout,
-            destination_to_output,
-            text_to_output,
-            self.device_scale,
-        );
+        destination_to_output.inverse() * text_to_output * Affine::scale(self.device_scale.recip())
     }
 
     /// Finish the fragment, balancing a context-owned clip if present.
@@ -1042,6 +1067,38 @@ mod tests {
         assert_eq!(paint.width(), 320.0);
         assert_eq!(paint.height(), 180.0);
         assert_eq!(paint.device_scale(), f64::EPSILON);
+    }
+
+    #[test]
+    fn widget_text_retains_glyphs_across_fractional_scroll_positions() {
+        let mut text = TextContext::new();
+        let layout = crate::text::layout_text(&mut text, "Plico עברית 漢字 🙂", 13.);
+        let scale = 1.5;
+        let parent = Affine::translate((18.25, 61.5));
+        let mut fragments = Vec::new();
+        for y in [-3.5, -9.75] {
+            let mut paint = PaintContext::new(180., 30., scale, &mut text);
+            paint.local_to_window = parent;
+            paint.draw_text_layout(&layout, [0.25, y]);
+            let recorded = paint.finish();
+            let [crate::PaintCommand::Fragment { scene, .. }] = recorded.commands.as_slice() else {
+                panic!("expected one retained glyph fragment");
+            };
+            fragments.push(scene.clone());
+
+            let output = Affine::scale(scale) * parent;
+            let mut direct = Scene::new();
+            crate::scene::draw_text_layout_into(
+                &mut direct,
+                &mut text,
+                &layout,
+                output,
+                output * Affine::translate((0.25, y)),
+                scale,
+            );
+            assert_eq!(recorded.flattened(), direct);
+        }
+        assert!(fragments[0].shares_commands_with(&fragments[1]));
     }
 
     #[test]

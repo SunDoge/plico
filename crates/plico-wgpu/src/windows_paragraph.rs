@@ -428,6 +428,7 @@ impl Renderer {
             cache: self.windows_paragraphs.as_ref().unwrap().clone(),
             scale,
         }));
+        self.install_positioned_ink_measurer(text);
         Ok(())
     }
 }

@@ -631,6 +631,7 @@ impl Renderer {
             .get_or_insert_with(|| Rc::new(RefCell::new(Cache::new())))
             .clone();
         text.set_paragraph_engine(Box::new(Engine { cache, scale }));
+        self.install_positioned_ink_measurer(text);
         self.invalidate_native_text_scene();
         Ok(())
     }

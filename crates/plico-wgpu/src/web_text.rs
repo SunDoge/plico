@@ -471,6 +471,7 @@ impl Renderer {
             text.set_paragraph_engine(Box::new(Engine(
                 self.web_paragraphs.as_ref().unwrap().clone(),
             )));
+            self.install_positioned_ink_measurer(text);
         }
         Ok(())
     }

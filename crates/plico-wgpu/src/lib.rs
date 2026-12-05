@@ -30,6 +30,8 @@ mod mipmap;
 pub mod pass;
 #[doc(hidden)]
 pub mod pipeline;
+#[cfg(all(test, target_os = "linux"))]
+mod portable_glyphs;
 mod renderer;
 #[cfg(all(feature = "recording", not(target_arch = "wasm32")))]
 mod retained_readback;

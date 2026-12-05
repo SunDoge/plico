@@ -24,6 +24,9 @@ use unicode_segmentation::UnicodeSegmentation;
 use crate::style::TextAlign;
 use peniko::Color;
 
+mod glyph_windows;
+use glyph_windows::{GlyphWindows, InkMeasure};
+
 /// Geometry shared by ordinary text nodes and text-backed native widgets.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SingleLineTextMetrics {
@@ -199,6 +202,8 @@ pub struct TextContext {
     ellipsis_cache: LruCache<TextLayoutKey, Arc<Layout<[u8; 4]>>>,
     clamp_cache: LruCache<TextClampCacheKey, SharedTextLayout>,
     glyph_cache: LruCache<(usize, u64, bool), GlyphSceneEntry>,
+    glyph_windows: LruCache<(usize, u64), GlyphWindowEntry>,
+    positioned_ink: Option<Box<InkMeasure>>,
 }
 
 #[cfg(feature = "profiling")]
@@ -217,6 +222,7 @@ struct TextProfile {
 type SharedTextLayout = Arc<Layout<[u8; 4]>>;
 type TextClampCacheKey = (TextLayoutKey, u32, bool);
 type GlyphSceneEntry = (std::sync::Weak<Layout<[u8; 4]>>, Arc<Scene>);
+type GlyphWindowEntry = (std::sync::Weak<Layout<[u8; 4]>>, GlyphWindows);
 
 /// Default UI font stack. Explicit application stacks always take precedence.
 /// Linux prefers matching Noto Latin/CJK faces, including native Medium weights,
@@ -318,6 +324,8 @@ impl TextContext {
             ellipsis_cache: LruCache::new(NonZeroUsize::new(1024).unwrap()),
             clamp_cache: LruCache::new(NonZeroUsize::new(1024).unwrap()),
             glyph_cache: LruCache::new(NonZeroUsize::new(2048).unwrap()),
+            glyph_windows: LruCache::new(NonZeroUsize::new(4).unwrap()),
+            positioned_ink: None,
         }
     }
 
@@ -518,6 +526,50 @@ impl TextContext {
         self.ellipsis_cache.clear();
         self.clamp_cache.clear();
         self.glyph_cache.clear();
+        self.glyph_windows.clear();
+    }
+
+    /// Install the backend's physical ink bounds for already shaped, positioned glyphs.
+    /// Return `None` when the bounds cannot be established. A known empty run
+    /// returns `Some(Rect::ZERO)`. The bounds must hold under translation at the
+    /// same raster scale, including subpixel positioning.
+    #[doc(hidden)]
+    pub fn set_positioned_ink_measurer(
+        &mut self,
+        measure: impl FnMut(&crate::PaintCommand) -> Option<Rect> + 'static,
+    ) {
+        self.glyph_windows.clear();
+        self.positioned_ink = Some(Box::new(measure));
+    }
+
+    pub(crate) fn append_visible_glyphs(
+        &mut self,
+        scene: &mut Scene,
+        layout: &Arc<Layout<[u8; 4]>>,
+        scale: f64,
+        transform: Affine,
+        viewport: Rect,
+    ) -> bool {
+        let Some(measure) = self.positioned_ink.as_deref_mut() else {
+            return false;
+        };
+        if layout.len() < GlyphWindows::MIN_LINES {
+            return false;
+        }
+        let key = (Arc::as_ptr(layout) as usize, scale.to_bits());
+        if let Some((cached, windows)) = self.glyph_windows.get(&key)
+            && cached
+                .upgrade()
+                .is_some_and(|cached| Arc::ptr_eq(&cached, layout))
+        {
+            windows.append(scene, transform, viewport);
+            return true;
+        }
+        let windows = GlyphWindows::new(layout, scale, measure);
+        windows.append(scene, transform, viewport);
+        self.glyph_windows
+            .put(key, (Arc::downgrade(layout), windows));
+        true
     }
 
     /// Encode a positioned Parley layout once and reuse the retained Wabou paint
@@ -634,8 +686,26 @@ impl TextContext {
         hint: bool,
         allow_synthetic_embolden: bool,
     ) {
+        Self::draw_lines_into(
+            scene,
+            layout.lines(),
+            device_scale,
+            transform,
+            hint,
+            allow_synthetic_embolden,
+        );
+    }
+
+    fn draw_lines_into<'a>(
+        scene: &mut Scene,
+        lines: impl Iterator<Item = parley::Line<'a, [u8; 4]>>,
+        device_scale: f64,
+        transform: Affine,
+        hint: bool,
+        allow_synthetic_embolden: bool,
+    ) {
         let device_scale = device_scale.max(f64::EPSILON);
-        for line in layout.lines() {
+        for line in lines {
             for item in line.items() {
                 if let PositionedLayoutItem::GlyphRun(gr) = item {
                     let run = gr.run();

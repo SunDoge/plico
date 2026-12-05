@@ -60,6 +60,9 @@ fearless_simd = "1.3"
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 swash = "0.2.10"
 
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+swash = "0.2.10"
+
 [dev-dependencies]
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 plico.workspace = true

@@ -7,7 +7,7 @@ use super::{
 };
 use crate::richtext::{ListKind, ParagraphStyle, Text};
 use kurbo::{Affine, BezPath, Rect, RoundedRect};
-use parley::{Affinity, PositionedLayoutItem, Selection};
+use parley::Affinity;
 use peniko::{Color, Fill};
 use plico_renderer::{PaintContext, Point, text::layout_text};
 
@@ -16,12 +16,16 @@ impl RichTextEditor {
         let bounds = Rect::new(0., 0., f64::from(self.size[0]), f64::from(self.size[1]));
         cx.scene_mut().push_clip_layer(Affine::IDENTITY, &bounds);
         fill(cx, bounds, color(self.theme.surface));
+        let selected = ordered(view.selection);
+        // Include AA around the clip and the one-pixel IME underline.
+        let margin = 1. + 2. / cx.device_scale();
 
         for index in self.visible.clone() {
             let style = &view.text.paragraph(index).unwrap().style;
             let paragraph = self.shaped(index).unwrap();
             let x = f64::from(paragraph.left);
             let y = f64::from(self.vertical_origin(index, paragraph));
+            let selection_viewport = -y - margin..bounds.y1 - y + margin;
             let top = y - f64::from(paragraph.above);
             let height = f64::from(paragraph.height);
             let [pad, _] = padding(self.theme);
@@ -53,33 +57,47 @@ impl RichTextEditor {
             }
             self.paint_marker(cx, &view.text, index, paragraph, y, font);
             for (range, tint, code) in &paragraph.backgrounds {
-                for (rect, _) in selection_geometry(paragraph, range.start, range.end) {
-                    let rect = rect + kurbo::Vec2::new(x, y);
-                    if *code {
-                        fill(
-                            cx,
-                            RoundedRect::from_rect(rect.inflate(2., 0.), 3.),
-                            color(*tint).with_alpha(0.07),
-                        );
-                    } else {
-                        fill(cx, rect, color(*tint));
-                    }
-                }
+                paragraph.selection_lines.geometry_in(
+                    &paragraph.layout,
+                    range.clone(),
+                    selection_viewport.clone(),
+                    |rect| {
+                        let rect = rect + kurbo::Vec2::new(x, y);
+                        if *code {
+                            fill(
+                                cx,
+                                RoundedRect::from_rect(rect.inflate(2., 0.), 3.),
+                                color(*tint).with_alpha(0.07),
+                            );
+                        } else {
+                            fill(cx, rect, color(*tint));
+                        }
+                    },
+                );
             }
-            let start = view.text.leaf_at(index).0;
-            let end = start + paragraph.text.chars().count();
-            let selected = ordered(view.selection);
+            let (start, leaf) = view.text.leaf_at(index);
+            let end = start + leaf.runes - 1;
+            let local_byte = |rune: usize| {
+                if rune >= end {
+                    paragraph.text.len()
+                } else {
+                    byte_at(&paragraph.text, rune.saturating_sub(start))
+                }
+            };
             if self.focused && !selected.is_empty() && selected.start <= end && selected.end > start
             {
-                let a = byte_at(&paragraph.text, selected.start.saturating_sub(start));
-                let b = byte_at(&paragraph.text, selected.end.saturating_sub(start));
-                for (rect, _) in selection_geometry(paragraph, a, b) {
-                    fill(
-                        cx,
-                        rect + kurbo::Vec2::new(x, y),
-                        color(self.theme.selection),
-                    );
-                }
+                paragraph.selection_lines.geometry_in(
+                    &paragraph.layout,
+                    local_byte(selected.start)..local_byte(selected.end),
+                    selection_viewport.clone(),
+                    |rect| {
+                        fill(
+                            cx,
+                            rect + kurbo::Vec2::new(x, y),
+                            color(self.theme.selection),
+                        );
+                    },
+                );
                 if selected.end > end && index + 1 < view.text.paragraph_count() {
                     let caret = paragraph
                         .cursor(end - start, Affinity::Upstream)
@@ -92,24 +110,17 @@ impl RichTextEditor {
                 }
             }
 
-            cx.draw_text_layout(&paragraph.layout, [x, y]);
-            for object in paragraph
-                .layout
-                .lines()
-                .flat_map(|line| line.items())
-                .filter_map(|item| {
-                    if let PositionedLayoutItem::InlineBox(object) = item {
-                        Some(object)
-                    } else {
-                        None
-                    }
-                })
-            {
-                let attachment = &paragraph.attachments[object.id as usize];
+            cx.draw_text_layout_in_viewport(&paragraph.layout, [x, y]);
+            for object in &paragraph.positioned_attachments {
                 let x0 = x + f64::from(object.x);
                 let y0 = y + f64::from(object.y);
                 let x1 = x0 + f64::from(object.width);
                 let y1 = y0 + f64::from(object.height);
+                // Keep the partially visible edge boxes and let the clip trim them.
+                if x1 < bounds.x0 || x0 > bounds.x1 || y1 < bounds.y0 || y0 > bounds.y1 {
+                    continue;
+                }
+                let attachment = &paragraph.attachments[object.id as usize];
                 if let Some(image) = attachment
                     .image
                     .as_deref()
@@ -145,15 +156,18 @@ impl RichTextEditor {
                 && marked.start < end
                 && marked.end > start
             {
-                let a = byte_at(&paragraph.text, marked.start.saturating_sub(start));
-                let b = byte_at(&paragraph.text, marked.end.saturating_sub(start));
-                for (rect, _) in selection_geometry(paragraph, a, b) {
-                    fill(
-                        cx,
-                        Rect::new(x + rect.x0, y + rect.y1 - 1., x + rect.x1, y + rect.y1),
-                        color(self.theme.accent),
-                    );
-                }
+                paragraph.selection_lines.geometry_in(
+                    &paragraph.layout,
+                    local_byte(marked.start)..local_byte(marked.end),
+                    selection_viewport,
+                    |rect| {
+                        fill(
+                            cx,
+                            Rect::new(x + rect.x0, y + rect.y1 - 1., x + rect.x1, y + rect.y1),
+                            color(self.theme.accent),
+                        );
+                    },
+                );
             }
         }
         if let Some([x0, y0, x1, y1]) = self.caret
@@ -280,9 +294,14 @@ impl RichTextEditor {
             point.y - f64::from(self.vertical_origin(index, paragraph)),
         );
         paragraph.links.iter().find_map(|(range, url)| {
-            selection_geometry(paragraph, range.start, range.end)
-                .any(|(rect, _)| rect.contains(local))
-                .then_some(url.as_str())
+            let mut inside = false;
+            paragraph.selection_lines.geometry_in(
+                &paragraph.layout,
+                range.clone(),
+                local.y..local.y,
+                |rect| inside |= rect.contains(local),
+            );
+            inside.then_some(url.as_str())
         })
     }
 }
@@ -292,21 +311,6 @@ fn task_box(paragraph: &Shaped, y: f64, font: f32) -> Rect {
     let x = f64::from(paragraph.left) - size * 1.4;
     let y = y + size * 0.23;
     Rect::new(x, y, x + size * 0.87, y + size * 0.87)
-}
-
-fn selection_geometry(
-    paragraph: &Shaped,
-    start: usize,
-    end: usize,
-) -> impl Iterator<Item = (Rect, usize)> + use<> {
-    let layout = &paragraph.layout;
-    Selection::new(
-        parley::Cursor::from_byte_index(layout, start, Affinity::Downstream),
-        parley::Cursor::from_byte_index(layout, end, Affinity::Upstream),
-    )
-    .geometry(layout)
-    .into_iter()
-    .map(|(rect, line)| (Rect::new(rect.x0, rect.y0, rect.x1, rect.y1), line))
 }
 
 fn color(rgb: u32) -> Color {

@@ -351,6 +351,7 @@ impl Renderer {
             cache: self.paragraph_cache()?,
             scale,
         }));
+        self.install_positioned_ink_measurer(text);
         Ok(())
     }
     #[tracing::instrument(

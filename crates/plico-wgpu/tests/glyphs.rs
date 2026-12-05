@@ -1,7 +1,178 @@
 #![cfg(all(feature = "system-text", target_os = "linux"))]
-use kurbo::Affine;
-use plico_renderer::{PaintCommand, Scene, TextContext};
+use kurbo::{Affine, Rect};
+use plico_renderer::{PaintCommand, PaintContext, Scene, TextContext};
 use plico_wgpu::Renderer;
+
+#[test]
+#[ignore = "requires a working wgpu adapter and system fonts"]
+fn clipped_positioned_glyphs_submit_only_intersecting_bitmap_draws() {
+    let mut text = TextContext::new();
+    let layout = plico_renderer::text::layout_text(
+        &mut text,
+        &"A\u{301}\u{308} café 中文\n".repeat(96),
+        22.,
+    );
+    let glyphs = text.glyph_scene(&layout);
+    let mut clipped = pollster::block_on(Renderer::new()).unwrap();
+    let mut reference = pollster::block_on(Renderer::new()).unwrap();
+    let size = [200, 128];
+    let clip = Rect::new(0., 28., 200., 76.);
+    for y in [0., -19.5, -38., 0.] {
+        let transform = Affine::translate((5.25, y));
+        let mut scene = Scene::new();
+        scene.push_clip_layer(Affine::IDENTITY, &clip);
+        scene.append_cached_scene((*glyphs).clone(), transform);
+        scene.pop_layer();
+        let draws = clipped
+            .prepare_scene(&scene, size)
+            .unwrap()
+            .storage_stats()
+            .draws;
+        assert!((1..=12).contains(&draws), "unexpected draw count {draws}");
+        let actual = clipped.render_scene(&scene, size, [0.; 4], true).unwrap();
+        let mut unclipped = Scene::new();
+        unclipped.append_cached_scene((*glyphs).clone(), transform);
+        let mut expected = reference
+            .render_scene(&unclipped, size, [0.; 4], false)
+            .unwrap();
+        let stride = size[0] as usize * 4;
+        expected[..stride * 28].fill(0);
+        expected[stride * 76..].fill(0);
+        assert!(
+            expected
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .any(|pixel| pixel[3] > 100)
+        );
+        assert_eq!(actual, expected, "scroll position {y}");
+    }
+}
+
+#[test]
+#[ignore = "manual CPU preparation benchmark requiring wgpu and system fonts"]
+fn profile_positioned_glyph_viewport() {
+    use std::time::Instant;
+
+    let mut text = TextContext::new();
+    let lines: String = (0..110)
+        .map(|index| format!("{index} Plico café A\u{301}\u{308} 中文\n"))
+        .collect();
+    let layout = plico_renderer::text::layout_text(&mut text, &lines, 20.);
+    let glyphs = text.glyph_scene(&layout);
+    let renderers = &mut [
+        pollster::block_on(Renderer::new()).unwrap(),
+        pollster::block_on(Renderer::new()).unwrap(),
+    ];
+    let mut times = [Vec::new(), Vec::new()];
+    let mut draws = [0; 2];
+    for step in 0..60 {
+        let transform = Affine::translate((4. + f64::from(step) / 64., 4.));
+        for run in 0..2 {
+            let i = (step % 2) as usize ^ run;
+            let mut scene = Scene::new();
+            let height = [3600., 160.][i];
+            scene.push_clip_layer(Affine::IDENTITY, &Rect::new(0., 0., 320., height));
+            scene.append_cached_scene((*glyphs).clone(), transform);
+            scene.pop_layer();
+            let start = Instant::now();
+            let frame = renderers[i].prepare_scene(&scene, [320, 3600]).unwrap();
+            times[i].push(start.elapsed());
+            draws[i] = frame.storage_stats().draws;
+        }
+    }
+    for samples in &mut times {
+        samples.sort_unstable();
+    }
+    assert!(draws[0] > 10 * draws[1]);
+    eprintln!(
+        "full: {} draws, p50 {:.3?}; viewport: {} draws, p50 {:.3?}",
+        draws[0], times[0][30], draws[1], times[1][30]
+    );
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter and system fonts"]
+fn identical_runs_at_different_baselines_reuse_the_same_raster() {
+    let mut text = TextContext::new();
+    let layout = plico_renderer::text::layout_text(&mut text, "Clipped café", 18.);
+    let mut glyphs = (*text.glyph_scene(&layout)).clone();
+    for command in glyphs.commands.iter_mut() {
+        if let PaintCommand::GlyphRun { glyphs, .. } = command {
+            for glyph in std::sync::Arc::make_mut(glyphs) {
+                // Use exactly representable points so adding an integer in
+                // f32 keeps the phase unchanged before rendering.
+                glyph.x = (glyph.x * 64.).round() / 64.;
+                glyph.y = (glyph.y * 64.).round() / 64.;
+            }
+        }
+    }
+    let mut shifted = glyphs.clone();
+    for command in shifted.commands.iter_mut() {
+        if let PaintCommand::GlyphRun { glyphs, .. } = command {
+            for glyph in std::sync::Arc::make_mut(glyphs) {
+                glyph.x += 13.;
+                glyph.y += 29.;
+            }
+        }
+    }
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let transform = Affine::translate((5.25, 13.5));
+    let size = [200, 88];
+    let mut reference = Scene::new();
+    reference.append_cached_scene(glyphs, transform * Affine::translate((13., 29.)));
+    let expected = renderer
+        .render_scene(&reference, size, [0.; 4], false)
+        .unwrap();
+    assert!(
+        expected
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|pixel| pixel[3] > 100)
+    );
+    let entries = renderer.positioned_glyph_cache_stats().2;
+    let mut scene = Scene::new();
+    scene.append_cached_scene(shifted, transform);
+    assert_eq!(
+        renderer.render_scene(&scene, size, [0.; 4], false).unwrap(),
+        expected
+    );
+    assert_eq!(renderer.positioned_glyph_cache_stats().2, entries);
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter and system fonts"]
+fn retained_widget_text_matches_flattened_pixels_when_scrolling() {
+    let mut text = TextContext::new();
+    let layout = plico_renderer::text::layout_text(&mut text, "Plico עברית\n第二行 café 🙂", 21.);
+    let mut retained = pollster::block_on(Renderer::new()).unwrap();
+    let mut reference = pollster::block_on(Renderer::new()).unwrap();
+    let mut previous = None;
+    for y in [0., -8.25, -17.5, 0.] {
+        let scale = 1.5;
+        let mut paint = PaintContext::new_clipped(140., 37., 6., scale, &mut text);
+        paint.draw_text_layout(&layout, [5.25, y]);
+        let mut scene = Scene::new();
+        scene.append_cached_scene(
+            paint.finish(),
+            Affine::scale(scale) * Affine::translate((12.5, 5.)),
+        );
+        let actual = retained
+            .render_scene(&scene, [250, 80], [0.; 4], true)
+            .unwrap();
+        let expected = reference
+            .render_scene(&scene.flattened(), [250, 80], [0.; 4], false)
+            .unwrap();
+        assert_eq!(actual, expected, "scroll offset {y}");
+        assert!(actual.as_chunks::<4>().0.iter().any(|pixel| pixel[3] > 100));
+        if let Some(previous) = previous {
+            assert_ne!(actual, previous);
+        }
+        previous = Some(actual);
+    }
+}
+
 #[test]
 #[ignore = "requires a working wgpu adapter and system fonts"]
 fn external_shaped_runs_use_native_raster_and_reuse_integer_motion() {

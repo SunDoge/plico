@@ -83,7 +83,7 @@ impl RichTextEditor {
             return None;
         }
         let cursor_area = self.caret?;
-        let (text, selection, _) = self.document.view_snapshot();
+        let (text, selection) = self.document.view_snapshot();
         let [anchor, head] = selection;
         let selected = ordered(selection);
         let composing = !self.composition.text.is_empty();

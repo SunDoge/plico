@@ -2213,12 +2213,19 @@ impl Renderer {
                         }
                     }
                     PaintCommand::GlyphRun { .. } => {
-                        if let Some((image, bounds)) =
-                            self.glyphs.raster(command).map_err(|error| match error {
+                        if let Some((image, bounds)) = self
+                            .glyphs
+                            .borrow_mut()
+                            .raster(command, clip)
+                            .map_err(|error| match error {
                                 Error::Unsupported { reason, .. } => unsupported(index, reason),
                                 other => other,
                             })?
                         {
+                            *ink_slot = Some(bounds);
+                            let Some(image) = image else {
+                                continue;
+                            };
                             let q = quad(bounds, [0.; 4], Affine::IDENTITY, clip, index)?;
                             draws.push(image_draw(
                                 &mut payloads,

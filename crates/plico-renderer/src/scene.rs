@@ -95,19 +95,6 @@ fn widget_clip(node: &PlacedNode) -> Option<([f32; 4], CornerRadii)> {
     node.own_clip.map(|clip| (clip, node.own_clip_radii))
 }
 
-fn append_widget(scene: &mut Scene, widget: &Scene, transform: Affine) {
-    // Widget fragments are already clipped in content-local coordinates by
-    // PaintContext. Wrapping an appended fragment in a second rounded layer
-    // duplicates clip and draw-info encoding on every frame, including the
-    // transient scene produced for IME preedit text.
-    append_fragment(scene, widget, Some(transform));
-}
-
-/// Append one retained backend-neutral scene fragment.
-fn append_fragment(scene: &mut Scene, fragment: &Scene, transform: Option<Affine>) {
-    scene.append_scene(fragment.clone(), transform.unwrap_or(Affine::IDENTITY));
-}
-
 fn shadow_geometry(rect: Rect, node_radius: f64, shadow: &Shadow) -> (Rect, f64, f64) {
     let spread = f64::from(shadow.spread);
     let shadow_rect = Rect::new(
@@ -1979,9 +1966,8 @@ fn encode_node(scene: &mut Scene, tcx: &mut TextContext, enc: &EncodeCtx<'_>) ->
                 &corner_shape(widget_clip, radii, n.paint.corner_smoothing),
             );
         }
-        append_widget(
-            scene,
-            ws,
+        scene.append_cached_scene(
+            (**ws).clone(),
             *node_transform
                 * Affine::translate((n.content_origin[0] as f64, n.content_origin[1] as f64)),
         );
@@ -3107,6 +3093,7 @@ mod tests {
             Color::TRANSPARENT,
             1.,
         );
+        let scene = scene.flattened();
         let crate::PaintCommand::Fill {
             transform, shape, ..
         } = &scene.commands[0]

@@ -34,6 +34,20 @@ pub struct Bitmap {
     /// Tightly packed premultiplied RGBA8, with no row padding.
     pub rgba: Vec<u8>,
 }
+
+/// Shared raster parameters for a positioned glyph run in physical pixels.
+pub struct RasterStyle {
+    /// Font size in physical pixels.
+    pub size: f64,
+    /// Enable grid fitting for small text.
+    pub hint: bool,
+    /// Straight sRGB color and alpha.
+    pub color: [f32; 4],
+    /// Affine transform of each glyph relative to its own baseline position.
+    pub matrix: [f64; 6],
+    /// Synthetic weight expansion along each axis.
+    pub embolden: [f64; 2],
+}
 /// Thread-confined native face owning its in-memory font data. Collection face
 /// indices and normalized variable coordinates are explicit. Per-glyph matrices
 /// support synthetic skew; geometric emboldening is not implemented.
@@ -145,6 +159,35 @@ impl Font {
         matrix: [f64; 6],
         embolden: [f64; 2],
     ) -> Result<Option<Bitmap>> {
+        self.raster_if(
+            glyphs,
+            RasterStyle {
+                size,
+                hint,
+                color,
+                matrix,
+                embolden,
+            },
+            |_, _| true,
+        )
+    }
+
+    /// Rasterize the run only if the caller accepts its measured bitmap bounds.
+    /// The callback runs after validation and extent calculation, before the
+    /// bitmap allocation or glyph drawing. It receives the eventual origin and size.
+    pub fn raster_if(
+        &self,
+        glyphs: &[Glyph],
+        style: RasterStyle,
+        include: impl FnOnce([i32; 2], [u32; 2]) -> bool,
+    ) -> Result<Option<Bitmap>> {
+        let RasterStyle {
+            size,
+            hint,
+            color,
+            matrix,
+            embolden,
+        } = style;
         let [a, b, c, d, _, _] = matrix;
         if !matrix.iter().all(|v| v.is_finite())
             || (a * d - b * c).abs() < 1e-12
@@ -194,6 +237,11 @@ impl Font {
         if w > 16384. || h > 16384. || w * h * 4. > 64. * 1024. * 1024. {
             return Err(Error::InvalidRequest);
         }
+        let origin = [x as i32, y as i32];
+        let dimensions = [w as u32, h as u32];
+        if !include(origin, dimensions) {
+            return Ok(None);
+        }
         let mut surface =
             ImageSurface::create(Format::ARgb32, w as i32, h as i32).context(super::CairoSnafu)?;
         {
@@ -240,8 +288,8 @@ impl Font {
             }
         }
         Ok(Some(Bitmap {
-            origin: [x as i32, y as i32],
-            size: [w as u32, h as u32],
+            origin,
+            size: dimensions,
             rgba,
         }))
     }

@@ -3,7 +3,7 @@ use crate::byte_lru::ByteLru;
 use crate::{Error, Result};
 use kurbo::Rect;
 use peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
-use plico_native::text::positioned::{Font, Glyph};
+use plico_native::text::positioned::{Font, Glyph, RasterStyle};
 use plico_renderer::PaintCommand;
 use std::{
     hash::{Hash, Hasher},
@@ -27,9 +27,16 @@ struct Raster {
     image: ImageData,
     origin: [i32; 2],
 }
+
+struct MeasuredInk {
+    key: Key,
+    bounds: Option<([i32; 2], [u32; 2])>,
+}
+
 pub(crate) struct GlyphCache {
     fonts: lru::LruCache<(u64, u32, Vec<i16>), (Font, usize)>,
     rasters: ByteLru<u64, Raster>,
+    measured_ink: ByteLru<u64, MeasuredInk>,
     font_bytes: usize,
     sources: std::collections::HashMap<u64, (usize, usize)>,
 }
@@ -38,6 +45,7 @@ impl Default for GlyphCache {
         Self {
             fonts: lru::LruCache::new(NonZeroUsize::new(32).unwrap()),
             rasters: ByteLru::new(256),
+            measured_ink: ByteLru::new(4096),
             font_bytes: 0,
             sources: Default::default(),
         }
@@ -50,12 +58,25 @@ fn unsupported(reason: &str) -> Error {
     }
 }
 impl GlyphCache {
+    pub(crate) fn measure_ink(&mut self, command: &PaintCommand) -> Option<Rect> {
+        let Some((_, ink)) = self.raster(command, Rect::ZERO).ok()? else {
+            return Some(Rect::ZERO);
+        };
+        // The same extents size the Cairo draw bitmap. Pad for differences in
+        // the outward rounding at fractional translation and clip AA.
+        Some(ink.inflate(2., 2.))
+    }
+
     pub fn stats(&self) -> (usize, usize, usize, usize) {
         let (rasters, pixel_bytes) = self.rasters.stats();
         (self.fonts.len(), self.font_bytes, rasters, pixel_bytes)
     }
 
-    pub fn raster(&mut self, command: &PaintCommand) -> Result<Option<(ImageData, Rect)>> {
+    pub fn raster(
+        &mut self,
+        command: &PaintCommand,
+        clip: Rect,
+    ) -> Result<Option<(Option<ImageData>, Rect)>> {
         let PaintCommand::GlyphRun {
             font,
             font_size,
@@ -122,7 +143,16 @@ impl GlyphCache {
             });
         }
         let scale = a.hypot(b);
-        let shift = [x.floor(), y.floor()];
+        // Positions are keyed relative to an integer-pixel origin. Anchor
+        // that origin to the run so identical wrapped lines can share a raster
+        // even when they came from different positions in the same layout.
+        let mut shift = [x.floor(), y.floor()];
+        if *embolden == kurbo::Vec2::ZERO
+            && let Some(first) = glyphs.first()
+        {
+            let [gx, gy] = [f64::from(first.x), f64::from(first.y)];
+            shift = [(a * gx + c * gy + x).floor(), (b * gx + d * gy + y).floor()];
+        }
         let mut color = color.components;
         color[3] *= brush_alpha;
         let key = Key {
@@ -170,21 +200,31 @@ impl GlyphCache {
             g.y.to_bits().hash(&mut hash);
         }
         let id = hash.finish();
-        let bounds = |origin: [i32; 2], image: &ImageData| {
+        let bounds = |origin: [i32; 2], [width, height]: [u32; 2]| {
             Rect::new(
                 shift[0] + origin[0] as f64,
                 shift[1] + origin[1] as f64,
-                shift[0] + origin[0] as f64 + image.width as f64,
-                shift[1] + origin[1] as f64 + image.height as f64,
+                shift[0] + origin[0] as f64 + width as f64,
+                shift[1] + origin[1] as f64 + height as f64,
             )
         };
         if let Some(raster) = self.rasters.get(&id)
             && raster.key == key
         {
-            return Ok(Some((
-                raster.image.clone(),
-                bounds(raster.origin, &raster.image),
-            )));
+            let ink = bounds(raster.origin, [raster.image.width, raster.image.height]);
+            let image = (!ink.intersect(clip).is_zero_area()).then(|| raster.image.clone());
+            return Ok(Some((image, ink)));
+        }
+        if let Some(measured) = self.measured_ink.get(&id)
+            && measured.key == key
+        {
+            let Some((origin, size)) = measured.bounds else {
+                return Ok(None);
+            };
+            let ink = bounds(origin, size);
+            if ink.intersect(clip).is_zero_area() {
+                return Ok(Some((None, ink)));
+            }
         }
         let font_id = (font.data.id(), font.index, normalized_coords.to_vec());
         if !self.fonts.contains(&font_id) {
@@ -220,22 +260,48 @@ impl GlyphCache {
             source.0 += 1;
             self.fonts.put(font_id.clone(), (native, bytes));
         }
+        let mut clipped = None;
         let Some(bitmap) = self
             .fonts
             .get(&font_id)
             .unwrap()
             .0
-            .raster_transformed(
+            .raster_if(
                 &key.glyphs,
-                key.size,
-                key.hint,
-                key.color,
-                key.glyph_transform,
-                key.embolden,
+                RasterStyle {
+                    size: key.size,
+                    hint: key.hint,
+                    color: key.color,
+                    matrix: key.glyph_transform,
+                    embolden: key.embolden,
+                },
+                |origin, size| {
+                    let ink = bounds(origin, size);
+                    if ink.intersect(clip).is_zero_area() {
+                        clipped = Some((origin, size));
+                        return false;
+                    }
+                    true
+                },
             )
             .map_err(|source| Error::Text { source })?
         else {
-            return Ok(None);
+            let result = clipped.map(|(origin, size)| (None, bounds(origin, size)));
+            if clip.is_zero_area() {
+                let bytes = std::mem::size_of::<MeasuredInk>()
+                    + key.glyphs.capacity() * std::mem::size_of::<Glyph>()
+                    + key.coordinates.capacity() * std::mem::size_of::<i16>();
+                self.measured_ink.put(
+                    id,
+                    MeasuredInk {
+                        key,
+                        bounds: clipped,
+                    },
+                    bytes,
+                    4 * 1024 * 1024,
+                );
+            }
+            return Ok(result);
         };
         let bytes = bitmap.rgba.len()
             + key.glyphs.len() * std::mem::size_of::<Glyph>()
@@ -247,7 +313,7 @@ impl GlyphCache {
             width: bitmap.size[0],
             height: bitmap.size[1],
         };
-        let rect = bounds(bitmap.origin, &image);
+        let rect = bounds(bitmap.origin, bitmap.size);
         self.rasters.put(
             id,
             Raster {
@@ -258,6 +324,6 @@ impl GlyphCache {
             bytes,
             64 * 1024 * 1024,
         );
-        Ok(Some((image, rect)))
+        Ok(Some((Some(image), rect)))
     }
 }
