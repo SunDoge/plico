@@ -68,7 +68,13 @@ pub(super) fn decode(
             }
             accumulate(&row, &columns, &mut sums);
         }
-        for ((pixel, sum), columns) in pixels.chunks_exact_mut(4).zip(&sums).zip(&columns) {
+        for ((pixel, sum), columns) in pixels
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(&sums)
+            .zip(&columns)
+        {
             let count = window.len() as u64 * columns.len() as u64;
             for (channel, sum) in pixel.iter_mut().zip(sum) {
                 *channel = ((sum + count / 2) / count) as u8;
