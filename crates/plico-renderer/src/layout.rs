@@ -3,13 +3,16 @@
 
 #![warn(missing_docs)]
 
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
 use taffy::geometry::Size;
 use taffy::{AvailableSpace, NodeId, TaffyTree, TraversePartialTree};
 
 use crate::style::{CornerRadii, Paint};
 use crate::text::TextContext;
+
+mod native_text;
+use native_text::measure_native_text;
 
 fn text_measurement_width(
     known_width: Option<f32>,
@@ -205,6 +208,7 @@ fn compute_layout_with_widget_measurement(
         root,
         available,
         move |input, id, ctx: Option<&mut Paint>, style| {
+            let mut measured_native = None;
             let mut result = taffy::compute_leaf_layout(
                 input,
                 style,
@@ -246,39 +250,19 @@ fn compute_layout_with_widget_measurement(
                                 height: content_known(known.height, avail.height),
                             };
                             let wraps = paint.wrap_text || paint.text_max_lines > 0;
-                            if measure.text().uses_native_paragraph(paint) {
-                                let request =
-                                    measure.text().paragraph_request(paint, None).unwrap();
-                                let mut intrinsic_request = request.clone();
-                                intrinsic_request.max_lines = 0;
-                                intrinsic_request.ellipsis = false;
-                                if let Some(intrinsic_paragraph) = measure
-                                    .text()
-                                    .native_paragraph(std::sync::Arc::new(intrinsic_request))
-                                {
-                                    let intrinsic = intrinsic_paragraph.metrics().intrinsic;
-                                    let intrinsic =
-                                        if wraps { intrinsic } else { [intrinsic[1]; 2] };
-                                    let (width, layout_width) = text_measurement_width(
-                                        known.width,
-                                        avail.width,
-                                        wraps,
-                                        intrinsic,
-                                    );
-                                    let mut request = request;
-                                    request.width = layout_width;
-                                    if let Some(paragraph) = measure
-                                        .text()
-                                        .native_paragraph(std::sync::Arc::new(request))
-                                    {
-                                        return Size {
-                                            width,
-                                            height: known
-                                                .height
-                                                .unwrap_or(paragraph.metrics().height),
-                                        };
-                                    }
-                                }
+                            if measure.text().uses_native_paragraph(paint)
+                                && let Some((width, layout_width, metrics)) = measure_native_text(
+                                    measure.text(),
+                                    paint,
+                                    known.width,
+                                    avail.width,
+                                )
+                            {
+                                measured_native = Some((layout_width, metrics));
+                                return Size {
+                                    width,
+                                    height: known.height.unwrap_or(metrics.height),
+                                };
                             }
                             let tabular =
                                 paint.flags.contains(crate::style::PaintFlags::TABULAR_NUMS);
@@ -397,15 +381,17 @@ fn compute_layout_with_widget_measurement(
                     } else {
                         paint
                     };
-                    let request = tcx
-                        .paragraph_request(
-                            paint,
-                            (paint.wrap_text || paint.text_ellipsis || paint.text_max_lines > 0)
-                                .then_some(width),
-                        )
-                        .unwrap();
-                    tcx.native_paragraph(std::sync::Arc::new(request))
-                        .map(|p| p.metrics())
+                    let width =
+                        (paint.wrap_text || paint.text_ellipsis || paint.text_max_lines > 0)
+                            .then_some(width);
+                    if let Some((_, metrics)) =
+                        measured_native.filter(|(measured_width, _)| *measured_width == width)
+                    {
+                        Some(metrics)
+                    } else {
+                        let request = tcx.paragraph_request(paint, width).unwrap();
+                        tcx.native_paragraph(Arc::new(request)).map(|p| p.metrics())
+                    }
                 } else {
                     None
                 };
