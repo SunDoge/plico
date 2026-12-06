@@ -1,6 +1,5 @@
 # Remove a path once its remaining v1 declarations have been migrated.
 apps/gallery-bun-tests/src/components/accessibility.rs
-apps/gallery-bun-tests/src/components/alert.rs
 apps/gallery-bun-tests/src/components/attachment.rs
 apps/gallery-bun-tests/src/components/calendar.rs
 apps/gallery-bun-tests/src/components/mobile_back.rs
@@ -29,7 +28,6 @@ apps/gallery/src/component_preview/accordion__preferences.rs
 apps/gallery/src/component_preview/alert.rs
 apps/gallery/src/component_preview/alert__activity_log.rs
 apps/gallery/src/component_preview/alert__tones.rs
-apps/gallery/src/component_preview/alert_dialog.rs
 apps/gallery/src/component_preview/anchored_popover.rs
 apps/gallery/src/component_preview/anchored_popover__side.rs
 apps/gallery/src/component_preview/animated_list.rs
@@ -192,6 +190,7 @@ apps/gallery/src/component_preview/video.rs
 apps/gallery/src/component_preview/video/frames.rs
 apps/gallery/src/component_preview/video/gstreamer.rs
 apps/gallery/src/component_preview/virtual_list.rs
+apps/gallery/src/component_preview_legacy/alert_dialog.rs
 apps/gallery/src/component_preview_legacy/button.rs
 apps/gallery/src/component_preview_legacy/button__disabled.rs
 apps/gallery/src/component_preview_legacy/checkbox.rs

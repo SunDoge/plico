@@ -252,6 +252,22 @@ const { chromium } = require("playwright");
       await page.keyboard.press("Space");
       await checked("false", "false", "false");
       await healthy();
+      preview.searchParams.set("component", "alert-dialog");
+      await page.goto(preview.href);
+      await page.waitForFunction(() => window.plico?.frames > 0);
+      await click("Archive project");
+      await page.waitForFunction(() => window.plico.semantics().some(node =>
+        node.role === "AlertDialog" && node.label === "Archive project?"
+      ));
+      await page.keyboard.press("Escape");
+      await page.waitForFunction(() => window.plico.semantics().some(node => node.label === "No response") &&
+        !window.plico.semantics().some(node => node.role === "AlertDialog")
+      );
+      await click("Archive project");
+      await page.waitForFunction(() => window.plico.semantics().some(node => node.role === "AlertDialog"));
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(() => window.plico.semantics().some(node => node.label === "Archived"));
+      await healthy();
       await require("./wheel-smoke.cjs")(page, preview.href);
       await healthy();
       preview.searchParams.set("component", "decimal-input");

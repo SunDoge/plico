@@ -178,6 +178,7 @@ pub(crate) struct TreeInner {
     pub(crate) layout_runs: usize,
     pub(crate) paint_runs: usize,
     pub(crate) overlays: Vec<NodeId>,
+    pub(crate) modal_openers: HashMap<NodeId, NodeId>,
     pub(crate) embedded_views: crate::embedded_view::EmbeddedViews,
     pub(crate) semantics_revision: u64,
     pub(crate) child_scratch: Vec<Vec<(Key, NodeId)>>,
@@ -218,6 +219,7 @@ impl TreeInner {
             layout_runs: 0,
             paint_runs: 0,
             overlays: Vec::new(),
+            modal_openers: HashMap::new(),
             embedded_views: Default::default(),
             semantics_revision: 0,
             child_scratch: Vec::new(),
@@ -307,10 +309,21 @@ impl TreeInner {
             }
             if self.focused == Some(id) {
                 self.focused = None;
+                self.focus_revision = self.focus_revision.wrapping_add(1);
             }
             self.overlays.retain(|&oid| oid != id);
             for (_, child) in pod.children {
                 self.remove_subtree(child);
+            }
+            let opener = self.modal_openers.remove(&id);
+            if self.focused.is_none()
+                && let Some(target) = opener
+                && self
+                    .get_pod(target)
+                    .and_then(|p| p.widget.as_deref())
+                    .is_some_and(Widget::focusable)
+            {
+                self.set_focus(Some(target));
             }
         }
     }
@@ -592,7 +605,10 @@ impl TreeInner {
 
     pub(crate) fn collect_focusable(&self, id: NodeId, out: &mut Vec<NodeId>) {
         let pod = self.pod(id);
-        if pod.widget.as_deref().is_some_and(Widget::focusable)
+        if pod
+            .widget
+            .as_deref()
+            .is_some_and(|widget| widget.focusable() && widget.tab_stop())
             || self.web_view_widget(id).is_some_and(|view| {
                 !view.style.disabled && self.embedded_views.tab_stops.contains(&view.view)
             })
@@ -1036,7 +1052,7 @@ impl Tree {
                                     .pod(target)
                                     .widget
                                     .as_deref()
-                                    .is_some_and(Widget::focusable)
+                                    .is_some_and(Widget::focus_on_pointer)
                                 {
                                     self.inner.set_focus(Some(target));
                                 }
@@ -1138,7 +1154,24 @@ impl Tree {
             UiEvent::Wheel(ev) => {
                 let pt = KurboPoint::new(ev.position.x, ev.position.y);
                 let mut path = Vec::new();
-                self.inner.hit_path(self.inner.root, pt, &mut path);
+                for &overlay in self.inner.overlays.iter().rev() {
+                    self.inner.hit_path(overlay, pt, &mut path);
+                    if !path.is_empty() {
+                        break;
+                    }
+                    if self
+                        .inner
+                        .pod(overlay)
+                        .widget
+                        .as_deref()
+                        .is_some_and(Widget::is_modal)
+                    {
+                        return EventResult::HANDLED;
+                    }
+                }
+                if path.is_empty() {
+                    self.inner.hit_path(self.inner.root, pt, &mut path);
+                }
                 for target in path.into_iter().rev() {
                     let r = self.inner.dispatch_to(target, event);
                     if r.handled {

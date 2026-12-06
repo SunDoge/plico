@@ -1,5 +1,6 @@
 //! Headless control matrices mounted directly in the retained tree.
 
+mod alert;
 mod menu;
 
 use gallery::component_preview::{ComponentPreview, PreviewView};
@@ -33,6 +34,7 @@ pub struct SwitchConfig {
 
 enum Controls {
     Preview(PreviewView),
+    Alert(alert::Alert),
     Slider { config: SliderConfig, value: f64 },
     Switch { checked: bool, disabled: bool },
     TextInput { value: String, multiline: bool },
@@ -55,8 +57,12 @@ impl TreeView for Controls {
             view.show(ui);
             return;
         }
+        if let Self::Alert(alert) = self {
+            alert.show(ui);
+            return;
+        }
         column().align(Align::Start).show(ui, |ui| match self {
-            Self::Preview(_) => unreachable!(),
+            Self::Preview(_) | Self::Alert(_) => unreachable!(),
             Self::Slider { config, value } => {
                 let length = config.length as f32;
                 let (width, height) = if config.vertical {

@@ -10,6 +10,7 @@ pub use cloth::cloth_surface;
 pub use editable_text::{EditableText, EditableTextResponse, editable_text};
 mod glass_surface;
 pub use glass_surface::glass_surface;
+mod alert_dialog;
 pub mod aspect_fit;
 pub mod button;
 mod checkbox_face;
@@ -37,6 +38,7 @@ pub mod svg;
 pub mod text;
 pub mod toggle;
 
+pub use alert_dialog::{AlertButton, AlertChoice, alert_dialog};
 pub use aspect_fit::{AspectFit, AspectFitWidget, aspect_fit};
 pub use button::{Button, ButtonVariant, ButtonWidget, button, button_base};
 pub use checkbox_group::{CheckboxGroupItem, checkbox_group};
@@ -66,8 +68,8 @@ pub use kit::{
 pub use number_input::{NumberInput, number_input};
 pub use overlay::{Modal, ModalWidget, modal};
 pub use overlays::{
-    AlertChoice, SplitAction, alert_dialog, combobox, command_palette, menu_button, radio_group,
-    split_button, toast_host, toggle_button, tooltip,
+    SplitAction, combobox, command_palette, menu_button, radio_group, split_button, toast_host,
+    toggle_button, tooltip,
 };
 pub use range_slider::{RangeSlider, range_slider};
 pub use scroll::{Scroll, ScrollWidget, scroll};

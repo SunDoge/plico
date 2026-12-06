@@ -1,11 +1,11 @@
 //! Complete selection & overlay control family composed from `plico-tree` owned builders.
 //!
 //! Covers: `toggle_button`, `radio_group`,
-//! `menu_button`, `split_button`, `combobox`, `command_palette`, `alert_dialog`,
+//! `menu_button`, `split_button`, `combobox`, `command_palette`,
 //! `tooltip`, and `toast_host`.
 
 use crate::{
-    style::{Align, Color, Elevation, Justify},
+    style::{Align, Color, Elevation},
     ui::Ui,
     widgets::{
         InputNavigation, Tone, button, button_base, column, divider, modal, radio, row, scroll,
@@ -258,50 +258,6 @@ pub fn command_palette(
         }
     });
     activated
-}
-
-/// Outcome of [`alert_dialog`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AlertChoice {
-    Confirm,
-    Cancel,
-}
-
-/// Modal confirmation dialog with confirm/cancel actions and Escape dismissal.
-#[track_caller]
-#[rustfmt::skip]
-pub fn alert_dialog(
-    ui: &mut Ui<'_>,
-    open: &mut bool,
-    title: &str,
-    message: &str,
-    confirm_label: &str,
-    cancel_label: &str,
-) -> Option<AlertChoice> {
-    let mut choice = None;
-    ui.scope(|ui| {
-        let resp = modal(title, *open).width(380.).show(ui, |ui| {
-            column().width_full().gap(12.).show(ui, |ui| {
-                text(title).font_size(17.).weight(700).show(ui);
-                text(message).font_size(13.).color(Color::Muted).show(ui);
-                row().width_full().justify(Justify::End).gap(8.).show(ui, |ui| {
-                    if button(cancel_label).show(ui).clicked() {
-                        choice = Some(AlertChoice::Cancel);
-                        *open = false;
-                    }
-                    if button(confirm_label).primary().show(ui).clicked() {
-                        choice = Some(AlertChoice::Confirm);
-                        *open = false;
-                    }
-                });
-            });
-        });
-        if resp.dismissed() {
-            *open = false;
-            choice.get_or_insert(AlertChoice::Cancel);
-        }
-    });
-    choice
 }
 
 /// Hover-aware tooltip wrapper showing a floating hint label above/below its anchor.

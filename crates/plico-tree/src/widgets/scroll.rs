@@ -29,6 +29,7 @@ pub struct ScrollWidget {
     pub content_height: f32,
     pub viewport_height: f32,
     pending_reveal: Option<(f32, f32)>,
+    fit_content: bool,
 }
 
 impl ScrollWidget {
@@ -57,10 +58,9 @@ impl Widget for ScrollWidget {
     }
 
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
-        let viewport =
+        let mut viewport =
             self.style
                 .resolve_size(constraints, constraints.max.width, constraints.max.height);
-        self.viewport_height = viewport.height;
 
         let inner_w = (viewport.width - self.style.padding.left - self.style.padding.right).max(0.);
         let children = cx.children();
@@ -80,6 +80,12 @@ impl Widget for ScrollWidget {
             y += sz.height;
         }
         self.content_height = y + self.style.padding.bottom;
+        if self.fit_content {
+            viewport.height = self
+                .content_height
+                .clamp(constraints.min.height, viewport.height);
+        }
+        self.viewport_height = viewport.height;
         let prev_offset = self.offset_y;
         if let Some((top, bottom)) = self.pending_reveal.take() {
             if top < self.offset_y {
@@ -123,8 +129,8 @@ impl Widget for ScrollWidget {
         if max_s > 0.5 && self.content_height > 0. {
             let rect = cx.rect();
             let track_h = (rect.height() - 4.).max(1.);
-            let thumb_h =
-                ((self.viewport_height / self.content_height) as f64 * track_h).clamp(24., track_h);
+            let thumb_h = ((self.viewport_height / self.content_height) as f64 * track_h)
+                .clamp(24_f64.min(track_h), track_h);
             let frac = f64::from(self.offset_y / max_s);
             let thumb_y = rect.y0 + 2. + frac * (track_h - thumb_h);
             let thumb_rect = Rect::new(rect.x1 - 9., thumb_y, rect.x1 - 3., thumb_y + thumb_h);
@@ -168,6 +174,7 @@ pub struct Scroll {
     key: Option<Key>,
     style: BoxStyle,
     reveal: Option<(f32, f32)>,
+    fit_content: bool,
 }
 
 impl Scroll {
@@ -175,6 +182,11 @@ impl Scroll {
 
     pub fn key(mut self, key: impl Hash) -> Self {
         self.key = Some(Key::of(key));
+        self
+    }
+
+    pub(super) fn fit_content(mut self) -> Self {
+        self.fit_content = true;
         self
     }
 
@@ -221,6 +233,7 @@ impl WidgetSpec for Scroll {
                 content_height: 0.,
                 viewport_height: 0.,
                 pending_reveal: self.reveal,
+                fit_content: self.fit_content,
             },
             Response {
                 enabled,
@@ -231,8 +244,9 @@ impl WidgetSpec for Scroll {
 
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
-        if widget.style != self.style {
+        if widget.style != self.style || widget.fit_content != self.fit_content {
             widget.style = self.style;
+            widget.fit_content = self.fit_content;
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
         if let Some(range) = self.reveal {
@@ -256,5 +270,6 @@ pub fn scroll() -> Scroll {
         key: None,
         style: BoxStyle::default(),
         reveal: None,
+        fit_content: false,
     }
 }

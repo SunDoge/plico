@@ -12,8 +12,8 @@ use plico_renderer::{
 
 use crate::{
     impl_box_style_methods,
-    key::Key,
-    style::{BoxStyle, Color, Edges, resolve_color},
+    key::{Key, NodeId},
+    style::{BoxStyle, Color, Edges},
     ui::Ui,
     widget::{
         AccessCx, BoxConstraints, DirtyFlags, EventCx, EventResult, LayoutCx, PaintCx, Point, Size,
@@ -28,6 +28,22 @@ pub struct ModalWidget {
     pub dismiss_on_backdrop: bool,
     panel_rect: Rect,
     pending_close: bool,
+    alert: bool,
+    description: Option<NodeId>,
+}
+
+impl ModalWidget {
+    pub(super) fn describe(ui: &mut Ui<'_>, modal: NodeId, message: Option<NodeId>) {
+        if let Some(widget) = ui
+            .tree
+            .pod_mut(modal)
+            .widget
+            .as_deref_mut()
+            .and_then(|widget| widget.as_any_mut().downcast_mut::<Self>())
+        {
+            widget.description = message;
+        }
+    }
 }
 
 impl Widget for ModalWidget {
@@ -39,6 +55,18 @@ impl Widget for ModalWidget {
         true
     }
 
+    fn focusable(&self) -> bool {
+        self.alert
+    }
+
+    fn tab_stop(&self) -> bool {
+        false
+    }
+
+    fn focus_on_pointer(&self) -> bool {
+        false
+    }
+
     fn interactive(&self) -> bool {
         true
     }
@@ -47,28 +75,60 @@ impl Widget for ModalWidget {
         // Modal occupies full window viewport so backdrop intercepts background clicks.
         let vw = constraints.max.width;
         let vh = constraints.max.height;
-        let max_panel_w = match self.style.max_width {
-            crate::Length::Px(v) => v.min(vw - 32.),
-            _ => 420.0_f32.min((vw - 32.).max(120.)),
-        };
-        let panel_w = match self.style.width {
-            crate::Length::Px(v) => v.min(vw - 32.),
-            _ => max_panel_w,
+        let children = cx.children();
+        let panel_w = if self.alert {
+            let metrics = cx.theme().metrics;
+            let room = (vw - f32::from(metrics.space(10))).max(0.);
+            let actions = children.last().copied().map_or(0., |id| {
+                cx.layout_child(
+                    id,
+                    BoxConstraints::loose(Size::new(f32::INFINITY, f32::INFINITY)),
+                )
+                .width
+            });
+            (actions + self.style.padding.left + self.style.padding.right)
+                .clamp(f32::from(metrics.space(75)).min(room), room)
+        } else {
+            let room = (vw - 32.).max(0.);
+            let max_panel_w = match self.style.max_width {
+                crate::Length::Px(v) => v.min(room),
+                _ => 420.0_f32.min(room),
+            };
+            match self.style.width {
+                crate::Length::Px(v) => v.min(room),
+                _ => max_panel_w,
+            }
         };
         let inner_w = (panel_w - self.style.padding.left - self.style.padding.right).max(0.);
-        let children = cx.children();
-        let mut y = self.style.padding.top;
-        for (i, child) in children.iter().copied().enumerate() {
-            if i > 0 {
-                y += self.style.gap;
-            }
-            let sz = cx.layout_child(
-                child,
-                BoxConstraints::loose(Size::new(inner_w, (vh - 64.).max(80.))),
-            );
-            y += sz.height;
-        }
-        let panel_h = (y + self.style.padding.bottom).min((vh - 32.).max(80.));
+        let vertical_insets = self.style.padding.top + self.style.padding.bottom;
+        let panel_h = if self.alert {
+            let height_limit = (vh - 32.).max(0.);
+            let inner_limit = (height_limit - vertical_insets).max(0.);
+            let [body, actions] = children.as_slice() else {
+                return Size::new(vw, vh);
+            };
+            let constrained = |max_height| BoxConstraints {
+                min: Size::new(inner_w, 0.),
+                max: Size::new(inner_w, max_height),
+            };
+            let action_height = cx.layout_child(*actions, constrained(inner_limit)).height;
+            let body_limit = (inner_limit - action_height - self.style.gap).max(0.);
+            let body_height = cx.layout_child(*body, constrained(body_limit)).height;
+            (vertical_insets + body_height + self.style.gap + action_height).min(height_limit)
+        } else {
+            let heights = children
+                .iter()
+                .map(|&child| {
+                    cx.layout_child(
+                        child,
+                        BoxConstraints::loose(Size::new(inner_w, (vh - 64.).max(80.))),
+                    )
+                    .height
+                })
+                .sum::<f32>();
+            let gaps = self.style.gap * children.len().saturating_sub(1) as f32;
+            (vertical_insets + heights + gaps).min((vh - 32.).max(80.))
+        };
         let px = ((vw - panel_w) * 0.5).max(0.);
         let py = ((vh - panel_h) * 0.5).max(0.);
         self.panel_rect = Rect::new(
@@ -92,47 +152,19 @@ impl Widget for ModalWidget {
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
         // Translucent backdrop covering full viewport
-        let backdrop = peniko::Color::from_rgba8(0, 0, 0, 110);
+        let backdrop = peniko::Color::from_rgba8(0, 0, 0, if self.alert { 102 } else { 110 });
         scene.fill(Fill::NonZero, Affine::IDENTITY, backdrop, None, &cx.rect());
 
-        // Dialog panel with continuous corners
         let mut panel_style = self.style;
         panel_style.background.get_or_insert(Color::Panel);
-        if panel_style.border_width == 0. {
+        if !self.alert && panel_style.border_width == 0. {
             panel_style.border_width = 1.;
             panel_style.border_color = Some(Color::Border);
         }
-        let prev_rect = cx.rect;
-        // Paint panel box at self.panel_rect
-        let radii = plico_renderer::style::CornerRadii::uniform(panel_style.radius);
-        let fill_color = resolve_color(cx.theme(), panel_style.background.unwrap_or(Color::Panel));
-        let shape = plico_renderer::corner_shape::corner_shape(
-            self.panel_rect,
-            radii,
-            panel_style.corner_smoothing,
-        );
-        scene.fill(Fill::NonZero, Affine::IDENTITY, fill_color, None, &shape);
-        if panel_style.border_width > 0.
-            && let Some(bc) = panel_style.border_color
-        {
-            let stroke = kurbo::Stroke::new(f64::from(panel_style.border_width));
-            let bshape = plico_renderer::corner_shape::corner_shape(
-                self.panel_rect
-                    .inset(-f64::from(panel_style.border_width) * 0.5),
-                plico_renderer::style::CornerRadii::uniform(
-                    (panel_style.radius - panel_style.border_width * 0.5).max(0.),
-                ),
-                panel_style.corner_smoothing,
-            );
-            scene.stroke(
-                &stroke,
-                Affine::IDENTITY,
-                resolve_color(cx.theme(), bc),
-                None,
-                &bshape,
-            );
-        }
-        let _ = prev_rect;
+        let previous = cx.rect;
+        cx.rect = self.panel_rect;
+        cx.paint_box(scene, &panel_style);
+        cx.rect = previous;
         cx.paint_children(scene);
     }
 
@@ -158,8 +190,20 @@ impl Widget for ModalWidget {
     }
 
     fn accessibility(&self, _cx: &AccessCx<'_>, node: &mut SemanticNode) {
-        node.role = SemanticRole::Dialog;
+        node.role = if self.alert {
+            SemanticRole::AlertDialog
+        } else {
+            SemanticRole::Dialog
+        };
         node.label = Some(self.title.clone());
+        let panel = self.panel_rect;
+        node.bounds = [
+            panel.x0 as f32,
+            panel.y0 as f32,
+            panel.x1 as f32,
+            panel.y1 as f32,
+        ];
+        node.described_by.extend(self.description.map(NodeId::raw));
     }
 
     crate::impl_widget_any!();
@@ -169,6 +213,7 @@ impl Widget for ModalWidget {
 pub struct ModalResponse<R> {
     pub inner: Option<R>,
     dismissed: bool,
+    pub(super) mounted: Option<(NodeId, bool)>,
 }
 
 impl<R> ModalResponse<R> {
@@ -188,6 +233,7 @@ pub struct Modal<'t> {
     open: bool,
     style: BoxStyle,
     dismiss_on_backdrop: bool,
+    alert: bool,
 }
 
 impl<'t> Modal<'t> {
@@ -203,6 +249,12 @@ impl<'t> Modal<'t> {
         self
     }
 
+    pub(super) fn alert(mut self) -> Self {
+        self.alert = true;
+        self.dismiss_on_backdrop = false;
+        self
+    }
+
     #[track_caller]
     pub fn show<R>(
         mut self,
@@ -213,6 +265,7 @@ impl<'t> Modal<'t> {
             return ModalResponse {
                 inner: None,
                 dismissed: false,
+                mounted: None,
             };
         }
         if self.style.radius == 0. {
@@ -224,17 +277,25 @@ impl<'t> Modal<'t> {
         if self.style.gap == 0. {
             self.style.gap = 12.;
         }
-        let (_id, dismissed, inner) = ui.container(self, children);
+        let opener = ui.tree.focused;
+        let (id, (opened, dismissed), inner) = ui.container(self, children);
+        if opened && let Some(opener) = opener {
+            ui.tree.modal_openers.insert(id, opener);
+            if ui.tree.focused == Some(opener) {
+                ui.tree.set_focus(None);
+            }
+        }
         ModalResponse {
             inner: Some(inner),
             dismissed,
+            mounted: Some((id, opened)),
         }
     }
 }
 
 impl WidgetSpec for Modal<'_> {
     type Widget = ModalWidget;
-    type Response = bool;
+    type Response = (bool, bool);
 
     fn explicit_key(&self) -> Option<Key> {
         self.key
@@ -248,8 +309,10 @@ impl WidgetSpec for Modal<'_> {
                 dismiss_on_backdrop: self.dismiss_on_backdrop,
                 panel_rect: Rect::ZERO,
                 pending_close: false,
+                alert: self.alert,
+                description: None,
             },
-            false,
+            (true, false),
         )
     }
 
@@ -259,14 +322,16 @@ impl WidgetSpec for Modal<'_> {
         if widget.title.as_str() != self.title.as_ref()
             || widget.style != self.style
             || widget.dismiss_on_backdrop != self.dismiss_on_backdrop
+            || widget.alert != self.alert
         {
             widget.title.clear();
             widget.title.push_str(&self.title);
             widget.style = self.style;
             widget.dismiss_on_backdrop = self.dismiss_on_backdrop;
+            widget.alert = self.alert;
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
-        (dirty, dismissed)
+        (dirty, (false, dismissed))
     }
 }
 
@@ -279,5 +344,6 @@ pub fn modal<'t>(title: impl Into<Cow<'t, str>>, open: bool) -> Modal<'t> {
         open,
         style: BoxStyle::default(),
         dismiss_on_backdrop: true,
+        alert: false,
     }
 }

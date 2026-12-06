@@ -87,7 +87,7 @@ impl TreeView for OverlaysApp {
                 self.alert_open = true;
             }
             if let Some(c) = alert_dialog(ui, &mut self.alert_open, "Confirm Delete", "This cannot be undone.",
-                "Confirm", "Cancel") {
+                &["Cancel", "Confirm"].map(AlertButton::new)) {
                 self.alert_choice = Some(c);
             }
             toast_host(ui, &mut self.toasts);
@@ -137,11 +137,74 @@ fn selection_and_overlay_family_works() {
     t.click("Delete Item");
     assert!(t.view().alert_open);
     t.click("Confirm");
-    assert_eq!(t.view().alert_choice, Some(AlertChoice::Confirm));
+    assert_eq!(t.view().alert_choice, Some(AlertChoice::Action(1)));
     assert!(!t.view().alert_open);
 
     // Toast dismiss
     assert_eq!(t.view().toasts.len(), 1);
     t.click("Dismiss toast 0");
     assert!(t.view().toasts.is_empty());
+}
+
+#[test]
+fn a_short_alert_scrolls_its_message_without_moving_its_actions_or_the_page() {
+    use plico_renderer::{
+        GesturePhase, Modifiers, Point, SemanticRole, UiEvent, WheelDeltaMode, WheelEvent,
+    };
+
+    struct View {
+        open: bool,
+        message: String,
+    }
+
+    impl TreeView for View {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            scroll().size_full().show(ui, |ui| {
+                text("Background").show(ui);
+                box_().height(700.).show(ui);
+            });
+            alert_dialog(
+                ui,
+                &mut self.open,
+                "Confirm",
+                &self.message,
+                &[AlertButton::new("Save")],
+            );
+        }
+    }
+
+    let message = "A long message to verify that only the body scrolls. ".repeat(30);
+    let mut ui = TreeTester::with_viewport(
+        View {
+            open: true,
+            message: message.clone(),
+        },
+        Size::new(300., 200.),
+    );
+    let bounds = |ui: &TreeTester<View>, role, label: &str| {
+        ui.semantics()
+            .nodes
+            .iter()
+            .find(|node| node.role == role && node.label.as_deref() == Some(label))
+            .unwrap_or_else(|| panic!("missing {role:?} with label {label}"))
+            .bounds
+    };
+    let action = bounds(&ui, SemanticRole::Button, "Save");
+    let panel = bounds(&ui, SemanticRole::AlertDialog, "Confirm");
+    assert!(action[3] <= panel[3]);
+    let body = bounds(&ui, SemanticRole::Label, &message);
+    let background = bounds(&ui, SemanticRole::Label, "Background");
+    let event = UiEvent::Wheel(WheelEvent {
+        position: Point { x: 150., y: 56. },
+        delta_x: 0.,
+        delta_y: 60.,
+        delta_mode: WheelDeltaMode::Pixel,
+        phase: GesturePhase::Changed,
+        modifiers: Modifiers::empty(),
+    });
+    ui.source.dispatch(&mut ui.text, event);
+    ui.frame();
+    assert!(bounds(&ui, SemanticRole::Label, &message)[1] < body[1]);
+    assert_eq!(bounds(&ui, SemanticRole::Button, "Save"), action);
+    assert_eq!(bounds(&ui, SemanticRole::Label, "Background"), background);
 }

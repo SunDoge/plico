@@ -9,7 +9,6 @@ use crate::{
 };
 
 mod accessibility;
-mod alert;
 mod attachment;
 mod calendar;
 mod component_kit;

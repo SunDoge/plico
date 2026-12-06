@@ -12,7 +12,9 @@ use plico_renderer::{
     corner_shape::corner_shape,
     style::{CornerRadii, TextAlign},
     svg::SvgImage,
-    text::{brush_for_color, layout_text_styled, single_line_text_metrics},
+    text::{
+        brush_for_color, layout_text_styled, layout_text_styled_overflow, single_line_text_metrics,
+    },
 };
 
 use crate::{
@@ -44,6 +46,7 @@ pub struct ButtonWidget {
     pub variant: ButtonVariant,
     pub style: BoxStyle,
     pub font_size: f32,
+    text_color: Option<Color>,
     pub weight: u16,
     pressed_inside: bool,
     pending_click: bool,
@@ -96,10 +99,10 @@ impl Widget for ButtonWidget {
         if self.cached_arc.as_ref() != self.label.as_str() {
             self.cached_arc = Arc::from(self.label.as_str());
         }
-        let fg = match self.variant {
+        let fg = self.text_color.unwrap_or(match self.variant {
             ButtonVariant::Primary => Color::OnAccent,
             _ => Color::Foreground,
-        };
+        });
         self.ensure_icon(cx.theme().resolve(fg));
         let icon_w = if self.icon_source.is_some() {
             self.icon_size
@@ -187,10 +190,10 @@ impl Widget for ButtonWidget {
             return;
         }
 
-        let fg = match self.variant {
+        let fg = self.text_color.unwrap_or(match self.variant {
             ButtonVariant::Primary => Color::OnAccent,
             _ => Color::Foreground,
-        };
+        });
         let rect = cx.rect();
         let icon_w = if self.cached_icon.is_some() {
             f64::from(self.icon_size)
@@ -206,18 +209,30 @@ impl Widget for ButtonWidget {
                 Arc::from(self.label.as_str())
             };
             let rgba = brush_for_color(resolve_color(cx.theme(), fg));
-            Some(layout_text_styled(
+            let gap = if icon_w > 0. {
+                f64::from(self.style.gap.max(6.))
+            } else {
+                0.
+            };
+            let available = (rect.width()
+                - icon_w
+                - gap
+                - f64::from(self.style.padding.left + self.style.padding.right))
+            .max(0.);
+            Some(layout_text_styled_overflow(
                 cx.text(),
                 arc,
                 self.font_size,
                 f32::from(self.weight),
                 false,
+                0.,
                 None,
                 TextAlign::Start,
                 rgba,
                 Arc::from([]),
                 None,
-                None,
+                Some(available as f32),
+                true,
             ))
         };
         let text_w = text_layout.as_ref().map_or(0., |l| f64::from(l.width()));
@@ -338,6 +353,7 @@ pub struct Button<'t> {
     variant: ButtonVariant,
     style: BoxStyle,
     font_size: Option<f32>,
+    text_color: Option<Color>,
     weight: u16,
 }
 
@@ -374,6 +390,11 @@ impl<'t> Button<'t> {
         self
     }
 
+    pub fn text_color(mut self, color: Color) -> Self {
+        self.text_color = Some(color);
+        self
+    }
+
     pub fn font_size(mut self, size: f32) -> Self {
         self.font_size = Some(size);
         self
@@ -386,7 +407,12 @@ impl<'t> Button<'t> {
 
     /// Submit a standard label button.
     #[track_caller]
-    pub fn show(mut self, ui: &mut Ui<'_>) -> Response {
+    pub fn show(self, ui: &mut Ui<'_>) -> Response {
+        self.show_id(ui).1
+    }
+
+    #[track_caller]
+    pub(super) fn show_id(mut self, ui: &mut Ui<'_>) -> (crate::NodeId, Response) {
         let m = ui.theme().metrics;
         if self.font_size.is_none() {
             self.font_size = Some(f32::from(m.font_size));
@@ -400,7 +426,7 @@ impl<'t> Button<'t> {
         let (id, mut resp) = ui.widget(self);
         resp.hovered = ui.is_hovered(id);
         resp.focused = ui.is_focused(id);
-        resp
+        (id, resp)
     }
 
     /// Submit a custom-content button container (`button_base`).
@@ -439,6 +465,7 @@ impl WidgetSpec for Button<'_> {
                 variant: self.variant,
                 style: self.style,
                 font_size: self.font_size.unwrap_or(14.),
+                text_color: self.text_color,
                 weight: self.weight,
                 pressed_inside: false,
                 pending_click: false,
@@ -456,6 +483,10 @@ impl WidgetSpec for Button<'_> {
 
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
+        if self.text_color != widget.text_color {
+            widget.text_color = self.text_color;
+            dirty |= DirtyFlags::PAINT;
+        }
         let font_size = self.font_size.unwrap_or(14.);
         if widget.label.as_str() != self.label.as_ref() {
             widget.label.clear();
@@ -506,6 +537,7 @@ pub fn button<'t>(label: impl Into<Cow<'t, str>>) -> Button<'t> {
         variant: ButtonVariant::Standard,
         style: BoxStyle::default(),
         font_size: None,
+        text_color: None,
         weight: 500,
     }
 }
@@ -522,6 +554,7 @@ pub fn button_base<'t>(accessible_label: impl Into<Cow<'t, str>>) -> Button<'t> 
         variant: ButtonVariant::CustomBase,
         style: BoxStyle::default(),
         font_size: None,
+        text_color: None,
         weight: 500,
     }
 }

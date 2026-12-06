@@ -156,11 +156,16 @@ impl<'t> Text<'t> {
     }
 
     #[track_caller]
-    pub fn show(mut self, ui: &mut Ui<'_>) {
+    pub fn show(self, ui: &mut Ui<'_>) {
+        self.show_id(ui);
+    }
+
+    #[track_caller]
+    pub(super) fn show_id(mut self, ui: &mut Ui<'_>) -> crate::NodeId {
         if self.font_size.is_none() {
             self.font_size = Some(f32::from(ui.theme().metrics.font_size));
         }
-        let _ = ui.widget(self);
+        ui.widget(self).0
     }
 }
 

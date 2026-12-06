@@ -514,6 +514,16 @@ pub trait Widget: Any {
         DirtyFlags::empty()
     }
 
+    /// Whether a focusable widget participates in keyboard Tab traversal.
+    fn tab_stop(&self) -> bool {
+        true
+    }
+
+    /// Whether pressing this widget moves keyboard focus to it.
+    fn focus_on_pointer(&self) -> bool {
+        self.focusable()
+    }
+
     /// Whether pointer hits inside this widget should target it (rather than pass through).
     fn interactive(&self) -> bool {
         false
