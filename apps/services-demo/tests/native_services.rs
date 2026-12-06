@@ -1,9 +1,10 @@
 #![cfg(feature = "desktop")]
-use plico::widgets::{button, text};
-use plico_desktop::{ServiceView, Source};
+use plico_desktop::{TreeServiceApp, TreeServiceView};
 use plico_dev::services::HostService;
 use plico_renderer::{FrameSource, SemanticAction, SemanticRole, TextContext};
+use plico_tree::{TreeSource, prelude::*};
 use services_demo::{Application, TaskCommand, TaskSnapshot, TaskStatus};
+
 #[derive(Default)]
 struct Resident {
     snapshot: TaskSnapshot,
@@ -35,9 +36,10 @@ impl HostService for Resident {
         }
     }
 }
+
 #[test]
 fn static_host_uses_same_typed_ui_without_serializing_or_repeating_service_actions() {
-    let mut source = Source::new(ServiceView::new(
+    let mut source = TreeSource::new(TreeServiceView::new(
         Application::default(),
         Resident::default(),
     ));
@@ -96,7 +98,7 @@ fn queued_startup_completion_is_projected_before_the_first_frame() {
         Arc,
         atomic::{AtomicUsize, Ordering},
     };
-    let mut source = Source::new(ServiceView::new(
+    let mut source = TreeSource::new(TreeServiceView::new(
         Application::default(),
         Resident {
             pending_completion: true,
@@ -124,21 +126,20 @@ fn queued_startup_completion_is_projected_before_the_first_frame() {
 struct ProjectionApp {
     observed: u64,
 }
-impl plico_dev::services::ServiceApp for ProjectionApp {
+impl TreeServiceApp for ProjectionApp {
     type Snapshot = u64;
     type Command = ();
-    fn show(
-        &mut self,
-        cx: &mut plico::UiContext<'_>,
-        services: &mut plico_dev::services::Services<u64, ()>,
-    ) {
+    fn show(&mut self, ui: &mut Ui<'_>, services: &mut plico_dev::services::Services<u64, ()>) {
         self.observed = *services.snapshot();
-        text(cx, "Projection");
-        if button(cx).text("Advance").clicked() {
-            services.send(());
-        }
+        column().padding(16.).gap(8.).show(ui, |ui| {
+            text("Projection").show(ui);
+            if button("Advance").show(ui).clicked() {
+                services.send(());
+            }
+        });
     }
 }
+
 #[derive(Default)]
 struct VersionedService {
     value: u64,
@@ -159,9 +160,10 @@ impl HostService for VersionedService {
         self.value += 1;
     }
 }
+
 #[test]
 fn versioned_snapshots_are_reused_until_revision_changes() {
-    let mut source = Source::new(ServiceView::new(
+    let mut source = TreeSource::new(TreeServiceView::new(
         ProjectionApp::default(),
         VersionedService {
             versioned: true,

@@ -1,10 +1,12 @@
 //! Synthetic projection capture; no background task or live data.
-use plico_desktop::{ServiceView, Source};
+use plico_desktop::TreeServiceView;
 use plico_dev::services::HostService;
 use plico_renderer::{FrameSource, Scene, TextContext};
+use plico_tree::TreeSource;
 use services_demo::{Application, TaskCommand, TaskSnapshot, TaskStatus};
 use snafu::{ResultExt, Snafu};
 use std::path::PathBuf;
+
 #[derive(usage_rs::Cli)]
 #[usage(
     bin = "services-capture",
@@ -16,6 +18,7 @@ struct Options {
     #[usage(long)]
     running: bool,
 }
+
 struct Projection(TaskSnapshot);
 impl HostService for Projection {
     type Snapshot = TaskSnapshot;
@@ -25,6 +28,7 @@ impl HostService for Projection {
     }
     fn send(&mut self, _command: TaskCommand) {}
 }
+
 #[derive(Debug, Snafu)]
 enum Error {
     #[snafu(display("capture IO failed: {source}"))]
@@ -34,6 +38,7 @@ enum Error {
     #[snafu(display("output path must be UTF-8"))]
     Path,
 }
+
 fn run() -> Result<(), Error> {
     let options = Options::parse();
     if let Some(parent) = options.out.parent().filter(|p| !p.as_os_str().is_empty()) {
@@ -48,14 +53,14 @@ fn run() -> Result<(), Error> {
         },
         ..Default::default()
     };
-    let mut source = Source::with_clock(
-        ServiceView::new(Application::default(), Projection(snapshot)),
-        plico::VirtualClock::default(),
-    );
+    let mut source = TreeSource::new(TreeServiceView::new(
+        Application::default(),
+        Projection(snapshot),
+    ));
     let mut tcx = TextContext::new();
-    let nodes = source.build_frame(&mut tcx, 620, 520);
     let mut scene = Scene::new();
-    source.paint_scene(&mut scene, &nodes, &mut tcx, (620, 520), 1.);
+    source.build_frame(&mut tcx, 620, 520);
+    source.paint_scene(&mut scene, &mut tcx, (620, 520), 1.);
     plico_shell::renderer::render_to_png(
         &scene,
         620,
@@ -65,6 +70,7 @@ fn run() -> Result<(), Error> {
     )
     .context(RenderSnafu)
 }
+
 fn main() -> std::process::ExitCode {
     match run() {
         Ok(()) => std::process::ExitCode::SUCCESS,

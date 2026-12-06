@@ -8216,6 +8216,7 @@ dependencies = [
  "plico-dev",
  "plico-renderer",
  "plico-runtime",
+ "plico-tree",
  "serde",
  "serde_json",
 ]
@@ -10224,11 +10225,13 @@ name = "services-demo"
 version = "0.7.0"
 dependencies = [
  "plico",
+ "plico-app-host",
  "plico-desktop",
  "plico-dev",
  "plico-example-icons",
  "plico-renderer",
  "plico-shell",
+ "plico-tree",
  "serde",
  "snafu",
  "usage-rs",

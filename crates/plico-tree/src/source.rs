@@ -2,8 +2,10 @@
 //! enabling direct rendering through `plico-wgpu` and `plico-shell` (`plico_desktop::run_source`).
 
 use plico_renderer::{
-    EffectCompletion, EffectRequest, EventResponse, FrameSource, FrameSourceError, KeyEvent, Scene,
-    SemanticSnapshot, TextContext, UiEvent, WakeCallback, layout::PlacedNode,
+    EffectCompletion, EffectRequest, EventResponse, FrameSource, FrameSourceError, KeyEvent,
+    Modifiers, Point as RendererPoint, PointerButton, PointerEvent, PointerPhase,
+    PointerProperties, Scene, SemanticAction, SemanticSnapshot, TextContext, UiEvent, WakeCallback,
+    layout::PlacedNode,
 };
 use std::sync::Arc;
 
@@ -67,17 +69,55 @@ impl<V: TreeView> TreeSource<V> {
         }
     }
 
+    pub fn view(&self) -> &V {
+        &self.view
+    }
+
+    pub fn view_mut(&mut self) -> &mut V {
+        &mut self.view
+    }
+
+    pub fn update(&mut self, f: impl FnOnce(&mut V)) {
+        f(&mut self.view);
+        self.tree.needs_rebuild = true;
+    }
+
+    pub fn request_rebuild(&mut self) {
+        self.tree.needs_rebuild = true;
+    }
+
+    pub fn semantics(&mut self) -> Arc<SemanticSnapshot> {
+        if let Some(snapshot) = &self.last_semantics {
+            return snapshot.clone();
+        }
+        let snapshot = self.tree.build_semantic_snapshot();
+        self.last_semantics = Some(snapshot.clone());
+        snapshot
+    }
+
+    pub fn paint_scene(
+        &mut self,
+        scene: &mut Scene,
+        tcx: &mut TextContext,
+        (width, height): (u32, u32),
+        scale: f64,
+    ) {
+        tcx.set_native_paragraph_scale(scale);
+        let viewport = Size::new(width as f32, height as f32);
+        self.tree.paint(scene, tcx, viewport);
+    }
+
     fn settle(&mut self) {
         self.tree.set_theme(self.view.theme());
         let view = &mut self.view;
         self.tree.declare(|ui| view.show(ui));
-        let mut again = self.tree.needs_rebuild | self.view.commit_declaration();
+        let again = self.tree.needs_rebuild | self.view.commit_declaration();
         if again {
             let view = &mut self.view;
             self.tree.declare(|ui| view.show(ui));
-            again = self.view.commit_declaration();
-            let _ = again;
+            let _ = self.view.commit_declaration();
         }
+        self.last_semantics = None;
         self.initialized = true;
     }
 
@@ -108,6 +148,11 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
             self.settle();
         }
         self.tree.layout(tcx, self.viewport);
+        if self.semantics_enabled {
+            self.last_semantics = Some(self.tree.build_semantic_snapshot());
+        } else {
+            self.last_semantics = None;
+        }
         Vec::new()
     }
 
@@ -147,6 +192,54 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
 
     fn semantic_snapshot(&self) -> Option<Arc<SemanticSnapshot>> {
         self.last_semantics.clone()
+    }
+
+    fn handle_semantic_action(&mut self, action: SemanticAction) -> bool {
+        match action {
+            SemanticAction::Click { target } => {
+                let Some(idx) = target.checked_sub(1).map(|v| v as usize) else {
+                    return false;
+                };
+                let Some(pod) = self.tree.inner.pods.get(idx).and_then(Option::as_ref) else {
+                    return false;
+                };
+                let id = crate::key::NodeId(idx);
+                let center = pod.world_rect.center();
+                let make = |phase| {
+                    UiEvent::Pointer(PointerEvent {
+                        phase,
+                        position: RendererPoint {
+                            x: center.x,
+                            y: center.y,
+                        },
+                        button: Some(PointerButton::Primary),
+                        buttons: if phase == PointerPhase::Down { 1 } else { 0 },
+                        modifiers: Modifiers::empty(),
+                        properties: PointerProperties::default(),
+                    })
+                };
+                let down = self.tree.inner.dispatch_to(id, &make(PointerPhase::Down));
+                let up = self.tree.inner.dispatch_to(id, &make(PointerPhase::Up));
+                if down.request_rebuild || up.request_rebuild {
+                    self.settle();
+                    self.settle();
+                }
+                down.handled || up.handled
+            }
+            SemanticAction::Focus { target } => {
+                let Some(idx) = target.checked_sub(1).map(|v| v as usize) else {
+                    return false;
+                };
+                if self.tree.inner.pods.get(idx).is_some_and(Option::is_some) {
+                    self.tree.inner.focused = Some(crate::key::NodeId(idx));
+                    self.tree.needs_paint = true;
+                    true
+                } else {
+                    false
+                }
+            }
+            _ => false,
+        }
     }
 
     fn base_color(&self) -> peniko::Color {
