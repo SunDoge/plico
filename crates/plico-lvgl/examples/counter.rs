@@ -1,6 +1,10 @@
 //! Minimal native-widget proof, not a second gallery.
-use plico::{Engine, Entity, FrameError, Kind, Theme, View, prelude::*};
-use plico_lvgl::{Adapter, Driver, Snapshot};
+use plico_lvgl::{Driver, Snapshot, TreeAdapter};
+use plico_tree::{
+    NodeId, Tree,
+    prelude::*,
+    widgets::{ButtonWidget, TextWidget},
+};
 use snafu::{OptionExt, ResultExt, Snafu};
 use std::path::PathBuf;
 
@@ -14,8 +18,8 @@ struct Options {
 }
 #[derive(Debug, Snafu)]
 enum Error {
-    #[snafu(display("declaration failed: {source}"))]
-    Declaration { source: FrameError },
+    #[snafu(display("declaration contains duplicate keys"))]
+    DuplicateKeys,
     #[snafu(display("backend failed: {source}"))]
     Backend { source: plico_lvgl::Error },
     #[snafu(display("LVGL snapshot allocation failed"))]
@@ -29,147 +33,128 @@ struct Counter {
     disabled: bool,
     rows: Vec<u64>,
 }
-impl View for Counter {
-    fn theme(&self) -> Theme {
-        Theme::default()
-    }
-
-    #[component]
+impl Counter {
     #[rustfmt::skip]
-    fn show(&mut self, cx: &mut UiContext) {
-        column(cx).padding(24).gap(14).width_percent(100.) + |cx| {
-            text(cx, "Plico / LVGL").font_size(24);
-            text!(cx, "Count: {}", self.count);
-            row(cx).gap(12) + |cx| {
-                if button(cx).text("Increment").disabled(self.disabled).primary().clicked() {
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        column().padding(24.).gap(14.).width_full().show(ui, |ui| {
+            text("Plico / LVGL").font_size(24.).show(ui);
+            fmt!("Count: {}", self.count).show(ui);
+            row().gap(12.).show(ui, |ui| {
+                if button("Increment").disabled(self.disabled).primary().show(ui).clicked() {
                     self.count += 1;
                 }
-                if button(cx).text("Toggle extra").clicked() {
+                if button("Toggle extra").show(ui).clicked() {
                     self.extra = !self.extra;
                 }
-            };
-            if self.extra && button(cx).text("Extra action").clicked() {
+            });
+            if self.extra && button("Extra action").show(ui).clicked() {
                 self.count += 10;
             }
-            row(cx).gap(12) + |cx| {
+            row().gap(12.).show(ui, |ui| {
                 for id in &self.rows {
-                    text!(cx, "Item {id}").key(*id);
+                    fmt!("Item {id}").key(*id).show(ui);
                 }
-            };
-        };
+            });
+        });
     }
 }
-fn find(engine: &Engine, kind: Kind, text: &str) -> Entity {
-    fn visit(engine: &Engine, id: Entity, kind: Kind, text: &str) -> Option<Entity> {
-        let node = engine.node(id)?;
-        if node.kind == kind && node.text == text {
-            return Some(id);
-        }
-        node.children
-            .iter()
-            .find_map(|id| visit(engine, *id, kind, text))
+
+fn find_button(tree: &Tree, label: &str) -> NodeId {
+    tree.find_widget::<ButtonWidget>(|widget| widget.label == label)
+        .expect("declared button")
+}
+
+fn find_text(tree: &Tree, label: &str) -> NodeId {
+    tree.find_widget::<TextWidget>(|widget| widget.content == label)
+        .expect("declared text")
+}
+
+fn frame(tree: &mut Tree, app: &mut Counter, adapter: &mut TreeAdapter) -> Result<(), Error> {
+    let before = (app.count, app.extra);
+    if tree.declare(|ui| app.show(ui)).duplicate_keys != 0 {
+        return Err(Error::DuplicateKeys);
     }
-    visit(engine, engine.root(), kind, text).expect("declared widget")
+    if (app.count, app.extra) != before && tree.declare(|ui| app.show(ui)).duplicate_keys != 0 {
+        return Err(Error::DuplicateKeys);
+    }
+    adapter.sync(tree).context(BackendSnafu)
 }
-fn frame(engine: &mut Engine, app: &mut Counter, adapter: &mut Adapter) -> Result<(), Error> {
-    engine
-        .declare_until_settled(app)
-        .context(DeclarationSnafu)?;
-    let delta = engine.take_frame_delta();
-    adapter
-        .sync_delta(engine, Some(delta))
-        .context(BackendSnafu)
-}
+
 fn main() -> Result<(), Error> {
     let options = Options::parse();
     // Upstream permits one LVGL initialization per process; all calls stay on
-    // this thread. There is no Plico renderer, Taffy, Parley or Vello here.
+    // this thread. LVGL lays out and paints the retained native widgets.
     let driver = if options.headless {
         Driver::init(480, 360)
     } else {
         Driver::sdl(480, 360).context(IoSnafu)?
     };
-    let mut engine = Engine::default();
-    engine.set_viewport(480., 360.).context(DeclarationSnafu)?;
+    let mut tree = Tree::new();
     let mut app = Counter {
         count: 0,
         extra: false,
         disabled: false,
         rows: vec![1, 2],
     };
-    let mut adapter = Adapter::new(&driver).context(BackendSnafu)?;
-    frame(&mut engine, &mut app, &mut adapter)?;
+    let mut adapter = TreeAdapter::new(&driver).context(BackendSnafu)?;
+    frame(&mut tree, &mut app, &mut adapter)?;
     if options.headless {
-        let increment = find(&engine, Kind::ButtonBase, "Increment");
+        let increment = find_button(&tree, "Increment");
         let original = adapter.object_id(increment);
         // Actual LVGL events run the registered callback, which queues
-        // only an Entity. App state changes in the next ordinary declaration.
+        // only a NodeId. App state changes in the next ordinary declaration.
         for _ in 0..3 {
             assert!(adapter.send_click(increment));
-            assert_eq!(adapter.dispatch(&mut engine), 1);
-            frame(&mut engine, &mut app, &mut adapter)?;
+            assert_eq!(adapter.dispatch(&mut tree), 1);
+            frame(&mut tree, &mut app, &mut adapter)?;
             assert_eq!(adapter.object_id(increment), original);
             assert_eq!(adapter.stats().created, 0);
-            // Increment frames are paint-only: the incremental path must not
-            // walk the whole tree (the structural pass counts every surviving
-            // node as reused).
+            // Content updates reuse the native topology.
             assert_eq!(adapter.stats().reused, 0);
             assert_eq!(adapter.stats().removed, 0);
         }
         assert_eq!(app.count, 3);
-        // A no-op delta skips the structural walk entirely: nothing is
-        // created, removed, or updated, and stats stay at zero.
-        let noop = plico::FrameDelta::default();
-        adapter
-            .sync_delta(&engine, Some(noop))
-            .context(BackendSnafu)?;
+        adapter.sync(&tree).context(BackendSnafu)?;
         assert_eq!(adapter.stats().style_updates, 0);
         assert_eq!(adapter.stats().text_updates, 0);
         assert_eq!(adapter.stats().created, 0);
         assert_eq!(adapter.stats().removed, 0);
-        // Increment clicks are paint-only frames: the incremental path handles
-        // them without a full walk (reused stays zero because it is counted
-        // only by the structural walk).
         assert_eq!(adapter.stats().reused, 0);
 
-        let item = find(&engine, Kind::Text, "Item 1");
+        let item = find_text(&tree, "Item 1");
         let item_object = adapter.object_id(item);
         app.extra = true;
         app.rows.reverse();
-        frame(&mut engine, &mut app, &mut adapter)?;
+        frame(&mut tree, &mut app, &mut adapter)?;
         assert_eq!(adapter.object_id(item), item_object);
-        let second = find(&engine, Kind::Text, "Item 2");
+        let second = find_text(&tree, "Item 2");
         assert!(adapter.bounds(item).unwrap()[0] > adapter.bounds(second).unwrap()[0]);
-        let old_extra = find(&engine, Kind::ButtonBase, "Extra action");
+        let old_extra = find_button(&tree, "Extra action");
         adapter.send_click(old_extra);
         app.extra = false;
-        frame(&mut engine, &mut app, &mut adapter)?;
+        frame(&mut tree, &mut app, &mut adapter)?;
         assert!(adapter.object_id(old_extra).is_none());
         app.extra = true;
-        frame(&mut engine, &mut app, &mut adapter)?;
-        assert_ne!(find(&engine, Kind::ButtonBase, "Extra action"), old_extra);
-        assert_eq!(adapter.dispatch(&mut engine), 0); // stale click cannot hit a remount
+        frame(&mut tree, &mut app, &mut adapter)?;
+        assert_ne!(find_button(&tree, "Extra action"), old_extra);
+        assert_eq!(adapter.dispatch(&mut tree), 0); // stale click cannot hit a remount
 
         app.disabled = true;
-        frame(&mut engine, &mut app, &mut adapter)?;
+        frame(&mut tree, &mut app, &mut adapter)?;
         adapter.send_click(increment);
-        assert_eq!(adapter.dispatch(&mut engine), 0);
+        assert_eq!(adapter.dispatch(&mut tree), 0);
         app.disabled = false;
-        frame(&mut engine, &mut app, &mut adapter)?;
+        frame(&mut tree, &mut app, &mut adapter)?;
         let before = adapter.object_id(increment);
         // An unsupported control must fail before creating an inert substitute.
-        let mut unsupported = Engine::default();
-        unsupported
-            .frame_declarations(|cx| {
-                checkbox(cx, "Unsupported checkbox", &mut false);
-            })
-            .context(DeclarationSnafu)?;
-        let mut probe = Adapter::new(&driver).context(BackendSnafu)?;
+        let mut unsupported = Tree::new();
+        unsupported.declare(|ui| {
+            checkbox("Unsupported checkbox", &mut false).show(ui);
+        });
+        let mut probe = TreeAdapter::new(&driver).context(BackendSnafu)?;
         assert!(matches!(
             probe.sync(&unsupported),
-            Err(plico_lvgl::Error::UnsupportedKind {
-                kind: Kind::Checkbox
-            })
+            Err(plico_lvgl::Error::UnsupportedTreeWidget { .. })
         ));
         assert_eq!(probe.stats().created, 0);
         assert!(probe.bounds(unsupported.root()).is_none());
@@ -183,8 +168,8 @@ fn main() -> Result<(), Error> {
             if driver.close_requested() {
                 break;
             }
-            if adapter.dispatch(&mut engine) > 0 {
-                frame(&mut engine, &mut app, &mut adapter)?;
+            if adapter.dispatch(&mut tree) > 0 {
+                frame(&mut tree, &mut app, &mut adapter)?;
             }
             std::thread::sleep(std::time::Duration::from_millis(u64::from(
                 delay.clamp(1, 16),

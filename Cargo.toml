@@ -39,7 +39,7 @@ kurbo = "0.13.1"
 naga = { version = "31", features = ["wgsl-in"] }
 notify-rust = "=4.18.2"
 open = "5.4.4"
-parley = { version = "0.12", features = ["bytemuck", "complex-scripts"] }
+parley = { version = "0.12", default-features = false, features = ["bytemuck", "complex-scripts"] }
 peniko = "0.6.1"
 plico-motion = { path = "crates/plico-motion" }
 plico-node-editor = { path = "crates/plico-node-editor" }

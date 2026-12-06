@@ -127,6 +127,16 @@ pub struct FlexWidget {
     child_ids_buf: Vec<taffy::NodeId>,
 }
 
+impl FlexWidget {
+    pub fn direction(&self) -> FlexDirection {
+        self.direction
+    }
+
+    pub fn box_style(&self) -> &BoxStyle {
+        &self.style
+    }
+}
+
 impl Widget for FlexWidget {
     fn taffy_style(&self) -> taffy::Style {
         self.style.to_taffy_flex(self.direction)

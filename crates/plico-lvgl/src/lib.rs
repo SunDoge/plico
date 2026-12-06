@@ -19,3 +19,8 @@ pub use ffi::{Driver, Snapshot};
 pub use lightvgl_sys;
 #[cfg(feature = "external")]
 pub use native::{Adapter, Error, Stats};
+
+#[cfg(feature = "tree")]
+mod tree;
+#[cfg(feature = "tree")]
+pub use tree::TreeAdapter;

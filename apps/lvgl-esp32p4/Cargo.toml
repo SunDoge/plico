@@ -10,8 +10,8 @@ crate-type = ["staticlib", "rlib"]
 
 [features]
 default = []
-firmware = ["plico-lvgl/external"]
+firmware = ["plico-lvgl/tree", "dep:plico-tree"]
 
 [dependencies]
-plico.workspace = true
+plico-tree = { workspace = true, optional = true }
 plico-lvgl = { path = "../../crates/plico-lvgl" }

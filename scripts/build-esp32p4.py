@@ -17,7 +17,6 @@ import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 STAGE = Path(os.environ.get("PLICO_P4_STAGE", ROOT / "target/esp32p4"))
-SYS_VERSION = "9.5.4"
 TOOLCHAIN = "nightly-2026-10-15"
 
 
@@ -52,9 +51,10 @@ def main():
 
     # Verify the registry archive using the workspace lockfile. Extract only
     # the Rust crate: IDF supplies C headers/sources, so no vendored LVGL copy.
-    name = f"lightvgl-sys-{SYS_VERSION}"
-    package = next(p for p in tomllib.loads((ROOT / "Cargo.lock").read_text())["package"]
-                   if p["name"] == "lightvgl-sys" and p["version"] == SYS_VERSION)
+    workspace_lock = (ROOT / "Cargo.lock").read_bytes()
+    packages = tomllib.loads(workspace_lock.decode())["package"]
+    package = next(p for p in packages if p["name"] == "lightvgl-sys")
+    name = f"lightvgl-sys-{package['version']}"
     archives = list((Path.home() / ".cargo/registry/cache").glob(f"*/{name}.crate"))
     data = archives[0].read_bytes() if archives else urllib.request.urlopen(
         f"https://static.crates.io/crates/lightvgl-sys/{name}.crate", timeout=60).read()
@@ -67,8 +67,8 @@ def main():
             if member.isfile() and (str(relative) == "Cargo.toml" or relative.parts[0] == "src"):
                 write(syscrate / relative, archive.extractfile(member).read().decode())
     manifest = (syscrate / "Cargo.toml").read_text().replace(
-        '[build-dependencies.bindgen]\nversion = ">=0.71"',
-        '[build-dependencies.bindgen]\nversion = ">=0.71"\nfeatures = ["experimental"]')
+        '[build-dependencies.bindgen]\nversion = ">=0.71"\nfeatures = ["runtime"]',
+        '[build-dependencies.bindgen]\nversion = ">=0.71"\nfeatures = ["runtime", "experimental"]')
     write(syscrate / "Cargo.toml", manifest)
     write(syscrate / "build.rs", (ROOT / "crates/plico-lvgl/esp-idf/lightvgl-build.rs").read_text())
 
@@ -86,9 +86,9 @@ path = {json.dumps(str(source))}
 crate-type = ["staticlib"]
 [features]
 default = ["firmware"]
-firmware = ["plico-lvgl/external"]
+firmware = ["plico-lvgl/tree"]
 [dependencies]
-plico = {{ path = {json.dumps(str(ROOT / "crates/plico"))} }}
+plico-tree = {{ path = {json.dumps(str(ROOT / "crates/plico-tree"))} }}
 plico-lvgl = {{ path = {json.dumps(str(ROOT / "crates/plico-lvgl"))} }}
 [patch.crates-io]
 lightvgl-sys = {{ path = {json.dumps(str(syscrate))} }}
@@ -109,8 +109,12 @@ codegen-units = 1
     command = [cargo, "build", "--release", "--target", "riscv32imafc-esp-espidf",
                "-Zbuild-std=std,panic_abort"]
     # Regenerate only the isolated lockfile when migrating binding backends.
-    if migrated:
+    lock_stamp = STAGE / "workspace-lock.sha256"
+    checksum = hashlib.sha256(workspace_lock).hexdigest()
+    if (migrated or not (STAGE / "Cargo.lock").exists()
+            or not lock_stamp.exists() or lock_stamp.read_text() != checksum):
         run([cargo, "generate-lockfile"], cwd=STAGE, env=env)
+        write(lock_stamp, checksum)
     # First resolution creates the isolated lockfile; subsequent builds lock it.
     if (STAGE / "Cargo.lock").exists():
         command.append("--locked")

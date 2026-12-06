@@ -530,6 +530,11 @@ pub trait Widget: Any {
     /// Emit 2D paint commands into Plico's backend-neutral [`Scene`].
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene);
 
+    /// Invoke this widget from its native projection or accessibility action.
+    fn activate(&mut self) -> EventResult {
+        EventResult::IGNORED
+    }
+
     /// Handle pointer, keyboard, wheel, or IME events.
     fn on_event(&mut self, _cx: &mut EventCx<'_>, _event: &UiEvent) -> EventResult {
         EventResult::IGNORED

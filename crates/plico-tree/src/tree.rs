@@ -1155,6 +1155,48 @@ impl Tree {
         }
     }
 
+    /// Internal mount root used by backends projecting the widget hierarchy.
+    pub fn root(&self) -> NodeId {
+        self.inner.root
+    }
+
+    /// Read a mounted widget for a host-owned native projection.
+    pub fn mounted_widget(&self, id: NodeId) -> Option<&dyn Widget> {
+        self.inner.get_pod(id)?.widget.as_deref()
+    }
+
+    /// Iterate over a mounted node's children in declaration order.
+    pub fn mounted_children(&self, id: NodeId) -> impl Iterator<Item = NodeId> + '_ {
+        self.inner
+            .get_pod(id)
+            .into_iter()
+            .flat_map(|pod| pod.children.iter().map(|&(_, child)| child))
+    }
+
+    /// Queue an invocation from a native backend without synthesizing a
+    /// pointer event in coordinates owned by that backend.
+    pub fn activate(&mut self, id: NodeId) -> bool {
+        let Some(widget) = self.inner.get_pod(id).and_then(|pod| pod.widget.as_deref()) else {
+            return false;
+        };
+        if !widget.interactive() {
+            return false;
+        }
+        let result = self
+            .inner
+            .pod_mut(id)
+            .widget
+            .as_deref_mut()
+            .expect("mounted widget")
+            .activate();
+        self.needs_rebuild |= result.request_rebuild;
+        self.needs_paint |= result.request_paint;
+        if result.request_paint {
+            self.inner.mark_dirty(id, DirtyFlags::PAINT);
+        }
+        result.handled
+    }
+
     /// Look up the first retained widget of type `W` (useful in deterministic tests).
     pub fn find_widget<W: Widget>(&self, pred: impl Fn(&W) -> bool) -> Option<NodeId> {
         for pod in self.inner.pods.iter().flatten() {

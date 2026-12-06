@@ -110,7 +110,7 @@ pub(super) fn opacity(value: f32) -> u8 {
     (value.clamp(0., 1.) * 255.).round() as u8
 }
 
-pub(super) fn apply(
+pub(crate) fn apply(
     obj: *mut Obj,
     before: (Kind, Style, Theme),
     after: (Kind, Style, Theme),

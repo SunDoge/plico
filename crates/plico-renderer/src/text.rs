@@ -285,11 +285,16 @@ impl TextContext {
         Self::with_font_context(SYSTEM_FONTS.with(Clone::clone))
     }
 
-    fn with_font_context(mut font_cx: FontContext) -> Self {
+    fn with_font_context(font_cx: FontContext) -> Self {
         // Parley prunes SourceCache as new layouts are built. The secondary
         // weak cache reuses a Blob still owned by older layouts instead of
         // reloading the same font file under a fresh identity after pruning.
-        font_cx.source_cache.make_shared();
+        #[cfg(not(target_os = "espidf"))]
+        let font_cx = {
+            let mut font_cx = font_cx;
+            font_cx.source_cache.make_shared();
+            font_cx
+        };
         Self {
             #[cfg(feature = "profiling")]
             profile: {

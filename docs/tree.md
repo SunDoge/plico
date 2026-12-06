@@ -50,6 +50,7 @@
 - **Gallery examples**: `code_editor` and `zoom` embed the existing framework editor through `hosted()`. The zoom example continues to use `ZoomSource` for layout, pointer coordinates, accessibility bounds, and IME geometry.
 - **Android**: `apps/android-counter` (shared tree, WGSL surfaces, and host wake deadlines)
 - **Split-WASM Counter**: the guest sends typed widget declarations, and the resident web host renders them using `plico-tree`.
+- **LVGL demos**: the SDL Counter and ESP32-P4 firmware declare owned builders. LVGL retains native objects by `NodeId` and performs layout and drawing.
 - **Tooling**:
   - `plico fmt` supports `#[rustfmt::skip]` functions taking `&mut Ui` without `#[component]`
   - `plico new` generates a `plico-tree` starter app with `PreviewScenario::render_tree`

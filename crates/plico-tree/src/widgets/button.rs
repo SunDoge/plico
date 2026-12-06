@@ -262,6 +262,14 @@ impl Widget for ButtonWidget {
         }
     }
 
+    fn activate(&mut self) -> EventResult {
+        if self.style.disabled {
+            return EventResult::IGNORED;
+        }
+        self.pending_click = true;
+        EventResult::REBUILD
+    }
+
     fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
         if self.style.disabled {
             return EventResult::IGNORED;

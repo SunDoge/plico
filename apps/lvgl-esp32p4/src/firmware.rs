@@ -1,5 +1,5 @@
-use plico::{Engine, Entity, FrameError, Kind, Theme, View, prelude::*};
-use plico_lvgl::{Adapter, Driver};
+use plico_lvgl::{Driver, TreeAdapter};
+use plico_tree::{NodeId, Tree, prelude::*, widgets::ButtonWidget};
 use std::cell::RefCell;
 
 unsafe extern "C" {
@@ -31,61 +31,55 @@ struct Counter {
     time_ms: u32,
     paused: bool,
 }
-impl View for Counter {
-    fn theme(&self) -> Theme {
-        Theme::default()
-    }
-
-    #[component]
+impl Counter {
     #[rustfmt::skip]
-    fn show(&mut self, cx: &mut UiContext) {
-        column(cx).width_percent(100.).height_percent(100.).padding(24).gap(16).background(Color::Surface) + |cx| {
-            text(cx, "Plico / Signal lab").font_size(24);
-            text(cx, "ANIMATION DEMO / NOT LIVE MODEM DATA").font_size(16);
-            column(cx).width(432).padding(16).gap(12).radius(20.).background(Color::Literal(0x10283f)) + |cx| {
-                text(cx, "AIR LINK").font_size(24).color(Color::Literal(0x7ee8d1));
-                row(cx).height(136).gap(8).align(Align::End) + |cx| {
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        column().size_full().padding(24.).gap(16.).background(Color::Surface).show(ui, |ui| {
+            text("Plico / Signal lab").font_size(24.).show(ui);
+            text("ANIMATION DEMO / NOT LIVE MODEM DATA").font_size(16.).show(ui);
+            column().width(432).padding(16.).gap(12.).radius(20.).background(Color::Literal(0x10283f))
+                .show(ui, |ui| {
+                text("AIR LINK").font_size(24.).color(Color::Literal(0x7ee8d1)).show(ui);
+                row().height(136).gap(8.).align(Align::End).show(ui, |ui| {
                     for index in 0..12u32 {
-                        let wave = ((self.time_ms as f32 * 0.0035
-                            + index as f32 * 0.55).sin()
+                        let wave = ((self.time_ms as f32 * 0.0035 + index as f32 * 0.55).sin()
                             + 1.)
                             * 0.5;
-                        column(cx).key(index as u64).width(24).height(20. + wave * 108.).radius(10.)
-                            .background(Color::Literal(if index < 8 { 0x55dcc3 } else { 0x62aaff })) + |_cx|
-                        {};
+                        column().key(index).width(24).height(20. + wave * 108.).radius(10.)
+                            .background(Color::Literal(if index < 8 { 0x55dcc3 } else { 0x62aaff }))
+                            .show(ui, |_| {});
                     }
-                };
-                text(cx, "PACKET FLOW").color(Color::Literal(0xa8bfd5));
-                row(cx).width(400).height(14).radius(7.).background(Color::Literal(0x233e58)) + |cx| {
+                });
+                text("PACKET FLOW").color(Color::Literal(0xa8bfd5)).show(ui);
+                row().width(400).height(14).radius(7.).background(Color::Literal(0x233e58)).show(ui, |ui| {
                     let pulse = ((self.time_ms as f32 * 0.0017).sin() + 1.) * 0.5;
-                    column(cx).width(20. + pulse * 380.).height(14).radius(7.)
-                        .background(Color::Literal(0x62aaff)) + |_cx|
-                    {};
-                };
-            };
-            if button(cx).text(if self.paused { "Resume animation" } else { "Pause animation" }).height(56)
-                .padding_x(16).clicked()
+                    column().width(20. + pulse * 380.).height(14).radius(7.)
+                        .background(Color::Literal(0x62aaff)).show(ui, |_| {});
+                });
+            });
+            if button(if self.paused { "Resume animation" } else { "Pause animation" }).height(56).padding_x(16.)
+                .show(ui).clicked()
             {
                 self.paused = !self.paused;
             }
-            text!(cx, "Count: {}", self.count).font_size(24);
-            row(cx).gap(12) + |cx| {
-                if button(cx).text("Increment").height(64).padding_x(16).primary().clicked() {
+            fmt!("Count: {}", self.count).font_size(24.).show(ui);
+            row().gap(12.).show(ui, |ui| {
+                if button("Increment").height(64).padding_x(16.).primary().show(ui).clicked() {
                     self.count = self.count.saturating_add(1);
                 }
-                if button(cx).text("Toggle details").height(64).padding_x(16).clicked() {
+                if button("Toggle details").height(64).padding_x(16.).show(ui).clicked() {
                     self.extra = !self.extra;
                 }
-            };
+            });
             if self.extra {
-                text(cx, "Rust std + ESP-IDF + native LVGL");
+                text("Rust std + ESP-IDF + native LVGL").show(ui);
             }
-        };
+        });
     }
 }
 struct Demo {
-    adapter: Adapter,
-    engine: Engine,
+    adapter: TreeAdapter,
+    tree: Tree,
     app: Counter,
     last_time_ms: u32,
     profile: Profile,
@@ -93,12 +87,15 @@ struct Demo {
 impl Demo {
     fn declare(&mut self) -> i32 {
         let begin = unsafe { esp_timer_get_time() };
-        if self.engine.declare_until_settled(&mut self.app).is_err() {
+        let before = (self.app.count, self.app.extra, self.app.paused);
+        if self.tree.declare(|ui| self.app.show(ui)).duplicate_keys != 0 {
             return -3;
         }
-        let delta = self.engine.take_frame_delta();
+        if before != (self.app.count, self.app.extra, self.app.paused) {
+            self.tree.declare(|ui| self.app.show(ui));
+        }
         let declared = unsafe { esp_timer_get_time() };
-        if self.adapter.sync_delta(&self.engine, Some(delta)).is_err() {
+        if self.adapter.sync(&self.tree).is_err() {
             return -4;
         }
         let synced = unsafe { esp_timer_get_time() };
@@ -143,17 +140,14 @@ pub unsafe extern "C" fn plico_p4_create(width: u32, height: u32) -> i32 {
         if slot.is_some() {
             return -2;
         }
-        let Ok(adapter) = Adapter::new(&DRIVER) else {
+        let Ok(adapter) = TreeAdapter::new(&DRIVER) else {
             return -4;
         };
-        let mut engine = Engine::default();
-        let viewport: Result<_, FrameError> = engine.set_viewport(width as f32, height as f32);
-        if viewport.is_err() {
-            return -1;
-        }
+        let mut tree = Tree::new();
+        tree.set_viewport(plico_tree::Size::new(width as f32, height as f32));
         let mut demo = Demo {
             adapter,
-            engine,
+            tree,
             app: Counter::default(),
             last_time_ms: 0,
             profile: Profile::default(),
@@ -183,7 +177,7 @@ pub unsafe extern "C" fn plico_p4_update(time_ms: u32) -> i32 {
         if animate {
             demo.app.time_ms = demo.app.time_ms.wrapping_add(elapsed.min(100));
         }
-        if demo.adapter.dispatch(&mut demo.engine) == 0 && !animate {
+        if demo.adapter.dispatch(&mut demo.tree) == 0 && !animate {
             return 0;
         }
         let before = (demo.app.count, demo.app.extra);
@@ -213,14 +207,8 @@ pub unsafe extern "C" fn plico_p4_count() -> u32 {
     DEMO.with(|slot| slot.borrow().as_ref().map_or(0, |demo| demo.app.count))
 }
 
-fn find(engine: &Engine, id: Entity, text: &str) -> Option<Entity> {
-    let node = engine.node(id)?;
-    if node.kind == Kind::ButtonBase && node.text == text {
-        return Some(id);
-    }
-    node.children
-        .iter()
-        .find_map(|child| find(engine, *child, text))
+fn find(tree: &Tree, text: &str) -> Option<NodeId> {
+    tree.find_widget::<ButtonWidget>(|widget| widget.label == text)
 }
 
 /// Exercise actual LVGL CLICKED callbacks on-device; leaves the counter at zero.
@@ -232,20 +220,13 @@ pub unsafe extern "C" fn plico_p4_self_test() -> i32 {
         let Some(demo) = slot.as_mut() else {
             return -2;
         };
-        let Some(increment) = find(&demo.engine, demo.engine.root(), "Increment") else {
+        let Some(increment) = find(&demo.tree, "Increment") else {
             return -10;
-        };
-        let Some(label) = demo
-            .engine
-            .node(increment)
-            .and_then(|n| n.children.first().copied())
-        else {
-            return -16;
         };
         let Some(button_bounds) = demo.adapter.bounds(increment) else {
             return -16;
         };
-        let Some(label_bounds) = demo.adapter.bounds(label) else {
+        let Some(label_bounds) = demo.adapter.button_label_bounds(increment) else {
             return -16;
         };
         // Compare twice the centers to avoid rounding away a one-pixel error.
@@ -256,7 +237,7 @@ pub unsafe extern "C" fn plico_p4_self_test() -> i32 {
         }
         let object = demo.adapter.object_id(increment);
         if !demo.adapter.send_click(increment)
-            || demo.adapter.dispatch(&mut demo.engine) != 1
+            || demo.adapter.dispatch(&mut demo.tree) != 1
             || demo.declare() != 0
             || demo.app.count != 1
             || demo.adapter.object_id(increment) != object
@@ -264,12 +245,12 @@ pub unsafe extern "C" fn plico_p4_self_test() -> i32 {
         {
             return -11;
         }
-        let Some(toggle) = find(&demo.engine, demo.engine.root(), "Toggle details") else {
+        let Some(toggle) = find(&demo.tree, "Toggle details") else {
             return -12;
         };
         for visible in [true, false] {
             if !demo.adapter.send_click(toggle)
-                || demo.adapter.dispatch(&mut demo.engine) != 1
+                || demo.adapter.dispatch(&mut demo.tree) != 1
                 || demo.declare() != 0
                 || demo.app.extra != visible
             {
@@ -277,7 +258,7 @@ pub unsafe extern "C" fn plico_p4_self_test() -> i32 {
             }
         }
         demo.app.count = 0;
-        if demo.declare() != 0 || demo.adapter.sync(&demo.engine).is_err() {
+        if demo.declare() != 0 || demo.adapter.sync(&demo.tree).is_err() {
             return -14;
         }
         if demo.adapter.stats().style_updates != 0 || demo.adapter.stats().text_updates != 0 {

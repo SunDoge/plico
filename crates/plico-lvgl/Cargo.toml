@@ -8,12 +8,14 @@ description = "Minimal LVGL backend experiment for Plico declarations"
 
 [features]
 default = []
-native = ["external"]
+native = ["external", "tree"]
+tree = ["external", "dep:plico-tree"]
 # Externally initialized LVGL, using the ESP-IDF build adapter in esp-idf/.
 external = ["dep:lightvgl-sys"]
 
 [dependencies]
 plico.workspace = true
+plico-tree = { workspace = true, optional = true }
 snafu.workspace = true
 lightvgl-sys = { version = "=9.5.5", optional = true }
 png = "0.17"

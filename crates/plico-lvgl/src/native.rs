@@ -12,7 +12,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
 #[path = "style_diff.rs"]
-mod style_diff;
+pub(crate) mod style_diff;
 #[path = "svg.rs"]
 mod svg;
 
@@ -54,6 +54,8 @@ pub enum Error {
     SvgRaster,
     #[snafu(display("LVGL does not implement node kind {kind:?}"))]
     UnsupportedKind { kind: Kind },
+    #[snafu(display("LVGL cannot project retained widget {node}"))]
+    UnsupportedTreeWidget { node: u64 },
 }
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Stats {
@@ -71,11 +73,11 @@ pub struct Stats {
 }
 
 /// A mounted LVGL object; `label` holds a composite button's child label.
-struct Widget {
+pub(super) struct Widget {
     obj: *mut Obj,
     /// Child label of a composite button. For a pure Text widget, `obj`
     /// itself is the label and `owns_text` is set instead.
-    label: *mut Obj,
+    pub(super) label: *mut Obj,
     owns_text: bool,
     button: bool,
     editor: bool,
@@ -85,7 +87,7 @@ struct Widget {
 // The adapter is single-threaded; every handle outlives its Mounted entry.
 unsafe impl Send for Widget {}
 impl Widget {
-    fn object(&self) -> *mut Obj {
+    pub(super) fn object(&self) -> *mut Obj {
         self.obj
     }
     /// Reuse only objects with the same native representation. A change in
@@ -197,7 +199,12 @@ impl Adapter {
                     self.stats.property_writes += writes;
                     self.stats.style_updates += usize::from(writes != 0);
                 } else {
-                    apply_style(mounted.widget.object(), &node, engine.theme());
+                    apply_style(
+                        mounted.widget.object(),
+                        node.kind,
+                        node.style,
+                        engine.theme(),
+                    );
                     self.stats.style_resets += 1;
                     self.stats.style_updates += 1;
                 }
@@ -295,7 +302,7 @@ impl Adapter {
                     .filter(|p| *p != id)
                     .and_then(|p| self.nodes.get(&p))
                     .map(|m| m.widget.object());
-                let widget = self.create(node.kind, parent)?;
+                let widget = create_widget(node.kind, parent.unwrap_or(self.screen))?;
                 if widget.button || widget.editor {
                     let obj = widget.object();
                     ROUTES.with(|routes| {
@@ -350,7 +357,12 @@ impl Adapter {
                     self.stats.property_writes += writes;
                     self.stats.style_updates += usize::from(writes != 0);
                 } else {
-                    apply_style(mounted.widget.object(), &node, engine.theme());
+                    apply_style(
+                        mounted.widget.object(),
+                        node.kind,
+                        node.style,
+                        engine.theme(),
+                    );
                     self.stats.style_resets += 1;
                     self.stats.style_updates += 1;
                 }
@@ -378,65 +390,6 @@ impl Adapter {
         }
         unsafe { sys::lv_obj_update_layout(self.nodes[&engine.root()].widget.object()) };
         Ok(())
-    }
-
-    fn create(&self, kind: Kind, parent: Option<*mut Obj>) -> Result<Widget, Error> {
-        let parent = parent.unwrap_or(self.screen);
-        let native_class = projection::class(kind).ok_or(Error::UnsupportedKind { kind })?;
-        let (obj, label, owns_text, button) = match native_class {
-            NativeClass::Image => (
-                unsafe { sys::lv_image_create(parent) },
-                std::ptr::null_mut(),
-                false,
-                false,
-            ),
-            NativeClass::Editor => {
-                let obj = unsafe { sys::lv_textarea_create(parent) };
-                if !obj.is_null() {
-                    unsafe { sys::lv_textarea_set_one_line(obj, true) };
-                }
-                (obj, std::ptr::null_mut(), false, false)
-            }
-            NativeClass::Label => (
-                unsafe { sys::lv_label_create(parent) },
-                std::ptr::null_mut(),
-                true,
-                false,
-            ),
-            NativeClass::LabeledButton => {
-                let button = unsafe { sys::lv_button_create(parent) };
-                snafu::ensure!(!button.is_null(), WidgetSnafu);
-                let label = unsafe { sys::lv_label_create(button) };
-                if label.is_null() {
-                    unsafe { sys::lv_obj_delete(button) };
-                    return Err(Error::Widget);
-                }
-                unsafe { sys::lv_obj_center(label) };
-                (button, label, false, true)
-            }
-            NativeClass::Button => (
-                unsafe { sys::lv_button_create(parent) },
-                std::ptr::null_mut(),
-                false,
-                true,
-            ),
-            NativeClass::Container => (
-                unsafe { sys::lv_obj_create(parent) },
-                std::ptr::null_mut(),
-                false,
-                false,
-            ),
-        };
-        snafu::ensure!(!obj.is_null(), WidgetSnafu);
-        Ok(Widget {
-            obj,
-            label,
-            owns_text,
-            button,
-            editor: kind == Kind::TextInput,
-            is_svg: kind == Kind::Svg,
-            svg: None,
-        })
     }
 
     /// Drain native callbacks at the event boundary, before declaring again.
@@ -561,18 +514,7 @@ impl Adapter {
         }
         if let Some(node) = self.nodes.remove(&entity) {
             ROUTES.with(|routes| routes.borrow_mut().remove(&(node.widget.object() as usize)));
-            unsafe {
-                let obj = node.widget.object();
-                // LVGL stores this pointer; unlink it before freeing it.
-                let style = style_of(obj);
-                if !style.is_null() {
-                    sys::lv_obj_remove_style(obj, style, 0);
-                    sys::lv_obj_set_user_data(obj, std::ptr::null_mut());
-                    sys::lv_style_reset(style);
-                    drop(Box::from_raw(style));
-                }
-                sys::lv_obj_delete(obj);
-            };
+            delete_widget(node.widget.object());
         }
     }
     fn children_first(&self, mut ids: Vec<Entity>) -> Vec<Entity> {
@@ -607,6 +549,64 @@ impl Drop for Adapter {
             self.unmount(id);
         }
     }
+}
+
+pub(super) fn create_widget(kind: Kind, parent: *mut Obj) -> Result<Widget, Error> {
+    let native_class = projection::class(kind).ok_or(Error::UnsupportedKind { kind })?;
+    let (obj, label, owns_text, button) = match native_class {
+        NativeClass::Image => (
+            unsafe { sys::lv_image_create(parent) },
+            std::ptr::null_mut(),
+            false,
+            false,
+        ),
+        NativeClass::Editor => {
+            let obj = unsafe { sys::lv_textarea_create(parent) };
+            if !obj.is_null() {
+                unsafe { sys::lv_textarea_set_one_line(obj, true) };
+            }
+            (obj, std::ptr::null_mut(), false, false)
+        }
+        NativeClass::Label => (
+            unsafe { sys::lv_label_create(parent) },
+            std::ptr::null_mut(),
+            true,
+            false,
+        ),
+        NativeClass::LabeledButton => {
+            let button = unsafe { sys::lv_button_create(parent) };
+            snafu::ensure!(!button.is_null(), WidgetSnafu);
+            let label = unsafe { sys::lv_label_create(button) };
+            if label.is_null() {
+                unsafe { sys::lv_obj_delete(button) };
+                return Err(Error::Widget);
+            }
+            unsafe { sys::lv_obj_center(label) };
+            (button, label, false, true)
+        }
+        NativeClass::Button => (
+            unsafe { sys::lv_button_create(parent) },
+            std::ptr::null_mut(),
+            false,
+            true,
+        ),
+        NativeClass::Container => (
+            unsafe { sys::lv_obj_create(parent) },
+            std::ptr::null_mut(),
+            false,
+            false,
+        ),
+    };
+    snafu::ensure!(!obj.is_null(), WidgetSnafu);
+    Ok(Widget {
+        obj,
+        label,
+        owns_text,
+        button,
+        editor: kind == Kind::TextInput,
+        is_svg: kind == Kind::Svg,
+        svg: None,
+    })
 }
 
 fn sync_svg(widget: &mut Widget, node: &NodeRef<'_>, theme: Theme) -> Result<usize, Error> {
@@ -651,12 +651,26 @@ fn sync_editor(widget: &Widget, engine: &Engine, entity: Entity) -> Result<(), E
     Ok(())
 }
 
+pub(super) fn delete_widget(obj: *mut Obj) {
+    unsafe {
+        // LVGL stores this pointer; unlink it before freeing it.
+        let style = style_of(obj);
+        if !style.is_null() {
+            sys::lv_obj_remove_style(obj, style, 0);
+            sys::lv_obj_set_user_data(obj, std::ptr::null_mut());
+            sys::lv_style_reset(style);
+            drop(Box::from_raw(style));
+        }
+        sys::lv_obj_delete(obj);
+    }
+}
+
 /// The per-object heap style, or null before the first bind.
 fn style_of(obj: *mut Obj) -> *mut sys::lv_style_t {
     unsafe { sys::lv_obj_get_user_data(obj) as *mut sys::lv_style_t }
 }
 /// The label API applies only to text-bearing widgets.
-fn text_target(widget: &Widget) -> Option<*mut Obj> {
+pub(super) fn text_target(widget: &Widget) -> Option<*mut Obj> {
     if !widget.label.is_null() {
         Some(widget.label)
     } else if widget.owns_text {
@@ -665,7 +679,7 @@ fn text_target(widget: &Widget) -> Option<*mut Obj> {
         None
     }
 }
-fn set_text(target: Option<*mut Obj>, text: &str) -> Result<(), Error> {
+pub(super) fn set_text(target: Option<*mut Obj>, text: &str) -> Result<(), Error> {
     snafu::ensure!(!text.contains('\0'), TextNulSnafu);
     // Containers ignore text: calling the label API on them corrupts their
     // user data through translation-tag cleanup.
@@ -709,9 +723,8 @@ fn preflight(node: &NodeRef<'_>) -> Result<(), Error> {
     Ok(())
 }
 
-fn apply_style(obj: *mut Obj, node: &NodeRef<'_>, theme: Theme) {
-    let s = node.style;
-    let container_like = projection::uses_flex(node.kind);
+pub(super) fn apply_style(obj: *mut Obj, kind: Kind, s: Style, theme: Theme) {
+    let container_like = projection::uses_flex(kind);
     unsafe {
         sys::lv_obj_remove_style_all(obj);
         // LVGL links the style by pointer, not copy: it must outlive the
@@ -727,7 +740,7 @@ fn apply_style(obj: *mut Obj, node: &NodeRef<'_>, theme: Theme) {
             .width
             .map(|v| v as i32)
             .or_else(|| s.width_percent.map(|v| pct(v as i32)))
-            .unwrap_or(if node.kind == Kind::Root {
+            .unwrap_or(if kind == Kind::Root {
                 pct(100)
             } else {
                 ffi::SIZE_CONTENT
@@ -736,14 +749,14 @@ fn apply_style(obj: *mut Obj, node: &NodeRef<'_>, theme: Theme) {
             .height
             .map(|v| v as i32)
             .or_else(|| s.height_percent.map(|v| pct(v as i32)))
-            .unwrap_or(if node.kind == Kind::Root {
+            .unwrap_or(if kind == Kind::Root {
                 pct(100)
             } else {
                 ffi::SIZE_CONTENT
             });
         sys::lv_style_set_width(style, width);
         sys::lv_style_set_height(style, height);
-        let pad_y = style_diff::vertical_padding(node.kind, s);
+        let pad_y = style_diff::vertical_padding(kind, s);
         sys::lv_style_set_pad_top(style, pad_y);
         sys::lv_style_set_pad_bottom(style, pad_y);
         sys::lv_style_set_pad_left(style, s.horizontal_padding() as i32);
@@ -776,7 +789,7 @@ fn apply_style(obj: *mut Obj, node: &NodeRef<'_>, theme: Theme) {
         // style list; the stack struct is not retained.
         sys::lv_obj_add_style(obj, style, 0);
         if container_like {
-            let flow = if matches!(node.kind, Kind::Row | Kind::ButtonBase) {
+            let flow = if matches!(kind, Kind::Row | Kind::ButtonBase) {
                 sys::lv_flex_flow_t_LV_FLEX_FLOW_ROW
             } else {
                 sys::lv_flex_flow_t_LV_FLEX_FLOW_COLUMN
@@ -817,7 +830,7 @@ mod tests {
     use super::*;
     use plico::{Length, View, prelude::*};
 
-    struct View {
+    struct StyledPanel {
         height: Length,
         scroll_y: bool,
         fill: Option<plico::Color>,
@@ -826,7 +839,7 @@ mod tests {
         translate: [f32; 2],
         theme: Theme,
     }
-    impl View for View {
+    impl View for StyledPanel {
         fn theme(&self) -> Theme {
             self.theme
         }
@@ -861,7 +874,7 @@ mod tests {
         let driver = ffi::Driver::init(480, 800);
         let mut engine = Engine::default();
         let mut adapter = Adapter::new(&driver).unwrap();
-        let mut view = View {
+        let mut view = StyledPanel {
             height: Length::Px(40.),
             scroll_y: false,
             fill: Some(plico::Color::Accent),

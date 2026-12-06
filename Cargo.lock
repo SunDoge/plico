@@ -4962,6 +4962,7 @@ checksum = "c03d949a14aa089bbb282f7dd76a498a7f684428e4257202efc119ec010376f9"
 dependencies = [
  "bitflags 2.13.2",
  "bytemuck",
+ "core_maths",
  "read-fonts 0.41.0",
  "smallvec",
 ]
@@ -6246,8 +6247,8 @@ dependencies = [
 name = "lvgl-esp32p4"
 version = "0.7.1"
 dependencies = [
- "plico",
  "plico-lvgl",
+ "plico-tree",
 ]
 
 [[package]]
@@ -7921,6 +7922,7 @@ version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "61bd0c0c1737f0b3d3726dc06b225083af213b61913e4fbae1670613a106c6ce"
 dependencies = [
+ "core_maths",
  "fontique 0.12.0",
  "hashbrown 0.17.1",
  "linebender_resource_handle",
@@ -8400,6 +8402,7 @@ dependencies = [
  "lightvgl-sys",
  "pkg-config",
  "plico",
+ "plico-tree",
  "png 0.17.16",
  "snafu",
  "toml 1.1.8+spec-1.1.0",
@@ -9418,6 +9421,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "046a7d674daf459825b32f5062056d6882db0d2f5a479fbd76ccfc870ac18709"
 dependencies = [
  "bytemuck",
+ "core_maths",
  "font-types 0.12.7",
  "once_cell",
 ]
@@ -10403,6 +10407,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "819ab7d62b1d3e72d9d9dea5650bac30424f9111364bb94928dbf5ecad1baa68"
 dependencies = [
  "bytemuck",
+ "core_maths",
  "read-fonts 0.41.0",
 ]
 
