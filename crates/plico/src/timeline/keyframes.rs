@@ -37,7 +37,9 @@ pub struct KeyframeOptions {
     pub non_motion: bool,
 }
 
-struct Sequence {
+/// Playback state for one retained keyframe sequence. Feed it the host clock
+/// and keep the state across frames.
+pub struct KeyframePlayback {
     start: Duration,
     from: f32,
     options: KeyframeOptions,
@@ -45,7 +47,7 @@ struct Sequence {
     done: Option<f32>,
 }
 
-impl Sequence {
+impl KeyframePlayback {
     fn new(now: Duration, from: f32, frames: &[Keyframe], options: KeyframeOptions) -> Self {
         Self {
             start: now.saturating_add(options.delay),
@@ -96,6 +98,50 @@ impl Sequence {
     }
 }
 
+impl KeyframePlayback {
+    pub fn begin(now: Duration, frames: &[Keyframe], options: KeyframeOptions) -> Self {
+        validate(frames, options);
+        Self::new(now, frames[0].value, frames, options)
+    }
+
+    /// Samples the current run, replacing the captured frames only when
+    /// `options.run` changes. A deadline requests a frame now or at the delayed start.
+    pub fn update(
+        &mut self,
+        now: Duration,
+        frames: &[Keyframe],
+        options: KeyframeOptions,
+        reduced: bool,
+    ) -> (f32, Option<Duration>) {
+        if self.options.run != options.run {
+            validate(frames, options);
+            let (from, _) = self.sample(now, false);
+            *self = Self::new(now, from, frames, options);
+        }
+        let (value, done) = self.sample(now, reduced && !options.non_motion);
+        if done {
+            self.done = Some(value);
+        }
+        (value, (!done).then_some(now.max(self.start)))
+    }
+}
+
+fn validate(frames: &[Keyframe], options: KeyframeOptions) {
+    assert!(
+        frames.len() >= 2 && frames[0].at.is_zero(),
+        "keyframes must start at zero and include an endpoint"
+    );
+    assert!(
+        frames.iter().all(|frame| frame.value.is_finite())
+            && frames.windows(2).all(|w| w[0].at < w[1].at),
+        "keyframes need finite values and strictly increasing times"
+    );
+    assert!(
+        options.repeat >= REPEAT_FOREVER,
+        "invalid keyframe repeat count"
+    );
+}
+
 impl UiContext<'_> {
     /// Play a retained sequence on the frame clock. Frames are captured when
     /// the run begins. Change `options.run` to replace them without a jump.
@@ -105,37 +151,18 @@ impl UiContext<'_> {
         frames: &[Keyframe],
         options: KeyframeOptions,
     ) -> f32 {
-        assert!(
-            frames.len() >= 2 && frames[0].at.is_zero(),
-            "keyframes must start at zero and include an endpoint"
-        );
-        assert!(
-            frames.iter().all(|frame| frame.value.is_finite())
-                && frames.windows(2).all(|w| w[0].at < w[1].at),
-            "keyframes need finite values and strictly increasing times"
-        );
-        assert!(
-            options.repeat >= REPEAT_FOREVER,
-            "invalid keyframe repeat count"
-        );
+        validate(frames, options);
         let now = self.now();
         let reduced = self.display_preferences().reduce_motion;
         let state = self.channel_state(6, key, || {
-            RefCell::new(Sequence::new(now, frames[0].value, frames, options))
+            RefCell::new(KeyframePlayback::begin(now, frames, options))
         });
         let state = state.read();
-        let mut seq = state.borrow_mut();
-        if seq.options.run != options.run {
-            let (from, _) = seq.sample(now, false);
-            *seq = Sequence::new(now, from, frames, options);
-        }
-        let (value, done) = seq.sample(now, reduced && !options.non_motion);
-        if done {
-            seq.done = Some(value);
-        } else if now < seq.start {
-            self.request_rebuild_at(seq.start);
-        } else {
-            self.request_animation_frame();
+        let (value, deadline) = state.borrow_mut().update(now, frames, options, reduced);
+        match deadline {
+            Some(at) if at > now => self.request_rebuild_at(at),
+            Some(_) => self.request_animation_frame(),
+            None => {}
         }
         value
     }
@@ -156,7 +183,7 @@ mod tests {
             alternate: true,
             ..Default::default()
         };
-        let sequence = Sequence::new(ms(0), 7., &frames, options);
+        let sequence = KeyframePlayback::new(ms(0), 7., &frames, options);
         for (time, value, done) in [
             (10, 7., false),
             (20, 7., false),
@@ -169,7 +196,7 @@ mod tests {
             assert_eq!(sequence.sample(ms(time), false), (value, done));
         }
         assert_eq!(sequence.sample(ms(10), true), (2., true));
-        let sequence = Sequence::new(
+        let sequence = KeyframePlayback::new(
             ms(0),
             7.,
             &frames,

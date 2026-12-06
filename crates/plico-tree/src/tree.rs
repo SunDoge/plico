@@ -124,10 +124,38 @@ pub(crate) struct WidgetPod {
     pub(crate) origin: Point,
     pub(crate) size: Size,
     pub(crate) world_rect: Rect,
+    pub(crate) world_scale: f64,
+    presentation: crate::Presentation,
     pub(crate) dirty: DirtyFlags,
     pub(crate) last_constraints: Option<BoxConstraints>,
     pub(crate) cached_scene: Option<Scene>,
     pub(crate) last_paint_state: (bool, bool, bool),
+}
+
+impl WidgetPod {
+    fn placement(&self) -> Affine {
+        self.presentation.placement(self.origin, self.size)
+    }
+
+    pub(crate) fn world_to_local(&self, point: KurboPoint) -> kurbo::Vec2 {
+        (point - self.world_rect.origin()) / self.world_scale
+    }
+
+    pub(crate) fn local_to_world(&self, point: kurbo::Vec2) -> KurboPoint {
+        self.world_rect.origin() + point * self.world_scale
+    }
+
+    // Event handlers use unscaled widget units with the window-relative origin.
+    fn event_rect(&self) -> Rect {
+        Rect::from_origin_size(
+            self.world_rect.origin(),
+            (f64::from(self.size.width), f64::from(self.size.height)),
+        )
+    }
+
+    fn event_point(&self, point: KurboPoint) -> KurboPoint {
+        self.world_rect.origin() + self.world_to_local(point)
+    }
 }
 
 /// Scoped typed environment stack (replaces hardcoded fields on `UiContext`).
@@ -185,6 +213,7 @@ pub(crate) struct TreeInner {
     pub(crate) removed: usize,
     pub(crate) duplicate_keys: usize,
     pub(crate) layout_runs: usize,
+    placement_dirty: bool,
     pub(crate) layout_needs_rebuild: bool,
     pub(crate) paint_runs: usize,
     pub(crate) paint_deadlines: HashMap<NodeId, PaintSchedule>,
@@ -239,6 +268,7 @@ impl TreeInner {
             removed: 0,
             duplicate_keys: 0,
             layout_runs: 0,
+            placement_dirty: false,
             layout_needs_rebuild: false,
             paint_runs: 0,
             paint_deadlines: HashMap::new(),
@@ -294,11 +324,13 @@ impl TreeInner {
             id,
             parent,
             widget_type,
+            presentation: widget.presentation(),
             widget: Some(widget),
             children: Vec::new(),
             origin: Point::ZERO,
             size: Size::ZERO,
             world_rect: Rect::ZERO,
+            world_scale: 1.,
             dirty: DirtyFlags::ALL,
             last_constraints: None,
             cached_scene: None,
@@ -307,7 +339,21 @@ impl TreeInner {
     }
 
     /// Propagate dirty flags upward so unchanged sibling subtrees stay cached.
-    pub(crate) fn mark_dirty(&mut self, id: NodeId, flags: DirtyFlags) {
+    pub(crate) fn mark_dirty(&mut self, id: NodeId, mut flags: DirtyFlags) {
+        if flags.contains(DirtyFlags::PLACEMENT) {
+            flags.remove(DirtyFlags::PLACEMENT);
+            let pod = self.pod_mut(id);
+            if let Some(widget) = pod.widget.as_deref() {
+                pod.presentation = widget.presentation();
+            }
+            let parent = pod.parent;
+            self.placement_dirty = true;
+            // The parent assembles the relocated fragment. Keep the node's
+            // local scene and all child fragments cached.
+            if let Some(parent) = parent {
+                self.mark_dirty(parent, DirtyFlags::PAINT);
+            }
+        }
         if flags.is_empty() {
             return;
         }
@@ -498,21 +544,20 @@ impl TreeInner {
         size
     }
 
-    fn compute_world_rects(&mut self, id: NodeId, parent_origin: KurboPoint) {
-        let (origin, children) = {
+    fn compute_world_rects(&mut self, id: NodeId, parent: Affine) {
+        let (transform, children) = {
             let pod = self.pod_mut(id);
-            let world_origin = KurboPoint::new(
-                parent_origin.x + f64::from(pod.origin.x),
-                parent_origin.y + f64::from(pod.origin.y),
-            );
+            let transform = parent * pod.placement();
+            let [scale, _, _, _, x, y] = transform.as_coeffs();
             pod.world_rect = Rect::new(
-                world_origin.x,
-                world_origin.y,
-                world_origin.x + f64::from(pod.size.width),
-                world_origin.y + f64::from(pod.size.height),
+                x,
+                y,
+                x + f64::from(pod.size.width) * scale,
+                y + f64::from(pod.size.height) * scale,
             );
+            pod.world_scale = scale;
             let children: Vec<NodeId> = pod.children.iter().map(|&(_, c)| c).collect();
-            (world_origin, children)
+            (transform, children)
         };
         for child in children {
             if let Some(widget) = self
@@ -525,7 +570,7 @@ impl TreeInner {
                     self.overlays.push(child);
                 }
             } else {
-                self.compute_world_rects(child, origin);
+                self.compute_world_rects(child, transform);
             }
         }
     }
@@ -568,18 +613,17 @@ impl TreeInner {
             self.pressed == Some(id),
             self.focused == Some(id),
         );
-        let (origin, size) = {
+        let (transform, size) = {
             let pod = self.pod(id);
+            let transform = parent_transform * pod.placement();
             if !pod.dirty.contains(DirtyFlags::PAINT)
                 && pod.last_paint_state == state
                 && let Some(cached) = &pod.cached_scene
             {
-                let transform = parent_transform
-                    * Affine::translate((f64::from(pod.origin.x), f64::from(pod.origin.y)));
                 scene.append_cached_scene(cached.clone(), transform);
                 return;
             }
-            (pod.origin, pod.size)
+            (transform, pod.size)
         };
 
         self.paint_runs += 1;
@@ -605,8 +649,6 @@ impl TreeInner {
             };
             widget.paint(&mut cx, &mut local_scene);
         }
-        let transform =
-            parent_transform * Affine::translate((f64::from(origin.x), f64::from(origin.y)));
         scene.append_cached_scene(local_scene.clone(), transform);
 
         let pod = self.pod_mut(id);
@@ -712,7 +754,7 @@ impl TreeInner {
         if widget.is_inert() {
             return None;
         }
-        if let Some(cursor) = widget.pointer_overlay(pod.world_rect, point) {
+        if let Some(cursor) = widget.pointer_overlay(pod.event_rect(), pod.event_point(point)) {
             return query(id, widget, Some(cursor));
         }
         // Reverse paint order (top-most child wins).
@@ -854,7 +896,7 @@ impl TreeInner {
             return false;
         };
         let mut bounds = pod.world_rect;
-        let ring = pod.widget.as_deref().map_or(0., Widget::focus_ring_outset);
+        let ring = pod.widget.as_deref().map_or(0., Widget::focus_ring_outset) * pod.world_scale;
         let mut node = target;
         let mut changed = false;
         // Apply the inner scroll offsets to the target box before revealing
@@ -866,7 +908,9 @@ impl TreeInner {
             }
             let Some(parent) = pod.parent else { break };
             node = parent;
-            let viewport = self.pod(node).world_rect;
+            let pod = self.pod(node);
+            let scale = pod.world_scale;
+            let viewport = Affine::scale(1. / scale).transform_rect_bbox(pod.world_rect);
             let Some(scroll) = self
                 .pod_mut(node)
                 .widget
@@ -875,9 +919,10 @@ impl TreeInner {
             else {
                 continue;
             };
-            let moved = scroll.reveal_focus(bounds, viewport, ring);
+            let local_bounds = Affine::scale(1. / scale).transform_rect_bbox(bounds);
+            let moved = scroll.reveal_focus(local_bounds, viewport, ring / scale);
             if moved != kurbo::Vec2::ZERO {
-                bounds = bounds - moved;
+                bounds = bounds - moved * scale;
                 self.mark_dirty(node, DirtyFlags::LAYOUT | DirtyFlags::PAINT);
                 changed = true;
             }
@@ -898,7 +943,33 @@ impl TreeInner {
         if self.is_inert(id) {
             return EventResult::IGNORED;
         }
-        let rect = self.pod(id).world_rect;
+        let pod = self.pod(id);
+        let rect = pod.event_rect();
+        let normalized = if pod.world_scale != 1. {
+            let point = |p: plico_renderer::Point| {
+                let local = pod.event_point(KurboPoint::new(p.x, p.y));
+                plico_renderer::Point {
+                    x: local.x,
+                    y: local.y,
+                }
+            };
+            match *event {
+                UiEvent::Pointer(mut ev) => {
+                    ev.position = point(ev.position);
+                    Some(UiEvent::Pointer(ev))
+                }
+                UiEvent::Wheel(mut ev) => {
+                    ev.position = point(ev.position);
+                    ev.delta_x /= pod.world_scale;
+                    ev.delta_y /= pod.world_scale;
+                    Some(UiEvent::Wheel(ev))
+                }
+                _ => None,
+            }
+        } else {
+            None
+        };
+        let event = normalized.as_ref().unwrap_or(event);
         let focused = self.window_focused && self.focused == Some(id);
         let mut request_focus = None;
         let mut widget = match self.pod_mut(id).widget.take() {
@@ -1070,7 +1141,7 @@ impl Tree {
         self.inner.hovered
     }
 
-    /// Last window-space layout rectangle. Returns `None` before layout or once
+    /// Last presented window-space rectangle. Returns `None` before layout or once
     /// the widget has been removed. Handles from other trees also return `None`.
     pub fn rect_of(&self, id: NodeId) -> Option<Rect> {
         self.inner.rect_of(id)
@@ -1110,6 +1181,7 @@ impl Tree {
     pub fn layout(&mut self, text: &mut TextContext, viewport: Size) {
         self.inner.layout_runs = 0;
         self.inner.layout_needs_rebuild = false;
+        let moved = self.inner.placement_dirty;
         self.layout_geometry(text, viewport);
         let changed = self.inner.reveal_focused_widget();
         let revealed = self
@@ -1121,7 +1193,7 @@ impl Tree {
             self.layout_geometry(text, viewport);
         }
         self.inner.validate_modal_text_selection();
-        if self.inner.layout_runs != 0 {
+        if moved || self.inner.layout_runs != 0 {
             self.inner.refresh_tooltips();
         }
     }
@@ -1129,6 +1201,7 @@ impl Tree {
     pub(crate) fn geometry_dirty(&self) -> bool {
         self.inner.focus_reveal.is_some()
             || self.inner.scroll_reveal.is_some()
+            || self.inner.placement_dirty
             || self
                 .inner
                 .pod(self.inner.root)
@@ -1142,14 +1215,15 @@ impl Tree {
         let constraints = BoxConstraints::tight(viewport);
         self.inner
             .layout_node_direct(root, constraints, text, &self.theme);
-        if self.inner.layout_runs == before {
+        let moved = std::mem::take(&mut self.inner.placement_dirty);
+        if self.inner.layout_runs == before && !moved {
             return;
         }
 
         // The layout callbacks may skip cached subtrees. Collect portal roots
         // while refreshing world geometry so cached siblings stay in paint order.
         self.inner.overlays.clear();
-        self.inner.compute_world_rects(root, KurboPoint::ZERO);
+        self.inner.compute_world_rects(root, Affine::IDENTITY);
         let mut index = 0;
         while let Some(overlay_id) = self.inner.overlays.get(index).copied() {
             self.inner.set_child_origin(overlay_id, Point::ZERO);
@@ -1170,7 +1244,7 @@ impl Tree {
             self.inner
                 .layout_node_direct(overlay_id, constraints, text, &self.theme);
             // Discover nested portals after the already queued sibling portals.
-            self.inner.compute_world_rects(overlay_id, KurboPoint::ZERO);
+            self.inner.compute_world_rects(overlay_id, Affine::IDENTITY);
             index += 1;
         }
     }
@@ -1285,11 +1359,12 @@ impl Tree {
             .filter_map(|node| {
                 let id = NodeId::from_raw(node.id)?;
                 let pod = self.inner.get_pod(id)?;
-                let text = pod.widget.as_deref()?.semantic_text(&crate::AccessCx {
+                let mut text = pod.widget.as_deref()?.semantic_text(&crate::AccessCx {
                     theme: &self.theme,
                     rect: pod.world_rect,
                     focused: self.inner.focused == Some(id),
                 })?;
+                text.scale *= pod.world_scale as f32;
                 Some((node.id, text))
             })
             .collect();

@@ -24,6 +24,8 @@ fn gallery_registry_mounts_migrated_previews_with_their_public_slugs() {
         ("decimal-input", "Amount"),
         ("editable-text", "release-notes.md"),
         ("number-input", "Copies"),
+        ("keyframes", "Moving card"),
+        ("keyframes--cubic-bezier", "Wind fade"),
         ("menu", "Actions"),
         ("loading-indicators", "Pause animations"),
         ("meter", "Disk usage"),

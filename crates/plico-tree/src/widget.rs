@@ -26,6 +26,8 @@ bitflags! {
         const LAYOUT = 1 << 0;
         const PAINT  = 1 << 1;
         const ACCESS = 1 << 2;
+        /// Placement changed independently of layout and local paint.
+        const PLACEMENT = 1 << 3;
         const ALL    = Self::LAYOUT.bits() | Self::PAINT.bits() | Self::ACCESS.bits();
     }
 }
@@ -506,6 +508,11 @@ pub struct AccessCx<'a> {
 /// `Form`, `AspectFit`) and user/framework widgets (`Editor`, `Terminal`, `Chart`)
 /// all implement this single trait.
 pub trait Widget: Any {
+    /// Optional presentation transform, outside layout and the local scene.
+    fn presentation(&self) -> crate::Presentation {
+        crate::Presentation::default()
+    }
+
     /// Return a `taffy::Style` if this widget supplies Flex/Grid item properties
     /// to an enclosing Flex/Grid parent.
     fn taffy_style(&self) -> taffy::Style {

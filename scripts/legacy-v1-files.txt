@@ -76,8 +76,6 @@ apps/gallery/src/component_preview/icons__system.rs
 apps/gallery/src/component_preview/image.rs
 apps/gallery/src/component_preview/image__crossfade.rs
 apps/gallery/src/component_preview/inspector.rs
-apps/gallery/src/component_preview/keyframes.rs
-apps/gallery/src/component_preview/keyframes__cubic_bezier.rs
 apps/gallery/src/component_preview/layout.rs
 apps/gallery/src/component_preview/link.rs
 apps/gallery/src/component_preview/liquid_action.rs
@@ -170,6 +168,8 @@ apps/gallery/src/component_preview_legacy/checkbox__states.rs
 apps/gallery/src/component_preview_legacy/checkbox_group.rs
 apps/gallery/src/component_preview_legacy/decimal_input.rs
 apps/gallery/src/component_preview_legacy/editable_text.rs
+apps/gallery/src/component_preview_legacy/keyframes.rs
+apps/gallery/src/component_preview_legacy/keyframes__cubic_bezier.rs
 apps/gallery/src/component_preview_legacy/loading_indicators.rs
 apps/gallery/src/component_preview_legacy/menu.rs
 apps/gallery/src/component_preview_legacy/meter.rs

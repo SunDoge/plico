@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { centerOf } from "../support/geometry";
 import { button, target } from "./fixtures";
 
 test("a replay starts at the displayed pose and still reaches all four keyframes", () => {
-  const ui = mountPreview("keyframes");
+  const ui = mountRetainedPreview("keyframes");
   const x = () => centerOf(ui.control(target("group", "Moving card")))[0];
   const start = x();
   ui.advance(125_000_000);
@@ -21,7 +21,7 @@ test("a replay starts at the displayed pose and still reaches all four keyframes
 });
 
 test("reduced motion completes a sequence until an explicit replay", () => {
-  const ui = mountPreview("keyframes");
+  const ui = mountRetainedPreview("keyframes");
   const x = () => centerOf(ui.control(target("group", "Moving card")))[0];
   const start = x();
   ui.advance(120_000_000);
@@ -37,7 +37,7 @@ test("reduced motion completes a sequence until an explicit replay", () => {
 });
 
 test("the Wind fade curve leads linear time and lands at the same endpoint", () => {
-  const ui = mountPreview("keyframes--cubic-bezier");
+  const ui = mountRetainedPreview("keyframes--cubic-bezier");
   const x = (name: string) => centerOf(ui.control(target("group", name)))[0];
   const start = x("Linear");
   ui.advance(500_000_000);

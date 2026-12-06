@@ -7,7 +7,7 @@ use plico_renderer::{Scene, SemanticRole, corner_shape::corner_shape, style::Cor
 use taffy::prelude::*;
 
 use crate::{
-    impl_box_style_methods,
+    Presentation, impl_box_style_methods,
     key::{Key, NodeId},
     style::{BoxStyle, Color, FlexDirection, Length},
     ui::Ui,
@@ -143,6 +143,7 @@ impl TaffyLayout {
 pub struct FlexWidget {
     direction: FlexDirection,
     style: BoxStyle,
+    presentation: Presentation,
     layout: TaffyLayout,
     semantics: Option<(SemanticRole, String)>,
 }
@@ -158,6 +159,10 @@ impl FlexWidget {
 }
 
 impl Widget for FlexWidget {
+    fn presentation(&self) -> Presentation {
+        self.presentation
+    }
+
     fn taffy_style(&self) -> taffy::Style {
         self.style.to_taffy_flex(self.direction)
     }
@@ -240,6 +245,7 @@ pub struct Flex {
     key: Option<Key>,
     direction: FlexDirection,
     style: BoxStyle,
+    presentation: Presentation,
     semantics: Option<(SemanticRole, String)>,
     selectable: bool,
     tooltip: Option<String>,
@@ -252,6 +258,18 @@ impl Flex {
     }
 
     impl_box_style_methods!(style);
+
+    /// Move the painted subtree and its input bounds by logical pixels.
+    pub fn translate(mut self, x: f32, y: f32) -> Self {
+        self.presentation = self.presentation.translated(x, y);
+        self
+    }
+
+    /// Scale the painted subtree and its input bounds around the center.
+    pub fn scale(mut self, scale: f32) -> Self {
+        self.presentation = self.presentation.scaled(scale);
+        self
+    }
 
     /// Set the cursor without making this container intercept clicks.
     pub fn cursor(mut self, cursor: crate::CursorStyle) -> Self {
@@ -334,6 +352,7 @@ impl WidgetSpec for Flex {
             FlexWidget {
                 direction: self.direction,
                 style: self.style,
+                presentation: self.presentation,
                 layout: TaffyLayout::default(),
                 semantics: self.semantics,
             },
@@ -351,6 +370,10 @@ impl WidgetSpec for Flex {
             widget.direction = self.direction;
             widget.style = self.style;
             dirty = DirtyFlags::LAYOUT | DirtyFlags::PAINT;
+        }
+        if widget.presentation != self.presentation {
+            widget.presentation = self.presentation;
+            dirty |= DirtyFlags::PLACEMENT;
         }
         if widget.semantics != self.semantics {
             widget.semantics = self.semantics;
@@ -394,6 +417,7 @@ impl BoxBuilder {
             key: self.key,
             direction: FlexDirection::Column,
             style: self.style,
+            presentation: Presentation::default(),
             semantics: None,
             selectable: false,
             tooltip: None,
@@ -414,6 +438,7 @@ impl BoxBuilder {
                 key: self.key,
                 direction: FlexDirection::Column,
                 style: self.style,
+                presentation: Presentation::default(),
                 semantics: None,
                 selectable: false,
                 tooltip: None,
@@ -432,6 +457,7 @@ pub fn column() -> Flex {
         key: None,
         direction: FlexDirection::Column,
         style: BoxStyle::default(),
+        presentation: Presentation::default(),
         semantics: None,
         selectable: false,
         tooltip: None,
@@ -445,6 +471,7 @@ pub fn row() -> Flex {
         key: None,
         direction: FlexDirection::Row,
         style: BoxStyle::default(),
+        presentation: Presentation::default(),
         semantics: None,
         selectable: false,
         tooltip: None,

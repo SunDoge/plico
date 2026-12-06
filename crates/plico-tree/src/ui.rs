@@ -274,6 +274,31 @@ impl<'t> Ui<'t> {
         self.tree.focus_with_reveal(id);
     }
 
+    /// Sample a call-site scoped sequence on the host frame clock. Changing
+    /// `options.run` replays it from the current sample.
+    #[track_caller]
+    pub fn keyframes(
+        &mut self,
+        frames: &[plico::Keyframe],
+        options: plico::KeyframeOptions,
+    ) -> f32 {
+        use plico::KeyframePlayback;
+        let now = self.now();
+        let reduced = self.display_preferences().reduce_motion;
+        self.local(
+            || KeyframePlayback::begin(now, frames, options),
+            |playback, ui| {
+                let (value, deadline) = playback.update(now, frames, options, reduced);
+                match deadline {
+                    Some(at) if at > now => ui.request_rebuild_at(at),
+                    Some(_) => ui.request_animation_frame(),
+                    None => {}
+                }
+                value
+            },
+        )
+    }
+
     /// Reusable formatting buffer for zero-allocation `fmt!` text.
     #[inline]
     pub(crate) fn format_into(&mut self, args: std::fmt::Arguments<'_>) -> &str {

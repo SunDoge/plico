@@ -69,6 +69,19 @@ Use `tabs(...).show_custom(ui, track, style_item, content)` when a tab list need
 custom visuals. The selection builder handles keyboard navigation, focus, and
 the tab-list semantics.
 
+## Keyframes and presentation
+
+`ui.keyframes(frames, options)` uses the host clock and keeps playback at the
+call site. A new `options.run` starts from the current sample. Keyed scopes
+give repeated declarations independent playback. Reduced motion completes
+movement sequences and keeps them settled until a new run.
+
+Use `.translate(x, y)` and `.scale(factor)` on a row or column to move or
+uniformly scale its retained subtree. The transform is applied around the
+center after layout, and the scene, pointer hit regions and accessibility
+bounds use the same placement. The node's local scene can be reused while its
+presentation changes.
+
 ## Measured Performance (`bench_tree` vs v1 `memo_probe`, Release, 0 Allocs)
 
 | Scenario | Plico v1 (`memo_probe`) | `plico-tree` (`bench_tree`) | Speedup |

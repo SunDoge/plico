@@ -55,14 +55,15 @@ impl TreeInner {
         } else {
             let span = self.text_selection.focused_span(self)?;
             let text = text_widget(self, span.head.node)?;
-            let origin = self.rect_of(span.head.node)?.origin();
+            let pod = self.get_pod(span.head.node)?;
             let visible = visible_bounds(self, span.head.node)?;
             let [x, _, _, y] = text
                 .selection_layout()?
                 .caret_rect(span.head.byte.min(text.content.len()))?;
+            let anchor = pod.local_to_world(kurbo::Vec2::new(f64::from(x), f64::from(y)));
             Point::new(
-                (origin.x + f64::from(x)).clamp(visible.x0, visible.x1),
-                (origin.y + f64::from(y)).clamp(visible.y0, visible.y1),
+                anchor.x.clamp(visible.x0, visible.x1),
+                anchor.y.clamp(visible.y0, visible.y1),
             )
         };
 

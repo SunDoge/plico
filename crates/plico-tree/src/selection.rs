@@ -428,8 +428,7 @@ fn text_widget(tree: &TreeInner, id: NodeId) -> Option<&TextWidget> {
 
 fn hit_endpoint(tree: &TreeInner, id: NodeId, point: Point) -> Option<Endpoint> {
     let text = text_widget(tree, id)?;
-    let origin = tree.rect_of(id)?.origin();
-    let point = point - origin;
+    let point = tree.get_pod(id)?.world_to_local(point);
     let byte = text
         .selection_layout()?
         .hit_test(point.x as f32, point.y as f32);

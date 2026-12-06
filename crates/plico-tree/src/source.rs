@@ -479,7 +479,7 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
         if let Some(state) = widget.ime_state() {
             return Some(ImeState {
                 client_id: id.raw(),
-                cursor_area: window_bounds(state.cursor_area, r.origin()),
+                cursor_area: window_bounds(state.cursor_area, pod),
                 surrounding_text: state.surrounding_text,
                 surrounding_cursor: state.surrounding_cursor,
                 surrounding_anchor: state.surrounding_anchor,
@@ -530,19 +530,20 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
             .as_deref()?
             .ime_query_bounds(range.start.min(range.end)..range.start.max(range.end))?;
         Some(plico::ImeRangeResult {
-            value: window_bounds(result.value, pod.world_rect.origin()),
+            value: window_bounds(result.value, pod),
             actual_range: result.actual_range,
         })
     }
 
     fn ime_character_index_for_point(&self, point: RendererPoint) -> Option<usize> {
         let pod = self.tree.inner.focused_widget()?;
-        pod.widget
-            .as_deref()?
-            .ime_character_index_for_point(RendererPoint {
-                x: point.x - pod.world_rect.x0,
-                y: point.y - pod.world_rect.y0,
-            })
+        pod.widget.as_deref()?.ime_character_index_for_point({
+            let local = pod.world_to_local(kurbo::Point::new(point.x, point.y));
+            RendererPoint {
+                x: local.x,
+                y: local.y,
+            }
+        })
     }
 
     fn base_color(&self) -> peniko::Color {
@@ -661,11 +662,8 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
     }
 }
 
-fn window_bounds([x0, y0, x1, y1]: [f32; 4], origin: kurbo::Point) -> [f64; 4] {
-    [
-        f64::from(x0) + origin.x,
-        f64::from(y0) + origin.y,
-        f64::from(x1) + origin.x,
-        f64::from(y1) + origin.y,
-    ]
+fn window_bounds([x0, y0, x1, y1]: [f32; 4], pod: &crate::tree::WidgetPod) -> [f64; 4] {
+    let first = pod.local_to_world(kurbo::Vec2::new(f64::from(x0), f64::from(y0)));
+    let last = pod.local_to_world(kurbo::Vec2::new(f64::from(x1), f64::from(y1)));
+    [first.x, first.y, last.x, last.y]
 }

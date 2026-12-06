@@ -4,7 +4,7 @@
 //! `f651b1061d917336f31c3ede523cb49c524172eb` (MIT). See
 //! `licenses/MyGo-MIT.txt`.
 mod keyframes;
-pub use keyframes::{Keyframe, KeyframeOptions};
+pub use keyframes::{Keyframe, KeyframeOptions, KeyframePlayback};
 
 use crate::{Easing, LocalState, UiContext};
 use std::{

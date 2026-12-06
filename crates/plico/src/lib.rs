@@ -105,8 +105,9 @@ pub use scroll_state::{ScrollAlign, ScrollIntoViewOptions, ScrollPosition, Scrol
 #[doc(hidden)]
 pub use scroll_state::{ScrollRequest, TrackedScrollMotion};
 pub use timeline::{
-    Keyframe, KeyframeOptions, LoopPhase, Placement, Pulse, REPEAT_FOREVER, Timeline,
-    TimelineOffset, TimelineOptions, Tween, after_previous, at_label, at_time, with_previous,
+    Keyframe, KeyframeOptions, KeyframePlayback, LoopPhase, Placement, Pulse, REPEAT_FOREVER,
+    Timeline, TimelineOffset, TimelineOptions, Tween, after_previous, at_label, at_time,
+    with_previous,
 };
 mod visibility;
 pub use visibility::VisibleRegion;
