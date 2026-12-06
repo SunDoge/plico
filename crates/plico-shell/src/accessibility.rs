@@ -1,5 +1,7 @@
 //! Window-level AccessKit adapter and retained accessibility tree publication.
 
+#[cfg(target_os = "linux")]
+mod bounds;
 mod text;
 
 use std::{
@@ -681,6 +683,26 @@ fn update_stable_tree(
     })
 }
 
+fn incremental_tree_update(
+    previous: &SemanticSnapshot,
+    current: &SemanticSnapshot,
+    scale: f64,
+    offset: [f64; 2],
+) -> Option<TreeUpdate> {
+    // Switching coordinate modes requires sending every node so inherited
+    // transforms and local bounds change together.
+    #[cfg(target_os = "linux")]
+    match (
+        bounds::supports_relative(previous),
+        bounds::supports_relative(current),
+    ) {
+        (true, true) => return bounds::focus_only_update(previous, current),
+        (false, false) => {}
+        _ => return None,
+    }
+    update_stable_tree(previous, current, scale, offset)
+}
+
 struct Handler {
     window: Arc<dyn Window>,
     events: Arc<Mutex<Vec<AccessKitEvent>>>,
@@ -907,11 +929,13 @@ impl AccessibilityState {
                 live_regions.update(&SemanticSnapshot::default());
             }
             let has_messages = !messages.polite.is_empty() || !messages.assertive.is_empty();
+            #[cfg(target_os = "linux")]
+            let relative = snapshot.as_deref().is_some_and(bounds::supports_relative);
             let incremental = published.as_ref().and_then(|(last_key, previous)| {
                 if requested || announce_update || has_messages || *last_key != key {
                     return None;
                 }
-                update_stable_tree(previous.as_deref()?, snapshot.as_deref()?, scale, offset)
+                incremental_tree_update(previous.as_deref()?, snapshot.as_deref()?, scale, offset)
             });
             let mut update = incremental.unwrap_or_else(|| {
                 root_update_with_offset(
@@ -924,6 +948,10 @@ impl AccessibilityState {
                     snapshot.as_deref(),
                 )
             });
+            #[cfg(target_os = "linux")]
+            if relative {
+                bounds::make_relative(&mut update);
+            }
             *published_announcements = has_messages;
             append_announcements(&mut update, messages, next_announcement_id);
             *published = Some((key, snapshot));
@@ -1598,7 +1626,7 @@ mod tests {
         assert_eq!(closed.focus, NodeId(2));
     }
 
-    struct IgnoreChanges;
+    pub(super) struct IgnoreChanges;
     impl accesskit_consumer::TreeChangeHandler for IgnoreChanges {
         fn node_added(&mut self, _: &accesskit_consumer::Node<'_>) {}
         fn node_updated(
