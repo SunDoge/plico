@@ -13,7 +13,7 @@
    - `ui.widget` and `ui.container` return a mount-scoped `NodeId`. Use business keys to reconcile declarations and `ui.rect_of(id)` to read the last layout of another mounted node. Geometry is unavailable before layout and after unmount. A remount gets a new ID, including for accessibility and IME.
 3. **Full Readable Style Names + Common Helpers**
    - Full property names (`.padding()`, `.background()`, `.radius()`, `.font_size()`, `.border()`) paired with ergonomic helpers (`.width_full()`, `.height_full()`, `.size_full()`, `.center()`).
-   - `plico fmt` formats `#[rustfmt::skip]` functions taking `&mut Ui` with packed horizontal chains so UI trees stay compact and visually scannable.
+   - [Formatting owned builders](#formatting-owned-builders) documents the `plico fmt` layout for declarations.
 4. **Open Hierarchical Retained `Widget` Tree**
    - Built-in widgets (`Flex`, `Grid`, `Text`, `Button`, `Toggle`, `TextInput`, `Slider`, `Scroll`, `Form`, `AspectFit`, `Modal`, `Bitmap`, `Svg`, `Hosted`) and user/framework widgets all implement the same `Widget` + `WidgetSpec` traits (`layout`, `paint`, `on_event`, `accessibility`).
    - Single-pass multi-child constraint layouts (`form` / `field` shared label column, `aspect_fit`) work natively without multi-frame feedback loops.
@@ -21,6 +21,25 @@
    - `web_view(resource).show(ui, children)` places a native browser from the retained layout, including ancestor clipping, overlay coverage, and directional Tab handoff. The window host owns the browser and keeps its page state when the slot is hidden.
 5. **Compile-Time Discipline**
    - Core reconciliation (`prepare_slot`, `commit_new_slot`, `enter_parent`, `leave_parent`) and Taffy layout (`run_taffy_layout`) are non-generic to avoid monomorphization bloat.
+
+## Formatting owned builders
+
+Mark a declaration with `#[rustfmt::skip]` and run `plico fmt`. The
+formatter identifies a mutable `Ui` parameter, including qualified paths and
+explicit lifetimes. It keeps short chains inline and packs long chains across
+continuation lines. When a wrapped `.show(ui, |ui| { ... })` or
+`.show_children(ui, |ui| { ... })` has room, the closure body indents from
+the method line and its closing brace returns to that line's indentation.
+At narrower widths the closure can keep the builder's base indentation.
+Comments and multiline string contents survive this packing.
+
+```sh
+cargo run --locked --profile ci -p plico-cli -- fmt crates/plico-tree/examples/gallery.rs
+cargo run --locked --profile ci -p plico-cli -- fmt --check
+```
+
+Use `--width` to experiment with the compact declaration layout. Ordinary
+Rust continues to follow rustfmt and the repository's rustfmt configuration.
 
 ## Measured Performance (`bench_tree` vs v1 `memo_probe`, Release, 0 Allocs)
 

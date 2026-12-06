@@ -62,32 +62,32 @@ pub fn find_bar(
     ui.scope(|ui| {
         row().width_full().padding(8.).gap(8.).radius(8.).background(Color::Panel).border(1., Color::Border)
             .align(Align::Center).show(ui, |ui| {
-            let resp = text_input("Find", query).placeholder("Find in page…").navigation(true).width(0.).grow(1.)
-                .show(ui);
-            if resp.submitted() {
-                action = Some(FindAction::Next);
-            } else if resp.navigation() == Some(InputNavigation::Cancel) {
-                action = Some(FindAction::Close);
-            }
-            if total_matches == 0 {
-                text("0 / 0").font_size(12.).color(Color::Muted).show(ui);
-            } else {
-                fmt!("{} / {}", current_match + 1, total_matches).font_size(12.).color(Color::Muted).show(ui);
-            }
-            if button("↑").aria_label("Previous match").ghost().width(28.).height(28.).disabled(total_matches == 0)
-                .show(ui).clicked()
-            {
-                action = Some(FindAction::Previous);
-            }
-            if button("↓").aria_label("Next match").ghost().width(28.).height(28.).disabled(total_matches == 0)
-                .show(ui).clicked()
-            {
-                action = Some(FindAction::Next);
-            }
-            if button("×").aria_label("Close find bar").ghost().width(28.).height(28.).show(ui).clicked() {
-                action = Some(FindAction::Close);
-            }
-        });
+                let resp = text_input("Find", query).placeholder("Find in page…").navigation(true).width(0.).grow(1.)
+                    .show(ui);
+                if resp.submitted() {
+                    action = Some(FindAction::Next);
+                } else if resp.navigation() == Some(InputNavigation::Cancel) {
+                    action = Some(FindAction::Close);
+                }
+                if total_matches == 0 {
+                    text("0 / 0").font_size(12.).color(Color::Muted).show(ui);
+                } else {
+                    fmt!("{} / {}", current_match + 1, total_matches).font_size(12.).color(Color::Muted).show(ui);
+                }
+                if button("↑").aria_label("Previous match").ghost().width(28.).height(28.).disabled(total_matches == 0)
+                    .show(ui).clicked()
+                {
+                    action = Some(FindAction::Previous);
+                }
+                if button("↓").aria_label("Next match").ghost().width(28.).height(28.).disabled(total_matches == 0)
+                    .show(ui).clicked()
+                {
+                    action = Some(FindAction::Next);
+                }
+                if button("×").aria_label("Close find bar").ghost().width(28.).height(28.).show(ui).clicked() {
+                    action = Some(FindAction::Close);
+                }
+            });
     });
     action
 }
@@ -109,20 +109,20 @@ pub fn number_input(
             text(label).font_size(13.).show(ui);
             row().padding(2.).gap(4.).radius(6.).background(Color::Panel).border(1., Color::Border).align(Align::Center)
                 .show(ui, |ui| {
-                if button("−").aria_label(format!("Decrease {label}")).ghost().width(28.).height(28.)
-                    .disabled(*value <= *range.start()).show(ui).clicked()
-                {
-                    *value = value.saturating_sub(step).clamp(*range.start(), *range.end());
-                    changed = true;
-                }
-                fmt!("{}", *value).font_size(13.).weight(600).show(ui);
-                if button("+").aria_label(format!("Increase {label}")).ghost().width(28.).height(28.)
-                    .disabled(*value >= *range.end()).show(ui).clicked()
-                {
-                    *value = value.saturating_add(step).clamp(*range.start(), *range.end());
-                    changed = true;
-                }
-            });
+                    if button("−").aria_label(format!("Decrease {label}")).ghost().width(28.).height(28.)
+                        .disabled(*value <= *range.start()).show(ui).clicked()
+                    {
+                        *value = value.saturating_sub(step).clamp(*range.start(), *range.end());
+                        changed = true;
+                    }
+                    fmt!("{}", *value).font_size(13.).weight(600).show(ui);
+                    if button("+").aria_label(format!("Increase {label}")).ghost().width(28.).height(28.)
+                        .disabled(*value >= *range.end()).show(ui).clicked()
+                    {
+                        *value = value.saturating_add(step).clamp(*range.start(), *range.end());
+                        changed = true;
+                    }
+                });
         });
     });
     changed
@@ -146,20 +146,20 @@ pub fn decimal_input(
             text(label).font_size(13.).show(ui);
             row().padding(2.).gap(4.).radius(6.).background(Color::Panel).border(1., Color::Border).align(Align::Center)
                 .show(ui, |ui| {
-                if button("−").aria_label(format!("Decrease {label}")).ghost().width(28.).height(28.)
-                    .disabled(*value <= *range.start() + 1e-9).show(ui).clicked()
-                {
-                    *value = (*value - step).clamp(*range.start(), *range.end());
-                    changed = true;
-                }
-                fmt!("{:.*}", precision, *value).font_size(13.).weight(600).show(ui);
-                if button("+").aria_label(format!("Increase {label}")).ghost().width(28.).height(28.)
-                    .disabled(*value >= *range.end() - 1e-9).show(ui).clicked()
-                {
-                    *value = (*value + step).clamp(*range.start(), *range.end());
-                    changed = true;
-                }
-            });
+                    if button("−").aria_label(format!("Decrease {label}")).ghost().width(28.).height(28.)
+                        .disabled(*value <= *range.start() + 1e-9).show(ui).clicked()
+                    {
+                        *value = (*value - step).clamp(*range.start(), *range.end());
+                        changed = true;
+                    }
+                    fmt!("{:.*}", precision, *value).font_size(13.).weight(600).show(ui);
+                    if button("+").aria_label(format!("Increase {label}")).ghost().width(28.).height(28.)
+                        .disabled(*value >= *range.end() - 1e-9).show(ui).clicked()
+                    {
+                        *value = (*value + step).clamp(*range.start(), *range.end());
+                        changed = true;
+                    }
+                });
         });
     });
     changed
@@ -181,9 +181,9 @@ pub fn editable_text(ui: &mut Ui<'_>, label: &str, value: &mut String, editing: 
             }
         } else if button_base(label).padding_x(8.).padding_y(4.).radius(6.).hover_background(Color::ControlHover)
             .show_children(ui, |ui| {
-            text(if value.is_empty() { label } else { value.as_str() }).font_size(14.)
-                .color(if value.is_empty() { Color::Muted } else { Color::Foreground }).show(ui);
-        }).clicked()
+                text(if value.is_empty() { label } else { value.as_str() }).font_size(14.)
+                    .color(if value.is_empty() { Color::Muted } else { Color::Foreground }).show(ui);
+            }).clicked()
         {
             *editing = true;
         }
@@ -204,39 +204,39 @@ pub fn token_field(
     ui.scope(|ui| {
         row().width_full().padding(6.).gap(6.).radius(8.).background(Color::Panel).border(1., Color::Border)
             .align(Align::Center).wrap(true).show(ui, |ui| {
-            let mut remove_idx = None;
-            for (i, token) in tokens.iter().enumerate() {
-                row().key(i).padding_x(8.).padding_y(3.).gap(4.).radius(999.).corner_smoothing(0.)
-                    .background(Color::Selection).align(Align::Center).show(ui, |ui| {
-                    text(token.as_str()).font_size(12.).weight(600).color(Color::Accent).show(ui);
-                    if button_base(format!("Remove {token}")).padding_x(3.).radius(999.)
-                        .hover_background(Color::ControlHover).show_children(ui, |ui| {
-                        text("×").font_size(11.).color(Color::Accent).show(ui);
-                    }).clicked()
-                    {
-                        remove_idx = Some(i);
-                    }
-                });
-            }
-            if let Some(idx) = remove_idx {
-                tokens.remove(idx);
-                changed = true;
-            }
-            let resp = text_input(label, draft).placeholder("Add tag…").navigation(true).borderless().padding_zero()
-                .width(120.).height(26.).show(ui);
-            if resp.submitted() {
-                let trimmed = draft.trim();
-                if !trimmed.is_empty() && !tokens.iter().any(|t| t == trimmed) {
-                    tokens.push(trimmed.to_owned());
-                    draft.clear();
+                let mut remove_idx = None;
+                for (i, token) in tokens.iter().enumerate() {
+                    row().key(i).padding_x(8.).padding_y(3.).gap(4.).radius(999.).corner_smoothing(0.)
+                        .background(Color::Selection).align(Align::Center).show(ui, |ui| {
+                            text(token.as_str()).font_size(12.).weight(600).color(Color::Accent).show(ui);
+                            if button_base(format!("Remove {token}")).padding_x(3.).radius(999.)
+                                .hover_background(Color::ControlHover).show_children(ui, |ui| {
+                                    text("×").font_size(11.).color(Color::Accent).show(ui);
+                                }).clicked()
+                            {
+                                remove_idx = Some(i);
+                            }
+                        });
+                }
+                if let Some(idx) = remove_idx {
+                    tokens.remove(idx);
                     changed = true;
                 }
-            } else if resp.navigation() == Some(InputNavigation::EmptyBackspace)
-                && tokens.pop().is_some()
-            {
-                changed = true;
-            }
-        });
+                let resp = text_input(label, draft).placeholder("Add tag…").navigation(true).borderless().padding_zero()
+                    .width(120.).height(26.).show(ui);
+                if resp.submitted() {
+                    let trimmed = draft.trim();
+                    if !trimmed.is_empty() && !tokens.iter().any(|t| t == trimmed) {
+                        tokens.push(trimmed.to_owned());
+                        draft.clear();
+                        changed = true;
+                    }
+                } else if resp.navigation() == Some(InputNavigation::EmptyBackspace)
+                    && tokens.pop().is_some()
+                {
+                    changed = true;
+                }
+            });
     });
     changed
 }
@@ -355,56 +355,56 @@ pub fn calendar_with_week_start(
     ui.scope(|ui| {
         column().width(260.).padding(12.).gap(8.).radius(10.).background(Color::Panel).border(1., Color::Border)
             .show(ui, |ui| {
-            row().width_full().align(Align::Center).justify(Justify::SpaceBetween).show(ui, |ui| {
-                if button("‹").aria_label("Previous month").ghost().width(28.).height(28.).show(ui).clicked() {
-                    if *month == 1 {
-                        *month = 12;
-                        *year -= 1;
-                    } else {
-                        *month -= 1;
+                row().width_full().align(Align::Center).justify(Justify::SpaceBetween).show(ui, |ui| {
+                    if button("‹").aria_label("Previous month").ghost().width(28.).height(28.).show(ui).clicked() {
+                        if *month == 1 {
+                            *month = 12;
+                            *year -= 1;
+                        } else {
+                            *month -= 1;
+                        }
                     }
-                }
-                fmt!("{} {}", MONTHS[usize::from(*month) - 1], *year).font_size(14.).weight(650).show(ui);
-                if button("›").aria_label("Next month").ghost().width(28.).height(28.).show(ui).clicked() {
-                    if *month == 12 {
-                        *month = 1;
-                        *year += 1;
-                    } else {
-                        *month += 1;
+                    fmt!("{} {}", MONTHS[usize::from(*month) - 1], *year).font_size(14.).weight(650).show(ui);
+                    if button("›").aria_label("Next month").ghost().width(28.).height(28.).show(ui).clicked() {
+                        if *month == 12 {
+                            *month = 1;
+                            *year += 1;
+                        } else {
+                            *month += 1;
+                        }
                     }
-                }
+                });
+                grid().width_full().grid_columns([Track::Fr(1.); 7]).gap(2.).show(ui, |ui| {
+                    let first = week_start as usize;
+                    for i in 0..WEEKDAYS.len() {
+                        let wd = WEEKDAYS[(i + first) % WEEKDAYS.len()];
+                        row().key(("wd", i)).justify(Justify::Center).show(ui, |ui| {
+                            text(wd).font_size(11.).weight(600).color(Color::Muted).show(ui);
+                        });
+                    }
+                    let offset = (first_weekday_sunday(*year, *month) + 7 - first) % 7;
+                    for i in 0..offset {
+                        box_().key(("blank", i)).height(28.).show(ui);
+                    }
+                    let days = days_in_month(*year, *month);
+                    for day in 1..=days {
+                        let active = *selected_day == Some(day);
+                        let day_label = format!("{day}");
+                        if button_base(day_label.as_str()).key(("day", day)).selected(active).height(28.).radius(6.)
+                            .align(Align::Center).justify(Justify::Center)
+                            .background(if active { Color::Accent } else { Color::Panel })
+                            .hover_background(if active { Color::AccentHover } else { Color::ControlHover })
+                            .show_children(ui, |ui| {
+                                text(day_label.as_str()).font_size(12.).weight(if active { 700 } else { 400 })
+                                    .color(if active { Color::OnAccent } else { Color::Foreground }).show(ui);
+                            }).clicked()
+                        {
+                            *selected_day = Some(day);
+                            changed = true;
+                        }
+                    }
+                });
             });
-            grid().width_full().grid_columns([Track::Fr(1.); 7]).gap(2.).show(ui, |ui| {
-                let first = week_start as usize;
-                for i in 0..WEEKDAYS.len() {
-                    let wd = WEEKDAYS[(i + first) % WEEKDAYS.len()];
-                    row().key(("wd", i)).justify(Justify::Center).show(ui, |ui| {
-                        text(wd).font_size(11.).weight(600).color(Color::Muted).show(ui);
-                    });
-                }
-                let offset = (first_weekday_sunday(*year, *month) + 7 - first) % 7;
-                for i in 0..offset {
-                    box_().key(("blank", i)).height(28.).show(ui);
-                }
-                let days = days_in_month(*year, *month);
-                for day in 1..=days {
-                    let active = *selected_day == Some(day);
-                    let day_label = format!("{day}");
-                    if button_base(day_label.as_str()).key(("day", day)).selected(active).height(28.).radius(6.)
-                        .align(Align::Center).justify(Justify::Center)
-                        .background(if active { Color::Accent } else { Color::Panel })
-                        .hover_background(if active { Color::AccentHover } else { Color::ControlHover })
-                        .show_children(ui, |ui| {
-                        text(day_label.as_str()).font_size(12.).weight(if active { 700 } else { 400 })
-                            .color(if active { Color::OnAccent } else { Color::Foreground }).show(ui);
-                    }).clicked()
-                    {
-                        *selected_day = Some(day);
-                        changed = true;
-                    }
-                }
-            });
-        });
     });
     changed
 }
@@ -431,29 +431,29 @@ pub fn color_picker(ui: &mut Ui<'_>, rgb: &mut u32) -> bool {
     ui.scope(|ui| {
         column().width(260.).padding(12.).gap(10.).radius(10.).background(Color::Panel).border(1., Color::Border)
             .show(ui, |ui| {
-            row().width_full().gap(10.).align(Align::Center).show(ui, |ui| {
-                color_well(ui, before, 32.);
-                fmt!("#{before:06X}").font_size(14.).weight(650).show(ui);
-                spacer().show(ui);
-            });
-            slider("Red", &mut r, 0. ..=255.).width_full().show(ui);
-            slider("Green", &mut g, 0. ..=255.).width_full().show(ui);
-            slider("Blue", &mut b, 0. ..=255.).width_full().show(ui);
-            let mut next =
-                ((r.round() as u32) << 16) | ((g.round() as u32) << 8) | (b.round() as u32);
-            row().width_full().gap(6.).show(ui, |ui| {
-                for &preset in &PRESETS {
-                    if button_base(format!("#{preset:06X}")).key(preset).width(24.).height(24.).radius(6.)
-                        .background(Color::Literal(preset))
-                        .border(if next == preset { 2. } else { 1. }, Color::Foreground).show_children(ui, |_| {})
-                        .clicked()
-                    {
-                        next = preset;
+                row().width_full().gap(10.).align(Align::Center).show(ui, |ui| {
+                    color_well(ui, before, 32.);
+                    fmt!("#{before:06X}").font_size(14.).weight(650).show(ui);
+                    spacer().show(ui);
+                });
+                slider("Red", &mut r, 0. ..=255.).width_full().show(ui);
+                slider("Green", &mut g, 0. ..=255.).width_full().show(ui);
+                slider("Blue", &mut b, 0. ..=255.).width_full().show(ui);
+                let mut next =
+                    ((r.round() as u32) << 16) | ((g.round() as u32) << 8) | (b.round() as u32);
+                row().width_full().gap(6.).show(ui, |ui| {
+                    for &preset in &PRESETS {
+                        if button_base(format!("#{preset:06X}")).key(preset).width(24.).height(24.).radius(6.)
+                            .background(Color::Literal(preset))
+                            .border(if next == preset { 2. } else { 1. }, Color::Foreground).show_children(ui, |_| {})
+                            .clicked()
+                        {
+                            next = preset;
+                        }
                     }
-                }
+                });
+                *rgb = next;
             });
-            *rgb = next;
-        });
     });
     (*rgb & 0x00ff_ffff) != before
 }

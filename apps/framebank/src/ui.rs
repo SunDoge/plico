@@ -253,59 +253,59 @@ impl Library {
     fn header(&mut self, ui: &mut Ui<'_>) {
         row().height(66.).width_full().padding_x(22.).gap(14.).align(Align::Center).shrink(0.).background(RAIL)
             .show(ui, |ui| {
-            row().width(173.).gap(9.).align(Align::Center).show(ui, |ui| {
-                column().width(34.).height(34.).align(Align::Center).justify(Justify::Center).background(GOLD)
-                    .radius(RADIUS).show(ui, |ui| {
-                    svg(&APERTURE).size(21., 21.).color(BG).show(ui);
+                row().width(173.).gap(9.).align(Align::Center).show(ui, |ui| {
+                    column().width(34.).height(34.).align(Align::Center).justify(Justify::Center).background(GOLD)
+                        .radius(RADIUS).show(ui, |ui| {
+                            svg(&APERTURE).size(21., 21.).color(BG).show(ui);
+                        });
+                    text("Framebank").font_size(20.).weight(750).color(INK).show(ui);
                 });
-                text("Framebank").font_size(20.).weight(750).color(INK).show(ui);
-            });
-            row().width(0.).grow(1.).height(38.).align(Align::Center).gap(8.).padding_x(10.).background(BG)
-                .border(1., EDGE).radius(RADIUS).show(ui, |ui| {
-                svg(&SEARCH).size(17., 17.).color(SUB).show(ui);
-                let search = text_input("Search assets", &mut self.query)
-                    .placeholder("Search by title, collection or format")
-                    .request_focus(std::mem::take(&mut self.search_focus)).background(BG).borderless()
-                    .padding_zero().height(34.).width(0.).grow(1.).show(ui);
-                if search.changed() && self.selected.is_some() {
-                    self.back();
+                row().width(0.).grow(1.).height(38.).align(Align::Center).gap(8.).padding_x(10.).background(BG)
+                    .border(1., EDGE).radius(RADIUS).show(ui, |ui| {
+                        svg(&SEARCH).size(17., 17.).color(SUB).show(ui);
+                        let search = text_input("Search assets", &mut self.query)
+                            .placeholder("Search by title, collection or format")
+                            .request_focus(std::mem::take(&mut self.search_focus)).background(BG).borderless()
+                            .padding_zero().height(34.).width(0.).grow(1.).show(ui);
+                        if search.changed() && self.selected.is_some() {
+                            self.back();
+                        }
+                        if !self.query.is_empty() && icon_button(ui, "Clear search", &X, false) {
+                            self.query.clear();
+                        }
+                    });
+                if button("Import files").icon(&PLUS).primary().height(38.).radius(RADIUS).disabled(self.importing)
+                    .show(ui).clicked()
+                {
+                    self.effects.push_back(Effect::Import);
                 }
-                if !self.query.is_empty() && icon_button(ui, "Clear search", &X, false) {
-                    self.query.clear();
-                }
             });
-            if button("Import files").icon(&PLUS).primary().height(38.).radius(RADIUS).disabled(self.importing)
-                .show(ui).clicked()
-            {
-                self.effects.push_back(Effect::Import);
-            }
-        });
     }
 
     #[rustfmt::skip]
     fn sidebar(&mut self, ui: &mut Ui<'_>) {
         column().width(196.).height_full().shrink(0.).background(RAIL).padding_x(15.).padding_top(23.)
             .padding_bottom(17.).gap(7.).show(ui, |ui| {
-            heading(ui, "LIBRARY");
-            for (filter, icon_asset) in [
-                (Filter::All, &LAYOUT_GRID),
-                (Filter::Photo, &IMAGE),
-                (Filter::Video, &FILM),
-                (Filter::Favorites, &STAR),
-            ] {
-                self.nav(ui, filter, icon_asset);
-            }
-            box_().height(1.).width_full().background(EDGE).margin_top(12.).margin_bottom(12.).show(ui);
-            heading(ui, "COLLECTIONS");
-            for filter in [Filter::Field, Filter::Form] {
-                self.nav(ui, filter, &FOLDER);
-            }
-            spacer().show(ui);
-            row().align(Align::Center).gap(7.).padding_x(6.).show(ui, |ui| {
-                box_().width(7.).height(7.).radius(3.5).corner_smoothing(0.).background(GOLD).show(ui);
-                text("Local library").font_size(12.).color(SUB).show(ui);
+                heading(ui, "LIBRARY");
+                for (filter, icon_asset) in [
+                    (Filter::All, &LAYOUT_GRID),
+                    (Filter::Photo, &IMAGE),
+                    (Filter::Video, &FILM),
+                    (Filter::Favorites, &STAR),
+                ] {
+                    self.nav(ui, filter, icon_asset);
+                }
+                box_().height(1.).width_full().background(EDGE).margin_top(12.).margin_bottom(12.).show(ui);
+                heading(ui, "COLLECTIONS");
+                for filter in [Filter::Field, Filter::Form] {
+                    self.nav(ui, filter, &FOLDER);
+                }
+                spacer().show(ui);
+                row().align(Align::Center).gap(7.).padding_x(6.).show(ui, |ui| {
+                    box_().width(7.).height(7.).radius(3.5).corner_smoothing(0.).background(GOLD).show(ui);
+                    text("Local library").font_size(12.).color(SUB).show(ui);
+                });
             });
-        });
     }
 
     #[rustfmt::skip]
@@ -314,9 +314,9 @@ impl Library {
         if button_base(filter.label()).key(filter.label()).selected(active).width_full().height(38.).padding_x(9.)
             .radius(8.).align(Align::Center).gap(9.).background(if active { ACTIVE } else { RAIL })
             .hover_background(PANEL).show_children(ui, |ui| {
-            svg(icon_asset).size(16., 16.).color(if active { GOLD } else { SUB }).show(ui);
-            text(filter.label()).font_size(13.).color(if active { GOLD } else { INK }).show(ui);
-        }).clicked()
+                svg(icon_asset).size(16., 16.).color(if active { GOLD } else { SUB }).show(ui);
+                text(filter.label()).font_size(13.).color(if active { GOLD } else { INK }).show(ui);
+            }).clicked()
         {
             self.filter = filter;
         }
@@ -332,11 +332,11 @@ impl Library {
         let mut starred = None;
         scroll().width(0.).grow(1.).height_full().padding_x(26.).padding_top(28.).padding_bottom(24.).gap(20.)
             .show(ui, |ui| {
-            let results = self.filtered();
-            column().gap(7.).show(ui, |ui| {
-                text(if self.query.is_empty() { self.filter.label() } else { "Search results" }).weight(750)
-                    .font_size(33.).color(INK).show(ui);
-                fmt!(
+                let results = self.filtered();
+                column().gap(7.).show(ui, |ui| {
+                    text(if self.query.is_empty() { self.filter.label() } else { "Search results" }).weight(750)
+                        .font_size(33.).color(INK).show(ui);
+                    fmt!(
                     "{} {}",
                     results.len(),
                     if results.len() == 1 {
@@ -345,41 +345,41 @@ impl Library {
                         "assets"
                     }
                 ).font_size(13.).color(SUB).show(ui);
+                });
+                if results.is_empty() {
+                    column().width_full().height(225.).border(1., EDGE).radius(RADIUS).background(PANEL)
+                        .align(Align::Center).justify(Justify::Center).gap(10.).show(ui, |ui| {
+                            svg(&SEARCH).size(26., 26.).color(SUB).show(ui);
+                            text(
+                                if self.filter == Filter::Favorites && self.query.is_empty() {
+                                    "No favorites yet"
+                                } else {
+                                    "No matching assets"
+                                },
+                            ).font_size(19.).weight(650).color(INK).show(ui);
+                            text(
+                                if self.filter == Filter::Favorites && self.query.is_empty() {
+                                    "Star an asset to keep it here."
+                                } else {
+                                    "Try another search or choose a different collection."
+                                },
+                            ).font_size(13.).color(SUB).show(ui);
+                        });
+                }
+                for group in results.chunks(columns) {
+                    row().key(group[0].id).gap(15.).shrink(0.).show(ui, |ui| {
+                        for &asset in group {
+                            let (open, star) = asset_card(ui, asset, card_width);
+                            if open {
+                                clicked = Some(asset.id);
+                            }
+                            if star {
+                                starred = Some(asset.id);
+                            }
+                        }
+                    });
+                }
             });
-            if results.is_empty() {
-                column().width_full().height(225.).border(1., EDGE).radius(RADIUS).background(PANEL)
-                    .align(Align::Center).justify(Justify::Center).gap(10.).show(ui, |ui| {
-                    svg(&SEARCH).size(26., 26.).color(SUB).show(ui);
-                    text(
-                        if self.filter == Filter::Favorites && self.query.is_empty() {
-                            "No favorites yet"
-                        } else {
-                            "No matching assets"
-                        },
-                    ).font_size(19.).weight(650).color(INK).show(ui);
-                    text(
-                        if self.filter == Filter::Favorites && self.query.is_empty() {
-                            "Star an asset to keep it here."
-                        } else {
-                            "Try another search or choose a different collection."
-                        },
-                    ).font_size(13.).color(SUB).show(ui);
-                });
-            }
-            for group in results.chunks(columns) {
-                row().key(group[0].id).gap(15.).shrink(0.).show(ui, |ui| {
-                    for &asset in group {
-                        let (open, star) = asset_card(ui, asset, card_width);
-                        if open {
-                            clicked = Some(asset.id);
-                        }
-                        if star {
-                            starred = Some(asset.id);
-                        }
-                    }
-                });
-            }
-        });
         if let Some(id) = starred {
             self.favorite(id);
         }
@@ -453,12 +453,12 @@ impl Library {
         let (sw, sh) = (w as f32 * scale, h as f32 * scale);
         column().width_full().height(0.).grow(1.).min_height(150.).background(VIEWPORT).radius(RADIUS).border(1., EDGE)
             .clip(true).align(Align::Center).justify(Justify::Center).show(ui, |ui| {
-            if let Some(frame) = self.video_frame.as_ref().filter(|_| asset.kind == Kind::Video) {
-                bitmap(frame).width(sw).height(sh).show(ui);
-            } else {
-                image(&asset.poster).width(sw).height(sh).show(ui);
-            }
-        });
+                if let Some(frame) = self.video_frame.as_ref().filter(|_| asset.kind == Kind::Video) {
+                    bitmap(frame).width(sw).height(sh).show(ui);
+                } else {
+                    image(&asset.poster).width(sw).height(sh).show(ui);
+                }
+            });
     }
 
     #[rustfmt::skip]
@@ -501,30 +501,30 @@ impl Library {
         let mut selected = None;
         row().height(68.).width_full().shrink(0.).padding_x(8.).gap(9.).align(Align::Center).radius(RADIUS)
             .background(PANEL).border(1., EDGE).show(ui, |ui| {
-            if icon_button(ui, "Previous asset", &CHEVRON_LEFT, false) {
-                self.move_selection(false);
-            }
-            row().width(0.).grow(1.).height(56.).clip(true).align(Align::Center).gap(6.).show(ui, |ui| {
-                let assets = self.filtered();
-                let limit = ((width - 106.) / 64.).floor().max(1.) as usize;
-                let position = assets.iter().position(|asset| asset.id == active).unwrap_or_default();
-                let start = position.saturating_sub(limit / 2).min(assets.len().saturating_sub(limit));
-                for asset in assets.into_iter().skip(start).take(limit) {
-                    if button_base(asset.title.as_str()).key(asset.id).selected(active == asset.id).width(58.)
-                        .height(42.).shrink(0.).radius(7.).clip(true).align(Align::Center)
-                        .justify(Justify::Center).border(if active == asset.id { 2. } else { 1. },
-                            if active == asset.id { GOLD } else { EDGE }).show_children(ui, |ui| {
-                        image(&asset.thumbnail).width(52.).height(33.).show(ui);
-                    }).clicked()
-                    {
-                        selected = Some(asset.id);
+                if icon_button(ui, "Previous asset", &CHEVRON_LEFT, false) {
+                    self.move_selection(false);
+                }
+                row().width(0.).grow(1.).height(56.).clip(true).align(Align::Center).gap(6.).show(ui, |ui| {
+                    let assets = self.filtered();
+                    let limit = ((width - 106.) / 64.).floor().max(1.) as usize;
+                    let position = assets.iter().position(|asset| asset.id == active).unwrap_or_default();
+                    let start = position.saturating_sub(limit / 2).min(assets.len().saturating_sub(limit));
+                    for asset in assets.into_iter().skip(start).take(limit) {
+                        if button_base(asset.title.as_str()).key(asset.id).selected(active == asset.id).width(58.)
+                            .height(42.).shrink(0.).radius(7.).clip(true).align(Align::Center)
+                            .justify(Justify::Center).border(if active == asset.id { 2. } else { 1. },
+                                if active == asset.id { GOLD } else { EDGE }).show_children(ui, |ui| {
+                                    image(&asset.thumbnail).width(52.).height(33.).show(ui);
+                                }).clicked()
+                        {
+                            selected = Some(asset.id);
+                        }
                     }
+                });
+                if icon_button(ui, "Next asset", &CHEVRON_RIGHT, false) {
+                    self.move_selection(true);
                 }
             });
-            if icon_button(ui, "Next asset", &CHEVRON_RIGHT, false) {
-                self.move_selection(true);
-            }
-        });
         if let Some(id) = selected {
             self.select(id);
         }
@@ -534,65 +534,65 @@ impl Library {
     fn inspector(&mut self, ui: &mut Ui<'_>, asset: &Asset, width: f32) {
         column().width(width).height_full().shrink(0.).radius(RADIUS).background(PANEL).border(1., EDGE).clip(true)
             .show(ui, |ui| {
-            row().height(48.).shrink(0.).padding(7.).gap(5.).width_full().show(ui, |ui| {
-                for (related, label, icon_asset) in
-                    [(false, "Details", &INFO), (true, "Related", &SPARKLES)]
-                {
-                    if button(label).key(label).icon(icon_asset).width(0.).grow(1.).radius(8.)
-                        .background(if self.related == related { ACTIVE } else { PANEL }).show(ui).clicked()
+                row().height(48.).shrink(0.).padding(7.).gap(5.).width_full().show(ui, |ui| {
+                    for (related, label, icon_asset) in
+                        [(false, "Details", &INFO), (true, "Related", &SPARKLES)]
                     {
-                        self.related = related;
-                    }
-                }
-            });
-            scroll().width_full().height(0.).grow(1.).padding(14.).gap(13.).show(ui, |ui| {
-                if self.related {
-                    self.related_assets(ui, asset);
-                } else {
-                    row().align(Align::Center).gap(7.).show(ui, |ui| {
-                        svg(if asset.kind == Kind::Photo { &IMAGE } else { &FILM }).size(15., 15.).color(GOLD)
-                            .show(ui);
-                        text(if asset.kind == Kind::Photo { "Image" } else { "Video" }).font_size(12.)
-                            .color(GOLD).show(ui);
-                    });
-                    text(asset.title.as_str()).font_size(22.).weight(740).color(INK).show(ui);
-                    line(ui);
-                    heading(ui, "FILE DETAILS");
-                    property_field(ui, "Collection", asset.group);
-                    property_field(ui, "Format", asset.format.as_str());
-                    property_field(ui, "Dimensions",
-                        &format!("{} × {}", asset.dimensions.0, asset.dimensions.1));
-                    property_field(ui, "File size", &byte_label(asset.bytes));
-                    if asset.kind == Kind::Video {
-                        property_field(ui, "Duration", &time_label(asset.duration));
-                    }
-                    line(ui);
-                    heading(ui, "COLOR PALETTE");
-                    row().width_full().gap(5.).show(ui, |ui| {
-                        for &[r, g, b] in &asset.palette {
-                            let value = u32::from_be_bytes([0, r, g, b]);
-                            let hex = format!("#{value:06X}");
-                            if button_base(format!("Copy {hex}")).key(value as u64).width(0.).grow(1.)
-                                .height(35.).radius(6.).background(Color::Literal(value)).border(1., EDGE)
-                                .show_children(ui, |_| {}).clicked()
-                            {
-                                self.effects.push_back(Effect::Copy(hex.clone()));
-                                self.notice = format!("Copied {hex}");
-                            }
+                        if button(label).key(label).icon(icon_asset).width(0.).grow(1.).radius(8.)
+                            .background(if self.related == related { ACTIVE } else { PANEL }).show(ui).clicked()
+                        {
+                            self.related = related;
                         }
-                    });
-                    line(ui);
-                    heading(ui, "SOURCE");
-                    text(asset.source()).font_size(12.).color(SUB).show(ui);
-                    if asset.path.is_some()
-                        && button("Copy path").icon(&COPY).ghost().height(32.).show(ui).clicked()
-                    {
-                        self.effects.push_back(Effect::Copy(asset.source().to_owned()));
-                        self.notice = "Copied file path".into();
                     }
-                }
+                });
+                scroll().width_full().height(0.).grow(1.).padding(14.).gap(13.).show(ui, |ui| {
+                    if self.related {
+                        self.related_assets(ui, asset);
+                    } else {
+                        row().align(Align::Center).gap(7.).show(ui, |ui| {
+                            svg(if asset.kind == Kind::Photo { &IMAGE } else { &FILM }).size(15., 15.).color(GOLD)
+                                .show(ui);
+                            text(if asset.kind == Kind::Photo { "Image" } else { "Video" }).font_size(12.)
+                                .color(GOLD).show(ui);
+                        });
+                        text(asset.title.as_str()).font_size(22.).weight(740).color(INK).show(ui);
+                        line(ui);
+                        heading(ui, "FILE DETAILS");
+                        property_field(ui, "Collection", asset.group);
+                        property_field(ui, "Format", asset.format.as_str());
+                        property_field(ui, "Dimensions",
+                            &format!("{} × {}", asset.dimensions.0, asset.dimensions.1));
+                        property_field(ui, "File size", &byte_label(asset.bytes));
+                        if asset.kind == Kind::Video {
+                            property_field(ui, "Duration", &time_label(asset.duration));
+                        }
+                        line(ui);
+                        heading(ui, "COLOR PALETTE");
+                        row().width_full().gap(5.).show(ui, |ui| {
+                            for &[r, g, b] in &asset.palette {
+                                let value = u32::from_be_bytes([0, r, g, b]);
+                                let hex = format!("#{value:06X}");
+                                if button_base(format!("Copy {hex}")).key(value as u64).width(0.).grow(1.)
+                                    .height(35.).radius(6.).background(Color::Literal(value)).border(1., EDGE)
+                                    .show_children(ui, |_| {}).clicked()
+                                {
+                                    self.effects.push_back(Effect::Copy(hex.clone()));
+                                    self.notice = format!("Copied {hex}");
+                                }
+                            }
+                        });
+                        line(ui);
+                        heading(ui, "SOURCE");
+                        text(asset.source()).font_size(12.).color(SUB).show(ui);
+                        if asset.path.is_some()
+                            && button("Copy path").icon(&COPY).ghost().height(32.).show(ui).clicked()
+                        {
+                            self.effects.push_back(Effect::Copy(asset.source().to_owned()));
+                            self.notice = "Copied file path".into();
+                        }
+                    }
+                });
             });
-        });
     }
 
     #[rustfmt::skip]
@@ -605,9 +605,9 @@ impl Library {
         for (_, asset) in similar.into_iter().take(4) {
             if button_base(asset.title.as_str()).key(asset.id).width_full().height(68.).align(Align::Center).gap(8.)
                 .padding_x(6.).radius(8.).background(BG).hover_background(ACTIVE).show_children(ui, |ui| {
-                image(&asset.thumbnail).width(72.).height(45.).show(ui);
-                text(asset.title.as_str()).font_size(12.).color(INK).show(ui);
-            }).clicked()
+                    image(&asset.thumbnail).width(72.).height(45.).show(ui);
+                    text(asset.title.as_str()).font_size(12.).color(INK).show(ui);
+                }).clicked()
             {
                 selected = Some(asset.id);
             }
@@ -640,9 +640,9 @@ impl Library {
             if self.importing || !self.notice.is_empty() {
                 row().height(28.).shrink(0.).width_full().padding_x(16.).align(Align::Center).background(RAIL)
                     .show(ui, |ui| {
-                    let message = if self.importing { "Reading media…" } else { self.notice.as_str() };
-                    text(message).font_size(12.).color(SUB).show(ui);
-                });
+                        let message = if self.importing { "Reading media…" } else { self.notice.as_str() };
+                        text(message).font_size(12.).color(SUB).show(ui);
+                    });
             }
         });
     }
@@ -695,29 +695,29 @@ fn asset_card(ui: &mut Ui<'_>, asset: &Asset, width: f32) -> (bool, bool) {
     let mut result = (false, false);
     column().key(asset.id).width(width).shrink(0.).radius(RADIUS).clip(true).border(1., EDGE).background(PANEL)
         .show(ui, |ui| {
-        let height = ((width - 2.) * 0.625).round();
-        result.0 = button_base(asset.title.as_str()).width_full().height(height).justify(Justify::Center)
-            .align(Align::Center).background(VIEWPORT).show_children(ui, |ui| {
-            image(&asset.thumbnail).width(width - 2.).height(height).cover(true).show(ui);
-        }).clicked();
-        row().height(59.).width_full().padding_x(10.).align(Align::Center).gap(7.).show(ui, |ui| {
-            column().width(0.).grow(1.).gap(4.).show(ui, |ui| {
-                text(asset.title.as_str()).font_size(14.).weight(670).color(INK).show(ui);
-                row().align(Align::Center).gap(5.).show(ui, |ui| {
-                    svg(if asset.kind == Kind::Photo { &IMAGE } else { &FILM }).size(12., 12.).color(SUB)
-                        .show(ui);
-                    text(asset.format.as_str()).font_size(10.).color(SUB).show(ui);
-                    text("·").font_size(10.).color(SUB).show(ui);
-                    text(if asset.kind == Kind::Video {
-                        time_label(asset.duration)
-                    } else {
-                        format!("{} × {}", asset.dimensions.0, asset.dimensions.1)
-                    }).font_size(10.).color(SUB).show(ui);
+            let height = ((width - 2.) * 0.625).round();
+            result.0 = button_base(asset.title.as_str()).width_full().height(height).justify(Justify::Center)
+                .align(Align::Center).background(VIEWPORT).show_children(ui, |ui| {
+                    image(&asset.thumbnail).width(width - 2.).height(height).cover(true).show(ui);
+                }).clicked();
+            row().height(59.).width_full().padding_x(10.).align(Align::Center).gap(7.).show(ui, |ui| {
+                column().width(0.).grow(1.).gap(4.).show(ui, |ui| {
+                    text(asset.title.as_str()).font_size(14.).weight(670).color(INK).show(ui);
+                    row().align(Align::Center).gap(5.).show(ui, |ui| {
+                        svg(if asset.kind == Kind::Photo { &IMAGE } else { &FILM }).size(12., 12.).color(SUB)
+                            .show(ui);
+                        text(asset.format.as_str()).font_size(10.).color(SUB).show(ui);
+                        text("·").font_size(10.).color(SUB).show(ui);
+                        text(if asset.kind == Kind::Video {
+                            time_label(asset.duration)
+                        } else {
+                            format!("{} × {}", asset.dimensions.0, asset.dimensions.1)
+                        }).font_size(10.).color(SUB).show(ui);
+                    });
                 });
+                result.1 = star_button(ui, asset.favorite);
             });
-            result.1 = star_button(ui, asset.favorite);
         });
-    });
     result
 }
 
@@ -732,8 +732,8 @@ fn star_button(ui: &mut Ui<'_>, selected: bool) -> bool {
     let label = if selected { "Remove from favorites" } else { "Add to favorites" };
     button_base(label).selected(selected).width(35.).height(35.).radius(8.).align(Align::Center)
         .justify(Justify::Center).hover_background(ACTIVE).show_children(ui, |ui| {
-        svg(&STAR).size(17., 17.).color(if selected { GOLD } else { SUB }).show(ui);
-    }).clicked()
+            svg(&STAR).size(17., 17.).color(if selected { GOLD } else { SUB }).show(ui);
+        }).clicked()
 }
 
 fn time_label(seconds: f64) -> String {

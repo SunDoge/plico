@@ -39,24 +39,24 @@ impl Counter {
             text("ANIMATION DEMO / NOT LIVE MODEM DATA").font_size(16.).show(ui);
             column().width(432).padding(16.).gap(12.).radius(20.).background(Color::Literal(0x10283f))
                 .show(ui, |ui| {
-                text("AIR LINK").font_size(24.).color(Color::Literal(0x7ee8d1)).show(ui);
-                row().height(136).gap(8.).align(Align::End).show(ui, |ui| {
-                    for index in 0..12u32 {
-                        let wave = ((self.time_ms as f32 * 0.0035 + index as f32 * 0.55).sin()
-                            + 1.)
-                            * 0.5;
-                        column().key(index).width(24).height(20. + wave * 108.).radius(10.)
-                            .background(Color::Literal(if index < 8 { 0x55dcc3 } else { 0x62aaff }))
-                            .show(ui, |_| {});
-                    }
+                    text("AIR LINK").font_size(24.).color(Color::Literal(0x7ee8d1)).show(ui);
+                    row().height(136).gap(8.).align(Align::End).show(ui, |ui| {
+                        for index in 0..12u32 {
+                            let wave = ((self.time_ms as f32 * 0.0035 + index as f32 * 0.55).sin()
+                                + 1.)
+                                * 0.5;
+                            column().key(index).width(24).height(20. + wave * 108.).radius(10.)
+                                .background(Color::Literal(if index < 8 { 0x55dcc3 } else { 0x62aaff }))
+                                .show(ui, |_| {});
+                        }
+                    });
+                    text("PACKET FLOW").color(Color::Literal(0xa8bfd5)).show(ui);
+                    row().width(400).height(14).radius(7.).background(Color::Literal(0x233e58)).show(ui, |ui| {
+                        let pulse = ((self.time_ms as f32 * 0.0017).sin() + 1.) * 0.5;
+                        column().width(20. + pulse * 380.).height(14).radius(7.)
+                            .background(Color::Literal(0x62aaff)).show(ui, |_| {});
+                    });
                 });
-                text("PACKET FLOW").color(Color::Literal(0xa8bfd5)).show(ui);
-                row().width(400).height(14).radius(7.).background(Color::Literal(0x233e58)).show(ui, |ui| {
-                    let pulse = ((self.time_ms as f32 * 0.0017).sin() + 1.) * 0.5;
-                    column().width(20. + pulse * 380.).height(14).radius(7.)
-                        .background(Color::Literal(0x62aaff)).show(ui, |_| {});
-                });
-            });
             if button(if self.paused { "Resume animation" } else { "Pause animation" }).height(56).padding_x(16.)
                 .show(ui).clicked()
             {

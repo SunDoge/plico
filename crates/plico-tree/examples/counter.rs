@@ -16,20 +16,20 @@ fn counter(ui: &mut Ui<'_>, title: &str, count: &mut i32) {
     ui.scope(|ui| {
         column().min_width(0.).grow(1.).padding(16.).gap(12.).radius(12.).background(Color::Panel)
             .border(1., Color::Border).show(ui, |ui| {
-            text(title).font_size(16.).weight(600).show(ui);
-            fmt!("{count}").font_size(36.).show(ui);
-            row().gap(8.).wrap(true).show(ui, |ui| {
-                if button("−").ghost().show(ui).clicked() {
-                    *count -= 1;
-                }
-                if button("+").primary().show(ui).clicked() {
-                    *count += 1;
-                }
-                if button("Reset").show(ui).clicked() {
-                    *count = 0;
-                }
+                text(title).font_size(16.).weight(600).show(ui);
+                fmt!("{count}").font_size(36.).show(ui);
+                row().gap(8.).wrap(true).show(ui, |ui| {
+                    if button("−").ghost().show(ui).clicked() {
+                        *count -= 1;
+                    }
+                    if button("+").primary().show(ui).clicked() {
+                        *count += 1;
+                    }
+                    if button("Reset").show(ui).clicked() {
+                        *count = 0;
+                    }
+                });
             });
-        });
     });
 }
 

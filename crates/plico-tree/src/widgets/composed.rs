@@ -48,9 +48,9 @@ pub fn segmented(ui: &mut Ui<'_>, selected: &mut usize, labels: &[&str]) -> bool
                     .background(if active { Color::Accent } else { Color::Panel })
                     .hover_background(if active { Color::AccentHover } else { Color::ControlHover })
                     .show_children(ui, |ui| {
-                    text(label).font_size(13.).weight(if active { 600 } else { 500 })
-                        .color(if active { Color::OnAccent } else { Color::Foreground }).show(ui);
-                }).clicked()
+                        text(label).font_size(13.).weight(if active { 600 } else { 500 })
+                            .color(if active { Color::OnAccent } else { Color::Foreground }).show(ui);
+                    }).clicked()
                     && *selected != i
                 {
                     *selected = i;

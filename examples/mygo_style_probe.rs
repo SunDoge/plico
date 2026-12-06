@@ -96,8 +96,8 @@ impl TreeView for Controls {
                 sidebar(ui, 240., |ui| {
                     button_base("Inbox").selected(true).width_full().padding(6.).radius(6.).background(Color::Selection)
                         .show_children(ui, |ui| {
-                        text("Inbox").font_size(13.).weight(600).color(Color::Accent).show(ui);
-                    });
+                            text("Inbox").font_size(13.).weight(600).color(Color::Accent).show(ui);
+                        });
                     button_base("Archive").width_full().padding(6.).radius(6.).show_children(ui, |ui| {
                         text("Archive").font_size(13.).show(ui);
                     });

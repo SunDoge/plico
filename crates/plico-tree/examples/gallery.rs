@@ -88,9 +88,9 @@ impl TreeView for Gallery {
                     if button_base(label).key(i).selected(active).width_full().padding_x(10.).padding_y(8.).radius(6.)
                         .background(if active { Color::Selection } else { Color::Panel })
                         .hover_background(Color::ControlHover).show_children(ui, |ui| {
-                        text(label).font_size(13.).weight(if active { 650 } else { 450 })
-                            .color(if active { Color::Accent } else { Color::Foreground }).show(ui);
-                    }).clicked()
+                            text(label).font_size(13.).weight(if active { 650 } else { 450 })
+                                .color(if active { Color::Accent } else { Color::Foreground }).show(ui);
+                        }).clicked()
                     {
                         self.page = i;
                     }
@@ -316,15 +316,15 @@ impl Gallery {
         row().width_full().gap(16.).wrap(true).show(ui, |ui| {
             column().width(280.).padding(20.).gap(10.).radius(18.).material(glass).elevation(Elevation::OVERLAY)
                 .show(ui, |ui| {
-                text("Liquid Glass").font_size(18.).weight(700).show(ui);
-                text("Continuous squircle corners (corner_smoothing = 1.0) with layered elevation.").font_size(13.)
-                    .color(Color::Muted).show(ui);
-            });
+                    text("Liquid Glass").font_size(18.).weight(700).show(ui);
+                    text("Continuous squircle corners (corner_smoothing = 1.0) with layered elevation.").font_size(13.)
+                        .color(Color::Muted).show(ui);
+                });
             column().width(280.).padding(20.).gap(10.).radius(18.).background(Color::Panel).border(1., Color::Border)
                 .elevation(Elevation::PANEL).show(ui, |ui| {
-                text("Elevated Panel").font_size(18.).weight(700).show(ui);
-                text("Gaussian contact + ambient shadow layers.").font_size(13.).color(Color::Muted).show(ui);
-            });
+                    text("Elevated Panel").font_size(18.).weight(700).show(ui);
+                    text("Gaussian contact + ambient shadow layers.").font_size(13.).color(Color::Muted).show(ui);
+                });
         });
     }
 }

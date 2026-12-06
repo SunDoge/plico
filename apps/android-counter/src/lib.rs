@@ -49,12 +49,12 @@ impl Counter {
         };
         column().width_full().height(280.).radius(20.).clip(true).background(Color::Literal(0x090b14))
             .justify(Justify::Center).align(Align::Center).position(Position::Relative).show(ui, |ui| {
-            if self.effect == 2 {
-                text("Edge light").color(Color::Literal(0xffffff)).font_size(24.).show(ui);
-            }
-            shader(&asset).absolute(0., 0.).size_full().values(&[self.intensity as f32, 0.1]).animated(true)
-                .paused(self.paused).show(ui).expect("the bundled shader must validate");
-        });
+                if self.effect == 2 {
+                    text("Edge light").color(Color::Literal(0xffffff)).font_size(24.).show(ui);
+                }
+                shader(&asset).absolute(0., 0.).size_full().values(&[self.intensity as f32, 0.1]).animated(true)
+                    .paused(self.paused).show(ui).expect("the bundled shader must validate");
+            });
         text("Intensity").show(ui);
         slider("Intensity", &mut self.intensity, 0.0..=1.0).width_full().show(ui);
         if button(if self.paused { "Play" } else { "Pause" }).show(ui).clicked() {

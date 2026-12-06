@@ -149,9 +149,9 @@ pub fn rating(ui: &mut Ui<'_>, label: &str, value: &mut usize, max: usize) -> bo
                 if button_base(format!("{label} {star} star")).key(star).width(26.).height(26.).radius(6.)
                     .align(Align::Center).justify(Justify::Center).hover_background(Color::ControlHover)
                     .show_children(ui, |ui| {
-                    text(if filled { "★" } else { "☆" }).font_size(16.)
-                        .color(if filled { Color::Literal(0xf59e0b) } else { Color::Muted }).show(ui);
-                }).clicked()
+                        text(if filled { "★" } else { "☆" }).font_size(16.)
+                            .color(if filled { Color::Literal(0xf59e0b) } else { Color::Muted }).show(ui);
+                    }).clicked()
                     && *value != star
                 {
                     *value = star;
@@ -183,9 +183,9 @@ pub fn pagination(ui: &mut Ui<'_>, page: &mut usize, total_pages: usize) -> bool
                     .background(if active { Color::Accent } else { Color::Control })
                     .hover_background(if active { Color::AccentHover } else { Color::ControlHover })
                     .show_children(ui, |ui| {
-                    text(label.as_str()).font_size(12.).weight(if active { 700 } else { 500 })
-                        .color(if active { Color::OnAccent } else { Color::Foreground }).show(ui);
-                }).clicked()
+                        text(label.as_str()).font_size(12.).weight(if active { 700 } else { 500 })
+                            .color(if active { Color::OnAccent } else { Color::Foreground }).show(ui);
+                    }).clicked()
                 {
                     *page = p;
                 }
@@ -217,8 +217,8 @@ pub fn link(ui: &mut Ui<'_>, label: &str) -> bool {
     ui.scope(|ui| {
         button_base(label).padding_x(4.).padding_y(2.).radius(4.).hover_background(Color::ControlHover)
             .show_children(ui, |ui| {
-            text(label).font_size(13.).weight(500).color(Color::Accent).show(ui);
-        }).clicked()
+                text(label).font_size(13.).weight(500).color(Color::Accent).show(ui);
+            }).clicked()
     })
 }
 
@@ -229,10 +229,10 @@ pub fn fieldset<R>(ui: &mut Ui<'_>, legend: &str, body: impl FnOnce(&mut Ui<'_>)
     ui.scope(|ui| {
         column().width_full().padding(14.).gap(10.).radius(8.).background(Color::Panel).border(1., Color::Border)
             .show(ui, |ui| {
-            text(legend).font_size(12.).weight(700).color(Color::Muted).show(ui);
-            divider().show(ui);
-            body(ui)
-        }).inner
+                text(legend).font_size(12.).weight(700).color(Color::Muted).show(ui);
+                divider().show(ui);
+                body(ui)
+            }).inner
     })
 }
 
@@ -260,15 +260,15 @@ pub fn settings_section<R>(
     ui.scope(|ui| {
         column().width_full().padding(16.).gap(12.).radius(10.).background(Color::Panel).border(1., Color::Border)
             .show(ui, |ui| {
-            column().gap(3.).show(ui, |ui| {
-                text(title).font_size(15.).weight(650).show(ui);
-                if let Some(desc) = description {
-                    text(desc).font_size(12.).color(Color::Muted).show(ui);
-                }
-            });
-            divider().show(ui);
-            body(ui)
-        }).inner
+                column().gap(3.).show(ui, |ui| {
+                    text(title).font_size(15.).weight(650).show(ui);
+                    if let Some(desc) = description {
+                        text(desc).font_size(12.).color(Color::Muted).show(ui);
+                    }
+                });
+                divider().show(ui);
+                body(ui)
+            }).inner
     })
 }
 
@@ -339,19 +339,19 @@ pub fn outline_row(
         let clicked = button_base(label).selected(selected).width_full().padding(0.)
             .background(if selected { Color::Selection } else { Color::Panel }).hover_background(Color::ControlHover)
             .show_children(ui, |ui| {
-            grid().width_full().grid_columns(tracks).gap(12.).padding_x(12.).padding_y(7.).show(ui, |ui| {
-                for (i, &cell) in cells.iter().enumerate() {
-                    if i == 0 {
-                        row().key(i).padding_left(indent).gap(4.).align(Align::Center).show(ui, |ui| {
-                            text(prefix).font_size(12.).color(Color::Muted).show(ui);
-                            text(cell).font_size(13.).weight(if selected { 600 } else { 400 }).show(ui);
-                        });
-                    } else {
-                        text(cell).key(i).font_size(13.).color(Color::Muted).show(ui);
+                grid().width_full().grid_columns(tracks).gap(12.).padding_x(12.).padding_y(7.).show(ui, |ui| {
+                    for (i, &cell) in cells.iter().enumerate() {
+                        if i == 0 {
+                            row().key(i).padding_left(indent).gap(4.).align(Align::Center).show(ui, |ui| {
+                                text(prefix).font_size(12.).color(Color::Muted).show(ui);
+                                text(cell).font_size(13.).weight(if selected { 600 } else { 400 }).show(ui);
+                            });
+                        } else {
+                            text(cell).key(i).font_size(13.).color(Color::Muted).show(ui);
+                        }
                     }
-                }
-            });
-        }).clicked();
+                });
+            }).clicked();
         if clicked && let Some(flag) = open {
             *flag = !*flag;
         }

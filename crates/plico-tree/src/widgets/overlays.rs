@@ -26,9 +26,9 @@ pub fn toggle_button(ui: &mut Ui<'_>, label: &str, active: &mut bool) -> bool {
             .background(if *active { Color::Accent } else { Color::Control })
             .hover_background(if *active { Color::AccentHover } else { Color::ControlHover }).border(1.,
                 if *active { Color::Accent } else { Color::Border }).show_children(ui, |ui| {
-            text(label).font_size(13.).weight(if *active { 600 } else { 500 })
-                .color(if *active { Color::OnAccent } else { Color::Foreground }).show(ui);
-        }).clicked()
+                    text(label).font_size(13.).weight(if *active { 600 } else { 500 })
+                        .color(if *active { Color::OnAccent } else { Color::Foreground }).show(ui);
+                }).clicked()
         {
             *active = !*active;
             toggled = true;
@@ -114,26 +114,26 @@ pub fn menu_button(ui: &mut Ui<'_>, label: &str, items: &[&str], open: &mut bool
             if button_base(label).padding_x(12.).padding_y(6.).gap(6.).radius(6.).background(Color::Control)
                 .hover_background(Color::ControlHover).border(1., Color::Border).align(Align::Center)
                 .show_children(ui, |ui| {
-                text(label).font_size(13.).weight(500).show(ui);
-                text(if *open { "▴" } else { "▾" }).font_size(11.).color(Color::Muted).show(ui);
-            }).clicked()
+                    text(label).font_size(13.).weight(500).show(ui);
+                    text(if *open { "▴" } else { "▾" }).font_size(11.).color(Color::Muted).show(ui);
+                }).clicked()
             {
                 *open = !*open;
             }
             if *open {
                 column().width(200.).padding(4.).gap(2.).radius(8.).background(Color::Panel).border(1., Color::Border)
                     .elevation(Elevation::FLOATING).show(ui, |ui| {
-                    for (i, &item) in items.iter().enumerate() {
-                        if button_base(item).key(i).width_full().padding_x(10.).padding_y(6.).radius(6.)
-                            .hover_background(Color::ControlHover).show_children(ui, |ui| {
-                            text(item).font_size(13.).show(ui);
-                        }).clicked()
-                        {
-                            chosen = Some(i);
-                            *open = false;
+                        for (i, &item) in items.iter().enumerate() {
+                            if button_base(item).key(i).width_full().padding_x(10.).padding_y(6.).radius(6.)
+                                .hover_background(Color::ControlHover).show_children(ui, |ui| {
+                                    text(item).font_size(13.).show(ui);
+                                }).clicked()
+                            {
+                                chosen = Some(i);
+                                *open = false;
+                            }
                         }
-                    }
-                });
+                    });
             }
         });
     });
@@ -171,17 +171,17 @@ pub fn split_button(
             if *open {
                 column().width(200.).padding(4.).gap(2.).radius(8.).background(Color::Panel).border(1., Color::Border)
                     .elevation(Elevation::FLOATING).show(ui, |ui| {
-                    for (i, &item) in items.iter().enumerate() {
-                        if button_base(item).key(i).width_full().padding_x(10.).padding_y(6.).radius(6.)
-                            .hover_background(Color::ControlHover).show_children(ui, |ui| {
-                            text(item).font_size(13.).show(ui);
-                        }).clicked()
-                        {
-                            action = Some(SplitAction::Menu(i));
-                            *open = false;
+                        for (i, &item) in items.iter().enumerate() {
+                            if button_base(item).key(i).width_full().padding_x(10.).padding_y(6.).radius(6.)
+                                .hover_background(Color::ControlHover).show_children(ui, |ui| {
+                                    text(item).font_size(13.).show(ui);
+                                }).clicked()
+                            {
+                                action = Some(SplitAction::Menu(i));
+                                *open = false;
+                            }
                         }
-                    }
-                });
+                    });
             }
         });
     });
@@ -221,18 +221,18 @@ pub fn combobox(
                 } else if !matches.is_empty() {
                     column().width_full().padding(4.).gap(2.).radius(8.).background(Color::Panel)
                         .border(1., Color::Border).elevation(Elevation::FLOATING).show(ui, |ui| {
-                        for (idx, opt) in matches {
-                            if button_base(opt).key(idx).width_full().padding_x(10.).padding_y(6.).radius(6.)
-                                .hover_background(Color::ControlHover).show_children(ui, |ui| {
-                                text(opt).font_size(13.).show(ui);
-                            }).clicked()
-                            {
-                                *query = opt.to_owned();
-                                *open = false;
-                                chosen = Some(idx);
+                            for (idx, opt) in matches {
+                                if button_base(opt).key(idx).width_full().padding_x(10.).padding_y(6.).radius(6.)
+                                    .hover_background(Color::ControlHover).show_children(ui, |ui| {
+                                        text(opt).font_size(13.).show(ui);
+                                    }).clicked()
+                                {
+                                    *query = opt.to_owned();
+                                    *open = false;
+                                    chosen = Some(idx);
+                                }
                             }
-                        }
-                    });
+                        });
                 }
             }
         });
@@ -292,9 +292,9 @@ pub fn command_palette(
                         if button_base(label).key(idx).selected(active).width_full().height(34.).padding_x(10.)
                             .radius(6.).background(if active { Color::Selection } else { Color::Panel })
                             .hover_background(Color::ControlHover).align(Align::Center).show_children(ui, |ui| {
-                            text(label).font_size(13.).weight(if active { 600 } else { 400 })
-                                .color(if active { Color::Accent } else { Color::Foreground }).show(ui);
-                        }).clicked()
+                                text(label).font_size(13.).weight(if active { 600 } else { 400 })
+                                    .color(if active { Color::Accent } else { Color::Foreground }).show(ui);
+                            }).clicked()
                         {
                             activated = Some(idx);
                             *open = false;
@@ -363,8 +363,8 @@ pub fn tooltip<R>(ui: &mut Ui<'_>, tip: &str, body: impl FnOnce(&mut Ui<'_>) -> 
         if out.response.hovered {
             row().padding_x(8.).padding_y(4.).radius(6.).background(Color::Panel).border(1., Color::Border)
                 .elevation(Elevation::FLOATING).show(ui, |ui| {
-                text(tip).font_size(11.).color(Color::Foreground).show(ui);
-            });
+                    text(tip).font_size(11.).color(Color::Foreground).show(ui);
+                });
         }
         out.inner
     })

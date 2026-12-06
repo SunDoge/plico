@@ -160,23 +160,23 @@ impl TreeView for Monitor {
         column().size_full().background(BACKGROUND).clip(true).show(ui, |ui| {
             row().size_full().padding_right(16.).padding_left(if sidebar_visible { 0. } else { 16. })
                 .gap(SIDEBAR_GUTTER).show(ui, |ui| {
-                if sidebar_visible {
-                    self.sidebar(ui, glass, sidebar_width);
-                }
-                column().width(0.).grow(1.).height_full().padding_top(12.).padding_bottom(8.).gap(12.)
-                    .show(ui, |ui| {
-                    self.toolbar(ui, glass, sidebar_available, sidebar_visible);
-                    scroll().key(self.view).height(0.).grow(1.).width_full().padding_right(8.)
-                        .padding_bottom(12.).gap(12.).show(ui, |ui| {
-                        if self.view >= 4 {
-                            self.sessions(ui);
-                        } else {
-                            machine(ui, sample.host, self.paused, compact);
-                            self.dashboard(ui, &sample, compact);
-                        }
-                    });
+                    if sidebar_visible {
+                        self.sidebar(ui, glass, sidebar_width);
+                    }
+                    column().width(0.).grow(1.).height_full().padding_top(12.).padding_bottom(8.).gap(12.)
+                        .show(ui, |ui| {
+                            self.toolbar(ui, glass, sidebar_available, sidebar_visible);
+                            scroll().key(self.view).height(0.).grow(1.).width_full().padding_right(8.)
+                                .padding_bottom(12.).gap(12.).show(ui, |ui| {
+                                    if self.view >= 4 {
+                                        self.sessions(ui);
+                                    } else {
+                                        machine(ui, sample.host, self.paused, compact);
+                                        self.dashboard(ui, &sample, compact);
+                                    }
+                                });
+                        });
                 });
-            });
             if sidebar_available {
                 self.sidebar_toggle(ui, glass, sidebar_width);
             }
@@ -210,45 +210,45 @@ impl Monitor {
         };
         column().width(width).height_full().shrink(0.).padding_x(6.).padding_y(9.).gap(6.).material(rail)
             .show(ui, |ui| {
-            row().height(22.).gap(8.).padding_x(5.).align(Align::Center).show(ui, |ui| {
-                svg(&icons::RADIO).size(15., 15.).color(TRANSMIT).show(ui);
-                text("Signal Desk").font_size(12.).weight(690).show(ui);
+                row().height(22.).gap(8.).padding_x(5.).align(Align::Center).show(ui, |ui| {
+                    svg(&icons::RADIO).size(15., 15.).color(TRANSMIT).show(ui);
+                    text("Signal Desk").font_size(12.).weight(690).show(ui);
+                });
+                column().width_full().gap(1.).show(ui, |ui| {
+                    if nav_item(ui, "Home", &icons::HOUSE, self.view == 5) {
+                        self.view = 5;
+                    }
+                    if nav_item(ui, "Dashboard", &icons::LAYOUT_GRID, self.view == 0) {
+                        self.view = 0;
+                    }
+                });
+                column().width_full().gap(1.).show(ui, |ui| {
+                    pane_heading(ui, "Manage");
+                    if nav_item(ui, "Servers", &icons::SERVER, self.view == 4) {
+                        self.view = 4;
+                    }
+                    for (id, (label, icon_asset)) in VIEWS.into_iter().enumerate().skip(1) {
+                        ui.keyed(id, |ui| {
+                            if nav_item(ui, label, icon_asset, self.view == id) {
+                                self.view = id;
+                            }
+                        });
+                    }
+                });
+                column().width_full().gap(1.).show(ui, |ui| {
+                    pane_heading(ui, "Sessions");
+                    for (id, host) in telemetry::HOSTS.iter().enumerate() {
+                        ui.keyed(id, |ui| {
+                            if nav_item(ui, host.name, &icons::MONITOR, self.host == id) {
+                                self.host = id;
+                                self.view = 0;
+                            }
+                        });
+                    }
+                });
+                spacer().show(ui);
+                self.preferences_trigger(ui, false);
             });
-            column().width_full().gap(1.).show(ui, |ui| {
-                if nav_item(ui, "Home", &icons::HOUSE, self.view == 5) {
-                    self.view = 5;
-                }
-                if nav_item(ui, "Dashboard", &icons::LAYOUT_GRID, self.view == 0) {
-                    self.view = 0;
-                }
-            });
-            column().width_full().gap(1.).show(ui, |ui| {
-                pane_heading(ui, "Manage");
-                if nav_item(ui, "Servers", &icons::SERVER, self.view == 4) {
-                    self.view = 4;
-                }
-                for (id, (label, icon_asset)) in VIEWS.into_iter().enumerate().skip(1) {
-                    ui.keyed(id, |ui| {
-                        if nav_item(ui, label, icon_asset, self.view == id) {
-                            self.view = id;
-                        }
-                    });
-                }
-            });
-            column().width_full().gap(1.).show(ui, |ui| {
-                pane_heading(ui, "Sessions");
-                for (id, host) in telemetry::HOSTS.iter().enumerate() {
-                    ui.keyed(id, |ui| {
-                        if nav_item(ui, host.name, &icons::MONITOR, self.host == id) {
-                            self.host = id;
-                            self.view = 0;
-                        }
-                    });
-                }
-            });
-            spacer().show(ui);
-            self.preferences_trigger(ui, false);
-        });
     }
 
     #[rustfmt::skip]
@@ -268,13 +268,13 @@ impl Monitor {
         };
         column().absolute(x, y).width(diameter).height(diameter).radius(radius).corner_smoothing(0.).clip(true)
             .material(material).show(ui, |ui| {
-            if button("").icon(icon_asset).icon_size(14.).aria_label(label).ghost().width(diameter)
-                .min_width(diameter).height(diameter).min_height(diameter).padding(0.).radius(radius)
-                .corner_smoothing(0.).show(ui).clicked()
-            {
-                self.sidebar_hidden = !self.sidebar_hidden;
-            }
-        });
+                if button("").icon(icon_asset).icon_size(14.).aria_label(label).ghost().width(diameter)
+                    .min_width(diameter).height(diameter).min_height(diameter).padding(0.).radius(radius)
+                    .corner_smoothing(0.).show(ui).clicked()
+                {
+                    self.sidebar_hidden = !self.sidebar_hidden;
+                }
+            });
     }
 
     #[rustfmt::skip]
@@ -298,57 +298,57 @@ impl Monitor {
         };
         row().width_full().height(49.).shrink(0.).gap(8.).align(Align::Center).justify(Justify::SpaceBetween)
             .show(ui, |ui| {
-            if !sidebar_available {
-                if button(telemetry::HOSTS[self.host].name).icon(&icons::SERVER).icon_size(14.).material(glass)
-                    .height(TOOLBAR_HEIGHT).padding_x(12.).font_size(12.).weight(600).radius(TOOLBAR_HEIGHT / 2.)
-                    .show(ui).clicked()
-                {
-                    self.host ^= 1;
-                }
-            } else {
-                row().gap(7.).align(Align::Center).padding_left(if sidebar_visible { 0. } else { 34. })
-                    .show(ui, |ui| {
-                    svg(&icons::MONITOR).size(15., 15.).color(Color::Muted).show(ui);
-                    text("Sessions").font_size(12.).color(Color::Muted).show(ui);
-                    text("/").font_size(12.).color(Color::Muted).show(ui);
-                    text(telemetry::HOSTS[self.host].name).font_size(12.).weight(650).show(ui);
-                });
-            }
-            row().height(TOOLBAR_HEIGHT).padding(SEGMENT_INSET).gap(SEGMENT_GAP).align(Align::Center)
-                .radius(TOOLBAR_HEIGHT / 2.).material(glass).show(ui, |ui| {
-                for (index, (label, _)) in VIEWS.into_iter().enumerate() {
-                    let selected = self.view == index;
-                    let mut item = button_base(label).key(index).width(SEGMENT_WIDTH).height(SEGMENT_HEIGHT)
-                        .radius(SEGMENT_HEIGHT / 2.).align(Align::Center).justify(Justify::Center)
-                        .selected(selected);
-                    if selected {
-                        item = item.background(SEGMENT_SELECTED).elevation(Elevation::CONTROL);
-                    } else {
-                        item = item.hover_background(SEGMENT_HOVERED).pressed_background(SEGMENT_SELECTED);
-                    }
-                    if item.show_children(ui, |ui| {
-                        text(label).font_size(12.)
-                            .color(if selected { Color::Foreground } else { Color::Literal(0xc0c6ce) })
-                            .show(ui);
-                    }).clicked()
+                if !sidebar_available {
+                    if button(telemetry::HOSTS[self.host].name).icon(&icons::SERVER).icon_size(14.).material(glass)
+                        .height(TOOLBAR_HEIGHT).padding_x(12.).font_size(12.).weight(600).radius(TOOLBAR_HEIGHT / 2.)
+                        .show(ui).clicked()
                     {
-                        self.view = index;
+                        self.host ^= 1;
                     }
+                } else {
+                    row().gap(7.).align(Align::Center).padding_left(if sidebar_visible { 0. } else { 34. })
+                        .show(ui, |ui| {
+                            svg(&icons::MONITOR).size(15., 15.).color(Color::Muted).show(ui);
+                            text("Sessions").font_size(12.).color(Color::Muted).show(ui);
+                            text("/").font_size(12.).color(Color::Muted).show(ui);
+                            text(telemetry::HOSTS[self.host].name).font_size(12.).weight(650).show(ui);
+                        });
                 }
+                row().height(TOOLBAR_HEIGHT).padding(SEGMENT_INSET).gap(SEGMENT_GAP).align(Align::Center)
+                    .radius(TOOLBAR_HEIGHT / 2.).material(glass).show(ui, |ui| {
+                        for (index, (label, _)) in VIEWS.into_iter().enumerate() {
+                            let selected = self.view == index;
+                            let mut item = button_base(label).key(index).width(SEGMENT_WIDTH).height(SEGMENT_HEIGHT)
+                                .radius(SEGMENT_HEIGHT / 2.).align(Align::Center).justify(Justify::Center)
+                                .selected(selected);
+                            if selected {
+                                item = item.background(SEGMENT_SELECTED).elevation(Elevation::CONTROL);
+                            } else {
+                                item = item.hover_background(SEGMENT_HOVERED).pressed_background(SEGMENT_SELECTED);
+                            }
+                            if item.show_children(ui, |ui| {
+                                text(label).font_size(12.)
+                                    .color(if selected { Color::Foreground } else { Color::Literal(0xc0c6ce) })
+                                    .show(ui);
+                            }).clicked()
+                            {
+                                self.view = index;
+                            }
+                        }
+                    });
+                row().gap(8.).align(Align::Center).show(ui, |ui| {
+                    let label = if self.paused { "Resume" } else { "Pause" };
+                    let icon_asset = if self.paused { &icons::PLAY } else { &icons::PAUSE };
+                    if button(label).icon(icon_asset).icon_size(13.).ghost().height(TOOLBAR_HEIGHT).padding_x(11.)
+                        .font_size(12.).radius(TOOLBAR_HEIGHT / 2.).material(glass).show(ui).clicked()
+                    {
+                        self.paused = !self.paused;
+                    }
+                    if !sidebar_visible {
+                        self.preferences_trigger(ui, true);
+                    }
+                });
             });
-            row().gap(8.).align(Align::Center).show(ui, |ui| {
-                let label = if self.paused { "Resume" } else { "Pause" };
-                let icon_asset = if self.paused { &icons::PLAY } else { &icons::PAUSE };
-                if button(label).icon(icon_asset).icon_size(13.).ghost().height(TOOLBAR_HEIGHT).padding_x(11.)
-                    .font_size(12.).radius(TOOLBAR_HEIGHT / 2.).material(glass).show(ui).clicked()
-                {
-                    self.paused = !self.paused;
-                }
-                if !sidebar_visible {
-                    self.preferences_trigger(ui, true);
-                }
-            });
-        });
     }
 
     #[rustfmt::skip]
@@ -448,10 +448,10 @@ fn machine(ui: &mut Ui<'_>, host: &Host, paused: bool, compact: bool) {
             text(host.name).font_size(28.).weight(740).show(ui);
             row().gap(6.).align(Align::Center).padding_x(10.).height(26.).radius(13.).background(Color::Control)
                 .show(ui, |ui| {
-                box_().width(6.).height(6.).radius(3.)
-                    .background(if paused { Color::Muted } else { ACCENT }).show(ui);
-                text(if paused { "Demo paused" } else { "Demo data" }).font_size(11.).weight(600).show(ui);
-            });
+                    box_().width(6.).height(6.).radius(3.)
+                        .background(if paused { Color::Muted } else { ACCENT }).show(ui);
+                    text(if paused { "Demo paused" } else { "Demo data" }).font_size(11.).weight(600).show(ui);
+                });
         });
         row().width_full().gap(12.).wrap(compact).show(ui, |ui| {
             for (index, (key, value)) in [
@@ -624,14 +624,14 @@ fn traffic(
 ) {
     column().width(0.).grow(1.).shrink(0.).padding(12.).gap(6.).radius(RADIUS).background(CARD)
         .border(1., Color::Border).show(ui, |ui| {
-        row().gap(5.).align(Align::Center).show(ui, |ui| {
-            svg(icon_asset).size(13., 13.).color(color).show(ui);
-            text(label).font_size(12.).weight(650).show(ui);
+            row().gap(5.).align(Align::Center).show(ui, |ui| {
+                svg(icon_asset).size(13., 13.).color(color).show(ui);
+                text(label).font_size(12.).weight(650).show(ui);
+            });
+            readout(ui, &format!("{:.1}", samples.last().copied().unwrap_or(0.)), "KB/s");
+            svg_source(traffic_path(samples, stroke)).size(240., 57.).width_full().show(ui);
+            text("LAST 60 SECONDS").font_size(9.).weight(600).color(Color::Muted).show(ui);
         });
-        readout(ui, &format!("{:.1}", samples.last().copied().unwrap_or(0.)), "KB/s");
-        svg_source(traffic_path(samples, stroke)).size(240., 57.).width_full().show(ui);
-        text("LAST 60 SECONDS").font_size(9.).weight(600).color(Color::Muted).show(ui);
-    });
 }
 
 #[rustfmt::skip]

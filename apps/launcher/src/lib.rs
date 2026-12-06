@@ -327,11 +327,11 @@ fn application(ui: &mut Ui<'_>, model: &mut LauncherModel) {
         });
         row().width_full().height(40.).padding_x(22.).gap(8.).align(Align::Center).background(Color::Panel)
             .show(ui, |ui| {
-            icon(&icons::COMMAND).size(14., 14.).color(Color::Muted).show(ui);
-            text("Plico").font_size(12.).weight(650).show(ui);
-            spacer().show(ui);
-            text("↑ ↓ 选择    ↵ 确认    esc 返回 / 关闭").font_size(11.).color(Color::Muted).show(ui);
-        });
+                icon(&icons::COMMAND).size(14., 14.).color(Color::Muted).show(ui);
+                text("Plico").font_size(12.).weight(650).show(ui);
+                spacer().show(ui);
+                text("↑ ↓ 选择    ↵ 确认    esc 返回 / 关闭").font_size(11.).color(Color::Muted).show(ui);
+            });
     });
 }
 
@@ -373,8 +373,8 @@ fn filters(ui: &mut Ui<'_>, model: &mut LauncherModel) {
             if button_base(label).key(label).selected(active).padding_x(12.).padding_y(5.).radius(6.)
                 .background(if active { Color::Control } else { Color::Surface }).hover_background(Color::Control)
                 .show_children(ui, |ui| {
-                text(label).font_size(12.).weight(600).show(ui);
-            }).clicked()
+                    text(label).font_size(12.).weight(600).show(ui);
+                }).clicked()
             {
                 model.category = category;
                 model.refresh();
@@ -409,20 +409,20 @@ fn results(ui: &mut Ui<'_>, model: &mut LauncherModel) {
                     .align(Align::Center).selected(is_selected)
                     .background(if is_selected { Color::Selection } else { Color::Surface })
                     .hover_background(Color::Control).show_children(ui, |ui| {
-                    column().width(32.).height(32.).radius(8.).align(Align::Center).justify(Justify::Center)
-                        .background(Color::Panel).show(ui, |ui| {
-                        icon(entry.icon).size(19., 19.).show(ui);
-                    });
-                    column().width(0.).grow(1.).gap(3.).show(ui, |ui| {
-                        text(entry.title).font_size(14.).weight(600).show(ui);
-                        text(entry.detail).font_size(11.).color(Color::Muted).show(ui);
-                    });
-                    text(if matches!(entry.action, Action::Preview) { "预览" } else { "执行" }).font_size(11.)
-                        .color(Color::Muted).show(ui);
-                    if is_selected {
-                        icon(&icons::CORNER_DOWN_LEFT).size(15., 15.).color(Color::Muted).show(ui);
-                    }
-                }).clicked()
+                        column().width(32.).height(32.).radius(8.).align(Align::Center).justify(Justify::Center)
+                            .background(Color::Panel).show(ui, |ui| {
+                                icon(entry.icon).size(19., 19.).show(ui);
+                            });
+                        column().width(0.).grow(1.).gap(3.).show(ui, |ui| {
+                            text(entry.title).font_size(14.).weight(600).show(ui);
+                            text(entry.detail).font_size(11.).color(Color::Muted).show(ui);
+                        });
+                        text(if matches!(entry.action, Action::Preview) { "预览" } else { "执行" }).font_size(11.)
+                            .color(Color::Muted).show(ui);
+                        if is_selected {
+                            icon(&icons::CORNER_DOWN_LEFT).size(15., 15.).color(Color::Muted).show(ui);
+                        }
+                    }).clicked()
                 {
                     activate = Some(i);
                 }

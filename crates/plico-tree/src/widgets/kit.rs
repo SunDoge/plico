@@ -46,14 +46,14 @@ pub fn panel<R>(
     ui.scope(|ui| {
         column().width_full().padding(16.).gap(12.).radius(10.).background(Color::Panel).border(1., Color::Border)
             .show(ui, |ui| {
-            if let Some(title) = title {
-                text(title).font_size(16.).weight(650).show(ui);
-            }
-            if let Some(desc) = description {
-                text(desc).font_size(13.).color(Color::Muted).show(ui);
-            }
-            body(ui)
-        }).inner
+                if let Some(title) = title {
+                    text(title).font_size(16.).weight(650).show(ui);
+                }
+                if let Some(desc) = description {
+                    text(desc).font_size(13.).color(Color::Muted).show(ui);
+                }
+                body(ui)
+            }).inner
     })
 }
 
@@ -80,12 +80,12 @@ pub fn alert(ui: &mut Ui<'_>, tone: Tone, title: &str, message: &str) {
     ui.scope(|ui| {
         row().width_full().padding(12.).gap(10.).radius(8.).background(Color::Panel).border(1., accent)
             .align(Align::Start).show(ui, |ui| {
-            box_().width(4.).height(32.).radius(2.).background(accent).show(ui);
-            column().width(0.).grow(1.).gap(4.).show(ui, |ui| {
-                text(title).font_size(13.).weight(650).color(accent).show(ui);
-                text(message).font_size(13.).color(Color::Foreground).show(ui);
+                box_().width(4.).height(32.).radius(2.).background(accent).show(ui);
+                column().width(0.).grow(1.).gap(4.).show(ui, |ui| {
+                    text(title).font_size(13.).weight(650).color(accent).show(ui);
+                    text(message).font_size(13.).color(Color::Foreground).show(ui);
+                });
             });
-        });
     });
 }
 
@@ -96,8 +96,8 @@ pub fn tag(ui: &mut Ui<'_>, label: &str) {
     ui.scope(|ui| {
         row().padding_x(8.).padding_y(3.).radius(6.).background(Color::Control).border(1., Color::Border)
             .show(ui, |ui| {
-            text(label).font_size(12.).weight(500).show(ui);
-        });
+                text(label).font_size(12.).weight(500).show(ui);
+            });
     });
 }
 
@@ -109,9 +109,9 @@ pub fn chip(ui: &mut Ui<'_>, label: &str, selected: bool) -> bool {
         button_base(label).selected(selected).padding_x(12.).padding_y(5.).radius(999.).corner_smoothing(0.)
             .background(if selected { Color::Selection } else { Color::Control }).hover_background(Color::ControlHover)
             .border(1., if selected { Color::Accent } else { Color::Border }).show_children(ui, |ui| {
-            text(label).font_size(12.).weight(if selected { 600 } else { 500 })
-                .color(if selected { Color::Accent } else { Color::Foreground }).show(ui);
-        }).clicked()
+                text(label).font_size(12.).weight(if selected { 600 } else { 500 })
+                    .color(if selected { Color::Accent } else { Color::Foreground }).show(ui);
+            }).clicked()
     })
 }
 
@@ -122,8 +122,8 @@ pub fn avatar(ui: &mut Ui<'_>, initials: &str, size: f32) {
     ui.scope(|ui| {
         column().width(size).height(size).radius(size / 2.).corner_smoothing(0.).background(Color::Selection)
             .border(1., Color::Accent).align(Align::Center).justify(Justify::Center).show(ui, |ui| {
-            text(initials).font_size((size * 0.4).max(10.)).weight(700).color(Color::Accent).show(ui);
-        });
+                text(initials).font_size((size * 0.4).max(10.)).weight(700).color(Color::Accent).show(ui);
+            });
     });
 }
 
@@ -134,15 +134,15 @@ pub fn radio(ui: &mut Ui<'_>, label: &str, selected: bool) -> bool {
     ui.scope(|ui| {
         button_base(label).selected(selected).gap(8.).padding_y(4.).padding_x(6.).radius(6.)
             .hover_background(Color::ControlHover).align(Align::Center).show_children(ui, |ui| {
-            column().width(16.).height(16.).radius(8.).corner_smoothing(0.).border(1.5,
-                if selected { Color::Accent } else { Color::Border }).align(Align::Center).justify(Justify::Center).show(ui, |ui| {
-                if selected {
-                    box_().width(8.).height(8.).radius(4.).corner_smoothing(0.).background(Color::Accent)
-                        .show(ui);
-                }
-            });
-            text(label).font_size(13.).show(ui);
-        }).clicked()
+                column().width(16.).height(16.).radius(8.).corner_smoothing(0.).border(1.5,
+                    if selected { Color::Accent } else { Color::Border }).align(Align::Center).justify(Justify::Center).show(ui, |ui| {
+                        if selected {
+                            box_().width(8.).height(8.).radius(4.).corner_smoothing(0.).background(Color::Accent)
+                                .show(ui);
+                        }
+                    });
+                text(label).font_size(13.).show(ui);
+            }).clicked()
     })
 }
 
@@ -158,13 +158,13 @@ pub fn tabs(ui: &mut Ui<'_>, selected: &mut usize, labels: &[&str]) -> bool {
                     let active = *selected == i;
                     if button_base(label).key(i).selected(active).padding_x(12.).padding_y(8.).radius(6.)
                         .hover_background(Color::ControlHover).show_children(ui, |ui| {
-                        column().gap(4.).align(Align::Center).show(ui, |ui| {
-                            text(label).font_size(13.).weight(if active { 650 } else { 500 })
-                                .color(if active { Color::Accent } else { Color::Muted }).show(ui);
-                            box_().width_full().height(2.).radius(1.)
-                                .background(if active { Color::Accent } else { Color::Surface }).show(ui);
-                        });
-                    }).clicked()
+                            column().gap(4.).align(Align::Center).show(ui, |ui| {
+                                text(label).font_size(13.).weight(if active { 650 } else { 500 })
+                                    .color(if active { Color::Accent } else { Color::Muted }).show(ui);
+                                box_().width_full().height(2.).radius(1.)
+                                    .background(if active { Color::Accent } else { Color::Surface }).show(ui);
+                            });
+                        }).clicked()
                         && *selected != i
                     {
                         *selected = i;
@@ -194,8 +194,8 @@ pub fn breadcrumbs(ui: &mut Ui<'_>, items: &[&str]) -> Option<usize> {
                     text(item).key(i).font_size(13.).weight(600).show(ui);
                 } else if button_base(item).key(i).padding_x(4.).padding_y(2.).radius(4.)
                     .hover_background(Color::ControlHover).show_children(ui, |ui| {
-                    text(item).font_size(13.).color(Color::Muted).show(ui);
-                }).clicked()
+                        text(item).font_size(13.).color(Color::Muted).show(ui);
+                    }).clicked()
                 {
                     clicked = Some(i);
                 }
@@ -212,9 +212,9 @@ pub fn empty_state(ui: &mut Ui<'_>, title: &str, description: &str) {
     ui.scope(|ui| {
         column().width_full().padding(32.).gap(8.).radius(10.).background(Color::Panel).border(1., Color::Border)
             .align(Align::Center).justify(Justify::Center).show(ui, |ui| {
-            text(title).font_size(16.).weight(650).show(ui);
-            text(description).font_size(13.).color(Color::Muted).show(ui);
-        });
+                text(title).font_size(16.).weight(650).show(ui);
+                text(description).font_size(13.).color(Color::Muted).show(ui);
+            });
     });
 }
 
@@ -275,10 +275,10 @@ pub fn tree_item(
             if button_base(label).selected(selected).width_full().padding_left(8. + indent).padding_right(8.)
                 .padding_y(5.).radius(6.).background(if selected { Color::Selection } else { Color::Panel })
                 .hover_background(Color::ControlHover).align(Align::Center).show_children(ui, |ui| {
-                text(prefix).font_size(12.).color(Color::Muted).show(ui);
-                text(label).font_size(13.).weight(if selected { 600 } else { 400 })
-                    .color(if selected { Color::Accent } else { Color::Foreground }).show(ui);
-            }).clicked()
+                    text(prefix).font_size(12.).color(Color::Muted).show(ui);
+                    text(label).font_size(13.).weight(if selected { 600 } else { 400 })
+                        .color(if selected { Color::Accent } else { Color::Foreground }).show(ui);
+                }).clicked()
             {
                 clicked = true;
                 if let Some(flag) = open {
@@ -314,10 +314,10 @@ pub fn table_header(ui: &mut Ui<'_>, columns: &[TableColumn<'_>]) {
         let tracks = columns.iter().map(|c| Track::Fr(c.weight));
         grid().width_full().grid_columns(tracks).gap(12.).padding_x(12.).padding_y(8.).background(Color::Control)
             .show(ui, |ui| {
-            for (i, col) in columns.iter().enumerate() {
-                text(col.label).key(i).font_size(12.).weight(650).color(Color::Muted).show(ui);
-            }
-        });
+                for (i, col) in columns.iter().enumerate() {
+                    text(col.label).key(i).font_size(12.).weight(650).color(Color::Muted).show(ui);
+                }
+            });
     });
 }
 
@@ -337,12 +337,12 @@ pub fn table_row(
         button_base(label).selected(selected).width_full().padding(0.)
             .background(if selected { Color::Selection } else { Color::Panel }).hover_background(Color::ControlHover)
             .show_children(ui, |ui| {
-            grid().width_full().grid_columns(tracks).gap(12.).padding_x(12.).padding_y(8.).show(ui, |ui| {
-                for (i, &cell) in cells.iter().enumerate() {
-                    text(cell).key(i).font_size(13.).show(ui);
-                }
-            });
-        }).clicked()
+                grid().width_full().grid_columns(tracks).gap(12.).padding_x(12.).padding_y(8.).show(ui, |ui| {
+                    for (i, &cell) in cells.iter().enumerate() {
+                        text(cell).key(i).font_size(13.).show(ui);
+                    }
+                });
+            }).clicked()
     })
 }
 
@@ -363,33 +363,33 @@ pub fn select(
             if button_base(label).width(220.).height(34.).padding_x(10.).radius(6.).background(Color::Control)
                 .hover_background(Color::ControlHover).border(1., Color::Border).align(Align::Center)
                 .justify(Justify::SpaceBetween).show_children(ui, |ui| {
-                text(current).font_size(13.).show(ui);
-                spacer().show(ui);
-                text(if *open { "▴" } else { "▾" }).font_size(12.).color(Color::Muted).show(ui);
-            }).clicked()
+                    text(current).font_size(13.).show(ui);
+                    spacer().show(ui);
+                    text(if *open { "▴" } else { "▾" }).font_size(12.).color(Color::Muted).show(ui);
+                }).clicked()
             {
                 *open = !*open;
             }
             if *open {
                 column().width(220.).padding(4.).gap(2.).radius(8.).background(Color::Panel).border(1., Color::Border)
                     .elevation(Elevation::FLOATING).show(ui, |ui| {
-                    for (i, &opt) in options.iter().enumerate() {
-                        let active = *selected == i;
-                        if button_base(opt).key(i).selected(active).width_full().padding_x(10.).padding_y(6.)
-                            .radius(6.).background(if active { Color::Selection } else { Color::Panel })
-                            .hover_background(Color::ControlHover).show_children(ui, |ui| {
-                            text(opt).font_size(13.).weight(if active { 600 } else { 400 })
-                                .color(if active { Color::Accent } else { Color::Foreground }).show(ui);
-                        }).clicked()
-                        {
-                            if *selected != i {
-                                *selected = i;
-                                changed = true;
+                        for (i, &opt) in options.iter().enumerate() {
+                            let active = *selected == i;
+                            if button_base(opt).key(i).selected(active).width_full().padding_x(10.).padding_y(6.)
+                                .radius(6.).background(if active { Color::Selection } else { Color::Panel })
+                                .hover_background(Color::ControlHover).show_children(ui, |ui| {
+                                    text(opt).font_size(13.).weight(if active { 600 } else { 400 })
+                                        .color(if active { Color::Accent } else { Color::Foreground }).show(ui);
+                                }).clicked()
+                            {
+                                if *selected != i {
+                                    *selected = i;
+                                    changed = true;
+                                }
+                                *open = false;
                             }
-                            *open = false;
                         }
-                    }
-                });
+                    });
             }
         });
     });
@@ -426,9 +426,9 @@ pub fn toast(ui: &mut Ui<'_>, tone: Tone, message: &str) {
     ui.scope(|ui| {
         row().padding_x(14.).padding_y(10.).gap(8.).radius(10.).background(Color::Panel).border(1., accent)
             .elevation(Elevation::FLOATING).align(Align::Center).show(ui, |ui| {
-            box_().width(8.).height(8.).radius(4.).corner_smoothing(0.).background(accent).show(ui);
-            text(message).font_size(13.).weight(500).show(ui);
-        });
+                box_().width(8.).height(8.).radius(4.).corner_smoothing(0.).background(accent).show(ui);
+                text(message).font_size(13.).weight(500).show(ui);
+            });
     });
 }
 
