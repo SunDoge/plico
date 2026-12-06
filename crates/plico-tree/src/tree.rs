@@ -189,6 +189,7 @@ pub(crate) struct TreeInner {
     pub(crate) env: EnvStack,
     pub(crate) viewport: Size,
     pub(crate) visibility: crate::visibility::Visibility,
+    pub(crate) text_selection: crate::selection::Selection,
     pub(crate) display_preferences: DisplayPreferences,
     pub(crate) safe_area: Edges<f32>,
     pub(crate) device_scale: f64,
@@ -234,6 +235,7 @@ impl TreeInner {
             env: EnvStack::default(),
             viewport: Size::new(800., 600.),
             visibility: Default::default(),
+            text_selection: Default::default(),
             display_preferences: DisplayPreferences::default(),
             safe_area: Edges::all(0.),
             device_scale: 1.,
@@ -308,6 +310,7 @@ impl TreeInner {
     pub(crate) fn remove_subtree(&mut self, id: NodeId) {
         if let Some(pod) = self.pods[id.slot()].take() {
             self.removed += 1;
+            self.text_selection.set_scope(id, false);
             self.free.push(id.slot());
             if self.hovered == Some(id) {
                 self.hovered = None;
@@ -590,6 +593,13 @@ impl TreeInner {
         {
             return cursor;
         }
+        if self.text_selection.dragging()
+            || self
+                .pointer_position
+                .is_some_and(|point| self.selection_hit(point).is_some())
+        {
+            return CursorStyle::Text;
+        }
         self.pointer_position
             .and_then(|point| {
                 self.hit_at(point, |_, widget, overlay| {
@@ -599,7 +609,7 @@ impl TreeInner {
             .unwrap_or_default()
     }
 
-    fn hit_at<T>(
+    pub(crate) fn hit_at<T>(
         &self,
         point: KurboPoint,
         query: impl Fn(NodeId, &dyn Widget, Option<CursorStyle>) -> Option<T> + Copy,
@@ -935,6 +945,7 @@ impl Tree {
         let mut ui = Ui::new(&mut self.inner, &self.theme, self.time, root, scratch);
         build(&mut ui);
         ui.finish_parent();
+        self.inner.refresh_text_selection();
         self.needs_rebuild = self.inner.declaration_requested;
         self.needs_paint = true;
         TreeFrameStats {
@@ -953,6 +964,7 @@ impl Tree {
         if self.inner.reveal_focused_widget() {
             self.layout_geometry(text, viewport);
         }
+        self.inner.validate_modal_text_selection();
     }
 
     pub(crate) fn geometry_dirty(&self) -> bool {
@@ -1133,6 +1145,12 @@ impl Tree {
                 let pt = KurboPoint::new(ev.position.x, ev.position.y);
                 self.inner.pointer_position =
                     (!matches!(ev.phase, PointerPhase::Leave | PointerPhase::Cancel)).then_some(pt);
+                if let Some(result) = self.inner.select_with_pointer(ev, pt) {
+                    self.needs_paint |= result.request_paint;
+                    if result.handled || self.inner.pointer_target(pt).is_none() {
+                        return result;
+                    }
+                }
                 let hit = self.inner.pointer_target(pt);
                 match ev.phase {
                     PointerPhase::Move => {
@@ -1261,6 +1279,10 @@ impl Tree {
                         return moved;
                     }
                 }
+                if let Some(result) = self.inner.select_with_key(ev) {
+                    self.needs_paint |= result.request_paint;
+                    return result;
+                }
                 if let Some(target) = self.inner.focused {
                     let r = self.inner.dispatch_to(target, event);
                     if r.request_rebuild {
@@ -1311,6 +1333,9 @@ impl Tree {
             UiEvent::EmbeddedViewTabExit(exit) => self.move_focus(exit.backwards, Some(exit.key)),
             UiEvent::Focus(focused) if *focused != self.inner.window_focused => {
                 self.inner.window_focused = *focused;
+                if !focused {
+                    self.inner.text_selection.cancel_drag();
+                }
                 if let Some(id) = self.inner.focused {
                     self.inner.notify_focus(id, *focused);
                     self.needs_paint = true;

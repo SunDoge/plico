@@ -3,7 +3,7 @@
 //! All built-in widgets use the exact same [`crate::Widget`] + [`crate::WidgetSpec`]
 //! protocol available to application and third-party crates.
 
-mod click_sequence;
+pub(crate) mod click_sequence;
 mod cloth;
 mod editable_text;
 mod feedback;

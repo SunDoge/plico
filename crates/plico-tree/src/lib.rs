@@ -3,6 +3,7 @@
 
 mod embedded_view;
 pub mod key;
+mod selection;
 pub mod source;
 pub mod style;
 pub mod testing;

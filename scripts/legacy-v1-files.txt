@@ -259,7 +259,6 @@ crates/plico-desktop/examples/scene_work.rs
 crates/plico-desktop/examples/scroll_work.rs
 crates/plico-desktop/examples/state_style.rs
 crates/plico-desktop/examples/text_scroll_probe.rs
-crates/plico-desktop/examples/wgpu-window.rs
 crates/plico-dev/examples/task_service.rs
 crates/plico-nsh/examples/counter.rs
 crates/plico-nsh/examples/update_cost.rs

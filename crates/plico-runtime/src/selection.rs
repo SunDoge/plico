@@ -1,6 +1,6 @@
 //! Read-only paragraph selection uses the exact shaped layouts used for painting.
 use super::*;
-use plico::{SelectedText, SelectionCopyMode};
+use plico::{SelectedText, SelectionCopyMode, grapheme_floor, unit_range};
 use plico_renderer::{ClipboardRequest, Point, PointerId, PointerType};
 use std::{cell::Cell, ops::Range, time::Duration};
 use unicode_segmentation::UnicodeSegmentation;
@@ -166,49 +166,6 @@ impl TextSelection {
     }
 }
 
-fn grapheme_floor(text: &str, byte: usize) -> usize {
-    if byte >= text.len() {
-        return text.len();
-    }
-    text.grapheme_indices(true)
-        .take_while(|(i, _)| *i <= byte)
-        .last()
-        .map_or(0, |(i, _)| i)
-}
-// Unicode segmentation keeps combining text and emoji sequences intact. This
-// is UAX #29 word segmentation, not dictionary-based CJK word inference.
-fn unit_range(text: &str, byte: usize, unit: u8) -> Range<usize> {
-    let byte = grapheme_floor(text, byte);
-    let range = if unit == 3 {
-        let start = text[..byte]
-            .char_indices()
-            .rev()
-            .find(|(_, c)| matches!(c, '\n' | '\r' | '\u{85}' | '\u{2028}' | '\u{2029}'))
-            .map_or(0, |(i, c)| i + c.len_utf8());
-        let end = text[byte..]
-            .char_indices()
-            .find(|(_, c)| matches!(c, '\n' | '\r' | '\u{85}' | '\u{2028}' | '\u{2029}'))
-            .map_or(text.len(), |(i, _)| byte + i);
-        start..end
-    } else {
-        text.split_word_bound_indices()
-            .find(|(start, word)| byte < start + word.len())
-            .or_else(|| text.split_word_bound_indices().next_back())
-            .map_or(0..0, |(start, word)| start..start + word.len())
-    };
-    let start = text
-        .grapheme_indices(true)
-        .take_while(|(i, _)| *i <= range.start)
-        .last()
-        .map_or(0, |(i, _)| i);
-    let end = text
-        .grapheme_indices(true)
-        .map(|(i, _)| i)
-        .chain(std::iter::once(text.len()))
-        .find(|i| *i >= range.end)
-        .unwrap_or(text.len());
-    start..end
-}
 /// Shared empty selection rects: `Arc::from([])` allocates a header on every
 /// construction, and the no-selection path builds one per placed node per
 /// refresh.

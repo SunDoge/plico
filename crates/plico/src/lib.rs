@@ -121,6 +121,8 @@ pub use plico_platform::embedded_view::EmbeddedViewKey;
 pub use plico_platform::transfer;
 pub use plico_platform::window_lifecycle::AppLifecycleEvent;
 pub use selection::{ClipboardContent, SelectedText, SelectionCopyMode};
+#[doc(hidden)]
+pub use selection::{grapheme_floor, unit_range};
 mod snapshot;
 mod text_style;
 mod time;

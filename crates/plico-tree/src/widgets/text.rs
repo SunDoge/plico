@@ -4,9 +4,11 @@ use std::borrow::Cow;
 use std::hash::Hash;
 use std::sync::Arc;
 
-use kurbo::Affine;
+use kurbo::{Affine, Rect};
+use peniko::Fill;
 use plico_renderer::{
     Scene,
+    paragraph::ParagraphLayout,
     style::TextAlign,
     text::{brush_for_color, layout_text_styled},
 };
@@ -28,9 +30,16 @@ pub struct TextWidget {
     pub opacity: f32,
     cached_arc: Arc<str>,
     last_max_width: Option<f32>,
+    selection_layout: Option<Arc<parley::Layout<[u8; 4]>>>,
 }
 
 impl TextWidget {
+    pub(crate) fn selection_layout(&self) -> Option<ParagraphLayout> {
+        self.selection_layout
+            .as_ref()
+            .map(|layout| ParagraphLayout::Parley(layout.clone()))
+    }
+
     fn ensure_arc(&mut self) -> Arc<str> {
         if self.cached_arc.as_ref() != self.content.as_str() {
             self.cached_arc = Arc::from(self.content.as_str());
@@ -69,7 +78,9 @@ impl Widget for TextWidget {
             None,
             max_width,
         );
-        constraints.constrain(Size::new(layout.width().ceil(), layout.height().ceil()))
+        let size = Size::new(layout.width().ceil(), layout.height().ceil());
+        self.selection_layout = Some(layout);
+        constraints.constrain(size)
     }
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
@@ -96,8 +107,18 @@ impl Widget for TextWidget {
             None,
             self.last_max_width,
         );
-        let glyph_scene = cx.text().glyph_scene(&layout);
         let origin = cx.rect().origin();
+        if let Some(range) = cx.tree.text_selection.range(cx.node_id)
+            && let Some(layout) = self.selection_layout()
+        {
+            let highlight =
+                resolve_color(cx.theme(), Color::Selection).multiply_alpha(self.opacity);
+            for [x0, y0, x1, y1] in layout.selection_rects(range) {
+                let rect = Rect::new(x0.into(), y0.into(), x1.into(), y1.into()) + origin.to_vec2();
+                scene.fill(Fill::NonZero, Affine::IDENTITY, highlight, None, &rect);
+            }
+        }
+        let glyph_scene = cx.text().glyph_scene(&layout);
         scene.append_cached_scene(
             (*glyph_scene).clone(),
             Affine::translate((origin.x, origin.y)),
@@ -190,6 +211,7 @@ impl WidgetSpec for Text<'_> {
                 opacity: self.opacity,
                 cached_arc,
                 last_max_width: None,
+                selection_layout: None,
             },
             (),
         )

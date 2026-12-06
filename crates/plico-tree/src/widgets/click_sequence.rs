@@ -6,7 +6,7 @@ use plico_renderer::{
 };
 
 #[derive(Default)]
-pub(super) struct ClickSequence(Option<Press>);
+pub(crate) struct ClickSequence(Option<Press>);
 
 struct Press {
     id: PointerId,
@@ -17,7 +17,7 @@ struct Press {
 }
 
 impl ClickSequence {
-    pub(super) fn press(
+    pub(crate) fn press(
         &mut self,
         event: &PointerEvent,
         now: Duration,
@@ -40,7 +40,7 @@ impl ClickSequence {
         count
     }
 
-    pub(super) fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.0 = None;
     }
 }

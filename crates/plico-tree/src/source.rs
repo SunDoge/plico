@@ -134,10 +134,9 @@ impl<V: TreeView> TreeSource<V> {
     pub fn selected_text(&self) -> Option<String> {
         self.tree
             .inner
-            .focused_widget()?
-            .widget
-            .as_deref()?
-            .selected_text()
+            .focused_widget()
+            .and_then(|pod| pod.widget.as_deref()?.selected_text())
+            .or_else(|| self.tree.inner.selected_static_text())
     }
 
     pub fn view(&self) -> &V {

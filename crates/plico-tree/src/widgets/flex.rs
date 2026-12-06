@@ -241,6 +241,7 @@ pub struct Flex {
     direction: FlexDirection,
     style: BoxStyle,
     semantics: Option<(SemanticRole, String)>,
+    selectable: bool,
 }
 
 impl Flex {
@@ -282,6 +283,12 @@ impl Flex {
         self
     }
 
+    /// Let users select and copy this container's text across paragraphs.
+    pub fn selectable(mut self, enabled: bool) -> Self {
+        self.selectable = enabled;
+        self
+    }
+
     /// Submit this container and build its children.
     #[track_caller]
     pub fn show<R>(
@@ -289,7 +296,9 @@ impl Flex {
         ui: &mut Ui<'_>,
         children: impl FnOnce(&mut Ui<'_>) -> R,
     ) -> InnerResponse<R> {
-        let (_id, response, inner) = ui.container(self, children);
+        let selectable = self.selectable;
+        let (id, response, inner) = ui.container(self, children);
+        ui.tree.text_selection.set_scope(id, selectable);
         InnerResponse { inner, response }
     }
 }
@@ -364,12 +373,14 @@ impl BoxBuilder {
     /// Submit an empty box (no `|_| {}` closure needed!).
     #[track_caller]
     pub fn show(self, ui: &mut Ui<'_>) -> Response {
-        let (_, resp) = ui.widget(Flex {
+        let (id, resp) = ui.widget(Flex {
             key: self.key,
             direction: FlexDirection::Column,
             style: self.style,
             semantics: None,
+            selectable: false,
         });
+        ui.tree.text_selection.set_scope(id, false);
         resp
     }
 
@@ -380,15 +391,17 @@ impl BoxBuilder {
         ui: &mut Ui<'_>,
         children: impl FnOnce(&mut Ui<'_>) -> R,
     ) -> InnerResponse<R> {
-        let (_, response, inner) = ui.container(
+        let (id, response, inner) = ui.container(
             Flex {
                 key: self.key,
                 direction: FlexDirection::Column,
                 style: self.style,
                 semantics: None,
+                selectable: false,
             },
             children,
         );
+        ui.tree.text_selection.set_scope(id, false);
         InnerResponse { inner, response }
     }
 }
@@ -401,6 +414,7 @@ pub fn column() -> Flex {
         direction: FlexDirection::Column,
         style: BoxStyle::default(),
         semantics: None,
+        selectable: false,
     }
 }
 
@@ -412,6 +426,7 @@ pub fn row() -> Flex {
         direction: FlexDirection::Row,
         style: BoxStyle::default(),
         semantics: None,
+        selectable: false,
     }
 }
 

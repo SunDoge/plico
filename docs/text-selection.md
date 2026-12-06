@@ -39,7 +39,10 @@ remain future work.
 cargo run --locked -p plico-desktop --no-default-features --features wgpu --example wgpu-window
 ```
 
-The panel is selectable, including Chinese/Japanese, combining accents and emoji.
-Use drag, double/triple click and Ctrl/Cmd+C. The same runtime works across renderers;
-the new native pixel/copy regression executes on Linux Pango + wgpu at 1x, 1.25x
-and 2x. Windows/macOS native interaction acceptance is not established by this test.
+This example uses `TreeSource` and `column().selectable(true).show(ui, …)`.
+Drag across its read-only paragraphs, double-click a word, or triple-click a
+paragraph. Ctrl/Cmd+A selects the group, Ctrl/Cmd+C copies it, and Escape clears
+the selection. Text in buttons and inputs keeps its own interaction. The
+retained path uses the same Parley paragraph layout for hit testing, highlights,
+and drawing. The Linux Pango pixel/copy regression at 1×, 1.25×, and 2× exercises
+the earlier runtime path.
