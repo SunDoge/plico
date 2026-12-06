@@ -1,6 +1,8 @@
 mod icons;
 mod media;
 mod ui;
+#[cfg(feature = "video")]
+mod video;
 
 use media::{Asset, Catalog, IMAGES, MediaError, VIDEOS};
 use plico::{Theme, UiContext};
@@ -12,8 +14,6 @@ use plico_runtime::background::Worker;
 use serde::{Deserialize, Serialize};
 use snafu::Snafu;
 use std::path::PathBuf;
-#[cfg(feature = "video")]
-use ui::Playback;
 use ui::{Effect, Library};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -60,9 +60,6 @@ pub enum Error {
     Capture { source: plico_desktop::CaptureError },
     #[snafu(display("--scenario requires --capture or --record; choose one output"))]
     Options,
-    #[cfg(feature = "video")]
-    #[snafu(display("Could not start the video player: {source}"))]
-    Video { source: plico_video::Error },
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -86,11 +83,11 @@ struct Desktop {
     effects: EffectQueue,
     sample_video: Option<tempfile::NamedTempFile>,
     #[cfg(feature = "video")]
-    player: plico_video::Player,
+    video: video::PlaybackHost,
 }
 
 impl Desktop {
-    fn new(app: Library, #[cfg(feature = "video")] player: plico_video::Player) -> Self {
+    fn new(app: Library) -> Self {
         let worker = Worker::new(
             || (),
             |_, files: Vec<PathBuf>, context| {
@@ -117,7 +114,7 @@ impl Desktop {
             effects: EffectQueue::default(),
             sample_video: None,
             #[cfg(feature = "video")]
-            player,
+            video: video::PlaybackHost::default(),
         };
         desktop.restore();
         desktop
@@ -212,35 +209,6 @@ impl Desktop {
         false
     }
 
-    #[cfg(feature = "video")]
-    fn load_video(&mut self, id: u64) -> bool {
-        let path = self
-            .app
-            .assets
-            .iter()
-            .find(|asset| asset.id == id)
-            .and_then(|asset| asset.path.clone());
-        let result = match self.video_file(path.unwrap_or_default()) {
-            Ok(path) => {
-                // Canonical Windows paths can include the extended-length syntax,
-                // which is understood by the Windows filesystem but not libmpv's URL parser.
-                let path = path.to_string_lossy();
-                let path = path.strip_prefix(r"\\?\").unwrap_or(&path);
-                self.player
-                    .load(path, None)
-                    .and_then(|_| self.player.pause(true))
-                    .map_err(|error| error.to_string())
-            }
-            Err(error) => Err(error.to_string()),
-        };
-        self.app.playback = Some(Playback {
-            paused: true,
-            error: result.err(),
-            ..Playback::default()
-        });
-        true
-    }
-
     fn effects(&mut self) -> bool {
         let mut repaint = false;
         while let Some(effect) = self.app.effects.pop_front() {
@@ -255,19 +223,17 @@ impl Desktop {
                     self.effects.push(EffectPayload::ClipboardWrite { text });
                 }
                 #[cfg(feature = "video")]
-                Effect::LoadVideo(id) => repaint |= self.load_video(id),
+                Effect::LoadVideo(id) => repaint |= self.video.load(&mut self.app, id),
                 #[cfg(feature = "video")]
-                Effect::Pause(paused) => {
-                    let _ = self.player.pause(paused);
-                }
+                Effect::StopVideo => self.video.stop(),
                 #[cfg(feature = "video")]
-                Effect::Seek(seconds) => {
-                    let _ = self.player.seek(seconds);
-                }
+                Effect::Pause(paused) => self.video.pause(paused),
                 #[cfg(feature = "video")]
-                Effect::Mute(muted) => {
-                    let _ = self.player.volume(if muted { 0. } else { 1. });
-                }
+                Effect::Seek(seconds) => self.video.seek(seconds),
+                #[cfg(feature = "video")]
+                Effect::Mute(muted) => repaint |= self.video.mute(&mut self.app, muted),
+                #[cfg(not(feature = "video"))]
+                Effect::StopVideo => {}
                 #[cfg(not(feature = "video"))]
                 Effect::LoadVideo(value) => {
                     let _ = value;
@@ -296,6 +262,8 @@ impl HostView for Desktop {
     }
 
     fn set_wake_callback(&mut self, wake: WakeCallback) {
+        #[cfg(feature = "video")]
+        self.video.set_wake_callback(wake.clone());
         self.worker.set_wake_callback(wake);
     }
 
@@ -336,20 +304,8 @@ impl HostView for Desktop {
             self.persist();
         }
         #[cfg(feature = "video")]
-        if let Some(current) = &mut self.app.playback {
-            let snapshot = self.player.snapshot();
-            let next = Playback {
-                position: (snapshot.position * 8.).floor() / 8.,
-                duration: snapshot.duration,
-                paused: snapshot.paused,
-                ended: snapshot.ended,
-                muted: snapshot.volume == 0.,
-                error: current.error.clone().or(snapshot.error),
-            };
-            if *current != next {
-                *current = next;
-                repaint = true;
-            }
+        {
+            repaint |= self.video.poll(&mut self.app);
         }
         repaint
     }
@@ -403,28 +359,8 @@ pub fn run(design: Design) -> Result<(), Error> {
         .initial_inner_size(1280, 850)
         .min_inner_size(830, 600)
         .centered(true);
-    #[cfg(feature = "video")]
-    {
-        let player = plico_video::Player::with_options(plico_video::PlayerOptions {
-            width: 960,
-            height: 540,
-            ..Default::default()
-        })
-        .map_err(|source| Error::Video { source })?;
-        let surface = player.surface();
-        let mut desktop = Desktop::new(Library::new(assets, true, design), player);
-        desktop.import(args.files);
-        plico_desktop::run_source(
-            plico_desktop::SurfaceSource::new(desktop, surface, "framebank-video"),
-            options,
-        )
+    let mut desktop = Desktop::new(Library::new(assets, cfg!(feature = "video"), design));
+    desktop.import(args.files);
+    plico_desktop::run_source(plico_desktop::Source::new(desktop), options)
         .map_err(|source| Error::Window { source })
-    }
-    #[cfg(not(feature = "video"))]
-    {
-        let mut desktop = Desktop::new(Library::new(assets, false, design));
-        desktop.import(args.files);
-        plico_desktop::run_source(plico_desktop::Source::new(desktop), options)
-            .map_err(|source| Error::Window { source })
-    }
 }

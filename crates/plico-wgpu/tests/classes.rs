@@ -94,29 +94,64 @@ fn image_fixture() -> ImageQuad {
     image
 }
 
+fn warm_image_pipeline(renderer: &mut Renderer, image: &ImageQuad, size: [u32; 2]) -> Vec<u8> {
+    renderer.force_general_pipelines(false);
+    for _ in 0..2_000 {
+        let pixels = renderer
+            .render_items(&[Draw::Image(image)], size, [0.03; 4], 0.)
+            .unwrap();
+        if renderer.batch_stats().image_draw_calls == 1 {
+            return pixels;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    panic!("image pipeline warmup did not finish");
+}
+
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn specialized_image_pipeline_is_pixel_identical_to_general_sampling() {
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let image = image_fixture();
     let items = [Draw::Image(&image)];
-    let mut specialized = Vec::new();
-    for _ in 0..2_000 {
-        specialized = renderer
-            .render_items(&items, [192, 144], [0.03; 4], 0.)
-            .unwrap();
-        if renderer.batch_stats().image_draw_calls == 1 {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(1));
-    }
-    assert_eq!(renderer.batch_stats().image_draw_calls, 1);
+    let specialized = warm_image_pipeline(&mut renderer, &image, [192, 144]);
     renderer.force_general_pipelines(true);
     let general = renderer
         .render_items(&items, [192, 144], [0.03; 4], 0.)
         .unwrap();
     assert_eq!(renderer.batch_stats().image_draw_calls, 0);
     assert_eq!(specialized, general);
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn native_pad_sampling_keeps_far_uvs_on_the_edge_texels() {
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let mut image = ImageQuad::new(
+        Quad::new([0., 0., 128., 96.], [1.; 4]),
+        ImageData {
+            data: Blob::new(Arc::new(vec![255, 0, 0, 255, 0, 0, 255, 255])),
+            format: ImageFormat::Rgba8,
+            alpha_type: ImageAlphaType::AlphaPremultiplied,
+            width: 2,
+            height: 1,
+        },
+    );
+    image.uv = [-4., -2., 9., 5.];
+    for quality in [peniko::ImageQuality::Low, peniko::ImageQuality::Medium] {
+        image.quality = quality;
+        let items = [Draw::Image(&image)];
+        let specialized = warm_image_pipeline(&mut renderer, &image, [128, 96]);
+        renderer.force_general_pipelines(true);
+        let general = renderer
+            .render_items(&items, [128, 96], [0.03; 4], 0.)
+            .unwrap();
+        assert_eq!(specialized, general);
+        for (x, expected) in [(4, [255, 0, 0, 255]), (123, [0, 0, 255, 255])] {
+            let offset = (48 * 128 + x) * 4;
+            assert_eq!(general[offset..offset + 4], expected);
+        }
+    }
 }
 
 #[cfg(all(target_os = "linux", feature = "system-text"))]

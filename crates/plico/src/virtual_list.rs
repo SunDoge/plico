@@ -91,7 +91,7 @@ fn header_above(
 struct HeightBlock {
     values: [f32; HEIGHT_BLOCK],
     known: u64,
-    sum: f64,
+    sum: Option<f64>,
 }
 
 impl Default for HeightBlock {
@@ -99,8 +99,26 @@ impl Default for HeightBlock {
         Self {
             values: [0.; HEIGHT_BLOCK],
             known: 0,
-            sum: 0.,
+            sum: Some(0.),
         }
+    }
+}
+
+impl HeightBlock {
+    fn measured(&self, row: usize) -> Option<f64> {
+        (self.known & (1_u64 << row) != 0).then(|| f64::from(self.values[row]))
+    }
+
+    fn total(&mut self) -> f64 {
+        *self.sum.get_or_insert_with(|| {
+            let mut known = self.known;
+            let mut sum = 0.;
+            while known != 0 {
+                sum += f64::from(self.values[known.trailing_zeros() as usize]);
+                known &= known - 1;
+            }
+            sum
+        })
     }
 }
 
@@ -112,7 +130,9 @@ struct VariableHeights {
     estimate: f32,
     prefix_sum: Vec<f64>,
     prefix_count: Vec<usize>,
-    dirty: bool,
+    // Entries through this prefix remain valid. Rebuild from the first
+    // changed block, retaining the original addition order.
+    dirty_from: Option<usize>,
 }
 
 impl VariableHeights {
@@ -124,7 +144,7 @@ impl VariableHeights {
             estimate,
             prefix_sum: vec![0.],
             prefix_count: vec![0],
-            dirty: false,
+            dirty_from: None,
         }
     }
 
@@ -133,21 +153,23 @@ impl VariableHeights {
     }
 
     fn index(&mut self) {
-        if !self.dirty && self.prefix_sum.len() == self.blocks.len() + 1 {
+        let Some(start) = self.dirty_from.take() else {
             return;
+        };
+        self.prefix_sum.truncate(start + 1);
+        self.prefix_count.truncate(start + 1);
+        let mut sum = self.prefix_sum[start];
+        let mut count = self.prefix_count[start];
+        for block in &mut self.blocks[start..] {
+            sum += block.total();
+            count += block.known.count_ones() as usize;
+            self.prefix_sum.push(sum);
+            self.prefix_count.push(count);
         }
-        self.prefix_sum.clear();
-        self.prefix_count.clear();
-        self.prefix_sum.push(0.);
-        self.prefix_count.push(0);
-        for block in &self.blocks {
-            self.prefix_sum
-                .push(self.prefix_sum.last().copied().unwrap_or(0.) + block.sum);
-            self.prefix_count.push(
-                self.prefix_count.last().copied().unwrap_or(0) + block.known.count_ones() as usize,
-            );
-        }
-        self.dirty = false;
+    }
+
+    fn invalidate_from(&mut self, block: usize) {
+        self.dirty_from = Some(self.dirty_from.map_or(block, |pending| pending.min(block)));
     }
 
     fn average(&mut self) -> f64 {
@@ -161,13 +183,16 @@ impl VariableHeights {
     }
 
     fn height(&mut self, index: usize) -> f64 {
-        if let Ok(at) = self.block(index / HEIGHT_BLOCK) {
-            let bit = 1_u64 << (index % HEIGHT_BLOCK);
-            if self.blocks[at].known & bit != 0 {
-                return f64::from(self.blocks[at].values[index % HEIGHT_BLOCK]);
-            }
+        if let Ok(at) = self.block(index / HEIGHT_BLOCK)
+            && let Some(height) = self.blocks[at].measured(index % HEIGHT_BLOCK)
+        {
+            return height;
         }
         self.average()
+    }
+
+    fn block_top(&self, id: usize, at: usize, average: f64) -> f64 {
+        self.prefix_sum[at] + (id * HEIGHT_BLOCK - self.prefix_count[at]) as f64 * average
     }
 
     fn top(&mut self, index: usize) -> f64 {
@@ -176,17 +201,11 @@ impl VariableHeights {
         let block_id = index / HEIGHT_BLOCK;
         let within = index % HEIGHT_BLOCK;
         let at = self.block(block_id).unwrap_or_else(|at| at);
-        let mut y = self.prefix_sum[at]
-            + (block_id * HEIGHT_BLOCK - self.prefix_count[at]) as f64 * average;
+        let mut y = self.block_top(block_id, at, average);
         if self.ids.get(at) == Some(&block_id) {
             let block = &self.blocks[at];
             for row in 0..within {
-                let bit = 1_u64 << row;
-                y += if block.known & bit != 0 {
-                    f64::from(block.values[row])
-                } else {
-                    average
-                };
+                y += block.measured(row).unwrap_or(average);
             }
         } else {
             y += within as f64 * average;
@@ -199,27 +218,53 @@ impl VariableHeights {
             return 0;
         }
         let y = y.max(0.);
-        let mut low = 0;
-        let mut high = (self.count - 1) / HEIGHT_BLOCK;
+        let average = self.average();
+        // Find the measured blocks bracketing y. Any block strictly between
+        // them has the same measured prefix, so its start needs no lookup.
+        let mut lo = 0;
+        let mut hi = self.ids.len();
+        while lo < hi {
+            let middle = lo + (hi - lo) / 2;
+            if self.block_top(self.ids[middle], middle, average) <= y {
+                lo = middle + 1;
+            } else {
+                hi = middle;
+            }
+        }
+        let after = lo;
+        let before = after.checked_sub(1).map(|at| self.ids[at]);
+        let mut low = before.unwrap_or(0);
+        let mut high = self
+            .ids
+            .get(after)
+            .map_or((self.count - 1) / HEIGHT_BLOCK, |id| {
+                // The first measured block can be block zero.
+                id.saturating_sub(1)
+            });
         while low < high {
             let middle = (low + high).div_ceil(2);
-            if self.top(middle * HEIGHT_BLOCK) <= y {
+            if self.block_top(middle, after, average) <= y {
                 low = middle;
             } else {
                 high = middle - 1;
             }
         }
-        let mut row = low * HEIGHT_BLOCK;
-        let end = self.count.min(row + HEIGHT_BLOCK);
-        let mut at = self.top(row);
-        while row + 1 < end {
-            at += self.height(row);
-            if at > y {
-                break;
+        // The rows below the selected block's start share one lookup and
+        // one estimate. Add in order to preserve behavior at row edges.
+        let block = after - usize::from(before == Some(low));
+        let mut top = self.block_top(low, block, average);
+        let measured = (self.ids.get(block) == Some(&low)).then(|| &self.blocks[block]);
+        let first = low * HEIGHT_BLOCK;
+        let rows = (self.count - first).min(HEIGHT_BLOCK);
+        for row in 0..rows - 1 {
+            top += measured
+                .and_then(|block| block.measured(row))
+                .unwrap_or(average);
+            if top > y {
+                return first + row;
             }
-            row += 1;
         }
-        row
+        first + (rows - 1)
     }
 
     fn set(&mut self, index: usize, height: f32) -> bool {
@@ -243,54 +288,82 @@ impl VariableHeights {
         }
         block.known |= bit;
         block.values[within] = height;
-        block.sum = (0..HEIGHT_BLOCK)
-            .filter(|row| block.known & (1_u64 << row) != 0)
-            .map(|row| f64::from(block.values[row]))
-            .sum();
-        self.dirty = true;
+        block.sum = None;
+        self.invalidate_from(at);
         true
     }
 
     fn resize(&mut self, count: usize) {
         let block_count = count.div_ceil(HEIGHT_BLOCK);
         let keep = self.ids.partition_point(|id| *id < block_count);
-        self.ids.truncate(keep);
-        self.blocks.truncate(keep);
+        if keep < self.blocks.len() {
+            self.ids.truncate(keep);
+            self.blocks.truncate(keep);
+            self.invalidate_from(keep);
+        }
         if !count.is_multiple_of(HEIGHT_BLOCK)
             && let Ok(at) = self.block(block_count.saturating_sub(1))
         {
             let block = &mut self.blocks[at];
-            block.known &= (1_u64 << (count % HEIGHT_BLOCK)) - 1;
-            block.sum = (0..HEIGHT_BLOCK)
-                .filter(|row| block.known & (1_u64 << row) != 0)
-                .map(|row| f64::from(block.values[row]))
-                .sum();
+            let known = block.known & ((1_u64 << (count % HEIGHT_BLOCK)) - 1);
+            if known != block.known {
+                block.known = known;
+                block.sum = None;
+                self.invalidate_from(at);
+            }
         }
         self.count = count;
-        self.dirty = true;
     }
 
     fn shift(&mut self, delta: isize) {
         if delta == 0 || self.blocks.is_empty() {
             return;
         }
-        let mut measured = Vec::new();
-        for (block_id, block) in self.ids.iter().copied().zip(&self.blocks) {
-            for within in 0..HEIGHT_BLOCK {
-                if block.known & (1_u64 << within) != 0 {
-                    measured.push((block_id * HEIGHT_BLOCK + within, block.values[within]));
-                }
+        let ids = std::mem::take(&mut self.ids);
+        let blocks = std::mem::take(&mut self.blocks);
+        self.ids.reserve(ids.len());
+        self.blocks.reserve(blocks.len());
+        self.invalidate_from(0);
+        let whole = delta.div_euclid(HEIGHT_BLOCK as isize);
+        let offset = delta.rem_euclid(HEIGHT_BLOCK as isize) as usize;
+        let split = HEIGHT_BLOCK - offset;
+        for (id, block) in ids.into_iter().zip(blocks) {
+            // Block IDs and the shifted distance are both row indices
+            // divided by HEIGHT_BLOCK, so their signed sum cannot overflow.
+            let first = id as isize + whole;
+            self.append_shifted(first, offset, &block.values[..split], block.known << offset);
+            if offset != 0 {
+                self.append_shifted(first + 1, 0, &block.values[split..], block.known >> split);
             }
         }
-        self.ids.clear();
-        self.blocks.clear();
-        self.dirty = true;
-        for (index, height) in measured {
-            let shifted = index as isize + delta;
-            if shifted >= 0 {
-                let _ = self.set(shifted as usize, height);
-            }
+    }
+
+    fn append_shifted(&mut self, id: isize, offset: usize, values: &[f32], known: u64) {
+        let Some(id) = usize::try_from(id)
+            .ok()
+            .filter(|&id| id < self.count.div_ceil(HEIGHT_BLOCK))
+        else {
+            return;
+        };
+        let remaining = self.count - id * HEIGHT_BLOCK;
+        let known = if remaining < HEIGHT_BLOCK {
+            known & ((1 << remaining) - 1)
+        } else {
+            known
+        };
+        if known == 0 {
+            return;
         }
+        // The source blocks are sorted. Adjacent pieces may share a target
+        // block, but never overlap inside it.
+        if self.ids.last() != Some(&id) {
+            self.ids.push(id);
+            self.blocks.push(HeightBlock::default());
+        }
+        let block = self.blocks.last_mut().unwrap();
+        block.values[offset..][..values.len()].copy_from_slice(values);
+        block.known |= known;
+        block.sum = None;
     }
 }
 
@@ -1313,42 +1386,4 @@ mod header_tests {
 }
 
 #[cfg(test)]
-mod variable_height_tests {
-    use super::VariableHeights;
-
-    #[test]
-    fn sparse_measurements_drive_offsets_and_lookup() {
-        let mut heights = VariableHeights::new(1_000_000, 20.);
-        let _ = heights.set(0, 40.);
-        let _ = heights.set(130, 80.);
-        assert_eq!(heights.top(1), 40.);
-        assert_eq!(heights.top(2), 100.);
-        assert_eq!(heights.row_at(39.), 0);
-        assert_eq!(heights.row_at(40.), 1);
-        assert!(heights.blocks.len() <= 2);
-    }
-
-    #[test]
-    fn resize_forgets_measurements_past_the_new_end() {
-        let mut heights = VariableHeights::new(200, 20.);
-        let _ = heights.set(10, 30.);
-        let _ = heights.set(150, 70.);
-        heights.resize(64);
-        assert_eq!(heights.ids, vec![0]);
-        assert_eq!(heights.top(64), 1_920.);
-    }
-
-    #[test]
-    fn shift_moves_sparse_measurements_with_their_rows() {
-        let mut heights = VariableHeights::new(200, 20.);
-        let _ = heights.set(10, 30.);
-        let _ = heights.set(70, 50.);
-        heights.resize(205);
-        heights.shift(5);
-        assert_eq!(heights.height(15), 30.);
-        assert_eq!(heights.height(75), 50.);
-        heights.shift(-10);
-        assert_eq!(heights.height(5), 30.);
-        assert_eq!(heights.height(65), 50.);
-    }
-}
+mod variable_height_tests;

@@ -5,9 +5,13 @@ mod clipboard;
 mod ime;
 mod input;
 mod layout;
+#[cfg(test)]
+mod measured_tests;
+mod measurements;
 mod menu;
 mod paint;
 mod selection_paint;
+mod text_positions;
 
 use super::{Document, Text, sequence::Tree};
 use clipboard::Clipboard;
@@ -25,7 +29,6 @@ use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet, HashMap},
     ops::Range,
-    sync::Arc,
     time::Duration,
 };
 
@@ -70,9 +73,11 @@ pub struct RichTextEditor {
     measured: BTreeMap<usize, Measured>,
     shaped_indices: BTreeSet<usize>,
     shown: Option<Text>,
+    shown_epoch: u64,
     prepared_composition: Option<(Text, [usize; 2], String)>,
     font_generation: Option<usize>,
     visible: Range<usize>,
+    visible_tops: Vec<f64>,
     scroll: f64,
     reveal: bool,
     focused: bool,
@@ -107,9 +112,11 @@ impl RichTextEditor {
             measured: BTreeMap::new(),
             shaped_indices: BTreeSet::new(),
             shown: None,
+            shown_epoch: 0,
             prepared_composition: None,
             font_generation: None,
             visible: 0..0,
+            visible_tops: Vec::new(),
             scroll: 0.,
             reveal: true,
             focused: false,
@@ -222,38 +229,26 @@ impl RichTextEditor {
         let width = self.size[0];
         let resized = self.layout_width != width;
         self.layout_width = width;
-        if resized || self.shown.as_ref().is_none_or(|shown| !shown.same(text)) {
-            let (anchor, offset) = self.scroll_anchor();
-            if let Some(shown) = self.shown.take() {
-                let theme = self.theme;
-                self.measured.retain(|&index, old| {
-                    if index >= text.paragraph_count()
-                        || !Arc::ptr_eq(&old.leaf, text.leaf_at(index).1)
-                        || code_neighbors(&shown, index) != code_neighbors(text, index)
-                    {
-                        return false;
-                    }
-                    if resized {
-                        let Some(shaped) = &mut old.shaped else {
-                            return false;
-                        };
-                        shaped.rewrap(width, &text.paragraph(index).unwrap().style, theme);
-                        old.height = shaped.height;
-                    }
-                    true
-                });
-            } else {
-                self.measured.clear();
-            }
-            self.heights.reset(
-                text.paragraph_count(),
-                f32::from(self.theme.metrics.font_size) * 1.4,
-            );
-            for (&index, old) in &self.measured {
-                self.heights.set(index, None, Some(old.height));
-            }
-            self.shaped_indices
-                .retain(|index| self.measured.contains_key(index));
+        let text_changed = self.shown.as_ref().is_none_or(|shown| !shown.same(text));
+        if text_changed {
+            self.shown_epoch = self.shown_epoch.wrapping_add(1);
+        }
+        if resized || text_changed {
+            let anchor = self.scroll_anchor();
+            let shown = self.shown.take();
+            let (anchor, offset) = match &shown {
+                Some(shown) if shown.paragraph_count() != text.paragraph_count() => {
+                    self.splice_measured(shown, text, resized, anchor)
+                }
+                Some(shown) if !resized => {
+                    self.update_measured(shown, text);
+                    anchor
+                }
+                _ => {
+                    self.rebuild_measured(shown.as_ref(), text, resized);
+                    anchor
+                }
+            };
             if self.scroll > 0. {
                 self.scroll = self.heights.top(anchor.min(text.paragraph_count() - 1))
                     + offset
@@ -285,11 +280,16 @@ impl RichTextEditor {
         self.scroll = self.scroll.clamp(0., max_scroll);
         let [_, pad] = padding(self.theme);
         let anchor = self.heights.at((self.scroll - f64::from(pad)).max(0.));
+        let bottom = self.scroll + f64::from(self.size[1] + pad);
+        self.visible_tops.clear();
         let mut index = anchor;
-        while index < text.paragraph_count()
-            && self.heights.top(index) < self.scroll + f64::from(self.size[1] + pad)
-        {
+        while index < text.paragraph_count() {
+            let top = self.heights.top(index);
+            if top.partial_cmp(&bottom) != Some(std::cmp::Ordering::Less) {
+                break;
+            }
             self.ensure(tcx, text, index);
+            self.visible_tops.push(top);
             index += 1;
         }
         self.visible = anchor..index;
@@ -300,6 +300,12 @@ impl RichTextEditor {
                 self.ensure(tcx, text, index);
             }
             self.visible.start = start;
+            // Measuring preceding paragraphs can move all previously collected tops.
+            if start < anchor {
+                self.visible_tops.clear();
+                self.visible_tops
+                    .extend(self.visible.clone().map(|index| self.heights.top(index)));
+            }
         }
         if let Some((index, start, _)) = caret {
             if self.visible.contains(&index) {
@@ -357,7 +363,11 @@ impl RichTextEditor {
     }
 
     fn vertical_origin(&self, index: usize, paragraph: &Shaped) -> f32 {
-        (self.heights.top(index) - self.scroll) as f32 + padding(self.theme)[1] + paragraph.above
+        self.vertical_origin_at(self.heights.top(index), paragraph)
+    }
+
+    fn vertical_origin_at(&self, top: f64, paragraph: &Shaped) -> f32 {
+        (top - self.scroll) as f32 + padding(self.theme)[1] + paragraph.above
     }
 
     fn scroll_anchor(&self) -> (usize, f64) {
@@ -386,16 +396,20 @@ impl RichTextEditor {
         )
     }
 
-    fn hit(&self, point: Point) -> Option<(usize, usize, Affinity)> {
-        let text = self.shown.as_ref()?;
+    fn paragraph_at_y(&self, y: f64) -> Option<(usize, &Shaped)> {
+        self.shown.as_ref()?;
         let index = self
             .heights
-            .at(point.y + self.scroll - f64::from(padding(self.theme)[1]));
-        let paragraph = self.shaped(index)?;
+            .at(y + self.scroll - f64::from(padding(self.theme)[1]));
+        Some((index, self.shaped(index)?))
+    }
+
+    fn hit(&self, point: Point) -> Option<(usize, usize, Affinity)> {
+        let (index, paragraph) = self.paragraph_at_y(point.y)?;
         let x = point.x as f32 - paragraph.left;
         let y = point.y as f32 - self.vertical_origin(index, paragraph);
         let cursor = Cursor::from_point(&paragraph.layout, x, y);
-        let start = text.leaf_at(index).0;
+        let start = self.shown.as_ref()?.leaf_at(index).0;
         Some((
             start + paragraph.rune_at(cursor.index()),
             index,
@@ -557,17 +571,6 @@ impl Widget for RichTextEditor {
     fn ime_state(&self) -> Option<WidgetImeState> {
         self.input_method_state()
     }
-}
-
-fn code_neighbors(text: &Text, index: usize) -> (bool, bool) {
-    (
-        index
-            .checked_sub(1)
-            .and_then(|i| text.paragraph(i))
-            .is_some_and(|p| p.style.code_block),
-        text.paragraph(index + 1)
-            .is_some_and(|p| p.style.code_block),
-    )
 }
 
 fn ordered([a, b]: [usize; 2]) -> Range<usize> {

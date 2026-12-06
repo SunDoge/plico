@@ -2,9 +2,74 @@ use super::backdrop::{
     BackdropSnapshot, GroupComposite, account_fixed_snapshot, capture_backdrop, draw_backdrop,
     effect_output_scissor,
 };
-use super::effects::visit_images;
 use super::ring::intersect_scissor;
 use super::*;
+
+/// Bindings for the current color pass, invalidated whenever another encoder
+/// path takes over. Like MyGO's drawBuilt, retain state between ordered runs.
+#[derive(Default)]
+pub(super) struct DrawPassState {
+    pipeline: Option<*const wgpu::RenderPipeline>,
+    texture: Option<*const wgpu::BindGroup>,
+    mask: Option<*const wgpu::BindGroup>,
+    scissor: Option<[u32; 4]>,
+}
+
+impl DrawPassState {
+    fn bind(
+        &mut self,
+        pass: &mut wgpu::RenderPass<'_>,
+        pipeline: &wgpu::RenderPipeline,
+        texture: &wgpu::BindGroup,
+        mask: &wgpu::BindGroup,
+    ) {
+        // Compare addresses of objects owned by the unchanged renderer/pass
+        // scratch. The pointers are never dereferenced or kept across passes.
+        let pipeline_id = std::ptr::from_ref(pipeline);
+        let texture_id = std::ptr::from_ref(texture);
+        let mask_id = std::ptr::from_ref(mask);
+        if self.pipeline != Some(pipeline_id) {
+            pass.set_pipeline(pipeline);
+            self.pipeline = Some(pipeline_id);
+        }
+        if self.texture != Some(texture_id) {
+            pass.set_bind_group(1, texture, &[]);
+            self.texture = Some(texture_id);
+        }
+        if self.mask != Some(mask_id) {
+            pass.set_bind_group(2, mask, &[]);
+            self.mask = Some(mask_id);
+        }
+    }
+}
+
+fn solid_background(items: DrawSource<'_>, [width, height]: [u32; 2]) -> Option<[f32; 4]> {
+    let crate::Draw::Quad(quad) = items.iter().next()? else {
+        return None;
+    };
+    let viewport = [0., 0., width as f32, height as f32];
+    let color = quad.colors[0];
+    // The first draw can become the pass clear only when it replaces every
+    // pixel. Limit this to unambiguous RGBA8 source colors.
+    (quad.rect == viewport
+        && matches!(quad.geometry, crate::QuadGeometry::AxisAligned)
+        && quad.clip.is_none_or(|clip| clip == viewport)
+        && quad.clip_radii == [0.; 4]
+        && quad.radii == [0.; 4]
+        && quad.shadow_sigma == 0.
+        && quad.shadow_smoothing == 0.
+        && quad.shadow_hole.is_none()
+        && quad.border_width == 0.
+        && !quad.material
+        && color[3] == 1.
+        && quad.colors[1] == color
+        && color.iter().all(|channel| {
+            let byte = f64::from(*channel) * 255.;
+            (byte - byte.round()).abs() < 0.0001
+        })
+        && quad.validate().is_ok())
+    .then_some(color)
+}
 
 fn combined_damage_scissor(scissors: &[InstanceScissor], areas: &[[u32; 4]]) -> Option<[u32; 4]> {
     if scissors.len() < 2 {
@@ -36,6 +101,18 @@ fn combined_damage_scissor(scissors: &[InstanceScissor], areas: &[[u32; 4]]) -> 
 }
 
 impl Renderer {
+    pub(super) fn specialized_quad_pipeline(
+        &self,
+        class: PipelineClass,
+    ) -> Option<&wgpu::RenderPipeline> {
+        let pipeline = class
+            .slot()
+            .and_then(|slot| self.pipelines.classes[slot].get());
+        #[cfg(test)]
+        let pipeline = pipeline.filter(|_| !self.class_pipelines_pending);
+        pipeline
+    }
+
     pub(crate) fn validate_frame(
         &self,
         item_count: usize,
@@ -83,7 +160,6 @@ impl Renderer {
         time: f32,
     ) -> Result<wgpu::CommandEncoder> {
         self.scene_damage.invalidate();
-        self.backdrop_read_keys.clear();
         self.encode_frame_regions(DrawSource::Borrowed(items), size, background, time, None)
     }
 
@@ -103,6 +179,15 @@ impl Renderer {
         time: f32,
         regions: Option<&[[u32; 4]]>,
     ) -> Result<wgpu::CommandEncoder> {
+        if self.layer_depth == 0 {
+            // Raw draws have no scene-level proof about their painter prefix.
+            self.backdrop_read_keys.clear();
+            self.backdrop_pool
+                .prepare_frame(&self.backdrop_read_keys, &mut Vec::new());
+            if let Some(gaussian) = &mut self.backdrop_gaussian {
+                gaussian.prepare_frame(&self.backdrop_read_keys, None);
+            }
+        }
         self.encode_frame_with_shift(items, size, background, time, regions, None)
     }
 
@@ -122,9 +207,9 @@ impl Renderer {
             self.finish_layer_writes(false);
             self.frame_prefix_commands.clear();
             self.poll_gpu_budget();
-            self.backdrop_pool.begin_frame();
+            self.backdrop_pool.start_encoding();
             if let Some(gaussian) = &mut self.backdrop_gaussian {
-                gaussian.begin_frame(&self.backdrop_read_keys);
+                gaussian.start_encoding();
             }
             if let Some(compositor) = &mut self.backdrop_compositor {
                 compositor.begin_frame();
@@ -135,13 +220,21 @@ impl Renderer {
             && self.target.as_ref().is_some_and(|t| t.size == size);
         let counters = (self.layer_allocations, self.layer_reuses);
         if !unchanged {
-            self.images.begin_frame();
-            visit_images(items, &mut |image| self.images.retain_source(image));
+            let sources_unchanged = self.begin_image_frame(items);
+            let texture_limit = self.layer_texture_limit();
+            if let Some(height) = self
+                .positioned_glyph_atlas
+                .as_mut()
+                .and_then(|atlas| atlas.begin_frame(texture_limit))
+            {
+                self.positioned_glyph_atlas = None;
+                self.positioned_glyph_atlas_height = height;
+            }
             if let Some(masks) = &mut self.path_masks {
                 if masks.full || masks.unsubmitted {
                     self.path_masks = None;
                 } else {
-                    masks.begin_frame(|id| self.images.retains_source(id));
+                    masks.begin_frame(sources_unchanged, |id| self.images.retains_source(id));
                 }
             }
             self.prepare_effect_frame(items)?;
@@ -150,7 +243,16 @@ impl Renderer {
         if result.is_ok()
             && let Some(masks) = &mut self.path_masks
         {
-            self.images.uploads += masks.upload(&self.queue);
+            let (copies, bytes) = masks.upload(&self.queue);
+            self.images.uploads += copies;
+            self.images.upload_bytes += bytes;
+        }
+        if result.is_ok()
+            && let Some(glyphs) = &mut self.positioned_glyph_atlas
+        {
+            let (copies, bytes) = glyphs.upload(&self.queue);
+            self.images.uploads += copies;
+            self.images.upload_bytes += bytes;
         }
         if result.is_ok()
             && let Some(mips) = self.images.pending_mip_commands(&self.device)
@@ -177,7 +279,7 @@ impl Renderer {
             if result.is_err() {
                 self.effects = None;
             } else if let Some(effects) = &mut self.effects {
-                effects.finish_frame();
+                effects.finish_frame(&self.queue);
             }
         }
         if self.layer_depth == 0 && (!unchanged || result.is_err()) {
@@ -294,15 +396,28 @@ impl Renderer {
         let [width, height] = size;
         // If the persistent target was recreated, partial preservation is impossible.
         let regions = regions.filter(|_| self.target.as_ref().is_some_and(|t| t.size == size));
-        if self.layer_depth == 0 {
-            self.reserve_layer_rasters(items);
-        }
         let selected;
         let items = if let Some(regions) = regions.filter(|regions| !regions.is_empty()) {
             selected = items.select_damage(regions);
             DrawSource::Borrowed(selected.as_slice())
         } else {
             items
+        };
+        if self.layer_depth == 0 {
+            self.reserve_layer_rasters(if regions.is_some_and(|regions| regions.is_empty()) {
+                DrawSource::Borrowed(&[])
+            } else {
+                items
+            });
+        }
+        let folded_background = if self.layer_depth == 0
+            && self.inherited_backdrop.is_none()
+            && self.source == crate::DEFAULT_MATERIAL
+            && !self.force_general
+        {
+            solid_background(items, size)
+        } else {
+            None
         };
         let prepare_started = Instant::now();
         let mut prepared = if regions.is_some_and(|r| r.is_empty()) {
@@ -315,7 +430,14 @@ impl Renderer {
                 scissors,
             }
         } else {
-            self.prepare_instances(items, size, origin, encoder)?
+            self.prepare_instances(
+                items,
+                size,
+                origin,
+                encoder,
+                folded_background.is_some(),
+                regions.is_some(),
+            )?
         };
         if let Some(regions) = regions {
             let mut write = 0;
@@ -415,6 +537,7 @@ impl Renderer {
         // The retained target is RGBA8. Quantize both the load-op and
         // shader clear from the same values so replays cannot introduce a
         // one-byte seam when a channel falls on a quantization boundary.
+        let background = folded_background.unwrap_or(background);
         let clear = [
             background[0] * background[3],
             background[1] * background[3],
@@ -568,91 +691,52 @@ impl Renderer {
                 // their bindings and blend state agree. Use the general
                 // pipeline for mixed classes and keep specialized pipelines
                 // for large runs, where the fragment cost matters.
-                let mut scissor_run = None;
+                let mut pass_state = DrawPassState::default();
                 let force_general = self.force_general;
-                let mut pending: Option<(RunFlush, bool)> = None;
+                let mut pending: Option<super::runs::OrderedRun> = None;
                 while first < segment_end {
-                    let key = |i: usize| RunTexture::for_instance(&instances[i]);
-                    let texture = key(first);
-                    let mask = RunMask::of(&instances[first]);
-                    // Backdrop markers (color[3] == 2) are singleton runs: they
-                    // never join a class run or the joiner.
-                    let backdrop_at = (instances[first].color[3] == 2.)
-                        .then(|| instances[first].config[3] as usize);
-                    let class = if backdrop_at.is_some() {
-                        PipelineClass::General
-                    } else {
-                        pipeline_class(&instances[first], force_general)
-                    };
-                    let mut end = first + 1;
-                    while backdrop_at.is_none()
-                        && end < segment_end
-                        && instances[end].color[3] != 2.
-                        && key(end) == texture
-                        && instances[end].erases() == instances[first].erases()
-                        && RunMask::of(&instances[end]) == mask
-                        && (instances[end].config[2] == 4. && instances[end].config[1] == 1.)
-                            == (instances[first].config[2] == 4.
-                                && instances[first].config[1] == 1.)
-                        && pipeline_class(&instances[end], force_general) == class
-                        && scissors[end].ring() == scissors[first].ring()
+                    let planned = super::runs::OrderedRun::plan(
+                        instances,
+                        &scissors,
+                        first,
+                        segment_end,
+                        force_general,
+                    );
+                    let run = planned.draw;
+                    let end = run.end;
+                    if !pending
+                        .as_mut()
+                        .is_some_and(|previous| previous.try_join(&planned))
                     {
-                        end += 1;
-                    }
-                    let plus = instances[first].config[2] == 4. && instances[first].config[1] == 1.;
-                    let small =
-                        backdrop_at.is_none() && run_area(instances, first, end) <= JOIN_AREA;
-                    let run = RunFlush {
-                        start: first,
-                        end,
-                        class,
-                        plus,
-                        erase: instances[first].erases(),
-                        texture,
-                        mask,
-                        scissor: scissors[first].ring(),
-                    };
-                    if let Some((previous, previous_small)) = &mut pending
-                        && *previous_small
-                        && small
-                        && previous.mask == mask
-                        && previous.scissor == run.scissor
-                        && previous.erase == run.erase
-                        && !previous.plus
-                        && !plus
-                        && backdrop_at.is_none()
-                        && let Some(texture) = previous.texture.join(run.texture)
-                    {
-                        // Keep the sampled texture when merging with geometry
-                        // that does not read it. Mixed classes use the general
-                        // pipeline, preserving the original instance order.
-                        previous.end = run.end;
-                        previous.texture = texture;
-                        if previous.class != run.class {
-                            previous.class = PipelineClass::General;
-                        }
-                    } else {
-                        if let Some((previous, _)) = pending.take() {
+                        if let Some(previous) = pending.take() {
                             self.flush_run(
                                 &mut pass,
-                                previous,
+                                previous.draw,
                                 instances,
                                 &scissors,
                                 regions,
                                 areas,
-                                &mut scissor_run,
+                                &mut pass_state,
                                 [0, 0],
                                 &mut flush_draws,
                                 &mut class_draws,
                             );
                         }
-                        if let Some(effect_index) = backdrop_at {
+                        if let Some(effect_index) = planned.backdrop {
                             let marker = instances[run.start];
                             let Some(output_scissor) = effect_output_scissor(marker, origin, size)
                             else {
                                 first = end;
                                 continue;
                             };
+                            let mut scissors = areas
+                                .iter()
+                                .filter_map(|&area| intersect_scissor(output_scissor, area))
+                                .peekable();
+                            if scissors.peek().is_none() {
+                                first = end;
+                                continue;
+                            }
                             let effect = self.pass_scratch.backdrops[effect_index].clone();
                             let (sampling, region, cache) =
                                 self.backdrop_sampling(&effect, marker.rect, origin, size);
@@ -661,6 +745,7 @@ impl Renderer {
                                 region,
                                 self.force_generic_backdrop,
                             );
+                            let levels = sampling.levels(region);
                             let member = backdrop_plan.member(run.start);
                             let cached = if let (Some(plan), Some(read), Some(gaussian)) =
                                 (plan, cache, self.backdrop_gaussian.as_mut())
@@ -676,6 +761,14 @@ impl Renderer {
                                     account_fixed_snapshot(&mut self.batch_stats, region, plan, 0);
                                 }
                                 snapshot
+                            } else if plan.is_none() {
+                                crate::backdrop_pool::SnapshotKey::from_read(
+                                    effect.id(),
+                                    cache,
+                                    levels,
+                                )
+                                .and_then(|key| self.backdrop_pool.reuse_snapshot(key))
+                                .map(|view| (view.clone(), view))
                             } else {
                                 None
                             };
@@ -717,8 +810,8 @@ impl Renderer {
                                         &effect,
                                         region,
                                         plan,
-                                        sampling.levels(region),
-                                        cache.map(|read| read.command),
+                                        levels,
+                                        cache,
                                     )
                                 };
                                 if let Some(stamp) = &backdrop_stamp {
@@ -751,10 +844,9 @@ impl Renderer {
                             if let Some(stamp) = &draw_stamp {
                                 stamp.write_draw_boundary(&mut pass, false);
                             }
-                            draw_backdrop(
+                            self.batch_stats.backdrop_effect_pixels += draw_backdrop(
                                 &mut self.effects,
                                 &self.device,
-                                &self.queue,
                                 &mut pass,
                                 &effect,
                                 &snapshot,
@@ -768,31 +860,29 @@ impl Renderer {
                                 ),
                                 marker,
                                 origin,
-                                output_scissor,
+                                scissors,
                             );
                             if let Some(stamp) = &draw_stamp {
                                 stamp.write_draw_boundary(&mut pass, true);
                             }
-                            self.batch_stats.backdrop_effect_pixels +=
-                                u64::from(output_scissor[2]) * u64::from(output_scissor[3]);
                             pass.set_bind_group(0, &self.bind, &[]);
-                            scissor_run = None;
+                            pass_state = DrawPassState::default();
                             first = end;
                             continue;
                         }
-                        pending = Some((run, small));
+                        pending = Some(planned);
                     }
                     first = end;
                 }
-                if let Some((previous, _)) = pending.take() {
+                if let Some(previous) = pending.take() {
                     self.flush_run(
                         &mut pass,
-                        previous,
+                        previous.draw,
                         instances,
                         &scissors,
                         regions,
                         areas,
-                        &mut scissor_run,
+                        &mut pass_state,
                         [0, 0],
                         &mut flush_draws,
                         &mut class_draws,
@@ -834,7 +924,8 @@ impl Renderer {
         self.batch_stats.glyph_draw_calls += class_draws[PipelineClass::Glyph.slot().unwrap()];
         self.batch_stats.color_glyph_draw_calls +=
             class_draws[PipelineClass::ColorGlyph.slot().unwrap()];
-        self.batch_stats.image_draw_calls += class_draws[PipelineClass::Image.slot().unwrap()];
+        self.batch_stats.image_draw_calls += class_draws[PipelineClass::Image.slot().unwrap()]
+            + class_draws[PipelineClass::PathGradient.slot().unwrap()];
         self.frame_budget.instances += instances.len() as u64;
         self.frame_budget.draw_calls += flush_draws;
         self.frame_budget.encode_ms += encode_started.elapsed().as_secs_f64() * 1e3;
@@ -868,7 +959,7 @@ impl Renderer {
         scissors: &[InstanceScissor],
         regions: Option<&[[u32; 4]]>,
         areas: &[[u32; 4]],
-        scissor_run: &mut Option<[u32; 4]>,
+        pass_state: &mut DrawPassState,
         viewport_origin: [u32; 2],
         draw_calls: &mut u64,
         class_draws: &mut [u64; PipelineClass::COUNT],
@@ -905,7 +996,9 @@ impl Renderer {
                 },
             )
         });
-        let (pipeline, specialized) = if run.erase {
+        let (pipeline, specialized) = if matches!(run.texture, RunTexture::Video(_)) {
+            (&self.pipelines.video(&self.device).pipeline, false)
+        } else if run.erase {
             (
                 self.erase_pipeline
                     .as_ref()
@@ -919,17 +1012,14 @@ impl Renderer {
                 false,
             )
         } else {
-            let specialized = run
-                .class
-                .slot()
-                .and_then(|slot| self.pipelines.classes[slot].get());
-            #[cfg(test)]
-            let specialized = specialized.filter(|_| !self.class_pipelines_pending);
+            let specialized = self.specialized_quad_pipeline(run.class);
             (specialized.unwrap_or(&self.pipeline), specialized.is_some())
         };
         let atlas_bind = &self.atlas_texture.bind;
         let texture_bind = match run.texture {
-            RunTexture::Image(slot) => &self.pass_scratch.images[slot].bind,
+            RunTexture::Image(slot) | RunTexture::Video(slot) => {
+                &self.pass_scratch.images[slot].bind
+            }
             RunTexture::Unused | RunTexture::Atlas => atlas_bind,
         };
         let mask_bind = run.mask.binding(
@@ -937,9 +1027,7 @@ impl Renderer {
             self.path_masks.as_ref(),
             &self.pass_scratch.images,
         );
-        pass.set_pipeline(pipeline);
-        pass.set_bind_group(1, texture_bind, &[]);
-        pass.set_bind_group(2, mask_bind, &[]);
+        let mut bound = false;
         let areas = combined.as_ref().map_or(areas, std::slice::from_ref);
         for &area in areas {
             let Some([x, y, w, h]) = run
@@ -956,12 +1044,16 @@ impl Renderer {
             }) {
                 continue;
             }
-            let [x, y] = [x + viewport_origin[0], y + viewport_origin[1]];
-            if *scissor_run != Some([x, y, w, h]) {
-                pass.set_scissor_rect(x, y, w, h);
-                *scissor_run = Some([x, y, w, h]);
+            if !bound {
+                pass_state.bind(pass, pipeline, texture_bind, mask_bind);
+                bound = true;
             }
-            pass.draw(0..6, run.start as u32..run.end as u32);
+            let [x, y] = [x + viewport_origin[0], y + viewport_origin[1]];
+            if pass_state.scissor != Some([x, y, w, h]) {
+                pass.set_scissor_rect(x, y, w, h);
+                pass_state.scissor = Some([x, y, w, h]);
+            }
+            pass.draw(0..run.vertex_count, run.start as u32..run.end as u32);
             *draw_calls += 1;
             if specialized && let Some(slot) = run.class.slot() {
                 class_draws[slot] += 1;

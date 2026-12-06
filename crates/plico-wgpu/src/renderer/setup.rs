@@ -159,6 +159,7 @@ impl Renderer {
         Self {
             pipeline: pipelines.default_pipeline.clone(),
             material_module: pipelines.default_module.clone(),
+            images: crate::image::ImageCache::with_samplers(pipelines.image_samplers.clone()),
             pipelines,
             device,
             queue,
@@ -196,6 +197,8 @@ impl Renderer {
             force_no_analytic_clip_reduction: false,
             #[cfg(test)]
             force_isolated_opacity: false,
+            #[cfg(test)]
+            force_cpu_path_gradients: false,
             inherited_backdrop: None,
             backdrop_contexts: Vec::new(),
             context_charged: Vec::new(),
@@ -218,11 +221,12 @@ impl Renderer {
             },
             scene_background: None,
             scroll_reuse: Default::default(),
-            images: Default::default(),
             path_masks: None,
             svgs: Default::default(),
             paths: Default::default(),
             glyphs: Default::default(),
+            positioned_glyph_atlas: None,
+            positioned_glyph_atlas_height: crate::positioned_glyph_atlas::INITIAL_HEIGHT,
             masks: Default::default(),
             scene_prepare_depth: 0,
             layer_depth: 0,
@@ -231,6 +235,9 @@ impl Renderer {
             frame_layer_bytes: 0,
             layer_pool: Vec::new(),
             frame_layer_rasters: Default::default(),
+            layer_raster_frame: 0,
+            frame_layer_content: Default::default(),
+            layer_content_scratch: Default::default(),
             layer_atlas: None,
             #[cfg(test)]
             force_separate_layers: false,
@@ -270,6 +277,10 @@ impl Renderer {
     /// (mygo's NoClasses). Pixels must be identical either way.
     pub fn force_general_pipelines(&mut self, force: bool) {
         self.force_general = force;
+    }
+    #[cfg(test)]
+    pub(crate) fn wait_for_path_gradient_pipeline(&self) {
+        self.pipelines.classes[PipelineClass::PathGradient.slot().unwrap()].wait();
     }
     /// Disable conservative painter-order occlusion culling for pixel and
     /// performance comparisons (MyGO's `NoCull`).

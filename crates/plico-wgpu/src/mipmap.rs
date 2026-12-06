@@ -12,17 +12,13 @@ impl MipGenerator {
             && limits.max_compute_workgroup_size_x >= 8
             && limits.max_compute_workgroup_size_y >= 8
     }
-    #[tracing::instrument(
-        level = "debug", target = "plico::perf", name = "wgpu.generate_mips",
-        skip_all, fields(width = texture.width(), height = texture.height(), levels = texture.mip_level_count())
-    )]
     pub fn encode(
         &self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
         texture: &wgpu::Texture,
     ) {
-        self.encode_mips(device, encoder, texture);
+        self.encode_cached(device, encoder, texture, &mut Vec::new());
     }
 }
 
@@ -63,11 +59,17 @@ impl<const ARRAY: bool> MipGenerator<ARRAY> {
         }
     }
 
-    pub(super) fn encode_mips(
+    /// The step bindings belong to the texture and must be dropped with it.
+    #[tracing::instrument(
+        level = "debug", target = "plico::perf", name = "wgpu.generate_mips",
+        skip_all, fields(width = texture.width(), height = texture.height(), levels = texture.mip_level_count())
+    )]
+    pub(super) fn encode_cached(
         &self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
         texture: &wgpu::Texture,
+        steps: &mut Vec<wgpu::BindGroup>,
     ) {
         if texture.mip_level_count() <= 1 {
             return;
@@ -82,8 +84,23 @@ impl<const ARRAY: bool> MipGenerator<ARRAY> {
         } else {
             (None, 1, "Plico mip pyramid", "Plico image mip step")
         };
-        let view = |level| mip_view(texture, level, dimension);
-        let layout = self.pipeline.get_bind_group_layout(0);
+        if steps.is_empty() {
+            let layout = self.pipeline.get_bind_group_layout(0);
+            let mut input = mip_view(texture, 0, dimension);
+            for level in 1..texture.mip_level_count() {
+                let output = mip_view(texture, level, dimension);
+                steps.push(bindings::group(
+                    device,
+                    Some(step_label),
+                    &layout,
+                    [
+                        wgpu::BindingResource::TextureView(&input),
+                        wgpu::BindingResource::TextureView(&output),
+                    ],
+                ));
+                input = output;
+            }
+        }
         // wgpu transitions each dispatch's subresources before the next
         // level samples the previous one's storage writes.
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
@@ -91,19 +108,8 @@ impl<const ARRAY: bool> MipGenerator<ARRAY> {
             ..Default::default()
         });
         pass.set_pipeline(&self.pipeline);
-        for level in 1..texture.mip_level_count() {
-            let input = view(level - 1);
-            let output = view(level);
-            let bind = bindings::group(
-                device,
-                Some(step_label),
-                &layout,
-                [
-                    wgpu::BindingResource::TextureView(&input),
-                    wgpu::BindingResource::TextureView(&output),
-                ],
-            );
-            pass.set_bind_group(0, &bind, &[]);
+        for (level, bind) in (1..).zip(steps.iter()) {
+            pass.set_bind_group(0, bind, &[]);
             pass.dispatch_workgroups(
                 (texture.width() >> level).max(1).div_ceil(8),
                 (texture.height() >> level).max(1).div_ceil(8),

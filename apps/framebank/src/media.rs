@@ -327,7 +327,7 @@ fn palette(image: &DynamicImage) -> Vec<[u8; 3]> {
     colors
 }
 
-const DEMO_VIDEO: &[u8] = include_bytes!("../assets/woods.mp4");
+pub const DEMO_VIDEO: &[u8] = include_bytes!("../assets/woods.mp4");
 pub fn demo_clip() -> io::Result<tempfile::NamedTempFile> {
     let mut file = tempfile::Builder::new().suffix(".mp4").tempfile()?;
     file.write_all(DEMO_VIDEO)?;

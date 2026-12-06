@@ -1603,7 +1603,7 @@ fn accessible_rich_text_uses_visible_wrapped_lines_and_bidi_geometry() {
     );
     let mut first_row = None;
     let mut last_row = None;
-    for run in laid_out {
+    for run in laid_out.iter() {
         let geometry = run.geometry.as_ref().expect("painted text has geometry");
         assert_eq!(geometry.widths.len(), run.character_lengths.len());
         assert_eq!(geometry.positions.len(), run.character_lengths.len());
@@ -1644,7 +1644,7 @@ fn accessible_inline_objects_preserve_text_positions_and_share_link_activation()
     let image = accessible
         .visible
         .iter()
-        .flat_map(|layout| &layout.runs)
+        .flat_map(|layout| layout.runs.iter())
         .find(|run| run.attachment.is_some())
         .unwrap();
     assert_eq!(image.attachment.as_ref().unwrap().label, "Diagram");

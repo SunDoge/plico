@@ -1,5 +1,8 @@
 // Accessible formatting and selection follow MyGO ui/richtext/view.go::access.
-use super::{RichTextEditor, Shaped, Text, layout::rgba};
+use super::{
+    RichTextEditor, Shaped, Text,
+    layout::{TextLayout, rgba},
+};
 use crate::richtext::{Attributes, Paragraph, ParagraphStyle};
 use plico::Theme;
 use plico_renderer::{
@@ -9,21 +12,35 @@ use plico_renderer::{
     },
     text::DEFAULT_UI_FONT_FAMILY,
 };
-use std::{collections::HashMap, ops::Range, sync::Arc};
+use std::{
+    collections::HashMap,
+    ops::Range,
+    sync::{Arc, Weak},
+};
 use unicode_segmentation::UnicodeSegmentation;
+
+#[cfg(test)]
+#[path = "accessibility_tests.rs"]
+mod tests;
 
 pub(super) struct CachedText {
     document: Text,
     theme: Theme,
     runs: Arc<[SemanticTextRun]>,
     paragraphs: Vec<Range<usize>>,
+    visual: HashMap<usize, CachedVisual>,
+}
+
+struct CachedVisual {
+    layout: Weak<TextLayout>,
+    runs: Arc<[SemanticTextRun]>,
 }
 
 impl RichTextEditor {
     pub(super) fn semantic_text(&self) -> SemanticText {
         let (document, revision, selection) = self.document.accessibility_snapshot();
         let mut cache = self.accessibility_text.borrow_mut();
-        let cached = match cache.as_ref() {
+        let cached = match cache.as_mut() {
             Some(cached) if cached.theme == self.theme && cached.document.same(&document) => cached,
             _ => {
                 let mut runs = Vec::new();
@@ -46,6 +63,7 @@ impl RichTextEditor {
                     theme: self.theme,
                     runs: runs.into(),
                     paragraphs,
+                    visual: HashMap::new(),
                 })
             }
         };
@@ -54,26 +72,47 @@ impl RichTextEditor {
             .as_ref()
             .is_some_and(|shown| shown.same(&cached.document))
         {
+            cached
+                .visual
+                .retain(|index, _| self.visible.contains(index));
             self.visible
                 .clone()
                 .filter_map(|index| {
                     let shape = self.shaped(index)?;
                     let replaces = cached.paragraphs.get(index)?.clone();
-                    let mut start = cached.runs.get(replaces.start)?.start;
-                    let paragraph = cached.document.paragraph(index)?;
-                    let newline = index + 1 < cached.document.paragraph_count();
-                    let layout =
-                        VisualParagraph::new(shape, self.vertical_origin(index, shape), newline);
-                    let mut runs = Vec::new();
-                    append_paragraph(
-                        &mut runs,
-                        paragraph,
-                        &mut start,
-                        newline,
-                        self.theme,
-                        Some(&layout),
-                    );
-                    Some(SemanticTextLayout { replaces, runs })
+                    let runs = if let Some(visual) = cached.visual.get(&index)
+                        && visual.layout.as_ptr() == Arc::as_ptr(&shape.layout)
+                    {
+                        visual.runs.clone()
+                    } else {
+                        let mut start = cached.runs.get(replaces.start)?.start;
+                        let paragraph = cached.document.paragraph(index)?;
+                        let newline = index + 1 < cached.document.paragraph_count();
+                        let layout = VisualParagraph::new(shape, newline);
+                        let mut runs = Vec::new();
+                        append_paragraph(
+                            &mut runs,
+                            paragraph,
+                            &mut start,
+                            newline,
+                            self.theme,
+                            Some(&layout),
+                        );
+                        let runs: Arc<[_]> = runs.into();
+                        cached.visual.insert(
+                            index,
+                            CachedVisual {
+                                layout: Arc::downgrade(&shape.layout),
+                                runs: runs.clone(),
+                            },
+                        );
+                        runs
+                    };
+                    Some(SemanticTextLayout {
+                        replaces,
+                        runs,
+                        offset_y: self.vertical_origin(index, shape),
+                    })
                 })
                 .collect()
         } else {
@@ -246,15 +285,15 @@ struct VisualParagraph {
 }
 
 impl VisualParagraph {
-    fn new(shaped: &Shaped, top: f32, newline: bool) -> Self {
+    fn new(shaped: &Shaped, newline: bool) -> Self {
         let mut result = Self {
             line_ends: Vec::new(),
             characters: HashMap::new(),
         };
         for line in shaped.layout.lines() {
             result.line_ends.push(line.text_range().end);
-            let y0 = top + line.metrics().block_min_coord;
-            let y1 = top + line.metrics().block_max_coord;
+            let y0 = line.metrics().block_min_coord;
+            let y1 = line.metrics().block_max_coord;
             for run in line.runs() {
                 let mut clusters = run.visual_clusters();
                 let Some(first) = clusters.next() else {
@@ -282,7 +321,7 @@ impl VisualParagraph {
         for object in &shaped.positioned_attachments {
             let byte = shaped.attachment_offsets[object.id as usize];
             let x = shaped.left + object.x;
-            let y = top + object.y;
+            let y = object.y;
             result.characters.insert(
                 byte,
                 CharacterRect {
@@ -294,7 +333,7 @@ impl VisualParagraph {
         if newline {
             let caret = parley::Cursor::from_byte_index(
                 &shaped.layout,
-                shaped.text.len(),
+                shaped.text_len(),
                 parley::Affinity::Upstream,
             )
             .geometry(&shaped.layout, 0.);
@@ -305,9 +344,9 @@ impl VisualParagraph {
                 .is_some_and(|(_, rect)| rect.right_to_left);
             let x = shaped.left + caret.x0 as f32;
             result.characters.insert(
-                shaped.text.len(),
+                shaped.text_len(),
                 CharacterRect {
-                    bounds: [x, top + caret.y0 as f32, x, top + caret.y1 as f32],
+                    bounds: [x, caret.y0 as f32, x, caret.y1 as f32],
                     right_to_left: rtl,
                 },
             );

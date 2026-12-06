@@ -21,3 +21,9 @@ tracing = { workspace = true }
 
 [target."cfg(unix)".dependencies]
 libc = "0.2"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+plico-wgpu = { path = "../plico-wgpu" }
+pollster = "1"
+usage-rs.workspace = true
+wgpu.workspace = true

@@ -14,7 +14,7 @@ pub(super) fn typed(text: &Text, caret: usize, character: char) -> Option<Conver
         return None;
     }
     let start = text.paragraph_range(caret).start;
-    let before = text.slice(start..caret).to_string();
+    let before = text.text_in(start..caret);
     if character == ' ' {
         let change = block(before.strip_suffix(' ')?)?;
         let text = text
@@ -119,7 +119,7 @@ fn inline(text: &Text, start: usize, before: &[char], delimiter: char) -> Option
 }
 
 pub(super) fn fence(text: &Text, start: usize, end: usize) -> Option<Text> {
-    let line = text.slice(start..end).to_string();
+    let line = text.text_in(start..end);
     let language = line.strip_prefix("```")?;
     (!language.contains('`')).then(|| {
         text.replace(start..end, &Text::default())

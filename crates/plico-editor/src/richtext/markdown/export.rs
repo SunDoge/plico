@@ -2,6 +2,9 @@
 use super::super::{Attributes, ListKind, Paragraph, ParagraphStyle, Run, Text, html::valid_url};
 use std::fmt::Write as _;
 
+#[cfg(test)]
+mod profile;
+
 pub(super) fn write(text: &Text) -> String {
     let mut output = String::new();
     let mut paragraphs = text.paragraphs().peekable();
@@ -112,7 +115,7 @@ enum Mark<'a> {
     Underline,
 }
 
-fn marks(attributes: &Attributes) -> impl Iterator<Item = Mark<'_>> {
+fn marks(attributes: &Attributes) -> impl Iterator<Item = Mark<'_>> + Clone {
     [
         valid_url(&attributes.link)
             .filter(|url| !url.is_empty())
@@ -143,7 +146,9 @@ impl Mark<'_> {
     fn close(self, output: &mut String, html: bool) {
         match (self, html) {
             (Self::Link(url), _) => {
-                let _ = write!(output, "]({})", destination(url));
+                output.push_str("](");
+                write_destination(output, url);
+                output.push(')');
             }
             (Self::Bold, true) => output.push_str("</strong>"),
             (Self::Italic, true) => output.push_str("</em>"),
@@ -178,9 +183,14 @@ fn render(runs: &[Run], html: bool) -> String {
             for mark in open.drain(..).rev() {
                 mark.close(&mut output, html);
             }
-            output.push_str(&std::mem::take(&mut whitespace));
+            output.push_str(&whitespace);
+            whitespace.clear();
             let url = valid_url(&image.url).unwrap_or_default();
-            let _ = write!(output, "![{}]({})", escape(&image.name), destination(url));
+            output.push_str("![");
+            write_escaped(&mut output, &image.name);
+            output.push_str("](");
+            write_destination(&mut output, url);
+            output.push(')');
             continue;
         }
 
@@ -199,8 +209,13 @@ fn render(runs: &[Run], html: bool) -> String {
             run.text.len() - run.text.trim_start().len()
         };
         whitespace.push_str(&run.text[..leading]);
-        let wanted: Vec<_> = marks(attributes).collect();
-        let common = open.iter().zip(&wanted).take_while(|(a, b)| a == b).count();
+        let wanted = marks(attributes);
+        let common = open
+            .iter()
+            .copied()
+            .zip(wanted.clone())
+            .take_while(|(a, b)| a == b)
+            .count();
         for mark in open.drain(common..).rev() {
             mark.close(&mut output, html);
         }
@@ -211,22 +226,24 @@ fn render(runs: &[Run], html: bool) -> String {
             output.push_str(&whitespace);
         }
         whitespace.clear();
-        for &mark in &wanted[common..] {
+        for mark in wanted.skip(common) {
             output.push_str(mark.open(html));
             open.push(mark);
         }
         if attributes.code {
             if html {
-                let _ = write!(output, "<code>{}</code>", escape(body));
+                output.push_str("<code>");
+                write_escaped(&mut output, body);
+                output.push_str("</code>");
             } else {
                 code_span(&mut output, body);
             }
         } else {
-            let mut escaped = escape(body);
+            let start = output.len();
+            write_escaped(&mut output, body);
             if first {
-                escape_block_start(&mut escaped);
+                escape_block_start(&mut output, start);
             }
-            output.push_str(&escaped);
         }
         whitespace.push_str(&run.text[leading + body.len()..]);
     }
@@ -260,19 +277,16 @@ fn normalized(runs: &[Run]) -> impl Iterator<Item = (char, bool, bool, bool, boo
         } else {
             ""
         };
+        // Like MyGO's mark scanner, resolve the run's marks once.
+        let (bold, italic, strike, underline, code) =
+            (a.bold(), a.italic, a.strikethrough, a.underline, a.code);
+        let link = valid_url(&a.link).unwrap_or_default();
+        let attachment = a.attachment.is_some();
         text.chars().map(move |c| {
-            if (!a.code && c.is_whitespace()) || a.attachment.is_some() {
+            if (!code && c.is_whitespace()) || attachment {
                 (c, false, false, false, false, false, "")
             } else {
-                (
-                    c,
-                    a.bold(),
-                    a.italic,
-                    a.strikethrough,
-                    a.underline,
-                    a.code,
-                    valid_url(&a.link).unwrap_or_default(),
-                )
+                (c, bold, italic, strike, underline, code, link)
             }
         })
     })
@@ -299,8 +313,7 @@ fn code_span(output: &mut String, text: &str) {
     let _ = write!(output, "{fence}{padding}{text}{padding}{fence}");
 }
 
-fn escape(text: &str) -> String {
-    let mut escaped = String::new();
+fn write_escaped(output: &mut String, text: &str) {
     let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {
         if matches!(c, '\\' | '*' | '_' | '`' | '[' | ']' | '<' | '~' | '!')
@@ -309,36 +322,42 @@ fn escape(text: &str) -> String {
                     .peek()
                     .is_some_and(|c| c.is_ascii_alphabetic() || *c == '#'))
         {
-            escaped.push('\\');
+            output.push('\\');
         }
-        escaped.push(c);
+        output.push(c);
     }
-    escaped
 }
 
-fn escape_block_start(text: &mut String) {
+fn escape_block_start(output: &mut String, start: usize) {
+    let text = &output[start..];
     if text.starts_with(['#', '>', '-', '+', '=']) {
-        text.insert(0, '\\');
+        output.insert(start, '\\');
         return;
     }
     let digits = text.bytes().take_while(u8::is_ascii_digit).count();
     if digits > 0 && matches!(text.as_bytes().get(digits), Some(b'.' | b')')) {
-        text.insert(digits, '\\');
+        output.insert(start + digits, '\\');
     }
 }
 
-fn destination(url: &str) -> String {
-    let escaped = url
-        .replace('\\', "%5C")
-        .replace('<', "%3C")
-        .replace('>', "%3E")
-        .replace('\r', "%0D")
-        .replace('\n', "%0A")
-        .replace('\t', "%09")
-        .replace('&', "&amp;");
-    if escaped.contains([' ', '(', ')']) {
-        format!("<{escaped}>")
-    } else {
-        escaped
+fn write_destination(output: &mut String, url: &str) {
+    let delimited = url.contains([' ', '(', ')']);
+    if delimited {
+        output.push('<');
+    }
+    for c in url.chars() {
+        match c {
+            '\\' => output.push_str("%5C"),
+            '<' => output.push_str("%3C"),
+            '>' => output.push_str("%3E"),
+            '\r' => output.push_str("%0D"),
+            '\n' => output.push_str("%0A"),
+            '\t' => output.push_str("%09"),
+            '&' => output.push_str("&amp;"),
+            _ => output.push(c),
+        }
+    }
+    if delimited {
+        output.push('>');
     }
 }

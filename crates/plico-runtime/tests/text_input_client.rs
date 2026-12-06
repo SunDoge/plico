@@ -213,7 +213,7 @@ fn accessible_client_rectangles_follow_the_editor_layout_and_utf16_offsets() {
         .node_by_role(SemanticRole::TextInput, "Document", None)
         .unwrap();
     let old = &before.input_text[&field.id];
-    let [ltr, rtl] = old.visible[0].runs.as_slice() else {
+    let [ltr, rtl] = old.visible[0].runs.as_ref() else {
         panic!("expected two positioned runs");
     };
     assert_eq!(ltr.value, "A😀");

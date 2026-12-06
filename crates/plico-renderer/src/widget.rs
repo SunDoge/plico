@@ -28,6 +28,18 @@ pub struct WidgetRasterImage {
 }
 
 impl WidgetRasterImage {
+    /// Share a decoded framework bitmap, including its cached alpha classification.
+    pub fn from_bitmap(bitmap: &plico::Bitmap) -> Self {
+        let [width, height] = bitmap.dimensions();
+        Self {
+            brush: crate::image::RasterImage::from_bitmap(bitmap)
+                .brush()
+                .clone(),
+            width,
+            height,
+        }
+    }
+
     /// Validate and retain one tightly packed, non-premultiplied RGBA8 image.
     pub fn from_rgba8(
         width: u32,

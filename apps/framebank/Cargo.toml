@@ -7,7 +7,7 @@ publish = false
 
 [features]
 recording = ["plico-desktop/recording"]
-video = ["dep:plico-video", "plico-video/mpv"]
+video = ["dep:plico-video", "plico-video/gstreamer"]
 
 [dependencies]
 directories.workspace = true

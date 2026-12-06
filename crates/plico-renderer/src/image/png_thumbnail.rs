@@ -1,6 +1,7 @@
 //! Scanline thumbnail path inspired by MyGO a127c6d2ba96a5443950472740f4ba1a1f742f27.
 //! Keep Plico's existing straight-alpha box averages and PNG decoder semantics.
 
+use super::thumbnail_box::{sum_row, windows, write_row};
 use super::{DecodeLimits, thumbnail_dimensions};
 use image::RgbaImage;
 use png::{BitDepth, ColorType, Transformations};
@@ -68,60 +69,16 @@ pub(super) fn decode(
             }
             accumulate(&row, &columns, &mut sums);
         }
-        for ((pixel, sum), columns) in pixels
-            .as_chunks_mut::<4>()
-            .0
-            .iter_mut()
-            .zip(&sums)
-            .zip(&columns)
-        {
-            let count = window.len() as u64 * columns.len() as u64;
-            for (channel, sum) in pixel.iter_mut().zip(sum) {
-                *channel = ((sum + count / 2) / count) as u8;
-            }
+        if opaque {
+            write_row::<true>(pixels, &sums, &columns, window.len());
+        } else {
+            write_row::<false>(pixels, &sums, &columns, window.len());
         }
     }
     // Complete IDAT decoding and validation even if a rounding gap left an
     // unused row. Use the same end-of-frame boundary as png::Reader::next_frame.
     while reader.read_row(&mut row).ok()?.is_some() {}
     Some((output, opaque))
-}
-
-fn windows(input: u32, output: u32) -> Option<Vec<Range<usize>>> {
-    let ratio = input as f32 / output as f32;
-    (0..output)
-        .map(|index| {
-            let offset = index as f32 * ratio;
-            let start = (offset.ceil() as u32).min(input - 1);
-            let end = ((offset + ratio).ceil() as u32).clamp(start, input);
-            (start < end).then_some(start as usize..end as usize)
-        })
-        .collect()
-}
-
-fn sum_row<const CHANNELS: usize>(row: &[u8], columns: &[Range<usize>], sums: &mut [[u64; 4]]) {
-    for (window, sum) in columns.iter().zip(sums) {
-        let bytes = &row[window.start * CHANNELS..window.end * CHANNELS];
-        for pixel in bytes.as_chunks::<CHANNELS>().0 {
-            let red = u64::from(pixel[0]);
-            sum[0] += red;
-            sum[1] += if CHANNELS >= 3 {
-                u64::from(pixel[1])
-            } else {
-                red
-            };
-            sum[2] += if CHANNELS >= 3 {
-                u64::from(pixel[2])
-            } else {
-                red
-            };
-            sum[3] += if CHANNELS == 2 || CHANNELS == 4 {
-                u64::from(pixel[CHANNELS - 1])
-            } else {
-                255
-            };
-        }
-    }
 }
 
 #[cfg(test)]

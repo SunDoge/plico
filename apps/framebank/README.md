@@ -7,7 +7,7 @@ cargo run --locked -p framebank
 cargo run --locked -p framebank --features video
 ```
 
-默认可预览图片和视频封面，也能用系统播放器打开视频。启用 `video` 会链接 libmpv，提供内嵌播放、暂停、拖动进度和静音。导入视频需要 PATH 中的 `ffprobe` 和 `ffmpeg`。程序可从命令行接收一组本地文件路径。导入保留原始文件位置，收藏和路径记录写入平台应用数据目录的 `library.json`。
+默认可预览图片和视频封面，也能用系统播放器打开视频。启用 `video` 后，Framebank 和 Stillroom 使用 GStreamer 内嵌播放，支持暂停、拖动进度和静音。系统需安装 [GStreamer 开发包、运行时和对应的解码插件](../../docs/video.md#desktop-gstreamer)。导入视频仍使用 PATH 中的 `ffprobe` 和 `ffmpeg` 提取元数据和封面。程序可从命令行接收一组本地文件路径。导入保留原始文件位置，收藏和路径记录写入平台应用数据目录的 `library.json`。
 
 用 Ctrl 或 Command 加 O 导入，Ctrl 或 Command 加 F 搜索。预览中用左右方向键切换素材、Esc 返回、F 切换收藏、空格播放或暂停视频。
 

@@ -1,6 +1,8 @@
 //! Virtual table based on MyGO ui/table.go at
 //! 74c3f26d8725e839a611e7ce0ef38388a906db20 (third_party/mygo-LICENSE).
 mod cell_selection;
+#[cfg(test)]
+mod profile;
 use super::collection::{DraggedItems, PrefixSearch, RowSpan};
 use crate::{
     CollectionEvent, Key, Layout, TableColumnControl, TableColumnInput, WidgetRole, prelude::*,
@@ -75,54 +77,84 @@ pub struct TableLayout {
 }
 
 impl TableLayout {
-    fn resolve(&self, columns: &[TableColumnSpec<'_>], available: f32) -> Vec<Resolved> {
-        let by_id: HashMap<_, _> = columns
-            .iter()
-            .enumerate()
-            .map(|(i, column)| (column.id, i))
-            .collect();
-        let mut seen = HashSet::new();
-        let movable: Vec<_> = self
-            .order
-            .iter()
-            .filter_map(|id| by_id.get(id).copied())
-            .chain(0..columns.len())
-            .filter(|&i| !columns[i].fixed && seen.insert(i))
-            .collect();
-        let mut movable = movable.into_iter();
-        let width = |column: &TableColumnSpec<'_>| {
-            let adjusted = (!column.fixed)
-                .then(|| self.widths.get(column.id))
-                .flatten()
-                .copied()
-                .unwrap_or(column.width);
-            (adjusted.is_finite() && adjusted > 0.).then(|| column.clamp(adjusted))
-        };
-        let fixed = columns.iter().filter_map(width).sum::<f32>();
-        let flexible = columns
-            .iter()
-            .filter(|column| width(column).is_none())
-            .count();
-        let share = (available - fixed).max(0.) / flexible.max(1) as f32;
-        let mut resolved = Vec::with_capacity(columns.len());
-        let mut frozen_start = Some(0.);
-        for (i, column) in columns.iter().enumerate() {
-            let i = if column.fixed {
-                i
+    // Like MyGO's TableLayout.arrange, column identity comes before geometry.
+    // Without saved ordering the declaration already supplies the display order.
+    fn column_order<'a>(
+        &'a self,
+        columns: &'a [TableColumnSpec<'_>],
+    ) -> impl Iterator<Item = usize> + 'a {
+        let mut movable = if self.order.is_empty() {
+            Vec::new()
+        } else {
+            let by_id: HashMap<_, _> = columns
+                .iter()
+                .enumerate()
+                .map(|(i, column)| (column.id, i))
+                .collect();
+            let mut seen = vec![false; columns.len()];
+            let mut movable = Vec::with_capacity(columns.len());
+            for index in self
+                .order
+                .iter()
+                .filter_map(|id| by_id.get(id).copied())
+                .chain(0..columns.len())
+            {
+                if !columns[index].fixed && !std::mem::replace(&mut seen[index], true) {
+                    movable.push(index);
+                }
+            }
+            movable
+        }
+        .into_iter();
+        columns.iter().enumerate().map(move |(index, column)| {
+            if column.fixed {
+                index
             } else {
-                movable.next().unwrap_or(i)
+                movable.next().unwrap_or(index)
+            }
+        })
+    }
+
+    fn resolve(&self, columns: &[TableColumnSpec<'_>], available: f32) -> Vec<Resolved> {
+        let mut resolved = Vec::with_capacity(columns.len());
+        let mut fixed = 0.;
+        let mut flexible = 0_usize;
+        for (index, column) in columns.iter().enumerate() {
+            let preference = if column.fixed {
+                column.width
+            } else {
+                self.widths.get(column.id).copied().unwrap_or(column.width)
             };
-            let column = &columns[i];
-            let fixed_width = width(column);
-            let width = fixed_width.unwrap_or_else(|| column.clamp(share));
-            let frozen_at = frozen_start.filter(|_| column.frozen && fixed_width.is_some());
-            frozen_start = frozen_at.map(|start| start + width);
+            let definite = preference.is_finite() && preference > 0.;
+            let width = if definite {
+                column.clamp(preference)
+            } else {
+                0.
+            };
+            fixed += width;
+            flexible += usize::from(!definite);
             resolved.push(Resolved {
-                index: i,
+                index,
                 width,
-                flexible: fixed_width.is_none(),
-                frozen_at,
+                flexible: !definite,
+                frozen_at: None,
             });
+        }
+        if !self.order.is_empty() {
+            resolved = self
+                .column_order(columns)
+                .map(|index| resolved[index])
+                .collect();
+        }
+        let share = (available - fixed).max(0.) / flexible.max(1) as f32;
+        let mut frozen_start = Some(0.);
+        for layout in &mut resolved {
+            let column = columns[layout.index];
+            if layout.flexible {
+                layout.width = column.clamp(share);
+            }
+            layout.frozen_at = frozen_start.filter(|_| column.frozen && !layout.flexible);
+            frozen_start = layout.frozen_at.map(|start| start + layout.width);
         }
         resolved
     }

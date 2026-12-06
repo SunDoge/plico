@@ -10,6 +10,7 @@ struct Entry {
     shape: (bool, bool, bool, [u8; 26]),
     duration: u16,
     raster_scale: f64,
+    presentation_only: bool,
 }
 pub(crate) struct StyleMotions {
     arena: MotionArena<43>,
@@ -86,8 +87,19 @@ impl StyleMotions {
             self.owners.remove(&entry.id);
         }
     }
+    pub fn pop_dirty(&mut self) -> Option<Entity> {
+        self.dirty.pop()
+    }
     pub fn drain_dirty(&mut self) -> std::vec::Drain<'_, Entity> {
         self.dirty.drain(..)
+    }
+    pub fn presentation_sample(&self, entity: Entity) -> Option<(f32, [f32; 2])> {
+        let entry = self.entries.get(&entity)?;
+        if !entry.presentation_only || !self.enabled {
+            return None;
+        }
+        let value = self.arena.value(entry.id)?;
+        Some((value[4] as f32, [value[12] as f32, value[13] as f32]))
     }
     /// Theme reveal replaces the entire palette; do not crossfade its target again.
     pub fn snap_theme(&mut self) {
@@ -130,7 +142,9 @@ impl StyleMotions {
         // MyGO ui/motion.go keeps a rested target when motion is reduced.
         // Retain the baseline so re-enabling motion can animate the next change.
         let duration = if self.enabled { style.transition_ms } else { 0 };
-        let background = style.background.map_or(0, |color| theme.resolve(color));
+        let background = style
+            .background
+            .map_or(255, |color| theme.resolve_rgba(color));
         let base = [
             style.width.unwrap_or(0.) as f64,
             style.height.unwrap_or(0.) as f64,
@@ -138,9 +152,9 @@ impl StyleMotions {
             style.padding as f64,
             style.opacity as f64,
             style.radius as f64,
+            ((background >> 24) & 255) as f64,
             ((background >> 16) & 255) as f64,
             ((background >> 8) & 255) as f64,
-            (background & 255) as f64,
             u8::from(style.checked) as f64,
             style.horizontal_padding() as f64,
             style.vertical_padding() as f64,
@@ -149,7 +163,7 @@ impl StyleMotions {
             style.scale[0] as f64,
             style.scale[1] as f64,
         ];
-        let extra = extra_lengths(style);
+        let extra = extra_lengths(&style);
         let mut target = [0.; 43];
         target[..16].copy_from_slice(&base);
         for (index, value) in extra.iter().enumerate() {
@@ -158,9 +172,7 @@ impl StyleMotions {
                 _ => 0.,
             };
         }
-        target[42] = style
-            .background
-            .map_or(255., |color| f64::from(theme.resolve_rgba(color) & 255));
+        target[42] = (background & 255) as f64;
         let shape = (
             style.width.is_some(),
             style.height.is_some(),
@@ -194,25 +206,34 @@ impl StyleMotions {
                     initial[4] = 0.;
                 }
             }
+            let id = self.arena.insert_tween(
+                initial,
+                target,
+                Duration::from_millis(if initial != target {
+                    duration as u64
+                } else {
+                    0
+                }),
+                Easing::EaseOut,
+            );
+            self.owners.insert(id, entity);
             Entry {
-                id: self.arena.insert_tween(
-                    initial,
-                    target,
-                    Duration::from_millis(if initial != target {
-                        duration as u64
-                    } else {
-                        0
-                    }),
-                    Easing::EaseOut,
-                ),
+                id,
                 target,
                 shape,
                 duration,
                 raster_scale: initial[14].max(initial[15]).max(target[14]).max(target[15]),
+                presentation_only: presentation_only(&initial, &target),
             }
         });
-        self.owners.insert(entry.id, entity);
         if entry.target != target || entry.duration != duration {
+            entry.presentation_only = if entry.presentation_only {
+                // These channels are constant throughout the previous track.
+                presentation_only(&entry.target, &target)
+            } else {
+                let current = self.arena.value(entry.id).expect("live style motion");
+                presentation_only(&current, &target)
+            };
             entry.raster_scale = entry.target[14]
                 .max(entry.target[15])
                 .max(target[14])
@@ -244,7 +265,7 @@ impl StyleMotions {
                 .map(|_| Color::rgba(channel(6), channel(7), channel(8), channel(42))),
             ..style
         };
-        apply_extra(&mut result, &value[16..42]);
+        apply_extra(&mut result, extra, &value[16..42]);
         result
     }
     #[cfg(test)]
@@ -253,7 +274,21 @@ impl StyleMotions {
     }
 }
 
-fn extra_lengths(s: Style) -> [Option<plico::Length>; 26] {
+// Opacity and translation can update retained paint without touching layout,
+// text raster scale, or any other paint field. Compare the current sample as
+// well as the target, since an interrupted transition can still be mixing
+// an earlier background or layout value.
+fn presentation_only(from: &[f64; 43], to: &[f64; 43]) -> bool {
+    to[14..16] == [1.; 2]
+        && [0..4, 5..12, 14..43].into_iter().all(|range| {
+            from[range.clone()]
+                .iter()
+                .zip(&to[range])
+                .all(|(&from, &to)| from == to && from.is_finite())
+        })
+}
+
+fn extra_lengths(s: &Style) -> [Option<plico::Length>; 26] {
     use plico::Length::Px;
     let l = s.layout;
     let edge =
@@ -277,9 +312,8 @@ fn extra_lengths(s: Style) -> [Option<plico::Length>; 26] {
     slots[25] = s.height_percent.map(plico::Length::Percent);
     slots
 }
-fn apply_extra(s: &mut Style, values: &[f64]) {
+fn apply_extra(s: &mut Style, old: [Option<plico::Length>; 26], values: &[f64]) {
     use plico::Length;
-    let old = extra_lengths(*s);
     let slots: [Option<Length>; 26] = std::array::from_fn(|i| {
         old[i].map(|l| match l {
             Length::Px(_) => Length::Px(values[i] as f32),
@@ -396,5 +430,37 @@ mod tests {
             Some(400.)
         );
         assert!(!motions.active());
+    }
+
+    #[test]
+    fn retained_style_motion_projects_rgba_and_relative_lengths_to_the_current_owner() {
+        let mut entities = plico::Arena::default();
+        let entity = entities.insert(());
+        let mut motions = StyleMotions::default();
+        let now = Instant::now();
+        let from = Style {
+            transition_ms: 200,
+            background: Some(Color::rgba(10, 20, 30, 40)),
+            width_percent: Some(30.),
+            ..Default::default()
+        };
+        let to = Style {
+            background: Some(Color::rgba(30, 40, 50, 60)),
+            width_percent: Some(70.),
+            ..from
+        };
+        let theme = Theme::default();
+        // A remounted style gets a new track with a live reverse owner link.
+        motions.style(entity, from, theme, false);
+        motions.remove(entity);
+        motions.style(entity, from, theme, false);
+        motions.advance(now);
+        motions.style(entity, to, theme, false);
+        motions.advance(now + Duration::from_millis(100));
+        assert_eq!(motions.pop_dirty(), Some(entity));
+        assert_eq!(motions.pop_dirty(), None);
+        let midpoint = motions.style(entity, to, theme, false);
+        assert_eq!(midpoint.background, Some(Color::rgba(20, 30, 40, 50)));
+        assert_eq!(midpoint.width_percent, Some(50.));
     }
 }

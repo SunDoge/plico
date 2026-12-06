@@ -39,6 +39,11 @@ The Linux and macOS native suites save stage logs and summaries under
 `reports/`. CI selects the suites for each runner and installs their native
 dependencies before executing them.
 
+The native GPU suite builds its Rust test executables together and Bun runs the
+selected filters directly. Linux builds a separate GStreamer feature set so the
+same run also covers the default media path. The Gallery GPU addon is built once
+and reused by the typed Gallery tests in Linux CI.
+
 ## Bun component tests
 
 Gallery's test addon exposes the renderer-independent tester. The build
@@ -442,3 +447,7 @@ to exercise the separate Linux menu window. It opens a submenu, checks that
 the disabled command exposes zero actions, dismisses each level with Escape,
 and selects two commands across successive opens. AccessKit's AT-SPI adapter currently also reports the
 disabled menu item as enabled and sensitive.
+
+Use `scripts/check-atspi-scroll-bounds.py` with the same runner to check
+scrolling geometry. It sends an AT-SPI scroll action to an offscreen label,
+then queries the moved labels' bounds and verifies the visible hit target.

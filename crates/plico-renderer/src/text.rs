@@ -25,7 +25,9 @@ use crate::style::TextAlign;
 use peniko::Color;
 
 mod glyph_windows;
+mod run_key;
 use glyph_windows::{GlyphWindows, InkMeasure};
+use run_key::TextRunsKey;
 
 /// Geometry shared by ordinary text nodes and text-backed native widgets.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -108,18 +110,6 @@ pub fn applied_text_synthesis(layout: &Layout<[u8; 4]>) -> TextSynthesis {
 }
 
 #[derive(Clone, Hash, PartialEq, Eq)]
-struct TextRunKey {
-    start: usize,
-    end: usize,
-    font_size: u32,
-    font_weight: u32,
-    font_italic: bool,
-    strikethrough: bool,
-    line_height: Option<(u32, bool)>,
-    color: [u8; 4],
-}
-
-#[derive(Clone, Hash, PartialEq, Eq)]
 struct TextLayoutKey {
     text: Arc<str>,
     font_size: u32,
@@ -130,7 +120,7 @@ struct TextLayoutKey {
     max_width: Option<u32>,
     alignment: TextAlign,
     color: [u8; 4],
-    runs: Arc<[TextRunKey]>,
+    runs: TextRunsKey,
     font_family: Option<Arc<str>>,
     tabular_nums: bool,
 }
@@ -808,7 +798,7 @@ fn text_layout_key(
     line_height: Option<(f32, bool)>,
     alignment: TextAlign,
     color: [u8; 4],
-    runs: &[TextRun],
+    runs: &Arc<[TextRun]>,
     font_family: Option<&Arc<str>>,
     max_width: Option<f32>,
     tabular_nums: bool,
@@ -823,37 +813,10 @@ fn text_layout_key(
         max_width: max_width.map(f32::to_bits),
         alignment,
         color,
-        runs: if runs.is_empty() {
-            // An empty `Arc<[TextRunKey]>` still allocates its header; key
-            // construction runs per text lookup, so share one static instead.
-            empty_runs_key()
-        } else {
-            runs.iter()
-                .map(|run| TextRunKey {
-                    start: run.range.start,
-                    end: run.range.end,
-                    font_size: run.font_size.to_bits(),
-                    font_weight: run.font_weight.to_bits(),
-                    font_italic: run.font_italic,
-                    strikethrough: run.strikethrough,
-                    line_height: run
-                        .line_height
-                        .map(|(value, relative)| (value.to_bits(), relative)),
-                    color: run.color,
-                })
-                .collect::<Vec<_>>()
-                .into()
-        },
+        runs: TextRunsKey(runs.clone()),
         font_family: font_family.cloned(),
         tabular_nums,
     }
-}
-
-/// Shared empty run key: allocating a fresh `Arc<[TextRunKey]>` header per
-/// lookup dominates steady-state text cost with plain (runless) paragraphs.
-fn empty_runs_key() -> Arc<[TextRunKey]> {
-    static EMPTY: std::sync::OnceLock<Arc<[TextRunKey]>> = std::sync::OnceLock::new();
-    EMPTY.get_or_init(|| Vec::new().into()).clone()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1965,3 +1928,6 @@ mod tests {
         assert_eq!(context.cache.len(), 2);
     }
 }
+
+#[cfg(test)]
+mod cache_profile;

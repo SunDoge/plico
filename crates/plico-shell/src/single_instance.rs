@@ -6,32 +6,34 @@
 //! [`SingleInstance`] lets the first process receive activations from later
 //! launches on the same user session.
 
-use std::collections::VecDeque;
-use std::io::{self, Read, Write};
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
-use std::thread::{self, JoinHandle};
-use std::time::Duration;
+#[cfg(unix)]
+mod filesystem;
+mod receiver;
 
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+use crate::wake_queue::WakeQueue;
+#[cfg(unix)]
+use std::io::Read;
+use std::io::{self, Write};
+use std::path::PathBuf;
+use std::sync::Arc;
+
+#[cfg(unix)]
 use std::path::Path;
 
-use interprocess::local_socket::traits::{Listener as _, Stream as _};
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+use interprocess::local_socket::Stream as LocalStream;
+use interprocess::local_socket::traits::Stream as _;
+#[cfg(any(all(unix, not(target_os = "linux")), all(test, target_os = "linux")))]
 use interprocess::local_socket::{GenericFilePath, ToFsName};
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 use interprocess::local_socket::{GenericNamespaced, ToNsName};
-use interprocess::local_socket::{
-    Listener as LocalListener, ListenerNonblockingMode, ListenerOptions, Stream as LocalStream,
-};
+#[cfg(unix)]
+use interprocess::local_socket::{Listener as LocalListener, ListenerOptions};
 use serde::{Deserialize, Serialize};
 use snafu::{ResultExt, Snafu};
 
 use plico_renderer::WakeCallback;
 
 const MAX_ACTIVATION_BYTES: usize = 1 << 20;
-const ACCEPT_POLL: Duration = Duration::from_millis(25);
 
 /// Errors raised while acquiring or communicating over the single-instance
 /// activation channel.
@@ -179,14 +181,15 @@ pub enum SingleInstanceOutcome {
 
 /// The primary process's activation receiver.
 ///
-/// A background thread accepts forwarded launches and wakes the host through
-/// the callback supplied to [`SingleInstance::acquire`]. Call [`Self::drain`]
-/// from the event loop to consume them. Dropping this value stops the
-/// receiver and releases the channel name.
+/// A background thread accepts forwarded launches and wakes the host when
+/// the first pending launch is queued. Call [`Self::drain`] from the event
+/// loop to consume the batch. Dropping this value stops the receiver and
+/// releases the channel name.
 pub struct SingleInstance {
-    pending: Arc<Mutex<VecDeque<AppActivation>>>,
-    stop: Arc<AtomicBool>,
-    worker: Option<JoinHandle<()>>,
+    pending: Arc<WakeQueue<AppActivation>>,
+    _receiver: receiver::Receiver,
+    #[cfg(unix)]
+    _filesystem_lock: Option<std::fs::File>,
 }
 
 impl SingleInstance {
@@ -202,83 +205,63 @@ impl SingleInstance {
         wake: WakeCallback,
     ) -> Result<SingleInstanceOutcome, SingleInstanceError> {
         let endpoint = endpoint_for(app_id);
-        if let Ok(stream) = connect(&endpoint) {
+        Self::acquire_endpoint(&endpoint, activation, wake)
+    }
+
+    fn acquire_endpoint(
+        endpoint: &Endpoint,
+        activation: &AppActivation,
+        wake: WakeCallback,
+    ) -> Result<SingleInstanceOutcome, SingleInstanceError> {
+        if let Ok(stream) = connect(endpoint) {
             send_activation(&stream, activation)?;
             return Ok(SingleInstanceOutcome::Secondary);
         }
-        let listener = match create_listener(&endpoint) {
-            Ok(listener) => listener,
-            Err(error) if error.kind() == io::ErrorKind::AddrInUse => {
+        #[cfg(unix)]
+        let filesystem_lock = if let Some(path) = endpoint.path() {
+            match filesystem::claim(endpoint, path).context(SocketSnafu)? {
+                filesystem::Claim::Forward(stream) => {
+                    send_activation(&stream, activation)?;
+                    return Ok(SingleInstanceOutcome::Secondary);
+                }
+                filesystem::Claim::Primary(lock) => Some(lock),
+            }
+        } else {
+            None
+        };
+        let pending = Arc::new(WakeQueue::new(wake));
+        let receiver = match receiver::Receiver::start(endpoint, Arc::clone(&pending)) {
+            Ok(receiver) => receiver,
+            Err(error)
+                if error.kind() == io::ErrorKind::AddrInUse
+                    || (cfg!(windows) && error.kind() == io::ErrorKind::PermissionDenied) =>
+            {
                 // Lost a race with another process between connect and create.
-                let stream = connect(&endpoint).context(SocketSnafu)?;
+                let stream = connect(endpoint)
+                    .map_err(|connect_error| {
+                        if error.kind() == io::ErrorKind::PermissionDenied {
+                            error
+                        } else {
+                            connect_error
+                        }
+                    })
+                    .context(SocketSnafu)?;
                 send_activation(&stream, activation)?;
                 return Ok(SingleInstanceOutcome::Secondary);
             }
             Err(source) => return Err(SingleInstanceError::Socket { source }),
         };
-        Ok(SingleInstanceOutcome::Primary(Self::start(listener, wake)))
-    }
-
-    fn start(listener: LocalListener, wake: WakeCallback) -> Self {
-        let pending = Arc::new(Mutex::new(VecDeque::new()));
-        let queue = Arc::clone(&pending);
-        let stop = Arc::new(AtomicBool::new(false));
-        let should_stop = Arc::clone(&stop);
-        let worker = thread::Builder::new()
-            .name("plico-activation".into())
-            .spawn(move || {
-                if listener
-                    .set_nonblocking(ListenerNonblockingMode::Accept)
-                    .is_err()
-                {
-                    return;
-                }
-                while !should_stop.load(Ordering::Acquire) {
-                    match listener.accept() {
-                        Ok(stream) => {
-                            let _ = stream.set_recv_timeout(Some(Duration::from_secs(2)));
-                            if let Ok(Some(activation)) = read_activation(&stream)
-                                && let Ok(mut queue) = queue.lock()
-                            {
-                                queue.push_back(activation);
-                                drop(queue);
-                                wake();
-                            }
-                        }
-                        Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                            thread::park_timeout(ACCEPT_POLL);
-                        }
-                        Err(error) => {
-                            tracing::warn!(%error, "single-instance accept failed");
-                            thread::park_timeout(ACCEPT_POLL);
-                        }
-                    }
-                }
-            })
-            .expect("failed to spawn activation thread");
-        Self {
+        Ok(SingleInstanceOutcome::Primary(Self {
             pending,
-            stop,
-            worker: Some(worker),
-        }
+            _receiver: receiver,
+            #[cfg(unix)]
+            _filesystem_lock: filesystem_lock,
+        }))
     }
 
     /// Take activations forwarded since the previous call.
     pub fn drain(&mut self) -> Vec<AppActivation> {
-        self.pending
-            .lock()
-            .map(|mut queue| queue.drain(..).collect())
-            .unwrap_or_default()
-    }
-}
-
-impl Drop for SingleInstance {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::Release);
-        if let Some(worker) = self.worker.take() {
-            worker.thread().unpark();
-            let _ = worker.join();
-        }
+        self.pending.drain()
     }
 }
 
@@ -295,7 +278,8 @@ fn send_activation(
         .context(SocketSnafu)
 }
 
-fn read_activation(mut stream: &LocalStream) -> io::Result<Option<AppActivation>> {
+#[cfg(unix)]
+fn read_activation(mut stream: impl Read) -> io::Result<Option<AppActivation>> {
     let mut length = [0_u8; 4];
     stream.read_exact(&mut length)?;
     let length = u32::from_le_bytes(length) as usize;
@@ -310,7 +294,7 @@ fn read_activation(mut stream: &LocalStream) -> io::Result<Option<AppActivation>
 enum Endpoint {
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     Namespaced(String),
-    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    #[cfg(any(all(unix, not(target_os = "linux")), all(test, target_os = "linux")))]
     Path(PathBuf),
 }
 
@@ -319,7 +303,7 @@ impl Endpoint {
         match self {
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             Self::Namespaced(name) => name.as_str().to_ns_name::<GenericNamespaced>(),
-            #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+            #[cfg(any(all(unix, not(target_os = "linux")), all(test, target_os = "linux")))]
             Self::Path(path) => path
                 .to_str()
                 .ok_or_else(|| {
@@ -329,10 +313,13 @@ impl Endpoint {
         }
     }
 
-    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    #[cfg(unix)]
     fn path(&self) -> Option<&Path> {
         match self {
+            #[cfg(any(not(target_os = "linux"), test))]
             Self::Path(path) => Some(path),
+            #[cfg(target_os = "linux")]
+            Self::Namespaced(_) => None,
         }
     }
 }
@@ -341,21 +328,12 @@ fn connect(endpoint: &Endpoint) -> io::Result<LocalStream> {
     LocalStream::connect(endpoint.name()?)
 }
 
+#[cfg(unix)]
 fn create_listener(endpoint: &Endpoint) -> io::Result<LocalListener> {
-    match ListenerOptions::new().name(endpoint.name()?).create_sync() {
-        Ok(listener) => Ok(listener),
-        Err(error) if error.kind() == io::ErrorKind::AddrInUse => {
-            // A crashed process may have left a filesystem socket behind on
-            // Unix platforms that do not use the abstract namespace.
-            #[cfg(not(any(target_os = "linux", target_os = "windows")))]
-            if let Some(path) = endpoint.path() {
-                let _ = std::fs::remove_file(path);
-                return ListenerOptions::new().name(endpoint.name()?).create_sync();
-            }
-            Err(error)
-        }
-        Err(error) => Err(error),
-    }
+    ListenerOptions::new()
+        .name(endpoint.name()?)
+        .reclaim_name(endpoint.path().is_none())
+        .create_sync()
 }
 
 fn endpoint_for(app_id: &str) -> Endpoint {
@@ -388,6 +366,11 @@ fn stable_hash(bytes: &[u8]) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::{
+        sync::atomic::{AtomicBool, Ordering},
+        thread,
+        time::Duration,
+    };
 
     fn unique_app_id(label: &str) -> String {
         format!(
@@ -513,5 +496,38 @@ mod tests {
         let next =
             SingleInstance::acquire(&app_id, &AppActivation::default(), Arc::new(|| {})).unwrap();
         assert!(matches!(next, SingleInstanceOutcome::Primary(_)));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn dropping_the_primary_cancels_a_partial_pipe_message() {
+        let app_id = unique_app_id("cancel");
+        let primary =
+            SingleInstance::acquire(&app_id, &AppActivation::default(), Arc::new(|| {})).unwrap();
+        assert!(matches!(primary, SingleInstanceOutcome::Primary(_)));
+        let mut stream = connect(&endpoint_for(&app_id)).unwrap();
+        stream.write_all(&[8, 0]).unwrap();
+        thread::sleep(Duration::from_millis(50));
+
+        let (closed, received) = std::sync::mpsc::channel();
+        let worker = thread::spawn(move || {
+            drop(primary);
+            closed.send(()).unwrap();
+        });
+        let result = received.recv_timeout(Duration::from_secs(1));
+        drop(stream);
+        worker.join().unwrap();
+        result.expect("dropping the receiver must interrupt the read");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "trace system calls during a quiet activation session"]
+    fn profile_idle_activation_worker() {
+        let app_id = unique_app_id("idle");
+        let primary =
+            SingleInstance::acquire(&app_id, &AppActivation::default(), Arc::new(|| {})).unwrap();
+        assert!(matches!(primary, SingleInstanceOutcome::Primary(_)));
+        thread::sleep(Duration::from_millis(500));
     }
 }

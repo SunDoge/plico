@@ -126,21 +126,21 @@ impl<R: Read + Seek> Decoder for WavDecoder<R> {
             }
         }
         let frames = used / stride;
-        for (out, bytes) in dst
-            .iter_mut()
-            .zip(self.scratch[..frames * stride].chunks_exact(self.width))
-        {
-            *out = match (self.float, self.width) {
-                (true, 4) => f32::from_le_bytes(bytes.try_into().unwrap()),
-                (true, 8) => f64::from_le_bytes(bytes.try_into().unwrap()) as f32,
-                (_, 1) => (f32::from(bytes[0]) - 128.) / 128.,
-                (_, 2) => f32::from(i16::from_le_bytes(bytes.try_into().unwrap())) / 32768.,
-                (_, 3) => {
-                    i32::from_le_bytes([0, bytes[0], bytes[1], bytes[2]]) as f32 / 2147483648.
-                }
-                (_, 4) => i32::from_le_bytes(bytes.try_into().unwrap()) as f32 / 2147483648.,
-                _ => unreachable!(),
-            };
+        let bytes = &self.scratch[..frames * stride];
+        match (self.float, self.width) {
+            (true, 4) => convert(dst, bytes, f32::from_le_bytes),
+            (true, 8) => convert(dst, bytes, |sample| f64::from_le_bytes(sample) as f32),
+            (_, 1) => convert(dst, bytes, |[sample]| (f32::from(sample) - 128.) / 128.),
+            (_, 2) => convert(dst, bytes, |sample| {
+                f32::from(i16::from_le_bytes(sample)) / 32768.
+            }),
+            (_, 3) => convert(dst, bytes, |[lo, mid, hi]| {
+                i32::from_le_bytes([0, lo, mid, hi]) as f32 / 2147483648.
+            }),
+            (_, 4) => convert(dst, bytes, |sample| {
+                i32::from_le_bytes(sample) as f32 / 2147483648.
+            }),
+            _ => unreachable!(),
         }
         self.position += frames as u64;
         Ok(frames * ch)
@@ -157,5 +157,13 @@ impl<R: Read + Seek> Decoder for WavDecoder<R> {
         self.reader.seek(SeekFrom::Start(offset))?;
         self.position = frame;
         Ok(())
+    }
+}
+
+fn convert<const WIDTH: usize>(dst: &mut [f32], bytes: &[u8], decode: impl Fn([u8; WIDTH]) -> f32) {
+    let (samples, remainder) = bytes.as_chunks();
+    debug_assert!(remainder.is_empty());
+    for (out, &sample) in dst.iter_mut().zip(samples) {
+        *out = decode(sample);
     }
 }

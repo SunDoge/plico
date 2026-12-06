@@ -13,6 +13,10 @@ impl Prefilter {
         if crate::mipmap::MipGenerator::supported(device) {
             return Self::Compute(crate::mipmap::MipGenerator::new(device));
         }
+        Self::new_render(device)
+    }
+
+    fn new_render(device: &wgpu::Device) -> Self {
         let layout = bindings::layout(
             device,
             Some("Plico backdrop prefilter"),
@@ -52,33 +56,47 @@ impl Prefilter {
         &self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
-        texture: &wgpu::Texture,
+        snapshot: &mut crate::backdrop_pool::Entry,
     ) {
         let (pipeline, layout) = match self {
             Self::Compute(generator) => {
-                generator.encode(device, encoder, texture);
+                generator.encode_cached(
+                    device,
+                    encoder,
+                    &snapshot.texture,
+                    &mut snapshot.mip_bindings,
+                );
                 return;
             }
             Self::Render { pipeline, layout } => (pipeline, layout),
         };
-        let view = |level| crate::mipmap::mip_view(texture, level, None);
-        for level in 1..texture.mip_level_count() {
-            let source = view(level - 1);
-            let destination = view(level);
-            let bind = bindings::group(
-                device,
-                Some("Plico backdrop prefilter step"),
-                layout,
-                [wgpu::BindingResource::TextureView(&source)],
-            );
+        if snapshot.mip_bindings.is_empty() {
+            let mut source = crate::mipmap::mip_view(&snapshot.texture, 0, None);
+            for level in 1..snapshot.texture.mip_level_count() {
+                snapshot.mip_bindings.push(bindings::group(
+                    device,
+                    Some("Plico backdrop prefilter step"),
+                    layout,
+                    [wgpu::BindingResource::TextureView(&source)],
+                ));
+                let destination = crate::mipmap::mip_view(&snapshot.texture, level, None);
+                source = destination.clone();
+                snapshot.mip_render_targets.push(destination);
+            }
+        }
+        for (destination, bind) in snapshot
+            .mip_render_targets
+            .iter()
+            .zip(&snapshot.mip_bindings)
+        {
             let mut pass = crate::pass::color(
                 encoder,
                 Some("Plico backdrop prefilter step"),
-                &destination,
+                destination,
                 wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
             );
             pass.set_pipeline(pipeline);
-            pass.set_bind_group(0, &bind, &[]);
+            pass.set_bind_group(0, bind, &[]);
             pass.draw(0..3, 0..1);
         }
     }
@@ -98,6 +116,58 @@ pub(crate) fn bytes(width: u32, height: u32, levels: u32) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires a working wgpu adapter"]
+    fn render_prefilter_reuses_views_and_bindings_until_snapshot_replacement() {
+        use crate::backdrop_pool::{Kind, Pool};
+
+        let instance = wgpu::Instance::new(crate::instance_descriptor());
+        let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
+        let (device, queue) =
+            pollster::block_on(adapter.request_device(&Default::default())).unwrap();
+        let prefilter = Prefilter::new_render(&device);
+        let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let mut pool = Pool::default();
+        let mut render = |size| {
+            pool.prepare_frame(&Default::default(), &mut Vec::new());
+            pool.start_encoding();
+            let snapshot = pool.acquire(&device, size, 1, 3, Kind::Single);
+            if snapshot.mip_bindings.is_empty() {
+                // Exercise the render path even when the adapter supports compute.
+                snapshot.texture = device.create_texture(&wgpu::TextureDescriptor {
+                    label: None,
+                    size: wgpu::Extent3d {
+                        width: size[0],
+                        height: size[1],
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 3,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    #[cfg(not(plico_wgpu_30))]
+                    texture_binding_view_dimension: None,
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING
+                        | wgpu::TextureUsages::RENDER_ATTACHMENT,
+                    view_formats: &[],
+                });
+            }
+            let mut encoder = device.create_command_encoder(&Default::default());
+            prefilter.encode(&device, &mut encoder, snapshot);
+            queue.submit([encoder.finish()]);
+            (
+                snapshot.mip_render_targets.clone(),
+                snapshot.mip_bindings.clone(),
+            )
+        };
+        let first = render([16, 16]);
+        assert_eq!(first.0.len(), 2);
+        assert_eq!(render([16, 16]), first);
+        assert_ne!(render([32, 16]), first);
+        assert!(pollster::block_on(scope.pop()).is_none());
+    }
+
     #[test]
     fn level_count_follows_sigma_and_payload_is_bounded_for_odd_and_thin_regions() {
         assert_eq!(levels(2048, 1024, None), 1);

@@ -1,7 +1,7 @@
 import { once } from "node:events";
 import { fileURLToPath } from "node:url";
 
-const root = fileURLToPath(new URL("../../", import.meta.url));
+export const root = fileURLToPath(new URL("../../", import.meta.url));
 export const commandTimeout = 20 * 60 * 1000;
 
 function countRustTests(output: string): number {
@@ -34,9 +34,9 @@ async function relayRustResults(stream: ReadableStream<Uint8Array>) {
   return passed + countRustTests(carry + decoder.decode());
 }
 
-export async function runCommand(command: string[], timeout?: number, verify?: "rust-tests") {
+export async function runCommand(command: string[], timeout?: number, verify?: "rust-tests", cwd = root) {
   const child = Bun.spawn(command, {
-    cwd: root,
+    cwd,
     stdin: "ignore",
     stdout: verify ? "pipe" : "inherit",
     stderr: "inherit",

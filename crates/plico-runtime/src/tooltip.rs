@@ -1,4 +1,6 @@
 //! Host-clock tooltip presentation; no application state or retained callbacks.
+#[cfg(test)]
+mod hit_tests;
 mod popups;
 use super::*;
 use crate::selection::link::LinkTarget;
@@ -125,13 +127,13 @@ impl Adapter {
     }
     fn tooltip_hover(&self, engine: &Engine) -> Option<Target> {
         let point = self.tips.pointer?;
-        let node = self.placed.iter().rev().find(|p| {
-            self.visual_contains(p.node_id, point.x, point.y)
-                && engine.inline_tooltip_portal().is_none_or(|(_, root)| {
-                    self.reverse
-                        .get(&p.node_id)
-                        .is_none_or(|&entity| !modal::contains(engine, root, entity))
-                })
+        let portal = engine.inline_tooltip_portal();
+        let node = self.visual_at(point, |p| {
+            portal.is_none_or(|(_, root)| {
+                self.reverse
+                    .get(&p.node_id)
+                    .is_none_or(|&entity| !modal::contains(engine, root, entity))
+            })
         })?;
         let entity = *self.reverse.get(&node.node_id)?;
         if let Some(link) = self.link_at(engine, entity, point)

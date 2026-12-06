@@ -3,6 +3,8 @@ use super::*;
 use plico_renderer::Point;
 use std::ops::Range;
 
+pub(super) const MAX_LOCAL_HIT_PATCHES: usize = 8;
+
 const HIT_BLOCK_SIZE: usize = 16;
 const HIT_BLOCK_HEAD: u32 = 1 << 31;
 
@@ -110,7 +112,7 @@ impl HitCache {
                 // independent areas animate across several frames.
                 if ranges.is_empty() {
                     self.invalidation = HitInvalidation::Subtree(range);
-                } else if ranges.len() >= 8 {
+                } else if ranges.len() >= MAX_LOCAL_HIT_PATCHES {
                     self.invalidation = HitInvalidation::Bounds;
                 } else {
                     ranges.push(range);
@@ -169,9 +171,6 @@ impl Adapter {
     }
 
     fn hit_impl(&self, engine: &Engine, x: f64, y: f64, mode: HitMode) -> Option<Entity> {
-        if self.placed.is_empty() {
-            return None;
-        }
         let eligible = |entity| {
             engine.node(entity).is_some_and(|node| {
                 (mode == HitMode::Surface
@@ -238,6 +237,47 @@ impl Adapter {
                 }
             }
         }
+        self.walk_hit(x, y, true, target).flatten()
+    }
+
+    /// Find the frontmost painted node, including passive nodes that block
+    /// tooltips on controls behind them.
+    pub(crate) fn visual_at(
+        &self,
+        point: Point,
+        accepts: impl Fn(&PlacedNode) -> bool,
+    ) -> Option<&PlacedNode> {
+        self.find_visual_at(point, |node| accepts(node).then_some(node))
+    }
+
+    pub(crate) fn find_visual_at<'a, T>(
+        &'a self,
+        point: Point,
+        mut target: impl FnMut(&'a PlacedNode) -> Option<T>,
+    ) -> Option<T> {
+        let (x, y) = (point.x, point.y);
+        if !self.shared_matches.flights.is_empty() {
+            // Preserve ordinary paint order for tooltip targeting while
+            // pointer dispatch separately prioritizes shared flights.
+            return self.placed.iter().rev().find_map(|node| {
+                self.visual_contains_node(node, x, y)
+                    .then(|| target(node))
+                    .flatten()
+            });
+        }
+        self.walk_hit(x, y, false, target)
+    }
+
+    fn walk_hit<'a, T>(
+        &'a self,
+        x: f64,
+        y: f64,
+        track_dispatch: bool,
+        mut target: impl FnMut(&'a PlacedNode) -> Option<T>,
+    ) -> Option<T> {
+        if self.placed.is_empty() {
+            return None;
+        }
         self.refresh_hit_cache();
         // An omitted intermediate breaks the placed ancestor chain. Shared
         // elements in flight can also escape their former ancestor clips.
@@ -256,6 +296,13 @@ impl Adapter {
         let mut index = 0;
         let mut returning_to_parent = false;
         let cache = self.hit.borrow();
+        if !track_dispatch && cache.subtrees[0].end != self.placed.len() {
+            return self.placed.iter().rev().find_map(|node| {
+                self.visual_contains_node(node, x, y)
+                    .then(|| target(node))
+                    .flatten()
+            });
+        }
         // Like MyGO's hitIn, visit children from the end of paint order.
         // Each candidate either descends to its last child or advances to
         // its previous sibling, so a wide parent never fills a work stack.
@@ -291,7 +338,7 @@ impl Adapter {
                 if self.visual_contains_node(placed, x, y)
                     && let Some(hit) = target(placed)
                 {
-                    result = hit;
+                    result = Some(hit);
                     break;
                 }
             } else {
@@ -307,10 +354,12 @@ impl Adapter {
                 returning_to_parent = true;
             }
         }
-        drop(cache);
-        let mut cache = self.hit.borrow_mut();
-        cache.checks = checks;
-        cache.pruned = pruned;
+        if track_dispatch {
+            drop(cache);
+            let mut cache = self.hit.borrow_mut();
+            cache.checks = checks;
+            cache.pruned = pruned;
+        }
         result
     }
 

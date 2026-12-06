@@ -26,6 +26,49 @@ pub(super) enum MenuDismissal {
     Outside,
 }
 
+/// Resolve the scope once when visiting a sequence of tab stops.
+pub(super) struct ModalInputScope<'a> {
+    excluded: &'a [Entity],
+    departing: Option<Entity>,
+    restricted: bool,
+    panel: Option<Entity>,
+    select_owner: Option<Entity>,
+    menu_panels: Vec<Entity>,
+}
+
+impl ModalInputScope<'_> {
+    pub(super) fn contains(&self, engine: &Engine, entity: Entity) -> bool {
+        let has_exclusions = !self.excluded.is_empty() || self.departing.is_some();
+        let mut allowed = !self.restricted || self.select_owner == Some(entity);
+        let mut anchor = None;
+        for ancestor in std::iter::successors(Some(entity), |&child| engine.parent(child)) {
+            if self.departing == Some(ancestor) || self.excluded.contains(&ancestor) {
+                return false;
+            }
+            if !allowed {
+                allowed = self.panel == Some(ancestor) || self.menu_panels.contains(&ancestor);
+                if !allowed && anchor.is_none() && self.panel.is_some() {
+                    anchor = engine.passive_popup_anchor(ancestor);
+                }
+            }
+            if allowed && !has_exclusions {
+                return true;
+            }
+        }
+        allowed
+            || self
+                .panel
+                .zip(anchor)
+                .is_some_and(|(panel, anchor)| find_anchor(engine, panel, anchor).is_some())
+    }
+}
+
+fn is_passive_popup_of(engine: &Engine, panel: Entity, entity: Entity) -> bool {
+    std::iter::successors(Some(entity), |&child| engine.parent(child))
+        .find_map(|entity| engine.passive_popup_anchor(entity))
+        .is_some_and(|anchor| find_anchor(engine, panel, anchor).is_some())
+}
+
 impl Adapter {
     pub(super) fn select_owner(&self, engine: &Engine) -> Option<Entity> {
         let panel = self.select_panel?;
@@ -140,6 +183,28 @@ impl Adapter {
             .copied()
             .find(|e| engine.node(*e).is_some_and(|n| n.kind == Kind::Dialog))
     }
+
+    pub(super) fn modal_input_scope(&self, engine: &Engine) -> Option<ModalInputScope<'_>> {
+        let root = self.modal_root();
+        if root.is_none() && self.inactive_overlays.is_empty() && self.departing_popup.is_none() {
+            return None;
+        }
+        Some(ModalInputScope {
+            excluded: &self.inactive_overlays,
+            departing: self.departing_popup,
+            restricted: root.is_some(),
+            panel: root.and_then(|root| Self::overlay_panel(engine, root)),
+            select_owner: self.select_owner(engine),
+            menu_panels: self
+                .drawn_menu_start(engine)
+                .map_or_else(Vec::new, |start| {
+                    self.modal_stack[start..]
+                        .iter()
+                        .filter_map(|&(root, _)| Self::overlay_panel(engine, root))
+                        .collect()
+                }),
+        })
+    }
     pub(super) fn modal_allows(&self, engine: &Engine, entity: Entity) -> bool {
         if self
             .inactive_overlays
@@ -159,18 +224,7 @@ impl Adapter {
                     })
                 })
                 || self.modal_dialog(engine).is_some_and(|dialog| {
-                    contains(engine, dialog, entity)
-                        || std::iter::successors(Some(entity), |&child| engine.parent(child))
-                            .find_map(|root| {
-                                let node = engine.node(root)?;
-                                (node.kind == Kind::Overlay
-                                    && (node.style.popup_keeps_focus
-                                        || node.style.layout.popup_pass_through)
-                                    && node.style.modal_open)
-                                    .then_some(node.style.popup_anchor)
-                                    .flatten()
-                            })
-                            .is_some_and(|anchor| find_anchor(engine, dialog, anchor).is_some())
+                    contains(engine, dialog, entity) || is_passive_popup_of(engine, dialog, entity)
                 })
         })
     }
@@ -216,9 +270,7 @@ impl Adapter {
         self.passive_popups.clear();
         self.tips.open_tooltip_popups.clear();
         let roots: Vec<_> = engine
-            .node(engine.root())
-            .unwrap()
-            .children
+            .root_overlays()
             .iter()
             .copied()
             .filter(|&entity| {
@@ -382,22 +434,18 @@ impl Adapter {
         &self,
         engine: &'a Engine,
     ) -> impl Iterator<Item = (Entity, Entity)> + 'a {
-        engine
-            .node(engine.root())
-            .into_iter()
-            .flat_map(|root| root.children.iter())
-            .filter_map(|&root| {
-                let overlay = engine.node(root)?;
-                if !overlay.style.popup_keeps_focus || !overlay.style.modal_open {
-                    return None;
-                }
-                let panel = overlay
-                    .children
-                    .iter()
-                    .copied()
-                    .find(|&e| engine.node(e).is_some_and(|n| n.kind == Kind::Dialog))?;
-                Some((root, panel))
-            })
+        engine.root_popup_candidates().iter().filter_map(|&root| {
+            let overlay = engine.node(root)?;
+            if !overlay.style.popup_keeps_focus || !overlay.style.modal_open {
+                return None;
+            }
+            let panel = overlay
+                .children
+                .iter()
+                .copied()
+                .find(|&e| engine.node(e).is_some_and(|n| n.kind == Kind::Dialog))?;
+            Some((root, panel))
+        })
     }
 
     pub(super) fn active_suggestion(&self, engine: &Engine) -> Option<Entity> {
@@ -852,8 +900,15 @@ impl Adapter {
             if !style.modal_open {
                 return Some(consume());
             }
-            if key.key == "Tab" && !self.tab_order.iter().any(|e| self.modal_allows(engine, *e)) {
-                return Some(consume());
+            if key.key == "Tab" {
+                let scope = self.modal_input_scope(engine);
+                if !self.tab_order.iter().any(|&entity| {
+                    scope
+                        .as_ref()
+                        .is_none_or(|scope| scope.contains(engine, entity))
+                }) {
+                    return Some(consume());
+                }
             }
         }
         let point = match event {

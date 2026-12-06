@@ -6,6 +6,8 @@ use plico_renderer::{FrameSource, Point, Scene, TextContext, WheelDeltaMode};
 use plico_runtime::{HostView, Source};
 use std::time::Duration;
 
+const SIDEBAR_SWITCHES: usize = 64;
+
 #[derive(Default)]
 struct Split {
     enabled: bool,
@@ -35,6 +37,7 @@ impl HostView for Split {
                                         };
                                 };
                         }
+                        switch(cx, "Include completed", &mut false).width(170.);
                     };
                 column(cx).width(195.).height(160.).scroll_y(true)
                     + |cx| {
@@ -49,6 +52,11 @@ impl HostView for Split {
                                 + |cx| {
                                     text!(cx, "History {row}");
                                 };
+                        }
+                        for row in 0..SIDEBAR_SWITCHES {
+                            cx.keyed(row, |cx| {
+                                switch(cx, "Details", &mut false).width(170.);
+                            });
                         }
                     };
             };
@@ -114,13 +122,21 @@ fn split_scroll_projection_matches_full_placement_and_falls_back_for_two_ports()
             601 + u32::try_from(step % 2).unwrap(),
         );
 
-        let visits = projected.frame_diagnostics().backend.flatten_visits;
+        let work = projected.frame_diagnostics().backend;
+        let full_work = full.frame_diagnostics().backend;
+        let visits = work.flatten_visits;
         let nodes = projected.placed_nodes();
         assert!(visits > 0);
         if right == 0. {
             assert!(visits < nodes.len() / 2);
+            assert_eq!(work.control_align_checks, 1);
+            assert_eq!(
+                work.control_align_checks + SIDEBAR_SWITCHES + 1,
+                full_work.control_align_checks
+            );
         } else {
             assert_eq!(visits, nodes.len());
+            assert_eq!(work.control_align_checks, full_work.control_align_checks);
         }
         let expected = full.placed_nodes();
         assert_eq!(nodes.len(), expected.len());

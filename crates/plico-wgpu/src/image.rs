@@ -2,8 +2,13 @@
 use crate::bindings;
 use crate::{Error, Quad, Result};
 use peniko::{Extend, ImageAlphaType, ImageData, ImageFormat, ImageQuality, WeakBlob};
-use rustc_hash::FxHashSet;
-use std::{collections::HashMap, num::NonZeroUsize, rc::Rc};
+use rustc_hash::{FxBuildHasher, FxHashSet};
+use std::{
+    cell::OnceCell,
+    collections::HashMap,
+    num::{NonZeroU64, NonZeroUsize},
+    rc::Rc,
+};
 
 /// A physical-pixel textured quad. UVs are normalized source coordinates.
 pub struct ImageQuad {
@@ -25,12 +30,23 @@ pub struct ImageQuad {
     pub alpha: f32,
 }
 
-/// Tint applied to device-space path coverage during composition.
+/// A pixel-aligned, nearest-sampled glyph raster from scene preparation.
+#[doc(hidden)]
+#[derive(Clone, Copy)]
+pub struct PositionedGlyph<'a>(pub(crate) &'a ImageQuad);
+
+/// Device-space coverage painted with a tint during composition.
 pub struct CoveragePath {
     pub(crate) quad: Quad,
     pub(crate) image: crate::mask::CoveragePixels,
-    pub(crate) tint: [u8; 4],
+    pub(crate) tint: CoverageTint,
     pub(crate) grayscale: bool,
+}
+
+pub(crate) enum CoverageTint {
+    Path([u8; 4]),
+    Image([f32; 4]),
+    Gradient(Box<crate::scene::path_gradient::PathGradient>),
 }
 
 #[derive(Clone, Copy)]
@@ -56,13 +72,44 @@ impl ImageQuad {
     }
 
     pub(crate) fn may_minify(&self) -> bool {
-        // The fragment shader chooses LOD from physical-pixel derivatives.
-        // Keep a margin for interpolation precision and defer only when the
-        // full axis-aligned source is clearly magnified in both directions.
-        self.uv_transform.is_some()
-            || self.uv != [0., 0., 1., 1.]
-            || self.quad.rect[2] < self.image.width as f32 * 1.01
-            || self.quad.rect[3] < self.image.height as f32 * 1.01
+        if self.uv_transform.is_some() {
+            return true;
+        }
+        let [x, y, width, height] = self.quad.rect;
+        let source = [self.image.width as f32, self.image.height as f32];
+        // An aligned 1:1 draw has an exact one-texel footprint. Preserve the
+        // interpolation margin for other rectangles near native resolution.
+        if self.uv == [0., 0., 1., 1.]
+            && [width, height] == source
+            && x.fract() == 0.
+            && y.fract() == 0.
+        {
+            return false;
+        }
+        // Like MyGO's drawBitmap, compare the selected source area to its
+        // destination. A cropped picture can magnify even in a small quad.
+        let [_, _, u_span, v_span] = self.uv;
+        width < u_span.abs() * source[0] * 1.01 || height < v_span.abs() * source[1] * 1.01
+    }
+
+    pub(crate) fn mip_lod(&self, levels: u32) -> f32 {
+        if levels <= 1 || self.quality == ImageQuality::Low {
+            return 0.;
+        }
+        let width = self.image.width as f32;
+        let height = self.image.height as f32;
+        // The UV mapping is affine over the quad. Its screen-space slope
+        // stays constant across fragments, including across repeat seams.
+        let footprint = if let Some([xx, yx, xy, yy, _, _]) = self.uv_transform {
+            (xx * width)
+                .hypot(yx * height)
+                .max((xy * width).hypot(yy * height))
+        } else {
+            let [_, _, uv_width, uv_height] = self.uv;
+            (uv_width.abs() * width / self.quad.rect[2])
+                .max(uv_height.abs() * height / self.quad.rect[3])
+        };
+        footprint.max(1.).log2().min((levels - 1) as f32)
     }
 
     pub(crate) fn transformed_path_atlas_tile(&self) -> Option<[f32; 4]> {
@@ -102,12 +149,64 @@ pub(crate) struct ImageSampling {
     pub mipmaps: bool,
     pub sample_mips: bool,
 }
+
+#[derive(PartialEq, Eq)]
+pub(crate) struct ImageBindingKey {
+    source: Key,
+    quality: ImageQuality,
+    extend: [Extend; 2],
+    sample_mips: bool,
+}
+
+impl ImageSampling {
+    fn needs_mips(&self) -> bool {
+        self.sample_mips && self.mipmaps && self.quality != ImageQuality::Low
+    }
+
+    pub(crate) fn binding_key(&self, image: &ImageData) -> ImageBindingKey {
+        ImageBindingKey {
+            source: source_key(image, self.mipmaps, false),
+            quality: self.quality,
+            extend: self.extend,
+            sample_mips: self.needs_mips(),
+        }
+    }
+}
+
+impl ImageBindingKey {
+    fn mask(source: Key) -> Self {
+        Self {
+            source,
+            quality: ImageQuality::Low,
+            extend: [Extend::Pad; 2],
+            sample_mips: false,
+        }
+    }
+}
+
 type Key = (u64, u32, u32, u8);
 const TEXTURE_CACHE_ENTRIES: usize = 256;
 const TEXTURE_CACHE_BYTES: usize = 128 * 1024 * 1024;
+const MIN_MIP_SIDE: u32 = 64;
 const ALPHA_ONLY: u8 = 1 << 6;
+const MIP_CHAIN: u8 = 1 << 7;
+
+fn mip_chain_allocation(size: wgpu::Extent3d, base_bytes: usize) -> (u32, usize) {
+    let levels = size.max_mips(wgpu::TextureDimension::D2);
+    let mut bytes = base_bytes;
+    for level in 1..levels {
+        let mip = size.mip_level_size(level, wgpu::TextureDimension::D2);
+        bytes += mip.width as usize * mip.height as usize * 4;
+        if bytes > TEXTURE_CACHE_BYTES {
+            return (1, base_bytes);
+        }
+    }
+    (levels, bytes)
+}
 
 fn source_key(image: &ImageData, mipmaps: bool, alpha_only: bool) -> Key {
+    // A sampler change cannot alter the allocation when no mip chain fits.
+    let mipmaps = mipmaps && image.width.min(image.height) >= MIN_MIP_SIDE;
     (
         image.data.id(),
         image.width,
@@ -115,7 +214,7 @@ fn source_key(image: &ImageData, mipmaps: bool, alpha_only: bool) -> Key {
         image.format as u8
             | ((image.alpha_type as u8) << 4)
             | (u8::from(alpha_only) * ALPHA_ONLY)
-            | (u8::from(mipmaps) << 7),
+            | (u8::from(mipmaps) * MIP_CHAIN),
     )
 }
 enum UploadSource<'a> {
@@ -137,42 +236,97 @@ struct TextureEntry {
     primary: Option<(u8, Rc<GpuImage>)>,
     additional: HashMap<u8, Rc<GpuImage>>,
 }
+
+/// Image samplers share device lifetime with the pipelines. Filtering and
+/// addressing are independent of texture identity and mip view.
+#[derive(Default)]
+pub(crate) struct ImageSamplers {
+    entries: [OnceCell<wgpu::Sampler>; 18],
+}
+
+impl ImageSamplers {
+    fn get(
+        &self,
+        device: &wgpu::Device,
+        quality: ImageQuality,
+        extend: [Extend; 2],
+    ) -> &wgpu::Sampler {
+        let linear = quality != ImageQuality::Low;
+        let mode = |extend| match extend {
+            Extend::Pad => (0, wgpu::AddressMode::ClampToEdge),
+            Extend::Repeat => (1, wgpu::AddressMode::Repeat),
+            Extend::Reflect => (2, wgpu::AddressMode::MirrorRepeat),
+        };
+        let (u, address_mode_u) = mode(extend[0]);
+        let (v, address_mode_v) = mode(extend[1]);
+        self.entries[usize::from(linear) * 9 + u * 3 + v].get_or_init(|| {
+            let filter = if linear {
+                wgpu::FilterMode::Linear
+            } else {
+                wgpu::FilterMode::Nearest
+            };
+            device.create_sampler(&wgpu::SamplerDescriptor {
+                address_mode_u,
+                address_mode_v,
+                mag_filter: filter,
+                min_filter: filter,
+                mipmap_filter: wgpu::MipmapFilterMode::Linear,
+                ..Default::default()
+            })
+        })
+    }
+}
+
 pub(crate) struct ImageCache {
-    entries: lru::LruCache<Key, TextureEntry>,
+    entries: lru::LruCache<Key, TextureEntry, FxBuildHasher>,
+    samplers: Rc<ImageSamplers>,
     mip_generator: Option<crate::mipmap::MipGenerator>,
     // Textures whose base level is staged but whose mip commands have not yet
     // reached the queue. Keep these across failed/abandoned frames so retrying
     // cannot sample uninitialized levels.
     pending_mips: Vec<wgpu::Texture>,
     frame_sources: FxHashSet<u64>,
+    source_snapshot: Option<NonZeroU64>,
     frame: u64,
+    frame_open: bool,
     #[cfg(test)]
     force_cpu_mips: bool,
     bytes: usize,
     pub uploads: u64,
+    pub upload_bytes: u64,
     pub hits: u64,
     bindings: usize,
     binding_creations: u64,
 }
 impl Default for ImageCache {
     fn default() -> Self {
+        Self::with_samplers(Rc::default())
+    }
+}
+impl ImageCache {
+    pub(crate) fn with_samplers(samplers: Rc<ImageSamplers>) -> Self {
         Self {
-            entries: lru::LruCache::new(NonZeroUsize::new(TEXTURE_CACHE_ENTRIES).unwrap()),
+            entries: lru::LruCache::with_hasher(
+                NonZeroUsize::new(TEXTURE_CACHE_ENTRIES).unwrap(),
+                FxBuildHasher,
+            ),
+            samplers,
             bytes: 0,
             mip_generator: None,
             pending_mips: Vec::new(),
             frame_sources: FxHashSet::default(),
+            source_snapshot: None,
             frame: 0,
+            frame_open: false,
             #[cfg(test)]
             force_cpu_mips: false,
             uploads: 0,
+            upload_bytes: 0,
             hits: 0,
             bindings: 0,
             binding_creations: 0,
         }
     }
-}
-impl ImageCache {
     pub(crate) fn supports_mipmaps(image: &ImageData) -> bool {
         image.width.min(image.height) >= 64
     }
@@ -219,16 +373,13 @@ impl ImageCache {
         queue: &wgpu::Queue,
         layout: &wgpu::BindGroupLayout,
         image: &ImageData,
-        sampling: ImageSampling,
+        binding: &ImageBindingKey,
     ) -> Result<Rc<GpuImage>> {
-        self.get_internal(
-            device,
-            queue,
-            layout,
-            UploadSource::Image(image),
-            sampling,
-            false,
-        )
+        debug_assert_eq!(
+            binding.source,
+            source_key(image, binding.source.3 & MIP_CHAIN != 0, false)
+        );
+        self.get_internal(device, queue, layout, UploadSource::Image(image), binding)
     }
     pub fn get_mask(
         &mut self,
@@ -242,13 +393,7 @@ impl ImageCache {
             queue,
             layout,
             UploadSource::Image(image),
-            ImageSampling {
-                quality: ImageQuality::Low,
-                extend: [Extend::Pad; 2],
-                mipmaps: false,
-                sample_mips: false,
-            },
-            true,
+            &ImageBindingKey::mask(source_key(image, false, true)),
         )
     }
     pub(crate) fn validate_coverage(
@@ -276,13 +421,7 @@ impl ImageCache {
             queue,
             layout,
             UploadSource::Coverage(image),
-            ImageSampling {
-                quality: ImageQuality::Low,
-                extend: [Extend::Pad; 2],
-                mipmaps: false,
-                sample_mips: false,
-            },
-            true,
+            &ImageBindingKey::mask((image.data.id(), image.width, image.height, ALPHA_ONLY)),
         )
     }
 
@@ -292,31 +431,14 @@ impl ImageCache {
         queue: &wgpu::Queue,
         layout: &wgpu::BindGroupLayout,
         source: UploadSource<'_>,
-        sampling: ImageSampling,
-        alpha_only: bool,
+        binding: &ImageBindingKey,
     ) -> Result<Rc<GpuImage>> {
-        let ImageSampling {
+        let ImageBindingKey {
+            source: key,
             quality,
             extend,
-            mipmaps,
             sample_mips,
-        } = sampling;
-        let sample_mips = sample_mips && quality != ImageQuality::Low;
-        // Pixel identity excludes sampler policy. Bindings share one source texture.
-        let (data, width, height, key) = match source {
-            UploadSource::Image(image) => (
-                &image.data,
-                image.width,
-                image.height,
-                source_key(image, mipmaps, alpha_only),
-            ),
-            UploadSource::Coverage(image) => (
-                &image.data,
-                image.width,
-                image.height,
-                (image.data.id(), image.width, image.height, ALPHA_ONLY),
-            ),
-        };
+        } = *binding;
         if let Some(entry) = self.entries.get_mut(&key) {
             entry.used = self.frame;
             if entry.deferred_mips && sample_mips {
@@ -324,11 +446,17 @@ impl ImageCache {
                 entry.deferred_mips = false;
             }
             self.hits += 1;
-            let (image, created) = entry.binding(device, layout, quality, extend);
+            let (image, created) = entry.binding(device, layout, &self.samplers, quality, extend);
             self.bindings += usize::from(created);
             self.binding_creations += u64::from(created);
             return Ok(image);
         }
+        let (_, width, height, flags) = key;
+        let alpha_only = flags & ALPHA_ONLY != 0;
+        let data = match source {
+            UploadSource::Image(image) => &image.data,
+            UploadSource::Coverage(image) => &image.data,
+        };
         let _upload =
             tracing::debug_span!(target: "plico::perf", "wgpu.upload_image", width, height)
                 .entered();
@@ -366,52 +494,65 @@ impl ImageCache {
                 }
             }
         };
-        // Small glyph/run images and coverage masks do not need a mip chain.
-        let mut sizes = vec![[width, height]];
-        let bytes = pixels.len();
-        let mut texture_bytes = bytes;
-        if mipmaps && width.min(height) >= 64 {
-            let mut size = [width, height];
-            while size != [1, 1] {
-                size = [(size[0] / 2).max(1), (size[1] / 2).max(1)];
-                texture_bytes += size[0] as usize * size[1] as usize * 4;
-                sizes.push(size);
-            }
-            if texture_bytes > 128 * 1024 * 1024 {
-                sizes.truncate(1);
-                texture_bytes = bytes;
-            }
-        }
-        let gpu_mips = sizes.len() > 1 && crate::mipmap::MipGenerator::supported(device);
+        let size = wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        };
+        // A mip extent is determined by its level. Count the allocation here
+        // and derive extents on demand for the levels uploaded by the CPU.
+        let (levels, texture_bytes) = if flags & MIP_CHAIN != 0 {
+            mip_chain_allocation(size, pixels.len())
+        } else {
+            (1, pixels.len())
+        };
+        let gpu_mips = levels > 1 && crate::mipmap::MipGenerator::supported(device);
         #[cfg(test)]
         let gpu_mips = gpu_mips && !self.force_cpu_mips;
+        let deferred_mips = gpu_mips && !sample_mips;
         let allocation = tracing::debug_span!(target: "plico::perf", "wgpu.allocate_image",
-            levels=sizes.len(), texture_bytes, gpu_mips)
+            levels, texture_bytes, gpu_mips)
         .entered();
-        // A retired frame of the same shape can donate its allocation and
-        // sampler bindings. Its CPU blob and every scene using it have dropped.
-        let donor = self.entries.iter().find_map(|(old, entry)| {
-            (old.1 == key.1
+        // Prefer allocations whose CPU blob has been released.
+        let compatible = |old: &Key, entry: &TextureEntry| {
+            old.1 == key.1
                 && old.2 == key.2
                 && old.3 == key.3
+                && entry.bytes == texture_bytes
+                && entry
+                    .texture
+                    .usage()
+                    .contains(wgpu::TextureUsages::STORAGE_BINDING)
+                    == gpu_mips
                 && entry.used != self.frame
-                && entry.source.upgrade().is_none()
-                && !self.frame_sources.contains(&old.0))
-            .then_some(*old)
+                && !self.frame_sources.contains(&old.0)
+        };
+        let released = self.released_allocation(compatible);
+        let eviction = if released.is_none() {
+            self.eviction_candidate(texture_bytes)
+        } else {
+            None
+        };
+        let donor = released.or_else(|| {
+            // A live CPU snapshot can outlast its GPU cache entry, as in
+            // streamed video. Reuse the allocation only when this key
+            // would already be evicted by the ordinary cache policy.
+            let old = eviction?;
+            let entry = self.entries.peek(&old)?;
+            (compatible(&old, entry)
+                && entry.has_reusable_binding(quality, extend, deferred_mips)
+                && !self.pending_mips.contains(&entry.texture))
+            .then_some(old)
         });
-        let previous = donor.and_then(|old| self.entries.pop(&old));
+        let previous = donor.map(|old| self.entries.pop(&old).expect("texture reuse candidate"));
         let texture = previous
             .as_ref()
             .map(|entry| entry.texture.clone())
             .unwrap_or_else(|| {
                 device.create_texture(&wgpu::TextureDescriptor {
                     label: Some("Plico immutable image"),
-                    size: wgpu::Extent3d {
-                        width,
-                        height,
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: sizes.len() as u32,
+                    size,
+                    mip_level_count: levels,
                     sample_count: 1,
                     dimension: wgpu::TextureDimension::D2,
                     #[cfg(not(plico_wgpu_30))]
@@ -432,11 +573,11 @@ impl ImageCache {
                 })
             });
         drop(allocation);
-        let mut previous_size = sizes[0];
-        for (level, &[width, height]) in sizes.iter().enumerate() {
-            if level > 0 && gpu_mips {
-                break;
-            }
+        let mut previous_size = [width, height];
+        let upload_levels = if gpu_mips { 1 } else { levels };
+        for level in 0..upload_levels {
+            let extent = size.mip_level_size(level, wgpu::TextureDimension::D2);
+            let [width, height] = [extent.width, extent.height];
             if level > 0 {
                 pixels = std::borrow::Cow::Owned(
                     tracing::debug_span!(target: "plico::perf", "wgpu.cpu_mip", level)
@@ -449,7 +590,7 @@ impl ImageCache {
             queue.write_texture(
                 wgpu::TexelCopyTextureInfo {
                     texture: &texture,
-                    mip_level: level as u32,
+                    mip_level: level,
                     origin: wgpu::Origin3d::ZERO,
                     aspect: wgpu::TextureAspect::All,
                 },
@@ -459,47 +600,23 @@ impl ImageCache {
                     bytes_per_row: Some(width * if alpha_only { 1 } else { 4 }),
                     rows_per_image: Some(height),
                 },
-                wgpu::Extent3d {
-                    width,
-                    height,
-                    depth_or_array_layers: 1,
-                },
+                extent,
             );
+            self.upload_bytes += pixels.len() as u64;
             drop(staging);
             previous_size = [width, height];
         }
-        let deferred_mips = gpu_mips && !sample_mips;
         if gpu_mips && !deferred_mips {
             self.pending_mips.push(texture.clone());
         }
-        let bytes = texture_bytes;
-        let additional_bytes = if previous.is_none() { bytes } else { 0 };
-        while self.bytes + additional_bytes > TEXTURE_CACHE_BYTES
-            || self.entries.len() == self.entries.cap().get()
-        {
-            let evicted = if self.bytes + additional_bytes > TEXTURE_CACHE_BYTES {
-                self.entries.pop_lru().map(|(_, entry)| entry)
-            } else {
-                // When only entry slots are scarce, retire the oldest texture
-                // that uses at most its share of the byte budget. Tiny masks
-                // can then turn over without forcing a large image reupload.
-                let small = self
-                    .entries
-                    .iter()
-                    .rev()
-                    .find(|(_, entry)| entry.bytes <= TEXTURE_CACHE_BYTES / TEXTURE_CACHE_ENTRIES)
-                    .map(|(key, _)| *key);
-                if let Some(key) = small {
-                    self.entries.pop(&key)
-                } else {
-                    self.entries.pop_lru().map(|(_, entry)| entry)
-                }
-            };
-            let Some(evicted) = evicted else {
-                break;
-            };
+        // The cache is unchanged since selecting the eviction candidate unless
+        // an equal-sized donor already made room for the new entry.
+        let mut eviction = eviction.filter(|_| previous.is_none());
+        while let Some(key) = eviction {
+            let evicted = self.entries.pop(&key).expect("cache eviction candidate");
             self.bytes -= evicted.bytes;
             self.bindings -= usize::from(evicted.primary.is_some()) + evicted.additional.len();
+            eviction = self.eviction_candidate(texture_bytes);
         }
         let mut entry = if let Some(mut previous) = previous {
             previous.deferred_mips = deferred_mips;
@@ -507,27 +624,67 @@ impl ImageCache {
             previous.used = self.frame;
             previous
         } else {
-            self.bytes += bytes;
+            self.bytes += texture_bytes;
             TextureEntry {
                 deferred_mips,
                 texture,
                 source: data.downgrade(),
                 used: self.frame,
-                bytes,
+                bytes: texture_bytes,
                 primary: None,
                 additional: HashMap::new(),
             }
         };
-        let (binding, created) = entry.binding(device, layout, quality, extend);
+        let (binding, created) = entry.binding(device, layout, &self.samplers, quality, extend);
         self.entries.put(key, entry);
         self.bindings += usize::from(created);
         self.binding_creations += u64::from(created);
         self.uploads += 1;
         Ok(binding)
     }
-    pub fn begin_frame(&mut self) {
+
+    fn eviction_candidate(&self, additional_bytes: usize) -> Option<Key> {
+        if self.bytes + additional_bytes > TEXTURE_CACHE_BYTES {
+            return self.entries.peek_lru().map(|(key, _)| *key);
+        }
+        if self.entries.len() == self.entries.cap().get() {
+            // Tiny masks can turn over without forcing a large image reupload.
+            self.entries
+                .iter()
+                .rev()
+                .find(|(_, entry)| entry.bytes <= TEXTURE_CACHE_BYTES / TEXTURE_CACHE_ENTRIES)
+                .or_else(|| self.entries.peek_lru())
+                .map(|(key, _)| *key)
+        } else {
+            None
+        }
+    }
+    fn released_allocation(&self, compatible: impl Fn(&Key, &TextureEntry) -> bool) -> Option<Key> {
+        // Hits and new entries move to the MRU end. Until finish_frame
+        // stamps retained sources without promoting them, a current-frame
+        // LRU entry proves every entry is ineligible as a donor.
+        if self.frame_open
+            && self
+                .entries
+                .peek_lru()
+                .is_none_or(|(_, entry)| entry.used == self.frame)
+        {
+            return None;
+        }
+        self.entries.iter().find_map(|(old, entry)| {
+            (compatible(old, entry) && entry.source.upgrade().is_none()).then_some(*old)
+        })
+    }
+    /// Return whether the frame can reuse its existing source membership table.
+    pub fn begin_frame(&mut self, source_snapshot: Option<NonZeroU64>) -> bool {
         self.frame = self.frame.wrapping_add(1);
+        self.frame_open = true;
+        if source_snapshot.is_some() && source_snapshot == self.source_snapshot {
+            return true;
+        }
+        self.source_snapshot = source_snapshot;
         self.frame_sources.clear();
+        false
     }
     /// Register a source owned by the frame's draw stream through finish_frame.
     pub fn retain_source(&mut self, id: u64) {
@@ -536,9 +693,13 @@ impl ImageCache {
     pub(crate) fn retains_source(&self, id: u64) -> bool {
         self.frame_sources.contains(&id)
     }
+    pub(crate) fn access_count(&self) -> u64 {
+        self.uploads.wrapping_add(self.hits)
+    }
     pub fn finish_frame(&mut self) {
         const GRACE_FRAMES: u64 = 240;
 
+        self.frame_open = false;
         let stale: Vec<_> = self
             .entries
             .iter_mut()
@@ -561,7 +722,9 @@ impl ImageCache {
     }
     pub fn clear(&mut self) {
         self.entries.clear();
+        self.frame_open = false;
         self.frame_sources.clear();
+        self.source_snapshot = None;
         self.mip_generator = None;
         self.pending_mips.clear();
         self.bytes = 0;
@@ -613,18 +776,36 @@ impl ImageCache {
 }
 
 impl TextureEntry {
+    fn has_reusable_binding(
+        &self,
+        quality: ImageQuality,
+        extend: [Extend; 2],
+        base_only: bool,
+    ) -> bool {
+        self.additional.is_empty()
+            && self.primary.as_ref().is_some_and(|(mode, image)| {
+                *mode == Self::binding_mode(quality, extend, base_only)
+                    && Rc::strong_count(image) == 1
+            })
+    }
+
+    fn binding_mode(quality: ImageQuality, extend: [Extend; 2], base_only: bool) -> u8 {
+        quality as u8
+            | ((extend[0] as u8) << 2)
+            | ((extend[1] as u8) << 4)
+            | (u8::from(base_only) << 6)
+    }
+
     fn binding(
         &mut self,
         device: &wgpu::Device,
         layout: &wgpu::BindGroupLayout,
+        samplers: &ImageSamplers,
         quality: ImageQuality,
         extend: [Extend; 2],
     ) -> (Rc<GpuImage>, bool) {
         let base_only = self.deferred_mips;
-        let key = quality as u8
-            | ((extend[0] as u8) << 2)
-            | ((extend[1] as u8) << 4)
-            | (u8::from(base_only) << 6);
+        let key = Self::binding_mode(quality, extend, base_only);
         if let Some((mode, image)) = &self.primary
             && *mode == key
         {
@@ -633,24 +814,7 @@ impl TextureEntry {
         if let Some(image) = self.additional.get(&key) {
             return (image.clone(), false);
         }
-        let filter = if quality == ImageQuality::Low {
-            wgpu::FilterMode::Nearest
-        } else {
-            wgpu::FilterMode::Linear
-        };
-        let address = |mode| match mode {
-            Extend::Pad => wgpu::AddressMode::ClampToEdge,
-            Extend::Repeat => wgpu::AddressMode::Repeat,
-            Extend::Reflect => wgpu::AddressMode::MirrorRepeat,
-        };
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            address_mode_u: address(extend[0]),
-            address_mode_v: address(extend[1]),
-            mag_filter: filter,
-            min_filter: filter,
-            mipmap_filter: wgpu::MipmapFilterMode::Linear,
-            ..Default::default()
-        });
+        let sampler = samplers.get(device, quality, extend);
         let mip_levels = if base_only {
             1
         } else {
@@ -666,7 +830,7 @@ impl TextureEntry {
             layout,
             [
                 wgpu::BindingResource::TextureView(&view),
-                wgpu::BindingResource::Sampler(&sampler),
+                wgpu::BindingResource::Sampler(sampler),
             ],
         );
 
@@ -807,7 +971,64 @@ fn area_reduce_reference(source: &[u8], [sw, sh]: [u32; 2], [dw, dh]: [u32; 2]) 
 
 #[cfg(test)]
 mod mip_tests {
-    use super::{area_reduce, area_reduce_reference};
+    use super::*;
+
+    #[test]
+    fn mip_allocation_counts_odd_extents_and_drops_chains_over_budget() {
+        let allocation = |width: u32, height: u32| {
+            mip_chain_allocation(
+                wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+                width as usize * height as usize * 4,
+            )
+        };
+        assert_eq!(allocation(65, 67), (7, 23_008));
+        assert_eq!(allocation(128, 1), (8, 1020));
+        assert_eq!(allocation(8192, 4096), (1, TEXTURE_CACHE_BYTES));
+    }
+
+    #[test]
+    #[ignore = "requires a working wgpu adapter"]
+    fn equivalent_image_filters_share_device_samplers() {
+        let renderer = pollster::block_on(crate::Renderer::new()).unwrap();
+        let gpu = renderer.external_gpu_context();
+        let cache = ImageSamplers::default();
+        for u in [Extend::Pad, Extend::Repeat, Extend::Reflect] {
+            for v in [Extend::Pad, Extend::Repeat, Extend::Reflect] {
+                let extend = [u, v];
+                let low = cache.get(&gpu.device, ImageQuality::Low, extend);
+                let medium = cache.get(&gpu.device, ImageQuality::Medium, extend);
+                let high = cache.get(&gpu.device, ImageQuality::High, extend);
+                assert!(std::ptr::eq(medium, high));
+                assert!(!std::ptr::eq(low, high));
+            }
+        }
+        assert!(cache.entries.iter().all(|entry| entry.get().is_some()));
+    }
+
+    #[test]
+    fn image_lod_uses_screen_space_uv_slopes() {
+        let data = peniko::ImageData {
+            data: peniko::Blob::new(std::sync::Arc::new(vec![0; 64 * 32 * 4])),
+            width: 64,
+            height: 32,
+            format: peniko::ImageFormat::Rgba8,
+            alpha_type: peniko::ImageAlphaType::AlphaPremultiplied,
+        };
+        let mut image = ImageQuad::new(Quad::new([0., 0., 16., 16.], [1.; 4]), data);
+        assert_eq!(image.mip_lod(7), 2.);
+        image.uv = [0.25, 1., 0.5, -1.];
+        assert_eq!(image.mip_lod(7), 1.);
+        image.uv_transform = Some([0., -0.125, 0.03125, 0., 4., -3.]);
+        assert_eq!(image.mip_lod(7), 2.);
+        assert_eq!(image.mip_lod(2), 1.);
+        assert_eq!(image.mip_lod(1), 0.);
+        image.quality = ImageQuality::Low;
+        assert_eq!(image.mip_lod(7), 0.);
+    }
     #[test]
     fn odd_area_reduction_preserves_edges_and_premultiplied_alpha() {
         let source = [vec![0; 8], vec![255; 4]].concat();

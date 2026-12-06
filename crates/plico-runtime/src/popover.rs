@@ -1,10 +1,10 @@
 //! Lay out anchored panels at their destination, then present the current pose.
 use super::*;
 
+#[cfg(test)]
+mod anchor_tests;
 mod attachment;
-mod visible_anchors;
 use attachment::{edges, place_axis};
-use visible_anchors::VisibleAnchors;
 
 fn side_attachment(
     anchor: [f32; 4],
@@ -50,6 +50,25 @@ struct PopupContent {
     radii: CornerRadii,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PopoverUpdate {
+    Layout,
+    Scroll,
+    Presentation,
+}
+
+fn anchored_popup_roots(engine: &Engine) -> impl Iterator<Item = Entity> + '_ {
+    engine
+        .root_popup_candidates()
+        .iter()
+        .copied()
+        .filter(|&entity| {
+            engine
+                .node(entity)
+                .is_some_and(|node| node.style.popup_anchor.is_some())
+        })
+}
+
 impl Adapter {
     // Compare the resolved visual boxes after presentation transforms compose.
     // Only attached panels matter; a moving subtree can carry unused anchors.
@@ -65,18 +84,21 @@ impl Adapter {
             .filter_map(|placement| Some((placement.root, *self.reverse.get(&placement.anchor)?)))
     }
 
-    fn popup_anchor_bounds(
-        &self,
-        engine: &Engine,
-        token: u64,
-        anchors: &mut Option<VisibleAnchors>,
-    ) -> Option<(NodeId, [f32; 4])> {
-        let mut nodes = self.placed.iter().map(|p| p.node_id);
-        let anchor_id = |node| engine.node(*self.reverse.get(&node)?)?.style.anchor_id;
-        let visible = match anchors {
-            Some(anchors) => anchors.find(nodes, token, anchor_id),
-            None => nodes.find(|&node| anchor_id(node) == Some(token)),
-        };
+    fn popup_anchor_bounds(&self, engine: &Engine, token: u64) -> Option<(NodeId, [f32; 4])> {
+        // A duplicated token resolves to the first placed node, just as
+        // scanning the current projection would.
+        let candidates = engine.popup_anchor_candidates(token);
+        if candidates.is_empty() {
+            return None;
+        }
+        let visible = candidates
+            .iter()
+            .filter_map(|&entity| {
+                let id = self.backend_id(entity)?;
+                Some((*self.placed_indices.get(&id)?, id))
+            })
+            .min_by_key(|&(index, _)| index)
+            .map(|(_, id)| id);
         let id = visible.or_else(|| {
             let original = modal::find_anchor(engine, engine.root(), token)?;
             self.backend_id(engine.toolbar_overflow_proxy(original)?)
@@ -89,7 +111,6 @@ impl Adapter {
         engine: &Engine,
         root: Entity,
         previous: Option<&PopupPlacement>,
-        anchors: &mut Option<VisibleAnchors>,
     ) -> Option<(NodeId, [f32; 4])> {
         let token = engine.node(root)?.style.popup_anchor?;
         if let Some(previous) = previous
@@ -101,7 +122,7 @@ impl Adapter {
         {
             return Some((previous.anchor, bounds));
         }
-        self.popup_anchor_bounds(engine, token, anchors)
+        self.popup_anchor_bounds(engine, token)
     }
 
     pub(super) fn position_popovers(
@@ -111,7 +132,12 @@ impl Adapter {
         width: f32,
         height: f32,
     ) {
-        self.layout_popovers(engine, tcx, width, height, false);
+        let update = if self.geometry_dirty || self.popup_motion_changed {
+            PopoverUpdate::Layout
+        } else {
+            PopoverUpdate::Scroll
+        };
+        self.layout_popovers(engine, tcx, width, height, update);
     }
 
     pub(super) fn reposition_moving_popovers(
@@ -121,7 +147,12 @@ impl Adapter {
         width: f32,
         height: f32,
     ) {
-        self.layout_popovers(engine, tcx, width, height, !self.popup_motion_changed);
+        let update = if self.popup_motion_changed {
+            PopoverUpdate::Layout
+        } else {
+            PopoverUpdate::Presentation
+        };
+        self.layout_popovers(engine, tcx, width, height, update);
     }
 
     fn layout_popovers(
@@ -130,7 +161,7 @@ impl Adapter {
         tcx: &mut TextContext,
         width: f32,
         height: f32,
-        moving: bool,
+        update: PopoverUpdate,
     ) {
         // Like MyGO reattach, movement of the anchor preserves the panel's
         // measured size. Anchor-width controls still need fresh measurement.
@@ -138,9 +169,11 @@ impl Adapter {
             .popup_placements
             .drain(..)
             .filter(|p| {
-                moving
+                update != PopoverUpdate::Layout
                     && engine.node(p.root).is_some_and(|n| {
-                        n.style.layout.popup_attachment.is_some() && !n.style.popup_keeps_focus
+                        !n.style.popup_keeps_focus
+                            && (update == PopoverUpdate::Scroll
+                                || n.style.layout.popup_attachment.is_some())
                     })
                     && self
                         .reverse
@@ -150,22 +183,10 @@ impl Adapter {
             })
             .map(|p| (p.root, p))
             .collect();
-        let roots: Vec<_> = engine
-            .node(engine.root())
-            .unwrap()
-            .children
-            .iter()
-            .copied()
-            .filter(|e| {
-                engine
-                    .node(*e)
-                    .is_some_and(|n| n.style.popup_anchor.is_some())
-            })
-            .collect();
+        let roots: Vec<_> = anchored_popup_roots(engine).collect();
         if roots.is_empty() {
             return;
         }
-        let mut anchors = (roots.len() > 1).then(VisibleAnchors::default);
         let viewport = [width, height];
         // Measure at viewport constraints first; a previously flipped/clamped panel must
         // be allowed to grow again when the window or anchor moves.
@@ -207,7 +228,7 @@ impl Adapter {
                     && let Some((_, bounds)) = overlay
                         .style
                         .popup_anchor
-                        .and_then(|token| self.popup_anchor_bounds(engine, token, &mut anchors))
+                        .and_then(|token| self.popup_anchor_bounds(engine, token))
                 {
                     let anchor_width = (bounds[2] - bounds[0]).clamp(0., maximum);
                     if fit_select {
@@ -229,9 +250,13 @@ impl Adapter {
             }
         }
         if measure {
-            self.relayout_popovers(engine, tcx, width, height, &mut anchors);
+            self.relayout_popovers(engine, tcx, width, height);
         }
         let mut fresh_projection = measure;
+        let single_scroll = roots.len() == 1
+            && update == PopoverUpdate::Scroll
+            && !self.presentation_dirty
+            && self.presentation_roots.is_empty();
         // Full-viewport absolute portals are independent when every anchor
         // lives outside them. Resolve those anchors once and commit placement
         // together. A nested anchor needs the previous panel's final geometry.
@@ -240,12 +265,8 @@ impl Adapter {
                 roots
                     .iter()
                     .map(|&root| {
-                        let anchor = self.popup_placement_anchor(
-                            engine,
-                            root,
-                            retained.get(&root),
-                            &mut anchors,
-                        )?;
+                        let anchor =
+                            self.popup_placement_anchor(engine, root, retained.get(&root))?;
                         let entity = *self.reverse.get(&anchor.0)?;
                         let inside_popup =
                             std::iter::successors(Some(entity), |&e| engine.parent(e))
@@ -259,8 +280,9 @@ impl Adapter {
         let mut deferred_portals = Vec::new();
         for (index, root) in roots.into_iter().enumerate() {
             let previous = retained.remove(&root);
+            let retained_placement = previous.is_some();
             let anchor = independent_anchors.as_ref().map_or_else(
-                || self.popup_placement_anchor(engine, root, previous.as_ref(), &mut anchors),
+                || self.popup_placement_anchor(engine, root, previous.as_ref()),
                 |anchors| Some(anchors[index]),
             );
             let Some((anchor_id, anchor_bounds)) = anchor else {
@@ -393,7 +415,7 @@ impl Adapter {
                     if self.set_popup_layout_style(id, style.clone())
                         || self.tree.dirty(id).unwrap()
                     {
-                        self.relayout_popovers(engine, tcx, width, height, &mut anchors);
+                        self.relayout_popovers(engine, tcx, width, height);
                         fresh_projection = true;
                     }
                     let measured = self.placed[self.placed_indices[&id]].rect;
@@ -496,14 +518,22 @@ impl Adapter {
                 || !(overlay.popup_motion || self.popup_motions.contains_key(&root));
             let content = if !placement_changed && resting_content {
                 content.and_then(|id| self.popup_content(id))
-            } else if independent_anchors.is_some() {
+            } else if independent_anchors.is_some()
+                || single_scroll
+                    && retained_placement
+                    && resting_content
+                    && self.reverse.get(&anchor_id).is_some_and(|&entity| {
+                        !std::iter::successors(Some(entity), |&e| engine.parent(e))
+                            .any(|e| e == root)
+                    })
+            {
                 deferred_portals.push(self.nodes[&root].id);
                 if let Some(id) = content {
                     deferred_content.push((self.popup_placements.len(), id));
                 }
                 None
             } else {
-                self.relayout_popovers(engine, tcx, width, height, &mut anchors);
+                self.relayout_popovers(engine, tcx, width, height);
                 fresh_projection = true;
                 content.and_then(|id| self.popup_content(id))
             };
@@ -524,7 +554,8 @@ impl Adapter {
                 tcx,
                 viewport,
                 &deferred_portals,
-                fresh_projection,
+                fresh_projection || single_scroll,
+                single_scroll,
             );
             for (index, id) in deferred_content {
                 self.popup_placements[index].content = self.popup_content(id);
@@ -884,16 +915,12 @@ impl Adapter {
         tcx: &mut TextContext,
         width: f32,
         height: f32,
-        anchors: &mut Option<VisibleAnchors>,
     ) {
         let root = self.nodes[&engine.root()].id;
         self.compute_engine_layout(engine, tcx, [width, height]);
         self.stats.layout_runs += 1;
         let composed = self.rebuild_placed(root);
         self.update_presentation(composed, false);
-        if let Some(anchors) = anchors {
-            anchors.clear();
-        }
     }
 
     fn relayout_independent_popovers(
@@ -903,6 +930,7 @@ impl Adapter {
         viewport: [f32; 2],
         portals: &[NodeId],
         fresh_projection: bool,
+        single_scroll: bool,
     ) {
         let root = self.nodes[&engine.root()].id;
         let root_layout = self.tree.layout(root).ok().copied();
@@ -916,6 +944,15 @@ impl Adapter {
                 })
                 .collect::<Option<Vec<_>>>()
         });
+        if single_scroll
+            && self.can_patch_popup_portals()
+            && let Some(Some(previous)) = previous.as_ref()
+            && let [(portal, old)] = previous.as_slice()
+            && self.compute_viewport_portal_layout(engine, tcx, root, *portal, viewport, old)
+            && self.patch_popup_portals(root, previous).is_some()
+        {
+            return;
+        }
         self.compute_engine_layout(engine, tcx, viewport);
         self.stats.layout_runs += 1;
         // Absolute viewport portals cannot displace their siblings. If their
@@ -929,6 +966,67 @@ impl Adapter {
         let composed = self.rebuild_placed(root);
         self.update_presentation(composed, false);
     }
+
+    fn compute_viewport_portal_layout(
+        &mut self,
+        engine: &Engine,
+        tcx: &mut TextContext,
+        root: NodeId,
+        portal: NodeId,
+        viewport: [f32; 2],
+        previous: &taffy::Layout,
+    ) -> bool {
+        let root_layout = self.tree.unrounded_layout(root);
+        if root_layout.location != taffy::Point::ZERO
+            || root_layout.border != Rect::ZERO
+            || root_layout.padding != Rect::ZERO
+            || root_layout.scrollbar_size != taffy::Size::ZERO
+            || previous.location != taffy::Point::ZERO
+            || previous.size != root_layout.size
+            || [root_layout.size.width, root_layout.size.height] != viewport
+        {
+            return false;
+        }
+        // Fixed descendants are positioned by the window rather than the portal.
+        if self.portal_has_fixed_descendants(portal) {
+            return false;
+        }
+        let previous_unrounded = *self.tree.unrounded_layout(portal);
+        if !popup_overflow_fits_viewport(previous_unrounded, viewport) {
+            return false;
+        }
+        self.compute_engine_layout_at(engine, tcx, portal, viewport);
+        self.stats.layout_runs += 1;
+        self.stats.portal_layout_runs += 1;
+        let next = *self.tree.unrounded_layout(portal);
+        // Overflow inside the portal's viewport-sized border box cannot move
+        // its siblings or enlarge the window's own overflow. Painter order
+        // comes from the retained tree; Taffy sets an independent root's order to zero.
+        popup_overflow_fits_viewport(next, viewport)
+            && previous_unrounded
+                == taffy::Layout {
+                    order: previous_unrounded.order,
+                    scrollable_overflow_rect: previous_unrounded.scrollable_overflow_rect,
+                    ..next
+                }
+    }
+
+    fn portal_has_fixed_descendants(&self, portal: NodeId) -> bool {
+        self.tree.child_ids(portal).any(|child| {
+            self.tree
+                .style(child)
+                .is_ok_and(|style| style.position == Position::Fixed)
+                || self.portal_has_fixed_descendants(child)
+        })
+    }
+}
+
+fn popup_overflow_fits_viewport(layout: taffy::Layout, [width, height]: [f32; 2]) -> bool {
+    let overflow = layout.scrollable_overflow_rect.rect();
+    overflow.left >= 0.
+        && overflow.top >= 0.
+        && overflow.right <= width
+        && overflow.bottom <= height
 }
 
 fn rect_center([left, top, right, bottom]: [f32; 4]) -> [f32; 2] {

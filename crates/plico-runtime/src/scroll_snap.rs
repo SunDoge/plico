@@ -1,6 +1,7 @@
 //! Scroll snap geometry and destinations, following MyGO ui/snap.go (MIT).
 use crate::Adapter;
-use plico::{Align, Engine, Position, Snap};
+use plico::{Align, Engine, Position, Snap, Style};
+use plico_renderer::layout::PlacedNode;
 use std::time::Duration;
 use taffy::NodeId;
 
@@ -57,11 +58,8 @@ impl Adapter {
         search: SnapSearch,
     ) -> Option<SnapPoint> {
         let port = &self.placed[index];
-        let mode = engine
-            .node(*self.reverse.get(&port.node_id)?)?
-            .style
-            .layout
-            .scroll_snap;
+        let style = engine.retained_style(*self.reverse.get(&port.node_id)?)?;
+        let mode = style.layout.scroll_snap;
         if mode == Snap::None || !port.scroll.scrollable[axis] {
             return None;
         }
@@ -124,6 +122,39 @@ impl Adapter {
                 .tree
                 .style(port.node_id)
                 .is_ok_and(|style| style.direction == taffy::Direction::Rtl);
+        if let SnapSearch::Marker(SnapMarker::Element(id)) = search {
+            let &slot = self.placed_indices.get(&id)?;
+            let node = &self.placed[slot];
+            if slot <= index || node.depth <= port.depth {
+                return None;
+            }
+            let style = engine.retained_style(*self.reverse.get(&id)?)?;
+            let align = style.layout.snap_alignment[axis]?;
+            if excluded_from_snap(style) {
+                return None;
+            }
+            for parent in self.placed_ancestors(id) {
+                if parent.node_id == port.node_id {
+                    return Some(SnapPoint {
+                        offset: snap_offset(port, node, axis, at, align, rtl),
+                        marker: Some(SnapMarker::Element(id)),
+                    });
+                }
+                if parent.depth <= port.depth {
+                    return None;
+                }
+                if let Some(style) = self
+                    .reverse
+                    .get(&parent.node_id)
+                    .and_then(|&entity| engine.retained_style(entity))
+                    && (excluded_from_snap(style) || style.scroll_x || style.scroll_y)
+                {
+                    return None;
+                }
+            }
+            // Flattening can omit a zero-size parent while retaining its
+            // children. Use the placement order when the chain is incomplete.
+        }
         let mut best = None;
         let mut marked = false;
         let mut skip_depth = usize::MAX;
@@ -135,18 +166,14 @@ impl Adapter {
                 continue;
             }
             skip_depth = usize::MAX;
-            let Some(declaration) = self
+            let Some(style) = self
                 .reverse
                 .get(&node.node_id)
-                .and_then(|&id| engine.node(id))
+                .and_then(|&id| engine.retained_style(id))
             else {
                 continue;
             };
-            let style = declaration.style;
-            if style.absolute.is_some()
-                || style.overlay
-                || style.layout.position == Position::Absolute
-            {
+            if excluded_from_snap(style) {
                 skip_depth = node.depth;
                 continue;
             }
@@ -163,20 +190,7 @@ impl Adapter {
                 continue;
             }
             marked = true;
-            let base = port.scroll.offset[axis] - port.content_origin[axis];
-            let mut low = node.rect[axis] + base;
-            let mut high = node.rect[axis + 2] + base - view;
-            if high < low {
-                let point = match align {
-                    Align::Start if !rtl => low,
-                    Align::End if rtl => low,
-                    Align::Start | Align::End => high,
-                    _ => (low + high) * 0.5,
-                };
-                low = point;
-                high = point;
-            }
-            let target = at.clamp(low.clamp(0., range), high.clamp(0., range));
+            let target = snap_offset(port, node, axis, at, align, rtl);
             if matches!(search, SnapSearch::Beyond(from) if (target - from) * (at - from).signum() <= 0.5)
             {
                 continue;
@@ -210,6 +224,36 @@ impl Adapter {
             _ => None,
         }
     }
+}
+
+fn excluded_from_snap(style: &Style) -> bool {
+    style.absolute.is_some() || style.overlay || style.layout.position == Position::Absolute
+}
+
+fn snap_offset(
+    port: &PlacedNode,
+    node: &PlacedNode,
+    axis: usize,
+    at: f32,
+    align: Align,
+    rtl: bool,
+) -> f32 {
+    let range = port.scroll.range[axis];
+    let base = port.scroll.offset[axis] - port.content_origin[axis];
+    let low = node.rect[axis] + base;
+    let high = node.rect[axis + 2] + base - port.content_size[axis];
+    let (low, high) = if high < low {
+        let point = match align {
+            Align::Start if !rtl => low,
+            Align::End if rtl => low,
+            Align::Start | Align::End => high,
+            _ => (low + high) * 0.5,
+        };
+        (point, point)
+    } else {
+        (low, high)
+    };
+    at.clamp(low.clamp(0., range), high.clamp(0., range))
 }
 
 impl Adapter {
@@ -279,8 +323,8 @@ impl Adapter {
             }
             if name == " "
                 && engine
-                    .node(self.reverse[&id])
-                    .is_some_and(|node| node.style.layout.scroll_snap == Snap::None)
+                    .retained_style(self.reverse[&id])
+                    .is_some_and(|style| style.layout.scroll_snap == Snap::None)
             {
                 self.scrollbars.reveal(id, now);
                 self.scroll_to(id, axis, requested, self.smooth_scroll_enabled, now);
@@ -306,8 +350,8 @@ impl Adapter {
         if self
             .reverse
             .get(&port)
-            .and_then(|&entity| engine.node(entity))
-            .is_some_and(|node| node.style.layout.scroll_snap != Snap::None)
+            .and_then(|&entity| engine.retained_style(entity))
+            .is_some_and(|style| style.layout.scroll_snap != Snap::None)
         {
             self.scroll_snap_quiet.insert((port, axis), deadline);
         }
@@ -390,18 +434,27 @@ impl Adapter {
         at: f32,
     ) -> Option<SnapPoint> {
         let index = *self.placed_indices.get(&port)?;
-        if engine.node(self.reverse[&port])?.style.layout.scroll_snap == Snap::None {
+        if engine
+            .retained_style(self.reverse[&port])?
+            .layout
+            .scroll_snap
+            == Snap::None
+        {
             return None;
         }
         let mut marker = None;
         for &element in path {
-            let Some(node) = self.reverse.get(&element).and_then(|&e| engine.node(e)) else {
+            let Some(style) = self
+                .reverse
+                .get(&element)
+                .and_then(|&entity| engine.retained_style(entity))
+            else {
                 continue;
             };
-            if node.style.scroll_x || node.style.scroll_y {
+            if style.scroll_x || style.scroll_y {
                 marker = None;
             }
-            if marker.is_none() && node.style.layout.snap_alignment[axis].is_some() {
+            if marker.is_none() && style.layout.snap_alignment[axis].is_some() {
                 marker = Some(element);
             }
         }
@@ -424,9 +477,8 @@ impl Adapter {
             let id = port.node_id;
             let active_axes = port.scroll.scrollable;
             let mode = engine
-                .node(self.reverse[&id])
+                .retained_style(self.reverse[&id])
                 .unwrap()
-                .style
                 .layout
                 .scroll_snap;
             if mode == Snap::None {
@@ -475,3 +527,6 @@ impl Adapter {
         changed
     }
 }
+
+#[cfg(test)]
+mod tests;

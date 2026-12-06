@@ -2,27 +2,30 @@
 
 #![warn(missing_docs)]
 
+mod decode;
 mod png_thumbnail;
+mod thumbnail_box;
 
 use std::sync::Arc;
 
 use peniko::{Blob, ImageAlphaType, ImageBrush, ImageData, ImageFormat};
 
+// A rounded numerator is at most 255 * 256 + 128. Rounding a reciprocal
+// up adds less than 1 / 256 to the quotient, so truncating it is exact
+// for every denominator from 1 to 256.
+const BYTE_RECIPROCALS: [u64; 257] = {
+    let mut values = [0; 257];
+    let mut divisor = 1;
+    while divisor < values.len() {
+        values[divisor] = (1_u64 << 24).div_ceil(divisor as u64);
+        divisor += 1;
+    }
+    values
+};
+
 /// Convert premultiplied RGBA8 pixels to straight alpha in place.
 #[inline]
 pub fn unpremultiply_rgba8(pixels: &mut [u8]) {
-    // Round each reciprocal up. A channel numerator is at most 65,152,
-    // so the excess introduced by the multiply is less than 1 / 255.
-    // That's below the distance from any non-integer quotient to the next integer.
-    const RECIPROCALS: [u64; 256] = {
-        let mut values = [0; 256];
-        let mut alpha = 1;
-        while alpha < values.len() {
-            values[alpha] = (1_u64 << 24).div_ceil(alpha as u64);
-            alpha += 1;
-        }
-        values
-    };
     for pixel in pixels.as_chunks_mut::<4>().0 {
         let alpha = usize::from(pixel[3]);
         if alpha == 0 {
@@ -32,7 +35,7 @@ pub fn unpremultiply_rgba8(pixels: &mut [u8]) {
         if alpha == 255 {
             continue;
         }
-        let reciprocal = RECIPROCALS[alpha];
+        let reciprocal = BYTE_RECIPROCALS[alpha];
         for channel in &mut pixel[..3] {
             let numerator = u64::from(*channel) * 255 + (alpha / 2) as u64;
             *channel = ((numerator * reciprocal) >> 24).min(255) as u8;
@@ -99,6 +102,21 @@ fn thumbnail_dimensions(width: u32, height: u32, max_side: u32) -> Option<[u32; 
     Some([scaled(width), scaled(height)])
 }
 
+/// Decode a proportional thumbnail directly into a shared bitmap.
+/// A zero side keeps the original size. The decoded RGBA buffer is transferred
+/// to the bitmap without copying and the original decode limits still apply.
+pub fn decode_bitmap_scaled_with_limits(
+    bytes: &[u8],
+    limits: DecodeLimits,
+    max_side: u32,
+) -> image::ImageResult<plico::Bitmap> {
+    let (image, _) = decode::pixels(bytes, limits, max_side)?;
+    let (width, height) = image.dimensions();
+    plico::Bitmap::from_rgba(width, height, image.into_raw()).map_err(|error| {
+        image::ImageError::IoError(std::io::Error::new(std::io::ErrorKind::InvalidData, error))
+    })
+}
+
 /// A decoded RGBA image retained by the host and shared by every node using it.
 #[derive(Clone, Debug)]
 pub struct RasterImage {
@@ -129,66 +147,7 @@ impl RasterImage {
         limits: DecodeLimits,
         max_side: u32,
     ) -> image::ImageResult<Self> {
-        limits.check_input(bytes)?;
-        let format = image::guess_format(bytes)?;
-        if format == image::ImageFormat::Png
-            && max_side > 0
-            && let Some((image, opaque)) = png_thumbnail::decode(bytes, limits, max_side)
-        {
-            return Ok(Self::from_decoded(image, opaque));
-        }
-        let (image, opaque) = match format {
-            image::ImageFormat::Png => {
-                let decoder = image::codecs::png::PngDecoder::new(std::io::Cursor::new(bytes))?;
-                Self::decode_with(decoder, limits)?
-            }
-            image::ImageFormat::Bmp => {
-                let decoder = image::codecs::bmp::BmpDecoder::new(std::io::Cursor::new(bytes))?;
-                Self::decode_with(decoder, limits)?
-            }
-            image::ImageFormat::Gif => {
-                let decoder = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(bytes))?;
-                Self::decode_with(decoder, limits)?
-            }
-            image::ImageFormat::Ico => {
-                let decoder = image::codecs::ico::IcoDecoder::new(std::io::Cursor::new(bytes))?;
-                Self::decode_with(decoder, limits)?
-            }
-            image::ImageFormat::Jpeg => {
-                let decoder = image::codecs::jpeg::JpegDecoder::new(std::io::Cursor::new(bytes))?;
-                Self::decode_with(decoder, limits)?
-            }
-            image::ImageFormat::WebP => {
-                let decoder = image::codecs::webp::WebPDecoder::new(std::io::Cursor::new(bytes))?;
-                if decoder.has_animation() {
-                    return Err(image::ImageError::Unsupported(
-                        image::error::UnsupportedError::from_format_and_kind(
-                            image::ImageFormat::WebP.into(),
-                            image::error::UnsupportedErrorKind::GenericFeature(
-                                "animated WebP: use AnimatedImage::decode_webp".into(),
-                            ),
-                        ),
-                    ));
-                }
-                Self::decode_with(decoder, limits)?
-            }
-            format => {
-                return Err(image::ImageError::Unsupported(
-                    image::error::UnsupportedError::from_format_and_kind(
-                        image::error::ImageFormatHint::Exact(format),
-                        image::error::UnsupportedErrorKind::Format(
-                            image::error::ImageFormatHint::Exact(format),
-                        ),
-                    ),
-                ));
-            }
-        };
-        let (width, height) = image.dimensions();
-        let image = if let Some([width, height]) = thumbnail_dimensions(width, height, max_side) {
-            image::imageops::thumbnail(&image, width, height)
-        } else {
-            image
-        };
+        let (image, opaque) = decode::pixels(bytes, limits, max_side)?;
         Ok(Self::from_decoded(image, opaque))
     }
 
@@ -200,24 +159,6 @@ impl RasterImage {
             raster.brush.image.alpha_type = ImageAlphaType::AlphaPremultiplied;
         }
         raster
-    }
-
-    fn decode_with(
-        mut decoder: impl image::ImageDecoder,
-        limits: DecodeLimits,
-    ) -> image::ImageResult<(image::RgbaImage, bool)> {
-        let (width, height) = decoder.dimensions();
-        limits.check_dimensions(width, height)?;
-        let mut decoder_limits = image::Limits::default();
-        decoder_limits.max_image_width = Some(limits.max_dimension);
-        decoder_limits.max_image_height = Some(limits.max_dimension);
-        decoder_limits.max_alloc = Some(limits.max_rgba_bytes);
-        decoder.set_limits(decoder_limits)?;
-        let orientation = decoder.orientation()?;
-        let mut image = image::DynamicImage::from_decoder(decoder)?;
-        let opaque = !image.color().has_alpha();
-        image.apply_orientation(orientation);
-        Ok((image.into_rgba8(), opaque))
     }
 
     /// Generate a separate aspect-preserving thumbnail; never mutates the source
@@ -338,6 +279,42 @@ mod tests {
                 RasterImage::decode_scaled_with_limits(&encoded, DecodeLimits::default(), side)
                     .unwrap();
             assert_eq!(thumbnail.size(), expected);
+            let bitmap =
+                decode_bitmap_scaled_with_limits(&encoded, DecodeLimits::default(), side).unwrap();
+            assert_eq!(bitmap.dimensions(), expected.map(|value| value as u32));
+            assert_eq!(bitmap.pixels(), thumbnail.rgba());
+        }
+    }
+
+    #[test]
+    fn bitmap_decode_uses_original_image_limits_before_scaling() {
+        let mut encoded = Vec::new();
+        image::codecs::png::PngEncoder::new(&mut encoded)
+            .write_image(
+                &[0, 1, 2, 3].repeat(16),
+                4,
+                4,
+                image::ExtendedColorType::Rgba8,
+            )
+            .unwrap();
+        for limits in [
+            DecodeLimits {
+                max_encoded_bytes: encoded.len() - 1,
+                ..Default::default()
+            },
+            DecodeLimits {
+                max_dimension: 3,
+                ..Default::default()
+            },
+            DecodeLimits {
+                max_rgba_bytes: 63,
+                ..Default::default()
+            },
+        ] {
+            assert!(matches!(
+                decode_bitmap_scaled_with_limits(&encoded, limits, 1),
+                Err(image::ImageError::Limits(_))
+            ));
         }
     }
 

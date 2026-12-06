@@ -1,7 +1,7 @@
 //! Wgpu execution backend for renderer-neutral custom shader effects.
 
-use crate::bindings;
-use std::{num::NonZeroUsize, sync::Arc};
+use crate::{Result, bindings, image::GpuImage};
+use std::{num::NonZeroUsize, ops::Range, rc::Rc, sync::Arc};
 
 use lru::LruCache;
 use plico_renderer::{ShaderEffect, ShaderEffectId, ShaderEffectSource};
@@ -14,6 +14,7 @@ use wgpu::{
 const UNIFORM_FLOAT_COUNT: usize = 260;
 const EFFECT_UNIFORM_BYTES: u64 = (UNIFORM_FLOAT_COUNT * std::mem::size_of::<f32>()) as u64;
 const MAPPING_BYTES: u64 = 32;
+const UNIFORM_PAGE_SLOTS: usize = 16;
 const PIPELINE_CACHE_SIZE: usize = 16;
 const EFFECT_TEXTURE_FORMAT: TextureFormat = TextureFormat::Rgba8Unorm;
 const DIRECT_COMPOSITE_SUFFIX: &str = concat!(
@@ -24,8 +25,7 @@ const DIRECT_COMPOSITE_SUFFIX: &str = concat!(
 struct EffectTarget {
     _texture: Texture,
     view: TextureView,
-    uniforms: Buffer,
-    bind_group: BindGroup,
+    sampled: Option<Rc<GpuImage>>,
     size: [u16; 2],
     used_in_frame: u64,
     rendered_in_frame: u64,
@@ -33,13 +33,58 @@ struct EffectTarget {
 }
 
 struct DirectUniform {
-    buffer: Buffer,
     effect_bind: BindGroup,
     composite_bind: BindGroup,
+    backdrop: Option<DirectBackdropBinding>,
+}
+
+struct UniformPage {
+    buffer: Buffer,
+    bytes: Vec<u8>,
+    dirty: Option<Range<usize>>,
+}
+
+impl UniformPage {
+    fn new(device: &Device, stride: usize) -> Self {
+        let size = stride * UNIFORM_PAGE_SLOTS;
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("Plico shader uniform page"),
+            size: size as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        Self {
+            buffer,
+            bytes: vec![0; size],
+            dirty: None,
+        }
+    }
+
+    fn stage(&mut self, offset: usize, contents: &[u8], new: bool) {
+        let end = offset + contents.len();
+        let bytes = &mut self.bytes[offset..end];
+        if new || bytes != contents {
+            bytes.copy_from_slice(contents);
+            // Each draw uses the next slot, so one range covers all the writes.
+            self.dirty.get_or_insert(offset..end).end = end;
+        }
+    }
+
+    fn upload(&mut self, queue: &Queue) {
+        if let Some(dirty) = self.dirty.take() {
+            queue.write_buffer(&self.buffer, dirty.start as u64, &self.bytes[dirty]);
+        }
+    }
+}
+
+struct DirectBackdropBinding {
+    filtered: TextureView,
+    original: TextureView,
+    bind: BindGroup,
 }
 
 impl EffectTarget {
-    fn new(device: &Device, layout: &BindGroupLayout, size: [u16; 2]) -> Self {
+    fn new(device: &Device, size: [u16; 2]) -> Self {
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("Plico custom shader target"),
             size: wgpu::Extent3d {
@@ -57,23 +102,10 @@ impl EffectTarget {
             view_formats: &[],
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let uniforms = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("Plico custom shader uniforms"),
-            size: (UNIFORM_FLOAT_COUNT * std::mem::size_of::<f32>()) as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let bind_group = bindings::group(
-            device,
-            Some("Plico custom shader bind group"),
-            layout,
-            [uniforms.as_entire_binding()],
-        );
         Self {
             _texture: texture,
             view,
-            uniforms,
-            bind_group,
+            sampled: None,
             size,
             used_in_frame: 0,
             rendered_in_frame: 0,
@@ -93,13 +125,19 @@ pub struct ShaderRenderer {
     direct_regular_glass: Option<RenderPipeline>,
     direct_composite_layout: BindGroupLayout,
     direct_uniforms: Vec<DirectUniform>,
+    direct_uniform_pages: Vec<UniformPage>,
     direct_used: usize,
     direct_uniform_allocations: u64,
     direct_uniform_reuses: u64,
     direct_mapping_offset: u64,
     direct_composite_offset: u64,
-    direct_uniform_bytes: u64,
+    direct_uniform_stride: usize,
     direct_upload: Vec<u8>,
+    effect_uniform_pages: Vec<UniformPage>,
+    effect_uniform_binds: Vec<BindGroup>,
+    effect_uniform_stride: usize,
+    effect_uniform_used: usize,
+    offscreen_outputs_pending: bool,
     targets: FxHashMap<ShaderEffectId, Vec<EffectTarget>>,
     frame: u64,
 }
@@ -162,13 +200,19 @@ impl ShaderRenderer {
             direct_regular_glass: None,
             direct_composite_layout,
             direct_uniforms: Vec::new(),
+            direct_uniform_pages: Vec::new(),
             direct_used: 0,
             direct_uniform_allocations: 0,
             direct_uniform_reuses: 0,
             direct_mapping_offset,
             direct_composite_offset,
-            direct_uniform_bytes,
+            direct_uniform_stride: direct_uniform_bytes.next_multiple_of(alignment) as usize,
             direct_upload: vec![0; direct_uniform_bytes as usize],
+            effect_uniform_pages: Vec::new(),
+            effect_uniform_binds: Vec::new(),
+            effect_uniform_stride: EFFECT_UNIFORM_BYTES.next_multiple_of(alignment) as usize,
+            effect_uniform_used: 0,
+            offscreen_outputs_pending: false,
             targets: FxHashMap::default(),
             frame: 0,
         }
@@ -193,8 +237,23 @@ impl ShaderRenderer {
         )
     }
     pub fn begin_frame(&mut self) {
+        self.discard_pending_outputs();
         self.frame = self.frame.wrapping_add(1).max(1);
         self.direct_used = 0;
+        self.effect_uniform_used = 0;
+    }
+
+    pub(crate) fn discard_pending_outputs(&mut self) {
+        if std::mem::take(&mut self.offscreen_outputs_pending) {
+            // These textures have not received the encoded shader draws.
+            for target in self.targets.values_mut().flatten() {
+                if target.rendered_in_frame == self.frame {
+                    target.effect = None;
+                }
+            }
+            self.effect_uniform_binds.clear();
+            self.effect_uniform_pages.clear();
+        }
     }
 
     pub fn direct_uniform_stats(&self) -> (usize, u64, u64) {
@@ -205,26 +264,56 @@ impl ShaderRenderer {
         )
     }
 
-    pub fn finish_frame(&mut self) {
+    pub fn finish_frame(&mut self, queue: &Queue) {
         let frame = self.frame;
         self.targets.retain(|_, targets| {
             targets.retain(|target| target.used_in_frame == frame);
             !targets.is_empty()
         });
+        if self.targets.is_empty() {
+            self.effect_uniform_binds.clear();
+            self.effect_uniform_pages.clear();
+        } else {
+            for page in &mut self.effect_uniform_pages {
+                page.upload(queue);
+            }
+        }
         if self.direct_used == 0 {
             self.direct_uniforms.clear();
+            self.direct_uniform_pages.clear();
+        } else {
+            for page in &mut self.direct_uniform_pages {
+                page.upload(queue);
+            }
+            for uniform in &mut self.direct_uniforms[self.direct_used..] {
+                uniform.backdrop = None;
+            }
         }
     }
 
-    /// Render to a native wgpu view without a Vello texture-binding adapter.
-    pub fn render_view(
+    pub(crate) fn commit_frame(&mut self) {
+        self.offscreen_outputs_pending = false;
+    }
+
+    pub(crate) fn clear_direct_backdrop_bindings(&mut self) {
+        for uniform in &mut self.direct_uniforms {
+            uniform.backdrop = None;
+        }
+    }
+
+    /// Use the sampled binding for this output texture until it is replaced.
+    pub(crate) fn render_image(
         &mut self,
         effect: &ShaderEffect,
         device: &Device,
-        queue: &Queue,
         encoder: &mut CommandEncoder,
-    ) -> TextureView {
-        self.render_target(effect, device, queue, encoder)
+        image_layout: &BindGroupLayout,
+    ) -> Result<Rc<GpuImage>> {
+        let target = self.render_target(effect, device, encoder)?;
+        Ok(target
+            .sampled
+            .get_or_insert_with(|| GpuImage::from_view(device, image_layout, &target.view))
+            .clone())
     }
 
     /// Evaluate a backdrop-reading effect and replace the covered framebuffer
@@ -242,41 +331,56 @@ impl ShaderRenderer {
         mask_layout: &wgpu::BindGroupLayout,
         mask: &wgpu::BindGroup,
         device: &Device,
-        queue: &Queue,
         pass: &mut wgpu::RenderPass<'_>,
-        scissor: [u32; 4],
-    ) {
+        scissors: impl Iterator<Item = [u32; 4]>,
+    ) -> u64 {
         let mip_limits = [
             (backdrop.texture().mip_level_count() - 1) as f32,
             (original_backdrop.texture().mip_level_count() - 1) as f32,
             0.,
             0.,
         ];
-        let (uniforms, effect_bind, composite_bind) =
-            self.direct_uniform(effect, [mapping, mip_limits], composite, mix, device, queue);
+        let index = self.direct_uniform(effect, [mapping, mip_limits], composite, mix, device);
         let pipeline = self.direct_backdrop_pipeline(device, effect, mask_layout);
-        let backdrop_bind = bindings::group(
-            device,
-            Some("Plico direct backdrop bind"),
-            &self.backdrop_layout,
-            [
-                wgpu::BindingResource::TextureView(backdrop),
-                wgpu::BindingResource::Sampler(&self.backdrop_sampler),
-                wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                    buffer: &uniforms,
-                    offset: self.direct_mapping_offset,
-                    size: std::num::NonZeroU64::new(MAPPING_BYTES),
-                }),
-                wgpu::BindingResource::TextureView(original_backdrop),
-            ],
-        );
-        pass.set_scissor_rect(scissor[0], scissor[1], scissor[2], scissor[3]);
+        let page = &self.direct_uniform_pages[index / UNIFORM_PAGE_SLOTS];
+        let offset = (index % UNIFORM_PAGE_SLOTS * self.direct_uniform_stride) as u64;
+        let slot = &mut self.direct_uniforms[index];
+        if slot.backdrop.as_ref().is_some_and(|binding| {
+            binding.filtered != *backdrop || binding.original != *original_backdrop
+        }) {
+            slot.backdrop = None;
+        }
+        let backdrop_bind = slot.backdrop.get_or_insert_with(|| DirectBackdropBinding {
+            filtered: backdrop.clone(),
+            original: original_backdrop.clone(),
+            bind: bindings::group(
+                device,
+                Some("Plico direct backdrop bind"),
+                &self.backdrop_layout,
+                [
+                    wgpu::BindingResource::TextureView(backdrop),
+                    wgpu::BindingResource::Sampler(&self.backdrop_sampler),
+                    wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer: &page.buffer,
+                        offset: offset + self.direct_mapping_offset,
+                        size: std::num::NonZeroU64::new(MAPPING_BYTES),
+                    }),
+                    wgpu::BindingResource::TextureView(original_backdrop),
+                ],
+            ),
+        });
         pass.set_pipeline(&pipeline);
-        pass.set_bind_group(0, &effect_bind, &[]);
-        pass.set_bind_group(1, &backdrop_bind, &[]);
-        pass.set_bind_group(2, &composite_bind, &[]);
+        pass.set_bind_group(0, &slot.effect_bind, &[]);
+        pass.set_bind_group(1, &backdrop_bind.bind, &[]);
+        pass.set_bind_group(2, &slot.composite_bind, &[]);
         pass.set_bind_group(3, mask, &[]);
-        pass.draw(0..3, 0..1);
+        let mut pixels = 0;
+        for [x, y, width, height] in scissors {
+            pass.set_scissor_rect(x, y, width, height);
+            pass.draw(0..3, 0..1);
+            pixels += u64::from(width) * u64::from(height);
+        }
+        pixels
     }
 
     /// Keep an unchanged surface alive when a damage consumer skips its draw.
@@ -296,9 +400,8 @@ impl ShaderRenderer {
         &mut self,
         effect: &ShaderEffect,
         device: &Device,
-        queue: &Queue,
         encoder: &mut CommandEncoder,
-    ) -> TextureView {
+    ) -> Result<&mut EffectTarget> {
         // A retained scene snapshot may contain several versions of one surface
         // (for example before/after a theme reveal). Distinct versions in the
         // same submission must never share a texture or uniform buffer.
@@ -314,25 +417,51 @@ impl ShaderRenderer {
                     .position(|target| target.used_in_frame != self.frame)
             })
             .unwrap_or_else(|| {
-                targets.push(EffectTarget::new(
-                    device,
-                    &self.layout,
-                    effect.physical_size(),
-                ));
+                targets.push(EffectTarget::new(device, effect.physical_size()));
                 targets.len() - 1
             });
         let target = &mut targets[index];
         if target.size != effect.physical_size() {
-            *target = EffectTarget::new(device, &self.layout, effect.physical_size());
+            *target = EffectTarget::new(device, effect.physical_size());
         }
         target.used_in_frame = self.frame;
-        target.rendered_in_frame = self.frame;
         if target.effect.as_ref() == Some(effect) && !effect.reads_backdrop() {
-            return target.view.clone();
+            return Ok(target);
         }
-        let pipeline = Self::pipeline(&mut self.pipelines, &self.layout, device, effect.source());
-        let uniforms = effect.uniform_words();
-        queue.write_buffer(&target.uniforms, 0, bytemuck::cast_slice(&uniforms));
+        target.rendered_in_frame = self.frame;
+        let source = effect.source();
+        let pipeline = self.pipelines.get(source.wgsl()).cloned();
+        let cold = pipeline.is_none();
+        // The first draw validates both the program and its fixed host layout.
+        // Browser error scopes resolve asynchronously and the source has
+        // already passed renderer-neutral validation.
+        #[cfg(not(target_arch = "wasm32"))]
+        let scope = cold.then(|| device.push_error_scope(wgpu::ErrorFilter::Validation));
+        let pipeline =
+            pipeline.unwrap_or_else(|| Self::build_pipeline(&self.layout, device, source));
+        let slot = self.effect_uniform_used;
+        self.effect_uniform_used += 1;
+        let page_index = slot / UNIFORM_PAGE_SLOTS;
+        let offset = slot % UNIFORM_PAGE_SLOTS * self.effect_uniform_stride;
+        if page_index == self.effect_uniform_pages.len() {
+            self.effect_uniform_pages
+                .push(UniformPage::new(device, self.effect_uniform_stride));
+        }
+        let page = &mut self.effect_uniform_pages[page_index];
+        let new = slot == self.effect_uniform_binds.len();
+        if new {
+            self.effect_uniform_binds.push(bindings::group(
+                device,
+                Some("Plico shader effect uniform bind"),
+                &self.layout,
+                [wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: &page.buffer,
+                    offset: offset as u64,
+                    size: std::num::NonZeroU64::new(EFFECT_UNIFORM_BYTES),
+                })],
+            ));
+        }
+        page.stage(offset, bytemuck::cast_slice(&effect.uniform_words()), new);
 
         {
             let mut pass = crate::pass::color(
@@ -342,12 +471,25 @@ impl ShaderRenderer {
                 wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
             );
             pass.set_pipeline(&pipeline);
-            pass.set_bind_group(0, &target.bind_group, &[]);
+            pass.set_bind_group(0, &self.effect_uniform_binds[slot], &[]);
             pass.draw(0..3, 0..1);
         }
 
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(scope) = scope
+            && let Some(error) = pollster::block_on(scope.pop())
+        {
+            return Err(crate::Error::Shader {
+                message: error.to_string(),
+            });
+        }
+        if cold {
+            self.pipelines.put(source.wgsl().clone(), pipeline);
+        }
+
         target.effect = Some(effect.clone());
-        target.view.clone()
+        self.offscreen_outputs_pending = true;
+        Ok(target)
     }
 
     fn direct_uniform(
@@ -357,23 +499,25 @@ impl ShaderRenderer {
         composite: [[f32; 4]; 4],
         mix: [f32; 4],
         device: &Device,
-        queue: &Queue,
-    ) -> (Buffer, BindGroup, BindGroup) {
-        if self.direct_used == self.direct_uniforms.len() {
+    ) -> usize {
+        let slot = self.direct_used;
+        let page_index = slot / UNIFORM_PAGE_SLOTS;
+        let offset = slot % UNIFORM_PAGE_SLOTS * self.direct_uniform_stride;
+        if page_index == self.direct_uniform_pages.len() {
+            self.direct_uniform_pages
+                .push(UniformPage::new(device, self.direct_uniform_stride));
+        }
+        let page = &mut self.direct_uniform_pages[page_index];
+        let new = slot == self.direct_uniforms.len();
+        if new {
             self.direct_uniform_allocations += 1;
-            let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("Plico direct shader uniforms"),
-                size: self.direct_uniform_bytes,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
             let effect_bind = bindings::group(
                 device,
                 Some("Plico direct shader uniform bind"),
                 &self.layout,
                 [wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                    buffer: &buffer,
-                    offset: 0,
+                    buffer: &page.buffer,
+                    offset: offset as u64,
                     size: std::num::NonZeroU64::new(EFFECT_UNIFORM_BYTES),
                 })],
             );
@@ -382,23 +526,19 @@ impl ShaderRenderer {
                 Some("Plico direct shader composite bind"),
                 &self.direct_composite_layout,
                 [wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                    buffer: &buffer,
-                    offset: self.direct_composite_offset,
+                    buffer: &page.buffer,
+                    offset: offset as u64 + self.direct_composite_offset,
                     size: std::num::NonZeroU64::new(crate::backdrop_composite::COMPOSITE_BYTES),
                 })],
             );
             self.direct_uniforms.push(DirectUniform {
-                buffer,
                 effect_bind,
                 composite_bind,
+                backdrop: None,
             });
         } else {
             self.direct_uniform_reuses += 1;
         }
-        let target = &self.direct_uniforms[self.direct_used];
-        let buffer = target.buffer.clone();
-        let effect_bind = target.effect_bind.clone();
-        let composite_bind = target.composite_bind.clone();
         self.direct_used += 1;
         let effect_words = effect.uniform_words();
         let effect_bytes = bytemuck::cast_slice(&effect_words);
@@ -417,8 +557,9 @@ impl ShaderRenderer {
                 composite[3],
                 mix,
             ]));
-        queue.write_buffer(&buffer, 0, &self.direct_upload);
-        (buffer, effect_bind, composite_bind)
+        // A new backdrop can change pixels without changing any uniform bytes.
+        page.stage(offset, &self.direct_upload, new);
+        slot
     }
 
     fn direct_backdrop_pipeline(
@@ -484,15 +625,11 @@ impl ShaderRenderer {
         )
     }
 
-    fn pipeline(
-        cache: &mut LruCache<Arc<str>, RenderPipeline>,
+    fn build_pipeline(
         group_layout: &BindGroupLayout,
         device: &Device,
         source: &ShaderEffectSource,
     ) -> RenderPipeline {
-        if let Some(pipeline) = cache.get(source.wgsl()) {
-            return pipeline.clone();
-        }
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Plico custom shader"),
             source: wgpu::ShaderSource::Wgsl(source.wgsl().as_ref().into()),
@@ -502,7 +639,7 @@ impl ShaderRenderer {
             bind_group_layouts: &[Some(group_layout)],
             immediate_size: 0,
         });
-        let pipeline = crate::pipeline::fullscreen_color(
+        crate::pipeline::fullscreen_color(
             device,
             "Plico custom shader pipeline",
             &layout,
@@ -510,8 +647,6 @@ impl ShaderRenderer {
             (EFFECT_TEXTURE_FORMAT, None),
             ("vs_main", "fs_main"),
             &[],
-        );
-        cache.put(source.wgsl().clone(), pipeline.clone());
-        pipeline
+        )
     }
 }

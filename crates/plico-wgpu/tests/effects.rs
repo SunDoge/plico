@@ -224,6 +224,10 @@ fn device_pipeline_rejection_is_reported_and_the_next_valid_effect_recovers() {
         )
         .unwrap();
     assert_eq!(&pixels[..4], [0, 255, 0, 255]);
+    assert!(matches!(
+        renderer.render_scene(&scene, [16, 16], [0.; 4], true),
+        Err(plico_wgpu::Error::Shader { .. })
+    ));
 }
 
 #[test]
@@ -889,7 +893,7 @@ fn fixed_backdrop_reuses_only_the_unchanged_local_prefix() {
     let mut incremental = pollster::block_on(Renderer::new()).unwrap();
     let mut reference = pollster::block_on(Renderer::new()).unwrap();
     let size = [192, 160];
-    for frame in 0_usize..6 {
+    for frame in 0_usize..9 {
         let mut scene = Scene::new();
         let mut fill = |rect: Rect, color| {
             scene.fill(Fill::NonZero, Affine::IDENTITY, color, None, &rect);
@@ -914,10 +918,23 @@ fn fixed_backdrop_reuses_only_the_unchanged_local_prefix() {
         let mut paint = plico_renderer::widget::PaintContext::new(48., 40., 1., &mut text);
         // The first update only paints the distant fill. The shader must
         // still find its snapshot when its own animation resumes.
-        let time = frame.saturating_sub(1) as f32 * 0.1;
+        let time = frame.min(5).saturating_sub(1) as f32 * 0.1;
         paint.draw_shader_effect(id, source.clone(), time, Vec::new().into());
         let x = if frame >= 5 { 24. } else { 20. };
         scene.append_scene(paint.finish(), Affine::translate((x, 20.)));
+        if frame >= 6 {
+            let y = 32. + (frame - 6) as f64 * 2.;
+            scene.fill(
+                Fill::NonZero,
+                Affine::IDENTITY,
+                Color::from_rgba8(255, 80, 20, 112),
+                None,
+                &Rect::new(44., y, 52., y + 8.),
+            );
+        }
+        if frame == 8 {
+            incremental.trim_layer_pool();
+        }
 
         let actual = incremental
             .render_scene(&scene, size, [0.; 4], true)
@@ -926,9 +943,54 @@ fn fixed_backdrop_reuses_only_the_unchanged_local_prefix() {
             .render_scene(&scene, size, [0.; 4], false)
             .unwrap();
         assert_eq!(actual, expected, "stale backdrop at frame {frame}");
-        let copied = matches!(frame, 0 | 3 | 5);
-        assert_eq!(incremental.batch_stats().backdrop_copies, u64::from(copied));
-        assert_eq!(incremental.batch_stats().passes, 1 + u64::from(copied));
+        if frame == 1 {
+            let gpu = incremental.external_gpu_context();
+            let target = gpu
+                .device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: Some("Idle backdrop test view"),
+                    size: wgpu::Extent3d {
+                        width: size[0],
+                        height: size[1],
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    texture_binding_view_dimension: None,
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                    view_formats: &[],
+                })
+                .create_view(&Default::default());
+            // The no-readback entry point drops the idle plan before encoding.
+            // The next animated frame must still reuse its submitted snapshot.
+            assert!(
+                !incremental
+                    .render_scene_to_view(
+                        &scene,
+                        size,
+                        [0.; 4],
+                        true,
+                        &target,
+                        wgpu::TextureFormat::Rgba8Unorm
+                    )
+                    .unwrap()
+            );
+        }
+        let copied = matches!(frame, 0 | 3 | 5 | 8);
+        let stats = incremental.batch_stats();
+        assert_eq!(stats.backdrop_copies, u64::from(copied));
+        assert_eq!(stats.passes, 1 + u64::from(copied));
+        if frame == 6 || frame == 7 {
+            assert_eq!(
+                stats.backdrop_effect_pixels,
+                12 * (12 + 2 * (frame as u64 - 6))
+            );
+            assert_eq!(stats.backdrop_mip_passes, 0);
+        } else if frame == 8 {
+            assert_eq!(stats.backdrop_effect_pixels, 48 * 40);
+        }
     }
 }
 

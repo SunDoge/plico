@@ -35,11 +35,48 @@ cargoTest(
   "--test",
   "theme_transition",
 );
+if (process.platform === "linux") {
+  cargoTest(
+    "GStreamer native video playback, seeks, and HTTP",
+    "-p",
+    "plico-video",
+    "--features",
+    "gstreamer",
+    "--test",
+    "gstreamer_playback",
+    "--",
+    "--ignored",
+  );
+  cargoTest(
+    "Gallery GStreamer component preroll and playback",
+    "-p",
+    "gallery",
+    "--no-default-features",
+    "--features",
+    "gstreamer",
+    "--test",
+    "gstreamer_video",
+    "--",
+    "--ignored",
+  );
+  cargoTest(
+    "Framebank in-app GStreamer video preview",
+    "-p",
+    "framebank",
+    "--features",
+    "video",
+    "--lib",
+    "--",
+    "--ignored",
+  );
+}
 cargoTest("desktop controller state and connection lifetimes", "-p", "plico-gamepad", "--lib");
-cargoTest("named filesystem subscriptions", "-p", "plico-shell", "--lib", "watch::");
 cargoTest(
-  "AccessKit tree updates",
+  "named filesystem subscriptions and AccessKit tree updates",
   "-p",
   "plico-shell",
+  "--lib",
+  "--",
+  "watch::",
   "accessibility::tests",
 );

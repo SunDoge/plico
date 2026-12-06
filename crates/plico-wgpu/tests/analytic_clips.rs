@@ -117,6 +117,152 @@ fn nested_clip_keeps_the_existing_mask_path() {
 
 #[test]
 #[ignore = "requires a working wgpu adapter"]
+fn translating_a_continuous_clip_reuses_its_raster() {
+    use plico::prelude::*;
+    use plico_renderer::{PaintCommand, TextContext, corner_shape::corner_shape};
+    use plico_runtime::{HostView, Source};
+
+    struct Panel(f32);
+    impl HostView for Panel {
+        fn show(&mut self, cx: &mut UiContext) {
+            column(cx)
+                .position(plico::Position::Absolute)
+                .inset_left(self.0)
+                .inset_top(8.)
+                .width(64.)
+                .height(48.)
+                .radius(12.)
+                .clip(true)
+                .children(|cx| {
+                    row(cx)
+                        .width(64.)
+                        .height(48.)
+                        .background(plico::Color::Literal(0x3366cc))
+                        .end();
+                });
+        }
+    }
+
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let mut legacy = pollster::block_on(Renderer::new()).unwrap();
+    for scale in [1.25, 1.5] {
+        renderer.trim_raster_cache();
+        let mut source = Source::new(Panel(8.));
+        let mut text = TextContext::new();
+        let mut scene = Scene::new();
+        let size = [(160. * scale) as u32, (80. * scale) as u32];
+        for left in [8., 24., 44., -12.] {
+            source.update(|panel| panel.0 = left as f32);
+            source
+                .render_frame(&mut scene, &mut text, (160, 80), scale)
+                .unwrap();
+            let mut original = scene.clone();
+            let PaintCommand::PushClip { transform, clip } = original
+                .commands
+                .iter_mut()
+                .find(|command| {
+                    matches!(command, PaintCommand::PushClip { clip, .. } if clip.primitive().is_none())
+                })
+                .expect("continuous panel clip")
+            else {
+                unreachable!();
+            };
+            *transform = Affine::scale(scale);
+            *clip = corner_shape(
+                Rect::new(left, 8., left + 64., 56.),
+                plico_renderer::style::CornerRadii::uniform(12.),
+                1.,
+            );
+            let actual = renderer.render_scene(&scene, size, [1.; 4], true).unwrap();
+            let expected = legacy
+                .render_scene(&original, size, [1.; 4], false)
+                .unwrap();
+            assert!(actual == expected, "scale {scale}, left {left}");
+            if left >= 0. {
+                assert_eq!(renderer.raster_cache_stats()[0].0, 1);
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn translating_a_continuous_border_reuses_its_raster() {
+    use plico::prelude::*;
+    use plico_renderer::{
+        PaintCommand, TextContext, corner_shape::corner_shape, style::CornerRadii,
+    };
+    use plico_runtime::{HostView, Source};
+
+    struct Border(f32);
+    impl HostView for Border {
+        fn show(&mut self, cx: &mut UiContext) {
+            column(cx)
+                .position(plico::Position::Absolute)
+                .inset_left(self.0)
+                .inset_top(8.)
+                .width(64.)
+                .height(48.)
+                .radius(12.)
+                .border(1., plico::Color::Literal(0x3366cc))
+                .end();
+        }
+    }
+
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let mut legacy = pollster::block_on(Renderer::new()).unwrap();
+    let radii = CornerRadii::uniform(12.);
+    for scale in [1.25_f64, 1.5] {
+        renderer.trim_raster_cache();
+        let mut source = Source::new(Border(8.));
+        let mut text = TextContext::new();
+        let mut scene = Scene::new();
+        let size = [(160. * scale) as u32, (80. * scale) as u32];
+        let width = f64::from((scale.round() / scale) as f32);
+        for left in [8., 24., 44., -12.] {
+            source.update(|border| border.0 = left as f32);
+            source
+                .render_frame(&mut scene, &mut text, (160, 80), scale)
+                .unwrap();
+            let rect = Rect::new(left, 8., left + 64., 56.);
+            let mut ring = corner_shape(rect, radii, 1.).into_bez_path();
+            let inner = corner_shape(rect.inset(-width), radii.inset(width as f32), 1.);
+            ring.extend(inner.into_bez_path().elements().iter().copied());
+            let mut original = scene.clone();
+            let PaintCommand::Fill {
+                transform, shape, ..
+            } = original
+                .commands
+                .iter_mut()
+                .find(|command| {
+                    matches!(
+                        command,
+                        PaintCommand::Fill {
+                            fill: Fill::EvenOdd,
+                            ..
+                        }
+                    )
+                })
+                .expect("continuous border ring")
+            else {
+                unreachable!();
+            };
+            *transform = Affine::scale(scale);
+            *shape = ring.into();
+            let actual = renderer.render_scene(&scene, size, [1.; 4], true).unwrap();
+            let expected = legacy
+                .render_scene(&original, size, [1.; 4], false)
+                .unwrap();
+            assert!(actual == expected, "scale {scale}, left {left}");
+            if left >= 0. {
+                assert_eq!(renderer.raster_cache_stats()[0].0, 1);
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
 fn rounded_clip_never_becomes_a_rectangular_occluder() {
     let mut scene = Scene::new();
     scene.fill(

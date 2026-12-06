@@ -68,4 +68,12 @@ impl Resampler {
             b + 0.5 * t * (c - a + t * (2. * a - 5. * b + 4. * c - d + t * (3. * (b - c) + d - a)))
         })
     }
+
+    pub(crate) fn sample_mono_sinc(&self, phase: f64, frame: impl FnMut(i32) -> f32) -> f32 {
+        if (0. ..=1.).contains(&phase) {
+            self.bank.sample_mono(phase, frame)
+        } else {
+            0.
+        }
+    }
 }

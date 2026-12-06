@@ -65,6 +65,48 @@ fn integer_float_padding_substream_offsets_and_seeking() {
 }
 
 #[test]
+#[ignore = "release benchmark"]
+fn profile_wav_pcm_read() {
+    use std::{hint::black_box, time::Instant};
+
+    let frames = 48_000 * 60;
+    for bits in [16u16, 24, 32] {
+        let width = usize::from(bits / 8);
+        let mut payload = Vec::with_capacity(frames * 2 * width);
+        for index in 0..frames * 2 {
+            let sample = (index as u32).wrapping_mul(0x9e37_79b9);
+            payload.extend_from_slice(&sample.to_le_bytes()[..width]);
+        }
+        let clip = wav(1, bits, 2, &payload, payload.len() as u32, false);
+        let mut samples = [0.; 4096];
+        let mut durations = Vec::with_capacity(24);
+        for iteration in 0..28 {
+            let mut decoder = WavDecoder::new(Cursor::new(&clip)).unwrap();
+            let mut count = 0;
+            let start = Instant::now();
+            loop {
+                let decoded = decoder.read_samples(&mut samples).unwrap();
+                if decoded == 0 {
+                    break;
+                }
+                black_box(&samples[..decoded]);
+                count += decoded;
+            }
+            let elapsed = start.elapsed();
+            assert_eq!(count, frames * 2);
+            if iteration >= 4 {
+                durations.push(elapsed);
+            }
+        }
+        durations.sort_unstable();
+        eprintln!(
+            "{bits}-bit stereo WAVE: p50 {:?}, p95 {:?}",
+            durations[12], durations[22]
+        );
+    }
+}
+
+#[test]
 fn streaming_length_and_partial_frame_do_not_leak_a_channel() {
     for len in [0, u32::MAX] {
         let data = [0u8, 128, 255, 128, 0, 255, 42];

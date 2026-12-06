@@ -1,5 +1,6 @@
 //! Live region semantics adapted from MyGO ui/access_live.go (MIT, 74c3f26d).
-use super::{SemanticNode, SemanticRole, SemanticSnapshot};
+use super::{SemanticRole, SemanticSnapshot};
+use rustc_hash::FxHashMap;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Weak};
 
@@ -34,6 +35,7 @@ pub struct LiveRegions {
     last_shared: Weak<SemanticSnapshot>,
     previous: Regions,
     spare: Regions,
+    tree: ExposedTree,
 }
 
 impl LiveRegions {
@@ -56,22 +58,30 @@ impl LiveRegions {
             self.previous.clear();
             return messages;
         }
-        let tree = exposed_tree(snapshot);
+        self.tree.rebuild(snapshot);
+        let tree = &self.tree.entries;
         let mut log_messages = HashMap::<usize, usize>::new();
         for (i, entry) in tree.iter().enumerate() {
-            let node = entry.node;
+            let node = &snapshot.nodes[entry.node];
             if let Some(log) = entry.log {
                 self.spare.log_nodes.insert(node.id);
                 // A new branch is read whole, so skip its descendants.
                 if speak
                     && i != log
                     && !self.previous.log_nodes.contains(&node.id)
-                    && self.previous.log_nodes.contains(&tree[log].node.id)
+                    && self
+                        .previous
+                        .log_nodes
+                        .contains(&snapshot.nodes[tree[log].node].id)
                     && entry.parent.is_some_and(|parent| {
-                        parent == log || self.previous.log_nodes.contains(&tree[parent].node.id)
+                        parent == log
+                            || self
+                                .previous
+                                .log_nodes
+                                .contains(&snapshot.nodes[tree[parent].node].id)
                     })
                 {
-                    let text = live_text(&tree, i);
+                    let text = live_text(snapshot, tree, i);
                     if !text.is_empty() {
                         let slot = *log_messages.entry(log).or_insert_with(|| {
                             messages.polite.push(String::new());
@@ -82,7 +92,7 @@ impl LiveRegions {
                 }
             }
             if node.role == SemanticRole::Alert {
-                let text = region_text(&tree, i);
+                let text = region_text(snapshot, tree, i);
                 if !text.is_empty() {
                     if speak
                         && !self.previous.alerts.contains(&text)
@@ -95,21 +105,22 @@ impl LiveRegions {
             }
         }
         for (i, entry) in tree.iter().enumerate() {
-            if entry.node.role != SemanticRole::Status || entry.inside_live {
+            let node = &snapshot.nodes[entry.node];
+            if node.role != SemanticRole::Status || entry.inside_live {
                 continue;
             }
-            let text = region_text(&tree, i);
+            let text = region_text(snapshot, tree, i);
             if speak
                 && !text.is_empty()
                 && self
                     .previous
                     .statuses
-                    .get(&entry.node.id)
+                    .get(&node.id)
                     .is_some_and(|old| *old != text)
             {
                 messages.polite.push(text.clone());
             }
-            self.spare.statuses.insert(entry.node.id, text);
+            self.spare.statuses.insert(node.id, text);
         }
         self.previous.clear();
         std::mem::swap(&mut self.previous, &mut self.spare);
@@ -124,55 +135,71 @@ fn live_role(role: SemanticRole) -> bool {
     )
 }
 
-struct Entry<'a> {
-    node: &'a SemanticNode,
+struct Entry {
+    node: usize,
     parent: Option<usize>,
     end: usize,
     log: Option<usize>,
     inside_live: bool,
 }
 
-// Portals can change semantic parentage without changing snapshot storage order.
-fn exposed_tree(snapshot: &SemanticSnapshot) -> Vec<Entry<'_>> {
-    let by_id: HashMap<_, _> = snapshot.nodes.iter().map(|n| (n.id, n)).collect();
-    let mut entries: Vec<Entry<'_>> = Vec::new();
-    let mut pending: Vec<(u64, Option<usize>)> = snapshot
-        .exposed_root_children()
-        .into_iter()
-        .rev()
-        .map(|id| (id, None))
-        .collect();
-    let mut visited = HashSet::new();
-    while let Some((id, parent)) = pending.pop() {
-        let Some(&node) = by_id.get(&id) else {
-            continue;
-        };
-        if !visited.insert(id) {
-            continue;
+#[derive(Default)]
+struct ExposedTree {
+    by_id: FxHashMap<u64, usize>,
+    entries: Vec<Entry>,
+    pending: Vec<(u64, Option<usize>)>,
+}
+
+impl ExposedTree {
+    // Portals can change semantic parentage without changing snapshot storage order.
+    fn rebuild(&mut self, snapshot: &SemanticSnapshot) {
+        self.by_id.clear();
+        self.by_id.extend(
+            snapshot
+                .nodes
+                .iter()
+                .enumerate()
+                .map(|(i, node)| (node.id, i)),
+        );
+        self.entries.clear();
+        self.pending.extend(
+            snapshot
+                .exposed_root_children()
+                .into_iter()
+                .rev()
+                .map(|id| (id, None)),
+        );
+        while let Some((id, parent)) = self.pending.pop() {
+            // Removing the ID also marks it visited for duplicate child links.
+            let Some(node) = self.by_id.remove(&id) else {
+                continue;
+            };
+            let semantic = &snapshot.nodes[node];
+            let index = self.entries.len();
+            let ancestor = parent.map(|p| &self.entries[p]);
+            let log = match semantic.role {
+                SemanticRole::Log => Some(index),
+                SemanticRole::Alert => None,
+                _ => ancestor.and_then(|p| p.log),
+            };
+            let inside_live =
+                ancestor.is_some_and(|p| p.inside_live || live_role(snapshot.nodes[p.node].role));
+            self.entries.push(Entry {
+                node,
+                parent,
+                end: index + 1,
+                log,
+                inside_live,
+            });
+            self.pending
+                .extend(semantic.children.iter().rev().map(|id| (*id, Some(index))));
         }
-        let index = entries.len();
-        let ancestor = parent.map(|p| &entries[p]);
-        let log = match node.role {
-            SemanticRole::Log => Some(index),
-            SemanticRole::Alert => None,
-            _ => ancestor.and_then(|p| p.log),
-        };
-        let inside_live = ancestor.is_some_and(|p| p.inside_live || live_role(p.node.role));
-        entries.push(Entry {
-            node,
-            parent,
-            end: index + 1,
-            log,
-            inside_live,
-        });
-        pending.extend(node.children.iter().rev().map(|id| (*id, Some(index))));
-    }
-    for i in (0..entries.len()).rev() {
-        if let Some(parent) = entries[i].parent {
-            entries[parent].end = entries[parent].end.max(entries[i].end);
+        for i in (0..self.entries.len()).rev() {
+            if let Some(parent) = self.entries[i].parent {
+                self.entries[parent].end = self.entries[parent].end.max(self.entries[i].end);
+            }
         }
     }
-    entries
 }
 
 fn append_text(message: &mut String, text: &str) {
@@ -184,16 +211,14 @@ fn append_text(message: &mut String, text: &str) {
     }
 }
 
-fn live_text(entries: &[Entry<'_>], start: usize) -> String {
+fn live_text(snapshot: &SemanticSnapshot, entries: &[Entry], start: usize) -> String {
     let mut message = String::new();
     let mut i = start;
     while i < entries[start].end {
         let entry = &entries[i];
-        if entry.node.role == SemanticRole::Label || entry.end == i + 1 {
-            append_text(
-                &mut message,
-                entry.node.label.as_deref().unwrap_or_default(),
-            );
+        let node = &snapshot.nodes[entry.node];
+        if node.role == SemanticRole::Label || entry.end == i + 1 {
+            append_text(&mut message, node.label.as_deref().unwrap_or_default());
             // A text label already includes its inline links and runs.
             i = entry.end;
         } else {
@@ -203,10 +228,13 @@ fn live_text(entries: &[Entry<'_>], start: usize) -> String {
     message
 }
 
-fn region_text(entries: &[Entry<'_>], start: usize) -> String {
-    let text = live_text(entries, start);
+fn region_text(snapshot: &SemanticSnapshot, entries: &[Entry], start: usize) -> String {
+    let text = live_text(snapshot, entries, start);
     if text.is_empty() {
-        entries[start].node.label.clone().unwrap_or_default()
+        snapshot.nodes[entries[start].node]
+            .label
+            .clone()
+            .unwrap_or_default()
     } else {
         text
     }

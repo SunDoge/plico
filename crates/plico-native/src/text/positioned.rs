@@ -2,6 +2,7 @@
 //! This does not perform fallback, shaping or advance calculation.
 use super::Error;
 type Result<T> = std::result::Result<T, Error>;
+mod outline;
 #[cfg(test)]
 #[path = "positioned/profile.rs"]
 mod profile;
@@ -12,7 +13,12 @@ use cairo::{
 };
 use lru::LruCache;
 use snafu::ResultExt;
-use std::{borrow::Borrow, cell::RefCell, num::NonZeroUsize, rc::Rc};
+use std::{
+    borrow::Borrow,
+    cell::{OnceCell, RefCell},
+    num::NonZeroUsize,
+    rc::Rc,
+};
 
 type ScaledFonts = LruCache<([u64; 6], bool), ScaledFont>;
 #[derive(Clone)]
@@ -63,8 +69,11 @@ pub struct RasterStyle {
 /// support synthetic skew; geometric emboldening is not implemented.
 pub struct Font {
     scaled_fonts: RefCell<ScaledFonts>,
+    design_font: OnceCell<Option<ScaledFont>>,
+    masks: OnceCell<RefCell<outline::Masks>>,
     face: cairo::FontFace,
     native: cairo::freetype::Face<SharedBytes>,
+    outline_fast_path: bool,
     _library: cairo::freetype::Library,
 }
 impl Font {
@@ -137,10 +146,16 @@ impl Font {
         face.status().context(super::CairoSnafu)?;
         face.set_user_data(&FONT_BYTES, Rc::new(native.clone()))
             .context(super::CairoSnafu)?;
+        let version = cairo::Version::new();
         Ok(Self {
             scaled_fonts: RefCell::new(LruCache::new(NonZeroUsize::new(8).unwrap())),
+            design_font: OnceCell::new(),
+            masks: OnceCell::new(),
             face,
             native,
+            outline_fast_path: version.major() == 1
+                && version.minor() == 18
+                && version.micro() >= 4,
             _library: library,
         })
     }
@@ -193,6 +208,16 @@ impl Font {
         style: RasterStyle,
         include: impl FnOnce([i32; 2], [u32; 2]) -> bool,
     ) -> Result<Option<Bitmap>> {
+        self.raster_impl(glyphs, style, include, true)
+    }
+
+    fn raster_impl(
+        &self,
+        glyphs: &[Glyph],
+        style: RasterStyle,
+        include: impl FnOnce([i32; 2], [u32; 2]) -> bool,
+        use_outline: bool,
+    ) -> Result<Option<Bitmap>> {
         let RasterStyle {
             size,
             hint,
@@ -234,17 +259,39 @@ impl Font {
             .map(|g| cairo::Glyph::new(g.id.into(), g.x, g.y))
             .collect();
         let scaled_font = self.scaled_font(size, hint, matrix)?;
-        let extents = scaled_font.glyph_extents(&glyphs);
-        scaled_font.status().context(super::CairoSnafu)?;
-        if extents.width() <= 0. || extents.height() <= 0. {
+        let outline_eligible = use_outline
+            && self.outline_fast_path
+            && size >= 1.
+            && hint
+            && matrix == [1., 0., 0., 1., 0., 0.]
+            && embolden == [0., 0.]
+            && !self.native.has_color();
+        let design = if outline_eligible && let [glyph] = glyphs.as_slice() {
+            self.design_extents(glyph, size)
+        } else {
+            None
+        };
+        let [bearing_x, bearing_y, ink_width, ink_height] = if let Some(metrics) = design {
+            metrics
+        } else {
+            let extents = scaled_font.glyph_extents(&glyphs);
+            scaled_font.status().context(super::CairoSnafu)?;
+            [
+                extents.x_bearing(),
+                extents.y_bearing(),
+                extents.width(),
+                extents.height(),
+            ]
+        };
+        if ink_width <= 0. || ink_height <= 0. {
             return Ok(None);
         }
-        let x = (extents.x_bearing() + glyphs[0].x()).floor() - embolden[0] - 1.;
-        let y = (extents.y_bearing() + glyphs[0].y()).floor() - embolden[1] - 1.;
-        let w =
-            (glyphs[0].x() + extents.x_bearing() + extents.width()).ceil() + embolden[0] + 1. - x;
-        let h =
-            (glyphs[0].y() + extents.y_bearing() + extents.height()).ceil() + embolden[1] + 1. - y;
+        let left = glyphs[0].x() + bearing_x;
+        let top = glyphs[0].y() + bearing_y;
+        let x = left.floor() - embolden[0] - 1.;
+        let y = top.floor() - embolden[1] - 1.;
+        let w = (left + ink_width).ceil() + embolden[0] + 1. - x;
+        let h = (top + ink_height).ceil() + embolden[1] + 1. - y;
         if w > 16384. || h > 16384. || w * h * 4. > 64. * 1024. * 1024. {
             return Err(Error::InvalidRequest);
         }
@@ -257,27 +304,47 @@ impl Font {
             ImageSurface::create(Format::ARgb32, w as i32, h as i32).context(super::CairoSnafu)?;
         {
             let context = Context::new(&surface).context(super::CairoSnafu)?;
-            context.set_scaled_font(&scaled_font);
-            context.translate(-x, -y);
             context.set_source_rgba(
                 color[0] as f64,
                 color[1] as f64,
                 color[2] as f64,
                 color[3] as f64,
             );
-            if embolden == [0., 0.] {
-                context.show_glyphs(&glyphs).context(super::CairoSnafu)?;
+            let mask = if outline_eligible
+                && let [glyph] = glyphs.as_slice()
+                && outline::supported(&scaled_font, glyph, origin, dimensions)
+            {
+                self.masks.get_or_init(RefCell::default).borrow_mut().get(
+                    &scaled_font,
+                    size,
+                    glyph,
+                    origin,
+                    dimensions,
+                )
             } else {
-                // Centered strikes: coverage unions into widened stems,
-                // approximating outline expansion for synthetic bold.
-                for (dx, dy) in [
-                    (-embolden[0] * 0.5, -embolden[1] * 0.5),
-                    (embolden[0] * 0.5, embolden[1] * 0.5),
-                ] {
-                    let _ = context.save();
-                    context.translate(dx, dy);
+                None
+            };
+            if let Some(mask) = mask {
+                context
+                    .mask_surface(&mask, 0., 0.)
+                    .context(super::CairoSnafu)?;
+            } else {
+                context.set_scaled_font(&scaled_font);
+                context.translate(-x, -y);
+                if embolden == [0., 0.] {
                     context.show_glyphs(&glyphs).context(super::CairoSnafu)?;
-                    let _ = context.restore();
+                } else {
+                    // Centered strikes: coverage unions into widened stems,
+                    // approximating outline expansion for synthetic bold.
+                    for (dx, dy) in [
+                        (-embolden[0] * 0.5, -embolden[1] * 0.5),
+                        (embolden[0] * 0.5, embolden[1] * 0.5),
+                    ] {
+                        let _ = context.save();
+                        context.translate(dx, dy);
+                        context.show_glyphs(&glyphs).context(super::CairoSnafu)?;
+                        let _ = context.restore();
+                    }
                 }
             }
         }
@@ -304,6 +371,44 @@ impl Font {
             rgba,
         }))
     }
+
+    fn design_extents(&self, glyph: &cairo::Glyph, size: f64) -> Option<[f64; 4]> {
+        let em = u16::try_from(self.native.em_size()).ok()?;
+        if em == 0 || self.native.has_fixed_sizes() || !self.native.is_scalable() {
+            return None;
+        }
+        let units = f64::from(em);
+        // Cairo measures unhinted metrics at the design size, after loading
+        // once at the requested size to determine the glyph format. Ordinary
+        // outline faces can measure directly in the design font instead.
+        let font = self
+            .design_font
+            .get_or_init(|| {
+                self.new_scaled_font(
+                    Matrix::new(units, 0., 0., units, 0., 0.),
+                    true,
+                    HintMetrics::On,
+                )
+                .ok()
+            })
+            .as_ref()?;
+        let ink = font.glyph_extents(&[cairo::Glyph::new(glyph.index(), 0., 0.)]);
+        font.status().ok()?;
+        let metrics = [ink.x_bearing(), ink.y_bearing(), ink.width(), ink.height()]
+            .map(|value| (value / units) * size);
+        let left = glyph.x() + metrics[0];
+        let top = glyph.y() + metrics[1];
+        let bounds = [left, top, left + metrics[2], top + metrics[3]];
+        if !em.is_power_of_two()
+            && bounds
+                .into_iter()
+                .any(|value| (value - value.round()).abs() < 1e-8)
+        {
+            return None;
+        }
+        Some(metrics)
+    }
+
     fn scaled_font(
         &self,
         size: f64,
@@ -318,24 +423,28 @@ impl Font {
         if let Some(font) = cache.get(&key) {
             return Ok(font.clone());
         }
+        let [a, b, c, d, e, f] = values;
+        let font = self.new_scaled_font(Matrix::new(a, b, c, d, e, f), hint, HintMetrics::Off)?;
+        cache.put(key, font.clone());
+        Ok(font)
+    }
+
+    fn new_scaled_font(
+        &self,
+        matrix: Matrix,
+        hint: bool,
+        metrics: HintMetrics,
+    ) -> Result<ScaledFont> {
         let mut options = FontOptions::new().context(super::CairoSnafu)?;
         options.set_antialias(Antialias::Gray);
-        options.set_hint_metrics(HintMetrics::Off);
+        options.set_hint_metrics(metrics);
         options.set_hint_style(if hint {
             HintStyle::Medium
         } else {
             HintStyle::None
         });
-        let [a, b, c, d, e, f] = values;
-        let font = ScaledFont::new(
-            &self.face,
-            &Matrix::new(a, b, c, d, e, f),
-            &Matrix::identity(),
-            &options,
-        )
-        .context(super::CairoSnafu)?;
-        cache.put(key, font.clone());
-        Ok(font)
+        ScaledFont::new(&self.face, &matrix, &Matrix::identity(), &options)
+            .context(super::CairoSnafu)
     }
 }
 

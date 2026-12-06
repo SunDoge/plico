@@ -163,15 +163,9 @@ impl Adapter {
                     .count();
         }
         engine
-            .node(engine.root())
-            .into_iter()
-            .flat_map(|root| root.children.iter())
+            .root_overlays()
+            .iter()
             .copied()
-            .filter(|&e| {
-                engine
-                    .node(e)
-                    .is_some_and(|node| node.kind == Kind::Overlay)
-            })
             .filter_map(|e| {
                 self.backend_id(e)
                     .and_then(|id| self.placed_indices.get(&id))

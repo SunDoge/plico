@@ -1,6 +1,7 @@
 //! Reuse the overlapping pixels of a translated opaque scrollport.
 use super::{Renderer, Target};
 use kurbo::{Affine, Rect, Shape};
+use plico_renderer::damage::{DamageRegion, SceneDamageTracker};
 use plico_renderer::{PaintCommand, PaintShape, PrimitiveShape, Scene};
 use std::ops::Range;
 
@@ -10,47 +11,62 @@ pub(crate) struct ScrollFrame {
     source: Scene,
     body: Range<usize>,
     close: usize,
-    retained: Option<(Scene, [f64; 3])>,
+    retained: Option<(Scene, [f64; 2])>,
     port: [u32; 4],
-    overlay_left: u32,
-    offset: f64,
+    overlay_start: [f64; 2],
+    offset: [f64; 2],
     size: [u32; 2],
     background: [f32; 4],
 }
 
 impl ScrollFrame {
-    pub(crate) fn new(scene: &Scene, size: [u32; 2], background: [f32; 4]) -> Option<Self> {
+    pub(crate) fn new(
+        scene: &Scene,
+        size: [u32; 2],
+        background: [f32; 4],
+        damage: Option<&SceneDamageTracker>,
+        submitted: Option<&Self>,
+    ) -> Option<Self> {
         let commands = &scene.commands[..];
-        let (start, overlay, close, offset, retained) = if let Some(hint) = scene.scroll_paint() {
-            (hint.clip, hint.overlay, hint.close, hint.offset, None)
-        } else {
-            let start = commands
-                .iter()
-                .position(|command| matches!(command, PaintCommand::PushClip { .. }))?;
-            let PaintCommand::Fragment {
-                scene: content,
-                transform,
-            } = commands.get(start + 1)?
-            else {
-                return None;
+        let (start, overlay, horizontal_overlay, close, offset, retained) =
+            if let Some(hint) = scene.scroll_paint() {
+                (
+                    hint.clip,
+                    hint.overlay,
+                    hint.horizontal_overlay,
+                    hint.close,
+                    hint.offset,
+                    None,
+                )
+            } else {
+                let start = commands
+                    .iter()
+                    .position(|command| matches!(command, PaintCommand::PushClip { .. }))?;
+                let PaintCommand::Fragment {
+                    scene: content,
+                    transform,
+                } = commands.get(start + 1)?
+                else {
+                    return None;
+                };
+                let [a, b, c, d, x, y] = transform.as_coeffs();
+                if b != 0.
+                    || c != 0.
+                    || a <= 0.
+                    || d <= 0.
+                    || ![a, d, x, y].iter().all(|v| v.is_finite())
+                {
+                    return None;
+                }
+                (
+                    start,
+                    start + 2,
+                    start + 2,
+                    start + 2,
+                    [x, y],
+                    Some((content.clone(), [a, d])),
+                )
             };
-            let [a, b, c, d, x, y] = transform.as_coeffs();
-            if b != 0.
-                || c != 0.
-                || a <= 0.
-                || d <= 0.
-                || ![a, d, x, y].iter().all(|v| v.is_finite())
-            {
-                return None;
-            }
-            (
-                start,
-                start + 2,
-                start + 2,
-                y,
-                Some((content.clone(), [a, d, x])),
-            )
-        };
         let PaintCommand::PushClip { transform, clip } = commands.get(start)? else {
             return None;
         };
@@ -61,15 +77,17 @@ impl ScrollFrame {
         let surface = Rect::new(0., 0., f64::from(size[0]), f64::from(size[1]));
         let rect = axis_rect(*transform, rect)?.intersect(surface);
         let body = start + 1..overlay;
+        // Independence is a property of the immutable local commands.
+        // A submitted frame already checked this exact retained fragment.
+        let checked_body = retained
+            .as_ref()
+            .zip(submitted.and_then(|frame| frame.retained.as_ref()))
+            .is_some_and(|((current, _), (previous, _))| current.shares_commands_with(previous));
         if background[3] != 1.
-            || !offset.is_finite()
-            || !independent(commands.get(body.clone())?)
-            || !commands[..start]
-                .iter()
-                .all(|cmd| static_fill(cmd, rect, true))
-            || !commands[close + 1..]
-                .iter()
-                .all(|cmd| static_fill(cmd, rect, false))
+            || !offset.iter().all(|offset| offset.is_finite())
+            || (!checked_body && !independent(commands.get(body.clone())?))
+            || !static_span(commands, 0..start, rect, true, damage)
+            || !static_span(commands, close + 1..commands.len(), rect, false, damage)
         {
             return None;
         }
@@ -83,10 +101,10 @@ impl ScrollFrame {
             return None;
         }
 
-        // Scrollbar paint is not part of the vertically translated body.
-        // Exclude its full horizontal reach and replay that side every frame.
-        let mut overlay_left = x1;
-        for command in commands.get(overlay..close)? {
+        // Reserve the trailing strip for each scrollbar, including its AA
+        // fringe. The orthogonal bar never contributes to that strip.
+        let mut overlay_start = [x1, y1];
+        for (index, command) in commands.get(overlay..close)?.iter().enumerate() {
             let PaintCommand::Fill {
                 transform,
                 shape,
@@ -97,10 +115,18 @@ impl ScrollFrame {
                 return None;
             };
             let bounds = axis_rect(*transform, shape.bounding_box())?;
-            overlay_left = overlay_left.min((bounds.x0 - 1.).floor());
-        }
-        if overlay_left < x0 {
-            return None;
+            if !bounds.is_finite() {
+                return None;
+            }
+            let bounds = bounds.inflate(1., 1.).intersect(rect);
+            if bounds.is_zero_area() {
+                continue;
+            }
+            if overlay + index < horizontal_overlay {
+                overlay_start[0] = overlay_start[0].min(bounds.x0.floor());
+            } else {
+                overlay_start[1] = overlay_start[1].min(bounds.y0.floor());
+            }
         }
         Some(Self {
             source: scene.clone(),
@@ -108,7 +134,7 @@ impl ScrollFrame {
             close,
             retained,
             port: [x0 as u32, y0 as u32, (x1 - x0) as u32, (y1 - y0) as u32],
-            overlay_left: overlay_left as u32,
+            overlay_start,
             offset,
             size,
             background,
@@ -116,19 +142,35 @@ impl ScrollFrame {
     }
 
     pub(crate) fn shift_from(&self, previous: &Self) -> Option<ScrollShift> {
-        let [x, _, width, height] = self.port;
-        let delta = self.offset - previous.offset;
+        let delta = [
+            self.offset[0] - previous.offset[0],
+            self.offset[1] - previous.offset[1],
+        ];
         if self.port != previous.port
             || self.size != previous.size
             || self.background != previous.background
-            || self.source.commands[..self.body.start - 1]
-                != previous.source.commands[..previous.body.start - 1]
-            || self.source.commands[self.close + 1..]
-                != previous.source.commands[previous.close + 1..]
-            || delta == 0.
-            || delta.fract() != 0.
-            || delta.abs() * 4. > f64::from(height)
+            || delta == [0., 0.]
+            || !same_static_commands(
+                &self.source.commands[..self.body.start - 1],
+                &previous.source.commands[..previous.body.start - 1],
+            )
+            || !same_static_commands(
+                &self.source.commands[self.close + 1..],
+                &previous.source.commands[previous.close + 1..],
+            )
         {
+            return None;
+        }
+        let mut port = self.port;
+        for axis in 0..2 {
+            let start = self.overlay_start[axis].min(previous.overlay_start[axis]);
+            let extent = start - f64::from(port[axis]);
+            if extent <= 0. || delta[axis].fract() != 0. || delta[axis].abs() * 4. > extent {
+                return None;
+            }
+            port[axis + 2] = extent as u32;
+        }
+        if u64::from(port[2]) * u64::from(port[3]) * 4 > SCRATCH_BUDGET_BYTES {
             return None;
         }
         let moved = match (&self.retained, &previous.retained) {
@@ -138,7 +180,7 @@ impl ScrollFrame {
             (None, None) => {
                 let old = &previous.source.commands[previous.body.clone()];
                 let new = &self.source.commands[self.body.clone()];
-                let shift = Affine::translate((0., delta));
+                let shift = Affine::translate((delta[0], delta[1]));
                 old.len() == new.len()
                     && old
                         .iter()
@@ -147,19 +189,10 @@ impl ScrollFrame {
             }
             _ => false,
         };
-        let copy_width = self.overlay_left.min(previous.overlay_left) - x;
-        if !moved
-            || copy_width == 0
-            || u64::from(copy_width) * u64::from(height) * 4 > SCRATCH_BUDGET_BYTES
-        {
-            return None;
-        }
-        let mut port = self.port;
-        port[2] = copy_width;
-        Some(ScrollShift {
+        moved.then_some(ScrollShift {
             port,
-            delta: delta as i32,
-            overlay_width: width - copy_width,
+            delta: delta.map(|axis| axis as i32),
+            overlay_extent: [self.port[2] - port[2], self.port[3] - port[3]],
         })
     }
 }
@@ -176,6 +209,59 @@ fn rectangular_shape(shape: &PaintShape) -> Option<Rect> {
         PrimitiveShape::RoundedRect(rect) if rect.radii() == 0.0.into() => Some(rect.rect()),
         _ => None,
     }
+}
+
+fn covers_port(rect: Rect, port: Rect) -> bool {
+    (rect.contains_rect(port)
+        && [rect.x0, rect.y0, rect.x1, rect.y1]
+            .iter()
+            .all(|edge| edge.fract() == 0.))
+        || (rect.width() >= 2. && rect.height() >= 2. && rect.inset(-1.).contains_rect(port))
+}
+
+fn static_span(
+    commands: &[PaintCommand],
+    range: Range<usize>,
+    port: Rect,
+    background: bool,
+    damage: Option<&SceneDamageTracker>,
+) -> bool {
+    range.into_iter().all(|index| {
+        let command = &commands[index];
+        if static_fill(command, port, background) {
+            return true;
+        }
+        let Some(damage) = damage else {
+            return false;
+        };
+        let outside = || {
+            !damage
+                .command_bounds(index)
+                .intersects(DamageRegion::Rect(port))
+        };
+        match command {
+            PaintCommand::PushClip { transform, clip } => {
+                // A clip crossing the port can vary the coverage of copied pixels.
+                axis_rect(*transform, clip.bounding_box()).is_some_and(|bounds| {
+                    bounds.is_finite() && bounds.inflate(1., 1.).intersect(port).is_zero_area()
+                }) || rectangular_shape(clip)
+                    .and_then(|rect| axis_rect(*transform, rect))
+                    .is_some_and(|rect| covers_port(rect, port))
+            }
+            // Isolated layers are rejected, so every pop closes a clip.
+            PaintCommand::PopLayer => true,
+            PaintCommand::Fill { .. }
+            | PaintCommand::Stroke { .. }
+            | PaintCommand::Paragraph { .. }
+            | PaintCommand::MovingParagraph { .. }
+            | PaintCommand::GlyphRun { .. }
+            | PaintCommand::BoxShadow { .. }
+            | PaintCommand::InsetBoxShadow { .. }
+            | PaintCommand::FilteredPicture { .. }
+            | PaintCommand::Svg { .. } => outside(),
+            _ => false,
+        }
+    })
 }
 
 // Background fills either cover the entire port with one color or cannot
@@ -204,15 +290,30 @@ fn static_fill(command: &PaintCommand, port: Rect, background: bool) -> bool {
     let Some(rect) = axis_rect(*transform, rect) else {
         return false;
     };
-    rect.inflate(1., 1.).intersect(port).is_zero_area()
-        || (background
-            && ((rect.contains_rect(port)
-                && [rect.x0, rect.y0, rect.x1, rect.y1]
-                    .iter()
-                    .all(|edge| edge.fract() == 0.))
-                || (rect.width() >= 2.
-                    && rect.height() >= 2.
-                    && rect.inset(-1.).contains_rect(port))))
+    rect.inflate(1., 1.).intersect(port).is_zero_area() || (background && covers_port(rect, port))
+}
+
+fn same_static_commands(current: &[PaintCommand], previous: &[PaintCommand]) -> bool {
+    fn expanded(commands: &[PaintCommand]) -> impl Iterator<Item = &PaintCommand> {
+        let mut current = commands.iter();
+        let mut parents = Vec::new();
+        std::iter::from_fn(move || {
+            loop {
+                match current.next() {
+                    Some(PaintCommand::Fragment { scene, transform })
+                        if *transform == Affine::IDENTITY =>
+                    {
+                        parents.push(std::mem::replace(&mut current, scene.commands.iter()));
+                    }
+                    Some(command) => return Some(command),
+                    None => current = parents.pop()?,
+                }
+            }
+        })
+    }
+
+    // Preserve painter order while ignoring identity fragment boundaries.
+    current == previous || expanded(current).eq(expanded(previous))
 }
 
 fn independent(commands: &[PaintCommand]) -> bool {
@@ -253,22 +354,37 @@ fn independent(commands: &[PaintCommand]) -> bool {
 #[derive(Clone, Copy)]
 pub(crate) struct ScrollShift {
     port: [u32; 4],
-    delta: i32,
-    overlay_width: u32,
+    delta: [i32; 2],
+    overlay_extent: [u32; 2],
 }
 
 impl ScrollShift {
     pub(crate) fn repaint_regions(self) -> Vec<[u32; 4]> {
+        let mut regions = Vec::with_capacity(4);
+        let mut remaining = self.port;
+        for (axis, delta) in self.delta.into_iter().enumerate() {
+            if delta == 0 {
+                continue;
+            }
+            let distance = delta.unsigned_abs();
+            let mut exposed = remaining;
+            exposed[axis + 2] = distance;
+            remaining[axis + 2] -= distance;
+            if delta < 0 {
+                exposed[axis] += remaining[axis + 2];
+            } else {
+                remaining[axis] += distance;
+            }
+            regions.push(exposed);
+        }
+
         let [x, y, width, height] = self.port;
-        let rows = self.delta.unsigned_abs();
-        let mut regions = vec![[
-            x,
-            if self.delta > 0 { y } else { y + height - rows },
-            width,
-            rows,
-        ]];
-        if self.overlay_width > 0 {
-            regions.push([x + width, y, self.overlay_width, height]);
+        let [right, bottom] = self.overlay_extent;
+        if right > 0 {
+            regions.push([x + width, y, right, height + bottom]);
+        }
+        if bottom > 0 {
+            regions.push([x, y + height, width, bottom]);
         }
         regions
     }
@@ -336,22 +452,29 @@ impl Renderer {
                 }));
         }
         let scratch = self.scroll_reuse.scratch.as_ref().unwrap();
+        let [dx, dy] = shift.delta;
+        let source_start = [
+            x + dx.saturating_neg().max(0) as u32,
+            y + dy.saturating_neg().max(0) as u32,
+        ];
+        let destination_start = [x + dx.max(0) as u32, y + dy.max(0) as u32];
         let overlap = wgpu::Extent3d {
-            height: height - shift.delta.unsigned_abs(),
+            width: width - dx.unsigned_abs(),
+            height: height - dy.unsigned_abs(),
             ..size
         };
         encoder.copy_texture_to_texture(
-            at(texture, x, y + (-shift.delta).max(0) as u32),
+            at(texture, source_start[0], source_start[1]),
             at(scratch, 0, 0),
             overlap,
         );
         encoder.copy_texture_to_texture(
             at(scratch, 0, 0),
-            at(texture, x, y + shift.delta.max(0) as u32),
+            at(texture, destination_start[0], destination_start[1]),
             overlap,
         );
-        self.batch_stats.scroll_copy_pixels = u64::from(width) * u64::from(overlap.height);
-        tracing::trace!(target: "plico::perf", width, height, delta = shift.delta, "wgpu scroll shift");
+        self.batch_stats.scroll_copy_pixels = u64::from(overlap.width) * u64::from(overlap.height);
+        tracing::trace!(target: "plico::perf", width, height, dx, dy, "wgpu scroll shift");
     }
 }
 

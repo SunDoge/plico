@@ -91,15 +91,20 @@ impl TableState {
         changed
     }
 
-    pub(super) fn displayed_columns<'a>(
+    pub(super) fn displayed_columns<'columns, 'title>(
         &self,
-        columns: &[TableColumnSpec<'a>],
-    ) -> Vec<TableColumnSpec<'a>> {
-        self.columns
-            .resolve(columns, 0.)
-            .into_iter()
-            .map(|column| columns[column.index])
-            .collect()
+        columns: &'columns [TableColumnSpec<'title>],
+    ) -> Cow<'columns, [TableColumnSpec<'title>]> {
+        if self.columns.order.is_empty() {
+            Cow::Borrowed(columns)
+        } else {
+            Cow::Owned(
+                self.columns
+                    .column_order(columns)
+                    .map(|index| columns[index])
+                    .collect(),
+            )
+        }
     }
 
     pub(super) fn repair_cells(&mut self, order: &[TableColumnSpec<'_>]) {

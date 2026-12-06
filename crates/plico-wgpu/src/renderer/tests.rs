@@ -570,12 +570,13 @@ fn coverage_masks_use_one_gpu_byte_per_pixel_without_aliasing_rgba_images() {
             &renderer.queue,
             &renderer.atlas_texture.layout,
             &image,
-            crate::image::ImageSampling {
+            &crate::image::ImageSampling {
                 quality: peniko::ImageQuality::Low,
                 extend: [peniko::Extend::Pad; 2],
                 mipmaps: false,
                 sample_mips: false,
-            },
+            }
+            .binding_key(&image),
         )
         .unwrap();
     assert_eq!(
@@ -643,18 +644,19 @@ fn texture_count_pressure_preserves_large_image_uploads() {
     };
     let photo = make_image(512);
     let masks: Vec<_> = (0..256).map(|_| make_image(1)).collect();
-    let sampling = || crate::image::ImageSampling {
+    let binding = crate::image::ImageSampling {
         quality: peniko::ImageQuality::Low,
         extend: [peniko::Extend::Pad; 2],
         mipmaps: false,
         sample_mips: false,
-    };
+    }
+    .binding_key(&photo);
     let device = &renderer.device;
     let queue = &renderer.queue;
     let layout = &renderer.atlas_texture.layout;
     renderer
         .images
-        .get(device, queue, layout, &photo, sampling())
+        .get(device, queue, layout, &photo, &binding)
         .unwrap();
     for mask in &masks {
         renderer
@@ -668,7 +670,7 @@ fn texture_count_pressure_preserves_large_image_uploads() {
     assert_eq!(bytes, photo.data.data().len() + 255);
     renderer
         .images
-        .get(device, queue, layout, &photo, sampling())
+        .get(device, queue, layout, &photo, &binding)
         .unwrap();
     assert_eq!(renderer.images.stats().2, uploads);
 }
@@ -1267,12 +1269,13 @@ fn profile_image_upload_cpu_and_gpu_wait() {
                         &renderer.queue,
                         &renderer.atlas_texture.layout,
                         &source,
-                        crate::image::ImageSampling {
+                        &crate::image::ImageSampling {
                             quality: peniko::ImageQuality::High,
                             extend: [peniko::Extend::Pad; 2],
                             mipmaps,
                             sample_mips: mipmaps,
-                        },
+                        }
+                        .binding_key(&source),
                     )
                     .unwrap();
                 // This profile bypasses frame encoding, so explicitly submit

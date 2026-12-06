@@ -1,9 +1,7 @@
 //! Accessibility data exchanged between a frame source and the native host.
 
-use std::{
-    collections::{HashMap, HashSet},
-    sync::Arc,
-};
+use rustc_hash::FxHashMap;
+use std::sync::Arc;
 
 macro_rules! semantic_roles {
     ($( $(#[$doc:meta])* $variant:ident => $name:literal ),+ $(,)?) => {
@@ -392,13 +390,23 @@ impl SemanticText {
     pub const INPUT_REVISION: u64 = 1 << 63;
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 /// Layout projection replacing a paragraph's logical runs.
 pub struct SemanticTextLayout {
     /// Index range into the logical runs of the document.
     pub replaces: std::ops::Range<usize>,
     /// Runs segmented by style, visual line, and text direction.
-    pub runs: Vec<SemanticTextRun>,
+    pub runs: Arc<[SemanticTextRun]>,
+    /// Vertical translation from run coordinates to widget coordinates.
+    pub offset_y: f32,
+}
+
+impl PartialEq for SemanticTextLayout {
+    fn eq(&self, other: &Self) -> bool {
+        self.replaces == other.replaces
+            && self.offset_y == other.offset_y
+            && (Arc::ptr_eq(&self.runs, &other.runs) || self.runs == other.runs)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -519,29 +527,30 @@ impl SemanticSnapshot {
 
     /// Indices of exposed nodes in source order, valid for this snapshot only.
     pub fn exposed_node_indices(&self) -> impl Iterator<Item = usize> + '_ {
-        let by_id = self
+        let mut stack = self.exposed_root_children();
+        stack.reverse();
+        let mut by_id = self
             .nodes
             .iter()
-            .map(|node| (node.id, node))
-            .collect::<HashMap<_, _>>();
-        let mut stack = self
-            .exposed_root_children()
-            .into_iter()
-            .rev()
-            .collect::<Vec<_>>();
-        let mut exposed = HashSet::new();
+            .map(|node| (node.id, (node, false)))
+            .collect::<FxHashMap<_, _>>();
         while let Some(id) = stack.pop() {
-            if !exposed.insert(id) {
+            let Some((node, exposed)) = by_id.get_mut(&id) else {
                 continue;
-            }
-            if let Some(node) = by_id.get(&id) {
+            };
+            if !std::mem::replace(exposed, true) {
                 stack.extend(node.children.iter().rev().copied());
             }
         }
         self.nodes
             .iter()
             .enumerate()
-            .filter_map(move |(index, node)| exposed.contains(&node.id).then_some(index))
+            .filter_map(move |(index, node)| {
+                by_id
+                    .get(&node.id)
+                    .is_some_and(|(_, exposed)| *exposed)
+                    .then_some(index)
+            })
     }
 
     /// Browser resource for an enabled slot reachable from the accessibility root.
@@ -730,6 +739,55 @@ mod tests {
                 .map(|node| node.id)
                 .collect::<Vec<_>>(),
             [2, 3]
+        );
+    }
+
+    #[test]
+    fn exposed_indices_tolerate_repeated_and_dangling_child_links() {
+        let snapshot = SemanticSnapshot {
+            nodes: vec![
+                node(2, &[]),
+                node(1, &[2, 2, 3]),
+                node(1, &[4, 4, 9]),
+                node(4, &[1]),
+            ],
+            root_children: vec![1, 9],
+            ..Default::default()
+        };
+        assert_eq!(
+            snapshot.exposed_node_indices().collect::<Vec<_>>(),
+            [1, 2, 3]
+        );
+    }
+
+    #[test]
+    #[ignore = "manual CPU benchmark of exposed semantic tree projection"]
+    fn profile_exposed_node_indices() {
+        use std::{hint::black_box, time::Instant};
+
+        const FRAMES: usize = 4096;
+        let children: Vec<_> = (2..642).collect();
+        let mut nodes = vec![node(1, &children)];
+        nodes.extend(children.into_iter().map(|id| node(id, &[])));
+        nodes.push(node(642, &[]));
+        let snapshot = SemanticSnapshot {
+            nodes,
+            root_children: vec![1],
+            ..Default::default()
+        };
+        let mut elapsed = Vec::with_capacity(FRAMES);
+        for _ in 0..FRAMES {
+            let start = Instant::now();
+            let count = black_box(&snapshot).exposed_node_indices().count();
+            elapsed.push(start.elapsed());
+            assert_eq!(count, 641);
+        }
+        elapsed.sort_unstable();
+        eprintln!(
+            "{} nodes, {FRAMES} frames, exposed indices p50={:.3?}, p95={:.3?}",
+            snapshot.nodes.len(),
+            elapsed[FRAMES / 2],
+            elapsed[FRAMES * 95 / 100],
         );
     }
 

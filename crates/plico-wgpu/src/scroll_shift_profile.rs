@@ -6,6 +6,9 @@ use peniko::{Color, Fill};
 use plico_renderer::Scene;
 use std::time::Instant;
 
+#[path = "scroll_shift_profile/horizontal.rs"]
+mod horizontal;
+
 #[derive(Default)]
 struct Shift {
     previous: Option<f64>,

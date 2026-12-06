@@ -1,4 +1,6 @@
 use super::*;
+use rustc_hash::FxBuildHasher;
+use std::hash::{BuildHasher, Hash, Hasher};
 
 // Adapted from MyGO's content-based terminal row reuse (d331ca52a046eac661d590a3ba983946c2eee4ea).
 // Keep at most the distinct rows in the current and previous paint, so terminal
@@ -6,9 +8,12 @@ use super::*;
 #[derive(Default)]
 pub(crate) struct RowPaintCache {
     configuration: Option<Configuration>,
-    previous: FxHashMap<RowKey, PaintedRow>,
-    next: FxHashMap<RowKey, PaintedRow>,
+    rows: Vec<Arc<PaintedRow>>,
+    next_rows: Vec<Arc<PaintedRow>>,
+    by_key: FxHashMap<Arc<RowKey>, Arc<PaintedRow>>,
     key: RowKey,
+    selection: Option<SelectionRange>,
+    display_offset: usize,
 }
 
 #[derive(PartialEq)]
@@ -22,13 +27,27 @@ struct Configuration {
     font_size: f32,
     cell_width: f32,
     line_height: f32,
+    columns: usize,
     device_scale: f64,
     text_generation: usize,
 }
 
-#[derive(Default, PartialEq, Eq, Hash)]
+#[derive(Default, PartialEq, Eq)]
 struct RowKey {
+    content: RowContent,
+    hash: u64,
+}
+
+impl Hash for RowKey {
+    fn hash<H: Hasher>(&self, hasher: &mut H) {
+        hasher.write_u64(self.hash);
+    }
+}
+
+#[derive(Default, PartialEq, Eq, Hash)]
+struct RowContent {
     cells: Vec<CellKey>,
+    styles: Vec<StyleRun>,
     combining: Vec<char>,
     snapped_row: Option<usize>,
 }
@@ -36,21 +55,36 @@ struct RowKey {
 #[derive(PartialEq, Eq, Hash)]
 struct CellKey {
     content: u64,
-    style: Style,
     combining_end: usize,
     selected: bool,
 }
 
-#[derive(Clone)]
+#[derive(PartialEq, Eq, Hash)]
+struct StyleRun {
+    start: usize,
+    style: Style,
+}
+
 struct PaintedRow {
+    key: Arc<RowKey>,
     scene: Scene,
     row: usize,
+}
+
+impl PaintedRow {
+    fn append_at(&self, scene: &mut Scene, row: usize, line_height: f32) {
+        let y = |index| f64::from(index as f32 * line_height);
+        scene.append_cached_scene(
+            self.scene.clone(),
+            Affine::translate((0.0, y(row) - y(self.row))),
+        );
+    }
 }
 
 impl RowPaintCache {
     pub(super) fn draw_rows(
         &mut self,
-        widget: &TerminalWidget,
+        widget: &mut TerminalWidget,
         context: &mut RowPaintContext<'_>,
         selection: Option<SelectionRange>,
         display_offset: usize,
@@ -65,23 +99,49 @@ impl RowPaintCache {
             font_size: widget.font_size,
             cell_width: widget.cell_width,
             line_height: widget.line_height,
+            columns: widget.size.columns,
             device_scale: context.device_scale,
             text_generation: context.text.cache_generation(),
         };
         if self.configuration.as_ref() != Some(&configuration) {
-            self.previous.clear();
+            self.rows.clear();
             self.configuration = Some(configuration);
         }
 
         let fractional_height =
             (f64::from(widget.line_height) * context.device_scale).fract() != 0.0;
-        for row in 0..widget.visible_rows.len() {
-            self.key
-                .read(widget, selection, display_offset, row, fractional_height);
-            let painted = if let Some(painted) = self.next.get(&self.key) {
-                painted
+        let same_viewport =
+            self.display_offset == display_offset && self.rows.len() == widget.visible_rows.len();
+        let cells_changed = widget.visible_rows.iter().any(|row| row.dirty);
+        if same_viewport && !cells_changed && self.selection == selection {
+            for (row, painted) in self.rows.iter().enumerate() {
+                painted.append_at(context.scene, row, widget.line_height);
+            }
+            return;
+        }
+        let mut indexed = false;
+        for (row, source) in widget.visible_rows.iter().enumerate() {
+            let line = Line(row as i32 - display_offset as i32);
+            let row_selection = selection_on_row(selection, line);
+            let selection_changed = row_selection != selection_on_row(self.selection, line);
+            // Rio may refresh shared extras while copying a different row.
+            let extras_changed = cells_changed && source.has_extras;
+            let painted = if same_viewport && !source.dirty && !extras_changed && !selection_changed
+            {
+                self.rows[row].clone()
             } else {
-                let (key, painted) = self.previous.remove_entry(&self.key).unwrap_or_else(|| {
+                self.key
+                    .content
+                    .read(widget, row_selection, line, row, fractional_height);
+                self.key.hash = FxBuildHasher.hash_one(&self.key.content);
+                if !indexed {
+                    self.by_key
+                        .extend(self.rows.iter().map(|row| (row.key.clone(), row.clone())));
+                    indexed = true;
+                }
+                if let Some(painted) = self.by_key.get(&self.key) {
+                    painted.clone()
+                } else {
                     let mut scene = Scene::new();
                     widget.draw_row(
                         &mut RowPaintContext {
@@ -95,49 +155,52 @@ impl RowPaintCache {
                         display_offset,
                         row,
                     );
-                    let key = std::mem::take(&mut self.key);
-                    (key, PaintedRow { scene, row })
-                });
-                self.next.entry(key).or_insert(painted)
+                    let key = Arc::new(std::mem::take(&mut self.key));
+                    let painted = Arc::new(PaintedRow {
+                        key: key.clone(),
+                        scene,
+                        row,
+                    });
+                    self.by_key.insert(key, painted.clone());
+                    painted
+                }
             };
-            let y = |index| f64::from(index as f32 * widget.line_height);
-            context.scene.append_cached_scene(
-                painted.scene.clone(),
-                Affine::translate((0.0, y(row) - y(painted.row))),
-            );
+            painted.append_at(context.scene, row, widget.line_height);
+            self.next_rows.push(painted);
         }
-        self.previous.clear();
-        std::mem::swap(&mut self.previous, &mut self.next);
+        self.by_key.clear();
+        self.rows.clear();
+        std::mem::swap(&mut self.rows, &mut self.next_rows);
+        self.selection = selection;
+        self.display_offset = display_offset;
+        // `snapshot_frame` can copy newer rows before the next paint. Their
+        // dirty flags stay set until the retained row cache has consumed them.
+        for row in &mut widget.visible_rows {
+            row.dirty = false;
+        }
     }
 }
 
-impl RowKey {
+impl RowContent {
     fn read(
         &mut self,
         widget: &TerminalWidget,
         selection: Option<SelectionRange>,
-        display_offset: usize,
+        line: Line,
         row: usize,
         fractional_height: bool,
     ) {
         self.cells.clear();
+        self.styles.clear();
         self.combining.clear();
         self.snapped_row = None;
         let source = &widget.visible_rows[row].inner;
         let source = &source[..source.len().min(widget.size.columns)];
         let styles = &widget.visible_styles[row];
-        let line = Line(row as i32 - display_offset as i32);
-        let selection =
-            selection.filter(|selection| (selection.start.row..=selection.end.row).contains(&line));
-        // Default trailing cells emit no commands unless a selection reaches them.
-        let count = if selection.is_some() {
-            source.len()
-        } else {
-            source
-                .iter()
-                .rposition(|square| *square != Square::default())
-                .map_or(0, |last| last + 1)
-        };
+        let count = painted_columns(source, selection);
+        // Most terminal output has long runs of the same style. Keep the
+        // resolved style only at each change, including resets to default.
+        let mut prior_style = Style::default();
         for (column, mut square) in source[..count].iter().copied().enumerate() {
             let selected = selection.is_some_and(|selection| {
                 selection_contains_square(selection, Pos::new(line, Column(column)), square)
@@ -157,6 +220,13 @@ impl RowKey {
             } else {
                 Style::default()
             };
+            if style != prior_style {
+                self.styles.push(StyleRun {
+                    start: column,
+                    style,
+                });
+                prior_style = style;
+            }
             // Cell backgrounds and box drawing snap their edges in device
             // pixels. At fractional line heights, the same shape can have a
             // different height or center on another row.
@@ -171,7 +241,6 @@ impl RowKey {
             }
             self.cells.push(CellKey {
                 content: square.raw(),
-                style,
                 combining_end: self.combining.len(),
                 selected,
             });

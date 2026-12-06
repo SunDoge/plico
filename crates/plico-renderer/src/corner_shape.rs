@@ -6,7 +6,7 @@
 //! The contour tracing/cache below is Plico's backend-neutral adaptation.
 use crate::{PaintShape, style::CornerRadii};
 use kurbo::{Affine, BezPath, Point, Rect};
-use std::{cell::RefCell, num::NonZeroUsize, sync::Arc};
+use std::{cell::RefCell, num::NonZeroUsize};
 
 const EXTENT: f64 = 1.528665;
 #[derive(Clone, Copy)]
@@ -145,9 +145,27 @@ impl Contour {
 }
 // Translation is excluded: moving an unchanged surface reuses its local curve.
 // The 128-entry bound keeps arbitrary resize/smoothing histories from accumulating.
-type Key = [u64; 7];
+#[derive(Clone, Copy, Hash, PartialEq, Eq)]
+enum Key {
+    Contour([u64; 7]),
+    Border([u64; 8]),
+}
+
 thread_local! {
-    static PATHS: RefCell<lru::LruCache<Key, Arc<BezPath>>> = RefCell::new(lru::LruCache::new(NonZeroUsize::new(128).unwrap()));
+    static PATHS: RefCell<lru::LruCache<Key, PaintShape>> = RefCell::new(lru::LruCache::new(NonZeroUsize::new(128).unwrap()));
+}
+
+fn cached_path(key: Key, build: impl FnOnce() -> BezPath) -> PaintShape {
+    if let Some(shape) = PATHS.with(|cache| cache.borrow_mut().get(&key).cloned()) {
+        return shape;
+    }
+    let path = build();
+    let cacheable = path.elements().len() <= 4096;
+    let shape = PaintShape::from(path);
+    if cacheable {
+        PATHS.with(|cache| cache.borrow_mut().put(key, shape.clone()));
+    }
+    shape
 }
 /// Zero keeps exact circular primitives. One follows MyGO's implicit curve;
 /// intermediate values interpolate the circular and continuous fields.
@@ -184,7 +202,7 @@ pub fn corner_shape(rect: Rect, radii: CornerRadii, smoothing: f32) -> PaintShap
     }
     r = (r.0 * scale, r.1 * scale, r.2 * scale, r.3 * scale);
     let amount = f64::from(smoothing.min(1.));
-    let key = [
+    let key = Key::Contour([
         rect.width().to_bits(),
         rect.height().to_bits(),
         r.0.to_bits(),
@@ -192,9 +210,8 @@ pub fn corner_shape(rect: Rect, radii: CornerRadii, smoothing: f32) -> PaintShap
         r.2.to_bits(),
         r.3.to_bits(),
         amount.to_bits(),
-    ];
-    let cached = PATHS.with(|cache| cache.borrow_mut().get(&key).cloned());
-    let path = cached.unwrap_or_else(|| {
+    ]);
+    let shape = cached_path(key, || {
         let contour = Contour {
             width: rect.width(),
             height: rect.height(),
@@ -206,15 +223,56 @@ pub fn corner_shape(rect: Rect, radii: CornerRadii, smoothing: f32) -> PaintShap
                 Corner::new(r.3, r.2, r.0, rect.width(), rect.height()),
             ],
         };
-        let path = Arc::new(contour.path());
-        if path.elements().len() <= 4096 {
-            PATHS.with(|cache| {
-                cache.borrow_mut().put(key, path.clone());
-            });
-        }
-        path
+        contour.path()
     });
-    (Affine::translate((rect.x0, rect.y0)) * path.as_ref()).into()
+    if rect.origin() == Point::ZERO {
+        shape
+    } else {
+        (Affine::translate(rect.origin().to_vec2()) * shape.into_bez_path()).into()
+    }
+}
+
+/// Odd-even border geometry shares the local contour cache when placement
+/// is carried separately by the drawing command.
+pub(crate) fn corner_border(
+    rect: Rect,
+    radii: CornerRadii,
+    smoothing: f32,
+    width: f32,
+) -> PaintShape {
+    let inset = f64::from(width);
+    let build = || {
+        let mut ring = corner_shape(rect, radii, smoothing).into_bez_path();
+        let inner = Rect::new(
+            rect.x0 + inset,
+            rect.y0 + inset,
+            (rect.x1 - inset).max(rect.x0 + inset),
+            (rect.y1 - inset).max(rect.y0 + inset),
+        );
+        if inner.width() > 0. && inner.height() > 0. {
+            let shape = corner_shape(inner, radii.inset(width), smoothing);
+            ring.extend(shape.into_bez_path().elements().iter().copied());
+        }
+        ring
+    };
+    if rect.origin() != Point::ZERO {
+        return build().into();
+    }
+    let (a, b, c, d) = radii.as_f64_tuple();
+    let key = Key::Border(
+        [
+            rect.width(),
+            rect.height(),
+            a,
+            b,
+            c,
+            d,
+            f64::from(smoothing),
+            inset,
+        ]
+        .map(f64::to_bits),
+    );
+    cached_path(key, build)
 }
 
 #[cfg(test)]
@@ -277,6 +335,27 @@ mod tests {
         );
         assert!(shape.contains(Point::new(150., 80.)));
         assert!(!shape.contains(Point::new(0.1, 0.1)));
+    }
+
+    #[test]
+    fn local_border_reuses_the_recorded_ring_for_the_same_geometry() {
+        let rect = Rect::new(0., 0., 100., 60.);
+        let radii = CornerRadii::uniform(12.);
+        let first = corner_border(rect, radii, 1., 2.);
+        let same = corner_border(rect, radii, 1., 2.);
+        assert_eq!(
+            first.recorded_path_elements().unwrap().as_ptr(),
+            same.recorded_path_elements().unwrap().as_ptr()
+        );
+        assert_ne!(first, corner_border(rect, radii, 1., 3.));
+        assert_ne!(first, corner_border(rect, radii, 0.75, 2.));
+
+        let offset = kurbo::Vec2::new(24., 16.);
+        let translated = corner_border(rect + offset, radii, 1., 2.);
+        assert_eq!(
+            translated.into_bez_path(),
+            Affine::translate(offset) * first.into_bez_path()
+        );
     }
     #[test]
     fn fully_rounded_circles_and_capsules_keep_exact_arcs_with_continuous_defaults() {

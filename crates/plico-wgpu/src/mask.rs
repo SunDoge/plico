@@ -16,6 +16,7 @@ pub struct CoveragePixels {
     pub(crate) data: Blob<u8>,
     pub(crate) width: u32,
     pub(crate) height: u32,
+    pub(crate) transparent_center: Option<[u32; 4]>,
 }
 impl CoveragePixels {
     pub(crate) fn new(data: Vec<u8>, width: u32, height: u32) -> Self {
@@ -24,7 +25,40 @@ impl CoveragePixels {
             data: Blob::new(Arc::new(data)),
             width,
             height,
+            transparent_center: None,
         }
+    }
+
+    pub(crate) fn with_transparent_center(mut self) -> Self {
+        let [width, height] = [self.width as usize, self.height as usize];
+        if width < 64 || height < 64 {
+            return self;
+        }
+        // Start inside the rounded corners and verify each proposed row.
+        let left = width / 8;
+        let right = width - left;
+        let center = height / 2;
+        let pixels = self.data.data();
+        let empty = |row: usize| {
+            pixels[row * width + left..row * width + right]
+                .iter()
+                .all(|&pixel| pixel == 0)
+        };
+        if !empty(center) {
+            return self;
+        }
+        let top = (0..center).rev().take_while(|&row| empty(row)).count();
+        let bottom = (center + 1..height).take_while(|&row| empty(row)).count();
+        // Leave one texel of zero coverage around the skipped rectangle.
+        if top + bottom > 1 {
+            self.transparent_center = Some([
+                (left + 1) as u32,
+                (center - top + 1) as u32,
+                (right - 1) as u32,
+                (center + bottom) as u32,
+            ]);
+        }
+        self
     }
 }
 impl<T> CoverageMask<T> {

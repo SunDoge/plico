@@ -11,6 +11,100 @@ fn image(rgba: [u8; 4]) -> ImageData {
         height: 1,
     }
 }
+
+#[test]
+#[ignore = "manual CPU command encoding benchmark with a working wgpu adapter"]
+fn profile_alternating_bitmap_bindings() {
+    profile_bitmap_bindings(false);
+}
+
+#[test]
+#[ignore = "manual CPU image preparation benchmark with a working wgpu adapter"]
+fn profile_bitmap_bindings_separated_by_fills() {
+    profile_bitmap_bindings(true);
+}
+
+fn profile_bitmap_bindings(interleaved_fills: bool) {
+    let size = [1024, 768];
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let gpu = renderer.external_gpu_context();
+    let target = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("bitmap binding profile target"),
+        size: wgpu::Extent3d {
+            width: size[0],
+            height: size[1],
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        #[cfg(not(plico_wgpu_30))]
+        texture_binding_view_dimension: None,
+        format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+    });
+    let view = target.create_view(&Default::default());
+    let palette = [image([172, 22, 40, 255]), image([17, 67, 212, 255])];
+    let images: Vec<_> = (0..768)
+        .map(|i| {
+            let quad = Quad::new(
+                [(i % 32 * 32) as f32, (i / 32 * 32) as f32, 30., 30.],
+                [1.; 4],
+            );
+            let source = if interleaved_fills {
+                0
+            } else {
+                i % palette.len()
+            };
+            ImageQuad::new(quad, palette[source].clone())
+        })
+        .collect();
+    let fills: Vec<_> = images
+        .iter()
+        .map(|image| Quad::new(image.quad.rect, [0., 0., 0., 0.25]))
+        .collect();
+    let draws: Vec<_> = if interleaved_fills {
+        images
+            .iter()
+            .zip(&fills)
+            .flat_map(|(image, fill)| [Draw::Image(image), Draw::Quad(fill)])
+            .collect()
+    } else {
+        images.iter().map(Draw::Image).collect()
+    };
+    let mut samples = Vec::new();
+    let mut preparations = Vec::new();
+    for index in 0..220 {
+        renderer
+            .render_to_view(&draws, size, [0.; 4], 0., &view, format)
+            .unwrap();
+        gpu.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .unwrap();
+        if index >= 20 {
+            assert_eq!(
+                renderer.batch_stats().draw_calls,
+                if interleaved_fills { 1 } else { 768 }
+            );
+            samples.push(renderer.frame_budget().encode_ms * 1_000.);
+            preparations.push(renderer.frame_budget().prepare_ms * 1_000.);
+        }
+    }
+    samples.sort_by(f64::total_cmp);
+    preparations.sort_by(f64::total_cmp);
+    eprintln!(
+        "adapter={}, encode_us p50={:.3} p95={:.3}, prepare_us p50={:.3} p95={:.3}, cache_hits={}",
+        renderer.adapter_info().name,
+        samples[100],
+        samples[190],
+        preparations[100],
+        preparations[190],
+        renderer.image_cache_stats().3,
+    );
+}
+
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn adjacent_identical_image_bindings_use_one_ordered_draw_call() {
@@ -69,6 +163,7 @@ fn batching_never_sorts_transparent_images_or_collapses_instance_blending() {
         3,
         "nonadjacent images were reordered"
     );
+    assert_eq!(renderer.image_cache_stats().3, 1);
     for pixel in mixed.as_chunks::<4>().0 {
         for (a, b) in pixel.iter().zip([160, 0, 64, 224]) {
             assert!(a.abs_diff(b) <= 1);
@@ -100,6 +195,7 @@ fn plain_geometry_shares_an_image_batch_in_painter_order() {
         )
         .unwrap();
     assert_eq!(renderer.batch_stats().draw_calls, 1);
+    assert_eq!(renderer.image_cache_stats().3, 0);
     for pixel in pixels.as_chunks::<4>().0 {
         for (actual, expected) in pixel.iter().zip([160, 0, 64, 224]) {
             assert!(actual.abs_diff(expected) <= 1);

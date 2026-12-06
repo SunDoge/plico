@@ -8,6 +8,8 @@ use std::ops::Range;
 #[derive(Default)]
 pub(super) struct SelectionLines(Vec<[f32; 2]>);
 
+pub(super) type BackgroundSpan = (Range<usize>, u32, bool);
+
 impl SelectionLines {
     pub(super) fn new(layout: &TextLayout) -> Self {
         if layout.len() <= 32 {
@@ -33,6 +35,44 @@ impl SelectionLines {
         Self(bounds)
     }
 
+    fn line_range(&self, y: &Range<f64>) -> Range<usize> {
+        let first = self
+            .0
+            .partition_point(|&[_, bottom]| f64::from(bottom) < y.start);
+        let end = self.0.partition_point(|&[top, _]| f64::from(top) <= y.end);
+        first..end
+    }
+
+    /// Cull logical spans by their byte ranges. Keep neighboring lines and
+    /// touching endpoints to account for caret affinity and cluster boundaries.
+    /// Spans must come from nonoverlapping runs in document order.
+    pub(super) fn visible_spans<'a, T>(
+        &self,
+        layout: &TextLayout,
+        spans: &'a [T],
+        y: &Range<f64>,
+        range: impl Fn(&T) -> &Range<usize>,
+    ) -> &'a [T] {
+        if spans.is_empty() || self.0.is_empty() {
+            return spans;
+        }
+        let visible = self.line_range(y);
+        if visible.is_empty() {
+            return &[];
+        }
+        let first = layout
+            .get(visible.start.saturating_sub(1))
+            .unwrap()
+            .text_range();
+        let last = layout
+            .get(visible.end.min(layout.len() - 1))
+            .unwrap()
+            .text_range();
+        let start = spans.partition_point(|span| range(span).end < first.start);
+        let len = spans[start..].partition_point(|span| range(span).start <= last.end);
+        &spans[start..start + len]
+    }
+
     /// Keep the visible lines inside the original selection. If a selection
     /// crosses a viewport edge, move that endpoint to an offscreen line so
     /// Parley still treats the visible lines as interior lines. That preserves
@@ -47,10 +87,10 @@ impl SelectionLines {
         let mut start = Cursor::from_byte_index(layout, bytes.start, Affinity::Downstream);
         let mut end = Cursor::from_byte_index(layout, bytes.end, Affinity::Upstream);
         if !self.0.is_empty() {
-            let first = self
-                .0
-                .partition_point(|&[_, bottom]| f64::from(bottom) < y.start);
-            let last = self.0.partition_point(|&[top, _]| f64::from(top) <= y.end);
+            let Range {
+                start: first,
+                end: last,
+            } = self.line_range(&y);
             if first >= last {
                 return;
             }
@@ -204,3 +244,6 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod background_tests;

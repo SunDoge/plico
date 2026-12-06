@@ -1978,6 +1978,7 @@ pub struct Slider<'u, 'e, 't> {
     value: &'t mut f64,
     high: Option<&'t mut f64>,
     range: crate::NumericRange,
+    retain_value_while_pressed: bool,
 }
 common!(Slider);
 impl<'e> UiContext<'e> {
@@ -2026,6 +2027,7 @@ impl<'e> UiContext<'e> {
             value,
             high: None,
             range,
+            retain_value_while_pressed: false,
         }
     }
     pub(crate) fn range_slider<'u, 't>(
@@ -2239,7 +2241,37 @@ impl Slider<'_, '_, '_> {
         self.inner.style.disabled |= disabled;
         self
     }
+
+    /// Keep the last displayed value during a press while the binding is
+    /// being overwritten by an external source such as a video playhead.
+    /// Pointer input continues to update the binding and report changes.
+    pub fn retain_value_while_pressed(mut self) -> Self {
+        self.retain_value_while_pressed = true;
+        self
+    }
+
     fn finish(&mut self, ui: &mut UiContext<'_>) -> (Entity, crate::SliderResponse) {
+        let identity = Identity {
+            parent: ui.parent,
+            key: self.inner.key,
+            scope: ui.scope,
+        };
+        let pressed = ui.engine.pressed_identity(identity);
+        if self.retain_value_while_pressed
+            && pressed
+            && !self.inner.style.disabled
+            && !ui.inherited.disabled
+            && let Some(previous) = ui
+                .engine
+                .find_identity(identity)
+                .and_then(|entity| ui.engine.node(entity))
+                .and_then(|node| node.numeric)
+        {
+            *self.value = previous.value;
+            if self.high.is_some() && previous.high.is_some() {
+                self.range.high = previous.high;
+            }
+        }
         let before = *self.value;
         let before_high = self.range.high;
         let domain = crate::NumericRange {
@@ -2264,11 +2296,6 @@ impl Slider<'_, '_, '_> {
         }
         let normalized = *self.value;
         let normalized_high = self.range.high;
-        let identity = Identity {
-            parent: ui.parent,
-            key: self.inner.key,
-            scope: ui.scope,
-        };
         let normalized_binding = before != normalized || before_high != normalized_high;
         // A computed binding (e.g. a media playhead) can supply the same
         // off-grid value on every pass. Publish normalization once, and again
@@ -2311,7 +2338,6 @@ impl Slider<'_, '_, '_> {
         if changed || publish_normalization {
             ui.request_rebuild();
         }
-        let pressed = ui.engine.pressed_identity(identity);
         (
             entity,
             crate::SliderResponse::new(changed, *self.value, self.range.high, pressed),

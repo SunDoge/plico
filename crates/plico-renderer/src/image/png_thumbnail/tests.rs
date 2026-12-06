@@ -33,7 +33,9 @@ fn png_bytes(width: u32, height: u32, color: ColorType, transparent: bool) -> Ve
 
 fn reference(bytes: &[u8], side: u32) -> (RgbaImage, bool) {
     let decoder = PngDecoder::new(Cursor::new(bytes)).unwrap();
-    let (image, opaque) = RasterImage::decode_with(decoder, DecodeLimits::default()).unwrap();
+    let image = crate::image::decode::decode_with(decoder, DecodeLimits::default()).unwrap();
+    let opaque = !image.color().has_alpha();
+    let image = image.into_rgba8();
     let [width, height] = thumbnail_dimensions(image.width(), image.height(), side).unwrap();
     (image::imageops::thumbnail(&image, width, height), opaque)
 }

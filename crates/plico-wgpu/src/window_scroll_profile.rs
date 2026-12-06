@@ -136,7 +136,7 @@ fn profile_native_wayland_scroll() {
         .unwrap()
         .run_app(Probe {
             window: None,
-            scenes: fixtures(6.25),
+            scenes: fixtures(6.25, SIZE),
             frames: 0,
             failures: 0,
             started: Instant::now(),

@@ -140,6 +140,28 @@ fn windows_share_one_device_and_keep_independent_frames() {
         assert_eq!(&first_pixels[..4], &[255, 0, 0, 255]);
         assert_eq!(&second_pixels[..4], &[0, 0, 255, 255]);
 
+        let pixel = [20, 100, 180, 255];
+        let image = crate::image::ImageQuad::new(
+            crate::Quad::new([0., 0., 8., 8.], [1.; 4]),
+            peniko::ImageData {
+                data: peniko::Blob::new(Arc::new(pixel.to_vec())),
+                format: peniko::ImageFormat::Rgba8,
+                alpha_type: peniko::ImageAlphaType::AlphaPremultiplied,
+                width: 1,
+                height: 1,
+            },
+        );
+        let render_image = |renderer: &mut Renderer| {
+            assert_eq!(
+                renderer
+                    .render_items(&[crate::Draw::Image(&image)], [8, 8], [0.; 4], 0.)
+                    .unwrap(),
+                pixel.repeat(64)
+            );
+        };
+        render_image(&mut first.renderer);
+        render_image(&mut second.renderer);
+
         let previous = Rc::downgrade(&first.device);
         let first_surface = Arc::downgrade(&first.surface);
         let second_surface = Arc::downgrade(&second.surface);
@@ -183,6 +205,7 @@ fn windows_share_one_device_and_keep_independent_frames() {
             }
             let (_, pixels) = window.read_retained_rgba().unwrap().unwrap();
             assert_eq!(&pixels[..4], &expected);
+            render_image(&mut window.renderer);
         }
         #[cfg(feature = "system-text")]
         {

@@ -56,7 +56,7 @@ impl Default for GlyphCache {
     fn default() -> Self {
         Self {
             fonts: lru::LruCache::new(NonZeroUsize::new(32).unwrap()),
-            rasters: ByteLru::new(256),
+            rasters: ByteLru::sparse(crate::POSITIONED_GLYPH_RASTERS),
             measured_ink: ByteLru::new(4096),
             glyph_scratch: Vec::new(),
             font_bytes: 0,
@@ -155,7 +155,7 @@ impl GlyphCache {
                 reason: "positioned glyph run has a nonfinite or singular transform".into(),
             });
         }
-        let scale = a.hypot(b);
+        let scale = crate::glyph_transform::glyph_scale(a, b);
         // Positions are keyed relative to an integer-pixel origin. Anchor
         // that origin to the run so identical wrapped lines can share a raster
         // even when they came from different positions in the same layout.
@@ -182,10 +182,11 @@ impl GlyphCache {
             size: *font_size as f64 * scale,
             coordinates: Cow::Borrowed(normalized_coords),
             glyph_transform: {
-                let combined =
-                    kurbo::Affine::new([a / scale, b / scale, c / scale, d / scale, 0., 0.])
-                        * glyph_transform.unwrap_or(kurbo::Affine::IDENTITY);
-                let [ga, gb, gc, gd, ge, gf] = combined.as_coeffs();
+                let [ga, gb, gc, gd, ge, gf] = crate::glyph_transform::normalized_glyph_transform(
+                    [a, b, c, d],
+                    scale,
+                    *glyph_transform,
+                );
                 [ga, gb, gc, gd, ge * scale, gf * scale]
             },
             embolden: [embolden.x, embolden.y],

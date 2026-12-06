@@ -61,6 +61,8 @@ mod system;
 #[cfg(any(target_os = "macos", test))]
 mod titlebar_action;
 #[cfg(not(target_arch = "wasm32"))]
+mod wake_queue;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod watch;
 #[cfg(all(not(target_arch = "wasm32"), feature = "recording"))]
 mod window_recording;

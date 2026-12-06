@@ -128,3 +128,33 @@ fn profile_rich_text_rewrap() {
         timings[0][6], timings[1][6]
     );
 }
+
+#[test]
+fn long_paragraph_positions_preserve_caret_geometry_after_rewrap() {
+    let sample = "Plico café 漢字 e\u{301} 🙂 עברית العربية ";
+    let text = Text::new(sample.repeat(240));
+    let reference = projected_text(text.paragraph(0).unwrap());
+    let starts: Vec<_> = reference.char_indices().map(|(byte, _)| byte).collect();
+    let mut context = TextContext::new();
+    let theme = Theme::default();
+    let mut paragraph = shape(&mut context, &text, 0, 200., theme);
+
+    for width in [200., 365.] {
+        paragraph.rewrap(width, &text.paragraph(0).unwrap().style, theme);
+        for rune in [0, 63, 64, starts.len() / 2, starts.len() - 3] {
+            let byte = starts[rune];
+            assert_eq!(paragraph.byte_at(rune), byte);
+            assert_eq!(paragraph.rune_at(byte), rune);
+            for affinity in [Affinity::Upstream, Affinity::Downstream] {
+                let expected = Cursor::from_byte_index(&paragraph.layout, byte, affinity);
+                let actual = paragraph.cursor(rune, affinity);
+                assert_eq!(actual.index(), expected.index());
+                assert_eq!(actual.affinity(), expected.affinity());
+                assert_eq!(
+                    actual.geometry(&paragraph.layout, 1.),
+                    expected.geometry(&paragraph.layout, 1.),
+                );
+            }
+        }
+    }
+}

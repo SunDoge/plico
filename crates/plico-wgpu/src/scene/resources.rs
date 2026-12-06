@@ -1,11 +1,30 @@
 use super::PreparedScene;
 use plico_renderer::ShaderEffect;
 use rustc_hash::FxHashSet;
+use std::{
+    num::NonZeroU64,
+    sync::atomic::{AtomicU64, Ordering},
+};
 
 impl PreparedScene {
+    pub(crate) fn image_source_snapshot(&self) -> Option<NonZeroU64> {
+        if !self.has_image_sources || self.draw_count() < 128 {
+            return None;
+        }
+        // This identity owns no scene or image data and cannot be reused by
+        // a different allocation at the same address.
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        Some(*self.image_source_snapshot.get_or_init(|| {
+            NonZeroU64::new(NEXT.fetch_add(1, Ordering::Relaxed)).expect("image snapshot identity")
+        }))
+    }
+
     /// Image retention tracks source IDs. The order of the draws using each
     /// resource is irrelevant here and stays in the painter stream.
     pub(crate) fn visit_image_sources(&self, visit: &mut impl FnMut(u64)) {
+        if !self.has_image_sources {
+            return;
+        }
         let count = self.payloads.images.len()
             + self.payloads.coverage_paths.len()
             + self.payloads.masks.len();
@@ -140,7 +159,10 @@ mod tests {
         ) {
             for draw in scene.draw_iter() {
                 match draw {
-                    Draw::Image(image) => images(image.image.data.id()),
+                    Draw::Image(image)
+                    | Draw::PositionedGlyph(crate::image::PositionedGlyph(image)) => {
+                        images(image.image.data.id());
+                    }
                     Draw::CoveragePath(image) => images(image.image.data.id()),
                     Draw::SetMask(mask) => images(mask.image.data.id()),
                     Draw::SetCoverage(mask) => images(mask.image.data.id()),

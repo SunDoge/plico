@@ -57,7 +57,7 @@ fn native_paragraph_geometry_reaches_accessibility_for_wrapped_bidi_text() {
         .node_by_role(SemanticRole::TextInput, "Note", None)
         .unwrap();
     let document = &tree.input_text[&editor.id];
-    let runs = document.visible.iter().flat_map(|range| &range.runs);
+    let runs = document.visible.iter().flat_map(|range| range.runs.iter());
     assert!(runs.clone().any(|run| run.ends_line && run.start > 0));
     assert!(runs.clone().any(|run| {
         run.value.contains("שלום")

@@ -4,9 +4,9 @@
 //! or ReadDirectoryChangesW) and delivers coalesced events through a wake
 //! callback, so application code never polls the filesystem on a timer.
 
-use std::collections::VecDeque;
+use crate::wake_queue::WakeQueue;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use notify::event::ModifyKind;
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
@@ -80,18 +80,18 @@ impl FileWatchEvent {
 
 /// Native recursive or single-directory filesystem watcher.
 ///
-/// The wake callback is invoked from the backend's notification thread after
-/// an event is queued. Hosts typically wake their event loop from it and call
-/// [`Self::drain`] on the next iteration. Dropping the watcher stops events.
+/// The backend's notification thread invokes the wake callback when the
+/// first pending event is queued. Hosts wake their event loop and call
+/// [`Self::drain`] to consume the batch. Dropping the watcher stops events.
 pub struct FileWatcher {
     watcher: RecommendedWatcher,
-    events: Arc<Mutex<VecDeque<FileWatchEvent>>>,
+    events: Arc<WakeQueue<FileWatchEvent>>,
 }
 
 impl FileWatcher {
-    /// Start a watcher and wake `wake` whenever an event becomes available.
+    /// Start a watcher and call `wake` when a batch becomes available.
     pub fn new(wake: WakeCallback) -> Result<Self, FileWatchError> {
-        let events = Arc::new(Mutex::new(VecDeque::new()));
+        let events = Arc::new(WakeQueue::new(wake));
         let queue = Arc::clone(&events);
         let watcher = notify::recommended_watcher(move |result: notify::Result<Event>| {
             let event = match result {
@@ -102,10 +102,7 @@ impl FileWatcher {
                     message: Some(error.to_string()),
                 },
             };
-            if let Ok(mut queue) = queue.lock() {
-                queue.push_back(event);
-            }
-            wake();
+            queue.push(event);
         })
         .context(WatchSnafu)?;
         Ok(Self { watcher, events })
@@ -132,16 +129,14 @@ impl FileWatcher {
 
     /// Take all events queued since the previous drain.
     pub fn drain(&mut self) -> Vec<FileWatchEvent> {
-        self.events
-            .lock()
-            .map(|mut queue| queue.drain(..).collect())
-            .unwrap_or_default()
+        self.events.drain()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Mutex;
     use std::time::{Duration, Instant};
 
     fn wait_for_event(

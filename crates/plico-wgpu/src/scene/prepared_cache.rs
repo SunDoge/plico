@@ -11,8 +11,9 @@ type Index = HashMap<PreparedKey, Vec<Rc<PreparedScene>>>;
 type Snapshots = FxHashMap<(PreparedKey, usize), Rc<PreparedScene>>;
 const MAX_INDEXED_SCENES: usize = 128;
 
-/// Only a successfully prepared graph is indexed for the next frame. A bounded
-/// staging index also deduplicates identical subtrees within the current frame.
+/// Keep the last successfully prepared graph. Build its subtree index only
+/// when the next frame needs to search it. A bounded staging index deduplicates
+/// identical subtrees within the frame being prepared.
 #[derive(Default)]
 pub(crate) struct PreparedCache {
     root: Option<Rc<PreparedScene>>,
@@ -28,11 +29,12 @@ impl PreparedCache {
         self.root = None;
         self.previous.clear();
         self.isolated.clear();
+        self.seen.clear();
         self.discard_staged();
     }
 
     pub(super) fn find(
-        &self,
+        &mut self,
         key: PreparedKey,
         preferred: Option<&Rc<PreparedScene>>,
         snapshot: Option<&Scene>,
@@ -50,20 +52,40 @@ impl PreparedCache {
         {
             return Some(scene);
         }
-        self.previous
-            .get(&key)
-            .into_iter()
-            .chain(self.staged.get(&key))
-            .flatten()
-            .find(|scene| preferred.is_none_or(|prior| !Rc::ptr_eq(prior, scene)) && matches(scene))
+        let mut matches = |scene: &&Rc<PreparedScene>| {
+            preferred.is_none_or(|prior| !Rc::ptr_eq(prior, scene)) && matches(scene)
+        };
+        self.previous_candidates(key)
+            .iter()
+            .find(&mut matches)
             .cloned()
+            .or_else(|| self.staged.get(&key)?.iter().find(matches).cloned())
     }
 
-    pub(super) fn previous(&self, key: PreparedKey) -> Option<Rc<PreparedScene>> {
-        self.previous.get(&key)?.first().cloned()
+    pub(super) fn previous(&mut self, key: PreparedKey) -> Option<Rc<PreparedScene>> {
+        self.previous_candidates(key).first().cloned()
     }
 
-    pub(super) fn isolated(&self, key: PreparedKey, source: &Scene) -> Option<Rc<PreparedScene>> {
+    fn previous_candidates(&mut self, key: PreparedKey) -> &[Rc<PreparedScene>] {
+        // The last root is the only candidate at its preparation depth.
+        // Directly replayed runs do not query the subtree index.
+        if self.root.as_ref().is_some_and(|root| root.key.2 == key.2) {
+            return self
+                .root
+                .as_ref()
+                .filter(|scene| scene.key == key)
+                .map_or(&[], std::slice::from_ref);
+        }
+        self.index_previous_subtrees();
+        self.previous.get(&key).map_or(&[], Vec::as_slice)
+    }
+
+    pub(super) fn isolated(
+        &mut self,
+        key: PreparedKey,
+        source: &Scene,
+    ) -> Option<Rc<PreparedScene>> {
+        self.index_previous_subtrees();
         self.isolated
             .get(&(key, source.command_storage_address()))
             .filter(|scene| scene.source.shares_commands_with(source))
@@ -95,9 +117,16 @@ impl PreparedCache {
         }
         self.seen.clear();
         self.isolated.clear();
-        Self::index(root, &mut self.previous, &mut self.isolated, &mut self.seen);
-        self.previous.retain(|_, candidates| !candidates.is_empty());
         self.root = Some(root.clone());
+    }
+
+    fn index_previous_subtrees(&mut self) {
+        if let Some(root) = &self.root
+            && self.seen.is_empty()
+        {
+            Self::index(root, &mut self.previous, &mut self.isolated, &mut self.seen);
+            self.previous.retain(|_, candidates| !candidates.is_empty());
+        }
     }
 
     fn index(
@@ -237,6 +266,10 @@ mod tests {
             .unwrap();
         let layers = &root.payloads.layers;
         assert_eq!(layers.len(), 2);
+        assert!(renderer.prepared_cache.seen.is_empty());
+        let cached_root = renderer.prepared_cache.previous(root.key).unwrap();
+        assert!(std::rc::Rc::ptr_eq(&root, &cached_root));
+        assert!(renderer.prepared_cache.seen.is_empty());
         for (layer, source) in layers.iter().zip([&red, &blue]) {
             let indexed = renderer
                 .prepared_cache
@@ -244,6 +277,7 @@ mod tests {
                 .unwrap();
             assert!(std::rc::Rc::ptr_eq(&layer.scene, &indexed));
         }
+        assert_eq!(renderer.prepared_cache.seen.len(), 3);
 
         let render = |renderer: &mut Renderer, oracle: &mut Renderer, scene: &Scene, damage| {
             let actual = renderer.render_scene(scene, size, bg, damage).unwrap();
@@ -262,6 +296,7 @@ mod tests {
         );
         let reversed = frame([&blue, &red], 0.5);
         let prepared = renderer.prepare_scene(&reversed, size).unwrap();
+        assert!(renderer.prepared_cache.seen.is_empty());
         for (before, after) in layers.iter().rev().zip(&prepared.payloads.layers) {
             assert!(std::rc::Rc::ptr_eq(&before.scene, &after.scene));
         }
@@ -272,6 +307,13 @@ mod tests {
         let mut edited = red.clone();
         edited.commands.clear();
         edited.append_scene(body(peniko::Color::WHITE, 4.), Affine::IDENTITY);
+        let mut rejected = frame([&blue, &edited], 0.5);
+        rejected.push_clip_layer(Affine::IDENTITY, &clip);
+        assert!(renderer.prepare_scene(&rejected, size).is_err());
+        assert!(renderer.prepared_cache.staged.is_empty());
+        let cached_root = renderer.prepared_cache.previous(prepared.key).unwrap();
+        assert!(std::rc::Rc::ptr_eq(&prepared, &cached_root));
+
         let changed = render(
             &mut renderer,
             &mut oracle,

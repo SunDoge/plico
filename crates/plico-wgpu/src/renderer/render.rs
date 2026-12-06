@@ -50,7 +50,6 @@ impl Renderer {
         time: f32,
     ) -> Result<Vec<u8>> {
         self.scene_damage.invalidate();
-        self.backdrop_read_keys.clear();
         let encoder = self.encode_frame_regions(
             DrawSource::Prepared(prepared),
             size,
@@ -108,6 +107,13 @@ impl Renderer {
             });
             (target.texture.clone(), target.pitch, readback.clone())
         };
+        // Capture adds a full-frame transfer after rendering. Keep it outside
+        // the frame budget so this sample can be compared with window rendering.
+        let timing_slot = if includes_frame {
+            self.end_gpu_budget(&mut encoder)
+        } else {
+            None
+        };
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {
                 texture: &texture,
@@ -131,7 +137,7 @@ impl Renderer {
         );
         let submit_started = Instant::now();
         let submission = if includes_frame {
-            let submission = self.submit_frame_commands(encoder)?;
+            let submission = self.submit_timed_frame_commands(encoder, timing_slot)?;
             self.frame_budget.submit_ms += submit_started.elapsed().as_secs_f64() * 1e3;
             submission
         } else {

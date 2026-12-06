@@ -91,13 +91,13 @@ fn texture_boundaries_never_join() {
     let size = [128, 64];
     let red = image([255, 0, 0, 255]);
     let blue = image([0, 0, 255, 255]);
-    // Two small plain fills with image quads of two textures between them:
-    // texture changes split the runs; the plain fills cannot join across.
+    // Each small fill can share its neighboring image's binding. The
+    // two different image bindings still split the runs.
     let left = Quad::new([0., 0., 12., 12.], [0., 0., 0., 1.]);
     let right = Quad::new([44., 0., 12., 12.], [0., 0., 0., 1.]);
     let a = ImageQuad::new(Quad::new([16., 0., 10., 10.], [1.; 4]), red);
     let b = ImageQuad::new(Quad::new([28., 0., 10., 10.], [1.; 4]), blue);
-    renderer
+    let pixels = renderer
         .render_items(
             &[
                 Draw::Quad(&left),
@@ -111,9 +111,18 @@ fn texture_boundaries_never_join() {
         )
         .unwrap();
     let stats = renderer.batch_stats();
-    assert_eq!(stats.draw_calls, 4, "texture changes split every run");
+    assert_eq!(stats.draw_calls, 2, "each texture needs its own run");
     assert_eq!(
-        stats.plain_draw_calls, 2,
-        "the two plain fills stay separate"
+        stats.plain_draw_calls, 0,
+        "each fill joins the run with its neighboring image"
     );
+    for (x, expected) in [
+        (6, [0, 0, 0, 255]),
+        (21, [255, 0, 0, 255]),
+        (33, [0, 0, 255, 255]),
+        (50, [0, 0, 0, 255]),
+    ] {
+        let offset = (5 * size[0] as usize + x) * 4;
+        assert_eq!(pixels[offset..offset + 4], expected);
+    }
 }

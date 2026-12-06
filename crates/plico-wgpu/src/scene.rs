@@ -10,7 +10,9 @@ use std::cell::OnceCell;
 
 mod damage_selection;
 mod flat_opacity;
+pub(crate) mod path_gradient;
 mod prepared_cache;
+mod replay_runs;
 mod resources;
 pub(crate) use prepared_cache::PreparedCache;
 use prepared_cache::PreparedKey;
@@ -140,12 +142,15 @@ pub struct PreparedScene {
     damage_visited: std::cell::Cell<bool>,
     image_sources: OnceCell<Option<Box<[u64]>>>,
     image_sources_visited: std::cell::Cell<bool>,
+    image_source_snapshot: OnceCell<std::num::NonZeroU64>,
+    has_image_sources: bool,
     payloads: Payloads,
     layer_indices: Vec<usize>,
     has_effects: bool,
     reusable_raster: bool,
     content_bounds: OnceCell<Option<Rect>>,
     replay_runs: Vec<ReplayRun>,
+    gpu_path_gradients: Vec<usize>,
     source: Scene,
     flattened: PreparedCommands,
     reused_fills: Option<MatchingFillPrefix>,
@@ -168,6 +173,9 @@ struct BackdropRead {
 /// An independently clipped sequence, replayed directly in painter order.
 struct ReplayRun {
     scene: std::rc::Rc<PreparedScene>,
+    // The command that requested this run. The prepared scene can have been
+    // reused from an equal snapshot with different command storage.
+    source_command: usize,
     bounds: Option<Rect>,
     start: usize,
     inserted: usize,
@@ -339,6 +347,7 @@ enum PreparedDraw {
     Layer(usize),
     Effect(usize),
     Image(usize),
+    PositionedGlyph(usize),
     CoveragePath(usize),
     ExternalImage(usize),
     SetMask(usize),
@@ -375,7 +384,9 @@ impl PreparedDraw {
             Self::Quad(index) | Self::Erase(index) => payloads.quads[*index].clip_radii = radii,
             Self::Layer(index) => payloads.layers[*index].quad.clip_radii = radii,
             Self::Effect(index) => payloads.effects[*index].1.clip_radii = radii,
-            Self::Image(index) => payloads.images[*index].quad.clip_radii = radii,
+            Self::Image(index) | Self::PositionedGlyph(index) => {
+                payloads.images[*index].quad.clip_radii = radii;
+            }
             Self::CoveragePath(index) => payloads.coverage_paths[*index].quad.clip_radii = radii,
             Self::ExternalImage(index) => payloads.external_images[*index].quad.clip_radii = radii,
             Self::SetMask(_) | Self::ResetMask => {}
@@ -390,7 +401,7 @@ impl PreparedDraw {
             Self::Quad(i) | Self::Erase(i) => device_rect(payloads.quads[*i].rect),
             Self::Layer(i) => device_rect(payloads.layers[*i].quad.rect),
             Self::Effect(i) => device_rect(payloads.effects[*i].1.rect),
-            Self::Image(i) => device_rect(payloads.images[*i].quad.rect),
+            Self::Image(i) | Self::PositionedGlyph(i) => device_rect(payloads.images[*i].quad.rect),
             Self::CoveragePath(i) => device_rect(payloads.coverage_paths[*i].quad.rect),
             Self::ExternalImage(i) => device_rect(payloads.external_images[*i].quad.rect),
             #[cfg(all(target_os = "linux", feature = "system-text"))]
@@ -469,7 +480,9 @@ impl PreparedScene {
                 PreparedDraw::Quad(i) | PreparedDraw::Erase(i) => self.payloads.quads[*i].clip,
                 PreparedDraw::Layer(i) => self.payloads.layers[*i].quad.clip,
                 PreparedDraw::Effect(i) => self.payloads.effects[*i].1.clip,
-                PreparedDraw::Image(i) => self.payloads.images[*i].quad.clip,
+                PreparedDraw::Image(i) | PreparedDraw::PositionedGlyph(i) => {
+                    self.payloads.images[*i].quad.clip
+                }
                 PreparedDraw::CoveragePath(i) => self.payloads.coverage_paths[*i].quad.clip,
                 PreparedDraw::ExternalImage(i) => self.payloads.external_images[*i].quad.clip,
                 #[cfg(all(target_os = "linux", feature = "system-text"))]
@@ -507,6 +520,15 @@ impl PreparedScene {
         &self,
         tracker: &mut plico_renderer::damage::SceneDamageTracker,
         size: [u32; 2],
+    ) -> plico_renderer::DamageRegion {
+        self.update_damage_with_retained_backdrops(tracker, size, |_| Vec::new())
+    }
+
+    fn update_damage_with_retained_backdrops(
+        &self,
+        tracker: &mut plico_renderer::damage::SceneDamageTracker,
+        size: [u32; 2],
+        retained_backdrops: impl FnOnce(&[usize]) -> Vec<usize>,
     ) -> plico_renderer::DamageRegion {
         tracker.set_isolated_gaussian_damage(true);
         tracker.update_with_fill_prefix(
@@ -556,6 +578,7 @@ impl PreparedScene {
                     })
                     .or_else(|| self.ink_at(index).map(|output| (None, output)))
             },
+            retained_backdrops,
         )
     }
 
@@ -577,7 +600,8 @@ impl PreparedScene {
             draws: self.draw_count(),
             order_bytes: self.draws.capacity() * size_of::<PreparedDraw>()
                 + self.replay_runs.capacity() * size_of::<ReplayRun>()
-                + self.layer_indices.capacity() * size_of::<usize>(),
+                + (self.layer_indices.capacity() + self.gpu_path_gradients.capacity())
+                    * size_of::<usize>(),
             payload_bytes: bytes
                 + self
                     .image_sources
@@ -642,6 +666,9 @@ impl PreparedScene {
                 Draw::Effect(effect, q)
             }
             PreparedDraw::Image(i) => Draw::Image(&data.images[*i]),
+            PreparedDraw::PositionedGlyph(i) => {
+                Draw::PositionedGlyph(crate::image::PositionedGlyph(&data.images[*i]))
+            }
             PreparedDraw::CoveragePath(i) => Draw::CoveragePath(&data.coverage_paths[*i]),
             PreparedDraw::ExternalImage(i) => Draw::ExternalImage(&data.external_images[*i]),
             PreparedDraw::SetMask(mask) => Draw::SetCoverage(&data.masks[*mask]),
@@ -1295,9 +1322,11 @@ impl Renderer {
         > = vec![None];
         let mut draws = Vec::new();
         let mut payloads = Payloads::default();
+        let mut has_child_image_sources = false;
         let mut layer_indices = Vec::new();
         let mut pending_paths = Vec::new();
         let mut transformed_paths = Vec::new();
+        let mut positioned_glyphs = Vec::new();
         let mut backdrop_groups = Vec::new();
         let mut backdrop_shaders = Vec::new();
         let mut skip_children = 0;
@@ -1317,7 +1346,9 @@ impl Renderer {
             }
         }
         let reused_root_fills = root_fills;
+        let mut previous_runs = replay_runs::ReplayRunLookup::new(previous.as_deref());
         let mut replay_runs = Vec::new();
+        let mut gpu_path_gradients = Vec::new();
         let mut inserted = 0;
         let mut ink = vec![None; scene.len() - reused_root_fills];
         let mut commands = scene.iter_from(reused_root_fills).enumerate();
@@ -1587,9 +1618,36 @@ impl Renderer {
                     }
                     TransformedPath::Fallback => {}
                 }
+                let recolors_path = tint.is_none()
+                    && path_gradient::AnimatedGradient::uses_gradient(command)
+                    && previous.as_ref().is_some_and(|previous| {
+                        previous.flattened.get(index).is_some_and(|old| {
+                            path_gradient::AnimatedGradient::tracks_recolor(
+                                command,
+                                old,
+                                previous.gpu_path_gradients.binary_search(&index).is_ok(),
+                            )
+                        })
+                    });
+                let path_gradient = recolors_path
+                    .then(|| path_gradient::AnimatedGradient::new(command, root_clip))
+                    .flatten();
+                #[cfg(test)]
+                let path_gradient = path_gradient.filter(|_| !self.force_cpu_path_gradients);
+                if path_gradient.is_some() {
+                    gpu_path_gradients.push(index);
+                }
+                let gradient_coverage_command = path_gradient
+                    .as_ref()
+                    .map(|_| path_gradient::AnimatedGradient::coverage_command(command));
                 let raster = self
                     .paths
-                    .raster_for_scene(command, root_clip, clip, tint.is_none())
+                    .raster_for_scene(
+                        gradient_coverage_command.as_ref().unwrap_or(command),
+                        root_clip,
+                        clip,
+                        tint.is_none(),
+                    )
                     .map_err(|error| match error {
                         Error::Unsupported { reason, .. } => unsupported(index, reason),
                         other => other,
@@ -1612,7 +1670,14 @@ impl Renderer {
                                 crate::image::CoveragePath {
                                     quad: q,
                                     image,
-                                    tint,
+                                    tint: path_gradient.as_ref().map_or(
+                                        crate::image::CoverageTint::Path(tint),
+                                        |gradient| {
+                                            crate::image::CoverageTint::Gradient(Box::new(
+                                                gradient.at(bounds),
+                                            ))
+                                        },
+                                    ),
                                     grayscale,
                                 },
                             )));
@@ -1659,10 +1724,7 @@ impl Renderer {
                         {
                             return Err(unsupported(index, "invalid external wgpu surface"));
                         }
-                        if surface
-                            .downcast_ref::<crate::ExternalTexture>()
-                            .is_none_or(|texture| texture.size() != [width, height])
-                        {
+                        if crate::external::surface_size(surface) != Some([width, height]) {
                             return Err(unsupported(index, "external surface resource mismatch"));
                         }
                         let rect = Rect::new(0., 0., f64::from(width), f64::from(height));
@@ -2114,6 +2176,7 @@ impl Renderer {
                             draws.push(mask_draw(&mut payloads, mask));
                         }
                         layer_indices.push(reused_root_fills + draws.len() + inserted);
+                        has_child_image_sources |= layer.scene.has_image_sources;
                         draws.push(layer_draw(&mut payloads, layer));
                         draws.push(match parent {
                             Some(mask) => mask_draw(&mut payloads, mask),
@@ -2127,32 +2190,29 @@ impl Renderer {
                         && clips.len() == 1
                         && run.is_local_replay_run() =>
                     {
-                        let (prepared, bounds) = if let Some(cached) =
-                            previous.as_ref().and_then(|previous| {
-                                previous
-                                    .replay_runs
-                                    .iter()
-                                    .find(|old| old.scene.source.shares_commands_with(run))
-                            }) {
-                            (cached.scene.clone(), cached.bounds)
-                        } else {
-                            let prepared = self.prepare_scene_with_clip(
-                                SceneSource::Retained(run),
-                                size,
-                                root_clip,
-                                None,
-                            )?;
-                            let bounds = prepared
-                                .content_bounds()
-                                .map(|bounds| bounds.inflate(1., 1.));
-                            (prepared, bounds)
-                        };
+                        let (prepared, bounds) =
+                            if let Some(cached) = previous_runs.find(replay_runs.len(), run) {
+                                (cached.scene.clone(), cached.bounds)
+                            } else {
+                                let prepared = self.prepare_scene_with_clip(
+                                    SceneSource::Retained(run),
+                                    size,
+                                    root_clip,
+                                    None,
+                                )?;
+                                let bounds = prepared
+                                    .content_bounds()
+                                    .map(|bounds| bounds.inflate(1., 1.));
+                                (prepared, bounds)
+                            };
                         *ink_slot = bounds;
                         if prepared.draw_count() != 0 {
                             let start = reused_root_fills + draws.len() + inserted;
                             inserted += prepared.draw_count();
+                            has_child_image_sources |= prepared.has_image_sources;
                             replay_runs.push(ReplayRun {
                                 scene: prepared,
+                                source_command: index,
                                 bounds,
                                 start,
                                 inserted,
@@ -2256,6 +2316,13 @@ impl Renderer {
                                 continue;
                             };
                             let q = quad(bounds, [0.; 4], Affine::IDENTITY, clip, index)?;
+                            if crate::raster_atlas::RasterAtlas::accepts(&image)
+                                && q.rect[0].fract() == 0.
+                                && q.rect[1].fract() == 0.
+                                && q.rect[2..] == [image.width as f32, image.height as f32]
+                            {
+                                positioned_glyphs.push(draws.len());
+                            }
                             draws.push(image_draw(
                                 &mut payloads,
                                 crate::image::ImageQuad {
@@ -2405,21 +2472,32 @@ impl Renderer {
                             *ink_slot = Some(Rect::ZERO);
                             continue;
                         }
-                        let image = self.svgs.raster(document, raster)?;
-                        draws.push(image_draw(
-                            &mut payloads,
-                            crate::image::ImageQuad {
-                                grayscale,
-                                tint,
-                                quad: q,
-                                image,
-                                uv: [0., 0., 1., 1.],
-                                uv_transform: None,
-                                quality: peniko::ImageQuality::Low,
-                                extend: [peniko::Extend::Pad; 2],
-                                alpha: 1.,
-                            },
-                        ));
+                        let image = self.svgs.raster(document, raster, tint.is_some())?;
+                        let draw = match image {
+                            crate::path::RasterImage::Coverage(image) => {
+                                let Some(crate::image::ImageTint::Color(color)) = tint else {
+                                    unreachable!("an SVG coverage raster has a color tint");
+                                };
+                                PreparedDraw::CoveragePath(stash(
+                                    &mut payloads.coverage_paths,
+                                    crate::image::CoveragePath {
+                                        quad: q,
+                                        image,
+                                        tint: crate::image::CoverageTint::Image(color),
+                                        grayscale,
+                                    },
+                                ))
+                            }
+                            crate::path::RasterImage::Color(image) => image_draw(
+                                &mut payloads,
+                                crate::image::ImageQuad {
+                                    grayscale,
+                                    quality: peniko::ImageQuality::Low,
+                                    ..crate::image::ImageQuad::new(q, image)
+                                },
+                            ),
+                        };
+                        draws.push(draw);
                     }
                     PaintCommand::Paragraph { request, transform }
                     | PaintCommand::MovingParagraph {
@@ -2713,8 +2791,15 @@ impl Renderer {
         let texture_limit = self.layer_texture_limit();
         self.paths
             .atlas
-            .pack(&mut payloads.images, &mut transformed_paths, texture_limit);
-        crate::path_atlas::pack(&mut payloads.images, &mut pending_paths, texture_limit);
+            .pack(&mut payloads.images, &transformed_paths, texture_limit);
+        crate::raster_atlas::pack(&mut payloads.images, &mut pending_paths, texture_limit);
+        if positioned_glyphs.len() >= 8 {
+            for slot in positioned_glyphs {
+                if let PreparedDraw::Image(image) = draws[slot] {
+                    draws[slot] = PreparedDraw::PositionedGlyph(image);
+                }
+            }
+        }
         if reused_root_fills == 0 && root_fills >= QUAD_BLOCK_LEN {
             payloads.quads.keep_leading(root_fills);
             // The first draws are one quad per command and their ink is
@@ -2743,6 +2828,10 @@ impl Renderer {
                 .layers
                 .iter()
                 .all(|layer| layer.scene.reusable_raster());
+        let has_image_sources = has_child_image_sources
+            || !payloads.images.is_empty()
+            || !payloads.coverage_paths.is_empty()
+            || !payloads.masks.is_empty();
         let prepared = std::rc::Rc::new(PreparedScene {
             key,
             isolated_snapshot,
@@ -2751,12 +2840,15 @@ impl Renderer {
             damage_visited: std::cell::Cell::new(false),
             image_sources: OnceCell::new(),
             image_sources_visited: std::cell::Cell::new(false),
+            image_source_snapshot: OnceCell::new(),
+            has_image_sources,
             payloads,
             layer_indices,
             has_effects,
             reusable_raster,
             content_bounds: OnceCell::new(),
             replay_runs,
+            gpu_path_gradients,
             source,
             flattened,
             reused_fills,
@@ -2842,40 +2934,52 @@ impl Renderer {
         }
         self.scene_background = Some(background);
         self.scene_damage.set_multi_rect_damage(true);
-        let region = prepared.update_damage(&mut self.scene_damage, size);
-        self.backdrop_read_keys.clear();
-        if !prepared.backdrop_shaders.is_empty()
-            && !prepared
-                .flattened
-                .iter_from(0)
-                .any(|cmd| matches!(cmd, PaintCommand::ExternalSurface { .. }))
-        {
-            let clean = self.scene_damage.unchanged_backdrop_inputs();
-            for read in &prepared.backdrop_shaders {
-                let capture_region = if size == prepared.backdrop_size {
-                    read.region
-                } else {
-                    read.sampling.region(read.rect, size)
-                };
-                let unchanged_region = clean
-                    .binary_search(&read.command)
-                    .is_ok()
-                    .then_some(capture_region);
-                // A scene fragment can be appended twice with the same ID.
-                // Only an unambiguous reader can use its command index as a key.
-                self.backdrop_read_keys
-                    .entry(read.id)
-                    .and_modify(|key| *key = None)
-                    .or_insert(Some(crate::backdrop_gaussian::ReadKey {
-                        command: read.command,
-                        rect: read.rect,
-                        sampling: read.sampling,
-                        capture_region,
-                        size,
-                        unchanged_region,
-                    }));
-            }
-        }
+        let reads = &mut self.backdrop_read_keys;
+        reads.clear();
+        let pool = &mut self.backdrop_pool;
+        let gaussian = &mut self.backdrop_gaussian;
+        let use_fixed_gaussian = !self.force_generic_backdrop;
+        let region =
+            prepared.update_damage_with_retained_backdrops(&mut self.scene_damage, size, |clean| {
+                if !prepared.backdrop_shaders.is_empty()
+                    && !prepared
+                        .flattened
+                        .iter_from(0)
+                        .any(|cmd| matches!(cmd, PaintCommand::ExternalSurface { .. }))
+                {
+                    for read in &prepared.backdrop_shaders {
+                        let capture_region = if size == prepared.backdrop_size {
+                            read.region
+                        } else {
+                            read.sampling.region(read.rect, size)
+                        };
+                        let unchanged_region = clean
+                            .binary_search(&read.command)
+                            .is_ok()
+                            .then_some(capture_region);
+                        // A scene fragment can be appended twice with the same ID.
+                        // Only an unambiguous reader can use its command index as a key.
+                        reads
+                            .entry(read.id)
+                            .and_modify(|key| *key = None)
+                            .or_insert(Some(crate::backdrop_gaussian::ReadKey {
+                                command: read.command,
+                                rect: read.rect,
+                                sampling: read.sampling,
+                                capture_region,
+                                size,
+                                unchanged_region,
+                            }));
+                    }
+                }
+                let mut retained = Vec::new();
+                pool.prepare_frame(reads, &mut retained);
+                if let Some(gaussian) = gaussian {
+                    gaussian.prepare_frame(reads, use_fixed_gaussian.then_some(&mut retained));
+                }
+                retained.sort_unstable();
+                retained
+            });
         // Like MyGO's gpu.Part.Set: past half the frame, replaying separate
         // scissors costs more than one full pass (notably while scrolling).
         // Keep the tracker's new history: a full replay still establishes the
@@ -2985,7 +3089,22 @@ impl Renderer {
         } = frame;
         let mut regions = self.scene_regions(&prepared, size, background, damage);
         let scroll_frame = if damage && self.scroll_reuse.enabled {
-            ScrollFrame::new(&prepared.source, size, background)
+            // The damage bounds index the prepared stream. Raw command
+            // indices match it only when no fragments needed projection.
+            let direct_bounds = (prepared.source.commands.len() == prepared.flattened.len()
+                && !prepared
+                    .source
+                    .commands
+                    .iter()
+                    .any(|command| matches!(command, PaintCommand::Fragment { .. })))
+            .then_some(&self.scene_damage);
+            ScrollFrame::new(
+                &prepared.source,
+                size,
+                background,
+                direct_bounds,
+                self.scroll_reuse.submitted.as_ref(),
+            )
         } else {
             None
         };
@@ -3090,12 +3209,13 @@ impl Renderer {
         if plan.unchanged() {
             return Ok(None);
         }
-        self.encode_frame_regions(
+        self.encode_frame_with_shift(
             DrawSource::Prepared(&plan.prepared),
             plan.size,
             plan.background,
             0.,
             plan.regions.as_deref(),
+            None,
         )
         .map(Some)
     }
@@ -3200,12 +3320,15 @@ mod storage_profile {
             damage_visited: std::cell::Cell::new(false),
             image_sources: OnceCell::new(),
             image_sources_visited: std::cell::Cell::new(false),
+            image_source_snapshot: OnceCell::new(),
+            has_image_sources: false,
             payloads,
             layer_indices: Vec::new(),
             has_effects: false,
             reusable_raster: true,
             content_bounds: OnceCell::new(),
             replay_runs: Vec::new(),
+            gpu_path_gradients: Vec::new(),
             source: Scene::new(),
             flattened: PreparedCommands::default(),
             reused_fills: None,

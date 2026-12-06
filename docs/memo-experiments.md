@@ -154,7 +154,25 @@ component local state 会随命中刷新 epoch，卸载 memo 后仍按普通规�
 声明动画、直接和嵌套 deadline。`FrameStats::memo_hits` 与 `memo_nodes` 分别报告命中 scope 数和
 保活节点数，便于 recipe／probe 区分闭包跳过与 retained 遍历。
 
-当前版本跳过应用闭包、builder、属性写入和文字格式化，但为了兼容现有 epoch 删除协议，命中时仍
-递归登记 retained 节点，提交阶段也仍扫描 arena；因此它不是任意大子树的严格 O(1) 跳过。
-尚未在本节重跑 release timing，不宣称固定加速比例。下一轮应以原 memo probe 增加真正的 memo
-条件，分别测量闭包节省、保活遍历与全树提交成本，再决定是否引入 fragment generation 快路径。
+命中时跳过应用闭包、builder、属性写入和文字格式化。Engine 继续按已提交的顺序登记保留后代，
+并直接采用它们已有的子节点数。只有 memo 边界的根需要对照本帧的同级顺序。遍历栈随 Engine 复用，
+子树根共享存储，局部状态及无障碍关系按借用读取。提交阶段用声明节点数加保留节点数判定是否需要
+扫描待卸载节点；顺序提交和脏节点扫描仍按原协议执行。
+
+`memo_probe` 的 `retained_memo` 样本每帧更换 memo 外的一行文字，在 16 帧预热后计时 120 帧。
+在同一 CPU 核上按 ABBA 顺序比较两版 Release 构建，两轮的中位数区间如下。计时包含 UI 声明和
+Engine 提交。
+
+| memo 行数 | 每帧分配调用 | 每帧耗时 p50 |
+| ---: | ---: | ---: |
+| 100 | 4 → 0 | 2.94–3.09 µs → 2.47–2.73 µs |
+| 1,000 | 4 → 0 | 30.08–30.33 µs → 24.49–26.41 µs |
+| 10,000 | 4 → 0 | 834.69–877.87 µs → 750.26–758.62 µs |
+
+10,000 行含 30,001 个保留节点，每帧分配量从 480,032 字节降到 0。遍历缓冲保留到下次使用，
+可由 `Engine::trim_declaration_buffers` 释放。回归检查 memo 命中时删除相邻普通节点，确认
+保留子树的身份和子节点顺序一致。
+
+```sh
+cargo run --locked --release -p plico --example memo_probe
+```

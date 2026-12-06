@@ -1,12 +1,16 @@
 //! Same-stage snapshots with independent read regions.
 use crate::mipmap::MipGenerator;
 use kurbo::Rect;
+
+pub(crate) const MAX_GROUP_MEMBERS: usize = 16;
+
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Request {
     pub instance: usize,
     pub region: [u32; 4],
     pub levels: u32,
     pub gaussian: Option<crate::backdrop_gaussian::Request>,
+    pub snapshot: Option<crate::backdrop_pool::SnapshotKey>,
 }
 #[derive(Default)]
 pub(crate) struct Plan {
@@ -40,7 +44,7 @@ impl Plan {
             }
             writes.clear();
             let mut group = vec![*a];
-            let mut indices = [start; 16];
+            let mut indices = [start; MAX_GROUP_MEMBERS];
             let mut levels = a.levels;
             let mut gaussian_bytes = a.gaussian.map_or(0, |request| request.bytes());
             for (index, (b, earliest)) in requests
@@ -49,7 +53,7 @@ impl Plan {
                 .enumerate()
                 .skip(start + 1)
             {
-                if b.instance - a.instance > 512 || group.len() == 16 {
+                if b.instance - a.instance > 512 || group.len() == MAX_GROUP_MEMBERS {
                     break;
                 }
                 if membership[index].is_some()
@@ -131,13 +135,14 @@ pub(crate) fn capture(
 ) -> Vec<wgpu::TextureView> {
     let [_, _, width, height] = requests[0].region;
     let levels = requests.iter().map(|r| r.levels).max().unwrap();
-    let texture = textures.acquire(
+    let snapshot = textures.acquire(
         device,
         [width, height],
         requests.len() as u32,
         levels,
         crate::backdrop_pool::Kind::Array,
     );
+    snapshot.retain_snapshots(requests.iter().map(|request| request.snapshot));
     for (slot, r) in requests.iter().enumerate() {
         encoder.copy_texture_to_texture(
             wgpu::TexelCopyTextureInfo {
@@ -151,7 +156,7 @@ pub(crate) fn capture(
                 aspect: wgpu::TextureAspect::All,
             },
             wgpu::TexelCopyTextureInfo {
-                texture: &texture,
+                texture: &snapshot.texture,
                 mip_level: 0,
                 origin: wgpu::Origin3d {
                     x: 0,
@@ -170,20 +175,17 @@ pub(crate) fn capture(
     if levels > 1 {
         prefilter
             .get_or_insert_with(|| MipGenerator::new(device))
-            .encode_mips(device, encoder, &texture);
+            .encode_cached(
+                device,
+                encoder,
+                &snapshot.texture,
+                &mut snapshot.mip_bindings,
+            );
     }
     requests
         .iter()
         .enumerate()
-        .map(|(slot, r)| {
-            texture.create_view(&wgpu::TextureViewDescriptor {
-                dimension: Some(wgpu::TextureViewDimension::D2),
-                base_array_layer: slot as u32,
-                array_layer_count: Some(1),
-                mip_level_count: Some(r.levels),
-                ..Default::default()
-            })
-        })
+        .map(|(slot, r)| snapshot.sampled_view(slot, r.levels))
         .collect()
 }
 
@@ -198,18 +200,21 @@ mod tests {
                 region: [0, 0, 16, 16],
                 levels: 3,
                 gaussian: None,
+                snapshot: None,
             },
             Request {
                 instance: 2,
                 region: [24, 0, 16, 16],
                 levels: 3,
                 gaussian: None,
+                snapshot: None,
             },
             Request {
                 instance: 4,
                 region: [48, 0, 16, 16],
                 levels: 3,
                 gaussian: None,
+                snapshot: None,
             },
         ];
         let writes = [
@@ -248,6 +253,7 @@ mod tests {
                 region: [i as u32 * 20, 0, 16, 16],
                 levels: 3,
                 gaussian: None,
+                snapshot: None,
             })
             .collect();
         let writes: Vec<_> = requests
@@ -277,12 +283,14 @@ mod tests {
                 region: [0, 0, 4096, 4096],
                 levels: 3,
                 gaussian: None,
+                snapshot: None,
             },
             Request {
                 instance: 1,
                 region: [5000, 0, 4096, 4096],
                 levels: 3,
                 gaussian: None,
+                snapshot: None,
             },
         ];
         assert!(Plan::new(&huge, |_| None).groups.is_empty());
@@ -295,6 +303,7 @@ mod tests {
             region,
             levels: 3,
             gaussian: None,
+            snapshot: None,
         };
         let first = request(4096, [0, 0, 16, 16]);
         let second = request(4100, [32, 0, 16, 16]);

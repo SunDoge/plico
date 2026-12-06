@@ -33,14 +33,7 @@ impl Adapter {
         engine: &Engine,
         point: Point,
     ) -> Option<(NodeId, ScrollAxis, ScrollbarPart)> {
-        let hit_at = |index: usize| {
-            let node = &self.placed[index];
-            if !self.modal_allows(engine, self.reverse[&node.node_id]) {
-                return None;
-            }
-            if !self.visual_contains(node.node_id, point.x, point.y) {
-                return None;
-            }
+        let hit_bar = |node: &PlacedNode| {
             let point = self.layout_point(node.node_id, point.x, point.y)?;
             scrollbar::hit(node, point).map(|hit| (node.node_id, hit.axis, hit.part))
         };
@@ -49,14 +42,14 @@ impl Adapter {
             .flatten()
             .and_then(|entity| self.backend_id(entity))
             .filter(|&id| self.input_scrollbar(id).is_some())
-            .and_then(|id| self.placed_indices.get(&id).copied())
-            .and_then(hit_at);
-        input.or_else(|| {
-            self.scroll_indices
-                .iter()
-                .rev()
-                .find_map(|&index| hit_at(index))
-        })
+            .and_then(|id| self.placed_indices.get(&id))
+            .map(|&index| &self.placed[index])
+            .filter(|node| {
+                self.modal_allows(engine, self.reverse[&node.node_id])
+                    && self.visual_contains_node(node, point.x, point.y)
+            })
+            .and_then(hit_bar);
+        input.or_else(|| self.find_scroll_port_at(engine, point, |_, node| hit_bar(node)))
     }
 
     pub(super) fn disclose_collection_item(
@@ -117,15 +110,22 @@ impl Adapter {
         };
         self.secondary_pressed = None;
         if Some(pressed) == hit.and_then(|hit| Self::context_menu_owner(engine, hit)) {
-            if engine
-                .node(pressed)
-                .is_some_and(|n| n.style.layout.drawn_context_target)
-            {
-                self.focus_visible = false;
-            }
-            engine.queue_secondary_click(pressed);
+            self.queue_owned_secondary_click(engine, pressed);
         }
         true
+    }
+
+    fn queue_owned_secondary_click(&mut self, engine: &mut Engine, owner: Entity) {
+        if engine
+            .node(owner)
+            .is_some_and(|node| node.style.layout.drawn_context_target)
+        {
+            self.focus_visible = false;
+            // The closed menu does not observe its anchor on idle frames.
+            let bounds = self.backend_id(owner).and_then(|id| self.visual_bounds(id));
+            engine.set_presentation_bounds(owner, bounds);
+        }
+        engine.queue_secondary_click(owner);
     }
 
     pub(super) fn activate_collection_item(
@@ -446,14 +446,42 @@ impl Adapter {
     }
 
     pub(crate) fn update_hover_regions(&self, engine: &Engine) -> bool {
+        let count = engine.hover_region_count();
+        if count == 0 {
+            return false;
+        }
+        let Some((x, y)) = self.pointer_position else {
+            return engine.update_hover_regions_from_hits(|_| {});
+        };
+        if count >= 32 {
+            return engine.update_hover_regions_from_hits(|record| {
+                // Geometric hover can include multiple overlapping nodes,
+                // including passive ones. Visit every hit in paint order.
+                self.find_visual_at::<()>(Point { x, y }, |node| {
+                    if let Some(&entity) = self.reverse.get(&node.node_id)
+                        && self.modal_allows(engine, entity)
+                    {
+                        record(entity);
+                    }
+                    None
+                });
+            });
+        }
+        self.update_hover_regions_direct(engine, x, y)
+    }
+
+    pub(in crate::adapter) fn update_hover_regions_direct(
+        &self,
+        engine: &Engine,
+        x: f64,
+        y: f64,
+    ) -> bool {
         engine.update_hover_regions(|entity| {
-            self.pointer_position.is_some_and(|(x, y)| {
-                self.modal_allows(engine, entity)
-                    && self
-                        .nodes
-                        .get(&entity)
-                        .is_some_and(|node| self.visual_contains(node.id, x, y))
-            })
+            self.modal_allows(engine, entity)
+                && self
+                    .nodes
+                    .get(&entity)
+                    .is_some_and(|node| self.visual_contains(node.id, x, y))
         })
     }
 
@@ -1134,9 +1162,8 @@ impl Adapter {
                         .node(owner)
                         .is_some_and(|n| n.style.layout.drawn_context_target)
                 {
-                    self.focus_visible = false;
                     self.pressed = None;
-                    engine.queue_secondary_click(owner);
+                    self.queue_owned_secondary_click(engine, owner);
                     return EventResponse::handled();
                 }
                 if p.phase == PointerPhase::Down

@@ -1,6 +1,62 @@
 //! Layout cache maintenance and control geometry alignment.
 use super::*;
 
+#[cfg(test)]
+mod align_tests;
+#[cfg(test)]
+mod disjoint_scroll_tests;
+#[cfg(test)]
+mod inline_tests;
+#[cfg(test)]
+mod input_tests;
+#[cfg(test)]
+mod nested_scroll_tests;
+#[cfg(test)]
+mod sticky_tests;
+
+#[derive(Default)]
+pub(crate) struct ScrollOffsets {
+    offsets: HashMap<NodeId, [f32; 2]>,
+    changed: HashSet<NodeId>,
+}
+
+impl std::ops::Deref for ScrollOffsets {
+    type Target = HashMap<NodeId, [f32; 2]>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.offsets
+    }
+}
+
+impl ScrollOffsets {
+    pub(crate) fn set(&mut self, id: NodeId, next: [f32; 2]) {
+        let offset = self.offsets.entry(id).or_default();
+        if *offset != next {
+            *offset = next;
+            self.changed.insert(id);
+        }
+    }
+
+    pub(crate) fn set_axis(&mut self, id: NodeId, axis: usize, value: f32) -> bool {
+        let offset = &mut self.offsets.entry(id).or_default()[axis];
+        let changed = *offset != value;
+        if changed {
+            *offset = value;
+            self.changed.insert(id);
+        }
+        changed
+    }
+
+    pub(super) fn remove(&mut self, id: &NodeId) {
+        self.offsets.remove(id);
+        self.changed.remove(id);
+    }
+
+    pub(super) fn clear_changes(&mut self) {
+        self.changed.clear();
+    }
+}
+
 #[derive(PartialEq, Eq)]
 pub(super) enum GeometryPatch {
     StableSlots,
@@ -62,13 +118,24 @@ impl Adapter {
         }
     }
 
+    pub(super) fn patch_placed_paint(&mut self) {
+        for id in &self.paint_dirty {
+            if let Some(&index) = self.placed_indices.get(id) {
+                self.placed[index]
+                    .paint
+                    .clone_from(self.tree.get_node_context(*id).unwrap());
+                self.stats.paint_patches += 1;
+            }
+        }
+    }
+
     /// Patch only layout-affected subtrees. The ancestor/sibling checks are
     /// necessary because Taffy's clean cache does not mean that a child's new
     /// intrinsic size left its parent's other children in the same position.
     pub(super) fn patch_dirty_geometry(&mut self, engine: &Engine) -> Option<GeometryPatch> {
         // A shifted top-sticky subtree is already in projected coordinates.
         // A fresh flatten recomputes its constraint after sibling layouts move.
-        if self.sticky_vertical_shifted {
+        if !self.shifted_vertical_sticky.is_empty() {
             return None;
         }
         let mut candidates = HashSet::new();
@@ -81,6 +148,8 @@ impl Adapter {
             candidates.insert(root);
         }
         let dirty_roots: Vec<_> = self.geometry_roots.iter().copied().collect();
+        let shared_ancestors = dirty_roots.len() > 1;
+        let mut checked_parents = HashSet::new();
         for root in dirty_roots {
             self.collect_changed_layouts(engine, root, &mut candidates);
             let mut cursor = Some(root);
@@ -94,6 +163,12 @@ impl Adapter {
                 let Some(parent) = engine.parent(entity) else {
                     break;
                 };
+                // A previous root already checked this sibling group and
+                // continued up the same ancestor chain. Its dirty subtree
+                // was checked separately, as was this root's subtree above.
+                if shared_ancestors && !checked_parents.insert(parent) {
+                    break;
+                }
                 if let Some(parent_node) = engine.node(parent) {
                     for &sibling in parent_node.children {
                         if self.layout_changed(sibling) {
@@ -105,61 +180,49 @@ impl Adapter {
             }
         }
 
-        // A changed ancestor already covers its descendants. Also promote a
-        // previously unplaced (zero-size) node to its nearest placed ancestor,
-        // which supplies a valid preorder range and inherited clip.
-        let mut roots = Vec::new();
+        // Promote a previously unplaced (zero-size) node to its nearest
+        // placed ancestor, which supplies a valid range and inherited clip.
+        let mut roots = Vec::with_capacity(candidates.len());
         for &entity in &candidates {
-            let mut ancestor = engine.parent(entity);
-            let mut covered = false;
-            while let Some(parent) = ancestor {
-                if candidates.contains(&parent) {
-                    covered = true;
-                    break;
-                }
-                ancestor = engine.parent(parent);
-            }
-            if covered {
-                continue;
-            }
             let mut cursor = Some(entity);
             let placed = loop {
                 let current = cursor?;
                 let retained = self.nodes.get(&current)?;
-                if self.placed_indices.contains_key(&retained.id) {
-                    break retained.id;
+                if let Some(&index) = self.placed_indices.get(&retained.id) {
+                    break index;
                 }
                 cursor = engine.parent(current);
             };
             roots.push(placed);
         }
-        roots.sort_by_key(|id| self.placed_indices[id]);
-        roots.dedup();
+        roots.sort_unstable();
 
         let mut patches = Vec::new();
         let mut covered_end = 0;
-        for id in roots {
-            let start = self.placed_indices[&id];
+        for start in roots {
+            // In preorder, a changed ancestor already supplied one range
+            // covering all of its descendants and any repeat of this slot.
             if start < covered_end {
                 continue;
             }
-            let depth = self.placed[start].depth;
+            let node = &self.placed[start];
             let end = self.placed[start + 1..]
                 .iter()
-                .position(|node| node.depth <= depth)
+                .position(|next| next.depth <= node.depth)
                 .map_or(self.placed.len(), |offset| start + 1 + offset);
             covered_end = end;
-            patches.push((start, end, id));
+            patches.push((start, end, node.node_id));
         }
         let structural =
             self.stats.created > 0 || self.stats.removed > 0 || self.stats.child_writes > 0;
         let covered: usize = patches.iter().map(|(start, end, _)| end - start).sum();
-        if structural
+        if (structural
             && self.placed.len() >= 32
-            && (patches.len() > 1 || covered * 2 >= self.placed.len())
+            && (patches.len() > 1 || covered >= self.placed.len().div_ceil(2)))
+            || (patches.len() >= 128 && covered >= self.placed.len().div_ceil(3))
         {
-            // Several structural ranges, or one range covering most of the
-            // window, make a fresh preorder cheaper than checks and splices.
+            // Structural changes or a dense set of disjoint ranges can make a
+            // fresh preorder cheaper than resolving each patch's ancestors.
             // The candidate set is still exact enough for local Scene reuse.
             for entity in candidates.iter().chain(&self.geometry_roots) {
                 if let Some(retained) = self.nodes.get(entity) {
@@ -233,18 +296,23 @@ impl Adapter {
         })
     }
 
-    /// Project viewport portals after a fresh full projection and a layout
-    /// that only changed absolute descendants of those portals.
+    pub(crate) fn can_patch_popup_portals(&self) -> bool {
+        self.scroll_elastic.is_none() && self.shifted_vertical_sticky.is_empty()
+    }
+
+    /// Project viewport portals after layout changed only their absolute
+    /// descendants. The caller has already resolved the surrounding geometry.
     pub(crate) fn patch_popup_portals(
         &mut self,
         root: NodeId,
         portals: &[(NodeId, taffy::Layout)],
     ) -> Option<()> {
-        if self.scroll_elastic.is_some() || self.sticky_vertical_shifted {
+        if !self.can_patch_popup_portals() {
             return None;
         }
         let parent = &self.placed[*self.placed_indices.get(&root)?];
         let mut patches = Vec::with_capacity(portals.len());
+        let mut stable_slots = !self.geometry_dirty && !self.align_indices_dirty;
         for &(id, previous_layout) in portals {
             let start = *self.placed_indices.get(&id)?;
             let previous = &self.placed[start];
@@ -255,7 +323,7 @@ impl Adapter {
                 .iter()
                 .position(|node| node.depth <= previous.depth)
                 .map_or(self.placed.len(), |offset| start + 1 + offset);
-            let replacement = flatten_subtree_with_scroll(
+            let mut replacement = flatten_subtree_with_scroll(
                 &self.tree,
                 previous,
                 &previous_layout,
@@ -269,6 +337,20 @@ impl Adapter {
             {
                 return None;
             }
+            let previous = &self.placed[start..end];
+            stable_slots &= replacement.len() == previous.len()
+                && replacement.iter().zip(previous).all(|(new, old)| {
+                    new.node_id == old.node_id
+                        && new.depth == old.depth
+                        && new.parent_node_id == old.parent_node_id
+                        && new.scroll.scrollable == old.scroll.scrollable
+                });
+            if stable_slots {
+                for (new, old) in replacement.iter_mut().zip(previous) {
+                    new.scroll.opacity = old.scroll.opacity;
+                    new.scroll.interaction = old.scroll.interaction;
+                }
+            }
             patches.push((start, end, replacement));
         }
         patches.sort_unstable_by_key(|(start, _, _)| *start);
@@ -276,11 +358,14 @@ impl Adapter {
             self.stats.flatten_visits += replacement.len();
             self.placed.splice(start..end, replacement);
         }
-        self.reindex_placed();
+        if !stable_slots {
+            self.reindex_placed();
+        }
         for &(id, _) in portals {
+            self.scene_dirty_nodes.insert(id);
             self.update_presentation_subtree(id);
         }
-        self.update_presentation(true, false);
+        self.update_presentation(true, stable_slots);
         Some(())
     }
 
@@ -384,41 +469,118 @@ impl Adapter {
             let range = layout.scroll_width();
             let change = range - node.scroll.range[0];
             if change != 0. {
-                let offset = self.scroll_offsets.entry(id).or_insert(node.scroll.offset);
+                let mut offset = self
+                    .scroll_offsets
+                    .get(&id)
+                    .copied()
+                    .unwrap_or(node.scroll.offset);
                 offset[0] = (offset[0] + change).clamp(0., range);
+                self.scroll_offsets.set(id, offset);
                 self.scroll_motions.remove(&(id, 0));
                 self.scroll_dirty = true;
             }
         }
     }
 
-    pub(super) fn project_changed_scrollport(&mut self) -> Option<std::ops::Range<usize>> {
-        if self.stats.sync_visits != 0
+    /// Project independent changed branches atomically, with outer ports
+    /// covering changes to their nested ports.
+    pub(super) fn project_changed_scrollports(&mut self) -> Vec<std::ops::Range<usize>> {
+        if self.stats.created != 0
             || self.stats.removed != 0
-            || !self.paint_dirty.is_empty()
-            || !self.vertical_sticky_indices.is_empty()
+            || self.stats.child_writes != 0
+            || self.placed_indices_changed
+            || self.presentation_dirty
             || !self.popup_placements.is_empty()
             || !self.popup_motions.is_empty()
             || self.scroll_elastic.is_some()
             || self.placed.len() != self.nodes.len()
         {
-            return None;
+            return Vec::new();
         }
-        let mut changed = self.scroll_offsets.iter().filter_map(|(id, offset)| {
-            let index = *self.placed_indices.get(id)?;
-            (self.placed[index].scroll.offset != *offset).then_some((index, *offset))
-        });
-        let (start, offset) = changed.next()?;
-        let port = &self.placed[start];
+        let mut indices = Vec::new();
+        for (index, offset) in self.changed_placed_scrollports() {
+            let scroll = self.placed[index].scroll;
+            if (0..2).any(|axis| offset[axis] != scroll.offset[axis] && !scroll.scrollable[axis]) {
+                return Vec::new();
+            }
+            indices.push(index);
+        }
+        indices.sort_unstable();
+        let mut candidates = Vec::new();
+        let mut remaining = self.placed.len() / 2;
+        let mut indices = indices.into_iter().peekable();
+        while let Some(start) = indices.next() {
+            if candidates.len() == hit::MAX_LOCAL_HIT_PATCHES {
+                return Vec::new();
+            }
+            let Some((range, replacement)) = self.prepare_scroll_patch(start, remaining) else {
+                return Vec::new();
+            };
+            remaining -= range.len();
+            while indices.next_if(|index| *index < range.end).is_some() {}
+            candidates.push((range, replacement));
+        }
+        // A paint change in a projected branch or on an enclosing node can
+        // affect its inherited clip, stacking, or control geometry. Only
+        // project when the independently patched paint is in other branches.
+        if self.paint_dirty.iter().any(|id| {
+            self.placed_indices.get(id).is_none_or(|&index| {
+                let previous = &self.placed[index];
+                let paint = self.tree.get_node_context(*id).unwrap();
+                previous.paint.overlay_plane != paint.overlay_plane
+                    || previous.own_clip.is_some()
+                        && previous.paint.border_radii != paint.border_radii
+                    || candidates.iter().any(|(range, _)| {
+                        range.contains(&index)
+                            || self
+                                .placed_ancestors(self.placed[range.start].node_id)
+                                .any(|ancestor| ancestor.node_id == *id)
+                    })
+            })
+        }) {
+            return Vec::new();
+        }
+        candidates
+            .into_iter()
+            .map(|(range, replacement)| {
+                self.stats.flatten_patches += 1;
+                self.stats.flatten_visits += replacement.len();
+                for (slot, mut node) in self.placed[range.clone()].iter_mut().zip(replacement) {
+                    if self
+                        .scrollbar_drag
+                        .is_some_and(|(dragged, ..)| dragged == node.node_id)
+                    {
+                        node.scroll.interaction = 2;
+                    }
+                    *slot = node;
+                }
+                self.apply_sticky(false, Some(range.clone()));
+                self.update_presentation_subtree(self.placed[range.start].node_id);
+                range
+            })
+            .collect()
+    }
+
+    fn prepare_scroll_patch(
+        &self,
+        start: usize,
+        limit: usize,
+    ) -> Option<(std::ops::Range<usize>, Vec<PlacedNode>)> {
+        let port = self.placed.get(start)?;
         let parent = port.parent_node_id?;
-        if changed.next().is_some()
-            || !port.scroll.scrollable[1]
-            || port.scroll.offset[0] != offset[0]
+        // A sticky root or ancestor can already carry a sticky displacement.
+        // Its inherited clip and natural origin require a full placement.
+        let sticky_ancestor = !self.vertical_sticky_indices.is_empty()
+            && self
+                .placed_ancestors(port.node_id)
+                .any(|ancestor| ancestor.paint.sticky_insets.vertical());
+        if port.paint.sticky_insets.horizontal()
+            || port.paint.sticky_insets.vertical()
+            || sticky_ancestor
             || (start == 1 && self.tree.child_count(parent) == 1)
         {
             return None;
         }
-        let limit = self.placed.len() / 2;
         let end = start
             + 1
             + self.placed[start + 1..]
@@ -446,29 +608,98 @@ impl Adapter {
                 .iter()
                 .zip(&self.placed[start..end])
                 .any(|(new, old)| {
+                    // Editors publish their scroll axes after Taffy placement.
+                    let container_axes_changed = new.scroll.scrollable != old.scroll.scrollable
+                        && !(new.scroll.scrollable == [false; 2]
+                            && self
+                                .reverse
+                                .get(&new.node_id)
+                                .is_some_and(|entity| self.input_align_nodes.contains(entity)));
+                    // A horizontal port rebuilds the inline reference box
+                    // for all of its descendants, including sticky cells.
                     new.node_id != old.node_id
                         || new.depth != old.depth
                         || new.parent_node_id != old.parent_node_id
-                        || new.scroll.scrollable != old.scroll.scrollable
-                        || new.paint.sticky_insets.horizontal()
+                        || container_axes_changed
+                        || (!port.scroll.scrollable[0] && new.paint.sticky_insets.horizontal())
                 })
         {
             return None;
         }
-        self.stats.flatten_patches += 1;
-        self.stats.flatten_visits += replacement.len();
-        for (slot, mut node) in self.placed[start..end].iter_mut().zip(replacement) {
-            if self
-                .scrollbar_drag
-                .is_some_and(|(dragged, ..)| dragged == node.node_id)
-            {
-                node.scroll.interaction = 2;
+        Some((start..end, replacement))
+    }
+
+    pub(super) fn reconcile_scroll_offsets(&mut self, patches: &[std::ops::Range<usize>]) -> bool {
+        let mut clamped = false;
+        if !patches.is_empty() {
+            for patch in patches {
+                // Local projection verified the placed slots and scroll axes are unchanged.
+                let start = self
+                    .scroll_indices
+                    .partition_point(|index| *index < patch.start);
+                let end = self
+                    .scroll_indices
+                    .partition_point(|index| *index < patch.end);
+                clamped |= self.reconcile_scroll_slots(start..end);
             }
-            *slot = node;
+        } else {
+            // An omitted node keeps its offset until it is placed again. When
+            // a visible port becomes a plain container, drop its old offset
+            // and re-flatten if its children still carry that translation.
+            self.scroll_offsets.offsets.retain(|id, _| {
+                let Some(&index) = self.placed_indices.get(id) else {
+                    return true;
+                };
+                let node = &self.placed[index];
+                if !node.scroll.scrollable.contains(&true) {
+                    clamped |= node.scroll.offset != [0., 0.];
+                    return false;
+                }
+                true
+            });
+            clamped |= self.reconcile_scroll_slots(0..self.scroll_indices.len());
         }
-        self.sticky_vertical_shifted = false;
-        self.update_presentation_subtree(id);
-        Some(start..end)
+        clamped
+    }
+
+    fn reconcile_scroll_slots(&mut self, slots: std::ops::Range<usize>) -> bool {
+        let mut clamped = false;
+        for &index in &self.scroll_indices[slots] {
+            let p = &self.placed[index];
+            let offset = std::array::from_fn(|axis| {
+                let key = (p.node_id, axis);
+                if self
+                    .scroll_motions
+                    .get(&key)
+                    .is_some_and(|m| m.target > p.scroll.range[axis])
+                    && !matches!(
+                        self.scroll_snap_rest.get(&key),
+                        Some(Some(
+                            crate::scroll_snap::SnapMarker::Row(_)
+                                | crate::scroll_snap::SnapMarker::VirtualEnd
+                        ))
+                    )
+                {
+                    self.scroll_motions.remove(&key);
+                }
+                if p.scroll.scrollable[axis] {
+                    p.scroll.offset[axis].clamp(0., p.scroll.range[axis])
+                } else {
+                    0.
+                }
+            });
+            clamped |= offset != p.scroll.offset;
+            self.scroll_offsets.offsets.insert(p.node_id, offset);
+        }
+        clamped
+    }
+
+    pub(super) fn changed_placed_scrollports(&self) -> impl Iterator<Item = (usize, [f32; 2])> {
+        self.scroll_offsets.changed.iter().filter_map(|id| {
+            let index = *self.placed_indices.get(id)?;
+            let offset = self.scroll_offsets[id];
+            (self.placed[index].scroll.offset != offset).then_some((index, offset))
+        })
     }
 
     pub(crate) fn rebuild_placed(&mut self, root: NodeId) -> bool {
@@ -520,7 +751,7 @@ impl Adapter {
         // match the runtime parent chain. Only shifted sticky subtrees need
         // their composed transforms refreshed.
         let composed = self.placed.len() == self.nodes.len();
-        self.sticky_vertical_shifted = self.apply_sticky(composed);
+        self.apply_sticky(composed, None);
         composed
     }
 
@@ -560,7 +791,7 @@ impl Adapter {
                 self.scroll_indices.push(index);
             }
         }
-        self.scrollbars.states.retain(|id, _| {
+        self.scrollbars.retain(|id| {
             self.placed_indices.get(id).is_some_and(|&index| {
                 self.placed[index].scroll.scrollable.contains(&true)
                     || self
@@ -581,34 +812,59 @@ impl Adapter {
                 }
             }
         }
+        self.control_align_indices.sort_unstable();
+        self.input_align_indices.sort_unstable();
     }
     pub(super) fn align_controls(
         &mut self,
         tcx: &mut TextContext,
         engine: &Engine,
-        scroll_projection: Option<std::ops::Range<usize>>,
-    ) {
+        scroll_projection: Option<&[std::ops::Range<usize>]>,
+    ) -> bool {
         let epoch = tcx.cache_generation();
-        for slot in 0..self.control_align_indices.len() {
-            let index = self.control_align_indices[slot];
-            if !scroll_projection
-                .as_ref()
-                .is_some_and(|range| range.contains(&index))
-                || !self.align_projected_control(index, epoch)
-            {
-                self.align_control_text(index, tcx);
+        if let Some(ranges) = scroll_projection {
+            // Projected slots start at their raw origins. Other controls
+            // retain the aligned origin from the previous frame.
+            for range in ranges {
+                let start = self
+                    .control_align_indices
+                    .partition_point(|index| *index < range.start);
+                let end = self
+                    .control_align_indices
+                    .partition_point(|index| *index < range.end);
+                for slot in start..end {
+                    let index = self.control_align_indices[slot];
+                    if !self.align_projected_control(index, epoch) {
+                        self.align_control_text(index, tcx);
+                    }
+                }
+            }
+            for dirty in 0..self.paint_dirty.len() {
+                if let Some(&index) = self.placed_indices.get(&self.paint_dirty[dirty])
+                    && !ranges.iter().any(|range| range.contains(&index))
+                {
+                    self.align_control_text(index, tcx);
+                }
+            }
+        } else {
+            for slot in 0..self.control_align_indices.len() {
+                self.align_control_text(self.control_align_indices[slot], tcx);
             }
         }
+        let mut input_aligned_outside_projection = false;
         for slot in 0..self.input_align_indices.len() {
             let index = self.input_align_indices[slot];
-            if !scroll_projection
-                .as_ref()
-                .is_some_and(|range| range.contains(&index))
-                || !self.reuse_projected_input(index, epoch, engine)
+            let projected = scroll_projection
+                .is_some_and(|ranges| ranges.iter().any(|range| range.contains(&index)));
+            if scroll_projection.is_none()
+                || (!projected && self.placed_indices_changed)
+                || !self.reuse_scroll_input(index, epoch, engine, projected)
             {
+                input_aligned_outside_projection |= scroll_projection.is_some() && !projected;
                 self.align_input(index, tcx, engine);
             }
         }
+        input_aligned_outside_projection
     }
 
     fn align_projected_control(&mut self, index: usize, epoch: usize) -> bool {

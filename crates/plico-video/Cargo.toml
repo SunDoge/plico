@@ -4,10 +4,13 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish = false
-description = "Experimental host-owned libmpv video surface for Plico"
+description = "Host-owned video players and retained video views for Plico"
 
 [features]
 default = []
+gstreamer = ["dep:gstreamer", "dep:gstreamer-app", "dep:gstreamer-video", "dep:url"]
+gstreamer-wgpu = ["gstreamer", "gstreamer-video/v1_18", "dep:plico-renderer", "dep:plico-wgpu", "dep:wgpu"]
+gstreamer-player = ["gstreamer-wgpu", "dep:plico-desktop"]
 mpv = ["dep:libmpv2", "dep:libmpv2-sys", "dep:plico-renderer"]
 desktop-player = ["mpv", "dep:plico-desktop"]
 mpv-wgpu-gl = [
@@ -28,6 +31,15 @@ glow = { version = "0.18", optional = true }
 libloading = { version = "0.8", optional = true }
 wgpu = { workspace = true, optional = true }
 
+[target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dependencies]
+gstreamer = { version = "0.25", optional = true }
+gstreamer-app = { version = "0.25", optional = true }
+gstreamer-video = { version = "0.25", optional = true }
+url = { version = "2", optional = true }
+
+[target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dev-dependencies]
+tempfile.workspace = true
+
 [dependencies]
 gif = "0.14"
 png = "0.18"
@@ -43,6 +55,10 @@ pollster = "1.0"
 [[example]]
 name = "player"
 required-features = ["desktop-player"]
+
+[[example]]
+name = "gstreamer_player"
+required-features = ["gstreamer-player"]
 
 [[example]]
 name = "probe"

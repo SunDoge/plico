@@ -177,3 +177,150 @@ fn wgpu_preview_captures_a_hosted_image_canvas_with_the_same_backend() {
     assert_eq!((image.width(), image.height()), (125, 125));
     assert!(image.rgba().as_chunks::<4>().0.contains(&[0, 255, 0, 255]));
 }
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn hosted_scene_fragments_match_full_paint_pixels() {
+    use plico_desktop::SurfaceSource;
+    use plico_renderer::{
+        GesturePhase, PaintContext, Point, Scene, UiEvent, WheelDeltaMode, WheelEvent, Widget,
+        WidgetRasterImage,
+    };
+
+    struct Board(u64);
+    impl HostView for Board {
+        #[component]
+        fn show(&mut self, cx: &mut UiContext<'_>) {
+            column(cx)
+                .width(216)
+                .height(160)
+                .padding(7)
+                .clip(true)
+                .radius(15.)
+                .opacity(0.8)
+                .background(Color::Surface)
+                .children(|cx| {
+                    for key in 0..70_u64 {
+                        if key == 8 {
+                            column(cx)
+                                .key("picture")
+                                .width(188)
+                                .height(80)
+                                .shrink(0.)
+                                .clip(true)
+                                .radius(12.)
+                                .end();
+                            row(cx)
+                                .width(188)
+                                .height(28)
+                                .gap(8)
+                                .shrink(0.)
+                                .children(|cx| {
+                                    for pane in 0..2_u64 {
+                                        column(cx)
+                                            .key(pane)
+                                            .width(90)
+                                            .height(28)
+                                            .scroll_y(true)
+                                            .children(|cx| {
+                                                for stripe in 0..5_u64 {
+                                                    column(cx)
+                                                        .key(stripe)
+                                                        .height(16)
+                                                        .shrink(0.)
+                                                        .background(Color::Literal(
+                                                            0x29ac9c
+                                                                + ((stripe + pane) as u32
+                                                                    * 0x180000),
+                                                        ))
+                                                        .end();
+                                                }
+                                            });
+                                    }
+                                });
+                        }
+                        row(cx).key(key).height(5).shrink(0.).children(|cx| {
+                            column(cx)
+                                .width(112)
+                                .height(4)
+                                .background(Color::Literal(if key == self.0 {
+                                    0xe0a05d
+                                } else {
+                                    0xbac0e3
+                                }))
+                                .end();
+                        });
+                    }
+                });
+        }
+    }
+    struct Picture(WidgetRasterImage);
+    impl Widget for Picture {
+        fn paint(&mut self, cx: &mut PaintContext<'_>) {
+            cx.draw_raster_image(&self.0);
+        }
+    }
+    let picture =
+        |color| WidgetRasterImage::from_bitmap(&plico::Bitmap::from_rgba(1, 1, color).unwrap());
+    let size = (216, 160);
+    let scale = 1.5;
+    let physical = [324, 240];
+    let mut source =
+        SurfaceSource::new(Board(0), Picture(picture(vec![255, 0, 0, 255])), "picture");
+    source.source.set_reduced_motion(true);
+    let mut renderer = pollster::block_on(plico_wgpu::Renderer::new()).unwrap();
+    let mut retained = Scene::new();
+    let mut full = Scene::new();
+    let mut text = TextContext::new();
+    let mut previous = None;
+    for (selected, color, delta) in [
+        (3, vec![255, 0, 0, 255], 4.),
+        (6, vec![0, 112, 255, 166], -4.),
+    ] {
+        source.widget.0 = picture(color);
+        for _ in 0..3 {
+            source
+                .render_frame(&mut retained, &mut text, size, scale)
+                .unwrap();
+        }
+        source.source.update(|view| view.0 = selected - 1);
+        source
+            .render_frame(&mut retained, &mut text, size, scale)
+            .unwrap();
+        let stats = source.source.frame_diagnostics().backend;
+        assert_eq!(stats.layout_runs, 0);
+        assert_eq!(stats.placed_node_clones, 2);
+        assert!(stats.scene_parts_reused > 0);
+        source.source.update(|view| view.0 = selected);
+        for x in [32., 132.] {
+            let event = UiEvent::Wheel(WheelEvent {
+                position: Point { x, y: 140. },
+                delta_x: 0.,
+                delta_y: delta,
+                delta_mode: WheelDeltaMode::Pixel,
+                phase: GesturePhase::Changed,
+                modifiers: Default::default(),
+            });
+            assert!(source.handle_event(event).handled);
+        }
+        source
+            .render_frame(&mut retained, &mut text, size, scale)
+            .unwrap();
+        assert_eq!(source.source.frame_diagnostics().backend.flatten_patches, 2);
+        assert!(source.source.frame_diagnostics().backend.scene_parts_reused > 0);
+        assert!(retained.scroll_paint().is_some());
+        let nodes = source.try_build_frame(&mut text, size.0, size.1).unwrap();
+        source.paint_scene(&mut full, &nodes, &mut text, size, scale);
+        let expected = renderer
+            .render_scene(&full, physical, [0.; 4], true)
+            .unwrap();
+        let actual = renderer
+            .render_scene(&retained, physical, [0.; 4], true)
+            .unwrap();
+        assert_eq!(actual, expected);
+        if let Some(previous) = &previous {
+            assert_ne!(&actual, previous);
+        }
+        previous = Some(actual);
+    }
+}

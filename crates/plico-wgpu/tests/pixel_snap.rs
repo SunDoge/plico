@@ -5,6 +5,57 @@ use plico_wgpu::Renderer;
 
 #[test]
 #[ignore = "requires a working wgpu adapter"]
+fn opaque_viewport_fill_folds_into_full_and_partial_clears() {
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let mut reference = pollster::block_on(Renderer::new()).unwrap();
+    reference.force_general_pipelines(true);
+
+    let size = [96, 80];
+    let clear = [0.2, 0.5, 0.7, 0.];
+    let solid = PaintColor::from_rgba8(19, 61, 113, 255);
+    let replacement = PaintColor::from_rgba8(71, 85, 101, 255);
+    let translucent = PaintColor::from_rgba8(19, 61, 113, 128);
+    let mut previous = Vec::new();
+    for (x, left, color, partial, folded) in [
+        (8., 0., solid, false, true),
+        (42., 0., solid, true, true),
+        (42., 0., replacement, true, true),
+        (42., 2., replacement, false, false),
+        (42., 0., translucent, false, false),
+    ] {
+        let mut scene = Scene::new();
+        scene.fill(
+            peniko::Fill::NonZero,
+            Affine::IDENTITY,
+            color,
+            None,
+            &kurbo::Rect::new(left, 0., 96., 80.),
+        );
+        scene.fill(
+            peniko::Fill::NonZero,
+            Affine::IDENTITY,
+            PaintColor::from_rgba8(244, 123, 255, 110),
+            None,
+            &kurbo::Rect::new(x, 20., x + 12., 32.),
+        );
+        let frame = renderer.render_scene(&scene, size, clear, partial).unwrap();
+        let expected = reference.render_scene(&scene, size, clear, false).unwrap();
+        assert_ne!(frame, previous);
+        assert_eq!(frame, expected);
+        let stats = renderer.batch_stats();
+        assert_eq!(stats.instances, 2 - u64::from(folded));
+        if partial && color == solid {
+            assert!(
+                stats.clears > 0,
+                "the moved fill must use the partial clear"
+            );
+        }
+        previous = frame;
+    }
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
 fn styled_boxes_keep_fractional_translation_after_layout_snapping() {
     use plico::prelude::*;
 
