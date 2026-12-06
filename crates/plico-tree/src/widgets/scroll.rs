@@ -33,11 +33,17 @@ pub struct ScrollWidget {
     offset: f32,
     content_extent: f32,
     viewport_extent: f32,
-    pending_reveal: Option<(f32, f32)>,
+    pending_scroll: Option<ScrollRequest>,
     fit_content: bool,
     aria_label: Option<String>,
     drag: Option<ScrollbarDrag>,
     declared_row: Option<(f32, usize)>,
+}
+
+#[derive(Clone, Copy)]
+enum ScrollRequest {
+    Offset(f32),
+    Reveal { start: f32, end: f32 },
 }
 
 struct ScrollbarDrag {
@@ -189,13 +195,14 @@ impl Widget for ScrollWidget {
         }
         self.viewport_extent = viewport.height;
         let previous = self.offset;
-        if let Some((start, end)) = self.pending_reveal.take() {
-            if start < self.offset {
-                self.offset = start;
-            } else if end > self.offset + self.viewport_extent {
-                self.offset = end - self.viewport_extent;
+        self.offset = match self.pending_scroll.take() {
+            Some(ScrollRequest::Offset(offset)) => offset,
+            Some(ScrollRequest::Reveal { start, .. }) if start < self.offset => start,
+            Some(ScrollRequest::Reveal { end, .. }) if end > self.offset + self.viewport_extent => {
+                end - self.viewport_extent
             }
-        }
+            _ => self.offset,
+        };
         self.offset = self.offset.clamp(0., self.max_scroll());
         if let Some((row_height, row)) = self.declared_row
             && self.first_visible_row(row_height) != row
@@ -311,7 +318,7 @@ pub struct Scroll {
     key: Option<Key>,
     style: BoxStyle,
     axis: ScrollAxis,
-    reveal: Option<(f32, f32)>,
+    request: Option<ScrollRequest>,
     fit_content: bool,
     aria_label: Option<String>,
 }
@@ -340,19 +347,25 @@ impl Scroll {
         self
     }
 
+    /// Set the offset in logical pixels along the scroll axis for this declaration.
+    /// The offset is clamped using the resulting content and viewport sizes.
+    pub fn scroll_to(mut self, offset: f32) -> Self {
+        self.request = offset.is_finite().then_some(ScrollRequest::Offset(offset));
+        self
+    }
+
     /// Scroll the viewport so the interval along its axis is visible.
     pub fn reveal_range(mut self, range: Option<(f32, f32)>) -> Self {
-        self.reveal = range;
+        self.request = range.map(|(start, end)| ScrollRequest::Reveal { start, end });
         self
     }
 
     /// Reveal an item in a uniformly spaced list along the viewport's axis.
-    pub fn reveal_item(mut self, index: Option<usize>, extent: f32) -> Self {
-        self.reveal = index.map(|i| {
+    pub fn reveal_item(self, index: Option<usize>, extent: f32) -> Self {
+        self.reveal_range(index.map(|i| {
             let start = i as f32 * extent;
             (start, start + extent)
-        });
-        self
+        }))
     }
 
     #[track_caller]
@@ -401,7 +414,7 @@ impl WidgetSpec for Scroll {
                 offset: 0.,
                 content_extent: 0.,
                 viewport_extent: 0.,
-                pending_reveal: self.reveal,
+                pending_scroll: self.request,
                 fit_content: self.fit_content,
                 aria_label: self.aria_label,
                 drag: None,
@@ -419,7 +432,7 @@ impl WidgetSpec for Scroll {
         if widget.axis != self.axis {
             widget.axis = self.axis;
             widget.offset = 0.;
-            widget.pending_reveal = None;
+            widget.pending_scroll = None;
             widget.drag = None;
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
@@ -433,8 +446,8 @@ impl WidgetSpec for Scroll {
         if self.style.disabled {
             widget.drag = None;
         }
-        if let Some(range) = self.reveal {
-            widget.pending_reveal = Some(range);
+        if let Some(request) = self.request {
+            widget.pending_scroll = Some(request);
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
         (
@@ -454,7 +467,7 @@ pub fn scroll() -> Scroll {
         key: None,
         style: BoxStyle::default(),
         axis: ScrollAxis::Vertical,
-        reveal: None,
+        request: None,
         fit_content: false,
         aria_label: None,
     }

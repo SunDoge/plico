@@ -105,7 +105,7 @@ own Pango layout. See the [wgpu window/text milestone](wgpu-backend-experiment.m
 cargo run --locked -p plico-desktop --no-default-features --features wgpu --example wgpu-text
 ```
 
-This fixture uses ordinary Plico components and the shared desktop host. It has
+This fixture uses `plico-tree` components and the shared desktop host. It has
 Latin/CJK/Arabic/Hebrew samples, 120 scrollable rows, a native editing field,
 font-size switching and a one-row update. It deliberately avoids shaders,
 emoji, custom fonts and rich spans so their separate support gaps do not prevent

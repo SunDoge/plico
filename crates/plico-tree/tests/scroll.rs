@@ -183,3 +183,71 @@ fn shift_wheel_routes_vertical_deltas_to_the_horizontal_axis() {
         .unwrap();
     assert_eq!(scroll.offset(), 40.);
 }
+
+#[test]
+fn declared_offsets_clamp_to_layout_and_remain_after_the_command_is_removed() {
+    use plico_tree::widgets::ScrollWidget;
+
+    struct View {
+        width: f32,
+        offset: Option<f32>,
+    }
+
+    impl TreeView for View {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            let viewport = scroll().axis(ScrollAxis::Horizontal).size(200., 100.);
+            let viewport = if let Some(offset) = self.offset {
+                viewport.scroll_to(offset)
+            } else {
+                viewport
+            };
+            viewport.show(ui, |ui| box_().width(self.width).show(ui));
+        }
+    }
+
+    let mut tester = TreeTester::with_viewport(
+        View {
+            width: 500.,
+            offset: Some(700.),
+        },
+        Size::new(200., 100.),
+    );
+    let id = tester
+        .source
+        .tree
+        .find_widget::<ScrollWidget>(|scroll| scroll.offset() == 300.)
+        .unwrap();
+
+    tester.source.update(|view| {
+        view.offset = Some(125.5);
+        view.width = 350.;
+    });
+    tester.frame();
+    assert_eq!(
+        tester
+            .source
+            .tree
+            .find_widget::<ScrollWidget>(|scroll| scroll.offset() == 125.5),
+        Some(id)
+    );
+
+    tester.source.update(|view| view.offset = None);
+    tester.frame();
+    assert_eq!(
+        tester
+            .source
+            .tree
+            .find_widget::<ScrollWidget>(|scroll| scroll.offset() == 125.5),
+        Some(id)
+    );
+
+    tester.source.update(|view| view.width = 180.);
+    tester.frame();
+    assert_eq!(
+        tester
+            .source
+            .tree
+            .find_widget::<ScrollWidget>(|scroll| scroll.offset() == 0.),
+        Some(id)
+    );
+}

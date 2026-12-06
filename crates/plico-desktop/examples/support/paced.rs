@@ -1,27 +1,27 @@
-use plico_desktop::{EffectRequest, HostView, Source};
+use plico_desktop::EffectRequest;
 use plico_renderer::{
     EventResponse, FrameSource, FrameSourceError, Scene, TextContext, UiEvent, layout::PlacedNode,
 };
 use std::time::{Duration, Instant};
 
 // Keep benchmark runs at the same 60 Hz deadline, including uncapped Xvfb surfaces.
-pub struct Paced<V: HostView> {
-    source: Source<V>,
+pub struct Paced<S: FrameSource> {
+    source: S,
     next: Instant,
     active: bool,
 }
 
-impl<V: HostView> Paced<V> {
-    pub fn new(view: V, active: bool) -> Self {
+impl<S: FrameSource> Paced<S> {
+    pub fn new(source: S, active: bool) -> Self {
         Self {
-            source: Source::new(view),
+            source,
             next: Instant::now(),
             active,
         }
     }
 }
 
-impl<V: HostView> FrameSource for Paced<V> {
+impl<S: FrameSource> FrameSource for Paced<S> {
     fn build_frame(&mut self, text: &mut TextContext, width: u32, height: u32) -> Vec<PlacedNode> {
         self.source.build_frame(text, width, height)
     }
@@ -40,6 +40,10 @@ impl<V: HostView> FrameSource for Paced<V> {
 
     fn base_color(&self) -> peniko::Color {
         self.source.base_color()
+    }
+
+    fn prepare_for_event(&mut self, text: &mut TextContext) -> Result<(), FrameSourceError> {
+        self.source.prepare_for_event(text)
     }
 
     fn handle_event(&mut self, event: UiEvent) -> EventResponse {
