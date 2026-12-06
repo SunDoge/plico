@@ -309,10 +309,9 @@ fn append_tile_runs(scratch: &PassScratch, force_general: bool, out: &mut Vec<Ru
         if !pending
             .as_mut()
             .is_some_and(|previous| previous.try_join(&next))
+            && let Some(previous) = pending.replace(next)
         {
-            if let Some(previous) = pending.replace(next) {
-                out.push(previous.draw);
-            }
+            out.push(previous.draw);
         }
     }
     out.extend(pending.map(|run| run.draw));

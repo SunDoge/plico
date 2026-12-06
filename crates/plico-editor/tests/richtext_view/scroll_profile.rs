@@ -50,7 +50,7 @@ fn benchmark_wrapped_paragraph_scroll() {
 #[test]
 #[ignore = "manual CPU benchmark for visible paragraph painting"]
 fn profile_visible_paragraph_walk() {
-    profile_paragraph_scroll(Text::new(&"café 漢字 🙂\n\n".repeat(8192)));
+    profile_paragraph_scroll(Text::new("café 漢字 🙂\n\n".repeat(8192)));
 }
 
 #[test]

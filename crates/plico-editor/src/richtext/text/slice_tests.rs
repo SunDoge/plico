@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn paragraph_range_walk_matches_random_access_after_splice() {
-    let original = Text::new(&format!("start\n\n{}\n日本語\nlast", "🙂".repeat(2056)));
+    let original = Text::new(format!("start\n\n{}\n日本語\nlast", "🙂".repeat(2056)));
     let inserted = original.replace(6..6, &Text::new("café\na\n\n"));
     for text in [&original, &inserted] {
         let count = text.paragraph_count();

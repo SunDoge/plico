@@ -45,7 +45,7 @@ fn positioned_glyph_cards_keep_rasters_for_integer_motion() {
         separate.positioned_glyph_atlas = None;
         let expected = separate.render_scene(&scene, size, [0.; 4], false).unwrap();
         assert!(actual == expected, "frame at offset {y}");
-        assert!(actual.chunks_exact(4).any(|px| px[3] != 0));
+        assert!(actual.as_chunks::<4>().0.iter().any(|px| px[3] != 0));
         assert_eq!(atlas.batch_stats().layer_color_passes, passes, "offset {y}");
     }
 }

@@ -254,7 +254,7 @@ mod tests {
         let size = [256, 128];
         for phase in [0, 1, 1, 0] {
             let mut scene = Scene::new();
-            let green = |index: usize| index as u8 * 7 + phase * u8::from(index % 3 == 0);
+            let green = |index: usize| index as u8 * 7 + phase * u8::from(index.is_multiple_of(3));
             for (index, id) in ids.into_iter().enumerate() {
                 let mut paint = plico_renderer::widget::PaintContext::new(16., 16., 1., &mut text);
                 paint.draw_shader_effect(
