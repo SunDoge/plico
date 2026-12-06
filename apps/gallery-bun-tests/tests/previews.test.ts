@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { mountPreview, mountRetainedPreview, previewNames, retainedPreviewNames } from "../generated";
 import { checkFrames } from "../support/frames";
+import { centerOf } from "../support/geometry";
 import { target } from "./fixtures";
 
 const slugs = previewNames();
@@ -38,4 +39,19 @@ test("progress advances monotonically with virtual time and completes", () => {
   );
   expect(value()).toBe(1);
   expect(ui.visible(target("label", "Complete ✓"))).toBe(true);
+});
+
+test("retained button preview increments, resets, and ignores a disabled button", () => {
+  const ui = mountRetainedPreview("button");
+  const click = (label: string) => {
+    ui.clickAt(...centerOf(ui.control(target("button", label))));
+  };
+  expect(ui.hasText("Count: 0")).toBe(true);
+  click("Add one");
+  click("Add one");
+  expect(ui.hasText("Count: 2")).toBe(true);
+  click("Unavailable");
+  expect(ui.hasText("Count: 2")).toBe(true);
+  click("Reset");
+  expect(ui.hasText("Count: 0")).toBe(true);
 });

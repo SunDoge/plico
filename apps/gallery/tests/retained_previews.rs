@@ -4,6 +4,8 @@ use plico_tree::{Theme, TreeTester};
 #[test]
 fn gallery_registry_mounts_migrated_previews_with_their_public_slugs() {
     for (slug, label) in [
+        ("button", "Add one"),
+        ("button--disabled", "Standard"),
         ("checkbox", "Accept the terms"),
         ("decimal-input", "Amount"),
         ("editable-text", "release-notes.md"),
