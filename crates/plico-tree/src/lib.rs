@@ -4,6 +4,7 @@
 pub mod key;
 pub mod source;
 pub mod style;
+pub mod testing;
 pub mod tree;
 pub mod ui;
 pub mod widget;
@@ -12,9 +13,10 @@ pub mod widgets;
 pub use key::{Key, NodeId};
 pub use source::{TreeSource, TreeView};
 pub use style::{
-    AUTO, Align, BoxStyle, Color, Edges, FlexDirection, FrameTime, Justify, Length, Metrics, Theme,
-    fr, px,
+    AUTO, Align, BoxStyle, Color, Edges, Elevation, FlexDirection, FrameTime, Justify, Length,
+    LiquidGlass, Metrics, Position, Theme, fr, px,
 };
+pub use testing::TreeTester;
 pub use tree::{Tree, TreeFrameStats};
 pub use ui::Ui;
 pub use widget::{
@@ -25,12 +27,12 @@ pub use widget::{
 /// Convenient imports for Plico v2 views.
 pub mod prelude {
     pub use crate::{
-        AUTO, Align, Color, Edges, FrameTime, Justify, Length, Metrics, Response, Theme,
-        TreeSource, TreeView, Ui, fmt, fr, px,
+        AUTO, Align, Color, Edges, Elevation, FrameTime, Justify, Length, LiquidGlass, Metrics,
+        Position, Response, Theme, TreeSource, TreeView, Ui, fmt, fr, px,
         widgets::{
-            aspect_fit, bitmap, box_, button, button_base, checkbox, column, divider, field, form,
-            grid, icon, modal, row, scroll, slider, spacer, svg, switch, text, text_fmt,
-            text_input,
+            aspect_fit, badge, bitmap, box_, button, button_base, checkbox, collapsible, column,
+            divider, field, form, grid, icon, modal, progress, row, scroll, segmented, slider,
+            spacer, svg, switch, text, text_fmt, text_input,
         },
     };
 }

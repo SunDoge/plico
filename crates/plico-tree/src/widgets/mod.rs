@@ -5,6 +5,7 @@
 
 pub mod aspect_fit;
 pub mod button;
+pub mod composed;
 pub mod flex;
 pub mod form;
 pub mod grid;
@@ -19,6 +20,7 @@ pub mod toggle;
 
 pub use aspect_fit::{AspectFit, AspectFitWidget, aspect_fit};
 pub use button::{Button, ButtonVariant, ButtonWidget, button, button_base};
+pub use composed::{badge, collapsible, progress, segmented};
 pub use flex::{BoxBuilder, Flex, FlexWidget, box_, column, divider, row, spacer};
 pub use form::{Field, FieldWidget, Form, FormWidget, field, form};
 pub use grid::{Grid, GridWidget, grid};

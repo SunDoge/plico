@@ -293,32 +293,78 @@ impl<'a> PaintCx<'a> {
         }
     }
 
-    /// Shared helper: paint a continuous-corner background fill + optional inside border.
+    /// Shared helper: paint layered elevation shadows, continuous-corner fill / material,
+    /// and optional inside border.
     pub fn paint_box(&self, scene: &mut Scene, style: &BoxStyle) {
-        let bg = if style.disabled {
-            style.background
-        } else if self.pressed {
-            style
-                .pressed_background
-                .or(style.hover_background)
-                .or(style.background)
-        } else if self.hovered {
-            style.hover_background.or(style.background)
-        } else {
-            style.background
-        };
-
         let radii = CornerRadii::uniform(style.radius);
-        if let Some(color) = bg {
-            let brush = resolve_color(self.theme, color);
-            let shape = corner_shape(self.rect, radii, style.corner_smoothing);
-            scene.fill(Fill::NonZero, Affine::IDENTITY, brush, None, &shape);
+
+        // 1. Layered elevation shadows (ambient + contact)
+        if let Some(elevation) = style.elevation {
+            for shadow in [elevation.ambient, elevation.contact].into_iter().flatten() {
+                let mut brush = resolve_color(self.theme, shadow.color);
+                brush = brush.multiply_alpha(shadow.opacity);
+                let srect = self
+                    .rect
+                    .inflate(f64::from(shadow.spread), f64::from(shadow.spread))
+                    + kurbo::Vec2::new(f64::from(shadow.offset_x), f64::from(shadow.offset_y));
+                let profile = plico_renderer::ShadowProfile {
+                    radius: f64::from((style.radius + shadow.spread).max(0.)),
+                    std_dev: f64::from(shadow.blur.max(0.)) * 0.5,
+                    corner_smoothing: style.corner_smoothing,
+                };
+                scene.draw_box_shadow_profile(Affine::IDENTITY, srect, brush, profile);
+            }
         }
 
+        // 2. Material surface (LiquidGlass or opaque fallback) or regular background fill
+        if let Some(glass) = style.material {
+            let shape = corner_shape(self.rect, radii, style.corner_smoothing);
+            if glass.enabled {
+                let tint = resolve_color(self.theme, crate::Color::Panel).multiply_alpha(0.68);
+                scene.fill(Fill::NonZero, Affine::IDENTITY, tint, None, &shape);
+                let rim = peniko::Color::from_rgba8(255, 255, 255, 90);
+                let rim_shape = corner_shape(
+                    self.rect.inset(-0.5),
+                    CornerRadii::uniform((style.radius - 0.5).max(0.)),
+                    style.corner_smoothing,
+                );
+                scene.stroke(&Stroke::new(1.), Affine::IDENTITY, rim, None, &rim_shape);
+            } else {
+                let fallback = resolve_color(self.theme, crate::Color::Panel);
+                scene.fill(Fill::NonZero, Affine::IDENTITY, fallback, None, &shape);
+            }
+        } else {
+            let bg = if style.disabled {
+                style.background
+            } else if self.pressed {
+                style
+                    .pressed_background
+                    .or(style.hover_background)
+                    .or(style.background)
+            } else if self.hovered {
+                style.hover_background.or(style.background)
+            } else {
+                style.background
+            };
+
+            if let Some(color) = bg {
+                let mut brush = resolve_color(self.theme, color);
+                if style.opacity < 1. {
+                    brush = brush.multiply_alpha(style.opacity);
+                }
+                let shape = corner_shape(self.rect, radii, style.corner_smoothing);
+                scene.fill(Fill::NonZero, Affine::IDENTITY, brush, None, &shape);
+            }
+        }
+
+        // 3. Optional inside border
         if style.border_width > 0.
             && let Some(border_color) = style.border_color
         {
-            let brush = resolve_color(self.theme, border_color);
+            let mut brush = resolve_color(self.theme, border_color);
+            if style.opacity < 1. {
+                brush = brush.multiply_alpha(style.opacity);
+            }
             let inset = f64::from(style.border_width) * 0.5;
             let stroke = Stroke::new(f64::from(style.border_width));
             let shape = corner_shape(

@@ -62,6 +62,15 @@ pub fn run_view<V: plico::View + 'static>(
     run_source(Source::new(NativeView(view)), options)
 }
 
+/// Launch a `plico-tree` view with owned builders and the open retained widget tree.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn run_tree<V: plico_tree::TreeView + 'static>(
+    view: V,
+    options: WindowOptions,
+) -> Result<(), DesktopError> {
+    run_source(plico_tree::TreeSource::new(view), options)
+}
+
 #[cfg(all(not(target_arch = "wasm32"), feature = "wgpu"))]
 mod preview;
 #[cfg(all(not(target_arch = "wasm32"), feature = "wgpu"))]

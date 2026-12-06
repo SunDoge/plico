@@ -9,6 +9,7 @@ peniko.workspace = true
 plico-runtime = { path = "../plico-runtime" }
 plico-app-host.workspace = true
 plico.workspace = true
+plico-tree.workspace = true
 plico-renderer.workspace = true
 plico-dev.workspace = true
 serde_json.workspace = true

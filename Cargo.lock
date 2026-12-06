@@ -8283,6 +8283,7 @@ dependencies = [
  "plico-renderer",
  "plico-runtime",
  "plico-shell",
+ "plico-tree",
  "plico-wgpu",
  "pollster 1.0.1",
  "serde",

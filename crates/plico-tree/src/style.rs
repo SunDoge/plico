@@ -2,7 +2,10 @@
 //!
 //! Defaults follow Plico's continuous-corner convention (`corner_smoothing = 1.0`).
 
-pub use plico::{AUTO, Align, Color, Edges, FrameTime, Justify, Length, Metrics, Theme, fr, px};
+pub use plico::{
+    AUTO, Align, Color, Edges, Elevation, FrameTime, Justify, Length, LiquidGlass, Metrics,
+    Position, Theme, fr, px,
+};
 
 /// Resolved peniko RGBA color helper from a Plico theme token.
 #[inline]
@@ -48,6 +51,13 @@ pub struct BoxStyle {
     pub radius: f32,
     /// Continuous corner smoothing in `0.0..=1.0`. Plico defaults to `1.0`.
     pub corner_smoothing: f32,
+    pub position: Position,
+    pub inset_left: Length,
+    pub inset_top: Length,
+    pub elevation: Option<Elevation>,
+    pub material: Option<LiquidGlass>,
+    pub opacity: f32,
+    pub selected: bool,
     pub clip: bool,
     pub disabled: bool,
 }
@@ -76,6 +86,13 @@ impl Default for BoxStyle {
             border_color: None,
             radius: 0.,
             corner_smoothing: 1.0,
+            position: Position::Relative,
+            inset_left: Length::Auto,
+            inset_top: Length::Auto,
+            elevation: None,
+            material: None,
+            opacity: 1.0,
+            selected: false,
             clip: false,
             disabled: false,
         }
@@ -100,6 +117,16 @@ impl BoxStyle {
 
         taffy::Style {
             display: taffy::Display::Flex,
+            position: match self.position {
+                Position::Static | Position::Relative => taffy::Position::Relative,
+                Position::Absolute => taffy::Position::Absolute,
+            },
+            inset: taffy::Rect {
+                left: to_lpa_len(self.inset_left),
+                top: to_lpa_len(self.inset_top),
+                right: taffy::LengthPercentageAuto::auto(),
+                bottom: taffy::LengthPercentageAuto::auto(),
+            },
             flex_direction: match direction {
                 FlexDirection::Column => taffy::FlexDirection::Column,
                 FlexDirection::Row => taffy::FlexDirection::Row,
@@ -258,6 +285,26 @@ macro_rules! impl_box_style_methods {
             self
         }
 
+        pub fn padding_top(mut self, value: f32) -> Self {
+            self.$field.padding.top = value;
+            self
+        }
+
+        pub fn padding_bottom(mut self, value: f32) -> Self {
+            self.$field.padding.bottom = value;
+            self
+        }
+
+        pub fn padding_left(mut self, value: f32) -> Self {
+            self.$field.padding.left = value;
+            self
+        }
+
+        pub fn padding_right(mut self, value: f32) -> Self {
+            self.$field.padding.right = value;
+            self
+        }
+
         pub fn margin(mut self, value: f32) -> Self {
             self.$field.margin = $crate::Edges::all(value);
             self
@@ -271,6 +318,16 @@ macro_rules! impl_box_style_methods {
 
         pub fn margin_y(mut self, value: f32) -> Self {
             self.$field.margin.top = value;
+            self.$field.margin.bottom = value;
+            self
+        }
+
+        pub fn margin_top(mut self, value: f32) -> Self {
+            self.$field.margin.top = value;
+            self
+        }
+
+        pub fn margin_bottom(mut self, value: f32) -> Self {
             self.$field.margin.bottom = value;
             self
         }
@@ -340,6 +397,38 @@ macro_rules! impl_box_style_methods {
 
         pub fn corner_smoothing(mut self, value: f32) -> Self {
             self.$field.corner_smoothing = value.clamp(0., 1.);
+            self
+        }
+
+        pub fn position(mut self, value: $crate::Position) -> Self {
+            self.$field.position = value;
+            self
+        }
+
+        pub fn absolute(mut self, x: f32, y: f32) -> Self {
+            self.$field.position = $crate::Position::Absolute;
+            self.$field.inset_left = $crate::Length::Px(x);
+            self.$field.inset_top = $crate::Length::Px(y);
+            self
+        }
+
+        pub fn elevation(mut self, value: $crate::Elevation) -> Self {
+            self.$field.elevation = Some(value);
+            self
+        }
+
+        pub fn material(mut self, value: $crate::LiquidGlass) -> Self {
+            self.$field.material = Some(value);
+            self
+        }
+
+        pub fn opacity(mut self, value: f32) -> Self {
+            self.$field.opacity = value.clamp(0., 1.);
+            self
+        }
+
+        pub fn selected(mut self, value: bool) -> Self {
+            self.$field.selected = value;
             self
         }
 
