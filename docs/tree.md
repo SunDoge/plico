@@ -19,9 +19,10 @@
    - Built-in widgets (`Flex`, `Grid`, `Text`, `Button`, `Toggle`, `TextInput`, `Slider`, `Scroll`, `Form`, `AspectFit`, `Modal`, `Bitmap`, `Svg`, `Hosted`) and user/framework widgets all implement the same `Widget` + `WidgetSpec` traits (`layout`, `paint`, `on_event`, `accessibility`).
    - Single-pass multi-child constraint layouts (`form` / `field` shared label column, `aspect_fit`) work natively without multi-frame feedback loops.
    - `hosted(&rc_widget)` mounts any `plico_renderer::Widget` (such as `TerminalWidget` or `EditorWidget`) directly inside the tree without a single-slot `SurfaceSource` wrapper.
+   - `widgets::glass_surface` and `widgets::cloth_surface` reuse the shared backdrop optics inside retained tree layouts.
    - `web_view(resource).show(ui, children)` places a native browser from the retained layout, including ancestor clipping, overlay coverage, and directional Tab handoff. The window host owns the browser and keeps its page state when the slot is hidden.
 5. **Compile-Time Discipline**
-   - Core reconciliation (`prepare_slot`, `commit_new_slot`, `enter_parent`, `leave_parent`) and Taffy layout (`run_taffy_layout`) are non-generic to avoid monomorphization bloat.
+   - Core reconciliation (`prepare_slot`, `commit_new_slot`, `enter_parent`, `leave_parent`) and Taffy layout (`TaffyLayout`) are non-generic to avoid monomorphization bloat.
 
 ## Formatting owned builders
 
@@ -67,7 +68,7 @@ Rust continues to follow rustfmt and the repository's rustfmt configuration.
   - `apps/backend-settings` (routed workspace + virtual clock + animations, `nsh`/`fltk` test shells disabled, 4/4 tests passing)
   - `apps/signal-desk` (Liquid Glass system monitor + dynamic SVG charts + modal settings, 4/4 tests passing)
   - `apps/framebank` and Stillroom (production library and image workspace entry points)
-- **Gallery examples**: `code_editor` and `zoom` embed the existing framework editor through `hosted()`. The zoom example continues to use `ZoomSource` for layout, pointer coordinates, accessibility bounds, and IME geometry.
+- **Gallery examples**: The standalone `cloth-gallery` binary uses the retained tree for window display and scripted screenshots. `code_editor` and `zoom` embed the existing framework editor through `hosted()`. The zoom example continues to use `ZoomSource` for layout, pointer coordinates, accessibility bounds, and IME geometry.
 - **Android**: `apps/android-counter` (shared tree, WGSL surfaces, and host wake deadlines)
 - **Split-WASM Counter**: the guest sends typed widget declarations, and the resident web host renders them using `plico-tree`.
 - **LVGL demos**: the SDL Counter and ESP32-P4 firmware declare owned builders. LVGL retains native objects by `NodeId` and performs layout and drawing.

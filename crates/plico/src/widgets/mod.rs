@@ -24,7 +24,7 @@ pub mod mobile;
 pub use layout::{divider, scroll, scroll_both, scroll_horizontal, spacer};
 
 mod cloth;
-pub use cloth::{ClothMotion, ClothSurface, cloth_surface};
+pub use cloth::{ClothMotion, ClothRender, ClothSurface, cloth_surface};
 mod transitions;
 pub use transitions::{
     SlideEdge, SwitchTransition, animated_switch, animated_switch_with, sliding_pane,

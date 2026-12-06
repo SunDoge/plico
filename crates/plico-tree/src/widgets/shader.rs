@@ -17,6 +17,7 @@ pub struct Shader<'a> {
     key: Option<Key>,
     style: BoxStyle,
     values: &'a [f32],
+    outset: f32,
     animated: bool,
     paused: bool,
     now: Duration,
@@ -28,6 +29,7 @@ pub struct ShaderWidget {
     source: Result<ShaderEffectSource, String>,
     style: BoxStyle,
     values: Arc<[f32]>,
+    outset: f32,
     elapsed: Duration,
     sampled_at: Duration,
     running: bool,
@@ -67,7 +69,13 @@ impl Widget for ShaderWidget {
             return;
         };
         let size = cx.size();
-        let rect = cx.rect();
+        let rect = cx
+            .rect()
+            .inflate(f64::from(self.outset), f64::from(self.outset));
+        let size = Size::new(
+            size.width + self.outset * 2.,
+            size.height + self.outset * 2.,
+        );
         let scale = cx.device_scale();
         let text = cx.text();
         let mut paint = if self.style.clip {
@@ -103,6 +111,12 @@ impl<'a> Shader<'a> {
 
     pub fn values(mut self, values: &'a [f32]) -> Self {
         self.values = values;
+        self
+    }
+
+    /// Expand shader coverage beyond the widget's layout bounds in DIPs.
+    pub fn paint_outset(mut self, value: f32) -> Self {
+        self.outset = if value.is_finite() { value.max(0.) } else { 0. };
         self
     }
 
@@ -148,6 +162,7 @@ impl WidgetSpec for Shader<'_> {
                 source,
                 style: self.style,
                 values: self.values.into(),
+                outset: self.outset,
                 elapsed: Duration::ZERO,
                 sampled_at: self.now,
                 running: self.animated && !self.paused,
@@ -173,6 +188,10 @@ impl WidgetSpec for Shader<'_> {
         }
         widget.sampled_at = self.now;
         widget.running = self.animated && !self.paused;
+        if widget.outset != self.outset {
+            widget.outset = self.outset;
+            dirty |= DirtyFlags::PAINT;
+        }
         if widget.values.as_ref() != self.values {
             widget.values = self.values.into();
             dirty |= DirtyFlags::PAINT;
@@ -188,6 +207,7 @@ pub fn shader(asset: &ShaderAsset) -> Shader<'_> {
         key: None,
         style: BoxStyle::default(),
         values: &[],
+        outset: 0.,
         animated: false,
         paused: false,
         now: Duration::ZERO,

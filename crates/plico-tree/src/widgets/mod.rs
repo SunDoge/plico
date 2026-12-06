@@ -3,6 +3,10 @@
 //! All built-in widgets use the exact same [`crate::Widget`] + [`crate::WidgetSpec`]
 //! protocol available to application and third-party crates.
 
+mod cloth;
+pub use cloth::cloth_surface;
+mod glass_surface;
+pub use glass_surface::glass_surface;
 pub mod aspect_fit;
 pub mod button;
 pub mod composed;

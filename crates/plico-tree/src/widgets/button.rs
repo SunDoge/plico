@@ -50,6 +50,7 @@ pub struct ButtonWidget {
     cached_arc: Arc<str>,
     cached_icon_rgb: u32,
     cached_icon: Option<SvgImage>,
+    children_layout: Option<Box<super::flex::TaffyLayout>>,
 }
 
 impl ButtonWidget {
@@ -83,26 +84,13 @@ impl Widget for ButtonWidget {
     }
 
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
-        let children = cx.children();
-        if !children.is_empty() {
-            // Custom children layout (button_base)
-            let mut total_w: f32 = self.style.padding.left + self.style.padding.right;
-            let mut max_h: f32 = 0.;
-            let mut x = self.style.padding.left;
-            for (i, child) in children.iter().copied().enumerate() {
-                let sz = cx.layout_child(child, BoxConstraints::loose(constraints.max));
-                cx.place_child(child, crate::widget::Point::new(x, self.style.padding.top));
-                x += sz.width + self.style.gap;
-                total_w += sz.width + if i > 0 { self.style.gap } else { 0. };
-                max_h = max_h.max(sz.height);
-            }
-            let fallback_h = (max_h + self.style.padding.top + self.style.padding.bottom).max(
-                match self.style.min_height {
-                    crate::Length::Px(v) => v,
-                    _ => 0.,
-                },
+        if cx.has_children() {
+            let style = self.taffy_style();
+            return self.children_layout.get_or_insert_with(Box::default).run(
+                style,
+                cx,
+                constraints,
             );
-            return self.style.resolve_size(constraints, total_w, fallback_h);
         }
 
         if self.cached_arc.as_ref() != self.label.as_str() {
@@ -457,6 +445,7 @@ impl WidgetSpec for Button<'_> {
                 cached_arc,
                 cached_icon_rgb: 0,
                 cached_icon: None,
+                children_layout: None,
             },
             Response {
                 enabled,

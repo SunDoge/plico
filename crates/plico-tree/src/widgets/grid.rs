@@ -9,7 +9,7 @@ use taffy::prelude::*;
 
 use crate::{
     impl_box_style_methods,
-    key::{Key, NodeId},
+    key::Key,
     style::{BoxStyle, FlexDirection},
     ui::Ui,
     widget::{
@@ -62,9 +62,7 @@ pub struct GridWidget {
     style: BoxStyle,
     columns: Vec<Track>,
     rows: Vec<Track>,
-    taffy: TaffyTree<NodeId>,
-    child_taffy_ids: Vec<(NodeId, taffy::NodeId)>,
-    child_ids_buf: Vec<taffy::NodeId>,
+    layout: super::flex::TaffyLayout,
 }
 
 impl GridWidget {
@@ -98,14 +96,7 @@ impl Widget for GridWidget {
 
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
         let root_style = self.grid_taffy_style();
-        crate::widgets::flex::run_taffy_layout(
-            &mut self.taffy,
-            &mut self.child_taffy_ids,
-            &mut self.child_ids_buf,
-            root_style,
-            cx,
-            constraints,
-        )
+        self.layout.run(root_style, cx, constraints)
     }
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
@@ -180,9 +171,7 @@ impl WidgetSpec for Grid {
                 style: self.style,
                 columns: self.columns,
                 rows: self.rows,
-                taffy: TaffyTree::new(),
-                child_taffy_ids: Vec::new(),
-                child_ids_buf: Vec::new(),
+                layout: Default::default(),
             },
             Response {
                 enabled,

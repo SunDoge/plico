@@ -235,6 +235,11 @@ impl<'a> LayoutCx<'a> {
         self.tree.children_of(self.node_id)
     }
 
+    #[inline]
+    pub(crate) fn has_children(&self) -> bool {
+        !self.tree.pod(self.node_id).children.is_empty()
+    }
+
     /// Measure and lay out a child widget in a single pass.
     pub fn layout_child(&mut self, child: NodeId, constraints: BoxConstraints) -> Size {
         self.tree
