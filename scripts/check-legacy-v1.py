@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Guard against introducing new v1 UiContext / #[component] usage in apps/ and examples/.
+"""Guard against introducing new v1 UiContext / #[component] usage in applications and examples.
 
-Only the explicitly listed legacy directories/files are allowed to reference v1
+Only explicitly listed legacy files are allowed to reference v1
 declaration APIs while they are being migrated to `plico-tree`.
 """
 from pathlib import Path
@@ -15,35 +15,33 @@ PATTERNS = [
     re.compile(r"\bplico::prelude\b"),
 ]
 
-# Shrinking allowlist of remaining v1 targets. Remove each entry once migrated.
-ALLOWLIST_PREFIXES = (
-    "apps/gallery/",
-    "apps/gallery-bun-tests/",
-)
+ALLOWLIST = ROOT / "scripts/legacy-v1-files.txt"
 
 
-def is_allowed(rel: str) -> bool:
-    return any(rel == prefix or rel.startswith(prefix) for prefix in ALLOWLIST_PREFIXES)
+def legacy_paths() -> set[str]:
+    return {
+        entry
+        for line in ALLOWLIST.read_text(encoding="utf-8").splitlines()
+        if (entry := line.strip()) and not entry.startswith("#")
+    }
 
 
 def main() -> int:
     violations: list[tuple[str, str]] = []
-    legacy_count = 0
+    allowed = legacy_paths()
+    remaining = set()
     clean_count = 0
 
-    for base in ("apps", "examples"):
-        base_dir = ROOT / base
-        if not base_dir.exists():
-            continue
-        for path in sorted(base_dir.rglob("*.rs")):
+    roots = [ROOT / "apps", ROOT / "examples", *ROOT.glob("crates/*/examples")]
+    for root in sorted(roots):
+        for path in sorted(root.rglob("*.rs")):
             rel = path.relative_to(ROOT).as_posix()
-            text = path.read_text(encoding="utf-8", errors="ignore")
+            text = path.read_text(encoding="utf-8")
             hit = next((p.pattern for p in PATTERNS if p.search(text)), None)
             if hit is None:
                 clean_count += 1
-                continue
-            if is_allowed(rel):
-                legacy_count += 1
+            elif rel in allowed:
+                remaining.add(rel)
             else:
                 violations.append((rel, hit))
 
@@ -53,9 +51,15 @@ def main() -> int:
             print(f"  {rel} (matched {pat})", file=sys.stderr)
         return 1
 
+    if stale := allowed - remaining:
+        print("Remove migrated or deleted paths from scripts/legacy-v1-files.txt:", file=sys.stderr)
+        for path in sorted(stale):
+            print(f"  {path}", file=sys.stderr)
+        return 1
+
     print(
         f"Legacy v1 guard holds: {clean_count} app/example sources clean, "
-        f"{legacy_count} allowlisted legacy files remaining"
+        f"{len(remaining)} allowlisted legacy files remaining"
     )
     return 0
 
