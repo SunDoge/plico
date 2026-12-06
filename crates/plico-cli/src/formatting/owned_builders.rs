@@ -1,7 +1,8 @@
 //! Formatting rules for functions declaring the owned retained tree.
 
-use super::{Edit, Formatter, edit, nodes};
+use super::{Formatter, edit, nodes};
 use crate::Result;
+use std::borrow::Cow;
 use tree_sitter::Node;
 
 pub(super) fn has_ui_param(function: Node<'_>, source: &[u8]) -> bool {
@@ -41,13 +42,6 @@ pub(super) fn has_ui_param(function: Node<'_>, source: &[u8]) -> bool {
             }
             ty.kind() == "type_identifier" && &source[ty.byte_range()] == b"Ui"
         })
-}
-
-fn line_start(source: &[u8], position: usize) -> usize {
-    source[..position]
-        .iter()
-        .rposition(|&byte| byte == b'\n')
-        .map_or(0, |end| end + 1)
 }
 
 fn indentation(line: &[u8]) -> &[u8] {
@@ -92,83 +86,110 @@ fn children_call<'t>(args: Node<'t>, source: &[u8]) -> Option<(Node<'t>, Node<'t
         .then_some((method, block))
 }
 
+struct Line<'s> {
+    start: usize,
+    original_indent: &'s [u8],
+    indent: Cow<'s, [u8]>,
+    content: &'s [u8],
+    protected: bool,
+}
+
+impl Line<'_> {
+    fn can_move(&self, base: &[u8]) -> bool {
+        !self.protected && self.indent.starts_with(base) && !self.content.trim_ascii().is_empty()
+    }
+}
+
 impl Formatter<'_> {
     pub(super) fn align_owned_children(&mut self, mut source: Vec<u8>) -> Result<Vec<u8>> {
-        // Parents change the indentation inherited by nested builders. Visit
-        // each call once, from parent to child, with fresh coordinates.
-        let mut next = 0;
-        loop {
-            let tree = self.parse(&source)?;
-            let all = nodes(tree.root_node());
-            let opaque: Vec<_> = all
-                .iter()
-                .filter(|node| {
-                    matches!(
-                        node.kind(),
-                        "string_literal" | "raw_string_literal" | "block_comment" | "token_tree"
-                    )
-                })
-                .map(Node::byte_range)
-                .collect();
-            let mut changed = false;
-            for (index, (method, block)) in all
-                .iter()
-                .copied()
-                .filter(|node| node.kind() == "arguments")
-                .filter_map(|args| children_call(args, &source))
-                .enumerate()
-                .skip(next)
-            {
-                let close = block.end_byte() - 1;
-                let base = line_start(&source, close);
-                if base <= block.start_byte() {
-                    continue;
+        let tree = self.parse(&source)?;
+        let all = nodes(tree.root_node());
+        // These ranges can be nested, for example a raw string in a macro.
+        // Keep the outermost active end as we walk line starts in source order.
+        let mut opaque = all
+            .iter()
+            .filter(|node| {
+                matches!(
+                    node.kind(),
+                    "string_literal" | "raw_string_literal" | "block_comment" | "token_tree"
+                )
+            })
+            .map(Node::byte_range)
+            .peekable();
+        let mut offset = 0;
+        let mut protected_until = 0;
+        let mut lines: Vec<_> = source
+            .split(|&byte| byte == b'\n')
+            .map(|text| {
+                let start = offset;
+                offset += text.len() + 1;
+                while opaque.peek().is_some_and(|range| range.start < start) {
+                    protected_until = protected_until.max(opaque.next().unwrap().end);
                 }
-                let before = &source[base..close];
-                if indentation(before) != before {
-                    continue;
+                let original_indent = indentation(text);
+                Line {
+                    start,
+                    original_indent,
+                    indent: Cow::Borrowed(original_indent),
+                    content: &text[original_indent.len()..],
+                    protected: start < protected_until,
                 }
-                let after = indentation(&source[line_start(&source, method.start_byte())..]);
-                if before == after {
-                    continue;
-                }
-                let mut edits: Vec<Edit> = Vec::new();
-                let change = columns(after) as isize - columns(before) as isize;
-                for (offset, &byte) in source[block.start_byte()..close].iter().enumerate() {
-                    if byte != b'\n' {
-                        continue;
-                    }
-                    let start = block.start_byte() + offset + 1;
-                    if opaque
-                        .iter()
-                        .any(|range| range.start < start && range.contains(&start))
-                    {
-                        continue;
-                    }
-                    let line = source[start..].split(|&byte| byte == b'\n').next().unwrap();
-                    if !line.starts_with(before) || line.trim_ascii().is_empty() {
-                        continue;
-                    }
-                    let length = columns(line);
-                    if length <= self.width && length.saturating_add_signed(change) > self.width {
-                        // The builder's base indentation still describes the
-                        // children when moving the entire block would overflow.
-                        edits.clear();
-                        break;
-                    }
-                    edits.push((start, start + before.len(), after.to_vec()));
-                }
-                if !edits.is_empty() {
-                    edit(&mut source, edits);
-                    next = index + 1;
-                    changed = true;
-                    break;
-                }
+            })
+            .collect();
+
+        // Tree order puts the outer block first. Record indentation changes
+        // against original line indices so children see the updated indentation
+        // without reparsing or changing byte ranges.
+        for (method, block) in all
+            .into_iter()
+            .filter(|node| node.kind() == "arguments")
+            .filter_map(|args| children_call(args, &source))
+        {
+            let opening = method.start_position().row;
+            let closing = block.end_position().row;
+            if opening == closing || !lines[closing].content.starts_with(b"}") {
+                continue;
             }
-            if !changed {
-                break;
+            let before = &lines[closing].indent;
+            let after = &lines[opening].indent;
+            if before == after {
+                continue;
+            }
+            let change = columns(after) as isize - columns(before) as isize;
+            let body = &lines[opening + 1..=closing];
+            if body
+                .iter()
+                .filter(|line| line.can_move(before))
+                .any(|line| {
+                    let width = columns(&line.indent) + columns(line.content);
+                    width <= self.width && width.saturating_add_signed(change) > self.width
+                })
+            {
+                continue;
+            }
+            let before = before.clone();
+            let after = after.clone();
+            for line in &mut lines[opening + 1..=closing] {
+                if line.can_move(&before) {
+                    line.indent
+                        .to_mut()
+                        .splice(..before.len(), after.iter().copied());
+                }
             }
         }
+
+        let edits = lines
+            .into_iter()
+            .filter(|line| line.indent != line.original_indent)
+            .map(|line| {
+                (
+                    line.start,
+                    line.start + line.original_indent.len(),
+                    line.indent.into_owned(),
+                )
+            })
+            .collect();
+        edit(&mut source, edits);
         Ok(source)
     }
 }

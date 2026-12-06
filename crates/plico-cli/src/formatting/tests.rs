@@ -505,3 +505,52 @@ fn draw(ui: &mut Ui<'_>) {
         vertical
     );
 }
+
+#[test]
+fn owned_children_collect_nested_indentation_without_moving_opaque_lines() {
+    let source = br##"fn draw(ui: &mut Ui<'_>) {
+    column()
+        .show(ui, |ui| {
+        row()
+            .show(ui, |ui| {
+            consume! {
+  format-sensitive tokens
+            }
+            /* Intentionally aligned
+  in the comment */
+            text(r#"first
+  second"#).show(ui);
+        });
+    });
+}
+"##;
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("owned.rs");
+    let mut formatter = Formatter::new(&path, "2024", 88).unwrap();
+    let output = formatter.align_owned_children(source.to_vec()).unwrap();
+    let text = std::str::from_utf8(&output).unwrap();
+    assert!(
+        text.contains("            row()\n                .show(ui, |ui| {"),
+        "{text}"
+    );
+    assert!(
+        text.contains("                    consume! {\n  format-sensitive tokens\n            }"),
+        "{text}"
+    );
+    assert!(
+        text.contains("                    /* Intentionally aligned\n  in the comment */"),
+        "{text}"
+    );
+    assert!(
+        text.contains("                    text(r#\"first\n  second\"#).show(ui);"),
+        "{text}"
+    );
+    assert!(
+        text.ends_with("                });\n        });\n}\n"),
+        "{text}"
+    );
+    assert_eq!(
+        formatter.align_owned_children(output.clone()).unwrap(),
+        output
+    );
+}
