@@ -27,7 +27,8 @@ jobs:
       - name: Publish the CI-validated pre-refactor revision
         run: |
           test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
-          test "$(gh api "repos/$GH_REPO/branches/main" --jq .commit.sha)" = "$RELEASE_SHA"
+          merge_base=$(gh api "repos/$GH_REPO/compare/$RELEASE_SHA...main" --jq .merge_base_commit.sha)
+          test "$merge_base" = "$RELEASE_SHA"
           test "$(gh api "repos/$GH_REPO/actions/runs/47653907290" --jq '.head_sha + " " + .conclusion')" = "$RELEASE_SHA success"
           grep -Fx 'version = "0.7.0"' Cargo.toml
           notes="$RUNNER_TEMP/plico-v070-notes.md"
