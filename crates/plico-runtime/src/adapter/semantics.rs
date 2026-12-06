@@ -34,8 +34,9 @@ impl Adapter {
                 return None;
             }
             let source = node.text.as_ref();
-            let color = svg_color(source, key.style, key.theme);
-            let entry = self.svg_cache.get(source)?.get(&color)?;
+            let variants = self.svg_cache.get(source)?;
+            let color = variants.color(&key.style, key.theme);
+            let entry = variants.entries.get(&color)?;
             let error = entry.value.as_ref().err()?;
             seen.insert((source, color)).then_some(error.as_ref())
         })

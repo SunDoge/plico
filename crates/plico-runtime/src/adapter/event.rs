@@ -446,14 +446,42 @@ impl Adapter {
     }
 
     pub(crate) fn update_hover_regions(&self, engine: &Engine) -> bool {
+        let count = engine.hover_region_count();
+        if count == 0 {
+            return false;
+        }
+        let Some((x, y)) = self.pointer_position else {
+            return engine.update_hover_regions_from_hits(|_| {});
+        };
+        if count >= 32 {
+            return engine.update_hover_regions_from_hits(|record| {
+                // Geometric hover can include multiple overlapping nodes,
+                // including passive ones. Visit every hit in paint order.
+                self.find_visual_at::<()>(Point { x, y }, |node| {
+                    if let Some(&entity) = self.reverse.get(&node.node_id)
+                        && self.modal_allows(engine, entity)
+                    {
+                        record(entity);
+                    }
+                    None
+                });
+            });
+        }
+        self.update_hover_regions_direct(engine, x, y)
+    }
+
+    pub(in crate::adapter) fn update_hover_regions_direct(
+        &self,
+        engine: &Engine,
+        x: f64,
+        y: f64,
+    ) -> bool {
         engine.update_hover_regions(|entity| {
-            self.pointer_position.is_some_and(|(x, y)| {
-                self.modal_allows(engine, entity)
-                    && self
-                        .nodes
-                        .get(&entity)
-                        .is_some_and(|node| self.visual_contains(node.id, x, y))
-            })
+            self.modal_allows(engine, entity)
+                && self
+                    .nodes
+                    .get(&entity)
+                    .is_some_and(|node| self.visual_contains(node.id, x, y))
         })
     }
 

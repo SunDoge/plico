@@ -219,12 +219,31 @@ impl VariableHeights {
         }
         let y = y.max(0.);
         let average = self.average();
-        let mut low = 0;
-        let mut high = (self.count - 1) / HEIGHT_BLOCK;
+        // Find the measured blocks bracketing y. Any block strictly between
+        // them has the same measured prefix, so its start needs no lookup.
+        let mut lo = 0;
+        let mut hi = self.ids.len();
+        while lo < hi {
+            let middle = lo + (hi - lo) / 2;
+            if self.block_top(self.ids[middle], middle, average) <= y {
+                lo = middle + 1;
+            } else {
+                hi = middle;
+            }
+        }
+        let after = lo;
+        let before = after.checked_sub(1).map(|at| self.ids[at]);
+        let mut low = before.unwrap_or(0);
+        let mut high = self
+            .ids
+            .get(after)
+            .map_or((self.count - 1) / HEIGHT_BLOCK, |id| {
+                // The first measured block can be block zero.
+                id.saturating_sub(1)
+            });
         while low < high {
             let middle = (low + high).div_ceil(2);
-            let at = self.block(middle).unwrap_or_else(|at| at);
-            if self.block_top(middle, at, average) <= y {
+            if self.block_top(middle, after, average) <= y {
                 low = middle;
             } else {
                 high = middle - 1;
@@ -232,9 +251,9 @@ impl VariableHeights {
         }
         // The rows below the selected block's start share one lookup and
         // one estimate. Add in order to preserve behavior at row edges.
-        let block = self.block(low);
-        let mut top = self.block_top(low, block.unwrap_or_else(|at| at), average);
-        let measured = block.ok().map(|at| &self.blocks[at]);
+        let block = after - usize::from(before == Some(low));
+        let mut top = self.block_top(low, block, average);
+        let measured = (self.ids.get(block) == Some(&low)).then(|| &self.blocks[block]);
         let first = low * HEIGHT_BLOCK;
         let rows = (self.count - first).min(HEIGHT_BLOCK);
         for row in 0..rows - 1 {

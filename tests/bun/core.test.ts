@@ -70,4 +70,6 @@ cargoTest(
   "drawn_menu_bases",
   "--test",
   "popover_scroll",
+  "--test",
+  "sibling_layout",
 );

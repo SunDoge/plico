@@ -233,7 +233,8 @@ impl Adapter {
                 &mut self.stats,
                 self.resource_generation,
                 n.content,
-                svg_color(n.content, visual_style, engine.theme()),
+                &visual_style,
+                engine.theme(),
             )
             .map(Picture::Vector)
         } else if n.kind == Kind::Image {

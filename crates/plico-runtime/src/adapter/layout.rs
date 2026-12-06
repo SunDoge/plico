@@ -148,6 +148,8 @@ impl Adapter {
             candidates.insert(root);
         }
         let dirty_roots: Vec<_> = self.geometry_roots.iter().copied().collect();
+        let shared_ancestors = dirty_roots.len() > 1;
+        let mut checked_parents = HashSet::new();
         for root in dirty_roots {
             self.collect_changed_layouts(engine, root, &mut candidates);
             let mut cursor = Some(root);
@@ -161,6 +163,12 @@ impl Adapter {
                 let Some(parent) = engine.parent(entity) else {
                     break;
                 };
+                // A previous root already checked this sibling group and
+                // continued up the same ancestor chain. Its dirty subtree
+                // was checked separately, as was this root's subtree above.
+                if shared_ancestors && !checked_parents.insert(parent) {
+                    break;
+                }
                 if let Some(parent_node) = engine.node(parent) {
                     for &sibling in parent_node.children {
                         if self.layout_changed(sibling) {

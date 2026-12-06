@@ -250,16 +250,21 @@ impl Adapter {
         backwards: bool,
         exiting: Option<plico::EmbeddedViewKey>,
     ) -> bool {
-        let tab_order: Vec<_> = self
-            .tab_order
-            .iter()
-            .copied()
-            .filter(|e| self.modal_allows(engine, *e))
-            .collect();
-        if tab_order.is_empty() {
+        if self.tab_order.is_empty() {
+            return false;
+        }
+        let allowed = self.modal_input_scope(engine).map(|scope| {
+            self.tab_order
+                .iter()
+                .copied()
+                .filter(|&entity| scope.contains(engine, entity))
+                .collect::<Vec<_>>()
+        });
+        if allowed.as_ref().is_some_and(Vec::is_empty) {
             return false;
         }
         if let Some(key) = exiting {
+            let tab_order = allowed.as_deref().unwrap_or(&self.tab_order);
             let Some(origin) = tab_order
                 .iter()
                 .position(|&e| self.embedded_focus_key(engine, e) == Some(key))
@@ -284,11 +289,14 @@ impl Adapter {
             self.blurred_focus = None;
             self.enter_inline_links(engine, backwards);
         } else if !self.step_inline_link(engine, backwards) {
+            let tab_order = allowed.as_deref().unwrap_or(&self.tab_order);
             let len = tab_order.len();
             let at = self.focused.and_then(|entity| {
-                tab_order
-                    .iter()
-                    .position(|&item| item == entity)
+                // Pointer focus, overlay changes, and roving replacement can
+                // invalidate the cursor without rebuilding the whole order.
+                self.tab_cursor
+                    .filter(|&index| tab_order.get(index) == Some(&entity))
+                    .or_else(|| tab_order.iter().position(|&item| item == entity))
                     .or_else(|| {
                         let (group, _) = self.roving_container_of(engine, entity)?;
                         tab_order.iter().position(|&item| {
@@ -311,9 +319,10 @@ impl Adapter {
                             .is_some_and(|node| node.style.layout.focus_target)
                 })
                 .and_then(|entity| {
-                    Self::tab_from_focus_target(engine, entity, &tab_order, backwards)
+                    Self::tab_from_focus_target(engine, entity, tab_order, backwards)
                 });
             self.focused = Some(boundary_next.unwrap_or(tab_order[next]));
+            self.tab_cursor = boundary_next.is_none().then_some(next);
             self.enter_inline_links(engine, backwards);
         }
         self.focus_visible = true;

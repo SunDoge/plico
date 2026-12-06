@@ -6,6 +6,10 @@ use std::{
 };
 
 mod drag_contact;
+#[cfg(test)]
+mod focus_path_tests;
+mod hover_regions;
+mod popup_anchors;
 mod view_observers;
 pub use drag_contact::DragContact;
 use drag_contact::DragHistory;
@@ -110,6 +114,9 @@ pub struct Engine {
     pub(crate) nodes: Arena<Node>,
     lookup: HashMap<Identity, Entity>,
     pub(crate) root: Entity,
+    root_overlay_count: usize,
+    root_popup_candidates: popup_anchors::RootPopupCandidates,
+    popup_anchors: popup_anchors::PopupAnchors,
     pub(crate) epoch: u64,
     pub(crate) stats: FrameStats,
     pub(crate) error: Option<FrameError>,
@@ -141,7 +148,7 @@ pub struct Engine {
     /// Host pointer position in window logical pixels; None outside the window.
     pointer_position: Option<(f64, f64)>,
     pointer_observed: std::cell::Cell<bool>,
-    hover_regions: std::cell::RefCell<HashMap<Entity, bool>>,
+    hover_regions: RefCell<hover_regions::HoverRegions>,
     pointer_regions: std::cell::RefCell<HashMap<Entity, Option<[f32; 2]>>>,
     pub(crate) gesture_inputs: usize,
     pub(crate) gestures: HashMap<Entity, Vec<crate::GestureInput>>,
@@ -204,6 +211,7 @@ pub struct Engine {
     pub(crate) autofocus_request: Option<Entity>,
     reveal_requests: Vec<(Entity, crate::ScrollIntoViewOptions)>,
     focused: Option<Entity>,
+    focus_path: RefCell<Vec<Identity>>,
     popup_highlight: Option<Entity>,
     focus_visible: bool,
     pub(crate) virtual_snap_rebases: HashSet<Entity>,
@@ -267,6 +275,9 @@ impl Default for Engine {
             nodes,
             lookup: HashMap::new(),
             root,
+            root_overlay_count: 0,
+            root_popup_candidates: Default::default(),
+            popup_anchors: Default::default(),
             predictive_back: Default::default(),
             epoch: 0,
             stats: FrameStats::default(),
@@ -357,6 +368,7 @@ impl Default for Engine {
             autofocus_request: None,
             reveal_requests: Vec::new(),
             focused: None,
+            focus_path: RefCell::default(),
             popup_highlight: None,
             focus_visible: false,
             scroll_requests: HashMap::new(),
@@ -556,20 +568,27 @@ impl Engine {
     }
     /// Whether the last synchronized focus belongs to this exact scoped container.
     pub(crate) fn focus_within(&self, identity: Identity) -> bool {
-        let mut current = self.focused;
-        while let Some(entity) = current {
-            let Some(node) = self.nodes.get(entity) else {
-                return false;
-            };
-            if node.identity == identity {
-                return true;
+        let Some(focused) = self.focused else {
+            return false;
+        };
+        let mut path = self.focus_path.borrow_mut();
+        if path.is_empty() {
+            // Retained identities include the parent. Reordering siblings
+            // leaves this path intact; removal or refocusing invalidates it.
+            let mut entity = focused;
+            while let Some(node) = self.nodes.get(entity) {
+                path.push(node.identity);
+                if entity == self.root {
+                    break;
+                }
+                entity = node.identity.parent;
             }
-            if entity == self.root {
-                break;
-            }
-            current = Some(node.identity.parent);
         }
-        false
+        // Only one child of each parent can belong to a focus path.
+        path.iter()
+            .rev()
+            .find(|node| node.parent == identity.parent)
+            .is_some_and(|node| *node == identity)
     }
     pub(crate) fn visible_focus_within(&self, identity: Identity) -> bool {
         self.focus_visible && self.focus_within(identity)
@@ -589,10 +608,11 @@ impl Engine {
         if self.focused != focused || self.focus_visible != visible {
             self.bump_declaration_context();
         }
-        if self.focused != focused
-            && let Some(old) = self.focused
-        {
-            self.send_view_input(old, crate::ViewInput::Blur);
+        if self.focused != focused {
+            self.focus_path.get_mut().clear();
+            if let Some(old) = self.focused {
+                self.send_view_input(old, crate::ViewInput::Blur);
+            }
         }
         self.focused = focused;
         self.focus_visible = visible;
@@ -991,9 +1011,20 @@ impl Engine {
         }
     }
     pub(crate) fn declared_popup_anchor(&self, token: u64) -> Option<Entity> {
-        self.nodes.iter().find_map(|(entity, node)| {
-            (node.style.anchor_id == Some(token) && node.touched == self.epoch).then_some(entity)
-        })
+        let declared = |entity| {
+            self.nodes
+                .get(entity)
+                .is_some_and(|node| node.touched == self.epoch)
+        };
+        match self.popup_anchor_candidates(token) {
+            [] => None,
+            &[anchor] => declared(anchor).then_some(anchor),
+            // Preserve arena order when several declarations publish a token.
+            _ => self.nodes.iter().find_map(|(entity, node)| {
+                (node.style.anchor_id == Some(token) && node.touched == self.epoch)
+                    .then_some(entity)
+            }),
+        }
     }
 
     pub(crate) fn find_identity(&self, identity: Identity) -> Option<Entity> {
@@ -1147,6 +1178,15 @@ impl Engine {
     }
     pub fn root(&self) -> Entity {
         self.root
+    }
+    /// Top-level overlay portals in committed paint order.
+    #[doc(hidden)]
+    pub fn root_overlays(&self) -> &[Entity] {
+        if self.root_overlay_count == 0 {
+            return &[];
+        }
+        let children = &self.nodes.get(self.root).unwrap().children;
+        &children[children.len() - self.root_overlay_count..]
     }
     /// Find a unique direct child by explicit local key, across component scopes.
     /// Returns None when several scoped instances use that local key.
@@ -1307,6 +1347,17 @@ impl Engine {
         } else {
             self.nodes.get(entity).map(|node| node.identity.parent)
         }
+    }
+
+    /// Anchor for an open non-modal overlay that can share the owning dialog's input scope.
+    #[doc(hidden)]
+    pub fn passive_popup_anchor(&self, entity: Entity) -> Option<u64> {
+        let node = self.nodes.get(entity)?;
+        (node.kind == Kind::Overlay
+            && node.style.modal_open
+            && (node.style.popup_keeps_focus || node.style.layout.popup_pass_through))
+            .then_some(node.style.popup_anchor)
+            .flatten()
     }
 
     /// The selectable row and collection that host an in-place editor.
@@ -1842,11 +1893,7 @@ impl Engine {
         {
             return false;
         }
-        let geometry = *self
-            .hover_regions
-            .borrow_mut()
-            .entry(entity)
-            .or_insert(false);
+        let geometry = self.hover_regions.borrow_mut().observe(entity);
         let mut hovered = self.hovered;
         while let Some(current) = hovered {
             if current == entity {
@@ -1858,26 +1905,6 @@ impl Engine {
                 .and_then(|node| (current != self.root).then_some(node.identity.parent));
         }
         geometry
-    }
-    /// Host geometry feedback for the small set of groups that queried hover.
-    /// Returns whether a declaration-observed hover value changed.
-    pub fn update_hover_regions(&self, mut contains: impl FnMut(Entity) -> bool) -> bool {
-        let mut changed = false;
-        self.hover_regions.borrow_mut().retain(|entity, hovered| {
-            if let Some(node) = self.nodes.get(*entity) {
-                let next = !node.style.disabled && contains(*entity);
-                changed |= next != *hovered;
-                *hovered = next;
-                true
-            } else {
-                false
-            }
-        });
-        if changed {
-            self.declaration_context_revision
-                .set(self.declaration_context_revision.get().wrapping_add(1));
-        }
-        changed
     }
     /// Last host-projected pointer position relative to an entity's layout
     /// rectangle. Values are normalized to its width and height and may be
@@ -2492,6 +2519,17 @@ impl Engine {
         // Diff at the mutation site: both the old and new style are in hand
         // here, so no committed-style snapshot is retained for a second pass.
         if !same_style {
+            if parent == self.root {
+                self.root_popup_candidates.update(&node.style, &incoming);
+            }
+            if node.style.anchor_id != incoming.anchor_id {
+                if let Some(token) = node.style.anchor_id {
+                    self.popup_anchors.remove(token, entity);
+                }
+                if let Some(token) = incoming.anchor_id {
+                    self.popup_anchors.insert(token, entity);
+                }
+            }
             let diff = incoming.diff(node.style);
             node.pending_changes |= diff.changes;
             node.pending_properties |= diff.properties;
@@ -2990,6 +3028,9 @@ impl Engine {
                 }
             }
         }
+        if !self.removed.is_empty() {
+            self.focus_path.get_mut().clear();
+        }
         for id in self.removed.iter().copied() {
             self.scoped_shortcuts.remove(&id);
             self.collection_shortcuts.remove(&id);
@@ -3038,6 +3079,12 @@ impl Engine {
             self.pointer_regions.get_mut().remove(&id);
             self.predictive_back.remove(id);
             let node = self.nodes.remove(id).unwrap();
+            if node.identity.parent == self.root {
+                self.root_popup_candidates.remove(&node.style);
+            }
+            if let Some(token) = node.style.anchor_id {
+                self.popup_anchors.remove(token, id);
+            }
             if node.style.gesture_input.is_some() {
                 self.gesture_inputs -= 1;
             }
@@ -3077,7 +3124,9 @@ impl Engine {
             parent == self.root && self.nodes.get(id).unwrap().kind == Kind::Overlay
         });
         self.removed.clear();
+        self.root_overlay_count = 0;
         if has_portals {
+            let mut ordinary_children = 0;
             for overlay in [false, true] {
                 self.removed
                     .extend(self.declarations.iter().filter_map(|&(parent, id)| {
@@ -3085,7 +3134,11 @@ impl Engine {
                             && (self.nodes.get(id).unwrap().kind == Kind::Overlay) == overlay)
                             .then_some(id)
                     }));
+                if !overlay {
+                    ordinary_children = self.removed.len();
+                }
             }
+            self.root_overlay_count = self.removed.len() - ordinary_children;
             let root = self.nodes.get_mut(self.root).unwrap();
             root.order_dirty = root.children != self.removed;
         }
@@ -3110,6 +3163,8 @@ impl Engine {
                 root.children.extend_from_slice(&self.removed);
             }
         }
+        self.root_popup_candidates
+            .commit(self.nodes.get(self.root).unwrap(), &self.nodes);
         self.removed.clear();
         self.collection_edits.retain(|owner, (row, editor)| {
             self.nodes.get(*owner).is_some()
@@ -3363,10 +3418,43 @@ mod declaration_storage_tests {
             let children = engine.node(engine.root()).unwrap().children;
             assert_eq!(engine.node(children[0]).unwrap().kind, Kind::Text);
             assert_eq!(engine.node(children[1]).unwrap().kind, Kind::Overlay);
+            assert_eq!(engine.root_overlays(), &children[1..]);
             let second = engine.frame_inner(view, measure).unwrap();
             assert_eq!(second.order_changes, 0);
             assert!(first.created == 0 || first.order_changes > 0);
         }
+    }
+
+    #[test]
+    fn overlay_suffix_follows_committed_portal_order_and_removal() {
+        let mut engine = Engine::default();
+        let view = |cx: &mut UiContext<'_>, keys: [&'static str; 2]| {
+            for key in keys {
+                cx.portal_element(key.into(), Kind::Overlay, Style::default(), "", |_| {});
+            }
+            text(cx, "Background");
+        };
+        engine
+            .frame_declarations(|cx| view(cx, ["a", "b"]))
+            .unwrap();
+        let overlays = engine.root_overlays().to_vec();
+        assert_eq!(overlays.len(), 2);
+        assert!(
+            engine
+                .frame_declarations(|cx| view(cx, ["b", "b"]))
+                .is_err()
+        );
+        assert_eq!(engine.root_overlays(), overlays);
+        engine
+            .frame_declarations(|cx| view(cx, ["b", "a"]))
+            .unwrap();
+        assert_eq!(engine.root_overlays(), [overlays[1], overlays[0]]);
+        engine
+            .frame_declarations(|cx| {
+                text(cx, "Background");
+            })
+            .unwrap();
+        assert!(engine.root_overlays().is_empty());
     }
 
     #[test]

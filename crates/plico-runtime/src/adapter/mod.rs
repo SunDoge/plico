@@ -188,11 +188,47 @@ pub(super) struct CachedSvg {
     value: SvgResult,
     used: u64,
 }
-pub(super) type SvgCache = HashMap<Arc<str>, HashMap<Option<u32>, CachedSvg>>;
-fn svg_color(source: &str, style: plico::Style, theme: Theme) -> Option<u32> {
-    (!style.image_placement.icon_mask && source.contains("currentColor"))
-        .then(|| theme.resolve(style.foreground))
+pub(super) struct SvgVariants {
+    uses_current_color: bool,
+    entries: HashMap<Option<u32>, CachedSvg>,
 }
+
+impl SvgVariants {
+    fn color(&self, style: &plico::Style, theme: Theme) -> Option<u32> {
+        (self.uses_current_color && !style.image_placement.icon_mask)
+            .then(|| theme.resolve(style.foreground))
+    }
+
+    fn get_or_parse(
+        &mut self,
+        stats: &mut BackendStats,
+        generation: u64,
+        source: &str,
+        style: &plico::Style,
+        theme: Theme,
+    ) -> Option<Arc<plico_renderer::svg::SvgImage>> {
+        let color = self.color(style, theme);
+        let entry = self.entries.entry(color).or_insert_with(|| {
+            stats.svg_parses += 1;
+            let result = match color {
+                Some(color) => {
+                    plico_renderer::svg::SvgImage::parse_with_current_color(source, color)
+                }
+                None => plico_renderer::svg::SvgImage::parse(source),
+            };
+            CachedSvg {
+                value: result
+                    .map(Arc::new)
+                    .map_err(|error| Arc::from(error.to_string())),
+                used: generation,
+            }
+        });
+        entry.used = generation;
+        entry.value.as_ref().ok().cloned()
+    }
+}
+
+pub(super) type SvgCache = HashMap<Arc<str>, SvgVariants>;
 #[derive(Clone)]
 enum Picture {
     Bitmap(Arc<plico_renderer::image::RasterImage>),
@@ -253,27 +289,19 @@ fn cached_svg(
     stats: &mut BackendStats,
     generation: u64,
     source: &str,
-    color: Option<u32>,
+    style: &plico::Style,
+    theme: Theme,
 ) -> Option<Arc<plico_renderer::svg::SvgImage>> {
-    if !cache.contains_key(source) {
-        cache.insert(Arc::from(source), HashMap::new());
+    if let Some(variants) = cache.get_mut(source) {
+        return variants.get_or_parse(stats, generation, source, style, theme);
     }
-    let variants = cache.get_mut(source).unwrap();
-    let entry = variants.entry(color).or_insert_with(|| {
-        stats.svg_parses += 1;
-        let result = match color {
-            Some(color) => plico_renderer::svg::SvgImage::parse_with_current_color(source, color),
-            None => plico_renderer::svg::SvgImage::parse(source),
-        };
-        CachedSvg {
-            value: result
-                .map(Arc::new)
-                .map_err(|error| Arc::from(error.to_string())),
-            used: generation,
-        }
-    });
-    entry.used = generation;
-    entry.value.as_ref().ok().cloned()
+    let mut variants = SvgVariants {
+        uses_current_color: source.contains("currentColor"),
+        entries: HashMap::new(),
+    };
+    let image = variants.get_or_parse(stats, generation, source, style, theme);
+    cache.insert(Arc::from(source), variants);
+    image
 }
 
 pub struct Adapter {
@@ -381,6 +409,7 @@ pub struct Adapter {
     pub(super) shader_motion_enabled: bool,
     pub(super) shader_reset_time: bool,
     pub(super) tab_order: Vec<Entity>,
+    tab_cursor: Option<usize>,
     pub(super) embedded_tab_stops: std::collections::HashSet<plico::EmbeddedViewKey>,
     hosted_focus_target: Option<Entity>,
     roving_focus: HashMap<NodeId, Entity>,
@@ -523,6 +552,7 @@ impl Default for Adapter {
             shader_motion_enabled: true,
             shader_reset_time: false,
             tab_order: Vec::new(),
+            tab_cursor: None,
             embedded_tab_stops: Default::default(),
             hosted_focus_target: None,
             roving_focus: HashMap::new(),
@@ -610,15 +640,14 @@ impl Adapter {
                     }
                 }
                 Kind::Svg => {
-                    let color = svg_color(
-                        &retained.text,
-                        retained.paint_key.style,
-                        retained.paint_key.theme,
-                    );
-                    if let Some(entry) = self
-                        .svg_cache
-                        .get_mut(retained.text.as_ref())
-                        .and_then(|variants| variants.get_mut(&color))
+                    if let Some(entry) =
+                        self.svg_cache
+                            .get_mut(retained.text.as_ref())
+                            .and_then(|variants| {
+                                let color = variants
+                                    .color(&retained.paint_key.style, retained.paint_key.theme);
+                                variants.entries.get_mut(&color)
+                            })
                     {
                         entry.used = generation;
                     }
@@ -628,17 +657,27 @@ impl Adapter {
         }
 
         let before = self.image_cache.values().map(HashMap::len).sum::<usize>()
-            + self.svg_cache.values().map(HashMap::len).sum::<usize>();
+            + self
+                .svg_cache
+                .values()
+                .map(|svg| svg.entries.len())
+                .sum::<usize>();
         self.image_cache.retain(|_, images| {
             images.retain(|_, entry| generation.wrapping_sub(entry.used) <= GRACE_GENERATIONS);
             !images.is_empty()
         });
         self.svg_cache.retain(|_, variants| {
-            variants.retain(|_, entry| generation.wrapping_sub(entry.used) <= GRACE_GENERATIONS);
-            !variants.is_empty()
+            variants
+                .entries
+                .retain(|_, entry| generation.wrapping_sub(entry.used) <= GRACE_GENERATIONS);
+            !variants.entries.is_empty()
         });
         let after = self.image_cache.values().map(HashMap::len).sum::<usize>()
-            + self.svg_cache.values().map(HashMap::len).sum::<usize>();
+            + self
+                .svg_cache
+                .values()
+                .map(|svg| svg.entries.len())
+                .sum::<usize>();
         self.stats.resource_prune_visits += self.nodes.len();
         self.stats.resource_evictions += before - after;
     }

@@ -2,9 +2,12 @@ use super::Adapter;
 use plico::widgets::{svg_source, text as ui_text};
 use plico::{Engine, Kind, UiContext};
 use plico_renderer::{TextContext, layout::PlacedNode};
-use std::{collections::HashMap, sync::Arc};
+use std::sync::Arc;
 
+mod hover_regions;
+mod modal_roots;
 mod scroll_targets;
+mod tab_order;
 
 fn layout(
     adapter: &mut Adapter,
@@ -142,13 +145,17 @@ fn asset_cache_pruning_is_linear_and_keeps_recently_unmounted_sources() {
             &mut adapter.stats,
             1,
             SOURCE,
-            Some(color),
+            &plico::Style {
+                foreground: plico::Color::Literal(color),
+                ..Default::default()
+            },
+            engine.theme(),
         );
     }
     adapter.resource_generation = 32;
     adapter.stats = Default::default();
     adapter.prune_asset_caches();
-    let variants = adapter.svg_cache.values().map(HashMap::len).sum::<usize>();
+    let variants = adapter.svg_cache[SOURCE].entries.len();
     assert_eq!(variants, 1, "only the live currentColor variant remains");
     assert_eq!(adapter.stats.resource_prune_visits, adapter.nodes.len());
     assert!(adapter.stats.resource_evictions >= 127);
@@ -156,7 +163,7 @@ fn asset_cache_pruning_is_linear_and_keeps_recently_unmounted_sources() {
     engine.frame(|_| {}).unwrap();
     layout(&mut adapter, &mut engine, &mut text, 300, 200);
     assert_eq!(
-        adapter.svg_cache.values().map(HashMap::len).sum::<usize>(),
+        adapter.svg_cache[SOURCE].entries.len(),
         1,
         "a just-unmounted asset stays warm"
     );
@@ -197,6 +204,76 @@ fn layout_cache_walk_reuses_one_iterative_stack() {
 }
 
 #[test]
+fn svg_cache_shares_only_color_independent_variants() {
+    const INHERITED: &str =
+        r#"<svg viewBox="0 0 16 16"><path fill="currentColor" d="M0 0h16v16H0z"/></svg>"#;
+    const FIXED: &str = r#"<svg viewBox="0 0 16 16"><path fill="red" d="M0 0h16v16H0z"/></svg>"#;
+    let mut cache = super::SvgCache::new();
+    let mut stats = super::BackendStats::default();
+    let mut lookup = |source, foreground, icon_mask| {
+        let mut style = plico::Style {
+            foreground: plico::Color::Literal(foreground),
+            ..Default::default()
+        };
+        style.image_placement.icon_mask = icon_mask;
+        super::cached_svg(
+            &mut cache,
+            &mut stats,
+            1,
+            source,
+            &style,
+            Default::default(),
+        )
+        .unwrap()
+    };
+    let mask = lookup(INHERITED, 0xff0000, true);
+    assert!(Arc::ptr_eq(&mask, &lookup(INHERITED, 0x0000ff, true)));
+    let red = lookup(INHERITED, 0xff0000, false);
+    let blue = lookup(INHERITED, 0x0000ff, false);
+    assert!(!Arc::ptr_eq(&red, &blue));
+    assert!(!Arc::ptr_eq(&red, &mask));
+    assert!(Arc::ptr_eq(&red, &lookup(INHERITED, 0xff0000, false)));
+    let fixed = lookup(FIXED, 0xff0000, false);
+    assert!(Arc::ptr_eq(&fixed, &lookup(FIXED, 0x0000ff, false)));
+    assert!(Arc::ptr_eq(&fixed, &lookup(FIXED, 0x0000ff, true)));
+    assert_eq!(stats.svg_parses, 4);
+}
+
+#[test]
+#[ignore = "manual CPU profile"]
+fn profile_svg_source_cache_hits() {
+    use std::{hint::black_box, time::Instant};
+
+    let mut cache = super::SvgCache::new();
+    let mut stats = super::BackendStats::default();
+    let style = plico::Style::default();
+    let theme = plico::Theme::default();
+    let long_body = r#"<path fill="red" d="M0 0h16v16H0z"/>"#.repeat(128);
+    for (name, body) in [("icon", ""), ("illustration", long_body.as_str())] {
+        let source = format!(
+            r#"<svg viewBox="0 0 16 16">{body}<path fill="currentColor" d="M0 0h16v16H0z"/></svg>"#
+        );
+        let mut lookup = || {
+            let source = black_box(source.as_str());
+            super::cached_svg(&mut cache, &mut stats, 1, source, &style, theme)
+        };
+        assert!(lookup().is_some());
+        let mut samples = [0.0; 21];
+        const LOOKUPS: u32 = 32_768;
+        for sample in &mut samples {
+            let start = Instant::now();
+            for _ in 0..LOOKUPS {
+                black_box(lookup());
+            }
+            *sample = start.elapsed().as_nanos() as f64 / f64::from(LOOKUPS);
+        }
+        samples.sort_by(f64::total_cmp);
+        eprintln!("{name},{} bytes,{:.1} ns/lookup", source.len(), samples[10]);
+    }
+    assert_eq!(stats.svg_parses, 2);
+}
+
+#[test]
 #[ignore = "manual CPU profile"]
 fn profile_linear_asset_cache_liveness() {
     fn median(values: &mut [f64]) -> f64 {
@@ -219,7 +296,14 @@ fn profile_linear_asset_cache_liveness() {
         .map(|id| Arc::from(format!("<svg data-id='{id}'/>")))
         .collect();
     for source in &stale {
-        super::cached_svg(&mut adapter.svg_cache, &mut adapter.stats, 1, source, None);
+        super::cached_svg(
+            &mut adapter.svg_cache,
+            &mut adapter.stats,
+            1,
+            source,
+            &plico::Style::default(),
+            engine.theme(),
+        );
     }
     adapter.resource_generation = 1;
     let mut nested = Vec::new();

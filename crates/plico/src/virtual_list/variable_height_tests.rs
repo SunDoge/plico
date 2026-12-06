@@ -139,13 +139,15 @@ fn sparse_measurements_drive_offsets_and_lookup() {
 #[test]
 fn row_lookup_preserves_pixel_edges_in_measured_and_estimated_blocks() {
     use super::HEIGHT_BLOCK;
-    let count = 205;
-    let mut heights = VariableHeights::new(count, 11.7);
-    for measured in [false, true] {
-        if measured {
-            for (index, height) in [(0, 9.3), (29, 16.5), (57, 24.6), (133, 17.7), (204, 13.9)] {
-                assert!(heights.set(index, height));
-            }
+    let count = 461;
+    for measured in [
+        &[][..],
+        &[(0, 9.3), (29, 16.5), (57, 24.6), (133, 17.7), (460, 13.9)],
+        &[(133, 17.7), (137, 10.2), (203, 13.9), (359, 6.4)],
+    ] {
+        let mut heights = VariableHeights::new(count, 11.7);
+        for &(index, height) in measured {
+            assert!(heights.set(index, height));
         }
         let mut edges = Vec::new();
         for first in (0..count).step_by(HEIGHT_BLOCK) {
