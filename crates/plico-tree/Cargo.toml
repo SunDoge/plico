@@ -1,0 +1,18 @@
+[package]
+name = "plico-tree"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+bitflags.workspace = true
+kurbo.workspace = true
+parley.workspace = true
+peniko.workspace = true
+plico.workspace = true
+plico-motion.workspace = true
+plico-renderer.workspace = true
+taffy.workspace = true
+
+[dev-dependencies]
+plico-desktop = { path = "../plico-desktop", default-features = false, features = ["wgpu"] }

@@ -1,0 +1,129 @@
+//! Bridge from [`Tree`] + [`TreeView`] to `plico_renderer::FrameSource`,
+//! enabling direct rendering through `plico-wgpu` and `plico-shell` (`plico_desktop::run_source`).
+
+use plico_renderer::{
+    EventResponse, FrameSource, FrameSourceError, Scene, TextContext, UiEvent, layout::PlacedNode,
+};
+
+use crate::{
+    style::{Color, Theme, resolve_color},
+    tree::Tree,
+    ui::Ui,
+    widget::Size,
+};
+
+/// Minimal application contract for `plico-tree` views.
+pub trait TreeView {
+    fn theme(&self) -> Theme {
+        Theme::light()
+    }
+
+    fn show(&mut self, ui: &mut Ui<'_>);
+}
+
+/// [`FrameSource`] adapter driving a [`TreeView`] through [`Tree`] and `plico-wgpu`.
+pub struct TreeSource<V: TreeView> {
+    pub view: V,
+    pub tree: Tree,
+    viewport: Size,
+    initialized: bool,
+}
+
+impl<V: TreeView> TreeSource<V> {
+    pub fn new(view: V) -> Self {
+        let mut tree = Tree::new();
+        tree.set_theme(view.theme());
+        Self {
+            view,
+            tree,
+            viewport: Size::new(800., 600.),
+            initialized: false,
+        }
+    }
+
+    fn settle(&mut self) {
+        self.tree.set_theme(self.view.theme());
+        // Run declaration pass; if an event was consumed and mutated app state,
+        // run one follow-up pass so earlier siblings see the updated state.
+        let view = &mut self.view;
+        self.tree.declare(|ui| view.show(ui));
+        if self.tree.needs_rebuild {
+            let view = &mut self.view;
+            self.tree.declare(|ui| view.show(ui));
+        }
+        self.initialized = true;
+    }
+
+    /// Dispatch a synthetic event and immediately re-settle (for headless tests).
+    pub fn dispatch(&mut self, tcx: &mut TextContext, event: UiEvent) -> EventResponse {
+        let _ = self.prepare_for_event(tcx);
+        let resp = self.handle_event(event);
+        if self.tree.needs_rebuild {
+            self.settle();
+            self.tree.layout(tcx, self.viewport);
+        }
+        resp
+    }
+}
+
+impl<V: TreeView> FrameSource for TreeSource<V> {
+    fn prepare_for_event(&mut self, tcx: &mut TextContext) -> Result<(), FrameSourceError> {
+        if !self.initialized || self.tree.needs_rebuild {
+            self.settle();
+            self.tree.layout(tcx, self.viewport);
+        }
+        Ok(())
+    }
+
+    fn build_frame(&mut self, tcx: &mut TextContext, width: u32, height: u32) -> Vec<PlacedNode> {
+        self.viewport = Size::new(width as f32, height as f32);
+        if !self.initialized || self.tree.needs_rebuild {
+            self.settle();
+        }
+        self.tree.layout(tcx, self.viewport);
+        Vec::new()
+    }
+
+    fn render_frame(
+        &mut self,
+        scene: &mut Scene,
+        tcx: &mut TextContext,
+        (width, height): (u32, u32),
+        scale: f64,
+    ) -> Result<(usize, f64, f64), FrameSourceError> {
+        tcx.set_native_paragraph_scale(scale);
+        let start_build = std::time::Instant::now();
+        self.viewport = Size::new(width as f32, height as f32);
+        if !self.initialized || self.tree.needs_rebuild {
+            self.settle();
+        }
+        self.tree.layout(tcx, self.viewport);
+        let build_ms = start_build.elapsed().as_secs_f64() * 1000.;
+
+        let start_paint = std::time::Instant::now();
+        self.tree.paint(scene, tcx, self.viewport);
+        let paint_ms = start_paint.elapsed().as_secs_f64() * 1000.;
+
+        let node_count = self.tree.inner.pods.iter().filter(|p| p.is_some()).count();
+        Ok((node_count, build_ms, paint_ms))
+    }
+
+    fn base_color(&self) -> peniko::Color {
+        resolve_color(self.tree.theme(), Color::Surface)
+    }
+
+    fn handle_event(&mut self, event: UiEvent) -> EventResponse {
+        let r = self.tree.handle_event(&event);
+        if r.request_rebuild {
+            // Consume queued click/change immediately on the next settle pass
+            self.settle();
+            // Run a second pass so earlier siblings observe the mutated app state
+            self.settle();
+        }
+        EventResponse {
+            handled: r.handled,
+            request_redraw: r.request_paint || r.request_rebuild || r.request_layout,
+            ..EventResponse::IGNORED
+        }
+    }
+}

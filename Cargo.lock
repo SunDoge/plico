@@ -3460,6 +3460,7 @@ dependencies = [
  "plico-desktop",
  "plico-dev",
  "plico-runtime",
+ "plico-tree",
 ]
 
 [[package]]
@@ -8728,6 +8729,21 @@ dependencies = [
  "tracing",
  "usage-rs",
  "wgpu 31.0.1",
+]
+
+[[package]]
+name = "plico-tree"
+version = "0.7.0"
+dependencies = [
+ "bitflags 2.13.2",
+ "kurbo",
+ "parley 0.12.0",
+ "peniko",
+ "plico",
+ "plico-desktop",
+ "plico-motion",
+ "plico-renderer",
+ "taffy 0.16.1",
 ]
 
 [[package]]

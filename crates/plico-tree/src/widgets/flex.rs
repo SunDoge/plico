@@ -1,0 +1,291 @@
+//! Owned Flexbox container & box primitives backed by Taffy + continuous corners.
+
+use std::any::Any;
+use std::hash::Hash;
+
+use kurbo::Affine;
+use plico_renderer::{Scene, corner_shape::corner_shape, style::CornerRadii};
+use taffy::prelude::*;
+
+use crate::{
+    impl_box_style_methods,
+    key::{Key, NodeId},
+    style::{BoxStyle, Color, FlexDirection},
+    ui::Ui,
+    widget::{
+        BoxConstraints, DirtyFlags, InnerResponse, LayoutCx, PaintCx, Point, Response, Size,
+        Widget, WidgetSpec,
+    },
+};
+
+/// Retained Flexbox container widget.
+pub struct FlexWidget {
+    direction: FlexDirection,
+    style: BoxStyle,
+}
+
+impl Widget for FlexWidget {
+    fn taffy_style(&self) -> taffy::Style {
+        self.style.to_taffy_flex(self.direction)
+    }
+
+    fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
+        let children = cx.children();
+        let mut taffy: TaffyTree<NodeId> = TaffyTree::with_capacity(children.len() + 1);
+        let mut child_taffy_ids = Vec::with_capacity(children.len());
+        for &child in &children {
+            let child_style = cx.child_taffy_style(child);
+            if let Ok(tid) = taffy.new_leaf_with_context(child_style, child) {
+                child_taffy_ids.push((child, tid));
+            }
+        }
+        let child_ids_only: Vec<_> = child_taffy_ids.iter().map(|&(_, tid)| tid).collect();
+        let root_style = self.style.to_taffy_flex(self.direction);
+        let Ok(root_tid) = taffy.new_with_children(root_style, &child_ids_only) else {
+            return constraints.min;
+        };
+
+        let avail = taffy::Size {
+            width: if constraints.max.width.is_finite() {
+                AvailableSpace::Definite(constraints.max.width)
+            } else {
+                AvailableSpace::MaxContent
+            },
+            height: if constraints.max.height.is_finite() {
+                AvailableSpace::Definite(constraints.max.height)
+            } else {
+                AvailableSpace::MaxContent
+            },
+        };
+
+        let _ =
+            taffy.compute_layout_with_measure(
+                root_tid,
+                avail,
+                |inputs, _tid, node_context, _style| {
+                    let Some(&mut child_id) = node_context else {
+                        return taffy::LayoutOutput::from_outer_size(taffy::Size::ZERO);
+                    };
+                    let max_w = inputs.known_dimensions.width.unwrap_or(
+                        match inputs.available_space.width {
+                            AvailableSpace::Definite(v) => v,
+                            AvailableSpace::MinContent => 0.,
+                            AvailableSpace::MaxContent => f32::INFINITY,
+                        },
+                    );
+                    let max_h = inputs.known_dimensions.height.unwrap_or(
+                        match inputs.available_space.height {
+                            AvailableSpace::Definite(v) => v,
+                            AvailableSpace::MinContent => 0.,
+                            AvailableSpace::MaxContent => f32::INFINITY,
+                        },
+                    );
+                    let min_w = inputs.known_dimensions.width.unwrap_or(0.);
+                    let min_h = inputs.known_dimensions.height.unwrap_or(0.);
+                    let measured = cx.layout_child(
+                        child_id,
+                        BoxConstraints {
+                            min: Size::new(min_w, min_h),
+                            max: Size::new(max_w, max_h),
+                        },
+                    );
+                    taffy::LayoutOutput::from_outer_size(taffy::Size {
+                        width: measured.width,
+                        height: measured.height,
+                    })
+                },
+            );
+
+        // Apply final computed positions and re-layout children at exact final bounds.
+        for &(child_id, tid) in &child_taffy_ids {
+            if let Ok(layout) = taffy.layout(tid) {
+                let final_size = Size::new(layout.size.width, layout.size.height);
+                cx.layout_child(child_id, BoxConstraints::tight(final_size));
+                cx.place_child(child_id, Point::new(layout.location.x, layout.location.y));
+            }
+        }
+
+        let root_size = taffy
+            .layout(root_tid)
+            .map(|l| Size::new(l.size.width, l.size.height))
+            .unwrap_or(constraints.min);
+        constraints.constrain(root_size)
+    }
+
+    fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
+        cx.paint_box(scene, &self.style);
+        if self.style.clip {
+            let shape = corner_shape(
+                cx.rect(),
+                CornerRadii::uniform(self.style.radius),
+                self.style.corner_smoothing,
+            );
+            scene.push_clip_layer(Affine::IDENTITY, &shape);
+            cx.paint_children(scene);
+            scene.pop_layer();
+        } else {
+            cx.paint_children(scene);
+        }
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+
+    fn as_any_mut(&mut self) -> &mut dyn Any {
+        self
+    }
+}
+
+/// Owned builder for vertical/horizontal flex containers (`column()`, `row()`).
+#[must_use = "call .show(ui, |ui| { ... }) to render"]
+pub struct Flex {
+    key: Option<Key>,
+    direction: FlexDirection,
+    style: BoxStyle,
+}
+
+impl Flex {
+    impl_box_style_methods!(style);
+
+    pub fn key(mut self, key: impl Hash) -> Self {
+        self.key = Some(Key::of(key));
+        self
+    }
+
+    /// Submit this container and build its children.
+    #[track_caller]
+    pub fn show<R>(
+        self,
+        ui: &mut Ui<'_>,
+        children: impl FnOnce(&mut Ui<'_>) -> R,
+    ) -> InnerResponse<R> {
+        let (_id, response, inner) = ui.container(self, children);
+        InnerResponse { inner, response }
+    }
+}
+
+impl WidgetSpec for Flex {
+    type Widget = FlexWidget;
+    type Response = Response;
+
+    fn explicit_key(&self) -> Option<Key> {
+        self.key
+    }
+
+    fn mount(self) -> (Self::Widget, Self::Response) {
+        let enabled = !self.style.disabled;
+        (
+            FlexWidget {
+                direction: self.direction,
+                style: self.style,
+            },
+            Response {
+                enabled,
+                ..Response::default()
+            },
+        )
+    }
+
+    fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
+        let mut dirty = DirtyFlags::empty();
+        if widget.direction != self.direction || widget.style != self.style {
+            widget.direction = self.direction;
+            widget.style = self.style;
+            dirty = DirtyFlags::LAYOUT | DirtyFlags::PAINT;
+        }
+        (
+            dirty,
+            Response {
+                enabled: !self.style.disabled,
+                ..Response::default()
+            },
+        )
+    }
+}
+
+/// Owned builder for empty decorative/spacer boxes (`box_()`, `spacer()`, `divider()`).
+#[must_use = "call .show(ui) to render"]
+pub struct BoxBuilder {
+    key: Option<Key>,
+    style: BoxStyle,
+}
+
+impl BoxBuilder {
+    impl_box_style_methods!(style);
+
+    pub fn key(mut self, key: impl Hash) -> Self {
+        self.key = Some(Key::of(key));
+        self
+    }
+
+    /// Submit an empty box (no `|_| {}` closure needed!).
+    #[track_caller]
+    pub fn show(self, ui: &mut Ui<'_>) -> Response {
+        let (_, resp) = ui.widget(Flex {
+            key: self.key,
+            direction: FlexDirection::Column,
+            style: self.style,
+        });
+        resp
+    }
+
+    /// Submit a box that also wraps child content.
+    #[track_caller]
+    pub fn with<R>(
+        self,
+        ui: &mut Ui<'_>,
+        children: impl FnOnce(&mut Ui<'_>) -> R,
+    ) -> InnerResponse<R> {
+        let (_, response, inner) = ui.container(
+            Flex {
+                key: self.key,
+                direction: FlexDirection::Column,
+                style: self.style,
+            },
+            children,
+        );
+        InnerResponse { inner, response }
+    }
+}
+
+/// Declare a vertical flex container.
+#[inline]
+pub fn column() -> Flex {
+    Flex {
+        key: None,
+        direction: FlexDirection::Column,
+        style: BoxStyle::default(),
+    }
+}
+
+/// Declare a horizontal flex container.
+#[inline]
+pub fn row() -> Flex {
+    Flex {
+        key: None,
+        direction: FlexDirection::Row,
+        style: BoxStyle::default(),
+    }
+}
+
+/// Declare a decorative or sized box (empty by default via `.show(ui)`).
+#[inline]
+pub fn box_() -> BoxBuilder {
+    BoxBuilder {
+        key: None,
+        style: BoxStyle::default(),
+    }
+}
+
+/// Declare a flexible spacer (`grow: 1`).
+#[inline]
+pub fn spacer() -> BoxBuilder {
+    box_().grow(1.)
+}
+
+/// Declare a 1px horizontal hairline divider.
+#[inline]
+pub fn divider() -> BoxBuilder {
+    box_().height(1.).width_full().background(Color::Border)
+}

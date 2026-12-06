@@ -1,0 +1,324 @@
+//! Minimal closed-loop verification for `plico-tree`:
+//! - Zero-macro `#[track_caller]` identity across `if` branches & repeated helpers
+//! - True O(1) hierarchical `ui.memo` (0 descendant visits)
+//! - Owned builders + pointer/keyboard interaction (`button`, `switch`, `text_input`)
+//! - Single-pass open custom `Widget::layout` (`form`, `aspect_fit`)
+//! - Scoped `ui.provide` / `ui.env` & `ui.local` lifecycle
+//! - Real `plico-wgpu` GPU offscreen capture via `TreeSource` + `plico_desktop::capture`
+
+use plico_renderer::{
+    FrameSource, KeyEvent, KeyPhase, Modifiers, Point as RendererPoint, PointerButton,
+    PointerEvent, PointerPhase, PointerProperties, TextContext, UiEvent,
+};
+use plico_tree::{
+    Size, Tree, TreeSource, TreeView, Ui,
+    prelude::*,
+    widgets::{AspectFitWidget, ButtonWidget, FormWidget, TextInputWidget, ToggleWidget},
+};
+
+fn pointer_event(phase: PointerPhase, x: f32, y: f32, button: Option<PointerButton>) -> UiEvent {
+    UiEvent::Pointer(PointerEvent {
+        phase,
+        position: RendererPoint {
+            x: f64::from(x),
+            y: f64::from(y),
+        },
+        button,
+        buttons: if button.is_some() && phase == PointerPhase::Down {
+            1
+        } else {
+            0
+        },
+        modifiers: Modifiers::empty(),
+        properties: PointerProperties::default(),
+    })
+}
+
+fn click_at(source: &mut TreeSource<impl TreeView>, tcx: &mut TextContext, x: f32, y: f32) {
+    source.dispatch(
+        tcx,
+        pointer_event(PointerPhase::Down, x, y, Some(PointerButton::Primary)),
+    );
+    source.dispatch(
+        tcx,
+        pointer_event(PointerPhase::Up, x, y, Some(PointerButton::Primary)),
+    );
+}
+
+#[track_caller]
+fn counter_card(ui: &mut Ui<'_>, title: &str, count: &mut i32) {
+    ui.scope(|ui| {
+        column()
+            .padding(16.)
+            .gap(12.)
+            .radius(12.)
+            .background(Color::Panel)
+            .border(1., Color::Border)
+            .show(ui, |ui| {
+                text(title).font_size(16.).weight(600).show(ui);
+                fmt!("{count}").font_size(36.).show(ui);
+                divider().show(ui);
+                row().gap(8.).show(ui, |ui| {
+                    if button("−").ghost().show(ui).clicked() {
+                        *count -= 1;
+                    }
+                    if button("+").primary().show(ui).clicked() {
+                        *count += 1;
+                    }
+                    if button("Reset").show(ui).clicked() {
+                        *count = 0;
+                    }
+                });
+            });
+    });
+}
+
+#[test]
+fn track_caller_identity_survives_branches_and_reuse() {
+    let mut tree = Tree::new();
+    fn show(ui: &mut Ui<'_>, expanded: bool) {
+        if expanded {
+            text("Expanded Details").show(ui);
+        }
+        button("Sibling").show(ui);
+        let mut a = 0;
+        let mut b = 0;
+        counter_card(ui, "Counter A", &mut a);
+        counter_card(ui, "Counter B", &mut b);
+    }
+
+    tree.declare(|ui| show(ui, false));
+    let sib1 = tree
+        .find_widget::<ButtonWidget>(|b| b.label == "Sibling")
+        .unwrap();
+
+    tree.declare(|ui| show(ui, true));
+    let sib2 = tree
+        .find_widget::<ButtonWidget>(|b| b.label == "Sibling")
+        .unwrap();
+
+    assert_eq!(
+        sib1, sib2,
+        "sibling identity preserved across if-branch without macros!"
+    );
+}
+
+#[test]
+fn true_o1_memo_skips_all_descendants() {
+    let mut tree = Tree::new();
+    let labels: Vec<String> = (0..1000).map(|i| format!("Row {i}")).collect();
+
+    let mut run = |tick: usize| {
+        tree.declare(|ui| {
+            ui.memo((), |ui| {
+                for (i, label) in labels.iter().enumerate() {
+                    row().key(i).gap(8.).show(ui, |ui| {
+                        text(label.as_str()).show(ui);
+                        text("Idle").show(ui);
+                    });
+                }
+            });
+            fmt!("Tick {tick}").show(ui);
+        })
+    };
+
+    let first = run(0);
+    assert_eq!(first.visited, 1 + 1000 * 3 + 1);
+
+    // Memo hit: visits ONLY the memo node + sibling formatted text (2 nodes, NOT 3,002!)
+    let second = run(1);
+    assert_eq!(second.visited, 2);
+    assert_eq!(second.created, 0);
+    assert_eq!(second.removed, 0);
+}
+
+#[derive(Default)]
+struct InteractiveApp {
+    count: i32,
+    notifications: bool,
+    query: String,
+}
+
+impl TreeView for InteractiveApp {
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        column().padding(20.).gap(12.).show(ui, |ui| {
+            fmt!("Count: {}", self.count).font_size(20.).show(ui);
+            if button("Increment").primary().show(ui).clicked() {
+                self.count += 1;
+            }
+            switch("Notifications", &mut self.notifications).show(ui);
+            text_input("Search", &mut self.query)
+                .placeholder("Type here")
+                .show(ui);
+        });
+    }
+}
+
+#[test]
+fn button_switch_and_text_input_closed_loop() {
+    let mut tcx = TextContext::new();
+    let mut source = TreeSource::new(InteractiveApp::default());
+    source.prepare_for_event(&mut tcx).unwrap();
+    source.tree.layout(&mut tcx, Size::new(640., 480.));
+
+    // 1. Click Increment button
+    let btn_id = source
+        .tree
+        .find_widget::<ButtonWidget>(|b| b.label == "Increment")
+        .unwrap();
+    let btn_rect = source.tree.rect_of(btn_id);
+    click_at(
+        &mut source,
+        &mut tcx,
+        btn_rect.center().x as f32,
+        btn_rect.center().y as f32,
+    );
+    assert_eq!(source.view.count, 1);
+
+    // 2. Click Notifications switch
+    let sw_id = source
+        .tree
+        .find_widget::<ToggleWidget>(|t| t.label == "Notifications")
+        .unwrap();
+    let sw_rect = source.tree.rect_of(sw_id);
+    click_at(
+        &mut source,
+        &mut tcx,
+        sw_rect.center().x as f32,
+        sw_rect.center().y as f32,
+    );
+    assert!(source.view.notifications);
+
+    // 3. Focus TextInput and type "hi" + Backspace
+    let input_id = source
+        .tree
+        .find_widget::<TextInputWidget>(|t| t.label == "Search")
+        .unwrap();
+    let input_rect = source.tree.rect_of(input_id);
+    click_at(
+        &mut source,
+        &mut tcx,
+        input_rect.center().x as f32,
+        input_rect.center().y as f32,
+    );
+    for key in ["h", "i"] {
+        source.dispatch(
+            &mut tcx,
+            UiEvent::Key(KeyEvent::logical(KeyPhase::Down, key, Modifiers::empty())),
+        );
+    }
+    assert_eq!(source.view.query, "hi");
+    source.dispatch(
+        &mut tcx,
+        UiEvent::Key(KeyEvent::logical(
+            KeyPhase::Down,
+            "Backspace",
+            Modifiers::empty(),
+        )),
+    );
+    assert_eq!(source.view.query, "h");
+}
+
+#[test]
+fn single_pass_form_label_column_and_aspect_fit() {
+    let mut tcx = TextContext::new();
+    let mut tree = Tree::new();
+    let mut email = String::new();
+    let mut notify = false;
+
+    tree.declare(|ui| {
+        column().size_full().padding(16.).gap(16.).show(ui, |ui| {
+            form().show(ui, |ui| {
+                field("Email").show(ui, |ui| {
+                    text_input("Email", &mut email).show(ui);
+                });
+                field("Notifications").show(ui, |ui| {
+                    switch("Enable", &mut notify).show(ui);
+                });
+            });
+            aspect_fit(16. / 9.).show(ui, |ui| {
+                box_().size_full().background(Color::Panel).show(ui);
+            });
+        });
+    });
+
+    tree.layout(&mut tcx, Size::new(800., 600.));
+
+    let form_id = tree.find_widget::<FormWidget>(|_| true).unwrap();
+    let form_rect = tree.rect_of(form_id);
+    assert!(form_rect.height() > 50.);
+
+    let aspect_id = tree.find_widget::<AspectFitWidget>(|_| true).unwrap();
+    let aspect_rect = tree.rect_of(aspect_id);
+    assert!(aspect_rect.width() > 700.);
+}
+
+#[test]
+fn scoped_provide_env_and_local_state_lifecycle() {
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    struct AccentTag(&'static str);
+
+    let mut tree = Tree::new();
+    let mut seen = Vec::new();
+    let mut local_val = 0;
+
+    fn show(ui: &mut Ui<'_>, seen: &mut Vec<Option<AccentTag>>, local_val: &mut u32) {
+        seen.push(ui.env::<AccentTag>().copied());
+        ui.provide(AccentTag("gold"), |ui| {
+            seen.push(ui.env::<AccentTag>().copied());
+            ui.local(
+                || 41_u32,
+                |n, _ui| {
+                    *n += 1;
+                    *local_val = *n;
+                },
+            );
+        });
+        seen.push(ui.env::<AccentTag>().copied());
+    }
+
+    tree.declare(|ui| show(ui, &mut seen, &mut local_val));
+    assert_eq!(seen, vec![None, Some(AccentTag("gold")), None]);
+    assert_eq!(local_val, 42);
+
+    // Next frame: local state persists and increments to 43
+    tree.declare(|ui| show(ui, &mut seen, &mut local_val));
+    assert_eq!(local_val, 43);
+}
+
+#[test]
+fn real_wgpu_offscreen_capture_renders_and_updates_on_click() {
+    let mut source = TreeSource::new(InteractiveApp::default());
+    let before = plico_desktop::capture(&mut source, plico_desktop::CaptureOptions::new(400, 240))
+        .expect("wgpu capture before click");
+
+    assert_eq!(before.width(), 400);
+    assert_eq!(before.height(), 240);
+    // Verify non-blank frame (more than 1 distinct pixel color rendered)
+    let first_px = &before.rgba()[0..4];
+    let has_content = before.rgba().chunks_exact(4).any(|px| px != first_px);
+    assert!(has_content, "wgpu capture must render visible UI content");
+
+    // Click the Increment button and re-capture
+    let btn_id = source
+        .tree
+        .find_widget::<ButtonWidget>(|b| b.label == "Increment")
+        .unwrap();
+    let btn_rect = source.tree.rect_of(btn_id);
+    let mut tcx = TextContext::new();
+    click_at(
+        &mut source,
+        &mut tcx,
+        btn_rect.center().x as f32,
+        btn_rect.center().y as f32,
+    );
+    assert_eq!(source.view.count, 1);
+
+    let after = plico_desktop::capture(&mut source, plico_desktop::CaptureOptions::new(400, 240))
+        .expect("wgpu capture after click");
+    assert_ne!(
+        before.rgba(),
+        after.rgba(),
+        "rendered wgpu pixels must update after clicking Increment"
+    );
+}

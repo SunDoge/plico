@@ -1,0 +1,20 @@
+//! Built-in owned widget builders.
+//!
+//! All built-in widgets use the exact same [`crate::Widget`] + [`crate::WidgetSpec`]
+//! protocol available to application and third-party crates.
+
+pub mod aspect_fit;
+pub mod button;
+pub mod flex;
+pub mod form;
+pub mod input;
+pub mod text;
+pub mod toggle;
+
+pub use aspect_fit::{AspectFit, AspectFitWidget, aspect_fit};
+pub use button::{Button, ButtonVariant, ButtonWidget, button, button_base};
+pub use flex::{BoxBuilder, Flex, FlexWidget, box_, column, divider, row, spacer};
+pub use form::{Field, FieldWidget, Form, FormWidget, field, form};
+pub use input::{TextInput, TextInputWidget, text_input};
+pub use text::{FormattedText, Text, TextWidget, text, text_fmt};
+pub use toggle::{Toggle, ToggleWidget, checkbox, switch};
