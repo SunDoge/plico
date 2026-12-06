@@ -42,8 +42,10 @@ cargo run --locked --profile ci -p plico-cli -- fmt crates/plico-tree/examples/g
 cargo run --locked --profile ci -p plico-cli -- fmt --check
 ```
 
-Use `--width` to experiment with the compact declaration layout. Ordinary
-Rust continues to follow rustfmt and the repository's rustfmt configuration.
+Use `--width` to set the line budget for Plico's packing pass. It includes
+indentation and any suffix after a packed argument list. If moving a children
+block would exceed that budget, it stays at the builder's base indentation.
+Ordinary Rust follows rustfmt and the repository's rustfmt configuration.
 
 ## Measured Performance (`bench_tree` vs v1 `memo_probe`, Release, 0 Allocs)
 

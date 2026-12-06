@@ -500,7 +500,10 @@ pub fn node_editor(
                         }
                         if let Some(port) = node.outputs.get(index) {
                             cx.keyed(port.id.0, |cx| {
-                                if button_base(cx, format!("Output {}: {}", node.title, port.label)).absolute(width - 12. * state.zoom, y).width(18. * state.zoom)
+                                if button_base(
+                                    cx,
+                                    format!("Output {}: {}", node.title, port.label),
+                                ).absolute(width - 12. * state.zoom, y).width(18. * state.zoom)
                                     .height(18. * state.zoom).padding(0).radius(9. * state.zoom).background(
                                     if state.connecting
                                         == Some(Endpoint {

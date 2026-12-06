@@ -31,7 +31,10 @@ pub fn page(ui: &mut UiContext) {
         column(ui).width(292.).gap(12) + |ui| {
             column(ui).gap(4) + |ui| {
                 text(ui, l.text("single-date", "Single date")).font_size(15).weight(600);
-                text(ui, l.text("pick-a-day-for-your-next-event", "Pick a day for your next event.")).font_size(13).color(Color::Muted);
+                text(
+                    ui,
+                    l.text("pick-a-day-for-your-next-event", "Pick a day for your next event."),
+                ).font_size(13).color(Color::Muted);
             };
             let mut state = single.get();
             calendar_with(ui, &mut state, WeekStart::Sunday, Some(date(25)));
@@ -48,7 +51,10 @@ pub fn page(ui: &mut UiContext) {
         column(ui).width(292.).gap(12) + |ui| {
             column(ui).gap(4) + |ui| {
                 text(ui, l.text("date-range", "Date range")).font_size(15).weight(600);
-                text(ui, l.text("choose-a-start-and-an-end-date", "Choose a start and an end date.")).font_size(13).color(Color::Muted);
+                text(
+                    ui,
+                    l.text("choose-a-start-and-an-end-date", "Choose a start and an end date."),
+                ).font_size(13).color(Color::Muted);
             };
             let mut state = range.get();
             calendar_with(ui, &mut state, WeekStart::Monday, Some(date(25)));

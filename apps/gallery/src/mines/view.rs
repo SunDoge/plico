@@ -105,13 +105,19 @@ impl Mines {
                         let mut response = plico::InputResponse::default();
                         column(cx).key(i as u64).width(112. * scale).align(Align::Center).gap(10. * scale) + |cx| {
                             column(cx).width(112. * scale).height(84. * scale).radius(18. * scale)
-                                .background(PANEL).border(if selected { 2. } else { 1.5 },
-                                    if selected { ACCENT } else { LINE }).focus_within_border(2., ACCENT).shadow(shadow(3., 12., 0.07))
+                                .background(PANEL).border(
+                                if selected { 2. } else { 1.5 },
+                                if selected { ACCENT } else { LINE },
+                            ).focus_within_border(2., ACCENT).shadow(shadow(3., 12., 0.07))
                                 .align(Align::Center).justify(Justify::Center) + |cx|
                             {
                                 let digits = self.fields[i].len().clamp(1, 4);
                                 let font = if digits >= 4 { 31. } else { 40. };
-                                response = text_input_string(cx, *caption, &mut self.fields[i]).unstyled().width(112. * scale).height(84. * scale)
+                                response = text_input_string(
+                                    cx,
+                                    *caption,
+                                    &mut self.fields[i],
+                                ).unstyled().width(112. * scale).height(84. * scale)
                                     .radius(18. * scale).padding(0).padding_x(
                                     ((112. - digits as f32 * font * 0.63 - 4.)
                                         / 2.).max(0.)
@@ -209,7 +215,10 @@ impl Mines {
                     }
                 };
                 column(cx).height(20. * scale) + |_cx| {};
-                text(cx, "Tab to select · ↑ ↓ adjust · type a number · Enter to start").font_size((11. * scale) as u16).color(MUTED);
+                text(
+                    cx,
+                    "Tab to select · ↑ ↓ adjust · type a number · Enter to start",
+                ).font_size((11. * scale) as u16).color(MUTED);
             };
         };
     }
@@ -316,7 +325,8 @@ impl Mines {
                         );
                         let response = button_base(cx, &label).key(i as u64).absolute(
                             pad + (i % self.columns) as f32 * pitch + gap / 2.,
-                            pad + (i / self.columns) as f32 * pitch + gap / 2.).width(tile).height(tile).radius(tile * 0.2).padding(0).border(
+                            pad + (i / self.columns) as f32 * pitch + gap / 2.,
+                        ).width(tile).height(tile).radius(tile * 0.2).padding(0).border(
                                 if self.cursor == i && self.keyboard_cursor && !result { 1.5 } else { 0. },
                                 ACCENT).children(|cx| {
                             if request_focus && self.cursor == i {
@@ -391,7 +401,9 @@ impl Mines {
                                             && c.flagged
                                             && !c.mine
                                         {
-                                            text(cx, "×").font_size((tile * 0.7) as u16).color(INK);
+                                            text(cx, "×").font_size(
+                                                (tile * 0.7) as u16,
+                                            ).color(INK);
                                         }
                                     };
                                 }
@@ -452,9 +464,14 @@ impl Mines {
                             ..Default::default()
                         }).align(Align::Center).justify(Justify::Center).gap(12) + |cx|
                         {
-                            svg(cx, if self.status == Status::Won { &FLAG } else { &MINE }).size(44., 44.);
-                            text(cx,
-                                if self.status == Status::Won { "Field cleared" } else { "Boom." }).font_size(28).weight(700).color(INK);
+                            svg(
+                                cx,
+                                if self.status == Status::Won { &FLAG } else { &MINE },
+                            ).size(44., 44.);
+                            text(
+                                cx,
+                                if self.status == Status::Won { "Field cleared" } else { "Boom." },
+                            ).font_size(28).weight(700).color(INK);
                             plico::text!(
                                 cx,
                                 "{} · {} × {} · {} mines",

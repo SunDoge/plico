@@ -38,7 +38,10 @@ impl Glass {
         }
         self.last = Some(now);
         text(cx, l.text("glass-in-motion", "Glass in motion")).font_size(28).weight(750);
-        text(cx, l.text("a-soft-backdrop-a-clear-foreground", "A soft backdrop. A clear foreground.")).color(Color::Muted);
+        text(
+            cx,
+            l.text("a-soft-backdrop-a-clear-foreground", "A soft backdrop. A clear foreground."),
+        ).color(Color::Muted);
         row(cx).gap(12).wrap(true).align(Align::Center) + |cx| {
             checkbox(cx, l.text("blur-background", "Blur background"), &mut self.enabled);
             checkbox(cx, l.text("move-background", "Move background"), &mut self.moving);
@@ -79,7 +82,10 @@ impl Glass {
                 };
                 column(cx).gap(4) + |cx| {
                     text(cx, l.text("evening-focus", "Evening focus")).font_size(26).weight(750);
-                    text(cx, l.text("low-tide-ambient-sessions", "Low tide · Ambient sessions")).font_size(13);
+                    text(
+                        cx,
+                        l.text("low-tide-ambient-sessions", "Low tide · Ambient sessions"),
+                    ).font_size(13);
                 };
                 column(cx).height(3.).width_percent(100.).radius(2.).background(Color::Border) + |cx| {
                     column(cx).height(3.).width_percent(42.).radius(2.).background(Color::Accent) + |_cx| {};
@@ -90,7 +96,10 @@ impl Glass {
                         self.saved = !self.saved;
                     }
                 };
-                text(cx, if self.saved { "Saved to your mixes" } else { "An ambient mix for a quiet evening" }).font_size(11);
+                text(
+                    cx,
+                    if self.saved { "Saved to your mixes" } else { "An ambient mix for a quiet evening" },
+                ).font_size(11);
             })
         };
         if self.moving {

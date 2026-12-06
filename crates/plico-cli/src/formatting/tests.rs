@@ -424,7 +424,7 @@ fn show(ui: &mut Ui<'_>) {
         if button_base("An extended accessibility label").key("details").selected(selected).width_full().padding(8.).show_children(ui, |ui| {
             row().gap(8.).show(ui, |ui| {
                 icon(&icons::CHEVRON_RIGHT).size(18., 18.).show(ui);
-                // A literal inside a nested builder keeps its interior whitespace.
+                // A literal keeps its interior whitespace.
                 text(r#"one
   two"#).show(ui);
             });
@@ -661,5 +661,46 @@ fn owned_children_follow_ui_closure_bindings_but_ignore_unrelated_callbacks() {
     assert_eq!(
         formatter.align_owned_children(output.clone()).unwrap(),
         output
+    );
+}
+
+#[test]
+fn packed_arguments_reserve_room_for_indent_and_the_following_chain() {
+    let source = br#"fn draw(ui: &mut Ui<'_>) {
+    let _ = create(
+        first_long_argument,
+        second_long_argument,
+        third_long_argument,
+    ).into_result()?;
+}
+"#;
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("width.rs");
+    for (width, fits) in [(40, false), (48, true)] {
+        let mut formatter = Formatter::new(&path, "2024", width).unwrap();
+        let tree = formatter.parse(source).unwrap();
+        let args = nodes(tree.root_node())
+            .into_iter()
+            .find(|node| node.kind() == "arguments")
+            .unwrap();
+        assert_eq!(formatter.packed_arguments(source, args).is_some(), fits);
+    }
+}
+
+#[test]
+fn owned_children_keep_the_closure_base_when_it_cannot_move_deeper() {
+    let source = br#"fn draw(ui: &mut Ui<'_>) {
+    column()
+        .show(ui, |ui| {
+        text("A long label that cannot be split").show(ui);
+    });
+}
+"#;
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("width.rs");
+    let mut formatter = Formatter::new(&path, "2024", 54).unwrap();
+    assert_eq!(
+        formatter.align_owned_children(source.to_vec()).unwrap(),
+        source
     );
 }

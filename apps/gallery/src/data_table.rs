@@ -184,7 +184,9 @@ pub fn page(cx: &mut UiContext) {
             row(cx).padding(16).gap(12).wrap(true).align(Align::Center) + |cx| {
                 let search = l.text("table-filter", "Filter projects");
                 text_input_string(cx, search, &mut state.query).key("filter").placeholder(l.text(
-                    "table-filter-placeholder", "Filter by project, owner or status…")).width(320.).max_width(percent(100.));
+                    "table-filter-placeholder",
+                    "Filter by project, owner or status…",
+                )).width(320.).max_width(percent(100.));
                 if !state.query.is_empty()
                     && button(cx).text(l.text("table-clear-filter", "Clear filter")).ghost().clicked()
                 {
@@ -212,7 +214,10 @@ pub fn page(cx: &mut UiContext) {
                     column(cx).height_percent(100.).align(Align::Center).justify(Justify::Center).gap(12) + |cx| {
                         text(cx, l.text("table-empty", "No matching projects")).font_size(17)
                             .weight(600);
-                        text(cx, l.text("table-empty-hint", "Try a different name, owner or status.")).font_size(14).color(Color::Muted);
+                        text(
+                            cx,
+                            l.text("table-empty-hint", "Try a different name, owner or status."),
+                        ).font_size(14).color(Color::Muted);
                         if button(cx).text(l.text("table-show-all", "Show all projects")).ghost()
                             .clicked()
                         {
@@ -229,7 +234,11 @@ pub fn page(cx: &mut UiContext) {
                 let rows = state.visible_localized(l);
                 let mut all = !rows.is_empty()
                     && rows.iter().all(|p| state.selected.contains(p.id));
-                if checkbox(cx, l.text("table-select-visible", "Select visible"), &mut all).disabled(rows.is_empty()).changed()
+                if checkbox(
+                    cx,
+                    l.text("table-select-visible", "Select visible"),
+                    &mut all,
+                ).disabled(rows.is_empty()).changed()
                 {
                     state.select_rows(&rows, all);
                 }

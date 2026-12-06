@@ -60,6 +60,13 @@ fn compact(bytes: &[u8]) -> Vec<u8> {
         .collect()
 }
 
+fn columns(line: &[u8]) -> usize {
+    String::from_utf8_lossy(line.strip_suffix(b"\r").unwrap_or(line))
+        .chars()
+        .map(|ch| if ch == '\t' { 4 } else { 1 })
+        .sum()
+}
+
 fn is_multiline_literal_or_comment(node: &Node<'_>) -> bool {
     matches!(
         node.kind(),
@@ -279,7 +286,7 @@ impl<'p> Formatter<'p> {
         if close_gap != b"" && close_gap != b"," {
             return None;
         }
-        let count = |text: &[u8]| String::from_utf8_lossy(text).chars().count();
+        let count = columns;
         let line_start = source[..args.start_byte()]
             .iter()
             .rposition(|b| *b == b'\n')
@@ -345,19 +352,20 @@ impl<'p> Formatter<'p> {
             last.pop();
         }
         last.push(b')');
-        if count(prefix) + 1 + count(&lines[0]) > self.width {
-            return None;
-        }
-        for line in lines.iter().skip(1) {
-            if count(&continuation) + count(line) > self.width {
+        for (index, line) in lines.iter().enumerate() {
+            let prefix_width = if index == 0 {
+                count(prefix) + 1
+            } else {
+                count(&continuation)
+            };
+            let suffix_width = if index + 1 == lines.len() {
+                count(suffix)
+            } else {
+                0
+            };
+            if prefix_width + count(line) + suffix_width > self.width {
                 return None;
             }
-        }
-        if lines
-            .last()
-            .is_some_and(|line| count(line) + count(suffix) > self.width)
-        {
-            return None;
         }
         let mut out = vec![b'('];
         out.extend_from_slice(&lines[0]);
@@ -840,9 +848,7 @@ impl<'p> Formatter<'p> {
                 .split(|b| *b == b'\n')
                 .next()
                 .unwrap();
-            let length = String::from_utf8_lossy(left).chars().count()
-                + 1
-                + String::from_utf8_lossy(right).trim_end().chars().count();
+            let length = columns(left) + 1 + columns(right.trim_ascii_end());
             let replacement = if length <= self.width {
                 b".".to_vec()
             } else {

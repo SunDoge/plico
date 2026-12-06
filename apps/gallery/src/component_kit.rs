@@ -145,9 +145,13 @@ fn corners(cx: &mut UiContext, smoothing: &mut f64) {
                                     surface + |cx| {
                                         if example == "Clipped artwork" {
                                             column(cx).absolute(-30., -60.).width(200.).height(200.)
-                                                .radius(100.).background(Color::Literal(0xf3b693)).end();
+                                                .radius(100.).background(Color::Literal(
+                                                0xf3b693,
+                                            )).end();
                                             column(cx).absolute(130., 40.).width(220.).height(220.)
-                                                .radius(110.).background(Color::Literal(0x74b9d9)).end();
+                                                .radius(110.).background(Color::Literal(
+                                                0x74b9d9,
+                                            )).end();
                                         }
                                     };
                                     text!(cx, "{} · radius 28", name).color(Color::Muted);

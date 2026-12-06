@@ -1,6 +1,6 @@
 //! Formatting rules for functions declaring the owned retained tree.
 
-use super::{Formatter, edit, is_multiline_literal_or_comment, nodes};
+use super::{Formatter, columns, edit, is_multiline_literal_or_comment, nodes};
 use crate::Result;
 use std::borrow::Cow;
 use tree_sitter::Node;
@@ -61,13 +61,6 @@ fn indentation(line: &[u8]) -> &[u8] {
         .take_while(|&&byte| matches!(byte, b' ' | b'\t'))
         .count();
     &line[..len]
-}
-
-fn columns(line: &[u8]) -> usize {
-    String::from_utf8_lossy(line.strip_suffix(b"\r").unwrap_or(line))
-        .chars()
-        .map(|ch| if ch == '\t' { 4 } else { 1 })
-        .sum()
 }
 
 fn call_method(args: Node<'_>) -> Option<Node<'_>> {
@@ -243,13 +236,13 @@ impl Formatter<'_> {
             }
             let change = columns(after) as isize - columns(before) as isize;
             let body = &lines[opening + 1..=closing];
-            if body
-                .iter()
-                .filter(|line| line.can_move(before))
-                .any(|line| {
-                    let width = columns(&line.indent) + columns(line.content);
-                    width <= self.width && width.saturating_add_signed(change) > self.width
-                })
+            if change > 0
+                && body
+                    .iter()
+                    .filter(|line| line.can_move(before))
+                    .any(|line| {
+                        columns(&line.indent) + columns(line.content) + change as usize > self.width
+                    })
             {
                 continue;
             }

@@ -71,10 +71,12 @@ impl Workspace {
                     panel(ui, None) + |ui| {
                         column(ui).gap(m.space(3)).padding(m.space(3)) + |ui| {
                             icon(ui, &crate::icons::FOLDER).size(28., 28.).color(Color::Muted);
-                            text(ui, l.text("no-active-projects", "No active projects")).font_size(m.font_size + 2).weight(600);
+                            text(
+                                ui,
+                                l.text("no-active-projects", "No active projects"),
+                            ).font_size(m.font_size + 2).weight(600);
                             text(ui, l.text("your-projects-are-archived-restore-them-to-continue",
-                                "Your projects are archived. Restore them to continue.")).font_size(m.font_size)
-                                .color(Color::Muted);
+"Your projects are archived. Restore them to continue.")).font_size(m.font_size).color(Color::Muted);
                             if icon_button(ui, &l.text("restore-projects", "Restore projects"),
                                 &crate::icons::ARCHIVE_RESTORE, true, false).clicked()
                             {
@@ -108,7 +110,10 @@ impl Workspace {
                     row(ui).padding_y(m.space(4)).gap(m.space(2)).align(Align::Center) + |ui| {
                         icon(ui, &crate::icons::FOLDER).size(18., 18.).color(Color::Accent);
                         text(ui, project.name.as_str()).font_size(m.font_size).weight(650).grow(1.);
-                        text(ui, l.text("workspace-selected-project", "Selected project")).font_size(m.font_size).color(Color::Muted);
+                        text(
+                            ui,
+                            l.text("workspace-selected-project", "Selected project"),
+                        ).font_size(m.font_size).color(Color::Muted);
                     };
                     separator(ui);
                     settings_row(ui, &l.text("workspace-updates", "Updates")).description(
@@ -121,7 +126,8 @@ impl Workspace {
                     };
                     separator(ui);
                     settings_row(ui, &l.text("workspace-editing", "Editing")).description(
-                        &l.text("workspace-editing-description", "Allow this project to save automatically.")) + |ui|
+                        &l.text("workspace-editing-description", "Allow this project to save automatically."),
+                    ) + |ui|
                     {
                         checkbox(ui, l.text("save-automatically", "Save automatically"),
                             &mut project.draft.autosave);

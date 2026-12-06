@@ -43,8 +43,9 @@ impl HostView for WaterDemo {
 
                 row(cx).absolute(0., TOOLBAR_TOP as f32).width_percent(100.).justify(Justify::Center) + |cx| {
                     row(cx).gap(9).padding(7).radius(14.).background(Color::Literal(0x152a3b)).translate(
-                        self.toolbar_offset.0 as f32, self.toolbar_offset.1 as f32).background_alpha(0.82).border(1., Color::Literal(0x7895a6))
-                    + |cx|
+                        self.toolbar_offset.0 as f32,
+                        self.toolbar_offset.1 as f32,
+                    ).background_alpha(0.82).border(1., Color::Literal(0x7895a6)) + |cx|
                     {
                         column(cx).width(24.).height(32.).radius(8.)
                             .background(Color::Literal(0x294354)) + |cx|
@@ -56,7 +57,10 @@ impl HostView for WaterDemo {
                                     row(cx).width_percent(100.).height_percent(100.)
                                         .align(Align::Center).justify(Justify::Center) + |cx|
                                     {
-                                        icon(cx, &water_icons::GRIP_VERTICAL).size(15., 15.).color(Color::Literal(0x9bb2c0));
+                                        icon(
+                                            cx,
+                                            &water_icons::GRIP_VERTICAL,
+                                        ).size(15., 15.).color(Color::Literal(0x9bb2c0));
                                     };
                                 },
                                 &mut |dx, dy| {

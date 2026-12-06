@@ -60,9 +60,15 @@ pub fn page(cx: &mut UiContext, language: Language) {
         column(cx).padding(24).gap(16).radius(12.).background(Color::Panel).border(1., Color::Border) + |cx| {
             let mut args = FluentArgs::new();
             args.set("name", "Plico");
-            text(cx, catalog.format("i18n-greeting", Some(&args)).expect("valid greeting").into_owned()).font_size(24).weight(650);
+            text(
+                cx,
+                catalog.format("i18n-greeting", Some(&args)).expect("valid greeting").into_owned(),
+            ).font_size(24).weight(650);
             args.set("count", count.get());
-            text(cx, catalog.format("i18n-count", Some(&args)).expect("valid plural").into_owned()).font_size(17);
+            text(
+                cx,
+                catalog.format("i18n-count", Some(&args)).expect("valid plural").into_owned(),
+            ).font_size(17);
             row(cx).gap(8).wrap(true) + |cx| {
                 if button(cx).text(l.text("i18n-add", "Add one")).primary().clicked() {
                     count.update(|value| *value += 1);

@@ -166,3 +166,46 @@ fn invalid_wgsl_prevents_writes_to_rust_and_other_shaders() {
         SOURCE
     );
 }
+
+#[test]
+fn owned_view_format_is_stable_at_the_cli_boundary() {
+    let directory = fixture();
+    let path = directory.path().join("src/lib.rs");
+    let original = r#"#[rustfmt::skip]
+fn draw(ui: &mut plico_tree::Ui<'_>) {
+    column()
+        .gap(8.)
+        .show(ui, |content| {
+            // Apply to the whole row.
+            row().padding(10.).show(content, |row_ui| {
+                text("标题").show(row_ui);
+            });
+        });
+}
+"#;
+    fs::write(&path, original).unwrap();
+
+    let format = |check: bool| {
+        let mut cli = command(&directory);
+        cli.args(["--width", "68", "src/lib.rs"]);
+        if check {
+            cli.arg("--check");
+        }
+        cli.output().unwrap()
+    };
+    assert_eq!(format(true).status.code(), Some(1));
+    assert_eq!(fs::read_to_string(&path).unwrap(), original);
+    let output = format(false);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let formatted = fs::read_to_string(&path).unwrap();
+    assert!(formatted.contains("column().gap(8.).show(ui, |content| {"));
+    assert!(formatted.contains("        // Apply to the whole row."));
+    assert!(formatted.contains("            text(\"标题\").show(row_ui);"));
+    assert!(format(true).status.success());
+    assert!(format(false).status.success());
+    assert_eq!(fs::read_to_string(&path).unwrap(), formatted);
+}

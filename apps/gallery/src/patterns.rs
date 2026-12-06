@@ -675,8 +675,10 @@ pub fn page(ui: &mut UiContext, state: &mut Patterns, router: &mut plico::Router
                     if response.over.is_some() {
                         text(ui, "Release to import").color(Color::Accent);
                     } else {
-                        text(ui,
-                            state.native_drop.as_deref().unwrap_or("Drop text, files, HTML or PNG")).ellipsis(true);
+                        text(
+                            ui,
+                            state.native_drop.as_deref().unwrap_or("Drop text, files, HTML or PNG"),
+                        ).ellipsis(true);
                     }
                 };
             };
@@ -784,7 +786,10 @@ pub fn page(ui: &mut UiContext, state: &mut Patterns, router: &mut plico::Router
                 |ui| {
                     column(ui).padding(12).height(150.) + |ui| {
                         text(ui, "Content").weight(650);
-                        text(ui, "The divider moves the first pane and keeps the rest.").color(Color::Muted);
+                        text(
+                            ui,
+                            "The divider moves the first pane and keeps the rest.",
+                        ).color(Color::Muted);
                     };
                 },
             );
@@ -917,7 +922,12 @@ pub fn page(ui: &mut UiContext, state: &mut Patterns, router: &mut plico::Router
                     );
                 };
                 let _ = field(ui, "Tags") + |ui| {
-                    token_field(ui, "Tags", &mut state.tags, &["Print", "Proof", "Layout", "Archive"]).placeholder("Add a tag…").response();
+                    token_field(
+                        ui,
+                        "Tags",
+                        &mut state.tags,
+                        &["Print", "Proof", "Layout", "Archive"],
+                    ).placeholder("Add a tag…").response();
                 };
                 let _ = field(ui, "Filename").description("Double-click or press Enter to rename.") + |ui| {
                     editable_text(ui, &mut state.filename).response();

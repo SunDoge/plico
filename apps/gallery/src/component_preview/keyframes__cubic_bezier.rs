@@ -19,7 +19,10 @@ pub(super) fn preview(cx: &mut UiContext) {
             text(cx, label);
             let frames = [
                 Keyframe::new(Duration::ZERO, 0.),
-                Keyframe::new(Duration::from_secs(1), if run.get().is_multiple_of(2) { 1. } else { 0. }).easing(ease),
+                Keyframe::new(
+                    Duration::from_secs(1),
+                    if run.get().is_multiple_of(2) { 1. } else { 0. },
+                ).easing(ease),
             ];
             let amount = cx.keyframes(
                 "progress",

@@ -323,8 +323,9 @@ impl Gallery {
         heading(ui, &l.text("virtual-lists", "Virtual lists"),
             &l.text("a-bounded-viewport-over-a-large-data-set", "A bounded viewport over a large data set."));
         panel(ui, l.text("virtual-rows", "10,000 virtual rows").as_ref()).description(&l.text(
-            "only-the-visible-rows-are-built-scroll-to-explore", "Only the visible rows are built. Scroll to explore."))
-        + |ui|
+            "only-the-visible-rows-are-built-scroll-to-explore",
+            "Only the visible rows are built. Scroll to explore.",
+        )) + |ui|
         {
             let swap = ui.state(|| false);
             if button(ui).text(l.text("swap-virtual-rows", "Swap rows 2 and 3")).clicked() {
@@ -377,7 +378,10 @@ impl Gallery {
                     activations.update(|count| *count += 1);
                 }
                 text(ui, hint).font_size(12).color(Color::Muted);
-                text(ui, i18n::count_message(self.language, "activated-count", activations.get().into())).weight(600);
+                text(
+                    ui,
+                    i18n::count_message(self.language, "activated-count", activations.get().into()),
+                ).weight(600);
             };
             panel(ui, l.text("buttons-feedback", "Buttons & feedback").as_ref()) + |ui| {
                 row(ui).gap(8).wrap(true) + |ui| {
@@ -398,7 +402,10 @@ impl Gallery {
                     icon_button(ui, &l.text("disabled", "Disabled"), &crate::icons::LOCK, false, false);
                 };
                 row(ui).gap(12).align(Align::Center).wrap(true).children(|ui| {
-                    text(ui, i18n::count_message(self.language, "clicked-count", self.count.into())).font_size(24).weight(650).grow(1.);
+                    text(
+                        ui,
+                        i18n::count_message(self.language, "clicked-count", self.count.into()),
+                    ).font_size(24).weight(650).grow(1.);
                     plico::widgets::popover(ui, &mut self.quick_settings,
                         l.text("quick-settings", "Quick settings")) + |ui|
                     {
@@ -410,12 +417,23 @@ impl Gallery {
                             if button(ui).text(l.text("done", "Done")).primary().clicked() {
                                 ui.close_popover();
                             }
-                            plico::widgets::menu(ui, &mut self.action_menu, l.text("actions", "Actions")) + |ui| {
-                                if plico::widgets::menu_item(ui, l.text("increment-count", "Increment count")).icon(&crate::icons::PLUS).clicked()
+                            plico::widgets::menu(
+                                ui,
+                                &mut self.action_menu,
+                                l.text("actions", "Actions"),
+                            ) + |ui|
+                            {
+                                if plico::widgets::menu_item(
+                                    ui,
+                                    l.text("increment-count", "Increment count"),
+                                ).icon(&crate::icons::PLUS).clicked()
                                 {
                                     self.count += 1;
                                 }
-                                if plico::widgets::menu_item(ui, l.text("reset-count", "Reset count")).icon(&crate::icons::ROTATE_CCW).disabled(self.count == 0).clicked()
+                                if plico::widgets::menu_item(
+                                    ui,
+                                    l.text("reset-count", "Reset count"),
+                                ).icon(&crate::icons::ROTATE_CCW).disabled(self.count == 0).clicked()
                                 {
                                     self.count = 0;
                                 }
@@ -472,7 +490,11 @@ impl Gallery {
                     l.text("notifications-paused", "Notifications are paused")
                 };
                 settings_row(ui, l.text("notification-delivery", "Delivery").as_ref()).description(&status) + |ui| {
-                    switch(ui, l.text("notifications", "Notifications"), &mut self.notifications).motion(Motion::Smooth);
+                    switch(
+                        ui,
+                        l.text("notifications", "Notifications"),
+                        &mut self.notifications,
+                    ).motion(Motion::Smooth);
                     if button(ui).text(l.text("edit-preferences", "Edit preferences")).clicked() {
                         self.preview_notifications = self.notifications;
                         self.dialog.open();
@@ -538,10 +560,15 @@ impl Gallery {
                             if right == side.get() {
                                 column(ui).width(if right { 120. } else { 84. })
                                     .height(if right { 80. } else { 56. }).radius(8.)
-                                    .background(Color::Accent).shared_element("gallery.motion.tile",
-                                        plico::Animation::SNAPPY).align(Align::Center).justify(Justify::Center) + |ui|
+                                    .background(Color::Accent).shared_element(
+                                    "gallery.motion.tile",
+                                    plico::Animation::SNAPPY,
+                                ).align(Align::Center).justify(Justify::Center) + |ui|
                                 {
-                                    plico::widgets::svg(ui, &crate::icons::LAYERS).size(20., 20.).color(Color::OnAccent);
+                                    plico::widgets::svg(
+                                        ui,
+                                        &crate::icons::LAYERS,
+                                    ).size(20., 20.).color(Color::OnAccent);
                                 };
                             }
                         };
@@ -565,7 +592,10 @@ impl Gallery {
                     } else {
                         Color::Literal(0x207e99)
                     }).motion(Motion::Smooth).children(|ui| {
-                        text(ui, l.text("a-little-more-room", "A little more room.")).font_size(17).weight(600).color(Color::Literal(0xffffff));
+                        text(
+                            ui,
+                            l.text("a-little-more-room", "A little more room."),
+                        ).font_size(17).weight(600).color(Color::Literal(0xffffff));
                     })
                 };
                 text(
@@ -603,7 +633,10 @@ impl Gallery {
                     );
                     column(ui).width(width).height(78.).radius(12.).background(Color::Accent)
                         .children(|ui| {
-                        text(ui, l.text("overshoot-then-settle", "Overshoot, then settle.")).font_size(15).weight(600).color(Color::OnAccent);
+                        text(
+                            ui,
+                            l.text("overshoot-then-settle", "Overshoot, then settle."),
+                        ).font_size(15).weight(600).color(Color::OnAccent);
                     });
                 };
                 text(

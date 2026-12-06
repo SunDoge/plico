@@ -154,8 +154,10 @@ impl Images {
         let ready = matches!(status, ImageLoadStatus::Ready { .. });
         column(cx).gap(6) + |cx| {
             text(cx, l.text("animated-images", "Animated images")).font_size(28).weight(700);
-            text(cx,
-                l.text("real-webp-and-gif-loaded-from-the-network", "Real WebP and GIF, loaded from the network.")).color(Color::Muted);
+            text(
+                cx,
+                l.text("real-webp-and-gif-loaded-from-the-network", "Real WebP and GIF, loaded from the network."),
+            ).color(Color::Muted);
         };
         row(cx).gap(8).wrap(true) + |cx| {
             for (kind, label) in [(Format::WebP, "WebP"), (Format::Gif, "GIF")] {

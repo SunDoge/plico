@@ -155,7 +155,10 @@ impl plico::View for Settings {
                 };
                 switch(cx, "Pause scene", &mut self.paused);
                 slider(cx, "Rotation speed", &mut self.speed, 0. ..=2.).width_percent(100.);
-                text(cx, "UI state stays on the main thread. The 3D scene is rendered by Bevy.").color(Color::Muted);
+                text(
+                    cx,
+                    "UI state stays on the main thread. The 3D scene is rendered by Bevy.",
+                ).color(Color::Muted);
             };
             column(cx).height(210.).scroll_y(true).padding(16).gap(12).radius(12.).background(Color::Panel) + |cx| {
                 text(cx, "Scrollable controls").weight(650);

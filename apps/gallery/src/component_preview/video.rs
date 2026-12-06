@@ -12,7 +12,10 @@ use std::time::Duration;
 #[rustfmt::skip]
 pub(super) fn preview(cx: &mut UiContext) {
     let player = cx.state(|| {
-        BrowserVideoPlayer::open(include_bytes!("../../../../crates/plico-video/web/rgb.webm"), "video/webm").inspect(|player| player.set_loop(true))
+        BrowserVideoPlayer::open(
+            include_bytes!("../../../../crates/plico-video/web/rgb.webm"),
+            "video/webm",
+        ).inspect(|player| player.set_loop(true))
     });
     let player = player.read();
     let player = match &*player {

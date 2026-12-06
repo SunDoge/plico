@@ -228,7 +228,11 @@ pub fn page(cx: &mut UiContext, state: &mut Playground) {
                                 {
                                     svg(cx, &SEARCH_ICON).size(18., 18.)
                                         .color(Color::Literal(0xc8d2e3));
-                                    text_input_string(cx, "Search", &mut state.query).unstyled().placeholder("Search anything").width(0.).grow(1.)
+                                    text_input_string(
+                                        cx,
+                                        "Search",
+                                        &mut state.query,
+                                    ).unstyled().placeholder("Search anything").width(0.).grow(1.)
                                         .height(44.).padding(0).color(Color::Literal(0xf5f8ff));
                                 };
                             };

@@ -271,16 +271,20 @@ impl Game {
                     };
                 };
                 row(cx).justify(Justify::SpaceBetween).align(Align::Center).gap(10) + |cx| {
-                    text(cx, l.text("join-the-numbers-reach-2048", "Join the numbers. Reach 2048!")).font_size(13).color(INK).width(0.).grow(1.);
+                    text(
+                        cx,
+                        l.text("join-the-numbers-reach-2048", "Join the numbers. Reach 2048!"),
+                    ).font_size(13).color(INK).width(0.).grow(1.);
                     if game_button(cx, &l.text("new-game", "New game")) {
                         self.restart();
                     }
                 };
                 column(cx).width(size).height(size).shrink(0.).radius(6.).background(BOARD) + |cx| {
                     for i in 0..16 {
-                        column(cx).key(i as u64).absolute(gap + (i % 4) as f32 * (cell + gap),
-                            gap + (i / 4) as f32 * (cell + gap)).width(cell).height(cell).radius(3.).background(Color::Literal(0xcdc1b4))
-                        + |_cx|
+                        column(cx).key(i as u64).absolute(
+                            gap + (i % 4) as f32 * (cell + gap),
+                            gap + (i / 4) as f32 * (cell + gap),
+                        ).width(cell).height(cell).radius(3.).background(Color::Literal(0xcdc1b4)) + |_cx|
                         {};
                     }
                     // A separate identity namespace lets cell and tile IDs coexist.

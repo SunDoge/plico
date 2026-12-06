@@ -68,7 +68,10 @@ impl Chat {
             }
         }
         text(cx, l.text("markdown-chat", "Markdown chat")).font_size(28).weight(750);
-        text(cx, l.text("a-reply-that-arrives-at-its-own-pace", "A reply that arrives at its own pace.")).color(Color::Muted);
+        text(
+            cx,
+            l.text("a-reply-that-arrives-at-its-own-pace", "A reply that arrives at its own pace."),
+        ).color(Color::Muted);
         row(cx).gap(8).wrap(true).align(Align::Center) + |cx| {
             if button(cx).text(l.text("replay", "Replay")).primary().clicked() {
                 *self = Self::default();
