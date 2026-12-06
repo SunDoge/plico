@@ -445,7 +445,7 @@ pub(super) fn capture_backdrop(
                 aspect: wgpu::TextureAspect::All,
             },
             wgpu::TexelCopyTextureInfo {
-                texture: &backdrop,
+                texture: &backdrop.texture,
                 mip_level: 0,
                 origin: wgpu::Origin3d::ZERO,
                 aspect: wgpu::TextureAspect::All,
@@ -459,9 +459,9 @@ pub(super) fn capture_backdrop(
         if mip_levels > 1 {
             prefilter
                 .get_or_insert_with(|| crate::backdrop_prefilter::Prefilter::new(device))
-                .encode(device, encoder, &backdrop);
+                .encode(device, encoder, &backdrop.texture);
         }
-        let view = backdrop.create_view(&wgpu::TextureViewDescriptor::default());
+        let view = backdrop.sampled_view(0, mip_levels);
         (view.clone(), view)
     }
 }

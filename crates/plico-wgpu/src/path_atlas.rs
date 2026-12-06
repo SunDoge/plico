@@ -21,6 +21,7 @@ pub(crate) struct MaskAtlas {
     transient_slots: FxHashMap<MaskKey, [f32; 4]>,
     previous_transient: FxHashMap<MaskKey, [f32; 4]>,
     vacant_tiles: FxHashMap<[u32; 2], Vec<[u32; 2]>>,
+    transient_added: bool,
     transient_exhausted: bool,
     lasting: AtlasShelves,
     transient: AtlasShelves,
@@ -81,6 +82,7 @@ impl MaskAtlas {
             transient_slots: FxHashMap::default(),
             previous_transient: FxHashMap::default(),
             vacant_tiles: FxHashMap::default(),
+            transient_added: false,
             transient_exhausted: false,
             lasting: AtlasShelves::default(),
             transient: AtlasShelves::default(),
@@ -91,21 +93,29 @@ impl MaskAtlas {
         }
     }
 
-    pub(crate) fn begin_frame(&mut self, mut retains_source: impl FnMut(u64) -> bool) {
+    pub(crate) fn begin_frame(
+        &mut self,
+        sources_unchanged: bool,
+        mut retains_source: impl FnMut(u64) -> bool,
+    ) {
         debug_assert!(!self.unsubmitted);
         let vacant_tiles = &mut self.vacant_tiles;
-        self.transient_slots.retain(|&(id, width, height), tile| {
-            if retains_source(id) {
-                return true;
-            }
-            let x = (tile[0] * WIDTH as f32) as u32 - 1;
-            let y = (tile[1] * MAX_HEIGHT as f32) as u32 - 1;
-            vacant_tiles
-                .entry([width + 2, height + 2])
-                .or_default()
-                .push([x, y]);
-            false
-        });
+        let transient_added = std::mem::take(&mut self.transient_added);
+        // Recheck only when the scene or the atlas has new entries to consider.
+        if !sources_unchanged || transient_added {
+            self.transient_slots.retain(|&(id, width, height), tile| {
+                if retains_source(id) {
+                    return true;
+                }
+                let x = (tile[0] * WIDTH as f32) as u32 - 1;
+                let y = (tile[1] * MAX_HEIGHT as f32) as u32 - 1;
+                vacant_tiles
+                    .entry([width + 2, height + 2])
+                    .or_default()
+                    .push([x, y]);
+                false
+            });
+        }
 
         let exhausted = std::mem::take(&mut self.transient_exhausted);
         self.previous_transient.clear();
@@ -194,6 +204,7 @@ impl MaskAtlas {
                 self.transient_exhausted = true;
                 return None;
             };
+            self.transient_added = true;
             (origin, &mut self.transient_slots)
         };
         let [x, y] = origin;

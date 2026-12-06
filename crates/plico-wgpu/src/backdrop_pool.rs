@@ -34,10 +34,31 @@ impl Key {
     }
 }
 
-struct Entry {
-    texture: wgpu::Texture,
+pub(crate) struct Entry {
+    pub texture: wgpu::Texture,
+    views: Vec<Option<(u32, wgpu::TextureView)>>,
     key: Key,
     used: bool,
+}
+
+impl Entry {
+    pub fn sampled_view(&mut self, layer: usize, levels: u32) -> wgpu::TextureView {
+        let slot = &mut self.views[layer];
+        if let Some((cached_levels, view)) = slot
+            && *cached_levels == levels
+        {
+            return view.clone();
+        }
+        let view = self.texture.create_view(&wgpu::TextureViewDescriptor {
+            dimension: Some(wgpu::TextureViewDimension::D2),
+            base_array_layer: layer as u32,
+            array_layer_count: Some(1),
+            mip_level_count: Some(levels),
+            ..Default::default()
+        });
+        *slot = Some((levels, view.clone()));
+        view
+    }
 }
 
 #[derive(Default)]
@@ -61,7 +82,7 @@ impl Pool {
         layers: u32,
         levels: u32,
         kind: Kind,
-    ) -> wgpu::Texture {
+    ) -> &mut Entry {
         let key = Key {
             width: size[0],
             height: size[1],
@@ -69,32 +90,32 @@ impl Pool {
             levels,
             kind,
         };
-        if let Some(entry) = self
+        if let Some(index) = self
             .entries
-            .iter_mut()
-            .find(|entry| !entry.used && entry.key == key)
+            .iter()
+            .position(|entry| !entry.used && entry.key == key)
         {
+            let entry = &mut self.entries[index];
             entry.used = true;
             self.reuses += 1;
-            return entry.texture.clone();
+            return entry;
         }
 
-        let texture = Self::allocate(device, key);
+        let entry = Entry {
+            texture: Self::allocate(device, key),
+            views: vec![None; layers as usize],
+            key,
+            used: true,
+        };
         self.allocations += 1;
-        if let Some(entry) = self.entries.iter_mut().find(|entry| !entry.used) {
-            *entry = Entry {
-                texture: texture.clone(),
-                key,
-                used: true,
-            };
+        let index = if let Some(index) = self.entries.iter().position(|entry| !entry.used) {
+            self.entries[index] = entry;
+            index
         } else {
-            self.entries.push(Entry {
-                texture: texture.clone(),
-                key,
-                used: true,
-            });
-        }
-        texture
+            self.entries.push(entry);
+            self.entries.len() - 1
+        };
+        &mut self.entries[index]
     }
 
     fn allocate(device: &wgpu::Device, key: Key) -> wgpu::Texture {

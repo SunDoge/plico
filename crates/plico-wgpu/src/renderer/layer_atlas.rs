@@ -345,43 +345,43 @@ impl Renderer {
     pub(super) fn encode_atlas_layers(
         &mut self,
         items: DrawSource<'_>,
+        _size: [u32; 2],
         encoder: &mut wgpu::CommandEncoder,
         partial_frame: bool,
     ) -> Result<AtlasLayers> {
-        #[cfg(test)]
-        if self.force_separate_layers {
+        let mut layers = items.layers().peekable();
+        if layers.peek().is_none() {
             return Ok(AtlasLayers::default());
         }
         let texture_limit = self.layer_texture_limit();
-        if texture_limit < SIDE {
-            return Ok(AtlasLayers::default());
-        }
+        let enabled = texture_limit >= SIDE;
+        #[cfg(test)]
+        let enabled = enabled && !self.force_separate_layers;
         let width_limit = if texture_limit >= WIDE_SIDE {
             WIDE_SIDE
         } else {
             SIDE
         };
-        let mut layers = items.layers();
-        let Some(first) =
+        let first = if enabled {
             layers.find(|&(index, layer)| self.atlas_candidate(index, layer, width_limit))
-        else {
-            return Ok(AtlasLayers::default());
+        } else {
+            None
         };
         // Avoid allocating an atlas for a single layer. Once it exists,
         // retain its tiles even when just one is visible.
-        let second = if self
+        let needs_second = self
             .layer_atlas
             .as_ref()
-            .is_none_or(|atlas| atlas.target.is_none())
-        {
-            let Some(second) =
-                layers.find(|&(index, layer)| self.atlas_candidate(index, layer, width_limit))
-            else {
-                return Ok(AtlasLayers::default());
-            };
-            Some(second)
+            .is_none_or(|atlas| atlas.target.is_none());
+        let second = if needs_second && first.is_some() {
+            layers.find(|&(index, layer)| self.atlas_candidate(index, layer, width_limit))
         } else {
             None
+        };
+        let Some(first) = first.filter(|_| !needs_second || second.is_some()) else {
+            #[cfg(all(target_os = "linux", feature = "system-text"))]
+            self.prepare_layer_text(items, _size, &[])?;
+            return Ok(AtlasLayers::default());
         };
         let mut prefetched = std::iter::once(first).chain(second);
         let mut atlas = self.layer_atlas.take().unwrap_or_default();
@@ -429,6 +429,13 @@ impl Renderer {
             }
         }
         atlas.content_scratch = content;
+        // Only confirmed hits are skipped. Dirty tiles still need their glyphs
+        // whether they are packed into the atlas or drawn separately.
+        #[cfg(all(target_os = "linux", feature = "system-text"))]
+        if let Err(error) = self.prepare_layer_text(items, _size, &atlas.placements) {
+            self.layer_atlas = atlas.target.is_some().then_some(atlas);
+            return Err(error);
+        }
         let reused = atlas.placements.len();
         let keep_unselected = !dirty.is_empty();
         #[cfg(test)]

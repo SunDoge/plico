@@ -46,7 +46,7 @@ fn profile_image_cache_hits() {
     let (_, _, initial_uploads, _) = renderer.image_cache_stats();
     let mut elapsed = Vec::with_capacity(FRAMES);
     for frame in 0..FRAMES {
-        renderer.images.begin_frame();
+        renderer.images.begin_frame(None);
         let start = Instant::now();
         // Vary the access order while visiting every entry once per frame.
         for index in 0..sources.len() {
@@ -79,7 +79,7 @@ fn profile_image_liveness_scan() {
     }
     let mut elapsed = Vec::new();
     for _ in 0..4096 {
-        renderer.images.begin_frame();
+        renderer.images.begin_frame(None);
         for source in &sources {
             renderer.images.retain_source(source.data.id());
         }
@@ -106,7 +106,7 @@ fn retained_images_survive_without_draws_and_retired_images_are_reclaimed() {
     let retired = source();
     let idle = source();
     let transient = source();
-    renderer.images.begin_frame();
+    renderer.images.begin_frame(None);
     for image in [&retained, &retired, &idle] {
         renderer.images.retain_source(image.data.id());
         upload(&mut renderer, image);
@@ -118,7 +118,7 @@ fn retained_images_survive_without_draws_and_retired_images_are_reclaimed() {
 
     drop(retired);
     for frame in 1..=241 {
-        renderer.images.begin_frame();
+        renderer.images.begin_frame(None);
         renderer.images.retain_source(retained.data.id());
         renderer.images.finish_frame();
         assert_eq!(
@@ -140,12 +140,12 @@ fn retained_source_stamps_do_not_hide_a_reusable_allocation() {
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let retained = source();
     let released = source();
-    renderer.images.begin_frame();
+    renderer.images.begin_frame(None);
     upload(&mut renderer, &retained);
     upload(&mut renderer, &released);
     renderer.images.finish_frame();
 
-    renderer.images.begin_frame();
+    renderer.images.begin_frame(None);
     renderer.images.retain_source(retained.data.id());
     renderer.images.finish_frame();
     drop(released);
@@ -171,7 +171,7 @@ fn one_large_upload_can_evict_multiple_older_textures() {
             ..source()
         })
         .collect();
-    renderer.images.begin_frame();
+    renderer.images.begin_frame(None);
     for image in &prior {
         upload(&mut renderer, image);
     }
@@ -250,4 +250,148 @@ fn pressure_reuses_compatible_textures_with_live_cpu_snapshots() {
         .unwrap();
     assert_eq!(&pixels[..4], new.data.data());
     assert_eq!(&pixels[4..], images[2].data.data());
+}
+
+#[test]
+#[ignore = "manual CPU resource benchmark; requires a working wgpu adapter"]
+fn profile_image_sources_for_retained_board() {
+    use kurbo::Affine;
+    use peniko::ImageBrush;
+    use plico_renderer::Scene;
+    use std::{hint::black_box, time::Instant};
+
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    for count in [128u32, 1024, 4096] {
+        let mut scene = Scene::new();
+        for index in 0..count {
+            let image = ImageBrush::new(source());
+            let x = f64::from(index % 64);
+            let y = f64::from(index / 64);
+            scene.draw_image((&image).into(), Affine::translate((x, y)));
+        }
+        let prepared = renderer.prepare_scene(&scene, [64; 2]).unwrap();
+        assert_eq!(prepared.draw_iter().len(), count as usize);
+        let source = super::DrawSource::Prepared(&prepared);
+        for _ in 0..4 {
+            renderer.begin_image_frame(source);
+            renderer.images.finish_frame();
+        }
+        let mut samples = [0.; 30];
+        for sample in &mut samples {
+            let start = Instant::now();
+            for _ in 0..2048 {
+                renderer.begin_image_frame(black_box(source));
+                black_box(&renderer.images);
+                renderer.images.finish_frame();
+            }
+            *sample = start.elapsed().as_secs_f64() * 1e6 / 2048.;
+        }
+        samples.sort_unstable_by(f64::total_cmp);
+        eprintln!(
+            "{count} image sources: frame table p50={:.3} µs",
+            samples[15]
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn prepared_image_sources_follow_the_current_frame_after_switches_and_trim() {
+    use super::DrawSource;
+    use kurbo::Affine;
+    use peniko::ImageBrush;
+    use plico_renderer::Scene;
+
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let [first, second] = [source(), source()].map(ImageBrush::new);
+    let [a, b] = [&first, &second].map(|image| {
+        let mut scene = Scene::new();
+        for i in 0..128 {
+            scene.draw_image(image.into(), Affine::translate((f64::from(i), 0.)));
+        }
+        renderer.prepare_scene(&scene, [128, 1]).unwrap()
+    });
+    assert!(a.image_source_snapshot().is_some());
+    assert_ne!(a.image_source_snapshot(), b.image_source_snapshot());
+    let first_id = first.image.data.id();
+    let second_id = second.image.data.id();
+    for (frame, has_first, has_second) in [
+        (DrawSource::Prepared(&a), true, false),
+        (DrawSource::Prepared(&a), true, false),
+        (DrawSource::Prepared(&b), false, true),
+        (DrawSource::Borrowed(&[]), false, false),
+        (DrawSource::Prepared(&b), false, true),
+    ] {
+        renderer.begin_image_frame(frame);
+        assert_eq!(renderer.images.retains_source(first_id), has_first);
+        assert_eq!(renderer.images.retains_source(second_id), has_second);
+        renderer.images.finish_frame();
+    }
+    renderer.trim_image_cache();
+    renderer.begin_image_frame(DrawSource::Prepared(&b));
+    assert!(renderer.images.retains_source(second_id));
+}
+
+#[test]
+#[ignore = "manual CPU mask atlas benchmark; requires a working wgpu adapter"]
+fn profile_transient_mask_liveness() {
+    use rustc_hash::FxHashSet;
+    use std::{hint::black_box, time::Instant};
+
+    let renderer = pollster::block_on(Renderer::new()).unwrap();
+    for count in [256, 4096] {
+        let mut atlas =
+            crate::path_atlas::MaskAtlas::new(&renderer.device, &renderer.atlas_texture.layout);
+        let masks: Vec<_> = (0..count).map(|_| source()).collect();
+        let live: FxHashSet<_> = masks.iter().map(|mask| mask.data.id()).collect();
+        for mask in &masks {
+            assert!(!atlas.place(mask, false).unwrap().1);
+        }
+        atlas.upload(&renderer.queue);
+        atlas.unsubmitted = false;
+        atlas.begin_frame(false, |id| live.contains(&id));
+        let mut samples = [0.; 30];
+        for sample in &mut samples {
+            let start = Instant::now();
+            for _ in 0..4096 {
+                atlas.begin_frame(black_box(true), |id| live.contains(&id));
+                black_box(&atlas);
+            }
+            *sample = start.elapsed().as_secs_f64() * 1e6 / 4096.;
+        }
+        for mask in &masks {
+            assert!(atlas.place(mask, false).unwrap().1);
+        }
+        samples.sort_unstable_by(f64::total_cmp);
+        eprintln!(
+            "{count} transient masks: liveness p50={:.3} µs",
+            samples[15]
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn transient_masks_recheck_liveness_when_sources_or_tiles_change() {
+    let renderer = pollster::block_on(Renderer::new()).unwrap();
+    let mut atlas =
+        crate::path_atlas::MaskAtlas::new(&renderer.device, &renderer.atlas_texture.layout);
+    let [kept, removed, added] = [source(), source(), source()];
+    let kept_id = kept.data.id();
+    assert!(!atlas.place(&kept, false).unwrap().1);
+    assert!(!atlas.place(&removed, false).unwrap().1);
+    atlas.upload(&renderer.queue);
+    atlas.unsubmitted = false;
+    atlas.begin_frame(false, |_| true);
+    atlas.begin_frame(true, |_| panic!("retained masks were already checked"));
+
+    atlas.begin_frame(false, |id| id == kept_id);
+    assert!(atlas.place(&kept, false).unwrap().1);
+    let (replacement, hit) = atlas.place(&added, false).unwrap();
+    assert!(!hit);
+    atlas.upload(&renderer.queue);
+    atlas.unsubmitted = false;
+    atlas.begin_frame(true, |id| id == kept_id);
+    assert!(atlas.place(&kept, false).unwrap().1);
+    assert_eq!(atlas.place(&added, false).unwrap(), (replacement, false));
 }

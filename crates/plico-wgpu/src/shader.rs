@@ -1,7 +1,7 @@
 //! Wgpu execution backend for renderer-neutral custom shader effects.
 
-use crate::bindings;
-use std::{num::NonZeroUsize, sync::Arc};
+use crate::{bindings, image::GpuImage};
+use std::{num::NonZeroUsize, rc::Rc, sync::Arc};
 
 use lru::LruCache;
 use plico_renderer::{ShaderEffect, ShaderEffectId, ShaderEffectSource};
@@ -24,6 +24,7 @@ const DIRECT_COMPOSITE_SUFFIX: &str = concat!(
 struct EffectTarget {
     _texture: Texture,
     view: TextureView,
+    sampled: Option<Rc<GpuImage>>,
     uniforms: Buffer,
     bind_group: BindGroup,
     size: [u16; 2],
@@ -36,6 +37,13 @@ struct DirectUniform {
     buffer: Buffer,
     effect_bind: BindGroup,
     composite_bind: BindGroup,
+    backdrop: Option<DirectBackdropBinding>,
+}
+
+struct DirectBackdropBinding {
+    filtered: TextureView,
+    original: TextureView,
+    bind: BindGroup,
 }
 
 impl EffectTarget {
@@ -72,6 +80,7 @@ impl EffectTarget {
         Self {
             _texture: texture,
             view,
+            sampled: None,
             uniforms,
             bind_group,
             size,
@@ -213,18 +222,33 @@ impl ShaderRenderer {
         });
         if self.direct_used == 0 {
             self.direct_uniforms.clear();
+        } else {
+            for uniform in &mut self.direct_uniforms[self.direct_used..] {
+                uniform.backdrop = None;
+            }
         }
     }
 
-    /// Render to a native wgpu view without a Vello texture-binding adapter.
-    pub fn render_view(
+    pub(crate) fn clear_direct_backdrop_bindings(&mut self) {
+        for uniform in &mut self.direct_uniforms {
+            uniform.backdrop = None;
+        }
+    }
+
+    /// Use the sampled binding for this output texture until it is replaced.
+    pub(crate) fn render_image(
         &mut self,
         effect: &ShaderEffect,
         device: &Device,
         queue: &Queue,
         encoder: &mut CommandEncoder,
-    ) -> TextureView {
-        self.render_target(effect, device, queue, encoder)
+        image_layout: &BindGroupLayout,
+    ) -> Rc<GpuImage> {
+        let target = self.render_target(effect, device, queue, encoder);
+        target
+            .sampled
+            .get_or_insert_with(|| GpuImage::from_view(device, image_layout, &target.view))
+            .clone()
     }
 
     /// Evaluate a backdrop-reading effect and replace the covered framebuffer
@@ -252,29 +276,39 @@ impl ShaderRenderer {
             0.,
             0.,
         ];
-        let (uniforms, effect_bind, composite_bind) =
+        let slot =
             self.direct_uniform(effect, [mapping, mip_limits], composite, mix, device, queue);
         let pipeline = self.direct_backdrop_pipeline(device, effect, mask_layout);
-        let backdrop_bind = bindings::group(
-            device,
-            Some("Plico direct backdrop bind"),
-            &self.backdrop_layout,
-            [
-                wgpu::BindingResource::TextureView(backdrop),
-                wgpu::BindingResource::Sampler(&self.backdrop_sampler),
-                wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                    buffer: &uniforms,
-                    offset: self.direct_mapping_offset,
-                    size: std::num::NonZeroU64::new(MAPPING_BYTES),
-                }),
-                wgpu::BindingResource::TextureView(original_backdrop),
-            ],
-        );
+        let slot = &mut self.direct_uniforms[slot];
+        if slot.backdrop.as_ref().is_some_and(|binding| {
+            binding.filtered != *backdrop || binding.original != *original_backdrop
+        }) {
+            slot.backdrop = None;
+        }
+        let backdrop_bind = slot.backdrop.get_or_insert_with(|| DirectBackdropBinding {
+            filtered: backdrop.clone(),
+            original: original_backdrop.clone(),
+            bind: bindings::group(
+                device,
+                Some("Plico direct backdrop bind"),
+                &self.backdrop_layout,
+                [
+                    wgpu::BindingResource::TextureView(backdrop),
+                    wgpu::BindingResource::Sampler(&self.backdrop_sampler),
+                    wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer: &slot.buffer,
+                        offset: self.direct_mapping_offset,
+                        size: std::num::NonZeroU64::new(MAPPING_BYTES),
+                    }),
+                    wgpu::BindingResource::TextureView(original_backdrop),
+                ],
+            ),
+        });
         pass.set_scissor_rect(scissor[0], scissor[1], scissor[2], scissor[3]);
         pass.set_pipeline(&pipeline);
-        pass.set_bind_group(0, &effect_bind, &[]);
-        pass.set_bind_group(1, &backdrop_bind, &[]);
-        pass.set_bind_group(2, &composite_bind, &[]);
+        pass.set_bind_group(0, &slot.effect_bind, &[]);
+        pass.set_bind_group(1, &backdrop_bind.bind, &[]);
+        pass.set_bind_group(2, &slot.composite_bind, &[]);
         pass.set_bind_group(3, mask, &[]);
         pass.draw(0..3, 0..1);
     }
@@ -298,7 +332,7 @@ impl ShaderRenderer {
         device: &Device,
         queue: &Queue,
         encoder: &mut CommandEncoder,
-    ) -> TextureView {
+    ) -> &mut EffectTarget {
         // A retained scene snapshot may contain several versions of one surface
         // (for example before/after a theme reveal). Distinct versions in the
         // same submission must never share a texture or uniform buffer.
@@ -328,7 +362,7 @@ impl ShaderRenderer {
         target.used_in_frame = self.frame;
         target.rendered_in_frame = self.frame;
         if target.effect.as_ref() == Some(effect) && !effect.reads_backdrop() {
-            return target.view.clone();
+            return target;
         }
         let pipeline = Self::pipeline(&mut self.pipelines, &self.layout, device, effect.source());
         let uniforms = effect.uniform_words();
@@ -347,7 +381,7 @@ impl ShaderRenderer {
         }
 
         target.effect = Some(effect.clone());
-        target.view.clone()
+        target
     }
 
     fn direct_uniform(
@@ -358,7 +392,7 @@ impl ShaderRenderer {
         mix: [f32; 4],
         device: &Device,
         queue: &Queue,
-    ) -> (Buffer, BindGroup, BindGroup) {
+    ) -> usize {
         if self.direct_used == self.direct_uniforms.len() {
             self.direct_uniform_allocations += 1;
             let buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -391,14 +425,12 @@ impl ShaderRenderer {
                 buffer,
                 effect_bind,
                 composite_bind,
+                backdrop: None,
             });
         } else {
             self.direct_uniform_reuses += 1;
         }
-        let target = &self.direct_uniforms[self.direct_used];
-        let buffer = target.buffer.clone();
-        let effect_bind = target.effect_bind.clone();
-        let composite_bind = target.composite_bind.clone();
+        let slot = self.direct_used;
         self.direct_used += 1;
         let effect_words = effect.uniform_words();
         let effect_bytes = bytemuck::cast_slice(&effect_words);
@@ -417,8 +449,8 @@ impl ShaderRenderer {
                 composite[3],
                 mix,
             ]));
-        queue.write_buffer(&buffer, 0, &self.direct_upload);
-        (buffer, effect_bind, composite_bind)
+        queue.write_buffer(&self.direct_uniforms[slot].buffer, 0, &self.direct_upload);
+        slot
     }
 
     fn direct_backdrop_pipeline(

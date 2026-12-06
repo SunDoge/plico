@@ -142,6 +142,8 @@ pub struct PreparedScene {
     damage_visited: std::cell::Cell<bool>,
     image_sources: OnceCell<Option<Box<[u64]>>>,
     image_sources_visited: std::cell::Cell<bool>,
+    image_source_snapshot: OnceCell<std::num::NonZeroU64>,
+    has_image_sources: bool,
     payloads: Payloads,
     layer_indices: Vec<usize>,
     has_effects: bool,
@@ -1310,6 +1312,7 @@ impl Renderer {
         > = vec![None];
         let mut draws = Vec::new();
         let mut payloads = Payloads::default();
+        let mut has_child_image_sources = false;
         let mut layer_indices = Vec::new();
         let mut pending_paths = Vec::new();
         let mut transformed_paths = Vec::new();
@@ -2163,6 +2166,7 @@ impl Renderer {
                             draws.push(mask_draw(&mut payloads, mask));
                         }
                         layer_indices.push(reused_root_fills + draws.len() + inserted);
+                        has_child_image_sources |= layer.scene.has_image_sources;
                         draws.push(layer_draw(&mut payloads, layer));
                         draws.push(match parent {
                             Some(mask) => mask_draw(&mut payloads, mask),
@@ -2195,6 +2199,7 @@ impl Renderer {
                         if prepared.draw_count() != 0 {
                             let start = reused_root_fills + draws.len() + inserted;
                             inserted += prepared.draw_count();
+                            has_child_image_sources |= prepared.has_image_sources;
                             replay_runs.push(ReplayRun {
                                 scene: prepared,
                                 source_command: index,
@@ -2813,6 +2818,10 @@ impl Renderer {
                 .layers
                 .iter()
                 .all(|layer| layer.scene.reusable_raster());
+        let has_image_sources = has_child_image_sources
+            || !payloads.images.is_empty()
+            || !payloads.coverage_paths.is_empty()
+            || !payloads.masks.is_empty();
         let prepared = std::rc::Rc::new(PreparedScene {
             key,
             isolated_snapshot,
@@ -2821,6 +2830,8 @@ impl Renderer {
             damage_visited: std::cell::Cell::new(false),
             image_sources: OnceCell::new(),
             image_sources_visited: std::cell::Cell::new(false),
+            image_source_snapshot: OnceCell::new(),
+            has_image_sources,
             payloads,
             layer_indices,
             has_effects,
@@ -3286,6 +3297,8 @@ mod storage_profile {
             damage_visited: std::cell::Cell::new(false),
             image_sources: OnceCell::new(),
             image_sources_visited: std::cell::Cell::new(false),
+            image_source_snapshot: OnceCell::new(),
+            has_image_sources: false,
             payloads,
             layer_indices: Vec::new(),
             has_effects: false,

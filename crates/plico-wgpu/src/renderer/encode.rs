@@ -2,7 +2,6 @@ use super::backdrop::{
     BackdropSnapshot, GroupComposite, account_fixed_snapshot, capture_backdrop, draw_backdrop,
     effect_output_scissor,
 };
-use super::effects::visit_images;
 use super::ring::intersect_scissor;
 use super::*;
 
@@ -213,8 +212,7 @@ impl Renderer {
             && self.target.as_ref().is_some_and(|t| t.size == size);
         let counters = (self.layer_allocations, self.layer_reuses);
         if !unchanged {
-            self.images.begin_frame();
-            visit_images(items, &mut |image| self.images.retain_source(image));
+            let sources_unchanged = self.begin_image_frame(items);
             let texture_limit = self.layer_texture_limit();
             if let Some(height) = self
                 .positioned_glyph_atlas
@@ -228,7 +226,7 @@ impl Renderer {
                 if masks.full || masks.unsubmitted {
                     self.path_masks = None;
                 } else {
-                    masks.begin_frame(|id| self.images.retains_source(id));
+                    masks.begin_frame(sources_unchanged, |id| self.images.retains_source(id));
                 }
             }
             self.prepare_effect_frame(items)?;
@@ -390,9 +388,6 @@ impl Renderer {
         let [width, height] = size;
         // If the persistent target was recreated, partial preservation is impossible.
         let regions = regions.filter(|_| self.target.as_ref().is_some_and(|t| t.size == size));
-        if self.layer_depth == 0 {
-            self.reserve_layer_rasters(items);
-        }
         let selected;
         let items = if let Some(regions) = regions.filter(|regions| !regions.is_empty()) {
             selected = items.select_damage(regions);
@@ -400,6 +395,13 @@ impl Renderer {
         } else {
             items
         };
+        if self.layer_depth == 0 {
+            self.reserve_layer_rasters(if regions.is_some_and(|regions| regions.is_empty()) {
+                DrawSource::Borrowed(&[])
+            } else {
+                items
+            });
+        }
         let folded_background = if self.layer_depth == 0
             && self.inherited_backdrop.is_none()
             && self.source == crate::DEFAULT_MATERIAL

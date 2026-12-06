@@ -108,14 +108,17 @@ impl LayerTarget {
 }
 
 impl Renderer {
-    /// A texture the frame still references must survive earlier allocations.
-    /// Index only submitted snapshots, before selecting draws for damage.
+    /// A texture selected for drawing must survive earlier allocations.
+    /// Index only submitted snapshots before encoding any child layer.
     pub(super) fn reserve_layer_rasters(&mut self, items: DrawSource<'_>) {
         self.layer_raster_frame = self.layer_raster_frame.wrapping_add(1);
         self.frame_layer_rasters.clear();
         self.frame_layer_content.clear();
         self.layer_used.clear();
         self.layer_used.resize(self.layer_pool.len(), false);
+        if items.layers().next().is_none() {
+            return;
+        }
         #[cfg(test)]
         if self.force_layer_repaint {
             return;
@@ -168,11 +171,11 @@ impl Renderer {
         }
     }
 
-    pub(super) fn reuse_layer_raster(
-        &mut self,
+    pub(super) fn submitted_layer_raster_slot(
+        &self,
         layer: &crate::scene::PreparedLayer,
         filter: Option<GaussianBlur>,
-    ) -> Option<LayerRaster> {
+    ) -> Option<usize> {
         if !layer.scene.reusable_raster() {
             return None;
         }
@@ -184,12 +187,18 @@ impl Renderer {
         let &slot = self
             .frame_layer_rasters
             .get(&LayerRasterKey::for_layer(layer, key))?;
-        let entry = self.layer_pool.get_mut(slot)?.as_mut()?;
-        let contents = entry.contents.as_ref()?;
         // Reservation validated any translated match and kept the slot live.
-        if !contents.submitted {
-            return None;
-        }
+        let contents = self.layer_pool.get(slot)?.as_ref()?.contents.as_ref()?;
+        contents.submitted.then_some(slot)
+    }
+
+    pub(super) fn reuse_layer_raster(
+        &mut self,
+        layer: &crate::scene::PreparedLayer,
+        filter: Option<GaussianBlur>,
+    ) -> Option<LayerRaster> {
+        let slot = self.submitted_layer_raster_slot(layer, filter)?;
+        let entry = self.layer_pool[slot].as_mut()?;
         // Keep this target available for every sample recorded in this frame.
         entry.last_used_frame = self.layer_raster_frame;
         self.layer_used[slot] = true;
@@ -296,6 +305,9 @@ impl Renderer {
         self.backdrop_contexts.clear();
         self.context_charged.clear();
         self.backdrop_pool.clear();
+        if let Some(effects) = &mut self.effects {
+            effects.clear_direct_backdrop_bindings();
+        }
         if let Some(gaussian) = &mut self.backdrop_gaussian {
             gaussian.clear();
         }

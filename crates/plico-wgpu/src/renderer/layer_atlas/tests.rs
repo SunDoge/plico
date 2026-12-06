@@ -231,6 +231,7 @@ fn titled_atlas_cards_keep_rasters_for_integer_motion() {
     let mut atlas = pollster::block_on(Renderer::new()).unwrap();
     let mut separate = pollster::block_on(Renderer::new()).unwrap();
     separate.force_separate_layers = true;
+    separate.force_layer_repaint = true;
     for (cards, (x, y), passes) in [
         (&cards, (0., 0.), 1),
         (&cards, (0., 1.), 0),
@@ -241,6 +242,7 @@ fn titled_atlas_cards_keep_rasters_for_integer_motion() {
     ] {
         let mut scene = Scene::new();
         scene.append_cached_scene(cards.clone(), Affine::translate((x, y)));
+        atlas.trim_native_atlas();
         let actual = atlas
             .render_scene(&scene, [352, 48], [0.; 4], false)
             .unwrap();
@@ -259,6 +261,66 @@ fn titled_atlas_cards_keep_rasters_for_integer_motion() {
             passes,
             "offset {x},{y}"
         );
+        assert_eq!(atlas.text_stats().cached_glyphs == 0, passes == 0);
+    }
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+#[cfg(all(target_os = "linux", feature = "system-text"))]
+fn retained_atlas_titles_leave_glyphs_for_a_layer_beyond_tile_limit() {
+    let size = [352, 680];
+    let mut atlas = pollster::block_on(Renderer::new()).unwrap();
+    atlas
+        .render_scene(&titled_cards(MAX_TILES as u32, false), size, [0.; 4], false)
+        .unwrap();
+    assert_eq!(
+        atlas.batch_stats().layer_atlas_content_draws,
+        MAX_TILES as u64
+    );
+
+    atlas.trim_native_atlas();
+    let overflow = titled_cards(MAX_TILES as u32 + 1, false);
+    let actual = atlas.render_scene(&overflow, size, [0.; 4], false).unwrap();
+    assert_eq!(atlas.batch_stats().layer_atlas_content_draws, 0);
+    assert_eq!(atlas.batch_stats().layer_color_passes, 1);
+    assert!(atlas.text_stats().cached_glyphs > 0);
+
+    let mut reference = pollster::block_on(Renderer::new()).unwrap();
+    reference.force_separate_layers = true;
+    let expected = reference
+        .render_scene(&overflow, size, [0.; 4], false)
+        .unwrap();
+    assert!(actual == expected);
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+#[cfg(all(target_os = "linux", feature = "system-text"))]
+fn retained_title_rasters_survive_glyph_atlas_eviction() {
+    use kurbo::Affine;
+    use plico_renderer::Scene;
+
+    let cards = titled_cards(4, false);
+    let changed = titled_cards(4, true);
+    let mut cached = pollster::block_on(Renderer::new()).unwrap();
+    let mut reference = pollster::block_on(Renderer::new()).unwrap();
+    cached.force_separate_layers = true;
+    reference.force_separate_layers = true;
+    reference.force_layer_repaint = true;
+    for (cards, y, passes) in [(&cards, 0., 4), (&cards, 1., 0), (&changed, 2., 1)] {
+        cached.trim_native_atlas();
+        let mut scene = Scene::new();
+        scene.append_cached_scene(cards.clone(), Affine::translate((0., y)));
+        let actual = cached
+            .render_scene(&scene, [352, 48], [0.; 4], false)
+            .unwrap();
+        let expected = reference
+            .render_scene(&scene, [352, 48], [0.; 4], false)
+            .unwrap();
+        assert!(actual == expected, "offset {y}");
+        assert_eq!(cached.batch_stats().layer_color_passes, passes);
+        assert_eq!(cached.text_stats().cached_glyphs == 0, passes == 0);
     }
 }
 
@@ -314,6 +376,182 @@ fn profile_atlas_integer_scroll() {
 #[cfg(all(target_os = "linux", feature = "system-text"))]
 fn profile_atlas_integer_scroll_with_titles() {
     profile_integer_motion(&titled_cards(32, false), [352, 320], 32);
+}
+
+#[test]
+#[ignore = "manual release benchmark; requires a working wgpu adapter"]
+#[cfg(all(target_os = "linux", feature = "system-text"))]
+fn profile_standalone_integer_scroll_with_titles() {
+    use kurbo::Affine;
+    use plico_renderer::Scene;
+
+    let size = [352, 320];
+    let cards = titled_cards(32, false);
+    let poses = [0., 1.].map(|y| {
+        let mut scene = Scene::new();
+        scene.append_cached_scene(cards.clone(), Affine::translate((0., y)));
+        scene
+    });
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    renderer.force_separate_layers = true;
+    let mut samples = Vec::new();
+    for frame in 0..261 {
+        let plan = renderer
+            .plan_scene_frame(&poses[frame % 2], size, [0.; 4], false)
+            .unwrap();
+        let previous_reuses = renderer.layer_pool_stats().reuses;
+        let start = Instant::now();
+        let commands = renderer.encode_scene_plan(plan).unwrap();
+        let elapsed = start.elapsed();
+        renderer.read_frame(commands, size).unwrap();
+        if frame > 20 {
+            assert_eq!(renderer.batch_stats().layer_color_passes, 0);
+            assert_eq!(renderer.layer_pool_stats().reuses - previous_reuses, 32);
+            samples.push(elapsed);
+        }
+    }
+    samples.sort_unstable();
+    eprintln!(
+        "32 retained card titles encode p50={:?} p95={:?}",
+        samples[samples.len() / 2],
+        samples[samples.len() * 95 / 100]
+    );
+}
+
+#[cfg(all(target_os = "linux", feature = "system-text"))]
+fn sparse_damage_title_frames(marker_x: f64) -> [plico_renderer::Scene; 2] {
+    use kurbo::{Affine, Rect};
+    use peniko::{Color, Fill};
+    use plico_renderer::Scene;
+
+    let cards = titled_cards(96, false);
+    [Color::from_rgb8(12, 34, 56), Color::WHITE].map(|color| {
+        let mut scene = Scene::new();
+        scene.append_cached_scene(cards.clone(), Affine::IDENTITY);
+        scene.fill(
+            Fill::NonZero,
+            Affine::IDENTITY,
+            color,
+            None,
+            &Rect::new(marker_x, 16., marker_x + 3., 19.),
+        );
+        scene
+    })
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+#[cfg(all(target_os = "linux", feature = "system-text"))]
+fn sparse_damage_only_reserves_layers_sampled_by_the_frame() {
+    let size = [400, 960];
+    for (marker_x, reserved) in [(16., 1), (380., 0)] {
+        let [before, after] = sparse_damage_title_frames(marker_x);
+        let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+        renderer.force_separate_layers = true;
+        renderer.render_scene(&before, size, [0.; 4], true).unwrap();
+        assert_eq!(renderer.batch_stats().layer_color_passes, 96);
+        let actual = renderer.render_scene(&after, size, [0.; 4], true).unwrap();
+        assert_eq!(renderer.batch_stats().layer_color_passes, 0);
+        assert_eq!(
+            renderer.layer_used.iter().filter(|used| **used).count(),
+            reserved
+        );
+        assert_eq!(renderer.layer_pool_stats().entries, 96);
+
+        let expected = renderer.render_scene(&after, size, [0.; 4], false).unwrap();
+        assert!(actual == expected);
+        assert_eq!(renderer.batch_stats().layer_color_passes, 0);
+        assert_eq!(renderer.layer_used.iter().filter(|used| **used).count(), 96);
+    }
+}
+
+#[test]
+#[ignore = "manual release benchmark; requires a working wgpu adapter"]
+#[cfg(all(target_os = "linux", feature = "system-text"))]
+fn profile_standalone_title_reservation_with_sparse_damage() {
+    let size = [400, 960];
+    for (marker_x, sampled_layers) in [(16., 1), (380., 0)] {
+        let scenes = sparse_damage_title_frames(marker_x);
+        let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+        renderer.force_separate_layers = true;
+        let mut samples = Vec::new();
+        for frame in 0..141 {
+            let plan = renderer
+                .plan_scene_frame(&scenes[frame % 2], size, [0.; 4], true)
+                .unwrap();
+            let old_reuses = renderer.layer_reuses;
+            let start = Instant::now();
+            let commands = renderer.encode_scene_plan(plan).unwrap();
+            let elapsed = start.elapsed();
+            renderer.read_frame(commands, size).unwrap();
+            if frame > 20 {
+                assert_eq!(renderer.batch_stats().layer_color_passes, 0);
+                assert_eq!(renderer.layer_reuses - old_reuses, sampled_layers);
+                samples.push(elapsed);
+            }
+        }
+        samples.sort_unstable();
+        eprintln!(
+            "96 layers, {sampled_layers} sampled: encode p50={:?} p95={:?}",
+            samples[samples.len() / 2],
+            samples[samples.len() * 95 / 100]
+        );
+
+        let prepared = renderer.prepare_scene(&scenes[0], size).unwrap();
+        let whole = super::DrawSource::Prepared(&prepared);
+        let draws = whole.select_damage(&[[marker_x as u32, 16, 3, 3]]);
+        let selected = super::DrawSource::Borrowed(&draws);
+        for (scope, source) in [("whole", whole), ("selected", selected)] {
+            let mut samples = [0.; 30];
+            for sample in &mut samples {
+                let start = Instant::now();
+                for _ in 0..2048 {
+                    renderer.reserve_layer_rasters(std::hint::black_box(source));
+                    std::hint::black_box(&renderer.layer_used);
+                }
+                *sample = start.elapsed().as_secs_f64() * 1e6 / 2048.;
+            }
+            samples.sort_unstable_by(f64::total_cmp);
+            eprintln!("{scope} layer reservation p50={:.3} µs", samples[15]);
+        }
+    }
+}
+
+#[test]
+#[ignore = "manual CPU resource traversal benchmark; requires a working wgpu adapter"]
+#[cfg(all(target_os = "linux", feature = "system-text"))]
+fn profile_image_sources_for_title_layers() {
+    use kurbo::Affine;
+    use std::hint::black_box;
+
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let mut cards = titled_cards(96, false);
+    let cover = card_cover([32, 85, 151, 255]);
+    for count in 0..=1 {
+        if count == 1 {
+            cards.append_cached_scene(card_scene(1, &cover, None), Affine::translate((360., 8.)));
+        }
+        let prepared = renderer.prepare_scene(&cards, [400, 960]).unwrap();
+        assert_eq!(
+            super::DrawSource::Prepared(&prepared).layers().count(),
+            96 + count
+        );
+        let mut samples = [0.; 30];
+        for sample in &mut samples {
+            let start = Instant::now();
+            let mut visited = 0;
+            for _ in 0..4096 {
+                black_box(&prepared).visit_image_sources(&mut |id| {
+                    assert_eq!(black_box(id), cover.image.data.id());
+                    visited += 1;
+                });
+            }
+            *sample = start.elapsed().as_secs_f64() * 1e9 / 4096.;
+            assert_eq!(visited, 4096 * count);
+        }
+        samples.sort_unstable_by(f64::total_cmp);
+        eprintln!("{count} image sources: traversal p50={:.1} ns", samples[15]);
+    }
 }
 
 fn profile_integer_motion(cards: &plico_renderer::Scene, size: [u32; 2], count: u64) {

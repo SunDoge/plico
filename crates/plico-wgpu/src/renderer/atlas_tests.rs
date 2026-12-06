@@ -71,6 +71,15 @@ fn child_layer_cannot_recycle_parent_glyph_uvs() {
         }
     }
     assert!(full);
+    let recycled = renderer.text_stats().recycled_frames;
+    let retained = renderer
+        .render_scene(&scene, [256, 64], [1.; 4], false)
+        .unwrap();
+    assert_eq!(retained, expected);
+    assert_eq!(renderer.text_stats().recycled_frames, recycled);
+
+    // Only a child that needs drawing should force glyph atlas recycling.
+    renderer.force_layer_repaint = true;
     let actual = renderer
         .render_scene(&scene, [256, 64], [1.; 4], false)
         .unwrap();
@@ -78,7 +87,7 @@ fn child_layer_cannot_recycle_parent_glyph_uvs() {
         actual, expected,
         "child layer invalidated already prepared parent UVs"
     );
-    assert!(renderer.text_stats().recycled_frames > 0);
+    assert_eq!(renderer.text_stats().recycled_frames, recycled + 1);
 }
 
 #[test]

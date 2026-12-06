@@ -3,7 +3,12 @@ use crate::bindings;
 use crate::{Error, Quad, Result};
 use peniko::{Extend, ImageAlphaType, ImageData, ImageFormat, ImageQuality, WeakBlob};
 use rustc_hash::{FxBuildHasher, FxHashSet};
-use std::{cell::OnceCell, collections::HashMap, num::NonZeroUsize, rc::Rc};
+use std::{
+    cell::OnceCell,
+    collections::HashMap,
+    num::{NonZeroU64, NonZeroUsize},
+    rc::Rc,
+};
 
 /// A physical-pixel textured quad. UVs are normalized source coordinates.
 pub struct ImageQuad {
@@ -281,6 +286,7 @@ pub(crate) struct ImageCache {
     // cannot sample uninitialized levels.
     pending_mips: Vec<wgpu::Texture>,
     frame_sources: FxHashSet<u64>,
+    source_snapshot: Option<NonZeroU64>,
     frame: u64,
     frame_open: bool,
     #[cfg(test)]
@@ -309,6 +315,7 @@ impl ImageCache {
             mip_generator: None,
             pending_mips: Vec::new(),
             frame_sources: FxHashSet::default(),
+            source_snapshot: None,
             frame: 0,
             frame_open: false,
             #[cfg(test)]
@@ -668,10 +675,16 @@ impl ImageCache {
             (compatible(old, entry) && entry.source.upgrade().is_none()).then_some(*old)
         })
     }
-    pub fn begin_frame(&mut self) {
+    /// Return whether the frame can reuse its existing source membership table.
+    pub fn begin_frame(&mut self, source_snapshot: Option<NonZeroU64>) -> bool {
         self.frame = self.frame.wrapping_add(1);
         self.frame_open = true;
+        if source_snapshot.is_some() && source_snapshot == self.source_snapshot {
+            return true;
+        }
+        self.source_snapshot = source_snapshot;
         self.frame_sources.clear();
+        false
     }
     /// Register a source owned by the frame's draw stream through finish_frame.
     pub fn retain_source(&mut self, id: u64) {
@@ -711,6 +724,7 @@ impl ImageCache {
         self.entries.clear();
         self.frame_open = false;
         self.frame_sources.clear();
+        self.source_snapshot = None;
         self.mip_generator = None;
         self.pending_mips.clear();
         self.bytes = 0;

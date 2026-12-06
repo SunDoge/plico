@@ -352,32 +352,6 @@ impl Renderer {
     ) -> Result<PreparedInstances> {
         #[cfg(all(target_os = "linux", feature = "system-text"))]
         {
-            if self.layer_depth == 0
-                && items
-                    .iter()
-                    .any(|item| matches!(item, crate::Draw::Layer(_)))
-            {
-                let _preflight =
-                    tracing::debug_span!(target: "plico::perf", "wgpu.warm_layer_text").entered();
-                // Reserve the complete graph's glyphs before submitting any
-                // child. A child must never recycle UVs already prepared in its parent.
-                let warm = self.warm_layer_text(items, size);
-                if matches!(
-                    warm,
-                    Err(Error::Text {
-                        source: plico_native::text::Error::AtlasFull
-                    })
-                ) {
-                    self.atlas.as_mut().expect("full atlas").clear();
-                    self.text_stats.recycled_frames += 1;
-                    self.warm_layer_text(items, size)?;
-                } else {
-                    warm?;
-                }
-                // A tile binds the glyph atlas while encoding the shared
-                // pass. Publish its texture before that bind is captured.
-                self.upload_glyphs();
-            }
             let result = self.encode_items(
                 items,
                 size,
@@ -423,8 +397,29 @@ impl Renderer {
         )
     }
     #[cfg(all(target_os = "linux", feature = "system-text"))]
-    fn warm_layer_text(&mut self, items: DrawSource<'_>, size: [u32; 2]) -> Result<()> {
-        for item in items.iter() {
+    pub(super) fn prepare_layer_text(
+        &mut self,
+        items: DrawSource<'_>,
+        size: [u32; 2],
+        retained_tiles: &[(usize, [u32; 4])],
+    ) -> Result<()> {
+        let _preflight =
+            tracing::debug_span!(target: "plico::perf", "wgpu.warm_layer_text").entered();
+        // Reserve the drawing graph's glyphs before recording any child pass.
+        self.warm_layer_text(items, size, retained_tiles)?;
+        // Publish the texture before a dirty tile captures its bind group.
+        self.upload_glyphs();
+        Ok(())
+    }
+
+    #[cfg(all(target_os = "linux", feature = "system-text"))]
+    fn warm_layer_text(
+        &mut self,
+        items: DrawSource<'_>,
+        size: [u32; 2],
+        mut retained_tiles: &[(usize, [u32; 4])],
+    ) -> Result<()> {
+        for (index, item) in items.iter().enumerate() {
             match &item {
                 crate::Draw::Text(run) => {
                     self.encode_text(run, size, |_| {})?;
@@ -433,7 +428,21 @@ impl Renderer {
                     if layer.alpha > 0.
                         && !layer.quad.clip.is_some_and(|r| r[2] <= 0. || r[3] <= 0.) =>
                 {
-                    self.warm_layer_text(DrawSource::Prepared(&layer.scene), size)?
+                    // Atlas hits arrive in painter order and keep their pixels
+                    // even when dirty tiles require growth or fall back.
+                    if let Some((_, remaining)) = retained_tiles
+                        .split_first()
+                        .filter(|(tile, _)| tile.0 == index)
+                    {
+                        retained_tiles = remaining;
+                        continue;
+                    }
+                    if self
+                        .submitted_layer_raster_slot(layer, layer.raster_filter())
+                        .is_none()
+                    {
+                        self.warm_layer_text(DrawSource::Prepared(&layer.scene), size, &[])?;
+                    }
                 }
                 _ => {}
             }
@@ -588,7 +597,7 @@ impl Renderer {
         };
         self.batch_stats.occlusion_culled_draws += culled;
         let mut batched_layers = if depth == 0 {
-            self.encode_atlas_layers(items, encoder, partial_frame)?
+            self.encode_atlas_layers(items, size, encoder, partial_frame)?
         } else {
             super::layer_atlas::AtlasLayers::default()
         };

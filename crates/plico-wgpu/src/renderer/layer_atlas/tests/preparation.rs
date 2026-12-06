@@ -48,7 +48,7 @@ fn profile_committed_layer_atlas() {
             let start = Instant::now();
             for _ in 0..2048 {
                 let slots = renderer
-                    .encode_atlas_layers(source, &mut encoder, false)
+                    .encode_atlas_layers(source, [192; 2], &mut encoder, false)
                     .unwrap();
                 assert!(black_box(slots).packed_slot.is_some());
                 assert_eq!(

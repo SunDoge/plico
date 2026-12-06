@@ -131,7 +131,7 @@ pub(crate) fn capture(
 ) -> Vec<wgpu::TextureView> {
     let [_, _, width, height] = requests[0].region;
     let levels = requests.iter().map(|r| r.levels).max().unwrap();
-    let texture = textures.acquire(
+    let snapshot = textures.acquire(
         device,
         [width, height],
         requests.len() as u32,
@@ -151,7 +151,7 @@ pub(crate) fn capture(
                 aspect: wgpu::TextureAspect::All,
             },
             wgpu::TexelCopyTextureInfo {
-                texture: &texture,
+                texture: &snapshot.texture,
                 mip_level: 0,
                 origin: wgpu::Origin3d {
                     x: 0,
@@ -170,20 +170,12 @@ pub(crate) fn capture(
     if levels > 1 {
         prefilter
             .get_or_insert_with(|| MipGenerator::new(device))
-            .encode_mips(device, encoder, &texture);
+            .encode_mips(device, encoder, &snapshot.texture);
     }
     requests
         .iter()
         .enumerate()
-        .map(|(slot, r)| {
-            texture.create_view(&wgpu::TextureViewDescriptor {
-                dimension: Some(wgpu::TextureViewDimension::D2),
-                base_array_layer: slot as u32,
-                array_layer_count: Some(1),
-                mip_level_count: Some(r.levels),
-                ..Default::default()
-            })
-        })
+        .map(|(slot, r)| snapshot.sampled_view(slot, r.levels))
         .collect()
 }
 
