@@ -473,13 +473,19 @@ impl TreeInner {
         {
             return;
         }
-        self.paint_node_direct(id, parent_origin, scene, text, theme);
+        self.paint_node_direct(
+            id,
+            Affine::translate(parent_origin.to_vec2()),
+            scene,
+            text,
+            theme,
+        );
     }
 
     pub(crate) fn paint_node_direct(
         &mut self,
         id: NodeId,
-        parent_origin: KurboPoint,
+        parent_transform: Affine,
         scene: &mut Scene,
         text: &mut TextContext,
         theme: &Theme,
@@ -495,9 +501,9 @@ impl TreeInner {
                 && pod.last_paint_state == state
                 && let Some(cached) = &pod.cached_scene
             {
-                let x = parent_origin.x + f64::from(pod.origin.x);
-                let y = parent_origin.y + f64::from(pod.origin.y);
-                scene.append_cached_scene(cached.clone(), Affine::translate((x, y)));
+                let transform = parent_transform
+                    * Affine::translate((f64::from(pod.origin.x), f64::from(pod.origin.y)));
+                scene.append_cached_scene(cached.clone(), transform);
                 return;
             }
             (pod.origin, pod.size)
@@ -523,9 +529,9 @@ impl TreeInner {
             };
             widget.paint(&mut cx, &mut local_scene);
         }
-        let x = parent_origin.x + f64::from(origin.x);
-        let y = parent_origin.y + f64::from(origin.y);
-        scene.append_cached_scene(local_scene.clone(), Affine::translate((x, y)));
+        let transform =
+            parent_transform * Affine::translate((f64::from(origin.x), f64::from(origin.y)));
+        scene.append_cached_scene(local_scene.clone(), transform);
 
         let pod = self.pod_mut(id);
         pod.widget = Some(widget);
@@ -854,7 +860,7 @@ impl Tree {
         }
     }
 
-    /// Paint the retained tree into `scene`.
+    /// Paint the logical tree into a scene expressed in physical pixels.
     pub fn paint(&mut self, scene: &mut Scene, text: &mut TextContext, viewport: Size) {
         self.inner.paint_runs = 0;
         self.inner.sync_embedded_views(viewport);
@@ -866,14 +872,17 @@ impl Tree {
             f64::from(viewport.width),
             f64::from(viewport.height),
         );
-        scene.fill(Fill::NonZero, Affine::IDENTITY, bg, None, &bounds);
+        // Only apply device scale at scene roots. Cached descendant fragments,
+        // semantic bounds and input handling retain their logical coordinates.
+        let transform = Affine::scale(self.inner.device_scale);
+        scene.fill(Fill::NonZero, transform, bg, None, &bounds);
         let root = self.inner.root;
         self.inner
-            .paint_node_direct(root, KurboPoint::ZERO, scene, text, &self.theme);
+            .paint_node_direct(root, transform, scene, text, &self.theme);
         let overlays = self.inner.overlays.clone();
         for overlay_id in overlays {
             self.inner
-                .paint_node_direct(overlay_id, KurboPoint::ZERO, scene, text, &self.theme);
+                .paint_node_direct(overlay_id, transform, scene, text, &self.theme);
         }
         self.needs_paint = false;
     }

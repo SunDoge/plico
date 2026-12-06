@@ -911,3 +911,56 @@ fn tree_tester_settles_motion_with_the_host_clock_and_resizes_at_the_same_time()
     assert!(tester.settle_for(1, ten_ms));
     assert_eq!(tester.view().sample.now, ten_ms * 3);
 }
+
+#[test]
+fn frame_scales_scene_roots_and_keeps_layout_and_input_logical() {
+    use kurbo::Affine;
+    use plico_renderer::{Scene, SemanticRole, paint::PaintCommand};
+
+    struct View(bool);
+    impl TreeView for View {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            column().padding(12.).show(ui, |ui| {
+                checkbox("Include logs", &mut self.0).show(ui);
+            });
+        }
+    }
+
+    let mut source = TreeSource::new(View(false));
+    let mut text = TextContext::default();
+    let mut scene = Scene::new();
+    source.set_semantics_enabled(true);
+    source
+        .render_frame(&mut scene, &mut text, (200, 100), 1.)
+        .unwrap();
+    let bounds = source
+        .semantics()
+        .node_by_role(SemanticRole::CheckBox, "Include logs", None)
+        .unwrap()
+        .bounds;
+
+    source
+        .render_frame(&mut scene, &mut text, (200, 100), 2.)
+        .unwrap();
+    let scaled = scene.flattened();
+    let mut fills = scaled.commands.iter().filter_map(|command| match command {
+        PaintCommand::Fill { transform, .. } => Some(*transform),
+        _ => None,
+    });
+    assert_eq!(fills.next(), Some(Affine::scale(2.)));
+    assert_eq!(
+        fills.next(),
+        Some(Affine::scale(2.) * Affine::translate((12., 12.)))
+    );
+    assert_eq!(
+        source
+            .semantics()
+            .node_by_role(SemanticRole::CheckBox, "Include logs", None)
+            .unwrap()
+            .bounds,
+        bounds
+    );
+    let [x0, y0, x1, y1] = bounds;
+    click_at(&mut source, &mut text, (x0 + x1) / 2., (y0 + y1) / 2.);
+    assert!(source.view().0);
+}
