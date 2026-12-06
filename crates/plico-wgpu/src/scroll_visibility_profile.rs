@@ -91,6 +91,18 @@ fn profile_scroll_visibility_end_to_end() {
 
 #[test]
 #[ignore = "manual GPU scroll benchmark; not a CI speed threshold"]
+fn profile_integer_scroll_visibility_end_to_end() {
+    profile_scroll(6., false);
+}
+
+#[test]
+#[ignore = "manual GPU scroll benchmark; not a CI speed threshold"]
+fn profile_half_pixel_scroll_visibility_end_to_end() {
+    profile_scroll(6.5, false);
+}
+
+#[test]
+#[ignore = "manual GPU scroll benchmark; not a CI speed threshold"]
 fn profile_isolated_scroll_copy() {
     for shift in [false, true, true, false] {
         profile_scroll(6., shift);

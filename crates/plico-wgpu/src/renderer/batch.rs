@@ -535,7 +535,10 @@ impl Renderer {
     pub(super) fn clear_frame_references(&mut self) {
         self.pass_scratch.clear_references();
     }
-    fn intern_frame_image(&mut self, image: std::rc::Rc<crate::image::GpuImage>) -> usize {
+    pub(super) fn intern_frame_image(
+        &mut self,
+        image: std::rc::Rc<crate::image::GpuImage>,
+    ) -> usize {
         // Pointer identity is local to this pass, and every registered resource
         // is strongly owned by this pass's current/saved frame_images. The
         // map and owners are saved/restored together for nested layers.
@@ -579,10 +582,8 @@ impl Renderer {
         let mut batched_layers = if depth == 0 {
             self.encode_atlas_layers(items, encoder, partial_frame)?
         } else {
-            Vec::new()
-        }
-        .into_iter()
-        .peekable();
+            super::layer_atlas::AtlasLayers::default()
+        };
         // A backend without in-pass timestamp queries can still collect each
         // filter's endpoints by giving it an individual pass.
         let mut filters = (self
@@ -807,10 +808,11 @@ impl Renderer {
                         let slot = self.pass_scratch.deferred_layers.len();
                         self.pass_scratch.deferred_layers.push((*layer).clone());
                         slot
-                    } else if batched_layers.peek().is_some_and(|(i, _)| *i == index) {
-                        let (_, (image, tile)) = batched_layers.next().unwrap();
+                    } else if let Some((slot, tile)) =
+                        batched_layers.at(self.layer_atlas.as_ref(), index)
+                    {
                         atlas_tile = tile;
-                        self.intern_frame_image(image)
+                        slot
                     } else {
                         let resource = self.render_layer(layer, None, encoder, filters.as_mut())?;
                         self.intern_frame_image(resource.image)

@@ -1,5 +1,9 @@
 use super::*;
 
+mod coverage;
+mod positioned_glyphs;
+mod preparation;
+
 #[test]
 #[ignore = "manual release benchmark"]
 fn profile_layer_atlas_placement() {
@@ -755,65 +759,6 @@ fn shared_tile_pass_respects_repeated_and_changing_texture_bindings() {
         if moved {
             assert_eq!(stats.layer_atlas_uniform_writes, 1);
         }
-    }
-}
-
-#[test]
-#[ignore = "manual release benchmark; requires a working wgpu adapter"]
-fn profile_committed_layer_atlas() {
-    use kurbo::{Affine, Rect};
-    use plico_renderer::Scene;
-    use std::hint::black_box;
-
-    for count in [8, 32, MAX_TILES] {
-        let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-        let mut scene = Scene::new();
-        for index in 0..count {
-            let x = (index % 8) as f64 * 24.;
-            let y = (index / 8) as f64 * 24.;
-            let clip = Rect::new(x, y, x + 20., y + 20.);
-            scene.push_layer(
-                peniko::BlendMode::default(),
-                0.5,
-                Affine::IDENTITY,
-                &clip,
-                None,
-            );
-            scene.fill(
-                peniko::Fill::NonZero,
-                Affine::IDENTITY,
-                peniko::Color::WHITE,
-                None,
-                &clip,
-            );
-            scene.fill(
-                peniko::Fill::NonZero,
-                Affine::IDENTITY,
-                peniko::Color::BLACK,
-                None,
-                &Rect::new(x + 2., y + 2., x + 18., y + 18.),
-            );
-            scene.pop_layer();
-        }
-        renderer
-            .render_scene(&scene, [192; 2], [0.; 4], false)
-            .unwrap();
-        let prepared = renderer.prepare_scene(&scene, [192; 2]).unwrap();
-        let source = DrawSource::Prepared(&prepared);
-        let mut encoder = renderer.device.create_command_encoder(&Default::default());
-        let mut samples = Vec::new();
-        for _ in 0..30 {
-            let start = Instant::now();
-            for _ in 0..2048 {
-                let slots = renderer
-                    .encode_atlas_layers(source, &mut encoder, false)
-                    .unwrap();
-                assert_eq!(black_box(slots).len(), count);
-            }
-            samples.push(start.elapsed().as_secs_f64() * 1e6 / 2048.);
-        }
-        samples.sort_by(f64::total_cmp);
-        eprintln!("{count} committed tiles: p50={:.3} µs", samples[15]);
     }
 }
 

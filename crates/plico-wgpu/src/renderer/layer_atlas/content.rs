@@ -1,18 +1,27 @@
-use crate::{Draw, Quad, QuadGeometry, image::ImageQuad, scene::PreparedLayer};
+use crate::{
+    Draw, Quad, QuadGeometry,
+    image::{CoveragePath, CoverageTint, ImageQuad},
+    scene::{PreparedLayer, path_gradient::PathGradient},
+};
 use peniko::{Extend, ImageAlphaType, ImageFormat, ImageQuality};
 use rustc_hash::FxHasher;
 use std::hash::{Hash, Hasher};
 
-#[derive(PartialEq)]
+#[derive(Default, PartialEq)]
 pub(super) struct Content {
     pub(super) hash: u64,
     size: [f32; 2],
     draws: Vec<LocalDraw>,
+    gradients: Vec<PathGradient>,
+    // All text runs in the tile share this buffer.
+    #[cfg(all(target_os = "linux", feature = "system-text"))]
+    glyphs: Vec<LocalGlyph>,
 }
 
 #[derive(PartialEq)]
 enum LocalDraw {
     Quad(LocalQuad),
+    PositionedGlyph(LocalQuad),
     #[cfg(all(target_os = "linux", feature = "system-text"))]
     Text(LocalText),
 }
@@ -23,7 +32,29 @@ struct LocalQuad {
     // The vertex shader adds its AA fringe in world space before subtracting
     // frame.origin. Require the projected edges to agree, including rounding.
     edges: [f32; 4],
-    image: Option<LocalImage>,
+    raster: Option<LocalRaster>,
+}
+
+#[derive(PartialEq)]
+enum LocalRaster {
+    Image(LocalImage),
+    Coverage(LocalCoverage),
+}
+
+#[derive(PartialEq)]
+struct LocalCoverage {
+    id: u64,
+    size: [u32; 2],
+    transparent_center: Option<[u32; 4]>,
+    tint: LocalTint,
+    grayscale: bool,
+}
+
+#[derive(PartialEq)]
+enum LocalTint {
+    Path([u8; 4]),
+    Image([f32; 4]),
+    Gradient(usize),
 }
 
 #[derive(PartialEq)]
@@ -43,7 +74,7 @@ struct LocalImage {
 #[derive(PartialEq)]
 struct LocalText {
     layout: u64,
-    glyphs: Vec<LocalGlyph>,
+    glyphs: std::ops::Range<usize>,
     color: [f32; 4],
     clip: Option<[f32; 4]>,
     clip_radii: [f32; 4],
@@ -59,7 +90,12 @@ struct LocalGlyph {
 
 #[cfg(all(target_os = "linux", feature = "system-text"))]
 impl LocalText {
-    fn new(run: crate::text::TextRun<'_>, origin: [f32; 2], size: [f32; 2]) -> Option<Self> {
+    fn new(
+        run: crate::text::TextRun<'_>,
+        origin: [f32; 2],
+        size: [f32; 2],
+        local_glyphs: &mut Vec<LocalGlyph>,
+    ) -> Option<Self> {
         let clip = run.clip?;
         let glyphs = run.layout.glyphs();
         if glyphs.len() > 64
@@ -73,26 +109,25 @@ impl LocalText {
             return None;
         }
         let [ox, oy] = origin.map(f64::from);
-        let glyphs: Option<Vec<_>> = glyphs
-            .iter()
-            .map(|glyph| {
-                let x = glyph.x + run.origin[0];
-                let y = glyph.y + run.origin[1];
-                if ![x, y].into_iter().all(|v| v.abs() <= 8192.) {
-                    return None;
-                }
-                let (x, phase) = crate::text_phase::horizontal(x, 0.);
-                let y = crate::text_phase::vertical(y, 0.);
-                Some(LocalGlyph {
-                    origin: [(x - ox) as i16, (y - oy) as i16],
-                    phase,
-                })
-            })
-            .collect();
+        let start = local_glyphs.len();
+        local_glyphs.reserve(glyphs.len());
+        for glyph in glyphs {
+            let x = glyph.x + run.origin[0];
+            let y = glyph.y + run.origin[1];
+            if ![x, y].into_iter().all(|v| v.abs() <= 8192.) {
+                return None;
+            }
+            let (x, phase) = crate::text_phase::horizontal(x, 0.);
+            let y = crate::text_phase::vertical(y, 0.);
+            local_glyphs.push(LocalGlyph {
+                origin: [(x - ox) as i16, (y - oy) as i16],
+                phase,
+            });
+        }
         let clip = relative_clip(clip, origin, size, run.clip_radii);
         Some(Self {
             layout: run.layout.raster_id(),
-            glyphs: glyphs?,
+            glyphs: start..local_glyphs.len(),
             color: run.color,
             clip,
             clip_radii: run.clip_radii,
@@ -102,7 +137,11 @@ impl LocalText {
 }
 
 impl Content {
-    pub(super) fn new(layer: &PreparedLayer) -> Option<Self> {
+    pub(super) fn update(&mut self, layer: &PreparedLayer) -> Option<()> {
+        self.draws.clear();
+        self.gradients.clear();
+        #[cfg(all(target_os = "linux", feature = "system-text"))]
+        self.glyphs.clear();
         let [x, y, w, h] = layer.quad.rect;
         let source = layer.scene.draw_iter();
         if source.len() == 0
@@ -114,59 +153,53 @@ impl Content {
         let size = [w, h];
         let mut hash = FxHasher::default();
         size.map(f32::to_bits).hash(&mut hash);
-        let mut draws = Vec::with_capacity(source.len());
+        self.draws.reserve_exact(source.len());
         let origin = [x, y];
         for item in source {
             let draw = match item {
                 Draw::Quad(quad) => LocalDraw::Quad(LocalQuad::new(*quad, None, origin, size)?),
                 Draw::Image(image) => LocalDraw::Quad(LocalQuad::new(
                     image.quad,
-                    Some(LocalImage::new(image)?),
+                    Some(LocalRaster::Image(LocalImage::new(image)?)),
                     origin,
                     size,
                 )?),
+                Draw::PositionedGlyph(crate::image::PositionedGlyph(image)) => {
+                    LocalDraw::PositionedGlyph(LocalQuad::positioned_glyph(image, origin, size)?)
+                }
+                Draw::CoveragePath(path) => LocalDraw::Quad(LocalQuad::coverage(
+                    path,
+                    origin,
+                    size,
+                    &mut self.gradients,
+                )?),
                 #[cfg(all(target_os = "linux", feature = "system-text"))]
-                Draw::Text(text) => LocalDraw::Text(LocalText::new(text, origin, size)?),
+                Draw::Text(text) => {
+                    LocalDraw::Text(LocalText::new(text, origin, size, &mut self.glyphs)?)
+                }
                 _ => return None,
             };
-            draw.hash(&mut hash);
-            draws.push(draw);
+            self.hash_draw(&draw, &mut hash);
+            self.draws.push(draw);
         }
-        Some(Self {
-            hash: hash.finish(),
-            size,
-            draws,
-        })
+        self.hash = hash.finish();
+        self.size = size;
+        Some(())
     }
 
     pub(super) fn bytes(&self) -> usize {
-        let bytes =
-            std::mem::size_of::<Self>() + self.draws.capacity() * std::mem::size_of::<LocalDraw>();
+        let bytes = std::mem::size_of::<Self>()
+            + self.draws.capacity() * std::mem::size_of::<LocalDraw>()
+            + self.gradients.capacity() * std::mem::size_of::<PathGradient>();
         #[cfg(all(target_os = "linux", feature = "system-text"))]
-        let bytes = bytes
-            + self
-                .draws
-                .iter()
-                .map(|draw| match draw {
-                    LocalDraw::Text(text) => {
-                        text.glyphs.capacity() * std::mem::size_of::<LocalGlyph>()
-                    }
-                    _ => 0,
-                })
-                .sum::<usize>();
+        let bytes = bytes + self.glyphs.capacity() * std::mem::size_of::<LocalGlyph>();
         bytes
     }
-}
 
-fn bounded(value: f32) -> bool {
-    value.abs() <= 16384.
-}
-
-impl LocalDraw {
-    fn hash(&self, hash: &mut FxHasher) {
-        std::mem::discriminant(self).hash(hash);
-        match self {
-            Self::Quad(draw) => {
+    fn hash_draw(&self, draw: &LocalDraw, hash: &mut FxHasher) {
+        std::mem::discriminant(draw).hash(hash);
+        match draw {
+            LocalDraw::Quad(draw) | LocalDraw::PositionedGlyph(draw) => {
                 draw.edges.map(f32::to_bits).hash(hash);
                 draw.quad
                     .colors
@@ -174,16 +207,41 @@ impl LocalDraw {
                     .hash(hash);
                 draw.quad.border_color.map(f32::to_bits).hash(hash);
                 draw.quad.border_width.to_bits().hash(hash);
-                draw.image.as_ref().map(|image| image.id).hash(hash);
+                match &draw.raster {
+                    None => (),
+                    Some(LocalRaster::Image(image)) => image.id.hash(hash),
+                    Some(LocalRaster::Coverage(mask)) => {
+                        mask.id.hash(hash);
+                        std::mem::discriminant(&mask.tint).hash(hash);
+                        match mask.tint {
+                            LocalTint::Path(color) => color.hash(hash),
+                            LocalTint::Image(color) => color.map(f32::to_bits).hash(hash),
+                            LocalTint::Gradient(index) => {
+                                let gradient = &self.gradients[index];
+                                gradient
+                                    .colors
+                                    .map(|rgba| rgba.map(f32::to_bits))
+                                    .hash(hash);
+                                gradient.parameters.map(f32::to_bits).hash(hash);
+                                gradient.stops.map(f32::to_bits).hash(hash);
+                                gradient.mode.to_bits().hash(hash);
+                            }
+                        }
+                    }
+                }
             }
             #[cfg(all(target_os = "linux", feature = "system-text"))]
-            Self::Text(text) => {
+            LocalDraw::Text(text) => {
                 text.layout.hash(hash);
-                text.glyphs.first().hash(hash);
+                self.glyphs[text.glyphs.clone()].first().hash(hash);
                 text.color.map(f32::to_bits).hash(hash);
             }
         }
     }
+}
+
+fn bounded(value: f32) -> bool {
+    value.abs() <= 16384.
 }
 
 fn relative_clip(
@@ -199,9 +257,69 @@ fn relative_clip(
 }
 
 impl LocalQuad {
+    fn positioned_glyph(image: &ImageQuad, origin: [f32; 2], size: [f32; 2]) -> Option<Self> {
+        let [x, y, w, h] = image.quad.rect;
+        // The packed glyph path has no analytic edge coverage. Its separate
+        // image fallback matches when the same unmodified texels cover whole
+        // device pixels and both paths use the same rectangular clip.
+        if x.fract() != 0.
+            || y.fract() != 0.
+            || [w, h] != [image.image.width as f32, image.image.height as f32]
+            || image.uv != [0., 0., 1., 1.]
+            || image.quality != ImageQuality::Low
+            || image.extend != [Extend::Pad; 2]
+            || image.grayscale
+            || image.quad.radii != [0.; 4]
+            || image.quad.clip_radii != [0.; 4]
+        {
+            return None;
+        }
+        // All coordinates are bounded integers, so comparing the padded
+        // fallback edges also proves equality of the unpadded glyph edges.
+        Self::new(
+            image.quad,
+            Some(LocalRaster::Image(LocalImage::new(image)?)),
+            origin,
+            size,
+        )
+    }
+
+    fn coverage(
+        path: &CoveragePath,
+        origin: [f32; 2],
+        size: [f32; 2],
+        gradients: &mut Vec<PathGradient>,
+    ) -> Option<Self> {
+        let image = &path.image;
+        let [x, y, w, h] = path.quad.rect;
+        // Packed and standalone masks sample the same texel centers here.
+        if x.fract() != 0. || y.fract() != 0. || [w, h] != [image.width as f32, image.height as f32]
+        {
+            return None;
+        }
+        let tint = match &path.tint {
+            CoverageTint::Path(color) => LocalTint::Path(*color),
+            CoverageTint::Image(color) => LocalTint::Image(*color),
+            CoverageTint::Gradient(gradient) => {
+                // The shader's gradient parameters are relative to its mask.
+                let index = gradients.len();
+                gradients.push(**gradient);
+                LocalTint::Gradient(index)
+            }
+        };
+        let raster = LocalRaster::Coverage(LocalCoverage {
+            id: image.data.id(),
+            size: [image.width, image.height],
+            transparent_center: image.transparent_center,
+            tint,
+            grayscale: path.grayscale,
+        });
+        Self::new(path.quad, Some(raster), origin, size)
+    }
+
     fn new(
         mut quad: Quad,
-        image: Option<LocalImage>,
+        raster: Option<LocalRaster>,
         origin: [f32; 2],
         size: [f32; 2],
     ) -> Option<Self> {
@@ -231,7 +349,11 @@ impl LocalQuad {
             quad.clip_antialias = false;
         }
         quad.rect = [x - ox, y - oy, w, h];
-        Some(Self { quad, edges, image })
+        Some(Self {
+            quad,
+            edges,
+            raster,
+        })
     }
 }
 

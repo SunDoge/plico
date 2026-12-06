@@ -15,10 +15,13 @@ use frames::AtlasFrames;
 use std::rc::Rc;
 
 const SIDE: u32 = 1024;
+const WIDE_SIDE: u32 = 2048;
 const MAX_TILES: usize = 64;
 // Small atlases are faster to scan in place.
 const INDEX_MIN_TILES: usize = 48;
 const MAX_TILE_INSTANCES: usize = 1024;
+// Cover the intervening writes of a quarter-pixel phase cycle.
+const CONTENT_HISTORY_WRITES: u8 = 3;
 const INSTANCE_BYTES: u64 = std::mem::size_of::<Instance>() as u64;
 
 #[derive(Default)]
@@ -29,9 +32,11 @@ pub(super) struct LayerAtlas {
     instances: Option<wgpu::Buffer>,
     scratch: Vec<PassScratch>,
     runs: Vec<RunFlush>,
+    placements: Vec<(usize, [u32; 4])>,
     committed: Vec<TileVersion>,
     committed_slots: FxHashMap<LayerRasterKey, usize>,
     content_slots: FxHashMap<u64, usize>,
+    content_scratch: content::Content,
     pending: Option<AtlasWrite>,
 }
 
@@ -40,6 +45,7 @@ struct TileVersion {
     rect: [u32; 4],
     version: LayerVersion,
     content: Option<Rc<content::Content>>,
+    unused_writes: u8,
 }
 
 struct AtlasWrite {
@@ -195,7 +201,9 @@ impl LayerAtlas {
             .map(PassScratch::instance_bytes)
             .sum::<usize>()
             + self.runs.capacity() * std::mem::size_of::<RunFlush>()
+            + self.placements.capacity() * std::mem::size_of::<(usize, [u32; 4])>()
             + self.frames.as_ref().map_or(0, AtlasFrames::staging_bytes)
+            + self.content_scratch.bytes()
             + self
                 .committed
                 .iter()
@@ -207,6 +215,8 @@ impl LayerAtlas {
     pub(super) fn trim_scratch(&mut self) {
         self.scratch = Vec::new();
         self.runs = Vec::new();
+        self.placements = Vec::new();
+        self.content_scratch = content::Content::default();
     }
 
     fn clear_scratch_references(&mut self) {
@@ -246,7 +256,37 @@ impl Tile {
     }
 }
 
-type AtlasLayer = (usize, (std::rc::Rc<crate::image::GpuImage>, [f32; 4]));
+#[derive(Default)]
+pub(super) struct AtlasLayers {
+    packed_slot: Option<usize>,
+    next_packed: usize,
+    standalone: Vec<(usize, usize)>,
+    next_standalone: usize,
+}
+
+impl AtlasLayers {
+    pub(super) fn at(
+        &mut self,
+        atlas: Option<&LayerAtlas>,
+        draw_index: usize,
+    ) -> Option<(usize, [f32; 4])> {
+        if let Some(slot) = self.packed_slot
+            && let Some(&(index, tile)) =
+                atlas.and_then(|atlas| atlas.placements.get(self.next_packed))
+            && index == draw_index
+        {
+            self.next_packed += 1;
+            return Some((slot, tile.map(|p| p as f32)));
+        }
+        if let Some(&(index, slot)) = self.standalone.get(self.next_standalone)
+            && index == draw_index
+        {
+            self.next_standalone += 1;
+            return Some((slot, [0.; 4]));
+        }
+        None
+    }
+}
 
 fn append_tile_runs(scratch: &PassScratch, force_general: bool, out: &mut Vec<RunFlush>) -> bool {
     let start = out.len();
@@ -282,108 +322,154 @@ fn append_tile_runs(scratch: &PassScratch, force_general: bool, out: &mut Vec<Ru
 mod tests;
 
 impl Renderer {
+    fn atlas_candidate(
+        &self,
+        index: usize,
+        layer: &crate::scene::PreparedLayer,
+        width_limit: u32,
+    ) -> bool {
+        let [_, _, w, h] = layer.quad.rect;
+        if w <= 0. || h <= 0. || w > width_limit as f32 || h > SIDE as f32 {
+            return false;
+        }
+        layer.alpha != 0.
+            && layer.raster_filter().is_none()
+            && !layer.quad.clip.is_some_and(|r| r[2] <= 0. || r[3] <= 0.)
+            && !self.occlusion_scratch[0]
+                .get(index)
+                .is_some_and(|info| info.culled)
+            && layer.scene.is_atlas_leaf()
+    }
+
     pub(super) fn encode_atlas_layers(
         &mut self,
         items: DrawSource<'_>,
         encoder: &mut wgpu::CommandEncoder,
         partial_frame: bool,
-    ) -> Result<Vec<AtlasLayer>> {
+    ) -> Result<AtlasLayers> {
         #[cfg(test)]
         if self.force_separate_layers {
-            return Ok(Vec::new());
+            return Ok(AtlasLayers::default());
         }
-        if self.layer_texture_limit() < SIDE {
-            return Ok(Vec::new());
+        let texture_limit = self.layer_texture_limit();
+        if texture_limit < SIDE {
+            return Ok(AtlasLayers::default());
         }
-        let mut candidates = Vec::new();
-        for (index, layer) in items.layers() {
-            if layer.alpha == 0.
-                || layer.raster_filter().is_some()
-                || layer.quad.clip.is_some_and(|r| r[2] <= 0. || r[3] <= 0.)
-                || self.occlusion_scratch[0]
-                    .get(index)
-                    .is_some_and(|info| info.culled)
-                || !layer.scene.is_atlas_leaf()
-            {
-                continue;
-            }
-            let [x, y, w, h] = layer.quad.rect;
-            if w <= 0. || h <= 0. || w > SIDE as f32 || h > SIDE as f32 {
-                continue;
-            }
-            candidates.push((index, layer, [x, y], [w as u32, h as u32]));
-            if candidates.len() == MAX_TILES {
-                break;
-            }
-        }
-        if candidates.is_empty()
-            || (candidates.len() == 1
-                && self
-                    .layer_atlas
-                    .as_ref()
-                    .is_none_or(|atlas| atlas.target.is_none()))
+        let width_limit = if texture_limit >= WIDE_SIDE {
+            WIDE_SIDE
+        } else {
+            SIDE
+        };
+        let mut layers = items.layers();
+        let Some(first) =
+            layers.find(|&(index, layer)| self.atlas_candidate(index, layer, width_limit))
+        else {
+            return Ok(AtlasLayers::default());
+        };
+        // Avoid allocating an atlas for a single layer. Once it exists,
+        // retain its tiles even when just one is visible.
+        let second = if self
+            .layer_atlas
+            .as_ref()
+            .is_none_or(|atlas| atlas.target.is_none())
         {
-            return Ok(Vec::new());
-        }
+            let Some(second) =
+                layers.find(|&(index, layer)| self.atlas_candidate(index, layer, width_limit))
+            else {
+                return Ok(AtlasLayers::default());
+            };
+            Some(second)
+        } else {
+            None
+        };
+        let mut prefetched = std::iter::once(first).chain(second);
         let mut atlas = self.layer_atlas.take().unwrap_or_default();
         atlas.runs.clear();
+        atlas.placements.clear();
         let mut tiles = Vec::new();
-        let mut placements = Vec::new();
-        let mut slots = Vec::new();
-        let mut versions = Vec::new();
-        let mut occupied = [false; MAX_TILES];
+        let mut bindings = AtlasLayers::default();
+        let mut claimed = [None; MAX_TILES];
         let mut dirty = Vec::new();
         let mut extent = [0, 0];
         let target_size = atlas.target.as_ref().map_or([0, 0], |target| target.size);
+        // Refill one buffer on hits. Only dirty tiles take ownership of it.
+        let mut content = std::mem::take(&mut atlas.content_scratch);
         // Claim matching tiles before assigning any writes. A later layer
         // may still sample a tile even after its painter order changes.
-        for (index, layer, origin, size) in candidates {
+        for _ in 0..MAX_TILES {
+            let Some((index, layer)) = prefetched.next().or_else(|| {
+                layers.find(|&(index, layer)| self.atlas_candidate(index, layer, width_limit))
+            }) else {
+                break;
+            };
             if let Some(raster) = self.reuse_layer_raster(layer, None) {
-                slots.push((index, (raster.image, [0.; 4])));
+                let slot = self.intern_frame_image(raster.image);
+                bindings.standalone.push((index, slot));
                 continue;
             }
             let exact = atlas.retained(layer);
-            let content = if exact.is_none() {
-                content::Content::new(layer)
-            } else {
-                None
-            };
-            let retained = exact.or_else(|| atlas.retained_content(content.as_ref()?));
+            let comparable = exact.is_none() && content.update(layer).is_some();
+            let retained =
+                exact.or_else(|| atlas.retained_content(comparable.then_some(&content)?));
             #[cfg(test)]
             let retained = retained.filter(|_| !self.force_layer_repaint);
             if let Some((slot, tile)) = retained {
                 let [x, y, w, h] = tile.rect;
-                if !std::mem::replace(&mut occupied[slot], true) {
-                    versions.push(TileVersion {
-                        rect: tile.rect,
-                        version: LayerVersion::new(layer, None),
-                        content: tile.content.clone(),
-                    });
-                }
+                claimed[slot].get_or_insert(layer);
                 extent[0] = extent[0].max(x + w);
                 extent[1] = extent[1].max(y + h);
-                placements.push((index, tile.rect));
+                atlas.placements.push((index, tile.rect));
             } else {
-                let content = content
-                    .map(Rc::new)
+                let [x, y, w, h] = layer.quad.rect;
+                let content = comparable
+                    .then(|| Rc::new(std::mem::take(&mut content)))
                     .or_else(|| exact.and_then(|(_, tile)| tile.content.clone()));
-                dirty.push((index, layer, origin, size, content));
+                dirty.push((index, layer, [x, y], [w as u32, h as u32], content));
             }
         }
-        let reused = placements.len();
-        let keep_unselected = partial_frame && !dirty.is_empty();
+        atlas.content_scratch = content;
+        let reused = atlas.placements.len();
+        let keep_unselected = !dirty.is_empty();
         #[cfg(test)]
         let keep_unselected = keep_unselected && !self.force_layer_repaint;
         let dormant: Vec<_> = if keep_unselected {
             atlas
                 .committed
                 .iter()
-                .zip(occupied)
-                .filter_map(|(tile, used)| (!used && tile.version.is_live()).then_some(tile))
+                .zip(&claimed)
+                .filter_map(|(tile, layer)| {
+                    // A local content key can prove a later match after the
+                    // prepared scene it was rendered from has been released.
+                    (layer.is_none()
+                        && ((partial_frame && tile.version.is_live())
+                            || (tile.content.is_some()
+                                && tile.unused_writes < CONTENT_HISTORY_WRITES)))
+                        .then_some(tile)
+                })
                 .collect()
         } else {
             Vec::new()
         };
+        // All-hit frames leave the committed versions in place. Build new
+        // version records only when assigning space to dirty tiles.
+        let mut versions = Vec::new();
+        if !dirty.is_empty() {
+            versions.extend(
+                atlas
+                    .committed
+                    .iter()
+                    .zip(claimed.iter().copied())
+                    .filter_map(|(tile, layer)| {
+                        Some(TileVersion {
+                            rect: tile.rect,
+                            version: LayerVersion::new(layer?, None),
+                            content: tile.content.clone(),
+                            unused_writes: 0,
+                        })
+                    }),
+            );
+            versions.sort_unstable_by_key(|tile| tile.rect[0]);
+        }
         // First try to fit new tiles without touching any live version,
         // even if damage selection omitted it from this frame's draw list.
         let mut protected = Vec::new();
@@ -393,17 +479,21 @@ impl Renderer {
             protected.sort_unstable_by_key(|rect| rect[0]);
         }
         let mut instance_count = 0;
-        if !dirty.is_empty() {
-            versions.sort_unstable_by_key(|tile| tile.rect[0]);
-        }
         for (index, layer, origin, size, content) in dirty {
             let [w, h] = size;
+            // Keep the square budget for narrow scenes. Expand along x
+            // only when a wide layer requires it or already occupies it.
+            let width = if w.max(extent[0]).max(target_size[0]) > SIDE {
+                width_limit
+            } else {
+                SIDE
+            };
             let undisturbed = (!protected.is_empty())
                 .then(|| vacant_origin(size, target_size, protected.iter().copied()))
                 .flatten();
             let Some([left, top]) = undisturbed
                 .or_else(|| vacant_origin(size, target_size, versions.iter().map(|t| t.rect)))
-                .or_else(|| vacant_origin(size, [SIDE; 2], versions.iter().map(|t| t.rect)))
+                .or_else(|| vacant_origin(size, [width, SIDE], versions.iter().map(|t| t.rect)))
             else {
                 continue;
             };
@@ -453,13 +543,14 @@ impl Renderer {
                     rect: [left, top, w, h],
                     version: LayerVersion::new(layer, None),
                     content,
+                    unused_writes: 0,
                 },
             );
             extent[0] = extent[0].max(left + w);
             extent[1] = extent[1].max(top + h);
-            placements.push((index, [left, top, w, h]));
+            atlas.placements.push((index, [left, top, w, h]));
         }
-        if !placements.is_empty() {
+        if !atlas.placements.is_empty() {
             // Independent power-of-two growth avoids resizing on small changes
             // to the packed footprint. Retain the buffers across target growth.
             let required = extent.map(u32::next_power_of_two);
@@ -478,7 +569,10 @@ impl Renderer {
                         })
                     });
                     let before = versions.len();
-                    versions.extend(untouched.take(room).cloned());
+                    versions.extend(untouched.take(room).cloned().map(|mut tile| {
+                        tile.unused_writes = tile.unused_writes.saturating_add(1);
+                        tile
+                    }));
                     preserve |= versions.len() > before;
                 }
                 self.layer_reuses += 1;
@@ -489,7 +583,7 @@ impl Renderer {
                     let prior = atlas.target.as_ref().expect("committed atlas");
                     // The parent only samples the retained tiles. Move their
                     // bounding rectangle with one copy and paint new tiles below.
-                    let [x, y, right, bottom] = placements[..reused].iter().fold(
+                    let [x, y, right, bottom] = atlas.placements[..reused].iter().fold(
                         [old_w, old_h, 0, 0],
                         |[left, top, right, bottom], &(_, [x, y, w, h])| {
                             [left.min(x), top.min(y), right.max(x + w), bottom.max(y + h)]
@@ -523,12 +617,12 @@ impl Renderer {
                 .as_ref()
                 .or(atlas.target.as_ref())
                 .expect("atlas target for packed tiles");
-            slots.extend(
-                placements
-                    .into_iter()
-                    .map(|(index, tile)| (index, (target.image.clone(), tile.map(|p| p as f32)))),
-            );
-            slots.sort_unstable_by_key(|(index, _)| *index);
+            // The atlas owns one texture. All its tiles share the same
+            // binding slot in the parent pass, including after growth.
+            bindings.packed_slot = Some(self.intern_frame_image(target.image.clone()));
+            if !tiles.is_empty() {
+                atlas.placements.sort_unstable_by_key(|(index, _)| *index);
+            }
             if !tiles.is_empty() {
                 // Preserve the submitted texture and its versions if this
                 // encoder is discarded before the queue sees its commands.
@@ -544,7 +638,7 @@ impl Renderer {
             }
         }
         self.layer_atlas = (atlas.target.is_some() || atlas.pending.is_some()).then_some(atlas);
-        Ok(slots)
+        Ok(bindings)
     }
 
     fn prepare_atlas_tile(

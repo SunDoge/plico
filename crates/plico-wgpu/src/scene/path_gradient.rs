@@ -18,7 +18,7 @@ fn gradient_brush(command: &PaintCommand) -> Option<(&peniko::Gradient, Option<A
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub(crate) struct PathGradient {
     pub(crate) colors: [[f32; 4]; 4],
     pub(crate) parameters: [f32; 4],
