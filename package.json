@@ -15,6 +15,7 @@
     "test:core": "bun test --check ./tests/bun/core.test.ts",
     "test:workspace": "bun test --check ./tests/bun/workspace.test.ts",
     "test:desktop": "bun test --check ./tests/bun/desktop.test.ts",
+    "test:native-ci": "bun test --check ./tests/bun/native-ci.test.ts && bun run test:gallery:gpu",
     "test:gpu": "bun test --check ./tests/bun/gpu.test.ts && bun run test:gallery:gpu",
     "test:gallery:gpu": "bun run --cwd apps/gallery-bun-tests build:gpu && bun run test:gallery:gpu:quick",
     "test:gallery:gpu:quick": "bun run --cwd apps/gallery-bun-tests test:gpu",

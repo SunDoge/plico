@@ -141,18 +141,16 @@ jobs:
       - uses: ./.github/actions/desktop-deps
         with:
           save-cache: ${{ github.ref == 'refs/heads/main' }}
-      - name: Run desktop integration tests with Bun
-        run: bun run test:desktop
       - name: Check X11 clipboard ownership and lazy transfer
         run: bun test --check ./tests/bun/linux.test.ts -t "x11-.*clipboard"
-      - name: Verify offscreen pixels with Mesa software Vulkan
+      - name: Run desktop integration and software Vulkan tests with Bun
         env:
           WGPU_BACKEND: vulkan
         run: |
           driver=$(dpkg-query -L "mesa-vulkan-drivers:$(dpkg --print-architecture)" | grep -E '/lvp_icd[^/]*\.json$')
           test -r "$driver"
           export VK_DRIVER_FILES="$driver"
-          bun run test:gpu
+          bun run test:native-ci
       - name: Run typed UI tests with the same Gallery addon
         run: bun run test:gallery:quick
 
@@ -181,6 +179,8 @@ jobs:
           install_args: bun
       - run: bun install --frozen-lockfile
       - uses: ./.github/actions/desktop-deps
+        with:
+          runtime-tools: false
       - name: Run core Rust and recipe tests with Bun
         run: |
           bun run test:core
