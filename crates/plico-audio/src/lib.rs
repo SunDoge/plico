@@ -114,10 +114,17 @@ impl Sound {
 
     /// Read to EOF, retaining the first two channels of multichannel sources.
     pub fn read(decoder: &mut (impl Decoder + ?Sized)) -> Result<Self> {
+        // Like MyGO's ReadSound, use the frame count as a bounded hint. A
+        // decoder may report the full stream length even when already seeked.
+        const MAX_RESERVED_FRAMES: u64 = 1 << 24;
         let ch = usize::from(decoder.channels());
         let kept = ch.min(2);
+        let reserve = decoder.frame_count().unwrap_or(0).min(MAX_RESERVED_FRAMES) as usize * kept;
         let mut samples = Vec::new();
         visit_samples(decoder, |batch| {
+            if samples.is_empty() {
+                let _ = samples.try_reserve_exact(reserve);
+            }
             if kept == ch {
                 samples.extend_from_slice(batch);
             } else {
@@ -126,6 +133,9 @@ impl Sound {
                 }
             }
         })?;
+        if samples.capacity() / 2 > samples.len() {
+            samples.shrink_to_fit();
+        }
         Self::new(decoder.sample_rate(), kept as u16, samples)
     }
 
