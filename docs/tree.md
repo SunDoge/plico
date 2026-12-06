@@ -62,7 +62,8 @@ Rust continues to follow rustfmt and the repository's rustfmt configuration.
 ### Migrated onto `plico-tree`
 - **Root examples**: `examples/counter.rs`, `examples/window_resize.rs`, `examples/materials.rs`, `examples/web_view.rs`
 - **`plico-tree` examples**: `bench_tree`, `counter`, `framebank` (full media library showcase), `gallery` (5-page component gallery)
-- **Widget kit (`crates/plico-tree/src/widgets/kit.rs`)**: 21 composed controls (`panel`, `stat`, `alert`, `tag`, `chip`, `avatar`, `radio`, `tabs`, `breadcrumbs`, `empty_state`, `toolbar`, `sidebar`, `accordion`, `tree_item`, `table_header`, `table_row`, `select`, `popover`, `toast`, `split_pane`, `skeleton`, `stepper`) + `badge`, `progress`, `segmented`, `collapsible`, `hosted`
+- **Widget kit (`crates/plico-tree/src/widgets/kit.rs`)**: composed controls (`panel`, `stat`, `tag`, `chip`, `avatar`, `radio`, `tabs`, `breadcrumbs`, `empty_state`, `toolbar`, `sidebar`, `accordion`, `tree_item`, `table_header`, `table_row`, `select`, `popover`, `toast`, `split_pane`, `skeleton`, `stepper`) + `progress`, `segmented`, `collapsible`, `hosted`
+- **Inline feedback**: `alert`, `badge`, and `notification` use the shared theme `Tone`. Use `aria_log` on a container of keyed messages to announce appended entries without replaying earlier ones.
 - **Desktop apps**:
   - `apps/services-demo` (`TreeServiceApp` + `TreeServiceView`, 3/3 integration tests passing)
   - `apps/launcher` (autofocus, IME preedit/commit, keyboard navigation, scroll reveal, 5/5 integration tests passing)

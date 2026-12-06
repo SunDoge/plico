@@ -6,17 +6,6 @@ use crate::{
     widgets::{box_, button, button_base, column, row, text},
 };
 
-/// Render a compact pill badge.
-#[track_caller]
-#[rustfmt::skip]
-pub fn badge(ui: &mut Ui<'_>, label: &str) {
-    ui.scope(|ui| {
-        row().padding_x(8.).padding_y(3.).radius(999.).background(Color::Selection).show(ui, |ui| {
-            text(label).font_size(12.).weight(600).color(Color::Accent).show(ui);
-        });
-    });
-}
-
 /// Render a labeled horizontal progress bar (`0.0..=1.0`).
 #[track_caller]
 #[rustfmt::skip]

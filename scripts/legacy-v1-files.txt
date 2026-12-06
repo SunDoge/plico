@@ -24,9 +24,6 @@ apps/gallery/src/component_kit.rs
 apps/gallery/src/component_preview.rs
 apps/gallery/src/component_preview/accordion.rs
 apps/gallery/src/component_preview/accordion__preferences.rs
-apps/gallery/src/component_preview/alert.rs
-apps/gallery/src/component_preview/alert__activity_log.rs
-apps/gallery/src/component_preview/alert__tones.rs
 apps/gallery/src/component_preview/anchored_popover.rs
 apps/gallery/src/component_preview/anchored_popover__side.rs
 apps/gallery/src/component_preview/animated_list.rs
@@ -34,8 +31,6 @@ apps/gallery/src/component_preview/audio_waveform.rs
 apps/gallery/src/component_preview/autocomplete.rs
 apps/gallery/src/component_preview/avatar.rs
 apps/gallery/src/component_preview/backdrop_blur.rs
-apps/gallery/src/component_preview/badge.rs
-apps/gallery/src/component_preview/badge__tones.rs
 apps/gallery/src/component_preview/breadcrumbs.rs
 apps/gallery/src/component_preview/breadcrumbs__groups_and_paths.rs
 apps/gallery/src/component_preview/button__appearances.rs
@@ -123,7 +118,6 @@ apps/gallery/src/component_preview/native_menu.rs
 apps/gallery/src/component_preview/navigation_menu.rs
 apps/gallery/src/component_preview/net_image.rs
 apps/gallery/src/component_preview/net_image__vector.rs
-apps/gallery/src/component_preview/notification.rs
 apps/gallery/src/component_preview/numeric_text.rs
 apps/gallery/src/component_preview/numeric_text__formatted.rs
 apps/gallery/src/component_preview/outline.rs
@@ -186,7 +180,12 @@ apps/gallery/src/component_preview/video.rs
 apps/gallery/src/component_preview/video/frames.rs
 apps/gallery/src/component_preview/video/gstreamer.rs
 apps/gallery/src/component_preview/virtual_list.rs
+apps/gallery/src/component_preview_legacy/alert.rs
+apps/gallery/src/component_preview_legacy/alert__activity_log.rs
+apps/gallery/src/component_preview_legacy/alert__tones.rs
 apps/gallery/src/component_preview_legacy/alert_dialog.rs
+apps/gallery/src/component_preview_legacy/badge.rs
+apps/gallery/src/component_preview_legacy/badge__tones.rs
 apps/gallery/src/component_preview_legacy/button.rs
 apps/gallery/src/component_preview_legacy/button__disabled.rs
 apps/gallery/src/component_preview_legacy/checkbox.rs
@@ -194,6 +193,7 @@ apps/gallery/src/component_preview_legacy/checkbox__states.rs
 apps/gallery/src/component_preview_legacy/checkbox_group.rs
 apps/gallery/src/component_preview_legacy/decimal_input.rs
 apps/gallery/src/component_preview_legacy/editable_text.rs
+apps/gallery/src/component_preview_legacy/notification.rs
 apps/gallery/src/component_preview_legacy/number_input.rs
 apps/gallery/src/component_preview_legacy/range_slider.rs
 apps/gallery/src/component_preview_legacy/scroll.rs

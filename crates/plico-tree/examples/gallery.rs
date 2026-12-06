@@ -130,7 +130,7 @@ impl Gallery {
                     }
                     button("Ghost").ghost().show(ui);
                     button("Disabled").disabled(true).show(ui);
-                    badge(ui, &format!("Clicks: {}", self.clicks));
+                    badge(ui, &format!("Clicks: {}", self.clicks), Tone::Neutral);
                     tag(ui, "v2");
                     avatar(ui, "PL", 30.);
                 });

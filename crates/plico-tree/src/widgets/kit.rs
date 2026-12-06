@@ -9,30 +9,7 @@ use crate::{
     ui::Ui,
     widgets::{box_, button, button_base, column, divider, grid, modal, row, spacer, text},
 };
-use plico::Track;
-
-/// Semantic tone for alerts, badges, and toasts.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Tone {
-    #[default]
-    Neutral,
-    Info,
-    Success,
-    Warning,
-    Danger,
-}
-
-impl Tone {
-    fn accent(self) -> Color {
-        match self {
-            Self::Neutral => Color::Muted,
-            Self::Info => Color::Accent,
-            Self::Success => Color::Literal(0x22c55e),
-            Self::Warning => Color::Literal(0xf59e0b),
-            Self::Danger => Color::Literal(0xef4444),
-        }
-    }
-}
+use plico::{Tone, Track};
 
 /// Bordered card panel with optional title and description.
 #[track_caller]
@@ -69,23 +46,6 @@ pub fn stat(ui: &mut Ui<'_>, label: &str, value: &str, note: Option<&str>) {
                 text(note).font_size(12.).color(Color::Muted).show(ui);
             }
         });
-    });
-}
-
-/// Toned status alert banner.
-#[track_caller]
-#[rustfmt::skip]
-pub fn alert(ui: &mut Ui<'_>, tone: Tone, title: &str, message: &str) {
-    let accent = tone.accent();
-    ui.scope(|ui| {
-        row().width_full().padding(12.).gap(10.).radius(8.).background(Color::Panel).border(1., accent)
-            .align(Align::Start).show(ui, |ui| {
-                box_().width(4.).height(32.).radius(2.).background(accent).show(ui);
-                column().width(0.).grow(1.).gap(4.).show(ui, |ui| {
-                    text(title).font_size(13.).weight(650).color(accent).show(ui);
-                    text(message).font_size(13.).color(Color::Foreground).show(ui);
-                });
-            });
     });
 }
 
@@ -422,7 +382,7 @@ pub fn popover<R>(
 #[track_caller]
 #[rustfmt::skip]
 pub fn toast(ui: &mut Ui<'_>, tone: Tone, message: &str) {
-    let accent = tone.accent();
+    let accent = tone.color();
     ui.scope(|ui| {
         row().padding_x(14.).padding_y(10.).gap(8.).radius(10.).background(Color::Panel).border(1., accent)
             .elevation(Elevation::FLOATING).align(Align::Center).show(ui, |ui| {

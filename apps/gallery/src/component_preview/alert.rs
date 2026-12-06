@@ -1,9 +1,12 @@
-use plico::prelude::*;
+use plico_tree::prelude::*;
 
-#[component]
-#[rustfmt::skip]
-pub(super) fn preview(cx: &mut UiContext) {
-    column(cx).width_percent(100.).max_width(Length::Px(360.)) + |cx| {
-        alert(cx, "Storage is nearly full", "Free up space to continue uploading.", Tone::Warning);
-    };
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    column().width_full().max_width(360.).show(ui, |ui| {
+        alert(
+            ui,
+            Tone::Warning,
+            "Storage is nearly full",
+            "Free up space to continue uploading.",
+        );
+    });
 }

@@ -2,26 +2,6 @@
 //! Application state, sorting, IO and service policy remain with the caller.
 use crate::prelude::*;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Tone {
-    #[default]
-    Neutral,
-    Info,
-    Success,
-    Warning,
-    Danger,
-}
-impl Tone {
-    pub const fn color(self) -> Color {
-        match self {
-            Self::Neutral => Color::Muted,
-            Self::Info => Color::Info,
-            Self::Success => Color::Success,
-            Self::Warning => Color::Warning,
-            Self::Danger => Color::Danger,
-        }
-    }
-}
 /// A status badge with an explicit semantic tone; `badge` remains available.
 #[component]
 pub fn badge_tone(cx: &mut UiContext, label: &str, tone: Tone) {

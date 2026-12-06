@@ -150,7 +150,7 @@ pub use model::{JoinedEdge, TableColumnControl};
 pub use plico_macros::{Route, component, text};
 pub use router::{BackGesture, DEFAULT_HISTORY_LIMIT, Route, Router, RouterTransition, RouterView};
 pub use snapshot::{PathKey, ViewNode};
-pub use theme::{Metrics, Theme};
+pub use theme::{Metrics, Theme, Tone};
 #[doc(hidden)]
 pub use widgets::SplitAxis;
 /// Semantic roles for a read-only table assembled from ordinary layouts.

@@ -58,6 +58,21 @@ pub struct ControlState {
 }
 
 impl ControlState {
+    pub(crate) fn from_snapshot(tree: &SemanticSnapshot, role: Option<&str>) -> Result<Vec<Self>> {
+        let role = role
+            .map(|name| {
+                SemanticRole::from_name(name)
+                    .ok_or_else(|| Error::from_reason(format!("unknown semantic role {name:?}")))
+            })
+            .transpose()?;
+        Ok(tree
+            .exposed_node_indices()
+            .map(|index| &tree.nodes[index])
+            .filter(|node| role.is_none_or(|role| node.role == role))
+            .map(|node| Self::from_node(tree, node))
+            .collect())
+    }
+
     pub(crate) fn from_node(tree: &SemanticSnapshot, node: &SemanticNode) -> Self {
         let text = tree.input_text.get(&node.id).or_else(|| {
             let (owner, text) = tree.hosted_text.as_ref()?;
@@ -112,20 +127,7 @@ impl Session {
     /// Inspect the exposed semantic tree in source order, optionally filtering by role.
     #[napi]
     pub fn controls(&self, role: Option<String>) -> Result<Vec<ControlState>> {
-        let role = role
-            .as_deref()
-            .map(|name| {
-                SemanticRole::from_name(name)
-                    .ok_or_else(|| Error::from_reason(format!("unknown semantic role {name:?}")))
-            })
-            .transpose()?;
-        let tree = self.tester.shared_snapshot();
-        Ok(tree
-            .exposed_node_indices()
-            .map(|i| &tree.nodes[i])
-            .filter(|node| role.is_none_or(|role| node.role == role))
-            .map(|node| ControlState::from_node(&tree, node))
-            .collect())
+        ControlState::from_snapshot(&self.tester.shared_snapshot(), role.as_deref())
     }
 
     /// Attach or detach the test screen reader.

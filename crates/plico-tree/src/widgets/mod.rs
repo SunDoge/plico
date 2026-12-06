@@ -6,6 +6,7 @@
 mod click_sequence;
 mod cloth;
 mod editable_text;
+mod feedback;
 pub use cloth::cloth_surface;
 pub use editable_text::{EditableText, EditableTextResponse, editable_text};
 mod glass_surface;
@@ -42,12 +43,13 @@ pub use alert_dialog::{AlertButton, AlertChoice, alert_dialog};
 pub use aspect_fit::{AspectFit, AspectFitWidget, aspect_fit};
 pub use button::{Button, ButtonVariant, ButtonWidget, button, button_base};
 pub use checkbox_group::{CheckboxGroupItem, checkbox_group};
-pub use composed::{badge, collapsible, progress, segmented};
+pub use composed::{collapsible, progress, segmented};
 pub use data::{
     fieldset, grid_view, link, meter, outline_row, pagination, progress_ring, property_field,
     rating, ruby_text, settings_row, settings_section, spinner, virtual_list,
 };
 pub use decimal_input::{DecimalInput, decimal_input};
+pub use feedback::{Tone, alert, badge, notification};
 pub use flex::{BoxBuilder, Flex, FlexWidget, box_, column, divider, row, spacer};
 pub use form::{Field, FieldWidget, Form, FormWidget, field, form};
 pub use grid::{Grid, GridWidget, grid};
@@ -61,9 +63,9 @@ pub use inputs::{
     search_field, time_input, token_field,
 };
 pub use kit::{
-    TableColumn, Tone, accordion, alert, avatar, breadcrumbs, chip, empty_state, panel, popover,
-    radio, select, sidebar, skeleton, split_pane, stat, stepper, table_header, table_row, tabs,
-    tag, toast, toolbar, tree_item,
+    TableColumn, accordion, avatar, breadcrumbs, chip, empty_state, panel, popover, radio, select,
+    sidebar, skeleton, split_pane, stat, stepper, table_header, table_row, tabs, tag, toast,
+    toolbar, tree_item,
 };
 pub use number_input::{NumberInput, number_input};
 pub use overlay::{Modal, ModalWidget, modal};

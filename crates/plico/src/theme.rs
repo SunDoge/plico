@@ -4,6 +4,28 @@
 // 6e6b35326f655405822fcf863fac0d3bb35bb787. Both are MIT; see licenses/.
 use crate::Color;
 
+/// Semantic color for status and feedback.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tone {
+    #[default]
+    Neutral,
+    Info,
+    Success,
+    Warning,
+    Danger,
+}
+impl Tone {
+    pub const fn color(self) -> Color {
+        match self {
+            Self::Neutral => Color::Muted,
+            Self::Info => Color::Info,
+            Self::Success => Color::Success,
+            Self::Warning => Color::Warning,
+            Self::Danger => Color::Danger,
+        }
+    }
+}
+
 /// Shared component measurements. A copy belongs to the theme, not to each widget.
 #[cfg_attr(
     feature = "archive",

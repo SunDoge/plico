@@ -4,7 +4,15 @@ use plico_tree::{Theme, TreeTester};
 #[test]
 fn gallery_registry_mounts_migrated_previews_with_their_public_slugs() {
     for (slug, label) in [
+        (
+            "alert",
+            "Storage is nearly full Free up space to continue uploading.",
+        ),
+        ("alert--activity-log", "Upload activity"),
+        ("alert--tones", "Saved Your changes are ready."),
         ("alert-dialog", "Archive project"),
+        ("badge", "Synced"),
+        ("badge--tones", "Failed"),
         ("button", "Add one"),
         ("button--disabled", "Standard"),
         ("checkbox", "Accept the terms"),
@@ -13,6 +21,7 @@ fn gallery_registry_mounts_migrated_previews_with_their_public_slugs() {
         ("decimal-input", "Amount"),
         ("editable-text", "release-notes.md"),
         ("number-input", "Copies"),
+        ("notification", "Dismiss notification"),
         ("range-slider", "Price minimum"),
         ("scroll", "Horizontal cards"),
         ("scroll--visibility", "Scroll viewport"),
@@ -91,4 +100,63 @@ fn range_thumb_accepts_accessibility_steps_without_stealing_pointer_routing() {
     );
     tester.frame();
     assert_eq!(thumb(&tester, "Price maximum").numeric_value, Some(50.));
+}
+
+#[test]
+fn feedback_preview_publishes_stable_log_entries_and_assertive_errors() {
+    use plico_renderer::{
+        SemanticRole,
+        platform::accessibility::{LiveAnnouncements, LiveRegions},
+    };
+
+    let view = ComponentPreview::from_slug("alert--activity-log")
+        .unwrap()
+        .tree_view(Theme::light())
+        .unwrap();
+    let mut tester = TreeTester::new(view);
+    let mut live = LiveRegions::default();
+    let log = |tester: &TreeTester<_>| {
+        tester
+            .semantics()
+            .node_by_role(SemanticRole::Log, "Upload activity", None)
+            .unwrap()
+            .clone()
+    };
+    let initial = log(&tester);
+    assert_eq!(
+        live.update_shared(&tester.semantics()),
+        LiveAnnouncements::default()
+    );
+    tester.click_button("Report upload failure");
+    assert_eq!(
+        live.update_shared(&tester.semantics()),
+        LiveAnnouncements {
+            assertive: vec!["Upload failed Retry the upload.".into()],
+            ..LiveAnnouncements::default()
+        }
+    );
+    tester.click_button("Report upload failure");
+    assert_eq!(
+        live.update_shared(&tester.semantics()),
+        LiveAnnouncements::default()
+    );
+
+    for index in 1..=2 {
+        tester.click_button("Complete upload");
+        assert_eq!(
+            live.update_shared(&tester.semantics()),
+            LiveAnnouncements {
+                polite: vec![format!("Upload {index} complete")],
+                ..LiveAnnouncements::default()
+            }
+        );
+    }
+    let current = log(&tester);
+    assert_eq!(current.id, initial.id);
+    assert!(current.children.starts_with(&initial.children));
+    assert_eq!(current.children.len(), 3);
+    assert_eq!(
+        live.update_shared(&tester.semantics()),
+        LiveAnnouncements::default()
+    );
 }

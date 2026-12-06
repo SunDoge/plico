@@ -163,6 +163,12 @@ fn modifier_flags(modifiers: Option<Vec<KeyModifier>>) -> plico::Modifiers {
 
 #[napi]
 impl TreeSession {
+    /// Inspect the exposed semantic tree in source order, optionally filtering by role.
+    #[napi]
+    pub fn controls(&self, role: Option<String>) -> Result<Vec<ControlState>> {
+        ControlState::from_snapshot(&self.tester.semantics(), role.as_deref())
+    }
+
     #[napi]
     pub fn control(&self, target: Target) -> Result<ControlState> {
         let role = SemanticRole::from_name(&target.role).ok_or_else(|| {

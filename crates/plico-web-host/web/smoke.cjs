@@ -277,11 +277,22 @@ const { chromium } = require("playwright");
       await page.keyboard.press("Enter");
       await page.waitForFunction(() => window.plico.semantics().some(node => node.label === "Archived"));
       await healthy();
-      preview.searchParams.set("component", "scroll--visibility");
-      await page.goto(preview.href);
       const hasLabel = label => page.waitForFunction(label =>
         window.plico?.frames && window.plico.semantics().some(node => node.label === label), label
       );
+      preview.searchParams.set("component", "alert--activity-log");
+      await page.goto(preview.href);
+      await hasLabel("Upload activity");
+      await click("Report upload failure");
+      await page.waitForFunction(() => window.plico.semantics().some(node =>
+        node.role === "Alert" && node.label === "Upload failed Retry the upload."
+      ));
+      await click("Complete upload");
+      await hasLabel("Upload 1 complete");
+      assert.equal(await page.evaluate(() => window.plico.semantics().some(node => node.role === "Alert")), false);
+      await healthy();
+      preview.searchParams.set("component", "scroll--visibility");
+      await page.goto(preview.href);
       await hasLabel("Within 32 px · yes");
       await hasLabel("In view · no");
       // Drive the DOM wheel path with CSS-space deltas. Headless Chromium's

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mountGallery, mountPreview } from "../generated";
+import { mountGallery, mountPreview, mountRetainedPreview } from "../generated";
 import { button, target } from "./fixtures";
 
 test("bulk inspection follows modal isolation and the order of exposed buttons", () => {
@@ -34,7 +34,7 @@ test("an attached announcement channel drains new toast messages once", () => {
 });
 
 test("an inline alert exposes its full message without moving keyboard focus", () => {
-  const ui = mountPreview("alert");
+  const ui = mountRetainedPreview("alert");
   const alerts = ui.controls("alert");
   expect(alerts).toHaveLength(1);
   expect(alerts[0]?.label).toBe("Storage is nearly full Free up space to continue uploading.");
@@ -58,7 +58,7 @@ test("sidebar navigation announces the destination once and preserves focus", ()
 });
 
 test("the live log keeps earlier entries mounted as new messages arrive", () => {
-  const ui = mountPreview("alert--activity-log");
+  const ui = mountRetainedPreview("alert--activity-log");
   const log = target("log", "Upload activity");
   const initial = ui.control(log);
   expect(initial.children).toHaveLength(1);

@@ -444,9 +444,8 @@ mod settings;
 pub use settings::{SettingsRow, SettingsSection, settings_row, settings_section};
 
 mod feedback;
-pub use feedback::{
-    Tone, alert, badge_tone, chip, empty_state, notification, pagination, skeleton, tag,
-};
+pub use crate::Tone;
+pub use feedback::{alert, badge_tone, chip, empty_state, notification, pagination, skeleton, tag};
 pub mod liquid;
 pub mod loading;
 pub use loading::{LoadingKind, LoadingOptions, loading_indicator};
