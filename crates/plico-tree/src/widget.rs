@@ -524,6 +524,21 @@ pub trait Widget: Any {
         self.focusable()
     }
 
+    /// Cursor over this widget. Transparent content inherits from the hit area below it.
+    fn pointer_cursor(&self) -> Option<crate::CursorStyle> {
+        self.interactive().then_some(crate::CursorStyle::Default)
+    }
+
+    /// A painted part of this widget that receives hits before its children.
+    fn pointer_overlay(&self, _bounds: Rect, _point: kurbo::Point) -> Option<crate::CursorStyle> {
+        None
+    }
+
+    /// Override the cursor while this widget owns the pressed pointer.
+    fn captured_cursor(&self) -> Option<crate::CursorStyle> {
+        None
+    }
+
     /// Whether pointer hits inside this widget should target it (rather than pass through).
     fn interactive(&self) -> bool {
         false

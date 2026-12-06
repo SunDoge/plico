@@ -1,4 +1,4 @@
-use plico::{Clock, VirtualClock};
+use plico::{Clock, CursorStyle, VirtualClock};
 use plico_renderer::{FrameSource, Scene, TextContext, UiEvent};
 #[cfg(any(feature = "gallery", feature = "component-previews"))]
 use plico_runtime::{HostView, Source};
@@ -95,6 +95,7 @@ pub struct WebHost<S: BrowserSource> {
     pub(crate) text: TextContext,
     scene: Scene,
     clock: VirtualClock,
+    cursor: CursorStyle,
 }
 impl<S: BrowserSource> WebHost<S> {
     pub async fn with_source(
@@ -128,8 +129,32 @@ impl<S: BrowserSource> WebHost<S> {
             text,
             scene: Scene::new(),
             clock,
+            cursor: CursorStyle::Default,
         })
     }
+    fn sync_cursor(&mut self) -> Result<(), JsValue> {
+        let cursor = self.source.pointer_cursor();
+        if cursor == self.cursor {
+            return Ok(());
+        }
+        let css = match cursor {
+            CursorStyle::Default => "default",
+            CursorStyle::Pointer => "pointer",
+            CursorStyle::Text => "text",
+            CursorStyle::Crosshair => "crosshair",
+            CursorStyle::Move => "move",
+            CursorStyle::Wait => "wait",
+            CursorStyle::NotAllowed => "not-allowed",
+            CursorStyle::EwResize => "ew-resize",
+            CursorStyle::NsResize => "ns-resize",
+            CursorStyle::Grab => "grab",
+            CursorStyle::Grabbing => "grabbing",
+        };
+        self.canvas.style().set_property("cursor", css)?;
+        self.cursor = cursor;
+        Ok(())
+    }
+
     pub fn renderer_name(&self) -> &'static str {
         self.renderer.backend_name()
     }
@@ -196,6 +221,7 @@ impl<S: BrowserSource> WebHost<S> {
         self.renderer
             .render(&self.scene, size, self.source.base_color().components)
             .map_err(|e| error(e.to_string()))?;
+        self.sync_cursor()?;
         Ok(self.source.has_anim() || self.source.animation_deadline().is_some())
     }
     pub fn next_frame_delay_ms(&self) -> f64 {
@@ -313,7 +339,7 @@ impl<S: BrowserSource> WebHost<S> {
                 },
             }),
         )?;
-        Ok(())
+        self.sync_cursor()
     }
     pub fn key(&mut self, time: f64, event: &web_sys::KeyboardEvent) -> Result<bool, JsValue> {
         use plico_renderer::*;

@@ -32,6 +32,10 @@ impl Widget for RangeWidget {
         self.style.to_taffy_flex(crate::style::FlexDirection::Row)
     }
 
+    fn pointer_cursor(&self) -> Option<crate::CursorStyle> {
+        (self.interactive()).then_some(crate::CursorStyle::Pointer)
+    }
+
     fn interactive(&self) -> bool {
         !self.style.disabled
     }

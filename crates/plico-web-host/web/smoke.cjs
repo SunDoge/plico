@@ -221,6 +221,15 @@ const { chromium } = require("playwright");
       await page.waitForFunction(() => window.plico?.frames > 0 || document.querySelector("#error")?.hidden === false);
       await healthy();
       assert.equal(await page.evaluate(() => window.plico.semantics().some(n => n.label === "Navigation")), false);
+      const moveOver = async label => {
+        const bounds = await page.evaluate(label =>
+          window.plico.semantics().find(node => node.label === label).bounds, label);
+        await page.mouse.move((bounds[0] + bounds[2]) / 2, (bounds[1] + bounds[3]) / 2);
+      };
+      await moveOver("Add one");
+      await page.waitForFunction(() => getComputedStyle(document.querySelector("canvas")).cursor === "pointer");
+      await page.mouse.move(1, 1);
+      await page.waitForFunction(() => getComputedStyle(document.querySelector("canvas")).cursor === "default");
       await click("Add one");
       await page.waitForFunction(() => window.plico.semantics().some(n => n.label === "Count: 1"));
       preview.searchParams.set("component", "checkbox-group");
@@ -285,6 +294,8 @@ const { chromium } = require("playwright");
       await page.goto(preview.href);
       await page.waitForFunction(() => window.plico?.frames > 0 || document.querySelector("#error")?.hidden === false);
       await healthy();
+      await moveOver("Project name");
+      await page.waitForFunction(() => getComputedStyle(document.querySelector("canvas")).cursor === "text");
       await click("Project name");
       await page.waitForFunction(() => document.activeElement?.matches('input[aria-label="Text input"]'));
       const projectValue = value => page.waitForFunction(value =>

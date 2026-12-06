@@ -351,6 +351,10 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
             .map(|hit| (hit.raw(), None))
     }
 
+    fn pointer_cursor(&self) -> plico::CursorStyle {
+        self.tree.inner.pointer_cursor()
+    }
+
     fn has_primary_pointer_capture(&self) -> bool {
         self.tree.inner.pressed.is_some()
     }

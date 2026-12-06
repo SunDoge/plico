@@ -2,6 +2,7 @@
 
 mod alert;
 mod menu;
+mod pointer;
 
 use gallery::component_preview::{ComponentPreview, PreviewView};
 use napi::bindgen_prelude::{Error, Result};
@@ -35,6 +36,7 @@ pub struct SwitchConfig {
 enum Controls {
     Preview(PreviewView),
     Alert(alert::Alert),
+    Cursor(pointer::CursorDemo),
     Slider { config: SliderConfig, value: f64 },
     Switch { checked: bool, disabled: bool },
     TextInput { value: String, multiline: bool },
@@ -63,6 +65,7 @@ impl TreeView for Controls {
         }
         column().align(Align::Start).show(ui, |ui| match self {
             Self::Preview(_) | Self::Alert(_) => unreachable!(),
+            Self::Cursor(cursor) => cursor.show(ui),
             Self::Slider { config, value } => {
                 let length = config.length as f32;
                 let (width, height) = if config.vertical {

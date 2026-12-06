@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use kurbo::{Affine, Point as KurboPoint, Rect};
 use peniko::Fill;
-use plico::{DisplayPreferences, Edges};
+use plico::{CursorStyle, DisplayPreferences, Edges};
 use plico_renderer::{
     KeyPhase, PointerButton, PointerPhase, Scene, SemanticNode, SemanticRole, SemanticSnapshot,
     SemanticStates, TextContext, UiEvent,
@@ -166,6 +166,7 @@ pub(crate) struct TreeInner {
     pub(crate) root: NodeId,
     pub(crate) hovered: Option<NodeId>,
     pub(crate) pressed: Option<NodeId>,
+    pointer_position: Option<KurboPoint>,
     pub(crate) focused: Option<NodeId>,
     pub(crate) focus_revision: u64,
     pub(crate) window_focused: bool,
@@ -207,6 +208,7 @@ impl TreeInner {
             root,
             hovered: None,
             pressed: None,
+            pointer_position: None,
             focused: None,
             focus_revision: 0,
             window_focused: true,
@@ -569,8 +571,34 @@ impl TreeInner {
     }
 
     pub(crate) fn pointer_target(&self, point: KurboPoint) -> Option<NodeId> {
+        self.hit_at(point, |id, widget, overlay| {
+            (overlay.is_some() || widget.interactive()).then_some(id)
+        })
+    }
+
+    pub(crate) fn pointer_cursor(&self) -> CursorStyle {
+        if let Some(cursor) = self
+            .pressed
+            .and_then(|id| self.get_pod(id)?.widget.as_deref()?.captured_cursor())
+        {
+            return cursor;
+        }
+        self.pointer_position
+            .and_then(|point| {
+                self.hit_at(point, |_, widget, overlay| {
+                    overlay.or_else(|| widget.pointer_cursor())
+                })
+            })
+            .unwrap_or_default()
+    }
+
+    fn hit_at<T>(
+        &self,
+        point: KurboPoint,
+        query: impl Fn(NodeId, &dyn Widget, Option<CursorStyle>) -> Option<T> + Copy,
+    ) -> Option<T> {
         for &overlay in self.overlays.iter().rev() {
-            if let Some(hit) = self.hit_test(overlay, point) {
+            if let Some(hit) = self.hit_node(overlay, point, query) {
                 return Some(hit);
             }
             if self
@@ -582,25 +610,30 @@ impl TreeInner {
                 return None;
             }
         }
-        self.hit_test(self.root, point)
+        self.hit_node(self.root, point, query)
     }
 
-    pub(crate) fn hit_test(&self, id: NodeId, point: KurboPoint) -> Option<NodeId> {
+    fn hit_node<T>(
+        &self,
+        id: NodeId,
+        point: KurboPoint,
+        query: impl Fn(NodeId, &dyn Widget, Option<CursorStyle>) -> Option<T> + Copy,
+    ) -> Option<T> {
         let pod = self.pod(id);
         if !pod.world_rect.contains(point) {
             return None;
         }
-        // Reverse paint order (top-most child wins)
+        let widget = pod.widget.as_deref()?;
+        if let Some(cursor) = widget.pointer_overlay(pod.world_rect, point) {
+            return query(id, widget, Some(cursor));
+        }
+        // Reverse paint order (top-most child wins).
         for &(_, child) in pod.children.iter().rev() {
-            if let Some(hit) = self.hit_test(child, point) {
+            if let Some(hit) = self.hit_node(child, point, query) {
                 return Some(hit);
             }
         }
-        if pod.widget.as_deref().is_some_and(Widget::interactive) {
-            Some(id)
-        } else {
-            None
-        }
+        query(id, widget, None)
     }
 
     pub(crate) fn collect_focusable(&self, id: NodeId, out: &mut Vec<NodeId>) {
@@ -1011,6 +1044,8 @@ impl Tree {
         match event {
             UiEvent::Pointer(ev) => {
                 let pt = KurboPoint::new(ev.position.x, ev.position.y);
+                self.inner.pointer_position =
+                    (!matches!(ev.phase, PointerPhase::Leave | PointerPhase::Cancel)).then_some(pt);
                 let hit = self.inner.pointer_target(pt);
                 match ev.phase {
                     PointerPhase::Move => {

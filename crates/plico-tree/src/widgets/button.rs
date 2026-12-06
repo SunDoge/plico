@@ -82,6 +82,14 @@ impl Widget for ButtonWidget {
         !self.style.disabled
     }
 
+    fn pointer_cursor(&self) -> Option<crate::CursorStyle> {
+        (!self.style.disabled).then(|| self.style.cursor.unwrap_or(crate::CursorStyle::Pointer))
+    }
+
+    fn captured_cursor(&self) -> Option<crate::CursorStyle> {
+        self.style.cursor.filter(|_| !self.style.disabled)
+    }
+
     fn clips_children(&self) -> bool {
         self.style.clip
     }
@@ -360,6 +368,11 @@ pub struct Button<'t> {
 impl<'t> Button<'t> {
     impl_box_style_methods!(style);
 
+    pub fn cursor(mut self, cursor: crate::CursorStyle) -> Self {
+        self.style.cursor = Some(cursor);
+        self
+    }
+
     pub fn key(mut self, key: impl Hash) -> Self {
         self.key = Some(Key::of(key));
         self
@@ -483,6 +496,7 @@ impl WidgetSpec for Button<'_> {
 
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
+        widget.style.cursor = self.style.cursor;
         if self.text_color != widget.text_color {
             widget.text_color = self.text_color;
             dirty |= DirtyFlags::PAINT;

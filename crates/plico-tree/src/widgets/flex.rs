@@ -162,6 +162,10 @@ impl Widget for FlexWidget {
         self.style.to_taffy_flex(self.direction)
     }
 
+    fn pointer_cursor(&self) -> Option<crate::CursorStyle> {
+        self.style.cursor.filter(|_| !self.style.disabled)
+    }
+
     fn clips_children(&self) -> bool {
         self.style.clip
     }
@@ -218,6 +222,12 @@ impl Flex {
 
     impl_box_style_methods!(style);
 
+    /// Set the cursor without making this container intercept clicks.
+    pub fn cursor(mut self, cursor: crate::CursorStyle) -> Self {
+        self.style.cursor = Some(cursor);
+        self
+    }
+
     pub fn key(mut self, key: impl Hash) -> Self {
         self.key = Some(Key::of(key));
         self
@@ -267,6 +277,7 @@ impl WidgetSpec for Flex {
 
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
+        widget.style.cursor = self.style.cursor;
         if widget.direction != self.direction || widget.style != self.style {
             widget.direction = self.direction;
             widget.style = self.style;
@@ -292,6 +303,12 @@ pub struct BoxBuilder {
 
 impl BoxBuilder {
     impl_box_style_methods!(style);
+
+    /// Set the cursor without making this container intercept clicks.
+    pub fn cursor(mut self, cursor: crate::CursorStyle) -> Self {
+        self.style.cursor = Some(cursor);
+        self
+    }
 
     pub fn key(mut self, key: impl Hash) -> Self {
         self.key = Some(Key::of(key));

@@ -1,13 +1,15 @@
 //! Owned vertical `scroll()` viewport widget with wheel handling, rounded clip,
-//! and overlay scrollbar thumb (retained offset — scrolling never re-runs `show()`!).
+//! and overlay scrollbar thumb with retained offset.
+//! Track paging (90% of viewport) and the cursor during thumb drag follow
+//! MyGO ui/input.go and ui/runtime.go at e577a4d76f94326295a74b8d543c10faebe784f0.
 
 use std::hash::Hash;
 
 use kurbo::{Affine, Rect};
 use peniko::Fill;
 use plico_renderer::{
-    Scene, UiEvent, WHEEL_LINE_DELTA, WheelDeltaMode, corner_shape::corner_shape,
-    style::CornerRadii,
+    PointerButton, PointerPhase, Scene, UiEvent, WHEEL_LINE_DELTA, WheelDeltaMode,
+    corner_shape::corner_shape, style::CornerRadii,
 };
 
 use crate::{
@@ -30,6 +32,18 @@ pub struct ScrollWidget {
     pub viewport_height: f32,
     pending_reveal: Option<(f32, f32)>,
     fit_content: bool,
+    drag: Option<ScrollbarDrag>,
+}
+
+struct ScrollbarDrag {
+    pointer_y: f64,
+    offset: f32,
+}
+
+struct ScrollbarGeometry {
+    track: Rect,
+    thumb: Rect,
+    travel: f64,
 }
 
 impl ScrollWidget {
@@ -42,6 +56,36 @@ impl ScrollWidget {
     pub fn scrollable_y(&self) -> bool {
         self.max_scroll() > 0.5
     }
+    fn scrollbar(&self, rect: Rect) -> Option<ScrollbarGeometry> {
+        if !self.scrollable_y() || self.style.disabled || rect.is_zero_area() {
+            return None;
+        }
+        let track = Rect::new((rect.x1 - 12.).max(rect.x0), rect.y0, rect.x1, rect.y1);
+        let track_height = (track.height() - 4.).max(0.);
+        let ratio = f64::from(self.viewport_height / self.content_height);
+        let thumb_height = (ratio * track_height).clamp(24_f64.min(track_height), track_height);
+        let travel = track_height - thumb_height;
+        let top = track.y0 + 2. + f64::from(self.offset_y / self.max_scroll()) * travel;
+        let thumb = Rect::new(rect.x1 - 9., top, rect.x1 - 3., top + thumb_height);
+        Some(ScrollbarGeometry {
+            track,
+            thumb,
+            travel,
+        })
+    }
+
+    fn scroll_to(&mut self, offset: f32) -> EventResult {
+        let next = offset.clamp(0., self.max_scroll());
+        if (next - self.offset_y).abs() <= 0.01 {
+            return EventResult::IGNORED;
+        }
+        self.offset_y = next;
+        EventResult {
+            request_paint: true,
+            request_layout: true,
+            ..EventResult::HANDLED
+        }
+    }
 }
 
 impl Widget for ScrollWidget {
@@ -51,6 +95,20 @@ impl Widget for ScrollWidget {
 
     fn interactive(&self) -> bool {
         true
+    }
+
+    fn pointer_cursor(&self) -> Option<crate::CursorStyle> {
+        None
+    }
+
+    fn pointer_overlay(&self, rect: Rect, point: kurbo::Point) -> Option<crate::CursorStyle> {
+        self.scrollbar(rect)
+            .filter(|bar| bar.track.contains(point))
+            .map(|_| crate::CursorStyle::Default)
+    }
+
+    fn captured_cursor(&self) -> Option<crate::CursorStyle> {
+        self.drag.as_ref().map(|_| crate::CursorStyle::Default)
     }
 
     fn clips_children(&self) -> bool {
@@ -124,45 +182,72 @@ impl Widget for ScrollWidget {
         scene.push_clip_layer(Affine::IDENTITY, &clip_shape);
         cx.paint_children(scene);
 
-        // Overlay scrollbar thumb when content overflows
-        let max_s = self.max_scroll();
-        if max_s > 0.5 && self.content_height > 0. {
-            let rect = cx.rect();
-            let track_h = (rect.height() - 4.).max(1.);
-            let thumb_h = ((self.viewport_height / self.content_height) as f64 * track_h)
-                .clamp(24_f64.min(track_h), track_h);
-            let frac = f64::from(self.offset_y / max_s);
-            let thumb_y = rect.y0 + 2. + frac * (track_h - thumb_h);
-            let thumb_rect = Rect::new(rect.x1 - 9., thumb_y, rect.x1 - 3., thumb_y + thumb_h);
-            let thumb_shape = corner_shape(thumb_rect, CornerRadii::uniform(3.), 0.);
-            let mut color = resolve_color(cx.theme(), Color::Muted);
-            color = color.multiply_alpha(0.5);
-            scene.fill(Fill::NonZero, Affine::IDENTITY, color, None, &thumb_shape);
+        if let Some(bar) = self.scrollbar(cx.rect()) {
+            let thumb = corner_shape(bar.thumb, CornerRadii::uniform(3.), 0.);
+            let color = resolve_color(cx.theme(), Color::Muted).multiply_alpha(0.5);
+            scene.fill(Fill::NonZero, Affine::IDENTITY, color, None, &thumb);
         }
         scene.pop_layer();
     }
 
-    fn on_event(&mut self, _cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
-        if let UiEvent::Wheel(ev) = event {
-            let dy = match ev.delta_mode {
-                WheelDeltaMode::Pixel => ev.delta_y as f32,
-                WheelDeltaMode::Line => (ev.delta_y * WHEEL_LINE_DELTA) as f32,
-            };
-            let next = (self.offset_y + dy).clamp(0., self.max_scroll());
-            if (next - self.offset_y).abs() > 0.01 {
-                self.offset_y = next;
-                // Scroll updates layout positions & paint directly — NO show() rebuild needed!
-                return EventResult {
-                    handled: true,
-                    request_rebuild: false,
-                    request_paint: true,
-                    request_layout: true,
-                    consume_key_text: false,
-                    clipboard: None,
-                };
-            }
+    fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
+        if self.style.disabled {
+            return EventResult::IGNORED;
         }
-        EventResult::IGNORED
+        match event {
+            UiEvent::Wheel(event) => {
+                let dy = match event.delta_mode {
+                    WheelDeltaMode::Pixel => event.delta_y,
+                    WheelDeltaMode::Line => event.delta_y * WHEEL_LINE_DELTA,
+                };
+                self.scroll_to(self.offset_y + dy as f32)
+            }
+            UiEvent::Pointer(event) => {
+                let y = event.position.y;
+                match event.phase {
+                    PointerPhase::Down if event.button == Some(PointerButton::Primary) => {
+                        let point = kurbo::Point::new(event.position.x, y);
+                        let Some(bar) = self
+                            .scrollbar(cx.rect())
+                            .filter(|bar| bar.track.contains(point))
+                        else {
+                            return EventResult::IGNORED;
+                        };
+                        if y >= bar.thumb.y0 && y < bar.thumb.y1 {
+                            self.drag = Some(ScrollbarDrag {
+                                pointer_y: y,
+                                offset: self.offset_y,
+                            });
+                            EventResult::HANDLED
+                        } else {
+                            let page = self.viewport_height * 0.9;
+                            let delta = if y < bar.thumb.y0 { -page } else { page };
+                            EventResult {
+                                handled: true,
+                                ..self.scroll_to(self.offset_y + delta)
+                            }
+                        }
+                    }
+                    PointerPhase::Move if let Some(drag) = &self.drag => {
+                        let Some(bar) = self.scrollbar(cx.rect()).filter(|bar| bar.travel > 0.)
+                        else {
+                            return EventResult::HANDLED;
+                        };
+                        let delta =
+                            (y - drag.pointer_y) / bar.travel * f64::from(self.max_scroll());
+                        EventResult {
+                            handled: true,
+                            ..self.scroll_to(drag.offset + delta as f32)
+                        }
+                    }
+                    PointerPhase::Up | PointerPhase::Cancel if self.drag.take().is_some() => {
+                        EventResult::HANDLED
+                    }
+                    _ => EventResult::IGNORED,
+                }
+            }
+            _ => EventResult::IGNORED,
+        }
     }
 
     crate::impl_widget_any!();
@@ -234,6 +319,7 @@ impl WidgetSpec for Scroll {
                 viewport_height: 0.,
                 pending_reveal: self.reveal,
                 fit_content: self.fit_content,
+                drag: None,
             },
             Response {
                 enabled,
@@ -248,6 +334,9 @@ impl WidgetSpec for Scroll {
             widget.style = self.style;
             widget.fit_content = self.fit_content;
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
+        }
+        if self.style.disabled {
+            widget.drag = None;
         }
         if let Some(range) = self.reveal {
             widget.pending_reveal = Some(range);

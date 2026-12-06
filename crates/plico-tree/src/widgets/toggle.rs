@@ -58,6 +58,10 @@ impl Widget for ToggleWidget {
         !self.disabled
     }
 
+    fn pointer_cursor(&self) -> Option<crate::CursorStyle> {
+        (!self.disabled).then_some(crate::CursorStyle::Pointer)
+    }
+
     fn interactive(&self) -> bool {
         !self.disabled
     }

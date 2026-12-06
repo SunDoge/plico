@@ -16,8 +16,8 @@ pub use plico::CheckState;
 pub use plico_renderer::Scene;
 pub use source::{TreeSource, TreeView};
 pub use style::{
-    AUTO, Align, BoxStyle, Color, Edges, Elevation, FlexDirection, FrameTime, Justify, Length,
-    LiquidGlass, Metrics, Position, Theme, fr, px,
+    AUTO, Align, BoxStyle, Color, CursorStyle, Edges, Elevation, FlexDirection, FrameTime, Justify,
+    Length, LiquidGlass, Metrics, Position, Theme, fr, px,
 };
 pub use testing::TreeTester;
 pub use tree::{Tree, TreeFrameStats};
@@ -30,8 +30,8 @@ pub use widget::{
 /// Convenient imports for Plico v2 views.
 pub mod prelude {
     pub use crate::{
-        AUTO, Align, CheckState, Color, Edges, Elevation, FrameTime, Justify, Length, LiquidGlass,
-        Metrics, Position, Response, Theme, TreeSource, TreeView, Ui, fmt, fr, px,
+        AUTO, Align, CheckState, Color, CursorStyle, Edges, Elevation, FrameTime, Justify, Length,
+        LiquidGlass, Metrics, Position, Response, Theme, TreeSource, TreeView, Ui, fmt, fr, px,
         widgets::{
             AlertButton, AlertChoice, CheckboxGroupItem, FindAction, InputNavigation, SplitAction,
             TableColumn, TextInputResponse, Tone, accordion, alert, alert_dialog, aspect_fit,

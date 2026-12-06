@@ -72,6 +72,10 @@ impl Widget for SliderWidget {
         !self.style.disabled
     }
 
+    fn pointer_cursor(&self) -> Option<crate::CursorStyle> {
+        (self.interactive()).then_some(crate::CursorStyle::Pointer)
+    }
+
     fn interactive(&self) -> bool {
         !self.style.disabled
     }

@@ -3,8 +3,8 @@
 //! Defaults follow Plico's continuous-corner convention (`corner_smoothing = 1.0`).
 
 pub use plico::{
-    AUTO, Align, Color, Edges, Elevation, FrameTime, Justify, Length, LiquidGlass, Metrics,
-    Position, Theme, fr, px,
+    AUTO, Align, Color, CursorStyle, Edges, Elevation, FrameTime, Justify, Length, LiquidGlass,
+    Metrics, Position, Theme, fr, px,
 };
 
 /// Resolved peniko RGBA color helper from a Plico theme token.
@@ -60,6 +60,7 @@ pub struct BoxStyle {
     pub selected: bool,
     pub clip: bool,
     pub disabled: bool,
+    pub cursor: Option<CursorStyle>,
 }
 
 impl Default for BoxStyle {
@@ -95,6 +96,7 @@ impl Default for BoxStyle {
             selected: false,
             clip: false,
             disabled: false,
+            cursor: None,
         }
     }
 }

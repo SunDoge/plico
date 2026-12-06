@@ -107,6 +107,10 @@ impl Widget for TextInputWidget {
         !self.style.disabled
     }
 
+    fn pointer_cursor(&self) -> Option<crate::CursorStyle> {
+        (!self.style.disabled).then_some(crate::CursorStyle::Text)
+    }
+
     fn interactive(&self) -> bool {
         !self.style.disabled
     }

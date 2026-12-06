@@ -146,6 +146,11 @@ impl Session {
 
     /// Pin an accessibility target to its current retained identity.
     #[napi]
+    pub fn pointer_cursor(&self) -> String {
+        format!("{:?}", self.tester.pointer_cursor())
+    }
+
+    #[napi]
     pub fn motion_target(&self, target: Target) -> Result<String> {
         self.find(&target)
             .map(|node| node.id.to_string())

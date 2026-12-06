@@ -34,4 +34,4 @@ plico-renderer.workspace = true
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = { version = "0.4", optional = true }
 serde_json.workspace = true
-web-sys = { version = "0.3", features = ["console", "Window", "Event", "EventTarget", "HtmlCanvasElement", "DomRect", "Element", "PointerEvent", "KeyboardEvent", "WheelEvent"] }
+web-sys = { version = "0.3", features = ["console", "Window", "Event", "EventTarget", "HtmlCanvasElement", "HtmlElement", "CssStyleDeclaration", "DomRect", "Element", "PointerEvent", "KeyboardEvent", "WheelEvent"] }

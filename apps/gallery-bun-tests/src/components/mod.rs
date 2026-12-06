@@ -14,7 +14,6 @@ mod calendar;
 mod component_kit;
 mod mobile_back;
 mod mobile_navigation;
-mod pointer;
 mod selection;
 mod shortcuts;
 mod sidebar;
