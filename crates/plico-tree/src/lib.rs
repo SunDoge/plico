@@ -31,8 +31,8 @@ pub mod prelude {
         Position, Response, Theme, TreeSource, TreeView, Ui, fmt, fr, px,
         widgets::{
             InputNavigation, TextInputResponse, aspect_fit, badge, bitmap, box_, button,
-            button_base, checkbox, collapsible, column, divider, field, form, grid, icon, modal,
-            progress, row, scroll, segmented, slider, spacer, svg, switch, text, text_fmt,
+            button_base, checkbox, collapsible, column, divider, field, form, grid, hosted, icon,
+            modal, progress, row, scroll, segmented, slider, spacer, svg, switch, text, text_fmt,
             text_input,
         },
     };
