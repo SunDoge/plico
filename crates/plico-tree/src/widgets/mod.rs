@@ -30,9 +30,11 @@ mod indicator;
 pub mod input;
 pub mod inputs;
 pub mod kit;
+pub(crate) mod native_menu;
 mod number_input;
 pub mod overlay;
 pub mod overlays;
+mod popup;
 mod range_slider;
 pub mod scroll;
 pub mod shader;
@@ -73,15 +75,16 @@ pub use inputs::{
     search_field, time_input, token_field,
 };
 pub use kit::{
-    TableColumn, accordion, breadcrumbs, chip, empty_state, panel, popover, radio, select, sidebar,
+    TableColumn, accordion, breadcrumbs, chip, empty_state, panel, radio, select, sidebar,
     skeleton, split_pane, stat, table_header, table_row, tabs, tag, toast, toolbar, tree_item,
 };
+pub use native_menu::{NativeMenuButton, native_menu_button};
 pub use number_input::{NumberInput, number_input};
 pub use overlay::{Modal, ModalWidget, modal};
 pub use overlays::{
-    SplitAction, combobox, command_palette, menu_button, radio_group, split_button, toast_host,
-    toggle_button,
+    SplitAction, combobox, command_palette, radio_group, split_button, toast_host, toggle_button,
 };
+pub use popup::{ActionMenu, AnchoredPopover, action_menu, anchored_popover};
 pub use range_slider::{RangeSlider, range_slider};
 pub use scroll::{Scroll, ScrollAxis, ScrollWidget, scroll};
 pub use shader::{Shader, ShaderWidget, shader};

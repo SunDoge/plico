@@ -1,27 +1,25 @@
 //! Popover attached to points of its trigger, with viewport-aware flipping.
 //! @family Overlays
-use plico::prelude::*;
+use plico_tree::prelude::*;
 
-#[component]
 #[rustfmt::skip]
-pub(super) fn preview(cx: &mut UiContext) {
-    let state = cx.state(PopoverState::default);
-    let reminders = cx.state(|| true);
-    let mut open = state.get();
-    let mut enabled = reminders.get();
-
-    column(cx).width_percent(100.).height_percent(100.).padding(12).align(Align::Center).justify(Justify::End) + |cx| {
-        popover(cx, &mut open, "Review settings").attach_to(AttachmentPoint::Bottom, AttachmentPoint::Top)
-            .attach_edge_margin(12.).attached_origin().anchor_gap(8.).width(220.) + |cx|
-        {
-            column(cx).padding(12).gap(8) + |cx| {
-                switch(cx, "Review reminders", &mut enabled);
-                if button(cx).text("Done").clicked() {
-                    cx.close_popover();
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    ui.local(
+        || (false, true),
+        |(open, reminders), ui| {
+            column().size_full().padding(12.).align(Align::Center).justify(Justify::End).show(ui, |ui| {
+                let closed =
+                    anchored_popover("Review settings", open).width(220.).show(ui, |ui| {
+                        column().gap(8.).show(ui, |ui| {
+                            switch("Review reminders", reminders).show(ui);
+                            button("Done").show(ui).clicked()
+                        }).inner
+                    });
+                if closed == Some(true) {
+                    *open = false;
+                    ui.request_rebuild();
                 }
-            };
-        };
-    };
-    state.set(open);
-    reminders.set(enabled);
+            });
+        },
+    );
 }

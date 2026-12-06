@@ -2,7 +2,7 @@ import { heightOf, widthOf } from "../support/geometry";
 import { expect, test } from "bun:test";
 import {
   mountAttachment,
-  mountPreview,
+  mountRetainedPreview,
   type AttachmentConfig,
 } from "../generated";
 import { target } from "./fixtures";
@@ -129,7 +129,7 @@ test("programmatic close from a focused panel action restores opener focus", () 
 
 for (const slug of ["anchored-popover", "anchored-popover--side"]) {
   test(`Gallery preview ${slug} toggles its panel and dismisses it`, () => {
-    const ui = mountPreview(slug);
+    const ui = mountRetainedPreview(slug);
     const review = target("button", "Review settings");
     const reminders = target("switch", "Review reminders");
     ui.click(review);

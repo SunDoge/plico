@@ -146,6 +146,7 @@ impl EventResult {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Response {
     pub(crate) clicked: bool,
+    pub(crate) keyboard_activation: Option<plico::MenuKeyboardFocus>,
     pub(crate) changed: bool,
     pub(crate) hovered: bool,
     pub(crate) focused: bool,
@@ -583,6 +584,19 @@ pub trait Widget: Any {
     /// Whether this widget renders in the top-level window overlay pass,
     /// escaping ancestor `clip` and `scroll` containers.
     fn is_overlay(&self) -> bool {
+        false
+    }
+
+    /// Anchor of a light-dismiss popup, if any.
+    fn overlay_anchor(&self) -> Option<NodeId> {
+        None
+    }
+
+    /// Ask a light-dismiss popup to close.
+    fn dismiss_overlay(&mut self) {}
+
+    /// Whether this overlay routes arrow keys between menu items.
+    fn is_menu_overlay(&self) -> bool {
         false
     }
 

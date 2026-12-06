@@ -7,7 +7,7 @@
 use crate::{
     style::{Align, Color, Elevation, Justify},
     ui::Ui,
-    widgets::{box_, button, button_base, column, divider, grid, modal, row, spacer, text},
+    widgets::{box_, button_base, column, divider, grid, row, spacer, text},
 };
 use plico::{Tone, Track};
 
@@ -342,28 +342,6 @@ pub fn select(
         });
     });
     changed
-}
-
-/// Trigger button paired with a portal overlay dialog/popover.
-#[track_caller]
-#[rustfmt::skip]
-pub fn popover<R>(
-    ui: &mut Ui<'_>,
-    trigger_label: &str,
-    open: &mut bool,
-    width: f32,
-    body: impl FnOnce(&mut Ui<'_>) -> R,
-) -> Option<R> {
-    ui.scope(|ui| {
-        if button(trigger_label).show(ui).clicked() {
-            *open = !*open;
-        }
-        let resp = modal(trigger_label, *open).width(width).show(ui, body);
-        if resp.dismissed() {
-            *open = false;
-        }
-        resp.inner
-    })
 }
 
 /// Floating toast notification pill.

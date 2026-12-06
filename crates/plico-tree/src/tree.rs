@@ -184,6 +184,8 @@ pub(crate) struct TreeInner {
     due_paint: Vec<NodeId>,
     pub(crate) overlays: Vec<NodeId>,
     pub(crate) modal_openers: HashMap<NodeId, NodeId>,
+    pub(crate) popup_controls: HashMap<NodeId, NodeId>,
+    pub(crate) native_menus: crate::widgets::native_menu::NativeMenus,
     pub(crate) embedded_views: crate::embedded_view::EmbeddedViews,
     pub(crate) semantics_revision: u64,
     pub(crate) child_scratch: Vec<Vec<(Key, NodeId)>>,
@@ -233,6 +235,8 @@ impl TreeInner {
             due_paint: Vec::new(),
             overlays: Vec::new(),
             modal_openers: HashMap::new(),
+            popup_controls: HashMap::new(),
+            native_menus: Default::default(),
             embedded_views: Default::default(),
             semantics_revision: 0,
             child_scratch: Vec::new(),
@@ -334,6 +338,15 @@ impl TreeInner {
             self.overlays.retain(|&oid| oid != id);
             self.visibility.remove(id);
             self.tooltips.remove(id);
+            if self.native_menus.remove(id) {
+                self.tooltips.popup_closed(id);
+            }
+            if let Some(anchor) = pod.widget.as_deref().and_then(Widget::overlay_anchor)
+                && self.popup_controls.get(&anchor) == Some(&id)
+            {
+                self.popup_controls.remove(&anchor);
+                self.tooltips.popup_closed(anchor);
+            }
             for (_, child) in pod.children {
                 self.remove_subtree(child);
             }
@@ -393,10 +406,17 @@ impl TreeInner {
         let mut pod = self.pod(child);
         // Identity and state scopes around a single widget inherit its outer
         // layout. The scope itself only forwards the constraints it receives.
-        while pod.widget_type == TypeId::of::<PassThroughWidget>()
-            && let [(_, child)] = pod.children.as_slice()
-        {
-            pod = self.pod(*child);
+        while pod.widget_type == TypeId::of::<PassThroughWidget>() {
+            let mut children = pod
+                .children
+                .iter()
+                .map(|&(_, child)| self.pod(child))
+                .filter(|pod| !pod.widget.as_deref().is_some_and(Widget::is_overlay));
+            let Some(child) = children.next() else { break };
+            if children.next().is_some() {
+                break;
+            }
+            pod = child;
         }
         pod.widget
             .as_deref()
@@ -681,6 +701,16 @@ impl TreeInner {
             }
         }
         query(id, widget, None)
+    }
+
+    fn contains_node(&self, ancestor: NodeId, mut child: NodeId) -> bool {
+        while child != ancestor {
+            let Some(parent) = self.get_pod(child).and_then(|pod| pod.parent) else {
+                return false;
+            };
+            child = parent;
+        }
+        true
     }
 
     pub(crate) fn collect_focusable(&self, id: NodeId, out: &mut Vec<NodeId>) {
@@ -1028,6 +1058,20 @@ impl Tree {
         let mut index = 0;
         while let Some(overlay_id) = self.inner.overlays.get(index).copied() {
             self.inner.set_child_origin(overlay_id, Point::ZERO);
+            if self
+                .inner
+                .pod(overlay_id)
+                .widget
+                .as_deref()
+                .and_then(Widget::overlay_anchor)
+                .is_some()
+            {
+                // The anchor can move with unchanged portal constraints.
+                self.inner
+                    .pod_mut(overlay_id)
+                    .dirty
+                    .insert(DirtyFlags::LAYOUT);
+            }
             self.inner
                 .layout_node_direct(overlay_id, constraints, text, &self.theme);
             // Discover nested portals after the already queued sibling portals.
@@ -1198,6 +1242,11 @@ impl Tree {
             };
             widget.accessibility(&cx, &mut node);
         }
+        if self.inner.native_menus.open.contains(&id) {
+            node.states.expanded = Some(true);
+        }
+        node.controls
+            .extend(self.inner.popup_controls.get(&id).map(|popup| popup.raw()));
         let tip = self.inner.tooltips.describe(id, &mut node);
         let has_meaning = node.role != SemanticRole::Generic
             || node.label.is_some()
@@ -1227,8 +1276,11 @@ impl Tree {
 
     /// Route a platform [`UiEvent`] through hit-testing, focus, and retained widgets.
     pub fn handle_event(&mut self, event: &UiEvent) -> EventResult {
+        let closed = self.light_dismiss_popups(event);
         if self.inner.tooltips.is_empty() {
-            return self.handle_widget_event(event);
+            let mut result = self.handle_widget_event(event);
+            result.request_rebuild |= closed;
+            return result;
         }
         let target = match event {
             UiEvent::Pointer(ev) if ev.phase == PointerPhase::Down => self
@@ -1248,9 +1300,85 @@ impl Tree {
             };
         }
         let mut result = self.handle_widget_event(event);
+        result.request_rebuild |= closed;
         result.request_paint |= self.inner.refresh_tooltips();
         self.needs_paint |= result.request_paint;
         result
+    }
+
+    fn light_dismiss_popups(&mut self, event: &UiEvent) -> bool {
+        let UiEvent::Pointer(pointer) = event else {
+            return false;
+        };
+        if self.inner.popup_controls.is_empty()
+            || pointer.phase != PointerPhase::Down
+            || pointer.button != Some(PointerButton::Primary)
+        {
+            return false;
+        }
+        let point = KurboPoint::new(pointer.position.x, pointer.position.y);
+        let hit = self.inner.overlays.iter().rev().copied().find(|&pane| {
+            self.inner
+                .rect_of(pane)
+                .is_some_and(|rect| rect.contains(point))
+        });
+        let dismiss: Vec<_> = self
+            .inner
+            .popup_controls
+            .iter()
+            .filter_map(|(&anchor, &popup)| {
+                let inside = hit.is_some_and(|pane| self.inner.contains_node(popup, pane))
+                    || self
+                        .inner
+                        .rect_of(anchor)
+                        .is_some_and(|rect| rect.contains(point));
+                (!inside).then_some(popup)
+            })
+            .collect();
+        let dismissed = !dismiss.is_empty();
+        for popup in dismiss {
+            if let Some(widget) = self.inner.pod_mut(popup).widget.as_deref_mut() {
+                widget.dismiss_overlay();
+            }
+        }
+        self.needs_rebuild |= dismissed;
+        dismissed
+    }
+
+    fn focused_menu(&self) -> Option<(NodeId, NodeId)> {
+        let &menu = self.inner.overlays.last()?;
+        let widget = self.inner.pod(menu).widget.as_deref()?;
+        let opener = widget.overlay_anchor()?;
+        let focused = self.inner.focused?;
+        (widget.is_menu_overlay() && (opener == focused || self.inner.contains_node(menu, focused)))
+            .then_some((menu, opener))
+    }
+
+    fn move_menu_focus(&mut self, key: &str) -> bool {
+        if !matches!(key, "ArrowDown" | "ArrowUp" | "Home" | "End") {
+            return false;
+        }
+        let Some((id, _)) = self.focused_menu() else {
+            return false;
+        };
+        let mut items = Vec::new();
+        self.inner.collect_focusable(id, &mut items);
+        let Some(&first) = items.first() else {
+            return true;
+        };
+        let index = self
+            .inner
+            .focused
+            .and_then(|focused| items.iter().position(|&item| item == focused));
+        let next = match (key, index) {
+            ("End", _) | ("ArrowUp", None) => items[items.len() - 1],
+            ("ArrowUp", Some(index)) => items[(index + items.len() - 1) % items.len()],
+            ("ArrowDown", Some(index)) => items[(index + 1) % items.len()],
+            _ => first,
+        };
+        self.inner.focus_with_reveal(next);
+        self.needs_paint = true;
+        true
     }
 
     fn handle_widget_event(&mut self, event: &UiEvent) -> EventResult {
@@ -1360,6 +1488,15 @@ impl Tree {
             }
             UiEvent::Key(ev) => {
                 if ev.phase == KeyPhase::Down
+                    && ev.modifiers.is_empty()
+                    && self.move_menu_focus(ev.key.as_str())
+                {
+                    return EventResult {
+                        request_paint: true,
+                        ..EventResult::HANDLED
+                    };
+                }
+                if ev.phase == KeyPhase::Down
                     && ev.key == "Escape"
                     && let Some(&overlay_id) = self.inner.overlays.last()
                 {
@@ -1389,7 +1526,19 @@ impl Tree {
                             return result;
                         }
                     }
-                    let moved = self.move_focus(ev.modifiers.shift(), None);
+                    let menu = self.focused_menu().map(|(menu, opener)| {
+                        if let Some(widget) = self.inner.pod_mut(menu).widget.as_deref_mut() {
+                            widget.dismiss_overlay();
+                        }
+                        self.inner.set_focus(Some(opener));
+                        self.needs_rebuild = true;
+                        menu
+                    });
+                    let mut moved = self.move_focus(ev.modifiers.shift(), None, menu);
+                    if menu.is_some() {
+                        moved.handled = true;
+                        moved.request_rebuild = true;
+                    }
                     if moved.handled {
                         return moved;
                     }
@@ -1445,7 +1594,9 @@ impl Tree {
                 }
                 EventResult::IGNORED
             }
-            UiEvent::EmbeddedViewTabExit(exit) => self.move_focus(exit.backwards, Some(exit.key)),
+            UiEvent::EmbeddedViewTabExit(exit) => {
+                self.move_focus(exit.backwards, Some(exit.key), None)
+            }
             UiEvent::Focus(focused) if *focused != self.inner.window_focused => {
                 self.inner.window_focused = *focused;
                 if !focused {
@@ -1478,7 +1629,12 @@ impl Tree {
         }
     }
 
-    fn move_focus(&mut self, backwards: bool, from: Option<plico::EmbeddedViewKey>) -> EventResult {
+    fn move_focus(
+        &mut self,
+        backwards: bool,
+        from: Option<plico::EmbeddedViewKey>,
+        skip: Option<NodeId>,
+    ) -> EventResult {
         let focus_root = self
             .inner
             .overlays
@@ -1495,6 +1651,9 @@ impl Tree {
             .unwrap_or(self.inner.root);
         let mut focusables = Vec::new();
         self.inner.collect_focusable(focus_root, &mut focusables);
+        if let Some(skip) = skip {
+            focusables.retain(|&id| !self.inner.contains_node(skip, id));
+        }
         if focusables.is_empty() {
             return EventResult::IGNORED;
         }

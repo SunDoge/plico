@@ -1,0 +1,350 @@
+//! Attached non-modal portals following the MyGO popup placement rules.
+
+use std::borrow::Cow;
+
+use plico::{AttachmentPoint, Direction, popup_attachment::place_axis};
+use plico_renderer::{KeyPhase, Scene, SemanticNode, SemanticPopup, SemanticRole, UiEvent};
+
+use crate::{
+    NodeId, Ui,
+    style::{Color, Elevation},
+    widget::{
+        AccessCx, BoxConstraints, DirtyFlags, EventCx, EventResult, LayoutCx, PaintCx, Point, Size,
+        Widget, WidgetSpec,
+    },
+    widgets::{Button, button, column, scroll},
+};
+
+#[derive(Clone, Copy, PartialEq)]
+struct Placement {
+    anchor: NodeId,
+    points: [AttachmentPoint; 2],
+    direction: Direction,
+    width: f32,
+    gap: f32,
+    margin: f32,
+}
+
+struct PopupWidget {
+    label: String,
+    place: Placement,
+    role: SemanticRole,
+    dismissed: bool,
+}
+
+impl Widget for PopupWidget {
+    fn is_overlay(&self) -> bool {
+        true
+    }
+
+    fn overlay_anchor(&self) -> Option<NodeId> {
+        Some(self.place.anchor)
+    }
+
+    fn dismiss_overlay(&mut self) {
+        self.dismissed = true;
+    }
+
+    fn is_menu_overlay(&self) -> bool {
+        self.role == SemanticRole::Menu
+    }
+
+    fn taffy_style(&self) -> taffy::Style {
+        taffy::Style {
+            display: taffy::Display::None,
+            ..taffy::Style::DEFAULT
+        }
+    }
+
+    fn interactive(&self) -> bool {
+        true
+    }
+
+    fn focus_on_pointer(&self) -> bool {
+        false
+    }
+
+    fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
+        let children = cx.children();
+        let [child] = children.as_slice() else {
+            return Size::ZERO;
+        };
+        let child = *child;
+        let p = self.place;
+        let Some(bounds) = cx.tree.rect_of(p.anchor) else {
+            return Size::ZERO;
+        };
+        let [a, b] = p.points.map(|point| point.fractions(p.direction));
+        let viewport = constraints.max;
+        let edges = |extent: f32| {
+            let margin = p.margin.min(extent * 0.5);
+            [margin, extent - margin]
+        };
+        let x = [bounds.x0 as f32, bounds.x1 as f32];
+        let y = [bounds.y0 as f32, bounds.y1 as f32];
+        let inline = place_axis(x, [a[0], b[0]], p.width, p.gap, edges(viewport.width));
+        let width = p.width.min(inline.available);
+        let block = place_axis(y, [a[1], b[1]], 0., p.gap, edges(viewport.height));
+        let size = cx.layout_child(
+            child,
+            BoxConstraints {
+                min: Size::new(width, 0.),
+                max: Size::new(width, block.available),
+            },
+        );
+        let y = place_axis(y, [a[1], b[1]], size.height, p.gap, edges(viewport.height)).start;
+        cx.place_child(child, Point::ZERO);
+        cx.tree
+            .set_child_origin(cx.node_id, Point::new(inline.start, y));
+        size
+    }
+
+    fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
+        cx.paint_children(scene);
+    }
+
+    fn on_event(&mut self, _cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
+        match event {
+            UiEvent::Key(key) if key.phase == KeyPhase::Down && key.key == "Escape" => {
+                self.dismissed = true;
+                EventResult::REBUILD
+            }
+            _ => EventResult::IGNORED,
+        }
+    }
+
+    fn accessibility(&self, _cx: &AccessCx<'_>, node: &mut SemanticNode) {
+        node.role = self.role;
+        node.label = Some(self.label.clone());
+    }
+
+    crate::impl_widget_any!();
+}
+
+struct PopupSpec<'a> {
+    label: &'a str,
+    place: Placement,
+    role: SemanticRole,
+}
+
+impl WidgetSpec for PopupSpec<'_> {
+    type Widget = PopupWidget;
+    type Response = (bool, bool);
+
+    fn mount(self) -> (PopupWidget, Self::Response) {
+        (
+            PopupWidget {
+                label: self.label.into(),
+                place: self.place,
+                role: self.role,
+                dismissed: false,
+            },
+            (true, false),
+        )
+    }
+
+    fn update(self, widget: &mut PopupWidget) -> (DirtyFlags, Self::Response) {
+        let mut dirty = DirtyFlags::empty();
+        if widget.label != self.label || widget.role != self.role {
+            self.label.clone_into(&mut widget.label);
+            widget.role = self.role;
+            dirty |= DirtyFlags::ACCESS;
+        }
+        if widget.place != self.place {
+            widget.place = self.place;
+            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
+        }
+        (dirty, (false, std::mem::take(&mut widget.dismissed)))
+    }
+}
+
+/// A button and attached portal. The caller owns the panel's open state.
+#[must_use = "call .show(ui, |ui| ...) to render"]
+pub struct AnchoredPopover<'a> {
+    label: Cow<'a, str>,
+    trigger: Button<'a>,
+    open: &'a mut bool,
+    points: [AttachmentPoint; 2],
+    width: f32,
+    gap: f32,
+    margin: f32,
+}
+
+impl<'a> AnchoredPopover<'a> {
+    pub fn width(mut self, width: f32) -> Self {
+        if width.is_finite() {
+            self.width = width.max(0.);
+        }
+        self
+    }
+
+    pub fn attachment(mut self, target: AttachmentPoint, panel: AttachmentPoint) -> Self {
+        self.points = [target, panel];
+        self
+    }
+
+    pub fn gap(mut self, gap: f32) -> Self {
+        if gap.is_finite() {
+            self.gap = gap.max(0.);
+        }
+        self
+    }
+
+    pub fn edge_margin(mut self, margin: f32) -> Self {
+        if margin.is_finite() {
+            self.margin = margin.max(0.);
+        }
+        self
+    }
+
+    pub fn tooltip(mut self, tooltip: impl Into<Cow<'a, str>>) -> Self {
+        self.trigger = self.trigger.tooltip(tooltip);
+        self
+    }
+
+    #[track_caller]
+    pub fn show<R>(self, ui: &mut Ui<'_>, body: impl FnOnce(&mut Ui<'_>) -> R) -> Option<R> {
+        self.show_popup(ui, SemanticPopup::Dialog, |ui| (body(ui), false))
+    }
+
+    #[track_caller]
+    fn show_popup<R>(
+        self,
+        ui: &mut Ui<'_>,
+        kind: SemanticPopup,
+        body: impl FnOnce(&mut Ui<'_>) -> (R, bool),
+    ) -> Option<R> {
+        ui.scope(|ui| {
+            let (anchor, response) = self.trigger.popup(kind, *self.open).show_id(ui);
+            if response.clicked() {
+                *self.open = !*self.open;
+                ui.request_rebuild();
+            }
+            if !*self.open {
+                return None;
+            }
+
+            let menu = kind == SemanticPopup::Menu;
+            let place = Placement {
+                anchor,
+                points: self.points,
+                width: self.width,
+                margin: self.margin,
+                gap: self.gap,
+                direction: ui.env::<Direction>().copied().unwrap_or(Direction::Ltr),
+            };
+            let role = if menu {
+                SemanticRole::Menu
+            } else {
+                SemanticRole::Dialog
+            };
+            let (popup, (mounted, dismissed), (inner, selected)) = ui.container(
+                PopupSpec {
+                    label: &self.label,
+                    place,
+                    role,
+                },
+                |ui| {
+                    let spacing = f32::from(ui.theme().metrics.spacing);
+                    let radius = f32::from(ui.theme().metrics.panel_radius());
+                    scroll()
+                        .fit_content()
+                        .width_full()
+                        .padding(if menu { spacing } else { spacing * 3. })
+                        .gap(if menu { spacing * 0.5 } else { spacing * 2. })
+                        .radius(radius)
+                        .border(1., Color::Border)
+                        .background(Color::Panel)
+                        .elevation(Elevation::FLOATING)
+                        .show(ui, body)
+                        .inner
+                },
+            );
+            ui.tree.popup_controls.insert(anchor, popup);
+            if mounted {
+                ui.tree.modal_openers.insert(popup, anchor);
+                ui.tree.tooltips.popup_opened(anchor);
+                if menu {
+                    let mut items = Vec::new();
+                    ui.tree.collect_focusable(popup, &mut items);
+                    let entry =
+                        if response.keyboard_activation == Some(plico::MenuKeyboardFocus::Last) {
+                            items.last()
+                        } else {
+                            items.first()
+                        };
+                    if let Some(&entry) = entry {
+                        ui.tree.focus_with_reveal(entry);
+                    }
+                }
+            }
+            if dismissed || selected {
+                *self.open = false;
+                ui.request_rebuild();
+            }
+            Some(inner)
+        })
+    }
+}
+
+/// Declare a naturally sized trigger and a portal below it, flipping at the window edge.
+pub fn anchored_popover<'a>(
+    label: impl Into<Cow<'a, str>>,
+    open: &'a mut bool,
+) -> AnchoredPopover<'a> {
+    let label = label.into();
+    AnchoredPopover {
+        trigger: button(label.clone()),
+        label,
+        open,
+        points: [AttachmentPoint::Bottom, AttachmentPoint::Top],
+        width: 220.,
+        gap: 8.,
+        margin: 12.,
+    }
+}
+
+/// Declare a flat action menu. Options are keyboard-focusable menu items.
+#[must_use = "call .show(ui) to render"]
+pub struct ActionMenu<'a> {
+    popup: AnchoredPopover<'a>,
+}
+
+impl<'a> ActionMenu<'a> {
+    pub fn tooltip(mut self, tooltip: impl Into<Cow<'a, str>>) -> Self {
+        self.popup = self.popup.tooltip(tooltip);
+        self
+    }
+
+    #[track_caller]
+    pub fn show(self, ui: &mut Ui<'_>, items: &[&str]) -> Option<usize> {
+        self.popup
+            .show_popup(ui, SemanticPopup::Menu, |ui| {
+                let mut selected = None;
+                column().gap(2.).show(ui, |ui| {
+                    for (index, &label) in items.iter().enumerate() {
+                        if button(label)
+                            .menu_item()
+                            .key(index)
+                            .ghost()
+                            .width_full()
+                            .show(ui)
+                            .clicked()
+                        {
+                            selected = Some(index);
+                        }
+                    }
+                });
+                (selected, selected.is_some())
+            })
+            .flatten()
+    }
+}
+
+pub fn action_menu<'a>(label: impl Into<Cow<'a, str>>, open: &'a mut bool) -> ActionMenu<'a> {
+    ActionMenu {
+        popup: anchored_popover(label, open)
+            .attachment(AttachmentPoint::BottomStart, AttachmentPoint::TopStart)
+            .width(180.),
+    }
+}

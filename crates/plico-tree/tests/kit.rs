@@ -64,7 +64,7 @@ impl TreeView for KitDemo {
                 }
                 _ => {
                     select(ui, "Release", &mut self.select_idx, &["Stable", "Beta", "Nightly"], &mut self.select_open);
-                    popover(ui, "Open Popover", &mut self.popover_open, 280., |ui| {
+                    anchored_popover("Open Popover", &mut self.popover_open).width(280.).show(ui, |ui| {
                         text("Popover content").show(ui);
                     });
                     toast(ui, Tone::Success, "Saved");

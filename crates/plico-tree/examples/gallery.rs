@@ -273,7 +273,7 @@ impl Gallery {
                     if button("Open Modal").primary().show(ui).clicked() {
                         self.modal_open = true;
                     }
-                    popover(ui, "Open Popover", &mut self.popover_open, 300., |ui| {
+                    anchored_popover("Open Popover", &mut self.popover_open).width(300.).show(ui, |ui| {
                         column().gap(8.).show(ui, |ui| {
                             text("Quick settings").font_size(15.).weight(650).show(ui);
                             switch("Dark theme", &mut self.dark).show(ui);

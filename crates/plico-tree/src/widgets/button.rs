@@ -37,6 +37,12 @@ pub enum ButtonVariant {
     CustomBase,
 }
 
+#[derive(Clone, Copy)]
+enum Activation {
+    Pointer,
+    Keyboard(plico::MenuKeyboardFocus),
+}
+
 /// Retained interactive button widget.
 pub struct ButtonWidget {
     pub label: String,
@@ -51,7 +57,8 @@ pub struct ButtonWidget {
     focus_ring_color: Color,
     pub weight: u16,
     pressed_inside: bool,
-    pending_click: bool,
+    pending_click: Option<Activation>,
+    semantics: ButtonSemantics,
     cached_arc: Arc<str>,
     cached_icon_rgb: u32,
     cached_icon: Option<SvgImage>,
@@ -284,7 +291,7 @@ impl Widget for ButtonWidget {
         if self.style.disabled {
             return EventResult::IGNORED;
         }
-        self.pending_click = true;
+        self.pending_click = Some(Activation::Keyboard(plico::MenuKeyboardFocus::First));
         EventResult::REBUILD
     }
 
@@ -309,7 +316,7 @@ impl Widget for ButtonWidget {
                         .rect()
                         .contains(kurbo::Point::new(ev.position.x, ev.position.y));
                     if inside {
-                        self.pending_click = true;
+                        self.pending_click = Some(Activation::Pointer);
                         EventResult::REBUILD
                     } else {
                         EventResult {
@@ -332,9 +339,17 @@ impl Widget for ButtonWidget {
             UiEvent::Key(ev)
                 if cx.focused()
                     && ev.phase == KeyPhase::Down
-                    && matches!(ev.key.as_str(), "Enter" | " ") =>
+                    && !(ev.repeat && self.semantics.popup.is_some())
+                    && (matches!(ev.key.as_str(), "Enter" | " " | "Space")
+                        || (self.semantics.menu_keys()
+                            && matches!(ev.key.as_str(), "ArrowDown" | "ArrowUp"))) =>
             {
-                self.pending_click = true;
+                let focus = if ev.key == "ArrowUp" {
+                    plico::MenuKeyboardFocus::Last
+                } else {
+                    plico::MenuKeyboardFocus::First
+                };
+                self.pending_click = Some(Activation::Keyboard(focus));
                 EventResult::REBUILD
             }
             _ => EventResult::IGNORED,
@@ -342,7 +357,12 @@ impl Widget for ButtonWidget {
     }
 
     fn accessibility(&self, _cx: &crate::AccessCx<'_>, node: &mut plico_renderer::SemanticNode) {
-        node.role = plico_renderer::SemanticRole::Button;
+        node.role = self
+            .semantics
+            .role
+            .unwrap_or(plico_renderer::SemanticRole::Button);
+        node.states.popup = self.semantics.popup.map(|(role, _)| role);
+        node.states.expanded = self.semantics.popup.map(|(_, expanded)| expanded);
         node.label = Some(
             self.aria_label
                 .clone()
@@ -357,6 +377,18 @@ impl Widget for ButtonWidget {
     crate::impl_widget_any!();
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct ButtonSemantics {
+    role: Option<plico_renderer::SemanticRole>,
+    popup: Option<(plico_renderer::SemanticPopup, bool)>,
+}
+
+impl ButtonSemantics {
+    fn menu_keys(self) -> bool {
+        matches!(self.popup, Some((plico_renderer::SemanticPopup::Menu, _)))
+    }
+}
+
 /// Owned button builder.
 #[must_use = "call .show(ui) to render"]
 pub struct Button<'t> {
@@ -364,6 +396,7 @@ pub struct Button<'t> {
     label: Cow<'t, str>,
     aria_label: Option<Cow<'t, str>>,
     tooltip: Option<Cow<'t, str>>,
+    semantics: ButtonSemantics,
     icon_source: Option<&'static str>,
     icon_size: f32,
     variant: ButtonVariant,
@@ -406,6 +439,16 @@ impl<'t> Button<'t> {
     /// Attach a delayed, accessible tooltip to this button.
     pub fn tooltip(mut self, message: impl Into<Cow<'t, str>>) -> Self {
         self.tooltip = Some(message.into());
+        self
+    }
+
+    pub(super) fn popup(mut self, role: plico_renderer::SemanticPopup, expanded: bool) -> Self {
+        self.semantics.popup = Some((role, expanded));
+        self
+    }
+
+    pub(super) fn menu_item(mut self) -> Self {
+        self.semantics.role = Some(plico_renderer::SemanticRole::MenuItem);
         self
     }
 
@@ -514,7 +557,8 @@ impl WidgetSpec for Button<'_> {
                 focus_ring_color: self.focus_ring_color,
                 weight: self.weight,
                 pressed_inside: false,
-                pending_click: false,
+                pending_click: None,
+                semantics: self.semantics,
                 cached_arc,
                 cached_icon_rgb: 0,
                 cached_icon: None,
@@ -529,6 +573,10 @@ impl WidgetSpec for Button<'_> {
 
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
+        if widget.semantics != self.semantics {
+            widget.semantics = self.semantics;
+            dirty |= DirtyFlags::ACCESS;
+        }
         widget.style.cursor = self.style.cursor;
         if self.focus_ring_offset != widget.focus_ring_offset
             || self.focus_ring_color != widget.focus_ring_color
@@ -567,11 +615,15 @@ impl WidgetSpec for Button<'_> {
             widget.weight = self.weight;
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
-        let clicked = !self.style.disabled && std::mem::take(&mut widget.pending_click);
+        let activation = widget.pending_click.take().filter(|_| !self.style.disabled);
         (
             dirty,
             Response {
-                clicked,
+                clicked: activation.is_some(),
+                keyboard_activation: match activation {
+                    Some(Activation::Keyboard(focus)) => Some(focus),
+                    _ => None,
+                },
                 enabled: !self.style.disabled,
                 ..Response::default()
             },
@@ -587,6 +639,7 @@ pub fn button<'t>(label: impl Into<Cow<'t, str>>) -> Button<'t> {
         label: label.into(),
         aria_label: None,
         tooltip: None,
+        semantics: ButtonSemantics::default(),
         icon_source: None,
         icon_size: 15.,
         variant: ButtonVariant::Standard,
@@ -607,6 +660,7 @@ pub fn button_base<'t>(accessible_label: impl Into<Cow<'t, str>>) -> Button<'t> 
         label: accessible_label.into(),
         aria_label: None,
         tooltip: None,
+        semantics: ButtonSemantics::default(),
         icon_source: None,
         icon_size: 15.,
         variant: ButtonVariant::CustomBase,

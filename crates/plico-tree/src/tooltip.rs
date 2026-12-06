@@ -1,6 +1,10 @@
 //! Window-level tooltip behavior adapted from MyGO ui/tooltip.go (MIT, e577a4d7).
 
-use std::{collections::HashMap, sync::Arc, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+    time::Duration,
+};
 
 use kurbo::{Affine, Rect, Vec2};
 use peniko::Fill;
@@ -32,7 +36,8 @@ pub(crate) struct Tooltips {
     hover_since: Duration,
     focus_since: Duration,
     pointer_focus: bool,
-    dismissed: Option<NodeId>,
+    dismissed: HashSet<NodeId>,
+    popup_anchors: HashSet<NodeId>,
     shown: Option<NodeId>,
     bounds: Option<Rect>,
     last_hidden: Option<Duration>,
@@ -56,6 +61,7 @@ impl Tooltips {
 
     pub(crate) fn remove(&mut self, anchor: NodeId) {
         self.tips.remove(&anchor);
+        self.dismissed.remove(&anchor);
         if self.shown == Some(anchor) {
             self.shown = None;
             self.bounds = None;
@@ -84,8 +90,18 @@ impl Tooltips {
 
     pub(crate) fn dismiss(&mut self, id: NodeId) {
         if self.contains(id) {
-            self.dismissed = Some(id);
+            self.dismissed.insert(id);
         }
+    }
+
+    pub(crate) fn popup_opened(&mut self, anchor: NodeId) {
+        self.popup_anchors.insert(anchor);
+        self.dismiss(anchor);
+    }
+
+    pub(crate) fn popup_closed(&mut self, anchor: NodeId) {
+        self.popup_anchors.remove(&anchor);
+        self.dismiss(anchor);
     }
 
     /// Record input modality before focus and ordinary pointer input are routed.
@@ -108,7 +124,9 @@ impl Tooltips {
             }
             UiEvent::Key(key) if key.phase == KeyPhase::Down => match key.key.as_str() {
                 "Escape" if self.shown.is_some() => {
-                    self.dismissed = self.shown;
+                    if let Some(anchor) = self.shown {
+                        self.dismiss(anchor);
+                    }
                     self.advance(now);
                     return true;
                 }
@@ -143,19 +161,19 @@ impl Tooltips {
             self.focus = focus;
             self.focus_since = now;
         }
-        if self.dismissed != hover && self.dismissed != focus {
-            self.dismissed = None;
-        }
+        self.dismissed.retain(|id| {
+            Some(*id) == hover || Some(*id) == focus || self.popup_anchors.contains(id)
+        });
         self.advance(now) || changed
     }
 
     pub(crate) fn advance(&mut self, now: Duration) -> bool {
-        let hover = self
-            .hover
-            .filter(|id| Some(*id) != self.dismissed && self.contains(*id));
-        let focus = self
-            .focus
-            .filter(|id| Some(*id) != self.dismissed && self.contains(*id));
+        let hover = self.hover.filter(|id| {
+            !self.dismissed.contains(id) && !self.popup_anchors.contains(id) && self.contains(*id)
+        });
+        let focus = self.focus.filter(|id| {
+            !self.dismissed.contains(id) && !self.popup_anchors.contains(id) && self.contains(*id)
+        });
         let (shown, deadline) =
             if focus.is_some() && (hover.is_none() || self.focus_since >= self.hover_since) {
                 (focus, None)

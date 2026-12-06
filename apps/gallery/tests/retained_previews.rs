@@ -11,6 +11,8 @@ fn gallery_registry_mounts_migrated_previews_with_their_public_slugs() {
         ("alert--activity-log", "Upload activity"),
         ("alert--tones", "Saved Your changes are ready."),
         ("alert-dialog", "Archive project"),
+        ("anchored-popover", "Review settings"),
+        ("anchored-popover--side", "Right to left"),
         ("avatar", "Robin Chen"),
         ("badge", "Synced"),
         ("badge--tones", "Failed"),
@@ -24,6 +26,7 @@ fn gallery_registry_mounts_migrated_previews_with_their_public_slugs() {
         ("number-input", "Copies"),
         ("meter", "Disk usage"),
         ("meter--indicators", "Ada Lovelace"),
+        ("native-menu", "Desktop menu"),
         ("notification", "Dismiss notification"),
         ("progress", "Upload"),
         ("progress--activity", "Receiving"),
@@ -45,6 +48,7 @@ fn gallery_registry_mounts_migrated_previews_with_their_public_slugs() {
         ("text-input", "Project name"),
         ("text-input--states", "Workspace name"),
         ("tooltip", "Export"),
+        ("tooltip--popup", "Settings"),
         ("virtual-list", "Build 1"),
     ] {
         let preview = ComponentPreview::from_slug(slug).unwrap();

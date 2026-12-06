@@ -25,6 +25,11 @@ struct Target {
 enum Route {
     View(EffectId),
     Menu(Target, Vec<String>),
+    NativeMenu {
+        anchor: NodeId,
+        window: WindowResourceKey,
+        enabled: Vec<String>,
+    },
     SelectionMenu(SelectionMenu, u64),
     Paste(Target),
     Internal,
@@ -105,7 +110,58 @@ impl Effects {
 }
 
 impl<V: TreeView> TreeSource<V> {
+    pub(super) fn update_effect_window(&mut self, window: WindowResourceKey) -> bool {
+        if self.effects.window == window {
+            return false;
+        }
+        self.effects.set_window(window);
+        self.effects
+            .pending
+            .retain(|_, (_, route)| !matches!(route, Route::NativeMenu { .. }));
+        self.effects
+            .queued
+            .retain(|effect| self.effects.pending.contains_key(&effect.id));
+        let menus = &mut self.tree.inner.native_menus;
+        let changed = !menus.open.is_empty();
+        for anchor in menus.open.drain() {
+            self.tree.inner.tooltips.popup_closed(anchor);
+        }
+        menus.requests.clear();
+        menus.selections.clear();
+        if changed {
+            self.tree.inner.refresh_tooltips();
+            self.last_semantics = None;
+        }
+        changed
+    }
+
     pub(super) fn drain_effect(&mut self) -> Option<EffectRequest> {
+        while let Some(request) = self.tree.inner.native_menus.requests.pop_front() {
+            let Some(rect) = self.tree.rect_of(request.anchor) else {
+                self.tree.inner.native_menus.remove(request.anchor);
+                self.tree.inner.tooltips.popup_closed(request.anchor);
+                continue;
+            };
+            let mut enabled = Vec::new();
+            collect_enabled(&request.items, &mut enabled);
+            self.effects.enqueue(
+                EffectPayload::ContextMenuShow(ContextMenuRequest {
+                    window_id: self.effects.window,
+                    position: Some(MenuPosition {
+                        x: if request.rtl { rect.x1 } else { rect.x0 }.round() as i32,
+                        y: rect.y1.round() as i32,
+                    }),
+                    right_to_left: request.rtl,
+                    keyboard_focus: request.keyboard,
+                    items: request.items,
+                }),
+                Route::NativeMenu {
+                    anchor: request.anchor,
+                    window: self.effects.window,
+                    enabled,
+                },
+            );
+        }
         if let Some(effect) = self.effects.queued.pop_front() {
             return Some(effect);
         }
@@ -131,6 +187,35 @@ impl<V: TreeView> TreeSource<V> {
                 completion.id = original;
                 completion.result = result;
                 self.view.complete_effect(completion);
+            }
+            (
+                Route::NativeMenu {
+                    anchor,
+                    window,
+                    enabled,
+                },
+                result,
+            ) => {
+                if window == self.effects.window
+                    && self.tree.inner.native_menus.open.remove(&anchor)
+                {
+                    self.tree.inner.tooltips.popup_closed(anchor);
+                    if let EffectResult::ContextMenuSelection(Some(command)) = result
+                        && enabled.contains(&command)
+                        && self.tree.mounted_widget(anchor).is_some()
+                    {
+                        self.tree
+                            .inner
+                            .native_menus
+                            .selections
+                            .insert(anchor, command);
+                        self.settle();
+                        self.settle();
+                    }
+                    self.tree.inner.refresh_tooltips();
+                    self.tree.needs_paint = true;
+                    self.last_semantics = None;
+                }
             }
             (Route::Menu(target, available), EffectResult::ContextMenuSelection(Some(command)))
                 if available.contains(&command) && self.menu_target_current(target) =>
@@ -362,6 +447,18 @@ impl<V: TreeView> TreeSource<V> {
             text_input: Some(true),
             ..EventResponse::IGNORED
         })
+    }
+}
+
+fn collect_enabled(items: &[plico::ContextMenuItem], enabled: &mut Vec<String>) {
+    for item in items {
+        if let plico::ContextMenuItem::Submenu { items, .. } = item {
+            collect_enabled(items, enabled);
+        } else if let Some(command) = item.as_command()
+            && command.enabled
+        {
+            enabled.push(command.id.to_owned());
+        }
     }
 }
 

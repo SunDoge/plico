@@ -39,6 +39,8 @@ pub mod avatar_appearance;
 pub mod icons;
 mod indicator;
 mod inline_link;
+#[doc(hidden)]
+pub mod popup_attachment;
 pub use gestures::GestureInput;
 mod input;
 mod picking;

@@ -64,7 +64,9 @@ impl TreeView for OverlaysApp {
             );
             radio_group(ui, &["One", "Two"], &mut self.radio_idx);
             range_slider("Price", &mut self.low, &mut self.high, 0. ..=100.).show(ui);
-            if let Some(idx) = menu_button(ui, "Actions", &["Duplicate", "Archive"], &mut self.menu_open) {
+            if let Some(idx) =
+                action_menu("Actions", &mut self.menu_open).show(ui, &["Duplicate", "Archive"])
+            {
                 self.menu_pick = Some(idx);
             }
             if let Some(act) =

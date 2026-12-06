@@ -580,12 +580,12 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
             self.tree.inner.event_time = clock.now();
         }
         if let UiEvent::WindowMetrics(metrics) = &event {
-            self.effects.set_window(metrics.window_key);
+            let effects_changed = self.update_effect_window(metrics.window_key);
             let preferences = self
                 .tree
                 .set_display_preferences(metrics.display_preferences());
             let safe_area = self.tree.set_safe_area(metrics.safe_area);
-            if preferences || safe_area {
+            if preferences || safe_area || effects_changed {
                 return EventResponse {
                     handled: true,
                     request_redraw: true,

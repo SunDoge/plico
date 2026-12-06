@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
-import { mountPreview } from "../generated";
+import { mountPreview, mountRetainedPreview } from "../generated";
 import { button } from "./fixtures";
 
 test("the desktop menu driver selects a nested command and preserves the menu on invalid paths", () => {
-  const ui = mountPreview("native-menu");
+  const ui = mountRetainedPreview("native-menu");
   const trigger = button("Desktop menu");
   expect(ui.menu()).toBeNull();
   ui.click(trigger);

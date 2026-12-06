@@ -106,7 +106,7 @@ test.each([
   { name: "Settings", hint: "Workspace preferences", role: "button", child: "Appearance", key: "Enter" },
   { name: "Actions", hint: "Available commands", role: "menuitem", child: "Duplicate", key: "ArrowDown" },
 ])("$name suppresses its tooltip until focus or hover returns after closing", ({ name, hint, role, child, key }) => {
-  const ui = mountPreview("tooltip--popup");
+  const ui = mountRetainedPreview("tooltip--popup");
   const anchor = button(name);
   const tip = target("tooltip", hint);
   const item = target(role, child);
@@ -124,7 +124,7 @@ test.each([
   ui.focus(anchor);
   expect(ui.visible(tip)).toBe(true);
 
-  const pointer = mountPreview("tooltip--popup");
+  const pointer = mountRetainedPreview("tooltip--popup");
   const anchorPoint = centerOf(pointer.control(anchor));
   pointer.movePointer(...anchorPoint);
   pointer.advance(600_000_000);
@@ -146,7 +146,7 @@ test.each([
 });
 
 test.each(["cancel", "choose"])("native menu suppresses its keyboard tooltip through %s", (end) => {
-  const ui = mountPreview("tooltip--popup");
+  const ui = mountRetainedPreview("tooltip--popup");
   const anchor = button("Desktop actions");
   const tip = target("tooltip", "System commands");
   ui.focus(anchor);
@@ -166,7 +166,7 @@ test.each(["cancel", "choose"])("native menu suppresses its keyboard tooltip thr
 });
 
 test("native menu suppresses its pointer tooltip until a new hover after dismissal", () => {
-  const ui = mountPreview("tooltip--popup");
+  const ui = mountRetainedPreview("tooltip--popup");
   const anchor = button("Desktop actions");
   const tip = target("tooltip", "System commands");
   const point = centerOf(ui.control(anchor));
@@ -186,4 +186,24 @@ test("native menu suppresses its pointer tooltip until a new hover after dismiss
   ui.movePointer(...point);
   ui.advance(600_000_000);
   expect(ui.visible(tip)).toBe(true);
+});
+
+test("Tab closes the canvas menu and one outside click opens the adjacent popover", () => {
+  const ui = mountRetainedPreview("tooltip--popup");
+  const actions = button("Actions");
+  const settings = button("Settings");
+  const originalBounds = ui.control(actions).bounds;
+  ui.focus(actions);
+  ui.key("ArrowDown");
+  expect(ui.control(target("menuitem", "Duplicate")).focused).toBe(true);
+  expect(ui.control(actions).bounds).toEqual(originalBounds);
+  ui.key("Tab");
+  expect(ui.visible(target("menu", "Actions"))).toBe(false);
+  expect(ui.control(button("First")).focused).toBe(true);
+
+  ui.click(actions);
+  expect(ui.visible(target("menu", "Actions"))).toBe(true);
+  ui.click(settings);
+  expect(ui.visible(target("menu", "Actions"))).toBe(false);
+  expect(ui.visible(target("dialog", "Settings"))).toBe(true);
 });
