@@ -68,6 +68,7 @@ pub struct TextInputWidget {
     font_size: f32,
     navigation: bool,
     numeric: Option<NumericTextRange>,
+    validation_error: String,
     multiline: bool,
     buffer: TextBuffer,
     hit_layout: RefCell<Option<rendering::InputLayout>>,
@@ -256,6 +257,12 @@ impl Widget for TextInputWidget {
         node.label = Some(self.label.clone());
         node.value = Some(self.value.clone());
         node.disabled = self.style.disabled;
+        if !self.validation_error.is_empty() {
+            node.states.invalid = true;
+            node.relations
+                .get_or_insert_with(Default::default)
+                .description = Some(self.validation_error.clone());
+        }
         if let Some(range) = self.numeric {
             node.min_numeric_value = range.min;
             node.max_numeric_value = range.max;
@@ -280,6 +287,7 @@ pub struct TextInput<'t> {
     request_focus: bool,
     navigation: bool,
     numeric: Option<NumericTextRange>,
+    validation_error: Cow<'t, str>,
     multiline: bool,
     explicit_border: bool,
     explicit_padding: bool,
@@ -335,6 +343,12 @@ impl<'t> TextInput<'t> {
     pub fn padding_zero(mut self) -> Self {
         self.explicit_padding = true;
         self.style.padding = Edges::all(0.);
+        self
+    }
+
+    /// Mark invalid input and expose its message to accessibility adapters.
+    pub fn validation_error(mut self, message: impl Into<Cow<'t, str>>) -> Self {
+        self.validation_error = message.into();
         self
     }
 
@@ -407,6 +421,7 @@ impl WidgetSpec for TextInput<'_> {
                 font_size: self.font_size.unwrap_or(14.),
                 navigation: self.navigation,
                 numeric: self.numeric,
+                validation_error: self.validation_error.into_owned(),
                 multiline: self.multiline,
                 buffer,
                 hit_layout: RefCell::new(None),
@@ -430,6 +445,12 @@ impl WidgetSpec for TextInput<'_> {
         let mut dirty = DirtyFlags::empty();
         widget.now = self.now;
         widget.numeric = self.numeric;
+        if widget.validation_error != self.validation_error {
+            self.validation_error
+                .as_ref()
+                .clone_into(&mut widget.validation_error);
+            dirty |= DirtyFlags::PAINT;
+        }
         let pending = std::mem::take(&mut widget.pending_edit);
         let changed = pending
             && !self.style.disabled
@@ -510,6 +531,7 @@ pub fn text_input<'t>(label: impl Into<Cow<'t, str>>, value: &'t mut String) -> 
         request_focus: false,
         navigation: false,
         numeric: None,
+        validation_error: Cow::Borrowed(""),
         multiline: false,
         explicit_border: false,
         explicit_padding: false,

@@ -14,6 +14,7 @@ pub mod aspect_fit;
 pub mod button;
 pub mod composed;
 pub mod data;
+mod decimal_input;
 pub mod flex;
 pub mod form;
 pub mod grid;
@@ -39,6 +40,7 @@ pub use data::{
     fieldset, grid_view, link, meter, outline_row, pagination, progress_ring, property_field,
     rating, ruby_text, settings_row, settings_section, spinner, virtual_list,
 };
+pub use decimal_input::{DecimalInput, decimal_input};
 pub use flex::{BoxBuilder, Flex, FlexWidget, box_, column, divider, row, spacer};
 pub use form::{Field, FieldWidget, Form, FormWidget, field, form};
 pub use grid::{Grid, GridWidget, grid};

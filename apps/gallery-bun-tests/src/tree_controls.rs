@@ -34,6 +34,7 @@ enum Controls {
     TextInput { value: String, multiline: bool },
     Filename(FilenameState),
     NumberField { value: f64 },
+    DecimalField { value: String },
 }
 
 impl TreeView for Controls {
@@ -67,6 +68,16 @@ impl TreeView for Controls {
             }
             Self::NumberField { value } => {
                 number_input("Count", value, 0. ..=10., 0.5).show(ui);
+                button("Outside").show(ui);
+            }
+            Self::DecimalField { value } => {
+                decimal_input("Amount", value, "0.01")
+                    .min("0")
+                    .max("9007199254740992.03")
+                    .show(ui);
+                if button("Reset Amount").show(ui).clicked() {
+                    "55.50".clone_into(value);
+                }
                 button("Outside").show(ui);
             }
             Self::Filename(state) => {
@@ -261,6 +272,16 @@ impl TreeSession {
     }
 
     #[napi]
+    pub fn decimal_field_value(&self) -> Result<String> {
+        match self.tester.view() {
+            Controls::DecimalField { value } => Ok(value.clone()),
+            _ => Err(Error::from_reason(
+                "session does not contain a decimal field",
+            )),
+        }
+    }
+
+    #[napi]
     pub fn set_numeric_value(&mut self, label: String, value: f64) -> Result<()> {
         self.apply(Command::SetValue { label, value })
     }
@@ -304,6 +325,13 @@ pub fn mount_switch(config: SwitchConfig) -> TreeSession {
             checked: config.initial,
             disabled: config.disabled,
         }),
+    }
+}
+
+#[napi]
+pub fn mount_decimal_field(initial: String) -> TreeSession {
+    TreeSession {
+        tester: TreeTester::new(Controls::DecimalField { value: initial }),
     }
 }
 

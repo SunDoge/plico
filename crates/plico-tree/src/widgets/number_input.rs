@@ -6,7 +6,7 @@ use plico::NumberFormat;
 
 use crate::{
     Align, Ui,
-    widgets::{InputNavigation, button, row, text_input},
+    widgets::{InputNavigation, TextInput, TextInputResponse, button, row, text_input},
 };
 
 struct Draft {
@@ -51,7 +51,6 @@ impl NumberInput<'_> {
     }
 }
 
-#[rustfmt::skip]
 fn show_field(
     ui: &mut Ui<'_>,
     draft: &mut Draft,
@@ -63,23 +62,50 @@ fn show_field(
         draft.text = format.format(*value);
         draft.format = format;
     }
+    let (response, direction) = stepped_input(
+        ui,
+        label,
+        text_input(label, &mut draft.text).numeric(format.semantics(*value)),
+        format.endpoints_reached(*value),
+    );
+    if (response.changed() || response.submitted())
+        && let Some(parsed) = format.parse(&draft.text)
+    {
+        *value = parsed;
+    }
+    if direction != 0 {
+        *value = format.step(*value, direction);
+    }
+    if direction != 0 || response.submitted() || (draft.focused && !response.focused) {
+        let canonical = format.format(*value);
+        if draft.text != canonical {
+            draft.text = canonical;
+            ui.request_rebuild();
+        }
+    }
+    if draft.value != *value {
+        ui.request_rebuild();
+    }
+    draft.focused = response.focused;
+    draft.value = *value;
+}
+
+#[rustfmt::skip]
+pub(super) fn stepped_input(
+    ui: &mut Ui<'_>,
+    label: &str,
+    input: TextInput<'_>,
+    [at_min, at_max]: [bool; 2],
+) -> (TextInputResponse, i32) {
     let metrics = ui.theme().metrics;
     let space = |units| f32::from(metrics.space(units));
-
     row().gap(space(1)).shrink(0.).align(Align::Center).show(ui, |ui| {
-        let response = text_input(label, &mut draft.text).width(space(20)).min_width(0.).shrink(1.)
-            .numeric(format.semantics(*value)).show(ui);
-        if (response.changed() || response.submitted())
-            && let Some(parsed) = format.parse(&draft.text)
-        {
-            *value = parsed;
-        }
+        let response = input.width(space(20)).min_width(0.).shrink(1.).show(ui);
         let mut direction = match response.navigation() {
             Some(InputNavigation::Previous) => 1,
             Some(InputNavigation::Next) => -1,
             _ => 0,
         };
-        let [at_min, at_max] = format.endpoints_reached(*value);
         for (symbol, action, delta, disabled) in
             [("−", "Decrease", -1, at_min), ("+", "Increase", 1, at_max)]
         {
@@ -89,22 +115,8 @@ fn show_field(
                 direction = delta;
             }
         }
-        if direction != 0 {
-            *value = format.step(*value, direction);
-        }
-        if direction != 0 || response.submitted() || (draft.focused && !response.focused) {
-            let canonical = format.format(*value);
-            if draft.text != canonical {
-                draft.text = canonical;
-                ui.request_rebuild();
-            }
-        }
-        if draft.value != *value {
-            ui.request_rebuild();
-        }
-        draft.focused = response.focused;
-        draft.value = *value;
-    });
+        (response, direction)
+    }).inner
 }
 
 /// Declare a floating-point editor. The display precision is inferred from

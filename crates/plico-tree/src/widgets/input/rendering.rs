@@ -23,7 +23,10 @@ impl TextInputWidget {
     pub(super) fn paint_input(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
         let mut style = self.style;
         style.background.get_or_insert(Color::Panel);
-        if style.border_color.is_none() && style.border_width > 0. {
+        if !self.validation_error.is_empty() {
+            style.border_width = style.border_width.max(1.);
+            style.border_color = Some(Color::Danger);
+        } else if style.border_color.is_none() && style.border_width > 0. {
             style.border_color = Some(if cx.focused() {
                 Color::Accent
             } else {

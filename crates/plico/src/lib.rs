@@ -105,6 +105,8 @@ mod visibility;
 pub use visibility::VisibleRegion;
 mod virtual_list;
 pub use virtual_list::{VariableVirtualList, VirtualList, VirtualListResponse};
+mod decimal;
+pub use decimal::DecimalDraft;
 mod numeric;
 pub use numeric::{
     NumberFormat, NumericRange, NumericTextRange, SliderResponse, ValueControlResponse,

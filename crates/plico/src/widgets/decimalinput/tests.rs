@@ -1,5 +1,6 @@
 use super::*;
 use crate::{Engine, Entity, InputEdit, InputNavigation};
+use num_bigint::BigInt;
 
 fn named(engine: &Engine, entity: Entity, label: &str) -> Option<Entity> {
     let node = engine.node(entity)?;
