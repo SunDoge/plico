@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.1](https://github.com/SunDoge/plico/compare/v0.7.0...v0.7.1) - 2026-12-06
+
+### Other
+
+- *(backend)* skip idle GPU planning and defer busy drawable cleanup
+- *(image)* decode JPEG thumbnails at reduced resolution
+
 ## [0.7.0](https://github.com/SunDoge/plico/compare/v0.6.0...v0.7.0) - 2026-12-02
 
 ### Added
