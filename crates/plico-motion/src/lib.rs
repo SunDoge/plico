@@ -594,7 +594,7 @@ impl<const N: usize> MotionArena<N> {
 /// assert_eq!(sidebar.value(frame(260)), 72.);
 /// assert!(!sidebar.active(frame(260)));
 /// ```
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Flight {
     /// At rest on the target; no further frames needed.
     Rest,
@@ -618,7 +618,7 @@ enum Flight {
     },
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Animated {
     target: f64,
     flight: Flight,
@@ -685,7 +685,7 @@ impl Animated {
     /// Analytic velocity at the injected instant, in units per second. Tween
     /// slopes use the exact easing derivative, so cross-mode retargets carry
     /// the visible momentum instead of restarting from zero.
-    fn velocity_at(&self, now: Duration) -> f64 {
+    pub fn velocity_at(&self, now: Duration) -> f64 {
         match self.flight {
             Flight::Rest => 0.,
             Flight::Tween {

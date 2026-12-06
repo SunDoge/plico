@@ -24,6 +24,7 @@ plico-video = { path = "../../crates/plico-video" }
 plico-audio = { path = "../../crates/plico-audio" }
 plico-i18n = { path = "../../crates/plico-i18n" }
 plico-markdown = { path = "../../crates/plico-markdown" }
+plico-motion.workspace = true
 plico-node-editor.workspace = true
 plico-dev.workspace = true
 plico-tree.workspace = true

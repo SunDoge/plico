@@ -15,7 +15,7 @@ test("radio selection follows its arrow navigation", () => {
 });
 
 test("tabs change the visible panel on click and arrow navigation", () => {
-  const ui = mountPreview("tabs--sakuga-streak");
+  const ui = mountRetainedPreview("tabs--sakuga-streak");
   const files = target("tab", "Files");
   expect(ui.control(target("tab", "Overview")).selected).toBe(true);
   ui.click(files);

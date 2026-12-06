@@ -7,12 +7,14 @@ mod fields;
 mod impact_button;
 mod overlays;
 mod progress;
+mod retained_tabs;
 mod speed_slider;
 mod splash_switch;
 mod tooltip;
 
 pub(super) use overlays::streak_toast;
 pub(super) use progress::storm_progress;
+pub(super) use retained_tabs::preview as retained_tabs_demo;
 pub(super) use tooltip::speech_tooltip;
 
 use plico::{Layout, TextBuffer, prelude::*};

@@ -6,7 +6,7 @@ use plico_renderer::SemanticRole;
 use crate::{
     Ui,
     style::{Align, Color, Elevation, Justify},
-    widgets::{button::ChoiceNavigation, button_base, row, text},
+    widgets::{Button, Flex, button::ChoiceNavigation, button_base, row, text},
 };
 
 #[derive(Clone, Copy)]
@@ -63,13 +63,57 @@ impl<'a> Selection<'a> {
         self
     }
 
-    /// Render the group and report a committed change.
+    /// Render the themed group and report a committed change.
     #[track_caller]
     pub fn show(self, ui: &mut Ui<'_>) -> bool {
-        ui.scope(|ui| self.declare(ui))
+        let metrics = ui.theme().metrics;
+        let spacing = f32::from(metrics.spacing);
+        let radius = f32::from(metrics.radius);
+        let appearance = self.appearance;
+        let track = match appearance {
+            Appearance::Underline => row().gap(spacing),
+            Appearance::Pill => row().padding(3.).radius(999.).background(Color::Panel),
+            Appearance::Segment => row()
+                .gap(spacing * 0.5)
+                .padding(spacing * 0.5)
+                .radius(radius)
+                .border(1., Color::Border)
+                .background(Color::Surface),
+        };
+        ui.scope(|ui| {
+            self.declare(
+                ui,
+                track,
+                &mut |item, active| themed_item(item, appearance, active, spacing, radius),
+                &mut |ui, label, active| {
+                    themed_label(ui, label, appearance, active);
+                },
+                matches!(appearance, Appearance::Underline),
+            )
+        })
     }
 
-    fn declare(self, ui: &mut Ui<'_>) -> bool {
+    /// Supply the track, item style, and item content while keeping standard
+    /// selection, disabled handling, accessibility, and keyboard navigation.
+    #[track_caller]
+    pub fn show_custom(
+        self,
+        ui: &mut Ui<'_>,
+        track: Flex,
+        mut item: impl FnMut(Button<'a>, bool) -> Button<'a>,
+        mut content: impl FnMut(&mut Ui<'_>, &'a str, bool),
+    ) -> bool {
+        ui.scope(|ui| self.declare(ui, track, &mut item, &mut content, false))
+    }
+
+    fn declare(
+        self,
+        ui: &mut Ui<'_>,
+        mut track: Flex,
+        style_item: &mut dyn FnMut(Button<'a>, bool) -> Button<'a>,
+        content: &mut dyn FnMut(&mut Ui<'_>, &'a str, bool),
+        underline: bool,
+    ) -> bool {
         let count = self.labels.len();
         if count == 0 {
             return false;
@@ -81,27 +125,13 @@ impl<'a> Selection<'a> {
             .chain(0..selected)
             .find(|&index| enabled(index));
         let (group_role, item_role) = self.appearance.roles();
-        let metrics = ui.theme().metrics;
-        let spacing = f32::from(metrics.spacing);
-        let radius = f32::from(metrics.radius);
-        let mut track = row()
+        track = track
             .named_semantics(group_role, self.aria_label)
             .align(Align::Stretch)
             .shrink(0.);
         if self.equal {
             track = track.width_full();
         }
-        track = match self.appearance {
-            Appearance::Underline => track.gap(spacing),
-            Appearance::Pill => track.padding(3.).radius(999.).background(Color::Panel),
-            Appearance::Segment => track
-                .gap(spacing * 0.5)
-                .padding(spacing * 0.5)
-                .radius(radius)
-                .border(1., Color::Border)
-                .background(Color::Surface),
-        };
-
         let rtl = ui.env::<plico::Direction>() == Some(&plico::Direction::Rtl);
         let mut intent = None;
         let mut clicked = None;
@@ -111,55 +141,20 @@ impl<'a> Selection<'a> {
                 let index = if rtl { count - 1 - slot } else { slot };
                 let label = self.labels[index];
                 let active = selected == Some(index);
-                let mut item = button_base(label)
-                    .key(index)
-                    .choice(item_role, matches!(self.appearance, Appearance::Underline))
-                    .selected(active)
-                    .disabled(!enabled(index))
+                let item = button_base(label)
                     .align(Align::Center)
-                    .justify(Justify::Center)
-                    .radius(radius);
+                    .justify(Justify::Center);
+                let mut item = style_item(item, active)
+                    .key(index)
+                    .choice(item_role, underline)
+                    .selected(active)
+                    .disabled(!enabled(index));
                 if self.equal {
                     item = item.width(0.).min_width(0.).grow(1.).clip(true);
                 } else {
                     item = item.shrink(0.);
                 }
-                item = match self.appearance {
-                    Appearance::Underline => item.padding_y(spacing * 2.).padding_x(spacing * 3.),
-                    Appearance::Pill => {
-                        let item = item.padding_y(5.).padding_x(14.).radius(999.);
-                        if active {
-                            item.background(Color::Surface)
-                                .elevation(selection_shadow(0.15))
-                        } else {
-                            item.hover_background(Color::ControlHover)
-                        }
-                    }
-                    Appearance::Segment => {
-                        let item = item.padding_y(spacing * 1.5).padding_x(spacing * 3.);
-                        if active {
-                            item.background(Color::ControlPressed)
-                                .elevation(selection_shadow(0.12))
-                        } else {
-                            item.hover_background(Color::ControlHover)
-                        }
-                    }
-                };
-                let (id, event) = item.show_children_id(ui, |ui| {
-                    let label = text(label).ellipsis(true).semantic_hidden();
-                    if matches!(self.appearance, Appearance::Underline) {
-                        label
-                            .weight(if active { 600 } else { 400 })
-                            .color(if active {
-                                Color::Foreground
-                            } else {
-                                Color::Muted
-                            })
-                            .show(ui);
-                    } else {
-                        label.show(ui);
-                    }
-                });
+                let (id, event) = item.show_children_id(ui, |ui| content(ui, label, active));
                 ids.push(id);
                 if let Some(direction) = event.response.choice_navigation {
                     intent = Some((index, direction));
@@ -200,6 +195,53 @@ impl<'a> Selection<'a> {
             ui.request_rebuild();
         }
         next != previous
+    }
+}
+
+fn themed_item(
+    item: Button<'_>,
+    appearance: Appearance,
+    active: bool,
+    spacing: f32,
+    radius: f32,
+) -> Button<'_> {
+    let item = item.radius(radius);
+    match appearance {
+        Appearance::Underline => item.padding_y(spacing * 2.).padding_x(spacing * 3.),
+        Appearance::Pill => {
+            let item = item.padding_y(5.).padding_x(14.).radius(999.);
+            if active {
+                item.background(Color::Surface)
+                    .elevation(selection_shadow(0.15))
+            } else {
+                item.hover_background(Color::ControlHover)
+            }
+        }
+        Appearance::Segment => {
+            let item = item.padding_y(spacing * 1.5).padding_x(spacing * 3.);
+            if active {
+                item.background(Color::ControlPressed)
+                    .elevation(selection_shadow(0.12))
+            } else {
+                item.hover_background(Color::ControlHover)
+            }
+        }
+    }
+}
+
+fn themed_label(ui: &mut Ui<'_>, label: &str, appearance: Appearance, active: bool) {
+    let label = text(label).ellipsis(true).semantic_hidden();
+    if matches!(appearance, Appearance::Underline) {
+        label
+            .weight(if active { 600 } else { 400 })
+            .color(if active {
+                Color::Foreground
+            } else {
+                Color::Muted
+            })
+            .show(ui);
+    } else {
+        label.show(ui);
     }
 }
 

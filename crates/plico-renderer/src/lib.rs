@@ -9,6 +9,7 @@ pub use plico::{
 pub mod animated_image;
 pub mod corner_shape;
 pub mod damage;
+pub mod drawing;
 pub mod filter;
 pub use damage::DamageRegion;
 pub mod image;

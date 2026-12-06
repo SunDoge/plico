@@ -199,7 +199,8 @@ impl<'t> Text<'t> {
         self
     }
 
-    pub(crate) fn semantic_hidden(mut self) -> Self {
+    /// Hide decorative text when its parent already supplies an accessible label.
+    pub fn semantic_hidden(mut self) -> Self {
         self.semantic_hidden = true;
         self
     }

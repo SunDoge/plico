@@ -55,6 +55,20 @@ focus and selection together, skip disabled items, and wrap at the ends.
 Use `.aria_label("…")` to name the group and `.fill_equally()` when the labels
 should share the available width and truncate independently.
 
+## Vector drawing and paint-only animation
+
+Use `canvas(state, paint).size(width, height).show(ui)` for a vector surface.
+The paint function receives the current logical size, frame time, and reduced
+motion preference. It writes into a reusable `plico::drawing::Drawing` buffer.
+Returning `true` schedules another paint while the canvas is visible. For a
+finite animation, return `false` after drawing the settled frame. The tree uses
+state equality to keep the existing scene when a declaration has unchanged
+inputs.
+
+Use `tabs(...).show_custom(ui, track, style_item, content)` when a tab list needs
+custom visuals. The selection builder handles keyboard navigation, focus, and
+the tab-list semantics.
+
 ## Measured Performance (`bench_tree` vs v1 `memo_probe`, Release, 0 Allocs)
 
 | Scenario | Plico v1 (`memo_probe`) | `plico-tree` (`bench_tree`) | Speedup |

@@ -248,6 +248,11 @@ impl Drawing {
         }
     }
 
+    /// Remove the commands while retaining their backing allocation.
+    pub fn clear(&mut self) {
+        self.commands.clear();
+    }
+
     pub fn commands(&self) -> &[DrawingCommand] {
         &self.commands
     }
@@ -293,7 +298,7 @@ impl Engine {
                 drawing = Arc::default();
             }
             let buffer = Arc::get_mut(&mut drawing).unwrap();
-            buffer.commands.clear();
+            buffer.clear();
             (animation.sample)(now, buffer);
             let retained = self.drawings.get_mut(&entity).unwrap();
             if retained.list != drawing {

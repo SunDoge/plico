@@ -15,6 +15,7 @@ mod alert_dialog;
 pub mod aspect_fit;
 mod avatar;
 pub mod button;
+mod canvas;
 mod checkbox_face;
 mod checkbox_group;
 pub mod composed;
@@ -30,6 +31,7 @@ mod indicator;
 pub mod input;
 pub mod inputs;
 pub mod kit;
+mod loading;
 pub(crate) mod native_menu;
 mod number_input;
 pub mod overlay;
@@ -52,6 +54,7 @@ pub use alert_dialog::{AlertButton, AlertChoice, alert_dialog};
 pub use aspect_fit::{AspectFit, AspectFitWidget, aspect_fit};
 pub use avatar::{Avatar, avatar};
 pub use button::{Button, ButtonVariant, ButtonWidget, button, button_base};
+pub use canvas::{Canvas, CanvasFrame, canvas};
 pub use checkbox_group::{CheckboxGroupItem, checkbox_group};
 pub use composed::collapsible;
 pub use data::{
@@ -81,6 +84,7 @@ pub use kit::{
     TableColumn, accordion, breadcrumbs, chip, empty_state, panel, radio, sidebar, skeleton,
     split_pane, stat, table_header, table_row, tag, toast, toolbar, tree_item,
 };
+pub use loading::{LoadingIndicator, LoadingKind, LoadingOptions, loading_indicator};
 pub use native_menu::{NativeMenuButton, native_menu_button};
 pub use number_input::{NumberInput, number_input};
 pub use overlay::{Modal, ModalWidget, modal};

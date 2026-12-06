@@ -87,7 +87,6 @@ apps/gallery/src/component_preview/liquid_glass.rs
 apps/gallery/src/component_preview/liquid_navigation.rs
 apps/gallery/src/component_preview/liquid_overlays.rs
 apps/gallery/src/component_preview/liquid_toggles.rs
-apps/gallery/src/component_preview/loading_indicators.rs
 apps/gallery/src/component_preview/menu__command_icons.rs
 apps/gallery/src/component_preview/mobile_bottom_bar.rs
 apps/gallery/src/component_preview/mobile_drawer.rs
@@ -139,7 +138,6 @@ apps/gallery/src/component_preview/stat.rs
 apps/gallery/src/component_preview/switch__sakuga_splash.rs
 apps/gallery/src/component_preview/switch__starred.rs
 apps/gallery/src/component_preview/table.rs
-apps/gallery/src/component_preview/tabs__sakuga_streak.rs
 apps/gallery/src/component_preview/tag.rs
 apps/gallery/src/component_preview/text_input__sakuga_dust.rs
 apps/gallery/src/component_preview/time_input.rs
@@ -172,6 +170,7 @@ apps/gallery/src/component_preview_legacy/checkbox__states.rs
 apps/gallery/src/component_preview_legacy/checkbox_group.rs
 apps/gallery/src/component_preview_legacy/decimal_input.rs
 apps/gallery/src/component_preview_legacy/editable_text.rs
+apps/gallery/src/component_preview_legacy/loading_indicators.rs
 apps/gallery/src/component_preview_legacy/menu.rs
 apps/gallery/src/component_preview_legacy/meter.rs
 apps/gallery/src/component_preview_legacy/meter__indicators.rs
@@ -203,6 +202,7 @@ apps/gallery/src/component_preview_legacy/switch.rs
 apps/gallery/src/component_preview_legacy/switch__states.rs
 apps/gallery/src/component_preview_legacy/tabs.rs
 apps/gallery/src/component_preview_legacy/tabs__period.rs
+apps/gallery/src/component_preview_legacy/tabs__sakuga_streak.rs
 apps/gallery/src/component_preview_legacy/text_area.rs
 apps/gallery/src/component_preview_legacy/text_input.rs
 apps/gallery/src/component_preview_legacy/text_input__states.rs

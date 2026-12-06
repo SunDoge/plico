@@ -3990,6 +3990,7 @@ dependencies = [
  "plico-game",
  "plico-i18n",
  "plico-markdown",
+ "plico-motion",
  "plico-netimage",
  "plico-node-editor",
  "plico-permissionflow",
