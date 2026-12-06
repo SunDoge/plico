@@ -50,6 +50,8 @@ pub struct TreeSource<V: TreeView> {
     pub view: V,
     pub tree: Tree,
     viewport: Size,
+    clock: Option<Box<dyn plico::Clock>>,
+    last_clock_now: std::time::Duration,
     initialized: bool,
     semantics_enabled: bool,
     last_semantics: Option<Arc<SemanticSnapshot>>,
@@ -63,9 +65,48 @@ impl<V: TreeView> TreeSource<V> {
             view,
             tree,
             viewport: Size::new(800., 600.),
+            clock: None,
+            last_clock_now: std::time::Duration::ZERO,
             initialized: false,
             semantics_enabled: false,
             last_semantics: None,
+        }
+    }
+
+    /// Construct a `TreeSource` driven by an injected deterministic [`plico::Clock`].
+    pub fn with_clock(view: V, clock: impl plico::Clock + 'static) -> Self {
+        let mut source = Self::new(view);
+        let now = clock.now();
+        source.last_clock_now = now;
+        source.tree.set_time(crate::style::FrameTime {
+            now,
+            delta: std::time::Duration::ZERO,
+        });
+        source.clock = Some(Box::new(clock));
+        source
+    }
+
+    fn sync_clock_and_viewport(&mut self, viewport: Size) {
+        if (viewport.width - self.viewport.width).abs() > 0.01
+            || (viewport.height - self.viewport.height).abs() > 0.01
+        {
+            self.viewport = viewport;
+            self.tree.set_viewport(viewport);
+            self.tree.needs_rebuild = true;
+        } else {
+            self.tree.set_viewport(viewport);
+        }
+        if let Some(clock) = &self.clock {
+            let now = clock.now();
+            if now != self.last_clock_now {
+                let delta = now.saturating_sub(self.last_clock_now);
+                self.last_clock_now = now;
+                self.tree.set_time(crate::style::FrameTime { now, delta });
+                self.tree.needs_rebuild = true;
+            }
+        }
+        if self.tree.animation_requested() {
+            self.tree.needs_rebuild = true;
         }
     }
 
@@ -147,7 +188,7 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
     }
 
     fn build_frame(&mut self, tcx: &mut TextContext, width: u32, height: u32) -> Vec<PlacedNode> {
-        self.viewport = Size::new(width as f32, height as f32);
+        self.sync_clock_and_viewport(Size::new(width as f32, height as f32));
         if !self.initialized || self.tree.needs_rebuild {
             self.settle();
         }
@@ -169,7 +210,7 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
     ) -> Result<(usize, f64, f64), FrameSourceError> {
         tcx.set_native_paragraph_scale(scale);
         let start_build = std::time::Instant::now();
-        self.viewport = Size::new(width as f32, height as f32);
+        self.sync_clock_and_viewport(Size::new(width as f32, height as f32));
         if !self.initialized || self.tree.needs_rebuild {
             self.settle();
         }

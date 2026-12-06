@@ -65,6 +65,39 @@ impl<'t> Ui<'t> {
         self.time
     }
 
+    /// Current elapsed frame time from the injected clock.
+    #[inline]
+    pub fn now(&self) -> std::time::Duration {
+        self.time.now
+    }
+
+    /// Current logical viewport size `[width, height]`.
+    #[inline]
+    pub fn viewport_size(&self) -> [f32; 2] {
+        [self.tree.viewport.width, self.tree.viewport.height]
+    }
+
+    /// Current logical viewport width.
+    #[inline]
+    pub fn viewport_width(&self) -> f32 {
+        self.tree.viewport.width
+    }
+
+    /// Request another animation frame from the host.
+    #[inline]
+    pub fn request_animation_frame(&mut self) {
+        self.tree.animation_requested = true;
+    }
+
+    /// Request a rebuild at or after the given monotonic timestamp.
+    #[inline]
+    pub fn request_rebuild_at(&mut self, at: std::time::Duration) {
+        self.tree.rebuild_at = Some(match self.tree.rebuild_at {
+            Some(existing) => existing.min(at),
+            None => at,
+        });
+    }
+
     /// Read a typed environment value provided by an enclosing [`Ui::provide`].
     #[inline]
     pub fn env<T: 'static>(&self) -> Option<&T> {

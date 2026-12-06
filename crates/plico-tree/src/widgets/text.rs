@@ -26,6 +26,7 @@ pub struct TextWidget {
     pub weight: u16,
     pub color: Color,
     pub grow: f32,
+    pub opacity: f32,
     cached_arc: Arc<str>,
     last_max_width: Option<f32>,
 }
@@ -73,7 +74,11 @@ impl Widget for TextWidget {
     }
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
-        let rgba = brush_for_color(resolve_color(cx.theme(), self.color));
+        if self.opacity <= 0.001 {
+            return;
+        }
+        let color = resolve_color(cx.theme(), self.color).multiply_alpha(self.opacity);
+        let rgba = brush_for_color(color);
         let arc = if self.cached_arc.as_ref() == self.content.as_str() {
             self.cached_arc.clone()
         } else {
@@ -123,6 +128,7 @@ pub struct Text<'t> {
     weight: u16,
     color: Color,
     grow: f32,
+    opacity: f32,
 }
 
 impl<'t> Text<'t> {
@@ -148,6 +154,11 @@ impl<'t> Text<'t> {
 
     pub fn grow(mut self, value: f32) -> Self {
         self.grow = value;
+        self
+    }
+
+    pub fn opacity(mut self, value: f32) -> Self {
+        self.opacity = value.clamp(0., 1.);
         self
     }
 
@@ -178,6 +189,7 @@ impl WidgetSpec for Text<'_> {
                 weight: self.weight,
                 color: self.color,
                 grow: self.grow,
+                opacity: self.opacity,
                 cached_arc,
                 last_max_width: None,
             },
@@ -200,8 +212,9 @@ impl WidgetSpec for Text<'_> {
             widget.grow = self.grow;
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
-        if widget.color != self.color {
+        if widget.color != self.color || (widget.opacity - self.opacity).abs() > 1e-4 {
             widget.color = self.color;
+            widget.opacity = self.opacity;
             dirty |= DirtyFlags::PAINT;
         }
         (dirty, ())
@@ -217,6 +230,7 @@ pub struct FormattedText<'a> {
     weight: u16,
     color: Color,
     grow: f32,
+    opacity: f32,
 }
 
 impl<'a> FormattedText<'a> {
@@ -245,6 +259,11 @@ impl<'a> FormattedText<'a> {
         self
     }
 
+    pub fn opacity(mut self, value: f32) -> Self {
+        self.opacity = value.clamp(0., 1.);
+        self
+    }
+
     #[track_caller]
     pub fn show(self, ui: &mut Ui<'_>) {
         // Format into Ui's reusable buffer with 0 heap allocations!
@@ -267,6 +286,7 @@ impl<'a> FormattedText<'a> {
             weight: self.weight,
             color: self.color,
             grow: self.grow,
+            opacity: self.opacity,
         };
         let _ = ui.widget(spec);
         ui.tree.format_buf = buf;
@@ -283,6 +303,7 @@ pub fn text<'t>(content: impl Into<Cow<'t, str>>) -> Text<'t> {
         weight: 400,
         color: Color::Foreground,
         grow: 0.,
+        opacity: 1.,
     }
 }
 
@@ -296,6 +317,7 @@ pub fn text_fmt(args: std::fmt::Arguments<'_>) -> FormattedText<'_> {
         weight: 400,
         color: Color::Foreground,
         grow: 0.,
+        opacity: 1.,
     }
 }
 

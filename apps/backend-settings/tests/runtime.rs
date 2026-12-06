@@ -1,9 +1,10 @@
 use backend_settings::{Page, Settings};
 use plico::VirtualClock;
 use plico_renderer::{FrameSource, SemanticAction, SemanticRole, TextContext};
-use plico_runtime::Source;
+use plico_tree::TreeSource;
 use std::time::Duration;
-fn click(source: &mut Source<Settings>, label: &str) {
+
+fn click(source: &mut TreeSource<Settings>, label: &str) {
     let id = source
         .semantics()
         .node_by_role(SemanticRole::Button, label, None)
@@ -11,10 +12,11 @@ fn click(source: &mut Source<Settings>, label: &str) {
         .id;
     assert!(source.handle_semantic_action(SemanticAction::Click { target: id }));
 }
+
 #[test]
 fn routed_workspace_uses_the_same_clock_and_grid() {
     let clock = VirtualClock::default();
-    let mut source = Source::with_clock(Settings::default(), clock.clone());
+    let mut source = TreeSource::with_clock(Settings::default(), clock.clone());
     let mut tcx = TextContext::new();
     source.build_frame(&mut tcx, 1100, 820);
     click(&mut source, "Details");
@@ -37,14 +39,14 @@ fn routed_workspace_uses_the_same_clock_and_grid() {
     click(&mut source, "Activity");
     source.build_frame(&mut tcx, 1100, 820);
     assert_eq!(source.view().current_page(), Page::Activity);
+    let snap = source.semantics();
     let find_x = |label: &str| {
-        source
-            .placed_nodes()
+        snap.exposed_nodes()
             .iter()
             .rev()
-            .find(|n| n.paint.text.as_deref() == Some(label))
+            .find(|n| n.label.as_deref() == Some(label))
             .unwrap()
-            .rect[0]
+            .bounds[0]
     };
     assert!((find_x("WORKSPACE") - find_x("Desktop client")).abs() < 1.);
     assert!((find_x("STATE") - find_x("Complete")).abs() < 1.);

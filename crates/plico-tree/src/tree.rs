@@ -176,6 +176,9 @@ pub(crate) struct TreeInner {
     pub(crate) child_scratch: Vec<Vec<(Key, NodeId)>>,
     pub(crate) format_buf: String,
     pub(crate) env: EnvStack,
+    pub(crate) viewport: Size,
+    pub(crate) animation_requested: bool,
+    pub(crate) rebuild_at: Option<std::time::Duration>,
 }
 
 impl TreeInner {
@@ -198,6 +201,9 @@ impl TreeInner {
             child_scratch: Vec::new(),
             format_buf: String::new(),
             env: EnvStack::default(),
+            viewport: Size::new(800., 600.),
+            animation_requested: false,
+            rebuild_at: None,
         };
         inner.root = inner.alloc_pod(None, TypeId::of::<RootWidget>(), Box::new(RootWidget));
         inner
@@ -611,6 +617,18 @@ impl Tree {
         self.time = time;
     }
 
+    pub fn set_viewport(&mut self, viewport: Size) {
+        self.inner.viewport = viewport;
+    }
+
+    pub fn animation_requested(&self) -> bool {
+        self.inner.animation_requested
+    }
+
+    pub fn rebuild_at(&self) -> Option<std::time::Duration> {
+        self.inner.rebuild_at
+    }
+
     pub fn time(&self) -> FrameTime {
         self.time
     }
@@ -637,6 +655,8 @@ impl Tree {
         self.inner.created = 0;
         self.inner.removed = 0;
         self.inner.duplicate_keys = 0;
+        self.inner.animation_requested = false;
+        self.inner.rebuild_at = None;
         let root = self.inner.root;
         let scratch = self.inner.child_scratch.pop().unwrap_or_default();
         let mut ui = Ui::new(&mut self.inner, &self.theme, self.time, root, scratch);

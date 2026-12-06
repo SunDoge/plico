@@ -1,43 +1,41 @@
 use backend_settings::{Page, Settings};
-use plico::{Engine, PathKey, ViewNode};
-fn find(nodes: &[ViewNode], label: &str, path: &mut Vec<PathKey>) -> Option<Vec<PathKey>> {
-    for node in nodes {
-        path.push(node.key.clone());
-        if node.text == label {
-            return Some(path.clone());
-        }
-        if let Some(found) = find(&node.children, label, path) {
-            return Some(found);
-        }
-        path.pop();
-    }
-    None
+use plico_renderer::{FrameSource, SemanticAction, SemanticRole, TextContext};
+use plico_tree::TreeSource;
+
+fn events(source: &mut TreeSource<Settings>) -> Vec<String> {
+    source
+        .semantics()
+        .exposed_nodes()
+        .iter()
+        .filter_map(|node| node.label.as_ref())
+        .filter(|label| label.starts_with("Sync checkpoint "))
+        .cloned()
+        .collect()
 }
-fn events(nodes: &[ViewNode], result: &mut Vec<String>) {
-    for node in nodes {
-        if node.text.starts_with("Sync checkpoint ") {
-            result.push(node.text.clone());
-        }
-        events(&node.children, result);
-    }
-}
+
 #[test]
 fn activity_sort_is_restored_by_back_navigation() {
-    let mut engine = Engine::default();
     let mut app = Settings::default();
     app.go(Page::Activity);
-    engine.declare_until_settled(&mut app).unwrap();
-    let path = find(&engine.snapshot(), "Reverse order", &mut Vec::new()).unwrap();
-    engine.queue_click_path(path);
-    engine.declare_until_settled(&mut app).unwrap();
-    let mut reversed = Vec::new();
-    events(&engine.snapshot(), &mut reversed);
+    let mut source = TreeSource::new(app);
+    let mut tcx = TextContext::new();
+    source.build_frame(&mut tcx, 1100, 820);
+    let reverse_id = source
+        .semantics()
+        .node_by_role(SemanticRole::Button, "Reverse order", None)
+        .unwrap()
+        .id;
+    assert!(source.handle_semantic_action(SemanticAction::Click { target: reverse_id }));
+    source.build_frame(&mut tcx, 1100, 820);
+    let reversed = events(&mut source);
     assert_eq!(reversed.first().unwrap(), "Sync checkpoint 30");
-    app.go(Page::Preferences);
-    engine.declare_until_settled(&mut app).unwrap();
-    app.router.back();
-    engine.declare_until_settled(&mut app).unwrap();
-    let mut after = Vec::new();
-    events(&engine.snapshot(), &mut after);
+
+    source.update(|view| view.go(Page::Preferences));
+    source.build_frame(&mut tcx, 1100, 820);
+    source.update(|view| {
+        view.router.back();
+    });
+    source.build_frame(&mut tcx, 1100, 820);
+    let after = events(&mut source);
     assert_eq!(after, reversed);
 }
