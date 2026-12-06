@@ -1,4 +1,4 @@
-use plico::widgets::{button, text};
+use plico::widgets::{button, column, row, text};
 use plico::{Engine, FrameTime, UiContext, component};
 use std::{cell::Cell, rc::Rc, time::Duration};
 
@@ -82,6 +82,41 @@ fn keyed_memos_reuse_rows_and_reorder_their_roots() {
         engine.node(engine.root()).unwrap().children,
         [original[1], original[0]]
     );
+}
+
+#[test]
+fn retained_descendants_keep_order_when_an_ordinary_sibling_is_removed() {
+    let mut engine = Engine::default();
+    let show = |cx: &mut UiContext<'_>, extra: bool| {
+        if extra {
+            text(cx, "ordinary").key("ordinary");
+        }
+        cx.memo((), |cx| {
+            column(cx).key("retained").children(|cx| {
+                row(cx).key("a").children(|cx| {
+                    text(cx, "first");
+                    text(cx, "second");
+                });
+                text(cx, "third").key("b");
+            });
+        });
+    };
+    engine.frame_declarations(|cx| show(cx, true)).unwrap();
+    let root = engine.root();
+    let ordinary = engine.find(root, "ordinary").unwrap();
+    let retained = engine.find(root, "retained").unwrap();
+    let branch = engine.find(retained, "a").unwrap();
+    let layout = engine.node(retained).unwrap().children.to_vec();
+    let leaves = engine.node(branch).unwrap().children.to_vec();
+
+    let stats = engine.frame_declarations(|cx| show(cx, false)).unwrap();
+    assert_eq!(stats.visited, 0);
+    assert_eq!(stats.memo_nodes, 5);
+    assert_eq!(stats.removed, 1);
+    assert!(engine.node(ordinary).is_none());
+    assert_eq!(engine.node(root).unwrap().children, [retained]);
+    assert_eq!(engine.node(retained).unwrap().children, layout);
+    assert_eq!(engine.node(branch).unwrap().children, leaves);
 }
 
 #[test]

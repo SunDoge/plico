@@ -1,16 +1,19 @@
 //! Virtual tree based on MyGO ui/outline.go at
 //! 74c3f26d8725e839a611e7ce0ef38388a906db20 (third_party/mygo-LICENSE).
 mod outline_table;
+#[cfg(test)]
+mod profile;
 use super::{
     collection::{PrefixSearch, RowSpan},
     disclosure::disclosure_chevron,
 };
 use crate::{CollectionEvent, Key, Layout, VisibleRegion, prelude::*};
+use hashbrown::{HashTable, hash_table::Entry};
 pub use outline_table::{OutlineTable, OutlineTableResponse, OutlineTableState, outline_table};
 use std::{
     borrow::Cow,
     collections::{HashMap, HashSet},
-    hash::Hash,
+    hash::{BuildHasher, Hash, RandomState},
     ops::Range,
     time::Duration,
 };
@@ -30,7 +33,8 @@ pub struct OutlineState<K> {
     pub selection: Option<HashSet<K>>,
     opened: HashSet<K>,
     flattened: Vec<Item<K>>,
-    indices: HashMap<K, usize>,
+    indices: HashTable<usize>,
+    index_hash: RandomState,
     cached_roots: Vec<K>,
     cached_generation: Option<u64>,
     pivot: Option<K>,
@@ -71,7 +75,8 @@ impl<K> Default for OutlineState<K> {
             selection: None,
             opened: HashSet::new(),
             flattened: Vec::new(),
-            indices: HashMap::new(),
+            indices: HashTable::new(),
+            index_hash: RandomState::new(),
             cached_roots: Vec::new(),
             cached_generation: None,
             pivot: None,
@@ -106,6 +111,14 @@ impl<K: Clone + Eq + Hash> OutlineState<K> {
         self.flattened.get(index).map(|row| &row.key)
     }
 
+    fn index_of(&self, key: &K) -> Option<usize> {
+        self.indices
+            .find(self.index_hash.hash_one(key), |&index| {
+                self.flattened[index].key == *key
+            })
+            .copied()
+    }
+
     pub fn depth(&self, index: usize) -> Option<usize> {
         self.flattened.get(index).map(|row| row.depth)
     }
@@ -134,11 +147,7 @@ impl<K: Clone + Eq + Hash> OutlineState<K> {
             self.cached_roots.extend_from_slice(roots);
         }
         let mut parents = Vec::new();
-        if let Some(mut at) = self
-            .selected
-            .as_ref()
-            .and_then(|key| self.indices.get(key).copied())
-        {
+        if let Some(mut at) = self.selected.as_ref().and_then(|key| self.index_of(key)) {
             while let Some(parent) = self.flattened[at].parent {
                 parents.push(self.flattened[parent].key.clone());
                 at = parent;
@@ -147,26 +156,33 @@ impl<K: Clone + Eq + Hash> OutlineState<K> {
         self.flattened.clear();
         self.indices.clear();
         let mut levels = vec![(roots.iter(), None)];
+        let hash = |key: &K| self.index_hash.hash_one(key);
         while let Some((items, parent)) = levels.last_mut() {
             let Some(key) = items.next() else {
                 levels.pop();
                 continue;
             };
-            if self.indices.contains_key(key) {
+            // Keep keys only in the rows. Probe the index once, comparing
+            // full keys for collisions and duplicate/cyclic tree entries.
+            let Entry::Vacant(entry) = self.indices.entry(
+                hash(key),
+                |&index| self.flattened[index].key == *key,
+                |&index| hash(&self.flattened[index].key),
+            ) else {
                 continue;
-            }
+            };
             let descendants = children(key);
             let index = self.flattened.len();
             let depth = parent.map_or(0, |p: usize| self.flattened[p].depth + 1);
-            self.indices.insert(key.clone(), index);
             self.flattened.push(Item {
                 key: key.clone(),
                 depth,
                 parent: *parent,
                 branch: descendants.is_some(),
             });
-            if self.opened.contains(key)
-                && let Some(items) = descendants
+            entry.insert(index);
+            if let Some(items) = descendants
+                && self.opened.contains(key)
             {
                 levels.push((items.iter(), Some(index)));
             }
@@ -174,10 +190,10 @@ impl<K: Clone + Eq + Hash> OutlineState<K> {
         if self
             .selected
             .as_ref()
-            .is_some_and(|key| !self.indices.contains_key(key))
+            .is_some_and(|key| self.index_of(key).is_none())
             && let Some(parent) = parents
                 .into_iter()
-                .find(|parent| self.indices.contains_key(parent))
+                .find(|parent| self.index_of(parent).is_some())
         {
             if let Some(selection) = &mut self.selection {
                 selection.clear();
@@ -229,7 +245,7 @@ impl<K: Clone + Eq + Hash> OutlineState<K> {
             .pivot
             .as_ref()
             .or(self.selected.as_ref())
-            .and_then(|pivot| self.indices.get(pivot).copied());
+            .and_then(|pivot| self.index_of(pivot));
         if let Some(keys) = &mut self.selection {
             if modifiers.shift()
                 && let Some(pivot) = anchor
@@ -459,19 +475,15 @@ impl<'u> Outline<'u, '_> {
                         continue;
                     }
                     if matches!(event, CollectionEvent::Rename) {
-                        rename = state
-                            .selected
-                            .as_ref()
-                            .and_then(|key| state.indices.get(key))
-                            .copied();
+                        rename = state.selected.as_ref().and_then(|key| state.index_of(key));
                         continue;
                     }
                     if let Some(index) = event_index(&mut event) {
-                        let Some(new_index) = item.as_ref().and_then(|key| state.indices.get(key))
+                        let Some(new_index) = item.as_ref().and_then(|key| state.index_of(key))
                         else {
                             continue;
                         };
-                        *index = *new_index;
+                        *index = new_index;
                     }
                     let page = crate::virtual_list::ListPage::fixed(
                         cx.parent,
@@ -505,10 +517,7 @@ impl<'u> Outline<'u, '_> {
                 let count = state.row_count();
                 let maximum = (count as f32 * row_height - viewport).max(0.);
                 let mut offset = scroll.clamp(0., maximum);
-                if let Some(new_top) = anchor
-                    .as_ref()
-                    .and_then(|key| state.indices.get(key))
-                    .copied()
+                if let Some(new_top) = anchor.as_ref().and_then(|key| state.index_of(key))
                     && new_top != old_top
                 {
                     offset = (offset + (new_top as f32 - old_top as f32) * row_height)
@@ -517,13 +526,7 @@ impl<'u> Outline<'u, '_> {
                 if let Some(index) = rename.or_else(|| {
                     response
                         .changed
-                        .then(|| {
-                            state
-                                .selected
-                                .as_ref()
-                                .and_then(|key| state.indices.get(key))
-                                .copied()
-                        })
+                        .then(|| state.selected.as_ref().and_then(|key| state.index_of(key)))
                         .flatten()
                 }) {
                     let top = index as f32 * row_height;
@@ -743,8 +746,7 @@ fn handle_event<'a, 'label, K: Clone + Eq + Hash + 'a>(
     let at = state
         .selected
         .as_ref()
-        .and_then(|item| state.indices.get(item))
-        .copied();
+        .and_then(|item| state.index_of(item));
     let (target, modifiers, submitted) = match event {
         CollectionEvent::Disclosure {
             index,

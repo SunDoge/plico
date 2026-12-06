@@ -1,4 +1,4 @@
-//! Core-only update-cost experiment, not a memo API or renderer benchmark.
+//! Core declaration and memo reuse benchmark.
 //! Run: cargo run --release -p plico --example memo_probe
 use plico::widgets::{row, text};
 use plico::{Engine, UiContext};
@@ -48,6 +48,7 @@ enum Labels {
     Borrowed,
     Format,
     Buffered,
+    Memo,
 }
 struct Fixture {
     labels: Vec<String>,
@@ -61,6 +62,13 @@ impl Fixture {
         }
     }
     fn show(&self, ui: &mut UiContext<'_>, labels: Labels, changed: bool) {
+        if matches!(labels, Labels::Memo) {
+            ui.memo((), |ui| {
+                row(ui).children(|ui| self.show(ui, Labels::Borrowed, false));
+            });
+            text(ui, if changed { "Busy" } else { "Idle" });
+            return;
+        }
         for (i, label) in self.labels.iter().enumerate() {
             row(ui).key(i).gap(8.).padding(4.).children(|ui| {
                 match labels {
@@ -73,6 +81,7 @@ impl Fixture {
                     Labels::Buffered => {
                         plico::text!(ui, "Node {i:05} · Tokyo · available");
                     }
+                    Labels::Memo => unreachable!(),
                 }
                 text(ui, if changed && i == 0 { "Busy" } else { "Idle" });
             });
@@ -112,6 +121,10 @@ fn sample(engine: &mut Engine, fixture: &Fixture, labels: Labels, changed: bool)
         ),
         (0, 0, 0, 0)
     );
+    if matches!(labels, Labels::Memo) {
+        assert_eq!(stats.memo_hits, 1);
+        assert_eq!(stats.memo_nodes, fixture.labels.len() * 3 + 1);
+    }
     Sample {
         total,
         declaration,
@@ -162,13 +175,19 @@ fn main() {
             ("sparse_borrowed", Labels::Borrowed, true),
             ("stable_format", Labels::Format, false),
             ("stable_text_macro", Labels::Buffered, false),
+            ("retained_memo", Labels::Memo, true),
         ] {
             let mut engine = Engine::default();
             warm(&mut engine, &fixture, labels);
             let samples: Vec<_> = (0..SAMPLES)
                 .map(|i| sample(&mut engine, &fixture, labels, sparse && i % 2 == 0))
                 .collect();
-            assert!(samples.iter().all(|s| s.visited == rows * 3));
+            let visited = if matches!(labels, Labels::Memo) {
+                1
+            } else {
+                rows * 3
+            };
+            assert!(samples.iter().all(|s| s.visited == visited));
             if !sparse {
                 assert!(samples.iter().all(|s| s.writes == 0));
             }

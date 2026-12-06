@@ -356,10 +356,7 @@ where
         })
     }
     fn reveal(&self) -> Option<usize> {
-        self.reveal
-            .as_ref()
-            .and_then(|key| self.tree.indices.get(key))
-            .copied()
+        self.reveal.as_ref().and_then(|key| self.tree.index_of(key))
     }
 
     fn prepare(&mut self, state: &mut TableState, events: &[CollectionEvent]) -> bool {
@@ -402,8 +399,7 @@ where
         let remap = |old: usize| {
             self.event_items
                 .get(&old)
-                .and_then(|key| self.tree.indices.get(key))
-                .copied()
+                .and_then(|key| self.tree.index_of(key))
         };
         if let Some(index) = event_index(&mut event) {
             *index = remap(*index)?;

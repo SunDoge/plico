@@ -1,5 +1,5 @@
 use crate::Entity;
-use std::{any::Any, collections::HashMap};
+use std::{any::Any, collections::HashMap, rc::Rc};
 
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub(crate) struct MemoKey {
@@ -9,18 +9,11 @@ pub(crate) struct MemoKey {
 
 pub(crate) struct MemoSlot {
     pub dependency: Box<dyn Any>,
-    pub roots: Vec<(Entity, Entity)>,
+    pub roots: Rc<[(Entity, Entity)]>,
     pub relations: Vec<crate::accessibility::Relation>,
     pub epoch: u64,
     pub context_revision: u64,
     pub animated: bool,
-    pub locals: Vec<crate::local::LocalKey>,
-    pub wake_at: Option<std::time::Duration>,
-}
-
-pub(crate) struct MemoHit {
-    pub roots: Vec<(Entity, Entity)>,
-    pub relations: Vec<crate::accessibility::Relation>,
     pub locals: Vec<crate::local::LocalKey>,
     pub wake_at: Option<std::time::Duration>,
 }
@@ -36,17 +29,12 @@ impl MemoStore {
         key: MemoKey,
         dependency: &D,
         context_revision: u64,
-    ) -> Option<MemoHit> {
+    ) -> Option<&MemoSlot> {
         let slot = self.slots.get(&key)?;
         (!slot.animated
             && slot.context_revision == context_revision
             && slot.dependency.downcast_ref::<D>() == Some(dependency))
-        .then(|| MemoHit {
-            roots: slot.roots.clone(),
-            relations: slot.relations.clone(),
-            locals: slot.locals.clone(),
-            wake_at: slot.wake_at,
-        })
+        .then_some(slot)
     }
 
     pub fn insert(&mut self, key: MemoKey, slot: MemoSlot) {

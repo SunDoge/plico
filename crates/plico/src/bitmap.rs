@@ -75,6 +75,13 @@ impl Bitmap {
     pub fn pixels(&self) -> &[u8] {
         &self.0.pixels
     }
+    /// Recover the pixel allocation when no other snapshot or renderer resource
+    /// shares it. On failure, return the original bitmap.
+    pub fn try_into_rgba(self) -> Result<Vec<u8>, Self> {
+        Arc::try_unwrap(self.0)
+            .map(|frame| frame.pixels)
+            .map_err(Self)
+    }
     #[doc(hidden)]
     pub fn valid(&self) -> bool {
         valid_size(self.0.width, self.0.height, self.0.pixels.len())
@@ -87,7 +94,7 @@ impl Bitmap {
         *self
             .0
             .opaque
-            .get_or_init(|| self.pixels().as_chunks::<4>().0.iter().all(|p| p[3] == 255))
+            .get_or_init(|| all_alpha_opaque(self.pixels()))
     }
     /// Stable immutable resource identity, allocated in the renderer's normal blob namespace.
     #[doc(hidden)]
@@ -98,6 +105,27 @@ impl Bitmap {
             .get_or_init(|| Blob::new(self.0.clone()).id());
         Blob::from_raw_parts(self.0.clone(), *id)
     }
+}
+
+fn all_alpha_opaque(pixels: &[u8]) -> bool {
+    // Larger reductions let the compiler vectorize the scan over video frames.
+    // Check each block before moving on so translucent images still exit early.
+    let (blocks, remaining) = pixels.as_chunks::<1024>();
+    let (small_blocks, tail) = remaining.as_chunks::<64>();
+    blocks.iter().all(opaque_block)
+        && small_blocks.iter().all(opaque_block)
+        && tail.as_chunks::<4>().0.iter().all(|pixel| pixel[3] == 255)
+}
+
+#[inline]
+fn opaque_block<const N: usize>(block: &[u8; N]) -> bool {
+    const ALPHA: u64 = 0xff00_0000_ff00_0000;
+    block
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .fold(ALPHA, |mask, word| mask & u64::from_le_bytes(*word))
+        == ALPHA
 }
 impl std::fmt::Debug for Bitmap {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -119,4 +147,70 @@ fn valid_size(width: u32, height: u32, bytes: usize) -> bool {
             .checked_mul(u64::from(height))
             .and_then(|n| n.checked_mul(4))
             == Some(bytes as u64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Bitmap, all_alpha_opaque};
+
+    #[test]
+    fn opaque_scan_checks_every_alpha_and_ignores_color_bytes() {
+        for width in (1..=66).chain([255, 256, 257, 511, 512, 513]) {
+            let mut pixels: Vec<u8> = (0..width)
+                .flat_map(|i| [i as u8, 255 - i as u8, 170, 255])
+                .collect();
+            assert!(all_alpha_opaque(&pixels));
+            for pixel in 0..width {
+                let alpha = pixel * 4 + 3;
+                pixels[alpha] = 254;
+                assert!(!all_alpha_opaque(&pixels), "width {width}, pixel {pixel}");
+                pixels[alpha] = 255;
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "release benchmark"]
+    fn profile_uncached_bitmap_opacity() {
+        use std::{hint::black_box, time::Instant};
+        for (width, height) in [(1920, 1080), (3840, 2160)] {
+            let mut pixels = [30, 120, 230, 255].repeat((width * height) as usize);
+            let mut samples = Vec::with_capacity(160);
+            for frame in 0..180 {
+                let bitmap = Bitmap::from_rgba(width, height, pixels).unwrap();
+                let start = Instant::now();
+                assert!(black_box(&bitmap).opaque());
+                let elapsed = start.elapsed();
+                pixels = bitmap.try_into_rgba().unwrap();
+                if frame >= 20 {
+                    samples.push(elapsed);
+                }
+            }
+            samples.sort_unstable();
+            eprintln!(
+                "{width}x{height} alpha scan p50 {:?}, p95 {:?}",
+                samples[80], samples[152]
+            );
+        }
+    }
+
+    #[test]
+    fn pixels_can_be_reclaimed_after_the_renderer_releases_its_blob() {
+        let bitmap = Bitmap::from_rgba(1, 1, vec![11, 22, 33, 255]).unwrap();
+        assert!(bitmap.opaque());
+        let allocation = bitmap.pixels().as_ptr();
+        let blob = bitmap.pixel_blob();
+        let id = blob.id();
+        let bitmap = bitmap.try_into_rgba().unwrap_err();
+        assert_eq!(bitmap.pixels(), &[11, 22, 33, 255]);
+        drop(blob);
+        let mut pixels = bitmap.try_into_rgba().unwrap();
+        assert_eq!(pixels.as_ptr(), allocation);
+        pixels[0] = 99;
+        pixels[3] = 128;
+        let next = Bitmap::from_rgba(1, 1, pixels).unwrap();
+        assert_ne!(next.pixel_blob().id(), id);
+        assert!(!next.opaque());
+        assert_eq!(next.pixels(), &[99, 22, 33, 128]);
+    }
 }

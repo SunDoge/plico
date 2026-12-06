@@ -36,7 +36,6 @@ pub fn line(plot: Rect, samples: &[[f32; 2]], curve: Curve) -> BezPath {
 pub fn line_into(path: &mut BezPath, plot: Rect, samples: &[[f32; 2]], curve: Curve) {
     path.truncate(0);
     let project = |&[a, b]: &[f32; 2]| Point::new(x(plot, a), y(plot, b));
-    let mut segments = Vec::new();
     for run in samples
         .split(|[a, b]| !a.is_finite() || !b.is_finite())
         .filter(|run| !run.is_empty())
@@ -47,9 +46,7 @@ pub fn line_into(path: &mut BezPath, plot: Rect, samples: &[[f32; 2]], curve: Cu
                 path.line_to(project(sample));
             }
         } else {
-            let points: Vec<_> = run.iter().map(project).collect();
-            interpolate(&points, curve, &mut segments);
-            append(path, &segments);
+            append_curve::<false>(path, run.iter().map(project), curve);
         }
     }
 }
@@ -69,86 +66,116 @@ pub fn area(
         .min(baseline.map_or(xs.len(), <[f32]>::len));
     let low = |i| baseline.map_or(0., |values| values[i]);
     let defined = |i: usize| xs[i].is_finite() && upper[i].is_finite() && low(i).is_finite();
+    let top = |i: usize| Point::new(x(plot, xs[i]), y(plot, upper[i]));
+    let bottom = |i: usize| Point::new(x(plot, xs[i]), y(plot, low(i)));
     let mut path = BezPath::new();
-    let mut top = Vec::new();
-    let mut bottom = Vec::new();
-    let mut segments = Vec::new();
     let mut i = 0;
     while i < count {
         if !defined(i) {
             i += 1;
             continue;
         }
-        top.clear();
-        bottom.clear();
+        let start = i;
         while i < count && defined(i) {
-            top.push(Point::new(x(plot, xs[i]), y(plot, upper[i])));
-            bottom.push(Point::new(x(plot, xs[i]), y(plot, low(i))));
             i += 1;
         }
-        path.move_to(top[0]);
-        interpolate(&top, curve, &mut segments);
-        append(&mut path, &segments);
-        path.line_to(*bottom.last().unwrap());
-        interpolate(&bottom, curve, &mut segments);
-        for n in (0..segments.len()).rev() {
-            let from = if n == 0 {
-                bottom[0]
-            } else {
-                segments[n - 1].to
-            };
-            match segments[n].controls {
-                Some([first, second]) => path.curve_to(second, first, from),
-                None => path.line_to(from),
-            }
-        }
+        path.move_to(top(start));
+        append_curve::<false>(&mut path, (start..i).map(top), curve);
+        path.line_to(bottom(i - 1));
+        append_curve::<true>(&mut path, (start..i).rev().map(bottom), curve);
         path.close_path();
     }
     path
 }
 
-#[derive(Clone, Copy)]
-struct Segment {
-    to: Point,
-    controls: Option<[Point; 2]>,
-}
-
-fn interpolate(points: &[Point], curve: Curve, output: &mut Vec<Segment>) {
-    output.clear();
-    if curve == Curve::Monotone && points.len() >= 3 {
-        let mut slopes = Vec::with_capacity(points.len());
-        slopes.push(0.);
-        slopes.extend(points.windows(3).map(|p| monotone_slope(p[0], p[1], p[2])));
-        slopes[0] = end_slope(points[0], points[1], slopes[1]);
-        let last = points.len() - 1;
-        slopes.push(end_slope(points[last - 1], points[last], slopes[last - 1]));
-        for (i, pair) in points.windows(2).enumerate() {
-            let (a, b) = (pair[0], pair[1]);
-            let dx = (b.x - a.x) / 3.;
-            output.push(Segment {
-                to: b,
-                controls: Some([
-                    a + Vec2::new(dx, dx * slopes[i]),
-                    b - Vec2::new(dx, dx * slopes[i + 1]),
-                ]),
-            });
-        }
+fn append_curve<const REVERSE: bool>(
+    path: &mut BezPath,
+    mut points: impl ExactSizeIterator<Item = Point>,
+    curve: Curve,
+) {
+    let Some(mut a) = points.next() else {
+        return;
+    };
+    if curve == Curve::Monotone && points.len() >= 2 {
+        append_monotone::<REVERSE>(path, a, points);
         return;
     }
-    let mut segment = |to| output.push(Segment { to, controls: None });
-    for pair in points.windows(2) {
-        let (a, b) = (pair[0], pair[1]);
+    let curve = match (curve, REVERSE) {
+        (Curve::StepAfter, true) => Curve::StepBefore,
+        (Curve::StepBefore, true) => Curve::StepAfter,
+        _ => curve,
+    };
+    for b in points {
         match curve {
-            Curve::StepAfter => segment(Point::new(b.x, a.y)),
-            Curve::StepBefore => segment(Point::new(a.x, b.y)),
+            Curve::StepAfter => path.line_to(Point::new(b.x, a.y)),
+            Curve::StepBefore => path.line_to(Point::new(a.x, b.y)),
             Curve::Step => {
                 let middle = (a.x + b.x) * 0.5;
-                segment(Point::new(middle, a.y));
-                segment(Point::new(middle, b.y));
+                path.line_to(Point::new(middle, a.y));
+                path.line_to(Point::new(middle, b.y));
             }
             Curve::Linear | Curve::Monotone => {}
         }
-        segment(b);
+        path.line_to(b);
+        a = b;
+    }
+}
+
+fn append_monotone<const REVERSE: bool>(
+    path: &mut BezPath,
+    mut a: Point,
+    points: impl Iterator<Item = Point>,
+) {
+    let mut points = points.peekable();
+    let mut b = points.next().unwrap();
+    let slope = |a, b, c| {
+        if REVERSE {
+            monotone_slope(c, b, a)
+        } else {
+            monotone_slope(a, b, c)
+        }
+    };
+    let end = |a, b, neighbor| {
+        if REVERSE {
+            end_slope(b, a, neighbor)
+        } else {
+            end_slope(a, b, neighbor)
+        }
+    };
+    let mut before = end(a, b, slope(a, b, *points.peek().unwrap()));
+    for c in points {
+        let after = slope(a, b, c);
+        append_cubic::<REVERSE>(path, a, b, before, after);
+        a = b;
+        b = c;
+        before = after;
+    }
+    append_cubic::<REVERSE>(path, a, b, before, end(a, b, before));
+}
+
+fn append_cubic<const REVERSE: bool>(
+    path: &mut BezPath,
+    a: Point,
+    b: Point,
+    before: f64,
+    after: f64,
+) {
+    if REVERSE {
+        // Evaluate the lower edge with the same arithmetic as the forward
+        // curve, then emit its control points in reverse winding order.
+        let dx = (a.x - b.x) / 3.;
+        path.curve_to(
+            a - Vec2::new(dx, dx * before),
+            b + Vec2::new(dx, dx * after),
+            b,
+        );
+    } else {
+        let dx = (b.x - a.x) / 3.;
+        path.curve_to(
+            a + Vec2::new(dx, dx * before),
+            b - Vec2::new(dx, dx * after),
+            b,
+        );
     }
 }
 
@@ -172,15 +199,6 @@ fn end_slope(a: Point, b: Point, neighbor: f64) -> f64 {
         neighbor
     } else {
         (3. * (b.y - a.y) / (b.x - a.x) - neighbor) * 0.5
-    }
-}
-
-fn append(path: &mut BezPath, segments: &[Segment]) {
-    for segment in segments {
-        match segment.controls {
-            Some([first, second]) => path.curve_to(first, second, segment.to),
-            None => path.line_to(segment.to),
-        }
     }
 }
 

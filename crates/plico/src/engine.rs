@@ -243,6 +243,7 @@ pub struct Engine {
     pub(crate) time: crate::FrameTime,
     pub(crate) format_buffer: String,
     pub(crate) memos: crate::memo::MemoStore,
+    memo_stack: Vec<(Entity, Entity)>,
     /// Host-owned inputs and environment observed by declarations.
     pub(crate) declaration_context_revision: std::cell::Cell<u64>,
     /// Whether the preceding declaration requested another pass.
@@ -397,6 +398,7 @@ impl Default for Engine {
             time: Default::default(),
             format_buffer: String::new(),
             memos: Default::default(),
+            memo_stack: Vec::new(),
             declaration_context_revision: std::cell::Cell::new(0),
             replaying_view_change: false,
             memo_deadline_due: false,
@@ -1424,11 +1426,14 @@ impl Engine {
         {
             return false;
         }
-        self.memos.touch(key, self.epoch);
+        let roots = hit.roots.clone();
         self.locals.touch(&hit.locals, self.epoch);
+        self.accessibility
+            .declarations
+            .extend_from_slice(&hit.relations);
+        self.memos.touch(key, self.epoch);
         self.stats.memo_hits += 1;
-        self.retain_memo_roots(hit.roots);
-        self.accessibility.declarations.extend(hit.relations);
+        self.retain_memo_roots(&roots);
         true
     }
     pub(crate) fn declared_nodes(&self) -> &[(Entity, Entity)] {
@@ -1459,11 +1464,11 @@ impl Engine {
             .iter()
             .map(|(_, entity)| *entity)
             .collect();
-        let roots: Vec<(Entity, Entity)> = self.declarations[declaration_mark..]
+        let roots = self.declarations[declaration_mark..]
             .iter()
             .copied()
             .filter(|(parent, _)| !declared.contains(parent))
-            .collect();
+            .collect::<std::rc::Rc<[(Entity, Entity)]>>();
         let locals = self.locals.accesses_since(local_mark);
         let parent_wake_after = self.nodes.get(key.parent).and_then(|node| node.wake_at);
         let parent_wake = (parent_wake_after != parent_wake_before)
@@ -1508,40 +1513,40 @@ impl Engine {
             .chain(node.wake_at)
             .min()
     }
-    fn retain_memo_roots(&mut self, roots: Vec<(Entity, Entity)>) {
-        let mut stack: Vec<_> = roots.into_iter().rev().collect();
-        while let Some((parent, entity)) = stack.pop() {
-            let duplicate = self.nodes.get(entity).unwrap().touched == self.epoch;
-            if duplicate {
-                self.error.get_or_insert(FrameError::DuplicateKey {
-                    parent,
-                    key: self.nodes.get(entity).unwrap().identity.key,
-                });
+    fn retain_memo_roots(&mut self, roots: &[(Entity, Entity)]) {
+        for &(parent, entity) in roots {
+            if !self.retain_memo_node(parent, entity) {
                 continue;
             }
-            let expected = self.nodes.get(parent).unwrap().declared_children;
-            let ordered = self.nodes.get(parent).unwrap().children.get(expected) == Some(&entity);
             let parent_node = self.nodes.get_mut(parent).unwrap();
-            parent_node.order_dirty |= !ordered;
+            parent_node.order_dirty |=
+                parent_node.children.get(parent_node.declared_children) != Some(&entity);
             parent_node.declared_children += 1;
-            self.declarations.push((parent, entity));
-
-            stack.extend(
-                self.nodes
-                    .get(entity)
-                    .unwrap()
-                    .children
-                    .iter()
-                    .rev()
-                    .map(|child| (entity, *child)),
-            );
-            let node = self.nodes.get_mut(entity).unwrap();
-            node.touched = self.epoch;
-            node.declared_children = 0;
-            node.order_dirty = false;
-            node.retained_exit = true;
-            self.stats.memo_nodes += 1;
+            while let Some((parent, entity)) = self.memo_stack.pop() {
+                self.retain_memo_node(parent, entity);
+            }
         }
+    }
+
+    fn retain_memo_node(&mut self, parent: Entity, entity: Entity) -> bool {
+        let node = self.nodes.get_mut(entity).unwrap();
+        if node.touched == self.epoch {
+            self.error.get_or_insert(FrameError::DuplicateKey {
+                parent,
+                key: node.identity.key,
+            });
+            return false;
+        }
+        node.touched = self.epoch;
+        // Descendants of a retained root replay their committed sibling order.
+        node.declared_children = node.children.len();
+        node.order_dirty = false;
+        node.retained_exit = true;
+        self.memo_stack
+            .extend(node.children.iter().rev().map(|&child| (entity, child)));
+        self.declarations.push((parent, entity));
+        self.stats.memo_nodes += 1;
+        true
     }
     pub fn dirty_nodes(&self) -> &[Entity] {
         &self.dirty_nodes
@@ -2328,6 +2333,7 @@ impl Engine {
     pub fn trim_declaration_buffers(&mut self) {
         self.declarations.clear();
         self.declarations.shrink_to_fit();
+        self.memo_stack.shrink_to_fit();
         self.format_buffer.clear();
         self.format_buffer.shrink_to_fit();
         for (_, node) in self.nodes.iter_mut() {
@@ -2970,7 +2976,7 @@ impl Engine {
         self.removed.clear();
         // A successful pass declares each entity at most once (duplicate keys
         // return above). If all live nodes were visited, none can be removed.
-        if self.stats.visited + 1 != self.nodes.len() {
+        if self.stats.visited + self.stats.memo_nodes + 1 != self.nodes.len() {
             for (id, node) in self.nodes.iter() {
                 if node.touched != self.epoch {
                     self.removed.push(id);

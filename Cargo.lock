@@ -8131,6 +8131,7 @@ version = "0.7.0"
 dependencies = [
  "bitflags 2.13.2",
  "chrono",
+ "hashbrown 0.17.1",
  "kurbo",
  "linebender_resource_handle",
  "num-bigint",
