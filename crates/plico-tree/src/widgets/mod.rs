@@ -25,7 +25,7 @@ pub use flex::{BoxBuilder, Flex, FlexWidget, box_, column, divider, row, spacer}
 pub use form::{Field, FieldWidget, Form, FormWidget, field, form};
 pub use grid::{Grid, GridWidget, grid};
 pub use image::{BitmapView, BitmapWidget, bitmap};
-pub use input::{TextInput, TextInputWidget, text_input};
+pub use input::{InputNavigation, TextInput, TextInputResponse, TextInputWidget, text_input};
 pub use overlay::{Modal, ModalWidget, modal};
 pub use scroll::{Scroll, ScrollWidget, scroll};
 pub use slider::{Slider, SliderWidget, slider};

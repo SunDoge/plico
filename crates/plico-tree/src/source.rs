@@ -2,8 +2,8 @@
 //! enabling direct rendering through `plico-wgpu` and `plico-shell` (`plico_desktop::run_source`).
 
 use plico_renderer::{
-    EffectCompletion, EffectRequest, EventResponse, FrameSource, FrameSourceError, KeyEvent,
-    Modifiers, Point as RendererPoint, PointerButton, PointerEvent, PointerPhase,
+    EffectCompletion, EffectRequest, EventResponse, FrameSource, FrameSourceError, ImeState,
+    KeyEvent, Modifiers, Point as RendererPoint, PointerButton, PointerEvent, PointerPhase,
     PointerProperties, Scene, SemanticAction, SemanticSnapshot, TextContext, UiEvent, WakeCallback,
     layout::PlacedNode,
 };
@@ -67,6 +67,10 @@ impl<V: TreeView> TreeSource<V> {
             semantics_enabled: false,
             last_semantics: None,
         }
+    }
+
+    pub fn focused(&self) -> Option<crate::key::NodeId> {
+        self.tree.focused()
     }
 
     pub fn view(&self) -> &V {
@@ -242,6 +246,28 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
         }
     }
 
+    fn ime_state(&self) -> Option<ImeState> {
+        let id = self.tree.focused()?;
+        let pod = self.tree.inner.pods.get(id.0)?.as_ref()?;
+        let text = pod.widget.as_deref()?.ime_text()?;
+        let r = pod.world_rect;
+        let utf16_len = text.encode_utf16().count();
+        Some(ImeState {
+            client_id: (id.0 as u64) + 1,
+            cursor_area: [r.x0, r.y0, r.x1, r.y1],
+            surrounding_text: text.to_owned(),
+            surrounding_cursor: text.len(),
+            surrounding_anchor: text.len(),
+            selection_utf16: utf16_len..utf16_len,
+            selection_reversed: false,
+            marked_range_utf16: None,
+            purpose: plico_renderer::WidgetImePurpose::Normal,
+            multiline: false,
+            completion: false,
+            spellcheck: false,
+        })
+    }
+
     fn base_color(&self) -> peniko::Color {
         resolve_color(self.tree.theme(), Color::Surface)
     }
@@ -284,6 +310,7 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
         EventResponse {
             handled: r.handled,
             request_redraw: r.request_paint || r.request_rebuild || r.request_layout,
+            consume_key_text: r.consume_key_text,
             ..EventResponse::IGNORED
         }
     }

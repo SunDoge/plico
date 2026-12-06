@@ -982,6 +982,19 @@ impl Tree {
                 }
                 EventResult::IGNORED
             }
+            UiEvent::TextInput(_) | UiEvent::Ime(_) => {
+                if let Some(target) = self.inner.focused {
+                    let r = self.inner.dispatch_to(target, event);
+                    if r.request_rebuild {
+                        self.needs_rebuild = true;
+                    }
+                    if r.request_paint {
+                        self.needs_paint = true;
+                    }
+                    return r;
+                }
+                EventResult::IGNORED
+            }
             _ => EventResult::IGNORED,
         }
     }

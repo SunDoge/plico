@@ -29,12 +29,18 @@ pub struct ScrollWidget {
     pub offset_y: f32,
     pub content_height: f32,
     pub viewport_height: f32,
+    pending_reveal: Option<(f32, f32)>,
 }
 
 impl ScrollWidget {
     #[inline]
-    fn max_scroll(&self) -> f32 {
+    pub fn max_scroll(&self) -> f32 {
         (self.content_height - self.viewport_height).max(0.)
+    }
+
+    #[inline]
+    pub fn scrollable_y(&self) -> bool {
+        self.max_scroll() > 0.5
     }
 }
 
@@ -83,10 +89,18 @@ impl Widget for ScrollWidget {
             y += sz.height;
         }
         self.content_height = y + self.style.padding.bottom;
+        let prev_offset = self.offset_y;
+        if let Some((top, bottom)) = self.pending_reveal.take() {
+            if top < self.offset_y {
+                self.offset_y = top;
+            } else if bottom > self.offset_y + self.viewport_height {
+                self.offset_y = bottom - self.viewport_height;
+            }
+        }
         let clamped = self.offset_y.clamp(0., self.max_scroll());
-        if (clamped - self.offset_y).abs() > 0.01 {
-            self.offset_y = clamped;
-            // Re-place children with clamped offset
+        self.offset_y = clamped;
+        if (self.offset_y - prev_offset).abs() > 0.01 {
+            // Re-place children with updated offset
             let mut cy = self.style.padding.top;
             for (i, child) in children.iter().copied().enumerate() {
                 if i > 0 {
@@ -146,6 +160,7 @@ impl Widget for ScrollWidget {
                     request_rebuild: false,
                     request_paint: true,
                     request_layout: true,
+                    consume_key_text: false,
                 };
             }
         }
@@ -166,6 +181,7 @@ impl Widget for ScrollWidget {
 pub struct Scroll {
     key: Option<Key>,
     style: BoxStyle,
+    reveal: Option<(f32, f32)>,
 }
 
 impl Scroll {
@@ -173,6 +189,21 @@ impl Scroll {
 
     pub fn key(mut self, key: impl Hash) -> Self {
         self.key = Some(Key::of(key));
+        self
+    }
+
+    /// Scroll the viewport so the vertical band `[top, bottom]` is visible.
+    pub fn reveal_range(mut self, range: Option<(f32, f32)>) -> Self {
+        self.reveal = range;
+        self
+    }
+
+    /// Scroll the viewport so row `index` (with fixed height `row_height`) is visible.
+    pub fn reveal_row(mut self, index: Option<usize>, row_height: f32) -> Self {
+        self.reveal = index.map(|i| {
+            let top = i as f32 * row_height;
+            (top, top + row_height)
+        });
         self
     }
 
@@ -203,6 +234,7 @@ impl WidgetSpec for Scroll {
                 offset_y: 0.,
                 content_height: 0.,
                 viewport_height: 0.,
+                pending_reveal: self.reveal,
             },
             Response {
                 enabled,
@@ -215,6 +247,10 @@ impl WidgetSpec for Scroll {
         let mut dirty = DirtyFlags::empty();
         if widget.style != self.style {
             widget.style = self.style;
+            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
+        }
+        if let Some(range) = self.reveal {
+            widget.pending_reveal = Some(range);
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
         (
@@ -233,5 +269,6 @@ pub fn scroll() -> Scroll {
     Scroll {
         key: None,
         style: BoxStyle::default(),
+        reveal: None,
     }
 }

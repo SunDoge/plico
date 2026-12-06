@@ -252,6 +252,9 @@ impl Widget for ButtonWidget {
         node.role = plico_renderer::SemanticRole::Button;
         node.label = Some(self.label.clone());
         node.disabled = self.style.disabled;
+        if self.style.selected {
+            node.states.selected = Some(true);
+        }
     }
 
     fn as_any(&self) -> &dyn Any {

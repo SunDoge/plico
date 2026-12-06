@@ -1,9 +1,11 @@
 use launcher::{Category, Launcher};
-use plico_desktop::{EffectPayload, Source, WindowCommand};
+use plico_desktop::{EffectPayload, WindowCommand};
 use plico_renderer::{
     FrameSource, ImeEvent, KeyEvent, KeyLocation, KeyPhase, Modifiers, SemanticAction,
     SemanticRole, TextContext, UiEvent,
 };
+use plico_tree::{TreeSource, widgets::ScrollWidget};
+
 fn key(value: &str) -> UiEvent {
     UiEvent::Key(KeyEvent {
         phase: KeyPhase::Down,
@@ -18,12 +20,14 @@ fn key(value: &str) -> UiEvent {
         synthetic: false,
     })
 }
-fn frame(s: &mut Source<Launcher>, tcx: &mut TextContext) {
+
+fn frame(s: &mut TreeSource<Launcher>, tcx: &mut TextContext) {
     s.build_frame(tcx, 680, 526);
 }
+
 #[test]
 fn programmatic_selection_updates_the_immediate_view() {
-    let mut s = Source::new(Launcher::default());
+    let mut s = TreeSource::new(Launcher::default());
     let mut tcx = TextContext::new();
     frame(&mut s, &mut tcx);
     s.update(|view| {
@@ -45,7 +49,7 @@ fn programmatic_selection_updates_the_immediate_view() {
 
 #[test]
 fn autofocus_navigation_reveal_and_activation_keep_search_focus() {
-    let mut s = Source::new(Launcher::default());
+    let mut s = TreeSource::new(Launcher::default());
     let mut tcx = TextContext::new();
     frame(&mut s, &mut tcx);
     let focus = s.focused();
@@ -57,12 +61,15 @@ fn autofocus_navigation_reveal_and_activation_keep_search_focus() {
         assert_eq!(s.focused(), focus);
     }
     assert_eq!(s.view().selected_id(), Some("theme"));
-    let port = s
-        .placed_nodes()
-        .iter()
-        .find(|n| n.scroll.scrollable[1])
-        .unwrap();
-    assert!(port.scroll.offset[1] > 0.);
+    let scroll_id = s
+        .tree
+        .find_widget::<ScrollWidget>(ScrollWidget::scrollable_y)
+        .expect("scrollable results viewport");
+    let offset_y = s
+        .tree
+        .find_widget::<ScrollWidget>(|w| w.offset_y > 0.)
+        .expect("reveal scrolled the viewport down");
+    assert_eq!(scroll_id, offset_y);
     let target = s
         .semantics()
         .node_by_role(SemanticRole::Button, "切换明暗主题", None)
@@ -79,9 +86,10 @@ fn autofocus_navigation_reveal_and_activation_keep_search_focus() {
     frame(&mut s, &mut tcx);
     assert!(s.view().dark());
 }
+
 #[test]
 fn search_empty_recovery_and_escape_close_are_native_actions() {
-    let mut s = Source::new(Launcher::default());
+    let mut s = TreeSource::new(Launcher::default());
     let mut tcx = TextContext::new();
     frame(&mut s, &mut tcx);
     s.handle_event(UiEvent::TextInput("找不到这个应用".into()));
@@ -104,9 +112,10 @@ fn search_empty_recovery_and_escape_close_are_native_actions() {
     );
     assert!(s.take_effect().is_none());
 }
+
 #[test]
 fn ime_owns_arrows_enter_and_first_escape_while_composing() {
-    let mut s = Source::new(Launcher::default());
+    let mut s = TreeSource::new(Launcher::default());
     let mut tcx = TextContext::new();
     frame(&mut s, &mut tcx);
     s.handle_event(UiEvent::Ime(ImeEvent::Preedit {
@@ -126,9 +135,10 @@ fn ime_owns_arrows_enter_and_first_escape_while_composing() {
     frame(&mut s, &mut tcx);
     assert_eq!(s.view().selected_id(), Some("terminal"));
 }
+
 #[test]
 fn filter_change_and_case_insensitive_multi_token_search_reset_selection() {
-    let mut s = Source::new(Launcher::default());
+    let mut s = TreeSource::new(Launcher::default());
     let mut tcx = TextContext::new();
     frame(&mut s, &mut tcx);
     s.handle_event(UiEvent::TextInput("VISUAL code".into()));

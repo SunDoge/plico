@@ -1,4 +1,4 @@
-//! Owned `text_input(...)` controlled single-line text field.
+//! Owned `text_input(...)` controlled single-line text field with IME & navigation support.
 
 use std::any::Any;
 use std::borrow::Cow;
@@ -7,10 +7,12 @@ use std::sync::Arc;
 
 use kurbo::{Affine, Line, Stroke};
 use plico_renderer::{
-    KeyPhase, PointerButton, PointerPhase, Scene, UiEvent,
+    ImeEvent, KeyPhase, PointerButton, PointerPhase, Scene, UiEvent,
     style::TextAlign,
     text::{brush_for_color, layout_text_styled, single_line_text_metrics},
 };
+
+pub use plico::InputNavigation;
 
 use crate::{
     impl_box_style_methods,
@@ -18,10 +20,44 @@ use crate::{
     style::{BoxStyle, Color, Edges, resolve_color},
     ui::Ui,
     widget::{
-        BoxConstraints, DirtyFlags, EventCx, EventResult, LayoutCx, PaintCx, Response, Size,
-        Widget, WidgetSpec,
+        BoxConstraints, DirtyFlags, EventCx, EventResult, LayoutCx, PaintCx, Size, Widget,
+        WidgetSpec,
     },
 };
+
+/// Outcome of declaring a [`TextInput`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TextInputResponse {
+    pub changed: bool,
+    pub submitted: bool,
+    pub navigation: Option<InputNavigation>,
+    pub composing: bool,
+    pub hovered: bool,
+    pub focused: bool,
+    pub enabled: bool,
+}
+
+impl TextInputResponse {
+    #[inline]
+    pub fn changed(&self) -> bool {
+        self.changed
+    }
+
+    #[inline]
+    pub fn submitted(&self) -> bool {
+        self.submitted
+    }
+
+    #[inline]
+    pub fn navigation(&self) -> Option<InputNavigation> {
+        self.navigation
+    }
+
+    #[inline]
+    pub fn composing(&self) -> bool {
+        self.composing
+    }
+}
 
 pub struct TextInputWidget {
     pub label: String,
@@ -29,8 +65,19 @@ pub struct TextInputWidget {
     pub placeholder: String,
     pub style: BoxStyle,
     font_size: f32,
+    navigation: bool,
+    preedit: Option<String>,
     pending_text: Option<String>,
+    pending_submit: bool,
+    pending_nav: Option<InputNavigation>,
     cached_arc: Arc<str>,
+    needs_autofocus: bool,
+}
+
+impl TextInputWidget {
+    pub fn is_composing(&self) -> bool {
+        self.preedit.is_some()
+    }
 }
 
 impl Widget for TextInputWidget {
@@ -46,35 +93,51 @@ impl Widget for TextInputWidget {
         !self.style.disabled
     }
 
+    fn ime_text(&self) -> Option<&str> {
+        (!self.style.disabled).then_some(self.value.as_str())
+    }
+
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
-        let min_h = match self.style.min_height {
+        let h = match self.style.height {
             crate::Length::Px(v) => v,
-            _ => f32::from(cx.theme().metrics.control_height),
+            _ => match self.style.min_height {
+                crate::Length::Px(v) => v,
+                _ => f32::from(cx.theme().metrics.control_height),
+            },
         };
         let w = match self.style.width {
             crate::Length::Px(v) => v,
             crate::Length::Percent(p) if constraints.max.width.is_finite() => {
                 constraints.max.width * (p / 100.)
             }
-            _ => 220.,
+            _ => {
+                if constraints.max.width.is_finite() {
+                    constraints.max.width.min(220.)
+                } else {
+                    220.
+                }
+            }
         };
-        constraints.constrain(Size::new(w, min_h))
+        constraints.constrain(Size::new(w, h))
     }
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
         let mut style = self.style;
         style.background.get_or_insert(Color::Panel);
-        if style.border_width == 0. {
-            style.border_width = 1.;
+        if style.border_color.is_none() && style.border_width > 0. {
+            style.border_color = Some(if cx.focused() {
+                Color::Accent
+            } else {
+                Color::Border
+            });
         }
-        style.border_color = Some(if cx.focused() {
-            Color::Accent
-        } else {
-            Color::Border
-        });
         cx.paint_box(scene, &style);
 
-        let (display, color) = if self.value.is_empty() {
+        let composed;
+        let (display, color) = if let Some(preedit) = &self.preedit {
+            composed = format!("{}{}", self.value, preedit);
+            (composed.as_str(), Color::Foreground)
+        } else if self.value.is_empty() {
             (self.placeholder.as_str(), Color::Muted)
         } else {
             (self.value.as_str(), Color::Foreground)
@@ -85,7 +148,10 @@ impl Widget for TextInputWidget {
         let mut caret_x = x0;
 
         if !display.is_empty() {
-            let arc = if !self.value.is_empty() && self.cached_arc.as_ref() == display {
+            let arc = if self.preedit.is_none()
+                && !self.value.is_empty()
+                && self.cached_arc.as_ref() == display
+            {
                 self.cached_arc.clone()
             } else {
                 Arc::from(display)
@@ -111,7 +177,7 @@ impl Widget for TextInputWidget {
                 (*glyph_scene).clone(),
                 Affine::translate((x0, rect.y0 + y_off)),
             );
-            if !self.value.is_empty() {
+            if !self.value.is_empty() || self.preedit.is_some() {
                 caret_x = x0 + f64::from(layout.width());
             }
         }
@@ -143,7 +209,113 @@ impl Widget for TextInputWidget {
                     ..EventResult::IGNORED
                 }
             }
+            UiEvent::Ime(ime) if cx.focused() => match ime {
+                ImeEvent::Preedit { text, .. } => {
+                    self.preedit = if text.is_empty() {
+                        None
+                    } else {
+                        Some(text.clone())
+                    };
+                    EventResult {
+                        handled: true,
+                        request_rebuild: true,
+                        request_paint: true,
+                        ..EventResult::IGNORED
+                    }
+                }
+                ImeEvent::Commit(text) => {
+                    self.preedit = None;
+                    let mut buf = self
+                        .pending_text
+                        .take()
+                        .unwrap_or_else(|| self.value.clone());
+                    buf.push_str(text);
+                    self.pending_text = Some(buf);
+                    EventResult::REBUILD
+                }
+                ImeEvent::Disabled => {
+                    self.preedit = None;
+                    EventResult {
+                        handled: true,
+                        request_rebuild: true,
+                        request_paint: true,
+                        ..EventResult::IGNORED
+                    }
+                }
+                ImeEvent::Enabled | ImeEvent::DeleteSurrounding { .. } => EventResult::HANDLED,
+            },
+            UiEvent::TextInput(text) if cx.focused() => {
+                if self.preedit.is_some() {
+                    return EventResult::IGNORED;
+                }
+                let filtered: String = text.chars().filter(|c| !c.is_control()).collect();
+                if filtered.is_empty() {
+                    return EventResult::IGNORED;
+                }
+                let mut buf = self
+                    .pending_text
+                    .take()
+                    .unwrap_or_else(|| self.value.clone());
+                buf.push_str(&filtered);
+                self.pending_text = Some(buf);
+                EventResult::REBUILD
+            }
             UiEvent::Key(ev) if cx.focused() && ev.phase == KeyPhase::Down => {
+                // While IME preedit is active, IME owns arrows, Enter, and the first Escape.
+                if self.preedit.is_some() {
+                    if ev.key == "Escape" {
+                        self.preedit = None;
+                        return EventResult {
+                            handled: true,
+                            request_rebuild: true,
+                            request_paint: true,
+                            consume_key_text: true,
+                            ..EventResult::IGNORED
+                        };
+                    }
+                    if ev.key == "Enter" {
+                        return EventResult {
+                            handled: true,
+                            request_paint: true,
+                            consume_key_text: false,
+                            ..EventResult::IGNORED
+                        };
+                    }
+                    return EventResult::IGNORED;
+                }
+
+                if ev.key == "Enter" && ev.modifiers.is_empty() {
+                    self.pending_submit = true;
+                    return EventResult {
+                        handled: true,
+                        request_rebuild: true,
+                        request_paint: true,
+                        consume_key_text: true,
+                        ..EventResult::IGNORED
+                    };
+                }
+
+                if self.navigation && ev.modifiers.is_empty() {
+                    let nav = match ev.key.as_str() {
+                        "ArrowUp" => Some(InputNavigation::Previous),
+                        "ArrowDown" => Some(InputNavigation::Next),
+                        "PageUp" => Some(InputNavigation::PageUp),
+                        "PageDown" => Some(InputNavigation::PageDown),
+                        "Escape" => Some(InputNavigation::Cancel),
+                        _ => None,
+                    };
+                    if let Some(action) = nav {
+                        self.pending_nav = Some(action);
+                        return EventResult {
+                            handled: true,
+                            request_rebuild: true,
+                            request_paint: true,
+                            consume_key_text: true,
+                            ..EventResult::IGNORED
+                        };
+                    }
+                }
+
                 let mut buf = self
                     .pending_text
                     .take()
@@ -151,6 +323,10 @@ impl Widget for TextInputWidget {
                 if ev.key == "Backspace" {
                     if buf.pop().is_some() {
                         self.pending_text = Some(buf);
+                        return EventResult::REBUILD;
+                    }
+                    if self.navigation {
+                        self.pending_nav = Some(InputNavigation::EmptyBackspace);
                         return EventResult::REBUILD;
                     }
                     return EventResult::HANDLED;
@@ -195,6 +371,11 @@ pub struct TextInput<'t> {
     placeholder: Cow<'t, str>,
     style: BoxStyle,
     font_size: Option<f32>,
+    autofocus: bool,
+    request_focus: bool,
+    navigation: bool,
+    explicit_border: bool,
+    explicit_padding: bool,
 }
 
 impl<'t> TextInput<'t> {
@@ -210,19 +391,66 @@ impl<'t> TextInput<'t> {
         self
     }
 
+    pub fn font_size(mut self, size: f32) -> Self {
+        self.font_size = Some(size);
+        self
+    }
+
+    pub fn autofocus(mut self, autofocus: bool) -> Self {
+        self.autofocus = autofocus;
+        self
+    }
+
+    pub fn request_focus(mut self, request: bool) -> Self {
+        self.request_focus = request;
+        self
+    }
+
+    pub fn navigation(mut self, enabled: bool) -> Self {
+        self.navigation = enabled;
+        self
+    }
+
+    pub fn borderless(mut self) -> Self {
+        self.explicit_border = true;
+        self.style.border_width = 0.;
+        self.style.border_color = None;
+        self
+    }
+
+    pub fn padding_zero(mut self) -> Self {
+        self.explicit_padding = true;
+        self.style.padding = Edges::all(0.);
+        self
+    }
+
     #[track_caller]
-    pub fn show(mut self, ui: &mut Ui<'_>) -> Response {
+    pub fn show(mut self, ui: &mut Ui<'_>) -> TextInputResponse {
         let m = ui.theme().metrics;
         if self.font_size.is_none() {
             self.font_size = Some(f32::from(m.font_size));
         }
-        if self.style.radius == 0. {
+        if self.style.radius == 0. && !self.explicit_border {
             self.style.radius = f32::from(m.radius);
         }
-        if self.style.padding == Edges::all(0.) {
+        if !self.explicit_border && self.style.border_width == 0. {
+            self.style.border_width = 1.;
+        }
+        if !self.explicit_padding && self.style.padding == Edges::all(0.) {
             self.style.padding = Edges::new(6., 10., 6., 10.);
         }
+        let want_focus = self.request_focus;
         let (id, mut resp) = ui.widget(self);
+        let needs_autofocus = ui
+            .tree
+            .pod_mut(id)
+            .widget
+            .as_deref_mut()
+            .and_then(|w| w.as_any_mut().downcast_mut::<TextInputWidget>())
+            .is_some_and(|w| std::mem::take(&mut w.needs_autofocus));
+        if (want_focus || needs_autofocus) && resp.enabled {
+            ui.set_focus(id);
+        }
         resp.hovered = ui.is_hovered(id);
         resp.focused = ui.is_focused(id);
         resp
@@ -231,7 +459,7 @@ impl<'t> TextInput<'t> {
 
 impl WidgetSpec for TextInput<'_> {
     type Widget = TextInputWidget;
-    type Response = Response;
+    type Response = TextInputResponse;
 
     fn explicit_key(&self) -> Option<Key> {
         self.key
@@ -246,12 +474,17 @@ impl WidgetSpec for TextInput<'_> {
                 placeholder: self.placeholder.into_owned(),
                 style: self.style,
                 font_size: self.font_size.unwrap_or(14.),
+                navigation: self.navigation,
+                preedit: None,
                 pending_text: None,
+                pending_submit: false,
+                pending_nav: None,
                 cached_arc,
+                needs_autofocus: self.autofocus,
             },
-            Response {
+            TextInputResponse {
                 enabled: !self.style.disabled,
-                ..Response::default()
+                ..TextInputResponse::default()
             },
         )
     }
@@ -265,6 +498,13 @@ impl WidgetSpec for TextInput<'_> {
             *self.value = next;
             changed = true;
         }
+        let submitted = !self.style.disabled && std::mem::take(&mut widget.pending_submit);
+        let navigation = if self.style.disabled {
+            widget.pending_nav = None;
+            None
+        } else {
+            widget.pending_nav.take()
+        };
         if widget.value != *self.value {
             widget.value.clone_from(self.value);
             widget.cached_arc = Arc::from(widget.value.as_str());
@@ -275,16 +515,25 @@ impl WidgetSpec for TextInput<'_> {
             widget.placeholder.push_str(&self.placeholder);
             dirty |= DirtyFlags::PAINT;
         }
-        if widget.style != self.style {
+        let font_size = self.font_size.unwrap_or(14.);
+        if widget.style != self.style
+            || widget.font_size != font_size
+            || widget.navigation != self.navigation
+        {
             widget.style = self.style;
+            widget.font_size = font_size;
+            widget.navigation = self.navigation;
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
         (
             dirty,
-            Response {
+            TextInputResponse {
                 changed,
+                submitted,
+                navigation,
+                composing: widget.is_composing(),
                 enabled: !self.style.disabled,
-                ..Response::default()
+                ..TextInputResponse::default()
             },
         )
     }
@@ -300,5 +549,10 @@ pub fn text_input<'t>(label: impl Into<Cow<'t, str>>, value: &'t mut String) -> 
         placeholder: Cow::Borrowed(""),
         style: BoxStyle::default(),
         font_size: None,
+        autofocus: false,
+        request_focus: false,
+        navigation: false,
+        explicit_border: false,
+        explicit_padding: false,
     }
 }

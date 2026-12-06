@@ -198,6 +198,11 @@ impl<'t> Ui<'t> {
         self.tree.focused == Some(id)
     }
 
+    #[inline]
+    pub(crate) fn set_focus(&mut self, id: NodeId) {
+        self.tree.focused = Some(id);
+    }
+
     /// Reusable formatting buffer for zero-allocation `fmt!` text.
     #[inline]
     pub(crate) fn format_into(&mut self, args: std::fmt::Arguments<'_>) -> &str {

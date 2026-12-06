@@ -106,6 +106,8 @@ pub struct EventResult {
     pub request_paint: bool,
     /// Whether this widget's geometry changed.
     pub request_layout: bool,
+    /// Whether a handled key event should suppress any associated text input.
+    pub consume_key_text: bool,
 }
 
 impl EventResult {
@@ -114,6 +116,7 @@ impl EventResult {
         request_rebuild: false,
         request_paint: false,
         request_layout: false,
+        consume_key_text: false,
     };
 
     pub const HANDLED: Self = Self {
@@ -121,6 +124,7 @@ impl EventResult {
         request_rebuild: false,
         request_paint: false,
         request_layout: false,
+        consume_key_text: false,
     };
 
     pub const REBUILD: Self = Self {
@@ -128,6 +132,7 @@ impl EventResult {
         request_rebuild: true,
         request_paint: true,
         request_layout: false,
+        consume_key_text: false,
     };
 }
 
@@ -430,6 +435,11 @@ pub trait Widget: Any {
     /// Whether this widget can receive pointer/keyboard focus.
     fn focusable(&self) -> bool {
         false
+    }
+
+    /// Return the current committed text if this widget accepts IME input when focused.
+    fn ime_text(&self) -> Option<&str> {
+        None
     }
 
     /// Whether pointer hits inside this widget should target it (rather than pass through).
