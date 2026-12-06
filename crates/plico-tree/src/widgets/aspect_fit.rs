@@ -18,17 +18,27 @@ impl Widget for AspectFitWidget {
     fn taffy_style(&self) -> taffy::Style {
         taffy::Style {
             flex_grow: self.grow,
-            size: taffy::Size {
-                width: taffy::Dimension::percent(1.0),
-                height: taffy::Dimension::percent(1.0),
+            flex_basis: if self.grow > 0. {
+                taffy::Dimension::length(0.)
+            } else {
+                taffy::Dimension::auto()
             },
+            align_self: Some(taffy::AlignSelf::STRETCH),
             ..taffy::Style::DEFAULT
         }
     }
 
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
-        let avail_w = constraints.max.width.max(0.);
-        let avail_h = constraints.max.height.max(0.);
+        let avail_w = if constraints.max.width.is_finite() {
+            constraints.max.width.max(0.)
+        } else {
+            0.
+        };
+        let avail_h = if constraints.max.height.is_finite() {
+            constraints.max.height.max(0.)
+        } else {
+            0.
+        };
         let ratio = self.aspect_ratio.max(1e-4);
         let (fit_w, fit_h) = if avail_w / avail_h.max(1e-4) > ratio {
             (avail_h * ratio, avail_h)

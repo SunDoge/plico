@@ -34,7 +34,7 @@ pub use flex::{BoxBuilder, Flex, FlexWidget, box_, column, divider, row, spacer}
 pub use form::{Field, FieldWidget, Form, FormWidget, field, form};
 pub use grid::{Grid, GridWidget, grid};
 pub use hosted::{Hosted, HostedWidget, hosted};
-pub use image::{BitmapView, BitmapWidget, bitmap};
+pub use image::{BitmapView, BitmapWidget, ImageAssetWidget, ImageView, bitmap, image};
 pub use input::{
     InputNavigation, TextInput, TextInputResponse, TextInputWidget, text_area, text_input,
 };
