@@ -26,6 +26,26 @@ test("number input routes arrows and canonicalizes when focus leaves", () => {
   expect(ui.control(count).value).toBe("0.0");
 });
 
+test("number input applies valid drafts immediately and canonicalizes on Enter", () => {
+  const ui = mountNumberField(0.5);
+  ui.focus(count);
+  ui.key("End");
+  ui.typeText("7");
+  expect(ui.numberFieldValue()).toBe(0.6);
+  expect(ui.control(count)).toMatchObject({
+    value: "0.57",
+    numericValue: 0.6,
+    minNumericValue: 0,
+    maxNumericValue: 10,
+    numericStep: 0.5,
+  });
+  ui.key("Enter");
+  expect(ui.control(count).value).toBe("0.6");
+  ui.typeText("x");
+  ui.key("Enter");
+  expect(ui.control(count).value).toBe("0.6");
+});
+
 const edits = ["up", "decrease", "append-invalid", "blur"] as const;
 
 test.each(combinations({ initial: [0.5, 9.5], first: edits, second: edits, third: edits }))(

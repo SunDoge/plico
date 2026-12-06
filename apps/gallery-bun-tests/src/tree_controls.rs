@@ -33,6 +33,7 @@ enum Controls {
     Switch { checked: bool, disabled: bool },
     TextInput { value: String, multiline: bool },
     Filename(FilenameState),
+    NumberField { value: f64 },
 }
 
 impl TreeView for Controls {
@@ -63,6 +64,10 @@ impl TreeView for Controls {
                 } else {
                     text_input("Message", value).show(ui);
                 }
+            }
+            Self::NumberField { value } => {
+                number_input("Count", value, 0. ..=10., 0.5).show(ui);
+                button("Outside").show(ui);
             }
             Self::Filename(state) => {
                 if editable_text(&mut state.name).show(ui).changed {
@@ -246,6 +251,16 @@ impl TreeSession {
     }
 
     #[napi]
+    pub fn number_field_value(&self) -> Result<f64> {
+        match self.tester.view() {
+            Controls::NumberField { value } => Ok(*value),
+            _ => Err(Error::from_reason(
+                "session does not contain a number field",
+            )),
+        }
+    }
+
+    #[napi]
     pub fn set_numeric_value(&mut self, label: String, value: f64) -> Result<()> {
         self.apply(Command::SetValue { label, value })
     }
@@ -289,6 +304,13 @@ pub fn mount_switch(config: SwitchConfig) -> TreeSession {
             checked: config.initial,
             disabled: config.disabled,
         }),
+    }
+}
+
+#[napi]
+pub fn mount_number_field(initial: f64) -> TreeSession {
+    TreeSession {
+        tester: TreeTester::new(Controls::NumberField { value: initial }),
     }
 }
 

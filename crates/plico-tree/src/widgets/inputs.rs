@@ -1,7 +1,6 @@
 //! Complete composed input family built purely from `plico-tree` owned builders.
 //!
-//! Covers: `search_field`, `find_bar`, `number_input`, `decimal_input`,
-//! `editable_text`, `token_field`, `date_input`, `time_input`, `calendar`,
+//! Covers: `search_field`, `find_bar`, `editable_text`, `token_field`, `date_input`, `time_input`, `calendar`,
 //! `color_well`, and `color_picker`.
 
 use std::ops::RangeInclusive;
@@ -92,10 +91,10 @@ pub fn find_bar(
     action
 }
 
-/// Integer numeric input with clamped `−` / `+` steppers; returns `true` when changed.
+// Compact integer stepper used by date and time controls.
 #[track_caller]
 #[rustfmt::skip]
-pub fn number_input(
+fn integer_stepper(
     ui: &mut Ui<'_>,
     label: &str,
     value: &mut i64,
@@ -120,43 +119,6 @@ pub fn number_input(
                         .disabled(*value >= *range.end()).show(ui).clicked()
                     {
                         *value = value.saturating_add(step).clamp(*range.start(), *range.end());
-                        changed = true;
-                    }
-                });
-        });
-    });
-    changed
-}
-
-/// Fixed-precision decimal input with clamped steppers; returns `true` when changed.
-#[track_caller]
-#[rustfmt::skip]
-pub fn decimal_input(
-    ui: &mut Ui<'_>,
-    label: &str,
-    value: &mut f64,
-    range: RangeInclusive<f64>,
-    step: f64,
-    precision: usize,
-) -> bool {
-    let step = step.abs().max(1e-6);
-    let mut changed = false;
-    ui.scope(|ui| {
-        row().gap(8.).align(Align::Center).show(ui, |ui| {
-            text(label).font_size(13.).show(ui);
-            row().padding(2.).gap(4.).radius(6.).background(Color::Panel).border(1., Color::Border).align(Align::Center)
-                .show(ui, |ui| {
-                    if button("−").aria_label(format!("Decrease {label}")).ghost().width(28.).height(28.)
-                        .disabled(*value <= *range.start() + 1e-9).show(ui).clicked()
-                    {
-                        *value = (*value - step).clamp(*range.start(), *range.end());
-                        changed = true;
-                    }
-                    fmt!("{:.*}", precision, *value).font_size(13.).weight(600).show(ui);
-                    if button("+").aria_label(format!("Increase {label}")).ghost().width(28.).height(28.)
-                        .disabled(*value >= *range.end() - 1e-9).show(ui).clicked()
-                    {
-                        *value = (*value + step).clamp(*range.start(), *range.end());
                         changed = true;
                     }
                 });
@@ -256,17 +218,17 @@ pub fn date_input(
     ui.scope(|ui| {
         row().gap(8.).align(Align::Center).wrap(true).show(ui, |ui| {
             text(label).font_size(13.).weight(500).show(ui);
-            if number_input(ui, "Y", &mut y, 1900..=2100, 1) {
+            if integer_stepper(ui, "Y", &mut y, 1900..=2100, 1) {
                 *year = y as i32;
                 changed = true;
             }
-            if number_input(ui, "M", &mut m, 1..=12, 1) {
+            if integer_stepper(ui, "M", &mut m, 1..=12, 1) {
                 *month = m as u8;
                 changed = true;
             }
             let max_after = i64::from(days_in_month(*year, *month));
             d = d.clamp(1, max_after);
-            if number_input(ui, "D", &mut d, 1..=max_after, 1) {
+            if integer_stepper(ui, "D", &mut d, 1..=max_after, 1) {
                 changed = true;
             }
             *day = d as u8;
@@ -285,11 +247,11 @@ pub fn time_input(ui: &mut Ui<'_>, label: &str, hour: &mut u8, minute: &mut u8) 
     ui.scope(|ui| {
         row().gap(8.).align(Align::Center).show(ui, |ui| {
             text(label).font_size(13.).weight(500).show(ui);
-            if number_input(ui, "H", &mut h, 0..=23, 1) {
+            if integer_stepper(ui, "H", &mut h, 0..=23, 1) {
                 *hour = h as u8;
                 changed = true;
             }
-            if number_input(ui, "Min", &mut m, 0..=59, 5) {
+            if integer_stepper(ui, "Min", &mut m, 0..=59, 5) {
                 *minute = m as u8;
                 changed = true;
             }

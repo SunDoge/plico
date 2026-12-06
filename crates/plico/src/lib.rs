@@ -106,7 +106,9 @@ pub use visibility::VisibleRegion;
 mod virtual_list;
 pub use virtual_list::{VariableVirtualList, VirtualList, VirtualListResponse};
 mod numeric;
-pub use numeric::{NumericRange, NumericTextRange, SliderResponse, ValueControlResponse};
+pub use numeric::{
+    NumberFormat, NumericRange, NumericTextRange, SliderResponse, ValueControlResponse,
+};
 mod shader;
 pub use shader::{ShaderAsset, ShaderBuiltin, ShaderParams, ShaderTransition, ShaderValue};
 mod selection;

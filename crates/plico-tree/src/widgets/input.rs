@@ -4,7 +4,7 @@ use std::hash::Hash;
 use std::sync::Arc;
 use std::{borrow::Cow, cell::RefCell};
 
-use plico::{InputEdit, TextBuffer};
+use plico::{InputEdit, NumericTextRange, TextBuffer};
 use plico_renderer::{
     KeyPhase, Scene, UiEvent, WidgetImePurpose, WidgetImeState,
     platform::accessibility::SemanticText,
@@ -67,6 +67,7 @@ pub struct TextInputWidget {
     pub style: BoxStyle,
     font_size: f32,
     navigation: bool,
+    numeric: Option<NumericTextRange>,
     multiline: bool,
     buffer: TextBuffer,
     hit_layout: RefCell<Option<rendering::InputLayout>>,
@@ -157,7 +158,11 @@ impl Widget for TextInputWidget {
             selection_utf16: state.selection,
             selection_reversed: state.selection_reversed,
             marked_range_utf16: state.marked_range,
-            purpose: WidgetImePurpose::Normal,
+            purpose: if self.numeric.is_some() {
+                WidgetImePurpose::Number
+            } else {
+                WidgetImePurpose::Normal
+            },
             multiline: self.multiline,
             completion: false,
             spellcheck: false,
@@ -251,6 +256,12 @@ impl Widget for TextInputWidget {
         node.label = Some(self.label.clone());
         node.value = Some(self.value.clone());
         node.disabled = self.style.disabled;
+        if let Some(range) = self.numeric {
+            node.min_numeric_value = range.min;
+            node.max_numeric_value = range.max;
+            node.numeric_value = range.value;
+            node.numeric_value_step = range.step;
+        }
     }
 
     crate::impl_widget_any!();
@@ -268,6 +279,7 @@ pub struct TextInput<'t> {
     autofocus: bool,
     request_focus: bool,
     navigation: bool,
+    numeric: Option<NumericTextRange>,
     multiline: bool,
     explicit_border: bool,
     explicit_padding: bool,
@@ -323,6 +335,12 @@ impl<'t> TextInput<'t> {
     pub fn padding_zero(mut self) -> Self {
         self.explicit_padding = true;
         self.style.padding = Edges::all(0.);
+        self
+    }
+
+    pub(super) fn numeric(mut self, range: NumericTextRange) -> Self {
+        self.numeric = Some(range);
+        self.navigation = true;
         self
     }
 
@@ -388,6 +406,7 @@ impl WidgetSpec for TextInput<'_> {
                 style: self.style,
                 font_size: self.font_size.unwrap_or(14.),
                 navigation: self.navigation,
+                numeric: self.numeric,
                 multiline: self.multiline,
                 buffer,
                 hit_layout: RefCell::new(None),
@@ -410,6 +429,7 @@ impl WidgetSpec for TextInput<'_> {
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
         widget.now = self.now;
+        widget.numeric = self.numeric;
         let pending = std::mem::take(&mut widget.pending_edit);
         let changed = pending
             && !self.style.disabled
@@ -489,6 +509,7 @@ pub fn text_input<'t>(label: impl Into<Cow<'t, str>>, value: &'t mut String) -> 
         autofocus: false,
         request_focus: false,
         navigation: false,
+        numeric: None,
         multiline: false,
         explicit_border: false,
         explicit_padding: false,

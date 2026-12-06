@@ -4,7 +4,7 @@ struct InputsApp {
     query: String,
     find_query: String,
     last_find: Option<FindAction>,
-    count: i64,
+    count: f64,
     ratio: f64,
     title: String,
     editing: bool,
@@ -25,7 +25,7 @@ impl Default for InputsApp {
             query: "hello".into(),
             find_query: "plico".into(),
             last_find: None,
-            count: 5,
+            count: 5.,
             ratio: 0.5,
             title: "Project".into(),
             editing: false,
@@ -50,8 +50,8 @@ impl TreeView for InputsApp {
             if let Some(act) = find_bar(ui, &mut self.find_query, 0, 3) {
                 self.last_find = Some(act);
             }
-            number_input(ui, "Count", &mut self.count, 0..=10, 1);
-            decimal_input(ui, "Ratio", &mut self.ratio, 0. ..=1., 0.25, 2);
+            number_input("Count", &mut self.count, 0. ..=10., 1.).show(ui);
+            number_input("Ratio", &mut self.ratio, 0. ..=1., 0.25).show(ui);
             self.editing = editable_text(&mut self.title).placeholder("Title").show(ui).editing;
             token_field(ui, "Tags", &mut self.tokens, &mut self.draft);
             date_input(ui, "Date", &mut self.year, &mut self.month, &mut self.day);
@@ -76,7 +76,7 @@ fn all_input_family_controls_work() {
 
     // Number & decimal steppers
     t.click("Increase Count");
-    assert_eq!(t.view().count, 6);
+    assert_eq!(t.view().count, 6.);
     t.click("Increase Ratio");
     assert!((t.view().ratio - 0.75).abs() < 1e-6);
 

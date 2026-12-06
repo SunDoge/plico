@@ -22,6 +22,7 @@ pub mod image;
 pub mod input;
 pub mod inputs;
 pub mod kit;
+mod number_input;
 pub mod overlay;
 pub mod overlays;
 pub mod scroll;
@@ -47,14 +48,15 @@ pub use input::{
     InputNavigation, TextInput, TextInputResponse, TextInputWidget, text_area, text_input,
 };
 pub use inputs::{
-    FindAction, calendar, calendar_with_week_start, color_picker, color_well, date_input,
-    decimal_input, find_bar, number_input, search_field, time_input, token_field,
+    FindAction, calendar, calendar_with_week_start, color_picker, color_well, date_input, find_bar,
+    search_field, time_input, token_field,
 };
 pub use kit::{
     TableColumn, Tone, accordion, alert, avatar, breadcrumbs, chip, empty_state, panel, popover,
     radio, select, sidebar, skeleton, split_pane, stat, stepper, table_header, table_row, tabs,
     tag, toast, toolbar, tree_item,
 };
+pub use number_input::{NumberInput, number_input};
 pub use overlay::{Modal, ModalWidget, modal};
 pub use overlays::{
     AlertChoice, SplitAction, alert_dialog, checkbox_group, combobox, command_palette, menu_button,

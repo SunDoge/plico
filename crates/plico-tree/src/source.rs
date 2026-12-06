@@ -395,8 +395,11 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
                 if !focusable {
                     return false;
                 }
-                self.tree.inner.set_focus(Some(id));
-                self.tree.needs_paint = true;
+                if self.tree.focused() != Some(id) {
+                    self.tree.inner.set_focus(Some(id));
+                    self.tree.needs_paint = true;
+                    self.settle();
+                }
                 true
             }
             SemanticAction::SetNumericValue { target, value } => {
