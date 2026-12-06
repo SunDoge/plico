@@ -129,7 +129,6 @@ apps/gallery/src/component_preview/progress__sakuga_storm.rs
 apps/gallery/src/component_preview/property_field.rs
 apps/gallery/src/component_preview/radio.rs
 apps/gallery/src/component_preview/radio__sakuga_pop.rs
-apps/gallery/src/component_preview/rating.rs
 apps/gallery/src/component_preview/rating__sakuga_stars.rs
 apps/gallery/src/component_preview/router_navigation.rs
 apps/gallery/src/component_preview/ruby_text.rs
@@ -149,7 +148,6 @@ apps/gallery/src/component_preview/slider__sakuga_speed.rs
 apps/gallery/src/component_preview/split_button.rs
 apps/gallery/src/component_preview/split_pane.rs
 apps/gallery/src/component_preview/stat.rs
-apps/gallery/src/component_preview/stepper.rs
 apps/gallery/src/component_preview/switch__sakuga_splash.rs
 apps/gallery/src/component_preview/switch__starred.rs
 apps/gallery/src/component_preview/table.rs
@@ -194,6 +192,7 @@ apps/gallery/src/component_preview_legacy/progress.rs
 apps/gallery/src/component_preview_legacy/progress__activity.rs
 apps/gallery/src/component_preview_legacy/progress_ring.rs
 apps/gallery/src/component_preview_legacy/range_slider.rs
+apps/gallery/src/component_preview_legacy/rating.rs
 apps/gallery/src/component_preview_legacy/scroll.rs
 apps/gallery/src/component_preview_legacy/scroll__focus_ring.rs
 apps/gallery/src/component_preview_legacy/scroll__visibility.rs
@@ -203,6 +202,7 @@ apps/gallery/src/component_preview_legacy/slider__stepped.rs
 apps/gallery/src/component_preview_legacy/slider__stepped_range.rs
 apps/gallery/src/component_preview_legacy/slider__vertical.rs
 apps/gallery/src/component_preview_legacy/spinner.rs
+apps/gallery/src/component_preview_legacy/stepper.rs
 apps/gallery/src/component_preview_legacy/switch.rs
 apps/gallery/src/component_preview_legacy/switch__states.rs
 apps/gallery/src/component_preview_legacy/text_area.rs

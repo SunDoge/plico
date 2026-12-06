@@ -16,7 +16,7 @@ struct Gallery {
     segment: usize,
     tab: usize,
     radio_idx: usize,
-    workers: i32,
+    workers: f64,
     chip_a: bool,
     chip_b: bool,
     select_idx: usize,
@@ -43,7 +43,7 @@ impl Default for Gallery {
             segment: 1,
             tab: 0,
             radio_idx: 0,
-            workers: 4,
+            workers: 4.,
             chip_a: true,
             chip_b: false,
             select_idx: 0,
@@ -149,7 +149,7 @@ impl Gallery {
             row().gap(16.).align(Align::Center).wrap(true).show(ui, |ui| {
                 checkbox("Remember session", &mut self.checked).show(ui);
                 switch("Live updates", &mut self.switched).show(ui);
-                stepper(ui, "Workers", &mut self.workers, 1, 16);
+                stepper(ui, "Workers", &mut self.workers, 1. ..=16., 1.);
             });
             row().gap(12.).show(ui, |ui| {
                 if radio(ui, "Balanced", self.radio_idx == 0) {

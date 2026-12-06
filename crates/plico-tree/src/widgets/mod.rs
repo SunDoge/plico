@@ -19,6 +19,7 @@ mod checkbox_group;
 pub mod composed;
 pub mod data;
 mod decimal_input;
+mod discrete_control;
 pub mod flex;
 pub mod form;
 pub mod grid;
@@ -47,10 +48,11 @@ pub use button::{Button, ButtonVariant, ButtonWidget, button, button_base};
 pub use checkbox_group::{CheckboxGroupItem, checkbox_group};
 pub use composed::{collapsible, segmented};
 pub use data::{
-    fieldset, grid_view, link, outline_row, pagination, property_field, rating, ruby_text,
-    settings_row, settings_section,
+    fieldset, grid_view, link, outline_row, pagination, property_field, ruby_text, settings_row,
+    settings_section,
 };
 pub use decimal_input::{DecimalInput, decimal_input};
+pub use discrete_control::{rating, stepper};
 pub use feedback::{Tone, alert, badge, notification};
 pub use flex::{BoxBuilder, Flex, FlexWidget, box_, column, divider, row, spacer};
 pub use form::{Field, FieldWidget, Form, FormWidget, field, form};
@@ -70,8 +72,8 @@ pub use inputs::{
 };
 pub use kit::{
     TableColumn, accordion, avatar, breadcrumbs, chip, empty_state, panel, popover, radio, select,
-    sidebar, skeleton, split_pane, stat, stepper, table_header, table_row, tabs, tag, toast,
-    toolbar, tree_item,
+    sidebar, skeleton, split_pane, stat, table_header, table_row, tabs, tag, toast, toolbar,
+    tree_item,
 };
 pub use number_input::{NumberInput, number_input};
 pub use overlay::{Modal, ModalWidget, modal};

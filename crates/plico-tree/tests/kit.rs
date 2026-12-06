@@ -10,7 +10,7 @@ struct KitDemo {
     select_open: bool,
     popover_open: bool,
     selected_row: usize,
-    step_value: i32,
+    step_value: f64,
     crumb_clicked: Option<usize>,
 }
 
@@ -44,7 +44,7 @@ impl TreeView for KitDemo {
                                     self.radio_choice = 1;
                                 }
                             });
-                            stepper(ui, "Workers", &mut self.step_value, 0, 8);
+                            stepper(ui, "Workers", &mut self.step_value, 0. ..=8., 1.);
                             alert(ui, Tone::Info, "Ready", "Zero extra widget kinds.");
                         },
                     );
@@ -84,8 +84,13 @@ fn kit_controls_interact_end_to_end() {
     assert!(t.view().chip_active);
     t.click("Balanced");
     assert_eq!(t.view().radio_choice, 1);
-    t.click("+");
-    assert_eq!(t.view().step_value, 1);
+    let [left, top, right, bottom] = t
+        .semantics()
+        .node_by_role(plico_renderer::SemanticRole::SpinButton, "Workers", None)
+        .unwrap()
+        .bounds;
+    t.click_point((left + right) * 0.5, top + (bottom - top) * 0.25);
+    assert_eq!(t.view().step_value, 1.);
     t.click("Workspace");
     assert_eq!(t.view().crumb_clicked, Some(0));
 

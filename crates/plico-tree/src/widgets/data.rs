@@ -1,7 +1,6 @@
-//! Indicator, navigation, and structured data widgets composed from `plico-tree` owned builders.
+//! Navigation and structured data widgets composed from `plico-tree` owned builders.
 //!
-//! Covers: `rating`,
-//! `pagination`, `ruby_text`, `link`, `fieldset`, `property_field`,
+//! Covers: `pagination`, `ruby_text`, `link`, `fieldset`, `property_field`,
 //! `settings_section`, `settings_row`, `grid_view`, and `outline_row`.
 
 use std::hash::Hash;
@@ -13,35 +12,6 @@ use crate::{
     ui::Ui,
     widgets::{TableColumn, button, button_base, column, divider, grid, row, spacer, text},
 };
-
-/// Interactive star rating (`1..=max`); mutates `*value` and returns `true` when changed.
-#[track_caller]
-#[rustfmt::skip]
-pub fn rating(ui: &mut Ui<'_>, label: &str, value: &mut usize, max: usize) -> bool {
-    let mut changed = false;
-    ui.scope(|ui| {
-        row().gap(4.).align(Align::Center).show(ui, |ui| {
-            if !label.is_empty() {
-                text(label).font_size(13.).show(ui);
-            }
-            for star in 1..=max.max(1) {
-                let filled = star <= *value;
-                if button_base(format!("{label} {star} star")).key(star).width(26.).height(26.).radius(6.)
-                    .align(Align::Center).justify(Justify::Center).hover_background(Color::ControlHover)
-                    .show_children(ui, |ui| {
-                        text(if filled { "★" } else { "☆" }).font_size(16.)
-                            .color(if filled { Color::Literal(0xf59e0b) } else { Color::Muted }).show(ui);
-                    }).clicked()
-                    && *value != star
-                {
-                    *value = star;
-                    changed = true;
-                }
-            }
-        });
-    });
-    changed
-}
 
 /// Page navigation strip (`1..=total_pages`); mutates `*page` and returns `true` when changed.
 #[track_caller]

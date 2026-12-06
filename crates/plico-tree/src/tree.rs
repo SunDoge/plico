@@ -1275,16 +1275,17 @@ impl Tree {
                         EventResult::IGNORED
                     }
                     PointerPhase::Leave => {
+                        let mut result =
+                            self.inner.pressed.map_or(EventResult::IGNORED, |target| {
+                                self.inner.dispatch_to(target, event)
+                            });
                         if let Some(old) = self.inner.hovered.take() {
-                            self.inner.pod_mut(old).dirty.insert(DirtyFlags::PAINT);
-                            self.needs_paint = true;
-                            return EventResult {
-                                handled: false,
-                                request_paint: true,
-                                ..EventResult::IGNORED
-                            };
+                            self.inner.mark_dirty(old, DirtyFlags::PAINT);
+                            result.request_paint = true;
                         }
-                        EventResult::IGNORED
+                        self.needs_paint |= result.request_paint;
+                        self.needs_rebuild |= result.request_rebuild;
+                        result
                     }
                     PointerPhase::Enter => EventResult::IGNORED,
                 }

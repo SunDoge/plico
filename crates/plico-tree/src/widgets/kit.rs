@@ -419,25 +419,3 @@ pub fn skeleton(ui: &mut Ui<'_>, width: f32, height: f32) {
         box_().width(width).height(height).radius(6.).background(Color::Control).show(ui);
     });
 }
-
-/// Compact numeric stepper (`−` / value / `+`); returns `true` when changed.
-#[track_caller]
-#[rustfmt::skip]
-pub fn stepper(ui: &mut Ui<'_>, label: &str, value: &mut i32, min: i32, max: i32) -> bool {
-    let mut changed = false;
-    ui.scope(|ui| {
-        row().gap(8.).align(Align::Center).show(ui, |ui| {
-            text(label).font_size(13.).show(ui);
-            if button("−").width(30.).height(30.).disabled(*value <= min).show(ui).clicked() {
-                *value = (*value - 1).max(min);
-                changed = true;
-            }
-            crate::fmt!("{}", *value).font_size(13.).weight(600).show(ui);
-            if button("+").width(30.).height(30.).disabled(*value >= max).show(ui).clicked() {
-                *value = (*value + 1).min(max);
-                changed = true;
-            }
-        });
-    });
-    changed
-}

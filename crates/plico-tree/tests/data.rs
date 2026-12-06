@@ -86,7 +86,12 @@ fn data_and_indicator_family_including_100k_virtual_list_works() {
     );
 
     // Rating
-    t.click("Score 5 star");
+    let [left, top, right, bottom] = t
+        .semantics()
+        .node_by_role(plico_renderer::SemanticRole::Slider, "Score", None)
+        .unwrap()
+        .bounds;
+    t.click_point(right - (right - left) / 10., (top + bottom) * 0.5);
     assert_eq!(t.view().rating_val, 5);
 
     // Pagination
