@@ -117,6 +117,25 @@ impl<V: TreeView> TreeSource<V> {
         self.tree.focused()
     }
 
+    /// Whether the active focus target accepts committed text and IME input.
+    pub fn has_focused_text_input(&self) -> bool {
+        self.tree
+            .inner
+            .focused_widget()
+            .and_then(|pod| pod.widget.as_deref())
+            .is_some_and(crate::Widget::accepts_text_input)
+    }
+
+    /// Current selection of the focused widget, if it exposes clipboard text.
+    pub fn selected_text(&self) -> Option<String> {
+        self.tree
+            .inner
+            .focused_widget()?
+            .widget
+            .as_deref()?
+            .selected_text()
+    }
+
     pub fn view(&self) -> &V {
         &self.view
     }
@@ -168,6 +187,25 @@ impl<V: TreeView> TreeSource<V> {
         }
         self.last_semantics = None;
         self.initialized = true;
+    }
+
+    fn edit_accessible_widget(
+        &mut self,
+        target: u64,
+        edit: impl FnOnce(&mut dyn crate::Widget) -> crate::EventResult,
+    ) -> bool {
+        let Some(id) = NodeId::from_raw(target) else {
+            return false;
+        };
+        if !self.tree.apply_widget_action(id, edit) {
+            return false;
+        }
+        if self.tree.needs_rebuild {
+            self.settle();
+        } else {
+            self.last_semantics = None;
+        }
+        true
     }
 
     /// Dispatch a synthetic event and immediately re-settle (for headless tests).
@@ -358,17 +396,20 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
                 true
             }
             SemanticAction::SetNumericValue { target, value } => {
-                let Some(id) = NodeId::from_raw(target) else {
-                    return false;
-                };
-                if !self.tree.set_numeric_value(id, value) {
-                    return false;
-                }
-                if self.tree.needs_rebuild {
-                    self.settle();
-                }
-                true
+                self.edit_accessible_widget(target, |widget| widget.set_numeric_value(value))
             }
+            SemanticAction::SetTextSelection {
+                target,
+                revision,
+                selection,
+            } => self.edit_accessible_widget(target, |widget| {
+                widget.set_text_selection(revision, selection)
+            }),
+            SemanticAction::ReplaceText {
+                target,
+                range,
+                text,
+            } => self.edit_accessible_widget(target, |widget| widget.replace_text(range, &text)),
             _ => false,
         }
     }
@@ -533,13 +574,7 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
             handled: r.handled,
             request_redraw: r.request_paint || r.request_rebuild || r.request_layout,
             consume_key_text: r.consume_key_text,
-            text_input: Some(
-                self.tree
-                    .inner
-                    .focused_widget()
-                    .and_then(|pod| pod.widget.as_deref())
-                    .is_some_and(crate::Widget::accepts_text_input),
-            ),
+            text_input: Some(self.has_focused_text_input()),
             clipboard: r.clipboard,
             embedded_view_focus,
             ..EventResponse::IGNORED

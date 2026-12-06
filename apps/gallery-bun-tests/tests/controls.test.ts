@@ -3,6 +3,7 @@ import {
   mountPreview,
   mountSlider,
   mountSwitch,
+  mountTextInput,
   type SliderConfig,
 } from "../generated";
 import { target } from "./fixtures";
@@ -25,7 +26,7 @@ test("slider accepts keys and pointer dragging", () => {
 });
 
 test("text input edits and replaces a keyboard selection", () => {
-  const ui = mountPreview("text-input--sakuga-dust");
+  const ui = mountTextInput("");
   const input = target("textbox", "Message");
   ui.click(input);
   ui.typeText("Sakuga");
@@ -34,6 +35,32 @@ test("text input edits and replaces a keyboard selection", () => {
   expect(ui.control(input).value).toBe("Hi Sakuga");
   ui.key("a", ["primary"]);
   expect(ui.control(input).textSelection).toEqual([0, 9]);
+  ui.typeText("Replacement");
+  expect(ui.control(input).value).toBe("Replacement");
+});
+
+test("text input preserves grapheme selection through replacement and undo", () => {
+  const ui = mountTextInput("A👩‍💻B");
+  const input = target("textbox", "Message");
+  ui.click(input);
+  ui.key("End");
+  ui.key("ArrowLeft");
+  ui.key("ArrowLeft", ["shift"]);
+  expect(ui.control(input).textSelection).toEqual([4, 1]);
+  ui.typeText("汉字");
+  expect(ui.control(input).value).toBe("A汉字B");
+  ui.key("z", ["primary"]);
+  expect(ui.control(input).value).toBe("A👩‍💻B");
+  expect(ui.control(input).textSelection).toEqual([4, 1]);
+});
+
+test("dragging across the retained text field selects its shaped contents", () => {
+  const ui = mountTextInput("A👩‍💻B");
+  const input = target("textbox", "Message");
+  const { left, right, top, bottom } = ui.control(input).bounds;
+  const y = (top + bottom) / 2;
+  ui.drag(left + 2, y, right - 2, y);
+  expect(ui.control(input).textSelection).toEqual([0, 5]);
   ui.typeText("Replacement");
   expect(ui.control(input).value).toBe("Replacement");
 });

@@ -8,6 +8,7 @@ use plico_tree::{TreeTester, prelude::*};
 
 use crate::{
     accessibility::ControlState,
+    input::KeyModifier,
     session::{Target, test_error},
 };
 
@@ -29,6 +30,7 @@ pub struct SwitchConfig {
 enum Controls {
     Slider { config: SliderConfig, value: f64 },
     Switch { checked: bool, disabled: bool },
+    TextInput { value: String },
 }
 
 impl TreeView for Controls {
@@ -52,6 +54,9 @@ impl TreeView for Controls {
                 switch("Notifications", checked)
                     .disabled(*disabled)
                     .show(ui);
+            }
+            Self::TextInput { value } => {
+                text_input("Message", value).show(ui);
             }
         });
     }
@@ -97,8 +102,32 @@ impl TreeSession {
     }
 
     #[napi]
-    pub fn key(&mut self, key: String) -> Result<()> {
-        self.apply(Command::Key { key })
+    pub fn key(&mut self, key: String, modifiers: Option<Vec<KeyModifier>>) -> Result<()> {
+        let mut flags = plico::Modifiers::empty();
+        for modifier in modifiers.unwrap_or_default() {
+            flags |= plico::Modifiers::from(modifier);
+        }
+        for phase in [plico::KeyPhase::Down, plico::KeyPhase::Up] {
+            self.apply(Command::KeyEvent {
+                event: plico::KeyEvent::logical(phase, &key, flags),
+            })?;
+        }
+        Ok(())
+    }
+
+    #[napi]
+    pub fn type_text(&mut self, text: String) -> Result<()> {
+        self.apply(Command::Text { text })
+    }
+
+    #[napi]
+    pub fn click(&mut self, target: Target) -> Result<()> {
+        let occurrence = target.occurrence();
+        self.apply(Command::PointerClick {
+            role: target.role,
+            label: target.label,
+            occurrence,
+        })
     }
 
     #[napi]
@@ -145,5 +174,12 @@ pub fn mount_switch(config: SwitchConfig) -> TreeSession {
             checked: config.initial,
             disabled: config.disabled,
         }),
+    }
+}
+
+#[napi]
+pub fn mount_text_input(initial: String) -> TreeSession {
+    TreeSession {
+        tester: TreeTester::new(Controls::TextInput { value: initial }),
     }
 }

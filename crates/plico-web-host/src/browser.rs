@@ -63,6 +63,14 @@ impl<V: plico_tree::TreeView> BrowserSource for plico_tree::TreeSource<V> {
     fn browser_preferences(&mut self, preferences: plico::DisplayPreferences) {
         self.tree.set_display_preferences(preferences);
     }
+
+    fn browser_selected_text(&self) -> Option<String> {
+        self.selected_text()
+    }
+
+    fn browser_has_focused_text_input(&self) -> bool {
+        self.has_focused_text_input()
+    }
 }
 
 /// Owns layout, retained scene and a browser renderer; the browser drives time/events.

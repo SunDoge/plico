@@ -476,6 +476,11 @@ pub trait Widget: Any {
         self.ime_text().is_some()
     }
 
+    /// Text that the focused widget can offer to its host clipboard.
+    fn selected_text(&self) -> Option<String> {
+        None
+    }
+
     /// Composition and selection state in widget-local coordinates.
     fn ime_state(&self) -> Option<WidgetImeState> {
         None
@@ -558,6 +563,24 @@ pub trait Widget: Any {
     /// Handle pointer, keyboard, wheel, or IME events.
     fn on_event(&mut self, _cx: &mut EventCx<'_>, _event: &UiEvent) -> EventResult {
         EventResult::IGNORED
+    }
+
+    /// Set an accessible selection in a particular document revision.
+    fn set_text_selection(&mut self, _revision: u64, _selection: [usize; 2]) -> EventResult {
+        EventResult::IGNORED
+    }
+
+    /// Replace the accessible editor's complete document or current selection.
+    fn replace_text(&mut self, _range: plico::TextReplacement, _text: &str) -> EventResult {
+        EventResult::IGNORED
+    }
+
+    /// Supply the plain document and current selection of an editable control.
+    fn semantic_text(
+        &self,
+        _cx: &AccessCx<'_>,
+    ) -> Option<plico_renderer::platform::accessibility::SemanticText> {
+        None
     }
 
     /// Populate accessibility metadata for assistive technology and testing.

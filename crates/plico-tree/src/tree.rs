@@ -877,6 +877,20 @@ impl Tree {
             }
         }
         self.project_semantics(self.inner.root, &mut nodes, &mut root_children);
+        let input_text = nodes
+            .iter()
+            .filter(|node| node.role == SemanticRole::TextInput)
+            .filter_map(|node| {
+                let id = NodeId::from_raw(node.id)?;
+                let pod = self.inner.get_pod(id)?;
+                let text = pod.widget.as_deref()?.semantic_text(&crate::AccessCx {
+                    theme: &self.theme,
+                    rect: pod.world_rect,
+                    focused: self.inner.focused == Some(id),
+                })?;
+                Some((node.id, text))
+            })
+            .collect();
         Arc::new(SemanticSnapshot {
             revision: self.inner.semantics_revision,
             nodes,
@@ -884,7 +898,7 @@ impl Tree {
             focus: self.inner.focused.map(NodeId::raw),
             modal_root,
             hosted_text: None,
-            input_text: std::collections::BTreeMap::new(),
+            input_text,
         })
     }
 
@@ -1219,11 +1233,7 @@ impl Tree {
         self.apply_widget_action(id, |widget| widget.submit_native_text())
     }
 
-    pub(crate) fn set_numeric_value(&mut self, id: NodeId, value: f64) -> bool {
-        self.apply_widget_action(id, |widget| widget.set_numeric_value(value))
-    }
-
-    fn apply_widget_action(
+    pub(crate) fn apply_widget_action(
         &mut self,
         id: NodeId,
         edit: impl FnOnce(&mut dyn Widget) -> EventResult,
