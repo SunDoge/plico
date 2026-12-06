@@ -7,6 +7,7 @@ pub(crate) struct Request {
     pub region: [u32; 4],
     pub levels: u32,
     pub gaussian: Option<crate::backdrop_gaussian::Request>,
+    pub snapshot: Option<crate::backdrop_pool::SnapshotKey>,
 }
 #[derive(Default)]
 pub(crate) struct Plan {
@@ -138,6 +139,7 @@ pub(crate) fn capture(
         levels,
         crate::backdrop_pool::Kind::Array,
     );
+    snapshot.retain_snapshots(requests.iter().map(|request| request.snapshot));
     for (slot, r) in requests.iter().enumerate() {
         encoder.copy_texture_to_texture(
             wgpu::TexelCopyTextureInfo {
@@ -170,7 +172,12 @@ pub(crate) fn capture(
     if levels > 1 {
         prefilter
             .get_or_insert_with(|| MipGenerator::new(device))
-            .encode_mips(device, encoder, &snapshot.texture);
+            .encode_cached(
+                device,
+                encoder,
+                &snapshot.texture,
+                &mut snapshot.mip_bindings,
+            );
     }
     requests
         .iter()
@@ -190,18 +197,21 @@ mod tests {
                 region: [0, 0, 16, 16],
                 levels: 3,
                 gaussian: None,
+                snapshot: None,
             },
             Request {
                 instance: 2,
                 region: [24, 0, 16, 16],
                 levels: 3,
                 gaussian: None,
+                snapshot: None,
             },
             Request {
                 instance: 4,
                 region: [48, 0, 16, 16],
                 levels: 3,
                 gaussian: None,
+                snapshot: None,
             },
         ];
         let writes = [
@@ -240,6 +250,7 @@ mod tests {
                 region: [i as u32 * 20, 0, 16, 16],
                 levels: 3,
                 gaussian: None,
+                snapshot: None,
             })
             .collect();
         let writes: Vec<_> = requests
@@ -269,12 +280,14 @@ mod tests {
                 region: [0, 0, 4096, 4096],
                 levels: 3,
                 gaussian: None,
+                snapshot: None,
             },
             Request {
                 instance: 1,
                 region: [5000, 0, 4096, 4096],
                 levels: 3,
                 gaussian: None,
+                snapshot: None,
             },
         ];
         assert!(Plan::new(&huge, |_| None).groups.is_empty());
@@ -287,6 +300,7 @@ mod tests {
             region,
             levels: 3,
             gaussian: None,
+            snapshot: None,
         };
         let first = request(4096, [0, 0, 16, 16]);
         let second = request(4100, [32, 0, 16, 16]);

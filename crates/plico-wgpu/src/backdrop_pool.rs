@@ -4,10 +4,33 @@
 //! may still sample it. The next frame may reuse it because queue submissions
 //! execute in order, including the copy/prefilter work that overwrites it.
 
+use crate::backdrop_gaussian::ReadKey;
+use plico_renderer::ShaderEffectId;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Kind {
     Single,
     Array,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SnapshotKey {
+    effect: ShaderEffectId,
+    command: usize,
+    region: [u32; 4],
+    levels: u32,
+}
+
+impl SnapshotKey {
+    pub fn from_read(effect: ShaderEffectId, read: Option<ReadKey>, levels: u32) -> Option<Self> {
+        let read = read?;
+        Some(Self {
+            effect,
+            command: read.command,
+            region: read.capture_region,
+            levels,
+        })
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,12 +59,24 @@ impl Key {
 
 pub(crate) struct Entry {
     pub texture: wgpu::Texture,
+    pub mip_bindings: Vec<wgpu::BindGroup>,
+    pub mip_render_targets: Vec<wgpu::TextureView>,
     views: Vec<Option<(u32, wgpu::TextureView)>>,
+    snapshots: Vec<SnapshotKey>,
     key: Key,
     used: bool,
 }
 
 impl Entry {
+    pub fn retain_snapshots(&mut self, keys: impl Iterator<Item = Option<SnapshotKey>>) {
+        self.snapshots.clear();
+        self.snapshots.extend(keys.flatten());
+        // One live reader must not pin an entire array full of stale inputs.
+        if self.snapshots.len() != self.key.layers as usize {
+            self.snapshots.clear();
+        }
+    }
+
     pub fn sampled_view(&mut self, layer: usize, levels: u32) -> wgpu::TextureView {
         let slot = &mut self.views[layer];
         if let Some((cached_levels, view)) = slot
@@ -64,15 +99,72 @@ impl Entry {
 #[derive(Default)]
 pub(crate) struct Pool {
     entries: Vec<Entry>,
+    carried: Vec<usize>,
     allocations: u64,
     reuses: u64,
+    committed: bool,
 }
 
 impl Pool {
-    pub fn begin_frame(&mut self) {
-        for entry in &mut self.entries {
+    pub fn begin_frame(
+        &mut self,
+        reads: &std::collections::HashMap<ShaderEffectId, Option<ReadKey>>,
+    ) {
+        self.carried.clear();
+        for (index, entry) in self.entries.iter_mut().enumerate() {
+            if !self.committed
+                || !entry.snapshots.iter().all(|key| {
+                    reads.get(&key.effect).is_some_and(|read| {
+                        read.is_some_and(|read| {
+                            read.command == key.command
+                                && read.unchanged_region == Some(key.region)
+                                && read.sampling.levels(key.region) == key.levels
+                        })
+                    })
+                })
+            {
+                entry.snapshots.clear();
+            }
             entry.used = false;
+            if !entry.snapshots.is_empty() {
+                self.carried.push(index);
+            }
         }
+        self.committed = false;
+    }
+
+    pub fn commit_frame(&mut self) {
+        self.committed = true;
+    }
+
+    pub fn discard_frame(&mut self) {
+        for entry in &mut self.entries {
+            entry.snapshots.clear();
+        }
+        self.carried.clear();
+        self.committed = false;
+    }
+
+    fn snapshot_index(&self, key: SnapshotKey) -> Option<(usize, usize)> {
+        self.carried.iter().find_map(|&index| {
+            let layer = self.entries[index]
+                .snapshots
+                .iter()
+                .position(|cached| *cached == key)?;
+            Some((index, layer))
+        })
+    }
+
+    pub fn has_snapshot(&self, key: SnapshotKey) -> bool {
+        self.snapshot_index(key).is_some()
+    }
+
+    pub fn reuse_snapshot(&mut self, key: SnapshotKey) -> Option<wgpu::TextureView> {
+        let (index, layer) = self.snapshot_index(key)?;
+        let entry = &mut self.entries[index];
+        entry.used = true;
+        self.reuses += 1;
+        Some(entry.sampled_view(layer, key.levels))
     }
 
     pub fn acquire(
@@ -93,7 +185,7 @@ impl Pool {
         if let Some(index) = self
             .entries
             .iter()
-            .position(|entry| !entry.used && entry.key == key)
+            .position(|entry| !entry.used && entry.snapshots.is_empty() && entry.key == key)
         {
             let entry = &mut self.entries[index];
             entry.used = true;
@@ -103,12 +195,19 @@ impl Pool {
 
         let entry = Entry {
             texture: Self::allocate(device, key),
+            mip_bindings: Vec::new(),
+            mip_render_targets: Vec::new(),
             views: vec![None; layers as usize],
+            snapshots: Vec::new(),
             key,
             used: true,
         };
         self.allocations += 1;
-        let index = if let Some(index) = self.entries.iter().position(|entry| !entry.used) {
+        let index = if let Some(index) = self
+            .entries
+            .iter()
+            .position(|entry| !entry.used && entry.snapshots.is_empty())
+        {
             self.entries[index] = entry;
             index
         } else {
@@ -153,6 +252,8 @@ impl Pool {
 
     pub fn clear(&mut self) {
         self.entries.clear();
+        self.carried.clear();
+        self.committed = false;
     }
 
     pub fn stats(&self) -> (usize, u64, u64, u64) {

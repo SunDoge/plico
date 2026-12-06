@@ -522,6 +522,8 @@ impl Renderer {
         self.finish_gpu_budget(slot, submitted);
         if !submitted {
             self.finish_layer_writes(false);
+            self.backdrop_pool.discard_frame();
+            self.trim_effect_cache();
             self.invalidate_scene_damage();
             return Err(Error::Submission);
         }
@@ -532,7 +534,11 @@ impl Renderer {
             self.scroll_reuse.submitted = Some(frame);
         }
         self.images.commit_pending_mips();
+        if let Some(effects) = &mut self.effects {
+            effects.commit_frame();
+        }
         self.finish_layer_writes(true);
+        self.backdrop_pool.commit_frame();
         if let Some(gaussian) = &mut self.backdrop_gaussian {
             gaussian.commit_frame();
         }

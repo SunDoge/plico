@@ -224,6 +224,10 @@ fn device_pipeline_rejection_is_reported_and_the_next_valid_effect_recovers() {
         )
         .unwrap();
     assert_eq!(&pixels[..4], [0, 255, 0, 255]);
+    assert!(matches!(
+        renderer.render_scene(&scene, [16, 16], [0.; 4], true),
+        Err(plico_wgpu::Error::Shader { .. })
+    ));
 }
 
 #[test]

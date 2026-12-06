@@ -61,7 +61,7 @@ impl BackdropSampling {
         })
     }
 
-    pub(super) fn levels(self, [_, _, width, height]: [u32; 4]) -> u32 {
+    pub(crate) fn levels(self, [_, _, width, height]: [u32; 4]) -> u32 {
         crate::backdrop_prefilter::levels(width, height, self.prefilter_sigma)
     }
 }
@@ -179,6 +179,8 @@ impl Renderer {
                 plan,
                 key: read.map(|read| (effect.id(), read.command)),
             });
+            let levels = sampling.levels(region);
+            let snapshot = crate::backdrop_pool::SnapshotKey::from_read(effect.id(), read, levels);
             if let (Some(request), Some(read), Some(pool)) =
                 (gaussian, read, self.backdrop_gaussian.as_ref())
                 && read.unchanged_region == Some(region)
@@ -187,11 +189,17 @@ impl Renderer {
                 // An unchanged input can still require a capture after a cache trim.
                 continue;
             }
+            if gaussian.is_none()
+                && snapshot.is_some_and(|key| self.backdrop_pool.has_snapshot(key))
+            {
+                continue;
+            }
             requests.push(crate::backdrop_batch::Request {
                 instance: index,
                 region,
                 gaussian,
-                levels: sampling.levels(region),
+                levels,
+                snapshot,
             });
         }
         crate::backdrop_batch::Plan::new(&requests, |index| {
@@ -398,7 +406,7 @@ pub(super) fn capture_backdrop(
     region: [u32; 4],
     plan: Option<plico_renderer::BackdropGaussian>,
     levels: u32,
-    command: Option<usize>,
+    read: Option<crate::backdrop_gaussian::ReadKey>,
 ) -> BackdropSnapshot {
     let [left, top, width, height] = region;
     if let Some(plan) = plan {
@@ -412,7 +420,7 @@ pub(super) fn capture_backdrop(
                 crate::backdrop_gaussian::Request {
                     region,
                     plan,
-                    key: command.map(|command| (effect.id(), command)),
+                    key: read.map(|read| (effect.id(), read.command)),
                 },
             );
         stats.backdrop_copies += 1;
@@ -433,6 +441,9 @@ pub(super) fn capture_backdrop(
             mip_levels,
             crate::backdrop_pool::Kind::Single,
         );
+        backdrop.retain_snapshots(std::iter::once(
+            crate::backdrop_pool::SnapshotKey::from_read(effect.id(), read, levels),
+        ));
         encoder.copy_texture_to_texture(
             wgpu::TexelCopyTextureInfo {
                 texture: target,
@@ -459,7 +470,7 @@ pub(super) fn capture_backdrop(
         if mip_levels > 1 {
             prefilter
                 .get_or_insert_with(|| crate::backdrop_prefilter::Prefilter::new(device))
-                .encode(device, encoder, &backdrop.texture);
+                .encode(device, encoder, backdrop);
         }
         let view = backdrop.sampled_view(0, mip_levels);
         (view.clone(), view)
@@ -470,7 +481,6 @@ pub(super) fn capture_backdrop(
 pub(super) fn draw_backdrop(
     effects: &mut Option<crate::shader::ShaderRenderer>,
     device: &wgpu::Device,
-    queue: &wgpu::Queue,
     pass: &mut wgpu::RenderPass<'_>,
     effect: &plico_renderer::ShaderEffect,
     snapshot: &BackdropSnapshot,
@@ -516,7 +526,6 @@ pub(super) fn draw_backdrop(
         mask_layout,
         mask,
         device,
-        queue,
         pass,
         scissor,
     );

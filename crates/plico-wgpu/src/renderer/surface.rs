@@ -99,6 +99,10 @@ impl Renderer {
     pub(crate) fn abandon_scene_frame(&mut self, encoder: wgpu::CommandEncoder) {
         self.cancel_gpu_budget();
         self.frame_prefix_commands.clear();
+        self.backdrop_pool.discard_frame();
+        if let Some(effects) = &mut self.effects {
+            effects.discard_pending_outputs();
+        }
         drop(encoder);
         self.queue.submit([]);
         self.invalidate_scene_damage();

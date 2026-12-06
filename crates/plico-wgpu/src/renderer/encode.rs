@@ -199,7 +199,7 @@ impl Renderer {
             self.finish_layer_writes(false);
             self.frame_prefix_commands.clear();
             self.poll_gpu_budget();
-            self.backdrop_pool.begin_frame();
+            self.backdrop_pool.begin_frame(&self.backdrop_read_keys);
             if let Some(gaussian) = &mut self.backdrop_gaussian {
                 gaussian.begin_frame(&self.backdrop_read_keys);
             }
@@ -271,7 +271,7 @@ impl Renderer {
             if result.is_err() {
                 self.effects = None;
             } else if let Some(effects) = &mut self.effects {
-                effects.finish_frame();
+                effects.finish_frame(&self.queue);
             }
         }
         if self.layer_depth == 0 && (!unchanged || result.is_err()) {
@@ -729,6 +729,7 @@ impl Renderer {
                                 region,
                                 self.force_generic_backdrop,
                             );
+                            let levels = sampling.levels(region);
                             let member = backdrop_plan.member(run.start);
                             let cached = if let (Some(plan), Some(read), Some(gaussian)) =
                                 (plan, cache, self.backdrop_gaussian.as_mut())
@@ -744,6 +745,14 @@ impl Renderer {
                                     account_fixed_snapshot(&mut self.batch_stats, region, plan, 0);
                                 }
                                 snapshot
+                            } else if plan.is_none() {
+                                crate::backdrop_pool::SnapshotKey::from_read(
+                                    effect.id(),
+                                    cache,
+                                    levels,
+                                )
+                                .and_then(|key| self.backdrop_pool.reuse_snapshot(key))
+                                .map(|view| (view.clone(), view))
                             } else {
                                 None
                             };
@@ -785,8 +794,8 @@ impl Renderer {
                                         &effect,
                                         region,
                                         plan,
-                                        sampling.levels(region),
-                                        cache.map(|read| read.command),
+                                        levels,
+                                        cache,
                                     )
                                 };
                                 if let Some(stamp) = &backdrop_stamp {
@@ -822,7 +831,6 @@ impl Renderer {
                             draw_backdrop(
                                 &mut self.effects,
                                 &self.device,
-                                &self.queue,
                                 &mut pass,
                                 &effect,
                                 &snapshot,

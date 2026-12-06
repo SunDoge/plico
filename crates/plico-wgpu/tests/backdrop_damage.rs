@@ -202,6 +202,70 @@ fn unchanged_backdrops_idle_and_unrelated_changes_do_not_resample_them() {
         }
     }
 }
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn animated_backdrops_reuse_only_clean_submitted_snapshots() {
+    let size = [256, 144];
+    let source = ShaderEffectSource::with_backdrop(
+        "fn plico_effect(uv:vec2f)->vec4f {
+            let c = plico_backdrop_at_lod(uv, 3.);
+            return vec4f(c.r, plico.resolution_time_scale.z, c.b, c.a);
+        }",
+        true,
+    )
+    .unwrap()
+    .with_backdrop_prefilter(Some(8.))
+    .unwrap();
+    let ids = [ShaderEffectId::new(), ShaderEffectId::new()];
+    let mut text = TextContext::new();
+    for separate in [false, true] {
+        let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+        let mut full = pollster::block_on(Renderer::new()).unwrap();
+        renderer.force_separate_backdrops(separate);
+        for frame in 0..5 {
+            let mut scene = Scene::new();
+            fill(
+                &mut scene,
+                Rect::new(0., 0., 128., 144.),
+                Color::from_rgb8(128, 0, 25),
+                1.,
+            );
+            fill(
+                &mut scene,
+                Rect::new(128., 0., 256., 144.),
+                Color::from_rgb8(25, 0, 194),
+                1.,
+            );
+            fill(
+                &mut scene,
+                Rect::new(44., 48., 56., 74.),
+                if frame < 2 {
+                    Color::BLACK
+                } else {
+                    Color::WHITE
+                },
+                1.,
+            );
+            for (id, x) in ids.into_iter().zip([48., 176.]) {
+                let mut paint = plico_renderer::widget::PaintContext::new(24., 24., 1., &mut text);
+                paint.draw_shader_effect(id, source.clone(), frame as f32 / 8., [].into());
+                scene.append_scene(paint.finish(), Affine::translate((x, 56.)));
+            }
+            if frame == 4 {
+                renderer.trim_layer_pool();
+            }
+            compare(&mut renderer, &mut full, &scene, size, frame);
+            let stats = renderer.batch_stats();
+            let copies = [2, 0, if separate { 1 } else { 2 }, 0, 2][frame];
+            assert_eq!(
+                stats.backdrop_copies, copies,
+                "frame {frame}, separate {separate}"
+            );
+            assert_eq!(stats.backdrop_mip_passes == 0, copies == 0);
+        }
+    }
+}
 #[test]
 #[ignore = "requires a working wgpu adapter"]
 fn background_and_foreground_edits_restore_the_entire_input_without_feedback_at_multiple_dpi() {
@@ -243,7 +307,11 @@ fn background_and_foreground_edits_restore_the_entire_input_without_feedback_at_
             let size = [(320. * scale) as u32, (200. * scale) as u32];
             compare(&mut partial, &mut full, &scene, size, frame);
             if frame > 0 {
-                assert_eq!(partial.batch_stats().backdrop_copies, 1);
+                assert_eq!(
+                    partial.batch_stats().backdrop_copies,
+                    u64::from(frame % 3 != 2),
+                    "frame {frame}, scale {scale}"
+                );
                 assert!(
                     partial.scene_damage_coverage(size) < 0.2,
                     "glass edit became full frame"

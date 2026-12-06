@@ -108,24 +108,7 @@ impl Renderer {
             effects.begin_frame();
             effects
         });
-        // A browser WebGPU error scope resolves asynchronously. The authored
-        // shader interface has already been validated before reaching this pass.
-        #[cfg(not(target_arch = "wasm32"))]
-        let scope = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let image = effects.render_image(
-            effect,
-            &self.device,
-            &self.queue,
-            encoder,
-            &self.atlas_texture.layout,
-        );
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(error) = pollster::block_on(scope.pop()) {
-            return Err(Error::Shader {
-                message: error.to_string(),
-            });
-        }
-        Ok(image)
+        effects.render_image(effect, &self.device, encoder, &self.atlas_texture.layout)
     }
     /// Positioned-text cache: faces, unique retained source bytes, raster
     /// entries and raster/position payload bytes. Source bytes may be shared
@@ -187,7 +170,7 @@ mod tests {
         let left = entry.sampled_view(0, 3);
         let right = entry.sampled_view(1, 3);
         assert_ne!(left, right);
-        pool.begin_frame();
+        pool.begin_frame(&Default::default());
         let entry = pool.acquire(&renderer.device, [16; 2], 2, 3, Kind::Array);
         assert_eq!(entry.sampled_view(0, 3), left);
         assert_eq!(entry.sampled_view(1, 3), right);
@@ -195,59 +178,193 @@ mod tests {
         assert_ne!(reduced, right);
         assert_eq!(entry.sampled_view(1, 2), reduced);
         assert_eq!(entry.sampled_view(0, 3), left);
-        pool.begin_frame();
+        pool.begin_frame(&Default::default());
         let replacement = pool.acquire(&renderer.device, [32; 2], 2, 3, Kind::Array);
         assert_ne!(replacement.sampled_view(0, 3), left);
     }
 
     #[test]
-    #[ignore = "manual Release benchmark; requires a working wgpu adapter"]
-    fn profile_direct_backdrop_bindings() {
-        const SIZE: [u32; 2] = [256, 128];
+    #[ignore = "requires a working wgpu adapter"]
+    fn backdrop_pool_never_carries_unsubmitted_captures() {
+        use crate::backdrop_gaussian::ReadKey;
+        use crate::backdrop_pool::{Kind, Pool, SnapshotKey};
+
+        let mut renderer = pollster::block_on(Renderer::new()).unwrap();
         let mut text = TextContext::new();
-        let mut scene = Scene::new();
+        let mut paint = plico_renderer::widget::PaintContext::new(16., 16., 1., &mut text);
+        let id = ShaderEffectId::new();
         let source = ShaderEffectSource::with_backdrop(
-            "fn plico_effect(uv:vec2f)->vec4f {return plico_backdrop_at(uv).bgra;}",
+            "fn plico_effect(uv:vec2f)->vec4f {return plico_backdrop_at(uv);}",
             true,
         )
         .unwrap();
-        for index in 0..32 {
-            let mut paint = plico_renderer::widget::PaintContext::new(16., 16., 1., &mut text);
-            paint.draw_shader_effect(ShaderEffectId::new(), source.clone(), 0., [].into());
-            scene.append_scene(
-                paint.finish(),
-                Affine::translate((
-                    f64::from(index % 8) * 32. + 8.,
-                    f64::from(index / 8) * 32. + 8.,
-                )),
-            );
+        paint.draw_shader_effect(id, source, 0., [].into());
+        let size = [16; 2];
+        let prepared = renderer.prepare_scene(&paint.finish(), size).unwrap();
+        let crate::Draw::Effect(effect, quad) = prepared.draw_iter().next().unwrap() else {
+            panic!("expected a backdrop effect");
+        };
+        let region = [0, 0, 16, 16];
+        let read = ReadKey {
+            command: 0,
+            rect: quad.rect,
+            sampling: crate::renderer::backdrop::BackdropSampling::new(effect),
+            capture_region: region,
+            size,
+            unchanged_region: Some(region),
+        };
+        let reads = [(id, Some(read))].into_iter().collect();
+        let key = SnapshotKey::from_read(id, Some(read), 1);
+        let mut pool = Pool::default();
+        for submitted in [false, true] {
+            pool.acquire(&renderer.device, size, 1, 1, Kind::Single)
+                .retain_snapshots(std::iter::once(key));
+            if submitted {
+                pool.commit_frame();
+            }
+            pool.begin_frame(&reads);
+            assert_eq!(pool.has_snapshot(key.unwrap()), submitted);
         }
-        for separate in [false, true] {
+    }
+
+    #[test]
+    #[ignore = "requires a working wgpu adapter"]
+    fn backdrop_uniforms_stay_distinct_across_pages_and_frames() {
+        let source = ShaderEffectSource::with_backdrop(
+            "fn plico_effect(uv:vec2f)->vec4f {
+                let c = plico_backdrop_at(uv);
+                return vec4f(c.r, plico.values[0].x, c.b, c.a);
+            }",
+            true,
+        )
+        .unwrap();
+        let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+        let mut text = TextContext::new();
+        let ids: [_; 32] = std::array::from_fn(|_| ShaderEffectId::new());
+        let size = [256, 128];
+        for phase in [0, 1, 1, 0] {
+            let mut scene = Scene::new();
+            let green = |index: usize| index as u8 * 7 + phase * u8::from(index % 3 == 0);
+            for (index, id) in ids.into_iter().enumerate() {
+                let mut paint = plico_renderer::widget::PaintContext::new(16., 16., 1., &mut text);
+                paint.draw_shader_effect(
+                    id,
+                    source.clone(),
+                    0.,
+                    [f32::from(green(index)) / 255.].into(),
+                );
+                scene.append_scene(
+                    paint.finish(),
+                    Affine::translate((
+                        (index % 8) as f64 * 32. + 8.,
+                        (index / 8) as f64 * 32. + 8.,
+                    )),
+                );
+            }
+            let pixels = renderer
+                .render_scene(&scene, size, [0.25, 0., 0.5, 1.], false)
+                .unwrap();
+            for index in 0..32 {
+                let offset = ((index / 8 * 32 + 16) * size[0] as usize + index % 8 * 32 + 16) * 4;
+                assert_eq!(&pixels[offset..offset + 4], &[64, green(index), 128, 255]);
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "manual Release benchmark; requires a working wgpu adapter"]
+    fn profile_direct_backdrop_bindings() {
+        profile_backdrop_bindings(None, false);
+    }
+
+    #[test]
+    #[ignore = "manual Release benchmark; requires a working wgpu adapter"]
+    fn profile_warm_backdrop_mip_bindings() {
+        profile_backdrop_bindings(Some(8.), false);
+    }
+
+    #[test]
+    #[ignore = "manual Release benchmark; requires a working wgpu adapter"]
+    fn profile_clean_backdrop_snapshots() {
+        profile_backdrop_bindings(Some(8.), true);
+    }
+
+    fn profile_backdrop_bindings(prefilter: Option<f32>, clean_inputs: bool) {
+        let spacing = if prefilter.is_some() { 64 } else { 32 };
+        let size = [spacing * 8, spacing * 4];
+        let lod = if prefilter.is_some() { 3. } else { 0. };
+        let mut text = TextContext::new();
+        let source = ShaderEffectSource::with_backdrop(
+            "fn plico_effect(uv:vec2f)->vec4f {
+                let c = plico_backdrop_at_lod(uv, plico.values[0].x);
+                return vec4f(c.b, plico.resolution_time_scale.z, c.r, c.a);
+            }",
+            true,
+        )
+        .unwrap()
+        .with_backdrop_prefilter(prefilter)
+        .unwrap();
+        let ids: [_; 32] = std::array::from_fn(|_| ShaderEffectId::new());
+        let scenes = [0., 0.25].map(|time| {
+            let mut scene = Scene::new();
+            for (index, id) in ids.into_iter().enumerate() {
+                let mut paint = plico_renderer::widget::PaintContext::new(16., 16., 1., &mut text);
+                paint.draw_shader_effect(id, source.clone(), time, [lod].into());
+                scene.append_scene(
+                    paint.finish(),
+                    Affine::translate((
+                        (index % 8) as f64 * f64::from(spacing) + 8.,
+                        (index / 8) as f64 * f64::from(spacing) + 8.,
+                    )),
+                );
+            }
+            scene
+        });
+        for (separate, animated) in [(false, false), (true, false), (false, true)] {
+            if clean_inputs && !animated {
+                continue;
+            }
             let mut renderer = pollster::block_on(Renderer::new()).unwrap();
             renderer.force_separate_backdrops(separate);
             let mut samples = Vec::new();
+            let mut copies = 0;
             for frame in 0..141 {
-                let red = if frame % 2 == 0 { 0.25 } else { 0.5 };
+                let red_changes = !clean_inputs && frame % 2 == 1;
+                let red = if red_changes { 0.5 } else { 0.25 };
+                let scene = &scenes[usize::from(animated) * (frame % 2)];
                 let plan = renderer
-                    .plan_scene_frame(&scene, SIZE, [red, 0., 0.75, 1.], false)
+                    .plan_scene_frame(scene, size, [red, 0., 0.75, 1.], clean_inputs)
                     .unwrap();
                 let start = Instant::now();
                 let commands = renderer.encode_scene_plan(plan).unwrap();
                 let elapsed = start.elapsed();
-                let pixels = renderer.read_frame(commands, SIZE).unwrap();
-                let offset = (16 * SIZE[0] as usize + 16) * 4;
+                let pixels = renderer.read_frame(commands, size).unwrap();
+                let offset = (16 * size[0] as usize + 16) * 4;
                 assert_eq!(
                     &pixels[offset..offset + 4],
-                    &[191, 0, 64 + 64 * (frame % 2) as u8, 255]
+                    &[
+                        191,
+                        64 * u8::from(animated) * (frame % 2) as u8,
+                        64 + 64 * u8::from(red_changes),
+                        255
+                    ]
                 );
-                assert_eq!(renderer.batch_stats().backdrop_copies, 32);
+                let stats = renderer.batch_stats();
+                if !clean_inputs || frame == 0 {
+                    assert_eq!(stats.backdrop_copies, 32);
+                    if prefilter.is_some() {
+                        assert!(stats.backdrop_mip_passes > 0);
+                        assert_eq!(stats.backdrop_textures == 32, separate);
+                    }
+                }
                 if frame > 20 {
+                    copies += stats.backdrop_copies;
                     samples.push(elapsed);
                 }
             }
             samples.sort_unstable();
             eprintln!(
-                "32 backdrop effects separate={separate}: encode p50={:?} p95={:?}",
+                "32 backdrop effects separate={separate} animated={animated}: encode p50={:?} p95={:?}, {copies} copies",
                 samples[samples.len() / 2],
                 samples[samples.len() * 95 / 100]
             );
@@ -275,8 +392,12 @@ mod tests {
             renderer.prepare_effect_frame(items).unwrap();
             let mut encoder = renderer.device.create_command_encoder(&Default::default());
             let image = renderer.render_effect(effect, &mut encoder).unwrap();
-            renderer.queue.submit([encoder.finish()]);
-            renderer.effects.as_mut().unwrap().finish_frame();
+            renderer
+                .effects
+                .as_mut()
+                .unwrap()
+                .finish_frame(&renderer.queue);
+            renderer.submit_frame_commands(encoder).unwrap();
             image
         };
         let original = encode(16., 0.25);
@@ -286,6 +407,49 @@ mod tests {
         assert!(std::rc::Rc::ptr_eq(&original, &unchanged));
         assert!(std::rc::Rc::ptr_eq(&original, &animated));
         assert!(!std::rc::Rc::ptr_eq(&original, &resized));
+    }
+
+    #[test]
+    #[ignore = "requires a working wgpu adapter"]
+    fn offscreen_uniform_pages_render_after_an_abandoned_frame() {
+        let source = ShaderEffectSource::new(
+            "fn plico_effect(_uv:vec2f)->vec4f {return vec4f(plico.values[0].x,0.,0.,1.);}",
+        )
+        .unwrap();
+        let ids: [_; 33] = std::array::from_fn(|_| ShaderEffectId::new());
+        let mut text = TextContext::new();
+        let scenes = [0, 13].map(|phase| {
+            let mut scene = Scene::new();
+            for (index, id) in ids.into_iter().enumerate() {
+                let mut paint = plico_renderer::widget::PaintContext::new(4., 4., 1., &mut text);
+                let red = f32::from(index as u8 * 7 + phase) / 255.;
+                paint.draw_shader_effect(id, source.clone(), 0., [red].into());
+                scene.append_scene(paint.finish(), Affine::translate((index as f64 * 4., 0.)));
+            }
+            scene
+        });
+        let size = [132, 4];
+        let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+        for (index, scene) in scenes.iter().enumerate() {
+            if index != 0 {
+                let plan = renderer
+                    .plan_scene_frame(scene, size, [0.; 4], false)
+                    .unwrap();
+                let commands = renderer.encode_scene_plan(plan).unwrap();
+                #[cfg(feature = "surface")]
+                renderer.abandon_scene_frame(commands);
+                #[cfg(not(feature = "surface"))]
+                drop(commands);
+            }
+            let pixels = renderer.render_scene(scene, size, [0.; 4], false).unwrap();
+            for pane in 0..33 {
+                let offset = pane * 16;
+                assert_eq!(
+                    &pixels[offset..offset + 4],
+                    &[pane as u8 * 7 + index as u8 * 13, 0, 0, 255]
+                );
+            }
+        }
     }
 
     #[test]
