@@ -355,10 +355,7 @@ fn search(ui: &mut Ui<'_>, model: &mut LauncherModel) {
         {
             model.activate(index);
         }
-        if button_base("关闭").padding(8.).radius(6.).hover_background(Color::Control).show_children(ui, |ui| {
-            icon(&icons::X).size(16., 16.).color(Color::Muted).show(ui);
-        }).clicked()
-        {
+        if button("").icon(&icons::X).aria_label("关闭").ghost().padding(8.).radius(6.).show(ui).clicked() {
             model.effects.push(EffectPayload::window(WindowCommand::Close));
         }
     });

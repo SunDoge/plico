@@ -129,18 +129,14 @@ impl TreeView for ImmediateSettings {
             column().width(0.).grow(1.).min_width(0.).height_full().padding(20.).gap(18.).show(ui, |ui| {
                 row().width_full().gap(10.).align(Align::Center).wrap(true).show(ui, |ui| {
                     text("PLICO / WORKSPACE").font_size(12.).color(Color::Muted).grow(1.).show(ui);
-                    if button_base("Back").padding_x(10.).padding_y(6.).radius(6.).background(Color::Control)
-                        .hover_background(Color::ControlHover).disabled(!self.router.can_back())
-                        .show_children(ui, |ui| {
-                        icon(&icons::ARROW_LEFT).size(15., 15.).show(ui);
-                    }).clicked() {
+                    if button("").icon(&icons::ARROW_LEFT).aria_label("Back").disabled(!self.router.can_back()).show(ui)
+                        .clicked()
+                    {
                         self.router.back();
                     }
-                    if button_base("Forward").padding_x(10.).padding_y(6.).radius(6.).background(Color::Control)
-                        .hover_background(Color::ControlHover).disabled(!self.router.can_forward())
-                        .show_children(ui, |ui| {
-                        icon(&icons::ARROW_RIGHT).size(15., 15.).show(ui);
-                    }).clicked() {
+                    if button("").icon(&icons::ARROW_RIGHT).aria_label("Forward").disabled(!self.router.can_forward())
+                        .show(ui).clicked()
+                    {
                         self.router.forward();
                     }
                     checkbox("Dark theme", &mut self.dark).show(ui);
@@ -155,12 +151,7 @@ impl TreeView for ImmediateSettings {
                         }).font_size(13.).color(Color::Muted).show(ui);
                     });
                     if self.router.current() == Page::Overview
-                        && button_base("Details").padding_x(12.).padding_y(7.).gap(6.).radius(6.)
-                            .background(Color::Control).hover_background(Color::ControlHover).align(Align::Center)
-                            .show_children(ui, |ui| {
-                            icon(&icons::PANEL_RIGHT).size(15., 15.).show(ui);
-                            text("Details").font_size(13.).weight(500).show(ui);
-                        }).clicked()
+                        && button("Details").icon(&icons::PANEL_RIGHT).show(ui).clicked()
                     {
                         self.inspector = !self.inspector;
                     }
@@ -206,12 +197,8 @@ impl ImmediateSettings {
             });
             spacer().show(ui);
             let forced_narrow = ui.viewport_width() < 760.;
-            if button_base("Toggle sidebar").width_full().height(36.).radius(6.).background(Color::Control)
-                .hover_background(Color::ControlHover).justify(Justify::Center).align(Align::Center)
-                .disabled(forced_narrow).show_children(ui, |ui| {
-                icon(if collapsed { &icons::PANEL_LEFT_OPEN } else { &icons::PANEL_LEFT_CLOSE }).size(16., 16.)
-                    .show(ui);
-            }).clicked()
+            if button("").icon(if collapsed { &icons::PANEL_LEFT_OPEN } else { &icons::PANEL_LEFT_CLOSE })
+                .aria_label("Toggle sidebar").width_full().height(36.).disabled(forced_narrow).show(ui).clicked()
             {
                 self.compact = !self.compact;
             }
@@ -227,9 +214,9 @@ impl ImmediateSettings {
                 3
             } else if content >= 400. { 2 } else { 1 };
             grid().width_full().grid_columns(std::iter::repeat_n(Track::Fr(1.), tracks)).gap(12.).show(ui, |ui| {
-                stat_card(ui, "PROJECTS", "12", "4 workspaces active");
-                stat_card(ui, "STORAGE", "2.4 GB", "Local demo data");
-                stat_card(ui, "SYNC HEALTH", "98.6%", "Simulated workload");
+                stat(ui, "PROJECTS", "12", Some("4 workspaces active"));
+                stat(ui, "STORAGE", "2.4 GB", Some("Local demo data"));
+                stat(ui, "SYNC HEALTH", "98.6%", Some("Simulated workload"));
             });
             row().width_full().gap(16.).align(Align::Stretch).min_height(286.).show(ui, |ui| {
                 column().width(0.).grow(1.).min_width(0.).padding(18.).gap(14.).background(Color::Panel)
@@ -279,23 +266,22 @@ impl ImmediateSettings {
                     });
                 }
             });
-            column().width_full().padding(18.).gap(12.).background(Color::Panel).border(1., Color::Border).radius(8.)
-                .show(ui, |ui| {
+            panel(ui, None, None, |ui| {
                 row().width_full().gap(10.).align(Align::Center).wrap(true).show(ui, |ui| {
                     text("Sync preview").font_size(18.).weight(650).grow(1.).show(ui);
-                    if button("Run preview").primary().show(ui).clicked() {
+                    if button("Run preview").icon(&icons::PLAY).primary().show(ui).clicked() {
                         self.animations.start();
                     }
-                    if button("Stop").disabled(!self.animations.progress_running()).show(ui).clicked() {
+                    if button("Stop").icon(&icons::PAUSE).disabled(!self.animations.progress_running()).show(ui)
+                        .clicked()
+                    {
                         self.animations.cancel();
                     }
                 });
                 text("A finite, simulated job. No network traffic.").font_size(13.).color(Color::Muted).show(ui);
                 progress_bar(ui, self.animations.progress());
-                fmt!(
-                    "{}% complete",
-                    (self.animations.progress() * 100.).round() as u32
-                ).font_size(13.).color(Color::Muted).show(ui);
+                fmt!("{}% complete", (self.animations.progress() * 100.).round() as u32).font_size(13.)
+                    .color(Color::Muted).show(ui);
             });
         });
     }
@@ -331,9 +317,7 @@ impl ImmediateSettings {
 
     #[rustfmt::skip]
     fn preferences(&mut self, ui: &mut Ui<'_>) {
-        column().width_full().padding(16.).gap(12.).radius(8.).background(Color::Panel).border(1., Color::Border)
-            .show(ui, |ui| {
-            text("Profile / 工作区").font_size(16.).weight(650).show(ui);
+        panel(ui, Some("Profile / 工作区"), None, |ui| {
             text("Workspace name").show(ui);
             text_input("Workspace name", &mut self.name).placeholder("Enter a name").width_full().height(36.).show(ui);
             fmt!("Current name: {}", self.name).color(Color::Muted).show(ui);
@@ -355,7 +339,7 @@ impl ImmediateSettings {
             button("Disabled action").disabled(true).show(ui);
         });
         row().width_full().gap(8.).wrap(true).show(ui, |ui| {
-            if button("Save changes").primary().show(ui).clicked() {
+            if button("Save changes").icon(&icons::CHECK).primary().show(ui).clicked() {
                 self.saves += 1;
                 self.saved = format!("Saved {}: {}", self.saves, self.name);
             }
@@ -366,15 +350,6 @@ impl ImmediateSettings {
         text(if self.saved.is_empty() { "No changes saved yet" } else { &self.saved }).color(Color::Muted).show(ui);
         checkbox("Reduce motion", &mut self.reduced_motion).show(ui);
     }
-}
-
-#[rustfmt::skip]
-fn stat_card(ui: &mut Ui<'_>, label: &str, value: &str, note: &str) {
-    column().padding(16.).gap(6.).radius(8.).background(Color::Panel).border(1., Color::Border).show(ui, |ui| {
-        text(label).font_size(11.).weight(600).color(Color::Muted).show(ui);
-        text(value).font_size(24.).weight(700).show(ui);
-        text(note).font_size(12.).color(Color::Muted).show(ui);
-    });
 }
 
 #[rustfmt::skip]

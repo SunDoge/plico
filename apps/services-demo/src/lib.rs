@@ -69,8 +69,7 @@ fn workspace(
             {
                 let task = services.snapshot().clone();
                 let running = task.status == TaskStatus::Running;
-                column().width_full().padding(16.).gap(12.).radius(10.).background(Color::Panel)
-                    .border(1., Color::Border).show(ui, |ui| {
+                panel(ui, None, None, |ui| {
                     row().width_full().justify(Justify::SpaceBetween).show(ui, |ui| {
                         text("Background task").font_size(16.).weight(650).show(ui);
                         text(match task.status {
@@ -93,12 +92,11 @@ fn workspace(
                     fmt!("Completed tasks: {}", task.completed).color(Color::Muted).show(ui);
                 });
             }
-            {
-                column().width_full().padding(16.).gap(10.).radius(10.).background(Color::Panel)
-                    .border(1., Color::Border).show(ui, |ui| {
-                    text("View state").font_size(16.).weight(650).show(ui);
-                    text("Local interface state stays independent of the background task.").font_size(13.)
-                        .color(Color::Muted).show(ui);
+            panel(
+                ui,
+                Some("View state"),
+                Some("Local interface state stays independent of the background task."),
+                |ui| {
                     row().gap(12.).align(Align::Center).show(ui, |ui| {
                         if button("Increment view counter").show(ui).clicked() {
                             *counter += 1;
@@ -106,8 +104,8 @@ fn workspace(
                         fmt!("View counter: {}", *counter).font_size(18.).weight(650).show(ui);
                     });
                     state_details(ui, details);
-                });
-            }
+                },
+            );
             text("The task is simulated; no files or network requests are made.").font_size(14.).color(Color::Muted)
                 .show(ui);
         });

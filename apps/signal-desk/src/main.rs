@@ -268,11 +268,9 @@ impl Monitor {
         };
         column().absolute(x, y).width(diameter).height(diameter).radius(radius).corner_smoothing(0.).clip(true)
             .material(material).show(ui, |ui| {
-            if button_base(label).width(diameter).min_width(diameter).height(diameter).min_height(diameter)
-                .padding(0.).radius(radius).corner_smoothing(0.).align(Align::Center).justify(Justify::Center)
-                .hover_background(Color::ControlHover).show_children(ui, |ui| {
-                icon(icon_asset).size(14., 14.).show(ui);
-            }).clicked()
+            if button("").icon(icon_asset).icon_size(14.).aria_label(label).ghost().width(diameter)
+                .min_width(diameter).height(diameter).min_height(diameter).padding(0.).radius(radius)
+                .corner_smoothing(0.).show(ui).clicked()
             {
                 self.sidebar_hidden = !self.sidebar_hidden;
             }
@@ -301,12 +299,9 @@ impl Monitor {
         row().width_full().height(49.).shrink(0.).gap(8.).align(Align::Center).justify(Justify::SpaceBetween)
             .show(ui, |ui| {
             if !sidebar_available {
-                if button_base(telemetry::HOSTS[self.host].name).material(glass).height(TOOLBAR_HEIGHT)
-                    .padding_x(12.).gap(6.).radius(TOOLBAR_HEIGHT / 2.).align(Align::Center)
-                    .show_children(ui, |ui| {
-                    icon(&icons::SERVER).size(14., 14.).show(ui);
-                    text(telemetry::HOSTS[self.host].name).font_size(12.).weight(600).show(ui);
-                }).clicked()
+                if button(telemetry::HOSTS[self.host].name).icon(&icons::SERVER).icon_size(14.).material(glass)
+                    .height(TOOLBAR_HEIGHT).padding_x(12.).font_size(12.).weight(600).radius(TOOLBAR_HEIGHT / 2.)
+                    .show(ui).clicked()
                 {
                     self.host ^= 1;
                 }
@@ -344,12 +339,8 @@ impl Monitor {
             row().gap(8.).align(Align::Center).show(ui, |ui| {
                 let label = if self.paused { "Resume" } else { "Pause" };
                 let icon_asset = if self.paused { &icons::PLAY } else { &icons::PAUSE };
-                if button_base(label).height(TOOLBAR_HEIGHT).padding_x(11.).gap(6.).radius(TOOLBAR_HEIGHT / 2.)
-                    .align(Align::Center).material(glass).hover_background(Color::ControlHover)
-                    .show_children(ui, |ui| {
-                    icon(icon_asset).size(13., 13.).show(ui);
-                    text(label).font_size(12.).show(ui);
-                }).clicked()
+                if button(label).icon(icon_asset).icon_size(13.).ghost().height(TOOLBAR_HEIGHT).padding_x(11.)
+                    .font_size(12.).radius(TOOLBAR_HEIGHT / 2.).material(glass).show(ui).clicked()
                 {
                     self.paused = !self.paused;
                 }
@@ -363,13 +354,8 @@ impl Monitor {
     #[rustfmt::skip]
     fn preferences_trigger(&mut self, ui: &mut Ui<'_>, compact: bool) {
         let label = if compact { "Display settings" } else { "Settings" };
-        if button_base(label).height(28.).padding_x(8.).gap(6.).radius(6.).align(Align::Center)
-            .hover_background(Color::ControlHover).show_children(ui, |ui| {
-            icon(&icons::SETTINGS_2).size(14., 14.).color(Color::Muted).show(ui);
-            if !compact {
-                text(label).font_size(12.).show(ui);
-            }
-        }).clicked()
+        if button(if compact { "" } else { label }).icon(&icons::SETTINGS_2).icon_size(14.).aria_label(label).ghost()
+            .height(28.).padding_x(8.).font_size(12.).show(ui).clicked()
         {
             self.settings_open = !self.settings_open;
         }
