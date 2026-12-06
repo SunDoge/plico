@@ -235,6 +235,9 @@ impl Renderer {
             frame_layer_bytes: 0,
             layer_pool: Vec::new(),
             frame_layer_rasters: Default::default(),
+            layer_raster_frame: 0,
+            frame_layer_content: Default::default(),
+            layer_content_scratch: Default::default(),
             layer_atlas: None,
             #[cfg(test)]
             force_separate_layers: false,

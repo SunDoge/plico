@@ -2,6 +2,161 @@ use super::*;
 
 #[test]
 #[ignore = "requires a working wgpu adapter"]
+fn idle_layer_sweep_keeps_the_current_panel_and_releases_wide_layers() {
+    use kurbo::{Affine, Rect};
+    use peniko::{BlendMode, Color, Fill};
+    use plico_renderer::{
+        Scene,
+        filter::{BlurEdge, GaussianBlur},
+    };
+
+    let add_panel = |scene: &mut Scene, bounds: Rect, filter| {
+        scene.push_layer(BlendMode::default(), 0.7, Affine::IDENTITY, &bounds, filter);
+        scene.fill(
+            Fill::NonZero,
+            Affine::IDENTITY,
+            Color::from_rgb8(44, 105, 191),
+            None,
+            &bounds.to_rounded_rect(4.),
+        );
+        scene.pop_layer();
+    };
+    let mut wide = Scene::new();
+    for row in 0..4 {
+        let top = f64::from(row) * 88. + 8.;
+        add_panel(&mut wide, Rect::new(8., top, 2224., top + 80.), None);
+    }
+    add_panel(&mut wide, Rect::new(8., 368., 80., 408.), None);
+    add_panel(&mut wide, Rect::new(96., 368., 168., 408.), None);
+    let mut small = Scene::new();
+    add_panel(
+        &mut small,
+        Rect::new(8., 8., 80., 56.),
+        Some(GaussianBlur {
+            sigma: 1.,
+            edge: BlurEdge::Transparent,
+        }),
+    );
+
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let wide_size = [2240, 416];
+    let small_size = [96, 64];
+    let background = [0.; 4];
+    let wide_pixels = renderer
+        .render_scene(&wide, wide_size, background, false)
+        .unwrap();
+    let small_pixels = renderer
+        .render_scene(&small, small_size, background, false)
+        .unwrap();
+    let warm = renderer.layer_pool_stats();
+    assert_eq!(warm.entries, 6);
+    assert!(renderer.layer_atlas.is_some());
+
+    for _ in 2..240 {
+        assert_eq!(
+            renderer
+                .render_scene(&small, small_size, background, false)
+                .unwrap(),
+            small_pixels
+        );
+    }
+    assert_eq!(renderer.layer_pool_stats().entries, 6);
+    for _ in 240..360 {
+        assert_eq!(
+            renderer
+                .render_scene(&small, small_size, background, false)
+                .unwrap(),
+            small_pixels
+        );
+    }
+    let swept = renderer.layer_pool_stats();
+    assert_eq!(swept.allocations, warm.allocations);
+    assert_eq!(swept.entries, 1);
+    assert!(renderer.layer_atlas.is_none());
+    assert_eq!(renderer.batch_stats().layer_color_passes, 0);
+    eprintln!(
+        "layer pool retained bytes before={} after={}",
+        warm.retained_bytes, swept.retained_bytes
+    );
+
+    assert_eq!(
+        renderer
+            .render_scene(&wide, wide_size, background, false)
+            .unwrap(),
+        wide_pixels
+    );
+    assert_eq!(renderer.batch_stats().layer_color_passes, 5);
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn translated_standalone_layers_reserve_later_texture_hits() {
+    use kurbo::{Affine, Rect};
+    use peniko::{BlendMode, Color, Fill};
+    use plico_renderer::Scene;
+
+    let size = [2240, 128];
+    let bg = [0.; 4];
+    let frame = |offset, recolor| {
+        let mut scene = Scene::new();
+        for index in 0..2 {
+            let y = 12. + f64::from(index) * 48. + offset;
+            let bounds = Rect::new(8., y, 2216., y + 40.);
+            scene.push_layer(BlendMode::default(), 0.75, Affine::IDENTITY, &bounds, None);
+            scene.fill(
+                Fill::NonZero,
+                Affine::IDENTITY,
+                Color::WHITE,
+                None,
+                &bounds.to_rounded_rect(5.),
+            );
+            let red = if index == 0 && recolor { 210 } else { 40 };
+            scene.fill(
+                Fill::NonZero,
+                Affine::IDENTITY,
+                Color::from_rgb8(red, 126, 58 + index * 64),
+                None,
+                &Rect::new(2180., y + 7., 2206., y + 30.),
+            );
+            scene.pop_layer();
+        }
+        scene
+    };
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let mut oracle = pollster::block_on(Renderer::new()).unwrap();
+    oracle.force_layer_repaint = true;
+    for (offset, recolor, passes, entries) in [
+        (0., false, 2, 2),
+        (1., false, 0, 2),
+        (2., true, 1, 2),
+        (3., true, 0, 2),
+        (3.25, true, 2, 4),
+        (4.25, true, 0, 4),
+        (4.5, true, 2, 6),
+        (4.75, true, 0, 6),
+        (5.25, true, 0, 6),
+    ] {
+        let scene = frame(offset, recolor);
+        if offset == 2. {
+            let plan = renderer.plan_scene_frame(&scene, size, bg, false).unwrap();
+            drop(renderer.encode_scene_plan(plan).unwrap());
+            assert_eq!(renderer.batch_stats().layer_color_passes, passes);
+        }
+        let actual = renderer.render_scene(&scene, size, bg, false).unwrap();
+        let expected = oracle.render_scene(&scene, size, bg, false).unwrap();
+        assert!(actual == expected, "offset {offset}");
+        assert_eq!(
+            renderer.batch_stats().layer_color_passes,
+            passes,
+            "offset {offset}"
+        );
+        assert!(renderer.layer_atlas.is_none());
+        assert_eq!(renderer.layer_pool_stats().entries, entries);
+    }
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
 fn inserted_layer_preserves_the_later_layers_submitted_texture() {
     use kurbo::{Affine, Rect};
     use plico_renderer::{

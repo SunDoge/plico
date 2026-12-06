@@ -3065,7 +3065,13 @@ impl Renderer {
                     .iter()
                     .any(|command| matches!(command, PaintCommand::Fragment { .. })))
             .then_some(&self.scene_damage);
-            ScrollFrame::new(&prepared.source, size, background, direct_bounds)
+            ScrollFrame::new(
+                &prepared.source,
+                size,
+                background,
+                direct_bounds,
+                self.scroll_reuse.submitted.as_ref(),
+            )
         } else {
             None
         };

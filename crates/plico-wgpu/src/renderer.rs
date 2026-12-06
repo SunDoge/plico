@@ -171,6 +171,7 @@ struct LayerBuffers {
 }
 struct LayerTarget {
     target: Target,
+    last_used_frame: u64,
     image: std::rc::Rc<crate::image::GpuImage>,
     blur: Option<(crate::blur::Workspace, std::rc::Rc<crate::image::GpuImage>)>,
     buffers: LayerBuffers,
@@ -456,6 +457,9 @@ pub struct Renderer {
     frame_layer_bytes: u64,
     layer_pool: Vec<Option<LayerTarget>>,
     frame_layer_rasters: rustc_hash::FxHashMap<layers::LayerRasterKey, usize>,
+    layer_raster_frame: u64,
+    frame_layer_content: rustc_hash::FxHashMap<u64, usize>,
+    layer_content_scratch: layer_content::Content,
     layer_atlas: Option<layer_atlas::LayerAtlas>,
     #[cfg(test)]
     force_separate_layers: bool,
@@ -1108,6 +1112,7 @@ mod gpu_timer;
 mod layer_atlas;
 #[cfg(test)]
 mod layer_cache_tests;
+mod layer_content;
 pub use gpu_timer::{ForegroundGpuTiming, GpuPassTotal, GpuStageSample};
 mod device_pipelines;
 mod layers;

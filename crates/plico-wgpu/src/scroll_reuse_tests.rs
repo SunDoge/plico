@@ -200,7 +200,7 @@ fn scroll_copy_accepts_static_fills_inside_retained_sibling_fragments() {
     );
     let frame = |offset, sidebar, retained| {
         let scene = scroll_with_sidebar(&rows, offset, sidebar, retained);
-        ScrollFrame::new(&scene, [256, 240], [1.; 4], None)
+        ScrollFrame::new(&scene, [256, 240], [1.; 4], None, None)
     };
     let clear_sidebar = Rect::new(0., 0., 4., 12.);
     let previous = frame(0., clear_sidebar, true).unwrap();
@@ -256,25 +256,79 @@ fn scroll_copy_proves_that_opacity_groups_move_intact() {
         scene.pop_layer();
         scene
     };
-    let frame =
-        |body: &Scene, offset| ScrollFrame::new(&scroll(body, offset), [256, 240], [1.; 4], None);
+    let frame = |body: &Scene, offset, previous| {
+        ScrollFrame::new(&scroll(body, offset), [256, 240], [1.; 4], None, previous)
+    };
     let content = body(false, false, 0.5);
-    let before = frame(&content, 0.25).unwrap();
+    let before = frame(&content, 0.25, None).unwrap();
     assert!(
-        frame(&content, -5.75)
+        frame(&content, -5.75, Some(&before))
             .unwrap()
             .shift_from(&before)
             .is_some()
     );
-    assert!(frame(&content, -6.).unwrap().shift_from(&before).is_none());
     assert!(
-        frame(&body(false, false, 0.7), -5.75)
+        frame(&content, -6., Some(&before))
             .unwrap()
             .shift_from(&before)
             .is_none()
     );
-    assert!(frame(&body(true, false, 0.5), -5.75).is_none());
-    assert!(frame(&body(false, true, 0.5), -5.75).is_none());
+    assert!(
+        frame(&body(false, false, 0.7), -5.75, Some(&before))
+            .unwrap()
+            .shift_from(&before)
+            .is_none()
+    );
+    assert!(frame(&body(true, false, 0.5), -5.75, Some(&before)).is_none());
+    assert!(frame(&body(false, true, 0.5), -5.75, Some(&before)).is_none());
+}
+
+#[test]
+#[ignore = "manual release benchmark"]
+fn profile_retained_scroll_body_validation() {
+    use crate::renderer::scroll_reuse::ScrollFrame;
+    use peniko::{BlendMode, Color, Fill};
+    use std::{hint::black_box, time::Instant};
+
+    let mut row = Scene::new();
+    let clip = Rect::new(20., 24., 180., 44.);
+    row.push_layer(BlendMode::default(), 0.75, Affine::IDENTITY, &clip, None);
+    row.fill(Fill::NonZero, Affine::IDENTITY, Color::BLACK, None, &clip);
+    row.pop_layer();
+    for count in [56, 2048] {
+        let mut body = Scene::new();
+        for index in 0..count {
+            body.append_cached_scene(row.clone(), Affine::translate((0., f64::from(index) * 24.)));
+        }
+        let old = scroll(&body, 0.);
+        let next = scroll(&body, -6.);
+        let size = [256, 240];
+        let before = ScrollFrame::new(&old, size, [1.; 4], None, None).unwrap();
+        for previous in [None, Some(&before), Some(&before), None] {
+            let mut timings = Vec::new();
+            for _ in 0..30 {
+                let start = Instant::now();
+                for _ in 0..512 {
+                    let frame = ScrollFrame::new(
+                        black_box(&next),
+                        size,
+                        [1.; 4],
+                        None,
+                        black_box(previous),
+                    )
+                    .unwrap();
+                    black_box(frame);
+                }
+                timings.push(start.elapsed().as_secs_f64() * 1e6 / 512.);
+            }
+            timings.sort_by(f64::total_cmp);
+            eprintln!(
+                "{count} rows, reuse={} p50={:.3} µs",
+                previous.is_some(),
+                timings[15]
+            );
+        }
+    }
 }
 
 #[test]
@@ -491,7 +545,7 @@ fn scroll_reuse_requires_integral_displacement_and_the_same_body() {
         scene.push_clip_layer(Affine::IDENTITY, &Rect::new(8., 16., 248., 224.));
         scene.append_cached_scene(content.clone(), Affine::translate((x, y)));
         scene.pop_layer();
-        ScrollFrame::new(&scene, [256, 240], [1.; 4], None).unwrap()
+        ScrollFrame::new(&scene, [256, 240], [1.; 4], None, None).unwrap()
     };
     let previous = frame(&body, 0.25, 0.);
     let shift = frame(&body, -5.75, 0.).shift_from(&previous).unwrap();

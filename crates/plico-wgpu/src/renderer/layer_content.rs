@@ -188,8 +188,11 @@ impl Content {
     }
 
     pub(super) fn bytes(&self) -> usize {
-        let bytes = std::mem::size_of::<Self>()
-            + self.draws.capacity() * std::mem::size_of::<LocalDraw>()
+        std::mem::size_of::<Self>() + self.scratch_bytes()
+    }
+
+    pub(super) fn scratch_bytes(&self) -> usize {
+        let bytes = self.draws.capacity() * std::mem::size_of::<LocalDraw>()
             + self.gradients.capacity() * std::mem::size_of::<PathGradient>();
         #[cfg(all(target_os = "linux", feature = "system-text"))]
         let bytes = bytes + self.glyphs.capacity() * std::mem::size_of::<LocalGlyph>();

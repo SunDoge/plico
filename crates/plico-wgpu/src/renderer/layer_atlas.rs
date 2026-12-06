@@ -8,7 +8,7 @@ use super::{
 };
 use rustc_hash::FxHashMap;
 
-mod content;
+use super::layer_content as content;
 mod frames;
 mod quads;
 use frames::AtlasFrames;
@@ -26,6 +26,7 @@ const INSTANCE_BYTES: u64 = std::mem::size_of::<Instance>() as u64;
 
 #[derive(Default)]
 pub(super) struct LayerAtlas {
+    pub(super) last_used_frame: u64,
     target: Option<AtlasTarget>,
     frames: Option<AtlasFrames>,
     atlas_frame: Option<(FrameUniform, wgpu::BindGroup)>,
@@ -203,7 +204,7 @@ impl LayerAtlas {
             + self.runs.capacity() * std::mem::size_of::<RunFlush>()
             + self.placements.capacity() * std::mem::size_of::<(usize, [u32; 4])>()
             + self.frames.as_ref().map_or(0, AtlasFrames::staging_bytes)
-            + self.content_scratch.bytes()
+            + self.content_scratch.scratch_bytes()
             + self
                 .committed
                 .iter()
@@ -551,6 +552,7 @@ impl Renderer {
             atlas.placements.push((index, [left, top, w, h]));
         }
         if !atlas.placements.is_empty() {
+            atlas.last_used_frame = self.layer_raster_frame;
             // Independent power-of-two growth avoids resizing on small changes
             // to the packed footprint. Retain the buffers across target growth.
             let required = extent.map(u32::next_power_of_two);

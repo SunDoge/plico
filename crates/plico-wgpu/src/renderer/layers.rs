@@ -5,6 +5,13 @@ use std::rc::{Rc, Weak};
 
 type FilterKey = (u32, BlurEdge, Option<[u32; 4]>);
 
+const PHASE_HISTORY_FRAMES: u64 = 3;
+// Only optional phase retention uses this ceiling. The frame's required
+// textures remain subject to the ordinary layer budget.
+const PHASE_HISTORY_POOL_BYTES: u64 = 16 * 1024 * 1024;
+const LAYER_SWEEP_INTERVAL: u64 = 120;
+const LAYER_IDLE_FRAMES: u64 = 240;
+
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) struct LayerRasterKey {
     scene: *const crate::scene::PreparedScene,
@@ -44,6 +51,7 @@ pub(super) struct LayerVersion {
 
 pub(super) struct LayerContents {
     version: LayerVersion,
+    pub(super) local: Option<Box<super::layer_content::Content>>,
     submitted: bool,
 }
 
@@ -103,7 +111,9 @@ impl Renderer {
     /// A texture the frame still references must survive earlier allocations.
     /// Index only submitted snapshots, before selecting draws for damage.
     pub(super) fn reserve_layer_rasters(&mut self, items: DrawSource<'_>) {
+        self.layer_raster_frame = self.layer_raster_frame.wrapping_add(1);
         self.frame_layer_rasters.clear();
+        self.frame_layer_content.clear();
         self.layer_used.clear();
         self.layer_used.resize(self.layer_pool.len(), false);
         #[cfg(test)]
@@ -113,37 +123,47 @@ impl Renderer {
         for (slot, entry) in self.layer_pool.iter().enumerate() {
             if let Some(contents) = entry.as_ref().and_then(|entry| entry.contents.as_ref())
                 && contents.submitted
-                && contents.version.is_live()
             {
-                self.frame_layer_rasters
-                    .entry(contents.version.key())
-                    .or_insert(slot);
+                if contents.version.is_live() {
+                    self.frame_layer_rasters
+                        .entry(contents.version.key())
+                        .or_insert(slot);
+                }
+                if let Some(local) = &contents.local {
+                    self.frame_layer_content.entry(local.hash).or_insert(slot);
+                }
             }
         }
-        if !self.frame_layer_rasters.is_empty() {
-            Self::mark_referenced_layer_rasters(
-                items,
-                &self.frame_layer_rasters,
-                &mut self.layer_used,
-            );
+        if !self.frame_layer_rasters.is_empty() || !self.frame_layer_content.is_empty() {
+            self.mark_referenced_layer_rasters(items);
         }
     }
 
-    fn mark_referenced_layer_rasters(
-        items: DrawSource<'_>,
-        rasters: &rustc_hash::FxHashMap<LayerRasterKey, usize>,
-        used: &mut [bool],
-    ) {
+    fn mark_referenced_layer_rasters(&mut self, items: DrawSource<'_>) {
         for (_, layer) in items.layers() {
             let filter = LayerVersion::filter_key(layer, layer.raster_filter());
-            if let Some(&slot) = rasters.get(&LayerRasterKey::for_layer(layer, filter)) {
-                used[slot] = true;
+            let key = LayerRasterKey::for_layer(layer, filter);
+            if let Some(&slot) = self.frame_layer_rasters.get(&key) {
+                self.layer_used[slot] = true;
+            } else if filter.is_none()
+                && !self.frame_layer_content.is_empty()
+                && layer.scene.reusable_raster()
+                && self.layer_content_scratch.update(layer).is_some()
+                && let Some(&slot) = self
+                    .frame_layer_content
+                    .get(&self.layer_content_scratch.hash)
+                && self.layer_pool[slot]
+                    .as_ref()
+                    .and_then(|entry| entry.contents.as_ref())
+                    .and_then(|contents| contents.local.as_deref())
+                    == Some(&self.layer_content_scratch)
+            {
+                // Reserve the translated match before any sibling can
+                // overwrite this target. Its submitted version is unchanged.
+                self.frame_layer_rasters.insert(key, slot);
+                self.layer_used[slot] = true;
             } else {
-                Self::mark_referenced_layer_rasters(
-                    DrawSource::Prepared(&layer.scene),
-                    rasters,
-                    used,
-                );
+                self.mark_referenced_layer_rasters(DrawSource::Prepared(&layer.scene));
             }
         }
     }
@@ -164,12 +184,14 @@ impl Renderer {
         let &slot = self
             .frame_layer_rasters
             .get(&LayerRasterKey::for_layer(layer, key))?;
-        let entry = self.layer_pool.get(slot)?.as_ref()?;
+        let entry = self.layer_pool.get_mut(slot)?.as_mut()?;
         let contents = entry.contents.as_ref()?;
-        if !contents.submitted || !contents.version.matches(layer, key) {
+        // Reservation validated any translated match and kept the slot live.
+        if !contents.submitted {
             return None;
         }
         // Keep this target available for every sample recorded in this frame.
+        entry.last_used_frame = self.layer_raster_frame;
         self.layer_used[slot] = true;
         self.layer_reuses += 1;
         Some(entry.submitted_raster(filter.is_some()))
@@ -284,6 +306,8 @@ impl Renderer {
         self.pending_layer_writes.clear();
         self.layer_pool.clear();
         self.frame_layer_rasters.clear();
+        self.frame_layer_content.clear();
+        self.layer_content_scratch = Default::default();
         self.layer_used.clear();
         self.clear_frame_images();
     }
@@ -293,8 +317,26 @@ impl Renderer {
             self.pending_layer_writes.clear();
             self.layer_pool.clear();
             self.frame_layer_rasters.clear();
+            self.frame_layer_content.clear();
             self.layer_used.clear();
             return;
+        }
+        if self.layer_raster_frame.is_multiple_of(LAYER_SWEEP_INTERVAL) {
+            if self.layer_atlas.as_ref().is_some_and(|atlas| {
+                self.layer_raster_frame.wrapping_sub(atlas.last_used_frame) > LAYER_IDLE_FRAMES
+            }) {
+                self.layer_atlas = None;
+            }
+            for (slot, entry) in self.layer_pool.iter_mut().enumerate() {
+                if !self.layer_used[slot]
+                    && entry.as_ref().is_some_and(|target| {
+                        self.layer_raster_frame.wrapping_sub(target.last_used_frame)
+                            > LAYER_IDLE_FRAMES
+                    })
+                {
+                    *entry = None;
+                }
+            }
         }
         let mut stats = self.layer_pool_stats();
         while stats.retained_bytes > 128 * 1024 * 1024 || stats.entries > 128 {
@@ -302,9 +344,15 @@ impl Renderer {
                 .layer_pool
                 .iter()
                 .enumerate()
-                .position(|(index, entry)| entry.is_some() && !self.layer_used[index])
-                .or_else(|| self.layer_pool.iter().position(|entry| entry.is_some()));
-            let Some(index) = candidate else { break };
+                .filter_map(|(slot, entry)| {
+                    let target = entry.as_ref()?;
+                    let age = self.layer_raster_frame.wrapping_sub(target.last_used_frame);
+                    Some((!self.layer_used[slot], age, slot))
+                })
+                .max();
+            let Some((_, _, index)) = candidate else {
+                break;
+            };
             let entry = self.layer_pool[index].take().unwrap();
             stats.retained_bytes -= entry.bytes();
             stats.entries -= 1;
@@ -447,41 +495,21 @@ impl Renderer {
         } else {
             wgpu::TextureUsages::empty()
         };
-        let compatible = |entry: &LayerTarget| {
-            entry.target.size == size && entry.target.texture.usage().contains(target_usage)
-        };
-        let slot =
-            self.layer_pool
-                .iter()
-                .enumerate()
-                .position(|(index, entry)| {
-                    !self.layer_used[index]
-                        && entry.as_ref().is_some_and(|entry| {
-                            compatible(entry)
-                                && entry.contents.as_ref().is_none_or(|contents| {
-                                    contents.version.scene.strong_count() == 0
-                                })
-                        })
-                })
-                .or_else(|| {
-                    self.layer_pool
-                        .iter()
-                        .enumerate()
-                        .position(|(index, entry)| {
-                            !self.layer_used[index] && entry.as_ref().is_some_and(compatible)
-                        })
-                })
-                .or_else(|| {
-                    self.layer_pool
-                        .iter()
-                        .enumerate()
-                        .position(|(index, entry)| !self.layer_used[index] && entry.is_none())
-                })
-                .unwrap_or_else(|| {
-                    self.layer_pool.push(None);
-                    self.layer_used.push(false);
-                    self.layer_pool.len() - 1
-                });
+        let fractional = layer
+            .quad
+            .clip
+            .is_some_and(|rect| rect[0].fract() != 0. || rect[1].fract() != 0.);
+        let slot = self
+            .available_layer_slot(
+                size,
+                target_usage,
+                reusable && filter_key.is_none() && fractional,
+            )
+            .unwrap_or_else(|| {
+                self.layer_pool.push(None);
+                self.layer_used.push(false);
+                self.layer_pool.len() - 1
+            });
         self.layer_used[slot] = true;
         let saved = self.layer_pool[slot].take();
         let parent_target = self.target.take();
@@ -614,6 +642,8 @@ impl Renderer {
         if let (Some(target), Some(image)) = (self.target.take(), resource) {
             let contents = (result.is_ok() && reusable).then(|| LayerContents {
                 version: LayerVersion::new(layer, filter_key),
+                local: (filter_key.is_none() && self.layer_content_scratch.update(layer).is_some())
+                    .then(|| Box::new(std::mem::take(&mut self.layer_content_scratch))),
                 submitted: false,
             });
             if contents.is_some() {
@@ -621,6 +651,7 @@ impl Renderer {
             }
             self.layer_pool[slot] = Some(LayerTarget {
                 target,
+                last_used_frame: self.layer_raster_frame,
                 image,
                 blur: workspace,
                 buffers: child_buffers,
@@ -634,5 +665,67 @@ impl Renderer {
         self.inherited_backdrop = parent_context;
         self.layer_depth -= 1;
         result
+    }
+
+    fn available_layer_slot(
+        &self,
+        size: [u32; 2],
+        usage: wgpu::TextureUsages,
+        keep_recent: bool,
+    ) -> Option<usize> {
+        let mut unused = None;
+        let mut empty = None;
+        let mut recent = None;
+        for (slot, entry) in self.layer_pool.iter().enumerate() {
+            if self.layer_used[slot] {
+                continue;
+            }
+            let Some(entry) = entry else {
+                empty.get_or_insert(slot);
+                continue;
+            };
+            if entry.target.size != size || !entry.target.texture.usage().contains(usage) {
+                continue;
+            }
+            let age = self.layer_raster_frame.wrapping_sub(entry.last_used_frame);
+            if keep_recent
+                && age <= PHASE_HISTORY_FRAMES
+                && entry
+                    .contents
+                    .as_ref()
+                    .is_some_and(|contents| contents.submitted && contents.local.is_some())
+            {
+                // A phase used several frames ago is closer to returning
+                // during steady subpixel motion than the last phase.
+                if recent.is_none_or(|(_, newest)| age < newest) {
+                    recent = Some((slot, age));
+                }
+                continue;
+            }
+            if entry
+                .contents
+                .as_ref()
+                .is_none_or(|contents| !contents.version.is_live())
+            {
+                return Some(slot);
+            }
+            unused.get_or_insert(slot);
+        }
+        if unused.is_some() {
+            return unused;
+        }
+        if let Some((slot, _)) = recent {
+            let bytes = self
+                .layer_pool
+                .iter()
+                .flatten()
+                .map(LayerTarget::bytes)
+                .sum::<u64>();
+            let replacement = self.layer_pool[slot].as_ref().unwrap().bytes();
+            if self.layer_pool.len() >= 128 || bytes + replacement > PHASE_HISTORY_POOL_BYTES {
+                return Some(slot);
+            }
+        }
+        empty
     }
 }

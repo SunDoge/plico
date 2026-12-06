@@ -25,6 +25,7 @@ impl ScrollFrame {
         size: [u32; 2],
         background: [f32; 4],
         damage: Option<&SceneDamageTracker>,
+        submitted: Option<&Self>,
     ) -> Option<Self> {
         let commands = &scene.commands[..];
         let (start, overlay, horizontal_overlay, close, offset, retained) =
@@ -76,9 +77,15 @@ impl ScrollFrame {
         let surface = Rect::new(0., 0., f64::from(size[0]), f64::from(size[1]));
         let rect = axis_rect(*transform, rect)?.intersect(surface);
         let body = start + 1..overlay;
+        // Independence is a property of the immutable local commands.
+        // A submitted frame already checked this exact retained fragment.
+        let checked_body = retained
+            .as_ref()
+            .zip(submitted.and_then(|frame| frame.retained.as_ref()))
+            .is_some_and(|((current, _), (previous, _))| current.shares_commands_with(previous));
         if background[3] != 1.
             || !offset.iter().all(|offset| offset.is_finite())
-            || !independent(commands.get(body.clone())?)
+            || (!checked_body && !independent(commands.get(body.clone())?))
             || !static_span(commands, 0..start, rect, true, damage)
             || !static_span(commands, close + 1..commands.len(), rect, false, damage)
         {

@@ -498,7 +498,14 @@ impl Renderer {
                 + self
                     .layer_atlas
                     .as_ref()
-                    .map_or(0, |atlas| atlas.staging_bytes()),
+                    .map_or(0, |atlas| atlas.staging_bytes())
+                + self.layer_content_scratch.scratch_bytes()
+                + self
+                    .layer_pool
+                    .iter()
+                    .filter_map(|slot| slot.as_ref()?.contents.as_ref()?.local.as_deref())
+                    .map(super::layer_content::Content::bytes)
+                    .sum::<usize>(),
         )
     }
     /// Return the instance stream to startup capacity and release CPU frame scratch.
@@ -509,6 +516,7 @@ impl Renderer {
         self.pass_scratch = PassScratch::default();
         self.layer_pass_scratch = Vec::new();
         self.occlusion_scratch = Vec::new();
+        self.layer_content_scratch = Default::default();
         if let Some(atlas) = &mut self.layer_atlas {
             atlas.trim_scratch();
         }

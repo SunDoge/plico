@@ -85,7 +85,14 @@ fn split_rings_preserve_damage_and_cropped_layer_coordinates() {
             .render_scene(&scene, [1024, 720], [0.03, 0.04, 0.06, 1.], false)
             .unwrap();
         assert_eq!(actual, expected, "frame {frame}");
-        assert_eq!(partial.batch_stats().ring_split_quads, 1);
+        let stats = partial.batch_stats();
+        if frame == 0 {
+            assert_eq!(stats.layer_color_passes, 1);
+        }
+        assert_eq!(
+            stats.ring_split_quads, stats.layer_color_passes,
+            "frame {frame}"
+        );
         assert_eq!(oracle.batch_stats().ring_split_quads, 0);
     }
 }
