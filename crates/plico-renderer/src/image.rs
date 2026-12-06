@@ -3,6 +3,7 @@
 #![warn(missing_docs)]
 
 mod decode;
+mod jpeg_thumbnail;
 mod png_thumbnail;
 mod thumbnail_box;
 
