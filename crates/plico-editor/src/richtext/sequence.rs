@@ -429,6 +429,7 @@ impl Node {
         let mut iter = Paragraphs {
             pending: Vec::new(),
             remaining: end - start,
+            start_rune: 0,
         };
         if start < end {
             iter.seek(self, start);
@@ -440,6 +441,7 @@ impl Node {
 pub struct Paragraphs<'a> {
     pending: Vec<&'a Node>,
     remaining: usize,
+    start_rune: usize,
 }
 
 impl<'a> Paragraphs<'a> {
@@ -450,17 +452,13 @@ impl<'a> Paragraphs<'a> {
                 node = left;
             } else {
                 index -= left.count;
+                self.start_rune += left.runes;
                 node = right;
             }
         }
         self.pending.push(node);
     }
-}
-
-impl<'a> Iterator for Paragraphs<'a> {
-    type Item = &'a Paragraph;
-
-    fn next(&mut self) -> Option<Self::Item> {
+    fn next_leaf(&mut self) -> Option<&'a Node> {
         if self.remaining == 0 {
             return None;
         }
@@ -470,11 +468,24 @@ impl<'a> Iterator for Paragraphs<'a> {
             next = left;
         }
         self.remaining -= 1;
-        match &next.body {
-            Body::Paragraph(paragraph) => Some(paragraph),
-            Body::IndexedParagraph(indexed) => Some(&indexed.paragraph),
-            Body::Branch(..) => unreachable!(),
-        }
+        Some(next)
+    }
+
+    pub(super) fn with_ranges(mut self) -> impl Iterator<Item = (Range<usize>, &'a Paragraph)> {
+        std::iter::from_fn(move || {
+            let leaf = self.next_leaf()?;
+            let start = self.start_rune;
+            self.start_rune += leaf.runes;
+            Some((start..self.start_rune - 1, leaf.paragraph()))
+        })
+    }
+}
+
+impl<'a> Iterator for Paragraphs<'a> {
+    type Item = &'a Paragraph;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        self.next_leaf().map(Node::paragraph)
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {

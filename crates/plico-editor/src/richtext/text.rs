@@ -360,6 +360,13 @@ impl Text {
         self.0.range(range.start, range.end)
     }
 
+    pub(super) fn paragraph_ranges_in(
+        &self,
+        indices: Range<usize>,
+    ) -> impl Iterator<Item = (Range<usize>, &Paragraph)> {
+        self.0.range(indices.start, indices.end).with_ranges()
+    }
+
     pub fn paragraph_range(&self, offset: usize) -> Range<usize> {
         let (_, start, paragraph) = self.locate(offset);
         start..start + paragraph.len()

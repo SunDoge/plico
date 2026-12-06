@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 /// Sparse Fenwick index of measured-height deltas over the body estimate.
 /// Unvisited paragraphs require no layout or per-paragraph height storage.
@@ -6,7 +6,7 @@ use std::collections::HashMap;
 pub struct ParagraphHeights {
     count: usize,
     estimate: f64,
-    tree: HashMap<usize, f64>,
+    tree: FxHashMap<usize, f64>,
 }
 
 impl ParagraphHeights {

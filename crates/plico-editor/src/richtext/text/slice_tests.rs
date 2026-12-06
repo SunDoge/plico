@@ -1,5 +1,26 @@
 use super::*;
 
+#[test]
+fn paragraph_range_walk_matches_random_access_after_splice() {
+    let original = Text::new(&format!("start\n\n{}\n日本語\nlast", "🙂".repeat(2056)));
+    let inserted = original.replace(6..6, &Text::new("café\na\n\n"));
+    for text in [&original, &inserted] {
+        let count = text.paragraph_count();
+        for start in 0..=count {
+            for end in start..=count {
+                let mut actual = text.paragraph_ranges_in(start..end);
+                for index in start..end {
+                    let (range, paragraph) = actual.next().unwrap();
+                    let (offset, leaf) = text.leaf_at(index);
+                    assert_eq!(range, offset..offset + leaf.runes - 1);
+                    assert!(std::ptr::eq(paragraph, text.paragraph(index).unwrap()));
+                }
+                assert!(actual.next().is_none());
+            }
+        }
+    }
+}
+
 fn copy_slice(text: &Text, range: Range<usize>) -> Text {
     let range = range.start.min(text.len())..range.end.min(text.len());
     if range.is_empty() {

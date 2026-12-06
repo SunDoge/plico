@@ -16,7 +16,7 @@ fn glyph_windows_preserve_mixed_text_and_fractional_clip_edges() {
     let scale = 1.5;
     windowed.configure_text(&mut text, scale).unwrap();
     let sample = "Plico café A\u{301}\u{308}\u{302}\u{308} עברית 漢字 🙂 ";
-    let content = sample.repeat(320);
+    let content = sample.repeat(3200);
     let layout = layout_text_styled_with_spacing(
         &mut text,
         content.into(),
@@ -39,10 +39,19 @@ fn glyph_windows_preserve_mixed_text_and_fractional_clip_edges() {
         None,
         Some(256.),
     );
+    assert!(layout.len() >= 1024);
     let line_y = f64::from(layout.get(63).unwrap().metrics().baseline);
+    let lower_line_y = f64::from(layout.get(layout.len() - 7).unwrap().metrics().baseline);
     let size = [440, 160];
     let parent = Affine::translate((6.25, 4.5));
-    for offset in [0., -line_y + 10.125, -line_y - 0.125, -line_y - 3.375, 0.] {
+    for offset in [
+        0.,
+        -line_y + 10.125,
+        -line_y - 0.125,
+        -line_y - 3.375,
+        -lower_line_y + 10.125,
+        0.,
+    ] {
         let mut scenes = Vec::new();
         for window in [true, false] {
             let mut paint =

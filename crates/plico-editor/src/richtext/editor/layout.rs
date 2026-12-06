@@ -9,7 +9,7 @@ use parley::{
 };
 use plico::{Align, Theme};
 use plico_renderer::{TextContext, text::DEFAULT_UI_FONT_FAMILY};
-use std::{ops::Range, sync::Arc};
+use std::{cell::RefCell, ops::Range, sync::Arc};
 
 #[cfg(test)]
 #[path = "layout_tests.rs"]
@@ -30,10 +30,17 @@ pub(super) fn paragraph_font_size(font: f32, heading: u8) -> f32 {
 
 pub(super) type TextLayout = Layout<[u8; 4]>;
 
+pub(super) struct NumberedMarker {
+    pub text_epoch: u64,
+    pub ordinal: usize,
+    pub label: Arc<TextLayout>,
+}
+
 pub(super) struct Shaped {
     text: String,
     positions: TextPositions,
     pub layout: Arc<TextLayout>,
+    pub numbered_marker: RefCell<Option<NumberedMarker>>,
     pub left: f32,
     pub above: f32,
     below: f32,
@@ -288,6 +295,7 @@ pub(super) fn shape(
         positions: TextPositions::new(&text),
         text,
         layout: Arc::new(layout),
+        numbered_marker: RefCell::new(None),
         left,
         above,
         below,

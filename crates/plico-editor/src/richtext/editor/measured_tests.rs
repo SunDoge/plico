@@ -25,6 +25,94 @@ fn editor(text: &Text) -> RichTextEditor {
 }
 
 #[test]
+fn prepared_paragraph_tops_follow_measurement_and_bottom_clamp() {
+    let mut tcx = TextContext::new();
+    let text = Text::new("café 🙂\n\n".repeat(38));
+    let mut editor = editor(&text);
+    editor.shown = Some(text.clone());
+    editor.font_generation = Some(tcx.cache_generation());
+    editor.heights.reset(text.paragraph_count(), 85.);
+    editor.scroll = editor.max_scroll(&text) - 0.25;
+    let old_scroll = editor.scroll;
+    let old_anchor = editor.scroll_anchor().0;
+
+    let assert_tops = |editor: &RichTextEditor| {
+        assert_eq!(editor.visible_tops.len(), editor.visible.len());
+        for (index, &top) in editor.visible.clone().zip(&editor.visible_tops) {
+            assert_eq!(top, editor.heights.top(index));
+            assert!(editor.shaped(index).is_some());
+        }
+    };
+    let view = editor.view();
+    editor.prepare(&mut tcx, &view);
+    assert!(editor.scroll < old_scroll);
+    assert!(editor.visible.start < old_anchor);
+    assert_tops(&editor);
+
+    editor.size = [181.5, 311.];
+    editor.scroll = 9.125;
+    editor.prepare(&mut tcx, &view);
+    assert_tops(&editor);
+    editor.scroll += 13.125;
+    let fractional_scroll = editor.scroll;
+    editor.prepare(&mut tcx, &view);
+    assert_eq!(editor.scroll, fractional_scroll);
+    assert_tops(&editor);
+}
+
+#[test]
+fn ordered_marker_layout_follows_splices_and_font_changes() {
+    use crate::richtext::{ListKind, Paragraph, ParagraphStyle, Run};
+
+    let item = Paragraph {
+        style: ParagraphStyle {
+            list: ListKind::Numbers,
+            ..Default::default()
+        },
+        runs: vec![Run::new("list entry", Attributes::default())],
+        ..Default::default()
+    };
+    let original = Text::from_paragraphs(std::iter::repeat_n(item.clone(), 4));
+    let mut editor = editor(&original);
+    let mut fonts = TextContext::new();
+    let paint = |editor: &mut RichTextEditor, fonts: &mut TextContext| {
+        editor.paint(&mut PaintContext::new(360., 240., 1., fonts));
+    };
+    let marker = |editor: &RichTextEditor, index| {
+        let marker = editor.shaped(index).unwrap().numbered_marker.borrow();
+        let marker = marker.as_ref().unwrap();
+        (marker.ordinal, marker.label.clone())
+    };
+
+    paint(&mut editor, &mut fonts);
+    let (number, label) = marker(&editor, 2);
+    let body = editor.shaped(2).unwrap().layout.clone();
+    assert_eq!(number, 3);
+    paint(&mut editor, &mut fonts);
+    assert!(Arc::ptr_eq(&label, &marker(&editor, 2).1));
+
+    let prefix = Text::from_paragraphs([item, Paragraph::default()]);
+    editor.document.set_text(original.replace(0..0, &prefix));
+    paint(&mut editor, &mut fonts);
+    assert!(Arc::ptr_eq(&body, &editor.shaped(3).unwrap().layout));
+    let (number, moved_label) = marker(&editor, 3);
+    assert_eq!(number, 4);
+    assert!(!Arc::ptr_eq(&label, &moved_label));
+
+    fonts.clear_caches();
+    paint(&mut editor, &mut fonts);
+    let (_, updated_label) = marker(&editor, 3);
+    assert!(!Arc::ptr_eq(&moved_label, &updated_label));
+    let mut theme = editor.theme;
+    theme.metrics.font_size += 2;
+    editor.set_theme(theme);
+    paint(&mut editor, &mut fonts);
+    let (number, themed_label) = marker(&editor, 3);
+    assert_eq!(number, 4);
+    assert!(themed_label.width() > updated_label.width());
+}
+
+#[test]
 fn retaining_heights_across_edits_matches_full_refresh() {
     let original = Text::new("line\n".repeat(95)).format_paragraph_indices(34..39, |style| {
         style.code_block = true;
