@@ -20,17 +20,14 @@ https://github.com/user-attachments/assets/74b56949-fdf5-4a19-be5b-f88e9007ff3f
   run synchronously. Borrow application data for a declaration, handle events
   inline, and release those borrows when it returns. No mandatory signal wrappers,
   hook ordering, or long-lived event closures capturing your application state.
-- **Rust syntax, less visual noise.** `column(cx).gap(12.) + |cx| { ... }` is native
-  Rust operator overloading. Use ordinary functions for custom components.
-  `#[component]` supplies call-site identity; dynamic lists use business keys.
-  `plico fmt` keeps builder chains compact and nested layouts readable.
-- **Immediate API, retained work.** Business updates rerun declarations and compare
-  properties against retained nodes. Layout, text and paint invalidation are
-  tracked separately. Host-driven scrolling and presentation animations can
-  advance without rerunning application `show`; idle views need no continuous loop.
-- **Local state when you need it.** Keep shared data in ordinary structs, or use
-  `cx.state` for component-local state. Named `cx.persisted_state` slots support
-  best-effort checkpoint restoration and explicit MessagePack storage export.
+- **Rust syntax, less visual noise.** Build a container with
+  `column().gap(12.).show(ui, |ui| { ... })`. Static controls use call-site
+  identity, and dynamic lists use business keys. `plico fmt` keeps builder
+  chains and nested layouts readable.
+- **Immediate API, retained work.** Business updates rerun declarations and
+  reconcile retained nodes. Layout, text, and paint have separate caches.
+- **Local state when you need it.** Keep shared data in ordinary structs, or
+  use `ui.local` for state that lives as long as a component stays mounted.
 - **Repeatable previews.** Ordinary Rust executables, rebuild-and-restart development,
   and JSON scenarios with scripted input and a virtual clock for offscreen PNGs.
   App state needs no serialization unless the app chooses it for previews or storage.
@@ -45,27 +42,25 @@ The same function can borrow state owned by its caller. There is no stored event
 callback, and the children closure does not need to be `'static`.
 
 ```rust
-use plico::prelude::*;
+use plico_tree::prelude::*;
 
-#[component]
 #[rustfmt::skip]
-fn counter(cx: &mut UiContext, count: &mut u32) {
-    column(cx).gap(12.).padding(24.) + |cx| {
-        text(cx, "Counter").font_size(28);
-        text!(cx, "Count: {}", count);
-        if button(cx).text("Increment").primary().clicked() {
+fn counter(ui: &mut Ui<'_>, count: &mut u32) {
+    column().gap(12.).padding(24.).show(ui, |ui| {
+        text("Counter").font_size(28.).show(ui);
+        if button("Increment").primary().show(ui).clicked() {
             *count += 1;
         }
-    };
+        fmt!("Count: {}", *count).show(ui);
+    });
 }
 ```
 
 Run the complete [counter example](examples/counter.rs) with `cargo run --example counter`.
 
-The `plico` crate contains the backend-independent UI API. The desktop host is
-provided separately by `plico-desktop`. Use the function inside `plico_dev::App::show`. Application state remains normal Rust data;
-components do not need a trait implementation. See [authoring](docs/authoring.md)
-and [local state and tasks](docs/local-state-and-tasks.md).
+New desktop applications implement `plico_tree::TreeView` and launch with
+`plico_desktop::run_tree`. Components are ordinary Rust functions. See
+[authoring](docs/authoring.md) and [call-site identity](docs/identity.md).
 
 ## Try it
 
@@ -122,7 +117,8 @@ in `apps/` without it.
 
 | Area | Packages / directories |
 | --- | --- |
-| Renderer-independent declarations | `plico`: Engine, UiContext, widgets, identity and local state; no window, layout engine or renderer dependency |
+| Retained UI and widgets | `plico-tree`: `TreeView`, owned builders, reconciliation and widget-local state |
+| Shared types and legacy declarations | `plico` |
 | Runtime and desktop host | `plico-runtime`, `plico-desktop` |
 | Rendering and platform integration | `plico-renderer`, `plico-shell`, `plico-motion`, `plico-native` |
 | Alternative backends | `plico-fltk`, `plico-lvgl`, `plico-web-host` |

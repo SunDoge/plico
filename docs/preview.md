@@ -60,13 +60,11 @@ watch = ["src/ui.rs", "src/tree.rs", "src/service.rs", "src/bin/guest.rs"]
 
 ```rust,ignore
 let scenario = plico_desktop::PreviewScenario::<PreviewConfig>::load(path)?;
-let frame = scenario.render(|config| {
-    plico_desktop::NativeApp(MyApp::from_preview(config))
-})?;
+let frame = scenario.render_tree(MyApp::from_preview)?;
 frame.write_png(output)?;
 ```
 
-工厂可注入静态服务结果，避开网络、模型加载和真实账单。框架不猜测应用的异步完成条件，也不自动序列化宿主资源。资源路径由应用工厂解释；建议相对于工程目录或由工厂显式解析为场景相对路径。时钟能保证 UI 逻辑时间可重复，但跨机器的字体和 Skia 版本仍可能产生像素差异。
+工厂可注入静态服务结果，避开网络、模型加载和真实账单。框架不猜测应用的异步完成条件，也不自动序列化宿主资源。资源路径由应用工厂解释；建议相对于工程目录或由工厂显式解析为场景相对路径。时钟能保证 UI 逻辑时间可重复，但跨机器的字体、文字栅格器和 GPU 驱动仍可能产生像素差异。
 
 目前正式支持 JSON；尚未引入 RON。离屏预览使用 wgpu 渲染布局、文字和 WGSL 效果。真实窗口继续用于验证输入、剪贴板、IME、系统窗口行为与 GPU 显示。
 
@@ -122,7 +120,7 @@ Gallery 与 `plico new` 的应用模板已接入 `--scenario`、`--record`、`--
 
 场景 JSON 可选 `"motion_blur": {"samples": 8, "shutter": 180}`。离线录制会在每个帧时刻之前的半个帧间隔内按顺序绘制 8 个子帧，按预乘 RGBA 取平均；输入仍按脚本时刻执行。支持 0–64 个样本和 0–360 度快门，角度为 0 时使用 180 度。0 或 1 个样本只绘制一次，每帧成本随样本数增加。
 
-Rust 测试可以用 `PreviewScenario::record_frames` 接收每帧的虚拟时间和原始 RGBA，
+Rust 测试可以用 `PreviewScenario::record_tree_frames` 接收每帧的虚拟时间和原始 RGBA，
 直接断言关键帧，或交给自定义编码器。这个接口不需要 FFmpeg。无窗口的录制覆盖 Plico
 绘制内容，原生系统菜单等窗口宿主表面仍由真实窗口测试覆盖。带语义断言的 `RecipePlan`
 仍从自己的入口执行，`plico record` 接收 PreviewScenario 格式。
