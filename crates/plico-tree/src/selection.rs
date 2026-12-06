@@ -18,13 +18,17 @@ use crate::{
     widgets::{ScrollWidget, TextWidget, click_sequence::ClickSequence},
 };
 
-#[derive(Clone, Copy)]
+mod edge_scroll;
+mod menu;
+pub(crate) use menu::SelectionMenu;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct Endpoint {
     node: NodeId,
     byte: usize,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct Span {
     scope: NodeId,
     anchor: Endpoint,
@@ -34,6 +38,7 @@ struct Span {
 struct Drag {
     pointer: PointerId,
     origin: Point,
+    edge: Option<edge_scroll::DragPoint>,
     initial: Span,
     unit: u8,
 }
@@ -222,6 +227,7 @@ impl Selection {
                 self.drag = Some(Drag {
                     pointer: event.properties.id,
                     origin: point,
+                    edge: None,
                     initial: span,
                     unit,
                 });
@@ -231,25 +237,13 @@ impl Selection {
             PointerPhase::Move => {
                 let drag = self
                     .drag
-                    .as_ref()
+                    .as_mut()
                     .filter(|drag| drag.pointer == event.properties.id)?;
-                let paragraphs = self.paragraphs(tree, drag.initial.scope);
-                let node = nearest_paragraph(tree, &paragraphs, point)?;
-                let at = hit_endpoint(tree, node, point)?;
-                let mut span = drag.initial;
-                if drag.unit == 1 {
-                    span.head = at;
-                } else {
-                    let (start, end) = selected_unit(tree, at, drag.unit)?;
-                    let initial = index_of(&paragraphs, span.anchor)?;
-                    if index_of(&paragraphs, at)? < initial {
-                        span.anchor = span.head;
-                        span.head = start;
-                    } else if index_of(&paragraphs, end)? >= index_of(&paragraphs, span.head)? {
-                        span.head = end;
-                    }
-                }
-                self.span = Some(span);
+                drag.edge = Some(edge_scroll::DragPoint {
+                    position: point,
+                    last_tick: tree.event_time,
+                });
+                self.extend_drag(tree, point)?;
             }
             PointerPhase::Up | PointerPhase::Cancel => {
                 let drag = self
@@ -274,6 +268,28 @@ impl Selection {
         Some(redraw())
     }
 
+    fn extend_drag(&mut self, tree: &TreeInner, point: Point) -> Option<()> {
+        let drag = self.drag.as_ref()?;
+        let paragraphs = self.paragraphs(tree, drag.initial.scope);
+        let node = nearest_paragraph(tree, &paragraphs, point)?;
+        let at = hit_endpoint(tree, node, point)?;
+        let mut span = drag.initial;
+        if drag.unit == 1 {
+            span.head = at;
+        } else {
+            let (start, end) = selected_unit(tree, at, drag.unit)?;
+            let initial = index_of(&paragraphs, span.anchor)?;
+            if index_of(&paragraphs, at)? < initial {
+                span.anchor = span.head;
+                span.head = start;
+            } else if index_of(&paragraphs, end)? >= index_of(&paragraphs, span.head)? {
+                span.head = end;
+            }
+        }
+        self.span = Some(span);
+        Some(())
+    }
+
     fn focused_span(&self, tree: &TreeInner) -> Option<Span> {
         let span = self.span?;
         (tree.window_focused
@@ -291,6 +307,24 @@ impl Selection {
         (!parts.is_empty()).then(|| parts.join("\n"))
     }
 
+    fn select_all(&mut self, tree: &TreeInner, scope: NodeId) -> Option<()> {
+        let paragraphs = self.paragraphs(tree, scope);
+        let first = *paragraphs.first()?;
+        let last = *paragraphs.last()?;
+        self.span = Some(Span {
+            scope,
+            anchor: Endpoint {
+                node: first,
+                byte: 0,
+            },
+            head: Endpoint {
+                node: last,
+                byte: text_widget(tree, last)?.content.len(),
+            },
+        });
+        Some(())
+    }
+
     fn key(&mut self, tree: &mut TreeInner, event: &KeyEvent) -> Option<EventResult> {
         if event.phase != KeyPhase::Down {
             return None;
@@ -306,20 +340,7 @@ impl Selection {
             });
         }
         if event.matches_standard_shortcut(StandardShortcut::SelectAll) {
-            let paragraphs = self.paragraphs(tree, span.scope);
-            let first = *paragraphs.first()?;
-            let last = *paragraphs.last()?;
-            self.span = Some(Span {
-                scope: span.scope,
-                anchor: Endpoint {
-                    node: first,
-                    byte: 0,
-                },
-                head: Endpoint {
-                    node: last,
-                    byte: text_widget(tree, last)?.content.len(),
-                },
-            });
+            self.select_all(tree, span.scope)?;
         } else if event.key == "Escape" && !self.ranges.is_empty() {
             self.span = Some(Span {
                 anchor: span.head,

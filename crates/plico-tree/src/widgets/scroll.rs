@@ -58,6 +58,8 @@ struct ScrollbarGeometry {
 }
 
 impl ScrollWidget {
+    const OFFSET_EPSILON: f32 = 0.01;
+
     #[inline]
     pub fn max_scroll(&self) -> f32 {
         (self.content_extent - self.viewport_extent).max(0.)
@@ -74,6 +76,11 @@ impl ScrollWidget {
     /// Current displacement in logical pixels along the scroll axis.
     pub fn offset(&self) -> f32 {
         self.offset
+    }
+
+    pub(crate) fn can_scroll_towards(&self, delta: f32) -> bool {
+        (delta > 0. && self.max_scroll() - self.offset > Self::OFFSET_EPSILON)
+            || (delta < 0. && self.offset > Self::OFFSET_EPSILON)
     }
 
     fn first_visible_row(&self, height: f32) -> usize {
@@ -124,9 +131,9 @@ impl ScrollWidget {
         self.axis.shift(f64::from(self.offset - previous))
     }
 
-    fn scroll_to(&mut self, offset: f32) -> EventResult {
+    pub(crate) fn scroll_to(&mut self, offset: f32) -> EventResult {
         let next = offset.clamp(0., self.max_scroll());
-        if (next - self.offset).abs() <= 0.01 {
+        if (next - self.offset).abs() <= Self::OFFSET_EPSILON {
             return EventResult::IGNORED;
         }
         self.offset = next;

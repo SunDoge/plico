@@ -212,12 +212,19 @@ impl<V: TreeView> TreeSource<V> {
     }
 
     fn layout_view(&mut self, tcx: &mut TextContext) {
+        let scrolled = self
+            .tree
+            .inner
+            .advance_selection_scroll(self.tree.time().now);
         self.tree.layout(tcx, self.viewport);
         if self.tree.inner.layout_needs_rebuild | self.tree.refresh_visibility() {
             self.settle();
             self.tree.layout(tcx, self.viewport);
             self.tree.needs_rebuild |=
                 self.tree.inner.layout_needs_rebuild | self.tree.refresh_visibility();
+        }
+        if scrolled {
+            self.tree.inner.retarget_selection_drag();
         }
     }
 
@@ -525,7 +532,8 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
 
     fn has_anim(&self) -> bool {
         (self.initialized && self.tree.needs_rebuild)
-            || (self.clock.is_some() && self.tree.animation_requested())
+            || (self.clock.is_some()
+                && (self.tree.animation_requested() || self.tree.inner.selection_scroll_pending()))
     }
 
     fn animation_deadline(&self) -> Option<Instant> {
@@ -560,7 +568,7 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
             self.tree.inner.event_time = clock.now();
         }
         if let UiEvent::WindowMetrics(metrics) = &event {
-            self.effects.window = metrics.window_key;
+            self.effects.set_window(metrics.window_key);
             let preferences = self
                 .tree
                 .set_display_preferences(metrics.display_preferences());

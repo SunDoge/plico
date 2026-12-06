@@ -30,8 +30,7 @@ The design follows MyGO's unit-based anchor/drag approach; source and MIT notice
 are recorded in `crates/plico-runtime/SOURCES.md` and its licenses directory.
 Text-input/editor/terminal selection remains owned by those controls; this change
 adds read-only text interactions and does not replace their editing models.
-Auto-scroll during an edge drag, touch handles and full visual bidi navigation
-remain future work.
+Touch handles and full visual bidi navigation remain future work.
 
 ## Try it
 
@@ -42,7 +41,9 @@ cargo run --locked -p plico-desktop --no-default-features --features wgpu --exam
 This example uses `TreeSource` and `column().selectable(true).show(ui, …)`.
 Drag across its read-only paragraphs, double-click a word, or triple-click a
 paragraph. Ctrl/Cmd+A selects the group, Ctrl/Cmd+C copies it, and Escape clears
-the selection. Text in buttons and inputs keeps its own interaction. The
+the selection. Right-click or press Shift+F10 to open Copy and Select All on the
+desktop. Holding a selection drag near the edge of a scroll container scrolls
+and extends the selection. Text in buttons and inputs keeps its own interaction. The
 retained path uses the same Parley paragraph layout for hit testing, highlights,
 and drawing. The Linux Pango pixel/copy regression at 1×, 1.25×, and 2× exercises
 the earlier runtime path.

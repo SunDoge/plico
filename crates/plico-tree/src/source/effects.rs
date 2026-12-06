@@ -3,14 +3,14 @@
 use std::collections::{HashMap, VecDeque};
 
 use plico_renderer::{
-    ClipboardRequest, EventResponse, KeyPhase, PointerButton, PointerPhase, UiEvent,
+    ClipboardRequest, EventResponse, KeyPhase, PointerButton, PointerId, PointerPhase, UiEvent,
     platform::{
         ContextMenuRequest, EffectCompletion, EffectId, EffectOp, EffectPayload, EffectRequest,
         EffectResult, EffectScope, MenuPosition, WindowResourceKey, initial_window_resource_key,
     },
 };
 
-use crate::{NodeId, Widget, widgets::TextInputWidget};
+use crate::{NodeId, Widget, selection::SelectionMenu, widgets::TextInputWidget};
 
 use super::{TreeSource, TreeView};
 
@@ -25,6 +25,7 @@ struct Target {
 enum Route {
     View(EffectId),
     Menu(Target, Vec<String>),
+    SelectionMenu(SelectionMenu, u64),
     Paste(Target),
     Internal,
 }
@@ -35,6 +36,7 @@ pub(super) struct Effects {
     epoch: u64,
     pending: HashMap<EffectId, (EffectOp, Route)>,
     queued: VecDeque<EffectRequest>,
+    selection_press: Option<(PointerId, SelectionMenu)>,
 }
 
 impl Default for Effects {
@@ -45,11 +47,42 @@ impl Default for Effects {
             epoch: 0,
             pending: HashMap::new(),
             queued: VecDeque::new(),
+            selection_press: None,
         }
     }
 }
 
 impl Effects {
+    pub(super) fn set_window(&mut self, window: WindowResourceKey) {
+        if self.window != window {
+            self.window = window;
+            self.epoch = self.epoch.wrapping_add(1);
+            self.selection_press = None;
+        }
+    }
+
+    fn enqueue_menu(
+        &mut self,
+        position: kurbo::Point,
+        keyboard: bool,
+        items: Vec<plico::ContextMenuItem>,
+        route: Route,
+    ) {
+        self.enqueue(
+            EffectPayload::ContextMenuShow(ContextMenuRequest {
+                window_id: self.window,
+                position: Some(MenuPosition {
+                    x: position.x.round() as i32,
+                    y: position.y.round() as i32,
+                }),
+                right_to_left: false,
+                keyboard_focus: keyboard.then_some(plico::MenuKeyboardFocus::First),
+                items,
+            }),
+            route,
+        );
+    }
+
     fn register(&mut self, op: EffectOp, route: Route) -> EffectId {
         loop {
             self.next = self.next.wrapping_add(1);
@@ -123,6 +156,21 @@ impl<V: TreeView> TreeSource<V> {
                     _ => {}
                 }
             }
+            (
+                Route::SelectionMenu(menu, epoch),
+                EffectResult::ContextMenuSelection(Some(command)),
+            ) if epoch == self.effects.epoch => match command.as_str() {
+                "copy" => {
+                    if let Some(text) = self.tree.inner.selection_menu_copy(menu) {
+                        self.effects
+                            .enqueue(EffectPayload::ClipboardWrite { text }, Route::Internal);
+                    }
+                }
+                "selectAll" => {
+                    self.tree.needs_paint |= self.tree.inner.selection_menu_select_all(menu);
+                }
+                _ => {}
+            },
             (Route::Paste(target), EffectResult::ClipboardText(Some(text)))
                 if !text.is_empty() && self.menu_target_current(target) =>
             {
@@ -171,7 +219,21 @@ impl<V: TreeView> TreeSource<V> {
     }
 
     pub(super) fn open_text_menu(&mut self, event: &UiEvent) -> Option<EventResponse> {
-        let (id, pointer) = match event {
+        let pointer = match event {
+            UiEvent::Pointer(pointer) if pointer.phase == PointerPhase::Up => {
+                let (id, mut menu) = self.effects.selection_press.take()?;
+                if id != pointer.properties.id || pointer.button != Some(PointerButton::Secondary) {
+                    self.effects.selection_press = Some((id, menu));
+                    return None;
+                }
+                if !self.tree.inner.selection_menu_current(&menu) {
+                    return None;
+                }
+                menu.position.x = pointer.position.x;
+                menu.position.y = pointer.position.y;
+                self.enqueue_selection_menu(menu);
+                return Some(selection_menu_response());
+            }
             UiEvent::Pointer(pointer)
                 if pointer.phase == PointerPhase::Down
                     && (pointer.button == Some(PointerButton::Secondary)
@@ -179,8 +241,10 @@ impl<V: TreeView> TreeSource<V> {
                             && pointer.button == Some(PointerButton::Primary)
                             && pointer.modifiers == plico::Modifiers::CONTROL)) =>
             {
-                let position = kurbo::Point::new(pointer.position.x, pointer.position.y);
-                (self.tree.inner.pointer_target(position)?, Some(position))
+                Some((
+                    kurbo::Point::new(pointer.position.x, pointer.position.y),
+                    pointer.properties.id,
+                ))
             }
             UiEvent::Key(key)
                 if key.phase == KeyPhase::Down
@@ -188,10 +252,58 @@ impl<V: TreeView> TreeSource<V> {
                     && ((key.key == "ContextMenu" && key.modifiers.is_empty())
                         || (key.key == "F10" && key.modifiers == plico::Modifiers::SHIFT)) =>
             {
-                (self.tree.focused()?, None)
+                None
+            }
+            UiEvent::Pointer(pointer)
+                if matches!(pointer.phase, PointerPhase::Down | PointerPhase::Cancel) =>
+            {
+                self.effects.selection_press = None;
+                return None;
+            }
+            UiEvent::Focus(false) => {
+                self.effects.selection_press = None;
+                return None;
             }
             _ => return None,
         };
+        self.effects.selection_press = None;
+        let position = pointer.map(|(position, _)| position);
+        let input = match position {
+            Some(point) => self.tree.inner.pointer_target(point),
+            None => self.tree.focused(),
+        };
+        if let Some(id) = input
+            && let Some(response) = self.open_input_menu(id, position)
+        {
+            return Some(response);
+        }
+        let menu = self.tree.inner.prepare_selection_menu(position)?;
+        self.tree.needs_paint = true;
+        self.last_semantics = None;
+        if let Some((_, id)) = pointer.filter(|_| cfg!(target_os = "windows")) {
+            self.effects.epoch = self.effects.epoch.wrapping_add(1);
+            self.effects.selection_press = Some((id, menu));
+        } else {
+            self.enqueue_selection_menu(menu);
+        }
+        Some(selection_menu_response())
+    }
+
+    fn enqueue_selection_menu(&mut self, menu: SelectionMenu) {
+        self.effects.epoch = self.effects.epoch.wrapping_add(1);
+        self.effects.enqueue_menu(
+            menu.position,
+            menu.keyboard,
+            menu.items(),
+            Route::SelectionMenu(menu, self.effects.epoch),
+        );
+    }
+
+    fn open_input_menu(
+        &mut self,
+        id: NodeId,
+        pointer: Option<kurbo::Point>,
+    ) -> Option<EventResponse> {
         let rect = self.tree.rect_of(id)?;
         let widget = self.tree.inner.get_pod(id)?.widget.as_deref()?;
         if !widget.interactive() || !widget.as_any().is::<TextInputWidget>() {
@@ -234,17 +346,10 @@ impl<V: TreeView> TreeSource<V> {
         if !self.menu_target_current(target) {
             return None;
         }
-        self.effects.enqueue(
-            EffectPayload::ContextMenuShow(ContextMenuRequest {
-                window_id: self.effects.window,
-                position: Some(MenuPosition {
-                    x: position.x.round() as i32,
-                    y: position.y.round() as i32,
-                }),
-                right_to_left: false,
-                keyboard_focus: pointer.is_none().then_some(plico::MenuKeyboardFocus::First),
-                items,
-            }),
+        self.effects.enqueue_menu(
+            position,
+            pointer.is_none(),
+            items,
             Route::Menu(target, available),
         );
         self.tree.inner.mark_dirty(id, crate::DirtyFlags::PAINT);
@@ -257,5 +362,15 @@ impl<V: TreeView> TreeSource<V> {
             text_input: Some(true),
             ..EventResponse::IGNORED
         })
+    }
+}
+
+fn selection_menu_response() -> EventResponse {
+    EventResponse {
+        handled: true,
+        consume_key_text: true,
+        request_redraw: true,
+        text_input: Some(false),
+        ..EventResponse::IGNORED
     }
 }
