@@ -160,15 +160,14 @@ impl FramebankApp {
 
     #[rustfmt::skip]
     fn header(&mut self, ui: &mut Ui<'_>) {
-        row().height(64.).width_full().padding_x(20.).gap(14.).align(Align::Center).shrink(0.)
-            .background(RAIL).show(ui, |ui| {
+        row().height(64.).width_full().padding_x(20.).gap(14.).align(Align::Center).shrink(0.).background(RAIL)
+            .show(ui, |ui| {
             row().width(170.).gap(10.).align(Align::Center).show(ui, |ui| {
                 box_().size(32., 32.).radius(8.).background(GOLD).show(ui);
                 text("Framebank").font_size(19.).weight(700).color(INK).show(ui);
             });
-            text_input("Search assets", &mut self.query)
-                .placeholder("Search by title or collection").width(320.).height(36.)
-                .background(BG).border(1., EDGE).radius(8.).show(ui);
+            text_input("Search assets", &mut self.query).placeholder("Search by title or collection").width(320.)
+                .height(36.).background(BG).border(1., EDGE).radius(8.).show(ui);
             if !self.query.is_empty() && button("Clear").ghost().show(ui).clicked() {
                 self.query.clear();
             }
@@ -181,16 +180,16 @@ impl FramebankApp {
 
     #[rustfmt::skip]
     fn sidebar(&mut self, ui: &mut Ui<'_>) {
-        column().width(196.).height_full().shrink(0.).background(RAIL).padding(16.).gap(6.)
-            .show(ui, |ui| {
+        column().width(196.).height_full().shrink(0.).background(RAIL).padding(16.).gap(6.).show(ui, |ui| {
             text("LIBRARY").font_size(11.).weight(600).color(SUB).show(ui);
             for filter in [Filter::All, Filter::Photo, Filter::Video, Filter::Favorites] {
                 let active = self.filter == filter;
-                if button_base(filter.label()).key(filter.label()).width_full().height(36.)
-                    .padding_x(10.).radius(8.).background(if active { ACTIVE } else { RAIL })
-                    .hover_background(PANEL).show_children(ui, |ui| {
+                if button_base(filter.label()).key(filter.label()).width_full().height(36.).padding_x(10.)
+                    .radius(8.).background(if active { ACTIVE } else { RAIL }).hover_background(PANEL)
+                    .show_children(ui, |ui| {
                     text(filter.label()).font_size(13.).color(if active { GOLD } else { INK }).show(ui);
-                }).clicked() {
+                }).clicked()
+                {
                     self.filter = filter;
                     self.selected = None;
                 }
@@ -208,36 +207,39 @@ impl FramebankApp {
         let mut toggle_fav = None;
         scroll().grow(1.).height_full().padding(24.).gap(16.).show(ui, |ui| {
             column().gap(4.).show(ui, |ui| {
-                text(if self.query.is_empty() { self.filter.label() } else { "Search results" })
-                    .font_size(28.).weight(700).color(INK).show(ui);
+                text(if self.query.is_empty() { self.filter.label() } else { "Search results" }).font_size(28.)
+                    .weight(700).color(INK).show(ui);
                 fmt!("{} assets", ids.len()).font_size(13.).color(SUB).show(ui);
             });
             if ids.is_empty() {
-                column().width_full().height(200.).background(PANEL).border(1., EDGE).radius(10.)
-                    .center().gap(8.).show(ui, |ui| {
+                column().width_full().height(200.).background(PANEL).border(1., EDGE).radius(10.).center().gap(8.)
+                    .show(ui, |ui| {
                     text("No matching assets").font_size(18.).weight(600).color(INK).show(ui);
-                    text("Try another search or choose a different filter.").font_size(13.)
-                        .color(SUB).show(ui);
+                    text("Try another search or choose a different filter.").font_size(13.).color(SUB).show(ui);
                 });
             } else {
                 grid().width_full().gap(14.).grid_columns([fr(1.), fr(1.)]).show(ui, |ui| {
                     for id in ids {
                         let asset = self.assets.iter().find(|a| a.id == id).unwrap();
-                        column().key(id).background(PANEL).border(1., EDGE).radius(10.)
-                            .padding(12.).gap(8.).show(ui, |ui| {
+                        column().key(id).background(PANEL).border(1., EDGE).radius(10.).padding(12.).gap(8.)
+                            .show(ui, |ui| {
                             bitmap(&asset.preview).width_full().height(130.).radius(8.).cover(true)
                                 .show(ui);
-                            row().width_full().align(Align::Center).gap(8.).show(ui, |ui| {
-                                text(asset.title.as_str()).font_size(14.).weight(600).color(INK)
-                                    .grow(1.).show(ui);
-                                if button(if asset.favorite { "★" } else { "☆" }).ghost()
-                                    .show(ui).clicked() {
-                                    toggle_fav = Some(id);
-                                }
-                                if button("Open").show(ui).clicked() {
-                                    open_id = Some(id);
-                                }
-                            });
+                            row().width_full().align(Align::Center).gap(8.).show(
+                                ui,
+                                |ui| {
+                                    text(asset.title.as_str()).font_size(14.).weight(600).color(INK)
+                                        .grow(1.).show(ui);
+                                    if button(if asset.favorite { "★" } else { "☆" }).ghost().show(ui)
+                                        .clicked()
+                                    {
+                                        toggle_fav = Some(id);
+                                    }
+                                    if button("Open").show(ui).clicked() {
+                                        open_id = Some(id);
+                                    }
+                                },
+                            );
                         });
                     }
                 });
@@ -270,7 +272,9 @@ impl FramebankApp {
 
         column().grow(1.).height_full().padding(18.).gap(12.).show(ui, |ui| {
             row().width_full().height(40.).align(Align::Center).gap(10.).show(ui, |ui| {
-                if button("← Library").show(ui).clicked() { go_back = true; }
+                if button("← Library").show(ui).clicked() {
+                    go_back = true;
+                }
                 text(title.as_str()).font_size(18.).weight(700).color(INK).show(ui);
                 spacer().show(ui);
                 slider("Zoom", &mut self.zoom, 50.0..=200.0).step(25.).width(140.).show(ui);
@@ -281,15 +285,15 @@ impl FramebankApp {
             });
             row().width_full().grow(1.).gap(16.).show(ui, |ui| {
                 // Single-pass aspect_fit: ZERO manual `height - 239.` pixel subtraction!
-                column().grow(1.).height_full().background(VIEWPORT).border(1., EDGE).radius(10.)
-                    .padding(16.).show(ui, |ui| {
+                column().grow(1.).height_full().background(VIEWPORT).border(1., EDGE).radius(10.).padding(16.)
+                    .show(ui, |ui| {
                     aspect_fit(w as f32 / h.max(1) as f32).show(ui, |ui| {
                         bitmap(&self.assets[idx].preview).size_full().radius(6.).show(ui);
                     });
                 });
                 // Single-pass aligned Form metadata inspector!
-                column().width(260.).height_full().background(PANEL).border(1., EDGE).radius(10.)
-                    .padding(16.).gap(12.).show(ui, |ui| {
+                column().width(260.).height_full().background(PANEL).border(1., EDGE).radius(10.).padding(16.)
+                    .gap(12.).show(ui, |ui| {
                     text("Inspector").font_size(15.).weight(600).color(INK).show(ui);
                     divider().show(ui);
                     form().show(ui, |ui| {
@@ -346,14 +350,15 @@ impl TreeView for FramebankApp {
                 }
             });
             if modal("Import Media", self.import_modal).show(ui, |ui| {
-                text("Drop images or videos into your library folder to import them.")
-                    .font_size(14.).color(SUB).show(ui);
+                text("Drop images or videos into your library folder to import them.").font_size(14.).color(SUB)
+                    .show(ui);
                 row().width_full().justify(Justify::End).gap(8.).show(ui, |ui| {
                     if button("Close").primary().show(ui).clicked() {
                         self.import_modal = false;
                     }
                 });
-            }).dismissed() {
+            }).dismissed()
+            {
                 self.import_modal = false;
             }
         });

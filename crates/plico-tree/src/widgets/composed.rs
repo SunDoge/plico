@@ -28,10 +28,8 @@ pub fn progress(ui: &mut Ui<'_>, label: &str, value: f32) {
                 text(label).font_size(13.).grow(1.).show(ui);
                 crate::fmt!("{:.0}%", clamped * 100.).font_size(12.).color(Color::Muted).show(ui);
             });
-            box_().width_full().height(6.).radius(3.).background(Color::Border).clip(true)
-                .with(ui, |ui| {
-                box_().width_percent(clamped * 100.).height_full().radius(3.)
-                    .background(Color::Accent).show(ui);
+            box_().width_full().height(6.).radius(3.).background(Color::Border).clip(true).with(ui, |ui| {
+                box_().width_percent(clamped * 100.).height_full().radius(3.).background(Color::Accent).show(ui);
             });
         });
     });
@@ -43,8 +41,7 @@ pub fn progress(ui: &mut Ui<'_>, label: &str, value: f32) {
 pub fn segmented(ui: &mut Ui<'_>, selected: &mut usize, labels: &[&str]) -> bool {
     let mut changed = false;
     ui.scope(|ui| {
-        row().padding(3.).gap(2.).radius(8.).background(Color::Panel).border(1., Color::Border)
-            .show(ui, |ui| {
+        row().padding(3.).gap(2.).radius(8.).background(Color::Panel).border(1., Color::Border).show(ui, |ui| {
             for (i, &label) in labels.iter().enumerate() {
                 let active = *selected == i;
                 if button_base(label).key(i).padding_x(12.).padding_y(5.).radius(6.)
@@ -53,7 +50,8 @@ pub fn segmented(ui: &mut Ui<'_>, selected: &mut usize, labels: &[&str]) -> bool
                     .show_children(ui, |ui| {
                     text(label).font_size(13.).weight(if active { 600 } else { 500 })
                         .color(if active { Color::OnAccent } else { Color::Foreground }).show(ui);
-                }).clicked() {
+                }).clicked()
+                {
                     if *selected != i {
                         *selected = i;
                         changed = true;
@@ -82,9 +80,7 @@ pub fn collapsible<R>(
                 *open = !*open;
             }
             if *open {
-                inner = Some(
-                    column().width_full().padding_left(16.).gap(8.).show(ui, body).inner,
-                );
+                inner = Some(column().width_full().padding_left(16.).gap(8.).show(ui, body).inner);
             }
         });
         inner

@@ -10,8 +10,8 @@ struct Demo {
 impl TreeView for Demo {
     #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
-        column().position(Position::Relative).size_full().background(Color::Literal(0xd4e4ed))
-            .padding(48.).gap(24.).show(ui, |ui| {
+        column().position(Position::Relative).size_full().background(Color::Literal(0xd4e4ed)).padding(48.).gap(24.)
+            .show(ui, |ui| {
             for (x, y, color) in [
                 (24., 96., 0xf3b693),
                 (260., 160., 0x74b9d9),
@@ -25,8 +25,8 @@ impl TreeView for Demo {
                 reduce_motion: self.reduce_motion,
                 ..LiquidGlass::lens()
             };
-            column().width(500.).padding(28.).gap(18.).radius(24.).material(glass)
-                .elevation(Elevation::OVERLAY).show(ui, |ui| {
+            column().width(500.).padding(28.).gap(18.).radius(24.).material(glass).elevation(Elevation::OVERLAY)
+                .show(ui, |ui| {
                 text("Plico materials").font_size(30.).weight(700).show(ui);
                 text("Curved glass, sharp foreground and layered shadows.").show(ui);
                 switch("Opaque fallback", &mut self.opaque).show(ui);

@@ -714,8 +714,7 @@ pub fn create(path: &Path, name: Option<&str>, framework: &Path) -> Result<()> {
     );
     std::fs::create_dir(path).context(IoSnafu)?;
     std::fs::create_dir(path.join("src")).context(IoSnafu)?;
-    let core = serde_json::to_string(&framework.join("crates/plico")).context(JsonSnafu)?;
-    let dev = serde_json::to_string(&framework.join("crates/plico-dev")).context(JsonSnafu)?;
+    let tree = serde_json::to_string(&framework.join("crates/plico-tree")).context(JsonSnafu)?;
     let backend =
         serde_json::to_string(&framework.join("crates/plico-desktop")).context(JsonSnafu)?;
     let crate_name = name.replace('-', "_");
@@ -738,8 +737,7 @@ path = "src/main.rs"
 required-features = ["desktop"]
 
 [dependencies]
-plico = {{ path = {core} }}
-plico-dev = {{ path = {dev} }}
+plico-tree = {{ path = {tree} }}
 plico-desktop = {{ path = {backend}, default-features = false, optional = true }}
 serde = {{ version = "1", features = ["derive"] }}
 usage-rs = "7"
@@ -758,7 +756,7 @@ debug = false
     std::fs::write(path.join(".gitignore"), "/target\n").context(IoSnafu)?;
     std::fs::write(
         path.join("src/lib.rs"),
-        r#"use plico::prelude::*;
+        r#"use plico_tree::{fmt, prelude::*};
 
 #[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct Application {
@@ -766,20 +764,18 @@ pub struct Application {
     pub count: u32,
 }
 
-impl plico_dev::App for Application {
-    #[component]
+impl TreeView for Application {
     #[rustfmt::skip]
-    fn show(&mut self, cx: &mut UiContext) {
-        column(cx).gap(12.).padding(24.) + |cx| {
-            text(cx, "Hello Plico").font_size(28);
-            text!(cx, "Count: {}", self.count);
-            if button(cx).text("Increment").clicked() {
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        column().gap(12.).padding(24.).show(ui, |ui| {
+            text("Hello Plico").font_size(28.).weight(700).show(ui);
+            fmt!("Count: {}", self.count).show(ui);
+            if button("Increment").primary().show(ui).clicked() {
                 self.count += 1;
             }
-        };
+        });
     }
 }
-
 "#,
     )
     .context(IoSnafu)?;
@@ -792,31 +788,17 @@ struct Options {{
     scenario: Option<std::path::PathBuf>,
     #[usage(long)]
     capture: Option<std::path::PathBuf>,
-    #[usage(long)]
-    record: Option<std::path::PathBuf>,
-    #[usage(long, default = "60")]
-    fps: u32,
 }}
 fn main() -> Result<(), Box<dyn std::error::Error>> {{
     let options = Options::parse();
-    if options.capture.is_some() && options.record.is_some() {{
-        return Err("--capture and --record are mutually exclusive".into());
-    }}
-    if let Some(output) = options.record {{
-        let scenario = if let Some(path) = options.scenario {{
-            plico_desktop::PreviewScenario::<{crate_name}::Application>::load(path)?
-        }} else {{ Default::default() }};
-        scenario.record_mp4(output, options.fps, plico_desktop::NativeApp)?;
-        return Ok(());
-    }}
     if let Some(output) = options.capture {{
         let scenario = if let Some(path) = options.scenario {{
             plico_desktop::PreviewScenario::<{crate_name}::Application>::load(path)?
         }} else {{ Default::default() }};
-        scenario.render(|app| plico_desktop::NativeApp(app))?.write_png(output)?;
+        scenario.render_tree(|app| app)?.write_png(output)?;
         return Ok(());
     }}
-    plico_desktop::run({crate_name}::Application::default(), plico_desktop::WindowOptions::new().title("{name}"))?;
+    plico_desktop::run_tree({crate_name}::Application::default(), plico_desktop::WindowOptions::new().title("{name}"))?;
     Ok(())
 }}
 "#

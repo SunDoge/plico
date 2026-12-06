@@ -62,8 +62,8 @@ fn workspace(
                 icon(&crate::icons::LAYERS).size(26., 26.).color(Color::Accent).show(ui);
                 column().width(0.).grow(1.).gap(5.).show(ui, |ui| {
                     text("Task workspace").font_size(24.).weight(750).show(ui);
-                    text("Start or cancel a background task while using the interface.")
-                        .color(Color::Muted).show(ui);
+                    text("Start or cancel a background task while using the interface.").color(Color::Muted)
+                        .show(ui);
                 });
             });
             {
@@ -97,8 +97,8 @@ fn workspace(
                 column().width_full().padding(16.).gap(10.).radius(10.).background(Color::Panel)
                     .border(1., Color::Border).show(ui, |ui| {
                     text("View state").font_size(16.).weight(650).show(ui);
-                    text("Local interface state stays independent of the background task.")
-                        .font_size(13.).color(Color::Muted).show(ui);
+                    text("Local interface state stays independent of the background task.").font_size(13.)
+                        .color(Color::Muted).show(ui);
                     row().gap(12.).align(Align::Center).show(ui, |ui| {
                         if button("Increment view counter").show(ui).clicked() {
                             *counter += 1;
@@ -108,8 +108,8 @@ fn workspace(
                     state_details(ui, details);
                 });
             }
-            text("The task is simulated; no files or network requests are made.")
-                .font_size(14.).color(Color::Muted).show(ui);
+            text("The task is simulated; no files or network requests are made.").font_size(14.).color(Color::Muted)
+                .show(ui);
         });
     });
 }

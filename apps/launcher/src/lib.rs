@@ -322,11 +322,11 @@ fn application(ui: &mut Ui<'_>, model: &mut LauncherModel) {
         spacer().show(ui);
         divider().show(ui);
         row().width_full().height(30.).padding_x(22.).gap(8.).align(Align::Center).show(ui, |ui| {
-            text(if model.feedback.is_empty() { "应用目录为演示数据" } else { &model.feedback })
-                .font_size(11.).color(Color::Muted).show(ui);
+            text(if model.feedback.is_empty() { "应用目录为演示数据" } else { &model.feedback }).font_size(11.)
+                .color(Color::Muted).show(ui);
         });
-        row().width_full().height(40.).padding_x(22.).gap(8.).align(Align::Center)
-            .background(Color::Panel).show(ui, |ui| {
+        row().width_full().height(40.).padding_x(22.).gap(8.).align(Align::Center).background(Color::Panel)
+            .show(ui, |ui| {
             icon(&icons::COMMAND).size(14., 14.).color(Color::Muted).show(ui);
             text("Plico").font_size(12.).weight(650).show(ui);
             spacer().show(ui);
@@ -339,10 +339,9 @@ fn application(ui: &mut Ui<'_>, model: &mut LauncherModel) {
 fn search(ui: &mut Ui<'_>, model: &mut LauncherModel) {
     row().width_full().height(74.).padding_x(22.).gap(16.).align(Align::Center).show(ui, |ui| {
         icon(&icons::SEARCH).size(22., 22.).color(Color::Muted).show(ui);
-        let response = text_input("搜索应用与命令", &mut model.query).placeholder("搜索应用与命令…")
-            .autofocus(true).request_focus(model.focus_search).navigation(true).width(0.).grow(1.)
-            .height(48.).font_size(20.).borderless().padding_zero().background(Color::Surface)
-            .show(ui);
+        let response = text_input("搜索应用与命令", &mut model.query).placeholder("搜索应用与命令…").autofocus(true)
+            .request_focus(model.focus_search).navigation(true).width(0.).grow(1.).height(48.).font_size(20.)
+            .borderless().padding_zero().background(Color::Surface).show(ui);
         model.focus_search = false;
         model.composing = response.composing();
         if response.changed() {
@@ -356,10 +355,10 @@ fn search(ui: &mut Ui<'_>, model: &mut LauncherModel) {
         {
             model.activate(index);
         }
-        if button_base("关闭").padding(8.).radius(6.).hover_background(Color::Control)
-            .show_children(ui, |ui| {
+        if button_base("关闭").padding(8.).radius(6.).hover_background(Color::Control).show_children(ui, |ui| {
             icon(&icons::X).size(16., 16.).color(Color::Muted).show(ui);
-        }).clicked() {
+        }).clicked()
+        {
             model.effects.push(EffectPayload::window(WindowCommand::Close));
         }
     });
@@ -375,10 +374,11 @@ fn filters(ui: &mut Ui<'_>, model: &mut LauncherModel) {
         ] {
             let active = model.category == category;
             if button_base(label).key(label).selected(active).padding_x(12.).padding_y(5.).radius(6.)
-                .background(if active { Color::Control } else { Color::Surface })
-                .hover_background(Color::Control).show_children(ui, |ui| {
+                .background(if active { Color::Control } else { Color::Surface }).hover_background(Color::Control)
+                .show_children(ui, |ui| {
                 text(label).font_size(12.).weight(600).show(ui);
-            }).clicked() {
+            }).clicked()
+            {
                 model.category = category;
                 model.refresh();
                 model.focus_search = true;
@@ -392,8 +392,7 @@ fn filters(ui: &mut Ui<'_>, model: &mut LauncherModel) {
 #[rustfmt::skip]
 fn results(ui: &mut Ui<'_>, model: &mut LauncherModel) {
     if model.matches.is_empty() {
-        column().width_full().height(336.).justify(Justify::Center).align(Align::Center).gap(12.)
-            .show(ui, |ui| {
+        column().width_full().height(336.).justify(Justify::Center).align(Align::Center).gap(12.).show(ui, |ui| {
             icon(&icons::SEARCH).size(28., 28.).color(Color::Muted).show(ui);
             text("没有找到匹配项").font_size(16.).weight(600).show(ui);
             text("试试应用名称，或按 Escape 清除搜索").font_size(12.).color(Color::Muted).show(ui);
@@ -409,24 +408,25 @@ fn results(ui: &mut Ui<'_>, model: &mut LauncherModel) {
             let entry = &ENTRIES[entry_idx];
             let is_selected = selected == Some(i);
             column().key(entry.id).width_full().padding_x(10.).show(ui, |ui| {
-                if button_base(entry.title).width_full().height(54.).padding_x(14.).gap(14.)
-                    .radius(8.).align(Align::Center).selected(is_selected)
+                if button_base(entry.title).width_full().height(54.).padding_x(14.).gap(14.).radius(8.)
+                    .align(Align::Center).selected(is_selected)
                     .background(if is_selected { Color::Selection } else { Color::Surface })
                     .hover_background(Color::Control).show_children(ui, |ui| {
-                    column().width(32.).height(32.).radius(8.).align(Align::Center)
-                        .justify(Justify::Center).background(Color::Panel).show(ui, |ui| {
+                    column().width(32.).height(32.).radius(8.).align(Align::Center).justify(Justify::Center)
+                        .background(Color::Panel).show(ui, |ui| {
                         icon(entry.icon).size(19., 19.).show(ui);
                     });
                     column().width(0.).grow(1.).gap(3.).show(ui, |ui| {
                         text(entry.title).font_size(14.).weight(600).show(ui);
                         text(entry.detail).font_size(11.).color(Color::Muted).show(ui);
                     });
-                    text(if matches!(entry.action, Action::Preview) { "预览" } else { "执行" })
-                        .font_size(11.).color(Color::Muted).show(ui);
+                    text(if matches!(entry.action, Action::Preview) { "预览" } else { "执行" }).font_size(11.)
+                        .color(Color::Muted).show(ui);
                     if is_selected {
                         icon(&icons::CORNER_DOWN_LEFT).size(15., 15.).color(Color::Muted).show(ui);
                     }
-                }).clicked() {
+                }).clicked()
+                {
                     activate = Some(i);
                 }
             });
