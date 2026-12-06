@@ -18,6 +18,7 @@
    - Built-in widgets (`Flex`, `Grid`, `Text`, `Button`, `Toggle`, `TextInput`, `Slider`, `Scroll`, `Form`, `AspectFit`, `Modal`, `Bitmap`, `Svg`, `Hosted`) and user/framework widgets all implement the same `Widget` + `WidgetSpec` traits (`layout`, `paint`, `on_event`, `accessibility`).
    - Single-pass multi-child constraint layouts (`form` / `field` shared label column, `aspect_fit`) work natively without multi-frame feedback loops.
    - `hosted(&rc_widget)` mounts any `plico_renderer::Widget` (such as `TerminalWidget` or `EditorWidget`) directly inside the tree without a single-slot `SurfaceSource` wrapper.
+   - `web_view(resource).show(ui, children)` places a native browser from the retained layout, including ancestor clipping, overlay coverage, and directional Tab handoff. The window host owns the browser and keeps its page state when the slot is hidden.
 5. **Compile-Time Discipline**
    - Core reconciliation (`prepare_slot`, `commit_new_slot`, `enter_parent`, `leave_parent`) and Taffy layout (`run_taffy_layout`) are non-generic to avoid monomorphization bloat.
 
@@ -36,7 +37,7 @@
 ## Migration Status
 
 ### Migrated onto `plico-tree`
-- **Root examples**: `examples/counter.rs`, `examples/window_resize.rs`, `examples/materials.rs`
+- **Root examples**: `examples/counter.rs`, `examples/window_resize.rs`, `examples/materials.rs`, `examples/web_view.rs`
 - **`plico-tree` examples**: `bench_tree`, `counter`, `framebank` (full media library showcase), `gallery` (5-page component gallery)
 - **Widget kit (`crates/plico-tree/src/widgets/kit.rs`)**: 21 composed controls (`panel`, `stat`, `alert`, `tag`, `chip`, `avatar`, `radio`, `tabs`, `breadcrumbs`, `empty_state`, `toolbar`, `sidebar`, `accordion`, `tree_item`, `table_header`, `table_row`, `select`, `popover`, `toast`, `split_pane`, `skeleton`, `stepper`) + `badge`, `progress`, `segmented`, `collapsible`, `hosted`
 - **Desktop apps**:

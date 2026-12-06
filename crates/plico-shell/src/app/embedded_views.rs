@@ -95,6 +95,12 @@ pub trait EmbeddedViewHost {
     /// Omitted views hide and keep their state.
     fn place_views(&mut self, placements: &[EmbeddedViewPlacement], scale: f64);
 
+    /// Whether native child windows occlude the parent's drawable during
+    /// presentation. Such hosts request another redraw after placing children.
+    fn occludes_parent_drawable(&self) -> bool {
+        false
+    }
+
     /// Whether this host can enter and leave native child views using Tab.
     fn supports_keyboard_navigation(&self) -> bool {
         false
@@ -179,6 +185,10 @@ impl EmbeddedViews {
         self.submitted = placements;
         self.scale = scale;
         true
+    }
+
+    pub(super) fn occludes_parent_drawable(&self) -> bool {
+        self.host.occludes_parent_drawable()
     }
 
     pub(super) fn finish_frame(

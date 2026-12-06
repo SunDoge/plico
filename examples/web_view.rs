@@ -4,7 +4,6 @@
     all(target_os = "linux", feature = "linux-webview")
 ))]
 mod app {
-    use plico::prelude::*;
     #[cfg(target_os = "linux")]
     use plico_desktop::linux_webview::{WebView, WebViewError, WebViews};
     #[cfg(target_os = "macos")]
@@ -12,9 +11,10 @@ mod app {
     #[cfg(target_os = "windows")]
     use plico_desktop::windows_webview::{WebView, WebViewError, WebViews};
     use plico_desktop::{
-        EmbeddedViewKey, EventLoopOptions, ExtensionContext, HostView, ShellExtension, Source,
-        WakeCallback, WindowOptions, initial_window_resource_key, run_windows,
+        EmbeddedViewKey, EventLoopOptions, ExtensionContext, ShellExtension, WakeCallback,
+        WindowOptions, initial_window_resource_key, run_windows,
     };
+    use plico_tree::prelude::*;
     use std::{cell::Cell, rc::Rc};
 
     struct Browser {
@@ -91,46 +91,43 @@ mod app {
         overlay: bool,
     }
 
-    impl HostView for Demo {
-        fn show(&mut self, cx: &mut UiContext<'_>) {
-            column(cx)
-                .padding(16.)
-                .gap(12.)
-                .height_percent(100.)
-                .children(|cx| {
-                    let label = if self.shown { "Hide page" } else { "Show page" };
-                    if button(cx).text(label).response().clicked() {
-                        self.shown = !self.shown;
-                    }
-                    if self.shown
-                        && let Some(view) = self.slot.get()
-                    {
-                        web_view(cx, view)
-                            .aria_label("Browser preview")
-                            .grow(1.)
-                            .radius(16.)
-                            .children(|cx| {
-                                if self.overlay {
-                                    row(cx)
-                                        .absolute(260., 14.)
-                                        .padding(8.)
-                                        .radius(8.)
-                                        .background(Color::Accent)
-                                        .children(|cx| {
-                                            text(cx, "Plico overlay").color(Color::OnAccent);
-                                        });
-                                }
-                            });
-                    }
-                    let overlay_label = if self.overlay {
-                        "Hide overlay"
-                    } else {
-                        "Show overlay"
-                    };
-                    if button(cx).text(overlay_label).response().clicked() {
-                        self.overlay = !self.overlay;
-                    }
-                });
+    impl TreeView for Demo {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            column().padding(16.).gap(12.).size_full().show(ui, |ui| {
+                let label = if self.shown { "Hide page" } else { "Show page" };
+                if button(label).show(ui).clicked() {
+                    self.shown = !self.shown;
+                }
+                if self.shown
+                    && let Some(view) = self.slot.get()
+                {
+                    web_view(view)
+                        .aria_label("Browser preview")
+                        .width_full()
+                        .grow(1.)
+                        .radius(16.)
+                        .show(ui, |ui| {
+                            if self.overlay {
+                                row()
+                                    .absolute(260., 14.)
+                                    .padding(8.)
+                                    .radius(8.)
+                                    .background(Color::Accent)
+                                    .show(ui, |ui| {
+                                        text("Plico overlay").color(Color::OnAccent).show(ui);
+                                    });
+                            }
+                        });
+                }
+                let overlay_label = if self.overlay {
+                    "Hide overlay"
+                } else {
+                    "Show overlay"
+                };
+                if button(overlay_label).show(ui).clicked() {
+                    self.overlay = !self.overlay;
+                }
+            });
         }
     }
 
@@ -140,7 +137,7 @@ mod app {
             .title("Plico Web View")
             .initial_inner_size(640, 460)
             .background(plico_desktop::WindowBackground::Transparent);
-        let source = Source::new(Demo {
+        let source = TreeSource::new(Demo {
             slot: slot.clone(),
             shown: true,
             overlay: true,

@@ -92,6 +92,10 @@ impl Widget for GridWidget {
         self.grid_taffy_style()
     }
 
+    fn clips_children(&self) -> bool {
+        self.style.clip
+    }
+
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
         let root_style = self.grid_taffy_style();
         crate::widgets::flex::run_taffy_layout(

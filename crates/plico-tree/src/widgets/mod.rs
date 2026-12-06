@@ -59,3 +59,6 @@ pub use slider::{Slider, SliderWidget, slider};
 pub use svg::{Svg, SvgWidget, icon, svg, svg_source};
 pub use text::{FormattedText, Text, TextWidget, text, text_fmt};
 pub use toggle::{Toggle, ToggleWidget, checkbox, switch};
+
+pub mod web_view;
+pub use web_view::web_view;

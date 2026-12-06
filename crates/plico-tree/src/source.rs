@@ -6,6 +6,7 @@ use plico_renderer::{
     KeyEvent, Modifiers, Point as RendererPoint, PointerButton, PointerEvent, PointerPhase,
     PointerProperties, Scene, SemanticAction, SemanticSnapshot, TextContext, UiEvent, WakeCallback,
     layout::PlacedNode,
+    platform::{EmbeddedViewFocus, EmbeddedViewPlacement},
 };
 use std::{ops::Range, sync::Arc};
 use web_time::Instant;
@@ -211,6 +212,7 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
             self.settle();
         }
         self.tree.layout(tcx, self.viewport);
+        self.tree.inner.sync_embedded_views(self.viewport);
         if self.semantics_enabled {
             self.last_semantics = Some(self.tree.build_semantic_snapshot());
         } else {
@@ -234,17 +236,51 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
             self.settle();
         }
         self.tree.layout(tcx, self.viewport);
-        if self.semantics_enabled {
-            self.last_semantics = Some(self.tree.build_semantic_snapshot());
-        }
         let build_ms = start_build.elapsed().as_secs_f64() * 1000.;
 
         let start_paint = Instant::now();
         self.tree.paint(scene, tcx, self.viewport);
         let paint_ms = start_paint.elapsed().as_secs_f64() * 1000.;
 
+        if self.semantics_enabled {
+            self.last_semantics = Some(self.tree.build_semantic_snapshot());
+        }
+
         let node_count = self.tree.inner.node_count();
         Ok((node_count, build_ms, paint_ms))
+    }
+
+    fn set_embedded_view_underlays(&mut self, views: &[plico::EmbeddedViewKey]) {
+        if self.tree.inner.embedded_views.registered != views {
+            self.tree.inner.embedded_views.registered = views.to_vec();
+            self.request_rebuild();
+        }
+    }
+
+    fn set_embedded_view_tab_stops(&mut self, views: &[plico::EmbeddedViewKey]) {
+        self.tree.inner.embedded_views.tab_stops = views.to_vec();
+    }
+
+    fn composited_embedded_views(&self) -> Vec<EmbeddedViewPlacement> {
+        self.tree.inner.embedded_views.placements.clone()
+    }
+
+    fn embedded_view_placements(&self, _scale: f64) -> Vec<EmbeddedViewPlacement> {
+        self.composited_embedded_views()
+    }
+
+    fn embedded_view_for_semantic_focus(&self, target: u64) -> Option<plico::EmbeddedViewKey> {
+        let key = self
+            .last_semantics
+            .as_ref()?
+            .embedded_view_for_focus(target)?;
+        self.tree
+            .inner
+            .embedded_views
+            .placements
+            .iter()
+            .any(|placement| placement.key == key && placement.interactive)
+            .then_some(key)
     }
 
     fn set_semantics_enabled(&mut self, enabled: bool) {
@@ -433,6 +469,26 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
             self.settle();
             self.settle();
         }
+        let tab_direction = match &event {
+            UiEvent::Key(key)
+                if key.phase == plico_renderer::KeyPhase::Down && key.key == "Tab" =>
+            {
+                Some(key.modifiers.shift())
+            }
+            UiEvent::EmbeddedViewTabExit(exit) => Some(exit.backwards),
+            _ => None,
+        };
+        let embedded_view_focus = if r.handled {
+            tab_direction.and_then(|backwards| {
+                let view = self.tree.inner.web_view_widget(self.tree.focused()?)?;
+                Some(EmbeddedViewFocus {
+                    key: view.view,
+                    backwards,
+                })
+            })
+        } else {
+            None
+        };
         EventResponse {
             handled: r.handled,
             request_redraw: r.request_paint || r.request_rebuild || r.request_layout,
@@ -445,6 +501,7 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
                     .is_some_and(crate::Widget::accepts_text_input),
             ),
             clipboard: r.clipboard,
+            embedded_view_focus,
             ..EventResponse::IGNORED
         }
     }

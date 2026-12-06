@@ -174,6 +174,7 @@ pub(crate) struct TreeInner {
     pub(crate) layout_runs: usize,
     pub(crate) paint_runs: usize,
     pub(crate) overlays: Vec<NodeId>,
+    pub(crate) embedded_views: crate::embedded_view::EmbeddedViews,
     pub(crate) semantics_revision: u64,
     pub(crate) child_scratch: Vec<Vec<(Key, NodeId)>>,
     pub(crate) format_buf: String,
@@ -207,6 +208,7 @@ impl TreeInner {
             layout_runs: 0,
             paint_runs: 0,
             overlays: Vec::new(),
+            embedded_views: Default::default(),
             semantics_revision: 0,
             child_scratch: Vec::new(),
             format_buf: String::new(),
@@ -547,7 +549,11 @@ impl TreeInner {
 
     pub(crate) fn collect_focusable(&self, id: NodeId, out: &mut Vec<NodeId>) {
         let pod = self.pod(id);
-        if pod.widget.as_deref().is_some_and(Widget::focusable) {
+        if pod.widget.as_deref().is_some_and(Widget::focusable)
+            || self.web_view_widget(id).is_some_and(|view| {
+                !view.style.disabled && self.embedded_views.tab_stops.contains(&view.view)
+            })
+        {
             out.push(id);
         }
         for &(_, child) in &pod.children {
@@ -781,6 +787,7 @@ impl Tree {
     /// Paint the retained tree into `scene`.
     pub fn paint(&mut self, scene: &mut Scene, text: &mut TextContext, viewport: Size) {
         self.inner.paint_runs = 0;
+        self.inner.sync_embedded_views(viewport);
         scene.reset();
         let bg = resolve_color(&self.theme, crate::Color::Surface);
         let bounds = Rect::new(
@@ -1038,42 +1045,9 @@ impl Tree {
                             return result;
                         }
                     }
-                    let mut focusables = Vec::new();
-                    let focus_root = self
-                        .inner
-                        .overlays
-                        .iter()
-                        .rev()
-                        .copied()
-                        .find(|&id| {
-                            self.inner
-                                .pod(id)
-                                .widget
-                                .as_deref()
-                                .is_some_and(Widget::is_modal)
-                        })
-                        .unwrap_or(self.inner.root);
-                    self.inner.collect_focusable(focus_root, &mut focusables);
-                    if !focusables.is_empty() {
-                        let next = match self
-                            .inner
-                            .focused
-                            .and_then(|f| focusables.iter().position(|&id| id == f))
-                        {
-                            Some(idx) if ev.modifiers.shift() => {
-                                (idx + focusables.len() - 1) % focusables.len()
-                            }
-                            Some(idx) => (idx + 1) % focusables.len(),
-                            None if ev.modifiers.shift() => focusables.len() - 1,
-                            None => 0,
-                        };
-                        self.inner.set_focus(Some(focusables[next]));
-                        self.needs_paint = true;
-                        return EventResult {
-                            handled: true,
-                            request_paint: true,
-                            ..EventResult::IGNORED
-                        };
+                    let moved = self.move_focus(ev.modifiers.shift(), None);
+                    if moved.handled {
+                        return moved;
                     }
                 }
                 if let Some(target) = self.inner.focused {
@@ -1106,6 +1080,7 @@ impl Tree {
                 }
                 EventResult::IGNORED
             }
+            UiEvent::EmbeddedViewTabExit(exit) => self.move_focus(exit.backwards, Some(exit.key)),
             UiEvent::Focus(focused) if *focused != self.inner.window_focused => {
                 self.inner.window_focused = *focused;
                 if let Some(id) = self.inner.focused {
@@ -1132,6 +1107,51 @@ impl Tree {
                 EventResult::IGNORED
             }
             _ => EventResult::IGNORED,
+        }
+    }
+
+    fn move_focus(&mut self, backwards: bool, from: Option<plico::EmbeddedViewKey>) -> EventResult {
+        let focus_root = self
+            .inner
+            .overlays
+            .iter()
+            .rev()
+            .copied()
+            .find(|&id| {
+                self.inner
+                    .pod(id)
+                    .widget
+                    .as_deref()
+                    .is_some_and(Widget::is_modal)
+            })
+            .unwrap_or(self.inner.root);
+        let mut focusables = Vec::new();
+        self.inner.collect_focusable(focus_root, &mut focusables);
+        if focusables.is_empty() {
+            return EventResult::IGNORED;
+        }
+        let current = if let Some(from) = from {
+            focusables.iter().position(|&id| {
+                self.inner
+                    .web_view_widget(id)
+                    .is_some_and(|view| view.view == from)
+            })
+        } else {
+            self.inner
+                .focused
+                .and_then(|id| focusables.iter().position(|&entry| entry == id))
+        };
+        let next = match current {
+            Some(index) if backwards => (index + focusables.len() - 1) % focusables.len(),
+            Some(index) => (index + 1) % focusables.len(),
+            None if backwards => focusables.len() - 1,
+            None => 0,
+        };
+        self.inner.set_focus(Some(focusables[next]));
+        self.needs_paint = true;
+        EventResult {
+            request_paint: true,
+            ..EventResult::HANDLED
         }
     }
 

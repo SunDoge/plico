@@ -166,10 +166,13 @@ impl App {
             && let Some(((offset, scale, _), placements)) = embedded_frame
         {
             // An unchanged-pixels skip also accepts this geometry.
-            if views.finish_frame(presented, placements, offset, scale)
-                && views.sync_tab_stops(self.source.as_mut())
-            {
-                shell.publish_semantics(self.source.semantic_snapshot());
+            if views.finish_frame(presented, placements, offset, scale) {
+                if views.occludes_parent_drawable() {
+                    shell.invalidate_presentation();
+                }
+                if views.sync_tab_stops(self.source.as_mut()) {
+                    shell.publish_semantics(self.source.semantic_snapshot());
+                }
             }
         }
         if let Some(message) = shell.initial_show_error() {

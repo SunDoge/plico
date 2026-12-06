@@ -314,7 +314,7 @@ wgpu 材质包含 Regular/Clear/Clarity、悬停／按压反馈、连续内外�
   `windows_webview::WebViews` 把 WebView2 放在 DX12 表面下方的 DirectComposition 树中。
   Linux 可通过 `linux-webview` feature 启用 X11（包括 XWayland）下的 WebKitGTK 4.1。
   Linux 示例使用 `env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET cargo run -p examples --example web_view --features linux-webview`。
-  三端均提供 URL 和 HTML 加载，布局入口为 `web_view(cx, key)`。macOS 和 Windows
+  三端均提供 URL 和 HTML 加载，布局入口为 `web_view(key).show(ui, children)`。macOS 和 Windows
   的示例为 `cargo run --example web_view`。Windows 需要 WebView2 Runtime，并已接入鼠标按键、
   拖拽期间的事件捕获、滚轮、常见系统光标和点击聚焦。触摸按指分别路由，
   手指离开网页边界后仍会将移动和抬起送回起始网页，失焦或网页移除时取消触点。

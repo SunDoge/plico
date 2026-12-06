@@ -771,3 +771,108 @@ fn remounted_widgets_reject_stale_and_foreign_handles() {
     }));
     assert_eq!(tester.view().clicks, 1);
 }
+
+#[test]
+fn native_web_view_uses_clipped_geometry_and_directional_tab_stops() {
+    use plico::EmbeddedViewKey;
+    use plico_renderer::{Scene, platform::EmbeddedViewFocus};
+
+    struct Demo {
+        view: EmbeddedViewKey,
+        shown: bool,
+    }
+
+    impl TreeView for Demo {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            column().size_full().padding(12.).gap(8.).show(ui, |ui| {
+                button("Before").show(ui);
+                scroll().width_full().height(110.).show(ui, |ui| {
+                    if self.shown {
+                        web_view(self.view)
+                            .aria_label("Embedded browser")
+                            .width(200.)
+                            .height(180.)
+                            .radius(14.)
+                            .show(ui, |ui| {
+                                row()
+                                    .absolute(20., 8.)
+                                    .size(80., 32.)
+                                    .background(Color::Accent)
+                                    .show(ui, |_| {});
+                            });
+                    }
+                });
+                button("After").show(ui);
+            });
+        }
+    }
+
+    let key = EmbeddedViewKey::from_parts(1, 1).unwrap();
+    let mut source = TreeSource::new(Demo {
+        view: key,
+        shown: true,
+    });
+    source.set_embedded_view_underlays(&[key]);
+    source.set_semantics_enabled(true);
+    let mut scene = Scene::new();
+    let mut text = TextContext::new();
+    source
+        .render_frame(&mut scene, &mut text, (320, 260), 1.5)
+        .unwrap();
+    let placements = source.composited_embedded_views();
+    let [placement] = placements.as_slice() else {
+        panic!("expected one placement")
+    };
+    assert_eq!(placement.key, key);
+    assert_eq!(placement.layout_size, [200., 180.]);
+    assert_eq!(placement.radii, [14.; 4]);
+    assert_eq!(placement.clip[3] - placement.clip[1], 110.);
+    assert_eq!(placement.covers.len(), 1);
+    assert_eq!(placement.covers[0][2] - placement.covers[0][0], 80.);
+    assert!(placement.interactive);
+    let snapshot = source.semantic_snapshot().unwrap();
+    let semantic = snapshot
+        .nodes
+        .iter()
+        .find(|node| node.label.as_deref() == Some("Embedded browser"))
+        .unwrap();
+    assert_eq!(
+        source.embedded_view_for_semantic_focus(semantic.id),
+        Some(key)
+    );
+
+    source.set_embedded_view_tab_stops(&[key]);
+    let tab = |modifiers| UiEvent::Key(KeyEvent::logical(KeyPhase::Down, "Tab", modifiers));
+    assert!(source.dispatch(&mut text, tab(Modifiers::empty())).handled);
+    let response = source.dispatch(&mut text, tab(Modifiers::empty()));
+    assert_eq!(
+        response.embedded_view_focus,
+        Some(EmbeddedViewFocus {
+            key,
+            backwards: false
+        })
+    );
+    let response = source.dispatch(
+        &mut text,
+        UiEvent::EmbeddedViewTabExit(EmbeddedViewFocus {
+            key,
+            backwards: false,
+        }),
+    );
+    assert!(response.handled && response.embedded_view_focus.is_none());
+    let response = source.dispatch(&mut text, tab(Modifiers::SHIFT));
+    assert_eq!(
+        response.embedded_view_focus,
+        Some(EmbeddedViewFocus {
+            key,
+            backwards: true
+        })
+    );
+
+    source.update(|view| view.shown = false);
+    source
+        .render_frame(&mut scene, &mut text, (320, 260), 1.5)
+        .unwrap();
+    assert!(source.composited_embedded_views().is_empty());
+    assert_eq!(source.embedded_view_for_semantic_focus(semantic.id), None);
+}

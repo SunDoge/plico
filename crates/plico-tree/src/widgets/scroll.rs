@@ -52,6 +52,10 @@ impl Widget for ScrollWidget {
         true
     }
 
+    fn clips_children(&self) -> bool {
+        true
+    }
+
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
         let viewport =
             self.style

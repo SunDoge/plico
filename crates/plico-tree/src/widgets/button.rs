@@ -78,6 +78,10 @@ impl Widget for ButtonWidget {
         !self.style.disabled
     }
 
+    fn clips_children(&self) -> bool {
+        self.style.clip
+    }
+
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
         let children = cx.children();
         if !children.is_empty() {

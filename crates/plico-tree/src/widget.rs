@@ -305,6 +305,14 @@ impl<'a> PaintCx<'a> {
         self.tree.device_scale
     }
 
+    pub(crate) fn embedded_view_opening(&self) -> Option<Rect> {
+        self.tree
+            .embedded_views
+            .openings
+            .get(&self.node_id)
+            .copied()
+    }
+
     /// Paint all children of the current widget in order.
     pub fn paint_children(&mut self, scene: &mut Scene) {
         let children = self.tree.children_of(self.node_id);
@@ -488,6 +496,16 @@ pub trait Widget: Any {
     /// Whether pointer hits inside this widget should target it (rather than pass through).
     fn interactive(&self) -> bool {
         false
+    }
+
+    /// Whether descendants are clipped to this widget's layout box.
+    fn clips_children(&self) -> bool {
+        false
+    }
+
+    /// Whether this region intercepts input above a native embedded view.
+    fn covers_embedded_view(&self) -> bool {
+        self.interactive()
     }
 
     /// Whether this widget renders in the top-level window overlay pass,

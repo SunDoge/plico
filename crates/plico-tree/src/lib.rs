@@ -1,6 +1,7 @@
 //! Plico v2 core: minimal `Ui` cursor, owned value builders, `#[track_caller]`
 //! zero-macro identity, and an open, hierarchical retained [`Widget`] tree.
 
+mod embedded_view;
 pub mod key;
 pub mod source;
 pub mod style;
@@ -42,7 +43,7 @@ pub mod prelude {
             spacer, spinner, split_button, split_pane, stat, stepper, svg, svg_source, switch,
             table_header, table_row, tabs, tag, text, text_area, text_fmt, text_input, time_input,
             toast, toast_host, toggle_button, token_field, toolbar, tooltip, tree_item,
-            virtual_list,
+            virtual_list, web_view,
         },
     };
 }

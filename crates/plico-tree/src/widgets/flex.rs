@@ -132,6 +132,14 @@ impl Widget for FlexWidget {
         self.style.to_taffy_flex(self.direction)
     }
 
+    fn clips_children(&self) -> bool {
+        self.style.clip
+    }
+
+    fn covers_embedded_view(&self) -> bool {
+        !self.style.disabled && (self.style.background.is_some() || self.style.material.is_some())
+    }
+
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
         let root_style = self.style.to_taffy_flex(self.direction);
         run_taffy_layout(
@@ -172,6 +180,11 @@ pub struct Flex {
 }
 
 impl Flex {
+    pub(crate) fn with_box_style(mut self, style: BoxStyle) -> Self {
+        self.style = style;
+        self
+    }
+
     impl_box_style_methods!(style);
 
     pub fn key(mut self, key: impl Hash) -> Self {
