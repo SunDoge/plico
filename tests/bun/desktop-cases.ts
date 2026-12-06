@@ -18,10 +18,10 @@ export const desktopCases: Selection[] = [
     targets: [{ test: "svg_assets" }, { test: "toggles" }, { test: "native_surface" }],
   },
   {
-    title: "desktop Gallery host, navigation, sidebar motion, and hosted editor input",
+    title: "desktop Gallery host, navigation, sidebar motion, and hosted editor input and zoom",
     package: "gallery",
     directory: "apps",
-    targets: ["lib", { test: "sidebar" }, { test: "theme_transition" }, { example: "code_editor" }],
+    targets: ["lib", { test: "sidebar" }, { test: "theme_transition" }, { example: "code_editor" }, { example: "zoom" }],
   },
   {
     title: "desktop controller state and connection lifetimes",

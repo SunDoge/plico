@@ -26,6 +26,7 @@ use crate::{
 
 /// Retained bridge hosting a framework `plico_renderer::Widget` inside `plico-tree`.
 pub struct HostedWidget<W: RendererWidget + 'static> {
+    aria_label: Option<String>,
     pub inner: Rc<RefCell<W>>,
     pub style: BoxStyle,
     revision: u64,
@@ -207,6 +208,20 @@ impl<W: RendererWidget + 'static> Widget for HostedWidget<W> {
         }
     }
 
+    fn accessibility(&self, _cx: &crate::AccessCx<'_>, node: &mut plico_renderer::SemanticNode) {
+        let accessibility = self.inner.borrow().accessibility();
+        if let Some(role) = accessibility.role {
+            node.role = role;
+        }
+        node.label = self.aria_label.clone().or(accessibility.label);
+        if !accessibility.value_is_sensitive {
+            node.value = accessibility.value;
+        }
+        node.disabled = self.style.disabled || accessibility.disabled.unwrap_or(false);
+        node.states.read_only = accessibility.read_only;
+        node.states.multiline = accessibility.multiline;
+    }
+
     crate::impl_widget_any!();
 }
 
@@ -223,6 +238,7 @@ fn dirty_flags(changes: WidgetChanges) -> DirtyFlags {
 /// Owned builder for hosting a framework `plico_renderer::Widget` inside `plico-tree`.
 #[must_use = "call .show(ui) to render"]
 pub struct Hosted<W: RendererWidget + 'static> {
+    aria_label: Option<String>,
     key: Option<Key>,
     inner: Rc<RefCell<W>>,
     style: BoxStyle,
@@ -234,6 +250,12 @@ impl<W: RendererWidget + 'static> Hosted<W> {
 
     pub fn key(mut self, key: impl Hash) -> Self {
         self.key = Some(Key::of(key));
+        self
+    }
+
+    /// Override the accessible name supplied by the hosted widget.
+    pub fn aria_label(mut self, label: impl Into<String>) -> Self {
+        self.aria_label = Some(label.into());
         self
     }
 
@@ -269,6 +291,7 @@ impl<W: RendererWidget + 'static> WidgetSpec for Hosted<W> {
         }
         (
             HostedWidget {
+                aria_label: self.aria_label,
                 inner: self.inner,
                 style: self.style,
                 revision: self.revision,
@@ -306,6 +329,10 @@ impl<W: RendererWidget + 'static> WidgetSpec for Hosted<W> {
             widget.style = self.style;
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
+        if widget.aria_label != self.aria_label {
+            widget.aria_label = self.aria_label;
+            dirty |= DirtyFlags::ACCESS;
+        }
         if widget.revision != self.revision {
             widget.revision = self.revision;
             dirty |= DirtyFlags::PAINT;
@@ -325,6 +352,7 @@ impl<W: RendererWidget + 'static> WidgetSpec for Hosted<W> {
 #[inline]
 pub fn hosted<W: RendererWidget + 'static>(widget: &Rc<RefCell<W>>) -> Hosted<W> {
     Hosted {
+        aria_label: None,
         key: None,
         inner: Rc::clone(widget),
         style: BoxStyle::default(),

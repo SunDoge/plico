@@ -46,7 +46,7 @@
   - `apps/backend-settings` (routed workspace + virtual clock + animations, `nsh`/`fltk` test shells disabled, 4/4 tests passing)
   - `apps/signal-desk` (Liquid Glass system monitor + dynamic SVG charts + modal settings, 4/4 tests passing)
   - `apps/framebank` and Stillroom (production library and image workspace entry points)
-- **Gallery example**: `code_editor` embeds the existing framework editor through `hosted()`, including platform focus, IME, and clipboard dispatch.
+- **Gallery examples**: `code_editor` and `zoom` embed the existing framework editor through `hosted()`. The zoom example continues to use `ZoomSource` for layout, pointer coordinates, accessibility bounds, and IME geometry.
 - **Android**: `apps/android-counter` (shared tree, WGSL surfaces, and host wake deadlines)
 - **Tooling**:
   - `plico fmt` supports `#[rustfmt::skip]` functions taking `&mut Ui` without `#[component]`

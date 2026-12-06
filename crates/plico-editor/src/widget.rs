@@ -1242,6 +1242,15 @@ impl Widget for CodeEditor {
         })
     }
 
+    fn accessibility(&self) -> plico_renderer::WidgetAccessibility {
+        plico_renderer::WidgetAccessibility {
+            role: Some(plico_renderer::SemanticRole::TextInput),
+            label: Some("Code editor".into()),
+            multiline: true,
+            ..Default::default()
+        }
+    }
+
     fn accepts_wheel(&self) -> bool {
         self.projection.is_none()
     }
