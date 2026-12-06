@@ -170,6 +170,13 @@ impl Widget for TextInputWidget {
         }
     }
 
+    fn accessibility(&self, _cx: &crate::AccessCx<'_>, node: &mut plico_renderer::SemanticNode) {
+        node.role = plico_renderer::SemanticRole::TextInput;
+        node.label = Some(self.label.clone());
+        node.value = Some(self.value.clone());
+        node.disabled = self.style.disabled;
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }

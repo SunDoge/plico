@@ -3,8 +3,9 @@
 
 use plico_renderer::{
     EffectCompletion, EffectRequest, EventResponse, FrameSource, FrameSourceError, Scene,
-    TextContext, UiEvent, layout::PlacedNode,
+    SemanticSnapshot, TextContext, UiEvent, layout::PlacedNode,
 };
+use std::sync::Arc;
 
 use crate::{
     style::{Color, Theme, resolve_color},
@@ -34,6 +35,8 @@ pub struct TreeSource<V: TreeView> {
     pub tree: Tree,
     viewport: Size,
     initialized: bool,
+    semantics_enabled: bool,
+    last_semantics: Option<Arc<SemanticSnapshot>>,
 }
 
 impl<V: TreeView> TreeSource<V> {
@@ -45,6 +48,8 @@ impl<V: TreeView> TreeSource<V> {
             tree,
             viewport: Size::new(800., 600.),
             initialized: false,
+            semantics_enabled: false,
+            last_semantics: None,
         }
     }
 
@@ -105,6 +110,9 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
             self.settle();
         }
         self.tree.layout(tcx, self.viewport);
+        if self.semantics_enabled {
+            self.last_semantics = Some(self.tree.build_semantic_snapshot());
+        }
         let build_ms = start_build.elapsed().as_secs_f64() * 1000.;
 
         let start_paint = std::time::Instant::now();
@@ -113,6 +121,17 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
 
         let node_count = self.tree.inner.pods.iter().filter(|p| p.is_some()).count();
         Ok((node_count, build_ms, paint_ms))
+    }
+
+    fn set_semantics_enabled(&mut self, enabled: bool) {
+        self.semantics_enabled = enabled;
+        if enabled {
+            self.last_semantics = Some(self.tree.build_semantic_snapshot());
+        }
+    }
+
+    fn semantic_snapshot(&self) -> Option<Arc<SemanticSnapshot>> {
+        self.last_semantics.clone()
     }
 
     fn base_color(&self) -> peniko::Color {

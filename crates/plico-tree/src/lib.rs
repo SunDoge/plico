@@ -28,8 +28,9 @@ pub mod prelude {
         AUTO, Align, Color, Edges, FrameTime, Justify, Length, Metrics, Response, Theme,
         TreeSource, TreeView, Ui, fmt, fr, px,
         widgets::{
-            aspect_fit, box_, button, button_base, checkbox, column, divider, field, form, grid,
-            icon, row, scroll, slider, spacer, svg, switch, text, text_fmt, text_input,
+            aspect_fit, bitmap, box_, button, button_base, checkbox, column, divider, field, form,
+            grid, icon, modal, row, scroll, slider, spacer, svg, switch, text, text_fmt,
+            text_input,
         },
     };
 }

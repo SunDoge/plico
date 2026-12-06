@@ -100,6 +100,11 @@ impl Widget for TextWidget {
         );
     }
 
+    fn accessibility(&self, _cx: &crate::AccessCx<'_>, node: &mut plico_renderer::SemanticNode) {
+        node.role = plico_renderer::SemanticRole::Label;
+        node.label = Some(self.content.clone());
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }

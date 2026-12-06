@@ -189,6 +189,18 @@ impl Widget for SliderWidget {
         }
     }
 
+    fn accessibility(&self, _cx: &crate::AccessCx<'_>, node: &mut plico_renderer::SemanticNode) {
+        node.role = plico_renderer::SemanticRole::Slider;
+        node.label = Some(self.label.clone());
+        node.numeric_value = Some(self.value);
+        node.min_numeric_value = Some(self.min);
+        node.max_numeric_value = Some(self.max);
+        if self.step > 0. {
+            node.numeric_value_step = Some(self.step);
+        }
+        node.disabled = self.style.disabled;
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }

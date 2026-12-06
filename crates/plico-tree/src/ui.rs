@@ -234,7 +234,9 @@ impl<'t> Ui<'t> {
                 .downcast_mut::<S::Widget>()
                 .expect("widget type matches");
             let (dirty, response) = spec.update(widget);
-            pod.dirty.insert(dirty);
+            if !dirty.is_empty() {
+                self.tree.mark_dirty(id, dirty);
+            }
             return (id, response);
         }
         let (widget, response) = spec.mount();
@@ -264,6 +266,10 @@ impl<'t> Ui<'t> {
             parent.children.drain(..idx);
         }
 
+        if self.new_children.iter().any(|(k, _)| *k == key) {
+            self.tree.duplicate_keys += 1;
+        }
+
         let reused = {
             let parent = self.tree.pod_mut(self.parent);
             parent
@@ -290,8 +296,12 @@ impl<'t> Ui<'t> {
         target_type: TypeId,
         widget: Box<dyn Widget>,
     ) -> NodeId {
-        let id = self.tree.alloc_pod(target_type, widget);
+        let id = self.tree.alloc_pod(Some(self.parent), target_type, widget);
         self.new_children.push((key, id));
+        self.tree.mark_dirty(
+            self.parent,
+            crate::DirtyFlags::LAYOUT | crate::DirtyFlags::PAINT,
+        );
         id
     }
 
@@ -347,6 +357,10 @@ impl<'t> Ui<'t> {
                 for (_, id) in tail {
                     self.tree.remove_subtree(id);
                 }
+                self.tree.mark_dirty(
+                    self.parent,
+                    crate::DirtyFlags::LAYOUT | crate::DirtyFlags::PAINT,
+                );
             }
         } else {
             let old_tail = {
@@ -358,6 +372,10 @@ impl<'t> Ui<'t> {
             for (_, id) in old_tail {
                 self.tree.remove_subtree(id);
             }
+            self.tree.mark_dirty(
+                self.parent,
+                crate::DirtyFlags::LAYOUT | crate::DirtyFlags::PAINT,
+            );
         }
         let buf = std::mem::take(&mut self.new_children);
         self.tree.child_scratch.push(buf);

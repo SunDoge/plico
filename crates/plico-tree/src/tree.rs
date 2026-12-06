@@ -7,7 +7,11 @@ use std::time::Duration;
 
 use kurbo::{Affine, Point as KurboPoint, Rect};
 use peniko::Fill;
-use plico_renderer::{KeyPhase, PointerButton, PointerPhase, Scene, TextContext, UiEvent};
+use plico_renderer::{
+    KeyPhase, PointerButton, PointerPhase, Scene, SemanticNode, SemanticRole, SemanticSnapshot,
+    SemanticStates, TextContext, UiEvent,
+};
+use std::sync::Arc;
 
 use crate::{
     key::{Key, NodeId},
@@ -111,6 +115,7 @@ impl Widget for PassThroughWidget {
 
 /// Retained slot for one mounted [`Widget`] node.
 pub(crate) struct WidgetPod {
+    pub(crate) parent: Option<NodeId>,
     pub(crate) widget_type: TypeId,
     pub(crate) widget: Option<Box<dyn Widget>>,
     pub(crate) children: Vec<(Key, NodeId)>,
@@ -118,6 +123,9 @@ pub(crate) struct WidgetPod {
     pub(crate) size: Size,
     pub(crate) world_rect: Rect,
     pub(crate) dirty: DirtyFlags,
+    pub(crate) last_constraints: Option<BoxConstraints>,
+    pub(crate) cached_scene: Option<Scene>,
+    pub(crate) last_paint_state: (bool, bool, bool),
 }
 
 /// Scoped typed environment stack (replaces hardcoded fields on `UiContext`).
@@ -160,6 +168,11 @@ pub(crate) struct TreeInner {
     pub(crate) visited: usize,
     pub(crate) created: usize,
     pub(crate) removed: usize,
+    pub(crate) duplicate_keys: usize,
+    pub(crate) layout_runs: usize,
+    pub(crate) paint_runs: usize,
+    pub(crate) overlays: Vec<NodeId>,
+    pub(crate) semantics_revision: u64,
     pub(crate) child_scratch: Vec<Vec<(Key, NodeId)>>,
     pub(crate) format_buf: String,
     pub(crate) env: EnvStack,
@@ -177,17 +190,28 @@ impl TreeInner {
             visited: 0,
             created: 0,
             removed: 0,
+            duplicate_keys: 0,
+            layout_runs: 0,
+            paint_runs: 0,
+            overlays: Vec::new(),
+            semantics_revision: 0,
             child_scratch: Vec::new(),
             format_buf: String::new(),
             env: EnvStack::default(),
         };
-        inner.root = inner.alloc_pod(TypeId::of::<RootWidget>(), Box::new(RootWidget));
+        inner.root = inner.alloc_pod(None, TypeId::of::<RootWidget>(), Box::new(RootWidget));
         inner
     }
 
-    pub(crate) fn alloc_pod(&mut self, widget_type: TypeId, widget: Box<dyn Widget>) -> NodeId {
+    pub(crate) fn alloc_pod(
+        &mut self,
+        parent: Option<NodeId>,
+        widget_type: TypeId,
+        widget: Box<dyn Widget>,
+    ) -> NodeId {
         self.created += 1;
         let pod = WidgetPod {
+            parent,
             widget_type,
             widget: Some(widget),
             children: Vec::new(),
@@ -195,6 +219,9 @@ impl TreeInner {
             size: Size::ZERO,
             world_rect: Rect::ZERO,
             dirty: DirtyFlags::ALL,
+            last_constraints: None,
+            cached_scene: None,
+            last_paint_state: (false, false, false),
         };
         if let Some(idx) = self.free.pop() {
             self.pods[idx] = Some(pod);
@@ -203,6 +230,28 @@ impl TreeInner {
             let idx = self.pods.len();
             self.pods.push(Some(pod));
             NodeId(idx)
+        }
+    }
+
+    /// Propagate dirty flags upward so unchanged sibling subtrees stay cached.
+    pub(crate) fn mark_dirty(&mut self, id: NodeId, flags: DirtyFlags) {
+        if flags.is_empty() {
+            return;
+        }
+        let mut current = Some(id);
+        while let Some(nid) = current {
+            let Some(pod) = self.pods.get_mut(nid.0).and_then(Option::as_mut) else {
+                break;
+            };
+            let prev = pod.dirty;
+            pod.dirty.insert(flags);
+            if flags.contains(DirtyFlags::PAINT) {
+                pod.cached_scene = None;
+            }
+            if pod.dirty == prev {
+                break;
+            }
+            current = pod.parent;
         }
     }
 
@@ -219,6 +268,7 @@ impl TreeInner {
             if self.focused == Some(id) {
                 self.focused = None;
             }
+            self.overlays.retain(|&oid| oid != id);
             for (_, child) in pod.children {
                 self.remove_subtree(child);
             }
@@ -257,6 +307,35 @@ impl TreeInner {
         text: &mut TextContext,
         theme: &Theme,
     ) -> Size {
+        if self
+            .pod(id)
+            .widget
+            .as_deref()
+            .is_some_and(Widget::is_overlay)
+        {
+            if !self.overlays.contains(&id) {
+                self.overlays.push(id);
+            }
+            return Size::ZERO;
+        }
+        self.layout_node_direct(id, constraints, text, theme)
+    }
+
+    pub(crate) fn layout_node_direct(
+        &mut self,
+        id: NodeId,
+        constraints: BoxConstraints,
+        text: &mut TextContext,
+        theme: &Theme,
+    ) -> Size {
+        {
+            let pod = self.pod(id);
+            if !pod.dirty.contains(DirtyFlags::LAYOUT) && pod.last_constraints == Some(constraints)
+            {
+                return pod.size;
+            }
+        }
+        self.layout_runs += 1;
         let mut widget = self
             .pod_mut(id)
             .widget
@@ -273,7 +352,12 @@ impl TreeInner {
         };
         let pod = self.pod_mut(id);
         pod.widget = Some(widget);
+        if pod.size != size {
+            pod.cached_scene = None;
+            pod.dirty.insert(DirtyFlags::PAINT);
+        }
         pod.size = size;
+        pod.last_constraints = Some(constraints);
         pod.dirty.remove(DirtyFlags::LAYOUT);
         size
     }
@@ -301,34 +385,80 @@ impl TreeInner {
     }
 
     pub(crate) fn paint_node(
-        &self,
+        &mut self,
         id: NodeId,
         parent_origin: KurboPoint,
         scene: &mut Scene,
         text: &mut TextContext,
         theme: &Theme,
     ) {
-        let pod = self.pod(id);
-        let rect = Rect::new(
-            parent_origin.x + f64::from(pod.origin.x),
-            parent_origin.y + f64::from(pod.origin.y),
-            parent_origin.x + f64::from(pod.origin.x) + f64::from(pod.size.width),
-            parent_origin.y + f64::from(pod.origin.y) + f64::from(pod.size.height),
-        );
-        let Some(widget) = pod.widget.as_deref() else {
+        if self
+            .pod(id)
+            .widget
+            .as_deref()
+            .is_some_and(Widget::is_overlay)
+        {
             return;
+        }
+        self.paint_node_direct(id, parent_origin, scene, text, theme);
+    }
+
+    pub(crate) fn paint_node_direct(
+        &mut self,
+        id: NodeId,
+        parent_origin: KurboPoint,
+        scene: &mut Scene,
+        text: &mut TextContext,
+        theme: &Theme,
+    ) {
+        let state = (
+            self.hovered == Some(id),
+            self.pressed == Some(id),
+            self.focused == Some(id),
+        );
+        let (origin, size) = {
+            let pod = self.pod(id);
+            if !pod.dirty.contains(DirtyFlags::PAINT)
+                && pod.last_paint_state == state
+                && let Some(cached) = &pod.cached_scene
+            {
+                let x = parent_origin.x + f64::from(pod.origin.x);
+                let y = parent_origin.y + f64::from(pod.origin.y);
+                scene.append_cached_scene(cached.clone(), Affine::translate((x, y)));
+                return;
+            }
+            (pod.origin, pod.size)
         };
-        let mut cx = PaintCx {
-            tree: self,
-            text,
-            theme,
-            node_id: id,
-            rect,
-            hovered: self.hovered == Some(id),
-            pressed: self.pressed == Some(id),
-            focused: self.focused == Some(id),
+
+        self.paint_runs += 1;
+        let widget = match self.pod_mut(id).widget.take() {
+            Some(w) => w,
+            None => return,
         };
-        widget.paint(&mut cx, scene);
+        let local_rect = Rect::new(0., 0., f64::from(size.width), f64::from(size.height));
+        let mut local_scene = Scene::new();
+        {
+            let mut cx = PaintCx {
+                tree: self,
+                text,
+                theme,
+                node_id: id,
+                rect: local_rect,
+                hovered: state.0,
+                pressed: state.1,
+                focused: state.2,
+            };
+            widget.paint(&mut cx, &mut local_scene);
+        }
+        let x = parent_origin.x + f64::from(origin.x);
+        let y = parent_origin.y + f64::from(origin.y);
+        scene.append_cached_scene(local_scene.clone(), Affine::translate((x, y)));
+
+        let pod = self.pod_mut(id);
+        pod.widget = Some(widget);
+        pod.cached_scene = Some(local_scene);
+        pod.last_paint_state = state;
+        pod.dirty.remove(DirtyFlags::PAINT);
     }
 
     pub(crate) fn hit_path(&self, id: NodeId, point: KurboPoint, out: &mut Vec<NodeId>) {
@@ -393,14 +523,24 @@ impl TreeInner {
         };
         let pod = self.pod_mut(id);
         pod.widget = Some(widget);
+        let mut dirty = DirtyFlags::empty();
         if result.request_paint {
-            pod.dirty.insert(DirtyFlags::PAINT);
+            dirty.insert(DirtyFlags::PAINT);
         }
         if result.request_layout {
-            pod.dirty.insert(DirtyFlags::LAYOUT);
+            dirty.insert(DirtyFlags::LAYOUT);
+        }
+        if !dirty.is_empty() {
+            self.mark_dirty(id, dirty);
         }
         if let Some(target) = request_focus {
+            if let Some(old) = self.focused
+                && old != target
+            {
+                self.mark_dirty(old, DirtyFlags::PAINT);
+            }
             self.focused = Some(target);
+            self.mark_dirty(target, DirtyFlags::PAINT);
         }
         result
     }
@@ -412,6 +552,7 @@ pub struct TreeFrameStats {
     pub visited: usize,
     pub created: usize,
     pub removed: usize,
+    pub duplicate_keys: usize,
 }
 
 /// Top-level retained UI tree driven by immediate declarations.
@@ -447,7 +588,19 @@ impl Tree {
         if self.theme != theme {
             self.theme = theme;
             self.needs_paint = true;
+            for pod in self.inner.pods.iter_mut().flatten() {
+                pod.dirty.insert(DirtyFlags::PAINT);
+                pod.cached_scene = None;
+            }
         }
+    }
+
+    pub fn last_layout_runs(&self) -> usize {
+        self.inner.layout_runs
+    }
+
+    pub fn last_paint_runs(&self) -> usize {
+        self.inner.paint_runs
     }
 
     pub fn theme(&self) -> &Theme {
@@ -483,6 +636,7 @@ impl Tree {
         self.inner.visited = 0;
         self.inner.created = 0;
         self.inner.removed = 0;
+        self.inner.duplicate_keys = 0;
         let root = self.inner.root;
         let scratch = self.inner.child_scratch.pop().unwrap_or_default();
         let mut ui = Ui::new(&mut self.inner, &self.theme, self.time, root, scratch);
@@ -494,19 +648,36 @@ impl Tree {
             visited: self.inner.visited,
             created: self.inner.created,
             removed: self.inner.removed,
+            duplicate_keys: self.inner.duplicate_keys,
         }
     }
 
     /// Run layout for the entire tree within `viewport` (logical DIPs).
     pub fn layout(&mut self, text: &mut TextContext, viewport: Size) {
+        self.inner.layout_runs = 0;
+        self.inner.overlays.clear();
         let root = self.inner.root;
         self.inner
-            .layout_node(root, BoxConstraints::tight(viewport), text, &self.theme);
-        self.inner.compute_world_rects(root, KurboPoint::ZERO);
+            .layout_node_direct(root, BoxConstraints::tight(viewport), text, &self.theme);
+        if self.inner.layout_runs > 0 {
+            self.inner.compute_world_rects(root, KurboPoint::ZERO);
+        }
+        let overlays = self.inner.overlays.clone();
+        for overlay_id in overlays {
+            self.inner.set_child_origin(overlay_id, Point::ZERO);
+            self.inner.layout_node_direct(
+                overlay_id,
+                BoxConstraints::tight(viewport),
+                text,
+                &self.theme,
+            );
+            self.inner.compute_world_rects(overlay_id, KurboPoint::ZERO);
+        }
     }
 
     /// Paint the retained tree into `scene`.
     pub fn paint(&mut self, scene: &mut Scene, text: &mut TextContext, viewport: Size) {
+        self.inner.paint_runs = 0;
         scene.reset();
         let bg = resolve_color(&self.theme, crate::Color::Surface);
         let bounds = Rect::new(
@@ -518,8 +689,97 @@ impl Tree {
         scene.fill(Fill::NonZero, Affine::IDENTITY, bg, None, &bounds);
         let root = self.inner.root;
         self.inner
-            .paint_node(root, KurboPoint::ZERO, scene, text, &self.theme);
+            .paint_node_direct(root, KurboPoint::ZERO, scene, text, &self.theme);
+        let overlays = self.inner.overlays.clone();
+        for overlay_id in overlays {
+            self.inner
+                .paint_node_direct(overlay_id, KurboPoint::ZERO, scene, text, &self.theme);
+        }
         self.needs_paint = false;
+    }
+
+    /// Build an immutable AccessKit-compatible [`SemanticSnapshot`] of the retained tree.
+    pub fn build_semantic_snapshot(&mut self) -> Arc<SemanticSnapshot> {
+        self.inner.semantics_revision += 1;
+        let mut nodes = Vec::new();
+        let mut root_children = Vec::new();
+        let mut modal_root = None;
+        for &overlay_id in self.inner.overlays.iter().rev() {
+            if self
+                .inner
+                .pod(overlay_id)
+                .widget
+                .as_deref()
+                .is_some_and(Widget::is_modal)
+            {
+                modal_root = Some((overlay_id.0 as u64) + 1);
+                break;
+            }
+        }
+        self.project_semantics(self.inner.root, &mut nodes, &mut root_children);
+        Arc::new(SemanticSnapshot {
+            revision: self.inner.semantics_revision,
+            nodes,
+            root_children,
+            focus: self.inner.focused.map(|id| (id.0 as u64) + 1),
+            modal_root,
+            hosted_text: None,
+            input_text: std::collections::BTreeMap::new(),
+        })
+    }
+
+    fn project_semantics(
+        &self,
+        id: NodeId,
+        nodes: &mut Vec<SemanticNode>,
+        parent_children: &mut Vec<u64>,
+    ) {
+        let pod = self.inner.pod(id);
+        let sem_id = (id.0 as u64) + 1;
+        let mut node = SemanticNode {
+            id: sem_id,
+            role: SemanticRole::Generic,
+            label: None,
+            value: None,
+            numeric_value: None,
+            min_numeric_value: None,
+            max_numeric_value: None,
+            numeric_value_step: None,
+            bounds: [
+                pod.world_rect.x0 as f32,
+                pod.world_rect.y0 as f32,
+                pod.world_rect.x1 as f32,
+                pod.world_rect.y1 as f32,
+            ],
+            children: Vec::new(),
+            controls: Vec::new(),
+            described_by: Vec::new(),
+            relations: None,
+            active_descendant: None,
+            disabled: false,
+            states: SemanticStates::default(),
+        };
+        if let Some(widget) = pod.widget.as_deref() {
+            let cx = crate::widget::AccessCx {
+                theme: &self.theme,
+                rect: pod.world_rect,
+                focused: self.inner.focused == Some(id),
+            };
+            widget.accessibility(&cx, &mut node);
+        }
+        let mut child_ids = Vec::new();
+        for &(_, child) in &pod.children {
+            self.project_semantics(child, nodes, &mut child_ids);
+        }
+        let has_meaning =
+            node.role != SemanticRole::Generic || node.label.is_some() || node.value.is_some();
+        if has_meaning {
+            node.children = child_ids;
+            nodes.push(node);
+            parent_children.push(sem_id);
+        } else {
+            parent_children.extend(child_ids);
+        }
     }
 
     /// Route a platform [`UiEvent`] through hit-testing, focus, and retained widgets.
@@ -527,17 +787,37 @@ impl Tree {
         match event {
             UiEvent::Pointer(ev) => {
                 let pt = KurboPoint::new(f64::from(ev.position.x), f64::from(ev.position.y));
-                let hit = self.inner.hit_test(self.inner.root, pt);
+                let mut hit = None;
+                let mut blocked_by_modal = false;
+                for &overlay_id in self.inner.overlays.iter().rev() {
+                    if let Some(h) = self.inner.hit_test(overlay_id, pt) {
+                        hit = Some(h);
+                        break;
+                    }
+                    if self
+                        .inner
+                        .pod(overlay_id)
+                        .widget
+                        .as_deref()
+                        .is_some_and(Widget::is_modal)
+                    {
+                        blocked_by_modal = true;
+                        break;
+                    }
+                }
+                if hit.is_none() && !blocked_by_modal {
+                    hit = self.inner.hit_test(self.inner.root, pt);
+                }
                 match ev.phase {
                     PointerPhase::Move => {
                         let mut result = EventResult::IGNORED;
                         if self.inner.hovered != hit {
                             if let Some(old) = self.inner.hovered {
-                                self.inner.pod_mut(old).dirty.insert(DirtyFlags::PAINT);
+                                self.inner.mark_dirty(old, DirtyFlags::PAINT);
                             }
                             self.inner.hovered = hit;
                             if let Some(new) = hit {
-                                self.inner.pod_mut(new).dirty.insert(DirtyFlags::PAINT);
+                                self.inner.mark_dirty(new, DirtyFlags::PAINT);
                             }
                             result.request_paint = true;
                             self.needs_paint = true;
@@ -618,10 +898,38 @@ impl Tree {
                 }
             }
             UiEvent::Key(ev) => {
+                if ev.phase == KeyPhase::Down
+                    && ev.key == "Escape"
+                    && let Some(&overlay_id) = self.inner.overlays.last()
+                {
+                    let r = self.inner.dispatch_to(overlay_id, event);
+                    if r.handled {
+                        if r.request_rebuild {
+                            self.needs_rebuild = true;
+                        }
+                        if r.request_paint {
+                            self.needs_paint = true;
+                        }
+                        return r;
+                    }
+                }
                 if ev.phase == KeyPhase::Down && ev.key == "Tab" {
                     let mut focusables = Vec::new();
-                    self.inner
-                        .collect_focusable(self.inner.root, &mut focusables);
+                    let focus_root = self
+                        .inner
+                        .overlays
+                        .iter()
+                        .rev()
+                        .copied()
+                        .find(|&id| {
+                            self.inner
+                                .pod(id)
+                                .widget
+                                .as_deref()
+                                .is_some_and(Widget::is_modal)
+                        })
+                        .unwrap_or(self.inner.root);
+                    self.inner.collect_focusable(focus_root, &mut focusables);
                     if !focusables.is_empty() {
                         let next = match self
                             .inner

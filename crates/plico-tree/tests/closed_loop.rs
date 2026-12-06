@@ -408,3 +408,166 @@ fn grid_slider_and_scroll_without_rebuild() {
     );
     assert!((source.view.volume - (after_click + 5.)).abs() < 1e-6);
 }
+
+#[test]
+fn duplicate_key_diagnostics_and_clean_frame_layout_paint_cache() {
+    use plico_renderer::Scene;
+
+    // 1. Duplicate key detection when a helper forgets #[track_caller]
+    fn unannotated_helper(ui: &mut Ui<'_>, label: &str) {
+        text(label).show(ui);
+    }
+
+    let mut dup_tree = Tree::new();
+    let stats = dup_tree.declare(|ui| {
+        unannotated_helper(ui, "A");
+        unannotated_helper(ui, "B");
+    });
+    assert_eq!(
+        stats.duplicate_keys, 1,
+        "calling an unannotated helper twice in the same parent must report duplicate_keys"
+    );
+
+    // 2. Clean-frame layout & paint caching + sparse hover repaint
+    let mut tcx = TextContext::new();
+    let mut scene = Scene::new();
+    let mut tree = Tree::new();
+    let viewport = Size::new(500., 300.);
+
+    let show = |ui: &mut Ui<'_>| {
+        row().gap(12.).padding(16.).show(ui, |ui| {
+            column().gap(4.).show(ui, |ui| {
+                for i in 0..10 {
+                    text("Sibling").key(i).show(ui);
+                }
+            });
+            button("Target").primary().show(ui);
+        });
+    };
+
+    tree.declare(show);
+    tree.layout(&mut tcx, viewport);
+    tree.paint(&mut scene, &mut tcx, viewport);
+    let initial_paint_runs = tree.last_paint_runs();
+    assert!(initial_paint_runs >= 10);
+
+    // Re-layout & re-paint with NO changes: 0 layout runs and 0 paint runs!
+    tree.layout(&mut tcx, viewport);
+    tree.paint(&mut scene, &mut tcx, viewport);
+    assert_eq!(tree.last_layout_runs(), 0, "clean frame must skip layout");
+    assert_eq!(
+        tree.last_paint_runs(),
+        0,
+        "clean frame must replay cached root scene"
+    );
+
+    // Hover over Target button: 0 layout runs, only Target + its ancestors repaint (NOT the 10 siblings!)
+    let btn_id = tree
+        .find_widget::<ButtonWidget>(|b| b.label == "Target")
+        .unwrap();
+    let btn_rect = tree.rect_of(btn_id);
+    tree.handle_event(&pointer_event(
+        PointerPhase::Move,
+        btn_rect.center().x as f32,
+        btn_rect.center().y as f32,
+        None,
+    ));
+    tree.layout(&mut tcx, viewport);
+    tree.paint(&mut scene, &mut tcx, viewport);
+    assert_eq!(tree.last_layout_runs(), 0, "hover must not trigger layout");
+    assert!(
+        tree.last_paint_runs() <= 4 && tree.last_paint_runs() > 0,
+        "hover should only repaint Target + ancestor chain, got {} paint runs (initial was {})",
+        tree.last_paint_runs(),
+        initial_paint_runs
+    );
+}
+
+#[test]
+fn portal_modal_escapes_clip_blocks_background_and_exposes_semantics() {
+    use plico_renderer::SemanticRole;
+
+    struct ModalApp {
+        open: bool,
+        bg_clicks: usize,
+        confirm_clicks: usize,
+    }
+
+    impl TreeView for ModalApp {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            scroll().size_full().padding(20.).gap(12.).show(ui, |ui| {
+                if button("Background Action").show(ui).clicked() {
+                    self.bg_clicks += 1;
+                }
+                if modal("Confirm Delete", self.open)
+                    .show(ui, |ui| {
+                        text("Are you sure?").show(ui);
+                        if button("Confirm").primary().show(ui).clicked() {
+                            self.confirm_clicks += 1;
+                            self.open = false;
+                        }
+                    })
+                    .dismissed()
+                {
+                    self.open = false;
+                }
+            });
+        }
+    }
+
+    let mut tcx = TextContext::new();
+    let mut source = TreeSource::new(ModalApp {
+        open: true,
+        bg_clicks: 0,
+        confirm_clicks: 0,
+    });
+    source.set_semantics_enabled(true);
+    source.prepare_for_event(&mut tcx).unwrap();
+    let mut scene = plico_renderer::Scene::new();
+    source
+        .render_frame(&mut scene, &mut tcx, (600, 400), 1.)
+        .unwrap();
+
+    // 1. Semantic snapshot exposes modal_root and Dialog role
+    let sem = source.semantic_snapshot().expect("semantics enabled");
+    assert!(
+        sem.modal_root.is_some(),
+        "modal_root must be set when modal is open"
+    );
+    assert!(
+        sem.nodes
+            .iter()
+            .any(|n| n.role == SemanticRole::Dialog && n.label.as_deref() == Some("Confirm Delete"))
+    );
+
+    // 2. Clicking on Background Action while modal is open must be blocked!
+    let bg_id = source
+        .tree
+        .find_widget::<ButtonWidget>(|b| b.label == "Background Action")
+        .unwrap();
+    let bg_rect = source.tree.rect_of(bg_id);
+    click_at(
+        &mut source,
+        &mut tcx,
+        bg_rect.center().x as f32,
+        bg_rect.center().y as f32,
+    );
+    assert_eq!(
+        source.view.bg_clicks, 0,
+        "modal must block background clicks"
+    );
+
+    // 3. Re-open and close with Escape
+    source.view.open = true;
+    source.tree.declare(|ui| source.view.show(ui));
+    source.tree.layout(&mut tcx, Size::new(600., 400.));
+    source.dispatch(
+        &mut tcx,
+        UiEvent::Key(KeyEvent::logical(
+            KeyPhase::Down,
+            "Escape",
+            Modifiers::empty(),
+        )),
+    );
+    assert!(!source.view.open, "Escape must dismiss modal");
+}

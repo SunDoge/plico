@@ -14,8 +14,8 @@ use crate::{
     style::{BoxStyle, FlexDirection},
     ui::Ui,
     widget::{
-        BoxConstraints, DirtyFlags, InnerResponse, LayoutCx, PaintCx, Point, Response, Size,
-        Widget, WidgetSpec,
+        BoxConstraints, DirtyFlags, InnerResponse, LayoutCx, PaintCx, Response, Size, Widget,
+        WidgetSpec,
     },
 };
 
@@ -58,11 +58,14 @@ fn to_grid_track(track: Track) -> TrackSizingFunction {
     }
 }
 
-/// Retained CSS Grid container widget.
+/// Retained CSS Grid container widget with persistent `TaffyTree` buffer.
 pub struct GridWidget {
     style: BoxStyle,
     columns: Vec<Track>,
     rows: Vec<Track>,
+    taffy: TaffyTree<NodeId>,
+    child_taffy_ids: Vec<(NodeId, taffy::NodeId)>,
+    child_ids_buf: Vec<taffy::NodeId>,
 }
 
 impl GridWidget {
@@ -91,84 +94,15 @@ impl Widget for GridWidget {
     }
 
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
-        let children = cx.children();
-        let mut taffy: TaffyTree<NodeId> = TaffyTree::with_capacity(children.len() + 1);
-        let mut child_taffy_ids = Vec::with_capacity(children.len());
-        for &child in &children {
-            let child_style = cx.child_taffy_style(child);
-            if let Ok(tid) = taffy.new_leaf_with_context(child_style, child) {
-                child_taffy_ids.push((child, tid));
-            }
-        }
-        let child_ids_only: Vec<_> = child_taffy_ids.iter().map(|&(_, tid)| tid).collect();
-        let Ok(root_tid) = taffy.new_with_children(self.grid_taffy_style(), &child_ids_only) else {
-            return constraints.min;
-        };
-
-        let avail = taffy::Size {
-            width: if constraints.max.width.is_finite() {
-                AvailableSpace::Definite(constraints.max.width)
-            } else {
-                AvailableSpace::MaxContent
-            },
-            height: if constraints.max.height.is_finite() {
-                AvailableSpace::Definite(constraints.max.height)
-            } else {
-                AvailableSpace::MaxContent
-            },
-        };
-
-        let _ =
-            taffy.compute_layout_with_measure(
-                root_tid,
-                avail,
-                |inputs, _tid, node_context, _style| {
-                    let Some(&mut child_id) = node_context else {
-                        return taffy::LayoutOutput::from_outer_size(taffy::Size::ZERO);
-                    };
-                    let max_w = inputs.known_dimensions.width.unwrap_or(
-                        match inputs.available_space.width {
-                            AvailableSpace::Definite(v) => v,
-                            AvailableSpace::MinContent => 0.,
-                            AvailableSpace::MaxContent => f32::INFINITY,
-                        },
-                    );
-                    let max_h = inputs.known_dimensions.height.unwrap_or(
-                        match inputs.available_space.height {
-                            AvailableSpace::Definite(v) => v,
-                            AvailableSpace::MinContent => 0.,
-                            AvailableSpace::MaxContent => f32::INFINITY,
-                        },
-                    );
-                    let min_w = inputs.known_dimensions.width.unwrap_or(0.);
-                    let min_h = inputs.known_dimensions.height.unwrap_or(0.);
-                    let measured = cx.layout_child(
-                        child_id,
-                        BoxConstraints {
-                            min: Size::new(min_w, min_h),
-                            max: Size::new(max_w, max_h),
-                        },
-                    );
-                    taffy::LayoutOutput::from_outer_size(taffy::Size {
-                        width: measured.width,
-                        height: measured.height,
-                    })
-                },
-            );
-
-        for &(child_id, tid) in &child_taffy_ids {
-            if let Ok(layout) = taffy.layout(tid) {
-                let final_size = Size::new(layout.size.width, layout.size.height);
-                cx.layout_child(child_id, BoxConstraints::tight(final_size));
-                cx.place_child(child_id, Point::new(layout.location.x, layout.location.y));
-            }
-        }
-
-        let root_size = taffy
-            .layout(root_tid)
-            .map(|l| Size::new(l.size.width, l.size.height))
-            .unwrap_or(constraints.min);
-        constraints.constrain(root_size)
+        let root_style = self.grid_taffy_style();
+        crate::widgets::flex::run_taffy_layout(
+            &mut self.taffy,
+            &mut self.child_taffy_ids,
+            &mut self.child_ids_buf,
+            root_style,
+            cx,
+            constraints,
+        )
     }
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
@@ -249,6 +183,9 @@ impl WidgetSpec for Grid {
                 style: self.style,
                 columns: self.columns,
                 rows: self.rows,
+                taffy: TaffyTree::new(),
+                child_taffy_ids: Vec::new(),
+                child_ids_buf: Vec::new(),
             },
             Response {
                 enabled,

@@ -238,7 +238,7 @@ impl<'a> LayoutCx<'a> {
 
 /// Paint context passed to [`Widget::paint`].
 pub struct PaintCx<'a> {
-    pub(crate) tree: &'a crate::tree::TreeInner,
+    pub(crate) tree: &'a mut crate::tree::TreeInner,
     pub(crate) text: &'a mut TextContext,
     pub(crate) theme: &'a Theme,
     pub(crate) node_id: NodeId,
@@ -388,6 +388,17 @@ pub trait Widget: Any {
 
     /// Whether pointer hits inside this widget should target it (rather than pass through).
     fn interactive(&self) -> bool {
+        false
+    }
+
+    /// Whether this widget renders in the top-level window overlay pass,
+    /// escaping ancestor `clip` and `scroll` containers.
+    fn is_overlay(&self) -> bool {
+        false
+    }
+
+    /// Whether this overlay blocks events & focus behind it (modal focus trap).
+    fn is_modal(&self) -> bool {
         false
     }
 
