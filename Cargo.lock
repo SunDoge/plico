@@ -5558,8 +5558,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0f0ed453af5ae3bdbf68e41dde07eae0bffcc986419f63521ba9c89d82988c70"
 dependencies = [
  "doctest-file",
+ "futures-core",
  "libc",
  "recvmsg",
+ "tokio",
  "widestring",
  "windows-sys 0.61.2",
 ]
@@ -8660,6 +8662,7 @@ dependencies = [
  "pollster 1.0.1",
  "raw-window-handle",
  "rfd",
+ "rustix 1.1.5",
  "serde",
  "serde_json",
  "skrifa 0.44.0",
@@ -8667,6 +8670,7 @@ dependencies = [
  "snafu",
  "taffy 0.16.1",
  "tempfile",
+ "tokio",
  "tracing",
  "tracing-chrome",
  "tracing-subscriber",
