@@ -83,7 +83,6 @@ impl AnimatedGradient {
         let stops = &gradient.stops[..];
         if !(2..=4).contains(&stops.len())
             || gradient.interpolation_cs != color::ColorSpaceTag::Srgb
-            || gradient.extend == Extend::Repeat
             || stops.iter().any(|stop| {
                 !stop.color.flags.missing().is_empty()
                     || !(0. ..=1.).contains(&stop.offset)
@@ -112,7 +111,9 @@ impl AnimatedGradient {
         let parameter = GradientParameter::new(gradient.kind, transform * brush_transform)?;
         let first = colors[0];
         let last = colors[stops.len() - 1];
-        if matches!(parameter, GradientParameter::Sweep { .. })
+        // A wrapped t can round to either side of the seam on the GPU.
+        if (gradient.extend == Extend::Repeat
+            || matches!(parameter, GradientParameter::Sweep { .. }))
             && first != last
             && (first[3] != 0. || last[3] != 0.)
         {
@@ -123,6 +124,7 @@ impl AnimatedGradient {
                 gradient.interpolation_alpha_space == InterpolationAlphaSpace::Premultiplied,
             )
             + 8 * usize::from(gradient.extend == Extend::Reflect)
+            + 64 * usize::from(gradient.extend == Extend::Repeat)
             + parameter.geometry_mode();
         parameter.safe_for_viewport(viewport).then_some(Self {
             colors,

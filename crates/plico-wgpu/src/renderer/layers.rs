@@ -25,13 +25,17 @@ impl LayerRasterKey {
         }
     }
 
-    fn for_layer(layer: &crate::scene::PreparedLayer, filter: Option<FilterKey>) -> Self {
+    pub(super) fn for_layer(
+        layer: &crate::scene::PreparedLayer,
+        filter: Option<FilterKey>,
+    ) -> Self {
         Self::new(Rc::as_ptr(&layer.scene), layer.quad.rect, filter)
     }
 }
 
 /// The prepared scene is the version of the pixels. Keep only a weak reference
 /// so the texture pool cannot extend the lifetime of paint sources.
+#[derive(Clone)]
 pub(super) struct LayerVersion {
     scene: Weak<crate::scene::PreparedScene>,
     rect: [f32; 4],
@@ -44,6 +48,10 @@ pub(super) struct LayerContents {
 }
 
 impl LayerVersion {
+    pub(super) fn is_live(&self) -> bool {
+        self.scene.strong_count() != 0
+    }
+
     fn filter_key(
         layer: &crate::scene::PreparedLayer,
         blur: Option<GaussianBlur>,
@@ -69,7 +77,7 @@ impl LayerVersion {
             && self.filter == filter
     }
 
-    fn key(&self) -> LayerRasterKey {
+    pub(super) fn key(&self) -> LayerRasterKey {
         LayerRasterKey::new(self.scene.as_ptr(), self.rect, self.filter)
     }
 }
@@ -105,7 +113,7 @@ impl Renderer {
         for (slot, entry) in self.layer_pool.iter().enumerate() {
             if let Some(contents) = entry.as_ref().and_then(|entry| entry.contents.as_ref())
                 && contents.submitted
-                && contents.version.scene.strong_count() != 0
+                && contents.version.is_live()
             {
                 self.frame_layer_rasters
                     .entry(contents.version.key())
@@ -188,7 +196,7 @@ impl Renderer {
         self.device.limits().max_texture_dimension_2d
     }
 
-    pub(super) fn new_layer_buffers(&self) -> LayerBuffers {
+    pub(super) fn new_layer_frame(&self) -> (FrameUniform, wgpu::BindGroup) {
         let frame = FrameUniform::new(&self.device, "Plico layer frame");
         let bind = bindings::group(
             &self.device,
@@ -196,6 +204,11 @@ impl Renderer {
             &self.pipelines.frame_layout,
             [frame.buffer.as_entire_binding()],
         );
+        (frame, bind)
+    }
+
+    pub(super) fn new_layer_buffers(&self) -> LayerBuffers {
+        let (frame, bind) = self.new_layer_frame();
         LayerBuffers {
             frame,
             bind,

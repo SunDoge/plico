@@ -102,6 +102,18 @@ fn combined_damage_scissor(scissors: &[InstanceScissor], areas: &[[u32; 4]]) -> 
 }
 
 impl Renderer {
+    pub(super) fn specialized_quad_pipeline(
+        &self,
+        class: PipelineClass,
+    ) -> Option<&wgpu::RenderPipeline> {
+        let pipeline = class
+            .slot()
+            .and_then(|slot| self.pipelines.classes[slot].get());
+        #[cfg(test)]
+        let pipeline = pipeline.filter(|_| !self.class_pipelines_pending);
+        pipeline
+    }
+
     pub(crate) fn validate_frame(
         &self,
         item_count: usize,
@@ -408,7 +420,14 @@ impl Renderer {
                 scissors,
             }
         } else {
-            self.prepare_instances(items, size, origin, encoder, folded_background.is_some())?
+            self.prepare_instances(
+                items,
+                size,
+                origin,
+                encoder,
+                folded_background.is_some(),
+                regions.is_some(),
+            )?
         };
         if let Some(regions) = regions {
             let mut write = 0;
@@ -664,75 +683,25 @@ impl Renderer {
                 // for large runs, where the fragment cost matters.
                 let mut pass_state = DrawPassState::default();
                 let force_general = self.force_general;
-                let mut pending: Option<(RunFlush, bool)> = None;
+                let mut pending: Option<super::runs::OrderedRun> = None;
                 while first < segment_end {
-                    let key = |i: usize| RunTexture::for_instance(&instances[i]);
-                    let texture = key(first);
-                    let mask = RunMask::of(&instances[first]);
-                    // Backdrop markers (color[3] == 2) are singleton runs: they
-                    // never join a class run or the joiner.
-                    let backdrop_at = (instances[first].color[3] == 2.)
-                        .then(|| instances[first].config[3] as usize);
-                    let class = if backdrop_at.is_some() {
-                        PipelineClass::General
-                    } else {
-                        pipeline_class(&instances[first], force_general)
-                    };
-                    let mut end = first + 1;
-                    while backdrop_at.is_none()
-                        && end < segment_end
-                        && instances[end].color[3] != 2.
-                        && key(end) == texture
-                        && instances[end].vertex_count() == instances[first].vertex_count()
-                        && instances[end].erases() == instances[first].erases()
-                        && RunMask::of(&instances[end]) == mask
-                        && (instances[end].config[2] == 4. && instances[end].config[1] == 1.)
-                            == (instances[first].config[2] == 4.
-                                && instances[first].config[1] == 1.)
-                        && pipeline_class(&instances[end], force_general) == class
-                        && scissors[end].ring() == scissors[first].ring()
+                    let planned = super::runs::OrderedRun::plan(
+                        instances,
+                        &scissors,
+                        first,
+                        segment_end,
+                        force_general,
+                    );
+                    let run = planned.draw;
+                    let end = run.end;
+                    if !pending
+                        .as_mut()
+                        .is_some_and(|previous| previous.try_join(&planned))
                     {
-                        end += 1;
-                    }
-                    let plus = instances[first].config[2] == 4. && instances[first].config[1] == 1.;
-                    let small =
-                        backdrop_at.is_none() && run_area(instances, first, end) <= JOIN_AREA;
-                    let run = RunFlush {
-                        start: first,
-                        end,
-                        class,
-                        plus,
-                        erase: instances[first].erases(),
-                        texture,
-                        mask,
-                        scissor: scissors[first].ring(),
-                        vertex_count: instances[first].vertex_count(),
-                    };
-                    if let Some((previous, previous_small)) = &mut pending
-                        && *previous_small
-                        && small
-                        && previous.mask == mask
-                        && previous.scissor == run.scissor
-                        && previous.vertex_count == run.vertex_count
-                        && previous.erase == run.erase
-                        && !previous.plus
-                        && !plus
-                        && backdrop_at.is_none()
-                        && let Some(texture) = previous.texture.join(run.texture)
-                    {
-                        // Keep the sampled texture when merging with geometry
-                        // that does not read it. Mixed classes use the general
-                        // pipeline, preserving the original instance order.
-                        previous.end = run.end;
-                        previous.texture = texture;
-                        if previous.class != run.class {
-                            previous.class = PipelineClass::General;
-                        }
-                    } else {
-                        if let Some((previous, _)) = pending.take() {
+                        if let Some(previous) = pending.take() {
                             self.flush_run(
                                 &mut pass,
-                                previous,
+                                previous.draw,
                                 instances,
                                 &scissors,
                                 regions,
@@ -743,7 +712,7 @@ impl Renderer {
                                 &mut class_draws,
                             );
                         }
-                        if let Some(effect_index) = backdrop_at {
+                        if let Some(effect_index) = planned.backdrop {
                             let marker = instances[run.start];
                             let Some(output_scissor) = effect_output_scissor(marker, origin, size)
                             else {
@@ -877,14 +846,14 @@ impl Renderer {
                             first = end;
                             continue;
                         }
-                        pending = Some((run, small));
+                        pending = Some(planned);
                     }
                     first = end;
                 }
-                if let Some((previous, _)) = pending.take() {
+                if let Some(previous) = pending.take() {
                     self.flush_run(
                         &mut pass,
-                        previous,
+                        previous.draw,
                         instances,
                         &scissors,
                         regions,
@@ -1019,12 +988,7 @@ impl Renderer {
                 false,
             )
         } else {
-            let specialized = run
-                .class
-                .slot()
-                .and_then(|slot| self.pipelines.classes[slot].get());
-            #[cfg(test)]
-            let specialized = specialized.filter(|_| !self.class_pipelines_pending);
+            let specialized = self.specialized_quad_pipeline(run.class);
             (specialized.unwrap_or(&self.pipeline), specialized.is_some())
         };
         let atlas_bind = &self.atlas_texture.bind;

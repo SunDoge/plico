@@ -36,24 +36,42 @@ fn radial_recolor_matches_cpu_under_similarity_transforms() {
     cpu.force_cpu_path_gradients = true;
     let (center, radius) = ((34., 32.), 27.);
     let shape = kurbo::Ellipse::new(center, (29., 25.), 0.11);
-    for (brush_transform, accelerated) in [
-        (Affine::translate((2.25, 3.5)) * Affine::rotate(0.17), true),
+    for (brush_transform, accelerated, extend) in [
+        (
+            Affine::translate((2.25, 3.5)) * Affine::rotate(0.17),
+            true,
+            Extend::Reflect,
+        ),
         (
             Affine::translate((81., 4.)) * Affine::scale_non_uniform(-1.1, 1.1),
             true,
+            Extend::Reflect,
         ),
-        (Affine::scale_non_uniform(0.9, 1.1), false),
+        (
+            Affine::translate((2.25, 3.5)) * Affine::rotate(0.17),
+            true,
+            Extend::Repeat,
+        ),
+        (Affine::scale_non_uniform(0.9, 1.1), false, Extend::Reflect),
     ] {
         let mut last_upload_bytes = None;
         let mut mask_id = None;
         for palette in 0..3 {
+            let first = Color::from_rgba8(7, 20 + palette * 45, 189, 137);
             let gradient = Gradient::new_radial(center, radius)
                 .with_stops([
-                    (0.1, Color::from_rgba8(7, 20 + palette * 45, 189, 137)),
+                    (0.1, first),
                     (0.46, Color::TRANSPARENT),
-                    (0.84, Color::from_rgba8(121, 191, 229, 214)),
+                    (
+                        0.84,
+                        if extend == Extend::Repeat {
+                            first
+                        } else {
+                            Color::from_rgba8(121, 191, 229, 214)
+                        },
+                    ),
                 ])
-                .with_extend(Extend::Reflect);
+                .with_extend(extend);
             let mut scene = Scene::new();
             scene.fill(
                 Fill::NonZero,
@@ -207,6 +225,7 @@ fn profile_recolor_path_gradients() {
         ("linear", 0.),
         ("linear", 1.),
         ("linear", 0.125),
+        ("linear-repeat", 0.),
         ("radial", 0.),
         ("sweep", 0.),
     ] {
@@ -217,13 +236,16 @@ fn profile_recolor_path_gradients() {
                 let gradient = match geometry {
                     "radial" => Gradient::new_radial((106., 68.), 116.),
                     "sweep" => Gradient::new_sweep((106., 68.), 0., std::f32::consts::TAU),
+                    "linear-repeat" => {
+                        Gradient::new_linear((77.5, 0.), (103.5, 0.)).with_extend(Extend::Repeat)
+                    }
                     _ => Gradient::new_linear((8., 9.), (231., 123.)),
                 }
                 .with_stops([
                     seam,
                     Color::from_rgba8(170, 70 + index, 113, 125),
                     Color::from_rgba8(80, 150, 60 + index, 199),
-                    if geometry == "sweep" {
+                    if matches!(geometry, "sweep" | "linear-repeat") {
                         seam
                     } else {
                         Color::from_rgba8(195, 50, 75, 231)
@@ -288,20 +310,21 @@ fn gpu_path_gradient_matches_cpu_and_reuses_coverage_after_recolor() {
         gpu.trim_raster_cache();
         gpu.trim_image_cache();
         let mut mask_id = None;
-        let mut warmed_uploads = None;
-        for (i, (palette, count, extend, x)) in [
-            (0, 2, Extend::Pad, 0.),
-            (1, 2, Extend::Reflect, 1.),
-            (2, 3, Extend::Pad, 2.),
-            (3, 4, Extend::Reflect, 3.25),
-            (3, 4, Extend::Reflect, 4.25),
-            (4, 5, Extend::Pad, 5.),
-            (5, 3, Extend::Repeat, 6.),
+        for (i, (palette, count, extend, continuous, x)) in [
+            (0, 2, Extend::Pad, false, 0.),
+            (1, 2, Extend::Reflect, false, 1.),
+            (2, 3, Extend::Pad, false, 2.),
+            (3, 4, Extend::Reflect, false, 3.25),
+            (3, 4, Extend::Reflect, false, 4.25),
+            (4, 5, Extend::Pad, false, 5.),
+            (5, 3, Extend::Repeat, false, 6.),
+            (6, 3, Extend::Repeat, true, 6.25),
+            (7, 4, Extend::Repeat, true, 7.25),
         ]
         .into_iter()
         .enumerate()
         {
-            let stops: [(f32, Color); 5] = std::array::from_fn(|stop| {
+            let mut stops: [(f32, Color); 5] = std::array::from_fn(|stop| {
                 let offset = 0.1 + 0.8 * stop as f32 / (count - 1) as f32;
                 (
                     offset,
@@ -313,16 +336,29 @@ fn gpu_path_gradient_matches_cpu_and_reuses_coverage_after_recolor() {
                     ),
                 )
             });
-            let gradient = Gradient::new_linear((20., 12.), (61., 23.))
-                .with_stops(&stops[..count])
-                .with_extend(extend)
-                .with_interpolation_alpha_space(if palette % 2 == 0 {
-                    InterpolationAlphaSpace::Unpremultiplied
-                } else {
-                    InterpolationAlphaSpace::Premultiplied
-                });
+            if continuous {
+                stops[count - 1].1 = stops[0].1;
+            }
+            let gradient = if continuous {
+                Gradient::new_linear((52.5, 0.), (68.5, 0.))
+            } else {
+                Gradient::new_linear((20., 12.), (61., 23.))
+            }
+            .with_stops(&stops[..count])
+            .with_extend(extend)
+            .with_interpolation_alpha_space(if palette % 2 == 0 {
+                InterpolationAlphaSpace::Unpremultiplied
+            } else {
+                InterpolationAlphaSpace::Premultiplied
+            });
             let transform = Affine::new([0.98, 0.12, 0.05, 1.04, 3.625 + x, 2.25]);
-            let brush_transform = Some(Affine::translate((2.75, -3.25)));
+            let brush_transform = Some(if continuous {
+                // The period starts on a device pixel center even when the
+                // covered path is sheared and clipped.
+                transform.inverse()
+            } else {
+                Affine::translate((2.75, -3.25))
+            });
             let mut scene = Scene::new();
             scene.push_clip_layer(Affine::IDENTITY, &Circle::new((74., 53.), 48.));
             scene.fill(Fill::EvenOdd, transform, &gradient, brush_transform, &shape);
@@ -334,6 +370,7 @@ fn gpu_path_gradient_matches_cpu_and_reuses_coverage_after_recolor() {
                 &shape,
             );
             scene.pop_layer();
+            let upload_bytes = gpu.image_upload_bytes();
             let prepared = gpu.prepare_scene(&scene, size).unwrap();
             let ids: Vec<_> = prepared
                 .draw_iter()
@@ -344,7 +381,7 @@ fn gpu_path_gradient_matches_cpu_and_reuses_coverage_after_recolor() {
                     _ => None,
                 })
                 .collect();
-            let uses_gpu = i > 0 && count <= 4 && extend != Extend::Repeat;
+            let uses_gpu = i > 0 && count <= 4 && (extend != Extend::Repeat || continuous);
             if !uses_gpu {
                 assert!(ids.is_empty());
             } else {
@@ -359,13 +396,8 @@ fn gpu_path_gradient_matches_cpu_and_reuses_coverage_after_recolor() {
                 mask_id = Some(ids);
             }
             let actual = gpu.render_scene(&scene, size, [0.; 4], false).unwrap();
-            if uses_gpu {
-                if let Some(uploads) = warmed_uploads
-                    && i != 3
-                {
-                    assert_eq!(gpu.image_upload_bytes(), uploads);
-                }
-                warmed_uploads = Some(gpu.image_upload_bytes());
+            if uses_gpu && i != 1 && i != 3 {
+                assert_eq!(gpu.image_upload_bytes(), upload_bytes);
             }
             let expected = cpu.render_scene(&scene, size, [0.; 4], false).unwrap();
             let max = actual

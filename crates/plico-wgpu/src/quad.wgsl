@@ -499,6 +499,8 @@ fn path_gradient_color(
     }
     if (mode & 8u) != 0u {
         t = 1. - abs(fract(t * 0.5) * 2. - 1.);
+    } else if (mode & 64u) != 0u {
+        t = fract(t);
     }
     var left = 0u;
     if count > 2u && t >= stops.y {

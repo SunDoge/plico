@@ -165,7 +165,7 @@ pub enum Error {
 }
 pub type Result<T> = std::result::Result<T, Error>;
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) enum QuadGeometry {
     #[default]
     AxisAligned,
@@ -187,7 +187,7 @@ pub(crate) enum QuadGeometry {
 
 /// Physical-pixel quad. Colors are straight sRGB RGBA, channels in 0..=1.
 /// The border is inside the rectangle.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Quad {
     /// x, y, width, height; negative positions are allowed.
     pub rect: [f32; 4],

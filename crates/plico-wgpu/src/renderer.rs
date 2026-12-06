@@ -256,6 +256,14 @@ pub struct FrameBatchStats {
     pub layer_color_passes: u64,
     /// Physical pixels in the shared layer attachment cleared this frame.
     pub layer_atlas_cleared_pixels: u64,
+    /// Physical pixels copied from a previous layer attachment on atlas growth.
+    pub layer_atlas_copied_pixels: u64,
+    /// Queue writes that upload vertex instances for the shared layer pass.
+    pub layer_atlas_instance_writes: u64,
+    /// Queue writes that upload viewport uniforms for the shared layer pass.
+    pub layer_atlas_uniform_writes: u64,
+    /// Draw calls that paint tile content in the shared layer pass.
+    pub layer_atlas_content_draws: u64,
     /// Color passes resumed after reading a fresh snapshot for a backdrop effect.
     pub backdrop_color_resumes: u64,
     /// Color passes resumed after resolving an isolated layer with a backdrop.
@@ -899,6 +907,7 @@ const JOIN_AREA: f32 = 128. * 128.;
 /// pixel each side). Stops early at JOIN_AREA; shadow quads already include
 /// their four-sigma halo in the rect.
 /// One ordered instance run to draw through a chosen pipeline.
+#[derive(Clone, Copy)]
 struct RunFlush {
     start: usize,
     end: usize,
@@ -1104,6 +1113,7 @@ mod device_pipelines;
 mod layers;
 mod render;
 mod ring;
+mod runs;
 mod scroll_compare;
 pub(crate) mod scroll_reuse;
 mod setup;

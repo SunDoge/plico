@@ -45,6 +45,7 @@ pub struct Entry {
 /// Positions are physical pixels; metrics are logical pixels from the same layout.
 #[derive(Clone, Debug)]
 pub struct GlyphLayout {
+    raster_id: u64,
     clip: Option<LineClip>,
     native: pango::Layout,
     source: String,
@@ -294,6 +295,12 @@ impl Atlas {
 }
 
 impl GlyphLayout {
+    /// Identity of the immutable shaped glyph stream. Clones carry the same
+    /// identity, and a newly shaped stream receives a different one.
+    pub fn raster_id(&self) -> u64 {
+        self.raster_id
+    }
+
     /// Font-resolved glyph positions in physical pixels.
     pub fn glyphs(&self) -> &[Glyph] {
         &self.glyphs
@@ -790,7 +797,9 @@ impl LayoutContext {
                     bottom.max(glyph[3]),
                 ]
             });
+        static NEXT_RASTER_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         Ok(GlyphLayout {
+            raster_id: NEXT_RASTER_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             clip,
             _fonts: self.fonts.clone(),
             native: layout.clone(),

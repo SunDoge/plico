@@ -964,7 +964,7 @@ impl GradientPaint {
                 }
             }
         }
-        let stops: Vec<_> = g
+        let mut stops: Vec<_> = g
             .stops
             .iter()
             .map(|s| {
@@ -1024,6 +1024,14 @@ impl GradientPaint {
         } else {
             Vec::new()
         };
+        if premultiplied && segments.is_empty() {
+            // Keep sRGB stops in the space used by the sampler. Other color
+            // spaces and missing components are handled by the interpolators.
+            for (_, rgba) in &mut stops {
+                let [r, g, b, alpha] = *rgba;
+                *rgba = [r * alpha, g * alpha, b * alpha, alpha];
+            }
+        }
         Ok(Self {
             segments,
             color_key: key.finish(),
@@ -1060,7 +1068,10 @@ impl GradientPaint {
             peniko::Extend::Repeat => t.rem_euclid(1.),
             peniko::Extend::Reflect => 1. - (t.rem_euclid(2.) - 1.).abs(),
         } as f32;
-        let upper = self.stops.partition_point(|s| s.0 <= t);
+        let upper = match self.stops.as_slice() {
+            [(first, _), (last, _)] => usize::from(t >= *first) + usize::from(t >= *last),
+            stops => stops.partition_point(|s| s.0 <= t),
+        };
         if !self.segments.is_empty() {
             if upper == 0 {
                 return self.segments[0].sample(0.);
@@ -1083,13 +1094,15 @@ impl GradientPaint {
         };
         let alpha = a[3] + (b[3] - a[3]) * u;
         let mut out = [0.; 4];
-        for i in 0..3 {
-            out[i] = (if self.premultiplied {
-                a[i] * a[3] * (1. - u) + b[i] * b[3] * u
-            } else {
-                (a[i] + (b[i] - a[i]) * u) * alpha
-            })
-            .clamp(0., alpha);
+        if self.premultiplied {
+            let left_weight = 1. - u;
+            for i in 0..3 {
+                out[i] = (a[i] * left_weight + b[i] * u).clamp(0., alpha);
+            }
+        } else {
+            for i in 0..3 {
+                out[i] = ((a[i] + (b[i] - a[i]) * u) * alpha).clamp(0., alpha);
+            }
         }
         out[3] = alpha;
         out
@@ -1104,6 +1117,11 @@ fn radial_position(radial: peniko::RadialGradientPosition, point: kurbo::Point) 
     let q = point - radial.start_center;
     let r0 = f64::from(radial.start_radius);
     let dr = f64::from(radial.end_radius) - r0;
+    if d.x == 0. && d.y == 0. {
+        // Only the circle whose radius is the distance to the center is valid.
+        let t = (q.hypot2().sqrt() - r0) / dr;
+        return t.is_finite().then_some(t);
+    }
     let a = d.hypot2() - dr * dr;
     let b = -2. * (q.dot(d) + r0 * dr);
     let c = q.hypot2() - r0 * r0;
@@ -1286,7 +1304,9 @@ mod tests {
     fn two_circle_radial_sampling_matches_tiny_skia_across_topologies_and_extend() {
         let cases = [
             ((32., 32.), 0., (32., 32.), 20.),
+            ((32., 32.), 5., (32., 32.), 24.),
             ((32., 32.), 24., (32., 32.), 5.),
+            ((32.5, 32.5), 9., (32.5, 32.5), 0.),
             ((12., 32.), 4., (44., 32.), 12.),
             ((12., 32.), 10., (44., 32.), 10.),
             ((44., 32.), 12., (12., 32.), 4.),
@@ -1482,6 +1502,14 @@ mod tests {
         ]);
         let color = GradientPaint::new(&wide).unwrap().sample((5., 0.).into());
         assert!(color.iter().all(|v| *v >= 0. && *v <= 0.5));
+
+        let single = Gradient::new_linear((0., 0.), (10., 0.))
+            .with_stops([Color::new([0.5, 0.25, 1., 0.5])])
+            .with_interpolation_cs(Cs::Oklab);
+        assert_eq!(
+            GradientPaint::new(&single).unwrap().sample((5., 0.).into()),
+            [0.25, 0.125, 0.5, 0.5]
+        );
 
         let mut cache = PathCache::default();
         let mut ids = Vec::new();

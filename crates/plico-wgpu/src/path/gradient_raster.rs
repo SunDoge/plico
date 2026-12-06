@@ -215,23 +215,47 @@ mod tests {
                 pixel[3] = 0;
             }
         }
-        for (name, end, inverse, surface) in [
+        for (name, brush, inverse, surface) in [
             (
                 "horizontal",
-                (141., 0.),
+                Gradient::new_linear((0., 0.), (141., 0.)),
                 Affine::translate((2.75, -1.25)),
                 &surface,
             ),
             (
                 "vertical",
-                (0., 88.),
+                Gradient::new_linear((0., 0.), (0., 88.)),
                 Affine::scale_non_uniform(1., 0.75),
                 &surface,
             ),
-            ("diagonal", (141., 88.), Affine::rotate(0.3), &surface),
-            ("sparse", (141., 0.), Affine::IDENTITY, &sparse),
+            (
+                "diagonal",
+                Gradient::new_linear((0., 0.), (141., 88.)),
+                Affine::rotate(0.3),
+                &surface,
+            ),
+            (
+                "sparse",
+                Gradient::new_linear((0., 0.), (141., 0.)),
+                Affine::IDENTITY,
+                &sparse,
+            ),
+            (
+                "concentric",
+                Gradient::new_two_point_radial((78., 49.), 20., (78., 49.), 82.)
+                    .with_extend(peniko::Extend::Repeat),
+                Affine::scale_non_uniform(0.85, 1.2),
+                &surface,
+            ),
+            (
+                "two-center",
+                Gradient::new_two_point_radial((76., 45.), 20., (78., 49.), 82.)
+                    .with_extend(peniko::Extend::Repeat),
+                Affine::scale_non_uniform(0.85, 1.2),
+                &surface,
+            ),
         ] {
-            let gradient = GradientPaint::new(&Gradient::new_linear((0., 0.), end).with_stops([
+            let gradient = GradientPaint::new(&brush.with_stops([
                 Color::from_rgba8(43, 110, 195, 220),
                 Color::from_rgba8(114, 102, 207, 101),
             ]))

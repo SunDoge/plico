@@ -348,6 +348,7 @@ impl Renderer {
         origin: [f32; 2],
         encoder: &mut wgpu::CommandEncoder,
         folded_background: bool,
+        partial_frame: bool,
     ) -> Result<PreparedInstances> {
         #[cfg(all(target_os = "linux", feature = "system-text"))]
         {
@@ -373,8 +374,18 @@ impl Renderer {
                 } else {
                     warm?;
                 }
+                // A tile binds the glyph atlas while encoding the shared
+                // pass. Publish its texture before that bind is captured.
+                self.upload_glyphs();
             }
-            let result = self.encode_items(items, size, origin, encoder, folded_background);
+            let result = self.encode_items(
+                items,
+                size,
+                origin,
+                encoder,
+                folded_background,
+                partial_frame,
+            );
             let result = if matches!(
                 result,
                 Err(Error::Text {
@@ -386,7 +397,14 @@ impl Renderer {
                     .expect("atlas full implies atlas exists")
                     .clear();
                 self.text_stats.recycled_frames += 1;
-                self.encode_items(items, size, origin, encoder, folded_background)
+                self.encode_items(
+                    items,
+                    size,
+                    origin,
+                    encoder,
+                    folded_background,
+                    partial_frame,
+                )
             } else {
                 result
             };
@@ -395,7 +413,14 @@ impl Renderer {
             Ok(instances)
         }
         #[cfg(not(all(target_os = "linux", feature = "system-text")))]
-        self.encode_items(items, size, origin, encoder, folded_background)
+        self.encode_items(
+            items,
+            size,
+            origin,
+            encoder,
+            folded_background,
+            partial_frame,
+        )
     }
     #[cfg(all(target_os = "linux", feature = "system-text"))]
     fn warm_layer_text(&mut self, items: DrawSource<'_>, size: [u32; 2]) -> Result<()> {
@@ -533,6 +558,7 @@ impl Renderer {
         origin: [f32; 2],
         encoder: &mut wgpu::CommandEncoder,
         folded_background: bool,
+        partial_frame: bool,
     ) -> Result<PreparedInstances> {
         let [width, height] = size;
         let mut instances = std::mem::take(&mut self.pass_scratch.instances);
@@ -551,7 +577,7 @@ impl Renderer {
         };
         self.batch_stats.occlusion_culled_draws += culled;
         let mut batched_layers = if depth == 0 {
-            self.encode_atlas_layers(items, encoder)?
+            self.encode_atlas_layers(items, encoder, partial_frame)?
         } else {
             Vec::new()
         }
