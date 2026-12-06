@@ -221,6 +221,12 @@ impl<'t> Ui<'t> {
     }
 
     /// Query whether a retained widget currently owns hover/focus.
+    /// Read another node's last window-space layout. Returns `None` if it has
+    /// not been laid out, was removed, or belongs to another tree.
+    pub fn rect_of(&self, id: NodeId) -> Option<kurbo::Rect> {
+        self.tree.rect_of(id)
+    }
+
     #[inline]
     pub fn is_hovered(&self, id: NodeId) -> bool {
         self.tree.hovered == Some(id)

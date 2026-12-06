@@ -10,6 +10,7 @@
 2. **Minimal `Ui` Surface**
    - `Ui` intentionally exposes **no widget methods** (`ui.text`, `ui.button`, etc.).
    - `Ui` only provides tree & runtime primitives: `scope`, `keyed`, `memo`, `provide`, `env::<T>()`, `local`, `time`, `theme`, `widget`, `container`.
+   - `ui.widget` and `ui.container` return a mount-scoped `NodeId`. Use business keys to reconcile declarations and `ui.rect_of(id)` to read the last layout of another mounted node. Geometry is unavailable before layout and after unmount. A remount gets a new ID, including for accessibility and IME.
 3. **Full Readable Style Names + Common Helpers**
    - Full property names (`.padding()`, `.background()`, `.radius()`, `.font_size()`, `.border()`) paired with ergonomic helpers (`.width_full()`, `.height_full()`, `.size_full()`, `.center()`).
    - `plico fmt` formats `#[rustfmt::skip]` functions taking `&mut Ui` with packed horizontal chains so UI trees stay compact and visually scannable.

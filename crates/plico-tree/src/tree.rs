@@ -115,6 +115,7 @@ impl Widget for PassThroughWidget {
 
 /// Retained slot for one mounted [`Widget`] node.
 pub(crate) struct WidgetPod {
+    id: NodeId,
     pub(crate) parent: Option<NodeId>,
     pub(crate) widget_type: TypeId,
     pub(crate) widget: Option<Box<dyn Widget>>,
@@ -159,7 +160,7 @@ impl EnvStack {
 
 /// Internal storage of [`Tree`], borrowed by [`LayoutCx`] and [`PaintCx`].
 pub(crate) struct TreeInner {
-    pub(crate) pods: Vec<Option<WidgetPod>>,
+    pods: Vec<Option<WidgetPod>>,
     free: Vec<usize>,
     pub(crate) root: NodeId,
     pub(crate) hovered: Option<NodeId>,
@@ -185,10 +186,16 @@ pub(crate) struct TreeInner {
 
 impl TreeInner {
     fn new() -> Self {
-        let mut inner = Self {
-            pods: Vec::new(),
+        let root = NodeId::allocate(0);
+        Self {
+            pods: vec![Some(Self::new_pod(
+                root,
+                None,
+                TypeId::of::<RootWidget>(),
+                Box::new(RootWidget),
+            ))],
             free: Vec::new(),
-            root: NodeId(0),
+            root,
             hovered: None,
             pressed: None,
             focused: None,
@@ -208,9 +215,7 @@ impl TreeInner {
             device_scale: 1.,
             animation_requested: false,
             rebuild_at: None,
-        };
-        inner.root = inner.alloc_pod(None, TypeId::of::<RootWidget>(), Box::new(RootWidget));
-        inner
+        }
     }
 
     pub(crate) fn alloc_pod(
@@ -220,7 +225,25 @@ impl TreeInner {
         widget: Box<dyn Widget>,
     ) -> NodeId {
         self.created += 1;
-        let pod = WidgetPod {
+        let slot = self.free.pop().unwrap_or(self.pods.len());
+        let id = NodeId::allocate(slot);
+        let pod = Self::new_pod(id, parent, widget_type, widget);
+        if slot == self.pods.len() {
+            self.pods.push(Some(pod));
+        } else {
+            self.pods[slot] = Some(pod);
+        }
+        id
+    }
+
+    fn new_pod(
+        id: NodeId,
+        parent: Option<NodeId>,
+        widget_type: TypeId,
+        widget: Box<dyn Widget>,
+    ) -> WidgetPod {
+        WidgetPod {
+            id,
             parent,
             widget_type,
             widget: Some(widget),
@@ -232,14 +255,6 @@ impl TreeInner {
             last_constraints: None,
             cached_scene: None,
             last_paint_state: (false, false, false),
-        };
-        if let Some(idx) = self.free.pop() {
-            self.pods[idx] = Some(pod);
-            NodeId(idx)
-        } else {
-            let idx = self.pods.len();
-            self.pods.push(Some(pod));
-            NodeId(idx)
         }
     }
 
@@ -250,7 +265,7 @@ impl TreeInner {
         }
         let mut current = Some(id);
         while let Some(nid) = current {
-            let Some(pod) = self.pods.get_mut(nid.0).and_then(Option::as_mut) else {
+            let Some(pod) = self.pods.get_mut(nid.slot()).and_then(Option::as_mut) else {
                 break;
             };
             let prev = pod.dirty;
@@ -266,9 +281,9 @@ impl TreeInner {
     }
 
     pub(crate) fn remove_subtree(&mut self, id: NodeId) {
-        if let Some(pod) = self.pods[id.0].take() {
+        if let Some(pod) = self.pods[id.slot()].take() {
             self.removed += 1;
-            self.free.push(id.0);
+            self.free.push(id.slot());
             if self.hovered == Some(id) {
                 self.hovered = None;
             }
@@ -286,13 +301,34 @@ impl TreeInner {
     }
 
     #[inline]
+    pub(crate) fn get_pod(&self, id: NodeId) -> Option<&WidgetPod> {
+        self.pods
+            .get(id.slot())?
+            .as_ref()
+            .filter(|pod| pod.id == id)
+    }
+
+    #[inline]
     pub(crate) fn pod(&self, id: NodeId) -> &WidgetPod {
-        self.pods[id.0].as_ref().expect("valid NodeId")
+        let pod = self.pods[id.slot()].as_ref().expect("valid NodeId");
+        assert_eq!(pod.id, id, "stale or foreign layout handle");
+        pod
     }
 
     #[inline]
     pub(crate) fn pod_mut(&mut self, id: NodeId) -> &mut WidgetPod {
-        self.pods[id.0].as_mut().expect("valid NodeId")
+        let pod = self.pods[id.slot()].as_mut().expect("valid NodeId");
+        assert_eq!(pod.id, id, "stale or foreign layout handle");
+        pod
+    }
+
+    pub(crate) fn node_count(&self) -> usize {
+        self.pods.len() - self.free.len()
+    }
+
+    pub(crate) fn rect_of(&self, id: NodeId) -> Option<Rect> {
+        let pod = self.get_pod(id)?;
+        pod.last_constraints.map(|_| pod.world_rect)
     }
 
     pub(crate) fn children_of(&self, id: NodeId) -> Vec<NodeId> {
@@ -683,12 +719,10 @@ impl Tree {
         self.inner.hovered
     }
 
-    pub fn rect_of(&self, id: NodeId) -> Rect {
-        self.inner.pod(id).world_rect
-    }
-
-    pub fn size_of(&self, id: NodeId) -> Size {
-        self.inner.pod(id).size
+    /// Last window-space layout rectangle. Returns `None` before layout or once
+    /// the widget has been removed. Handles from other trees also return `None`.
+    pub fn rect_of(&self, id: NodeId) -> Option<Rect> {
+        self.inner.rect_of(id)
     }
 
     /// Execute one immediate declaration pass against the retained tree.
@@ -777,7 +811,7 @@ impl Tree {
                 .as_deref()
                 .is_some_and(Widget::is_modal)
             {
-                modal_root = Some((overlay_id.0 as u64) + 1);
+                modal_root = Some(overlay_id.raw());
                 break;
             }
         }
@@ -786,7 +820,7 @@ impl Tree {
             revision: self.inner.semantics_revision,
             nodes,
             root_children,
-            focus: self.inner.focused.map(|id| (id.0 as u64) + 1),
+            focus: self.inner.focused.map(NodeId::raw),
             modal_root,
             hosted_text: None,
             input_text: std::collections::BTreeMap::new(),
@@ -800,7 +834,7 @@ impl Tree {
         parent_children: &mut Vec<u64>,
     ) {
         let pod = self.inner.pod(id);
-        let sem_id = (id.0 as u64) + 1;
+        let sem_id = id.raw();
         let mut node = SemanticNode {
             id: sem_id,
             role: SemanticRole::Generic,
@@ -1099,15 +1133,14 @@ impl Tree {
 
     /// Look up the first retained widget of type `W` (useful in deterministic tests).
     pub fn find_widget<W: Widget>(&self, pred: impl Fn(&W) -> bool) -> Option<NodeId> {
-        for (idx, pod) in self.inner.pods.iter().enumerate() {
-            let Some(pod) = pod else { continue };
+        for pod in self.inner.pods.iter().flatten() {
             if let Some(w) = pod
                 .widget
                 .as_deref()
                 .and_then(|w| w.as_any().downcast_ref::<W>())
                 && pred(w)
             {
-                return Some(NodeId(idx));
+                return Some(pod.id);
             }
         }
         None

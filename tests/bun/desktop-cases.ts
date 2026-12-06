@@ -8,6 +8,11 @@ export function desktopPackageTests() {
 
 export const desktopCases: Selection[] = [
   {
+    title: "retained tree identity, layout, input, and rendering",
+    package: "plico-tree",
+    targets: [{ test: "closed_loop" }],
+  },
+  {
     title: "desktop SVG lifetimes and toggle behavior",
     package: "plico-desktop",
     targets: [{ test: "svg_assets" }, { test: "toggles" }, { test: "native_surface" }],

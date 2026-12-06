@@ -104,7 +104,7 @@ impl<V: TreeView> TreeTester<V> {
             .tree
             .find_widget::<ButtonWidget>(|b| b.label == label)
             .unwrap_or_else(|| panic!("button `{label}` not found"));
-        let rect = self.source.tree.rect_of(id);
+        let rect = self.source.tree.rect_of(id).expect("laid-out widget");
         self.click_point(rect.center().x as f32, rect.center().y as f32);
     }
 
@@ -114,7 +114,7 @@ impl<V: TreeView> TreeTester<V> {
             .tree
             .find_widget::<ToggleWidget>(|t| t.label == label)
             .unwrap_or_else(|| panic!("toggle `{label}` not found"));
-        let rect = self.source.tree.rect_of(id);
+        let rect = self.source.tree.rect_of(id).expect("laid-out widget");
         self.click_point(rect.center().x as f32, rect.center().y as f32);
     }
 
@@ -124,7 +124,7 @@ impl<V: TreeView> TreeTester<V> {
             .tree
             .find_widget::<TextInputWidget>(|t| t.label == label)
             .unwrap_or_else(|| panic!("text_input `{label}` not found"));
-        let rect = self.source.tree.rect_of(id);
+        let rect = self.source.tree.rect_of(id).expect("laid-out widget");
         self.click_point(rect.center().x as f32, rect.center().y as f32);
     }
 

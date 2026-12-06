@@ -11,6 +11,7 @@ use std::{ops::Range, sync::Arc};
 use web_time::Instant;
 
 use crate::{
+    key::NodeId,
     style::{Color, Theme, resolve_color},
     tree::Tree,
     ui::Ui,
@@ -111,7 +112,7 @@ impl<V: TreeView> TreeSource<V> {
         }
     }
 
-    pub fn focused(&self) -> Option<crate::key::NodeId> {
+    pub fn focused(&self) -> Option<NodeId> {
         self.tree.focused()
     }
 
@@ -242,7 +243,7 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
         self.tree.paint(scene, tcx, self.viewport);
         let paint_ms = start_paint.elapsed().as_secs_f64() * 1000.;
 
-        let node_count = self.tree.inner.pods.iter().filter(|p| p.is_some()).count();
+        let node_count = self.tree.inner.node_count();
         Ok((node_count, build_ms, paint_ms))
     }
 
@@ -260,13 +261,12 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
     fn handle_semantic_action(&mut self, action: SemanticAction) -> bool {
         match action {
             SemanticAction::Click { target } => {
-                let Some(idx) = target.checked_sub(1).map(|v| v as usize) else {
+                let Some(id) = NodeId::from_raw(target) else {
                     return false;
                 };
-                let Some(pod) = self.tree.inner.pods.get(idx).and_then(Option::as_ref) else {
+                let Some(pod) = self.tree.inner.get_pod(id) else {
                     return false;
                 };
-                let id = crate::key::NodeId(idx);
                 let center = pod.world_rect.center();
                 let make = |phase| {
                     UiEvent::Pointer(PointerEvent {
@@ -290,26 +290,21 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
                 down.handled || up.handled
             }
             SemanticAction::Focus { target } => {
-                let Some(idx) = target.checked_sub(1).map(|v| v as usize) else {
+                let Some(id) = NodeId::from_raw(target) else {
                     return false;
                 };
-                if self.tree.inner.pods.get(idx).is_some_and(Option::is_some) {
-                    if !self
-                        .tree
-                        .inner
-                        .pod(crate::key::NodeId(idx))
-                        .widget
-                        .as_deref()
-                        .is_some_and(crate::Widget::focusable)
-                    {
-                        return false;
-                    }
-                    self.tree.inner.set_focus(Some(crate::key::NodeId(idx)));
-                    self.tree.needs_paint = true;
-                    true
-                } else {
-                    false
+                let focusable = self
+                    .tree
+                    .inner
+                    .get_pod(id)
+                    .and_then(|pod| pod.widget.as_deref())
+                    .is_some_and(crate::Widget::focusable);
+                if !focusable {
+                    return false;
                 }
+                self.tree.inner.set_focus(Some(id));
+                self.tree.needs_paint = true;
+                true
             }
             _ => false,
         }
@@ -322,7 +317,7 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
         let r = pod.world_rect;
         if let Some(state) = widget.ime_state() {
             return Some(ImeState {
-                client_id: (id.0 as u64) + 1,
+                client_id: id.raw(),
                 cursor_area: window_bounds(state.cursor_area, r.origin()),
                 surrounding_text: state.surrounding_text,
                 surrounding_cursor: state.surrounding_cursor,
@@ -339,7 +334,7 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
         let text = widget.ime_text()?;
         let utf16_len = text.encode_utf16().count();
         Some(ImeState {
-            client_id: (id.0 as u64) + 1,
+            client_id: id.raw(),
             cursor_area: [r.x0, r.y0, r.x1, r.y1],
             surrounding_text: text.to_owned(),
             surrounding_cursor: text.len(),

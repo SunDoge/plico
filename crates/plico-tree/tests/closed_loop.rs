@@ -166,7 +166,7 @@ fn button_switch_and_text_input_closed_loop() {
         .tree
         .find_widget::<ButtonWidget>(|b| b.label == "Increment")
         .unwrap();
-    let btn_rect = source.tree.rect_of(btn_id);
+    let btn_rect = source.tree.rect_of(btn_id).expect("laid-out widget");
     click_at(
         &mut source,
         &mut tcx,
@@ -180,7 +180,7 @@ fn button_switch_and_text_input_closed_loop() {
         .tree
         .find_widget::<ToggleWidget>(|t| t.label == "Notifications")
         .unwrap();
-    let sw_rect = source.tree.rect_of(sw_id);
+    let sw_rect = source.tree.rect_of(sw_id).expect("laid-out widget");
     click_at(
         &mut source,
         &mut tcx,
@@ -194,7 +194,7 @@ fn button_switch_and_text_input_closed_loop() {
         .tree
         .find_widget::<TextInputWidget>(|t| t.label == "Search")
         .unwrap();
-    let input_rect = source.tree.rect_of(input_id);
+    let input_rect = source.tree.rect_of(input_id).expect("laid-out widget");
     click_at(
         &mut source,
         &mut tcx,
@@ -245,11 +245,11 @@ fn single_pass_form_label_column_and_aspect_fit() {
     tree.layout(&mut tcx, Size::new(800., 600.));
 
     let form_id = tree.find_widget::<FormWidget>(|_| true).unwrap();
-    let form_rect = tree.rect_of(form_id);
+    let form_rect = tree.rect_of(form_id).expect("laid-out widget");
     assert!(form_rect.height() > 50.);
 
     let aspect_id = tree.find_widget::<AspectFitWidget>(|_| true).unwrap();
-    let aspect_rect = tree.rect_of(aspect_id);
+    let aspect_rect = tree.rect_of(aspect_id).expect("laid-out widget");
     assert!(aspect_rect.width() > 700.);
 }
 
@@ -309,7 +309,7 @@ fn real_wgpu_offscreen_capture_renders_and_updates_on_click() {
         .tree
         .find_widget::<ButtonWidget>(|b| b.label == "Increment")
         .unwrap();
-    let btn_rect = source.tree.rect_of(btn_id);
+    let btn_rect = source.tree.rect_of(btn_id).expect("laid-out widget");
     let mut tcx = TextContext::new();
     click_at(
         &mut source,
@@ -373,7 +373,7 @@ fn grid_slider_and_scroll_without_rebuild() {
 
     // 1. Wheel scroll over the scroll viewport does NOT re-run show()!
     let scroll_id = source.tree.find_widget::<ScrollWidget>(|_| true).unwrap();
-    let scroll_rect = source.tree.rect_of(scroll_id);
+    let scroll_rect = source.tree.rect_of(scroll_id).expect("laid-out widget");
     source.dispatch(
         &mut tcx,
         UiEvent::Wheel(WheelEvent {
@@ -395,7 +395,7 @@ fn grid_slider_and_scroll_without_rebuild() {
 
     // 2. Focus slider & press ArrowRight to step by +5
     let slider_id = source.tree.find_widget::<SliderWidget>(|_| true).unwrap();
-    let slider_rect = source.tree.rect_of(slider_id);
+    let slider_rect = source.tree.rect_of(slider_id).expect("laid-out widget");
     click_at(
         &mut source,
         &mut tcx,
@@ -470,7 +470,7 @@ fn duplicate_key_diagnostics_and_clean_frame_layout_paint_cache() {
     let btn_id = tree
         .find_widget::<ButtonWidget>(|b| b.label == "Target")
         .unwrap();
-    let btn_rect = tree.rect_of(btn_id);
+    let btn_rect = tree.rect_of(btn_id).expect("laid-out widget");
     tree.handle_event(&pointer_event(
         PointerPhase::Move,
         btn_rect.center().x as f32,
@@ -555,7 +555,7 @@ fn portal_modal_escapes_clip_blocks_background_and_exposes_semantics() {
         .tree
         .find_widget::<ButtonWidget>(|b| b.label == "Background Action")
         .unwrap();
-    let bg_rect = source.tree.rect_of(bg_id);
+    let bg_rect = source.tree.rect_of(bg_id).expect("laid-out widget");
     click_at(
         &mut source,
         &mut tcx,
@@ -693,4 +693,81 @@ fn shader_surface_reuses_identity_through_pause_and_scale_changes() {
         .render_frame(&mut scene, &mut text, (120, 80), 2.)
         .unwrap();
     assert_eq!(effect(&scene).uniform_words()[2], 2.);
+}
+
+#[test]
+fn remounted_widgets_reject_stale_and_foreign_handles() {
+    use plico_renderer::SemanticAction;
+
+    #[derive(Default)]
+    struct Demo {
+        visible: bool,
+        clicks: usize,
+    }
+
+    impl TreeView for Demo {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            if self.visible && button("Count").key("persistent-key").show(ui).clicked() {
+                self.clicks += 1;
+            }
+        }
+    }
+
+    let mut tester = plico_tree::TreeTester::new(Demo {
+        visible: true,
+        ..Demo::default()
+    });
+    let widget = |tree: &Tree| {
+        tree.find_widget::<ButtonWidget>(|widget| widget.label == "Count")
+            .expect("retained Count button")
+    };
+    let original = widget(&tester.source.tree);
+    let original_semantics = tester.find("Count").unwrap().id;
+    tester.source.request_rebuild();
+    tester.frame();
+    assert_eq!(widget(&tester.source.tree), original);
+
+    tester.source.update(|view| view.visible = false);
+    tester.frame();
+    assert_eq!(tester.source.tree.rect_of(original), None);
+    tester.source.update(|view| view.visible = true);
+    tester.frame();
+
+    let current = widget(&tester.source.tree);
+    let current_semantics = tester.find("Count").unwrap().id;
+    assert_ne!(current, original);
+    // Low bits deliberately identify the reused arena slot.
+    assert_eq!(current.raw() as u32, original.raw() as u32);
+    assert_eq!(tester.source.tree.rect_of(original), None);
+    assert!(tester.source.tree.rect_of(current).is_some());
+
+    let mut other = Tree::new();
+    other.declare(|ui| {
+        let (id, _) = ui.widget(button("Count"));
+        assert_eq!(ui.rect_of(id), None);
+        assert_eq!(ui.rect_of(current), None);
+    });
+    assert_ne!(widget(&other), current);
+    assert_eq!(other.rect_of(current), None);
+    assert_eq!(tester.source.tree.rect_of(widget(&other)), None);
+
+    assert!(
+        !tester.source.handle_semantic_action(SemanticAction::Click {
+            target: original_semantics,
+        })
+    );
+    assert!(
+        !tester.source.handle_semantic_action(SemanticAction::Focus {
+            target: original_semantics,
+        })
+    );
+    assert_eq!(tester.view().clicks, 0);
+    assert!(tester.source.handle_semantic_action(SemanticAction::Focus {
+        target: current_semantics,
+    }));
+    assert_eq!(tester.source.focused(), Some(current));
+    assert!(tester.source.handle_semantic_action(SemanticAction::Click {
+        target: current_semantics,
+    }));
+    assert_eq!(tester.view().clicks, 1);
 }

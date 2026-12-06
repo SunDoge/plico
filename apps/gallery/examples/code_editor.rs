@@ -118,7 +118,7 @@ mod native {
                 .find_widget::<HostedWidget<plico_editor::CodeEditor>>(|_| true)
                 .unwrap();
             assert_eq!(demo.source.focused(), Some(editor));
-            let area = demo.source.tree.rect_of(editor);
+            let area = demo.source.tree.rect_of(editor).expect("laid-out widget");
             assert!(area.width() > 600. && area.height() > 350., "{area:?}");
             let ime = demo
                 .source
