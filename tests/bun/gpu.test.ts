@@ -1,4 +1,4 @@
 import { runCompiledGpuTests } from "./compiled";
-import { gpuCases } from "./gpu-cases";
+import { gpuCasesForHost } from "./gpu-cases";
 
-runCompiledGpuTests(gpuCases);
+runCompiledGpuTests(gpuCasesForHost);

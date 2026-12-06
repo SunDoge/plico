@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, ci/verify-host-target]
     paths-ignore:
       - '**/*.md'
       - 'release-plz.toml'
@@ -36,7 +36,7 @@ env:
 
 jobs:
   android:
-    name: Android host and platform boundaries
+    name: Core Rust and Android checks
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -47,13 +47,26 @@ jobs:
         with:
           toolchain: stable
           target: aarch64-linux-android,x86_64-linux-android
-          cache-key: android-ci-v1
+          cache-key: android-core-deps-v1
           cache-save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
           install_args: bun
       - run: bun install --frozen-lockfile
       - run: bun run test:android
+      - name: Install core test dependencies
+        run: |
+          bash .github/scripts/configure-ubuntu-apt.sh
+          timeout --kill-after=5s 180s sudo apt-get update --error-on=any
+          timeout --kill-after=5s 180s sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev libfontconfig1-dev
+      - name: Run core Rust and recipe tests with Bun
+        run: |
+          bun run test:core
+          bun run test:recipes
+      - name: Exercise native audio callbacks on an ALSA null device
+        run: |
+          echo 'pcm.!default { type null }' > "$RUNNER_TEMP/plico-null-asound.conf"
+          ALSA_CONFIG_PATH="$RUNNER_TEMP/plico-null-asound.conf" bun run test:rust -p plico-audio --all-features --test output -- --ignored
 
   browser:
     name: Browser media and component previews
@@ -67,7 +80,8 @@ jobs:
         with:
           toolchain: stable
           target: wasm32-unknown-unknown
-          cache-key: browser-wasm-v1
+          cache-key: browser-wasm-v2
+          components: clippy
           cache-on-failure: false
           cache-save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
@@ -113,6 +127,11 @@ jobs:
       - name: Exercise WebKit with the same WASM module
         run: timeout --kill-after=10s 120s node crates/plico-video/web/smoke.cjs "${CARGO_TARGET_DIR:-target}/browser-video-probe" webkit
 
+      - name: Check browser host and split UI with wgpu
+        run: cargo clippy --locked --profile ci -p plico-editor -p plico-web-host --features gallery,split --target wasm32-unknown-unknown -- -D warnings
+      - name: Check native and WASM module interoperability
+        run: bun run test:wasm
+
   quality:
     name: Lightweight Rust checks
     runs-on: ubuntu-24.04
@@ -124,12 +143,47 @@ jobs:
       - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2
         with:
           toolchain: stable
-          cache-key: workspace-ci-v2
-          cache-workspace-crates: true
+          cache-key: desktop-deps-v2
+          cache-workspace-crates: false
+          cache-on-failure: false
+          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          install_args: bun
+      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/desktop-deps
+        with:
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
+      - name: Run desktop integration and software Vulkan tests with Bun
+        env:
+          WGPU_BACKEND: vulkan
+        run: |
+          driver=$(dpkg-query -L "mesa-vulkan-drivers:$(dpkg --print-architecture)" | grep -E '/lvp_icd[^/]*\.json$')
+          test -r "$driver"
+          export VK_DRIVER_FILES="$driver"
+          # napi-rs always passes the host triple explicitly. Use the same
+          # Cargo target for the test harnesses and the native Gallery addon.
+          export CARGO_BUILD_TARGET="$(rustc --print host-tuple)"
+          bun run test:native-ci
+      - name: Run typed UI tests with the same Gallery addon
+        run: bun run test:gallery:quick
+
+  lint:
+    name: Rust formatting, Clippy, and X11 checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2
+        with:
+          toolchain: stable
+          cache-key: lint-deps-v1
+          cache-workspace-crates: false
           cache-on-failure: false
           cache-save-if: ${{ github.ref == 'refs/heads/main' }}
           components: rustfmt,clippy
-          target: wasm32-unknown-unknown
       - name: Check Rust and component formatting
         run: |
           export RUSTFMT="$(rustup which rustfmt)"
@@ -138,60 +192,9 @@ jobs:
         with:
           install_args: bun
       - run: bun install --frozen-lockfile
-      - name: Prepare apt archive cache
-        id: apt-cache-key
-        run: |
-          mkdir -p "$RUNNER_TEMP/plico-apt" "$RUNNER_TEMP/plico-apt-cache"
-          echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
-      - name: Restore apt archives
-        id: apt-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: ./.github/actions/desktop-deps
         with:
-          path: ${{ runner.temp }}/plico-apt-cache/*.deb
-          key: apt-ubuntu-24.04-${{ runner.arch }}-${{ hashFiles('.github/workflows/ci.yml') }}-${{ steps.apt-cache-key.outputs.week }}
-          restore-keys: |
-            apt-ubuntu-24.04-${{ runner.arch }}-
-      - name: Configure Ubuntu package sources
-        run: bash .github/scripts/configure-ubuntu-apt.sh
-      - name: Install desktop compile dependencies
-        timeout-minutes: 18
-        run: |
-          packages=(
-            pkg-config libfontconfig1-dev libfreetype6-dev libpango1.0-dev libwayland-dev libxkbcommon-dev
-            libx11-dev libxi-dev libxcursor-dev libxrandr-dev libxinerama-dev
-            libgtk-3-dev libgtk-4-dev xclip xvfb xauth libasound2-dev libudev-dev libvulkan1 mesa-vulkan-drivers ffmpeg
-            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
-            gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-libav
-          )
-
-          # Stage downloads in the archive cache before invoking dpkg.
-          find "$RUNNER_TEMP/plico-apt-cache" -maxdepth 1 -name '*.deb' \
-            -exec cp -t "$RUNNER_TEMP/plico-apt" -- {} +
-          apt_options=(-o "Dir::Cache::archives=$RUNNER_TEMP/plico-apt")
-          timeout --kill-after=5s 180s sudo apt-get "${apt_options[@]}" update --error-on=any
-          timeout --kill-after=5s 720s sudo apt-get "${apt_options[@]}" \
-            install --download-only -y --no-install-recommends "${packages[@]}"
-          find "$RUNNER_TEMP/plico-apt" -maxdepth 1 -name '*.deb' \
-            -exec cp -t "$RUNNER_TEMP/plico-apt-cache" -- {} +
-          sudo apt-get "${apt_options[@]}" install --no-download -y --no-install-recommends "${packages[@]}"
-      - name: Save apt archives
-        if: github.ref == 'refs/heads/main' && steps.apt-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/plico-apt-cache/*.deb
-          key: ${{ steps.apt-cache.outputs.cache-primary-key }}
-      - name: Run core Rust and recipe tests with Bun
-        run: |
-          bun run test:core
-          bun run test:recipes
-      - name: Exercise native audio callbacks on an ALSA null device
-        run: |
-          echo 'pcm.!default { type null }' > "$RUNNER_TEMP/plico-null-asound.conf"
-          ALSA_CONFIG_PATH="$RUNNER_TEMP/plico-null-asound.conf" bun run test:rust -p plico-audio --all-features --test output -- --ignored
-      - name: Check native and WASM module interoperability
-        run: bun run test:wasm
-      - name: Run desktop integration tests with Bun
-        run: bun run test:desktop
+          runtime-tools: false
       - name: Check X11 clipboard ownership and lazy transfer
         run: bun test --check ./tests/bun/linux.test.ts -t "x11-.*clipboard"
       - name: Lint the mainline without optional backend SDKs
@@ -200,18 +203,6 @@ jobs:
       # example/test dependency graph into every workspace Clippy invocation.
       - name: Check the Bevy plugin library
         run: cargo clippy --locked --profile ci -p plico-bevy --lib -- -D warnings
-      - name: Check browser host and split UI with wgpu
-        run: cargo clippy --locked --profile ci -p plico-editor -p plico-web-host --features gallery,split --target wasm32-unknown-unknown -- -D warnings
-      - name: Verify offscreen pixels with Mesa software Vulkan
-        env:
-          WGPU_BACKEND: vulkan
-        run: |
-          driver=$(dpkg-query -L "mesa-vulkan-drivers:$(dpkg --print-architecture)" | grep -E '/lvp_icd[^/]*\.json$')
-          test -r "$driver"
-          export VK_DRIVER_FILES="$driver"
-          bun run test:gpu
-      - name: Run typed UI tests with the same Gallery addon
-        run: bun run test:gallery:quick
 
   windows:
     name: Windows MSVC compile
@@ -224,8 +215,8 @@ jobs:
       - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2
         with:
           toolchain: stable-x86_64-pc-windows-msvc
-          cache-key: workspace-ci-v2
-          cache-workspace-crates: true
+          cache-key: msvc-deps-v1
+          cache-workspace-crates: false
           cache-on-failure: false
           cache-save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
@@ -233,6 +224,30 @@ jobs:
           install_args: bun
       - run: bun install --frozen-lockfile
       - name: Check Windows MSVC with Bun
-        run: bun run test:windows
+        run: bun test --check ./tests/bun/windows-build.test.ts
+
+  windows-tests:
+    name: Windows native and Gallery tests
+    runs-on: windows-2025
+    timeout-minutes: 20
+    env:
+      CARGO_BUILD_TARGET: x86_64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2
+        with:
+          toolchain: stable-x86_64-pc-windows-msvc
+          cache-key: msvc-tests-deps-v2
+          cache-workspace-crates: false
+          cache-on-failure: false
+          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          install_args: bun
+      - run: bun install --frozen-lockfile
+      - name: Check Windows native behavior with Bun
+        run: bun test --check ./tests/bun/windows.test.ts
       - name: Run typed Gallery tests on Windows
         run: bun run test:gallery

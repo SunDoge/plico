@@ -296,7 +296,12 @@ fn real_wgpu_offscreen_capture_renders_and_updates_on_click() {
     assert_eq!(before.height(), 240);
     // Verify non-blank frame (more than 1 distinct pixel color rendered)
     let first_px = &before.rgba()[0..4];
-    let has_content = before.rgba().chunks_exact(4).any(|px| px != first_px);
+    let has_content = before
+        .rgba()
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .any(|px| px != first_px);
     assert!(has_content, "wgpu capture must render visible UI content");
 
     // Click the Increment button and re-capture

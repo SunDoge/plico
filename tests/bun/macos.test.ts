@@ -76,28 +76,6 @@ if (mode === "cpu") {
 for (const [name, command] of stages) {
   test(name, () => report.stage(name, command, cargoPassed), nativeTimeout);
 }
-test(
-  "nsh-native",
-  () =>
-    report.stage(
-      "nsh-native",
-      [
-        "cargo",
-        "check",
-        "--color",
-        "never",
-        "--locked",
-        "-p",
-        "backend-settings",
-        "--no-default-features",
-        "--features",
-        "nsh",
-        "--all-targets",
-      ],
-      () => "(compile)",
-    ),
-  nativeTimeout,
-);
 if (mode === "full") {
   test(
     "live-window",

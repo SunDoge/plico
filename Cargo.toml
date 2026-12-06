@@ -23,7 +23,7 @@ exclude = ["crates/plico-bevy/wgpu30", "crates/plico-desktop/reference", "vendor
 default-members = [".", "apps/gallery", "crates/plico", "crates/plico-cli"]
 
 [workspace.package]
-version = "0.7.0"
+version = "0.7.1"
 edition = "2024"
 license = "Apache-2.0"
 

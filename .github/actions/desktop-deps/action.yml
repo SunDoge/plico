@@ -1,0 +1,63 @@
+name: Ubuntu desktop dependencies
+description: Install native libraries for the desktop checks.
+inputs:
+  runtime-tools:
+    description: Install the GPU and media tools needed by desktop tests.
+    default: "true"
+  save-cache:
+    description: Save the shared apt archives on main.
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - name: Prepare apt archive cache
+      id: apt-cache-key
+      shell: bash
+      run: |
+        mkdir -p "$RUNNER_TEMP/plico-apt" "$RUNNER_TEMP/plico-apt-cache"
+        echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+    - name: Restore apt archives
+      id: apt-cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/plico-apt-cache/*.deb
+        key: apt-ubuntu-24.04-${{ runner.arch }}-${{ hashFiles('.github/actions/desktop-deps/action.yml', '.github/scripts/configure-ubuntu-apt.sh') }}-${{ steps.apt-cache-key.outputs.week }}
+        restore-keys: |
+          apt-ubuntu-24.04-${{ runner.arch }}-
+    - name: Configure Ubuntu package sources
+      shell: bash
+      run: bash .github/scripts/configure-ubuntu-apt.sh
+    - name: Install desktop compile dependencies
+      shell: bash
+      env:
+        PLICO_CI_RUNTIME_TOOLS: ${{ inputs.runtime-tools }}
+      run: |
+        packages=(
+          pkg-config libfontconfig1-dev libfreetype6-dev libpango1.0-dev libwayland-dev libxkbcommon-dev
+          libx11-dev libxi-dev libxcursor-dev libxrandr-dev libxinerama-dev
+          libgtk-3-dev libgtk-4-dev libasound2-dev libudev-dev xclip xvfb xauth
+          libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
+        )
+        if [[ "$PLICO_CI_RUNTIME_TOOLS" == true ]]; then
+          packages+=(
+            libvulkan1 mesa-vulkan-drivers ffmpeg
+            gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-libav
+          )
+        fi
+
+        # Stage downloads in the archive cache before invoking dpkg.
+        find "$RUNNER_TEMP/plico-apt-cache" -maxdepth 1 -name '*.deb' \
+          -exec cp -t "$RUNNER_TEMP/plico-apt" -- {} +
+        apt_options=(-o "Dir::Cache::archives=$RUNNER_TEMP/plico-apt")
+        timeout --kill-after=5s 180s sudo apt-get "${apt_options[@]}" update --error-on=any
+        timeout --kill-after=5s 720s sudo apt-get "${apt_options[@]}" \
+          install --download-only -y --no-install-recommends "${packages[@]}"
+        find "$RUNNER_TEMP/plico-apt" -maxdepth 1 -name '*.deb' \
+          -exec cp -t "$RUNNER_TEMP/plico-apt-cache" -- {} +
+        timeout --kill-after=5s 240s sudo apt-get "${apt_options[@]}" install --no-download -y --no-install-recommends "${packages[@]}"
+    - name: Save apt archives
+      if: inputs.save-cache == 'true' && steps.apt-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/plico-apt-cache/*.deb
+        key: ${{ steps.apt-cache.outputs.cache-primary-key }}
