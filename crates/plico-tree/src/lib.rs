@@ -35,7 +35,7 @@ pub mod prelude {
             breadcrumbs, button, button_base, calendar, checkbox, checkbox_group, chip,
             collapsible, color_picker, color_well, column, combobox, command_palette, date_input,
             decimal_input, divider, editable_text, empty_state, field, fieldset, find_bar, form,
-            grid, grid_view, hosted, icon, link, menu_button, meter, modal, number_input,
+            grid, grid_view, hosted, icon, image, link, menu_button, meter, modal, number_input,
             outline_row, pagination, panel, popover, progress, progress_ring, property_field,
             radio, radio_group, range_slider, rating, row, ruby_text, scroll, search_field,
             segmented, select, settings_row, settings_section, sidebar, skeleton, slider, spacer,

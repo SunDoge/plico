@@ -37,6 +37,17 @@ pub(crate) fn run_taffy_layout(
             child_ids_buf.push(tid);
         }
     }
+    let mut root_style = root_style;
+    if constraints.max.width.is_finite()
+        && (constraints.max.width - constraints.min.width).abs() < 0.01
+    {
+        root_style.size.width = taffy::Dimension::length(constraints.max.width);
+    }
+    if constraints.max.height.is_finite()
+        && (constraints.max.height - constraints.min.height).abs() < 0.01
+    {
+        root_style.size.height = taffy::Dimension::length(constraints.max.height);
+    }
     let Ok(root_tid) = taffy.new_with_children(root_style, child_ids_buf) else {
         return constraints.min;
     };

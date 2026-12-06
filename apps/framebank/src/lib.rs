@@ -5,12 +5,11 @@ mod ui;
 mod video;
 
 use media::{Asset, Catalog, IMAGES, MediaError, VIDEOS};
-use plico::{Theme, UiContext};
 use plico_desktop::{
-    EffectPayload, EffectQueue, EffectRequest, HostView, KeyEvent, WakeCallback, WindowOptions,
+    EffectPayload, EffectQueue, EffectRequest, KeyEvent, WakeCallback, WindowOptions,
 };
-use plico_dev::App;
 use plico_runtime::background::Worker;
+use plico_tree::{Theme, TreeView, Ui};
 use serde::{Deserialize, Serialize};
 use snafu::Snafu;
 use std::path::PathBuf;
@@ -41,11 +40,6 @@ struct Options {
     /// Write a PNG from the bundled sample library.
     #[usage(long)]
     capture: Option<PathBuf>,
-    /// Record a scripted preview as MP4.
-    #[usage(long)]
-    record: Option<PathBuf>,
-    #[usage(long, default = "30")]
-    fps: u32,
 }
 
 #[derive(Debug, Snafu)]
@@ -58,7 +52,7 @@ pub enum Error {
     Preview { source: plico_desktop::PreviewError },
     #[snafu(display("Could not save preview: {source}"))]
     Capture { source: plico_desktop::CaptureError },
-    #[snafu(display("--scenario requires --capture or --record; choose one output"))]
+    #[snafu(display("--scenario requires --capture"))]
     Options,
 }
 
@@ -235,26 +229,16 @@ impl Desktop {
                 #[cfg(not(feature = "video"))]
                 Effect::StopVideo => {}
                 #[cfg(not(feature = "video"))]
-                Effect::LoadVideo(value) => {
-                    let _ = value;
-                }
-                #[cfg(not(feature = "video"))]
-                Effect::Pause(value) | Effect::Mute(value) => {
-                    let _ = value;
-                }
-                #[cfg(not(feature = "video"))]
-                Effect::Seek(value) => {
-                    let _ = value;
-                }
+                Effect::LoadVideo(_) | Effect::Pause(_) | Effect::Mute(_) | Effect::Seek(_) => {}
             }
         }
         repaint
     }
 }
 
-impl HostView for Desktop {
-    fn show(&mut self, cx: &mut UiContext) {
-        self.app.show(cx);
+impl TreeView for Desktop {
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        self.app.show(ui);
     }
 
     fn theme(&self) -> Theme {
@@ -277,10 +261,6 @@ impl HostView for Desktop {
 
     fn commit_declaration(&mut self) -> bool {
         self.effects()
-    }
-
-    fn discard_declaration(&mut self) {
-        self.app.effects.clear();
     }
 
     fn poll_updates(&mut self) -> bool {
@@ -313,13 +293,11 @@ impl HostView for Desktop {
 
 pub fn run(design: Design) -> Result<(), Error> {
     let args = Options::parse();
-    if (args.capture.is_some() && args.record.is_some())
-        || (args.scenario.is_some() && args.capture.is_none() && args.record.is_none())
-    {
+    if args.scenario.is_some() && args.capture.is_none() {
         return Err(Error::Options);
     }
     let assets = media::samples().map_err(|source| Error::Samples { source })?;
-    if args.capture.is_some() || args.record.is_some() {
+    if let Some(path) = args.capture {
         let scenario = if let Some(path) = args.scenario {
             plico_desktop::PreviewScenario::load(path)
                 .map_err(|source| Error::Preview { source })?
@@ -333,25 +311,17 @@ pub fn run(design: Design) -> Result<(), Error> {
                 ..Default::default()
             }
         };
-        let create = |state: PreviewState| {
-            let mut app = Library::new(assets, false, design);
-            if let Some(id) = state.selected {
-                app.select(id);
-            }
-            plico_desktop::NativeApp(app)
-        };
-        if let Some(path) = args.capture {
-            scenario
-                .render(create)
-                .map_err(|source| Error::Preview { source })?
-                .write_png(path)
-                .map_err(|source| Error::Capture { source })?;
-        } else if let Some(path) = args.record {
-            scenario
-                .record_mp4(path, args.fps, create)
-                .map_err(|source| Error::Preview { source })?;
-        }
-        return Ok(());
+        return scenario
+            .render_tree(|state: PreviewState| {
+                let mut app = Library::new(assets, false, design);
+                if let Some(id) = state.selected {
+                    app.select(id);
+                }
+                app
+            })
+            .map_err(|source| Error::Preview { source })?
+            .write_png(path)
+            .map_err(|source| Error::Capture { source });
     }
 
     let options = WindowOptions::new()
@@ -361,6 +331,5 @@ pub fn run(design: Design) -> Result<(), Error> {
         .centered(true);
     let mut desktop = Desktop::new(Library::new(assets, cfg!(feature = "video"), design));
     desktop.import(args.files);
-    plico_desktop::run_source(plico_desktop::Source::new(desktop), options)
-        .map_err(|source| Error::Window { source })
+    plico_desktop::run_tree(desktop, options).map_err(|source| Error::Window { source })
 }
