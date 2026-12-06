@@ -442,3 +442,7 @@ to exercise the separate Linux menu window. It opens a submenu, checks that
 the disabled command exposes zero actions, dismisses each level with Escape,
 and selects two commands across successive opens. AccessKit's AT-SPI adapter currently also reports the
 disabled menu item as enabled and sensitive.
+
+Use `scripts/check-atspi-scroll-bounds.py` with the same runner to check
+scrolling geometry. It sends an AT-SPI scroll action to an offscreen label,
+then queries the moved labels' bounds and verifies the visible hit target.
