@@ -1597,6 +1597,35 @@ impl<V: HostView> FrameSource for Source<V> {
         self.semantics_enabled.then(|| self.shared_semantics())
     }
 
+    fn input_semantics(&self) -> Option<Arc<plico_renderer::SemanticSnapshot>> {
+        Some(self.shared_semantics())
+    }
+
+    fn pointer_target(
+        &self,
+        position: plico_renderer::Point,
+        button: plico_renderer::PointerButton,
+    ) -> Option<(u64, Option<u64>)> {
+        if button == plico_renderer::PointerButton::Secondary {
+            let hit = self
+                .adapter
+                .hit_secondary(&self.engine, position.x, position.y)?;
+            let owner =
+                crate::Adapter::context_menu_owner(&self.engine, hit).map(plico::Entity::raw);
+            return Some((hit.raw(), owner));
+        }
+        self.hit_test(position).map(|hit| (hit.raw(), None))
+    }
+
+    fn has_primary_pointer_capture(&self) -> bool {
+        self.adapter.pressed.is_some()
+            || self.adapter.has_collection_pointer_capture()
+            || self.adapter.has_table_pointer_capture()
+            || self.adapter.slider_drag.is_some()
+            || self.adapter.scrollbar_drag.is_some()
+            || self.adapter.backdrop_pressed.is_some()
+    }
+
     fn embedded_view_for_semantic_focus(&self, target: u64) -> Option<plico::EmbeddedViewKey> {
         if self.adapter.embedded_tab_stops.is_empty() {
             return None;

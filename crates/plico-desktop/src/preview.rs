@@ -153,7 +153,9 @@ impl<S> PreviewScenario<S> {
     ) -> Result<CapturedFrame, PreviewError> {
         self.physical_size()?;
         let v = self.viewport;
-        let mut source = plico_tree::TreeSource::new(create(self.state));
+        let clock = VirtualClock::default();
+        let mut source = plico_tree::TreeSource::with_clock(create(self.state), clock.clone());
+        source.set_semantics_enabled(!self.steps.is_empty());
         let mut text = TextContext::new();
         let renderer = session
             .renderer()
@@ -161,14 +163,17 @@ impl<S> PreviewScenario<S> {
         crate::capture::configure_text(renderer, &mut text, v.scale)
             .map_err(|source| PreviewError::Capture { source })?;
         source.build_frame(&mut text, v.width, v.height);
-        if self.time_ms > 0 {
-            let delta = Duration::from_millis(self.time_ms);
-            source
-                .tree
-                .set_time(plico_tree::FrameTime { now: delta, delta });
-            source.request_rebuild();
+        for step in self.steps {
+            clock
+                .advance(Duration::from_millis(step.after_ms))
+                .map_err(clock_error)?;
             source.build_frame(&mut text, v.width, v.height);
+            dispatch(&mut source, &mut text, &step.command)
+                .map_err(|source| PreviewError::Input { source })?;
         }
+        clock
+            .advance(Duration::from_millis(self.time_ms))
+            .map_err(clock_error)?;
         crate::capture::render_with_text(&mut source, renderer, &mut text, v.capture_options())
             .map(|(image, _)| image)
             .map_err(|source| PreviewError::Capture { source })

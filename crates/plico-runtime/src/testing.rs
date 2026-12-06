@@ -217,8 +217,14 @@ fn match_role<'a>(
     })
 }
 
-fn target_point<V: HostView>(
-    source: &Source<V>,
+fn input_semantics(source: &impl FrameSource) -> Result<Arc<SemanticSnapshot>, Error> {
+    source.input_semantics().ok_or_else(|| Error::Declaration {
+        message: "a laid-out semantic snapshot is required to find the input target".into(),
+    })
+}
+
+fn target_point(
+    source: &impl FrameSource,
     node: &SemanticNode,
     button: PointerButton,
 ) -> Result<Point, Error> {
@@ -231,34 +237,22 @@ fn target_point<V: HostView>(
         && bounds[2] > bounds[0]
         && bounds[3] > bounds[1];
     let hit = valid_bounds
-        .then(|| match button {
-            PointerButton::Secondary => {
-                source
-                    .adapter
-                    .hit_secondary(&source.engine, position.x, position.y)
-            }
-            _ => source.hit_test(position),
-        })
+        .then(|| source.pointer_target(position, button))
         .flatten();
-    let owner = hit
-        .filter(|_| button == PointerButton::Secondary)
-        .and_then(|e| crate::Adapter::context_menu_owner(&source.engine, e));
-    if hit.map(plico::Entity::raw) != Some(node.id)
-        && owner.map(plico::Entity::raw) != Some(node.id)
-    {
+    if !hit.is_some_and(|(hit, owner)| hit == node.id || owner == Some(node.id)) {
         return Err(Error::PointerTarget {
             role: node.role.as_str().into(),
             label: node.label.clone().unwrap_or_default(),
             x: position.x,
             y: position.y,
-            hit: hit.map(plico::Entity::raw),
+            hit: hit.map(|(hit, _)| hit),
         });
     }
     Ok(position)
 }
 
-fn pointer_click<V: HostView>(
-    source: &mut Source<V>,
+fn pointer_click(
+    source: &mut impl FrameSource,
     clipboard: &mut Option<TestClipboard>,
     role: &str,
     label: &str,
@@ -266,7 +260,7 @@ fn pointer_click<V: HostView>(
     button: PointerButton,
     modifiers: Modifiers,
 ) -> Result<(), Error> {
-    let tree = source.shared_semantics();
+    let tree = input_semantics(source)?;
     let target = find_target(&tree, role, label, occurrence)?;
     let position = target_point(source, target, button)?;
     route_event(
@@ -308,23 +302,23 @@ fn pointer_click<V: HostView>(
 
 /// Apply a shared command to an existing source, including the development host.
 /// The caller builds the resulting frame and owns transport/serialization.
-pub fn dispatch<V: HostView>(
-    source: &mut Source<V>,
+pub fn dispatch(
+    source: &mut impl FrameSource,
     text: &mut TextContext,
     command: &Command,
 ) -> Result<(), Error> {
     dispatch_with_pointer_modifiers(source, text, command, Modifiers::empty(), &mut None)
 }
 
-fn dispatch_with_pointer_modifiers<V: HostView>(
-    source: &mut Source<V>,
+fn dispatch_with_pointer_modifiers(
+    source: &mut impl FrameSource,
     text: &mut TextContext,
     command: &Command,
     modifiers: Modifiers,
     clipboard: &mut Option<TestClipboard>,
 ) -> Result<(), Error> {
     source
-        .try_prepare_for_event(text)
+        .prepare_for_event(text)
         .map_err(|error| Error::Declaration {
             message: error.to_string(),
         })?;
@@ -341,14 +335,7 @@ fn dispatch_with_pointer_modifiers<V: HostView>(
                     phase: PointerPhase::Move,
                     position: Point { x: *x, y: *y },
                     button: None,
-                    buttons: u32::from(
-                        source.adapter.pressed.is_some()
-                            || source.adapter.has_collection_pointer_capture()
-                            || source.adapter.has_table_pointer_capture()
-                            || source.adapter.slider_drag.is_some()
-                            || source.adapter.scrollbar_drag.is_some()
-                            || source.adapter.backdrop_pressed.is_some(),
-                    ),
+                    buttons: u32::from(source.has_primary_pointer_capture()),
                     modifiers,
                     properties: PointerProperties::default(),
                 }),
@@ -430,7 +417,7 @@ fn dispatch_with_pointer_modifiers<V: HostView>(
             label,
             occurrence,
         } => {
-            let target = find_target(&source.shared_semantics(), role, label, *occurrence)?.id;
+            let target = find_target(&*input_semantics(source)?, role, label, *occurrence)?.id;
             let action = if matches!(command, Command::Click { .. }) {
                 SemanticAction::Click { target }
             } else {
@@ -443,7 +430,7 @@ fn dispatch_with_pointer_modifiers<V: HostView>(
             }
         }
         Command::SetValue { label, value } => {
-            let tree = source.shared_semantics();
+            let tree = input_semantics(source)?;
             let mut target = find_by_role(&tree, SemanticRole::Slider, label, None);
             for role in [SemanticRole::Separator, SemanticRole::SpinButton] {
                 if !matches!(target, Err(Error::Target { matches: 0, .. })) {
@@ -462,7 +449,7 @@ fn dispatch_with_pointer_modifiers<V: HostView>(
             }
         }
         Command::SetExpanded { label, expanded } => {
-            let target = find_target(&source.shared_semantics(), "treeitem", label, None)?.id;
+            let target = find_target(&*input_semantics(source)?, "treeitem", label, None)?.id;
             if !source.handle_semantic_action(SemanticAction::SetExpanded {
                 target,
                 expanded: *expanded,

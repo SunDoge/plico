@@ -35,8 +35,8 @@ fn plain(text: String) -> ClipboardContent {
     }
 }
 
-pub(super) fn route_event<V: HostView>(
-    source: &mut Source<V>,
+pub(super) fn route_event(
+    source: &mut impl FrameSource,
     clipboard: &mut Option<TestClipboard>,
     event: UiEvent,
 ) -> EventResponse {

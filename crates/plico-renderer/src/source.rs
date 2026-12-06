@@ -273,6 +273,27 @@ pub trait FrameSource {
         None
     }
 
+    /// Semantic targets for scripted input. Hosts may request these even
+    /// when accessibility snapshot publication is disabled.
+    fn input_semantics(&self) -> Option<Arc<SemanticSnapshot>> {
+        self.semantic_snapshot()
+    }
+
+    /// Resolve a logical pointer position to the hit node and any enclosing
+    /// context menu owner that also responds to a secondary click.
+    fn pointer_target(
+        &self,
+        _position: Point,
+        _button: PointerButton,
+    ) -> Option<(u64, Option<u64>)> {
+        None
+    }
+
+    /// Whether the primary button is still held by a retained input target.
+    fn has_primary_pointer_capture(&self) -> bool {
+        false
+    }
+
     /// Resolve an assistive focus target to a native browser resource.
     fn embedded_view_for_semantic_focus(
         &self,

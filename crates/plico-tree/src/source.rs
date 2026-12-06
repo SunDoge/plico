@@ -294,6 +294,21 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
         self.last_semantics.clone()
     }
 
+    fn pointer_target(
+        &self,
+        position: RendererPoint,
+        _button: PointerButton,
+    ) -> Option<(u64, Option<u64>)> {
+        self.tree
+            .inner
+            .pointer_target(kurbo::Point::new(position.x, position.y))
+            .map(|hit| (hit.raw(), None))
+    }
+
+    fn has_primary_pointer_capture(&self) -> bool {
+        self.tree.inner.pressed.is_some()
+    }
+
     fn handle_semantic_action(&mut self, action: SemanticAction) -> bool {
         match action {
             SemanticAction::Click { target } => {

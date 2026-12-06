@@ -229,6 +229,8 @@ for (scenario_path, output_path) in recipes {
 目前批处理实验数据和新回归测试来自 wgpu。通用 `plico capture` 尚未增加批处理参数，
 实验命令位于独立 [Plicowarden](plicowarden.md) 的 `recipe_probe` example。
 
+新树应用使用 `PreviewScenario::render_tree`，按虚拟时钟重放 `steps` 后再截图。
+
 ## TypeScript 测试计划
 
 需要 import 公共状态、组合交互、步骤中间断言和多个截图点时，可使用

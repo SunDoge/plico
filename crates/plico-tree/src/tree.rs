@@ -534,6 +534,23 @@ impl TreeInner {
         }
     }
 
+    pub(crate) fn pointer_target(&self, point: KurboPoint) -> Option<NodeId> {
+        for &overlay in self.overlays.iter().rev() {
+            if let Some(hit) = self.hit_test(overlay, point) {
+                return Some(hit);
+            }
+            if self
+                .pod(overlay)
+                .widget
+                .as_deref()
+                .is_some_and(Widget::is_modal)
+            {
+                return None;
+            }
+        }
+        self.hit_test(self.root, point)
+    }
+
     pub(crate) fn hit_test(&self, id: NodeId, point: KurboPoint) -> Option<NodeId> {
         let pod = self.pod(id);
         if !pod.world_rect.contains(point) {
@@ -935,27 +952,7 @@ impl Tree {
         match event {
             UiEvent::Pointer(ev) => {
                 let pt = KurboPoint::new(ev.position.x, ev.position.y);
-                let mut hit = None;
-                let mut blocked_by_modal = false;
-                for &overlay_id in self.inner.overlays.iter().rev() {
-                    if let Some(h) = self.inner.hit_test(overlay_id, pt) {
-                        hit = Some(h);
-                        break;
-                    }
-                    if self
-                        .inner
-                        .pod(overlay_id)
-                        .widget
-                        .as_deref()
-                        .is_some_and(Widget::is_modal)
-                    {
-                        blocked_by_modal = true;
-                        break;
-                    }
-                }
-                if hit.is_none() && !blocked_by_modal {
-                    hit = self.inner.hit_test(self.inner.root, pt);
-                }
+                let hit = self.inner.pointer_target(pt);
                 match ev.phase {
                     PointerPhase::Move => {
                         let mut result = EventResult::IGNORED;
