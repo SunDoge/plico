@@ -30,14 +30,16 @@ pub mod prelude {
         AUTO, Align, Color, Edges, Elevation, FrameTime, Justify, Length, LiquidGlass, Metrics,
         Position, Response, Theme, TreeSource, TreeView, Ui, fmt, fr, px,
         widgets::{
-            FindAction, InputNavigation, TableColumn, TextInputResponse, Tone, accordion, alert,
-            aspect_fit, avatar, badge, bitmap, box_, breadcrumbs, button, button_base, calendar,
-            checkbox, chip, collapsible, color_picker, color_well, column, date_input,
+            AlertChoice, FindAction, InputNavigation, SplitAction, TableColumn, TextInputResponse,
+            Tone, accordion, alert, alert_dialog, aspect_fit, avatar, badge, bitmap, box_,
+            breadcrumbs, button, button_base, calendar, checkbox, checkbox_group, chip,
+            collapsible, color_picker, color_well, column, combobox, command_palette, date_input,
             decimal_input, divider, editable_text, empty_state, field, find_bar, form, grid,
-            hosted, icon, modal, number_input, panel, popover, progress, radio, row, scroll,
-            search_field, segmented, select, sidebar, skeleton, slider, spacer, split_pane, stat,
-            stepper, svg, svg_source, switch, table_header, table_row, tabs, tag, text, text_area,
-            text_fmt, text_input, time_input, toast, token_field, toolbar, tree_item,
+            hosted, icon, menu_button, modal, number_input, panel, popover, progress, radio,
+            radio_group, range_slider, row, scroll, search_field, segmented, select, sidebar,
+            skeleton, slider, spacer, split_button, split_pane, stat, stepper, svg, svg_source,
+            switch, table_header, table_row, tabs, tag, text, text_area, text_fmt, text_input,
+            time_input, toast, toast_host, toggle_button, token_field, toolbar, tooltip, tree_item,
         },
     };
 }

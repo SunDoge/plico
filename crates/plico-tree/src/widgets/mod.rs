@@ -15,6 +15,7 @@ pub mod input;
 pub mod inputs;
 pub mod kit;
 pub mod overlay;
+pub mod overlays;
 pub mod scroll;
 pub mod slider;
 pub mod svg;
@@ -42,6 +43,10 @@ pub use kit::{
     tag, toast, toolbar, tree_item,
 };
 pub use overlay::{Modal, ModalWidget, modal};
+pub use overlays::{
+    AlertChoice, SplitAction, alert_dialog, checkbox_group, combobox, command_palette, menu_button,
+    radio_group, range_slider, split_button, toast_host, toggle_button, tooltip,
+};
 pub use scroll::{Scroll, ScrollWidget, scroll};
 pub use slider::{Slider, SliderWidget, slider};
 pub use svg::{Svg, SvgWidget, icon, svg, svg_source};
