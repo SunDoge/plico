@@ -1,0 +1,48 @@
+name: Recover Plico v0.7.0
+
+on:
+  push:
+    branches: [release/recover-v0.7.0]
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: recover-plico-v070
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_SHA: 38febe51ed1f95d17475994363a73ad1a1ee66a5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.RELEASE_SHA }}
+          persist-credentials: false
+      - name: Publish the CI-validated pre-refactor revision
+        run: |
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+          test "$(gh api "repos/$GH_REPO/branches/main" --jq .commit.sha)" = "$RELEASE_SHA"
+          test "$(gh api "repos/$GH_REPO/actions/runs/47653907290" --jq '.head_sha + " " + .conclusion')" = "$RELEASE_SHA success"
+          grep -Fx 'version = "0.7.0"' Cargo.toml
+          notes="$RUNNER_TEMP/plico-v070-notes.md"
+          awk '/^## \[0.7.0\]\(/{in_release=1;next} in_release && /^## \[/{exit} in_release{print}' CHANGELOG.md > "$notes"
+          test -s "$notes"
+          cat >> "$notes" <<'EOF'
+
+          ### Updates since the release PR
+
+          - Added reusable styles, retained node references, and recording support for waiting on concurrent animations.
+          - Integrated seekable GStreamer video playback and improved macOS tray and password-field IME behavior.
+          - Updated wgpu to 31.0.1 and Taffy to 0.16.1.
+          - Reduced repeated rendering, layout, scrolling, audio, and test-build work.
+
+          This Git release marks the CI-validated main revision before the upcoming API refactor.
+          EOF
+          gh release create v0.7.0 --target "$RELEASE_SHA" --title "Plico v0.7.0" --notes-file "$notes"
+          gh release view v0.7.0 --json tagName,isDraft,url
