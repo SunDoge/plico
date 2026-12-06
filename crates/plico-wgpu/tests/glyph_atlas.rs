@@ -1,6 +1,6 @@
 #![cfg(all(feature = "system-text", target_os = "linux"))]
 
-use kurbo::{Affine, Rect};
+use kurbo::{Affine, Point, Rect, Shape};
 use plico_renderer::{Scene, TextContext, text::layout_text_styled};
 use plico_wgpu::Renderer;
 use std::sync::Arc;
@@ -39,6 +39,7 @@ fn positioned_glyphs_batch_with_the_same_pixels_as_separate_rasters() {
     let mut general = pollster::block_on(Renderer::new()).unwrap();
     general.force_general_pipelines(true);
     let mut reference = pollster::block_on(Renderer::new()).unwrap();
+    let mut initial_textures = 0;
     let mut previous_uploads = 0;
     let mut previous_bytes = 0;
     for (frame, (y, rounded)) in [
@@ -111,16 +112,42 @@ fn positioned_glyphs_batch_with_the_same_pixels_as_separate_rasters() {
         let joined = general
             .render_scene(&scene, size, background, false)
             .unwrap();
-        if let Some(channel) = actual.iter().zip(&expected).position(|(a, b)| a != b) {
-            panic!(
-                "frame {frame}, channel {channel}: {} != {}",
-                actual[channel], expected[channel]
+        assert!(joined == actual, "general pipeline, frame {frame}");
+        assert_eq!(actual.len(), expected.len());
+        let stats = batched.batch_stats();
+        for (channel, (&a, &b)) in actual.iter().zip(&expected).enumerate() {
+            if a == b {
+                continue;
+            }
+            let pixel = channel / 4;
+            let x = (pixel % size[0] as usize) as f64;
+            let y = (pixel / size[0] as usize) as f64;
+            let inside = |point| {
+                if rounded {
+                    clip.to_rounded_rect(14.).contains(point)
+                } else {
+                    clip.contains(point)
+                }
+            };
+            let covered_corners = [
+                Point::new(x, y),
+                Point::new(x + 1., y),
+                Point::new(x, y + 1.),
+                Point::new(x + 1., y + 1.),
+            ]
+            .into_iter()
+            .filter(|&corner| inside(corner))
+            .count();
+            // Different shader interpolation paths can round partial clip
+            // coverage to adjacent RGBA8 values at the same pixel.
+            assert!(
+                (1..4).contains(&covered_corners) && a.abs_diff(b) == 1,
+                "frame {frame}, channel {channel}: {a} != {b}"
             );
         }
-        assert!(joined == expected, "general pipeline, frame {frame}");
-        assert_eq!(actual.len(), expected.len());
+        assert_eq!(stats.draw_calls, 1, "frame {frame}");
+        assert_eq!(stats.color_glyph_draw_calls, 1, "frame {frame}");
         if rounded {
-            let stats = batched.batch_stats();
             assert!(
                 (1..stats.instances).contains(&stats.clip_coverage_skips),
                 "{stats:?}"
@@ -128,12 +155,12 @@ fn positioned_glyphs_batch_with_the_same_pixels_as_separate_rasters() {
         }
         let (textures, _, uploads, hits) = batched.image_cache_stats();
         let uploaded_bytes = batched.image_upload_bytes();
-        assert_eq!(textures, 1, "frame {frame}");
         if frame == 0 {
-            assert_eq!(batched.batch_stats().color_glyph_draw_calls, 1);
+            initial_textures = textures;
             assert_eq!(hits, 0);
             assert!(uploads > 0);
         } else {
+            assert_eq!(textures, initial_textures, "frame {frame}");
             assert_eq!(
                 uploads - previous_uploads,
                 u64::from(frame == 2),

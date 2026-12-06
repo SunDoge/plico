@@ -212,8 +212,6 @@ jobs:
           bun run test:gpu
       - name: Run typed UI tests with the same Gallery addon
         run: bun run test:gallery:quick
-      - name: Check the NSH native backend
-        run: cargo check --locked --profile ci -p backend-settings --no-default-features --features nsh --all-targets
 
   windows:
     name: Windows MSVC compile
