@@ -3,6 +3,7 @@
 use plico::prelude::*;
 
 type PreviewFn = fn(&mut UiContext<'_>);
+type TreePreviewFn = fn(&mut plico_tree::Ui<'_>);
 
 include!(concat!(env!("OUT_DIR"), "/component_previews.rs"));
 
@@ -41,19 +42,27 @@ pub struct ComponentPreview(usize);
 
 impl ComponentPreview {
     pub fn slugs() -> impl ExactSizeIterator<Item = &'static str> {
-        PREVIEWS.iter().map(|(slug, _)| *slug)
+        PREVIEWS.iter().map(|(slug, ..)| *slug)
     }
 
     pub fn from_slug(slug: &str) -> Option<Self> {
         PREVIEWS
             .iter()
-            .position(|(name, _)| *name == slug)
+            .position(|(name, ..)| *name == slug)
             .map(Self)
+    }
+
+    /// Owned-tree view used by standalone desktop and Web previews.
+    pub fn tree_view(self, theme: Theme) -> Option<PreviewView> {
+        Some(PreviewView {
+            preview: PREVIEWS[self.0].2?,
+            theme,
+        })
     }
 
     #[component]
     pub fn show(self, cx: &mut UiContext) {
-        let (_, preview) = PREVIEWS[self.0];
+        let (_, preview, _) = PREVIEWS[self.0];
         column(cx)
             .width_percent(100.)
             .height_percent(100.)
@@ -62,6 +71,28 @@ impl ComponentPreview {
             .justify(Justify::Center)
             .background(Color::Surface)
             .children(preview);
+    }
+}
+
+pub struct PreviewView {
+    preview: TreePreviewFn,
+    theme: Theme,
+}
+
+impl plico_tree::TreeView for PreviewView {
+    fn theme(&self) -> Theme {
+        self.theme
+    }
+
+    fn show(&mut self, ui: &mut plico_tree::Ui<'_>) {
+        use plico_tree::prelude::*;
+        column()
+            .size_full()
+            .padding(16.)
+            .align(Align::Center)
+            .justify(Justify::Center)
+            .background(Color::Surface)
+            .show(ui, self.preview);
     }
 }
 

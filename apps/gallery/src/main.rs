@@ -60,7 +60,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     #[cfg(any(feature = "desktop", feature = "wgpu"))]
     if let Some(output) = options.record {
-        scenario()?.record_mp4(output, options.fps, plico_desktop::NativeApp)?;
+        let scenario = scenario()?;
+        if let Some(view) = tree_preview(&scenario.state) {
+            scenario.record_tree_mp4(output, options.fps, |_| view)?;
+        } else {
+            scenario.record_mp4(output, options.fps, plico_desktop::NativeApp)?;
+        }
         return Ok(());
     }
     #[cfg(any(feature = "desktop", feature = "wgpu"))]
@@ -74,7 +79,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         session.force_no_ring_splitting(options.no_ring_splitting);
         let mut captured = None;
         for _ in 0..options.frames.unwrap_or(1).max(1) {
-            captured = Some(scenario()?.render_in(&mut session, plico_desktop::NativeApp)?);
+            let scenario = scenario()?;
+            captured = Some(if let Some(view) = tree_preview(&scenario.state) {
+                scenario.render_tree_in(&mut session, |_| view)?
+            } else {
+                scenario.render_in(&mut session, plico_desktop::NativeApp)?
+            });
         }
         captured
             .expect("at least one frame was captured")
@@ -133,26 +143,36 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         return Ok(());
     }
+    let app = gallery::Gallery {
+        component_preview: component,
+        ..Default::default()
+    };
+    let source: Box<dyn plico_renderer::FrameSource> = if let Some(view) = tree_preview(&app) {
+        Box::new(plico_tree::TreeSource::with_clock(
+            view,
+            plico::SystemClock::default(),
+        ))
+    } else {
+        let widget = plico_renderer::image_surface::ImageSurface::new(app.images.surface.clone());
+        Box::new(plico_desktop::SurfaceSource::new(
+            gallery::images::GalleryHost::new(app),
+            widget,
+            "image-preview",
+        ))
+    };
     plico_desktop::run_source(
-        plico_desktop::ZoomSource::new(Box::new({
-            let app = gallery::Gallery {
-                component_preview: component,
-                ..Default::default()
-            };
-            let widget =
-                plico_renderer::image_surface::ImageSurface::new(app.images.surface.clone());
-            plico_desktop::SurfaceSource::new(
-                gallery::images::GalleryHost::new(app),
-                widget,
-                "image-preview",
-            )
-        })),
+        plico_desktop::ZoomSource::new(source),
         plico_desktop::WindowOptions::new()
             .title("Plico gallery")
             .initial_inner_size(1120, 820)
             .min_inner_size(640, 740),
     )?;
     Ok(())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn tree_preview(app: &gallery::Gallery) -> Option<gallery::component_preview::PreviewView> {
+    app.component_preview?.tree_view(plico_dev::App::theme(app))
 }
 
 #[cfg(target_arch = "wasm32")]

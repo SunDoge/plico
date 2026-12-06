@@ -1,9 +1,10 @@
-use plico::prelude::*;
+use plico_tree::prelude::*;
 
-#[component]
-pub(super) fn preview(cx: &mut UiContext) {
-    let value = cx.state(|| 3.);
-    let mut number = value.get();
-    number_input(cx, "Copies", &mut number, 1., 99., 1.);
-    value.set(number);
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    ui.local(
+        || 3.,
+        |number, ui| {
+            number_input("Copies", number, 1. ..=99., 1.).show(ui);
+        },
+    );
 }

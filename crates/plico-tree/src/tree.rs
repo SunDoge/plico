@@ -353,8 +353,15 @@ impl TreeInner {
     }
 
     pub(crate) fn taffy_style_of(&self, child: NodeId) -> taffy::Style {
-        self.pod(child)
-            .widget
+        let mut pod = self.pod(child);
+        // Identity and state scopes around a single widget inherit its outer
+        // layout. The scope itself only forwards the constraints it receives.
+        while pod.widget_type == TypeId::of::<PassThroughWidget>()
+            && let [(_, child)] = pod.children.as_slice()
+        {
+            pod = self.pod(*child);
+        }
+        pod.widget
             .as_deref()
             .map_or(taffy::Style::DEFAULT, Widget::taffy_style)
     }
