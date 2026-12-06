@@ -75,6 +75,14 @@ pub struct TextInputWidget {
 }
 
 impl TextInputWidget {
+    pub fn font_size(&self) -> f32 {
+        self.font_size
+    }
+
+    pub fn is_multiline(&self) -> bool {
+        self.multiline
+    }
+
     pub fn is_composing(&self) -> bool {
         self.preedit.is_some()
     }
@@ -185,6 +193,23 @@ impl Widget for TextInputWidget {
                 &caret,
             );
         }
+    }
+
+    fn replace_native_text(&mut self, text: &str) -> EventResult {
+        if self.style.disabled || self.pending_text.as_deref().unwrap_or(&self.value) == text {
+            return EventResult::IGNORED;
+        }
+        self.preedit = None;
+        self.pending_text = Some(text.into());
+        EventResult::REBUILD
+    }
+
+    fn submit_native_text(&mut self) -> EventResult {
+        if self.style.disabled {
+            return EventResult::IGNORED;
+        }
+        self.pending_submit = true;
+        EventResult::REBUILD
     }
 
     fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {

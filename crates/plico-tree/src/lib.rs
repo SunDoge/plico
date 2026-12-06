@@ -12,6 +12,7 @@ pub mod widget;
 pub mod widgets;
 
 pub use key::{Key, NodeId};
+pub use plico_renderer::Scene;
 pub use source::{TreeSource, TreeView};
 pub use style::{
     AUTO, Align, BoxStyle, Color, Edges, Elevation, FlexDirection, FrameTime, Justify, Length,

@@ -1176,23 +1176,48 @@ impl Tree {
     /// Queue an invocation from a native backend without synthesizing a
     /// pointer event in coordinates owned by that backend.
     pub fn activate(&mut self, id: NodeId) -> bool {
+        self.apply_native_edit(id, |widget| widget.activate())
+    }
+
+    /// Deliver a complete field value from a native text control.
+    pub fn replace_native_text(&mut self, id: NodeId, text: &str) -> bool {
+        self.apply_native_edit(id, |widget| widget.replace_native_text(text))
+    }
+
+    /// Submit a field from a native text control.
+    pub fn submit_native_text(&mut self, id: NodeId) -> bool {
+        self.apply_native_edit(id, |widget| widget.submit_native_text())
+    }
+
+    fn apply_native_edit(
+        &mut self,
+        id: NodeId,
+        edit: impl FnOnce(&mut dyn Widget) -> EventResult,
+    ) -> bool {
         let Some(widget) = self.inner.get_pod(id).and_then(|pod| pod.widget.as_deref()) else {
             return false;
         };
         if !widget.interactive() {
             return false;
         }
-        let result = self
-            .inner
-            .pod_mut(id)
-            .widget
-            .as_deref_mut()
-            .expect("mounted widget")
-            .activate();
+        let result = edit(
+            self.inner
+                .pod_mut(id)
+                .widget
+                .as_deref_mut()
+                .expect("mounted widget"),
+        );
         self.needs_rebuild |= result.request_rebuild;
-        self.needs_paint |= result.request_paint;
+        let mut dirty = DirtyFlags::empty();
         if result.request_paint {
-            self.inner.mark_dirty(id, DirtyFlags::PAINT);
+            dirty.insert(DirtyFlags::PAINT);
+        }
+        if result.request_layout {
+            dirty.insert(DirtyFlags::LAYOUT);
+        }
+        if !dirty.is_empty() {
+            self.needs_paint = true;
+            self.inner.mark_dirty(id, dirty);
         }
         result.handled
     }

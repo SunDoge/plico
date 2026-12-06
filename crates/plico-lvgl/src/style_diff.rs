@@ -44,7 +44,7 @@ impl Values {
             width: dimension(style.width, style.width_percent),
             height: dimension(style.height, style.height_percent),
             pad_x: style.horizontal_padding() as i32,
-            pad_y: vertical_padding(kind, style),
+            pad_y: style.vertical_padding() as i32,
             gap: style.gap as i32,
             radius: style.radius as i32,
             border_width: style.border_width as i32,
@@ -65,7 +65,7 @@ impl Values {
             } else {
                 0
             },
-            flow: if matches!(kind, Kind::Row | Kind::ButtonBase) {
+            flow: if matches!(kind, Kind::Row | Kind::Button | Kind::ButtonBase) {
                 sys::lv_flex_flow_t_LV_FLEX_FLOW_ROW
             } else {
                 sys::lv_flex_flow_t_LV_FLEX_FLOW_COLUMN
@@ -90,10 +90,8 @@ impl Values {
 /// A fixed-height single-line editor centers its line box. Using the actual
 /// native font metrics also keeps the placeholder and cursor on the same line.
 /// Content-sized editors retain their requested padding.
-pub(super) fn vertical_padding(kind: Kind, style: Style) -> i32 {
-    if kind == Kind::TextInput
-        && let Some(height) = style.height
-    {
+pub(crate) fn editor_padding(style: Style, multiline: bool) -> i32 {
+    if !multiline && let Some(height) = style.height {
         let line_height = unsafe {
             if style.font_size >= 24 {
                 sys::lv_font_montserrat_24.line_height
@@ -205,10 +203,12 @@ pub(crate) fn apply(
             sys::lv_obj_set_style_pad_left(obj, new.pad_x, 0);
             sys::lv_obj_set_style_pad_right(obj, new.pad_x, 0);
         });
-        set!(pad_y, 2, {
-            sys::lv_obj_set_style_pad_top(obj, new.pad_y, 0);
-            sys::lv_obj_set_style_pad_bottom(obj, new.pad_y, 0);
-        });
+        if after.0 != Kind::TextInput {
+            set!(pad_y, 2, {
+                sys::lv_obj_set_style_pad_top(obj, new.pad_y, 0);
+                sys::lv_obj_set_style_pad_bottom(obj, new.pad_y, 0);
+            });
+        }
         set!(gap, 2, {
             sys::lv_obj_set_style_pad_row(obj, new.gap, 0);
             sys::lv_obj_set_style_pad_column(obj, new.gap, 0);

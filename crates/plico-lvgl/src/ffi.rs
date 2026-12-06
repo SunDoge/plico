@@ -72,7 +72,7 @@ impl Driver {
         Ok(Driver { _private: () })
     }
 
-    /// SDL close events are deferred so Adapter can release its widgets first.
+    /// SDL close events are deferred so TreeAdapter can release its widgets first.
     #[cfg(feature = "native")]
     pub fn close_requested(&self) -> bool {
         unsafe { plico_sdl_close_requested() != 0 }

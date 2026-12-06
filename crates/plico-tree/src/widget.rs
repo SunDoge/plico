@@ -535,6 +535,16 @@ pub trait Widget: Any {
         EventResult::IGNORED
     }
 
+    /// Accept a replacement value from a native text control.
+    fn replace_native_text(&mut self, _text: &str) -> EventResult {
+        EventResult::IGNORED
+    }
+
+    /// Accept submission from a native text control.
+    fn submit_native_text(&mut self) -> EventResult {
+        EventResult::IGNORED
+    }
+
     /// Handle pointer, keyboard, wheel, or IME events.
     fn on_event(&mut self, _cx: &mut EventCx<'_>, _event: &UiEvent) -> EventResult {
         EventResult::IGNORED

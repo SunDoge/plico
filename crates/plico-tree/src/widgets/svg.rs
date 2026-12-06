@@ -25,6 +25,18 @@ pub struct SvgWidget {
 }
 
 impl SvgWidget {
+    pub fn markup(&self) -> &str {
+        &self.source
+    }
+
+    pub fn fixed_size(&self) -> Option<[f32; 2]> {
+        (!self.width_full).then_some([self.width, self.height])
+    }
+
+    pub fn foreground(&self) -> Color {
+        self.color
+    }
+
     fn ensure_image(&mut self, rgb: u32) {
         if self.cached_image.is_none() || self.cached_rgb != rgb {
             self.cached_rgb = rgb;
