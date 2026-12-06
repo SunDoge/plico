@@ -41,18 +41,33 @@ impl Bank {
         }
     }
 
-    pub(super) fn sample(&self, phase: f64, mut frame: impl FnMut(i32) -> [f32; 2]) -> [f32; 2] {
+    fn phase_weights(&self, phase: f64) -> (&[[f32; 2]], f32) {
         let position = phase * self.phases as f64;
         let index = position as usize;
         let fraction = (position - index as f64) as f32;
         let taps = 2 * self.reach;
-        let weights = &self.weights[index * taps..(index + 1) * taps];
+        (&self.weights[index * taps..(index + 1) * taps], fraction)
+    }
+
+    pub(super) fn sample(&self, phase: f64, mut frame: impl FnMut(i32) -> [f32; 2]) -> [f32; 2] {
+        let (weights, fraction) = self.phase_weights(phase);
         let mut output = [0.; 2];
         for (i, &[base, delta]) in weights.iter().enumerate() {
             let sample = frame(i as i32 + 1 - self.reach as i32);
             let weight = base + fraction * delta;
             output[0] += sample[0] * weight;
             output[1] += sample[1] * weight;
+        }
+        output
+    }
+
+    pub(super) fn sample_mono(&self, phase: f64, mut frame: impl FnMut(i32) -> f32) -> f32 {
+        let (weights, fraction) = self.phase_weights(phase);
+        let mut output = 0.;
+        // MyGO's mono convolution computes one channel before panning.
+        for (i, &[base, delta]) in weights.iter().enumerate() {
+            let sample = frame(i as i32 + 1 - self.reach as i32);
+            output += sample * (base + fraction * delta);
         }
         output
     }
@@ -133,4 +148,23 @@ fn bessel0(x: f64) -> f64 {
         }
     }
     sum
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Bank;
+
+    #[test]
+    fn mono_filter_matches_two_identical_stereo_channels() {
+        let mut bank = Bank::default();
+        let frame = |offset: i32| (offset as f32 * 0.03).sin();
+        for step in [1.01, 2., 3.2, 8., 16.] {
+            bank.set(step);
+            for phase in [0., 0.125, 0.54321, 1.] {
+                let stereo = bank.sample(phase, |offset| [frame(offset); 2]);
+                let mono = bank.sample_mono(phase, frame);
+                assert_eq!(stereo.map(f32::to_bits), [mono.to_bits(); 2]);
+            }
+        }
+    }
 }

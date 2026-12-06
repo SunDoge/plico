@@ -55,13 +55,32 @@ impl Player {
             std::mem::take(&mut self.snap),
         );
         let step = self.resample_step(self.speed, self.preserves_pitch);
+        // Returning to the original rate may still leave a fractional cursor.
+        if step == 1. && (self.phase == 0. || self.phase == 1.) {
+            self.render_frames::<true>(out, step)
+        } else {
+            self.render_frames::<false>(out, step)
+        }
+    }
+
+    fn render_frames<const FRAME_ALIGNED: bool>(
+        &mut self,
+        out: &mut [[f32; 2]],
+        step: f64,
+    ) -> usize {
+        let reach = self.resampler.reach() as u64;
+        let mono_downsampling = self.channels == 1 && step > 1.;
         for (i, pair) in out.iter_mut().enumerate() {
-            let advance = self.phase as u64;
+            let advance = if FRAME_ALIGNED {
+                u64::from(self.phase != 0.)
+            } else {
+                self.phase as u64
+            };
             let Some(next) = self.frame.checked_add(advance) else {
                 self.finish();
                 return i;
             };
-            let Some(ahead) = next.checked_add(self.resampler.reach() as u64) else {
+            let Some(ahead) = next.checked_add(reach) else {
                 self.finish();
                 return i;
             };
@@ -76,14 +95,27 @@ impl Player {
                 }
             }
             self.frame = next;
-            self.phase -= advance as f64;
+            if FRAME_ALIGNED {
+                self.phase = 0.;
+            } else {
+                self.phase -= advance as f64;
+            }
             if self.source_end.is_some_and(|end| next >= end) {
                 self.finish();
                 return i;
             }
-            let sample = self.resampler.sample(self.phase, |offset| {
-                self.ring[next.wrapping_add_signed(i64::from(offset)) as usize % RING]
-            });
+            let input_frame =
+                |offset| self.ring[next.wrapping_add_signed(i64::from(offset)) as usize % RING];
+            let sample = if FRAME_ALIGNED {
+                input_frame(0)
+            } else if mono_downsampling {
+                let mono = self
+                    .resampler
+                    .sample_mono_sinc(self.phase, |offset| input_frame(offset)[0]);
+                [mono; 2]
+            } else {
+                self.resampler.sample(self.phase, input_frame)
+            };
             if !self.gain.apply(sample, pair, self.playing) {
                 self.active = false;
                 return i;
