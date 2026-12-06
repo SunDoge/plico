@@ -112,23 +112,61 @@ impl<S: serde::de::DeserializeOwned + Default> PreviewScenario<S> {
         serde_json::from_slice(&bytes).map_err(|source| PreviewError::Json { source })
     }
 }
-/// A statically linked UI source, optionally hosting a native widget surface.
+/// A frame source that supports deterministic preview input.
 pub trait PreviewSource: FrameSource {
-    type View: HostView;
-    fn ui_source(&mut self) -> &mut Source<Self::View>;
+    fn prepare_preview(
+        &mut self,
+        text: &mut TextContext,
+        viewport: PreviewViewport,
+    ) -> Result<(), PreviewError> {
+        self.try_build_frame(text, viewport.width, viewport.height)
+            .map(|_| ())
+            .map_err(declaration_error)
+    }
+
+    fn dispatch_preview(
+        &mut self,
+        text: &mut TextContext,
+        command: &Command,
+    ) -> Result<(), PreviewError>
+    where
+        Self: Sized,
+    {
+        dispatch(self, text, command).map_err(|source| PreviewError::Input { source })
+    }
 }
+
 impl<V: HostView> PreviewSource for Source<V> {
-    type View = V;
-    fn ui_source(&mut self) -> &mut Source<V> {
-        self
+    fn prepare_preview(
+        &mut self,
+        text: &mut TextContext,
+        viewport: PreviewViewport,
+    ) -> Result<(), PreviewError> {
+        self.prepare_layout(text, (viewport.width, viewport.height))
+            .map_err(declaration_error)
     }
 }
+
 impl<V: HostView, W: plico_renderer::Widget> PreviewSource for plico_runtime::SurfaceSource<V, W> {
-    type View = V;
-    fn ui_source(&mut self) -> &mut Source<V> {
-        &mut self.source
+    fn prepare_preview(
+        &mut self,
+        text: &mut TextContext,
+        viewport: PreviewViewport,
+    ) -> Result<(), PreviewError> {
+        self.source.prepare_preview(text, viewport)
+    }
+
+    fn dispatch_preview(
+        &mut self,
+        text: &mut TextContext,
+        command: &Command,
+    ) -> Result<(), PreviewError> {
+        self.source.dispatch_preview(text, command)
     }
 }
+
+impl<V: plico_tree::TreeView> PreviewSource for plico_tree::TreeSource<V> {}
+
 impl<S> PreviewScenario<S> {
     pub fn render<V: HostView>(
         self,
@@ -151,32 +189,9 @@ impl<S> PreviewScenario<S> {
         session: &mut CaptureSession,
         create: impl FnOnce(S) -> V,
     ) -> Result<CapturedFrame, PreviewError> {
-        self.physical_size()?;
-        let v = self.viewport;
-        let clock = VirtualClock::default();
-        let mut source = plico_tree::TreeSource::with_clock(create(self.state), clock.clone());
-        source.set_semantics_enabled(!self.steps.is_empty());
-        let mut text = TextContext::new();
-        let renderer = session
-            .renderer()
-            .map_err(|source| PreviewError::Capture { source })?;
-        crate::capture::configure_text(renderer, &mut text, v.scale)
-            .map_err(|source| PreviewError::Capture { source })?;
-        source.build_frame(&mut text, v.width, v.height);
-        for step in self.steps {
-            clock
-                .advance(Duration::from_millis(step.after_ms))
-                .map_err(clock_error)?;
-            source.build_frame(&mut text, v.width, v.height);
-            dispatch(&mut source, &mut text, &step.command)
-                .map_err(|source| PreviewError::Input { source })?;
-        }
-        clock
-            .advance(Duration::from_millis(self.time_ms))
-            .map_err(clock_error)?;
-        crate::capture::render_with_text(&mut source, renderer, &mut text, v.capture_options())
-            .map(|(image, _)| image)
-            .map_err(|source| PreviewError::Capture { source })
+        self.render_source_in(session, |state, clock| {
+            plico_tree::TreeSource::with_clock(create(state), clock)
+        })
     }
 
     /// Native surfaces use the supplied clock when constructing their source.
@@ -207,13 +222,14 @@ impl<S> PreviewScenario<S> {
         let v = self.viewport;
         let clock = VirtualClock::default();
         let mut source = create(self.state, clock.clone());
+        source.set_semantics_enabled(!self.steps.is_empty());
         let mut text = TextContext::new();
         let renderer = session
             .renderer()
             .map_err(|source| PreviewError::Capture { source })?;
         crate::capture::configure_text(renderer, &mut text, v.scale)
             .map_err(|source| PreviewError::Capture { source })?;
-        build_input_frame(&mut source, &mut text, v)?;
+        source.prepare_preview(&mut text, v)?;
         for step in self.steps {
             clock
                 .advance(Duration::from_millis(step.after_ms))
@@ -223,7 +239,6 @@ impl<S> PreviewScenario<S> {
         clock
             .advance(Duration::from_millis(self.time_ms))
             .map_err(clock_error)?;
-        build_input_frame(&mut source, &mut text, v)?;
         crate::capture::render_with_text(&mut source, renderer, &mut text, v.capture_options())
             .map(|(image, _)| image)
             .map_err(|source| PreviewError::Capture { source })
@@ -272,20 +287,12 @@ fn timeline_overflow() -> PreviewError {
     }
 }
 
-fn build_input_frame<F: PreviewSource>(
-    source: &mut F,
-    text: &mut TextContext,
-    viewport: PreviewViewport,
-) -> Result<(), PreviewError> {
-    source
-        .ui_source()
-        .prepare_layout(text, (viewport.width, viewport.height))
-        .map_err(|error| PreviewError::Input {
-            source: plico_runtime::testing::Error::Declaration {
-                message: error.to_string(),
-            },
-        })?;
-    Ok(())
+fn declaration_error(error: impl std::fmt::Display) -> PreviewError {
+    PreviewError::Input {
+        source: plico_runtime::testing::Error::Declaration {
+            message: error.to_string(),
+        },
+    }
 }
 
 fn apply_step<F: PreviewSource>(
@@ -294,7 +301,6 @@ fn apply_step<F: PreviewSource>(
     viewport: PreviewViewport,
     command: &Command,
 ) -> Result<(), PreviewError> {
-    build_input_frame(source, text, viewport)?;
-    dispatch(source.ui_source(), text, command).map_err(|source| PreviewError::Input { source })?;
-    build_input_frame(source, text, viewport)
+    source.prepare_preview(text, viewport)?;
+    source.dispatch_preview(text, command)
 }

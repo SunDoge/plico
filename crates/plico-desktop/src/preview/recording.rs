@@ -105,6 +105,21 @@ impl<S> PreviewScenario<S> {
         )
     }
 
+    /// Record an owned-tree preview with the same timeline used by screenshots.
+    pub fn record_tree_frames<V: plico_tree::TreeView>(
+        self,
+        fps: u32,
+        create: impl FnOnce(S) -> V,
+        emit: impl FnMut(Duration, CapturedFrame) -> Result<(), PreviewError>,
+    ) -> Result<(), PreviewError> {
+        self.record_source_frames_in(
+            &mut CaptureSession::default(),
+            fps,
+            |state, clock| plico_tree::TreeSource::with_clock(create(state), clock),
+            emit,
+        )
+    }
+
     /// The fixed-rate recorder for callers that own a renderer session or native surface.
     pub fn record_source_frames_in<F: PreviewSource>(
         self,
@@ -127,6 +142,7 @@ impl<S> PreviewScenario<S> {
         let last_frame = (u128::from(end_ms) * u128::from(fps)).div_ceil(1000);
         let clock = VirtualClock::default();
         let mut source = create(self.state, clock.clone());
+        source.set_semantics_enabled(!self.steps.is_empty());
         let mut text = TextContext::new();
         let renderer = session
             .renderer()
@@ -176,6 +192,30 @@ impl<S> PreviewScenario<S> {
         output: impl AsRef<Path>,
         fps: u32,
         create: impl FnOnce(S) -> V,
+    ) -> Result<(), PreviewError> {
+        self.record_source_mp4(output, fps, |state, clock| {
+            Source::with_clock(create(state), clock)
+        })
+    }
+
+    /// Encode an owned-tree preview with the installed FFmpeg.
+    pub fn record_tree_mp4<V: plico_tree::TreeView>(
+        self,
+        output: impl AsRef<Path>,
+        fps: u32,
+        create: impl FnOnce(S) -> V,
+    ) -> Result<(), PreviewError> {
+        self.record_source_mp4(output, fps, |state, clock| {
+            plico_tree::TreeSource::with_clock(create(state), clock)
+        })
+    }
+
+    /// Encode any preview source. A failed script or encoder leaves the destination intact.
+    pub fn record_source_mp4<F: PreviewSource>(
+        self,
+        output: impl AsRef<Path>,
+        fps: u32,
+        create: impl FnOnce(S, VirtualClock) -> F,
     ) -> Result<(), PreviewError> {
         use std::io::Write;
         use std::process::{Command as Process, Stdio};
@@ -228,9 +268,12 @@ impl<S> PreviewScenario<S> {
             .spawn()
             .map_err(recording_io)?;
         let mut stdin = encoder.stdin.take().expect("FFmpeg has piped stdin");
-        let result = self.record_frames(fps, create, |_, frame| {
-            stdin.write_all(frame.rgba()).map_err(recording_io)
-        });
+        let result = self.record_source_frames_in(
+            &mut CaptureSession::default(),
+            fps,
+            create,
+            |_, frame| stdin.write_all(frame.rgba()).map_err(recording_io),
+        );
         drop(stdin);
         if let Err(error) = result {
             let _ = encoder.kill();

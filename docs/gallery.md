@@ -27,6 +27,13 @@ Liquid Glass Showcase 的 **Glass Reflection** 卡片用 `LiquidGlass::reflectio
 cargo run -p gallery --bin cloth-gallery
 ```
 
+用脚本录制同一窗口时，`--scenario` 传入预览 JSON，`--fps` 控制采样帧率。
+MP4 编码使用本机的 FFmpeg。
+
+```sh
+cargo run -p gallery --bin cloth-gallery -- --scenario cloth.json --record cloth.mp4 --fps 60
+```
+
 其他应用可从 `plico::prelude` 引入 `ClothMotion`、`ClothSurface` 和 `cloth_surface`。
 用 `ClothMotion::update` 传入相对布片中心的指针坐标，松手时传入 `None`。
 框架使用宿主时钟驱动弹簧网格，并遵循系统的减少动态效果设置。

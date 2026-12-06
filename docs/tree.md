@@ -69,7 +69,7 @@ Rust continues to follow rustfmt and the repository's rustfmt configuration.
   - `apps/backend-settings` (routed workspace + virtual clock + animations, `nsh`/`fltk` test shells disabled, 4/4 tests passing)
   - `apps/signal-desk` (Liquid Glass system monitor + dynamic SVG charts + modal settings, 4/4 tests passing)
   - `apps/framebank` and Stillroom (production library and image workspace entry points)
-- **Gallery examples**: The standalone `cloth-gallery` binary uses the retained tree for window display and scripted screenshots. `code_editor` and `zoom` embed the existing framework editor through `hosted()`. The zoom example continues to use `ZoomSource` for layout, pointer coordinates, accessibility bounds, and IME geometry.
+- **Gallery examples**: The standalone `cloth-gallery` binary uses the retained tree for window display, scripted screenshots, and MP4 recording. `code_editor` and `zoom` embed the existing framework editor through `hosted()`. The zoom example continues to use `ZoomSource` for layout, pointer coordinates, accessibility bounds, and IME geometry.
 - **Android**: `apps/android-counter` (shared tree, WGSL surfaces, and host wake deadlines)
 - **Split-WASM Counter**: the guest sends typed widget declarations, and the resident web host renders them using `plico-tree`.
 - **LVGL demos**: the SDL Counter and ESP32-P4 firmware declare owned builders. LVGL retains native objects by `NodeId` and performs layout and drawing.

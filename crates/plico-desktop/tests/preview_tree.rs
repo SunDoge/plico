@@ -67,3 +67,39 @@ fn preview_tree_replays_pointer_and_semantic_commands_at_virtual_time() {
     .render_tree_in(&mut session, |_| View { clicked: false });
     assert!(matches!(error, Err(PreviewError::Input { .. })));
 }
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn recording_tree_applies_scripted_input_and_matches_final_capture() {
+    let recipe = || {
+        scenario(
+            serde_json::json!([{"after_ms": 40, "command": {
+                "action": "click",
+                "role": "button",
+                "label": "Toggle"
+            }}]),
+            50,
+        )
+    };
+    let mut frames = Vec::new();
+    recipe()
+        .record_tree_frames(
+            20,
+            |_| View { clicked: false },
+            |time, frame| {
+                frames.push((time.as_millis(), frame));
+                Ok(())
+            },
+        )
+        .unwrap();
+
+    assert_eq!(
+        frames.iter().map(|(time, _)| *time).collect::<Vec<_>>(),
+        [0, 50, 90]
+    );
+    assert_ne!(frames[0].1, frames[2].1);
+    assert_eq!(
+        frames[2].1,
+        recipe().render_tree(|_| View { clicked: false }).unwrap()
+    );
+}

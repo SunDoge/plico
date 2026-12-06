@@ -82,10 +82,17 @@ struct Options {
     /// Save a standalone gallery screenshot.
     #[usage(long)]
     capture: Option<PathBuf>,
+    /// Record a scripted MP4 at the requested frame rate.
+    #[usage(long)]
+    record: Option<PathBuf>,
+    #[usage(long, default = "60")]
+    fps: u32,
 }
 
 #[derive(Debug, Snafu)]
 enum Error {
+    #[snafu(display("--capture and --record are mutually exclusive"))]
+    ConflictingOutput,
     #[snafu(display("Could not open Cloth Gallery: {source}"))]
     Window { source: plico_desktop::DesktopError },
     #[snafu(display("Could not render Cloth Gallery: {source}"))]
@@ -96,7 +103,11 @@ enum Error {
 
 fn main() -> Result<(), Error> {
     let options = Options::parse();
-    if let Some(output) = options.capture {
+    if options.capture.is_some() && options.record.is_some() {
+        return Err(Error::ConflictingOutput);
+    }
+    let capture = options.capture.is_some();
+    if let Some(output) = options.capture.or(options.record) {
         let scenario = if let Some(path) = options.scenario {
             PreviewScenario::<()>::load(path).context(RenderSnafu)?
         } else {
@@ -109,11 +120,16 @@ fn main() -> Result<(), Error> {
                 ..Default::default()
             }
         };
+        if capture {
+            return scenario
+                .render_tree(|()| ClothGallery::default())
+                .context(RenderSnafu)?
+                .write_png(output)
+                .context(CaptureSnafu);
+        }
         return scenario
-            .render_tree(|()| ClothGallery::default())
-            .context(RenderSnafu)?
-            .write_png(output)
-            .context(CaptureSnafu);
+            .record_tree_mp4(output, options.fps, |()| ClothGallery::default())
+            .context(RenderSnafu);
     }
     plico_desktop::run_tree(
         ClothGallery::default(),
