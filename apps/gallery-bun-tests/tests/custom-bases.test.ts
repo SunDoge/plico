@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mountPreview } from "../generated";
+import { mountPreview, mountRetainedPreview } from "../generated";
 import { target } from "./fixtures";
 
 test("period pills share one tab selection across keyboard and pointer", () => {
@@ -24,7 +24,7 @@ test("Starred supports pointer and keyboard activation on the same switch", () =
 });
 
 test("fruit select keeps a provisional choice until committed", () => {
-  const ui = mountPreview("select--checkmarks");
+  const ui = mountRetainedPreview("select--checkmarks");
   const trigger = target("combobox", "Fruit");
   const highlight = (name: string) => {
     expect(ui.control(trigger)).toMatchObject({

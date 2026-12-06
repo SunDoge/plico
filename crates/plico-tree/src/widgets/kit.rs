@@ -7,7 +7,7 @@
 use crate::{
     style::{Align, Color, Elevation, Justify},
     ui::Ui,
-    widgets::{box_, button_base, column, divider, grid, row, spacer, text},
+    widgets::{box_, button_base, column, divider, grid, row, text},
 };
 use plico::{Tone, Track};
 
@@ -82,13 +82,15 @@ pub fn radio(ui: &mut Ui<'_>, label: &str, selected: bool) -> bool {
     ui.scope(|ui| {
         button_base(label).selected(selected).gap(8.).padding_y(4.).padding_x(6.).radius(6.)
             .hover_background(Color::ControlHover).align(Align::Center).show_children(ui, |ui| {
-                column().width(16.).height(16.).radius(8.).corner_smoothing(0.).border(1.5,
-                    if selected { Color::Accent } else { Color::Border }).align(Align::Center).justify(Justify::Center).show(ui, |ui| {
-                        if selected {
-                            box_().width(8.).height(8.).radius(4.).corner_smoothing(0.).background(Color::Accent)
-                                .show(ui);
-                        }
-                    });
+                column().width(16.).height(16.).radius(8.).corner_smoothing(0.).border(
+                    1.5,
+                    if selected { Color::Accent } else { Color::Border },
+                ).align(Align::Center).justify(Justify::Center).show(ui, |ui| {
+                    if selected {
+                        box_().width(8.).height(8.).radius(4.).corner_smoothing(0.).background(Color::Accent)
+                            .show(ui);
+                    }
+                });
                 text(label).font_size(13.).show(ui);
             }).clicked()
     })
@@ -292,56 +294,6 @@ pub fn table_row(
                 });
             }).clicked()
     })
-}
-
-/// Dropdown select control; mutates `*selected` and `*open` and returns whether selection changed.
-#[track_caller]
-#[rustfmt::skip]
-pub fn select(
-    ui: &mut Ui<'_>,
-    label: &str,
-    selected: &mut usize,
-    options: &[&str],
-    open: &mut bool,
-) -> bool {
-    let mut changed = false;
-    ui.scope(|ui| {
-        let current = options.get(*selected).copied().unwrap_or(label);
-        column().gap(4.).show(ui, |ui| {
-            if button_base(label).width(220.).height(34.).padding_x(10.).radius(6.).background(Color::Control)
-                .hover_background(Color::ControlHover).border(1., Color::Border).align(Align::Center)
-                .justify(Justify::SpaceBetween).show_children(ui, |ui| {
-                    text(current).font_size(13.).show(ui);
-                    spacer().show(ui);
-                    text(if *open { "▴" } else { "▾" }).font_size(12.).color(Color::Muted).show(ui);
-                }).clicked()
-            {
-                *open = !*open;
-            }
-            if *open {
-                column().width(220.).padding(4.).gap(2.).radius(8.).background(Color::Panel).border(1., Color::Border)
-                    .elevation(Elevation::FLOATING).show(ui, |ui| {
-                        for (i, &opt) in options.iter().enumerate() {
-                            let active = *selected == i;
-                            if button_base(opt).key(i).selected(active).width_full().padding_x(10.).padding_y(6.)
-                                .radius(6.).background(if active { Color::Selection } else { Color::Panel })
-                                .hover_background(Color::ControlHover).show_children(ui, |ui| {
-                                    text(opt).font_size(13.).weight(if active { 600 } else { 400 })
-                                        .color(if active { Color::Accent } else { Color::Foreground }).show(ui);
-                                }).clicked()
-                            {
-                                if *selected != i {
-                                    *selected = i;
-                                    changed = true;
-                                }
-                                *open = false;
-                            }
-                        }
-                    });
-            }
-        });
-    });
-    changed
 }
 
 /// Floating toast notification pill.

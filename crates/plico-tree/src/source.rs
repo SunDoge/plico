@@ -422,6 +422,13 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
                 if self.tree.inner.is_inert(id) {
                     return false;
                 }
+                if let Some(anchor) = self.tree.inner.select_option_anchor(id) {
+                    self.tree.inner.option_focus = Some(id);
+                    self.tree.inner.focus_with_reveal(anchor);
+                    self.settle();
+                    self.settle();
+                    return true;
+                }
                 let focusable = self
                     .tree
                     .inner

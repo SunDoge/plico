@@ -37,6 +37,8 @@ pub mod overlays;
 mod popup;
 mod range_slider;
 pub mod scroll;
+mod select;
+mod select_input;
 pub mod shader;
 pub mod slider;
 mod slider_track;
@@ -75,8 +77,8 @@ pub use inputs::{
     search_field, time_input, token_field,
 };
 pub use kit::{
-    TableColumn, accordion, breadcrumbs, chip, empty_state, panel, radio, select, sidebar,
-    skeleton, split_pane, stat, table_header, table_row, tabs, tag, toast, toolbar, tree_item,
+    TableColumn, accordion, breadcrumbs, chip, empty_state, panel, radio, sidebar, skeleton,
+    split_pane, stat, table_header, table_row, tabs, tag, toast, toolbar, tree_item,
 };
 pub use native_menu::{NativeMenuButton, native_menu_button};
 pub use number_input::{NumberInput, number_input};
@@ -87,6 +89,7 @@ pub use overlays::{
 pub use popup::{ActionMenu, AnchoredPopover, action_menu, anchored_popover};
 pub use range_slider::{RangeSlider, range_slider};
 pub use scroll::{Scroll, ScrollAxis, ScrollWidget, scroll};
+pub use select::{Select, SelectOption, select};
 pub use shader::{Shader, ShaderWidget, shader};
 pub use slider::{Slider, SliderWidget, slider};
 pub use svg::{Svg, SvgWidget, icon, svg, svg_source};

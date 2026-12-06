@@ -4,7 +4,7 @@ import { centerOf } from "../support/geometry";
 import { target } from "./fixtures";
 
 test("select with long labels retains selection and restores focus", () => {
-  const ui = mountPreview("select--long-labels");
+  const ui = mountRetainedPreview("select--long-labels");
   const channel = target("combobox", "Release channel");
   const candidate = "Release candidate with extended compatibility";
   const option = target("option", candidate);

@@ -66,6 +66,10 @@ pub struct ButtonWidget {
 }
 
 impl ButtonWidget {
+    pub(crate) fn is_select_option(&self) -> bool {
+        self.semantics.role == Some(plico_renderer::SemanticRole::Option)
+    }
+
     fn ensure_icon(&mut self, rgb: u32) {
         if let Some(src) = self.icon_source {
             if self.cached_icon.is_none() || self.cached_icon_rgb != rgb {
@@ -84,7 +88,7 @@ impl Widget for ButtonWidget {
     }
 
     fn focusable(&self) -> bool {
-        !self.style.disabled
+        !self.style.disabled && !self.is_select_option()
     }
 
     fn interactive(&self) -> bool {
@@ -303,7 +307,9 @@ impl Widget for ButtonWidget {
             UiEvent::Pointer(ev) => match ev.phase {
                 PointerPhase::Down if ev.button == Some(PointerButton::Primary) => {
                     self.pressed_inside = true;
-                    cx.focus_self();
+                    if self.focusable() {
+                        cx.focus_self();
+                    }
                     EventResult {
                         handled: true,
                         request_paint: true,
@@ -369,8 +375,8 @@ impl Widget for ButtonWidget {
                 .unwrap_or_else(|| self.label.clone()),
         );
         node.disabled = self.style.disabled;
-        if self.style.selected {
-            node.states.selected = Some(true);
+        if self.style.selected || self.is_select_option() {
+            node.states.selected = Some(self.style.selected);
         }
     }
 
@@ -447,6 +453,11 @@ impl<'t> Button<'t> {
         self
     }
 
+    pub(super) fn select_option(mut self) -> Self {
+        self.semantics.role = Some(plico_renderer::SemanticRole::Option);
+        self
+    }
+
     pub(super) fn menu_item(mut self) -> Self {
         self.semantics.role = Some(plico_renderer::SemanticRole::MenuItem);
         self
@@ -517,17 +528,26 @@ impl<'t> Button<'t> {
     /// Submit a custom-content button container (`button_base`).
     #[track_caller]
     pub fn show_children<R>(
-        mut self,
+        self,
         ui: &mut Ui<'_>,
         children: impl FnOnce(&mut Ui<'_>) -> R,
     ) -> InnerResponse<R> {
+        self.show_children_id(ui, children).1
+    }
+
+    #[track_caller]
+    pub(super) fn show_children_id<R>(
+        mut self,
+        ui: &mut Ui<'_>,
+        children: impl FnOnce(&mut Ui<'_>) -> R,
+    ) -> (crate::NodeId, InnerResponse<R>) {
         self.variant = ButtonVariant::CustomBase;
         let tooltip = self.tooltip.take();
         let (id, mut response, inner) = ui.container(self, children);
         ui.tree.tooltips.set(id, tooltip.as_deref());
         response.hovered = ui.is_hovered(id);
         response.focused = ui.is_focused(id);
-        InnerResponse { inner, response }
+        (id, InnerResponse { inner, response })
     }
 }
 

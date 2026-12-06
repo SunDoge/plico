@@ -129,9 +129,6 @@ apps/gallery/src/component_preview/search.rs
 apps/gallery/src/component_preview/search__choose.rs
 apps/gallery/src/component_preview/segmented.rs
 apps/gallery/src/component_preview/segmented__equal_width.rs
-apps/gallery/src/component_preview/select.rs
-apps/gallery/src/component_preview/select__checkmarks.rs
-apps/gallery/src/component_preview/select__long_labels.rs
 apps/gallery/src/component_preview/settings.rs
 apps/gallery/src/component_preview/shader.rs
 apps/gallery/src/component_preview/sidebar.rs
@@ -194,6 +191,9 @@ apps/gallery/src/component_preview_legacy/rating.rs
 apps/gallery/src/component_preview_legacy/scroll.rs
 apps/gallery/src/component_preview_legacy/scroll__focus_ring.rs
 apps/gallery/src/component_preview_legacy/scroll__visibility.rs
+apps/gallery/src/component_preview_legacy/select.rs
+apps/gallery/src/component_preview_legacy/select__checkmarks.rs
+apps/gallery/src/component_preview_legacy/select__long_labels.rs
 apps/gallery/src/component_preview_legacy/slider.rs
 apps/gallery/src/component_preview_legacy/slider__range.rs
 apps/gallery/src/component_preview_legacy/slider__stepped.rs

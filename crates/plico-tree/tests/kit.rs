@@ -7,7 +7,6 @@ struct KitDemo {
     radio_choice: usize,
     tree_open: bool,
     select_idx: usize,
-    select_open: bool,
     popover_open: bool,
     selected_row: usize,
     step_value: f64,
@@ -63,7 +62,15 @@ impl TreeView for KitDemo {
                     });
                 }
                 _ => {
-                    select(ui, "Release", &mut self.select_idx, &["Stable", "Beta", "Nightly"], &mut self.select_open);
+                    select(
+                        "Release",
+                        &mut self.select_idx,
+                        &[
+                            SelectOption::new("stable", 0, "Stable"),
+                            SelectOption::new("beta", 1, "Beta"),
+                            SelectOption::new("nightly", 2, "Nightly"),
+                        ],
+                    ).show(ui);
                     anchored_popover("Open Popover", &mut self.popover_open).width(280.).show(ui, |ui| {
                         text("Popover content").show(ui);
                     });
@@ -108,10 +115,10 @@ fn kit_controls_interact_end_to_end() {
     t.click("Overlays");
     assert_eq!(t.view().tab, 2);
     t.click("Release");
-    assert!(t.view().select_open);
+    assert!(t.has_text("Nightly"));
     t.click("Nightly");
     assert_eq!(t.view().select_idx, 2);
-    assert!(!t.view().select_open);
+    assert!(!t.has_text("Stable"));
     t.click("Open Popover");
     assert!(t.view().popover_open);
     assert!(t.has_text("Popover content"));

@@ -174,6 +174,8 @@ pub(crate) struct TreeInner {
     pointer_position: Option<KurboPoint>,
     pub(crate) focused: Option<NodeId>,
     focus_reveal: Option<NodeId>,
+    pub(crate) scroll_reveal: Option<NodeId>,
+    pub(crate) option_focus: Option<NodeId>,
     pub(crate) focus_revision: u64,
     pub(crate) window_focused: bool,
     pub(crate) multi_click_settings: plico_renderer::MultiClickSettings,
@@ -225,6 +227,8 @@ impl TreeInner {
             pointer_position: None,
             focused: None,
             focus_reveal: None,
+            scroll_reveal: None,
+            option_focus: None,
             focus_revision: 0,
             window_focused: true,
             multi_click_settings: Default::default(),
@@ -764,6 +768,27 @@ impl TreeInner {
         true
     }
 
+    pub(crate) fn select_option_anchor(&self, id: NodeId) -> Option<NodeId> {
+        let option = self
+            .get_pod(id)?
+            .widget
+            .as_deref()?
+            .as_any()
+            .downcast_ref::<crate::widgets::ButtonWidget>()?;
+        if !option.is_select_option() || !option.interactive() {
+            return None;
+        }
+        let mut current = id;
+        while let Some(parent) = self.get_pod(current)?.parent {
+            let pod = self.get_pod(parent)?;
+            if let Some(anchor) = pod.widget.as_deref().and_then(Widget::overlay_anchor) {
+                return (self.popup_controls.get(&anchor) == Some(&parent)).then_some(anchor);
+            }
+            current = parent;
+        }
+        None
+    }
+
     pub(crate) fn collect_focusable(&self, id: NodeId, out: &mut Vec<NodeId>) {
         let pod = self.pod(id);
         if pod.widget.as_deref().is_some_and(Widget::is_inert) {
@@ -810,8 +835,6 @@ impl TreeInner {
     }
 
     fn reveal_focused_widget(&mut self) -> bool {
-        use crate::widgets::ScrollWidget;
-
         let Some(target) = self
             .focus_reveal
             .take()
@@ -819,6 +842,12 @@ impl TreeInner {
         else {
             return false;
         };
+        self.reveal_widget(target)
+    }
+
+    fn reveal_widget(&mut self, target: NodeId) -> bool {
+        use crate::widgets::ScrollWidget;
+
         let Some(pod) = self.get_pod(target) else {
             return false;
         };
@@ -1080,7 +1109,13 @@ impl Tree {
         self.inner.layout_runs = 0;
         self.inner.layout_needs_rebuild = false;
         self.layout_geometry(text, viewport);
-        if self.inner.reveal_focused_widget() {
+        let changed = self.inner.reveal_focused_widget();
+        let revealed = self
+            .inner
+            .scroll_reveal
+            .take()
+            .is_some_and(|target| self.inner.reveal_widget(target));
+        if changed || revealed {
             self.layout_geometry(text, viewport);
         }
         self.inner.validate_modal_text_selection();
@@ -1091,6 +1126,7 @@ impl Tree {
 
     pub(crate) fn geometry_dirty(&self) -> bool {
         self.inner.focus_reveal.is_some()
+            || self.inner.scroll_reveal.is_some()
             || self
                 .inner
                 .pod(self.inner.root)
@@ -1476,6 +1512,21 @@ impl Tree {
                     PointerPhase::Move => {
                         let mut result = EventResult::IGNORED;
                         if self.inner.hovered != hit {
+                            let is_option = |id| {
+                                self.inner
+                                    .get_pod(id)
+                                    .and_then(|pod| pod.widget.as_deref())
+                                    .and_then(|widget| {
+                                        widget
+                                            .as_any()
+                                            .downcast_ref::<crate::widgets::ButtonWidget>()
+                                    })
+                                    .is_some_and(crate::widgets::ButtonWidget::is_select_option)
+                            };
+                            result.request_rebuild = [self.inner.hovered, hit]
+                                .into_iter()
+                                .flatten()
+                                .any(is_option);
                             if let Some(old) = self.inner.hovered {
                                 self.inner.mark_dirty(old, DirtyFlags::PAINT);
                             }

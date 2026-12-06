@@ -49,7 +49,7 @@ for (const reduced of [false, true]) {
     ["popover", button("Quick settings"), target("switch", "Notifications")],
   ] as const) {
     test(`${slug} accepts immediate reopen, reduced motion ${reduced}`, () => {
-      const ui = slug === "select" ? mountPreview(slug) : mountRetainedPreview(slug);
+      const ui = mountRetainedPreview(slug);
       ui.setReducedMotion(reduced);
       const count = () => ui.controls(content.role).filter(c => c.label === content.label && !c.disabled).length;
       const anchor = ui.control(opener).bounds;

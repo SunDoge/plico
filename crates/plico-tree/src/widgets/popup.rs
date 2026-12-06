@@ -22,13 +22,13 @@ use crate::{
 };
 
 #[derive(Clone, Copy, PartialEq)]
-struct Placement {
-    anchor: NodeId,
-    points: [AttachmentPoint; 2],
-    direction: Direction,
-    width: f32,
-    gap: f32,
-    margin: f32,
+pub(super) struct Placement {
+    pub(super) anchor: NodeId,
+    pub(super) points: [AttachmentPoint; 2],
+    pub(super) direction: Direction,
+    pub(super) width: f32,
+    pub(super) gap: f32,
+    pub(super) margin: f32,
 }
 
 struct PopupWidget {
@@ -366,78 +366,107 @@ impl<'a> AnchoredPopover<'a> {
             } else {
                 SemanticRole::Dialog
             };
-            let (popup, status) = ui.widget(PopupSpec {
+            Portal {
                 label: &self.label,
                 place,
                 role,
-                open: *self.open,
-                now: ui.tree.event_time,
-                motion: if ui.display_preferences().reduce_motion {
-                    Motion::None
-                } else {
-                    self.motion
-                },
-            });
-            if status.closed {
-                ui.tree.close_popup(popup, anchor);
+                motion: self.motion,
+                keyboard: response.keyboard_activation,
             }
-            if status.presence_changed
-                && let Some(parent) = ui.tree.pod(popup).parent
-            {
-                // Dormant portals have no layout pass of their own. Their
-                // local dirty bits cannot stand in for ancestor invalidation.
-                ui.tree.mark_dirty(parent, DirtyFlags::LAYOUT);
-            }
-            if !*self.open {
-                if let Some(deadline) = status.exit_at {
-                    ui.request_rebuild_at(deadline);
-                } else {
-                    ui.tree.paint_deadlines.remove(&popup);
-                    if !ui.tree.pod(popup).children.is_empty() {
-                        ui.with_parent(popup, |_| {});
-                    }
-                }
-                return None;
-            }
-            let (inner, selected) = ui.with_parent(popup, |ui| {
-                let spacing = f32::from(ui.theme().metrics.spacing);
-                let radius = f32::from(ui.theme().metrics.panel_radius());
-                scroll()
-                    .fit_content()
-                    .width_full()
-                    .padding(if menu { spacing } else { spacing * 3. })
-                    .gap(if menu { spacing * 0.5 } else { spacing * 2. })
-                    .radius(radius)
-                    .border(1., Color::Border)
-                    .background(Color::Panel)
-                    .elevation(Elevation::FLOATING)
-                    .show(ui, body)
-                    .inner
-            });
-            if status.opened {
-                ui.tree.popup_controls.insert(anchor, popup);
-                ui.tree.modal_openers.insert(popup, anchor);
-                ui.tree.tooltips.popup_opened(anchor);
-                if menu {
-                    let mut items = Vec::new();
-                    ui.tree.collect_focusable(popup, &mut items);
-                    let entry =
-                        if response.keyboard_activation == Some(plico::MenuKeyboardFocus::Last) {
-                            items.last()
-                        } else {
-                            items.first()
-                        };
-                    if let Some(&entry) = entry {
-                        ui.tree.focus_with_reveal(entry);
-                    }
-                }
-            }
-            if status.dismissed || selected {
-                *self.open = false;
-                ui.request_rebuild();
-            }
-            Some(inner)
+            .show(ui, self.open, body)
         })
+    }
+}
+
+pub(super) struct Portal<'a> {
+    pub(super) label: &'a str,
+    pub(super) place: Placement,
+    pub(super) role: SemanticRole,
+    pub(super) motion: Motion,
+    pub(super) keyboard: Option<plico::MenuKeyboardFocus>,
+}
+
+impl Portal<'_> {
+    #[track_caller]
+    pub(super) fn show<R>(
+        self,
+        ui: &mut Ui<'_>,
+        open: &mut bool,
+        body: impl FnOnce(&mut Ui<'_>) -> (R, bool),
+    ) -> Option<R> {
+        let anchor = self.place.anchor;
+        let menu = self.role == SemanticRole::Menu;
+        let compact = menu || self.role == SemanticRole::ListBox;
+        let (popup, status) = ui.widget(PopupSpec {
+            label: self.label,
+            place: self.place,
+            role: self.role,
+            open: *open,
+            now: ui.tree.event_time,
+            motion: if ui.display_preferences().reduce_motion {
+                Motion::None
+            } else {
+                self.motion
+            },
+        });
+        if status.closed {
+            ui.tree.close_popup(popup, anchor);
+        }
+        if status.presence_changed
+            && let Some(parent) = ui.tree.pod(popup).parent
+        {
+            // Dormant portals have no layout pass of their own. Their
+            // local dirty bits cannot stand in for ancestor invalidation.
+            ui.tree.mark_dirty(parent, DirtyFlags::LAYOUT);
+        }
+        if !*open {
+            if let Some(deadline) = status.exit_at {
+                ui.request_rebuild_at(deadline);
+            } else {
+                ui.tree.paint_deadlines.remove(&popup);
+                if !ui.tree.pod(popup).children.is_empty() {
+                    ui.with_parent(popup, |_| {});
+                }
+            }
+            return None;
+        }
+        let (inner, selected) = ui.with_parent(popup, |ui| {
+            let spacing = f32::from(ui.theme().metrics.spacing);
+            let radius = f32::from(ui.theme().metrics.panel_radius());
+            scroll()
+                .fit_content()
+                .width_full()
+                .padding(if compact { spacing } else { spacing * 3. })
+                .gap(if compact { spacing * 0.5 } else { spacing * 2. })
+                .radius(radius)
+                .border(1., Color::Border)
+                .background(Color::Panel)
+                .elevation(Elevation::FLOATING)
+                .show(ui, body)
+                .inner
+        });
+        if status.opened {
+            ui.tree.popup_controls.insert(anchor, popup);
+            ui.tree.modal_openers.insert(popup, anchor);
+            ui.tree.tooltips.popup_opened(anchor);
+            if menu {
+                let mut items = Vec::new();
+                ui.tree.collect_focusable(popup, &mut items);
+                let entry = if self.keyboard == Some(plico::MenuKeyboardFocus::Last) {
+                    items.last()
+                } else {
+                    items.first()
+                };
+                if let Some(&entry) = entry {
+                    ui.tree.focus_with_reveal(entry);
+                }
+            }
+        }
+        if status.dismissed || selected {
+            *open = false;
+            ui.request_rebuild();
+        }
+        Some(inner)
     }
 }
 

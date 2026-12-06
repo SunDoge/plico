@@ -10,7 +10,7 @@ use plico_renderer::{
     Scene,
     paragraph::ParagraphLayout,
     style::TextAlign,
-    text::{brush_for_color, layout_text_styled},
+    text::{brush_for_color, layout_text_styled_overflow},
 };
 
 use crate::{
@@ -30,6 +30,7 @@ pub struct TextWidget {
     pub opacity: f32,
     cached_arc: Arc<str>,
     semantic_hidden: bool,
+    ellipsis: bool,
     last_max_width: Option<f32>,
     selection_layout: Option<Arc<parley::Layout<[u8; 4]>>>,
 }
@@ -53,6 +54,17 @@ impl Widget for TextWidget {
     fn taffy_style(&self) -> taffy::Style {
         taffy::Style {
             flex_grow: self.grow,
+            min_size: if self.ellipsis {
+                taffy::Size {
+                    width: taffy::LengthPercentageAuto::length(0.),
+                    height: taffy::LengthPercentageAuto::auto(),
+                }
+            } else {
+                taffy::Size {
+                    width: taffy::LengthPercentageAuto::auto(),
+                    height: taffy::LengthPercentageAuto::auto(),
+                }
+            },
             ..taffy::Style::DEFAULT
         }
     }
@@ -66,18 +78,20 @@ impl Widget for TextWidget {
         self.last_max_width = max_width;
         let arc = self.ensure_arc();
         let rgba = brush_for_color(resolve_color(cx.theme(), self.color));
-        let layout = layout_text_styled(
+        let layout = layout_text_styled_overflow(
             cx.text(),
             arc,
             self.font_size,
             f32::from(self.weight),
             false,
+            0.,
             None,
             TextAlign::Start,
             rgba,
             Arc::from([]),
             None,
             max_width,
+            self.ellipsis,
         );
         let size = Size::new(layout.width().ceil(), layout.height().ceil());
         self.selection_layout = Some(layout);
@@ -95,18 +109,20 @@ impl Widget for TextWidget {
         } else {
             Arc::from(self.content.as_str())
         };
-        let layout = layout_text_styled(
+        let layout = layout_text_styled_overflow(
             cx.text(),
             arc,
             self.font_size,
             f32::from(self.weight),
             false,
+            0.,
             None,
             TextAlign::Start,
             rgba,
             Arc::from([]),
             None,
             self.last_max_width,
+            self.ellipsis,
         );
         let origin = cx.rect().origin();
         if let Some(range) = cx.tree.text_selection.range(cx.node_id)
@@ -148,6 +164,7 @@ pub struct Text<'t> {
     grow: f32,
     opacity: f32,
     semantic_hidden: bool,
+    ellipsis: bool,
 }
 
 impl<'t> Text<'t> {
@@ -173,6 +190,12 @@ impl<'t> Text<'t> {
 
     pub fn grow(mut self, value: f32) -> Self {
         self.grow = value;
+        self
+    }
+
+    /// Fit the displayed string on one line without changing its accessible text.
+    pub fn ellipsis(mut self, ellipsis: bool) -> Self {
+        self.ellipsis = ellipsis;
         self
     }
 
@@ -215,6 +238,7 @@ impl WidgetSpec for Text<'_> {
             TextWidget {
                 content: s,
                 semantic_hidden: self.semantic_hidden,
+                ellipsis: self.ellipsis,
                 font_size: self.font_size.unwrap_or(14.),
                 weight: self.weight,
                 color: self.color,
@@ -231,6 +255,10 @@ impl WidgetSpec for Text<'_> {
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
         let font_size = self.font_size.unwrap_or(14.);
+        if widget.ellipsis != self.ellipsis {
+            widget.ellipsis = self.ellipsis;
+            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
+        }
         if widget.semantic_hidden != self.semantic_hidden {
             widget.semantic_hidden = self.semantic_hidden;
             dirty |= DirtyFlags::ACCESS;
@@ -323,6 +351,7 @@ impl<'a> FormattedText<'a> {
             grow: self.grow,
             opacity: self.opacity,
             semantic_hidden: false,
+            ellipsis: false,
         };
         let _ = ui.widget(spec);
         ui.tree.format_buf = buf;
@@ -341,6 +370,7 @@ pub fn text<'t>(content: impl Into<Cow<'t, str>>) -> Text<'t> {
         grow: 0.,
         opacity: 1.,
         semantic_hidden: false,
+        ellipsis: false,
     }
 }
 

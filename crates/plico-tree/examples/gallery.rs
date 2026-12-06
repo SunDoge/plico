@@ -20,7 +20,6 @@ struct Gallery {
     chip_a: bool,
     chip_b: bool,
     select_idx: usize,
-    select_open: bool,
     tree_src_open: bool,
     general_open: bool,
     privacy_open: bool,
@@ -47,7 +46,6 @@ impl Default for Gallery {
             chip_a: true,
             chip_b: false,
             select_idx: 0,
-            select_open: false,
             tree_src_open: true,
             general_open: true,
             privacy_open: false,
@@ -186,8 +184,15 @@ impl Gallery {
                         text_input("Email address", &mut self.email).width(280.).show(ui);
                     });
                     field("Role").show(ui, |ui| {
-                        select(ui, "Role", &mut self.select_idx, &["Maintainer", "Reviewer", "Contributor"],
-                            &mut self.select_open);
+                        select(
+                            "Role",
+                            &mut self.select_idx,
+                            &[
+                                SelectOption::new("maintainer", 0, "Maintainer"),
+                                SelectOption::new("reviewer", 1, "Reviewer"),
+                                SelectOption::new("contributor", 2, "Contributor"),
+                            ],
+                        ).show(ui);
                     });
                 });
                 fmt!("Preview: {} <{}>", self.name, self.email).font_size(12.).color(Color::Muted).show(ui);
