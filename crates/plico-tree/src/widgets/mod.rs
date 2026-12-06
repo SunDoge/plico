@@ -12,6 +12,7 @@ pub mod grid;
 pub mod hosted;
 pub mod image;
 pub mod input;
+pub mod inputs;
 pub mod kit;
 pub mod overlay;
 pub mod scroll;
@@ -30,6 +31,10 @@ pub use hosted::{Hosted, HostedWidget, hosted};
 pub use image::{BitmapView, BitmapWidget, bitmap};
 pub use input::{
     InputNavigation, TextInput, TextInputResponse, TextInputWidget, text_area, text_input,
+};
+pub use inputs::{
+    FindAction, calendar, color_picker, color_well, date_input, decimal_input, editable_text,
+    find_bar, number_input, search_field, time_input, token_field,
 };
 pub use kit::{
     TableColumn, Tone, accordion, alert, avatar, breadcrumbs, chip, empty_state, panel, popover,
