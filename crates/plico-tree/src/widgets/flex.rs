@@ -144,6 +144,7 @@ pub struct FlexWidget {
     direction: FlexDirection,
     style: BoxStyle,
     layout: TaffyLayout,
+    group_label: Option<String>,
 }
 
 impl FlexWidget {
@@ -190,6 +191,13 @@ impl Widget for FlexWidget {
         }
     }
 
+    fn accessibility(&self, _cx: &crate::AccessCx<'_>, node: &mut plico_renderer::SemanticNode) {
+        if let Some(label) = &self.group_label {
+            node.role = plico_renderer::SemanticRole::Group;
+            node.label = Some(label.clone());
+        }
+    }
+
     crate::impl_widget_any!();
 }
 
@@ -199,6 +207,7 @@ pub struct Flex {
     key: Option<Key>,
     direction: FlexDirection,
     style: BoxStyle,
+    group_label: Option<String>,
 }
 
 impl Flex {
@@ -211,6 +220,12 @@ impl Flex {
 
     pub fn key(mut self, key: impl Hash) -> Self {
         self.key = Some(Key::of(key));
+        self
+    }
+
+    /// Expose this container as a named group to assistive technology.
+    pub fn group(mut self, label: impl Into<String>) -> Self {
+        self.group_label = Some(label.into());
         self
     }
 
@@ -241,6 +256,7 @@ impl WidgetSpec for Flex {
                 direction: self.direction,
                 style: self.style,
                 layout: TaffyLayout::default(),
+                group_label: self.group_label,
             },
             Response {
                 enabled,
@@ -256,6 +272,7 @@ impl WidgetSpec for Flex {
             widget.style = self.style;
             dirty = DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
+        widget.group_label = self.group_label;
         (
             dirty,
             Response {
@@ -288,6 +305,7 @@ impl BoxBuilder {
             key: self.key,
             direction: FlexDirection::Column,
             style: self.style,
+            group_label: None,
         });
         resp
     }
@@ -304,6 +322,7 @@ impl BoxBuilder {
                 key: self.key,
                 direction: FlexDirection::Column,
                 style: self.style,
+                group_label: None,
             },
             children,
         );
@@ -318,6 +337,7 @@ pub fn column() -> Flex {
         key: None,
         direction: FlexDirection::Column,
         style: BoxStyle::default(),
+        group_label: None,
     }
 }
 
@@ -328,6 +348,7 @@ pub fn row() -> Flex {
         key: None,
         direction: FlexDirection::Row,
         style: BoxStyle::default(),
+        group_label: None,
     }
 }
 

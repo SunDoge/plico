@@ -192,7 +192,8 @@ impl Gallery {
             .map(|n| {
                 serde_json::json!({
                     "id":n.id, "role":format!("{:?}",n.role), "label":n.label,
-                    "bounds":n.bounds, "disabled":n.disabled, "value":n.value
+                    "bounds":n.bounds, "disabled":n.disabled, "value":n.value,
+                    "checked":n.states.checked.map(|state| state.as_str())
                 })
             })
             .collect();

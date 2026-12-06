@@ -1,6 +1,6 @@
 //! Complete selection & overlay control family composed from `plico-tree` owned builders.
 //!
-//! Covers: `toggle_button`, `checkbox_group`, `radio_group`,
+//! Covers: `toggle_button`, `radio_group`,
 //! `menu_button`, `split_button`, `combobox`, `command_palette`, `alert_dialog`,
 //! `tooltip`, and `toast_host`.
 
@@ -8,8 +8,8 @@ use crate::{
     style::{Align, Color, Elevation, Justify},
     ui::Ui,
     widgets::{
-        InputNavigation, Tone, button, button_base, checkbox, column, divider, modal, radio, row,
-        scroll, spacer, text, text_input, toast,
+        InputNavigation, Tone, button, button_base, column, divider, modal, radio, row, scroll,
+        spacer, text, text_input, toast,
     },
 };
 
@@ -32,23 +32,6 @@ pub fn toggle_button(ui: &mut Ui<'_>, label: &str, active: &mut bool) -> bool {
         }
     });
     toggled
-}
-
-/// Vertical stack of checkboxes; returns `true` if any item changed.
-#[track_caller]
-#[rustfmt::skip]
-pub fn checkbox_group(ui: &mut Ui<'_>, items: &[&str], checked: &mut [bool]) -> bool {
-    let mut changed = false;
-    ui.scope(|ui| {
-        column().gap(6.).show(ui, |ui| {
-            for (i, (&label, state)) in items.iter().zip(checked.iter_mut()).enumerate() {
-                if checkbox(label, state).key(i).show(ui).changed() {
-                    changed = true;
-                }
-            }
-        });
-    });
-    changed
 }
 
 /// Vertical stack of radio buttons; mutates `*selected` and returns `true` if changed.

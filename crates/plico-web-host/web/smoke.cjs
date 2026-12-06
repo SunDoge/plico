@@ -223,6 +223,35 @@ const { chromium } = require("playwright");
       assert.equal(await page.evaluate(() => window.plico.semantics().some(n => n.label === "Navigation")), false);
       await click("Add one");
       await page.waitForFunction(() => window.plico.semantics().some(n => n.label === "Count: 1"));
+      preview.searchParams.set("component", "checkbox-group");
+      await page.goto(preview.href);
+      const checked = (header, mail, calendar) => page.waitForFunction(states => {
+        if (!window.plico?.frames) return false;
+        const nodes = window.plico.semantics();
+        return ["Notifications", "Mail", "Calendar"].every((label, index) =>
+          nodes.some(node => node.role === "CheckBox" && node.label === label && node.checked === states[index])
+        );
+      }, [header, mail, calendar]);
+      await checked("mixed", "true", "false");
+      const header = await page.evaluate(() => window.plico.semantics()
+        .find(node => node.role === "CheckBox" && node.label === "Notifications").bounds);
+      // The center of the indicator changes from a dash to a check mark.
+      // Crop in CSS coordinates so this also checks the DPR transform.
+      const indicator = async () => {
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        return page.screenshot({clip:{
+          x: Math.round(header[0] + 3),
+          y: Math.round((header[1] + header[3]) / 2 - 5),
+          width: 10, height: 10,
+        }});
+      };
+      const mixedIndicator = await indicator();
+      await page.mouse.click((header[0] + header[2]) / 2, (header[1] + header[3]) / 2);
+      await checked("true", "true", "true");
+      assert.ok(!mixedIndicator.equals(await indicator()), `checkbox mark updates at DPR ${scale}`);
+      await page.keyboard.press("Space");
+      await checked("false", "false", "false");
+      await healthy();
       await require("./wheel-smoke.cjs")(page, preview.href);
       await healthy();
       preview.searchParams.set("component", "decimal-input");

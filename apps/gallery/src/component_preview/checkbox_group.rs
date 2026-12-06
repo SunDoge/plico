@@ -1,19 +1,21 @@
 //! Toggle a group of checkboxes with mixed selection.
 //! @family Controls
 
-use plico::prelude::*;
+use plico_tree::prelude::*;
 
-#[component]
-pub(super) fn preview(cx: &mut UiContext) {
-    let items = cx.state(|| (true, false));
-    let (mut mail, mut calendar) = items.get();
-    checkbox_group(
-        cx,
-        "Notifications",
-        &mut [
-            CheckboxGroupItem::new("mail", "Mail", &mut mail),
-            CheckboxGroupItem::new("calendar", "Calendar", &mut calendar),
-        ],
+#[rustfmt::skip]
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    ui.local(
+        || (true, false),
+        |(mail, calendar), ui| {
+            checkbox_group(
+                ui,
+                "Notifications",
+                &mut [
+                    CheckboxGroupItem::new("mail", "Mail", mail),
+                    CheckboxGroupItem::new("calendar", "Calendar", calendar),
+                ],
+            );
+        },
     );
-    items.set((mail, calendar));
 }

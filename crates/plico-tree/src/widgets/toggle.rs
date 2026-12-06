@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use kurbo::{Affine, Circle, Rect};
 use peniko::Fill;
+use plico::CheckState;
 use plico_renderer::{
     KeyPhase, PointerButton, PointerPhase, Scene, UiEvent,
     corner_shape::corner_shape,
@@ -32,11 +33,24 @@ enum ToggleKind {
 pub struct ToggleWidget {
     kind: ToggleKind,
     pub label: String,
-    pub checked: bool,
+    state: CheckState,
     pub disabled: bool,
     font_size: f32,
     pending_toggle: bool,
+    checkbox_press: bool,
     cached_arc: Arc<str>,
+}
+
+impl ToggleWidget {
+    fn indicator_dimensions(&self, theme: &crate::Theme) -> (f32, f32, f32) {
+        match self.kind {
+            ToggleKind::Switch => (36., 20., 8.),
+            ToggleKind::Checkbox => {
+                let size = f32::from(theme.metrics.space(4));
+                (size, size, f32::from(theme.metrics.space(2)))
+            }
+        }
+    }
 }
 
 impl Widget for ToggleWidget {
@@ -66,29 +80,35 @@ impl Widget for ToggleWidget {
             None,
             None,
         );
-        let (ind_w, ind_h): (f32, f32) = match self.kind {
-            ToggleKind::Switch => (36., 20.),
-            ToggleKind::Checkbox => (16., 16.),
-        };
-        let w = ind_w + 8. + layout.width().ceil();
+        let (ind_w, ind_h, gap) = self.indicator_dimensions(cx.theme());
+        let w = ind_w
+            + if self.label.is_empty() {
+                0.
+            } else {
+                gap + layout.width().ceil()
+            };
         let h = ind_h.max(layout.height().ceil()).max(24.);
         constraints.constrain(Size::new(w, h))
     }
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
         let rect = cx.rect();
-        let track_color = if self.checked {
-            resolve_color(cx.theme(), Color::Accent)
-        } else {
-            resolve_color(cx.theme(), Color::Border)
-        };
         match self.kind {
             ToggleKind::Switch => {
+                let checked = self.state == CheckState::On;
+                let track_color = resolve_color(
+                    cx.theme(),
+                    if checked {
+                        Color::Accent
+                    } else {
+                        Color::Border
+                    },
+                );
                 let y = rect.y0 + (rect.height() - 20.) * 0.5;
                 let track = Rect::new(rect.x0, y, rect.x0 + 36., y + 20.);
                 let shape = corner_shape(track, CornerRadii::uniform(10.), 0.);
                 scene.fill(Fill::NonZero, Affine::IDENTITY, track_color, None, &shape);
-                let knob_x = if self.checked {
+                let knob_x = if checked {
                     rect.x0 + 26.
                 } else {
                     rect.x0 + 10.
@@ -103,13 +123,13 @@ impl Widget for ToggleWidget {
                 );
             }
             ToggleKind::Checkbox => {
-                let y = rect.y0 + (rect.height() - 16.) * 0.5;
-                let box_rect = Rect::new(rect.x0, y, rect.x0 + 16., y + 16.);
-                let shape = corner_shape(box_rect, CornerRadii::uniform(4.), 1.0);
-                scene.fill(Fill::NonZero, Affine::IDENTITY, track_color, None, &shape);
+                super::checkbox_face::paint(cx, scene, self.state, self.disabled)
             }
         }
 
+        if self.label.is_empty() {
+            return;
+        }
         let arc = if self.cached_arc.as_ref() == self.label.as_str() {
             self.cached_arc.clone()
         } else {
@@ -130,15 +150,12 @@ impl Widget for ToggleWidget {
             None,
         );
         let glyph_scene = cx.text().glyph_scene(&layout);
-        let ind_w = match self.kind {
-            ToggleKind::Switch => 36.,
-            ToggleKind::Checkbox => 16.,
-        };
+        let (ind_w, _, gap) = self.indicator_dimensions(cx.theme());
         let y_off = single_line_text_metrics(&layout, rect.height() as f32)
             .map_or(0., |m| f64::from(m.line_box[1]));
         scene.append_cached_scene(
             (*glyph_scene).clone(),
-            Affine::translate((rect.x0 + ind_w + 8., rect.y0 + y_off)),
+            Affine::translate((rect.x0 + f64::from(ind_w + gap), rect.y0 + y_off)),
         );
     }
 
@@ -151,8 +168,28 @@ impl Widget for ToggleWidget {
                 if ev.phase == PointerPhase::Down && ev.button == Some(PointerButton::Primary) =>
             {
                 cx.focus_self();
+                if self.kind == ToggleKind::Checkbox {
+                    self.checkbox_press = true;
+                    return EventResult::HANDLED;
+                }
                 self.pending_toggle = true;
                 EventResult::REBUILD
+            }
+            UiEvent::Pointer(ev) if ev.phase == PointerPhase::Up && self.checkbox_press => {
+                self.checkbox_press = false;
+                if cx
+                    .rect()
+                    .contains(kurbo::Point::new(ev.position.x, ev.position.y))
+                {
+                    self.pending_toggle = true;
+                    EventResult::REBUILD
+                } else {
+                    EventResult::HANDLED
+                }
+            }
+            UiEvent::Pointer(ev) if ev.phase == PointerPhase::Cancel && self.checkbox_press => {
+                self.checkbox_press = false;
+                EventResult::HANDLED
             }
             UiEvent::Key(ev)
                 if cx.focused()
@@ -173,14 +210,61 @@ impl Widget for ToggleWidget {
         };
         node.label = Some(self.label.clone());
         node.disabled = self.disabled;
-        node.states.checked = Some(if self.checked {
-            plico_renderer::SemanticToggleState::On
-        } else {
-            plico_renderer::SemanticToggleState::Off
+        use plico_renderer::SemanticToggleState;
+        node.states.checked = Some(match self.state {
+            CheckState::Off => SemanticToggleState::Off,
+            CheckState::On => SemanticToggleState::On,
+            CheckState::Mixed => SemanticToggleState::Mixed,
         });
     }
 
     crate::impl_widget_any!();
+}
+
+/// Controlled checkbox value. Switches use the Boolean variant.
+pub enum CheckboxValue<'a> {
+    Boolean(&'a mut bool),
+    State(&'a mut CheckState),
+}
+
+impl CheckboxValue<'_> {
+    fn state(&self) -> CheckState {
+        match self {
+            Self::Boolean(checked) => {
+                if **checked {
+                    CheckState::On
+                } else {
+                    CheckState::Off
+                }
+            }
+            Self::State(state) => **state,
+        }
+    }
+
+    fn flip(self) -> CheckState {
+        let state = if self.state() == CheckState::On {
+            CheckState::Off
+        } else {
+            CheckState::On
+        };
+        match self {
+            Self::Boolean(checked) => *checked = state == CheckState::On,
+            Self::State(value) => *value = state,
+        }
+        state
+    }
+}
+
+impl<'a> From<&'a mut bool> for CheckboxValue<'a> {
+    fn from(value: &'a mut bool) -> Self {
+        Self::Boolean(value)
+    }
+}
+
+impl<'a> From<&'a mut CheckState> for CheckboxValue<'a> {
+    fn from(value: &'a mut CheckState) -> Self {
+        Self::State(value)
+    }
 }
 
 /// Owned builder for controlled `switch` / `checkbox` controls.
@@ -189,7 +273,7 @@ pub struct Toggle<'t> {
     kind: ToggleKind,
     key: Option<Key>,
     label: Cow<'t, str>,
-    value: &'t mut bool,
+    value: CheckboxValue<'t>,
     disabled: bool,
     font_size: Option<f32>,
 }
@@ -232,10 +316,11 @@ impl WidgetSpec for Toggle<'_> {
             ToggleWidget {
                 kind: self.kind,
                 label: s,
-                checked: *self.value,
+                state: self.value.state(),
                 disabled: self.disabled,
                 font_size: self.font_size.unwrap_or(14.),
                 pending_toggle: false,
+                checkbox_press: false,
                 cached_arc,
             },
             Response {
@@ -247,12 +332,17 @@ impl WidgetSpec for Toggle<'_> {
 
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
-        let toggled = !self.disabled && std::mem::take(&mut widget.pending_toggle);
-        if toggled {
-            *self.value = !*self.value;
+        let toggled = std::mem::take(&mut widget.pending_toggle) && !self.disabled;
+        let state = if toggled {
+            self.value.flip()
+        } else {
+            self.value.state()
+        };
+        if self.disabled {
+            widget.checkbox_press = false;
         }
-        if widget.checked != *self.value || widget.disabled != self.disabled {
-            widget.checked = *self.value;
+        if widget.state != state || widget.disabled != self.disabled {
+            widget.state = state;
             widget.disabled = self.disabled;
             dirty |= DirtyFlags::PAINT;
         }
@@ -280,7 +370,7 @@ pub fn switch<'t>(label: impl Into<Cow<'t, str>>, value: &'t mut bool) -> Toggle
         kind: ToggleKind::Switch,
         key: None,
         label: label.into(),
-        value,
+        value: value.into(),
         disabled: false,
         font_size: None,
     }
@@ -288,12 +378,15 @@ pub fn switch<'t>(label: impl Into<Cow<'t, str>>, value: &'t mut bool) -> Toggle
 
 /// Declare a controlled checkbox.
 #[inline]
-pub fn checkbox<'t>(label: impl Into<Cow<'t, str>>, value: &'t mut bool) -> Toggle<'t> {
+pub fn checkbox<'t>(
+    label: impl Into<Cow<'t, str>>,
+    value: impl Into<CheckboxValue<'t>>,
+) -> Toggle<'t> {
     Toggle {
         kind: ToggleKind::Checkbox,
         key: None,
         label: label.into(),
-        value,
+        value: value.into(),
         disabled: false,
         font_size: None,
     }

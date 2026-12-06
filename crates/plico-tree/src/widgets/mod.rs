@@ -12,6 +12,8 @@ mod glass_surface;
 pub use glass_surface::glass_surface;
 pub mod aspect_fit;
 pub mod button;
+mod checkbox_face;
+mod checkbox_group;
 pub mod composed;
 pub mod data;
 mod decimal_input;
@@ -37,6 +39,7 @@ pub mod toggle;
 
 pub use aspect_fit::{AspectFit, AspectFitWidget, aspect_fit};
 pub use button::{Button, ButtonVariant, ButtonWidget, button, button_base};
+pub use checkbox_group::{CheckboxGroupItem, checkbox_group};
 pub use composed::{badge, collapsible, progress, segmented};
 pub use data::{
     fieldset, grid_view, link, meter, outline_row, pagination, progress_ring, property_field,
@@ -63,8 +66,8 @@ pub use kit::{
 pub use number_input::{NumberInput, number_input};
 pub use overlay::{Modal, ModalWidget, modal};
 pub use overlays::{
-    AlertChoice, SplitAction, alert_dialog, checkbox_group, combobox, command_palette, menu_button,
-    radio_group, split_button, toast_host, toggle_button, tooltip,
+    AlertChoice, SplitAction, alert_dialog, combobox, command_palette, menu_button, radio_group,
+    split_button, toast_host, toggle_button, tooltip,
 };
 pub use range_slider::{RangeSlider, range_slider};
 pub use scroll::{Scroll, ScrollWidget, scroll};
@@ -72,7 +75,7 @@ pub use shader::{Shader, ShaderWidget, shader};
 pub use slider::{Slider, SliderWidget, slider};
 pub use svg::{Svg, SvgWidget, icon, svg, svg_source};
 pub use text::{FormattedText, Text, TextWidget, text, text_fmt};
-pub use toggle::{Toggle, ToggleWidget, checkbox, switch};
+pub use toggle::{CheckboxValue, Toggle, ToggleWidget, checkbox, switch};
 
 pub mod web_view;
 pub use web_view::web_view;

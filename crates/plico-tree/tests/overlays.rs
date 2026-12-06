@@ -53,7 +53,15 @@ impl TreeView for OverlaysApp {
     fn show(&mut self, ui: &mut Ui<'_>) {
         scroll().size_full().padding(16.).gap(12.).show(ui, |ui| {
             toggle_button(ui, "Bold", &mut self.bold);
-            checkbox_group(ui, &["Alpha", "Beta"], &mut self.checks);
+            let [alpha, beta] = &mut self.checks;
+            checkbox_group(
+                ui,
+                "Permissions",
+                &mut [
+                    CheckboxGroupItem::new("alpha", "Alpha", alpha),
+                    CheckboxGroupItem::new("beta", "Beta", beta),
+                ],
+            );
             radio_group(ui, &["One", "Two"], &mut self.radio_idx);
             range_slider("Price", &mut self.low, &mut self.high, 0. ..=100.).show(ui);
             if let Some(idx) = menu_button(ui, "Actions", &["Duplicate", "Archive"], &mut self.menu_open) {

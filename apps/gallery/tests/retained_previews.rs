@@ -7,6 +7,8 @@ fn gallery_registry_mounts_migrated_previews_with_their_public_slugs() {
         ("button", "Add one"),
         ("button--disabled", "Standard"),
         ("checkbox", "Accept the terms"),
+        ("checkbox--states", "Select all files"),
+        ("checkbox-group", "Mail"),
         ("decimal-input", "Amount"),
         ("editable-text", "release-notes.md"),
         ("number-input", "Copies"),

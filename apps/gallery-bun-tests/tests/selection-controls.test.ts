@@ -1,7 +1,8 @@
-import { widthOf } from "../support/geometry";
+import { centerOf, widthOf } from "../support/geometry";
 import { expectFocus, keyTo } from "../support/interaction";
 import { expect, test } from "bun:test";
 import {
+  mountRetainedPreview,
   mountSegments,
   mountToggleGroup,
 } from "../generated";
@@ -141,4 +142,40 @@ test("toggle activates on release and exposes persistent pressed state", () => {
   ui.click(button("Preview"));
   expect(ui.toggleGroupState().preview).toBe(true);
   expect(ui.control(button("Preview")).pressed).toBe("on");
+});
+
+test("retained checkbox group reports mixed selection and toggles all with Space", () => {
+  const ui = mountRetainedPreview("checkbox-group");
+  const header = target("checkbox", "Notifications");
+  const mail = target("checkbox", "Mail");
+  const calendar = target("checkbox", "Calendar");
+  const states = () => [header, mail, calendar].map((item) => ui.control(item).checked);
+  const group = ui.control(target("group", "Notifications"));
+  expect(group.children).toEqual([ui.control(mail).id, ui.control(calendar).id]);
+  expect(states()).toEqual(["mixed", "on", "off"]);
+  ui.focus(header);
+  ui.key(" ");
+  expect(states()).toEqual(["on", "on", "on"]);
+  ui.key(" ");
+  expect(states()).toEqual(["off", "off", "off"]);
+  ui.clickAt(...centerOf(ui.control(calendar)));
+  expect(states()).toEqual(["mixed", "off", "on"]);
+  ui.clickAt(...centerOf(ui.control(header)));
+  expect(states()).toEqual(["on", "on", "on"]);
+});
+
+test("retained checkbox cancels a pointer drag and keeps a disabled checkbox unchanged", () => {
+  const ui = mountRetainedPreview("checkbox--states");
+  const mixed = target("checkbox", "Select all files");
+  const required = target("checkbox", "Required");
+  const [x, y] = centerOf(ui.control(mixed));
+  ui.pressAt(x, y);
+  ui.movePointer(2, 2);
+  ui.releaseAt(2, 2);
+  expect(ui.control(mixed).checked).toBe("mixed");
+  ui.clickAt(x, y);
+  expect(ui.control(mixed).checked).toBe("on");
+  expect(ui.control(required).disabled).toBe(true);
+  ui.clickAt(...centerOf(ui.control(required)));
+  expect(ui.control(required).checked).toBe("on");
 });
