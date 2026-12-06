@@ -36,7 +36,7 @@ env:
 
 jobs:
   android:
-    name: Android host and platform boundaries
+    name: Core Rust and Android checks
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -47,13 +47,26 @@ jobs:
         with:
           toolchain: stable
           target: aarch64-linux-android,x86_64-linux-android
-          cache-key: android-ci-v1
+          cache-key: android-core-deps-v1
           cache-save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
           install_args: bun
       - run: bun install --frozen-lockfile
       - run: bun run test:android
+      - name: Install core test dependencies
+        run: |
+          bash .github/scripts/configure-ubuntu-apt.sh
+          timeout --kill-after=5s 180s sudo apt-get update --error-on=any
+          timeout --kill-after=5s 180s sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev libfontconfig1-dev
+      - name: Run core Rust and recipe tests with Bun
+        run: |
+          bun run test:core
+          bun run test:recipes
+      - name: Exercise native audio callbacks on an ALSA null device
+        run: |
+          echo 'pcm.!default { type null }' > "$RUNNER_TEMP/plico-null-asound.conf"
+          ALSA_CONFIG_PATH="$RUNNER_TEMP/plico-null-asound.conf" bun run test:rust -p plico-audio --all-features --test output -- --ignored
 
   browser:
     name: Browser media and component previews
@@ -130,7 +143,7 @@ jobs:
       - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2
         with:
           toolchain: stable
-          cache-key: desktop-deps-v1
+          cache-key: desktop-deps-v2
           cache-workspace-crates: false
           cache-on-failure: false
           cache-save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -148,12 +161,15 @@ jobs:
           driver=$(dpkg-query -L "mesa-vulkan-drivers:$(dpkg --print-architecture)" | grep -E '/lvp_icd[^/]*\.json$')
           test -r "$driver"
           export VK_DRIVER_FILES="$driver"
+          # napi-rs always passes the host triple explicitly. Use the same
+          # Cargo target for the test harnesses and the native Gallery addon.
+          export CARGO_BUILD_TARGET="$(rustc --print host-tuple)"
           bun run test:native-ci
       - name: Run typed UI tests with the same Gallery addon
         run: bun run test:gallery:quick
 
   lint:
-    name: Rust formatting, Clippy, and core tests
+    name: Rust formatting, Clippy, and X11 checks
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -179,16 +195,8 @@ jobs:
       - uses: ./.github/actions/desktop-deps
         with:
           runtime-tools: false
-      - name: Run core Rust and recipe tests with Bun
-        run: |
-          bun run test:core
-          bun run test:recipes
       - name: Check X11 clipboard ownership and lazy transfer
         run: bun test --check ./tests/bun/linux.test.ts -t "x11-.*clipboard"
-      - name: Exercise native audio callbacks on an ALSA null device
-        run: |
-          echo 'pcm.!default { type null }' > "$RUNNER_TEMP/plico-null-asound.conf"
-          ALSA_CONFIG_PATH="$RUNNER_TEMP/plico-null-asound.conf" bun run test:rust -p plico-audio --all-features --test output -- --ignored
       - name: Lint the mainline without optional backend SDKs
         run: cargo clippy --locked --profile ci --workspace --exclude plico-lvgl --exclude lvgl-esp32p4 --exclude plico-fltk --exclude plico-bevy --features backend-settings/wgpu,plico-shell/global-hotkeys --all-targets -- -D warnings
       # The optional Bevy adapter is checked as a library. Do not pull its PBR
@@ -222,6 +230,8 @@ jobs:
     name: Windows native and Gallery tests
     runs-on: windows-2025
     timeout-minutes: 20
+    env:
+      CARGO_BUILD_TARGET: x86_64-pc-windows-msvc
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -229,7 +239,7 @@ jobs:
       - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2
         with:
           toolchain: stable-x86_64-pc-windows-msvc
-          cache-key: msvc-tests-deps-v1
+          cache-key: msvc-tests-deps-v2
           cache-workspace-crates: false
           cache-on-failure: false
           cache-save-if: ${{ github.ref == 'refs/heads/main' }}
