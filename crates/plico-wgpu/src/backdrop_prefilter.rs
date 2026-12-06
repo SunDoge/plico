@@ -130,7 +130,8 @@ mod tests {
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let mut pool = Pool::default();
         let mut render = |size| {
-            pool.begin_frame(&Default::default());
+            pool.prepare_frame(&Default::default(), &mut Vec::new());
+            pool.start_encoding();
             let snapshot = pool.acquire(&device, size, 1, 3, Kind::Single);
             if snapshot.mip_bindings.is_empty() {
                 // Exercise the render path even when the adapter supports compute.

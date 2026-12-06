@@ -322,6 +322,71 @@ fn background_and_foreground_edits_restore_the_entire_input_without_feedback_at_
 }
 #[test]
 #[ignore = "requires a working wgpu adapter"]
+fn retained_backdrop_replays_only_dirty_foreground_rectangles() {
+    let size = [256, 144];
+    let mut partial = pollster::block_on(Renderer::new()).unwrap();
+    let mut full = pollster::block_on(Renderer::new()).unwrap();
+    let mut text = TextContext::new();
+    let id = ShaderEffectId::new();
+    for frame in 0..5 {
+        let mut scene = Scene::new();
+        fill(
+            &mut scene,
+            Rect::new(0., 0., 256., 144.),
+            Color::from_rgb8(96, 120, 144),
+            1.,
+        );
+        fill(
+            &mut scene,
+            Rect::new(12., 20., 80., 112.),
+            if frame < 3 {
+                Color::BLACK
+            } else {
+                Color::WHITE
+            },
+            1.,
+        );
+        scene.append_scene(
+            pane(&mut text, id, Rect::new(12., 12., 244., 132.), 1., 0.),
+            Affine::IDENTITY,
+        );
+        // A backdrop draw outside the damage would erase this foreground.
+        fill(
+            &mut scene,
+            Rect::new(52., 24., 206., 36.),
+            Color::from_rgb8(112, 12, 194),
+            1.,
+        );
+        for (x, y) in [(36., 48.), (160., 80.)] {
+            let x = x + frame as f64 * 2.;
+            fill(
+                &mut scene,
+                Rect::new(x, y, x + 8., y + 12.),
+                Color::from_rgba8(255, 70, 12, 180),
+                1.,
+            );
+        }
+        if frame == 4 {
+            partial.trim_layer_pool();
+        }
+        compare(&mut partial, &mut full, &scene, size, frame);
+        let stats = partial.batch_stats();
+        assert_eq!(full.batch_stats().backdrop_effect_pixels, 232 * 120);
+        if matches!(frame, 1 | 2) {
+            assert_eq!(stats.backdrop_copies, 0);
+            // Two disjoint scissors cover the old and new positions with
+            // the renderer's conservative AA padding.
+            assert_eq!(stats.backdrop_effect_pixels, 2 * 14 * 16);
+            assert!(partial.scene_damage_coverage(size) < 0.02);
+        } else {
+            assert_eq!(stats.backdrop_copies, 1);
+            assert_eq!(stats.backdrop_effect_pixels, 232 * 120);
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
 fn overlapping_dependency_chains_and_removed_panes_match_full_replay() {
     let mut partial = pollster::block_on(Renderer::new()).unwrap();
     let mut full = pollster::block_on(Renderer::new()).unwrap();
@@ -893,6 +958,98 @@ fn profile_backdrop_architecture() {
             );
         }
     }
+}
+
+#[test]
+#[ignore = "manual Release benchmark; requires a working wgpu adapter"]
+fn profile_retained_liquid_glass_foreground() {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    use std::time::Instant;
+
+    let size = [1280, 720];
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let gpu = renderer.external_gpu_context();
+    let target = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("Retained glass foreground benchmark"),
+        size: wgpu::Extent3d {
+            width: size[0],
+            height: size[1],
+            depth_or_array_layers: 1,
+        },
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        texture_binding_view_dimension: None,
+        view_formats: &[],
+    });
+    let view = target.create_view(&Default::default());
+    let mut text = TextContext::new();
+    let source = ShaderEffectSource::with_backdrop(plico_renderer::shader::LIQUID_GLASS_WGSL, true)
+        .unwrap()
+        .with_backdrop_prefilter(Some(10.))
+        .unwrap()
+        .with_builtin(Some(plico::ShaderBuiltin::LiquidGlass))
+        .unwrap();
+    let mut paint = plico_renderer::widget::PaintContext::new(1180., 640., 1., &mut text);
+    paint.draw_shader_effect(ShaderEffectId::new(), source, 0., Vec::new().into());
+    let mut base = Scene::new();
+    fill(&mut base, Rect::new(0., 0., 640., 720.), Color::WHITE, 1.);
+    base.append_scene(paint.finish(), Affine::translate((50., 40.)));
+    let scenes = [0., 4.].map(|offset| {
+        let mut scene = base.clone();
+        for (x, y) in [(156., 152.), (960., 520.)] {
+            fill(
+                &mut scene,
+                Rect::new(x + offset, y, x + offset + 8., y + 12.),
+                Color::from_rgba8(240, 60, 38, 180),
+                1.,
+            );
+        }
+        scene
+    });
+
+    let mut timings = Vec::new();
+    let mut shaded = 0;
+    for frame in 0..140 {
+        let start = Instant::now();
+        renderer
+            .render_scene_to_view(
+                &scenes[frame % 2],
+                size,
+                [0.1, 0.2, 0.3, 1.],
+                true,
+                &view,
+                wgpu::TextureFormat::Rgba8Unorm,
+            )
+            .unwrap();
+        gpu.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .unwrap();
+        if frame >= 20 {
+            timings.push(start.elapsed());
+            let stats = renderer.batch_stats();
+            assert_eq!(stats.backdrop_copies, 0);
+            shaded += stats.backdrop_effect_pixels;
+        }
+    }
+    let mut hash = DefaultHasher::new();
+    renderer
+        .read_retained_rgba()
+        .unwrap()
+        .unwrap()
+        .1
+        .hash(&mut hash);
+    timings.sort_unstable();
+    eprintln!(
+        "{}: p50={:?} p95={:?}, pixels/frame={}, rgba={:016x}",
+        gpu.adapter.name,
+        timings[timings.len() / 2],
+        timings[timings.len() * 95 / 100],
+        shaded / timings.len() as u64,
+        hash.finish(),
+    );
 }
 
 #[test]

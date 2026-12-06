@@ -1,6 +1,9 @@
 //! MyGO-style fixed backdrop Gaussian: area reduction, then two separable axes.
+use crate::backdrop_batch::MAX_GROUP_MEMBERS;
 use crate::bindings;
 use crate::blur::{Blur, Workspace};
+use rustc_hash::FxHashMap;
+use std::rc::{Rc, Weak};
 
 #[derive(Clone, Copy, PartialEq)]
 struct SnapshotKey {
@@ -8,6 +11,14 @@ struct SnapshotKey {
     command: usize,
     region: [u32; 4],
     plan: plico_renderer::BackdropGaussian,
+}
+
+impl SnapshotKey {
+    fn matches_read(self, read: ReadKey) -> bool {
+        read.command == self.command
+            && read.unchanged_region == Some(self.region)
+            && read.sampling.gaussian == Some(self.plan)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -61,8 +72,14 @@ struct Slot {
     snapshot_view: wgpu::TextureView,
     reduced: Option<wgpu::Texture>,
     down_bind: Option<wgpu::BindGroup>,
-    blur: Option<Workspace>,
+    blur: Option<BackdropWorkspace>,
     snapshot_key: Option<SnapshotKey>,
+}
+
+struct BackdropWorkspace {
+    axes: Workspace,
+    // Keep the pool's weak reference upgradeable while this workspace uses it.
+    _temporary: Rc<wgpu::Texture>,
 }
 
 pub(crate) struct GaussianBackdrops {
@@ -70,6 +87,9 @@ pub(crate) struct GaussianBackdrops {
     downsample: [Option<wgpu::ComputePipeline>; 3],
     blur: Blur,
     slots: Vec<Slot>,
+    carried: FxHashMap<usize, usize>,
+    scratch: FxHashMap<([u32; 2], usize), Weak<wgpu::Texture>>,
+    first_available: usize,
     allocations: u64,
     reuses: u64,
     committed: bool,
@@ -90,33 +110,46 @@ impl GaussianBackdrops {
             downsample: [None, None, None],
             blur: Blur::for_backdrop(device),
             slots: Vec::new(),
+            carried: FxHashMap::default(),
+            scratch: FxHashMap::default(),
+            first_available: 0,
             allocations: 0,
             reuses: 0,
             committed: false,
         }
     }
 
-    pub fn begin_frame(
+    pub fn prepare_frame(
         &mut self,
         reads: &std::collections::HashMap<plico_renderer::ShaderEffectId, Option<ReadKey>>,
+        mut retained: Option<&mut Vec<usize>>,
     ) {
-        for slot in &mut self.slots {
+        self.carried.clear();
+        self.first_available = 0;
+        self.scratch
+            .retain(|_, texture| texture.strong_count() != 0);
+        for (index, slot) in self.slots.iter_mut().enumerate() {
             // A skipped reader can carry its snapshot forward when the exact
             // input region stayed clean in the current scene's painter prefix.
-            if let Some(key) = slot.snapshot_key
-                && (!self.committed
-                    || !reads.get(&key.effect).is_some_and(|read| {
-                        read.is_some_and(|read| {
-                            read.command == key.command
-                                && read.unchanged_region == Some(key.region)
-                                && read.sampling.gaussian == Some(key.plan)
-                        })
-                    }))
-            {
-                slot.snapshot_key = None;
+            slot.snapshot_key = slot.snapshot_key.filter(|key| {
+                self.committed
+                    && reads
+                        .get(&key.effect)
+                        .copied()
+                        .flatten()
+                        .is_some_and(|read| key.matches_read(read))
+            });
+            if let Some(key) = slot.snapshot_key {
+                self.carried.entry(key.command).or_insert(index);
+                if let Some(commands) = &mut retained {
+                    commands.push(key.command);
+                }
             }
             slot.used = false;
         }
+    }
+
+    pub fn start_encoding(&mut self) {
         self.committed = false;
     }
 
@@ -124,37 +157,68 @@ impl GaussianBackdrops {
         self.committed = true;
     }
 
-    fn slot(&mut self, device: &wgpu::Device, size: [u32; 2], down: u32, blurred: bool) -> usize {
-        // begin_frame keeps keys only for readers with valid carried input.
-        // A capture earlier in painter order must leave those slots available.
-        let mut replacement = None;
-        let exact = self.slots.iter().enumerate().find_map(|(index, slot)| {
-            if slot.used || slot.snapshot_key.is_some() {
-                return None;
-            }
-            replacement.get_or_insert(index);
-            (slot.size == size && slot.down == down).then_some(index)
+    fn workspace(
+        &mut self,
+        device: &wgpu::Device,
+        source: &wgpu::Texture,
+        size: [u32; 2],
+        slot: usize,
+    ) -> BackdropWorkspace {
+        // Only final outputs have readers beyond the two axis dispatches.
+        // Rotate intermediates so consecutive captures can overlap instead
+        // of waiting for the previous vertical dispatch to finish reading.
+        let scratch = self
+            .scratch
+            .entry((size, slot % MAX_GROUP_MEMBERS))
+            .or_default();
+        let temporary = scratch.upgrade().unwrap_or_else(|| {
+            let texture = Rc::new(self.blur.allocate_intermediate(device, size));
+            *scratch = Rc::downgrade(&texture);
+            self.allocations += 1;
+            texture
         });
+        self.allocations += 1;
+        let axes = self
+            .blur
+            .backdrop_workspace(device, source, size, &temporary);
+        BackdropWorkspace {
+            axes,
+            _temporary: temporary,
+        }
+    }
+
+    fn slot(&mut self, device: &wgpu::Device, size: [u32; 2], down: u32, blurred: bool) -> usize {
+        // Claimed slots and slots pinned by a carried snapshot stay
+        // unavailable until the next frame. Skip that prefix only once.
+        let available = |slot: &Slot| !slot.used && slot.snapshot_key.is_none();
+        while self
+            .slots
+            .get(self.first_available)
+            .is_some_and(|slot| !available(slot))
+        {
+            self.first_available += 1;
+        }
+        let exact = self.slots[self.first_available..]
+            .iter()
+            .position(|slot| available(slot) && slot.size == size && slot.down == down)
+            .map(|offset| self.first_available + offset);
         if let Some(index) = exact {
             let slot = &mut self.slots[index];
             slot.used = true;
             let allocated_blur = blurred && slot.blur.is_none();
-            if allocated_blur {
-                let source = slot.reduced.as_ref().unwrap_or(&slot.snapshot);
-                slot.blur = Some(self.blur.workspace(
-                    device,
-                    source,
-                    [size[0].div_ceil(down), size[1].div_ceil(down)],
-                ));
-                self.allocations += 2;
-            }
             self.reuses += 1
                 + u64::from(slot.reduced.is_some())
                 + if blurred && !allocated_blur { 2 } else { 0 };
+            if allocated_blur {
+                let source = slot.reduced.as_ref().unwrap_or(&slot.snapshot).clone();
+                let workspace =
+                    self.workspace(device, &source, [size[0] / down, size[1] / down], index);
+                self.slots[index].blur = Some(workspace);
+            }
             return index;
         }
 
-        let index = replacement.unwrap_or(self.slots.len());
+        let index = self.first_available;
         {
             let snapshot = device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("Plico fixed backdrop snapshot"),
@@ -222,7 +286,7 @@ impl GaussianBackdrops {
                 (None, None)
             };
             let source = reduced.as_ref().unwrap_or(&snapshot);
-            let blur = blurred.then(|| self.blur.workspace(device, source, reduced_size));
+            let blur = blurred.then(|| self.workspace(device, source, reduced_size, index));
             let slot = Slot {
                 size,
                 down,
@@ -234,7 +298,7 @@ impl GaussianBackdrops {
                 blur,
                 snapshot_key: None,
             };
-            self.allocations += 1 + u64::from(down > 1) + if blurred { 2 } else { 0 };
+            self.allocations += 1 + u64::from(down > 1);
             if index == self.slots.len() {
                 self.slots.push(slot);
             } else {
@@ -245,9 +309,9 @@ impl GaussianBackdrops {
     }
 
     fn snapshot_index(&self, key: SnapshotKey) -> Option<usize> {
-        self.slots
-            .iter()
-            .position(|slot| !slot.used && slot.snapshot_key == Some(key))
+        let &index = self.carried.get(&key.command)?;
+        let slot = &self.slots[index];
+        (!slot.used && slot.snapshot_key == Some(key)).then_some(index)
     }
 
     pub fn has_snapshot(&self, request: Request) -> bool {
@@ -383,7 +447,7 @@ impl GaussianBackdrops {
             self.blur.dispatch_backdrop_axes(
                 queue,
                 pass,
-                workspace,
+                &mut workspace.axes,
                 plan.reduced_sigma,
                 plan.radius,
             );
@@ -401,12 +465,16 @@ impl GaussianBackdrops {
             .blur
             .as_ref()
             .filter(|_| plan.reduced_sigma > 0.)
-            .map_or_else(|| original.clone(), |work| work.output_view().clone());
+            .map_or_else(|| original.clone(), |work| work.axes.output_view().clone());
         (blurred, original, gaussian_passes(plan))
     }
 
     pub fn clear(&mut self) {
         self.slots.clear();
+        self.carried.clear();
+        self.scratch.clear();
+        self.first_available = 0;
+        self.committed = false;
     }
 
     pub fn stats(&self) -> (usize, u64, u64, u64) {
@@ -420,8 +488,15 @@ impl GaussianBackdrops {
                 bytes += u64::from(reduced.width()) * u64::from(reduced.height()) * 4;
             }
             if let Some(blur) = &slot.blur {
-                entries += 2;
-                bytes += blur.bytes();
+                entries += 1;
+                bytes +=
+                    u64::from(blur.axes.output.width()) * u64::from(blur.axes.output.height()) * 4;
+            }
+        }
+        for (&([width, height], _), texture) in &self.scratch {
+            if texture.strong_count() != 0 {
+                entries += 1;
+                bytes += u64::from(width) * u64::from(height) * 4;
             }
         }
         (entries, bytes, self.allocations, self.reuses)

@@ -521,6 +521,15 @@ impl PreparedScene {
         tracker: &mut plico_renderer::damage::SceneDamageTracker,
         size: [u32; 2],
     ) -> plico_renderer::DamageRegion {
+        self.update_damage_with_retained_backdrops(tracker, size, |_| Vec::new())
+    }
+
+    fn update_damage_with_retained_backdrops(
+        &self,
+        tracker: &mut plico_renderer::damage::SceneDamageTracker,
+        size: [u32; 2],
+        retained_backdrops: impl FnOnce(&[usize]) -> Vec<usize>,
+    ) -> plico_renderer::DamageRegion {
         tracker.set_isolated_gaussian_damage(true);
         tracker.update_with_fill_prefix(
             &self.flattened,
@@ -569,6 +578,7 @@ impl PreparedScene {
                     })
                     .or_else(|| self.ink_at(index).map(|output| (None, output)))
             },
+            retained_backdrops,
         )
     }
 
@@ -2924,40 +2934,52 @@ impl Renderer {
         }
         self.scene_background = Some(background);
         self.scene_damage.set_multi_rect_damage(true);
-        let region = prepared.update_damage(&mut self.scene_damage, size);
-        self.backdrop_read_keys.clear();
-        if !prepared.backdrop_shaders.is_empty()
-            && !prepared
-                .flattened
-                .iter_from(0)
-                .any(|cmd| matches!(cmd, PaintCommand::ExternalSurface { .. }))
-        {
-            let clean = self.scene_damage.unchanged_backdrop_inputs();
-            for read in &prepared.backdrop_shaders {
-                let capture_region = if size == prepared.backdrop_size {
-                    read.region
-                } else {
-                    read.sampling.region(read.rect, size)
-                };
-                let unchanged_region = clean
-                    .binary_search(&read.command)
-                    .is_ok()
-                    .then_some(capture_region);
-                // A scene fragment can be appended twice with the same ID.
-                // Only an unambiguous reader can use its command index as a key.
-                self.backdrop_read_keys
-                    .entry(read.id)
-                    .and_modify(|key| *key = None)
-                    .or_insert(Some(crate::backdrop_gaussian::ReadKey {
-                        command: read.command,
-                        rect: read.rect,
-                        sampling: read.sampling,
-                        capture_region,
-                        size,
-                        unchanged_region,
-                    }));
-            }
-        }
+        let reads = &mut self.backdrop_read_keys;
+        reads.clear();
+        let pool = &mut self.backdrop_pool;
+        let gaussian = &mut self.backdrop_gaussian;
+        let use_fixed_gaussian = !self.force_generic_backdrop;
+        let region =
+            prepared.update_damage_with_retained_backdrops(&mut self.scene_damage, size, |clean| {
+                if !prepared.backdrop_shaders.is_empty()
+                    && !prepared
+                        .flattened
+                        .iter_from(0)
+                        .any(|cmd| matches!(cmd, PaintCommand::ExternalSurface { .. }))
+                {
+                    for read in &prepared.backdrop_shaders {
+                        let capture_region = if size == prepared.backdrop_size {
+                            read.region
+                        } else {
+                            read.sampling.region(read.rect, size)
+                        };
+                        let unchanged_region = clean
+                            .binary_search(&read.command)
+                            .is_ok()
+                            .then_some(capture_region);
+                        // A scene fragment can be appended twice with the same ID.
+                        // Only an unambiguous reader can use its command index as a key.
+                        reads
+                            .entry(read.id)
+                            .and_modify(|key| *key = None)
+                            .or_insert(Some(crate::backdrop_gaussian::ReadKey {
+                                command: read.command,
+                                rect: read.rect,
+                                sampling: read.sampling,
+                                capture_region,
+                                size,
+                                unchanged_region,
+                            }));
+                    }
+                }
+                let mut retained = Vec::new();
+                pool.prepare_frame(reads, &mut retained);
+                if let Some(gaussian) = gaussian {
+                    gaussian.prepare_frame(reads, use_fixed_gaussian.then_some(&mut retained));
+                }
+                retained.sort_unstable();
+                retained
+            });
         // Like MyGO's gpu.Part.Set: past half the frame, replaying separate
         // scissors costs more than one full pass (notably while scrolling).
         // Keep the tracker's new history: a full replay still establishes the
@@ -3187,12 +3209,13 @@ impl Renderer {
         if plan.unchanged() {
             return Ok(None);
         }
-        self.encode_frame_regions(
+        self.encode_frame_with_shift(
             DrawSource::Prepared(&plan.prepared),
             plan.size,
             plan.background,
             0.,
             plan.regions.as_deref(),
+            None,
         )
         .map(Some)
     }

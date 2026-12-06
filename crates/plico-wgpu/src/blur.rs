@@ -90,11 +90,6 @@ impl Workspace {
             self.parameters = Some(parameters);
         }
     }
-
-    pub fn bytes(&self) -> u64 {
-        let size = self.output.size();
-        u64::from(size.width) * u64::from(size.height) * 4 * 2
-    }
 }
 impl Blur {
     pub fn new(device: &wgpu::Device) -> Self {
@@ -202,7 +197,17 @@ impl Blur {
         source: &wgpu::Texture,
         size: [u32; 2],
     ) -> Workspace {
-        self.workspace_with_output(device, source, size, None)
+        self.workspace_with_output(device, source, size, None, None)
+    }
+
+    pub fn backdrop_workspace(
+        &self,
+        device: &wgpu::Device,
+        source: &wgpu::Texture,
+        size: [u32; 2],
+        temporary: &wgpu::Texture,
+    ) -> Workspace {
+        self.workspace_with_output(device, source, size, Some(temporary), None)
     }
 
     pub fn foreground_workspace(
@@ -213,16 +218,14 @@ impl Blur {
     ) -> Workspace {
         // The layer's unfiltered raster has no readers after the first axis.
         // Keep one temporary per layer, then write the second axis back.
-        self.workspace_with_output(device, source, size, Some(source))
+        self.workspace_with_output(device, source, size, None, Some(source))
     }
 
-    fn workspace_with_output(
+    pub(crate) fn allocate_intermediate(
         &self,
         device: &wgpu::Device,
-        source: &wgpu::Texture,
-        size: [u32; 2],
-        output: Option<&wgpu::Texture>,
-    ) -> Workspace {
+        [width, height]: [u32; 2],
+    ) -> wgpu::Texture {
         let storage = matches!(self.pass, Pass::Compute(_));
         let usage = wgpu::TextureUsages::TEXTURE_BINDING
             | if storage {
@@ -230,26 +233,38 @@ impl Blur {
             } else {
                 wgpu::TextureUsages::RENDER_ATTACHMENT
             };
-        let allocate = || {
-            device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("Plico pooled blur intermediate"),
-                size: wgpu::Extent3d {
-                    width: size[0],
-                    height: size[1],
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                #[cfg(not(plico_wgpu_30))]
-                texture_binding_view_dimension: None,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage,
-                view_formats: &[],
-            })
-        };
-        let temporary = allocate();
-        let output = output.cloned().unwrap_or_else(allocate);
+        device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("Plico pooled blur intermediate"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            #[cfg(not(plico_wgpu_30))]
+            texture_binding_view_dimension: None,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage,
+            view_formats: &[],
+        })
+    }
+
+    fn workspace_with_output(
+        &self,
+        device: &wgpu::Device,
+        source: &wgpu::Texture,
+        size: [u32; 2],
+        temporary: Option<&wgpu::Texture>,
+        output: Option<&wgpu::Texture>,
+    ) -> Workspace {
+        let temporary = temporary
+            .cloned()
+            .unwrap_or_else(|| self.allocate_intermediate(device, size));
+        let output = output
+            .cloned()
+            .unwrap_or_else(|| self.allocate_intermediate(device, size));
         let uniforms = std::array::from_fn(|_| {
             device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("Plico pooled blur parameters"),

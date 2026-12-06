@@ -170,7 +170,8 @@ mod tests {
         let left = entry.sampled_view(0, 3);
         let right = entry.sampled_view(1, 3);
         assert_ne!(left, right);
-        pool.begin_frame(&Default::default());
+        pool.prepare_frame(&Default::default(), &mut Vec::new());
+        pool.start_encoding();
         let entry = pool.acquire(&renderer.device, [16; 2], 2, 3, Kind::Array);
         assert_eq!(entry.sampled_view(0, 3), left);
         assert_eq!(entry.sampled_view(1, 3), right);
@@ -178,7 +179,8 @@ mod tests {
         assert_ne!(reduced, right);
         assert_eq!(entry.sampled_view(1, 2), reduced);
         assert_eq!(entry.sampled_view(0, 3), left);
-        pool.begin_frame(&Default::default());
+        pool.prepare_frame(&Default::default(), &mut Vec::new());
+        pool.start_encoding();
         let replacement = pool.acquire(&renderer.device, [32; 2], 2, 3, Kind::Array);
         assert_ne!(replacement.sampled_view(0, 3), left);
     }
@@ -215,6 +217,7 @@ mod tests {
         };
         let reads = [(id, Some(read))].into_iter().collect();
         let key = SnapshotKey::from_read(id, Some(read), 1);
+        let wrong_levels = SnapshotKey::from_read(id, Some(read), 2).unwrap();
         let mut pool = Pool::default();
         for submitted in [false, true] {
             pool.acquire(&renderer.device, size, 1, 1, Kind::Single)
@@ -222,8 +225,15 @@ mod tests {
             if submitted {
                 pool.commit_frame();
             }
-            pool.begin_frame(&reads);
+            let expected: &[usize] = if submitted { &[read.command] } else { &[] };
+            for _ in 0..2 {
+                let mut retained = Vec::new();
+                pool.prepare_frame(&reads, &mut retained);
+                assert_eq!(retained, expected);
+            }
+            pool.start_encoding();
             assert_eq!(pool.has_snapshot(key.unwrap()), submitted);
+            assert!(pool.reuse_snapshot(wrong_levels).is_none());
         }
     }
 
@@ -274,24 +284,26 @@ mod tests {
     #[test]
     #[ignore = "manual Release benchmark; requires a working wgpu adapter"]
     fn profile_direct_backdrop_bindings() {
-        profile_backdrop_bindings(None, false);
+        profile_backdrop_bindings(None, false, 32);
     }
 
     #[test]
     #[ignore = "manual Release benchmark; requires a working wgpu adapter"]
     fn profile_warm_backdrop_mip_bindings() {
-        profile_backdrop_bindings(Some(8.), false);
+        profile_backdrop_bindings(Some(8.), false, 32);
     }
 
     #[test]
     #[ignore = "manual Release benchmark; requires a working wgpu adapter"]
     fn profile_clean_backdrop_snapshots() {
-        profile_backdrop_bindings(Some(8.), true);
+        profile_backdrop_bindings(Some(8.), true, 32);
+        profile_backdrop_bindings(Some(8.), true, 256);
     }
 
-    fn profile_backdrop_bindings(prefilter: Option<f32>, clean_inputs: bool) {
+    fn profile_backdrop_bindings(prefilter: Option<f32>, clean_inputs: bool, panes: u32) {
         let spacing = if prefilter.is_some() { 64 } else { 32 };
-        let size = [spacing * 8, spacing * 4];
+        let columns = if panes <= 32 { 8 } else { 16 };
+        let size = [spacing * columns, spacing * panes.div_ceil(columns)];
         let lod = if prefilter.is_some() { 3. } else { 0. };
         let mut text = TextContext::new();
         let source = ShaderEffectSource::with_backdrop(
@@ -304,69 +316,207 @@ mod tests {
         .unwrap()
         .with_backdrop_prefilter(prefilter)
         .unwrap();
-        let ids: [_; 32] = std::array::from_fn(|_| ShaderEffectId::new());
+        let ids: Vec<_> = (0..panes).map(|_| ShaderEffectId::new()).collect();
         let scenes = [0., 0.25].map(|time| {
             let mut scene = Scene::new();
-            for (index, id) in ids.into_iter().enumerate() {
+            for (index, &id) in (0..panes).zip(&ids) {
                 let mut paint = plico_renderer::widget::PaintContext::new(16., 16., 1., &mut text);
                 paint.draw_shader_effect(id, source.clone(), time, [lod].into());
                 scene.append_scene(
                     paint.finish(),
                     Affine::translate((
-                        (index % 8) as f64 * f64::from(spacing) + 8.,
-                        (index / 8) as f64 * f64::from(spacing) + 8.,
+                        f64::from(index % columns * spacing) + 8.,
+                        f64::from(index / columns * spacing) + 8.,
                     )),
                 );
             }
             scene
         });
         for (separate, animated) in [(false, false), (true, false), (false, true)] {
-            if clean_inputs && !animated {
+            if clean_inputs && !animated && !separate {
                 continue;
             }
+            let animated = animated || clean_inputs;
             let mut renderer = pollster::block_on(Renderer::new()).unwrap();
             renderer.force_separate_backdrops(separate);
             let mut samples = Vec::new();
+            let mut plan_and_encode = Vec::new();
             let mut copies = 0;
             for frame in 0..141 {
                 let red_changes = !clean_inputs && frame % 2 == 1;
                 let red = if red_changes { 0.5 } else { 0.25 };
                 let scene = &scenes[usize::from(animated) * (frame % 2)];
+                let planning_started = Instant::now();
                 let plan = renderer
                     .plan_scene_frame(scene, size, [red, 0., 0.75, 1.], clean_inputs)
                     .unwrap();
                 let start = Instant::now();
                 let commands = renderer.encode_scene_plan(plan).unwrap();
                 let elapsed = start.elapsed();
+                let total = planning_started.elapsed();
                 let pixels = renderer.read_frame(commands, size).unwrap();
-                let offset = (16 * size[0] as usize + 16) * 4;
-                assert_eq!(
-                    &pixels[offset..offset + 4],
-                    &[
-                        191,
-                        64 * u8::from(animated) * (frame % 2) as u8,
-                        64 + 64 * u8::from(red_changes),
-                        255
-                    ]
-                );
+                let expected = [
+                    191,
+                    64 * u8::from(animated) * (frame % 2) as u8,
+                    64 + 64 * u8::from(red_changes),
+                    255,
+                ];
+                for index in 0..panes {
+                    let x = index % columns * spacing + 16;
+                    let y = index / columns * spacing + 16;
+                    let offset = ((y * size[0] + x) * 4) as usize;
+                    assert_eq!(&pixels[offset..offset + 4], &expected);
+                }
                 let stats = renderer.batch_stats();
                 if !clean_inputs || frame == 0 {
-                    assert_eq!(stats.backdrop_copies, 32);
+                    assert_eq!(stats.backdrop_copies, u64::from(panes));
                     if prefilter.is_some() {
                         assert!(stats.backdrop_mip_passes > 0);
-                        assert_eq!(stats.backdrop_textures == 32, separate);
+                        assert_eq!(stats.backdrop_textures == u64::from(panes), separate);
                     }
+                }
+                if clean_inputs && frame > 0 {
+                    assert_eq!(stats.backdrop_copies, 0);
                 }
                 if frame > 20 {
                     copies += stats.backdrop_copies;
                     samples.push(elapsed);
+                    plan_and_encode.push(total);
                 }
             }
             samples.sort_unstable();
+            plan_and_encode.sort_unstable();
+            let total_p50 = plan_and_encode[plan_and_encode.len() / 2];
             eprintln!(
-                "32 backdrop effects separate={separate} animated={animated}: encode p50={:?} p95={:?}, {copies} copies",
+                "{panes} backdrop effects separate={separate} animated={animated}: plan+encode p50={total_p50:?}, encode p50={:?} p95={:?}, {copies} copies",
                 samples[samples.len() / 2],
                 samples[samples.len() * 95 / 100]
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "manual Release benchmark; requires a working wgpu adapter"]
+    fn profile_clean_fixed_gaussian_snapshots() {
+        profile_fixed_gaussian_snapshots(true, false);
+    }
+
+    #[test]
+    #[ignore = "manual Release benchmark; requires a working wgpu adapter"]
+    fn profile_changing_fixed_gaussian_inputs() {
+        profile_fixed_gaussian_snapshots(false, false);
+    }
+
+    #[test]
+    #[ignore = "manual Release benchmark; requires a working wgpu adapter"]
+    fn profile_shared_gaussian_intermediates() {
+        profile_fixed_gaussian_snapshots(false, true);
+    }
+
+    fn profile_fixed_gaussian_snapshots(clean_inputs: bool, varied_underlay: bool) {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+
+        let source =
+            ShaderEffectSource::with_backdrop(plico_renderer::shader::LIQUID_GLASS_WGSL, true)
+                .unwrap()
+                .with_backdrop_prefilter(Some(10.))
+                .unwrap()
+                .with_builtin(Some(plico::ShaderBuiltin::LiquidGlass))
+                .unwrap();
+        let mut text = TextContext::new();
+        for (columns, rows) in [(8, 4), (16, 16)] {
+            let spacing = 48;
+            let size = [columns * spacing, rows * spacing];
+            let panes = columns * rows;
+            let ids: Vec<_> = (0..panes).map(|_| ShaderEffectId::new()).collect();
+            let scenes = [2., 8.].map(|radius| {
+                let mut scene = Scene::new();
+                if varied_underlay {
+                    for index in 0..panes {
+                        let x = f64::from(index % columns * spacing + 8);
+                        let y = f64::from(index / columns * spacing + 8);
+                        scene.fill(
+                            peniko::Fill::NonZero,
+                            Affine::IDENTITY,
+                            peniko::Color::from_rgb8((index * 73) as u8, (index * 17) as u8, 190),
+                            None,
+                            &kurbo::Rect::new(x, y, x + 18., y + 18.),
+                        );
+                    }
+                }
+                for (index, &id) in (0..panes).zip(&ids) {
+                    let mut paint =
+                        plico_renderer::widget::PaintContext::new(16., 16., 1., &mut text);
+                    paint.draw_shader_effect(id, source.clone(), 0., [radius].into());
+                    scene.append_scene(
+                        paint.finish(),
+                        Affine::translate((
+                            f64::from(index % columns * spacing + 12),
+                            f64::from(index / columns * spacing + 12),
+                        )),
+                    );
+                }
+                scene
+            });
+            let backgrounds = [
+                [0.12, 0.32, 0.75, 1.],
+                [if clean_inputs { 0.12 } else { 0.40 }, 0.32, 0.75, 1.],
+            ];
+            let mut reference = pollster::block_on(Renderer::new()).unwrap();
+            let expected = [0, 1].map(|phase| {
+                reference
+                    .render_scene(&scenes[phase], size, backgrounds[phase], false)
+                    .unwrap()
+            });
+            assert_ne!(
+                expected[0], expected[1],
+                "radius must change rendered pixels"
+            );
+
+            let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+            let mut samples = Vec::new();
+            let mut plan_and_encode = Vec::new();
+            let mut gpu_samples = Vec::new();
+            for frame in 0..141 {
+                let phase = frame % 2;
+                let planning_started = Instant::now();
+                let plan = renderer
+                    .plan_scene_frame(&scenes[phase], size, backgrounds[phase], true)
+                    .unwrap();
+                let start = Instant::now();
+                let commands = renderer.encode_scene_plan(plan).unwrap();
+                let elapsed = start.elapsed();
+                let total = planning_started.elapsed();
+                let pixels = renderer.read_frame(commands, size).unwrap();
+                assert!(
+                    pixels == expected[frame % 2],
+                    "frame {frame}, panes {panes}"
+                );
+                let stats = renderer.batch_stats();
+                let captures = u64::from(panes) * u64::from(frame == 0 || !clean_inputs);
+                assert_eq!(stats.backdrop_copies, captures);
+                assert_eq!(stats.backdrop_mip_passes, 2 * captures);
+                if frame > 20 {
+                    samples.push(elapsed);
+                    plan_and_encode.push(total);
+                    gpu_samples.extend(renderer.frame_budget().gpu_ms);
+                }
+            }
+            samples.sort_unstable();
+            plan_and_encode.sort_unstable();
+            let total_p50 = plan_and_encode[plan_and_encode.len() / 2];
+            gpu_samples.sort_by(f64::total_cmp);
+            let gpu_p50 = gpu_samples.get(gpu_samples.len() / 2);
+            let mut hash = DefaultHasher::new();
+            expected.hash(&mut hash);
+            let pool = renderer.layer_pool_stats();
+            eprintln!(
+                "{panes} fixed Gaussian backdrops clean_inputs={clean_inputs}: plan+encode p50={total_p50:?}, encode p50={:?} p95={:?}, GPU p50={gpu_p50:?} ms, retained textures={}, bytes={}, rgba={:016x}",
+                samples[samples.len() / 2],
+                samples[samples.len() * 95 / 100],
+                pool.backdrop_entries,
+                pool.backdrop_bytes,
+                hash.finish()
             );
         }
     }

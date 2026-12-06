@@ -6,6 +6,7 @@
 
 use crate::backdrop_gaussian::ReadKey;
 use plico_renderer::ShaderEffectId;
+use rustc_hash::FxHashMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Kind {
@@ -68,6 +69,23 @@ pub(crate) struct Entry {
 }
 
 impl Entry {
+    fn matches_reads(
+        &self,
+        reads: &std::collections::HashMap<ShaderEffectId, Option<ReadKey>>,
+    ) -> bool {
+        self.snapshots.iter().all(|key| {
+            reads
+                .get(&key.effect)
+                .copied()
+                .flatten()
+                .is_some_and(|read| {
+                    read.command == key.command
+                        && read.unchanged_region == Some(key.region)
+                        && read.sampling.levels(key.region) == key.levels
+                })
+        })
+    }
+
     pub fn retain_snapshots(&mut self, keys: impl Iterator<Item = Option<SnapshotKey>>) {
         self.snapshots.clear();
         self.snapshots.extend(keys.flatten());
@@ -99,37 +117,39 @@ impl Entry {
 #[derive(Default)]
 pub(crate) struct Pool {
     entries: Vec<Entry>,
-    carried: Vec<usize>,
+    // Command indices are unique among the readers validated for this frame.
+    carried: FxHashMap<usize, (usize, usize)>,
     allocations: u64,
     reuses: u64,
     committed: bool,
 }
 
 impl Pool {
-    pub fn begin_frame(
+    pub fn prepare_frame(
         &mut self,
         reads: &std::collections::HashMap<ShaderEffectId, Option<ReadKey>>,
+        retained: &mut Vec<usize>,
     ) {
         self.carried.clear();
         for (index, entry) in self.entries.iter_mut().enumerate() {
-            if !self.committed
-                || !entry.snapshots.iter().all(|key| {
-                    reads.get(&key.effect).is_some_and(|read| {
-                        read.is_some_and(|read| {
-                            read.command == key.command
-                                && read.unchanged_region == Some(key.region)
-                                && read.sampling.levels(key.region) == key.levels
-                        })
-                    })
-                })
-            {
+            // Every array layer must retain an unchanged input.
+            if !self.committed || !entry.matches_reads(reads) {
                 entry.snapshots.clear();
             }
             entry.used = false;
-            if !entry.snapshots.is_empty() {
-                self.carried.push(index);
+            for (layer, snapshot) in entry.snapshots.iter().enumerate() {
+                self.carried
+                    .entry(snapshot.command)
+                    .or_insert((index, layer));
+                if reads[&snapshot.effect].is_some_and(|read| read.sampling.gaussian.is_none()) {
+                    retained.push(snapshot.command);
+                }
             }
         }
+    }
+
+    pub fn start_encoding(&mut self) {
+        // Planning an idle frame does not make old captures unsubmitted.
         self.committed = false;
     }
 
@@ -146,13 +166,8 @@ impl Pool {
     }
 
     fn snapshot_index(&self, key: SnapshotKey) -> Option<(usize, usize)> {
-        self.carried.iter().find_map(|&index| {
-            let layer = self.entries[index]
-                .snapshots
-                .iter()
-                .position(|cached| *cached == key)?;
-            Some((index, layer))
-        })
+        let &(index, layer) = self.carried.get(&key.command)?;
+        (self.entries[index].snapshots[layer] == key).then_some((index, layer))
     }
 
     pub fn has_snapshot(&self, key: SnapshotKey) -> bool {

@@ -490,8 +490,8 @@ pub(super) fn draw_backdrop(
     mask: &wgpu::BindGroup,
     instance: Instance,
     origin: [f32; 2],
-    scissor: [u32; 4],
-) {
+    scissors: impl Iterator<Item = [u32; 4]>,
+) -> u64 {
     let [x, y, w, h] = instance.rect;
     let [x, y] = [x - origin[0], y - origin[1]];
     let mapping = [
@@ -527,8 +527,8 @@ pub(super) fn draw_backdrop(
         mask,
         device,
         pass,
-        scissor,
-    );
+        scissors,
+    )
 }
 
 #[cfg(test)]

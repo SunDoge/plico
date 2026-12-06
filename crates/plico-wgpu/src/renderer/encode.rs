@@ -160,7 +160,6 @@ impl Renderer {
         time: f32,
     ) -> Result<wgpu::CommandEncoder> {
         self.scene_damage.invalidate();
-        self.backdrop_read_keys.clear();
         self.encode_frame_regions(DrawSource::Borrowed(items), size, background, time, None)
     }
 
@@ -180,6 +179,15 @@ impl Renderer {
         time: f32,
         regions: Option<&[[u32; 4]]>,
     ) -> Result<wgpu::CommandEncoder> {
+        if self.layer_depth == 0 {
+            // Raw draws have no scene-level proof about their painter prefix.
+            self.backdrop_read_keys.clear();
+            self.backdrop_pool
+                .prepare_frame(&self.backdrop_read_keys, &mut Vec::new());
+            if let Some(gaussian) = &mut self.backdrop_gaussian {
+                gaussian.prepare_frame(&self.backdrop_read_keys, None);
+            }
+        }
         self.encode_frame_with_shift(items, size, background, time, regions, None)
     }
 
@@ -199,9 +207,9 @@ impl Renderer {
             self.finish_layer_writes(false);
             self.frame_prefix_commands.clear();
             self.poll_gpu_budget();
-            self.backdrop_pool.begin_frame(&self.backdrop_read_keys);
+            self.backdrop_pool.start_encoding();
             if let Some(gaussian) = &mut self.backdrop_gaussian {
-                gaussian.begin_frame(&self.backdrop_read_keys);
+                gaussian.start_encoding();
             }
             if let Some(compositor) = &mut self.backdrop_compositor {
                 compositor.begin_frame();
@@ -721,6 +729,14 @@ impl Renderer {
                                 first = end;
                                 continue;
                             };
+                            let mut scissors = areas
+                                .iter()
+                                .filter_map(|&area| intersect_scissor(output_scissor, area))
+                                .peekable();
+                            if scissors.peek().is_none() {
+                                first = end;
+                                continue;
+                            }
                             let effect = self.pass_scratch.backdrops[effect_index].clone();
                             let (sampling, region, cache) =
                                 self.backdrop_sampling(&effect, marker.rect, origin, size);
@@ -828,7 +844,7 @@ impl Renderer {
                             if let Some(stamp) = &draw_stamp {
                                 stamp.write_draw_boundary(&mut pass, false);
                             }
-                            draw_backdrop(
+                            self.batch_stats.backdrop_effect_pixels += draw_backdrop(
                                 &mut self.effects,
                                 &self.device,
                                 &mut pass,
@@ -844,13 +860,11 @@ impl Renderer {
                                 ),
                                 marker,
                                 origin,
-                                output_scissor,
+                                scissors,
                             );
                             if let Some(stamp) = &draw_stamp {
                                 stamp.write_draw_boundary(&mut pass, true);
                             }
-                            self.batch_stats.backdrop_effect_pixels +=
-                                u64::from(output_scissor[2]) * u64::from(output_scissor[3]);
                             pass.set_bind_group(0, &self.bind, &[]);
                             pass_state = DrawPassState::default();
                             first = end;

@@ -493,6 +493,7 @@ impl SceneDamageTracker {
             ink,
             backdrop_input,
             |index| backdrop_group(index).map(|(input, output)| (Some(input), output)),
+            |_| Vec::new(),
         )
     }
 
@@ -500,7 +501,11 @@ impl SceneDamageTracker {
     /// it when the backend also reuses the same prepared geometry and ink.
     /// A prepared isolated layer can supply its output ink and optional
     /// backdrop input. Its source is rerasterized before compositing.
+    /// The retained backdrop callback returns sorted shader command indices
+    /// whose unchanged inputs are already available independently of replay.
+    /// The host must clip those shaders to the damage rectangles.
     #[doc(hidden)]
+    #[allow(clippy::too_many_arguments)]
     pub fn update_with_fill_prefix(
         &mut self,
         commands: &PreparedCommands,
@@ -509,6 +514,7 @@ impl SceneDamageTracker {
         mut ink: impl FnMut(usize, &crate::PaintCommand) -> Option<Rect>,
         mut backdrop_input: impl FnMut(usize, &crate::PaintCommand) -> Option<Rect>,
         mut isolated_layer: impl FnMut(usize) -> Option<(Option<Rect>, Rect)>,
+        retained_backdrops: impl FnOnce(&[usize]) -> Vec<usize>,
     ) -> DamageRegion {
         use crate::PaintCommand;
         use kurbo::Shape;
@@ -766,7 +772,7 @@ impl SceneDamageTracker {
                         forward_coverage += coverage(&self.regions) - before;
                     }
                 }
-                dependencies.push((input, bounds));
+                dependencies.push((index, input, bounds));
             }
             if index < self.bounds.len() {
                 self.contexts[index] = context;
@@ -798,6 +804,10 @@ impl SceneDamageTracker {
                 clip_strip = true;
             }
         }
+        let retained = retained_backdrops(&self.unchanged_backdrop_inputs);
+        if !retained.is_empty() {
+            dependencies.retain(|&(index, _, _)| retained.binary_search(&index).is_err());
+        }
         // Restoring a dirty output can replay an otherwise unchanged reader.
         // Its entire input must be clean at that point in painter order. Repeat
         // with atomic text/stroke expansion until coverage reaches a fixed point;
@@ -815,7 +825,7 @@ impl SceneDamageTracker {
             if let Some(after_atomic) = after_atomic {
                 atomic_coverage += after_atomic - before;
             }
-            for &(input, output) in &dependencies {
+            for &(_, input, output) in &dependencies {
                 if self.regions.is_full() {
                     break;
                 }
@@ -1194,6 +1204,7 @@ mod tracker_tests {
                     |_, command| bounds(command),
                     |_, _| None,
                     |_| None,
+                    |_| Vec::new(),
                 ),
                 ordinary.update(&next, 100, 100, bounds),
             );

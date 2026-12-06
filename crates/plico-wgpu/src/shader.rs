@@ -332,8 +332,8 @@ impl ShaderRenderer {
         mask: &wgpu::BindGroup,
         device: &Device,
         pass: &mut wgpu::RenderPass<'_>,
-        scissor: [u32; 4],
-    ) {
+        scissors: impl Iterator<Item = [u32; 4]>,
+    ) -> u64 {
         let mip_limits = [
             (backdrop.texture().mip_level_count() - 1) as f32,
             (original_backdrop.texture().mip_level_count() - 1) as f32,
@@ -369,13 +369,18 @@ impl ShaderRenderer {
                 ],
             ),
         });
-        pass.set_scissor_rect(scissor[0], scissor[1], scissor[2], scissor[3]);
         pass.set_pipeline(&pipeline);
         pass.set_bind_group(0, &slot.effect_bind, &[]);
         pass.set_bind_group(1, &backdrop_bind.bind, &[]);
         pass.set_bind_group(2, &slot.composite_bind, &[]);
         pass.set_bind_group(3, mask, &[]);
-        pass.draw(0..3, 0..1);
+        let mut pixels = 0;
+        for [x, y, width, height] in scissors {
+            pass.set_scissor_rect(x, y, width, height);
+            pass.draw(0..3, 0..1);
+            pixels += u64::from(width) * u64::from(height);
+        }
+        pixels
     }
 
     /// Keep an unchanged surface alive when a damage consumer skips its draw.

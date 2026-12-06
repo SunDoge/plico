@@ -1,6 +1,9 @@
 //! Same-stage snapshots with independent read regions.
 use crate::mipmap::MipGenerator;
 use kurbo::Rect;
+
+pub(crate) const MAX_GROUP_MEMBERS: usize = 16;
+
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Request {
     pub instance: usize,
@@ -41,7 +44,7 @@ impl Plan {
             }
             writes.clear();
             let mut group = vec![*a];
-            let mut indices = [start; 16];
+            let mut indices = [start; MAX_GROUP_MEMBERS];
             let mut levels = a.levels;
             let mut gaussian_bytes = a.gaussian.map_or(0, |request| request.bytes());
             for (index, (b, earliest)) in requests
@@ -50,7 +53,7 @@ impl Plan {
                 .enumerate()
                 .skip(start + 1)
             {
-                if b.instance - a.instance > 512 || group.len() == 16 {
+                if b.instance - a.instance > 512 || group.len() == MAX_GROUP_MEMBERS {
                     break;
                 }
                 if membership[index].is_some()

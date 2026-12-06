@@ -50,7 +50,6 @@ impl Renderer {
         time: f32,
     ) -> Result<Vec<u8>> {
         self.scene_damage.invalidate();
-        self.backdrop_read_keys.clear();
         let encoder = self.encode_frame_regions(
             DrawSource::Prepared(prepared),
             size,

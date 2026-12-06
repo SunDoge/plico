@@ -288,8 +288,8 @@ pub struct FrameBatchStats {
     /// Transient backdrop texture payload encoded this frame, including all mips.
     /// Not retained cache bytes or process RSS.
     pub backdrop_bytes: u64,
-    /// Backdrop texture resources used this frame (arrays count once). The
-    /// renderer may obtain them from its cross-frame pool.
+    /// Backdrop texture charges by capture or read (arrays count once per
+    /// capture). Use the backdrop pool stats for unique retained textures.
     pub backdrop_textures: u64,
     /// Effects sharing a same-stage backdrop capture boundary.
     pub backdrop_shared_reads: u64,
@@ -380,14 +380,14 @@ pub struct Renderer {
     backdrop_compositor: Option<crate::backdrop_composite::Compositor>,
     backdrop_prefilter: Option<crate::backdrop_prefilter::Prefilter>,
     backdrop_batch_prefilter: Option<crate::mipmap::MipGenerator<true>>,
-    backdrop_gaussian: Option<crate::backdrop_gaussian::GaussianBackdrops>,
+    pub(crate) backdrop_gaussian: Option<crate::backdrop_gaussian::GaussianBackdrops>,
     pub(crate) backdrop_read_keys: std::collections::HashMap<
         plico_renderer::ShaderEffectId,
         Option<crate::backdrop_gaussian::ReadKey>,
     >,
-    backdrop_pool: crate::backdrop_pool::Pool,
+    pub(crate) backdrop_pool: crate::backdrop_pool::Pool,
     force_separate_backdrops: bool,
-    force_generic_backdrop: bool,
+    pub(crate) force_generic_backdrop: bool,
     frame: FrameUniform,
     bind: wgpu::BindGroup,
     pipeline: wgpu::RenderPipeline,
