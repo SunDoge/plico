@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, ci/verify-host-target]
     paths-ignore:
       - '**/*.md'
       - 'release-plz.toml'
