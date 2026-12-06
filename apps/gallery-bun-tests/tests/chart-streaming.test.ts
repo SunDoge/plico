@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { button } from "./fixtures";
 
 test("streaming chart rolls past two windows, pauses and resumes on its virtual clock", () => {
-  const ui = mountPreview("chart-streaming");
+  const ui = mountRetainedPreview("chart-streaming");
   expect(ui.hasText("1 kHz per channel · 0.000 s")).toBe(true);
   for (let i = 0; i < 8; i++) ui.advance(4_000_000_000);
   expect(ui.hasText("1 kHz per channel · 32.000 s")).toBe(true);
@@ -17,7 +17,7 @@ test("streaming chart rolls past two windows, pauses and resumes on its virtual 
 });
 
 test("one virtual frame can cross a full streaming window", () => {
-  const ui = mountPreview("chart-streaming");
+  const ui = mountRetainedPreview("chart-streaming");
   for (const invalid of [-1, 0.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
     expect(() => ui.advance(invalid)).toThrow("safe integer");
     expect(() => ui.settle(invalid)).toThrow("safe integer");

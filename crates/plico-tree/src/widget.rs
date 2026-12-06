@@ -561,6 +561,12 @@ pub trait Widget: Any {
         DirtyFlags::empty()
     }
 
+    /// Update retained hover interest. Return true when the declaration
+    /// consumes hover changes.
+    fn hover_changed(&mut self, _hovered: bool) -> bool {
+        false
+    }
+
     /// Whether a focusable widget participates in keyboard Tab traversal.
     fn tab_stop(&self) -> bool {
         true

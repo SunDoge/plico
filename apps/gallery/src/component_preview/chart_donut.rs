@@ -1,11 +1,15 @@
 //! Point at a platform to see its share of users.
 //! @family Charts
-use plico::prelude::*;
+use plico_tree::prelude::*;
 
-#[component]
-pub(super) fn preview(cx: &mut UiContext) {
-    column(cx)
-        .width_percent(100.)
-        .gap(8.)
-        .children(crate::charts::donut);
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    ui.local(
+        || None,
+        |state, ui| {
+            column()
+                .width_full()
+                .gap(8.)
+                .show(ui, |ui| crate::charts::retained::donut(ui, state));
+        },
+    );
 }

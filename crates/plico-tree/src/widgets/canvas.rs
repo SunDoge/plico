@@ -16,6 +16,7 @@ use crate::{
 #[derive(Clone, Copy, Debug)]
 pub struct CanvasFrame {
     pub size: Size,
+    pub device_scale: f64,
     pub now: Duration,
     pub reduce_motion: bool,
 }
@@ -62,6 +63,7 @@ impl<T: 'static> Widget for Canvas<T> {
             now: cx.now(),
             reduce_motion: cx.display_preferences().reduce_motion,
             size: cx.size(),
+            device_scale: cx.device_scale(),
         };
         let mut drawing = std::mem::take(&mut cx.tree.canvas_drawing);
         if (self.paint)(&self.state, frame, &mut drawing) && !frame.reduce_motion {

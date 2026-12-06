@@ -930,6 +930,28 @@ impl TreeInner {
         changed
     }
 
+    /// Update hover state and notify only the two affected widgets.
+    fn set_hovered(&mut self, hit: Option<NodeId>) -> EventResult {
+        if self.hovered == hit {
+            return EventResult::IGNORED;
+        }
+        let old = std::mem::replace(&mut self.hovered, hit);
+        let mut rebuild = false;
+        for (id, hovered) in [(old, false), (hit, true)] {
+            if let Some(id) = id {
+                if let Some(widget) = self.pod_mut(id).widget.as_deref_mut() {
+                    rebuild |= widget.hover_changed(hovered);
+                }
+                self.mark_dirty(id, DirtyFlags::PAINT);
+            }
+        }
+        EventResult {
+            request_rebuild: rebuild,
+            request_paint: true,
+            ..EventResult::IGNORED
+        }
+    }
+
     fn notify_focus(&mut self, id: NodeId, focused: bool) {
         let dirty = self
             .pod_mut(id)
@@ -1587,33 +1609,7 @@ impl Tree {
                 let hit = self.inner.pointer_target(pt);
                 match ev.phase {
                     PointerPhase::Move => {
-                        let mut result = EventResult::IGNORED;
-                        if self.inner.hovered != hit {
-                            let is_option = |id| {
-                                self.inner
-                                    .get_pod(id)
-                                    .and_then(|pod| pod.widget.as_deref())
-                                    .and_then(|widget| {
-                                        widget
-                                            .as_any()
-                                            .downcast_ref::<crate::widgets::ButtonWidget>()
-                                    })
-                                    .is_some_and(crate::widgets::ButtonWidget::is_select_option)
-                            };
-                            result.request_rebuild = [self.inner.hovered, hit]
-                                .into_iter()
-                                .flatten()
-                                .any(is_option);
-                            if let Some(old) = self.inner.hovered {
-                                self.inner.mark_dirty(old, DirtyFlags::PAINT);
-                            }
-                            self.inner.hovered = hit;
-                            if let Some(new) = hit {
-                                self.inner.mark_dirty(new, DirtyFlags::PAINT);
-                            }
-                            result.request_paint = true;
-                            self.needs_paint = true;
-                        }
+                        let mut result = self.inner.set_hovered(hit);
                         if let Some(target) = self.inner.pressed.or(hit) {
                             let r = self.inner.dispatch_to(target, event);
                             result.handled |= r.handled;
@@ -1632,59 +1628,62 @@ impl Tree {
                         result
                     }
                     PointerPhase::Down => {
-                        if ev.button == Some(PointerButton::Primary) {
-                            self.inner.pressed = hit;
-                            if let Some(target) = hit {
-                                if self
-                                    .inner
-                                    .pod(target)
-                                    .widget
-                                    .as_deref()
-                                    .is_some_and(Widget::focus_on_pointer)
-                                {
-                                    self.inner.set_focus(Some(target));
-                                }
-                                let r = self.inner.dispatch_to(target, event);
-                                if r.request_rebuild {
-                                    self.needs_rebuild = true;
-                                }
-                                self.needs_paint = true;
-                                return EventResult {
-                                    handled: true,
-                                    request_paint: true,
-                                    ..r
-                                };
-                            }
-                            self.inner.set_focus(None);
-                            self.needs_paint = true;
+                        if ev.button != Some(PointerButton::Primary) {
+                            return EventResult::IGNORED;
                         }
-                        EventResult::IGNORED
+                        let hover = self.inner.set_hovered(hit);
+                        self.inner.pressed = hit;
+                        let mut result = hover;
+                        if let Some(target) = hit {
+                            if self
+                                .inner
+                                .pod(target)
+                                .widget
+                                .as_deref()
+                                .is_some_and(Widget::focus_on_pointer)
+                            {
+                                self.inner.set_focus(Some(target));
+                            }
+                            let r = self.inner.dispatch_to(target, event);
+                            result = EventResult {
+                                handled: true,
+                                request_paint: true,
+                                request_rebuild: r.request_rebuild || result.request_rebuild,
+                                ..r
+                            };
+                        } else {
+                            self.inner.set_focus(None);
+                            result.request_paint = true;
+                        }
+                        self.needs_rebuild |= result.request_rebuild;
+                        self.needs_paint |= result.request_paint;
+                        result
                     }
                     PointerPhase::Up | PointerPhase::Cancel => {
                         let pressed = self.inner.pressed.take();
                         let target = pressed.or(hit);
-                        if let Some(target) = target {
-                            let r = self.inner.dispatch_to(target, event);
-                            if r.request_rebuild {
-                                self.needs_rebuild = true;
-                            }
-                            self.needs_paint = true;
-                            return EventResult {
+                        let mut result =
+                            target.map_or(EventResult::IGNORED, |target| EventResult {
                                 request_paint: true,
-                                ..r
-                            };
+                                ..self.inner.dispatch_to(target, event)
+                            });
+                        if ev.phase == PointerPhase::Cancel {
+                            let hover = self.inner.set_hovered(None);
+                            result.request_rebuild |= hover.request_rebuild;
+                            result.request_paint |= hover.request_paint;
                         }
-                        EventResult::IGNORED
+                        self.needs_rebuild |= result.request_rebuild;
+                        self.needs_paint |= result.request_paint;
+                        result
                     }
                     PointerPhase::Leave => {
                         let mut result =
                             self.inner.pressed.map_or(EventResult::IGNORED, |target| {
                                 self.inner.dispatch_to(target, event)
                             });
-                        if let Some(old) = self.inner.hovered.take() {
-                            self.inner.mark_dirty(old, DirtyFlags::PAINT);
-                            result.request_paint = true;
-                        }
+                        let hover = self.inner.set_hovered(None);
+                        result.request_paint |= hover.request_paint;
+                        result.request_rebuild |= hover.request_rebuild;
                         self.needs_paint |= result.request_paint;
                         self.needs_rebuild |= result.request_rebuild;
                         result

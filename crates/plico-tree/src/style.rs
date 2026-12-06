@@ -347,6 +347,11 @@ macro_rules! impl_box_style_methods {
             self
         }
 
+        pub fn margin_left(mut self, value: f32) -> Self {
+            self.$field.margin.left = value;
+            self
+        }
+
         pub fn margin_top(mut self, value: f32) -> Self {
             self.$field.margin.top = value;
             self
@@ -430,10 +435,14 @@ macro_rules! impl_box_style_methods {
             self
         }
 
-        pub fn absolute(mut self, x: f32, y: f32) -> Self {
+        pub fn absolute(
+            mut self,
+            x: impl Into<$crate::Length>,
+            y: impl Into<$crate::Length>,
+        ) -> Self {
             self.$field.position = $crate::Position::Absolute;
-            self.$field.inset_left = $crate::Length::Px(x);
-            self.$field.inset_top = $crate::Length::Px(y);
+            self.$field.inset_left = x.into();
+            self.$field.inset_top = y.into();
             self
         }
 

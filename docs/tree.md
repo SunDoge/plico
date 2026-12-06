@@ -82,6 +82,15 @@ center after layout, and the scene, pointer hit regions and accessibility
 bounds use the same placement. The node's local scene can be reused while its
 presentation changes.
 
+## Chart layout and inspection
+
+`plico_tree::chart::plot(axes).show(ui, |ui, area| { ... })` measures axis
+labels alongside the drawing cell. Axis ticks and marks share normalized
+coordinates with `plico::chart`, with the y-axis increasing upward.
+Use `point` and `rect` for retained marks, and a canvas for line, area, or
+sector geometry. `inspect` adds normalized pointer events and can enable
+keyboard inspection without changing the plot layout.
+
 ## Measured Performance (`bench_tree` vs v1 `memo_probe`, Release, 0 Allocs)
 
 | Scenario | Plico v1 (`memo_probe`) | `plico-tree` (`bench_tree`) | Speedup |

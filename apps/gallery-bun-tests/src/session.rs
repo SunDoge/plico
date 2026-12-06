@@ -18,6 +18,14 @@ pub(crate) fn virtual_duration(ns: f64) -> Result<Duration> {
     Ok(Duration::from_nanos(ns as u64))
 }
 
+pub(crate) fn frame_interval(frame_ns: Option<f64>) -> Result<Duration> {
+    let interval = virtual_duration(frame_ns.unwrap_or(16_666_667.0))?;
+    if interval.is_zero() {
+        return Err(Error::from_reason("frame interval must be positive"));
+    }
+    Ok(interval)
+}
+
 #[napi(object)]
 pub struct Target {
     pub role: String,
@@ -134,10 +142,7 @@ impl Session {
 
     #[napi]
     pub fn settle(&mut self, frame_ns: Option<f64>) -> Result<()> {
-        let interval = virtual_duration(frame_ns.unwrap_or(16_666_667.0))?;
-        if interval.is_zero() {
-            return Err(Error::from_reason("frame interval must be positive"));
-        }
+        let interval = frame_interval(frame_ns)?;
         self.tester
             .settle_for(120, interval)
             .map(drop)

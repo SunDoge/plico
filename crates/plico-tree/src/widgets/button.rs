@@ -112,6 +112,10 @@ impl Widget for ButtonWidget {
         self.style.to_taffy_flex(FlexDirection::Row)
     }
 
+    fn hover_changed(&mut self, _: bool) -> bool {
+        self.is_select_option()
+    }
+
     fn focusable(&self) -> bool {
         !self.style.disabled && !self.is_select_option()
     }

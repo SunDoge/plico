@@ -8,7 +8,10 @@ use plico::{
 };
 use std::time::Duration;
 
+pub(crate) mod audio;
+pub(crate) mod retained;
 mod scales;
+pub(crate) mod waveforms;
 pub(crate) use scales::{latency, signed};
 
 mod distribution;
@@ -25,6 +28,15 @@ const COLORS: [Color; 4] = [
     Color::Literal(0x10b981),
     Color::Literal(0xf59e0b),
     Color::Literal(0xec4899),
+];
+
+const SHARES: [f64; 4] = [46., 31., 14., 9.];
+const PLATFORMS: [&str; 4] = ["macOS", "Windows", "Linux", "Browsers"];
+
+const VISITS: [&[f64]; 3] = [
+    &[30., 34., 38., 36., 42., 47., 45., 52., 58., 55., 61., 66.],
+    &[12., 15., 13., 19., 24., 22., 28., 31., 27., 35., 38., 36.],
+    &[20., 19., 22., 21., 23., 22., 25., 24., 27., 26., 28., 30.],
 ];
 
 #[derive(Clone, Debug, PartialEq)]

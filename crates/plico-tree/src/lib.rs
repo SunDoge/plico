@@ -1,6 +1,7 @@
 //! Plico v2 core: minimal `Ui` cursor, owned value builders, `#[track_caller]`
 //! zero-macro identity, and an open, hierarchical retained [`Widget`] tree.
 
+pub mod chart;
 mod embedded_view;
 pub mod key;
 mod presentation;

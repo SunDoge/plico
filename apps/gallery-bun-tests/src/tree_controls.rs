@@ -15,7 +15,7 @@ use crate::{
     accessibility::ControlState,
     ime::ImeSnapshot,
     input::KeyModifier,
-    session::{Target, test_error, virtual_duration},
+    session::{Target, frame_interval, test_error, virtual_duration},
 };
 
 #[napi(object)]
@@ -295,11 +295,8 @@ impl TreeSession {
     }
 
     #[napi]
-    pub fn settle(&mut self) -> Result<()> {
-        if self
-            .tester
-            .settle_for(120, std::time::Duration::from_nanos(16_666_667))
-        {
+    pub fn settle(&mut self, frame_ns: Option<f64>) -> Result<()> {
+        if self.tester.settle_for(120, frame_interval(frame_ns)?) {
             return Ok(());
         }
         Err(test_error(plico_runtime::testing::Error::DidNotSettle {

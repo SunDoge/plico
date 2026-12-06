@@ -144,6 +144,7 @@ pub struct FlexWidget {
     direction: FlexDirection,
     style: BoxStyle,
     presentation: Presentation,
+    grid_cell: Option<[i16; 2]>,
     layout: TaffyLayout,
     semantics: Option<(SemanticRole, String)>,
 }
@@ -164,7 +165,12 @@ impl Widget for FlexWidget {
     }
 
     fn taffy_style(&self) -> taffy::Style {
-        self.style.to_taffy_flex(self.direction)
+        let mut style = self.style.to_taffy_flex(self.direction);
+        if let Some([column, row]) = self.grid_cell {
+            style.grid_column.start = line(column);
+            style.grid_row.start = line(row);
+        }
+        style
     }
 
     fn pointer_cursor(&self) -> Option<crate::CursorStyle> {
@@ -246,6 +252,7 @@ pub struct Flex {
     direction: FlexDirection,
     style: BoxStyle,
     presentation: Presentation,
+    grid_cell: Option<[i16; 2]>,
     semantics: Option<(SemanticRole, String)>,
     selectable: bool,
     tooltip: Option<String>,
@@ -258,6 +265,12 @@ impl Flex {
     }
 
     impl_box_style_methods!(style);
+
+    /// Place the container in a cell of its parent's grid. Lines start at one.
+    pub fn grid_cell(mut self, column: i16, row: i16) -> Self {
+        self.grid_cell = (column != 0 && row != 0).then_some([column, row]);
+        self
+    }
 
     /// Move the painted subtree and its input bounds by logical pixels.
     pub fn translate(mut self, x: f32, y: f32) -> Self {
@@ -353,6 +366,7 @@ impl WidgetSpec for Flex {
                 direction: self.direction,
                 style: self.style,
                 presentation: self.presentation,
+                grid_cell: self.grid_cell,
                 layout: TaffyLayout::default(),
                 semantics: self.semantics,
             },
@@ -366,8 +380,12 @@ impl WidgetSpec for Flex {
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
         widget.style.cursor = self.style.cursor;
-        if widget.direction != self.direction || widget.style != self.style {
+        if widget.direction != self.direction
+            || widget.style != self.style
+            || widget.grid_cell != self.grid_cell
+        {
             widget.direction = self.direction;
+            widget.grid_cell = self.grid_cell;
             widget.style = self.style;
             dirty = DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
@@ -418,6 +436,7 @@ impl BoxBuilder {
             direction: FlexDirection::Column,
             style: self.style,
             presentation: Presentation::default(),
+            grid_cell: None,
             semantics: None,
             selectable: false,
             tooltip: None,
@@ -439,6 +458,7 @@ impl BoxBuilder {
                 direction: FlexDirection::Column,
                 style: self.style,
                 presentation: Presentation::default(),
+                grid_cell: None,
                 semantics: None,
                 selectable: false,
                 tooltip: None,
@@ -458,6 +478,7 @@ pub fn column() -> Flex {
         direction: FlexDirection::Column,
         style: BoxStyle::default(),
         presentation: Presentation::default(),
+        grid_cell: None,
         semantics: None,
         selectable: false,
         tooltip: None,
@@ -472,6 +493,7 @@ pub fn row() -> Flex {
         direction: FlexDirection::Row,
         style: BoxStyle::default(),
         presentation: Presentation::default(),
+        grid_cell: None,
         semantics: None,
         selectable: false,
         tooltip: None,
