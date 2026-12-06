@@ -73,6 +73,8 @@ pub struct BackendStats {
     pub layout_micros: u128,
     pub sync_visits: usize,
     pub layout_runs: usize,
+    /// Layout calls rooted at a viewport portal, also counted in `layout_runs`.
+    pub portal_layout_runs: usize,
     pub tooltip_layout_runs: usize,
     pub flatten_visits: usize,
     pub flatten_patches: usize,
@@ -570,6 +572,16 @@ impl Adapter {
         viewport: [f32; 2],
     ) {
         let root = self.nodes[&engine.root()].id;
+        self.compute_engine_layout_at(engine, tcx, root, viewport);
+    }
+
+    pub(super) fn compute_engine_layout_at(
+        &mut self,
+        engine: &Engine,
+        tcx: &mut TextContext,
+        root: NodeId,
+        viewport: [f32; 2],
+    ) {
         let reverse = &self.reverse;
         let family = &self.font_family;
         let has_editors = !self.input_align_nodes.is_empty();

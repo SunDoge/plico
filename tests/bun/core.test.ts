@@ -66,4 +66,8 @@ cargoTest(
   "loading_visibility",
   "--test",
   "range_slider",
+  "--test",
+  "drawn_menu_bases",
+  "--test",
+  "popover_scroll",
 );

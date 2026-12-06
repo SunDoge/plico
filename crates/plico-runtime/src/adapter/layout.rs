@@ -300,18 +300,23 @@ impl Adapter {
         })
     }
 
-    /// Project viewport portals after a fresh full projection and a layout
-    /// that only changed absolute descendants of those portals.
+    pub(crate) fn can_patch_popup_portals(&self) -> bool {
+        self.scroll_elastic.is_none() && self.shifted_vertical_sticky.is_empty()
+    }
+
+    /// Project viewport portals after layout changed only their absolute
+    /// descendants. The caller has already resolved the surrounding geometry.
     pub(crate) fn patch_popup_portals(
         &mut self,
         root: NodeId,
         portals: &[(NodeId, taffy::Layout)],
     ) -> Option<()> {
-        if self.scroll_elastic.is_some() || !self.shifted_vertical_sticky.is_empty() {
+        if !self.can_patch_popup_portals() {
             return None;
         }
         let parent = &self.placed[*self.placed_indices.get(&root)?];
         let mut patches = Vec::with_capacity(portals.len());
+        let mut stable_slots = !self.geometry_dirty && !self.align_indices_dirty;
         for &(id, previous_layout) in portals {
             let start = *self.placed_indices.get(&id)?;
             let previous = &self.placed[start];
@@ -322,7 +327,7 @@ impl Adapter {
                 .iter()
                 .position(|node| node.depth <= previous.depth)
                 .map_or(self.placed.len(), |offset| start + 1 + offset);
-            let replacement = flatten_subtree_with_scroll(
+            let mut replacement = flatten_subtree_with_scroll(
                 &self.tree,
                 previous,
                 &previous_layout,
@@ -336,6 +341,20 @@ impl Adapter {
             {
                 return None;
             }
+            let previous = &self.placed[start..end];
+            stable_slots &= replacement.len() == previous.len()
+                && replacement.iter().zip(previous).all(|(new, old)| {
+                    new.node_id == old.node_id
+                        && new.depth == old.depth
+                        && new.parent_node_id == old.parent_node_id
+                        && new.scroll.scrollable == old.scroll.scrollable
+                });
+            if stable_slots {
+                for (new, old) in replacement.iter_mut().zip(previous) {
+                    new.scroll.opacity = old.scroll.opacity;
+                    new.scroll.interaction = old.scroll.interaction;
+                }
+            }
             patches.push((start, end, replacement));
         }
         patches.sort_unstable_by_key(|(start, _, _)| *start);
@@ -343,11 +362,14 @@ impl Adapter {
             self.stats.flatten_visits += replacement.len();
             self.placed.splice(start..end, replacement);
         }
-        self.reindex_placed();
+        if !stable_slots {
+            self.reindex_placed();
+        }
         for &(id, _) in portals {
+            self.scene_dirty_nodes.insert(id);
             self.update_presentation_subtree(id);
         }
-        self.update_presentation(true, false);
+        self.update_presentation(true, stable_slots);
         Some(())
     }
 
