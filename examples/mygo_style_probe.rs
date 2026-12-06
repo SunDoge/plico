@@ -1,16 +1,15 @@
-//! Deterministic reference sheet; scripts/compare-mygo-widgets.py runs both implementations.
-use plico::prelude::*;
-use plico::{CalendarState, WeekStart};
-use plico_desktop::{NativeApp, PreviewError, PreviewScenario, PreviewStep, PreviewViewport};
-use plico_runtime::testing::Command;
+//! Deterministic reference sheet rendered via `plico-tree` and `PreviewScenario::render_tree`.
+use plico_desktop::{PreviewError, PreviewScenario, PreviewViewport};
+use plico_tree::prelude::*;
 
-#[derive(Default)]
 struct Controls {
     dark: bool,
     value: String,
     checked: bool,
     selected: usize,
-    calendar: Option<CalendarState>,
+    year: i32,
+    month: u8,
+    day: Option<u8>,
 }
 
 struct Families {
@@ -19,121 +18,54 @@ struct Families {
     general_open: bool,
     privacy_open: bool,
     selected: usize,
-    select: PopoverState,
-    tint: Color,
+    select_open: bool,
+    tint: u32,
 }
-impl Default for Families {
-    fn default() -> Self {
-        Self {
-            dark: false,
-            tree_open: true,
-            general_open: true,
-            privacy_open: false,
-            selected: 0,
-            select: PopoverState::default(),
-            tint: Color::Literal(0x3b82f6),
-        }
-    }
-}
-impl plico_dev::App for Families {
-    #[component]
+
+impl TreeView for Families {
     #[rustfmt::skip]
-    fn show(&mut self, cx: &mut UiContext) {
-        column(cx).padding(20).gap(12) + |cx| {
-            text(cx, "MyGO component families");
-            row(cx).gap(24).align(Align::Start) + |cx| {
-                column(cx).width(320.).gap(12) + |cx| {
-                    tree(cx, |cx| {
-                        tree_item(
-                            cx,
-                            "src",
-                            false,
-                            Some(&mut self.tree_open),
-                            0,
-                            |cx| {
-                                tree_item(cx, "main.rs", true, None, 1, |_| {});
-                                tree_item(cx, "lib.rs", false, None, 1, |_| {});
-                            },
-                        );
-                        tree_item(cx, "Cargo.toml", false, None, 0, |_| {});
-                    });
-                    accordion(cx, |cx| {
-                        collapsible(cx, "General", &mut self.general_open, |cx| {
-                            text(cx, "Shared settings");
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        column().padding(20.).gap(12.).show(ui, |ui| {
+            text("MyGO component families").show(ui);
+            row().gap(24.).align(Align::Start).show(ui, |ui| {
+                column().width(320.).gap(12.).show(ui, |ui| {
+                    panel(ui, None, None, |ui| {
+                        tree_item(ui, "src", false, Some(&mut self.tree_open), 0, |ui| {
+                            tree_item(ui, "main.rs", true, None, 1, |_| {});
+                            tree_item(ui, "lib.rs", false, None, 1, |_| {});
                         });
-                        collapsible(cx, "Privacy", &mut self.privacy_open, |cx| {
-                            text(cx, "Private settings");
+                        tree_item(ui, "Cargo.toml", false, None, 0, |_| {});
+                    });
+                    accordion(ui, |ui| {
+                        collapsible(ui, "General", &mut self.general_open, |ui| {
+                            text("Shared settings").show(ui);
+                        });
+                        collapsible(ui, "Privacy", &mut self.privacy_open, |ui| {
+                            text("Private settings").show(ui);
                         });
                     });
-                    let options = [
-                        SelectOption::new("stable", 0, "Stable"),
-                        SelectOption::new("beta", 1, "Beta"),
-                        SelectOption::new("nightly", 2, "Nightly"),
-                    ];
-                    select(cx, &mut self.select, "Release", &mut self.selected, &options).width(220.);
-                    tooltip(cx, "Reference tooltip") + |cx| {
-                        button(cx).text("Tooltip anchor");
-                    };
-                };
-                column(cx).width(400.).gap(12) + |cx| {
+                    select(ui, "Release", &mut self.selected, &["Stable", "Beta", "Nightly"], &mut self.select_open);
+                    tooltip(ui, "Reference tooltip", |ui| {
+                        button("Tooltip anchor").show(ui);
+                    });
+                });
+                column().width(400.).gap(12.).show(ui, |ui| {
                     let columns = [
                         TableColumn::new("Name", 1.),
                         TableColumn::new("Status", 0.6),
                     ];
-                    column(cx).width(400.).height(170.).clip(true) + |cx| {
-                        table_header(cx, &columns);
-                        table_row(cx, "Renderer", false, &columns, &["Renderer", "Ready"]);
-                        table_row(cx, "Runtime", false, &columns, &["Runtime", "Active"]);
-                        table_row(cx, "Desktop", false, &columns, &["Desktop", "Review"]);
-                    };
-                    color_picker(cx, &mut self.tint);
-                };
-            };
-        };
-    }
-    fn theme(&self) -> Theme {
-        if self.dark {
-            Theme::dark()
-        } else {
-            Theme::light()
-        }
-    }
-}
-impl plico_dev::App for Controls {
-    #[component]
-    #[rustfmt::skip]
-    fn show(&mut self, cx: &mut UiContext) {
-        column(cx).padding(20).gap(12) + |cx| {
-            text(cx, "MyGO reference controls");
-            row(cx).gap(8) + |cx| {
-                button(cx).text("Ordinary");
-                button(cx).text("Primary").primary();
-                button(cx).text("Disabled").disabled(true);
-            };
-            toolbar(cx) + |cx| {
-                button(cx).text("Toolbar action").ghost();
-            };
-            text_input_string(cx, "Name", &mut self.value).width(240.);
-            checkbox(cx, "Remember this device", &mut self.checked);
-            switch(cx, "", &mut self.checked);
-            segmented(cx, &mut self.selected, &["Password", "Passphrase", "Username"]);
-            sidebar(cx).width(240.).height(120.) + |cx| {
-                sidebar_item(cx, "Inbox", true, None);
-                sidebar_item(cx, "Archive", false, None);
-            };
-            let state = self.calendar.get_or_insert_with(|| {
-                let date = CalendarDate::new(2026, 10, 8).unwrap();
-                CalendarState::new(date).with_selected(date)
+                    column().width(400.).height(170.).clip(true).show(ui, |ui| {
+                        table_header(ui, &columns);
+                        table_row(ui, "Renderer", false, &columns, &["Renderer", "Ready"]);
+                        table_row(ui, "Runtime", false, &columns, &["Runtime", "Active"]);
+                        table_row(ui, "Desktop", false, &columns, &["Desktop", "Review"]);
+                    });
+                    color_picker(ui, &mut self.tint);
+                });
             });
-            calendar(cx, state, WeekStart::Sunday);
-            row(cx).gap(12).align(Align::Center) + |cx| {
-                badge(cx, "12");
-                avatar(cx).fallback("A");
-                avatar(cx).fallback("花");
-            };
-            progress(cx, "Download", 0.5);
-        };
+        });
     }
+
     fn theme(&self) -> Theme {
         if self.dark {
             Theme::dark()
@@ -142,20 +74,51 @@ impl plico_dev::App for Controls {
         }
     }
 }
-struct StickySheet;
-impl plico_dev::App for StickySheet {
-    #[component]
+
+impl TreeView for Controls {
     #[rustfmt::skip]
-    fn show(&mut self, cx: &mut UiContext) {
-        column(cx).width_percent(100.).height_percent(100.).scroll_y(true).background(Color::Literal(0xffffff)) + |cx| {
-            column(cx).height(500.).shrink(0.).width_percent(100.) + |cx| {
-                column(cx).width(40.).height(20.).margin(8.).sticky_percent(10.)
-                    .background(Color::Literal(0xff0000)).end();
-                column(cx).height(360.).shrink(0.).end();
-                column(cx).width(60.).height(24.).margin(7.).sticky_bottom_percent(20.)
-                    .background(Color::Literal(0x0000ff)).end();
-            };
-        };
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        column().padding(20.).gap(12.).show(ui, |ui| {
+            text("MyGO reference controls").show(ui);
+            row().gap(8.).show(ui, |ui| {
+                button("Ordinary").show(ui);
+                button("Primary").primary().show(ui);
+                button("Disabled").disabled(true).show(ui);
+            });
+            toolbar(ui, |ui| {
+                button("Toolbar action").ghost().show(ui);
+            });
+            text_input("Name", &mut self.value).width(240.).show(ui);
+            checkbox("Remember this device", &mut self.checked).show(ui);
+            switch("", &mut self.checked).show(ui);
+            segmented(ui, &mut self.selected, &["Password", "Passphrase", "Username"]);
+            column().width(240.).height(120.).show(ui, |ui| {
+                sidebar(ui, 240., |ui| {
+                    button_base("Inbox").selected(true).width_full().padding(6.).radius(6.).background(Color::Selection)
+                        .show_children(ui, |ui| {
+                        text("Inbox").font_size(13.).weight(600).color(Color::Accent).show(ui);
+                    });
+                    button_base("Archive").width_full().padding(6.).radius(6.).show_children(ui, |ui| {
+                        text("Archive").font_size(13.).show(ui);
+                    });
+                });
+            });
+            calendar(ui, &mut self.year, &mut self.month, &mut self.day);
+            row().gap(12.).align(Align::Center).show(ui, |ui| {
+                badge(ui, "12");
+                avatar(ui, "A", 32.);
+                avatar(ui, "花", 32.);
+            });
+            progress(ui, "Download", 0.5);
+        });
+    }
+
+    fn theme(&self) -> Theme {
+        if self.dark {
+            Theme::dark()
+        } else {
+            Theme::light()
+        }
     }
 }
 
@@ -163,61 +126,28 @@ fn main() -> Result<(), PreviewError> {
     let output = std::path::PathBuf::from(
         std::env::var_os("PLICO_STYLE_OUTPUT").unwrap_or_else(|| "reports/mygo-widgets".into()),
     );
-    for height in [100, 200] {
+    for (name, dark) in [("light", false), ("dark", true)] {
         let scenario: PreviewScenario<()> = PreviewScenario {
             viewport: PreviewViewport {
-                width: 240,
-                height,
+                width: 560,
+                height: 760,
                 scale: 1.,
             },
             ..Default::default()
         };
         scenario
-            .render(|_| NativeApp(StickySheet))?
-            .write_png(output.join(format!("plico-sticky-{height}.png")))
+            .render_tree(|_| Controls {
+                dark,
+                value: "Agjpqy 中文 É".into(),
+                checked: true,
+                selected: 0,
+                year: 2026,
+                month: 10,
+                day: Some(8),
+            })?
+            .write_png(output.join(format!("plico-{name}.png")))
             .map_err(|source| PreviewError::Capture { source })?;
-    }
-    for (name, dark) in [("light", false), ("dark", true)] {
-        for (suffix, command) in [
-            ("", None),
-            ("-hover", Some(Command::PointerMove { x: 40., y: 166. })),
-            (
-                "-focus",
-                Some(Command::Focus {
-                    role: "textbox".into(),
-                    label: "Name".into(),
-                    occurrence: None,
-                }),
-            ),
-        ] {
-            let scenario: PreviewScenario<()> = PreviewScenario {
-                viewport: PreviewViewport {
-                    width: 560,
-                    height: 760,
-                    scale: 1.,
-                },
-                steps: command
-                    .into_iter()
-                    .map(|command| PreviewStep {
-                        after_ms: 0,
-                        command,
-                    })
-                    .collect(),
-                ..Default::default()
-            };
-            scenario
-                .render(|_| {
-                    NativeApp(Controls {
-                        dark,
-                        value: "Agjpqy 中文 É".into(),
-                        checked: true,
-                        selected: 0,
-                        calendar: None,
-                    })
-                })?
-                .write_png(output.join(format!("plico-{name}{suffix}.png")))
-                .map_err(|source| PreviewError::Capture { source })?;
-        }
+
         let scenario: PreviewScenario<()> = PreviewScenario {
             viewport: PreviewViewport {
                 width: 800,
@@ -227,16 +157,14 @@ fn main() -> Result<(), PreviewError> {
             ..Default::default()
         };
         scenario
-            .render(|_| {
-                NativeApp(Families {
-                    dark,
-                    tree_open: true,
-                    general_open: true,
-                    privacy_open: false,
-                    selected: 0,
-                    select: PopoverState::default(),
-                    tint: Color::Literal(0x3b82f6),
-                })
+            .render_tree(|_| Families {
+                dark,
+                tree_open: true,
+                general_open: true,
+                privacy_open: false,
+                selected: 0,
+                select_open: false,
+                tint: 0x3b82f6,
             })?
             .write_png(output.join(format!("plico-families-{name}.png")))
             .map_err(|source| PreviewError::Capture { source })?;

@@ -24,7 +24,6 @@ ALLOWLIST_PREFIXES = (
     "apps/android-counter/",   # Android-only target
     "apps/lvgl-esp32p4/",      # Embedded ESP32 target
     "examples/web_view.rs",
-    "examples/mygo_style_probe.rs",
 )
 
 
