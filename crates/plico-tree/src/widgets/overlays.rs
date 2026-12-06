@@ -236,7 +236,7 @@ pub fn command_palette(
                     *open = false;
                 }
                 divider().show(ui);
-                scroll().width_full().height(220.).gap(2.).reveal_row(Some(*selected), 36.).show(ui, |ui| {
+                scroll().width_full().height(220.).gap(2.).reveal_item(Some(*selected), 36.).show(ui, |ui| {
                     for (pos, &(idx, label)) in matches.iter().enumerate() {
                         let active = pos == *selected;
                         if button_base(label).key(idx).selected(active).width_full().height(34.).padding_x(10.)

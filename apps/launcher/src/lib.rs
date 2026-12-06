@@ -400,7 +400,7 @@ fn results(ui: &mut Ui<'_>, model: &mut LauncherModel) {
     let selected = model.selected;
     let reveal = model.reveal.take();
     let mut activate = None;
-    scroll().width_full().height(336.).gap(2.).reveal_row(reveal, 56.).show(ui, |ui| {
+    scroll().width_full().height(336.).gap(2.).reveal_item(reveal, 56.).show(ui, |ui| {
         for (i, &entry_idx) in matches.iter().enumerate() {
             let entry = &ENTRIES[entry_idx];
             let is_selected = selected == Some(i);

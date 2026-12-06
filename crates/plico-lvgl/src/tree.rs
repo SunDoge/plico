@@ -11,8 +11,8 @@ use plico::{Color, Kind, Length, Style, StyleProperties, Theme};
 use plico_tree::{
     BoxStyle, FlexDirection, NodeId, Tree,
     widgets::{
-        ButtonVariant, ButtonWidget, FlexWidget, ScrollWidget, SvgWidget, TextInputWidget,
-        TextWidget,
+        ButtonVariant, ButtonWidget, FlexWidget, ScrollAxis, ScrollWidget, SvgWidget,
+        TextInputWidget, TextWidget,
     },
 };
 
@@ -574,8 +574,17 @@ fn project(tree: &Tree, id: NodeId) -> Result<Projected<'_>, Error> {
     }
     if let Some(scroll) = widget.downcast_ref::<ScrollWidget>() {
         let mut style = box_style(&scroll.style);
-        style.scroll_y = true;
-        return Ok(node(Kind::Column, style, ""));
+        let kind = match scroll.axis() {
+            ScrollAxis::Vertical => {
+                style.scroll_y = true;
+                Kind::Column
+            }
+            ScrollAxis::Horizontal => {
+                style.scroll_x = true;
+                Kind::Row
+            }
+        };
+        return Ok(node(kind, style, ""));
     }
     if let Some(text) = widget.downcast_ref::<TextWidget>() {
         let style = Style {

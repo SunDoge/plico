@@ -719,8 +719,8 @@ impl TreeInner {
                 continue;
             };
             let moved = scroll.reveal_focus(bounds, viewport, ring);
-            if moved != 0. {
-                bounds = bounds + kurbo::Vec2::new(0., -moved);
+            if moved != kurbo::Vec2::ZERO {
+                bounds = bounds - moved;
                 self.mark_dirty(node, DirtyFlags::LAYOUT | DirtyFlags::PAINT);
                 changed = true;
             }

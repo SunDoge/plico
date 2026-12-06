@@ -286,26 +286,26 @@ const { chromium } = require("playwright");
       await hasLabel("In view · no");
       // Drive the DOM wheel path with CSS-space deltas. Headless Chromium's
       // CDP mouse wheel normalizes its synthetic delta by device scale.
-      const scrollPreview = async deltaY => {
-        const handled = await page.evaluate(deltaY => {
+      const scrollPreview = async (label, deltaX, deltaY) => {
+        const handled = await page.evaluate(({label, deltaX, deltaY}) => {
           const canvas = document.querySelector("canvas");
           const rect = canvas.getBoundingClientRect();
           const [left, top, right, bottom] = window.plico.semantics()
-            .find(node => node.label === "Scroll viewport").bounds;
+            .find(node => node.label === label).bounds;
           const event = new WheelEvent("wheel", {
             clientX: rect.left + (left + right) / 2,
             clientY: rect.top + (top + bottom) / 2,
-            deltaY, cancelable: true,
+            deltaX, deltaY, cancelable: true,
           });
           Object.defineProperty(event, "wheelDeltaY", { value: -120 });
           canvas.dispatchEvent(event);
           return event.defaultPrevented;
-        }, deltaY);
+        }, {label, deltaX, deltaY});
         assert.equal(handled, true);
       };
-      await scrollPreview(104);
+      await scrollPreview("Scroll viewport", 0, 104);
       await hasLabel("Fully visible · yes");
-      await scrollPreview(120);
+      await scrollPreview("Scroll viewport", 0, 120);
       await hasLabel("In view · no");
       preview.searchParams.set("component", "scroll--focus-ring");
       await page.goto(preview.href);
@@ -318,6 +318,15 @@ const { chromium } = require("playwright");
         const rename = nodes.find(node => node.label === "Rename");
         return commands && rename && Math.abs(commands.bounds[3] - rename.bounds[3] - 5) < 1;
       });
+      await healthy();
+      preview.searchParams.set("component", "scroll");
+      await page.goto(preview.href);
+      await hasLabel("Horizontal cards");
+      const cardLeft = await page.evaluate(() => window.plico.semantics()
+        .find(node => node.label === "Card 2").bounds[0]);
+      await scrollPreview("Horizontal cards", 53, 0);
+      await page.waitForFunction(left => Math.abs(window.plico.semantics()
+        .find(node => node.label === "Card 2").bounds[0] - left + 53) < 1, cardLeft);
       await healthy();
       await require("./wheel-smoke.cjs")(page, preview.href);
       await healthy();

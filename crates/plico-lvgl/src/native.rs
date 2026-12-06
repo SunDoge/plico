@@ -216,15 +216,20 @@ pub(super) fn set_text(target: Option<*mut Obj>, text: &str) {
     with_cstr(text, |p| unsafe { sys::lv_label_set_text(target, p) });
 }
 
-fn apply_scroll(obj: *mut Obj, enabled: bool) {
+fn apply_scroll(obj: *mut Obj, horizontal: bool, vertical: bool) {
     unsafe {
-        if enabled {
+        if horizontal || vertical {
             sys::lv_obj_add_flag(
                 obj,
                 sys::lv_obj_flag_t_LV_OBJ_FLAG_SCROLLABLE
                     | sys::lv_obj_flag_t_LV_OBJ_FLAG_CLICKABLE,
             );
-            sys::lv_obj_set_scroll_dir(obj, sys::lv_dir_t_LV_DIR_VER as _);
+            let direction = match (horizontal, vertical) {
+                (true, true) => sys::lv_dir_t_LV_DIR_ALL,
+                (true, false) => sys::lv_dir_t_LV_DIR_HOR,
+                _ => sys::lv_dir_t_LV_DIR_VER,
+            };
+            sys::lv_obj_set_scroll_dir(obj, direction as _);
             sys::lv_obj_set_scrollbar_mode(obj, sys::lv_scrollbar_mode_t_LV_SCROLLBAR_MODE_AUTO);
         } else {
             // Generic layout boxes must not steal presses from their enclosing
@@ -235,7 +240,7 @@ fn apply_scroll(obj: *mut Obj, enabled: bool) {
                 flags |= sys::lv_obj_flag_t_LV_OBJ_FLAG_CLICKABLE;
             }
             sys::lv_obj_remove_flag(obj, flags);
-            sys::lv_obj_scroll_to_y(obj, 0, false);
+            sys::lv_obj_scroll_to(obj, 0, 0, false);
         }
     }
 }
@@ -338,6 +343,6 @@ pub(super) fn apply_style(obj: *mut Obj, kind: Kind, s: Style, theme: Theme) {
         } else {
             sys::lv_obj_remove_state(obj, sys::lv_state_t_LV_STATE_DISABLED);
         }
-        apply_scroll(obj, s.scroll_y);
+        apply_scroll(obj, s.scroll_x, s.scroll_y);
     }
 }

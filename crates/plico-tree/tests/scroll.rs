@@ -95,3 +95,91 @@ fn keyboard_focus_reveals_a_button_through_both_enclosing_scrollports() {
         assert!(target.bounds[1] > viewport.bounds[1]);
     }
 }
+
+#[test]
+fn keyboard_focus_reveals_a_button_in_a_horizontal_view_inside_a_vertical_view() {
+    struct View;
+    impl TreeView for View {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            column().align(Align::Start).show(ui, |ui| {
+                scroll()
+                    .size(280., 160.)
+                    .aria_label("Outer")
+                    .show(ui, |ui| {
+                        box_().height(220.).show(ui);
+                        scroll()
+                            .axis(ScrollAxis::Horizontal)
+                            .size(220., 100.)
+                            .aria_label("Inner")
+                            .show(ui, |ui| {
+                                box_().width(300.).show(ui);
+                                button("Target").focus_ring_offset(3.).show(ui);
+                                box_().width(240.).show(ui);
+                            });
+                        box_().height(220.).show(ui);
+                    });
+            });
+        }
+    }
+
+    let mut ui = TreeTester::with_viewport(View, Size::new(360., 240.));
+    ui.press_key("Tab");
+    let semantics = ui.semantics();
+    let target = semantics
+        .node_by_role(SemanticRole::Button, "Target", None)
+        .unwrap();
+    let outer = semantics
+        .node_by_role(SemanticRole::Group, "Outer", None)
+        .unwrap();
+    let inner = semantics
+        .node_by_role(SemanticRole::Group, "Inner", None)
+        .unwrap();
+    assert_eq!(semantics.focus, Some(target.id));
+    assert_eq!(target.bounds[3] + 5., outer.bounds[3]);
+    assert_eq!(target.bounds[2] + 5., inner.bounds[2]);
+}
+
+#[test]
+fn shift_wheel_routes_vertical_deltas_to_the_horizontal_axis() {
+    use plico_tree::widgets::ScrollWidget;
+
+    struct View;
+    impl TreeView for View {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            scroll()
+                .axis(ScrollAxis::Horizontal)
+                .size(300., 120.)
+                .show(ui, |ui| {
+                    box_().width(800.).show(ui);
+                });
+        }
+    }
+
+    let mut ui = TreeTester::with_viewport(View, Size::new(300., 120.));
+    let id = ui
+        .source
+        .tree
+        .find_widget::<ScrollWidget>(|_| true)
+        .unwrap();
+    ui.source.dispatch(
+        &mut ui.text,
+        UiEvent::Wheel(WheelEvent {
+            position: Point { x: 150., y: 30. },
+            delta_x: 0.,
+            delta_y: 40.,
+            delta_mode: WheelDeltaMode::Line,
+            phase: GesturePhase::Changed,
+            modifiers: Modifiers::SHIFT,
+        }),
+    );
+    ui.frame();
+    let scroll = ui
+        .source
+        .tree
+        .mounted_widget(id)
+        .unwrap()
+        .as_any()
+        .downcast_ref::<ScrollWidget>()
+        .unwrap();
+    assert_eq!(scroll.offset(), 40.);
+}

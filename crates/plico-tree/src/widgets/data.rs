@@ -53,7 +53,7 @@ pub fn virtual_list(
             let end = (first + visible).min(count);
             let top_pad = first as f32 * row_h;
             let bottom_pad = count.saturating_sub(end) as f32 * row_h;
-            scroll().width_full().height(vh).reveal_row(reveal, row_h).show(ui, |ui| {
+            scroll().width_full().height(vh).reveal_item(reveal, row_h).show(ui, |ui| {
                 if top_pad > 0. {
                     box_().width_full().height(top_pad).shrink(0.).show(ui);
                 }

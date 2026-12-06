@@ -117,9 +117,15 @@ pub(crate) fn apply(
     let old = Values::new(before.0, before.1, before.2);
     let new = Values::new(after.0, after.1, after.2);
     let mut writes = 0;
-    if fields.intersects(StyleProperties::SCROLL_Y) && before.1.scroll_y != after.1.scroll_y {
-        super::apply_scroll(obj, after.1.scroll_y);
-        writes += if after.1.scroll_y { 3 } else { 2 };
+    if fields.intersects(StyleProperties::SCROLL_X | StyleProperties::SCROLL_Y)
+        && (before.1.scroll_x, before.1.scroll_y) != (after.1.scroll_x, after.1.scroll_y)
+    {
+        super::apply_scroll(obj, after.1.scroll_x, after.1.scroll_y);
+        writes += if after.1.scroll_x || after.1.scroll_y {
+            3
+        } else {
+            2
+        };
     }
     unsafe {
         macro_rules! mask {

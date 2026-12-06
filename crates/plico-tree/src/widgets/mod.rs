@@ -72,7 +72,7 @@ pub use overlays::{
     toggle_button, tooltip,
 };
 pub use range_slider::{RangeSlider, range_slider};
-pub use scroll::{Scroll, ScrollWidget, scroll};
+pub use scroll::{Scroll, ScrollAxis, ScrollWidget, scroll};
 pub use shader::{Shader, ShaderWidget, shader};
 pub use slider::{Slider, SliderWidget, slider};
 pub use svg::{Svg, SvgWidget, icon, svg, svg_source};

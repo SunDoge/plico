@@ -14,6 +14,7 @@ fn gallery_registry_mounts_migrated_previews_with_their_public_slugs() {
         ("editable-text", "release-notes.md"),
         ("number-input", "Copies"),
         ("range-slider", "Price minimum"),
+        ("scroll", "Horizontal cards"),
         ("scroll--visibility", "Scroll viewport"),
         ("scroll--focus-ring", "Commands"),
         ("slider", "Volume"),
