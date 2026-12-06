@@ -1,12 +1,12 @@
 import { expect, test } from "bun:test";
-import { mountPreview } from "../generated";
+import { mountPreview, mountRetainedPreview } from "../generated";
 import { target } from "./fixtures";
 
 const field = target("textbox", "Project name");
 
 test("keyboard copy, cut and paste use this window's clipboard", () => {
-  const ui = mountPreview("text-input");
-  const other = mountPreview("text-input");
+  const ui = mountRetainedPreview("text-input");
+  const other = mountRetainedPreview("text-input");
   ui.focus(field);
   ui.key("a", ["primary"]);
   ui.typeText("手紙 📝");
@@ -44,7 +44,7 @@ test("the native input menu copies, cuts and pastes using the same clipboard as 
 });
 
 test("rich clipboard data is snapshotted and a plain copy replaces all representations", () => {
-  const ui = mountPreview("text-input");
+  const ui = mountRetainedPreview("text-input");
   const bytes = new Uint8Array([0, 255]);
   const data = {
     text: "plain", html: "<b>plain</b>",

@@ -45,6 +45,12 @@ impl ComponentPreview {
         PREVIEWS.iter().map(|(slug, ..)| *slug)
     }
 
+    pub fn retained_slugs() -> impl Iterator<Item = &'static str> {
+        PREVIEWS
+            .iter()
+            .filter_map(|(slug, _, preview)| preview.map(|_| *slug))
+    }
+
     pub fn from_slug(slug: &str) -> Option<Self> {
         PREVIEWS
             .iter()

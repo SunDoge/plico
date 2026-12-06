@@ -7,6 +7,8 @@ use wasm_bindgen::prelude::*;
 
 /// Browser-specific operations atop a generic frame source.
 pub trait BrowserSource: FrameSource {
+    fn browser_init_text(&mut self, _text: &mut TextContext) {}
+
     fn browser_request_rebuild(&mut self);
 
     fn browser_wake_delay(&self) -> Option<Duration> {
@@ -56,6 +58,18 @@ impl<V: HostView> BrowserSource for Source<V> {
 }
 
 impl<V: plico_tree::TreeView> BrowserSource for plico_tree::TreeSource<V> {
+    fn browser_init_text(&mut self, text: &mut TextContext) {
+        use plico_renderer::text::FontAsset;
+        // WASM cannot enumerate the browser's fonts. Tree widgets use Parley
+        // for grapheme positions, including the two edges of a bidi boundary.
+        thread_local! {
+            static FALLBACK: FontAsset = FontAsset::from_static(include_bytes!(
+                "../../../backend/examples/web-preview/public/DejaVuSans.ttf"
+            ));
+        }
+        FALLBACK.with(|font| text.register_font(font));
+    }
+
     fn browser_request_rebuild(&mut self) {
         self.request_rebuild();
     }
@@ -105,11 +119,13 @@ impl<S: BrowserSource> WebHost<S> {
                 let _ = window.dispatch_event(&event);
             }
         }));
+        let mut text = TextContext::new();
+        source.browser_init_text(&mut text);
         Ok(Self {
             source,
             canvas,
             renderer: Box::new(renderer),
-            text: TextContext::new(),
+            text,
             scene: Scene::new(),
             clock,
         })

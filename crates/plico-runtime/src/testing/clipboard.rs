@@ -6,13 +6,37 @@ use plico_renderer::{
     transfer::{FILE_LIST, HTML, PNG, TEXT, URI_LIST},
 };
 
+/// Independent in-memory clipboard for a scripted window.
 #[derive(Default)]
-pub(super) struct TestClipboard {
+pub struct TestClipboard {
     content: ClipboardContent,
     owned: bool,
 }
 
 impl TestClipboard {
+    /// Dispatch one script command with this clipboard available to the input handler.
+    pub fn dispatch(
+        &mut self,
+        source: &mut impl FrameSource,
+        text: &mut TextContext,
+        command: &Command,
+        modifiers: Modifiers,
+    ) -> Result<(), Error> {
+        dispatch_with_pointer_modifiers(source, text, command, modifiers, &mut Some(self))
+    }
+
+    pub fn content(&self) -> &ClipboardContent {
+        &self.content
+    }
+
+    /// Simulate an external clipboard owner writing data.
+    pub fn replace(&mut self, content: ClipboardContent) {
+        *self = Self {
+            content,
+            owned: false,
+        };
+    }
+
     fn write(&mut self, content: ClipboardContent) {
         if content.is_empty() {
             self.clear_if_owned();
@@ -37,7 +61,7 @@ fn plain(text: String) -> ClipboardContent {
 
 pub(super) fn route_event(
     source: &mut impl FrameSource,
-    clipboard: &mut Option<TestClipboard>,
+    clipboard: &mut Option<&mut TestClipboard>,
     event: UiEvent,
 ) -> EventResponse {
     let mut response = source.handle_event(event);
@@ -129,10 +153,9 @@ impl<V: HostView> Tester<V> {
 
     /// Simulate another client replacing the clipboard, enabling it for a manually driven tester.
     pub fn set_clipboard(&mut self, data: ClipboardContent) {
-        self.clipboard = Some(TestClipboard {
-            content: data,
-            owned: false,
-        });
+        self.clipboard
+            .get_or_insert_with(Default::default)
+            .replace(data);
     }
 
     pub(super) fn dispatch_clipboard_effects(&mut self) -> bool {

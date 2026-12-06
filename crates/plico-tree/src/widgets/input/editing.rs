@@ -3,6 +3,7 @@
 use plico::{InputEdit, KeyEvent, StandardShortcut, TextBuffer};
 use plico_renderer::{
     ClipboardRequest, ImeEvent, PointerButton, PointerEvent, PointerPhase,
+    paragraph::{VisualCaret, move_visual_selection},
     platform::accessibility::{SemanticText, SemanticTextRun, plain_text_runs},
 };
 
@@ -99,18 +100,29 @@ impl TextInputWidget {
             .as_ref()
             .filter(|layout| layout.revision == self.buffer.value_revision())
             .map_or_else(
-                || self.buffer.with_value(str::len),
+                || VisualCaret {
+                    byte: self.buffer.with_value(str::len),
+                    upstream: false,
+                },
                 |layout| layout.hit(event.position.x - rect.x0, event.position.y - rect.y0),
             );
         let revision = self.buffer.value_revision();
         let was_composing = self.is_composing();
         let position = if down {
-            self.buffer.confirm_pointer_preedit(hit, false, 0, self.now)
+            self.buffer
+                .confirm_pointer_preedit(hit.byte, false, 0, self.now)
         } else {
-            hit
+            hit.byte
         };
         if down {
             self.select_pointer_start(cx, event, position);
+            if !was_composing
+                && !event.modifiers.shift()
+                && matches!(self.drag_selection, Some(DragSelection::Caret))
+            {
+                self.buffer
+                    .select_visual(position, position, [hit.upstream; 2], Vec::new());
+            }
         } else if let Some(selection) = self.drag_selection {
             let edit = match selection {
                 DragSelection::Caret => InputEdit::Select(position, true),
@@ -233,8 +245,34 @@ impl TextInputWidget {
                 right: key == "ArrowRight",
                 extend: shift,
             },
-            "ArrowLeft" => InputEdit::Left(shift),
-            "ArrowRight" => InputEdit::Right(shift),
+            "ArrowLeft" | "ArrowRight" => {
+                let right = key == "ArrowRight";
+                if let Some(hit) = self
+                    .hit_layout
+                    .borrow()
+                    .as_ref()
+                    .filter(|layout| layout.revision == self.buffer.value_revision())
+                {
+                    let carets = hit.carets();
+                    move_visual_selection(
+                        &self.buffer,
+                        right,
+                        shift,
+                        |caret| carets.caret_rect(caret),
+                        |caret, right| carets.step(caret, right),
+                    );
+                    return EventResult {
+                        request_paint: true,
+                        consume_key_text: true,
+                        ..EventResult::HANDLED
+                    };
+                }
+                if right {
+                    InputEdit::Right(shift)
+                } else {
+                    InputEdit::Left(shift)
+                }
+            }
             "Home" => InputEdit::Home(shift),
             "End" => InputEdit::End(shift),
             "Backspace" | "Delete" if word => InputEdit::DeleteWord {

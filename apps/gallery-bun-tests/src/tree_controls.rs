@@ -4,7 +4,7 @@ use gallery::component_preview::{ComponentPreview, PreviewView};
 use napi::bindgen_prelude::{Error, Result};
 use napi_derive::napi;
 use plico_renderer::{FrameSource, ImeEvent, SemanticRole, UiEvent};
-use plico_runtime::testing::{Command, dispatch_with_modifiers};
+use plico_runtime::testing::{Command, TestClipboard};
 use plico_tree::{TreeTester, prelude::*};
 
 use crate::{
@@ -110,21 +110,30 @@ impl TreeView for Controls {
 #[napi]
 pub struct TreeSession {
     tester: TreeTester<Controls>,
+    pub(crate) clipboard: TestClipboard,
 }
 
 impl TreeSession {
+    fn mount(tester: TreeTester<Controls>) -> Self {
+        Self {
+            tester,
+            clipboard: TestClipboard::default(),
+        }
+    }
+
     fn apply(&mut self, command: Command) -> Result<()> {
         self.apply_modified(command, plico::Modifiers::empty())
     }
 
     fn apply_modified(&mut self, command: Command, modifiers: plico::Modifiers) -> Result<()> {
-        dispatch_with_modifiers(
-            &mut self.tester.source,
-            &mut self.tester.text,
-            &command,
-            modifiers,
-        )
-        .map_err(test_error)?;
+        self.clipboard
+            .dispatch(
+                &mut self.tester.source,
+                &mut self.tester.text,
+                &command,
+                modifiers,
+            )
+            .map_err(test_error)?;
         self.tester.frame();
         Ok(())
     }
@@ -318,9 +327,7 @@ pub fn mount_retained_preview(slug: String) -> Result<TreeSession> {
     let view = ComponentPreview::from_slug(&slug)
         .and_then(|preview| preview.tree_view(Theme::light()))
         .ok_or_else(|| Error::from_reason(format!("unknown retained Gallery preview: {slug}")))?;
-    Ok(TreeSession {
-        tester: TreeTester::new(Controls::Preview(view)),
-    })
+    Ok(TreeSession::mount(TreeTester::new(Controls::Preview(view))))
 }
 
 #[napi]
@@ -335,56 +342,44 @@ pub fn mount_slider(config: SliderConfig) -> Result<TreeSession> {
             "slider requires an initial value in [0, 100], a positive finite step, and a finite length of at least one pixel",
         ));
     }
-    Ok(TreeSession {
-        tester: TreeTester::new(Controls::Slider {
-            value: config.initial,
-            config,
-        }),
-    })
+    Ok(TreeSession::mount(TreeTester::new(Controls::Slider {
+        value: config.initial,
+        config,
+    })))
 }
 
 #[napi]
 pub fn mount_switch(config: SwitchConfig) -> TreeSession {
-    TreeSession {
-        tester: TreeTester::new(Controls::Switch {
-            checked: config.initial,
-            disabled: config.disabled,
-        }),
-    }
+    TreeSession::mount(TreeTester::new(Controls::Switch {
+        checked: config.initial,
+        disabled: config.disabled,
+    }))
 }
 
 #[napi]
 pub fn mount_decimal_field(initial: String) -> TreeSession {
-    TreeSession {
-        tester: TreeTester::new(Controls::DecimalField { value: initial }),
-    }
+    TreeSession::mount(TreeTester::new(Controls::DecimalField { value: initial }))
 }
 
 #[napi]
 pub fn mount_number_field(initial: f64) -> TreeSession {
-    TreeSession {
-        tester: TreeTester::new(Controls::NumberField { value: initial }),
-    }
+    TreeSession::mount(TreeTester::new(Controls::NumberField { value: initial }))
 }
 
 #[napi]
 pub fn mount_text_input(initial: String) -> TreeSession {
-    TreeSession {
-        tester: TreeTester::new(Controls::TextInput {
-            value: initial,
-            multiline: false,
-        }),
-    }
+    TreeSession::mount(TreeTester::new(Controls::TextInput {
+        value: initial,
+        multiline: false,
+    }))
 }
 
 #[napi]
 pub fn mount_text_area(initial: String) -> TreeSession {
-    TreeSession {
-        tester: TreeTester::new(Controls::TextInput {
-            value: initial,
-            multiline: true,
-        }),
-    }
+    TreeSession::mount(TreeTester::new(Controls::TextInput {
+        value: initial,
+        multiline: true,
+    }))
 }
 
 #[derive(Clone)]
@@ -397,14 +392,12 @@ pub struct FilenameState {
 
 #[napi]
 pub fn mount_editable_filename(name: String) -> TreeSession {
-    TreeSession {
-        tester: TreeTester::with_viewport(
-            Controls::Filename(FilenameState {
-                name,
-                changes: 0,
-                other_clicks: 0,
-            }),
-            plico_tree::Size::new(420., 160.),
-        ),
-    }
+    TreeSession::mount(TreeTester::with_viewport(
+        Controls::Filename(FilenameState {
+            name,
+            changes: 0,
+            other_clicks: 0,
+        }),
+        plico_tree::Size::new(420., 160.),
+    ))
 }

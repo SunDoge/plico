@@ -52,6 +52,13 @@ pub fn preview_names() -> Vec<String> {
 }
 
 #[napi]
+pub fn retained_preview_names() -> Vec<String> {
+    ComponentPreview::retained_slugs()
+        .map(str::to_owned)
+        .collect()
+}
+
+#[napi]
 pub fn mount_preview(slug: String) -> Result<Session> {
     let preview = ComponentPreview::from_slug(&slug)
         .ok_or_else(|| Error::from_reason(format!("unknown Gallery preview: {slug}")))?;

@@ -1,5 +1,5 @@
 //! Typed access to each mounted test window's virtual clipboard.
-use crate::session::Session;
+use crate::{session::Session, tree_controls::TreeSession};
 use napi::bindgen_prelude::{Error, Result, Uint8Array};
 use napi_derive::napi;
 use plico::ClipboardContent;
@@ -48,6 +48,45 @@ impl Session {
             .tester
             .clipboard()
             .expect("Session owns an in-memory clipboard");
+        data.into()
+    }
+
+    #[napi]
+    pub fn set_clipboard_data(&mut self, data: ClipboardData) -> Result<()> {
+        self.tester.set_clipboard(data.try_into()?);
+        Ok(())
+    }
+}
+
+#[napi]
+impl TreeSession {
+    #[napi]
+    pub fn clipboard(&self) -> String {
+        self.clipboard.content().text.clone().unwrap_or_default()
+    }
+
+    #[napi]
+    pub fn set_clipboard(&mut self, text: String) {
+        self.clipboard.replace(ClipboardContent {
+            text: Some(text),
+            ..Default::default()
+        });
+    }
+
+    #[napi]
+    pub fn clipboard_data(&self) -> ClipboardData {
+        self.clipboard.content().into()
+    }
+
+    #[napi]
+    pub fn set_clipboard_data(&mut self, data: ClipboardData) -> Result<()> {
+        self.clipboard.replace(data.try_into()?);
+        Ok(())
+    }
+}
+
+impl From<&ClipboardContent> for ClipboardData {
+    fn from(data: &ClipboardContent) -> Self {
         ClipboardData {
             text: data.text.clone(),
             html: data.html.clone(),
@@ -65,9 +104,12 @@ impl Session {
             }),
         }
     }
+}
 
-    #[napi]
-    pub fn set_clipboard_data(&mut self, data: ClipboardData) -> Result<()> {
+impl TryFrom<ClipboardData> for ClipboardContent {
+    type Error = Error;
+
+    fn try_from(data: ClipboardData) -> Result<Self> {
         let image = data
             .image
             .map(|pixels| {
@@ -84,7 +126,7 @@ impl Session {
                 })
             })
             .transpose()?;
-        self.tester.set_clipboard(ClipboardContent {
+        Ok(ClipboardContent {
             text: data.text,
             html: data.html,
             files: data.files.unwrap_or_default(),
@@ -95,7 +137,6 @@ impl Session {
                 .into_iter()
                 .map(|(mime, bytes)| (mime, bytes.to_vec()))
                 .collect(),
-        });
-        Ok(())
+        })
     }
 }

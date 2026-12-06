@@ -8,7 +8,7 @@ use crate::{
 };
 pub use heights::ParagraphHeights;
 use std::{rc::Rc, sync::Arc};
-pub use visual::{VisualCaret, VisualCarets};
+pub use visual::{VisualCaret, VisualCarets, move_visual_selection};
 
 /// Backend-independent paragraph declaration, in logical pixels and UTF-8.
 #[derive(Clone, Debug, PartialEq)]

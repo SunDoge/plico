@@ -4,7 +4,8 @@
 //! GPU, OS focus, pixel coordinates or sleeps are needed.
 mod clipboard;
 mod menu;
-use clipboard::{TestClipboard, route_event};
+pub use clipboard::TestClipboard;
+use clipboard::route_event;
 use plico::ClipboardContent;
 
 use crate::{HostView, Source};
@@ -253,7 +254,7 @@ fn target_point(
 
 fn pointer_click(
     source: &mut impl FrameSource,
-    clipboard: &mut Option<TestClipboard>,
+    clipboard: &mut Option<&mut TestClipboard>,
     role: &str,
     label: &str,
     occurrence: Option<usize>,
@@ -325,7 +326,7 @@ fn dispatch_with_pointer_modifiers(
     text: &mut TextContext,
     command: &Command,
     modifiers: Modifiers,
-    clipboard: &mut Option<TestClipboard>,
+    clipboard: &mut Option<&mut TestClipboard>,
 ) -> Result<(), Error> {
     source
         .prepare_for_event(text)
@@ -859,7 +860,7 @@ impl<V: HostView> Tester<V> {
             .map_err(|error| Error::Declaration {
                 message: error.to_string(),
             })?;
-        let response = route_event(&mut self.source, &mut self.clipboard, event);
+        let response = route_event(&mut self.source, &mut self.clipboard.as_mut(), event);
         self.frame()?;
         Ok(response)
     }
@@ -911,7 +912,7 @@ impl<V: HostView> Tester<V> {
             &mut self.text,
             command,
             modifiers,
-            &mut self.clipboard,
+            &mut self.clipboard.as_mut(),
         )?;
         self.frame()
     }

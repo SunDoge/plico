@@ -1,12 +1,12 @@
 //! Editor text, selection and caret using the renderer's shared shaping cache.
 
-use std::sync::Arc;
+use std::{cell::OnceCell, rc::Rc, sync::Arc};
 
 use kurbo::{Affine, Line, Rect, Stroke};
-use parley::{Affinity, Cursor, Selection};
 use plico_renderer::{
     Scene,
-    style::TextAlign,
+    paragraph::{ParagraphLayout, ParagraphRequest, VisualCaret, VisualCarets},
+    style::{Paint, TextAlign},
     text::{brush_for_color, layout_text_styled, single_line_text_metrics},
 };
 
@@ -15,8 +15,11 @@ use crate::{Color, PaintCx, style::resolve_color};
 
 pub(super) struct InputLayout {
     pub(super) revision: u64,
-    pub(super) layout: Arc<parley::Layout<[u8; 4]>>,
-    pub(super) offset: [f64; 2],
+    layout: ParagraphLayout,
+    native_request: Option<Arc<ParagraphRequest>>,
+    text: Arc<str>,
+    visual: OnceCell<VisualCarets>,
+    offset: [f64; 2],
 }
 
 impl TextInputWidget {
@@ -51,29 +54,62 @@ impl TextInputWidget {
         let x0 = rect.x0 + f64::from(style.padding.left);
         let inner_width =
             (rect.width() - f64::from(style.padding.left + style.padding.right)).max(0.);
-        let rgba = brush_for_color(resolve_color(cx.theme(), color));
-        let layout = layout_text_styled(
+        let width = self.multiline.then_some(inner_width as f32);
+        let foreground = resolve_color(cx.theme(), color);
+        let (layout, native_request) = shape(
             cx.text(),
-            content,
+            content.clone(),
             self.font_size,
-            400.,
-            false,
-            None,
-            TextAlign::Start,
-            rgba,
-            Arc::from([]),
-            None,
-            self.multiline.then_some(inner_width as f32),
+            foreground,
+            width,
         );
+        let revision = self.buffer.value_revision();
+        let mut cached = self.hit_layout.borrow_mut();
+        if cached
+            .as_ref()
+            .is_none_or(|hit| hit.revision != revision || !same_layout(&hit.layout, &layout))
+        {
+            *cached = Some(InputLayout {
+                revision,
+                layout,
+                native_request,
+                text: content,
+                visual: OnceCell::new(),
+                offset: [0.; 2],
+            });
+        }
+        let hit = cached.as_mut().expect("shaped input");
+        let layout = &hit.layout;
         let y = rect.y0
             + if self.multiline {
                 f64::from(style.padding.top)
             } else {
-                single_line_text_metrics(&layout, rect.height() as f32)
-                    .map_or(0., |metrics| f64::from(metrics.line_box[1]))
+                match layout {
+                    ParagraphLayout::Parley(layout) => {
+                        single_line_text_metrics(layout, rect.height() as f32)
+                            .map_or(0., |metrics| f64::from(metrics.line_box[1]))
+                    }
+                    ParagraphLayout::Native(_) => {
+                        ((rect.height() - f64::from(layout.metrics().height)) * 0.5).max(0.)
+                    }
+                }
             };
-        let cursor = Cursor::from_byte_index(&layout, head, Affinity::Downstream);
-        let caret = cursor.geometry(&layout, 1.);
+        let visual = presentation
+            .is_none()
+            .then(|| self.buffer.visual_selection())
+            .flatten();
+        let caret = visual
+            .as_ref()
+            .and_then(|(_, [upstream, _])| {
+                hit.carets().caret_rect(VisualCaret {
+                    byte: head,
+                    upstream: *upstream,
+                })
+            })
+            .or_else(|| layout.caret_rect(head))
+            .map_or(Rect::ZERO, |[left, top, right, bottom]| {
+                Rect::new(left.into(), top.into(), right.into(), bottom.into())
+            });
         let horizontal_scroll = if self.multiline {
             0.
         } else {
@@ -95,21 +131,34 @@ impl TextInputWidget {
             Affine::IDENTITY,
             &Rect::new(x0, rect.y0, x0 + inner_width, rect.y1),
         );
-        if cx.focused() && !style.disabled && head != anchor {
-            let start = Cursor::from_byte_index(&layout, head.min(anchor), Affinity::Downstream);
-            let end = Cursor::from_byte_index(&layout, head.max(anchor), Affinity::Upstream);
-            for (selection, _) in Selection::new(start, end).geometry(&layout) {
-                scene.fill(
-                    peniko::Fill::NonZero,
-                    Affine::translate((x, y)),
-                    resolve_color(cx.theme(), Color::Selection),
-                    None,
-                    &Rect::new(selection.x0, selection.y0, selection.x1, selection.y1),
-                );
+        if cx.focused() && !style.disabled {
+            let logical = head.min(anchor)..head.max(anchor);
+            let ranges = visual
+                .as_ref()
+                .map_or(std::slice::from_ref(&logical), |(ranges, _)| ranges);
+            for range in ranges.iter().filter(|range| !range.is_empty()) {
+                for [left, top, right, bottom] in layout.selection_rects(range.clone()) {
+                    scene.fill(
+                        peniko::Fill::NonZero,
+                        Affine::translate((x, y)),
+                        resolve_color(cx.theme(), Color::Selection),
+                        None,
+                        &Rect::new(left.into(), top.into(), right.into(), bottom.into()),
+                    );
+                }
             }
         }
-        let glyph_scene = cx.text().glyph_scene(&layout);
-        scene.append_cached_scene((*glyph_scene).clone(), Affine::translate((x, y)));
+        let transform = Affine::translate((x, y));
+        match layout {
+            ParagraphLayout::Native(_) => scene.draw_paragraph(
+                hit.native_request.clone().expect("native input request"),
+                transform,
+            ),
+            ParagraphLayout::Parley(layout) => {
+                let glyph_scene = cx.text().glyph_scene(layout);
+                scene.append_cached_scene((*glyph_scene).clone(), transform);
+            }
+        }
         if cx.focused() && !style.disabled {
             let caret_x = (caret.x0 + caret.x1) * 0.5;
             let caret_line = Line::new((caret_x, caret.y0), (caret_x, caret.y1));
@@ -130,26 +179,89 @@ impl TextInputWidget {
                 ]),
             );
         }
-        *self.hit_layout.borrow_mut() = if self.value.is_empty() && presentation.is_none() {
-            None
-        } else {
-            Some(InputLayout {
-                revision: self.buffer.value_revision(),
-                layout,
-                offset: [x, y],
-            })
-        };
+        hit.offset = [x, y];
+        if self.value.is_empty() && presentation.is_none() {
+            *cached = None;
+        }
         scene.pop_layer();
     }
 }
 
-impl InputLayout {
-    pub(super) fn hit(&self, x: f64, y: f64) -> usize {
-        Cursor::from_point(
-            &self.layout,
-            (x - self.offset[0]) as f32,
-            (y - self.offset[1]) as f32,
+fn shape(
+    text: &mut plico_renderer::TextContext,
+    content: Arc<str>,
+    size: f32,
+    color: peniko::Color,
+    width: Option<f32>,
+) -> (ParagraphLayout, Option<Arc<ParagraphRequest>>) {
+    // Canvas2D provides text ink, but its prefix widths do not expose the
+    // visual ordering of bidi graphemes. Use the Web host's Parley fallback.
+    if !cfg!(target_arch = "wasm32")
+        && text.has_native_editing()
+        && let Some(request) = text.paragraph_request(
+            &Paint {
+                text: Some(content.clone()),
+                text_color: color,
+                font_size: size,
+                font_weight: 400.,
+                wrap_text: width.is_some(),
+                ..Default::default()
+            },
+            width,
         )
-        .index()
+    {
+        let request = Arc::new(request);
+        if let Some(native) = text.native_paragraph(request.clone())
+            && native.caret_rect(0).is_some()
+        {
+            return (ParagraphLayout::Native(native), Some(request));
+        }
+    }
+    let layout = layout_text_styled(
+        text,
+        content,
+        size,
+        400.,
+        false,
+        None,
+        TextAlign::Start,
+        brush_for_color(color),
+        Arc::from([]),
+        None,
+        width,
+    );
+    (ParagraphLayout::Parley(layout), None)
+}
+
+fn same_layout(left: &ParagraphLayout, right: &ParagraphLayout) -> bool {
+    match (left, right) {
+        (ParagraphLayout::Native(left), ParagraphLayout::Native(right)) => Rc::ptr_eq(left, right),
+        (ParagraphLayout::Parley(left), ParagraphLayout::Parley(right)) => Arc::ptr_eq(left, right),
+        _ => false,
+    }
+}
+
+impl InputLayout {
+    pub(super) fn carets(&self) -> &VisualCarets {
+        self.visual
+            .get_or_init(|| VisualCarets::new(&self.layout, &self.text))
+    }
+
+    pub(super) fn hit(&self, x: f64, y: f64) -> VisualCaret {
+        let x = (x - self.offset[0]) as f32;
+        let y = (y - self.offset[1]) as f32;
+        let byte = self.layout.hit_test(x, y);
+        let distance = |upstream| {
+            self.carets()
+                .caret_rect(VisualCaret { byte, upstream })
+                .map_or(f32::INFINITY, |r| {
+                    let dy = (y - r[3]).max(r[1] - y).max(0.);
+                    (r[0] - x).powi(2) + dy.powi(2)
+                })
+        };
+        VisualCaret {
+            byte,
+            upstream: distance(true) < distance(false),
+        }
     }
 }
