@@ -8750,6 +8750,7 @@ dependencies = [
  "plico-motion",
  "plico-renderer",
  "taffy 0.16.1",
+ "tracing",
  "web-time",
 ]
 

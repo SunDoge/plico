@@ -916,6 +916,11 @@ impl Tree {
 
     /// Execute one immediate declaration pass against the retained tree.
     pub fn declare(&mut self, build: impl FnOnce(&mut Ui<'_>)) -> TreeFrameStats {
+        #[cfg(feature = "profiling")]
+        let span = tracing::trace_span!(target: "plico::perf", "frame.declare");
+        #[cfg(feature = "profiling")]
+        let _guard = span.enter();
+
         self.inner.visited = 0;
         self.inner.created = 0;
         self.inner.removed = 0;

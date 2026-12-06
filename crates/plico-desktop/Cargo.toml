@@ -47,7 +47,12 @@ profiling = [
     "plico-runtime/profiling",
     "plico-renderer/profiling",
     "plico-shell/profiling",
+    "plico-tree/profiling",
 ]
+
+[[example]]
+name = "trace_span"
+required-features = ["profiling"]
 
 [[example]]
 name = "flatten_profile"

@@ -37,6 +37,15 @@ trace 时，不提前遍历缓存计算这些统计。Windows 资源记录还包
 
 ## 本机采样
 
+下面的无窗口示例用 `TreeSource` 驱动九帧，验证新声明 API 的 `frame.declare`
+和文字整形的 `text.shape.cache_miss` 都能写入 Perfetto 可读的 Chrome Trace。
+
+```sh
+mkdir -p reports/wgpu-scene
+PLICO_TRACE_FILE=reports/wgpu-scene/retained-trace.json \
+  cargo run --locked -p plico-desktop --features profiling --example trace_span
+```
+
 ### Liquid Glass Showcase
 
 使用 release 版 Gallery，进入 Liquid Glass Showcase 并开启自动播放。关闭 HUD，
