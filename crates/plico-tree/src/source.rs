@@ -2,8 +2,8 @@
 //! enabling direct rendering through `plico-wgpu` and `plico-shell` (`plico_desktop::run_source`).
 
 use plico_renderer::{
-    EffectCompletion, EffectRequest, EventResponse, FrameSource, FrameSourceError, Scene,
-    SemanticSnapshot, TextContext, UiEvent, layout::PlacedNode,
+    EffectCompletion, EffectRequest, EventResponse, FrameSource, FrameSourceError, KeyEvent, Scene,
+    SemanticSnapshot, TextContext, UiEvent, WakeCallback, layout::PlacedNode,
 };
 use std::sync::Arc;
 
@@ -21,6 +21,20 @@ pub trait TreeView {
     }
 
     fn show(&mut self, ui: &mut Ui<'_>);
+
+    fn set_wake_callback(&mut self, _wake: WakeCallback) {}
+
+    fn poll_updates(&mut self) -> bool {
+        false
+    }
+
+    fn on_unhandled_key(&mut self, _key: &KeyEvent) -> bool {
+        false
+    }
+
+    fn commit_declaration(&mut self) -> bool {
+        false
+    }
 
     fn take_effect(&mut self) -> Option<EffectRequest> {
         None
@@ -55,13 +69,14 @@ impl<V: TreeView> TreeSource<V> {
 
     fn settle(&mut self) {
         self.tree.set_theme(self.view.theme());
-        // Run declaration pass; if an event was consumed and mutated app state,
-        // run one follow-up pass so earlier siblings see the updated state.
         let view = &mut self.view;
         self.tree.declare(|ui| view.show(ui));
-        if self.tree.needs_rebuild {
+        let mut again = self.tree.needs_rebuild | self.view.commit_declaration();
+        if again {
             let view = &mut self.view;
             self.tree.declare(|ui| view.show(ui));
+            again = self.view.commit_declaration();
+            let _ = again;
         }
         self.initialized = true;
     }
@@ -138,6 +153,19 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
         resolve_color(self.tree.theme(), Color::Surface)
     }
 
+    fn set_wake_callback(&mut self, wake: WakeCallback) {
+        self.view.set_wake_callback(wake);
+    }
+
+    fn poll_async(&mut self) -> bool {
+        if self.view.poll_updates() {
+            self.tree.needs_rebuild = true;
+            true
+        } else {
+            false
+        }
+    }
+
     fn take_effect(&mut self) -> Option<EffectRequest> {
         self.view.take_effect()
     }
@@ -147,11 +175,17 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
     }
 
     fn handle_event(&mut self, event: UiEvent) -> EventResponse {
-        let r = self.tree.handle_event(&event);
+        let mut r = self.tree.handle_event(&event);
+        if !r.handled
+            && let UiEvent::Key(ref key) = event
+            && self.view.on_unhandled_key(key)
+        {
+            r.handled = true;
+            r.request_rebuild = true;
+            r.request_paint = true;
+        }
         if r.request_rebuild {
-            // Consume queued click/change immediately on the next settle pass
             self.settle();
-            // Run a second pass so earlier siblings observe the mutated app state
             self.settle();
         }
         EventResponse {
