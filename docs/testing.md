@@ -39,6 +39,11 @@ The Linux and macOS native suites save stage logs and summaries under
 `reports/`. CI selects the suites for each runner and installs their native
 dependencies before executing them.
 
+The native GPU suite builds its Rust test executables together and Bun runs the
+selected filters directly. Linux builds a separate GStreamer feature set so the
+same run also covers the default media path. The Gallery GPU addon is built once
+and reused by the typed Gallery tests in Linux CI.
+
 ## Bun component tests
 
 Gallery's test addon exposes the renderer-independent tester. The build

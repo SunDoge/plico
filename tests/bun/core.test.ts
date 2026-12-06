@@ -47,17 +47,12 @@ cargoTest(
 cargoTest("host-decoded video frames", "-p", "plico-video", "--lib", "--tests");
 cargoTest("core API documentation", "-p", "plico", "--doc");
 cargoTest(
-  "runtime semantic test protocol",
+  "runtime semantic protocol and headless component interactions",
   "-p",
   "plico-runtime",
   "--lib",
   "--test",
   "test_protocol",
-);
-cargoTest(
-  "headless component interactions",
-  "-p",
-  "plico-runtime",
   "--test",
   "text_fields",
   "--test",
