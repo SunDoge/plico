@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mountGallery, mountPreview } from "../generated";
+import { mountGallery, mountPreview, mountRetainedPreview } from "../generated";
 import { checkFrames } from "../support/frames";
 import { hz120, target } from "./fixtures";
 
@@ -27,15 +27,16 @@ test("tabs change the visible panel on click and arrow navigation", () => {
 });
 
 test("virtual list mounts rows as the viewport scrolls", () => {
-  const ui = mountPreview("virtual-list");
+  const ui = mountRetainedPreview("virtual-list");
   const { left, top, right, bottom } = ui.control(
     target("label", "Build 1"),
   ).bounds;
   const later = target("label", "Build 20");
-  expect(ui.visible(later)).toBe(false);
+  expect(ui.hasText("Build 20")).toBe(false);
   ui.scroll((left + right) / 2, (top + bottom) / 2, 0, 570);
-  ui.settle(hz120);
-  expect(ui.visible(later)).toBe(true);
+  ui.settle();
+  const row = ui.control(later);
+  expect(row.bounds.top).toBeCloseTo(top, 0);
 });
 
 test("tree supports keyboard disclosure and pointer selection", () => {

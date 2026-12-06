@@ -36,6 +36,7 @@ fn gallery_registry_mounts_migrated_previews_with_their_public_slugs() {
         ("text-area", "Notes"),
         ("text-input", "Project name"),
         ("text-input--states", "Workspace name"),
+        ("virtual-list", "Build 1"),
     ] {
         let preview = ComponentPreview::from_slug(slug).unwrap();
         let view = preview.tree_view(Theme::light()).unwrap();

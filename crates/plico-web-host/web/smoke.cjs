@@ -339,6 +339,19 @@ const { chromium } = require("playwright");
       await page.waitForFunction(left => Math.abs(window.plico.semantics()
         .find(node => node.label === "Card 2").bounds[0] - left + 53) < 1, cardLeft);
       await healthy();
+      preview.searchParams.set("component", "virtual-list");
+      await page.goto(preview.href);
+      await hasLabel("Build 1");
+      const rowTop = await page.evaluate(() => window.plico.semantics()
+        .find(node => node.label === "Build 1").bounds[1]);
+      await scrollPreview("Build 1", 0, 570);
+      await page.waitForFunction(top => {
+        const nodes = window.plico.semantics();
+        return !nodes.some(node => node.label === "Build 1") && nodes.some(node =>
+          node.label === "Build 20" && Math.abs(node.bounds[1] - top) < 1
+        );
+      }, rowTop);
+      await healthy();
       await require("./wheel-smoke.cjs")(page, preview.href);
       await healthy();
       preview.searchParams.set("component", "decimal-input");

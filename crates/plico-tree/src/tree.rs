@@ -178,6 +178,7 @@ pub(crate) struct TreeInner {
     pub(crate) removed: usize,
     pub(crate) duplicate_keys: usize,
     pub(crate) layout_runs: usize,
+    pub(crate) layout_needs_rebuild: bool,
     pub(crate) paint_runs: usize,
     pub(crate) overlays: Vec<NodeId>,
     pub(crate) modal_openers: HashMap<NodeId, NodeId>,
@@ -222,6 +223,7 @@ impl TreeInner {
             removed: 0,
             duplicate_keys: 0,
             layout_runs: 0,
+            layout_needs_rebuild: false,
             paint_runs: 0,
             overlays: Vec::new(),
             modal_openers: HashMap::new(),
@@ -946,10 +948,20 @@ impl Tree {
     /// Run layout for the entire tree within `viewport` (logical DIPs).
     pub fn layout(&mut self, text: &mut TextContext, viewport: Size) {
         self.inner.layout_runs = 0;
+        self.inner.layout_needs_rebuild = false;
         self.layout_geometry(text, viewport);
         if self.inner.reveal_focused_widget() {
             self.layout_geometry(text, viewport);
         }
+    }
+
+    pub(crate) fn geometry_dirty(&self) -> bool {
+        self.inner.focus_reveal.is_some()
+            || self
+                .inner
+                .pod(self.inner.root)
+                .dirty
+                .contains(DirtyFlags::LAYOUT)
     }
 
     fn layout_geometry(&mut self, text: &mut TextContext, viewport: Size) {

@@ -179,7 +179,6 @@ apps/gallery/src/component_preview/variable_virtual_list.rs
 apps/gallery/src/component_preview/video.rs
 apps/gallery/src/component_preview/video/frames.rs
 apps/gallery/src/component_preview/video/gstreamer.rs
-apps/gallery/src/component_preview/virtual_list.rs
 apps/gallery/src/component_preview_legacy/alert.rs
 apps/gallery/src/component_preview_legacy/alert__activity_log.rs
 apps/gallery/src/component_preview_legacy/alert__tones.rs
@@ -209,6 +208,7 @@ apps/gallery/src/component_preview_legacy/switch__states.rs
 apps/gallery/src/component_preview_legacy/text_area.rs
 apps/gallery/src/component_preview_legacy/text_input.rs
 apps/gallery/src/component_preview_legacy/text_input__states.rs
+apps/gallery/src/component_preview_legacy/virtual_list.rs
 apps/gallery/src/components.rs
 apps/gallery/src/cui_showcase.rs
 apps/gallery/src/data_table.rs
@@ -263,7 +263,6 @@ crates/plico-desktop/examples/wgpu-damage-window.rs
 crates/plico-desktop/examples/wgpu-software-probe.rs
 crates/plico-desktop/examples/wgpu-text.rs
 crates/plico-desktop/examples/wgpu-window.rs
-crates/plico-desktop/examples/wheel_work.rs
 crates/plico-dev/examples/task_service.rs
 crates/plico-nsh/examples/counter.rs
 crates/plico-nsh/examples/update_cost.rs

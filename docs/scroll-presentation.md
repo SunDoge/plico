@@ -1,5 +1,19 @@
 # 滚动声明与宿主表现分离
 
+## 新声明 API 的滚轮探针
+
+`wheel_work` 现在通过 `TreeSource` 测量像素滚轮输入，每种列表取 200 个实际移动帧。
+普通列表有 1,000 行，滚动时只更新几何和绘制，应用零次重新声明。虚拟列表有 100,000 行数据，
+滚动跨越行边界时更新已挂载行，同一行内的位移复用当前窗口。下一次输入到达时会先刷新滚动几何，
+让命中测试看到新位置。探针覆盖事件分发到 CPU Scene 生成。
+
+```sh
+cargo run --locked --release -p plico-desktop --example wheel_work
+cargo test --locked -p plico-tree --test virtual_list
+```
+
+下文的历史样本来自旧运行时，包含直接滚动和平滑滚动两条路径。
+
 2026-10-21。参考本机 MyGO runtime 中“重新构建 view / 仅重绘已有内容”的分层，继续使用 Plico 原有 retained 节点、增量后端和注入时钟，没有引入信号、订阅图或 memo。
 
 ## 已实现
@@ -47,7 +61,7 @@ cargo run --release -p plico-desktop --example scroll_work
 - 已提交但尚未绘制的最终滚动位置只请求重绘，不使无关业务声明失效。
 - 其他输入、待处理外部更新、逻辑动画及显式构建快照的语义不变。
 
-可重建探针：
+下列命令在该轮的源码版本中复现表格：
 
 ```sh
 cargo run --release -p plico-desktop --example wheel_work

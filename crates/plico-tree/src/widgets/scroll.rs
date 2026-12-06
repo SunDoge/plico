@@ -37,6 +37,7 @@ pub struct ScrollWidget {
     fit_content: bool,
     aria_label: Option<String>,
     drag: Option<ScrollbarDrag>,
+    declared_row: Option<(f32, usize)>,
 }
 
 struct ScrollbarDrag {
@@ -67,6 +68,10 @@ impl ScrollWidget {
     /// Current displacement in logical pixels along the scroll axis.
     pub fn offset(&self) -> f32 {
         self.offset
+    }
+
+    fn first_visible_row(&self, height: f32) -> usize {
+        (self.offset / height).floor() as usize
     }
 
     fn scrollbar(&self, rect: Rect) -> Option<ScrollbarGeometry> {
@@ -192,6 +197,11 @@ impl Widget for ScrollWidget {
             }
         }
         self.offset = self.offset.clamp(0., self.max_scroll());
+        if let Some((row_height, row)) = self.declared_row
+            && self.first_visible_row(row_height) != row
+        {
+            cx.tree.layout_needs_rebuild = true;
+        }
         if (self.offset - previous).abs() > 0.01 {
             let mut cursor = start;
             for child in children {
@@ -354,6 +364,24 @@ impl Scroll {
         let (_id, response, inner) = ui.container(self, children);
         InnerResponse { inner, response }
     }
+
+    /// Build a window of fixed-height rows from the retained scroll offset.
+    #[track_caller]
+    pub(super) fn show_virtual(
+        self,
+        ui: &mut Ui<'_>,
+        row_height: f32,
+        children: impl FnOnce(&mut Ui<'_>, usize),
+    ) {
+        ui.container(self, |ui| {
+            let scroll = ui
+                .current_widget_mut::<ScrollWidget>()
+                .expect("mounted scroll");
+            let first_visible = scroll.first_visible_row(row_height);
+            scroll.declared_row = Some((row_height, first_visible));
+            children(ui, first_visible);
+        });
+    }
 }
 
 impl WidgetSpec for Scroll {
@@ -377,6 +405,7 @@ impl WidgetSpec for Scroll {
                 fit_content: self.fit_content,
                 aria_label: self.aria_label,
                 drag: None,
+                declared_row: None,
             },
             Response {
                 enabled,
@@ -400,6 +429,7 @@ impl WidgetSpec for Scroll {
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
         widget.aria_label = self.aria_label;
+        widget.declared_row = None;
         if self.style.disabled {
             widget.drag = None;
         }

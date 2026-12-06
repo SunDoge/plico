@@ -38,6 +38,7 @@ mod slider_track;
 pub mod svg;
 pub mod text;
 pub mod toggle;
+mod virtual_list;
 
 pub use alert_dialog::{AlertButton, AlertChoice, alert_dialog};
 pub use aspect_fit::{AspectFit, AspectFitWidget, aspect_fit};
@@ -46,7 +47,7 @@ pub use checkbox_group::{CheckboxGroupItem, checkbox_group};
 pub use composed::{collapsible, progress, segmented};
 pub use data::{
     fieldset, grid_view, link, meter, outline_row, pagination, progress_ring, property_field,
-    rating, ruby_text, settings_row, settings_section, spinner, virtual_list,
+    rating, ruby_text, settings_row, settings_section, spinner,
 };
 pub use decimal_input::{DecimalInput, decimal_input};
 pub use feedback::{Tone, alert, badge, notification};
@@ -80,6 +81,7 @@ pub use slider::{Slider, SliderWidget, slider};
 pub use svg::{Svg, SvgWidget, icon, svg, svg_source};
 pub use text::{FormattedText, Text, TextWidget, text, text_fmt};
 pub use toggle::{CheckboxValue, Toggle, ToggleWidget, checkbox, switch};
+pub use virtual_list::virtual_list;
 
 pub mod web_view;
 pub use web_view::web_view;

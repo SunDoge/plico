@@ -109,8 +109,8 @@ impl<V: TreeView> TreeSource<V> {
                 let delta = now.saturating_sub(self.last_clock_now);
                 self.last_clock_now = now;
                 self.tree.set_time(crate::style::FrameTime { now, delta });
-                self.tree.needs_rebuild = true;
             }
+            self.tree.needs_rebuild |= self.tree.rebuild_at().is_some_and(|due| now >= due);
         }
         if self.tree.animation_requested() {
             self.tree.needs_rebuild = true;
@@ -214,10 +214,11 @@ impl<V: TreeView> TreeSource<V> {
 
     fn layout_view(&mut self, tcx: &mut TextContext) {
         self.tree.layout(tcx, self.viewport);
-        if self.tree.refresh_visibility() {
+        if self.tree.inner.layout_needs_rebuild | self.tree.refresh_visibility() {
             self.settle();
             self.tree.layout(tcx, self.viewport);
-            self.tree.needs_rebuild |= self.tree.refresh_visibility();
+            self.tree.needs_rebuild |=
+                self.tree.inner.layout_needs_rebuild | self.tree.refresh_visibility();
         }
     }
 
@@ -241,6 +242,8 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
     fn prepare_for_event(&mut self, tcx: &mut TextContext) -> Result<(), FrameSourceError> {
         if !self.initialized || self.tree.needs_rebuild {
             self.settle();
+        }
+        if self.tree.geometry_dirty() {
             self.layout_view(tcx);
         }
         if let Some(id) = self.tree.focused() {

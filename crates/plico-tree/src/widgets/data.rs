@@ -1,6 +1,6 @@
 //! Indicator, navigation, and structured data widgets composed from `plico-tree` owned builders.
 //!
-//! Covers: `virtual_list`, `meter`, `progress_ring`, `spinner`, `rating`,
+//! Covers: `meter`, `progress_ring`, `spinner`, `rating`,
 //! `pagination`, `ruby_text`, `link`, `fieldset`, `property_field`,
 //! `settings_section`, `settings_row`, `grid_view`, and `outline_row`.
 
@@ -14,59 +14,10 @@ use crate::{
     style::{Align, Color, Justify},
     ui::Ui,
     widgets::{
-        TableColumn, box_, button, button_base, column, divider, grid, row, scroll, spacer,
-        svg_source, text,
+        TableColumn, box_, button, button_base, column, divider, grid, row, spacer, svg_source,
+        text,
     },
 };
-
-/// Windowed virtual scrolling list: only declares visible rows (+ overscan) inside `scroll()`.
-/// Handles 100,000+ rows in microseconds with constant node count.
-#[track_caller]
-#[rustfmt::skip]
-pub fn virtual_list(
-    ui: &mut Ui<'_>,
-    count: usize,
-    row_height: f32,
-    viewport_height: f32,
-    reveal: Option<usize>,
-    mut render_row: impl FnMut(&mut Ui<'_>, usize),
-) {
-    let row_h = row_height.max(1.);
-    let vh = viewport_height.max(row_h);
-    let overscan: usize = 3;
-    ui.local(
-        || 0.0_f32,
-        |scroll_offset, ui| {
-            let effective_offset = match reveal {
-                Some(idx) if idx < count => {
-                    let top = idx as f32 * row_h;
-                    let bottom = top + row_h;
-                    if top < *scroll_offset {
-                        top
-                    } else if bottom > *scroll_offset + vh { (bottom - vh).max(0.) } else { *scroll_offset }
-                }
-                _ => *scroll_offset,
-            };
-            *scroll_offset = effective_offset;
-            let first = ((effective_offset / row_h).floor() as usize).saturating_sub(overscan);
-            let visible = (vh / row_h).ceil() as usize + overscan * 2;
-            let end = (first + visible).min(count);
-            let top_pad = first as f32 * row_h;
-            let bottom_pad = count.saturating_sub(end) as f32 * row_h;
-            scroll().width_full().height(vh).reveal_item(reveal, row_h).show(ui, |ui| {
-                if top_pad > 0. {
-                    box_().width_full().height(top_pad).shrink(0.).show(ui);
-                }
-                for i in first..end {
-                    ui.keyed(i, |ui| render_row(ui, i));
-                }
-                if bottom_pad > 0. {
-                    box_().width_full().height(bottom_pad).shrink(0.).show(ui);
-                }
-            });
-        },
-    );
-}
 
 /// Threshold-colored horizontal meter (`0.0..=1.0`).
 #[track_caller]

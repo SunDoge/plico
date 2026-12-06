@@ -250,6 +250,15 @@ impl<'t> Ui<'t> {
         self.tree.rect_of(id)
     }
 
+    pub(crate) fn current_widget_mut<W: Widget>(&mut self) -> Option<&mut W> {
+        self.tree
+            .pod_mut(self.parent)
+            .widget
+            .as_deref_mut()?
+            .as_any_mut()
+            .downcast_mut()
+    }
+
     #[inline]
     pub fn is_hovered(&self, id: NodeId) -> bool {
         self.tree.hovered == Some(id)

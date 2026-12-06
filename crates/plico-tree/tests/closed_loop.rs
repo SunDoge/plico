@@ -608,6 +608,10 @@ fn host_schedules_tree_animations_and_deferred_rebuilds() {
     assert!(!source.has_anim());
     assert!(source.animation_deadline().is_some());
 
+    clock.set(Duration::from_secs(1)).unwrap();
+    source.build_frame(&mut text, 320, 200);
+    assert_eq!(source.view().ticks, 1);
+
     clock.set(Duration::from_secs(2)).unwrap();
     source.build_frame(&mut text, 320, 200);
     assert_eq!(source.view().ticks, 2);
