@@ -562,6 +562,7 @@ impl Renderer {
         self.batch_stats.glyph_draw_calls += classes[PipelineClass::Glyph.slot().unwrap()];
         self.batch_stats.color_glyph_draw_calls +=
             classes[PipelineClass::ColorGlyph.slot().unwrap()];
-        self.batch_stats.image_draw_calls += classes[PipelineClass::Image.slot().unwrap()];
+        self.batch_stats.image_draw_calls += classes[PipelineClass::Image.slot().unwrap()]
+            + classes[PipelineClass::PathGradient.slot().unwrap()];
     }
 }

@@ -44,6 +44,8 @@ struct Vertex {
     @location(10) mask_rect: vec4f,
     @interpolate(flat)
     @location(11) radii: vec4f,
+    @interpolate(flat)
+    @location(12) third_color: vec4f,
 }
 fn quad_corner(index: u32) -> vec2f {
     let corners = array<vec2f, 6>(vec2f(0, 0), vec2f(1, 0), vec2f(0, 1), vec2f(0, 1), vec2f(1, 0), vec2f(1, 1));
@@ -134,9 +136,12 @@ fn vs_main(
     out.clip_params = clip_params;
     out.mask_rect = mask_rect;
     out.radii = radii;
+    out.third_color = uv;
     out.gradient = select(gradient, vec4f(0.), split_image);
     out.uv = uv.xy + local / rect.zw * uv.zw;
-    if config.z == 4. && clip_params.y > 0.5 {
+    if config.z == 4. && config.x < 0. {
+        out.uv = local / rect.zw;
+    } else if config.z == 4. && clip_params.y > 0.5 {
         out.uv = vec2f(uv.x * world.x + uv.z * world.y, uv.y * world.x + uv.w * world.y) + gradient.zw;
     }
     out.border = border;
@@ -470,6 +475,49 @@ fn image_color(sampled: vec4f, params: vec4f, color: vec4f) -> vec4f {
     return pixel * opacity;
 }
 
+fn path_gradient_color(
+    colors: array<vec4f, 4>,
+    local: vec2f,
+    gradient: vec4f,
+    stops: vec4f,
+    encoded_mode: f32,
+    alpha: f32,
+) -> vec4f {
+    // The mode carries stop count, alpha interpolation, extension and geometry.
+    let mode = u32(-encoded_mode) - 1u;
+    let count = (mode & 3u) + 2u;
+    var t: f32;
+    if (mode & 32u) != 0u {
+        let relative = floor(local) + vec2f(0.5) - gradient.xy;
+        let angle = atan2(relative.y, relative.x);
+        let orientation = select(1., -1., (mode & 16u) != 0u);
+        t = fract((orientation * angle + gradient.z) / 6.28318530718);
+    } else if (mode & 16u) != 0u {
+        t = length(local - gradient.xy) * gradient.z;
+    } else {
+        t = dot(local, gradient.xy) + gradient.z;
+    }
+    if (mode & 8u) != 0u {
+        t = 1. - abs(fract(t * 0.5) * 2. - 1.);
+    }
+    var left = 0u;
+    if count > 2u && t >= stops.y {
+        left = 1u;
+    }
+    if count > 3u && t >= stops.z {
+        left = 2u;
+    }
+    let a = colors[left];
+    let b = colors[left + 1u];
+    t = clamp((t - stops[left]) / (stops[left + 1u] - stops[left]), 0., 1.);
+    let opacity = a.a + (b.a - a.a) * t;
+    let straight = (a.rgb + (b.rgb - a.rgb) * t) * opacity;
+    let premul = a.rgb * a.a * (1. - t) + b.rgb * b.a * t;
+    let rgba = vec4f(clamp(select(straight, premul, (mode & 4u) != 0u), vec3f(0.), vec3f(opacity)), opacity);
+    let mask_byte = round(alpha * 255.) / 255.;
+    return floor(rgba * mask_byte * 255. + 0.5) / 255.;
+}
+
 fn image_uv_axis(value: f32, mode: f32) -> f32 {
     if mode < 0.5 {
         return clamp(value, -2., 3.);
@@ -616,6 +664,18 @@ fn fs_main(input: Vertex) -> @location(0) vec4f {
         return vec4f(input.color.rgb * alpha, alpha);
     }
     if input.config.z >= 4. {
+        if input.config.x < 0. {
+            let mask = sample_image(input.uv, input.local, vec2f(0.), input.border, -1., 0., 1.).r;
+            let pixel = path_gradient_color(
+                    array(input.color, input.color2, input.third_color, input.radii),
+                    input.local,
+                    input.gradient,
+                    vec4f(input.config.y, input.gradient.w, input.clip_params.yw),
+                    input.config.x,
+                    mask,
+                );
+            return pixel * coverage(input.local, input.size, vec4f(0.)) * clip_alpha;
+        }
         let sampled = sample_image(
                 input.uv,
                 input.local,

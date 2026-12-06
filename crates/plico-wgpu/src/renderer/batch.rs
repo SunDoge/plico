@@ -977,11 +977,12 @@ impl Renderer {
                     if q.rect[2] <= 0. || q.rect[3] <= 0. {
                         continue;
                     }
-                    let (color, mask_mode, retain) = match path.tint {
+                    let (colors, mask_mode, retain) = match &path.tint {
                         crate::image::CoverageTint::Path(bytes) => {
                             (bytes.map(|byte| f32::from(byte) / 255.), 3., true)
                         }
-                        crate::image::CoverageTint::Image(color) => (color, 4., false),
+                        crate::image::CoverageTint::Image(color) => (*color, 4., false),
+                        crate::image::CoverageTint::Gradient(_) => ([0.; 4], 0., true),
                     };
                     let tile = self.pack_coverage(&path.image, retain);
                     let resource = if tile.is_some() {
@@ -995,11 +996,11 @@ impl Renderer {
                         )?
                     };
                     let slot = self.intern_frame_image(resource);
-                    instances.push(Instance {
+                    let mut instance = Instance {
                         mask_rect: [0.; 4],
                         radii: shrink_radii([q.rect[2], q.rect[3]], q.radii),
                         rect: q.rect,
-                        color,
+                        color: colors,
                         color2: [1., f32::from(path.grayscale), mask_mode, 1.],
                         border: tile.unwrap_or([0.; 4]),
                         config: [0., 0., 4., slot as f32],
@@ -1007,7 +1008,19 @@ impl Renderer {
                         uv: [0., 0., 1., 1.],
                         gradient: [0.; 4],
                         clip_params: [f32::from(q.clip_antialias), 0., 0., -1.],
-                    });
+                    };
+                    if let crate::image::CoverageTint::Gradient(gradient) = &path.tint {
+                        // Gradient masks derive texture coordinates from the rectangle and
+                        // have no corner radii. Use those slots for the extra stop colors.
+                        [instance.color, instance.color2, instance.uv, instance.radii] =
+                            gradient.colors;
+                        instance.config[0] = gradient.mode;
+                        instance.config[1] = gradient.stops[0];
+                        instance.gradient = gradient.parameters;
+                        instance.clip_params[1] = gradient.stops[2];
+                        instance.clip_params[3] = gradient.stops[3];
+                    }
+                    instances.push(instance);
                 }
                 crate::Draw::ExternalImage(image) => {
                     let q = &image.quad;
@@ -1080,7 +1093,11 @@ impl Renderer {
                 && instances.len() == first + 1
                 && let Some(strips) = match item {
                     crate::Draw::Quad(quad) => ring_scissors(quad, size, origin),
-                    crate::Draw::CoveragePath(path) => coverage_ring_scissors(path, size, origin),
+                    crate::Draw::CoveragePath(path)
+                        if !matches!(path.tint, crate::image::CoverageTint::Gradient(_)) =>
+                    {
+                        coverage_ring_scissors(path, size, origin)
+                    }
                     _ => None,
                 }
             {

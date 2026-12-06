@@ -41,6 +41,7 @@ pub struct CoveragePath {
 pub(crate) enum CoverageTint {
     Path([u8; 4]),
     Image([f32; 4]),
+    Gradient(Box<crate::scene::path_gradient::PathGradient>),
 }
 
 #[derive(Clone, Copy)]

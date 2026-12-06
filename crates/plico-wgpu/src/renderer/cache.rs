@@ -10,6 +10,7 @@ impl Renderer {
     }
 
     /// CPU raster cache entries and payload bytes, in path/SVG/clip-mask order.
+    /// Path bytes include gradient coverage and stroke outlines. The count refers to completed rasters.
     /// Excludes scene-owned source assets and externally retained prepared scenes.
     pub fn raster_cache_stats(&self) -> [(usize, usize); 3] {
         [self.paths.stats(), self.svgs.stats(), self.masks.stats()]

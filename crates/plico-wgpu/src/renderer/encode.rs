@@ -931,7 +931,8 @@ impl Renderer {
         self.batch_stats.glyph_draw_calls += class_draws[PipelineClass::Glyph.slot().unwrap()];
         self.batch_stats.color_glyph_draw_calls +=
             class_draws[PipelineClass::ColorGlyph.slot().unwrap()];
-        self.batch_stats.image_draw_calls += class_draws[PipelineClass::Image.slot().unwrap()];
+        self.batch_stats.image_draw_calls += class_draws[PipelineClass::Image.slot().unwrap()]
+            + class_draws[PipelineClass::PathGradient.slot().unwrap()];
         self.frame_budget.instances += instances.len() as u64;
         self.frame_budget.draw_calls += flush_draws;
         self.frame_budget.encode_ms += encode_started.elapsed().as_secs_f64() * 1e3;

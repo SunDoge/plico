@@ -10,7 +10,9 @@ use std::cell::OnceCell;
 
 mod damage_selection;
 mod flat_opacity;
+pub(crate) mod path_gradient;
 mod prepared_cache;
+mod replay_runs;
 mod resources;
 pub(crate) use prepared_cache::PreparedCache;
 use prepared_cache::PreparedKey;
@@ -146,6 +148,7 @@ pub struct PreparedScene {
     reusable_raster: bool,
     content_bounds: OnceCell<Option<Rect>>,
     replay_runs: Vec<ReplayRun>,
+    gpu_path_gradients: Vec<usize>,
     source: Scene,
     flattened: PreparedCommands,
     reused_fills: Option<MatchingFillPrefix>,
@@ -168,6 +171,9 @@ struct BackdropRead {
 /// An independently clipped sequence, replayed directly in painter order.
 struct ReplayRun {
     scene: std::rc::Rc<PreparedScene>,
+    // The command that requested this run. The prepared scene can have been
+    // reused from an equal snapshot with different command storage.
+    source_command: usize,
     bounds: Option<Rect>,
     start: usize,
     inserted: usize,
@@ -582,7 +588,8 @@ impl PreparedScene {
             draws: self.draw_count(),
             order_bytes: self.draws.capacity() * size_of::<PreparedDraw>()
                 + self.replay_runs.capacity() * size_of::<ReplayRun>()
-                + self.layer_indices.capacity() * size_of::<usize>(),
+                + (self.layer_indices.capacity() + self.gpu_path_gradients.capacity())
+                    * size_of::<usize>(),
             payload_bytes: bytes
                 + self
                     .image_sources
@@ -1326,7 +1333,9 @@ impl Renderer {
             }
         }
         let reused_root_fills = root_fills;
+        let mut previous_runs = replay_runs::ReplayRunLookup::new(previous.as_deref());
         let mut replay_runs = Vec::new();
+        let mut gpu_path_gradients = Vec::new();
         let mut inserted = 0;
         let mut ink = vec![None; scene.len() - reused_root_fills];
         let mut commands = scene.iter_from(reused_root_fills).enumerate();
@@ -1596,9 +1605,36 @@ impl Renderer {
                     }
                     TransformedPath::Fallback => {}
                 }
+                let recolors_path = tint.is_none()
+                    && path_gradient::AnimatedGradient::uses_gradient(command)
+                    && previous.as_ref().is_some_and(|previous| {
+                        previous.flattened.get(index).is_some_and(|old| {
+                            path_gradient::AnimatedGradient::tracks_recolor(
+                                command,
+                                old,
+                                previous.gpu_path_gradients.binary_search(&index).is_ok(),
+                            )
+                        })
+                    });
+                let path_gradient = recolors_path
+                    .then(|| path_gradient::AnimatedGradient::new(command, root_clip))
+                    .flatten();
+                #[cfg(test)]
+                let path_gradient = path_gradient.filter(|_| !self.force_cpu_path_gradients);
+                if path_gradient.is_some() {
+                    gpu_path_gradients.push(index);
+                }
+                let gradient_coverage_command = path_gradient
+                    .as_ref()
+                    .map(|_| path_gradient::AnimatedGradient::coverage_command(command));
                 let raster = self
                     .paths
-                    .raster_for_scene(command, root_clip, clip, tint.is_none())
+                    .raster_for_scene(
+                        gradient_coverage_command.as_ref().unwrap_or(command),
+                        root_clip,
+                        clip,
+                        tint.is_none(),
+                    )
                     .map_err(|error| match error {
                         Error::Unsupported { reason, .. } => unsupported(index, reason),
                         other => other,
@@ -1621,7 +1657,14 @@ impl Renderer {
                                 crate::image::CoveragePath {
                                     quad: q,
                                     image,
-                                    tint: crate::image::CoverageTint::Path(tint),
+                                    tint: path_gradient.as_ref().map_or(
+                                        crate::image::CoverageTint::Path(tint),
+                                        |gradient| {
+                                            crate::image::CoverageTint::Gradient(Box::new(
+                                                gradient.at(bounds),
+                                            ))
+                                        },
+                                    ),
                                     grayscale,
                                 },
                             )));
@@ -2133,32 +2176,28 @@ impl Renderer {
                         && clips.len() == 1
                         && run.is_local_replay_run() =>
                     {
-                        let (prepared, bounds) = if let Some(cached) =
-                            previous.as_ref().and_then(|previous| {
-                                previous
-                                    .replay_runs
-                                    .iter()
-                                    .find(|old| old.scene.source.shares_commands_with(run))
-                            }) {
-                            (cached.scene.clone(), cached.bounds)
-                        } else {
-                            let prepared = self.prepare_scene_with_clip(
-                                SceneSource::Retained(run),
-                                size,
-                                root_clip,
-                                None,
-                            )?;
-                            let bounds = prepared
-                                .content_bounds()
-                                .map(|bounds| bounds.inflate(1., 1.));
-                            (prepared, bounds)
-                        };
+                        let (prepared, bounds) =
+                            if let Some(cached) = previous_runs.find(replay_runs.len(), run) {
+                                (cached.scene.clone(), cached.bounds)
+                            } else {
+                                let prepared = self.prepare_scene_with_clip(
+                                    SceneSource::Retained(run),
+                                    size,
+                                    root_clip,
+                                    None,
+                                )?;
+                                let bounds = prepared
+                                    .content_bounds()
+                                    .map(|bounds| bounds.inflate(1., 1.));
+                                (prepared, bounds)
+                            };
                         *ink_slot = bounds;
                         if prepared.draw_count() != 0 {
                             let start = reused_root_fills + draws.len() + inserted;
                             inserted += prepared.draw_count();
                             replay_runs.push(ReplayRun {
                                 scene: prepared,
+                                source_command: index,
                                 bounds,
                                 start,
                                 inserted,
@@ -2788,6 +2827,7 @@ impl Renderer {
             reusable_raster,
             content_bounds: OnceCell::new(),
             replay_runs,
+            gpu_path_gradients,
             source,
             flattened,
             reused_fills,
@@ -3246,6 +3286,7 @@ mod storage_profile {
             reusable_raster: true,
             content_bounds: OnceCell::new(),
             replay_runs: Vec::new(),
+            gpu_path_gradients: Vec::new(),
             source: Scene::new(),
             flattened: PreparedCommands::default(),
             reused_fills: None,

@@ -8,8 +8,15 @@ use plico_renderer::PaintCommand;
 use resvg::tiny_skia as sk;
 use std::{
     hash::{Hash, Hasher},
+    rc::Rc,
     sync::Arc,
 };
+
+mod gradient_coverage;
+mod gradient_raster;
+mod stroke_outline;
+use gradient_coverage::CoverageLookup;
+pub(crate) use gradient_coverage::same_geometry as same_raster_geometry;
 
 struct Raster {
     command: PaintCommand,
@@ -21,6 +28,8 @@ struct Raster {
 }
 pub(crate) struct PathCache {
     entries: ByteLru<u64, Raster>,
+    gradient_coverage: gradient_coverage::GradientCoverageCache,
+    stroke_outlines: stroke_outline::StrokeOutlineCache,
     pub(crate) atlas: crate::raster_atlas::RasterAtlas,
 }
 
@@ -81,10 +90,42 @@ enum RasterVisibility {
     Clipped(Rect),
     Hidden,
 }
+
+enum RasterSurface {
+    Coverage(Rc<sk::Mask>),
+    Color(sk::Pixmap),
+}
+
+impl RasterSurface {
+    fn into_pixels(self, gradient: Option<(GradientPaint, Affine)>, coverage: bool) -> Vec<u8> {
+        let rgba = match self {
+            Self::Coverage(mask) => match gradient {
+                Some((gradient, inverse)) => gradient_raster::shade_mask(&gradient, inverse, &mask),
+                None if coverage => {
+                    return Rc::unwrap_or_clone(mask).take();
+                }
+                None => crate::coverage_pixels::expand_white(mask.data()),
+            },
+            Self::Color(mut surface) => {
+                if let Some((gradient, inverse)) = gradient {
+                    gradient_raster::shade(&gradient, inverse, &mut surface);
+                }
+                surface.take()
+            }
+        };
+        if coverage {
+            crate::coverage_pixels::extract_alpha(&rgba)
+        } else {
+            rgba
+        }
+    }
+}
 impl Default for PathCache {
     fn default() -> Self {
         Self {
             entries: ByteLru::new(256),
+            gradient_coverage: Default::default(),
+            stroke_outlines: Default::default(),
             atlas: Default::default(),
         }
     }
@@ -121,6 +162,18 @@ fn coverage_tint(c: peniko::Color) -> Result<crate::image::ImageTint> {
         premul.blue(),
         premul.alpha(),
     ]))
+}
+
+fn hash_stroke(style: &kurbo::Stroke, hash: &mut impl Hasher) {
+    style.width.to_bits().hash(hash);
+    style.miter_limit.to_bits().hash(hash);
+    style.dash_offset.to_bits().hash(hash);
+    std::mem::discriminant(&style.start_cap).hash(hash);
+    std::mem::discriminant(&style.end_cap).hash(hash);
+    std::mem::discriminant(&style.join).hash(hash);
+    for value in &style.dash_pattern {
+        value.to_bits().hash(hash);
+    }
 }
 
 fn skia_stroke(style: &kurbo::Stroke) -> Result<sk::Stroke> {
@@ -190,7 +243,11 @@ fn skia_path(elements: &[PathEl]) -> Option<sk::Path> {
 
 impl PathCache {
     pub fn stats(&self) -> (usize, usize) {
-        self.entries.stats()
+        let (entries, bytes) = self.entries.stats();
+        (
+            entries,
+            bytes + self.gradient_coverage.bytes() + self.stroke_outlines.bytes(),
+        )
     }
 
     pub(crate) fn raster_transformed(
@@ -490,7 +547,7 @@ impl PathCache {
             if metadata.max_abs_coordinate.is_none_or(|value| value > 1e7) {
                 return Err(invalid("path coordinate exceeds fallback precision limit"));
             }
-            if local_key.is_none() {
+            if local_key.is_none() || gradient.is_some() {
                 metadata.content_hash.hash(&mut hash);
             }
             if metadata.has_segments {
@@ -586,6 +643,13 @@ impl PathCache {
         for v in local.as_coeffs() {
             v.to_bits().hash(&mut hash);
         }
+        std::mem::discriminant(command).hash(&mut hash);
+        match command {
+            PaintCommand::Fill { fill, .. } => std::mem::discriminant(fill).hash(&mut hash),
+            PaintCommand::Stroke { style, .. } => hash_stroke(style, &mut hash),
+            _ => unreachable!(),
+        }
+        let coverage_key = gradient.as_ref().map(|_| hash.finish());
         if let Some(g) = &gradient {
             for v in brush_matrix.as_coeffs() {
                 v.to_bits().hash(&mut hash);
@@ -649,22 +713,6 @@ impl PathCache {
             }
             _ => unreachable!(),
         }
-        std::mem::discriminant(command).hash(&mut hash);
-        match command {
-            PaintCommand::Fill { fill, .. } => std::mem::discriminant(fill).hash(&mut hash),
-            PaintCommand::Stroke { style, .. } => {
-                style.width.to_bits().hash(&mut hash);
-                style.miter_limit.to_bits().hash(&mut hash);
-                style.dash_offset.to_bits().hash(&mut hash);
-                std::mem::discriminant(&style.start_cap).hash(&mut hash);
-                std::mem::discriminant(&style.end_cap).hash(&mut hash);
-                std::mem::discriminant(&style.join).hash(&mut hash);
-                for value in &style.dash_pattern {
-                    value.to_bits().hash(&mut hash);
-                }
-            }
-            _ => unreachable!(),
-        }
         let key = local_key.unwrap_or_else(|| hash.finish());
         if local_key.is_none()
             && let Some(entry) = self.entries.get(&key)
@@ -691,7 +739,7 @@ impl PathCache {
         let [r, g, b, a] = color.components;
         let pixel_color =
             sk::Color::from_rgba(r, g, b, a).ok_or_else(|| invalid("path color outside 0..=1"))?;
-        let stroke = stroke.map(skia_stroke).transpose()?;
+        let raster_stroke = stroke.map(skia_stroke).transpose()?;
         let gradient = gradient
             .map(|gradient| {
                 let inverse = (local * brush_matrix).inverse();
@@ -709,7 +757,7 @@ impl PathCache {
             "wgpu.path_mask_raster",
             width,
             height,
-            stroke = stroke.is_some(),
+            stroke = raster_stroke.is_some(),
             gradient = gradient.is_some(),
             local = local_key.is_some(),
         )
@@ -724,7 +772,7 @@ impl PathCache {
             } => sk::FillRule::EvenOdd,
             _ => sk::FillRule::Winding,
         };
-        let pixels = if (tint.is_some() || is_coverage) && stroke.is_none() {
+        let pixels = if (tint.is_some() || is_coverage) && raster_stroke.is_none() {
             let mut mask = sk::Mask::new(width as u32, height as u32)
                 .ok_or_else(|| invalid("path mask allocation failed"))?;
             mask.fill_path(&path, rule, true, transform);
@@ -734,44 +782,62 @@ impl PathCache {
                 crate::coverage_pixels::expand_white(mask.data())
             }
         } else {
-            let mut pixmap = sk::Pixmap::new(width as u32, height as u32)
-                .ok_or_else(|| invalid("path raster allocation failed"))?;
-            let mut paint = sk::Paint::default();
-            paint.set_color(pixel_color);
-            if let Some(stroke) = &stroke {
-                pixmap.stroke_path(&path, &paint, stroke, transform, None);
-            } else {
-                pixmap.fill_path(&path, &paint, rule, transform, None);
-            }
-            if let Some((gradient, inverse)) = gradient {
-                for (i, pixel) in pixmap
-                    .data_mut()
-                    .as_chunks_mut::<4>()
-                    .0
-                    .iter_mut()
-                    .enumerate()
-                {
-                    let coverage = pixel[3] as f32 / 255.;
-                    if coverage == 0. {
-                        continue;
+            let size = [width as u32, height as u32];
+            let cached = coverage_key.map_or(CoverageLookup::Uncached, |key| {
+                self.gradient_coverage.lookup(key, &normalized, size)
+            });
+            let surface = match cached {
+                CoverageLookup::Cached(mask) => RasterSurface::Coverage(mask),
+                CoverageLookup::Remember(_) | CoverageLookup::Uncached => {
+                    let outline = stroke
+                        .zip(raster_stroke.as_ref())
+                        .and_then(|(style, stroke)| {
+                            self.stroke_outlines
+                                .outline(&path, shape, style, stroke, transform)
+                        });
+                    let surface = if let Some(outline) = outline.as_ref()
+                        && pixel_color == sk::Color::WHITE
+                    {
+                        let mut mask = sk::Mask::new(size[0], size[1])
+                            .ok_or_else(|| invalid("path mask allocation failed"))?;
+                        mask.fill_path(outline, sk::FillRule::Winding, true, transform);
+                        RasterSurface::Coverage(Rc::new(mask))
+                    } else {
+                        let mut pixmap = sk::Pixmap::new(size[0], size[1])
+                            .ok_or_else(|| invalid("path raster allocation failed"))?;
+                        let mut paint = sk::Paint::default();
+                        paint.set_color(pixel_color);
+                        if let Some(outline) = &outline {
+                            pixmap.fill_path(
+                                outline,
+                                &paint,
+                                sk::FillRule::Winding,
+                                transform,
+                                None,
+                            );
+                        } else if let Some(stroke) = &raster_stroke {
+                            pixmap.stroke_path(&path, &paint, stroke, transform, None);
+                        } else {
+                            pixmap.fill_path(&path, &paint, rule, transform, None);
+                        }
+                        RasterSurface::Color(pixmap)
+                    };
+                    if let CoverageLookup::Remember(key) = cached {
+                        let mask = match &surface {
+                            RasterSurface::Coverage(mask) => mask.clone(),
+                            RasterSurface::Color(pixmap) => {
+                                let size = sk::IntSize::from_wh(size[0], size[1])
+                                    .expect("pixmap dimensions");
+                                let alpha = crate::coverage_pixels::extract_alpha(pixmap.data());
+                                Rc::new(sk::Mask::from_vec(alpha, size).expect("pixmap alpha size"))
+                            }
+                        };
+                        self.gradient_coverage.remember(key, &normalized, mask);
                     }
-                    let point = inverse
-                        * kurbo::Point::new(
-                            (i % width as usize) as f64 + 0.5,
-                            (i / width as usize) as f64 + 0.5,
-                        );
-                    let color = gradient.sample(point);
-                    for channel in 0..4 {
-                        pixel[channel] =
-                            (color[channel] * coverage * 255.).round().clamp(0., 255.) as u8;
-                    }
+                    surface
                 }
-            }
-            if is_coverage {
-                crate::coverage_pixels::extract_alpha(pixmap.data())
-            } else {
-                pixmap.take()
-            }
+            };
+            surface.into_pixels(gradient, is_coverage)
         };
         let bytes = pixels.len();
         let image = if is_coverage {

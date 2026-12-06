@@ -375,6 +375,12 @@ impl DevicePipelines {
                 ("vs_color_glyph", "fs_main"),
                 "Plico color glyph quads",
             ),
+            (
+                PipelineClass::PathGradient,
+                IMAGE_CLASS_SHADER,
+                ("vs_image", "fs_path_gradient"),
+                "Plico gradient path masks",
+            ),
         ]
     }
 }

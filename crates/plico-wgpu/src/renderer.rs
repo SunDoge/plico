@@ -414,6 +414,8 @@ pub struct Renderer {
     pub(crate) force_no_analytic_clip_reduction: bool,
     #[cfg(test)]
     pub(crate) force_isolated_opacity: bool,
+    #[cfg(test)]
+    pub(crate) force_cpu_path_gradients: bool,
     compilations: usize,
     #[cfg(all(target_os = "linux", feature = "system-text"))]
     pub(crate) paragraphs: Option<std::rc::Rc<std::cell::RefCell<crate::paragraph::Cache>>>,
@@ -818,6 +820,8 @@ struct ImageVertex {
     @interpolate(flat) @location(9) clip_params: vec4f,
     @interpolate(flat) @location(10) mask_rect: vec4f,
     @interpolate(flat) @location(11) radii: vec4f,
+    @interpolate(flat) @location(12) third_color: vec4f,
+    @interpolate(flat) @location(13) first_stop: f32,
 }
 @vertex fn vs_image(
     @builtin(vertex_index) index: u32,
@@ -845,11 +849,15 @@ struct ImageVertex {
     out.lod=config.x;
     out.clip=clip;
     out.uv=uv.xy+geometry.local/rect.zw*uv.zw;
-    if clip_params.y>0.5 {
+    if config.x<0. {
+        out.uv=geometry.local/rect.zw;
+    } else if clip_params.y>0.5 {
         out.uv=vec2f(uv.x*world.x+uv.z*world.y,uv.y*world.x+uv.w*world.y)+gradient.zw;
     }
     out.gradient=select(gradient,vec4f(0.),config.y<0.);
     out.clip_params=clip_params;
+    out.first_stop=config.y;
+    out.third_color=uv;
     out.mask_rect=mask_rect;
     out.radii=radii;
     return out;
@@ -862,6 +870,16 @@ struct ImageVertex {
         input.clip_params.w,input.lod,input.color2.x);
     let pixel=image_color(sampled,input.color2,input.color);
     return pixel*coverage(input.local,input.size,input.radii)*clip_alpha;
+}
+@fragment fn fs_path_gradient(input: ImageVertex) -> @location(0) vec4f {
+    let world=(input.position.xy-frame.origin.zw)+frame.origin.xy;
+    let clip_alpha=clip_coverage(world,input.clip,input.clip_params,input.mask_rect);
+    if clip_alpha<=0. { discard; }
+    let mask=sample_image(input.uv,input.local,vec2f(0.),input.atlas_tile,-1.,0.,1.).r;
+    let pixel=path_gradient_color(array(input.color,input.color2,input.third_color,input.radii),
+        input.local,input.gradient,vec4f(input.first_stop,input.gradient.w,input.clip_params.yw),
+        input.lod,mask);
+    return pixel*coverage(input.local,input.size,vec4f(0.))*clip_alpha;
 }
 "#;
 
@@ -969,6 +987,7 @@ enum PipelineClass {
     Glyph,
     ColorGlyph,
     Image,
+    PathGradient,
 }
 type ClassPipelineSpec = (
     PipelineClass,
@@ -978,7 +997,7 @@ type ClassPipelineSpec = (
 );
 
 impl PipelineClass {
-    const COUNT: usize = 7;
+    const COUNT: usize = 8;
 
     const fn slot(self) -> Option<usize> {
         match self {
@@ -990,6 +1009,7 @@ impl PipelineClass {
             Self::ColorGlyph => Some(4),
             Self::Image => Some(5),
             Self::Contour => Some(6),
+            Self::PathGradient => Some(7),
         }
     }
 }
@@ -1025,6 +1045,8 @@ fn pipeline_class(instance: &Instance, force_general: bool) -> PipelineClass {
         PipelineClass::Glyph
     } else if instance.config[2] == 3. {
         PipelineClass::ColorGlyph
+    } else if instance.config[2] == 4. && instance.config[0] < 0. {
+        PipelineClass::PathGradient
     } else if instance.config[2] == 4. {
         PipelineClass::Image
     } else {

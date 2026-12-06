@@ -197,6 +197,8 @@ impl Renderer {
             force_no_analytic_clip_reduction: false,
             #[cfg(test)]
             force_isolated_opacity: false,
+            #[cfg(test)]
+            force_cpu_path_gradients: false,
             inherited_backdrop: None,
             backdrop_contexts: Vec::new(),
             context_charged: Vec::new(),
@@ -272,6 +274,10 @@ impl Renderer {
     /// (mygo's NoClasses). Pixels must be identical either way.
     pub fn force_general_pipelines(&mut self, force: bool) {
         self.force_general = force;
+    }
+    #[cfg(test)]
+    pub(crate) fn wait_for_path_gradient_pipeline(&self) {
+        self.pipelines.classes[PipelineClass::PathGradient.slot().unwrap()].wait();
     }
     /// Disable conservative painter-order occlusion culling for pixel and
     /// performance comparisons (MyGO's `NoCull`).
