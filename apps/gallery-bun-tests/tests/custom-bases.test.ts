@@ -3,7 +3,7 @@ import { mountPreview, mountRetainedPreview } from "../generated";
 import { target } from "./fixtures";
 
 test("period pills share one tab selection across keyboard and pointer", () => {
-  const ui = mountPreview("tabs--period");
+  const ui = mountRetainedPreview("tabs--period");
   const tab = (name: string) => target("tab", name);
   ui.focus(tab("Day"));
   ui.key("ArrowRight");
@@ -49,4 +49,22 @@ test("fruit select keeps a provisional choice until committed", () => {
   expect(ui.control(trigger).expanded).toBe(false);
   ui.key("ArrowUp");
   highlight("Cherry");
+});
+
+test("equal segments keep their width and keyboard focus at a narrow viewport", () => {
+  const ui = mountRetainedPreview("segmented--equal-width");
+  ui.resize(216, 160);
+  const width = (name: string) => {
+    const bounds = ui.control(target("radio", name)).bounds;
+    return bounds.right - bounds.left;
+  };
+  expect(width("Day")).toBeGreaterThan(0);
+  expect(Math.abs(width("Day") - width("Full work week"))).toBeLessThanOrEqual(1);
+  expect(Math.abs(width("Month") - width("Full work week"))).toBeLessThanOrEqual(1);
+
+  ui.click(target("radio", "Month"));
+  ui.key("ArrowRight");
+  expect(ui.control(target("radio", "Day"))).toMatchObject({ focused: true, selected: true });
+  ui.key("End");
+  expect(ui.control(target("radio", "Month"))).toMatchObject({ focused: true, selected: true });
 });

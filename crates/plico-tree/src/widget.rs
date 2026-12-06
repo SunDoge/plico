@@ -147,6 +147,7 @@ impl EventResult {
 pub struct Response {
     pub(crate) clicked: bool,
     pub(crate) keyboard_activation: Option<plico::MenuKeyboardFocus>,
+    pub(crate) choice_navigation: Option<crate::widgets::button::ChoiceNavigation>,
     pub(crate) changed: bool,
     pub(crate) hovered: bool,
     pub(crate) focused: bool,

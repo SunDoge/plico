@@ -127,8 +127,6 @@ apps/gallery/src/component_preview/router_navigation.rs
 apps/gallery/src/component_preview/ruby_text.rs
 apps/gallery/src/component_preview/search.rs
 apps/gallery/src/component_preview/search__choose.rs
-apps/gallery/src/component_preview/segmented.rs
-apps/gallery/src/component_preview/segmented__equal_width.rs
 apps/gallery/src/component_preview/settings.rs
 apps/gallery/src/component_preview/shader.rs
 apps/gallery/src/component_preview/sidebar.rs
@@ -141,8 +139,6 @@ apps/gallery/src/component_preview/stat.rs
 apps/gallery/src/component_preview/switch__sakuga_splash.rs
 apps/gallery/src/component_preview/switch__starred.rs
 apps/gallery/src/component_preview/table.rs
-apps/gallery/src/component_preview/tabs.rs
-apps/gallery/src/component_preview/tabs__period.rs
 apps/gallery/src/component_preview/tabs__sakuga_streak.rs
 apps/gallery/src/component_preview/tag.rs
 apps/gallery/src/component_preview/text_input__sakuga_dust.rs
@@ -191,6 +187,8 @@ apps/gallery/src/component_preview_legacy/rating.rs
 apps/gallery/src/component_preview_legacy/scroll.rs
 apps/gallery/src/component_preview_legacy/scroll__focus_ring.rs
 apps/gallery/src/component_preview_legacy/scroll__visibility.rs
+apps/gallery/src/component_preview_legacy/segmented.rs
+apps/gallery/src/component_preview_legacy/segmented__equal_width.rs
 apps/gallery/src/component_preview_legacy/select.rs
 apps/gallery/src/component_preview_legacy/select__checkmarks.rs
 apps/gallery/src/component_preview_legacy/select__long_labels.rs
@@ -203,6 +201,8 @@ apps/gallery/src/component_preview_legacy/spinner.rs
 apps/gallery/src/component_preview_legacy/stepper.rs
 apps/gallery/src/component_preview_legacy/switch.rs
 apps/gallery/src/component_preview_legacy/switch__states.rs
+apps/gallery/src/component_preview_legacy/tabs.rs
+apps/gallery/src/component_preview_legacy/tabs__period.rs
 apps/gallery/src/component_preview_legacy/text_area.rs
 apps/gallery/src/component_preview_legacy/text_input.rs
 apps/gallery/src/component_preview_legacy/text_input__states.rs

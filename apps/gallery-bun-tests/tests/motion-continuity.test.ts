@@ -68,7 +68,7 @@ for (const reduced of [false, true]) {
 
   for (const [slug, role] of [["tabs--period", "tab"], ["segmented", "radio"]] as const) {
     test(`${slug} selection follows rapid retargets, reduced motion ${reduced}`, () => {
-      const ui = mountPreview(slug);
+      const ui = mountRetainedPreview(slug);
       ui.setReducedMotion(reduced);
       const original = ui.controls(role).map(c => [c.id, c.bounds]);
       for (const label of ["Month", "Week"]) {

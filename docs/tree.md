@@ -47,6 +47,14 @@ indentation and any suffix after a packed argument list. If moving a children
 block would exceed that budget, it stays at the builder's base indentation.
 Ordinary Rust follows rustfmt and the repository's rustfmt configuration.
 
+## Tabs and segmented choices
+
+`tabs(&mut selected, labels).show(ui)` and `segmented(&mut selected, labels).show(ui)`
+take a selected index. The selected item is the group's Tab stop. Arrow keys move
+focus and selection together, skip disabled items, and wrap at the ends.
+Use `.aria_label("…")` to name the group and `.fill_equally()` when the labels
+should share the available width and truncate independently.
+
 ## Measured Performance (`bench_tree` vs v1 `memo_probe`, Release, 0 Allocs)
 
 | Scenario | Plico v1 (`memo_probe`) | `plico-tree` (`bench_tree`) | Speedup |

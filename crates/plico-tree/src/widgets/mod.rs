@@ -39,6 +39,7 @@ mod range_slider;
 pub mod scroll;
 mod select;
 mod select_input;
+mod selection;
 pub mod shader;
 pub mod slider;
 mod slider_track;
@@ -52,7 +53,7 @@ pub use aspect_fit::{AspectFit, AspectFitWidget, aspect_fit};
 pub use avatar::{Avatar, avatar};
 pub use button::{Button, ButtonVariant, ButtonWidget, button, button_base};
 pub use checkbox_group::{CheckboxGroupItem, checkbox_group};
-pub use composed::{collapsible, segmented};
+pub use composed::collapsible;
 pub use data::{
     fieldset, grid_view, link, outline_row, pagination, property_field, ruby_text, settings_row,
     settings_section,
@@ -78,7 +79,7 @@ pub use inputs::{
 };
 pub use kit::{
     TableColumn, accordion, breadcrumbs, chip, empty_state, panel, radio, sidebar, skeleton,
-    split_pane, stat, table_header, table_row, tabs, tag, toast, toolbar, tree_item,
+    split_pane, stat, table_header, table_row, tag, toast, toolbar, tree_item,
 };
 pub use native_menu::{NativeMenuButton, native_menu_button};
 pub use number_input::{NumberInput, number_input};
@@ -90,6 +91,7 @@ pub use popup::{ActionMenu, AnchoredPopover, action_menu, anchored_popover};
 pub use range_slider::{RangeSlider, range_slider};
 pub use scroll::{Scroll, ScrollAxis, ScrollWidget, scroll};
 pub use select::{Select, SelectOption, select};
+pub use selection::{Selection, segmented, tabs};
 pub use shader::{Shader, ShaderWidget, shader};
 pub use slider::{Slider, SliderWidget, slider};
 pub use svg::{Svg, SvgWidget, icon, svg, svg_source};

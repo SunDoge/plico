@@ -293,7 +293,7 @@ impl Flex {
         self
     }
 
-    fn named_semantics(mut self, role: SemanticRole, label: impl Into<String>) -> Self {
+    pub(super) fn named_semantics(mut self, role: SemanticRole, label: impl Into<String>) -> Self {
         self.semantics = Some((role, label.into()));
         self
     }

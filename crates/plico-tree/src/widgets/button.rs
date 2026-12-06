@@ -8,7 +8,7 @@ use std::sync::Arc;
 use kurbo::{Affine, Stroke};
 use plico::SvgAsset;
 use plico_renderer::{
-    KeyPhase, PointerButton, PointerPhase, Scene, UiEvent,
+    KeyPhase, PointerButton, PointerPhase, Scene, SemanticRole, SemanticToggleState, UiEvent,
     corner_shape::corner_shape,
     style::{CornerRadii, TextAlign},
     svg::SvgImage,
@@ -41,6 +41,31 @@ pub enum ButtonVariant {
 enum Activation {
     Pointer,
     Keyboard(plico::MenuKeyboardFocus),
+    Navigate(ChoiceNavigation),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ChoiceNavigation {
+    Left,
+    Right,
+    Up,
+    Down,
+    First,
+    Last,
+}
+
+impl ChoiceNavigation {
+    fn from_key(key: &str) -> Option<Self> {
+        Some(match key {
+            "ArrowLeft" => Self::Left,
+            "ArrowRight" => Self::Right,
+            "ArrowUp" => Self::Up,
+            "ArrowDown" => Self::Down,
+            "Home" => Self::First,
+            "End" => Self::Last,
+            _ => return None,
+        })
+    }
 }
 
 /// Retained interactive button widget.
@@ -93,6 +118,10 @@ impl Widget for ButtonWidget {
 
     fn interactive(&self) -> bool {
         !self.style.disabled
+    }
+
+    fn tab_stop(&self) -> bool {
+        !self.semantics.is_choice() || self.style.selected
     }
 
     fn pointer_cursor(&self) -> Option<crate::CursorStyle> {
@@ -212,6 +241,24 @@ impl Widget for ButtonWidget {
         }
 
         if self.variant == ButtonVariant::CustomBase {
+            if self.semantics.underline && style.selected {
+                let rect = cx.rect();
+                let space = f64::from(cx.theme().metrics.spacing);
+                let left = rect.x0 + space * 1.5;
+                let right = rect.x1 - space * 1.5;
+                if left < right {
+                    let height = space * 0.5;
+                    let line = kurbo::Rect::new(left, rect.y1 - height, right, rect.y1);
+                    let brush = resolve_color(cx.theme(), Color::Accent);
+                    scene.fill(
+                        peniko::Fill::NonZero,
+                        Affine::IDENTITY,
+                        brush,
+                        None,
+                        &corner_shape(line, CornerRadii::uniform((height * 0.5) as f32), 0.),
+                    );
+                }
+            }
             cx.paint_children(scene);
             return;
         }
@@ -345,6 +392,16 @@ impl Widget for ButtonWidget {
             UiEvent::Key(ev)
                 if cx.focused()
                     && ev.phase == KeyPhase::Down
+                    && ev.modifiers.is_empty()
+                    && self.semantics.is_choice()
+                    && let Some(intent) = ChoiceNavigation::from_key(&ev.key) =>
+            {
+                self.pending_click = Some(Activation::Navigate(intent));
+                EventResult::REBUILD
+            }
+            UiEvent::Key(ev)
+                if cx.focused()
+                    && ev.phase == KeyPhase::Down
                     && !(ev.repeat && self.semantics.popup.is_some())
                     && (matches!(ev.key.as_str(), "Enter" | " " | "Space")
                         || (self.semantics.menu_keys()
@@ -375,8 +432,15 @@ impl Widget for ButtonWidget {
                 .unwrap_or_else(|| self.label.clone()),
         );
         node.disabled = self.style.disabled;
-        if self.style.selected || self.is_select_option() {
+        if self.style.selected || self.is_select_option() || self.semantics.is_choice() {
             node.states.selected = Some(self.style.selected);
+        }
+        if node.role == SemanticRole::RadioButton {
+            node.states.checked = Some(if self.style.selected {
+                SemanticToggleState::On
+            } else {
+                SemanticToggleState::Off
+            });
         }
     }
 
@@ -385,11 +449,19 @@ impl Widget for ButtonWidget {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct ButtonSemantics {
+    underline: bool,
     role: Option<plico_renderer::SemanticRole>,
     popup: Option<(plico_renderer::SemanticPopup, bool)>,
 }
 
 impl ButtonSemantics {
+    fn is_choice(self) -> bool {
+        matches!(
+            self.role,
+            Some(SemanticRole::Tab | SemanticRole::RadioButton)
+        )
+    }
+
     fn menu_keys(self) -> bool {
         matches!(self.popup, Some((plico_renderer::SemanticPopup::Menu, _)))
     }
@@ -450,6 +522,12 @@ impl<'t> Button<'t> {
 
     pub(super) fn popup(mut self, role: plico_renderer::SemanticPopup, expanded: bool) -> Self {
         self.semantics.popup = Some((role, expanded));
+        self
+    }
+
+    pub(super) fn choice(mut self, role: SemanticRole, underline: bool) -> Self {
+        self.semantics.underline = underline;
+        self.semantics.role = Some(role);
         self
     }
 
@@ -595,7 +673,7 @@ impl WidgetSpec for Button<'_> {
         let mut dirty = DirtyFlags::empty();
         if widget.semantics != self.semantics {
             widget.semantics = self.semantics;
-            dirty |= DirtyFlags::ACCESS;
+            dirty |= DirtyFlags::ACCESS | DirtyFlags::PAINT;
         }
         widget.style.cursor = self.style.cursor;
         if self.focus_ring_offset != widget.focus_ring_offset
@@ -639,9 +717,16 @@ impl WidgetSpec for Button<'_> {
         (
             dirty,
             Response {
-                clicked: activation.is_some(),
+                clicked: matches!(
+                    activation,
+                    Some(Activation::Pointer | Activation::Keyboard(_))
+                ),
                 keyboard_activation: match activation {
                     Some(Activation::Keyboard(focus)) => Some(focus),
+                    _ => None,
+                },
+                choice_navigation: match activation {
+                    Some(Activation::Navigate(intent)) => Some(intent),
                     _ => None,
                 },
                 enabled: !self.style.disabled,

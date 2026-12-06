@@ -567,7 +567,7 @@ fn memory(ui: &mut Ui<'_>, sample: &Sample, swap: &mut bool) {
         row().width_full().align(Align::Center).justify(Justify::SpaceBetween).show(ui, |ui| {
             heading(ui, if *swap { "Swap memory" } else { "Memory" }, &icons::MEMORY_STICK);
             let mut index = usize::from(*swap);
-            if segmented(ui, &mut index, &["RAM", "Swap"]) {
+            if segmented(&mut index, &["RAM", "Swap"]).show(ui) {
                 *swap = index == 1;
             }
         });

@@ -132,7 +132,7 @@ impl Gallery {
                     tag(ui, "v2");
                     avatar("Plico Labs").size(30.).show(ui);
                 });
-                segmented(ui, &mut self.segment, &["Compact", "Standard", "Spacious"]);
+                segmented(&mut self.segment, &["Compact", "Standard", "Spacious"]).show(ui);
                 row().gap(8.).align(Align::Center).show(ui, |ui| {
                     if chip(ui, "Pinned", self.chip_a) {
                         self.chip_a = !self.chip_a;
@@ -210,7 +210,7 @@ impl Gallery {
 
     #[rustfmt::skip]
     fn data_page(&mut self, ui: &mut Ui<'_>) {
-        tabs(ui, &mut self.tab, &["Table", "Tree", "Empty & Skeleton"]);
+        tabs(&mut self.tab, &["Table", "Tree", "Empty & Skeleton"]).show(ui);
         match self.tab {
             0 => {
                 let cols = [

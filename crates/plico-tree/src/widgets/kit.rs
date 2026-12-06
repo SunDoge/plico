@@ -7,7 +7,7 @@
 use crate::{
     style::{Align, Color, Elevation, Justify},
     ui::Ui,
-    widgets::{box_, button_base, column, divider, grid, row, text},
+    widgets::{box_, button_base, column, grid, row, text},
 };
 use plico::{Tone, Track};
 
@@ -94,38 +94,6 @@ pub fn radio(ui: &mut Ui<'_>, label: &str, selected: bool) -> bool {
                 text(label).font_size(13.).show(ui);
             }).clicked()
     })
-}
-
-/// Horizontal tab bar; mutates `*selected` and returns whether it changed.
-#[track_caller]
-#[rustfmt::skip]
-pub fn tabs(ui: &mut Ui<'_>, selected: &mut usize, labels: &[&str]) -> bool {
-    let mut changed = false;
-    ui.scope(|ui| {
-        column().width_full().gap(0.).show(ui, |ui| {
-            row().width_full().gap(4.).show(ui, |ui| {
-                for (i, &label) in labels.iter().enumerate() {
-                    let active = *selected == i;
-                    if button_base(label).key(i).selected(active).padding_x(12.).padding_y(8.).radius(6.)
-                        .hover_background(Color::ControlHover).show_children(ui, |ui| {
-                            column().gap(4.).align(Align::Center).show(ui, |ui| {
-                                text(label).font_size(13.).weight(if active { 650 } else { 500 })
-                                    .color(if active { Color::Accent } else { Color::Muted }).show(ui);
-                                box_().width_full().height(2.).radius(1.)
-                                    .background(if active { Color::Accent } else { Color::Surface }).show(ui);
-                            });
-                        }).clicked()
-                        && *selected != i
-                    {
-                        *selected = i;
-                        changed = true;
-                    }
-                }
-            });
-            divider().show(ui);
-        });
-    });
-    changed
 }
 
 /// Clickable breadcrumb trail; returns the clicked segment index if any.
