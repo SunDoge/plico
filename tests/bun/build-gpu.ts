@@ -1,4 +1,4 @@
 import { buildGpuTests } from "./compiled";
-import { gpuCases, gpuFeatures } from "./gpu-cases";
+import { gpuCasesForHost, gpuFeaturesForHost } from "./gpu-cases";
 
-await buildGpuTests(gpuCases, gpuFeatures);
+await buildGpuTests(gpuCasesForHost, { features: gpuFeaturesForHost });

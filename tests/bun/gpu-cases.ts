@@ -89,26 +89,27 @@ export const gpuCases: Selection[] = [
     : []),
 ];
 
-export const gpuFeatures: string[] = [];
-if (process.platform === "linux") {
-  gpuFeatures.push("plico-video/gstreamer-wgpu", "plico-render/linux-gstreamer");
-  gpuCases.push(
-    {
-      title: "GStreamer frame ownership, packing and timeline notifications",
-      package: "plico-video",
-      targets: ["lib"],
-    },
-    {
-      title: "GStreamer NV12 playback and transparent video fallback",
-      package: "plico-video",
-      targets: [{ test: "gstreamer_playback" }],
-      args: ["gstreamer_gpu", "--ignored"],
-    },
-    {
-      title: "GStreamer system video encoders and audio tracks",
-      package: "plico-render",
-      targets: [{ test: "linux_encoder" }],
-      args: ["--include-ignored"],
-    },
-  );
-}
+export const gpuMediaCases: Selection[] = [
+  {
+    title: "GStreamer frame ownership, packing and timeline notifications",
+    package: "plico-video",
+    targets: ["lib"],
+  },
+  {
+    title: "GStreamer NV12 playback and transparent video fallback",
+    package: "plico-video",
+    targets: [{ test: "gstreamer_playback" }],
+    args: ["gstreamer_gpu", "--ignored"],
+  },
+  {
+    title: "GStreamer system video encoders and audio tracks",
+    package: "plico-render",
+    targets: [{ test: "linux_encoder" }],
+    args: ["--include-ignored"],
+  },
+];
+
+export const gpuMediaFeatures = ["plico-video/gstreamer-wgpu", "plico-render/linux-gstreamer"];
+
+export const gpuCasesForHost = process.platform === "linux" ? [...gpuCases, ...gpuMediaCases] : gpuCases;
+export const gpuFeaturesForHost = process.platform === "linux" ? gpuMediaFeatures : [];
