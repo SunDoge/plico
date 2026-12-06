@@ -29,6 +29,8 @@ point as TypeScript component tests.
 | `bun run test:recipes` | Type-checked recipe authoring and generation |
 | `bun run test:gallery` | Build the native addon, then exercise registered previews and parameter matrices |
 | `bun run test:gpu` | Renderer pixel tests and Gallery screenshots on a working wgpu adapter |
+| `bun run build:gpu-tests` | Build the native GPU test executables together and generate the Gallery addon shared by the CPU and GPU suites |
+| `bun run test:quick` | Rerun recipes, Gallery behavior, and native and Gallery GPU checks from the existing build |
 | `bun run test:wasm` | Build a `wasm32-unknown-unknown` guest and exercise it through the native host |
 | `bun run test:android` | Host tests, both Android Rust targets, dependency boundaries, and JVM permission-mapping tests (Android SDK 35 and JDK required) |
 | `bun run test:linux` | Native surfaces, isolated X11 clipboard ownership (requires Xvfb, xclip and GTK3 development headers), GPU regressions, and a live window; use `xvfb-run -a bun run test:linux` on a headless runner |
@@ -39,10 +41,20 @@ The Linux and macOS native suites save stage logs and summaries under
 `reports/`. CI selects the suites for each runner and installs their native
 dependencies before executing them.
 
-The native GPU suite builds its Rust test executables together and Bun runs the
-selected filters directly. Linux builds a separate GStreamer feature set so the
-same run also covers the default media path. The Gallery GPU addon is built once
-and reused by the typed Gallery tests in Linux CI.
+For repeated runs, build the native tests once before editing TypeScript.
+Linux enables GStreamer in the same native GPU build. The Gallery addon
+supports both behavior and pixel assertions.
+
+```sh
+bun run build:gpu-tests
+bun run test:quick
+```
+
+The quick suite runs the existing binaries without invoking Cargo. Rebuild
+after Rust or Cargo feature changes, or after cleaning the target directory.
+Use `test:gallery:quick` or `test:gallery:gpu:quick` to filter Gallery cases.
+The full workspace, doctest, cross-compilation, and platform suites keep
+their own commands and build requirements.
 
 ## Bun component tests
 

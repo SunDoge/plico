@@ -1,9 +1,10 @@
 import { beforeAll, test } from "bun:test";
+import { mkdir, rename, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { cargoTestCommand, commandTimeout, root, runCommand } from "./process";
 
 type Target = "lib" | { test: string };
-type Selection = {
+export type Selection = {
   title: string;
   package: string;
   targets: Target[];
@@ -18,7 +19,9 @@ type Artifact = {
   executable: string | null;
 };
 
-async function compile(selections: Selection[], features: string[]) {
+const manifestPath = join(root, "reports", "bun", `gpu-${process.platform}-${process.arch}.json`);
+
+export async function buildGpuTests(selections: Selection[], features: string[]) {
   const packages = new Set(selections.map(selection => selection.package));
   const targets = selections.flatMap(selection => selection.targets);
   const tests = new Set(targets.flatMap(target => target === "lib" ? [] : [target.test]));
@@ -30,6 +33,8 @@ async function compile(selections: Selection[], features: string[]) {
     "--no-run",
     "--message-format=json",
   ]);
+  // An unsuccessful rebuild must not leave a manifest for the previous binaries.
+  await rm(manifestPath, { force: true });
   const child = Bun.spawn(command, {
     cwd: root,
     stdin: "ignore",
@@ -52,15 +57,26 @@ async function compile(selections: Selection[], features: string[]) {
     }
   }
   if (status !== 0) throw new Error(`${command.join(" ")} exited with ${child.signalCode ?? status}`);
-  return artifacts;
+  await mkdir(dirname(manifestPath), { recursive: true });
+  const temporary = `${manifestPath}.${process.pid}.tmp`;
+  try {
+    await Bun.write(temporary, JSON.stringify(artifacts));
+    await rename(temporary, manifestPath);
+  } finally {
+    await rm(temporary, { force: true });
+  }
 }
 
-/** Build the selected native GPU harnesses together, then run their libtest filters from Bun. */
-export function compiledGpuTests(selections: Selection[], features: string[] = []) {
+/** Run libtest filters without invoking Cargo. */
+export function runCompiledGpuTests(selections: Selection[]) {
   let artifacts: Artifact[];
   beforeAll(async () => {
-    artifacts = await compile(selections, features);
-  }, commandTimeout + 5000);
+    const manifest = Bun.file(manifestPath);
+    if (!(await manifest.exists())) {
+      throw new Error("Build the GPU test executables with bun run build:gpu-tests");
+    }
+    artifacts = await manifest.json() as Artifact[];
+  });
 
   for (const { title, package: pkg, targets, args = [] } of selections) {
     test(title, async () => {
@@ -72,8 +88,8 @@ export function compiledGpuTests(selections: Selection[], features: string[] = [
             ? artifact.target.kind.includes("lib")
             : artifact.target.kind.includes("test") && artifact.target.name === target.test),
         );
-        if (!artifact?.executable) {
-          throw new Error(`No test executable for ${pkg}/${target === "lib" ? target : target.test}`);
+        if (!artifact?.executable || !(await Bun.file(artifact.executable).exists())) {
+          throw new Error(`Missing executable for ${pkg}/${target === "lib" ? target : target.test}. Run bun run build:gpu-tests.`);
         }
         await runCommand([artifact.executable, ...args], commandTimeout, "rust-tests", dirname(manifest));
       }
