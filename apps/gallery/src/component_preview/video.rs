@@ -34,7 +34,7 @@ pub(super) fn preview(cx: &mut UiContext) {
         let mut position = player.position().as_secs_f64();
         if duration > 0.
             && slider(cx, "Playback position", &mut position, 0.0..=duration).width_percent(100.).step(0.05)
-                .changed()
+                .retain_value_while_pressed().changed()
         {
             let _ = player.seek(Duration::from_secs_f64(position));
         }
@@ -59,8 +59,32 @@ pub(super) fn preview(cx: &mut UiContext) {
     };
 }
 
-#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+#[cfg(all(
+    feature = "gstreamer",
+    any(target_os = "linux", target_os = "macos", target_os = "windows")
+))]
+#[path = "video/gstreamer.rs"]
+mod gstreamer;
+#[cfg(all(
+    feature = "gstreamer",
+    any(target_os = "linux", target_os = "macos", target_os = "windows")
+))]
+pub(super) use gstreamer::preview;
+
+#[cfg(not(any(
+    all(target_arch = "wasm32", target_os = "unknown"),
+    all(
+        feature = "gstreamer",
+        any(target_os = "linux", target_os = "macos", target_os = "windows")
+    )
+)))]
 #[path = "video/frames.rs"]
 mod frames;
-#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+#[cfg(not(any(
+    all(target_arch = "wasm32", target_os = "unknown"),
+    all(
+        feature = "gstreamer",
+        any(target_os = "linux", target_os = "macos", target_os = "windows")
+    )
+)))]
 pub(super) use frames::preview;

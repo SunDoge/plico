@@ -61,7 +61,7 @@ pub(in crate::component_preview) fn preview(cx: &mut UiContext) {
         let mut position = player.position(now).as_secs_f64();
         let duration = player.duration().expect("indexed clip duration").as_secs_f64();
         let seek = slider(cx, "Playback position", &mut position, 0.0..=duration).width_percent(100.).step(0.05)
-            .response();
+            .retain_value_while_pressed().response();
         if seek.changed() {
             player.seek(Duration::from_secs_f64(position));
             cx.request_rebuild();

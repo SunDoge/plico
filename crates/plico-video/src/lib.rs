@@ -1,5 +1,24 @@
-//! Experimental video playback. The default build does not link libmpv.
-//! Enable `mpv` on desktop to use the software-frame reference backend.
+//! Video playback with optional desktop and browser media backends.
+#[cfg(all(
+    feature = "gstreamer",
+    any(target_os = "linux", target_os = "macos", target_os = "windows")
+))]
+mod gst;
+#[cfg(all(
+    feature = "gstreamer",
+    any(target_os = "linux", target_os = "macos", target_os = "windows")
+))]
+pub use gst::{
+    GstreamerError, GstreamerFrame, GstreamerOptions, GstreamerPlayer, GstreamerSnapshot,
+    GstreamerState, gstreamer_video,
+};
+
+#[cfg(all(
+    feature = "gstreamer-wgpu",
+    any(target_os = "linux", target_os = "macos", target_os = "windows")
+))]
+pub use gst::{GstreamerNv12Frame, GstreamerSurface};
+
 #[cfg(all(feature = "mpv", not(target_arch = "wasm32")))]
 mod memory_input;
 #[cfg(all(feature = "mpv", not(target_arch = "wasm32")))]

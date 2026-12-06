@@ -104,8 +104,7 @@ pub(super) struct PreviewState {
     photo_flight: SharedElementMotion,
     opening_photo: bool,
     return_frame: Option<SharedElementFrame>,
-    painted_native_video: bool,
-    return_native_video: bool,
+    return_video: Option<Bitmap>,
     grid_scroll: f32,
     restore_grid_scroll: bool,
 }
@@ -116,7 +115,7 @@ impl PreviewState {
         self.anchor = [0.5, 0.5];
         self.zoom_phase = 0.;
         self.outgoing_photo = self.painted_photo.take();
-        self.painted_native_video = false;
+        self.return_video = None;
         self.opening_photo = true;
         self.return_frame = None;
     }
@@ -132,10 +131,10 @@ impl PreviewState {
         1. - (self.flight_phase / self.return_phase.max(0.001)).clamp(0., 1.)
     }
 
-    pub(super) fn leave(&mut self) {
+    pub(super) fn leave(&mut self, video: Option<Bitmap>) {
         self.return_photo = self.painted_photo.take();
         self.return_frame = None;
-        self.return_native_video = std::mem::take(&mut self.painted_native_video);
+        self.return_video = video.filter(|_| self.return_photo.is_some());
         self.return_phase = self.flight_phase.max(0.001);
         self.outgoing_photo = None;
         self.selection = ContentTransition::default();
@@ -286,8 +285,8 @@ impl Library {
                         column(cx).absolute(bounds.x, bounds.y).width(bounds.w).height(bounds.h).radius(RADIUS)
                             .corner_smoothing(0.).clip(true).opacity(fade) + |cx|
                         {
-                            if self.stillroom.return_native_video {
-                                column(cx).key("framebank-video").width(bounds.w).height(bounds.h) + |_| {};
+                            if let Some(frame) = &self.stillroom.return_video {
+                                bitmap(cx, frame).size(bounds.w, bounds.h).fit(ImageFit::Contain);
                             } else {
                                 image(cx, &asset.poster).size(bounds.w, bounds.h);
                             }
@@ -312,6 +311,7 @@ impl Library {
                 && self.stillroom.return_frame.is_none_or(|frame| !frame.active)
             {
                 self.related = false;
+                self.stillroom.return_video = None;
                 if self.stillroom.return_photo.take().is_some() {
                     // The wall was declared while the returning copy still
                     // owned the flight. Re-enable its input on the next frame.
@@ -681,13 +681,11 @@ impl Library {
         let y = 80. + (available - h) / 2.;
         let x = (gallery - w) / 2.;
         self.stillroom.painted_photo = Some((asset.id, SharedElementGeometry::rect([x, y, w, h])));
-        self.stillroom.painted_native_video =
-            self.video_inline && self.playback.as_ref().is_some_and(|p| p.error.is_none());
         column(cx).absolute(x, y).width(w).height(h).background(BASE).opacity(0.55 + 0.45 * reveal).radius(RADIUS)
             .clip(true) + |cx|
         {
-            if self.stillroom.painted_native_video {
-                column(cx).key("framebank-video").width(w).height(h) + |_| {};
+            if let Some(frame) = &self.video_frame {
+                bitmap(cx, frame).size(w, h).fit(ImageFit::Contain);
             } else {
                 image(cx, &asset.poster).size(w, h);
             }

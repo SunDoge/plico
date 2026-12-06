@@ -64,4 +64,6 @@ cargoTest(
   "focus_navigation",
   "--test",
   "loading_visibility",
+  "--test",
+  "range_slider",
 );

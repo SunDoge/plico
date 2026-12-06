@@ -6,7 +6,7 @@ Stillroom 是独立的 Plico 桌面素材库，采用图片瀑布流和浮动玻
 cargo run --locked -p stillroom --features video
 ```
 
-打开照片后点击画面可围绕点击位置放大，再点击即可回到适应窗口。右侧可切换 Info 和 Similar。下方缩略图与方向键可切换素材，Esc 返回素材库。启用 `video` 需要 libmpv。导入视频需要 FFmpeg 与 ffprobe。
+打开照片后点击画面可围绕点击位置放大，再点击即可回到适应窗口。右侧可切换 Info 和 Similar。下方缩略图与方向键可切换素材，Esc 返回素材库。`video` 功能使用 GStreamer 内嵌播放，支持暂停、拖动进度和静音。运行前请安装 [GStreamer 开发包、运行时和解码插件](../../docs/video.md#desktop-gstreamer)。导入视频需要 `ffmpeg` 和 `ffprobe` 提取封面与元数据。
 
 ```sh
 mkdir -p reports/stillroom

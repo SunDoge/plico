@@ -3,7 +3,7 @@ use crate::{
     icons::*,
     media::{Asset, Kind},
 };
-use plico::{SvgAsset, Theme, prelude::*};
+use plico::{Bitmap, SvgAsset, Theme, prelude::*};
 use plico_dev::App;
 use std::{collections::VecDeque, path::PathBuf};
 
@@ -63,6 +63,7 @@ pub struct Playback {
     pub paused: bool,
     pub ended: bool,
     pub muted: bool,
+    pub seekable: bool,
     pub error: Option<String>,
 }
 
@@ -72,6 +73,7 @@ pub enum Effect {
     Open(PathBuf),
     Copy(String),
     LoadVideo(u64),
+    StopVideo,
     Pause(bool),
     Seek(f64),
     Mute(bool),
@@ -84,6 +86,7 @@ pub struct Library {
     pub effects: VecDeque<Effect>,
     pub notice: String,
     pub playback: Option<Playback>,
+    pub video_frame: Option<Bitmap>,
     pub importing: bool,
     pub selected: Option<u64>,
     pub video_inline: bool,
@@ -105,6 +108,7 @@ impl Library {
             effects: VecDeque::new(),
             notice: String::new(),
             playback: None,
+            video_frame: None,
             importing: false,
             selected: None,
             video_inline,
@@ -156,10 +160,11 @@ impl Library {
         if self.selected == Some(id) {
             return;
         }
-        self.effects.push_back(Effect::Pause(true));
+        self.effects.push_back(Effect::StopVideo);
         self.selected = Some(id);
         self.stillroom.reset();
         self.playback = None;
+        self.video_frame = None;
         self.zoom = 1.;
         self.pan = 0.5;
         if asset.kind == Kind::Video && self.video_inline {
@@ -168,9 +173,9 @@ impl Library {
     }
 
     fn back(&mut self) {
-        self.effects.push_back(Effect::Pause(true));
+        self.effects.push_back(Effect::StopVideo);
         self.selected = None;
-        self.stillroom.leave();
+        self.stillroom.leave(self.video_frame.take());
         self.playback = None;
         if self.design == Design::Framebank {
             self.related = false;
@@ -214,9 +219,6 @@ impl Library {
 
     fn toggle_video(&mut self) {
         if let Some(playback) = &self.playback {
-            if playback.ended {
-                self.effects.push_back(Effect::Seek(0.));
-            }
             self.effects
                 .push_back(Effect::Pause(!playback.paused && !playback.ended));
         }
@@ -450,11 +452,8 @@ impl Library {
             column(cx).width(size.0.max(width)).height(size.1.max(height)).shrink(0.).align(Align::Center)
                 .translate(-(size.0 - width).max(0.) * self.pan, 0.).justify(Justify::Center) + |cx|
             {
-                if asset.kind == Kind::Video
-                    && self.video_inline
-                    && self.playback.as_ref().is_some_and(|p| p.error.is_none())
-                {
-                    column(cx).key("framebank-video").width(size.0).height(size.1) + |_| {};
+                if let Some(frame) = self.video_frame.as_ref().filter(|_| asset.kind == Kind::Video) {
+                    bitmap(cx, frame).size(size.0, size.1).fit(ImageFit::Contain);
                 } else {
                     image(cx, &asset.poster).size(size.0, size.1);
                 }
@@ -478,8 +477,9 @@ impl Library {
                     text(cx, time_label(playback.position)).font_size(12).color(SUB);
                     let duration = playback.duration.max(asset.duration).max(0.1);
                     let mut position = playback.position.clamp(0., duration);
-                    if slider(cx, "Playback position", &mut position, 0. ..=duration).step(0.).width(0.).grow(1.)
-                        .changed()
+                    if playback.seekable
+                        && slider(cx, "Playback position", &mut position, 0. ..=duration).step(0.).width(0.)
+                            .grow(1.).retain_value_while_pressed().changed()
                     {
                         self.effects.push_back(Effect::Seek(position));
                     }
