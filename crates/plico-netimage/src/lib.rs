@@ -96,11 +96,12 @@ impl NetImageCache {
             .read_to_end(&mut bytes)
             .is_ok()
             && bytes.len() as u64 <= self.max_bytes
+            && !context.cancelled()
+            && let Ok(Some(record)) =
+                disk::StagedRecord::prepare(&path, &Metadata::default(), &bytes, self.disk_budget)
         {
             self.loads.place(url, &gate, context, || {
-                if disk::write(&path, &Metadata::default(), &bytes, self.disk_budget).is_ok()
-                    && path.is_file()
-                {
+                if matches!(record.publish(&path, self.disk_budget), Ok(true)) {
                     let _ = std::fs::remove_file(file);
                 }
             });
@@ -192,17 +193,22 @@ impl NetImageCache {
         let code = response.status().as_u16();
         let (mut meta, no_store) = Metadata::from_headers(response.headers(), unix_now());
         let store = |meta: &Metadata, bytes: &[u8]| {
-            if !no_store && !accept_for_disk(bytes) {
+            let Some(p) = &path else { return };
+            if context.cancelled() {
                 return;
             }
-            self.loads.place(url, gate, context, || {
-                let Some(p) = &path else { return };
-                if no_store {
+            if no_store {
+                self.loads.place(url, gate, context, || {
                     let _ = std::fs::remove_file(p);
-                } else {
-                    let _ = disk::write(p, meta, bytes, self.disk_budget);
-                }
-            });
+                });
+            } else if accept_for_disk(bytes)
+                && let Ok(Some(record)) =
+                    disk::StagedRecord::prepare(p, meta, bytes, self.disk_budget)
+            {
+                self.loads.place(url, gate, context, || {
+                    let _ = record.publish(p, self.disk_budget);
+                });
+            }
         };
         if code == 304
             && let Some((old, bytes)) = &cached

@@ -23,7 +23,7 @@ fn speculative_requests_share_workers_and_leave_only_valid_encoded_files() {
         move |key: &usize, _, _| {
             let (release, wait) = mpsc::channel();
             started.send((*key, release)).unwrap();
-            wait.recv_timeout(TIMEOUT).unwrap();
+            wait.recv_timeout(TIMEOUT * 3).unwrap();
             Ok(*key)
         },
         |_| 1,
@@ -34,7 +34,7 @@ fn speculative_requests_share_workers_and_leave_only_valid_encoded_files() {
     let cache = NetImageCache::new(Some(dir.path().to_owned()));
     let paths = Arc::new(Mutex::new(Vec::new()));
 
-    // Hold all six workers before enqueueing the preloads and fence marker.
+    // Hold all six workers, then queue a visible request before speculative work.
     let mut releases = Vec::new();
     for i in 0..6 {
         loader.request(i, false, |_| ());
@@ -54,7 +54,13 @@ fn speculative_requests_share_workers_and_leave_only_valid_encoded_files() {
     // Visible marker is still live, speculative jobs stay eligible even after 2s.
     clock.store(3000, Ordering::SeqCst);
     loader.touch(&6);
+    releases.pop().unwrap().send(()).unwrap();
+    // The HTTP listener is deliberately not serving yet. The visible request
+    // must start even though the newer preloads would block this worker.
+    let (marker, release) = starts.recv_timeout(TIMEOUT).unwrap();
+    assert_eq!(marker, 6);
     let recorded = paths.clone();
+    let (served, server_done) = mpsc::channel();
     let thread = std::thread::spawn(move || {
         // Serve exactly two expected requests; a cancelled request or an
         // accidental duplicate leaves the recorded paths or cache incorrect.
@@ -77,21 +83,20 @@ fn speculative_requests_share_workers_and_leave_only_valid_encoded_files() {
             )
             .unwrap();
         }
+        served.send(()).unwrap();
     });
-    releases.pop().unwrap().send(()).unwrap();
-    let (marker, release) = starts.recv_timeout(TIMEOUT).unwrap();
-    assert_eq!(marker, 6);
     release.send(()).unwrap();
+    assert!(complete.recv_timeout(TIMEOUT).unwrap());
+    server_done.recv_timeout(TIMEOUT).unwrap();
+    thread.join().unwrap();
     for release in releases {
         release.send(()).unwrap();
     }
-    assert!(complete.recv_timeout(TIMEOUT).unwrap());
-    thread.join().unwrap();
     assert_eq!(*paths.lock().unwrap(), ["/bad", "/good"]);
-    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     let later = cache
         .load_with_source(&urls[0], false, |body| Ok::<_, &str>(body.to_vec()))
         .unwrap();
     assert_eq!(later.source, plico_netimage::ImageSource::FreshDisk);
     assert!(later.image.starts_with(b"<svg"));
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
 }
