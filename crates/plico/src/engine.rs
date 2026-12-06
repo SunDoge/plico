@@ -1211,6 +1211,12 @@ impl Engine {
         &self.declarations
     }
 
+    /// Read the stored style for host geometry without resolving field or accessibility state.
+    #[doc(hidden)]
+    pub fn retained_style(&self, entity: Entity) -> Option<&Style> {
+        self.nodes.get(entity).map(|node| &node.style)
+    }
+
     pub fn node(&self, entity: Entity) -> Option<NodeRef<'_>> {
         let n = self.nodes.get(entity)?;
         let mut style = n.style;
