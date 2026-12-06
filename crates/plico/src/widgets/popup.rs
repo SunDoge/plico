@@ -1110,31 +1110,34 @@ pub fn context_menu_base<'u, 'e, 's>(
     state: &'s mut ContextMenuState,
     label: impl Into<Cow<'s, str>>,
 ) -> crate::ModalBase<'u, 'e, 's> {
-    if let Some(target) = cx.engine.declared_popup_anchor(anchor.0)
-        && cx
-            .engine
-            .node(target)
-            .is_some_and(|node| !node.style.disabled)
-    {
-        let bounds = cx.engine.presentation_bounds(target);
-        if cx.engine.secondary_clicked(target) {
-            let keyboard = cx
+    // A dormant menu does not need an anchor unless the input targets it.
+    if state.is_open() || cx.engine.pending_secondary_click_for_anchor(anchor.0) {
+        if let Some(target) = cx.engine.declared_popup_anchor(anchor.0)
+            && cx
                 .engine
-                .menu_keyboard_focus
-                .take()
-                .is_some_and(|(owner, _)| owner == target);
-            state.open();
-            if !keyboard {
-                state.point =
-                    bounds
+                .node(target)
+                .is_some_and(|node| !node.style.disabled)
+        {
+            if cx.engine.secondary_clicked(target) {
+                let keyboard = cx
+                    .engine
+                    .menu_keyboard_focus
+                    .take()
+                    .is_some_and(|(owner, _)| owner == target);
+                state.open();
+                if !keyboard {
+                    state.point = cx
+                        .engine
+                        .presentation_bounds(target)
                         .zip(cx.pointer_position())
                         .map(|([left, top, _, _], (x, y))| {
                             [(x - f64::from(left)) as f32, (y - f64::from(top)) as f32]
                         });
+                }
             }
+        } else {
+            state.close();
         }
-    } else {
-        state.close();
     }
     cx.modal(&mut state.popup)
         .title(label)
@@ -1146,3 +1149,6 @@ pub fn context_menu_base<'u, 'e, 's>(
             ..Default::default()
         })
 }
+
+#[cfg(test)]
+mod context_menu_profile;

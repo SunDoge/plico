@@ -1988,6 +1988,13 @@ impl Engine {
             self.secondary_clicks.push(entity);
         }
     }
+    pub(crate) fn pending_secondary_click_for_anchor(&self, token: u64) -> bool {
+        self.secondary_clicks.iter().any(|&entity| {
+            self.nodes.get(entity).is_some_and(|node| {
+                node.touched == self.epoch && node.style.anchor_id == Some(token)
+            })
+        })
+    }
     pub(crate) fn secondary_clicked(&mut self, entity: Entity) -> bool {
         if let Some(i) = self.secondary_clicks.iter().position(|id| *id == entity) {
             self.secondary_clicks.swap_remove(i);

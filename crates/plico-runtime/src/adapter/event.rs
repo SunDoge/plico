@@ -110,15 +110,22 @@ impl Adapter {
         };
         self.secondary_pressed = None;
         if Some(pressed) == hit.and_then(|hit| Self::context_menu_owner(engine, hit)) {
-            if engine
-                .node(pressed)
-                .is_some_and(|n| n.style.layout.drawn_context_target)
-            {
-                self.focus_visible = false;
-            }
-            engine.queue_secondary_click(pressed);
+            self.queue_owned_secondary_click(engine, pressed);
         }
         true
+    }
+
+    fn queue_owned_secondary_click(&mut self, engine: &mut Engine, owner: Entity) {
+        if engine
+            .node(owner)
+            .is_some_and(|node| node.style.layout.drawn_context_target)
+        {
+            self.focus_visible = false;
+            // The closed menu does not observe its anchor on idle frames.
+            let bounds = self.backend_id(owner).and_then(|id| self.visual_bounds(id));
+            engine.set_presentation_bounds(owner, bounds);
+        }
+        engine.queue_secondary_click(owner);
     }
 
     pub(super) fn activate_collection_item(
@@ -1127,9 +1134,8 @@ impl Adapter {
                         .node(owner)
                         .is_some_and(|n| n.style.layout.drawn_context_target)
                 {
-                    self.focus_visible = false;
                     self.pressed = None;
-                    engine.queue_secondary_click(owner);
+                    self.queue_owned_secondary_click(engine, owner);
                     return EventResponse::handled();
                 }
                 if p.phase == PointerPhase::Down
