@@ -1,5 +1,6 @@
 //! Headless control matrices mounted directly in the retained tree.
 
+use gallery::component_preview::{ComponentPreview, PreviewView};
 use napi::bindgen_prelude::{Error, Result};
 use napi_derive::napi;
 use plico_renderer::{FrameSource, ImeEvent, SemanticRole, UiEvent};
@@ -29,6 +30,7 @@ pub struct SwitchConfig {
 }
 
 enum Controls {
+    Preview(PreviewView),
     Slider { config: SliderConfig, value: f64 },
     Switch { checked: bool, disabled: bool },
     TextInput { value: String, multiline: bool },
@@ -38,8 +40,21 @@ enum Controls {
 }
 
 impl TreeView for Controls {
+    fn theme(&self) -> Theme {
+        if let Self::Preview(view) = self {
+            view.theme()
+        } else {
+            Theme::light()
+        }
+    }
+
     fn show(&mut self, ui: &mut Ui<'_>) {
+        if let Self::Preview(view) = self {
+            view.show(ui);
+            return;
+        }
         column().align(Align::Start).show(ui, |ui| match self {
+            Self::Preview(_) => unreachable!(),
             Self::Slider { config, value } => {
                 let length = config.length as f32;
                 let (width, height) = if config.vertical {
@@ -296,6 +311,16 @@ impl TreeSession {
         self.apply(Command::PointerMove { x: to_x, y: to_y })?;
         self.apply(Command::PointerUp { x: to_x, y: to_y })
     }
+}
+
+#[napi]
+pub fn mount_retained_preview(slug: String) -> Result<TreeSession> {
+    let view = ComponentPreview::from_slug(&slug)
+        .and_then(|preview| preview.tree_view(Theme::light()))
+        .ok_or_else(|| Error::from_reason(format!("unknown retained Gallery preview: {slug}")))?;
+    Ok(TreeSession {
+        tester: TreeTester::new(Controls::Preview(view)),
+    })
 }
 
 #[napi]

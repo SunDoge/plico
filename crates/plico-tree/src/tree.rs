@@ -1258,7 +1258,7 @@ impl Tree {
         let Some(widget) = self.inner.get_pod(id).and_then(|pod| pod.widget.as_deref()) else {
             return false;
         };
-        if !widget.interactive() {
+        if !widget.interactive() && !widget.focusable() {
             return false;
         }
         let result = edit(

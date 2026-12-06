@@ -405,6 +405,10 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
             SemanticAction::SetNumericValue { target, value } => {
                 self.edit_accessible_widget(target, |widget| widget.set_numeric_value(value))
             }
+            SemanticAction::Increment { target } | SemanticAction::Decrement { target } => {
+                let increase = matches!(action, SemanticAction::Increment { .. });
+                self.edit_accessible_widget(target, |widget| widget.step_numeric_value(increase))
+            }
             SemanticAction::SetTextSelection {
                 target,
                 revision,

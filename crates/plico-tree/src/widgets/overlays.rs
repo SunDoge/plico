@@ -1,18 +1,15 @@
 //! Complete selection & overlay control family composed from `plico-tree` owned builders.
 //!
-//! Covers: `toggle_button`, `checkbox_group`, `radio_group`, `range_slider`,
+//! Covers: `toggle_button`, `checkbox_group`, `radio_group`,
 //! `menu_button`, `split_button`, `combobox`, `command_palette`, `alert_dialog`,
 //! `tooltip`, and `toast_host`.
 
-use std::ops::RangeInclusive;
-
 use crate::{
-    fmt,
     style::{Align, Color, Elevation, Justify},
     ui::Ui,
     widgets::{
         InputNavigation, Tone, button, button_base, checkbox, column, divider, modal, radio, row,
-        scroll, slider, spacer, text, text_input, toast,
+        scroll, spacer, text, text_input, toast,
     },
 };
 
@@ -72,36 +69,6 @@ pub fn radio_group(ui: &mut Ui<'_>, items: &[&str], selected: &mut usize) -> boo
         });
     });
     changed
-}
-
-/// Dual-bound range slider keeping `*low <= *high`; returns `true` when either end changes.
-#[track_caller]
-#[rustfmt::skip]
-pub fn range_slider(
-    ui: &mut Ui<'_>,
-    label: &str,
-    low: &mut f64,
-    high: &mut f64,
-    range: RangeInclusive<f64>,
-) -> bool {
-    let before = (*low, *high);
-    ui.scope(|ui| {
-        column().width_full().gap(6.).show(ui, |ui| {
-            row().width_full().justify(Justify::SpaceBetween).show(ui, |ui| {
-                text(label).font_size(13.).weight(500).show(ui);
-                fmt!("{:.0} – {:.0}", *low, *high).font_size(12.).color(Color::Muted).show(ui);
-            });
-            slider(format!("{label} min"), low, range.clone()).width_full().show(ui);
-            if *low > *high {
-                *high = *low;
-            }
-            slider(format!("{label} max"), high, range).width_full().show(ui);
-            if *high < *low {
-                *low = *high;
-            }
-        });
-    });
-    (*low - before.0).abs() > 1e-9 || (*high - before.1).abs() > 1e-9
 }
 
 /// Dropdown action menu button; returns the index of the clicked menu item if any.

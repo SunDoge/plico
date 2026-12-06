@@ -445,7 +445,11 @@ impl<'a> EventCx<'a> {
     /// Request keyboard focus for this widget.
     #[inline]
     pub fn focus_self(&mut self) {
-        *self.request_focus = Some(self.node_id);
+        self.focus_node(self.node_id);
+    }
+
+    pub(crate) fn focus_node(&mut self, node: NodeId) {
+        *self.request_focus = Some(node);
     }
 }
 
@@ -554,6 +558,11 @@ pub trait Widget: Any {
 
     /// Accept a numeric value from assistive technology or scripted input.
     fn set_numeric_value(&mut self, _value: f64) -> EventResult {
+        EventResult::IGNORED
+    }
+
+    /// Apply one authored numeric step for an accessibility increment or decrement.
+    fn step_numeric_value(&mut self, _increase: bool) -> EventResult {
         EventResult::IGNORED
     }
 

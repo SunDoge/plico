@@ -26,9 +26,11 @@ pub mod kit;
 mod number_input;
 pub mod overlay;
 pub mod overlays;
+mod range_slider;
 pub mod scroll;
 pub mod shader;
 pub mod slider;
+mod slider_track;
 pub mod svg;
 pub mod text;
 pub mod toggle;
@@ -62,8 +64,9 @@ pub use number_input::{NumberInput, number_input};
 pub use overlay::{Modal, ModalWidget, modal};
 pub use overlays::{
     AlertChoice, SplitAction, alert_dialog, checkbox_group, combobox, command_palette, menu_button,
-    radio_group, range_slider, split_button, toast_host, toggle_button, tooltip,
+    radio_group, split_button, toast_host, toggle_button, tooltip,
 };
+pub use range_slider::{RangeSlider, range_slider};
 pub use scroll::{Scroll, ScrollWidget, scroll};
 pub use shader::{Shader, ShaderWidget, shader};
 pub use slider::{Slider, SliderWidget, slider};

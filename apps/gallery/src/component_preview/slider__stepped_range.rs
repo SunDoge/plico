@@ -1,16 +1,17 @@
 //! Select a price range in ten-unit steps.
 //! @name Stepped range
 
-use plico::prelude::*;
+use plico_tree::prelude::*;
 
-#[component]
 #[rustfmt::skip]
-pub(super) fn preview(cx: &mut UiContext) {
-    let range = cx.state(|| (50., 50.));
-    let (mut low, mut high) = range.get();
-    column(cx).width(220).gap(10) + |cx| {
-        text!(cx, "${low:.0} to ${high:.0}");
-        range_slider(cx, "Price", &mut low, &mut high, 0.0..=100.0).step(10.).width(220);
-    };
-    range.set((low, high));
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    ui.local(
+        || (50., 50.),
+        |(low, high), ui| {
+            column().width(220.).gap(10.).show(ui, |ui| {
+                fmt!("${low:.0} to ${high:.0}").show(ui);
+                range_slider("Price", low, high, 0. ..=100.).width(220.).step(10.).show(ui);
+            });
+        },
+    );
 }

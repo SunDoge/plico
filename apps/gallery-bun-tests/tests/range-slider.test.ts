@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { centerOf, widthOf } from "../support/geometry";
 import { target } from "./fixtures";
 
@@ -13,7 +13,7 @@ for (const variant of ["range", "stepped-range"]) {
     { at: 50, to: 20 },
     { at: 50, to: 80 },
   ])(variant + " unfolds coincident thumbs from $at to $to", ({ at, to }) => {
-    const ui = mountPreview("slider--" + variant);
+    const ui = mountRetainedPreview("slider--" + variant);
     // Reach the meeting point without attempting to cross the other thumb.
     if (at === 100) ui.setNumericValue(high.label, at);
     ui.setNumericValue(low.label, at);
@@ -35,7 +35,7 @@ for (const variant of ["range", "stepped-range"]) {
 }
 
 test("a stepped grab off center waits for a full snap and keeps the chosen thumb on reversal", () => {
-  const ui = mountPreview("slider--stepped-range");
+  const ui = mountRetainedPreview("slider--stepped-range");
   const thumb = ui.control(high);
   const [x, y] = centerOf(thumb);
   const offset = widthOf(thumb) / 4;
@@ -51,7 +51,7 @@ test("a stepped grab off center waits for a full snap and keeps the chosen thumb
 });
 
 test("a track press away from coincident thumbs moves the nearest endpoint immediately", () => {
-  const ui = mountPreview("slider--stepped-range");
+  const ui = mountRetainedPreview("slider--stepped-range");
   const [x, y] = centerOf(ui.control(high));
   ui.pressAt(x - 50, y);
   expect(ui.control(low).numericValue).toBeLessThan(50);
@@ -60,7 +60,7 @@ test("a track press away from coincident thumbs moves the nearest endpoint immed
 });
 
 test("range handles reserve arrows and bounds for the focused endpoint", () => {
-  const ui = mountPreview("slider--range");
+  const ui = mountRetainedPreview("slider--range");
   ui.key("Tab");
   expect(ui.control(low).focused).toBe(true);
   ui.key("PageUp");
@@ -84,7 +84,7 @@ test.each([
   { slug: "slider", page: 10 },
   { slug: "slider--stepped", page: 20 },
 ])("ordinary $slug keeps page steps of at least one tick", ({ slug, page }) => {
-  const ui = mountPreview(slug);
+  const ui = mountRetainedPreview(slug);
   const volume = target("slider", "Volume");
   ui.key("Tab");
   ui.key("PageUp");

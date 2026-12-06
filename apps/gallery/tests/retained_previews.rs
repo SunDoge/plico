@@ -8,8 +8,11 @@ fn gallery_registry_mounts_migrated_previews_with_their_public_slugs() {
         ("decimal-input", "Amount"),
         ("editable-text", "release-notes.md"),
         ("number-input", "Copies"),
+        ("range-slider", "Price minimum"),
         ("slider", "Volume"),
+        ("slider--range", "Price maximum"),
         ("slider--stepped", "Volume"),
+        ("slider--stepped-range", "Price minimum"),
         ("slider--vertical", "Volume"),
         ("switch", "Notifications"),
         ("switch--states", "Audit log"),
@@ -49,4 +52,35 @@ fn an_editor_preview_centers_its_own_size_inside_local_state() {
     assert!((right + left - 800.).abs() < 1., "{input:?}");
     assert!((top + bottom - 600.).abs() < 1., "{input:?}");
     assert!(bottom - top < 60., "{input:?}");
+}
+
+#[test]
+fn range_thumb_accepts_accessibility_steps_without_stealing_pointer_routing() {
+    use plico_renderer::{FrameSource, SemanticAction, SemanticRole};
+
+    let preview = ComponentPreview::from_slug("slider--stepped-range").unwrap();
+    let mut tester = TreeTester::new(preview.tree_view(Theme::light()).unwrap());
+    let thumb = |tester: &TreeTester<_>, name| {
+        tester
+            .semantics()
+            .node_by_role(SemanticRole::Slider, name, None)
+            .unwrap()
+            .clone()
+    };
+    let high = thumb(&tester, "Price maximum");
+    assert!(
+        tester
+            .source
+            .handle_semantic_action(SemanticAction::Increment { target: high.id })
+    );
+    tester.frame();
+    assert_eq!(thumb(&tester, "Price minimum").numeric_value, Some(50.));
+    assert_eq!(thumb(&tester, "Price maximum").numeric_value, Some(60.));
+    assert!(
+        tester
+            .source
+            .handle_semantic_action(SemanticAction::Decrement { target: high.id })
+    );
+    tester.frame();
+    assert_eq!(thumb(&tester, "Price maximum").numeric_value, Some(50.));
 }

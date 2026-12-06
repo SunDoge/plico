@@ -400,7 +400,11 @@ impl<'t> Ui<'t> {
     }
 
     #[inline]
-    fn with_parent<R>(&mut self, child_id: NodeId, body: impl FnOnce(&mut Ui<'_>) -> R) -> R {
+    pub(crate) fn with_parent<R>(
+        &mut self,
+        child_id: NodeId,
+        body: impl FnOnce(&mut Ui<'_>) -> R,
+    ) -> R {
         let frame = self.enter_parent(child_id);
         let result = body(self);
         self.leave_parent(frame);
