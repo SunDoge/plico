@@ -159,6 +159,7 @@ impl Renderer {
         Self {
             pipeline: pipelines.default_pipeline.clone(),
             material_module: pipelines.default_module.clone(),
+            images: crate::image::ImageCache::with_samplers(pipelines.image_samplers.clone()),
             pipelines,
             device,
             queue,
@@ -218,7 +219,6 @@ impl Renderer {
             },
             scene_background: None,
             scroll_reuse: Default::default(),
-            images: Default::default(),
             path_masks: None,
             svgs: Default::default(),
             paths: Default::default(),

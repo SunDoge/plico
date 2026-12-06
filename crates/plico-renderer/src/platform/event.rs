@@ -584,9 +584,9 @@ pub struct ScreenshotRequest {
 
 /// Renderer work for one frame, blended into [`FrameStats`].
 ///
-/// wgpu's GPU timing brackets the root command encoder, including its final
-/// blit or readback copy. Separate image mip prefixes are reflected in the
-/// command buffer count.
+/// wgpu's GPU timing spans root rendering and the final window blit, when
+/// present. Offscreen capture ends GPU timing before the pixel readback copy.
+/// Separate image mip prefixes are reflected in the command buffer count.
 #[derive(Debug, Clone, Copy, Default, PartialEq, serde::Serialize)]
 pub struct FrameBudgetSample {
     /// CPU time building the instance stream.

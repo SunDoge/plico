@@ -132,3 +132,68 @@ fn rounded_shadow_matches_high_resolution_gaussian_convolution() {
         }
     }
 }
+
+#[test]
+#[ignore = "manual GPU profile of scrolling card shadows"]
+fn profile_scrolling_card_shadows() {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let mut body = Scene::new();
+    for row in 0..4 {
+        for column in 0..4 {
+            let x = f64::from(195 + column * 186);
+            let y = f64::from(24 + row * 312);
+            let card = Rect::new(x, y, x + 162., y + 288.);
+            for (offset, sigma, alpha) in [(2., 3., 43), (5., 6., 34)] {
+                body.draw_box_shadow_profile(
+                    Affine::translate((0., offset)),
+                    card,
+                    Color::from_rgba8(0, 0, 0, alpha),
+                    ShadowProfile {
+                        radius: 12.,
+                        std_dev: sigma,
+                        corner_smoothing: 1.,
+                    },
+                );
+            }
+            body.fill(
+                peniko::Fill::NonZero,
+                Affine::IDENTITY,
+                Color::from_rgb8(51, 65, 85),
+                None,
+                &card.to_rounded_rect(12.),
+            );
+        }
+    }
+    let mut gpu = Vec::new();
+    let mut pixels = DefaultHasher::new();
+    for frame in 0..72 {
+        let mut scene = Scene::new();
+        scene.push_clip_layer(Affine::IDENTITY, &Rect::new(181., 0., 950., 740.));
+        scene.append_cached_scene(
+            body.clone(),
+            Affine::translate((0., -f64::from(frame) * 4.25)),
+        );
+        scene.pop_layer();
+        let output = renderer
+            .render_scene(&scene, [960, 740], [0.12, 0.16, 0.23, 1.], false)
+            .unwrap();
+        if frame >= 8 {
+            gpu.push(
+                renderer
+                    .frame_budget()
+                    .gpu_ms
+                    .expect("enable PLICO_GPU_TIMER=1"),
+            );
+            output.hash(&mut pixels);
+        }
+    }
+    gpu.sort_unstable_by(f64::total_cmp);
+    eprintln!(
+        "GPU p50 {:.3} ms, p95 {:.3} ms, pixels {:016x}",
+        gpu[32],
+        gpu[60],
+        pixels.finish()
+    );
+}

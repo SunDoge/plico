@@ -24,6 +24,16 @@ impl Instance {
     const VIDEO: f32 = 9.;
     // This slot is otherwise only used by the image branch of the quad shader.
     const ERASE: f32 = 2.;
+    // For images, config.y selects additive blending (1) or a coverage ring (-1).
+    const COVERAGE_RING: f32 = -1.;
+
+    fn vertex_count(&self) -> u32 {
+        if self.config[2] == 4. && self.config[1] == Self::COVERAGE_RING {
+            24
+        } else {
+            6
+        }
+    }
 
     fn erases(&self) -> bool {
         self.clip_params[3] == Self::ERASE
@@ -133,7 +143,7 @@ struct PassScratch {
     instances: Vec<Instance>,
     scissors: Vec<InstanceScissor>,
     images: Vec<std::rc::Rc<crate::image::GpuImage>>,
-    image_slots: std::collections::HashMap<usize, usize>,
+    image_slots: rustc_hash::FxHashMap<usize, usize>,
     backdrops: Vec<plico_renderer::ShaderEffect>,
     deferred_layers: Vec<crate::scene::PreparedLayer>,
 }
@@ -231,8 +241,7 @@ pub struct FrameBatchStats {
     /// Painter-ordered draws omitted because a later opaque rectangle covers
     /// their complete visible bounds. Scope markers are never counted.
     pub occlusion_culled_draws: u64,
-    /// Border-only source quads split into scissored strips so their
-    /// transparent interior is never shaded.
+    /// Analytical or rasterized rings drawn as strips around a transparent center.
     pub ring_split_quads: u64,
     /// Prepared draws clipped by an analytical rounded rectangle instead of a
     /// sampled coverage mask.
@@ -473,6 +482,14 @@ impl Renderer {
         mut encoder: wgpu::CommandEncoder,
     ) -> Result<Option<wgpu::SubmissionIndex>> {
         let slot = self.end_gpu_budget(&mut encoder);
+        self.submit_timed_frame_commands(encoder, slot)
+    }
+
+    fn submit_timed_frame_commands(
+        &mut self,
+        encoder: wgpu::CommandEncoder,
+        slot: Option<usize>,
+    ) -> Result<Option<wgpu::SubmissionIndex>> {
         let final_command = tracing::debug_span!(target: "plico::perf", "wgpu.finish_commands")
             .in_scope(|| encoder.finish());
         let prefixes = std::mem::take(&mut self.frame_prefix_commands);
@@ -794,6 +811,7 @@ struct ImageVertex {
     @interpolate(flat) @location(2) color: vec4f,
     @interpolate(flat) @location(3) color2: vec4f,
     @interpolate(flat) @location(4) atlas_tile: vec4f,
+    @interpolate(flat) @location(5) lod: f32,
     @interpolate(flat) @location(6) clip: vec4f,
     @location(7) uv: vec2f,
     @interpolate(flat) @location(8) gradient: vec4f,
@@ -807,6 +825,7 @@ struct ImageVertex {
     @location(1) color: vec4f,
     @location(2) color2: vec4f,
     @location(3) atlas_tile: vec4f,
+    @location(4) config: vec4f,
     @location(5) clip: vec4f,
     @location(6) uv: vec4f,
     @location(7) gradient: vec4f,
@@ -814,7 +833,7 @@ struct ImageVertex {
     @location(9) mask_rect: vec4f,
     @location(10) radii: vec4f,
 ) -> ImageVertex {
-    let geometry=quad_geometry(index,rect);
+    let geometry=image_geometry(index,rect,gradient,config.y<0.);
     let world=rect.xy+geometry.local;
     var out: ImageVertex;
     out.position=geometry.position;
@@ -823,40 +842,25 @@ struct ImageVertex {
     out.color=color;
     out.color2=color2;
     out.atlas_tile=atlas_tile;
+    out.lod=config.x;
     out.clip=clip;
     out.uv=uv.xy+geometry.local/rect.zw*uv.zw;
     if clip_params.y>0.5 {
         out.uv=vec2f(uv.x*world.x+uv.z*world.y,uv.y*world.x+uv.w*world.y)+gradient.zw;
     }
-    out.gradient=gradient;
+    out.gradient=select(gradient,vec4f(0.),config.y<0.);
     out.clip_params=clip_params;
     out.mask_rect=mask_rect;
     out.radii=radii;
     return out;
 }
 @fragment fn fs_main(input: ImageVertex) -> @location(0) vec4f {
-    let source_size=vec2f(textureDimensions(glyph_atlas,0));
-    let footprint=max(length(dpdx(input.uv)*source_size),length(dpdy(input.uv)*source_size));
-    let lod=clamp(log2(max(footprint,1.)),0.,max(input.color2.x-1.,0.));
     let world=(input.position.xy-frame.origin.zw)+frame.origin.xy;
     let clip_alpha=clip_coverage(world,input.clip,input.clip_params,input.mask_rect);
     if clip_alpha<=0. { discard; }
-    let extend=input.gradient.xy;
-    let uv=image_uv(input.uv,extend,input.atlas_tile);
-    var pixel: vec4f;
-    if input.clip_params.w< -1.5 {
-        pixel=sample_isolated_tile(input.local,input.atlas_tile);
-    } else if input.clip_params.w>0.5 {
-        let lower=i32(floor(lod));
-        let upper=min(lower+1,i32(max(input.color2.x,1.))-1);
-        pixel=bicubic(uv,extend,lower);
-        if upper!=lower && fract(lod)>0.0001 {
-            pixel=mix(pixel,bicubic(uv,extend,upper),fract(lod));
-        }
-    } else {
-        pixel=textureSampleLevel(glyph_atlas,glyph_sampler,uv,select(lod,0.,input.clip_params.w< -0.5));
-    }
-    pixel=image_color(pixel,input.color2,input.color);
+    let sampled=sample_image(input.uv,input.local,input.gradient.xy,input.atlas_tile,
+        input.clip_params.w,input.lod,input.color2.x);
+    let pixel=image_color(sampled,input.color2,input.color);
     return pixel*coverage(input.local,input.size,input.radii)*clip_alpha;
 }
 "#;
@@ -886,6 +890,7 @@ struct RunFlush {
     texture: RunTexture,
     mask: RunMask,
     scissor: Option<[u32; 4]>,
+    vertex_count: u32,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

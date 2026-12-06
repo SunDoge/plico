@@ -308,6 +308,7 @@ impl Renderer {
                         || RunMask::of(i) != mask
                         || plus(i) != plus(first)
                         || i.erases() != first.erases()
+                        || i.vertex_count() != first.vertex_count()
                 }) || scratch.scissors.iter().any(|s| s.ring().is_some())
                 {
                     scratch.clear_references();
@@ -325,6 +326,7 @@ impl Renderer {
                     plus: plus(first),
                     erase: first.erases(),
                     scissor: None,
+                    vertex_count: first.vertex_count(),
                 })
             } else {
                 None
@@ -536,7 +538,7 @@ impl Renderer {
                     &scratch.scissors,
                     None,
                     &[[0, 0, w, h]],
-                    &mut None,
+                    &mut super::encode::DrawPassState::default(),
                     tile.origin,
                     &mut draws,
                     &mut classes,

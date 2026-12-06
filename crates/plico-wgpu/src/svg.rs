@@ -1,12 +1,15 @@
 //! Cached resvg raster fallback for retained SVG trees. No Vello scene translation.
 use crate::byte_lru::ByteLru;
+use crate::mask::CoveragePixels;
+use crate::path::RasterImage;
 use crate::{Error, Result};
 use peniko::{Blob, ImageAlphaType, ImageData, ImageFormat};
 use plico_renderer::SvgDocument;
+use resvg::tiny_skia::{Pixmap, PixmapMut, Transform};
 use std::sync::Arc;
 struct Raster {
     _document: SvgDocument,
-    image: ImageData,
+    image: RasterImage,
 }
 pub(crate) struct SvgRasterSize {
     input: [u32; 2],
@@ -49,12 +52,14 @@ impl SvgRasterSize {
 }
 
 pub(crate) struct SvgCache {
-    entries: ByteLru<(usize, u32, u32, u16), Raster>,
+    entries: ByteLru<(usize, u32, u32, u16, bool), Raster>,
+    mask_scratch: Vec<u8>,
 }
 impl Default for SvgCache {
     fn default() -> Self {
         Self {
             entries: ByteLru::new(128),
+            mask_scratch: Vec::new(),
         }
     }
 }
@@ -63,35 +68,65 @@ impl SvgCache {
         self.entries.stats()
     }
     #[tracing::instrument(level = "debug", target = "plico::perf", name = "wgpu.svg", skip_all)]
-    pub fn raster(&mut self, document: &SvgDocument, raster: SvgRasterSize) -> Result<ImageData> {
+    pub fn raster(
+        &mut self,
+        document: &SvgDocument,
+        raster: SvgRasterSize,
+        mask: bool,
+    ) -> Result<RasterImage> {
         let size = document.0.size();
         let [width, height] = raster.input;
         let [cw, ch] = raster.output;
         let ticks = raster.ticks;
-        let key = (Arc::as_ptr(&document.0) as usize, width, height, ticks);
+        let key = (
+            Arc::as_ptr(&document.0) as usize,
+            width,
+            height,
+            ticks,
+            mask,
+        );
         if let Some(entry) = self.entries.get(&key) {
             return Ok(entry.image.clone());
         }
-        let mut pixmap =
-            resvg::tiny_skia::Pixmap::new(cw, ch).ok_or_else(|| Error::InvalidInput {
-                reason: "SVG raster allocation failed".into(),
-            })?;
-        resvg::render(
-            &document.0,
-            resvg::tiny_skia::Transform::from_translate(cw as f32 * 0.5, ch as f32 * 0.5)
-                .pre_rotate(f32::from(ticks) / 16.)
-                .pre_translate(-(width as f32) * 0.5, -(height as f32) * 0.5)
-                .pre_scale(width as f32 / size.width(), height as f32 / size.height()),
-            &mut pixmap.as_mut(),
-        );
-        let pixels = pixmap.take();
-        let bytes = pixels.len();
-        let image = ImageData {
-            data: Blob::new(Arc::new(pixels)),
-            format: ImageFormat::Rgba8,
-            alpha_type: ImageAlphaType::AlphaPremultiplied,
-            width: cw,
-            height: ch,
+        let transform = Transform::from_translate(cw as f32 * 0.5, ch as f32 * 0.5)
+            .pre_rotate(f32::from(ticks) / 16.)
+            .pre_translate(-(width as f32) * 0.5, -(height as f32) * 0.5)
+            .pre_scale(width as f32 / size.width(), height as f32 / size.height());
+        let allocation_error = || Error::InvalidInput {
+            reason: "SVG raster allocation failed".into(),
+        };
+        let bytes = cw as usize * ch as usize;
+        let (image, bytes) = if mask {
+            // Like MyGO's icon canvas, reuse the RGBA working buffer and
+            // keep only coverage. Large illustrations use temporary storage.
+            let mut temporary = Vec::new();
+            let scratch = if bytes * 4 <= 256 * 1024 {
+                &mut self.mask_scratch
+            } else {
+                &mut temporary
+            };
+            scratch.clear();
+            scratch.resize(bytes * 4, 0);
+            let mut pixmap = PixmapMut::from_bytes(scratch, cw, ch).ok_or_else(allocation_error)?;
+            resvg::render(&document.0, transform, &mut pixmap);
+            let pixels = crate::coverage_pixels::extract_alpha(scratch);
+            (
+                RasterImage::Coverage(CoveragePixels::new(pixels, cw, ch)),
+                bytes,
+            )
+        } else {
+            let mut pixmap = Pixmap::new(cw, ch).ok_or_else(allocation_error)?;
+            resvg::render(&document.0, transform, &mut pixmap.as_mut());
+            (
+                RasterImage::Color(ImageData {
+                    data: Blob::new(Arc::new(pixmap.take())),
+                    format: ImageFormat::Rgba8,
+                    alpha_type: ImageAlphaType::AlphaPremultiplied,
+                    width: cw,
+                    height: ch,
+                }),
+                bytes * 4,
+            )
         };
         self.entries.put(
             key,

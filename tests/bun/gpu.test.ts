@@ -19,6 +19,18 @@ cargoTest(
   "--test-threads=1",
 );
 cargoTest(
+  "wgpu SVG atlas preserves pixels through recolor, rotation, and atlas pressure",
+  "-p",
+  "plico-wgpu",
+  "--test",
+  "svg_visibility",
+  "--",
+  "--ignored",
+  "--skip",
+  "profile_",
+  "--test-threads=1",
+);
+cargoTest(
   "wgpu scroll copy matches full replay",
   "-p",
   "plico-wgpu",

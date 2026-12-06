@@ -91,6 +91,66 @@ fn split_rings_preserve_damage_and_cropped_layer_coordinates() {
 }
 
 #[test]
+#[ignore = "requires a working wgpu adapter"]
+fn raster_rings_skip_only_proven_transparent_pixels() {
+    use kurbo::Shape;
+    use plico_renderer::{corner_shape::corner_shape, style::CornerRadii};
+
+    let outer = Rect::new(90., 70., 910., 630.);
+    let radii = CornerRadii::uniform(30.);
+    let border = 2.;
+    let mut ring = corner_shape(outer, radii, 1.).into_bez_path();
+    let inner = corner_shape(outer.inset(-border), radii.inset(border as f32), 1.);
+    ring.extend(inner.into_bez_path().elements().iter().copied());
+
+    let size = [1024, 720];
+    let background = [0.03, 0.04, 0.06, 1.];
+    let mut split = pollster::block_on(Renderer::new()).unwrap();
+    let mut whole = pollster::block_on(Renderer::new()).unwrap();
+    whole.force_no_ring_splitting(true);
+    for frame in 0..6 {
+        split.force_general_pipelines(frame % 2 == 1);
+        whole.force_general_pipelines(frame % 2 == 1);
+        let mut scene = Scene::new();
+        scene.push_layer(
+            BlendMode::default(),
+            0.8,
+            Affine::IDENTITY,
+            &Rect::new(91., 71., 940., 650.),
+            None,
+        );
+        let mut path = ring.clone();
+        if frame == 3 {
+            // An island of ink across the center rules out splitting.
+            path.extend(Rect::new(400., 320., 600., 380.).path_elements(0.1));
+        }
+        scene.fill(
+            peniko::Fill::EvenOdd,
+            Affine::translate((frame as f64 * 0.375, 0.)),
+            Color::from_rgba8(64, 160, 255, 220),
+            None,
+            &path,
+        );
+        scene.pop_layer();
+        let actual = split.render_scene(&scene, size, background, true).unwrap();
+        let expected = whole.render_scene(&scene, size, background, false).unwrap();
+        assert!(actual == expected, "frame {frame}");
+        assert_eq!(
+            split.batch_stats().ring_split_quads,
+            u64::from(frame != 3),
+            "frame {frame}"
+        );
+        if frame == 0 {
+            assert_eq!(split.batch_stats().instances, whole.batch_stats().instances);
+            assert_eq!(
+                split.batch_stats().draw_calls,
+                whole.batch_stats().draw_calls
+            );
+        }
+    }
+}
+
+#[test]
 #[ignore = "manual GPU profile"]
 fn profile_large_border_only_panel() {
     fn median(samples: &mut [f64]) -> f64 {

@@ -1621,7 +1621,7 @@ impl Renderer {
                                 crate::image::CoveragePath {
                                     quad: q,
                                     image,
-                                    tint,
+                                    tint: crate::image::CoverageTint::Path(tint),
                                     grayscale,
                                 },
                             )));
@@ -2418,21 +2418,32 @@ impl Renderer {
                             *ink_slot = Some(Rect::ZERO);
                             continue;
                         }
-                        let image = self.svgs.raster(document, raster)?;
-                        draws.push(image_draw(
-                            &mut payloads,
-                            crate::image::ImageQuad {
-                                grayscale,
-                                tint,
-                                quad: q,
-                                image,
-                                uv: [0., 0., 1., 1.],
-                                uv_transform: None,
-                                quality: peniko::ImageQuality::Low,
-                                extend: [peniko::Extend::Pad; 2],
-                                alpha: 1.,
-                            },
-                        ));
+                        let image = self.svgs.raster(document, raster, tint.is_some())?;
+                        let draw = match image {
+                            crate::path::RasterImage::Coverage(image) => {
+                                let Some(crate::image::ImageTint::Color(color)) = tint else {
+                                    unreachable!("an SVG coverage raster has a color tint");
+                                };
+                                PreparedDraw::CoveragePath(stash(
+                                    &mut payloads.coverage_paths,
+                                    crate::image::CoveragePath {
+                                        quad: q,
+                                        image,
+                                        tint: crate::image::CoverageTint::Image(color),
+                                        grayscale,
+                                    },
+                                ))
+                            }
+                            crate::path::RasterImage::Color(image) => image_draw(
+                                &mut payloads,
+                                crate::image::ImageQuad {
+                                    grayscale,
+                                    quality: peniko::ImageQuality::Low,
+                                    ..crate::image::ImageQuad::new(q, image)
+                                },
+                            ),
+                        };
+                        draws.push(draw);
                     }
                     PaintCommand::Paragraph { request, transform }
                     | PaintCommand::MovingParagraph {
@@ -3005,7 +3016,16 @@ impl Renderer {
         } = frame;
         let mut regions = self.scene_regions(&prepared, size, background, damage);
         let scroll_frame = if damage && self.scroll_reuse.enabled {
-            ScrollFrame::new(&prepared.source, size, background)
+            // The damage bounds index the prepared stream. Raw command
+            // indices match it only when no fragments needed projection.
+            let direct_bounds = (prepared.source.commands.len() == prepared.flattened.len()
+                && !prepared
+                    .source
+                    .commands
+                    .iter()
+                    .any(|command| matches!(command, PaintCommand::Fragment { .. })))
+            .then_some(&self.scene_damage);
+            ScrollFrame::new(&prepared.source, size, background, direct_bounds)
         } else {
             None
         };

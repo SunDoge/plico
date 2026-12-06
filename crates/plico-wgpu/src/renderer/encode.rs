@@ -6,6 +6,44 @@ use super::effects::visit_images;
 use super::ring::intersect_scissor;
 use super::*;
 
+/// Bindings for the current color pass, invalidated whenever another encoder
+/// path takes over. Like MyGO's drawBuilt, retain state between ordered runs.
+#[derive(Default)]
+pub(super) struct DrawPassState {
+    pipeline: Option<*const wgpu::RenderPipeline>,
+    texture: Option<*const wgpu::BindGroup>,
+    mask: Option<*const wgpu::BindGroup>,
+    scissor: Option<[u32; 4]>,
+}
+
+impl DrawPassState {
+    fn bind(
+        &mut self,
+        pass: &mut wgpu::RenderPass<'_>,
+        pipeline: &wgpu::RenderPipeline,
+        texture: &wgpu::BindGroup,
+        mask: &wgpu::BindGroup,
+    ) {
+        // Compare addresses of objects owned by the unchanged renderer/pass
+        // scratch. The pointers are never dereferenced or kept across passes.
+        let pipeline_id = std::ptr::from_ref(pipeline);
+        let texture_id = std::ptr::from_ref(texture);
+        let mask_id = std::ptr::from_ref(mask);
+        if self.pipeline != Some(pipeline_id) {
+            pass.set_pipeline(pipeline);
+            self.pipeline = Some(pipeline_id);
+        }
+        if self.texture != Some(texture_id) {
+            pass.set_bind_group(1, texture, &[]);
+            self.texture = Some(texture_id);
+        }
+        if self.mask != Some(mask_id) {
+            pass.set_bind_group(2, mask, &[]);
+            self.mask = Some(mask_id);
+        }
+    }
+}
+
 fn solid_background(items: DrawSource<'_>, [width, height]: [u32; 2]) -> Option<[f32; 4]> {
     let crate::Draw::Quad(quad) = items.iter().next()? else {
         return None;
@@ -624,7 +662,7 @@ impl Renderer {
                 // their bindings and blend state agree. Use the general
                 // pipeline for mixed classes and keep specialized pipelines
                 // for large runs, where the fragment cost matters.
-                let mut scissor_run = None;
+                let mut pass_state = DrawPassState::default();
                 let force_general = self.force_general;
                 let mut pending: Option<(RunFlush, bool)> = None;
                 while first < segment_end {
@@ -645,6 +683,7 @@ impl Renderer {
                         && end < segment_end
                         && instances[end].color[3] != 2.
                         && key(end) == texture
+                        && instances[end].vertex_count() == instances[first].vertex_count()
                         && instances[end].erases() == instances[first].erases()
                         && RunMask::of(&instances[end]) == mask
                         && (instances[end].config[2] == 4. && instances[end].config[1] == 1.)
@@ -667,12 +706,14 @@ impl Renderer {
                         texture,
                         mask,
                         scissor: scissors[first].ring(),
+                        vertex_count: instances[first].vertex_count(),
                     };
                     if let Some((previous, previous_small)) = &mut pending
                         && *previous_small
                         && small
                         && previous.mask == mask
                         && previous.scissor == run.scissor
+                        && previous.vertex_count == run.vertex_count
                         && previous.erase == run.erase
                         && !previous.plus
                         && !plus
@@ -696,7 +737,7 @@ impl Renderer {
                                 &scissors,
                                 regions,
                                 areas,
-                                &mut scissor_run,
+                                &mut pass_state,
                                 [0, 0],
                                 &mut flush_draws,
                                 &mut class_draws,
@@ -832,7 +873,7 @@ impl Renderer {
                             self.batch_stats.backdrop_effect_pixels +=
                                 u64::from(output_scissor[2]) * u64::from(output_scissor[3]);
                             pass.set_bind_group(0, &self.bind, &[]);
-                            scissor_run = None;
+                            pass_state = DrawPassState::default();
                             first = end;
                             continue;
                         }
@@ -848,7 +889,7 @@ impl Renderer {
                         &scissors,
                         regions,
                         areas,
-                        &mut scissor_run,
+                        &mut pass_state,
                         [0, 0],
                         &mut flush_draws,
                         &mut class_draws,
@@ -924,7 +965,7 @@ impl Renderer {
         scissors: &[InstanceScissor],
         regions: Option<&[[u32; 4]]>,
         areas: &[[u32; 4]],
-        scissor_run: &mut Option<[u32; 4]>,
+        pass_state: &mut DrawPassState,
         viewport_origin: [u32; 2],
         draw_calls: &mut u64,
         class_draws: &mut [u64; PipelineClass::COUNT],
@@ -997,9 +1038,7 @@ impl Renderer {
             self.path_masks.as_ref(),
             &self.pass_scratch.images,
         );
-        pass.set_pipeline(pipeline);
-        pass.set_bind_group(1, texture_bind, &[]);
-        pass.set_bind_group(2, mask_bind, &[]);
+        let mut bound = false;
         let areas = combined.as_ref().map_or(areas, std::slice::from_ref);
         for &area in areas {
             let Some([x, y, w, h]) = run
@@ -1016,12 +1055,16 @@ impl Renderer {
             }) {
                 continue;
             }
-            let [x, y] = [x + viewport_origin[0], y + viewport_origin[1]];
-            if *scissor_run != Some([x, y, w, h]) {
-                pass.set_scissor_rect(x, y, w, h);
-                *scissor_run = Some([x, y, w, h]);
+            if !bound {
+                pass_state.bind(pass, pipeline, texture_bind, mask_bind);
+                bound = true;
             }
-            pass.draw(0..6, run.start as u32..run.end as u32);
+            let [x, y] = [x + viewport_origin[0], y + viewport_origin[1]];
+            if pass_state.scissor != Some([x, y, w, h]) {
+                pass.set_scissor_rect(x, y, w, h);
+                pass_state.scissor = Some([x, y, w, h]);
+            }
+            pass.draw(0..run.vertex_count, run.start as u32..run.end as u32);
             *draw_calls += 1;
             if specialized && let Some(slot) = run.class.slot() {
                 class_draws[slot] += 1;

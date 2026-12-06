@@ -21,14 +21,51 @@ fn upload(renderer: &mut Renderer, image: &ImageData) {
             &renderer.queue,
             &renderer.atlas_texture.layout,
             image,
-            ImageSampling {
+            &ImageSampling {
                 quality: ImageQuality::Low,
                 extend: [Extend::Pad; 2],
                 mipmaps: false,
                 sample_mips: false,
-            },
+            }
+            .binding_key(image),
         )
         .unwrap();
+}
+
+#[test]
+#[ignore = "manual CPU image-cache hit benchmark; requires a wgpu adapter"]
+fn profile_image_cache_hits() {
+    use std::time::Instant;
+
+    const FRAMES: usize = 4096;
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let sources: Vec<_> = (0..256).map(|_| source()).collect();
+    for image in &sources {
+        upload(&mut renderer, image);
+    }
+    let (_, _, initial_uploads, _) = renderer.image_cache_stats();
+    let mut elapsed = Vec::with_capacity(FRAMES);
+    for frame in 0..FRAMES {
+        renderer.images.begin_frame();
+        let start = Instant::now();
+        // Vary the access order while visiting every entry once per frame.
+        for index in 0..sources.len() {
+            let index = (index * 97 + frame) % sources.len();
+            upload(&mut renderer, &sources[index]);
+        }
+        elapsed.push(start.elapsed());
+        renderer.images.finish_frame();
+    }
+    let (entries, _, uploads, hits) = renderer.image_cache_stats();
+    assert_eq!(entries, sources.len());
+    assert_eq!(uploads, initial_uploads);
+    assert_eq!(hits, (FRAMES * sources.len()) as u64);
+    elapsed.sort_unstable();
+    eprintln!(
+        "{entries} live textures, {FRAMES} frames, lookup p50={:.3?}, p95={:.3?}",
+        elapsed[FRAMES / 2],
+        elapsed[FRAMES * 95 / 100]
+    );
 }
 
 #[test]
@@ -95,6 +132,62 @@ fn retained_images_survive_without_draws_and_retired_images_are_reclaimed() {
     assert_eq!(renderer.image_cache_stats().2, uploads);
     upload(&mut renderer, &idle);
     assert_eq!(renderer.image_cache_stats().2, uploads + 1);
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn retained_source_stamps_do_not_hide_a_reusable_allocation() {
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let retained = source();
+    let released = source();
+    renderer.images.begin_frame();
+    upload(&mut renderer, &retained);
+    upload(&mut renderer, &released);
+    renderer.images.finish_frame();
+
+    renderer.images.begin_frame();
+    renderer.images.retain_source(retained.data.id());
+    renderer.images.finish_frame();
+    drop(released);
+    // The oldest entry was stamped by retention without being promoted.
+    // A more recent texture has been released and is still a valid donor.
+    let bindings = renderer.image_binding_stats().1;
+    upload(&mut renderer, &source());
+    assert_eq!(renderer.image_binding_stats().1, bindings);
+    assert_eq!(renderer.image_cache_stats().0, 2);
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn one_large_upload_can_evict_multiple_older_textures() {
+    const MIB: usize = 1024 * 1024;
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let pixels = Arc::new(vec![255; 24 * MIB]);
+    let prior: Vec<_> = (0..4)
+        .map(|_| ImageData {
+            data: peniko::Blob::new(pixels.clone()),
+            width: 4096,
+            height: 1536,
+            ..source()
+        })
+        .collect();
+    renderer.images.begin_frame();
+    for image in &prior {
+        upload(&mut renderer, image);
+    }
+    let incoming = ImageData {
+        data: peniko::Blob::new(Arc::new(vec![255; 64 * MIB])),
+        width: 4096,
+        height: 4096,
+        ..source()
+    };
+    upload(&mut renderer, &incoming);
+    let (count, bytes, uploads, _) = renderer.image_cache_stats();
+    assert_eq!((count, bytes, uploads), (3, 112 * MIB, 5));
+    for image in &prior[2..] {
+        upload(&mut renderer, image);
+    }
+    assert_eq!(renderer.image_cache_stats().2, uploads);
 }
 
 #[test]

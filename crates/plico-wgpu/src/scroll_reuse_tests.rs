@@ -102,6 +102,62 @@ fn layout_scroll_reuse_matches_replay_with_overlay() {
     }
 }
 
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn layout_scroll_reuses_pixels_beside_static_text_in_an_outer_clip() {
+    use plico::prelude::*;
+
+    struct Catalog(&'static str);
+    impl plico_runtime::HostView for Catalog {
+        fn show(&mut self, cx: &mut plico::UiContext) {
+            row(cx).width(320.).height(208.).clip(true).children(|cx| {
+                column(cx).width(64.).height(208.).children(|cx| {
+                    text(cx, self.0).font_size(13);
+                });
+                plico_runtime::HostView::show(&mut ScrollingCards, cx);
+            });
+        }
+    }
+
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    renderer.scroll_reuse.enabled = true;
+    let mut reference = pollster::block_on(Renderer::new()).unwrap();
+    let mut text = TextContext::new();
+    renderer.configure_text(&mut text, 1.25).unwrap();
+    reference
+        .configure_text(&mut TextContext::new(), 1.25)
+        .unwrap();
+    let mut source = plico_runtime::Source::new(Catalog("Library"));
+    let mut scene = Scene::new();
+    let size = [400, 260];
+    for (delta, sidebar, should_shift) in [
+        (0., None, false),
+        (4., None, true),
+        (4., Some("Games"), false),
+        (-4., None, true),
+    ] {
+        if let Some(sidebar) = sidebar {
+            source.update(|view| view.0 = sidebar);
+        }
+        if delta != 0. {
+            source.handle_event(wheel(delta));
+        }
+        source
+            .render_frame(&mut scene, &mut text, (320, 208), 1.25)
+            .unwrap();
+        let plan = renderer
+            .plan_scene_frame(&scene, size, [1.; 4], true)
+            .unwrap();
+        assert_eq!(plan.shift.is_some(), should_shift, "wheel delta {delta}");
+        let encoder = renderer.encode_scene_plan(plan).unwrap();
+        let actual = renderer.read_frame(encoder, size).unwrap();
+        let expected = reference
+            .render_scene(&scene, size, [1.; 4], false)
+            .unwrap();
+        assert!(actual == expected, "wheel delta {delta}");
+    }
+}
+
 fn scroll(content: &Scene, offset: f64) -> Scene {
     let mut scene = Scene::new();
     scene.push_clip_layer(Affine::IDENTITY, &Rect::new(8., 16., 248., 224.));
@@ -144,7 +200,7 @@ fn scroll_copy_accepts_static_fills_inside_retained_sibling_fragments() {
     );
     let frame = |offset, sidebar, retained| {
         let scene = scroll_with_sidebar(&rows, offset, sidebar, retained);
-        ScrollFrame::new(&scene, [256, 240], [1.; 4])
+        ScrollFrame::new(&scene, [256, 240], [1.; 4], None)
     };
     let clear_sidebar = Rect::new(0., 0., 4., 12.);
     let previous = frame(0., clear_sidebar, true).unwrap();
@@ -200,7 +256,8 @@ fn scroll_copy_proves_that_opacity_groups_move_intact() {
         scene.pop_layer();
         scene
     };
-    let frame = |body: &Scene, offset| ScrollFrame::new(&scroll(body, offset), [256, 240], [1.; 4]);
+    let frame =
+        |body: &Scene, offset| ScrollFrame::new(&scroll(body, offset), [256, 240], [1.; 4], None);
     let content = body(false, false, 0.5);
     let before = frame(&content, 0.25).unwrap();
     assert!(
@@ -434,7 +491,7 @@ fn scroll_reuse_requires_integral_displacement_and_the_same_body() {
         scene.push_clip_layer(Affine::IDENTITY, &Rect::new(8., 16., 248., 224.));
         scene.append_cached_scene(content.clone(), Affine::translate((x, y)));
         scene.pop_layer();
-        ScrollFrame::new(&scene, [256, 240], [1.; 4]).unwrap()
+        ScrollFrame::new(&scene, [256, 240], [1.; 4], None).unwrap()
     };
     let previous = frame(&body, 0.25, 0.);
     let shift = frame(&body, -5.75, 0.).shift_from(&previous).unwrap();

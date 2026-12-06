@@ -1,6 +1,7 @@
 //! Reuse the overlapping pixels of a translated opaque scrollport.
 use super::{Renderer, Target};
 use kurbo::{Affine, Rect, Shape};
+use plico_renderer::damage::{DamageRegion, SceneDamageTracker};
 use plico_renderer::{PaintCommand, PaintShape, PrimitiveShape, Scene};
 use std::ops::Range;
 
@@ -19,7 +20,12 @@ pub(crate) struct ScrollFrame {
 }
 
 impl ScrollFrame {
-    pub(crate) fn new(scene: &Scene, size: [u32; 2], background: [f32; 4]) -> Option<Self> {
+    pub(crate) fn new(
+        scene: &Scene,
+        size: [u32; 2],
+        background: [f32; 4],
+        damage: Option<&SceneDamageTracker>,
+    ) -> Option<Self> {
         let commands = &scene.commands[..];
         let (start, overlay, horizontal_overlay, close, offset, retained) =
             if let Some(hint) = scene.scroll_paint() {
@@ -73,12 +79,8 @@ impl ScrollFrame {
         if background[3] != 1.
             || !offset.iter().all(|offset| offset.is_finite())
             || !independent(commands.get(body.clone())?)
-            || !commands[..start]
-                .iter()
-                .all(|cmd| static_fill(cmd, rect, true))
-            || !commands[close + 1..]
-                .iter()
-                .all(|cmd| static_fill(cmd, rect, false))
+            || !static_span(commands, 0..start, rect, true, damage)
+            || !static_span(commands, close + 1..commands.len(), rect, false, damage)
         {
             return None;
         }
@@ -141,11 +143,11 @@ impl ScrollFrame {
             || self.size != previous.size
             || self.background != previous.background
             || delta == [0., 0.]
-            || !same_static_fills(
+            || !same_static_commands(
                 &self.source.commands[..self.body.start - 1],
                 &previous.source.commands[..previous.body.start - 1],
             )
-            || !same_static_fills(
+            || !same_static_commands(
                 &self.source.commands[self.close + 1..],
                 &previous.source.commands[previous.close + 1..],
             )
@@ -202,6 +204,59 @@ fn rectangular_shape(shape: &PaintShape) -> Option<Rect> {
     }
 }
 
+fn covers_port(rect: Rect, port: Rect) -> bool {
+    (rect.contains_rect(port)
+        && [rect.x0, rect.y0, rect.x1, rect.y1]
+            .iter()
+            .all(|edge| edge.fract() == 0.))
+        || (rect.width() >= 2. && rect.height() >= 2. && rect.inset(-1.).contains_rect(port))
+}
+
+fn static_span(
+    commands: &[PaintCommand],
+    range: Range<usize>,
+    port: Rect,
+    background: bool,
+    damage: Option<&SceneDamageTracker>,
+) -> bool {
+    range.into_iter().all(|index| {
+        let command = &commands[index];
+        if static_fill(command, port, background) {
+            return true;
+        }
+        let Some(damage) = damage else {
+            return false;
+        };
+        let outside = || {
+            !damage
+                .command_bounds(index)
+                .intersects(DamageRegion::Rect(port))
+        };
+        match command {
+            PaintCommand::PushClip { transform, clip } => {
+                // A clip crossing the port can vary the coverage of copied pixels.
+                axis_rect(*transform, clip.bounding_box()).is_some_and(|bounds| {
+                    bounds.is_finite() && bounds.inflate(1., 1.).intersect(port).is_zero_area()
+                }) || rectangular_shape(clip)
+                    .and_then(|rect| axis_rect(*transform, rect))
+                    .is_some_and(|rect| covers_port(rect, port))
+            }
+            // Isolated layers are rejected, so every pop closes a clip.
+            PaintCommand::PopLayer => true,
+            PaintCommand::Fill { .. }
+            | PaintCommand::Stroke { .. }
+            | PaintCommand::Paragraph { .. }
+            | PaintCommand::MovingParagraph { .. }
+            | PaintCommand::GlyphRun { .. }
+            | PaintCommand::BoxShadow { .. }
+            | PaintCommand::InsetBoxShadow { .. }
+            | PaintCommand::FilteredPicture { .. }
+            | PaintCommand::Svg { .. } => outside(),
+            _ => false,
+        }
+    })
+}
+
 // Background fills either cover the entire port with one color or cannot
 // affect the copied pixels. Overlays must be outside the port, including AA.
 fn static_fill(command: &PaintCommand, port: Rect, background: bool) -> bool {
@@ -228,19 +283,11 @@ fn static_fill(command: &PaintCommand, port: Rect, background: bool) -> bool {
     let Some(rect) = axis_rect(*transform, rect) else {
         return false;
     };
-    rect.inflate(1., 1.).intersect(port).is_zero_area()
-        || (background
-            && ((rect.contains_rect(port)
-                && [rect.x0, rect.y0, rect.x1, rect.y1]
-                    .iter()
-                    .all(|edge| edge.fract() == 0.))
-                || (rect.width() >= 2.
-                    && rect.height() >= 2.
-                    && rect.inset(-1.).contains_rect(port))))
+    rect.inflate(1., 1.).intersect(port).is_zero_area() || (background && covers_port(rect, port))
 }
 
-fn same_static_fills(current: &[PaintCommand], previous: &[PaintCommand]) -> bool {
-    fn fills(commands: &[PaintCommand]) -> impl Iterator<Item = &PaintCommand> {
+fn same_static_commands(current: &[PaintCommand], previous: &[PaintCommand]) -> bool {
+    fn expanded(commands: &[PaintCommand]) -> impl Iterator<Item = &PaintCommand> {
         let mut current = commands.iter();
         let mut parents = Vec::new();
         std::iter::from_fn(move || {
@@ -258,10 +305,8 @@ fn same_static_fills(current: &[PaintCommand], previous: &[PaintCommand]) -> boo
         })
     }
 
-    // ScrollFrame::new has already verified that only static solid fills and
-    // identity fragments can occur here. Preserve order while ignoring the
-    // grouping used by a retained paint pass.
-    current == previous || fills(current).eq(fills(previous))
+    // Preserve painter order while ignoring identity fragment boundaries.
+    current == previous || expanded(current).eq(expanded(previous))
 }
 
 fn independent(commands: &[PaintCommand]) -> bool {

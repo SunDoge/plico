@@ -897,10 +897,12 @@ impl Scene {
 
     /// Push a clip-only scope.
     pub fn push_clip_layer(&mut self, transform: Affine, clip: &impl Shape) {
-        self.commands.push(PaintCommand::PushClip {
-            transform,
-            clip: PaintShape::record(clip, self.tolerance),
-        });
+        self.push_clip_shape(transform, PaintShape::record(clip, self.tolerance));
+    }
+
+    pub(crate) fn push_clip_shape(&mut self, transform: Affine, clip: PaintShape) {
+        self.commands
+            .push(PaintCommand::PushClip { transform, clip });
     }
 
     /// Pop the most recent layer or clip.

@@ -20,6 +20,8 @@ pub(crate) struct MaskAtlas {
     slots: FxHashMap<MaskKey, [f32; 4]>,
     transient_slots: FxHashMap<MaskKey, [f32; 4]>,
     previous_transient: FxHashMap<MaskKey, [f32; 4]>,
+    vacant_tiles: FxHashMap<[u32; 2], Vec<[u32; 2]>>,
+    transient_exhausted: bool,
     lasting: AtlasShelves,
     transient: AtlasShelves,
     dirty: Vec<AtlasUpload>,
@@ -78,6 +80,8 @@ impl MaskAtlas {
             slots: FxHashMap::default(),
             transient_slots: FxHashMap::default(),
             previous_transient: FxHashMap::default(),
+            vacant_tiles: FxHashMap::default(),
+            transient_exhausted: false,
             lasting: AtlasShelves::default(),
             transient: AtlasShelves::default(),
             dirty: Vec::new(),
@@ -89,20 +93,31 @@ impl MaskAtlas {
 
     pub(crate) fn begin_frame(&mut self, mut retains_source: impl FnMut(u64) -> bool) {
         debug_assert!(!self.unsubmitted);
-        if self
-            .transient_slots
-            .keys()
-            .all(|&(id, _, _)| retains_source(id))
+        let vacant_tiles = &mut self.vacant_tiles;
+        self.transient_slots.retain(|&(id, width, height), tile| {
+            if retains_source(id) {
+                return true;
+            }
+            let x = (tile[0] * WIDTH as f32) as u32 - 1;
+            let y = (tile[1] * MAX_HEIGHT as f32) as u32 - 1;
+            vacant_tiles
+                .entry([width + 2, height + 2])
+                .or_default()
+                .push([x, y]);
+            false
+        });
+
+        let exhausted = std::mem::take(&mut self.transient_exhausted);
+        self.previous_transient.clear();
+        if self.transient_slots.is_empty()
+            || (exhausted && vacant_tiles.values().any(|tiles| !tiles.is_empty()))
         {
-            // The occupied rows still have their current users. Reclaim the
-            // whole transient area once a source expires to pack new uploads
-            // together instead of leaving holes between live tiles.
-            self.previous_transient.clear();
-            return;
+            // Repack only after capacity pressure. Matching vacant tiles can
+            // otherwise be overwritten in place without reuploading live ones.
+            std::mem::swap(&mut self.previous_transient, &mut self.transient_slots);
+            self.transient.clear();
+            vacant_tiles.clear();
         }
-        std::mem::swap(&mut self.previous_transient, &mut self.transient_slots);
-        self.transient_slots.clear();
-        self.transient.clear();
     }
 
     pub(crate) fn place(&mut self, image: &ImageData, retain: bool) -> Option<([f32; 4], bool)> {
@@ -169,11 +184,17 @@ impl MaskAtlas {
             (origin, &mut self.slots)
         } else {
             self.full |= lasting && height > MAX_HEIGHT - self.lasting.reserved;
-            (
-                self.transient
-                    .place([width, height], [WIDTH, MAX_HEIGHT], free, true)?,
-                &mut self.transient_slots,
-            )
+            let size = [width, height];
+            let origin = self
+                .vacant_tiles
+                .get_mut(&size)
+                .and_then(Vec::pop)
+                .or_else(|| self.transient.place(size, [WIDTH, MAX_HEIGHT], free, true));
+            let Some(origin) = origin else {
+                self.transient_exhausted = true;
+                return None;
+            };
+            (origin, &mut self.transient_slots)
         };
         let [x, y] = origin;
         self.unsubmitted = true;

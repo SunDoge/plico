@@ -63,6 +63,23 @@ fn quad_geometry(index: u32, rect: vec4f) -> QuadGeometry {
     return QuadGeometry(quad_position(rect.xy + local), local, rect.zw);
 }
 
+fn image_geometry(index: u32, rect: vec4f, core: vec4f, ring: bool) -> QuadGeometry {
+    if !ring {
+        return quad_geometry(index, rect);
+    }
+    let low = rect.xy - 1.;
+    let high = rect.xy + rect.zw + 1.;
+    let strips = array<vec4f, 4>(
+            vec4f(low, high.x, core.y),
+            vec4f(low.x, core.w, high),
+            vec4f(low.x, core.y, core.x, core.w),
+            vec4f(core.z, core.y, high.x, core.w),
+        );
+    let bounds = strips[index / 6u];
+    let world = mix(bounds.xy, bounds.zw, quad_corner(index % 6u));
+    return QuadGeometry(quad_position(world), world - rect.xy, rect.zw);
+}
+
 fn glyph_geometry(index: u32, rect: vec4f, pixel_aligned: bool) -> QuadGeometry {
     if !pixel_aligned {
         return quad_geometry(index, rect);
@@ -97,9 +114,12 @@ fn vs_main(
     @location(9) mask_rect: vec4f,
     @location(10) radii: vec4f,
 ) -> Vertex {
+    let split_image = config.z == 4. && config.y < 0.;
     var geometry: QuadGeometry;
     if config.z == 3. && config.w > 0. {
         geometry = glyph_geometry(index, rect, true);
+    } else if split_image {
+        geometry = image_geometry(index, rect, gradient, true);
     } else {
         geometry = oriented_quad_geometry(index, rect, select(vec4f(0.), uv, config.z == 0.));
     }
@@ -114,7 +134,7 @@ fn vs_main(
     out.clip_params = clip_params;
     out.mask_rect = mask_rect;
     out.radii = radii;
-    out.gradient = gradient;
+    out.gradient = select(gradient, vec4f(0.), split_image);
     out.uv = uv.xy + local / rect.zw * uv.zw;
     if config.z == 4. && clip_params.y > 0.5 {
         out.uv = vec2f(uv.x * world.x + uv.z * world.y, uv.y * world.x + uv.w * world.y) + gradient.zw;
@@ -197,6 +217,11 @@ fn circular_arc_coverage(p: vec2f, radius: f32, half_width: f32, directions: vec
 // Continuous-corner field and Illinois inverse adapted from MyGO
 // internal/gpu/metal/shader.metal at ee3d4bd9 (MIT), Copyright 2026 MyGo
 // contributors. See ../third_party/mygo-LICENSE.
+fn shadow_corner_curve(len: f32, rho: f32) -> f32 {
+    let polynomial = (((-0.926054 * rho + 3.15601) * rho - 3.64122) * rho + 1.26803) * rho + 0.268531;
+    return len + 1. - 1. / (1. - rho * rho * min(len, 1.) * polynomial);
+}
+
 fn shadow_contour_field(p: vec2<f32>, size: vec2<f32>, radius: f32, smoothing: f32) -> f32 {
     let u = size * 0.5 - abs(p);
     let edge = -min(u.x, u.y);
@@ -221,8 +246,7 @@ fn shadow_contour_field(p: vec2<f32>, size: vec2<f32>, radius: f32, smoothing: f
         if high > 0.0 {
             rho = min(min(a.x, a.y) / high, 1.0);
         }
-        let polynomial = (((-0.926054 * rho + 3.15601) * rho - 3.64122) * rho + 1.26803) * rho + 0.268531;
-        let curve = len + 1.0 - 1.0 / (1.0 - rho * rho * min(len, 1.0) * polynomial);
+        let curve = shadow_corner_curve(len, rho);
         let q = max(a * 1.528665 - vec2<f32>(0.528665), vec2<f32>(0.0));
         let circle = length(q) * 0.654166 + 0.345834;
         let clamp_xy = clamp((vec2<f32>(1.528665) - size / (2.0 * radius)) / 0.528665, vec2<f32>(0.0), vec2<f32>(1.0));
@@ -257,6 +281,30 @@ fn shadow_contour_coverage(p: vec2f, size: vec2f, r: f32, smoothing: f32) -> f32
         - shadow_contour_field(centered - vec2f(0., 0.25), size, r, smoothing);
     return clamp(0.5 - value / max(length(vec2f(dx, dy)) * 2., 0.00001), 0., 1.);
 }
+fn shadow_inset_field(p: vec2f, size: vec2f, radius: f32, smoothing: f32) -> f32 {
+    let extent = 1.528665 * radius;
+    let half = size * 0.5;
+    if smoothing != 1. || extent > min(half.x, half.y) {
+        return shadow_contour_field(p - half, size, radius, smoothing);
+    }
+    // Fully continuous corners with enough space need neither the arc
+    // field nor the blend that shrinks a continuous corner into a capsule.
+    let u = half - abs(p - half);
+    let edge = -min(u.x, u.y);
+    if u.x >= extent || u.y >= extent {
+        return edge;
+    }
+    let a = max(vec2f(1.) - u / extent, vec2f(0.));
+    let len = length(a);
+    let high = max(a.x, a.y);
+    var rho = 0.;
+    if high > 0. {
+        rho = min(min(a.x, a.y) / high, 1.);
+    }
+    let curve = shadow_corner_curve(len, rho);
+    return max(edge, extent * (curve - 1.));
+}
+
 // Horizontal contour inset at height v. The field blends before solving so
 // fractional smoothing follows exactly the CPU contour, rather than mixing spans.
 fn shadow_contour_inset(v: f32, size: vec2f, r: f32, smoothing: f32) -> f32 {
@@ -269,8 +317,8 @@ fn shadow_contour_inset(v: f32, size: vec2f, r: f32, smoothing: f32) -> f32 {
         lo = r - sqrt(max(v * (2. * r - v), 0.));
     }
     var hi = extent - sqrt(max(v * (2. * extent - v), 0.));
-    var dlo = shadow_contour_field(vec2f(lo, v) - size * 0.5, size, r, smoothing);
-    var dhi = shadow_contour_field(vec2f(hi, v) - size * 0.5, size, r, smoothing);
+    var dlo = shadow_inset_field(vec2f(lo, v), size, r, smoothing);
+    var dhi = shadow_inset_field(vec2f(hi, v), size, r, smoothing);
     if dlo <= 0. {
         return lo;
     }
@@ -280,7 +328,7 @@ fn shadow_contour_inset(v: f32, size: vec2f, r: f32, smoothing: f32) -> f32 {
     var side = 0;
     for(var n = 0u; n < 4u; n++) {
         let m = (lo * dhi - hi * dlo) / (dhi - dlo);
-        let dm = shadow_contour_field(vec2f(m, v) - size * 0.5, size, r, smoothing);
+        let dm = shadow_inset_field(vec2f(m, v), size, r, smoothing);
         if abs(dm) < 0.0001 {
             return m;
         }
@@ -399,16 +447,22 @@ fn image_coordinate(x: i32, size: i32, mode: f32) -> i32 {
     return min(p, 2 * size - 1 - p);
 }
 fn image_color(sampled: vec4f, params: vec4f, color: vec4f) -> vec4f {
+    if all(params.yz == vec2f(0.)) {
+        return sampled * color.a;
+    }
     var pixel: vec4f;
     var opacity = color.a;
-    if params.z > 1.5 {
+    if params.z > 1.5 && params.z < 3.5 {
         // Match the byte-coverage rounding of the CPU path rasterizer.
         let coverage_byte = round(select(sampled.a, sampled.r, params.z > 2.5) * 255.);
         let color_bytes = round(color * 255.);
         pixel = floor((coverage_byte * color_bytes + 255.) / 256.) / 255.;
         opacity = params.w;
     } else {
-        pixel = select(sampled, vec4f(color.rgb * sampled.a, sampled.a), params.z > 0.5);
+        // Tint uses the same straight color for both RGBA textures and
+        // single-channel tiles in the coverage atlas.
+        let coverage = select(sampled.a, sampled.r, params.z > 3.5);
+        pixel = select(sampled, vec4f(color.rgb * coverage, coverage), params.z > 0.5);
     }
     if params.y > 0.5 {
         pixel = vec4f(vec3f(dot(pixel.rgb, vec3f(0.2126, 0.7152, 0.0722))), pixel.a);
@@ -461,6 +515,29 @@ fn image_uv(uv: vec2f, extend: vec2f, atlas_tile: vec4f) -> vec2f {
     return vec2f(image_uv_axis(uv.x, extend.x), image_uv_axis(uv.y, extend.y));
 }
 
+fn sample_image(uv: vec2f, local: vec2f, extend: vec2f, tile: vec4f, quality: f32, lod: f32, levels: f32) -> vec4f {
+    if quality < -1.5 {
+        return sample_isolated_tile(local, tile);
+    }
+    if quality > 0.5 {
+        let coords = image_uv(uv, extend, tile);
+        let lower = i32(floor(lod));
+        let upper = min(lower + 1, i32(max(levels, 1.)) - 1);
+        let first = bicubic(coords, extend, lower);
+        if upper != lower && fract(lod) > 0.0001 {
+            return mix(first, bicubic(coords, extend, upper), fract(lod));
+        }
+        return first;
+    }
+    // Full textures with pad extension already use a clamp-to-edge sampler.
+    // Atlases and periodic extension still need their original UV mapping.
+    var coords = uv;
+    if tile.z > 0. || any(extend != vec2f(0.)) {
+        coords = image_uv(uv, extend, tile);
+    }
+    return textureSampleLevel(glyph_atlas, glyph_sampler, coords, select(lod, 0., quality < -0.5));
+}
+
 fn clip_coverage(world: vec2f, clip: vec4f, clip_params: vec4f, mask_rect: vec4f) -> f32 {
     var alpha = 1.;
     if clip_params.x > 1.5 {
@@ -487,11 +564,6 @@ fn clip_coverage(world: vec2f, clip: vec4f, clip_params: vec4f, mask_rect: vec4f
 }
 @fragment
 fn fs_main(input: Vertex) -> @location(0) vec4f {
-    // Derivatives precede clipping/discard and extension folding. This avoids
-    // false LOD spikes at repeat seams and supports affine source mappings.
-    let source_size = vec2f(textureDimensions(glyph_atlas, 0));
-    let footprint = max(length(dpdx(input.uv) * source_size), length(dpdy(input.uv) * source_size));
-    let lod = clamp(log2(max(footprint, 1.)), 0., max(input.color2.x - 1., 0.));
     let world = (input.position.xy - frame.origin.zw) + frame.origin.xy;
     let clip_alpha = clip_coverage(world, input.clip, input.clip_params, input.mask_rect);
     if clip_alpha <= 0. {
@@ -544,22 +616,16 @@ fn fs_main(input: Vertex) -> @location(0) vec4f {
         return vec4f(input.color.rgb * alpha, alpha);
     }
     if input.config.z >= 4. {
-        let extend = input.gradient.xy;
-        let uv = image_uv(input.uv, extend, input.border);
-        var pixel: vec4f;
-        if input.clip_params.w < -1.5 {
-            pixel = sample_isolated_tile(input.local, input.border);
-        } else if input.clip_params.w > 0.5 {
-            let lower = i32(floor(lod));
-            let upper = min(lower + 1, i32(max(input.color2.x, 1.)) - 1);
-            pixel = bicubic(uv, extend, lower);
-            if upper != lower && fract(lod) > 0.0001 {
-                pixel = mix(pixel, bicubic(uv, extend, upper), fract(lod));
-            }
-        } else {
-            pixel = textureSampleLevel(glyph_atlas, glyph_sampler, uv, select(lod, 0., input.clip_params.w < -0.5));
-        }
-        pixel = image_color(pixel, input.color2, input.color);
+        let sampled = sample_image(
+                input.uv,
+                input.local,
+                input.gradient.xy,
+                input.border,
+                input.clip_params.w,
+                input.config.x,
+                input.color2.x,
+            );
+        let pixel = image_color(sampled, input.color2, input.color);
         return pixel * coverage(input.local, input.size, input.radii) * clip_alpha;
     }
     if input.config.z >= 2. {

@@ -7,7 +7,7 @@ use std::{
 use taffy::NodeId;
 
 use crate::Scene;
-use crate::corner_shape::corner_shape;
+use crate::corner_shape::{corner_border, corner_shape};
 use kurbo::{Affine, Rect, Shape, Stroke};
 use peniko::{BlendMode, Color, Fill};
 
@@ -118,6 +118,41 @@ fn snap_box(rect: Rect, device_scale: f64) -> Rect {
         (rect.x1 * scale).round() / scale,
         (rect.y1 * scale).round() / scale,
     )
+}
+
+fn local_snapped_rect(rect: Rect, transform: Affine, scale: f64) -> Option<(Rect, Affine)> {
+    let [a, b, c, d, tx, ty] = transform.as_coeffs();
+    if !scale.is_finite() || scale <= 0. || [a, b, c, d] != [scale, 0., 0., scale] {
+        return None;
+    }
+    // Subtract in physical pixels so the contour dimensions are independent
+    // of the rounded logical origin. Keep the additional presentation phase.
+    let [left, top, right, bottom] =
+        [rect.x0, rect.y0, rect.x1, rect.y1].map(|edge| (edge * scale).round());
+    let local = Rect::new(0., 0., (right - left) / scale, (bottom - top) / scale);
+    let placement = Affine::new([a, b, c, d, tx + left, ty + top]);
+    Some((local, placement))
+}
+
+fn push_node_clip(
+    scene: &mut Scene,
+    rect: Rect,
+    radii: CornerRadii,
+    smoothing: f32,
+    transform: Affine,
+    scale: f64,
+) {
+    if radii.max() > 0.
+        && smoothing > 0.
+        && let Some((local, placement)) = local_snapped_rect(rect, transform, scale)
+    {
+        let contour = corner_shape(local, radii, smoothing);
+        if contour.primitive().is_none() {
+            scene.push_clip_shape(placement, contour);
+            return;
+        }
+    }
+    scene.push_clip_shape(transform, corner_shape(rect, radii, smoothing));
 }
 
 fn snap_border_width(width: f32, device_scale: f64) -> f32 {
@@ -802,18 +837,10 @@ fn draw_node_box(scene: &mut Scene, node: &PlacedNode, transform: Affine, device
         if node.paint.corner_smoothing > 0. {
             // An even-odd ring keeps the outer contour identical to the fill,
             // and the inner contour identical to the content clip.
-            let mut ring = corner_shape(rect, radii, node.paint.corner_smoothing).into_bez_path();
-            let inner = Rect::new(
-                rect.x0 + width,
-                rect.y0 + width,
-                (rect.x1 - width).max(rect.x0 + width),
-                (rect.y1 - width).max(rect.y0 + width),
-            );
-            if inner.width() > 0. && inner.height() > 0. {
-                let shape = corner_shape(inner, radii.inset(top), node.paint.corner_smoothing);
-                ring.extend(shape.into_bez_path().elements().iter().copied());
-            }
-            scene.fill(Fill::EvenOdd, transform, top_color, None, &ring);
+            let (rect, transform) =
+                local_snapped_rect(rect, transform, device_scale).unwrap_or((rect, transform));
+            let ring = corner_border(rect, radii, node.paint.corner_smoothing, top);
+            scene.fill_paint_shape(Fill::EvenOdd, transform, top_color, None, ring);
             return;
         }
         let half = width / 2.0;
@@ -2111,9 +2138,13 @@ fn encode_node(scene: &mut Scene, tcx: &mut TextContext, enc: &EncodeCtx<'_>) ->
             Rect::new(finite(cx0), finite(cy0), finite(cx1), finite(cy1)),
             device_scale,
         );
-        scene.push_clip_layer(
+        push_node_clip(
+            scene,
+            clip_rect,
+            n.own_clip_radii,
+            n.paint.corner_smoothing,
             *node_transform,
-            &corner_shape(clip_rect, n.own_clip_radii, n.paint.corner_smoothing),
+            device_scale,
         );
         layers += 1;
     }
@@ -2423,10 +2454,20 @@ mod tests {
             panic!("continuous background should use the analytical box path");
         };
         assert_eq!(rect, Rect::new(0.8, 0.8, 16.8, 16.8));
-        let crate::PaintCommand::Fill { ref shape, .. } = scene.commands[1] else {
+        let crate::PaintCommand::Fill {
+            fill: Fill::EvenOdd,
+            transform,
+            ref shape,
+            ..
+        } = scene.commands[1]
+        else {
             panic!("continuous border should remain an even-odd ring");
         };
-        assert_eq!(shape.bounding_box(), rect);
+        assert_eq!(
+            transform.transform_rect_bbox(shape.bounding_box()),
+            Rect::new(1., 1., 21., 21.)
+        );
+        let rect = Rect::new(0., 0., 16., 16.);
         let mut expected = corner_shape(rect, CornerRadii::uniform(4.), 1.).into_bez_path();
         let border_width = f64::from(snap_border_width(1., 1.25));
         expected.extend(

@@ -775,7 +775,19 @@ impl PathCache {
         };
         let bytes = pixels.len();
         let image = if is_coverage {
-            RasterImage::Coverage(CoveragePixels::new(pixels, width as u32, height as u32))
+            let coverage = CoveragePixels::new(pixels, width as u32, height as u32);
+            let coverage = if matches!(
+                command,
+                PaintCommand::Fill {
+                    fill: peniko::Fill::EvenOdd,
+                    ..
+                }
+            ) {
+                coverage.with_transparent_center()
+            } else {
+                coverage
+            };
+            RasterImage::Coverage(coverage)
         } else {
             RasterImage::Color(ImageData {
                 data: Blob::new(Arc::new(pixels)),
