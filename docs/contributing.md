@@ -21,6 +21,13 @@ Git hook 本身不会随 clone 自动安装，`hk.pkl` 中的共享配置会提�
 RUSTFMT="$(rustup which rustfmt)" cargo run --locked --profile ci -p plico-cli -- fmt --check
 ```
 
+## UI 代码格式
+
+在声明新版控件的函数上使用 `#[rustfmt::skip]`，并以 `&mut Ui<'_>` 声明 UI 上下文。Plico
+formatter 以 Rust 语法树识别 `.show(ui, |ui| { … })` 和 `.show_children(ui, |ui| { … })`，
+按链式调用与闭包的层级安排缩进。嵌套闭包可以给上下文重新命名。普通 Rust 函数仍由
+rustfmt 格式化，Plico 会核验专用格式化前后的非空白 token 一致。
+
 ## 提交格式
 
 ```text

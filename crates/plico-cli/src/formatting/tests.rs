@@ -624,3 +624,42 @@ fn draw(ui: &mut Ui<'_>) {
     assert!(output.windows(MARKER.len()).any(|window| window == MARKER));
     assert_eq!(formatter.format(&output).unwrap(), output);
 }
+
+#[test]
+fn owned_children_follow_ui_closure_bindings_but_ignore_unrelated_callbacks() {
+    let source = br#"fn draw(cx: &mut plico_tree::Ui<'_>, data: &Data) {
+    service()
+        .show(data, |value| {
+        log(value);
+    });
+    cx.local(|| false, |state, screen| {
+        column()
+            .show(screen, |child| {
+            row()
+                .show(child, |contents| {
+                checkbox("Select", state).show(contents);
+            });
+        });
+    });
+}
+"#;
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("owned.rs");
+    let mut formatter = Formatter::new(&path, "2024", 96).unwrap();
+    let output = formatter.align_owned_children(source.to_vec()).unwrap();
+    let text = std::str::from_utf8(&output).unwrap();
+    assert!(
+        text.contains(".show(data, |value| {\n        log(value);\n    });"),
+        "{text}"
+    );
+    assert!(
+        text.contains(
+            "                    .show(child, |contents| {\n                        checkbox("
+        ),
+        "{text}"
+    );
+    assert_eq!(
+        formatter.align_owned_children(output.clone()).unwrap(),
+        output
+    );
+}

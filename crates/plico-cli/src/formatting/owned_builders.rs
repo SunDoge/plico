@@ -6,6 +6,10 @@ use std::borrow::Cow;
 use tree_sitter::Node;
 
 pub(super) fn has_ui_param(function: Node<'_>, source: &[u8]) -> bool {
+    has_ui_binding(function, source, None)
+}
+
+fn has_ui_binding(function: Node<'_>, source: &[u8], name: Option<&[u8]>) -> bool {
     let Some(params) = function.child_by_field_name("parameters") else {
         return false;
     };
@@ -13,6 +17,13 @@ pub(super) fn has_ui_param(function: Node<'_>, source: &[u8]) -> bool {
     params
         .named_children(&mut cursor)
         .filter(|param| param.kind() == "parameter")
+        .filter(|param| {
+            name.is_none_or(|name| {
+                param
+                    .child_by_field_name("pattern")
+                    .is_some_and(|pattern| &source[pattern.byte_range()] == name)
+            })
+        })
         .filter_map(|param| param.child_by_field_name("type"))
         .any(|reference| {
             if reference.kind() != "reference_type" {
@@ -59,29 +70,107 @@ fn columns(line: &[u8]) -> usize {
         .sum()
 }
 
-/// The last argument is a children closure and its own line closes the block.
-/// Match the terminal method even when the builder spans multiple lines.
-fn children_call<'t>(args: Node<'t>, source: &[u8]) -> Option<(Node<'t>, Node<'t>)> {
+fn call_method(args: Node<'_>) -> Option<Node<'_>> {
     let mut function = args.parent()?.child_by_field_name("function")?;
     if function.kind() == "generic_function" {
         function = function.child_by_field_name("function")?;
     }
-    let method = function.child_by_field_name("field")?;
+    (function.kind() == "field_expression").then_some(function)
+}
+
+fn arguments(node: Node<'_>) -> impl Iterator<Item = Node<'_>> {
+    (0..node.named_child_count() as u32)
+        .filter_map(move |index| node.named_child(index))
+        .filter(|child| !child.is_extra())
+}
+
+fn closure_uses_context(
+    closure: Node<'_>,
+    parameter: Node<'_>,
+    parameters: &[Node<'_>],
+    source: &[u8],
+) -> bool {
+    let Some(args) = closure.parent().filter(|node| node.kind() == "arguments") else {
+        return false;
+    };
+    let mut call_arguments = arguments(args);
+    let first = call_arguments.next();
+    if matches!(first, Some(first) if first != closure) && call_arguments.last() != Some(closure) {
+        return false;
+    }
+
+    if let Some(method) = call_method(args)
+        && let Some(receiver) = method.child_by_field_name("value")
+        && let Some(field) = method.child_by_field_name("field")
+    {
+        match &source[field.byte_range()] {
+            b"local" => {
+                return parameters.len() == 2
+                    && parameters[1] == parameter
+                    && is_ui_context(receiver, source);
+            }
+            b"scope" | b"keyed" | b"memo" | b"provide" => {
+                return parameters == [parameter] && is_ui_context(receiver, source);
+            }
+            _ => {}
+        }
+    }
+
+    // Builders and free widget helpers conventionally take the context first
+    // and pass the child context as the callback's first parameter.
+    parameters.first() == Some(&parameter)
+        && first.is_some_and(|context| is_ui_context(context, source))
+}
+
+// Recognize a context from an explicit Ui parameter or the context passed by
+// an enclosing builder. Method names by themselves also match ordinary APIs.
+fn is_ui_context(node: Node<'_>, source: &[u8]) -> bool {
+    if node.kind() != "identifier" {
+        return false;
+    }
+    let name = &source[node.byte_range()];
+    let mut scope = node.parent();
+    while let Some(parent) = scope {
+        if parent.kind() == "function_item" {
+            return has_ui_binding(parent, source, Some(name));
+        }
+        if parent.kind() == "closure_expression"
+            && let Some(parameters) = parent.child_by_field_name("parameters")
+        {
+            let parameters: Vec<_> = arguments(parameters).collect();
+            let binding = parameters.iter().find(|parameter| {
+                let pattern = parameter
+                    .child_by_field_name("pattern")
+                    .unwrap_or(**parameter);
+                &source[pattern.byte_range()] == name
+            });
+            if let Some(binding) = binding {
+                return closure_uses_context(parent, *binding, &parameters, source);
+            }
+        }
+        scope = parent.parent();
+    }
+    false
+}
+
+/// The last argument is a children closure and its own line closes the block.
+/// Match the terminal method even when the builder spans multiple lines.
+fn children_call<'t>(args: Node<'t>, source: &[u8]) -> Option<(Node<'t>, Node<'t>)> {
+    let method = call_method(args)?.child_by_field_name("field")?;
     if !matches!(&source[method.byte_range()], b"show" | b"show_children") {
         return None;
     }
-    let mut cursor = args.walk();
-    let mut arguments = args
-        .named_children(&mut cursor)
-        .filter(|child| !child.is_extra());
-    // Both owned builders take the UI context followed by their children.
-    arguments.next()?;
-    let closure = arguments.next()?;
-    if closure.kind() != "closure_expression" || arguments.next().is_some() {
+    let mut args = arguments(args);
+    let context = args.next()?;
+    let closure = args.next()?;
+    if closure.kind() != "closure_expression"
+        || args.next().is_some()
+        || arguments(closure.child_by_field_name("parameters")?).count() != 1
+        || !is_ui_context(context, source)
+    {
         return None;
     }
     let block = closure.child_by_field_name("body")?;
-    // Only a block opened on the method line can be indented from that line.
     // A vertically wrapped argument list already anchors the block to the
     // closure line, which stays exactly where rustfmt put it.
     (block.kind() == "block" && block.start_position().row == method.start_position().row)
