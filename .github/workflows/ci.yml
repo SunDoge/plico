@@ -141,8 +141,6 @@ jobs:
       - uses: ./.github/actions/desktop-deps
         with:
           save-cache: ${{ github.ref == 'refs/heads/main' }}
-      - name: Check X11 clipboard ownership and lazy transfer
-        run: bun test --check ./tests/bun/linux.test.ts -t "x11-.*clipboard"
       - name: Run desktop integration and software Vulkan tests with Bun
         env:
           WGPU_BACKEND: vulkan
@@ -185,6 +183,8 @@ jobs:
         run: |
           bun run test:core
           bun run test:recipes
+      - name: Check X11 clipboard ownership and lazy transfer
+        run: bun test --check ./tests/bun/linux.test.ts -t "x11-.*clipboard"
       - name: Exercise native audio callbacks on an ALSA null device
         run: |
           echo 'pcm.!default { type null }' > "$RUNNER_TEMP/plico-null-asound.conf"
@@ -216,6 +216,28 @@ jobs:
           install_args: bun
       - run: bun install --frozen-lockfile
       - name: Check Windows MSVC with Bun
-        run: bun run test:windows
+        run: bun test --check ./tests/bun/windows-build.test.ts
+
+  windows-tests:
+    name: Windows native and Gallery tests
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2
+        with:
+          toolchain: stable-x86_64-pc-windows-msvc
+          cache-key: msvc-tests-deps-v1
+          cache-workspace-crates: false
+          cache-on-failure: false
+          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          install_args: bun
+      - run: bun install --frozen-lockfile
+      - name: Check Windows native behavior with Bun
+        run: bun test --check ./tests/bun/windows.test.ts
       - name: Run typed Gallery tests on Windows
         run: bun run test:gallery

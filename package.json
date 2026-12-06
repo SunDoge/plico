@@ -22,7 +22,7 @@
     "test:android": "bun test --check ./tests/bun/android.test.ts",
     "test:linux": "bun test --check ./tests/bun/linux.test.ts",
     "test:macos": "bun test --check ./tests/bun/macos.test.ts",
-    "test:windows": "bun test --check ./tests/bun/windows.test.ts",
+    "test:windows": "bun test --check ./tests/bun/windows-build.test.ts ./tests/bun/windows.test.ts",
     "test:browser-gallery": "bun test --check ./tests/bun/browser-gallery.test.ts",
     "test:browser-gamepad": "bun test --check ./tests/bun/browser-gamepad.test.ts",
     "test:browser-video": "bun test --check ./tests/bun/browser-video.test.ts",

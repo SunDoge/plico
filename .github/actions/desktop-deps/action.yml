@@ -2,7 +2,7 @@ name: Ubuntu desktop dependencies
 description: Install native libraries for the desktop checks.
 inputs:
   runtime-tools:
-    description: Install the display, GPU, and media tools needed by desktop tests.
+    description: Install the GPU and media tools needed by desktop tests.
     default: "true"
   save-cache:
     description: Save the shared apt archives on main.
@@ -35,12 +35,12 @@ runs:
         packages=(
           pkg-config libfontconfig1-dev libfreetype6-dev libpango1.0-dev libwayland-dev libxkbcommon-dev
           libx11-dev libxi-dev libxcursor-dev libxrandr-dev libxinerama-dev
-          libgtk-3-dev libgtk-4-dev libasound2-dev libudev-dev
+          libgtk-3-dev libgtk-4-dev libasound2-dev libudev-dev xclip xvfb xauth
           libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
         )
         if [[ "$PLICO_CI_RUNTIME_TOOLS" == true ]]; then
           packages+=(
-            xclip xvfb xauth libvulkan1 mesa-vulkan-drivers ffmpeg
+            libvulkan1 mesa-vulkan-drivers ffmpeg
             gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-libav
           )
         fi
