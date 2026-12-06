@@ -3,6 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use plico::VirtualClock;
 use plico_renderer::{
     FrameSource, KeyEvent, KeyPhase, Modifiers, Point as RendererPoint, PointerButton,
     PointerEvent, PointerPhase, PointerProperties, Scene, SemanticAction, SemanticNode,
@@ -11,7 +12,6 @@ use plico_renderer::{
 
 use crate::{
     source::{TreeSource, TreeView},
-    style::FrameTime,
     widget::Size,
     widgets::{ButtonWidget, TextInputWidget, ToggleWidget},
 };
@@ -22,7 +22,7 @@ pub struct TreeTester<V: TreeView> {
     pub text: TextContext,
     pub scene: Scene,
     viewport: Size,
-    now: Duration,
+    clock: VirtualClock,
 }
 
 impl<V: TreeView> TreeTester<V> {
@@ -31,12 +31,13 @@ impl<V: TreeView> TreeTester<V> {
     }
 
     pub fn with_viewport(view: V, viewport: Size) -> Self {
+        let clock = VirtualClock::default();
         let mut tester = Self {
-            source: TreeSource::new(view),
+            source: TreeSource::with_clock(view, clock.clone()),
             text: TextContext::new(),
             scene: Scene::new(),
             viewport,
-            now: Duration::ZERO,
+            clock,
         };
         tester.source.set_semantics_enabled(true);
         tester.frame();
@@ -51,13 +52,36 @@ impl<V: TreeView> TreeTester<V> {
         self.source.view_mut()
     }
 
+    /// Advance the host's virtual clock and render the frame at that time.
     pub fn advance(&mut self, delta: Duration) {
-        self.now += delta;
-        self.source.tree.set_time(FrameTime {
-            now: self.now,
-            delta,
-        });
-        self.source.request_rebuild();
+        self.clock
+            .advance(delta)
+            .expect("TreeTester clock overflow");
+        self.frame();
+    }
+
+    /// Whether the source requests another animation frame.
+    pub fn frame_pending(&self) -> bool {
+        self.source.has_anim()
+    }
+
+    /// Drive at most `max_frames` at a fixed interval. Returns whether motion settled.
+    pub fn settle_for(&mut self, max_frames: usize, frame_interval: Duration) -> bool {
+        for _ in 0..max_frames {
+            if !self.frame_pending() {
+                return true;
+            }
+            self.advance(frame_interval);
+        }
+        !self.frame_pending()
+    }
+
+    pub fn resize(&mut self, width: u32, height: u32) {
+        assert!(
+            width > 0 && height > 0,
+            "TreeTester viewport must be positive"
+        );
+        self.viewport = Size::new(width as f32, height as f32);
         self.frame();
     }
 

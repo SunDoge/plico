@@ -876,3 +876,38 @@ fn native_web_view_uses_clipped_geometry_and_directional_tab_stops() {
     assert!(source.composited_embedded_views().is_empty());
     assert_eq!(source.embedded_view_for_semantic_focus(semantic.id), None);
 }
+
+#[test]
+fn tree_tester_settles_motion_with_the_host_clock_and_resizes_at_the_same_time() {
+    use std::time::Duration;
+
+    #[derive(Default)]
+    struct Animation {
+        sample: plico::FrameTime,
+        viewport: Size,
+    }
+
+    impl TreeView for Animation {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            self.sample = ui.time();
+            let [width, height] = ui.viewport_size();
+            self.viewport = Size::new(width, height);
+            if self.sample.now < Duration::from_millis(30) {
+                ui.request_animation_frame();
+            }
+        }
+    }
+
+    let mut tester = plico_tree::TreeTester::new(Animation::default());
+    let ten_ms = Duration::from_millis(10);
+    assert!(tester.frame_pending());
+    assert!(!tester.settle_for(2, ten_ms));
+    assert_eq!(tester.view().sample.now, ten_ms * 2);
+    assert_eq!(tester.view().sample.delta, ten_ms);
+    tester.resize(401, 301);
+    assert_eq!(tester.view().viewport, Size::new(401., 301.));
+    assert_eq!(tester.view().sample.now, ten_ms * 2);
+    assert!(tester.settle_for(1, ten_ms));
+    assert!(tester.settle_for(1, ten_ms));
+    assert_eq!(tester.view().sample.now, ten_ms * 3);
+}
