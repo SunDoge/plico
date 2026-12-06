@@ -15,6 +15,13 @@ use crate::{
     widget::{Widget, WidgetSpec},
 };
 
+struct ParentFrame {
+    parent: NodeId,
+    cursor: usize,
+    new_children: Vec<(Key, NodeId)>,
+    fast_path: bool,
+}
+
 /// Minimal immediate tree-building cursor.
 pub struct Ui<'t> {
     pub(crate) tree: &'t mut TreeInner,
@@ -206,33 +213,18 @@ impl<'t> Ui<'t> {
         key: Key,
         make: impl FnOnce() -> PassThroughWidget,
     ) -> NodeId {
-        self.next_child(key, TypeId::of::<PassThroughWidget>(), || Box::new(make()))
+        let ty = TypeId::of::<PassThroughWidget>();
+        if let Some(id) = self.prepare_slot(key, ty) {
+            id
+        } else {
+            self.commit_new_slot(key, ty, Box::new(make()))
+        }
     }
 
     #[inline]
     fn reconcile_spec<S: WidgetSpec>(&mut self, key: Key, spec: S) -> (NodeId, S::Response) {
-        self.tree.visited += 1;
         let target_type = TypeId::of::<S::Widget>();
-        let idx = self.cursor;
-        self.cursor += 1;
-
-        // Fast path: exact key & widget type match at cursor index (O(1), 0 allocs!)
-        let fast_hit = if self.fast_path {
-            let parent = self.tree.pod(self.parent);
-            match parent.children.get(idx) {
-                Some(&(existing_key, existing_id))
-                    if existing_key == key
-                        && self.tree.pod(existing_id).widget_type == target_type =>
-                {
-                    Some(existing_id)
-                }
-                _ => None,
-            }
-        } else {
-            None
-        };
-
-        if let Some(id) = fast_hit {
+        if let Some(id) = self.prepare_slot(key, target_type) {
             let pod = self.tree.pod_mut(id);
             let widget = pod
                 .widget
@@ -245,56 +237,14 @@ impl<'t> Ui<'t> {
             pod.dirty.insert(dirty);
             return (id, response);
         }
-
-        // Slow path: materialize matched prefix once, search remaining old children
-        if self.fast_path {
-            self.fast_path = false;
-            self.new_children.clear();
-            let parent = self.tree.pod_mut(self.parent);
-            self.new_children.extend_from_slice(&parent.children[..idx]);
-            parent.children.drain(..idx);
-        }
-
-        let reused = {
-            let parent = self.tree.pod_mut(self.parent);
-            parent
-                .children
-                .iter()
-                .position(|(k, _)| *k == key)
-                .map(|pos| parent.children.swap_remove(pos).1)
-        };
-
-        if let Some(id) = reused {
-            if self.tree.pod(id).widget_type == target_type {
-                let pod = self.tree.pod_mut(id);
-                let widget = pod
-                    .widget
-                    .as_deref_mut()
-                    .expect("valid widget")
-                    .as_any_mut()
-                    .downcast_mut::<S::Widget>()
-                    .expect("widget type matches");
-                let (dirty, response) = spec.update(widget);
-                pod.dirty.insert(dirty);
-                self.new_children.push((key, id));
-                return (id, response);
-            }
-            self.tree.remove_subtree(id);
-        }
-
         let (widget, response) = spec.mount();
-        let id = self.tree.alloc_pod(target_type, Box::new(widget));
-        self.new_children.push((key, id));
+        let id = self.commit_new_slot(key, target_type, Box::new(widget));
         (id, response)
     }
 
-    #[inline]
-    fn next_child(
-        &mut self,
-        key: Key,
-        target_type: TypeId,
-        make: impl FnOnce() -> Box<dyn Widget>,
-    ) -> NodeId {
+    /// Non-generic child slot lookup & slow-path reuse (avoids monomorphizing
+    /// reconciliation logic per `WidgetSpec` type).
+    fn prepare_slot(&mut self, key: Key, target_type: TypeId) -> Option<NodeId> {
         self.tree.visited += 1;
         let idx = self.cursor;
         self.cursor += 1;
@@ -305,7 +255,7 @@ impl<'t> Ui<'t> {
                 && existing_key == key
                 && self.tree.pod(existing_id).widget_type == target_type
             {
-                return existing_id;
+                return Some(existing_id);
             }
             self.fast_path = false;
             self.new_children.clear();
@@ -326,22 +276,65 @@ impl<'t> Ui<'t> {
         if let Some(id) = reused {
             if self.tree.pod(id).widget_type == target_type {
                 self.new_children.push((key, id));
-                return id;
+                return Some(id);
             }
             self.tree.remove_subtree(id);
         }
+        None
+    }
 
-        let id = self.tree.alloc_pod(target_type, make());
+    /// Non-generic allocation & registration for a newly mounted widget.
+    fn commit_new_slot(
+        &mut self,
+        key: Key,
+        target_type: TypeId,
+        widget: Box<dyn Widget>,
+    ) -> NodeId {
+        let id = self.tree.alloc_pod(target_type, widget);
         self.new_children.push((key, id));
         id
     }
 
     #[inline]
+    fn next_child(
+        &mut self,
+        key: Key,
+        target_type: TypeId,
+        make: impl FnOnce() -> Box<dyn Widget>,
+    ) -> NodeId {
+        if let Some(id) = self.prepare_slot(key, target_type) {
+            id
+        } else {
+            self.commit_new_slot(key, target_type, make())
+        }
+    }
+
+    /// Non-generic parent push (keeps per-closure monomorphization to 3 lines).
+    fn enter_parent(&mut self, child_id: NodeId) -> ParentFrame {
+        let mut scratch = self.tree.child_scratch.pop().unwrap_or_default();
+        scratch.clear();
+        ParentFrame {
+            parent: std::mem::replace(&mut self.parent, child_id),
+            cursor: std::mem::replace(&mut self.cursor, 0),
+            new_children: std::mem::replace(&mut self.new_children, scratch),
+            fast_path: std::mem::replace(&mut self.fast_path, true),
+        }
+    }
+
+    /// Non-generic parent pop & child commit.
+    fn leave_parent(&mut self, frame: ParentFrame) {
+        self.finish_parent();
+        self.parent = frame.parent;
+        self.cursor = frame.cursor;
+        self.new_children = frame.new_children;
+        self.fast_path = frame.fast_path;
+    }
+
+    #[inline]
     fn with_parent<R>(&mut self, child_id: NodeId, body: impl FnOnce(&mut Ui<'_>) -> R) -> R {
-        let scratch = self.tree.child_scratch.pop().unwrap_or_default();
-        let mut child_ui = Ui::new(self.tree, self.theme, self.time, child_id, scratch);
-        let result = body(&mut child_ui);
-        child_ui.finish_parent();
+        let frame = self.enter_parent(child_id);
+        let result = body(self);
+        self.leave_parent(frame);
         result
     }
 
