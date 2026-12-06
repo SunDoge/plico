@@ -8,7 +8,7 @@ use plico_runtime::testing::{Error as TesterError, Tester};
 use crate::fixtures::Fixture;
 
 // N-API's u32 conversion truncates even an ordinary five-second JS interval.
-fn virtual_duration(ns: f64) -> Result<Duration> {
+pub(crate) fn virtual_duration(ns: f64) -> Result<Duration> {
     const MAX_SAFE_INTEGER: f64 = ((1_u64 << 53) - 1) as f64;
     if !(0.0..=MAX_SAFE_INTEGER).contains(&ns) || ns.fract() != 0.0 {
         return Err(Error::from_reason(

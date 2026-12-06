@@ -52,7 +52,7 @@ impl TreeView for InputsApp {
             }
             number_input(ui, "Count", &mut self.count, 0..=10, 1);
             decimal_input(ui, "Ratio", &mut self.ratio, 0. ..=1., 0.25, 2);
-            editable_text(ui, "Title", &mut self.title, &mut self.editing);
+            self.editing = editable_text(&mut self.title).placeholder("Title").show(ui).editing;
             token_field(ui, "Tags", &mut self.tokens, &mut self.draft);
             date_input(ui, "Date", &mut self.year, &mut self.month, &mut self.day);
             time_input(ui, "Time", &mut self.hour, &mut self.minute);
@@ -81,7 +81,8 @@ fn all_input_family_controls_work() {
     assert!((t.view().ratio - 0.75).abs() < 1e-6);
 
     // Editable text
-    t.click("Title");
+    t.click(&t.view().title.clone());
+    t.press_key("Enter");
     assert!(t.view().editing);
     t.press_key("Enter");
     assert!(!t.view().editing);

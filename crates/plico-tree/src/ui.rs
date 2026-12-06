@@ -93,6 +93,11 @@ impl<'t> Ui<'t> {
         self.tree.viewport.width
     }
 
+    /// Run another declaration pass after a local state transition.
+    pub fn request_rebuild(&mut self) {
+        self.tree.declaration_requested = true;
+    }
+
     /// Request another animation frame from the host.
     #[inline]
     pub fn request_animation_frame(&mut self) {

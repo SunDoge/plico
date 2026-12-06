@@ -2,14 +2,15 @@
 
 use napi::bindgen_prelude::{Error, Result};
 use napi_derive::napi;
-use plico_renderer::SemanticRole;
-use plico_runtime::testing::{Command, dispatch};
+use plico_renderer::{FrameSource, ImeEvent, SemanticRole, UiEvent};
+use plico_runtime::testing::{Command, dispatch_with_modifiers};
 use plico_tree::{TreeTester, prelude::*};
 
 use crate::{
     accessibility::ControlState,
+    ime::ImeSnapshot,
     input::KeyModifier,
-    session::{Target, test_error},
+    session::{Target, test_error, virtual_duration},
 };
 
 #[napi(object)]
@@ -30,7 +31,8 @@ pub struct SwitchConfig {
 enum Controls {
     Slider { config: SliderConfig, value: f64 },
     Switch { checked: bool, disabled: bool },
-    TextInput { value: String },
+    TextInput { value: String, multiline: bool },
+    Filename(FilenameState),
 }
 
 impl TreeView for Controls {
@@ -55,8 +57,20 @@ impl TreeView for Controls {
                     .disabled(*disabled)
                     .show(ui);
             }
-            Self::TextInput { value } => {
-                text_input("Message", value).show(ui);
+            Self::TextInput { value, multiline } => {
+                if *multiline {
+                    text_area("Notes", value).size(240., 96.).show(ui);
+                } else {
+                    text_input("Message", value).show(ui);
+                }
+            }
+            Self::Filename(state) => {
+                if editable_text(&mut state.name).show(ui).changed {
+                    state.changes += 1;
+                }
+                if button("Other").show(ui).clicked() {
+                    state.other_clicks += 1;
+                }
             }
         });
     }
@@ -69,10 +83,29 @@ pub struct TreeSession {
 
 impl TreeSession {
     fn apply(&mut self, command: Command) -> Result<()> {
-        dispatch(&mut self.tester.source, &mut self.tester.text, &command).map_err(test_error)?;
+        self.apply_modified(command, plico::Modifiers::empty())
+    }
+
+    fn apply_modified(&mut self, command: Command, modifiers: plico::Modifiers) -> Result<()> {
+        dispatch_with_modifiers(
+            &mut self.tester.source,
+            &mut self.tester.text,
+            &command,
+            modifiers,
+        )
+        .map_err(test_error)?;
         self.tester.frame();
         Ok(())
     }
+}
+
+fn modifier_flags(modifiers: Option<Vec<KeyModifier>>) -> plico::Modifiers {
+    modifiers
+        .unwrap_or_default()
+        .into_iter()
+        .fold(plico::Modifiers::empty(), |flags, modifier| {
+            flags | modifier.into()
+        })
 }
 
 #[napi]
@@ -95,18 +128,97 @@ impl TreeSession {
     }
 
     #[napi]
-    pub fn click_at(&mut self, x: f64, y: f64) -> Result<()> {
-        self.apply(Command::PointerMove { x, y })?;
-        self.apply(Command::PointerDown { x, y })?;
+    pub fn click_at(&mut self, x: f64, y: f64, modifiers: Option<Vec<KeyModifier>>) -> Result<()> {
+        let flags = modifier_flags(modifiers);
+        self.apply_modified(Command::PointerMove { x, y }, flags)?;
+        self.apply_modified(Command::PointerDown { x, y }, flags)?;
+        self.apply_modified(Command::PointerUp { x, y }, flags)
+    }
+
+    #[napi]
+    pub fn press_at(&mut self, x: f64, y: f64) -> Result<()> {
+        self.apply(Command::PointerDown { x, y })
+    }
+
+    #[napi]
+    pub fn move_pointer(&mut self, x: f64, y: f64) -> Result<()> {
+        self.apply(Command::PointerMove { x, y })
+    }
+
+    #[napi]
+    pub fn release_at(&mut self, x: f64, y: f64) -> Result<()> {
         self.apply(Command::PointerUp { x, y })
     }
 
     #[napi]
-    pub fn key(&mut self, key: String, modifiers: Option<Vec<KeyModifier>>) -> Result<()> {
-        let mut flags = plico::Modifiers::empty();
-        for modifier in modifiers.unwrap_or_default() {
-            flags |= plico::Modifiers::from(modifier);
+    pub fn focus(&mut self, target: Target) -> Result<()> {
+        let occurrence = target.occurrence();
+        self.apply(Command::Focus {
+            role: target.role,
+            label: target.label,
+            occurrence,
+        })
+    }
+
+    #[napi]
+    pub fn has_text(&self, label: String) -> bool {
+        self.tester.has_text(&label)
+    }
+
+    #[napi]
+    pub fn advance(&mut self, ns: f64) -> Result<()> {
+        self.tester.advance(virtual_duration(ns)?);
+        Ok(())
+    }
+
+    #[napi]
+    pub fn settle(&mut self) -> Result<()> {
+        if self
+            .tester
+            .settle_for(120, std::time::Duration::from_nanos(16_666_667))
+        {
+            return Ok(());
         }
+        Err(test_error(plico_runtime::testing::Error::DidNotSettle {
+            frames: 120,
+        }))
+    }
+
+    #[napi]
+    pub fn ime_preedit(&mut self, text: String) {
+        self.tester.source.dispatch(
+            &mut self.tester.text,
+            UiEvent::Ime(ImeEvent::Preedit { text, cursor: None }),
+        );
+        self.tester.frame();
+    }
+
+    #[napi]
+    pub fn ime_commit(&mut self, text: String) {
+        self.tester
+            .source
+            .dispatch(&mut self.tester.text, UiEvent::Ime(ImeEvent::Commit(text)));
+        self.tester.frame();
+    }
+
+    #[napi]
+    pub fn ime_state(&self) -> Option<ImeSnapshot> {
+        self.tester.source.ime_state().map(Into::into)
+    }
+
+    #[napi]
+    pub fn filename_state(&self) -> Result<FilenameState> {
+        match self.tester.view() {
+            Controls::Filename(state) => Ok(state.clone()),
+            _ => Err(Error::from_reason(
+                "operation requires the editable filename fixture",
+            )),
+        }
+    }
+
+    #[napi]
+    pub fn key(&mut self, key: String, modifiers: Option<Vec<KeyModifier>>) -> Result<()> {
+        let flags = modifier_flags(modifiers);
         for phase in [plico::KeyPhase::Down, plico::KeyPhase::Up] {
             self.apply(Command::KeyEvent {
                 event: plico::KeyEvent::logical(phase, &key, flags),
@@ -121,13 +233,16 @@ impl TreeSession {
     }
 
     #[napi]
-    pub fn click(&mut self, target: Target) -> Result<()> {
+    pub fn click(&mut self, target: Target, modifiers: Option<Vec<KeyModifier>>) -> Result<()> {
         let occurrence = target.occurrence();
-        self.apply(Command::PointerClick {
-            role: target.role,
-            label: target.label,
-            occurrence,
-        })
+        self.apply_modified(
+            Command::PointerClick {
+                role: target.role,
+                label: target.label,
+                occurrence,
+            },
+            modifier_flags(modifiers),
+        )
     }
 
     #[napi]
@@ -180,6 +295,41 @@ pub fn mount_switch(config: SwitchConfig) -> TreeSession {
 #[napi]
 pub fn mount_text_input(initial: String) -> TreeSession {
     TreeSession {
-        tester: TreeTester::new(Controls::TextInput { value: initial }),
+        tester: TreeTester::new(Controls::TextInput {
+            value: initial,
+            multiline: false,
+        }),
+    }
+}
+
+#[napi]
+pub fn mount_text_area(initial: String) -> TreeSession {
+    TreeSession {
+        tester: TreeTester::new(Controls::TextInput {
+            value: initial,
+            multiline: true,
+        }),
+    }
+}
+
+#[derive(Clone)]
+#[napi(object, object_from_js = false)]
+pub struct FilenameState {
+    pub name: String,
+    pub changes: u32,
+    pub other_clicks: u32,
+}
+
+#[napi]
+pub fn mount_editable_filename(name: String) -> TreeSession {
+    TreeSession {
+        tester: TreeTester::with_viewport(
+            Controls::Filename(FilenameState {
+                name,
+                changes: 0,
+                other_clicks: 0,
+            }),
+            plico_tree::Size::new(420., 160.),
+        ),
     }
 }

@@ -221,6 +221,10 @@ impl<V: TreeView> TreeSource<V> {
 }
 
 impl<V: TreeView> FrameSource for TreeSource<V> {
+    fn set_multi_click_settings(&mut self, settings: plico_renderer::MultiClickSettings) {
+        self.tree.inner.multi_click_settings = settings.normalized();
+    }
+
     fn prepare_for_event(&mut self, tcx: &mut TextContext) -> Result<(), FrameSourceError> {
         if !self.initialized || self.tree.needs_rebuild {
             self.settle();
@@ -524,6 +528,9 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
     }
 
     fn handle_event(&mut self, event: UiEvent) -> EventResponse {
+        if let Some(clock) = &self.clock {
+            self.tree.inner.event_time = clock.now();
+        }
         if let UiEvent::WindowMetrics(metrics) = &event {
             let preferences = self
                 .tree
@@ -537,7 +544,10 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
                 };
             }
         }
+        let focused = self.tree.focused();
         let mut r = self.tree.handle_event(&event);
+        r.request_rebuild |= focused != self.tree.focused();
+
         if !r.handled
             && let UiEvent::Key(ref key) = event
             && self.view.on_unhandled_key(key)

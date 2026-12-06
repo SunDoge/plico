@@ -165,32 +165,6 @@ pub fn decimal_input(
     changed
 }
 
-/// Click-to-edit inline text; Enter or Escape exits editing mode. Returns `true` if committed.
-#[track_caller]
-#[rustfmt::skip]
-pub fn editable_text(ui: &mut Ui<'_>, label: &str, value: &mut String, editing: &mut bool) -> bool {
-    let mut committed = false;
-    ui.scope(|ui| {
-        if *editing {
-            let resp = text_input(label, value).autofocus(true).navigation(true).width(220.).show(ui);
-            if resp.submitted() {
-                *editing = false;
-                committed = true;
-            } else if resp.navigation() == Some(InputNavigation::Cancel) {
-                *editing = false;
-            }
-        } else if button_base(label).padding_x(8.).padding_y(4.).radius(6.).hover_background(Color::ControlHover)
-            .show_children(ui, |ui| {
-                text(if value.is_empty() { label } else { value.as_str() }).font_size(14.)
-                    .color(if value.is_empty() { Color::Muted } else { Color::Foreground }).show(ui);
-            }).clicked()
-        {
-            *editing = true;
-        }
-    });
-    committed
-}
-
 /// Multi-token tag editor: Enter appends `draft`, clicking `×` or EmptyBackspace removes tokens.
 #[track_caller]
 #[rustfmt::skip]

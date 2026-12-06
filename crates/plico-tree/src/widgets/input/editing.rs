@@ -22,6 +22,13 @@ pub(super) fn new_buffer(value: &str, multiline: bool) -> TextBuffer {
     buffer
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum DragSelection {
+    Caret,
+    Word((usize, usize)),
+    Paragraph((usize, usize)),
+}
+
 impl TextInputWidget {
     pub(super) fn apply_edit(&mut self, edit: InputEdit) -> EventResult {
         let revision = self.buffer.value_revision();
@@ -72,19 +79,19 @@ impl TextInputWidget {
         cx: &mut EventCx<'_>,
         event: &PointerEvent,
     ) -> EventResult {
-        let extend = match event.phase {
-            PointerPhase::Down if event.button == Some(PointerButton::Primary) => {
-                cx.focus_self();
-                self.dragging = true;
-                event.modifiers.shift()
+        let down =
+            event.phase == PointerPhase::Down && event.button == Some(PointerButton::Primary);
+        if down {
+            cx.focus_self();
+        } else {
+            match event.phase {
+                PointerPhase::Move if self.drag_selection.is_some() && event.buttons & 1 != 0 => {}
+                PointerPhase::Up | PointerPhase::Cancel if self.drag_selection.take().is_some() => {
+                    return EventResult::HANDLED;
+                }
+                _ => return EventResult::IGNORED,
             }
-            PointerPhase::Move if self.dragging && event.buttons & 1 != 0 => true,
-            PointerPhase::Up | PointerPhase::Cancel if self.dragging => {
-                self.dragging = false;
-                return EventResult::HANDLED;
-            }
-            _ => return EventResult::IGNORED,
-        };
+        }
         let rect = cx.rect();
         let hit = self
             .hit_layout
@@ -97,9 +104,57 @@ impl TextInputWidget {
             );
         let revision = self.buffer.value_revision();
         let was_composing = self.is_composing();
-        let position = self.buffer.confirm_pointer_preedit(hit, false, 0, self.now);
-        self.buffer.edit(InputEdit::Select(position, extend));
+        let position = if down {
+            self.buffer.confirm_pointer_preedit(hit, false, 0, self.now)
+        } else {
+            hit
+        };
+        if down {
+            self.select_pointer_start(cx, event, position);
+        } else if let Some(selection) = self.drag_selection {
+            let edit = match selection {
+                DragSelection::Caret => InputEdit::Select(position, true),
+                DragSelection::Word(range) => InputEdit::SelectWord {
+                    at: position,
+                    extend_from: Some(range),
+                },
+                DragSelection::Paragraph(range) => InputEdit::SelectParagraph {
+                    at: position,
+                    extend_from: Some(range),
+                },
+            };
+            self.buffer.edit(edit);
+        }
         self.edit_result(revision, was_composing)
+    }
+
+    fn select_pointer_start(&mut self, cx: &EventCx<'_>, event: &PointerEvent, position: usize) {
+        let count = self.clicks.press(event, self.now, cx.multi_click_settings);
+        let selection_range = |buffer: &TextBuffer| {
+            let (head, anchor) = buffer.selection_bytes();
+            (head.min(anchor), head.max(anchor))
+        };
+        self.drag_selection = Some(match count {
+            2 if !event.modifiers.shift() => {
+                self.buffer.edit(InputEdit::SelectWord {
+                    at: position,
+                    extend_from: None,
+                });
+                DragSelection::Word(selection_range(&self.buffer))
+            }
+            3 if !event.modifiers.shift() => {
+                self.buffer.edit(InputEdit::SelectParagraph {
+                    at: position,
+                    extend_from: None,
+                });
+                DragSelection::Paragraph(selection_range(&self.buffer))
+            }
+            _ => {
+                self.buffer
+                    .edit(InputEdit::Select(position, event.modifiers.shift()));
+                DragSelection::Caret
+            }
+        });
     }
 
     pub(super) fn key_edit(&mut self, event: &KeyEvent) -> EventResult {

@@ -70,7 +70,8 @@ pub struct TextInputWidget {
     multiline: bool,
     buffer: TextBuffer,
     hit_layout: RefCell<Option<rendering::InputLayout>>,
-    dragging: bool,
+    drag_selection: Option<editing::DragSelection>,
+    clicks: super::click_sequence::ClickSequence,
     pending_edit: bool,
     now: std::time::Duration,
     pending_submit: bool,
@@ -199,7 +200,9 @@ impl Widget for TextInputWidget {
 
     fn focus_changed(&mut self, focused: bool) -> DirtyFlags {
         if !focused {
-            self.dragging = false;
+            self.drag_selection = None;
+            self.clicks.clear();
+            self.buffer.end_pointer_composition();
             if self.is_composing() {
                 self.buffer.edit(InputEdit::ClearPreedit);
             }
@@ -226,6 +229,7 @@ impl Widget for TextInputWidget {
         if self.style.disabled {
             return EventResult::IGNORED;
         }
+        self.now = cx.now();
         match event {
             UiEvent::Pointer(event) => self.pointer_edit(cx, event),
             UiEvent::Ime(ime) if cx.focused() => self.ime_edit(ime),
@@ -268,6 +272,7 @@ pub struct TextInput<'t> {
     explicit_border: bool,
     explicit_padding: bool,
     now: std::time::Duration,
+    initial_selection: Option<(usize, usize)>,
 }
 
 impl<'t> TextInput<'t> {
@@ -321,6 +326,11 @@ impl<'t> TextInput<'t> {
         self
     }
 
+    pub(super) fn initial_selection(mut self, start: usize, end: usize) -> Self {
+        self.initial_selection = Some((start, end));
+        self
+    }
+
     #[track_caller]
     pub fn show(mut self, ui: &mut Ui<'_>) -> TextInputResponse {
         let m = ui.theme().metrics;
@@ -365,6 +375,9 @@ impl WidgetSpec for TextInput<'_> {
 
     fn mount(self) -> (Self::Widget, Self::Response) {
         let buffer = editing::new_buffer(self.value, self.multiline);
+        if let Some((start, end)) = self.initial_selection {
+            buffer.edit(InputEdit::SelectRange(start, end));
+        }
         let value = buffer.text().expect("ordinary input buffer");
         let cached_arc = Arc::from(value.as_str());
         (
@@ -378,7 +391,8 @@ impl WidgetSpec for TextInput<'_> {
                 multiline: self.multiline,
                 buffer,
                 hit_layout: RefCell::new(None),
-                dragging: false,
+                drag_selection: None,
+                clicks: Default::default(),
                 pending_edit: false,
                 now: self.now,
                 pending_submit: false,
@@ -479,6 +493,7 @@ pub fn text_input<'t>(label: impl Into<Cow<'t, str>>, value: &'t mut String) -> 
         explicit_border: false,
         explicit_padding: false,
         now: std::time::Duration::ZERO,
+        initial_selection: None,
     }
 }
 

@@ -53,11 +53,16 @@ impl Session {
 
     #[napi]
     pub fn ime_state(&self) -> Option<ImeSnapshot> {
-        let state = self.tester.ime_state()?;
+        self.tester.ime_state().map(Into::into)
+    }
+}
+
+impl From<plico_renderer::ImeState> for ImeSnapshot {
+    fn from(state: plico_renderer::ImeState) -> Self {
         let [left, top, right, bottom] = state.cursor_area;
         let start = state.selection_utf16.start as f64;
         let end = state.selection_utf16.end as f64;
-        Some(ImeSnapshot {
+        Self {
             caret: Bounds {
                 left,
                 top,
@@ -81,6 +86,6 @@ impl Session {
                 head: r.end as f64,
             }),
             multiline: state.multiline,
-        })
+        }
     }
 }

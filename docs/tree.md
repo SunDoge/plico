@@ -74,7 +74,7 @@ Rust continues to follow rustfmt and the repository's rustfmt configuration.
 - **LVGL demos**: the SDL Counter and ESP32-P4 firmware declare owned builders. LVGL retains native objects by `NodeId` and performs layout and drawing.
 - **Tooling**:
   - `plico fmt` supports `#[rustfmt::skip]` functions taking `&mut Ui` without `#[component]`
-  - The Bun text editor fixture uses the retained text control with the shared `TextBuffer` editor, including selection and replacement across Unicode graphemes.
+  - The Bun text editor and filename fixtures use the retained text control with the shared `TextBuffer` editor. The suites cover Unicode selection, multi-click and drag selection, IME composition, and inline rename commit/cancel.
   - The Bun slider and switch matrices use `TreeTester` through the native test addon, including both slider orientations, disabled controls, and captured drags beyond the track.
   - `plico new` generates a `plico-tree` starter app with `PreviewScenario::render_tree`
 

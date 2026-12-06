@@ -3,8 +3,11 @@
 //! All built-in widgets use the exact same [`crate::Widget`] + [`crate::WidgetSpec`]
 //! protocol available to application and third-party crates.
 
+mod click_sequence;
 mod cloth;
+mod editable_text;
 pub use cloth::cloth_surface;
+pub use editable_text::{EditableText, EditableTextResponse, editable_text};
 mod glass_surface;
 pub use glass_surface::glass_surface;
 pub mod aspect_fit;
@@ -45,7 +48,7 @@ pub use input::{
 };
 pub use inputs::{
     FindAction, calendar, calendar_with_week_start, color_picker, color_well, date_input,
-    decimal_input, editable_text, find_bar, number_input, search_field, time_input, token_field,
+    decimal_input, find_bar, number_input, search_field, time_input, token_field,
 };
 pub use kit::{
     TableColumn, Tone, accordion, alert, avatar, breadcrumbs, chip, empty_state, panel, popover,

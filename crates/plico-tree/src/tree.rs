@@ -168,6 +168,8 @@ pub(crate) struct TreeInner {
     pub(crate) pressed: Option<NodeId>,
     pub(crate) focused: Option<NodeId>,
     pub(crate) window_focused: bool,
+    pub(crate) multi_click_settings: plico_renderer::MultiClickSettings,
+    pub(crate) event_time: Duration,
     pub(crate) visited: usize,
     pub(crate) created: usize,
     pub(crate) removed: usize,
@@ -185,6 +187,7 @@ pub(crate) struct TreeInner {
     pub(crate) safe_area: Edges<f32>,
     pub(crate) device_scale: f64,
     pub(crate) animation_requested: bool,
+    pub(crate) declaration_requested: bool,
     pub(crate) rebuild_at: Option<std::time::Duration>,
 }
 
@@ -204,6 +207,8 @@ impl TreeInner {
             pressed: None,
             focused: None,
             window_focused: true,
+            multi_click_settings: Default::default(),
+            event_time: Duration::ZERO,
             visited: 0,
             created: 0,
             removed: 0,
@@ -221,6 +226,7 @@ impl TreeInner {
             safe_area: Edges::all(0.),
             device_scale: 1.,
             animation_requested: false,
+            declaration_requested: false,
             rebuild_at: None,
         }
     }
@@ -625,6 +631,8 @@ impl TreeInner {
                 rect,
                 focused,
                 request_focus: &mut request_focus,
+                multi_click_settings: self.multi_click_settings,
+                now: self.event_time,
             };
             widget.on_event(&mut cx, event)
         };
@@ -752,6 +760,7 @@ impl Tree {
     }
 
     pub fn set_time(&mut self, time: FrameTime) {
+        self.inner.event_time = time.now;
         self.time = time;
     }
 
@@ -792,13 +801,14 @@ impl Tree {
         self.inner.removed = 0;
         self.inner.duplicate_keys = 0;
         self.inner.animation_requested = false;
+        self.inner.declaration_requested = false;
         self.inner.rebuild_at = None;
         let root = self.inner.root;
         let scratch = self.inner.child_scratch.pop().unwrap_or_default();
         let mut ui = Ui::new(&mut self.inner, &self.theme, self.time, root, scratch);
         build(&mut ui);
         ui.finish_parent();
-        self.needs_rebuild = false;
+        self.needs_rebuild = self.inner.declaration_requested;
         self.needs_paint = true;
         TreeFrameStats {
             visited: self.inner.visited,

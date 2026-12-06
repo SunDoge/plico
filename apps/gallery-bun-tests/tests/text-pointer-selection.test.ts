@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mountEditableFilename, mountPreview, type Session } from "../generated";
+import { mountEditableFilename, mountTextArea } from "../generated";
 import { target } from "./fixtures";
 
 const filename = target("textbox", "Edit text");
@@ -14,7 +14,7 @@ function edit(name: string) {
 
 // Find a real single-click caret on the shaped line. This keeps the test valid
 // with platform fallback fonts and avoids assuming a fixed advance for kana.
-function pointAt(ui: Session, at: number): [number, number] {
+function pointAt(ui: ReturnType<typeof mountEditableFilename>, at: number): [number, number] {
   const { left, top, right, bottom } = ui.control(filename).bounds;
   const y = (top + bottom) / 2;
   for (let x = left + 1; x < right; x += 3) {
@@ -54,7 +54,7 @@ test("double-click drag reverses by whole words around the initial punctuation r
 });
 
 test("triple-clicking inside a soft-wrapped paragraph selects through the newline", () => {
-  const ui = mountPreview("text-area");
+  const ui = mountTextArea("");
   ui.focus(notes);
   ui.key("a", ["primary"]);
   const paragraph = "A longer first paragraph that wraps in the editor and has a newline.\n";

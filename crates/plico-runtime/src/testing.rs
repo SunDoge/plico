@@ -307,7 +307,17 @@ pub fn dispatch(
     text: &mut TextContext,
     command: &Command,
 ) -> Result<(), Error> {
-    dispatch_with_pointer_modifiers(source, text, command, Modifiers::empty(), &mut None)
+    dispatch_with_modifiers(source, text, command, Modifiers::empty())
+}
+
+/// Apply a script command with modifiers attached to synthetic pointer events.
+pub fn dispatch_with_modifiers(
+    source: &mut impl FrameSource,
+    text: &mut TextContext,
+    command: &Command,
+    modifiers: Modifiers,
+) -> Result<(), Error> {
+    dispatch_with_pointer_modifiers(source, text, command, modifiers, &mut None)
 }
 
 fn dispatch_with_pointer_modifiers(

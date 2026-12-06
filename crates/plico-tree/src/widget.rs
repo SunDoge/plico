@@ -417,6 +417,8 @@ pub struct EventCx<'a> {
     pub(crate) rect: Rect,
     pub(crate) focused: bool,
     pub(crate) request_focus: &'a mut Option<NodeId>,
+    pub(crate) multi_click_settings: plico_renderer::MultiClickSettings,
+    pub(crate) now: std::time::Duration,
 }
 
 impl<'a> EventCx<'a> {
@@ -433,6 +435,11 @@ impl<'a> EventCx<'a> {
     #[inline]
     pub fn focused(&self) -> bool {
         self.focused
+    }
+
+    /// Timestamp sampled from the host clock for the current input.
+    pub fn now(&self) -> std::time::Duration {
+        self.now
     }
 
     /// Request keyboard focus for this widget.
