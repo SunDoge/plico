@@ -284,10 +284,28 @@ const { chromium } = require("playwright");
       );
       await hasLabel("Within 32 px · yes");
       await hasLabel("In view · no");
-      await moveOver("Scroll viewport");
-      await page.mouse.wheel(0, 104);
+      // Drive the DOM wheel path with CSS-space deltas. Headless Chromium's
+      // CDP mouse wheel normalizes its synthetic delta by device scale.
+      const scrollPreview = async deltaY => {
+        const handled = await page.evaluate(deltaY => {
+          const canvas = document.querySelector("canvas");
+          const rect = canvas.getBoundingClientRect();
+          const [left, top, right, bottom] = window.plico.semantics()
+            .find(node => node.label === "Scroll viewport").bounds;
+          const event = new WheelEvent("wheel", {
+            clientX: rect.left + (left + right) / 2,
+            clientY: rect.top + (top + bottom) / 2,
+            deltaY, cancelable: true,
+          });
+          Object.defineProperty(event, "wheelDeltaY", { value: -120 });
+          canvas.dispatchEvent(event);
+          return event.defaultPrevented;
+        }, deltaY);
+        assert.equal(handled, true);
+      };
+      await scrollPreview(104);
       await hasLabel("Fully visible · yes");
-      await page.mouse.wheel(0, 120);
+      await scrollPreview(120);
       await hasLabel("In view · no");
       preview.searchParams.set("component", "scroll--focus-ring");
       await page.goto(preview.href);
