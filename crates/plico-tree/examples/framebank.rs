@@ -228,17 +228,17 @@ impl FramebankApp {
                                 row().width_full().align(Align::Center).gap(8.).show(
                                     ui,
                                     |ui| {
-                                    text(asset.title.as_str()).font_size(14.).weight(600).color(INK)
-                                        .grow(1.).show(ui);
-                                    if button(if asset.favorite { "★" } else { "☆" }).ghost().show(ui)
-                                        .clicked()
-                                    {
-                                        toggle_fav = Some(id);
-                                    }
-                                    if button("Open").show(ui).clicked() {
-                                        open_id = Some(id);
-                                    }
-                                },
+                                        text(asset.title.as_str()).font_size(14.).weight(600).color(INK)
+                                            .grow(1.).show(ui);
+                                        if button(if asset.favorite { "★" } else { "☆" }).ghost().show(ui)
+                                            .clicked()
+                                        {
+                                            toggle_fav = Some(id);
+                                        }
+                                        if button("Open").show(ui).clicked() {
+                                            open_id = Some(id);
+                                        }
+                                    },
                                 );
                             });
                     }

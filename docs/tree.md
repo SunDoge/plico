@@ -32,8 +32,9 @@ explicit lifetimes. It keeps short chains inline and packs long chains across
 continuation lines. When a wrapped `.show(ui, |ui| { ... })` or
 `.show_children(ui, |ui| { ... })` has room, the closure body indents from
 the method line and its closing brace returns to that line's indentation.
-At narrower widths the closure can keep the builder's base indentation.
-Comments and multiline string contents survive this packing.
+At narrower widths the closure can keep the builder's base indentation. If
+the argument list wraps before the closure, its opening line determines the
+block indentation. Comments and multiline string contents survive this packing.
 
 ```sh
 cargo run --locked --profile ci -p plico-cli -- fmt crates/plico-tree/examples/gallery.rs

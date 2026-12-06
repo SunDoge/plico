@@ -455,3 +455,53 @@ fn show(ui: &mut Ui<'_>) {
         assert_eq!(formatter.rustfmt(&output).unwrap(), output);
     }
 }
+
+#[test]
+fn owned_children_follow_the_opening_line_with_generic_and_wrapped_calls() {
+    let source = br#"
+#[rustfmt::skip]
+fn draw(ui: &mut Ui<'_>) {
+    column().width_full().min_width(0.).padding(24.).gap(18.).background(Color::Surface).show::<()>(ui, |ui| {
+        text("Inline arguments").show(ui);
+    });
+    column()
+        .show(
+            ui,
+            |very_long_name_for_the_context: &mut plico_tree::Ui<'_>| {
+                text("Wrapped arguments").show(very_long_name_for_the_context);
+            },
+        );
+}
+"#;
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("owned.rs");
+    let mut formatter = Formatter::new(&path, "2024", 72).unwrap();
+    let once = formatter.format(source).unwrap();
+    let text = std::str::from_utf8(&once).unwrap();
+    assert!(
+        text.contains(
+            ".show::<()>(ui, |ui| {\n            text(\"Inline arguments\").show(ui);\n        });"
+        ),
+        "{text}"
+    );
+    assert_eq!(formatter.format(&once).unwrap(), once);
+    assert_eq!(formatter.rustfmt(&once).unwrap(), once);
+
+    // Verify the post-pass directly, since rustfmt can choose a different
+    // argument layout depending on local configuration.
+    let vertical = br#"
+fn draw(ui: &mut Ui<'_>) {
+    column()
+        .show(
+            ui,
+            |ui| {
+                text("Wrapped arguments").show(ui);
+            },
+        );
+}
+"#;
+    assert_eq!(
+        formatter.align_owned_children(vertical.to_vec()).unwrap(),
+        vertical
+    );
+}

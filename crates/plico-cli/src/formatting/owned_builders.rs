@@ -68,7 +68,10 @@ fn columns(line: &[u8]) -> usize {
 /// The last argument is a children closure and its own line closes the block.
 /// Match the terminal method even when the builder spans multiple lines.
 fn children_call<'t>(args: Node<'t>, source: &[u8]) -> Option<(Node<'t>, Node<'t>)> {
-    let function = args.parent()?.child_by_field_name("function")?;
+    let mut function = args.parent()?.child_by_field_name("function")?;
+    if function.kind() == "generic_function" {
+        function = function.child_by_field_name("function")?;
+    }
     let method = function.child_by_field_name("field")?;
     if !matches!(&source[method.byte_range()], b"show" | b"show_children") {
         return None;
@@ -82,7 +85,11 @@ fn children_call<'t>(args: Node<'t>, source: &[u8]) -> Option<(Node<'t>, Node<'t
         return None;
     }
     let block = closure.child_by_field_name("body")?;
-    (block.kind() == "block").then_some((method, block))
+    // Only a block opened on the method line can be indented from that line.
+    // A vertically wrapped argument list already anchors the block to the
+    // closure line, which stays exactly where rustfmt put it.
+    (block.kind() == "block" && block.start_position().row == method.start_position().row)
+        .then_some((method, block))
 }
 
 impl Formatter<'_> {
