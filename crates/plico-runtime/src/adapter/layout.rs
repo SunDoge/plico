@@ -180,61 +180,49 @@ impl Adapter {
             }
         }
 
-        // A changed ancestor already covers its descendants. Also promote a
-        // previously unplaced (zero-size) node to its nearest placed ancestor,
-        // which supplies a valid preorder range and inherited clip.
-        let mut roots = Vec::new();
+        // Promote a previously unplaced (zero-size) node to its nearest
+        // placed ancestor, which supplies a valid range and inherited clip.
+        let mut roots = Vec::with_capacity(candidates.len());
         for &entity in &candidates {
-            let mut ancestor = engine.parent(entity);
-            let mut covered = false;
-            while let Some(parent) = ancestor {
-                if candidates.contains(&parent) {
-                    covered = true;
-                    break;
-                }
-                ancestor = engine.parent(parent);
-            }
-            if covered {
-                continue;
-            }
             let mut cursor = Some(entity);
             let placed = loop {
                 let current = cursor?;
                 let retained = self.nodes.get(&current)?;
-                if self.placed_indices.contains_key(&retained.id) {
-                    break retained.id;
+                if let Some(&index) = self.placed_indices.get(&retained.id) {
+                    break index;
                 }
                 cursor = engine.parent(current);
             };
             roots.push(placed);
         }
-        roots.sort_by_key(|id| self.placed_indices[id]);
-        roots.dedup();
+        roots.sort_unstable();
 
         let mut patches = Vec::new();
         let mut covered_end = 0;
-        for id in roots {
-            let start = self.placed_indices[&id];
+        for start in roots {
+            // In preorder, a changed ancestor already supplied one range
+            // covering all of its descendants and any repeat of this slot.
             if start < covered_end {
                 continue;
             }
-            let depth = self.placed[start].depth;
+            let node = &self.placed[start];
             let end = self.placed[start + 1..]
                 .iter()
-                .position(|node| node.depth <= depth)
+                .position(|next| next.depth <= node.depth)
                 .map_or(self.placed.len(), |offset| start + 1 + offset);
             covered_end = end;
-            patches.push((start, end, id));
+            patches.push((start, end, node.node_id));
         }
         let structural =
             self.stats.created > 0 || self.stats.removed > 0 || self.stats.child_writes > 0;
         let covered: usize = patches.iter().map(|(start, end, _)| end - start).sum();
-        if structural
+        if (structural
             && self.placed.len() >= 32
-            && (patches.len() > 1 || covered * 2 >= self.placed.len())
+            && (patches.len() > 1 || covered >= self.placed.len().div_ceil(2)))
+            || (patches.len() >= 128 && covered >= self.placed.len().div_ceil(3))
         {
-            // Several structural ranges, or one range covering most of the
-            // window, make a fresh preorder cheaper than checks and splices.
+            // Structural changes or a dense set of disjoint ranges can make a
+            // fresh preorder cheaper than resolving each patch's ancestors.
             // The candidate set is still exact enough for local Scene reuse.
             for entity in candidates.iter().chain(&self.geometry_roots) {
                 if let Some(retained) = self.nodes.get(entity) {
