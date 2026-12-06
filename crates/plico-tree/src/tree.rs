@@ -331,6 +331,21 @@ impl TreeInner {
         widget.paint(&mut cx, scene);
     }
 
+    pub(crate) fn hit_path(&self, id: NodeId, point: KurboPoint, out: &mut Vec<NodeId>) {
+        let pod = self.pod(id);
+        if !pod.world_rect.contains(point) {
+            return;
+        }
+        out.push(id);
+        for &(_, child) in pod.children.iter().rev() {
+            let before = out.len();
+            self.hit_path(child, point, out);
+            if out.len() > before {
+                return;
+            }
+        }
+    }
+
     pub(crate) fn hit_test(&self, id: NodeId, point: KurboPoint) -> Option<NodeId> {
         let pod = self.pod(id);
         if !pod.world_rect.contains(point) {
@@ -638,6 +653,24 @@ impl Tree {
                         self.needs_paint = true;
                     }
                     return r;
+                }
+                EventResult::IGNORED
+            }
+            UiEvent::Wheel(ev) => {
+                let pt = KurboPoint::new(ev.position.x, ev.position.y);
+                let mut path = Vec::new();
+                self.inner.hit_path(self.inner.root, pt, &mut path);
+                for target in path.into_iter().rev() {
+                    let r = self.inner.dispatch_to(target, event);
+                    if r.handled {
+                        if r.request_rebuild {
+                            self.needs_rebuild = true;
+                        }
+                        if r.request_paint || r.request_layout {
+                            self.needs_paint = true;
+                        }
+                        return r;
+                    }
                 }
                 EventResult::IGNORED
             }

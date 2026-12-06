@@ -322,3 +322,89 @@ fn real_wgpu_offscreen_capture_renders_and_updates_on_click() {
         "rendered wgpu pixels must update after clicking Increment"
     );
 }
+
+#[test]
+fn grid_slider_and_scroll_without_rebuild() {
+    use plico_renderer::{GesturePhase, WheelDeltaMode, WheelEvent};
+    use plico_tree::widgets::{ScrollWidget, SliderWidget};
+
+    struct GridScrollApp {
+        volume: f64,
+        show_runs: usize,
+    }
+
+    impl TreeView for GridScrollApp {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            self.show_runs += 1;
+            grid()
+                .size_full()
+                .padding(16.)
+                .gap(12.)
+                .grid_columns([fr(1.), fr(1.)])
+                .grid_rows([fr(1.)])
+                .show(ui, |ui| {
+                    column().gap(8.).show(ui, |ui| {
+                        slider("Volume", &mut self.volume, 0.0..=100.0)
+                            .step(5.)
+                            .show(ui);
+                    });
+                    scroll().height(120.).width_full().gap(4.).show(ui, |ui| {
+                        for i in 0..30 {
+                            text("Scroll item").key(i).show(ui);
+                        }
+                    });
+                });
+        }
+    }
+
+    let mut tcx = TextContext::new();
+    let mut source = TreeSource::new(GridScrollApp {
+        volume: 50.,
+        show_runs: 0,
+    });
+    source.prepare_for_event(&mut tcx).unwrap();
+    source.tree.layout(&mut tcx, Size::new(600., 300.));
+    let runs_after_init = source.view.show_runs;
+
+    // 1. Wheel scroll over the scroll viewport does NOT re-run show()!
+    let scroll_id = source.tree.find_widget::<ScrollWidget>(|_| true).unwrap();
+    let scroll_rect = source.tree.rect_of(scroll_id);
+    source.dispatch(
+        &mut tcx,
+        UiEvent::Wheel(WheelEvent {
+            position: RendererPoint {
+                x: scroll_rect.center().x,
+                y: scroll_rect.center().y,
+            },
+            delta_x: 0.,
+            delta_y: 48.,
+            delta_mode: WheelDeltaMode::Pixel,
+            phase: GesturePhase::Changed,
+            modifiers: Modifiers::empty(),
+        }),
+    );
+    assert_eq!(
+        source.view.show_runs, runs_after_init,
+        "scrolling must NOT re-run show()!"
+    );
+
+    // 2. Focus slider & press ArrowRight to step by +5
+    let slider_id = source.tree.find_widget::<SliderWidget>(|_| true).unwrap();
+    let slider_rect = source.tree.rect_of(slider_id);
+    click_at(
+        &mut source,
+        &mut tcx,
+        slider_rect.center().x as f32,
+        slider_rect.center().y as f32,
+    );
+    let after_click = source.view.volume;
+    source.dispatch(
+        &mut tcx,
+        UiEvent::Key(KeyEvent::logical(
+            KeyPhase::Down,
+            "ArrowRight",
+            Modifiers::empty(),
+        )),
+    );
+    assert!((source.view.volume - (after_click + 5.)).abs() < 1e-6);
+}

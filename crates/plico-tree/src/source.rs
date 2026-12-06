@@ -2,7 +2,8 @@
 //! enabling direct rendering through `plico-wgpu` and `plico-shell` (`plico_desktop::run_source`).
 
 use plico_renderer::{
-    EventResponse, FrameSource, FrameSourceError, Scene, TextContext, UiEvent, layout::PlacedNode,
+    EffectCompletion, EffectRequest, EventResponse, FrameSource, FrameSourceError, Scene,
+    TextContext, UiEvent, layout::PlacedNode,
 };
 
 use crate::{
@@ -19,6 +20,12 @@ pub trait TreeView {
     }
 
     fn show(&mut self, ui: &mut Ui<'_>);
+
+    fn take_effect(&mut self) -> Option<EffectRequest> {
+        None
+    }
+
+    fn complete_effect(&mut self, _completion: EffectCompletion) {}
 }
 
 /// [`FrameSource`] adapter driving a [`TreeView`] through [`Tree`] and `plico-wgpu`.
@@ -110,6 +117,14 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
 
     fn base_color(&self) -> peniko::Color {
         resolve_color(self.tree.theme(), Color::Surface)
+    }
+
+    fn take_effect(&mut self) -> Option<EffectRequest> {
+        self.view.take_effect()
+    }
+
+    fn complete_effect(&mut self, completion: EffectCompletion) {
+        self.view.complete_effect(completion);
     }
 
     fn handle_event(&mut self, event: UiEvent) -> EventResponse {

@@ -12,7 +12,8 @@ pub mod widgets;
 pub use key::{Key, NodeId};
 pub use source::{TreeSource, TreeView};
 pub use style::{
-    Align, BoxStyle, Color, Edges, FlexDirection, FrameTime, Justify, Length, Metrics, Theme,
+    AUTO, Align, BoxStyle, Color, Edges, FlexDirection, FrameTime, Justify, Length, Metrics, Theme,
+    fr, px,
 };
 pub use tree::{Tree, TreeFrameStats};
 pub use ui::Ui;
@@ -24,11 +25,11 @@ pub use widget::{
 /// Convenient imports for Plico v2 views.
 pub mod prelude {
     pub use crate::{
-        Align, Color, Edges, FrameTime, Justify, Length, Metrics, Response, Theme, TreeSource,
-        TreeView, Ui, fmt,
+        AUTO, Align, Color, Edges, FrameTime, Justify, Length, Metrics, Response, Theme,
+        TreeSource, TreeView, Ui, fmt, fr, px,
         widgets::{
-            aspect_fit, box_, button, button_base, checkbox, column, divider, field, form, row,
-            spacer, switch, text, text_fmt, text_input,
+            aspect_fit, box_, button, button_base, checkbox, column, divider, field, form, grid,
+            icon, row, scroll, slider, spacer, svg, switch, text, text_fmt, text_input,
         },
     };
 }
