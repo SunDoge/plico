@@ -137,7 +137,11 @@ impl<V: TreeView> TreeSource<V> {
 
     pub(super) fn drain_effect(&mut self) -> Option<EffectRequest> {
         while let Some(request) = self.tree.inner.native_menus.requests.pop_front() {
-            let Some(rect) = self.tree.rect_of(request.anchor) else {
+            let Some(rect) = self
+                .tree
+                .rect_of(request.anchor)
+                .filter(|_| !self.tree.inner.is_inert(request.anchor))
+            else {
                 self.tree.inner.native_menus.remove(request.anchor);
                 self.tree.inner.tooltips.popup_closed(request.anchor);
                 continue;
@@ -202,7 +206,7 @@ impl<V: TreeView> TreeSource<V> {
                     self.tree.inner.tooltips.popup_closed(anchor);
                     if let EffectResult::ContextMenuSelection(Some(command)) = result
                         && enabled.contains(&command)
-                        && self.tree.mounted_widget(anchor).is_some()
+                        && !self.tree.inner.is_inert(anchor)
                     {
                         self.tree
                             .inner

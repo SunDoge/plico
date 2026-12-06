@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview, mountPreview } from "../generated";
 import { centerOf } from "../support/geometry";
 import { target } from "./fixtures";
 
@@ -132,7 +132,7 @@ test.each([
   { preview: "popover", label: "Quick settings", role: "dialog", content: target("switch", "Notifications") },
   { preview: "menu", label: "Actions", role: "menu", content: target("menuitem", "Duplicate") },
 ])("$preview removes its accessibility subtree throughout exit and restores it on reversal", ({ preview, label, role, content }) => {
-  const ui = mountPreview(preview);
+  const ui = mountRetainedPreview(preview);
   const trigger = target("button", label);
   const panel = target(role, label);
   ui.focus(trigger);

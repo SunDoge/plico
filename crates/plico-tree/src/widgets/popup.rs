@@ -1,8 +1,14 @@
 //! Attached non-modal portals following the MyGO popup placement rules.
 
-use std::borrow::Cow;
+use std::{borrow::Cow, time::Duration};
 
-use plico::{AttachmentPoint, Direction, popup_attachment::place_axis};
+use kurbo::Affine;
+use peniko::BlendMode;
+
+use plico::{
+    Animation, AttachmentPoint, Direction, Easing, Motion, ValueChannel,
+    popup_attachment::place_axis,
+};
 use plico_renderer::{KeyPhase, Scene, SemanticNode, SemanticPopup, SemanticRole, UiEvent};
 
 use crate::{
@@ -30,11 +36,50 @@ struct PopupWidget {
     place: Placement,
     role: SemanticRole,
     dismissed: bool,
+    open: bool,
+    presence: Presence,
+}
+
+/// Sample the same scalar channel used by the declaration runtime. Retargeting
+/// takes the current sampled opacity, so reopening continues the fade in place.
+struct Presence {
+    channel: ValueChannel,
+    motion: Motion,
+    exit_at: Option<Duration>,
+}
+
+impl Presence {
+    fn set_open(&mut self, now: Duration, open: bool, motion: Motion) {
+        self.motion = motion;
+        self.exit_at = (!open && motion != Motion::None)
+            .then(|| now.saturating_add(Duration::from_millis(u64::from(motion.duration_ms()))));
+        self.channel.sample(
+            now,
+            f32::from(open),
+            self.settings(),
+            motion == Motion::None,
+        );
+    }
+
+    fn settings(&self) -> Animation {
+        Animation::tween(
+            Duration::from_millis(u64::from(self.motion.duration_ms())),
+            Easing::EaseOut,
+        )
+    }
 }
 
 impl Widget for PopupWidget {
     fn is_overlay(&self) -> bool {
         true
+    }
+
+    fn overlay_present(&self) -> bool {
+        self.open || self.presence.exit_at.is_some()
+    }
+
+    fn is_inert(&self) -> bool {
+        !self.open
     }
 
     fn overlay_anchor(&self) -> Option<NodeId> {
@@ -100,7 +145,34 @@ impl Widget for PopupWidget {
     }
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
+        let now = cx.now();
+        let mut channel = self.presence.channel;
+        let (opacity, moving) = channel.sample(
+            now,
+            f32::from(self.open),
+            self.presence.settings(),
+            cx.display_preferences().reduce_motion,
+        );
+        if moving {
+            cx.repaint_next_frame();
+        }
+        if opacity <= 0. {
+            return;
+        }
+        if opacity >= 1. {
+            cx.paint_children(scene);
+            return;
+        }
+        // Include the panel elevation in the group fade.
+        scene.push_layer(
+            BlendMode::default(),
+            opacity,
+            Affine::IDENTITY,
+            &cx.rect().inset(36.),
+            None,
+        );
         cx.paint_children(scene);
+        scene.pop_layer();
     }
 
     fn on_event(&mut self, _cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
@@ -125,21 +197,48 @@ struct PopupSpec<'a> {
     label: &'a str,
     place: Placement,
     role: SemanticRole,
+    open: bool,
+    now: Duration,
+    motion: Motion,
+}
+
+struct PopupState {
+    opened: bool,
+    closed: bool,
+    presence_changed: bool,
+    dismissed: bool,
+    exit_at: Option<Duration>,
 }
 
 impl WidgetSpec for PopupSpec<'_> {
     type Widget = PopupWidget;
-    type Response = (bool, bool);
+    type Response = PopupState;
 
     fn mount(self) -> (PopupWidget, Self::Response) {
+        let mut presence = Presence {
+            channel: ValueChannel::new(0., self.now),
+            motion: self.motion,
+            exit_at: None,
+        };
+        if self.open {
+            presence.set_open(self.now, true, self.motion);
+        }
         (
             PopupWidget {
                 label: self.label.into(),
                 place: self.place,
                 role: self.role,
                 dismissed: false,
+                open: self.open,
+                presence,
             },
-            (true, false),
+            PopupState {
+                opened: self.open,
+                closed: false,
+                presence_changed: self.open,
+                dismissed: false,
+                exit_at: None,
+            },
         )
     }
 
@@ -154,7 +253,34 @@ impl WidgetSpec for PopupSpec<'_> {
             widget.place = self.place;
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
-        (dirty, (false, std::mem::take(&mut widget.dismissed)))
+        let opened = self.open && !widget.open;
+        let closed = !self.open && widget.open;
+        let was_present = widget.overlay_present();
+        if opened || closed || widget.presence.motion != self.motion {
+            widget.open = self.open;
+            widget.presence.set_open(self.now, self.open, self.motion);
+            if !was_present && !self.open {
+                widget.presence.exit_at = None;
+            }
+            dirty |= DirtyFlags::PAINT | DirtyFlags::ACCESS;
+        }
+        if widget.presence.exit_at.is_some_and(|end| self.now >= end) {
+            widget.presence.exit_at = None;
+        }
+        let presence_changed = was_present != widget.overlay_present();
+        if presence_changed {
+            dirty |= DirtyFlags::LAYOUT;
+        }
+        (
+            dirty,
+            PopupState {
+                opened,
+                closed,
+                presence_changed,
+                dismissed: std::mem::take(&mut widget.dismissed),
+                exit_at: widget.presence.exit_at,
+            },
+        )
     }
 }
 
@@ -168,6 +294,7 @@ pub struct AnchoredPopover<'a> {
     width: f32,
     gap: f32,
     margin: f32,
+    motion: Motion,
 }
 
 impl<'a> AnchoredPopover<'a> {
@@ -197,6 +324,11 @@ impl<'a> AnchoredPopover<'a> {
         self
     }
 
+    pub fn motion(mut self, motion: Motion) -> Self {
+        self.motion = motion;
+        self
+    }
+
     pub fn tooltip(mut self, tooltip: impl Into<Cow<'a, str>>) -> Self {
         self.trigger = self.trigger.tooltip(tooltip);
         self
@@ -220,10 +352,6 @@ impl<'a> AnchoredPopover<'a> {
                 *self.open = !*self.open;
                 ui.request_rebuild();
             }
-            if !*self.open {
-                return None;
-            }
-
             let menu = kind == SemanticPopup::Menu;
             let place = Placement {
                 anchor,
@@ -238,30 +366,56 @@ impl<'a> AnchoredPopover<'a> {
             } else {
                 SemanticRole::Dialog
             };
-            let (popup, (mounted, dismissed), (inner, selected)) = ui.container(
-                PopupSpec {
-                    label: &self.label,
-                    place,
-                    role,
+            let (popup, status) = ui.widget(PopupSpec {
+                label: &self.label,
+                place,
+                role,
+                open: *self.open,
+                now: ui.tree.event_time,
+                motion: if ui.display_preferences().reduce_motion {
+                    Motion::None
+                } else {
+                    self.motion
                 },
-                |ui| {
-                    let spacing = f32::from(ui.theme().metrics.spacing);
-                    let radius = f32::from(ui.theme().metrics.panel_radius());
-                    scroll()
-                        .fit_content()
-                        .width_full()
-                        .padding(if menu { spacing } else { spacing * 3. })
-                        .gap(if menu { spacing * 0.5 } else { spacing * 2. })
-                        .radius(radius)
-                        .border(1., Color::Border)
-                        .background(Color::Panel)
-                        .elevation(Elevation::FLOATING)
-                        .show(ui, body)
-                        .inner
-                },
-            );
-            ui.tree.popup_controls.insert(anchor, popup);
-            if mounted {
+            });
+            if status.closed {
+                ui.tree.close_popup(popup, anchor);
+            }
+            if status.presence_changed
+                && let Some(parent) = ui.tree.pod(popup).parent
+            {
+                // Dormant portals have no layout pass of their own. Their
+                // local dirty bits cannot stand in for ancestor invalidation.
+                ui.tree.mark_dirty(parent, DirtyFlags::LAYOUT);
+            }
+            if !*self.open {
+                if let Some(deadline) = status.exit_at {
+                    ui.request_rebuild_at(deadline);
+                } else {
+                    ui.tree.paint_deadlines.remove(&popup);
+                    if !ui.tree.pod(popup).children.is_empty() {
+                        ui.with_parent(popup, |_| {});
+                    }
+                }
+                return None;
+            }
+            let (inner, selected) = ui.with_parent(popup, |ui| {
+                let spacing = f32::from(ui.theme().metrics.spacing);
+                let radius = f32::from(ui.theme().metrics.panel_radius());
+                scroll()
+                    .fit_content()
+                    .width_full()
+                    .padding(if menu { spacing } else { spacing * 3. })
+                    .gap(if menu { spacing * 0.5 } else { spacing * 2. })
+                    .radius(radius)
+                    .border(1., Color::Border)
+                    .background(Color::Panel)
+                    .elevation(Elevation::FLOATING)
+                    .show(ui, body)
+                    .inner
+            });
+            if status.opened {
+                ui.tree.popup_controls.insert(anchor, popup);
                 ui.tree.modal_openers.insert(popup, anchor);
                 ui.tree.tooltips.popup_opened(anchor);
                 if menu {
@@ -278,7 +432,7 @@ impl<'a> AnchoredPopover<'a> {
                     }
                 }
             }
-            if dismissed || selected {
+            if status.dismissed || selected {
                 *self.open = false;
                 ui.request_rebuild();
             }
@@ -301,6 +455,7 @@ pub fn anchored_popover<'a>(
         width: 220.,
         gap: 8.,
         margin: 12.,
+        motion: Motion::Quick,
     }
 }
 

@@ -325,11 +325,28 @@ impl<'a> PaintCx<'a> {
     /// Deadlines are suspended while the widget is outside the visible region.
     /// Request the next deadline from each paint for repeated animation.
     pub fn repaint_at(&mut self, at: std::time::Duration) {
+        self.schedule_paint(at, false);
+    }
+
+    /// Request a display frame without rebuilding the view. Use for running
+    /// transitions that can settle, rather than timers such as a blinking caret.
+    pub fn repaint_next_frame(&mut self) {
+        self.schedule_paint(
+            self.now()
+                .saturating_add(std::time::Duration::from_nanos(1)),
+            true,
+        );
+    }
+
+    fn schedule_paint(&mut self, at: std::time::Duration, next_frame: bool) {
         self.tree
             .paint_deadlines
             .entry(self.node_id)
-            .and_modify(|deadline| *deadline = (*deadline).min(at))
-            .or_insert(at);
+            .and_modify(|schedule| {
+                schedule.at = schedule.at.min(at);
+                schedule.next_frame |= next_frame;
+            })
+            .or_insert(crate::tree::PaintSchedule { at, next_frame });
     }
 
     pub(crate) fn embedded_view_opening(&self) -> Option<Rect> {
@@ -584,6 +601,16 @@ pub trait Widget: Any {
     /// Whether this widget renders in the top-level window overlay pass,
     /// escaping ancestor `clip` and `scroll` containers.
     fn is_overlay(&self) -> bool {
+        false
+    }
+
+    /// Whether this portal participates in the visible overlay pass.
+    fn overlay_present(&self) -> bool {
+        true
+    }
+
+    /// Whether this subtree is paint-only and excluded from input and accessibility.
+    fn is_inert(&self) -> bool {
         false
     }
 

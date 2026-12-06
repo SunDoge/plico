@@ -159,6 +159,11 @@ impl EnvStack {
     }
 }
 
+pub(crate) struct PaintSchedule {
+    pub(crate) at: Duration,
+    pub(crate) next_frame: bool,
+}
+
 /// Internal storage of [`Tree`], borrowed by [`LayoutCx`] and [`PaintCx`].
 pub(crate) struct TreeInner {
     pods: Vec<Option<WidgetPod>>,
@@ -180,7 +185,7 @@ pub(crate) struct TreeInner {
     pub(crate) layout_runs: usize,
     pub(crate) layout_needs_rebuild: bool,
     pub(crate) paint_runs: usize,
-    pub(crate) paint_deadlines: HashMap<NodeId, Duration>,
+    pub(crate) paint_deadlines: HashMap<NodeId, PaintSchedule>,
     due_paint: Vec<NodeId>,
     pub(crate) overlays: Vec<NodeId>,
     pub(crate) modal_openers: HashMap<NodeId, NodeId>,
@@ -310,7 +315,12 @@ impl TreeInner {
             if flags.contains(DirtyFlags::PAINT) {
                 pod.cached_scene = None;
             }
-            if pod.dirty == prev {
+            // Portals have their own scene entry. A paint-only change inside
+            // one does not invalidate the cached scene behind it.
+            if pod.dirty == prev
+                || (flags == DirtyFlags::PAINT
+                    && pod.widget.as_deref().is_some_and(Widget::is_overlay))
+            {
                 break;
             }
             current = pod.parent;
@@ -499,13 +509,15 @@ impl TreeInner {
             (world_origin, children)
         };
         for child in children {
-            if self
+            if let Some(widget) = self
                 .pod(child)
                 .widget
                 .as_deref()
-                .is_some_and(Widget::is_overlay)
+                .filter(|widget| widget.is_overlay())
             {
-                self.overlays.push(child);
+                if widget.overlay_present() && !self.is_inert(id) {
+                    self.overlays.push(child);
+                }
             } else {
                 self.compute_world_rects(child, origin);
             }
@@ -600,7 +612,7 @@ impl TreeInner {
 
     pub(crate) fn hit_path(&self, id: NodeId, point: KurboPoint, out: &mut Vec<NodeId>) {
         let pod = self.pod(id);
-        if !pod.world_rect.contains(point) {
+        if !pod.world_rect.contains(point) || pod.widget.as_deref().is_some_and(Widget::is_inert) {
             return;
         }
         out.push(id);
@@ -691,6 +703,9 @@ impl TreeInner {
             return None;
         }
         let widget = pod.widget.as_deref()?;
+        if widget.is_inert() {
+            return None;
+        }
         if let Some(cursor) = widget.pointer_overlay(pod.world_rect, point) {
             return query(id, widget, Some(cursor));
         }
@@ -701,6 +716,42 @@ impl TreeInner {
             }
         }
         query(id, widget, None)
+    }
+
+    pub(crate) fn is_inert(&self, mut id: NodeId) -> bool {
+        loop {
+            let Some(pod) = self.get_pod(id) else {
+                return true;
+            };
+            if pod.widget.as_deref().is_some_and(Widget::is_inert) {
+                return true;
+            }
+            let Some(parent) = pod.parent else {
+                return false;
+            };
+            id = parent;
+        }
+    }
+
+    pub(crate) fn close_popup(&mut self, popup: NodeId, anchor: NodeId) {
+        self.popup_controls.remove(&anchor);
+        self.modal_openers.remove(&popup);
+        self.tooltips.popup_closed(anchor);
+        if self.focused.is_some_and(|id| self.contains_node(popup, id)) {
+            let restore = self
+                .get_pod(anchor)
+                .and_then(|pod| pod.widget.as_deref())
+                .is_some_and(Widget::focusable);
+            self.set_focus(restore.then_some(anchor));
+        }
+        if let Some(hovered) = self.hovered.filter(|&id| self.contains_node(popup, id)) {
+            self.hovered = None;
+            self.mark_dirty(hovered, DirtyFlags::PAINT);
+        }
+        if let Some(pressed) = self.pressed.filter(|&id| self.contains_node(popup, id)) {
+            self.pressed = None;
+            self.mark_dirty(pressed, DirtyFlags::PAINT);
+        }
     }
 
     fn contains_node(&self, ancestor: NodeId, mut child: NodeId) -> bool {
@@ -715,6 +766,9 @@ impl TreeInner {
 
     pub(crate) fn collect_focusable(&self, id: NodeId, out: &mut Vec<NodeId>) {
         let pod = self.pod(id);
+        if pod.widget.as_deref().is_some_and(Widget::is_inert) {
+            return;
+        }
         if pod
             .widget
             .as_deref()
@@ -810,6 +864,9 @@ impl TreeInner {
     }
 
     pub(crate) fn dispatch_to(&mut self, id: NodeId, event: &UiEvent) -> EventResult {
+        if self.is_inert(id) {
+            return EventResult::IGNORED;
+        }
         let rect = self.pod(id).world_rect;
         let focused = self.window_focused && self.focused == Some(id);
         let mut request_focus = None;
@@ -1091,10 +1148,16 @@ impl Tree {
         self.inner
             .paint_deadlines
             .iter()
-            .filter_map(|(&id, &deadline)| {
-                crate::visibility::is_visible(&self.inner, id).then_some(deadline)
+            .filter_map(|(&id, schedule)| {
+                crate::visibility::is_visible(&self.inner, id).then_some(schedule.at)
             })
             .min()
+    }
+
+    pub(crate) fn paint_frame_requested(&self) -> bool {
+        self.inner.paint_deadlines.iter().any(|(&id, schedule)| {
+            schedule.next_frame && crate::visibility::is_visible(&self.inner, id)
+        })
     }
 
     fn invalidate_due_paint(&mut self) {
@@ -1108,8 +1171,8 @@ impl Tree {
             self.inner
                 .paint_deadlines
                 .iter()
-                .filter_map(|(&id, &deadline)| {
-                    (deadline <= self.time.now && crate::visibility::is_visible(&self.inner, id))
+                .filter_map(|(&id, schedule)| {
+                    (schedule.at <= self.time.now && crate::visibility::is_visible(&self.inner, id))
                         .then_some(id)
                 }),
         );
@@ -1210,6 +1273,9 @@ impl Tree {
         parent_children: &mut Vec<u64>,
     ) {
         let pod = self.inner.pod(id);
+        if pod.widget.as_deref().is_some_and(Widget::is_inert) {
+            return;
+        }
         let sem_id = id.raw();
         let mut node = SemanticNode {
             id: sem_id,
@@ -1318,6 +1384,9 @@ impl Tree {
         }
         let point = KurboPoint::new(pointer.position.x, pointer.position.y);
         let hit = self.inner.overlays.iter().rev().copied().find(|&pane| {
+            if self.inner.is_inert(pane) {
+                return false;
+            }
             self.inner
                 .rect_of(pane)
                 .is_some_and(|rect| rect.contains(point))
@@ -1345,8 +1414,17 @@ impl Tree {
         dismissed
     }
 
+    fn top_interactive_overlay(&self) -> Option<NodeId> {
+        self.inner
+            .overlays
+            .iter()
+            .rev()
+            .find(|&&id| !self.inner.is_inert(id))
+            .copied()
+    }
+
     fn focused_menu(&self) -> Option<(NodeId, NodeId)> {
-        let &menu = self.inner.overlays.last()?;
+        let menu = self.top_interactive_overlay()?;
         let widget = self.inner.pod(menu).widget.as_deref()?;
         let opener = widget.overlay_anchor()?;
         let focused = self.inner.focused?;
@@ -1498,7 +1576,7 @@ impl Tree {
                 }
                 if ev.phase == KeyPhase::Down
                     && ev.key == "Escape"
-                    && let Some(&overlay_id) = self.inner.overlays.last()
+                    && let Some(overlay_id) = self.top_interactive_overlay()
                 {
                     let r = self.inner.dispatch_to(overlay_id, event);
                     if r.handled {

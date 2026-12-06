@@ -94,6 +94,8 @@ pub use modal::{
 };
 #[doc(hidden)]
 pub use motion::OpticalSpring;
+#[doc(hidden)]
+pub use motion::ValueChannel;
 pub use motion::{
     Animation, CarouselMotion, ContentTransition, ContentTransitionFrame, DragBounds, DragMotion,
     ListItemFrame, PinnedRect, SharedElementFrame, SharedElementGeometry, SharedElementMotion,

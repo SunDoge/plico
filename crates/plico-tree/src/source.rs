@@ -200,7 +200,7 @@ impl<V: TreeView> TreeSource<V> {
         let Some(id) = NodeId::from_raw(target) else {
             return false;
         };
-        if !self.tree.apply_widget_action(id, edit) {
+        if self.tree.inner.is_inert(id) || !self.tree.apply_widget_action(id, edit) {
             return false;
         }
         if self.tree.needs_rebuild {
@@ -385,6 +385,9 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
                 let Some(id) = NodeId::from_raw(target) else {
                     return false;
                 };
+                if self.tree.inner.is_inert(id) {
+                    return false;
+                }
                 let Some(pod) = self.tree.inner.get_pod(id) else {
                     return false;
                 };
@@ -416,6 +419,9 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
                 let Some(id) = NodeId::from_raw(target) else {
                     return false;
                 };
+                if self.tree.inner.is_inert(id) {
+                    return false;
+                }
                 let focusable = self
                     .tree
                     .inner
@@ -539,7 +545,9 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
     fn has_anim(&self) -> bool {
         (self.initialized && self.tree.needs_rebuild)
             || (self.clock.is_some()
-                && (self.tree.animation_requested() || self.tree.inner.selection_scroll_pending()))
+                && (self.tree.animation_requested()
+                    || self.tree.paint_frame_requested()
+                    || self.tree.inner.selection_scroll_pending()))
     }
 
     fn animation_deadline(&self) -> Option<Instant> {

@@ -278,6 +278,17 @@ impl TreeSession {
     }
 
     #[napi]
+    pub fn set_reduced_motion(&mut self, reduced: bool) {
+        self.tester
+            .source
+            .handle_event(UiEvent::WindowMetrics(plico_renderer::WindowMetrics {
+                reduced_motion: reduced,
+                ..Default::default()
+            }));
+        self.tester.frame();
+    }
+
+    #[napi]
     pub fn advance(&mut self, ns: f64) -> Result<()> {
         self.tester.advance(virtual_duration(ns)?);
         Ok(())

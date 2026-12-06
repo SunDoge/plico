@@ -279,8 +279,9 @@ struct Pending {
     animation: Animation,
 }
 
+#[doc(hidden)]
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct ValueChannel {
+pub struct ValueChannel {
     value: f64,
     velocity: f64,
     target: f64,
@@ -297,7 +298,7 @@ pub(crate) struct ValueChannel {
 }
 
 impl ValueChannel {
-    pub(crate) fn new(value: f32, now: Duration) -> Self {
+    pub fn new(value: f32, now: Duration) -> Self {
         Self {
             value: f64::from(value),
             velocity: 0.,
@@ -315,7 +316,7 @@ impl ValueChannel {
         }
     }
 
-    pub(crate) fn sample(
+    pub fn sample(
         &mut self,
         now: Duration,
         target: f32,
