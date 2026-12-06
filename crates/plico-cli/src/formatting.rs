@@ -59,6 +59,14 @@ fn compact(bytes: &[u8]) -> Vec<u8> {
         .filter(|b| !b.is_ascii_whitespace())
         .collect()
 }
+
+fn is_multiline_literal_or_comment(node: &Node<'_>) -> bool {
+    matches!(
+        node.kind(),
+        "raw_string_literal" | "string_literal" | "char_literal" | "block_comment"
+    )
+}
+
 fn is_component(node: Node<'_>, source: &[u8]) -> bool {
     let mut previous = node.prev_named_sibling();
     while let Some(attr) = previous {
@@ -370,10 +378,12 @@ impl<'p> Formatter<'p> {
             let opaque: Vec<_> = all
                 .iter()
                 .filter(|node| {
-                    matches!(
-                        node.kind(),
-                        "raw_string_literal" | "string_literal" | "char_literal" | "block_comment"
-                    )
+                    is_multiline_literal_or_comment(node)
+                        || (node.kind() == "token_tree"
+                            && source[node.start_byte()] == b'{'
+                            && node
+                                .parent()
+                                .is_some_and(|parent| parent.kind() == "macro_invocation"))
                 })
                 .map(Node::byte_range)
                 .collect();
@@ -438,7 +448,7 @@ impl<'p> Formatter<'p> {
                     .collect();
                 let mut edits = Vec::new();
                 for start in starts {
-                    if delta == 0 || opaque.iter().any(|range| range.contains(&start)) {
+                    if opaque.iter().any(|range| range.contains(&start)) {
                         continue;
                     }
                     let indentation = source[start..]
@@ -484,12 +494,7 @@ impl<'p> Formatter<'p> {
             let all = nodes(tree.root_node());
             let opaque: Vec<_> = all
                 .iter()
-                .filter(|n| {
-                    matches!(
-                        n.kind(),
-                        "raw_string_literal" | "string_literal" | "char_literal" | "block_comment"
-                    )
-                })
+                .filter(|node| is_multiline_literal_or_comment(node))
                 .map(Node::byte_range)
                 .collect();
             let mut changed = false;
@@ -889,7 +894,10 @@ impl<'p> Formatter<'p> {
         if selected.is_empty() {
             return self.rustfmt(source);
         }
-        if source.windows(MARKER.len()).any(|w| w == MARKER) {
+        if nodes(tree.root_node()).iter().any(|node| {
+            node.kind() == "attribute_item"
+                && compact(&source[node.byte_range()]) == compact(MARKER)
+        }) {
             return Err(failure(
                 self.path,
                 "reserved formatter marker already present",

@@ -554,3 +554,73 @@ fn owned_children_collect_nested_indentation_without_moving_opaque_lines() {
         output
     );
 }
+
+#[test]
+fn owned_children_leave_single_argument_callbacks_to_rustfmt() {
+    let source = br#"fn draw(ui: &mut Ui<'_>) {
+    service()
+        .show(|| {
+        callback();
+    });
+}
+"#;
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("owned.rs");
+    let mut formatter = Formatter::new(&path, "2024", 88).unwrap();
+    assert_eq!(
+        formatter.align_owned_children(source.to_vec()).unwrap(),
+        source
+    );
+}
+
+#[test]
+fn argument_alignment_preserves_multiline_macro_contents() {
+    let source = br#"fn draw(ui: &mut Ui<'_>) {
+    column()
+        .show(
+            ui,
+            |ui| {
+                consume! {
+  keep this source column
+                }
+                text("Sibling").show(ui);
+            },
+        );
+}
+"#;
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("owned.rs");
+    let mut formatter = Formatter::new(&path, "2024", 88).unwrap();
+    let output = formatter.align_arguments(source.to_vec()).unwrap();
+    let text = std::str::from_utf8(&output).unwrap();
+    assert!(
+        text.contains("            consume! {\n  keep this source column\n                }"),
+        "{text}"
+    );
+    assert!(
+        text.contains("            text(\"Sibling\").show(ui);"),
+        "{text}"
+    );
+    assert_eq!(formatter.align_arguments(output.clone()).unwrap(), output);
+}
+
+#[test]
+fn marker_spelling_in_a_raw_string_does_not_block_formatting() {
+    let source = br##"#[rustfmt::skip]
+fn draw(ui: &mut Ui<'_>) {
+    column()
+        .gap(8.)
+        .show(ui, |ui| {
+            text(r#"#[doc = "__plico_component_format_skip__"]"#).show(ui);
+        });
+}
+"##;
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("owned.rs");
+    let mut formatter = Formatter::new(&path, "2024", 100).unwrap();
+    let output = formatter.format(source).unwrap();
+    let text = std::str::from_utf8(&output).unwrap();
+    assert!(text.contains("column().gap(8.).show(ui, |ui| {"), "{text}");
+    assert!(output.windows(MARKER.len()).any(|window| window == MARKER));
+    assert_eq!(formatter.format(&output).unwrap(), output);
+}

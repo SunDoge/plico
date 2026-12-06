@@ -34,7 +34,8 @@ continuation lines. When a wrapped `.show(ui, |ui| { ... })` or
 the method line and its closing brace returns to that line's indentation.
 At narrower widths the closure can keep the builder's base indentation. If
 the argument list wraps before the closure, its opening line determines the
-block indentation. Comments and multiline string contents survive this packing.
+block indentation. Moving a children block keeps the interior of multiline
+strings, block comments, and macro invocations intact.
 
 ```sh
 cargo run --locked --profile ci -p plico-cli -- fmt crates/plico-tree/examples/gallery.rs

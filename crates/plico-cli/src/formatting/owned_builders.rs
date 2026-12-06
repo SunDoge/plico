@@ -1,6 +1,6 @@
 //! Formatting rules for functions declaring the owned retained tree.
 
-use super::{Formatter, edit, nodes};
+use super::{Formatter, edit, is_multiline_literal_or_comment, nodes};
 use crate::Result;
 use std::borrow::Cow;
 use tree_sitter::Node;
@@ -71,11 +71,13 @@ fn children_call<'t>(args: Node<'t>, source: &[u8]) -> Option<(Node<'t>, Node<'t
         return None;
     }
     let mut cursor = args.walk();
-    let closure = args
+    let mut arguments = args
         .named_children(&mut cursor)
-        .filter(|child| !child.is_extra())
-        .last()?;
-    if closure.kind() != "closure_expression" {
+        .filter(|child| !child.is_extra());
+    // Both owned builders take the UI context followed by their children.
+    arguments.next()?;
+    let closure = arguments.next()?;
+    if closure.kind() != "closure_expression" || arguments.next().is_some() {
         return None;
     }
     let block = closure.child_by_field_name("body")?;
@@ -108,12 +110,7 @@ impl Formatter<'_> {
         // Keep the outermost active end as we walk line starts in source order.
         let mut opaque = all
             .iter()
-            .filter(|node| {
-                matches!(
-                    node.kind(),
-                    "string_literal" | "raw_string_literal" | "block_comment" | "token_tree"
-                )
-            })
+            .filter(|node| is_multiline_literal_or_comment(node) || node.kind() == "token_tree")
             .map(Node::byte_range)
             .peekable();
         let mut offset = 0;
