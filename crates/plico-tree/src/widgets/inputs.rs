@@ -333,6 +333,19 @@ pub fn calendar(
     month: &mut u8,
     selected_day: &mut Option<u8>,
 ) -> bool {
+    calendar_with_week_start(ui, year, month, selected_day, plico::WeekStart::Sunday)
+}
+
+/// Calendar grid whose weekday headers and day positions share the requested week start.
+#[track_caller]
+#[rustfmt::skip]
+pub fn calendar_with_week_start(
+    ui: &mut Ui<'_>,
+    year: &mut i32,
+    month: &mut u8,
+    selected_day: &mut Option<u8>,
+    week_start: plico::WeekStart,
+) -> bool {
     const MONTHS: [&str; 12] = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
     ];
@@ -362,12 +375,14 @@ pub fn calendar(
                 }
             });
             grid().width_full().grid_columns([Track::Fr(1.); 7]).gap(2.).show(ui, |ui| {
-                for (i, &wd) in WEEKDAYS.iter().enumerate() {
+                let first = week_start as usize;
+                for i in 0..WEEKDAYS.len() {
+                    let wd = WEEKDAYS[(i + first) % WEEKDAYS.len()];
                     row().key(("wd", i)).justify(Justify::Center).show(ui, |ui| {
                         text(wd).font_size(11.).weight(600).color(Color::Muted).show(ui);
                     });
                 }
-                let offset = first_weekday_sunday(*year, *month);
+                let offset = (first_weekday_sunday(*year, *month) + 7 - first) % 7;
                 for i in 0..offset {
                     box_().key(("blank", i)).height(28.).show(ui);
                 }

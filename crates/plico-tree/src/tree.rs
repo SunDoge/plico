@@ -177,6 +177,7 @@ pub(crate) struct TreeInner {
     pub(crate) format_buf: String,
     pub(crate) env: EnvStack,
     pub(crate) viewport: Size,
+    pub(crate) device_scale: f64,
     pub(crate) animation_requested: bool,
     pub(crate) rebuild_at: Option<std::time::Duration>,
 }
@@ -202,6 +203,7 @@ impl TreeInner {
             format_buf: String::new(),
             env: EnvStack::default(),
             viewport: Size::new(800., 600.),
+            device_scale: 1.,
             animation_requested: false,
             rebuild_at: None,
         };
@@ -319,9 +321,6 @@ impl TreeInner {
             .as_deref()
             .is_some_and(Widget::is_overlay)
         {
-            if !self.overlays.contains(&id) {
-                self.overlays.push(id);
-            }
             return Size::ZERO;
         }
         self.layout_node_direct(id, constraints, text, theme)
@@ -368,8 +367,8 @@ impl TreeInner {
         size
     }
 
-    pub(crate) fn compute_world_rects(&mut self, id: NodeId, parent_origin: KurboPoint) {
-        let (origin, size, children) = {
+    fn compute_world_rects(&mut self, id: NodeId, parent_origin: KurboPoint) {
+        let (origin, children) = {
             let pod = self.pod_mut(id);
             let world_origin = KurboPoint::new(
                 parent_origin.x + f64::from(pod.origin.x),
@@ -382,11 +381,19 @@ impl TreeInner {
                 world_origin.y + f64::from(pod.size.height),
             );
             let children: Vec<NodeId> = pod.children.iter().map(|&(_, c)| c).collect();
-            (world_origin, pod.size, children)
+            (world_origin, children)
         };
-        let _ = size;
         for child in children {
-            self.compute_world_rects(child, origin);
+            if self
+                .pod(child)
+                .widget
+                .as_deref()
+                .is_some_and(Widget::is_overlay)
+            {
+                self.overlays.push(child);
+            } else {
+                self.compute_world_rects(child, origin);
+            }
         }
     }
 
@@ -593,11 +600,22 @@ impl Tree {
     pub fn set_theme(&mut self, theme: Theme) {
         if self.theme != theme {
             self.theme = theme;
-            self.needs_paint = true;
-            for pod in self.inner.pods.iter_mut().flatten() {
-                pod.dirty.insert(DirtyFlags::PAINT);
-                pod.cached_scene = None;
-            }
+            self.invalidate_paint();
+        }
+    }
+
+    pub(crate) fn set_device_scale(&mut self, scale: f64) {
+        if scale.is_finite() && scale > 0. && self.inner.device_scale != scale {
+            self.inner.device_scale = scale;
+            self.invalidate_paint();
+        }
+    }
+
+    fn invalidate_paint(&mut self) {
+        self.needs_paint = true;
+        for pod in self.inner.pods.iter_mut().flatten() {
+            pod.dirty.insert(DirtyFlags::PAINT);
+            pod.cached_scene = None;
         }
     }
 
@@ -675,23 +693,26 @@ impl Tree {
     /// Run layout for the entire tree within `viewport` (logical DIPs).
     pub fn layout(&mut self, text: &mut TextContext, viewport: Size) {
         self.inner.layout_runs = 0;
-        self.inner.overlays.clear();
         let root = self.inner.root;
+        let constraints = BoxConstraints::tight(viewport);
         self.inner
-            .layout_node_direct(root, BoxConstraints::tight(viewport), text, &self.theme);
-        if self.inner.layout_runs > 0 {
-            self.inner.compute_world_rects(root, KurboPoint::ZERO);
+            .layout_node_direct(root, constraints, text, &self.theme);
+        if self.inner.layout_runs == 0 {
+            return;
         }
-        let overlays = self.inner.overlays.clone();
-        for overlay_id in overlays {
+
+        // The layout callbacks may skip cached subtrees. Collect portal roots
+        // while refreshing world geometry so cached siblings stay in paint order.
+        self.inner.overlays.clear();
+        self.inner.compute_world_rects(root, KurboPoint::ZERO);
+        let mut index = 0;
+        while let Some(overlay_id) = self.inner.overlays.get(index).copied() {
             self.inner.set_child_origin(overlay_id, Point::ZERO);
-            self.inner.layout_node_direct(
-                overlay_id,
-                BoxConstraints::tight(viewport),
-                text,
-                &self.theme,
-            );
+            self.inner
+                .layout_node_direct(overlay_id, constraints, text, &self.theme);
+            // Discover nested portals after the already queued sibling portals.
             self.inner.compute_world_rects(overlay_id, KurboPoint::ZERO);
+            index += 1;
         }
     }
 

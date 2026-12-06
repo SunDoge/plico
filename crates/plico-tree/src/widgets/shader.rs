@@ -1,0 +1,194 @@
+//! Owned WGSL surfaces backed by the renderer's retained shader effects.
+
+use std::{hash::Hash, sync::Arc, time::Duration};
+
+use kurbo::Affine;
+use plico::ShaderAsset;
+use plico_renderer::{PaintContext, Scene, ShaderEffectId, ShaderEffectSource, style::CornerRadii};
+
+use crate::{
+    BoxConstraints, BoxStyle, DirtyFlags, FlexDirection, Key, LayoutCx, PaintCx, Size, Ui, Widget,
+    WidgetSpec, impl_box_style_methods,
+};
+
+#[must_use = "call .show(ui) to draw the surface"]
+pub struct Shader<'a> {
+    asset: ShaderAsset,
+    key: Option<Key>,
+    style: BoxStyle,
+    values: &'a [f32],
+    animated: bool,
+    paused: bool,
+    now: Duration,
+}
+
+pub struct ShaderWidget {
+    id: ShaderEffectId,
+    asset: ShaderAsset,
+    source: Result<ShaderEffectSource, String>,
+    style: BoxStyle,
+    values: Arc<[f32]>,
+    elapsed: Duration,
+    sampled_at: Duration,
+    running: bool,
+}
+
+fn validate(asset: ShaderAsset) -> Result<ShaderEffectSource, String> {
+    let source = if asset.is_module() {
+        ShaderEffectSource::new_module(asset.source())
+    } else {
+        ShaderEffectSource::with_backdrop(asset.source(), asset.reads_backdrop())
+    }?;
+    source
+        .with_backdrop_prefilter(asset.backdrop_prefiltered())?
+        .with_builtin(asset.builtin_kind())
+}
+
+fn same_program(a: ShaderAsset, b: ShaderAsset) -> bool {
+    a.source() == b.source()
+        && a.is_module() == b.is_module()
+        && a.reads_backdrop() == b.reads_backdrop()
+        && a.backdrop_prefiltered() == b.backdrop_prefiltered()
+        && a.builtin_kind() == b.builtin_kind()
+}
+
+impl Widget for ShaderWidget {
+    fn taffy_style(&self) -> taffy::Style {
+        self.style.to_taffy_flex(FlexDirection::Column)
+    }
+
+    fn layout(&mut self, _: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
+        self.style.resolve_size(constraints, 0., 0.)
+    }
+
+    fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
+        cx.paint_box(scene, &self.style);
+        let Ok(source) = &self.source else {
+            return;
+        };
+        let size = cx.size();
+        let rect = cx.rect();
+        let scale = cx.device_scale();
+        let text = cx.text();
+        let mut paint = if self.style.clip {
+            PaintContext::new_clipped_with_radii(
+                size.width,
+                size.height,
+                CornerRadii::uniform(self.style.radius),
+                scale,
+                text,
+            )
+        } else {
+            PaintContext::new(size.width, size.height, scale, text)
+        };
+        paint.draw_shader_effect(
+            self.id,
+            source.clone(),
+            self.elapsed.as_secs_f32(),
+            self.values.clone(),
+        );
+        scene.append_scene(paint.finish(), Affine::translate((rect.x0, rect.y0)));
+    }
+
+    crate::impl_widget_any!();
+}
+
+impl<'a> Shader<'a> {
+    impl_box_style_methods!(style);
+
+    pub fn key(mut self, value: impl Hash) -> Self {
+        self.key = Some(Key::of(value));
+        self
+    }
+
+    pub fn values(mut self, values: &'a [f32]) -> Self {
+        self.values = values;
+        self
+    }
+
+    pub fn animated(mut self, animated: bool) -> Self {
+        self.animated = animated;
+        self
+    }
+
+    pub fn paused(mut self, paused: bool) -> Self {
+        self.paused = paused;
+        self
+    }
+
+    /// Submit the surface, returning a diagnostic if the program is invalid.
+    #[track_caller]
+    pub fn show(mut self, ui: &mut Ui<'_>) -> Result<(), String> {
+        self.now = ui.now();
+        let running = self.animated && !self.paused;
+        let (_, result) = ui.widget(self);
+        if running && result.is_ok() {
+            ui.request_animation_frame();
+        }
+        result
+    }
+}
+
+impl WidgetSpec for Shader<'_> {
+    type Widget = ShaderWidget;
+    type Response = Result<(), String>;
+
+    fn explicit_key(&self) -> Option<Key> {
+        self.key
+    }
+
+    fn mount(self) -> (Self::Widget, Self::Response) {
+        let source = validate(self.asset);
+        let response = source.as_ref().map(|_| ()).map_err(Clone::clone);
+        (
+            ShaderWidget {
+                id: ShaderEffectId::new(),
+                asset: self.asset,
+                source,
+                style: self.style,
+                values: self.values.into(),
+                elapsed: Duration::ZERO,
+                sampled_at: self.now,
+                running: self.animated && !self.paused,
+            },
+            response,
+        )
+    }
+
+    fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
+        let mut dirty = DirtyFlags::empty();
+        if widget.style != self.style {
+            widget.style = self.style;
+            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
+        }
+        if !same_program(widget.asset, self.asset) {
+            widget.asset = self.asset;
+            widget.source = validate(self.asset);
+            widget.elapsed = Duration::ZERO;
+            dirty |= DirtyFlags::PAINT;
+        } else if widget.running && self.now > widget.sampled_at {
+            widget.elapsed += self.now - widget.sampled_at;
+            dirty |= DirtyFlags::PAINT;
+        }
+        widget.sampled_at = self.now;
+        widget.running = self.animated && !self.paused;
+        if widget.values.as_ref() != self.values {
+            widget.values = self.values.into();
+            dirty |= DirtyFlags::PAINT;
+        }
+        let response = widget.source.as_ref().map(|_| ()).map_err(Clone::clone);
+        (dirty, response)
+    }
+}
+
+pub fn shader(asset: &ShaderAsset) -> Shader<'_> {
+    Shader {
+        asset: *asset,
+        key: None,
+        style: BoxStyle::default(),
+        values: &[],
+        animated: false,
+        paused: false,
+        now: Duration::ZERO,
+    }
+}

@@ -289,6 +289,11 @@ impl<'a> PaintCx<'a> {
         self.text
     }
 
+    /// Physical pixels per logical pixel on this frame's target.
+    pub fn device_scale(&self) -> f64 {
+        self.tree.device_scale
+    }
+
     /// Paint all children of the current widget in order.
     pub fn paint_children(&mut self, scene: &mut Scene) {
         let children = self.tree.children_of(self.node_id);

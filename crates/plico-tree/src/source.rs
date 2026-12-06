@@ -8,6 +8,7 @@ use plico_renderer::{
     layout::PlacedNode,
 };
 use std::sync::Arc;
+use web_time::Instant;
 
 use crate::{
     style::{Color, Theme, resolve_color},
@@ -148,6 +149,7 @@ impl<V: TreeView> TreeSource<V> {
         scale: f64,
     ) {
         tcx.set_native_paragraph_scale(scale);
+        self.tree.set_device_scale(scale);
         let viewport = Size::new(width as f32, height as f32);
         self.tree.paint(scene, tcx, viewport);
     }
@@ -209,6 +211,7 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
         scale: f64,
     ) -> Result<(usize, f64, f64), FrameSourceError> {
         tcx.set_native_paragraph_scale(scale);
+        self.tree.set_device_scale(scale);
         let start_build = std::time::Instant::now();
         self.sync_clock_and_viewport(Size::new(width as f32, height as f32));
         if !self.initialized || self.tree.needs_rebuild {
@@ -311,6 +314,16 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
 
     fn base_color(&self) -> peniko::Color {
         resolve_color(self.tree.theme(), Color::Surface)
+    }
+
+    fn has_anim(&self) -> bool {
+        self.clock.is_some() && self.tree.animation_requested()
+    }
+
+    fn animation_deadline(&self) -> Option<Instant> {
+        let deadline = self.tree.rebuild_at()?;
+        let now = self.clock.as_ref()?.now();
+        Instant::now().checked_add(deadline.saturating_sub(now))
     }
 
     fn set_wake_callback(&mut self, wake: WakeCallback) {

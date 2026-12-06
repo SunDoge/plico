@@ -1,8 +1,9 @@
 #![cfg(target_os = "android")]
 
-use plico::prelude::*;
-use plico::{CalendarState, WeekStart};
-use plico_runtime::{EffectPayload, EffectQueue, EffectRequest, HostView, Source};
+use std::time::Duration;
+
+use plico_renderer::platform::{EffectPayload, EffectQueue, EffectRequest};
+use plico_tree::{prelude::*, widgets::calendar_with_week_start};
 
 #[derive(Default)]
 struct Counter {
@@ -14,16 +15,113 @@ struct Counter {
     paused: bool,
     dark: bool,
     show_calendar: bool,
-    calendar: Option<CalendarState>,
+    calendar: Calendar,
     level: f64,
-    note: plico::TextBuffer,
-    increment_at: Option<std::time::Duration>,
+    note: String,
+    increment_at: Option<Duration>,
 }
 
-impl HostView for Counter {
+struct Calendar {
+    year: i32,
+    month: u8,
+    selected: (i32, u8, u8),
+}
+
+impl Default for Calendar {
+    fn default() -> Self {
+        Self {
+            year: 2026,
+            month: 11,
+            selected: (2026, 11, 18),
+        }
+    }
+}
+
+impl Counter {
+    #[track_caller]
+    #[rustfmt::skip]
+    fn show_shaders(&mut self, ui: &mut Ui<'_>) {
+        segmented(ui, &mut self.effect, &["Orb", "Wave", "Edge"]);
+        let asset = match self.effect {
+            0 => plico::shader_asset!("../../gallery/assets/shaders/orb.wgsl"),
+            1 => plico::effects::voice_wave(),
+            _ => plico::effects::edge_light(),
+        };
+        column().width_full().height(280.).radius(20.).clip(true).background(Color::Literal(0x090b14))
+            .justify(Justify::Center).align(Align::Center).position(Position::Relative).show(ui, |ui| {
+            if self.effect == 2 {
+                text("Edge light").color(Color::Literal(0xffffff)).font_size(24.).show(ui);
+            }
+            shader(&asset).absolute(0., 0.).size_full().values(&[self.intensity as f32, 0.1]).animated(true)
+                .paused(self.paused).show(ui).expect("the bundled shader must validate");
+        });
+        text("Intensity").show(ui);
+        slider("Intensity", &mut self.intensity, 0.0..=1.0).width_full().show(ui);
+        if button(if self.paused { "Play" } else { "Pause" }).show(ui).clicked() {
+            self.paused = !self.paused;
+        }
+    }
+
+    #[track_caller]
+    #[rustfmt::skip]
+    fn show_components(&mut self, ui: &mut Ui<'_>) {
+        switch("Dark appearance", &mut self.dark).show(ui);
+        slider("Progress", &mut self.level, 0.0..=100.0).step(1.).width_full().show(ui);
+        progress(ui, "Completion", self.level as f32 / 100.);
+        divider().show(ui);
+        checkbox("Show calendar", &mut self.show_calendar).show(ui);
+        if self.show_calendar {
+            let calendar = &mut self.calendar;
+            let (year, month, day) = calendar.selected;
+            let mut selected_day =
+                ((year, month) == (calendar.year, calendar.month)).then_some(day);
+            column().align(Align::Center).show(ui, |ui| {
+                if calendar_with_week_start(ui, &mut calendar.year, &mut calendar.month, &mut selected_day,
+                    plico::WeekStart::Monday) && let Some(day) = selected_day
+                {
+                    calendar.selected = (calendar.year, calendar.month, day);
+                }
+            });
+        }
+    }
+
+    #[track_caller]
+    #[rustfmt::skip]
+    fn show_counter(&mut self, ui: &mut Ui<'_>) {
+        fmt!("Count: {}", self.count).show(ui);
+        if button("Increment").show(ui).clicked() {
+            self.count += 1;
+        }
+        text_input("Note", &mut self.note).placeholder("Type a note").width_full().height(36.).show(ui);
+        fmt!("Note: {}", self.note).show(ui);
+        slider("Level", &mut self.level, 0.0..=100.0).step(1.).width_full().show(ui);
+        fmt!("Level: {}", self.level).show(ui);
+        if button("Increment in 2 seconds").show(ui).clicked() {
+            let deadline = ui.now() + Duration::from_secs(2);
+            self.increment_at = Some(deadline);
+            ui.request_rebuild_at(deadline);
+        }
+        if button("Open Plico on GitHub").show(ui).clicked() {
+            self.effects.push(EffectPayload::OpenUrl {
+                url: "https://github.com/SunDoge/plico".into(),
+            });
+        }
+        column().position(Position::Relative).width_full().height(24.).show(ui, |ui| {
+            shader(&plico::shader_asset!("color_bands.wgsl")).size_full().show(ui)
+                .expect("the bundled shader must validate");
+            shader(&plico::shader_asset!("backdrop_channels.wgsl").read_backdrop()).absolute(0., 12.).width_full()
+                .height(12.).show(ui).expect("the bundled backdrop shader must validate");
+        });
+        shader(&plico::effects::fluid_dots()).width_full().height(96.).animated(true).show(ui)
+            .expect("the bundled shader must validate");
+    }
+}
+
+impl TreeView for Counter {
     fn take_effect(&mut self) -> Option<EffectRequest> {
         self.effects.pop()
     }
+
     fn theme(&self) -> Theme {
         if self.dark {
             Theme::dark()
@@ -32,97 +130,37 @@ impl HostView for Counter {
         }
     }
 
-    #[component]
     #[rustfmt::skip]
-    fn show(&mut self, cx: &mut UiContext<'_>) {
+    fn show(&mut self, ui: &mut Ui<'_>) {
         if let Some(deadline) = self.increment_at {
-            if cx.time().now >= deadline {
+            if ui.now() >= deadline {
                 self.increment_at = None;
                 self.count += 1;
-                cx.request_rebuild();
             } else {
-                cx.request_rebuild_at(deadline);
+                ui.request_rebuild_at(deadline);
             }
         }
-        column(cx).padding(24).gap(12) + |cx| {
-            segmented(cx, &mut self.page, &["Counter", "Components", "Shaders"]);
-            if self.page == 2 {
-                segmented(cx, &mut self.effect, &["Orb", "Wave", "Edge"]);
-                let asset = match self.effect {
-                    0 => plico::shader_asset!("../../gallery/assets/shaders/orb.wgsl"),
-                    1 => plico::effects::voice_wave(),
-                    _ => plico::effects::edge_light(),
-                };
-                column(cx).width_percent(100.).height(280.).radius(20.).clip(true)
-                    .background(Color::Literal(0x090b14)).justify(Justify::Center).align(Align::Center)
-                    .position(Position::Relative) + |cx|
-                {
-                    if self.effect == 2 {
-                        text(cx, "Edge light").color(Color::Literal(0xffffff)).font_size(24);
-                    }
-                    shader(cx, &asset).absolute(0., 0.).width_percent(100.).height_percent(100.)
-                        .values(&[self.intensity as f32, 0.1]).animated(true).paused(self.paused);
-                };
-                text(cx, "Intensity");
-                slider(cx, "Intensity", &mut self.intensity, 0.0..=1.0).width_percent(100.);
-                if button(cx).text(if self.paused { "Play" } else { "Pause" }).clicked() {
-                    self.paused = !self.paused;
-                }
-                return;
+        column().padding(24.).gap(12.).show(ui, |ui| {
+            segmented(ui, &mut self.page, &["Counter", "Components", "Shaders"]);
+            match self.page {
+                2 => self.show_shaders(ui),
+                1 => self.show_components(ui),
+                _ => self.show_counter(ui),
             }
-            if self.page == 1 {
-                switch(cx, "Dark appearance", &mut self.dark);
-                slider(cx, "Progress", &mut self.level, 0.0..=100.0).step(1.).width_percent(100.);
-                progress(cx, "Completion", self.level as f32 / 100.);
-                separator(cx);
-                checkbox(cx, "Show calendar", &mut self.show_calendar);
-                if self.show_calendar {
-                    let state = self.calendar.get_or_insert_with(|| {
-                        let day = CalendarDate::new(2026, 11, 18).unwrap();
-                        CalendarState::new(day).with_selected(day)
-                    });
-                    column(cx).align(Align::Center) + |cx| {
-                        column(cx).padding(16).radius(16.).border(1., Color::Border).background(Color::Panel) + |cx| {
-                            calendar(cx, state, WeekStart::Monday);
-                        };
-                    };
-                }
-                return;
-            }
-            text!(cx, "Count: {}", self.count);
-            if button(cx).text("Increment").clicked() {
-                self.count += 1;
-            }
-            text_input(cx, "Note", &self.note).placeholder("Type a note").width_percent(100.).height(36.);
-            text!(cx, "Note: {}", self.note.text().unwrap_or_default());
-            slider(cx, "Level", &mut self.level, 0.0..=100.0).step(1.).width_percent(100.);
-            text!(cx, "Level: {}", self.level);
-            if button(cx).text("Increment in 2 seconds").clicked() {
-                self.increment_at = Some(cx.time().now + std::time::Duration::from_secs(2));
-            }
-            if button(cx).text("Open Plico on GitHub").clicked() {
-                self.effects.push(EffectPayload::OpenUrl {
-                    url: "https://github.com/SunDoge/plico".into(),
-                });
-            }
-            column(cx).position(Position::Relative).width_percent(100.).height(24.) + |cx| {
-                shader(cx, &plico::shader_asset!("color_bands.wgsl")).width_percent(100.).height_percent(100.);
-                shader(cx, &plico::shader_asset!("backdrop_channels.wgsl").read_backdrop()).absolute(0., 12.).width_percent(100.).height(12.);
-            };
-            shader(cx, &plico::effects::fluid_dots()).width_percent(100.).height(96.).animated(true);
-        };
+        });
     }
 }
 
 #[unsafe(no_mangle)]
 fn android_main(app: plico_android::AndroidApp) {
+    let counter = Counter {
+        show_calendar: true,
+        intensity: 0.8,
+        ..Default::default()
+    };
     plico_android::run(
         app,
-        Source::new(Counter {
-            show_calendar: true,
-            intensity: 0.8,
-            ..Default::default()
-        }),
+        TreeSource::with_clock(counter, plico::SystemClock::default()),
     )
     .expect("run Plico counter");
 }

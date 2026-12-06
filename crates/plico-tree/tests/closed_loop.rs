@@ -533,12 +533,17 @@ fn portal_modal_escapes_clip_blocks_background_and_exposes_semantics() {
         .render_frame(&mut scene, &mut tcx, (600, 400), 1.)
         .unwrap();
 
-    // 1. Semantic snapshot exposes modal_root and Dialog role
+    let modal_root = source.semantic_snapshot().unwrap().modal_root;
+    assert!(modal_root.is_some());
+
+    source
+        .render_frame(&mut scene, &mut tcx, (600, 400), 1.)
+        .unwrap();
+    assert_eq!(source.tree.last_layout_runs(), 0);
+
+    // A cached frame must still expose the same modal and block background input.
     let sem = source.semantic_snapshot().expect("semantics enabled");
-    assert!(
-        sem.modal_root.is_some(),
-        "modal_root must be set when modal is open"
-    );
+    assert_eq!(sem.modal_root, modal_root);
     assert!(
         sem.nodes
             .iter()
@@ -575,4 +580,117 @@ fn portal_modal_escapes_clip_blocks_background_and_exposes_semantics() {
         )),
     );
     assert!(!source.view.open, "Escape must dismiss modal");
+}
+
+#[test]
+fn host_schedules_tree_animations_and_deferred_rebuilds() {
+    use std::time::Duration;
+
+    struct Scheduled {
+        ticks: usize,
+    }
+
+    impl TreeView for Scheduled {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            self.ticks += 1;
+            if ui.now() < Duration::from_secs(2) {
+                ui.request_rebuild_at(Duration::from_secs(2));
+            } else if ui.now() < Duration::from_secs(3) {
+                ui.request_animation_frame();
+            }
+        }
+    }
+
+    let clock = plico::VirtualClock::default();
+    let mut source = TreeSource::with_clock(Scheduled { ticks: 0 }, clock.clone());
+    let mut text = TextContext::new();
+    source.build_frame(&mut text, 320, 200);
+    assert!(!source.has_anim());
+    assert!(source.animation_deadline().is_some());
+
+    clock.set(Duration::from_secs(2)).unwrap();
+    source.build_frame(&mut text, 320, 200);
+    assert_eq!(source.view().ticks, 2);
+    assert!(source.animation_deadline().is_none());
+    assert!(source.has_anim());
+
+    clock.set(Duration::from_secs(3)).unwrap();
+    source.build_frame(&mut text, 320, 200);
+    assert_eq!(source.view().ticks, 3);
+    assert!(source.animation_deadline().is_none());
+    assert!(!source.has_anim());
+}
+
+#[test]
+fn shader_surface_reuses_identity_through_pause_and_scale_changes() {
+    use plico_renderer::{PaintCommand, Scene};
+    use std::time::Duration;
+
+    struct ShaderApp {
+        paused: bool,
+    }
+
+    impl TreeView for ShaderApp {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            let asset = plico::ShaderAsset::new(
+                "fn plico_effect(uv: vec2<f32>) -> vec4<f32> { return vec4<f32>(uv, 0., 1.); }",
+            );
+            shader(&asset)
+                .size_full()
+                .values(&[0.25])
+                .animated(true)
+                .paused(self.paused)
+                .show(ui)
+                .unwrap();
+        }
+    }
+
+    fn effect(scene: &Scene) -> plico_renderer::ShaderEffect {
+        scene
+            .flattened()
+            .commands
+            .iter()
+            .find_map(|command| match command {
+                PaintCommand::Shader { effect, .. } => Some(effect.clone()),
+                _ => None,
+            })
+            .expect("the tree should paint a shader effect")
+    }
+
+    let clock = plico::VirtualClock::default();
+    let mut source = TreeSource::with_clock(ShaderApp { paused: false }, clock.clone());
+    let mut text = TextContext::new();
+    let mut scene = Scene::new();
+    source
+        .render_frame(&mut scene, &mut text, (120, 80), 1.)
+        .unwrap();
+    let id = effect(&scene).id();
+    assert!(source.has_anim());
+
+    clock.set(Duration::from_secs(1)).unwrap();
+    source.update(|view| view.paused = true);
+    source
+        .render_frame(&mut scene, &mut text, (120, 80), 1.)
+        .unwrap();
+    assert!(!source.has_anim());
+    assert_eq!(effect(&scene).uniform_words()[2], 1.);
+
+    clock.set(Duration::from_secs(4)).unwrap();
+    source
+        .render_frame(&mut scene, &mut text, (120, 80), 2.)
+        .unwrap();
+    let paused = effect(&scene);
+    assert_eq!(paused.id(), id);
+    assert_eq!(paused.uniform_words()[..5], [240., 160., 1., 2., 0.25]);
+
+    source.update(|view| view.paused = false);
+    source
+        .render_frame(&mut scene, &mut text, (120, 80), 2.)
+        .unwrap();
+    assert!(source.has_anim());
+    clock.set(Duration::from_secs(5)).unwrap();
+    source
+        .render_frame(&mut scene, &mut text, (120, 80), 2.)
+        .unwrap();
+    assert_eq!(effect(&scene).uniform_words()[2], 2.);
 }

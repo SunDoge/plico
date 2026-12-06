@@ -18,6 +18,7 @@ pub mod kit;
 pub mod overlay;
 pub mod overlays;
 pub mod scroll;
+pub mod shader;
 pub mod slider;
 pub mod svg;
 pub mod text;
@@ -39,8 +40,8 @@ pub use input::{
     InputNavigation, TextInput, TextInputResponse, TextInputWidget, text_area, text_input,
 };
 pub use inputs::{
-    FindAction, calendar, color_picker, color_well, date_input, decimal_input, editable_text,
-    find_bar, number_input, search_field, time_input, token_field,
+    FindAction, calendar, calendar_with_week_start, color_picker, color_well, date_input,
+    decimal_input, editable_text, find_bar, number_input, search_field, time_input, token_field,
 };
 pub use kit::{
     TableColumn, Tone, accordion, alert, avatar, breadcrumbs, chip, empty_state, panel, popover,
@@ -53,6 +54,7 @@ pub use overlays::{
     radio_group, range_slider, split_button, toast_host, toggle_button, tooltip,
 };
 pub use scroll::{Scroll, ScrollWidget, scroll};
+pub use shader::{Shader, ShaderWidget, shader};
 pub use slider::{Slider, SliderWidget, slider};
 pub use svg::{Svg, SvgWidget, icon, svg, svg_source};
 pub use text::{FormattedText, Text, TextWidget, text, text_fmt};

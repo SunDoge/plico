@@ -13,6 +13,7 @@ plico.workspace = true
 plico-motion.workspace = true
 plico-renderer.workspace = true
 taffy.workspace = true
+web-time = "1.1"
 
 [dev-dependencies]
 plico-desktop = { path = "../plico-desktop", default-features = false, features = ["wgpu"] }

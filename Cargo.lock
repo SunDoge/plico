@@ -275,7 +275,8 @@ version = "0.7.1"
 dependencies = [
  "plico",
  "plico-android",
- "plico-runtime",
+ "plico-renderer",
+ "plico-tree",
 ]
 
 [[package]]
@@ -8744,6 +8745,7 @@ dependencies = [
  "plico-motion",
  "plico-renderer",
  "taffy 0.16.1",
+ "web-time",
 ]
 
 [[package]]

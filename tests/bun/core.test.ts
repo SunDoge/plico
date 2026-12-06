@@ -4,6 +4,10 @@ commandTest("application widget boundaries", [
   "python3",
   "scripts/check-widget-boundary.py",
 ]);
+commandTest("legacy UI migration boundary", [
+  "python3",
+  "scripts/check-legacy-v1.py",
+]);
 commandTest("renderer backend boundaries", [
   "python3",
   "scripts/check-renderer-boundary.py",

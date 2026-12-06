@@ -44,11 +44,12 @@
   - `apps/terminal` (`hosted(&self.terminal)` directly inside `column()`, zero `SurfaceSource`)
   - `apps/backend-settings` (routed workspace + virtual clock + animations, `nsh`/`fltk` test shells disabled, 4/4 tests passing)
   - `apps/signal-desk` (Liquid Glass system monitor + dynamic SVG charts + modal settings, 4/4 tests passing)
+  - `apps/framebank` and Stillroom (production library and image workspace entry points)
+- **Android**: `apps/android-counter` (shared tree, WGSL surfaces, and host wake deadlines)
 - **Tooling**:
   - `plico fmt` supports `#[rustfmt::skip]` functions taking `&mut Ui` without `#[component]`
   - `plico new` generates a `plico-tree` starter app with `PreviewScenario::render_tree`
 
 ### Remaining v1 Targets (Coexisting Cleanly)
-- `apps/framebank` (production app with Stillroom Magic Move spring animation & video)
 - `apps/gallery` (legacy 28-page showcase + Bun Gallery suite)
 - `apps/web-demo` (WASM host/UI split protocol, retained separately per project conventions)

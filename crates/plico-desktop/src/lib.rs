@@ -70,7 +70,8 @@ pub fn run_tree<V: plico_tree::TreeView + 'static>(
     view: V,
     options: WindowOptions,
 ) -> Result<(), DesktopError> {
-    run_source(plico_tree::TreeSource::new(view), options)
+    let source = plico_tree::TreeSource::with_clock(view, plico::SystemClock::default());
+    run_source(source, options)
 }
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "wgpu"))]
