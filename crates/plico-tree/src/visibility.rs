@@ -97,6 +97,10 @@ fn with_margin(rect: Rect, margin: Edges<f32>) -> Rect {
     )
 }
 
+pub(crate) fn is_visible(tree: &TreeInner, node: NodeId) -> bool {
+    visible_fraction(tree, node, Edges::all(0.)) > 0.
+}
+
 fn visible_fraction(tree: &TreeInner, node: NodeId, margin: Edges<f32>) -> f64 {
     let Some(pod) = tree.get_pod(node) else {
         return 0.;

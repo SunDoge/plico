@@ -180,6 +180,8 @@ pub(crate) struct TreeInner {
     pub(crate) layout_runs: usize,
     pub(crate) layout_needs_rebuild: bool,
     pub(crate) paint_runs: usize,
+    pub(crate) paint_deadlines: HashMap<NodeId, Duration>,
+    due_paint: Vec<NodeId>,
     pub(crate) overlays: Vec<NodeId>,
     pub(crate) modal_openers: HashMap<NodeId, NodeId>,
     pub(crate) embedded_views: crate::embedded_view::EmbeddedViews,
@@ -226,6 +228,8 @@ impl TreeInner {
             layout_runs: 0,
             layout_needs_rebuild: false,
             paint_runs: 0,
+            paint_deadlines: HashMap::new(),
+            due_paint: Vec::new(),
             overlays: Vec::new(),
             modal_openers: HashMap::new(),
             embedded_views: Default::default(),
@@ -311,6 +315,9 @@ impl TreeInner {
         if let Some(pod) = self.pods[id.slot()].take() {
             self.removed += 1;
             self.text_selection.set_scope(id, false);
+            if !self.paint_deadlines.is_empty() {
+                self.paint_deadlines.remove(&id);
+            }
             self.free.push(id.slot());
             if self.hovered == Some(id) {
                 self.hovered = None;
@@ -535,6 +542,9 @@ impl TreeInner {
         };
 
         self.paint_runs += 1;
+        if !self.paint_deadlines.is_empty() {
+            self.paint_deadlines.remove(&id);
+        }
         let widget = match self.pod_mut(id).widget.take() {
             Some(w) => w,
             None => return,
@@ -844,7 +854,9 @@ impl Tree {
         }
         self.inner.display_preferences = preferences;
         self.set_theme(self.requested_theme);
-        if previous.reduce_transparency != preferences.reduce_transparency {
+        if previous.reduce_transparency != preferences.reduce_transparency
+            || previous.reduce_motion != preferences.reduce_motion
+        {
             self.invalidate_paint();
         }
         self.needs_rebuild = true;
@@ -1008,9 +1020,43 @@ impl Tree {
         changed
     }
 
+    pub(crate) fn paint_deadline(&self) -> Option<Duration> {
+        self.inner
+            .paint_deadlines
+            .iter()
+            .filter_map(|(&id, &deadline)| {
+                crate::visibility::is_visible(&self.inner, id).then_some(deadline)
+            })
+            .min()
+    }
+
+    fn invalidate_due_paint(&mut self) {
+        if self.inner.paint_deadlines.is_empty() {
+            return;
+        }
+        let mut due = std::mem::take(&mut self.inner.due_paint);
+        // Retain a clipped widget's pending deadline so layout can make it
+        // eligible again when scrolling brings it back into view.
+        due.extend(
+            self.inner
+                .paint_deadlines
+                .iter()
+                .filter_map(|(&id, &deadline)| {
+                    (deadline <= self.time.now && crate::visibility::is_visible(&self.inner, id))
+                        .then_some(id)
+                }),
+        );
+        for id in due.drain(..) {
+            self.inner.paint_deadlines.remove(&id);
+            self.inner.mark_dirty(id, DirtyFlags::PAINT);
+        }
+        self.inner.due_paint = due;
+    }
+
     /// Paint the logical tree into a scene expressed in physical pixels.
     pub fn paint(&mut self, scene: &mut Scene, text: &mut TextContext, viewport: Size) {
         self.inner.paint_runs = 0;
+        self.invalidate_due_paint();
         self.inner.sync_embedded_views(viewport);
         scene.reset();
         let bg = resolve_color(&self.theme, crate::Color::Surface);

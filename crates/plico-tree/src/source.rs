@@ -537,7 +537,12 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
     }
 
     fn animation_deadline(&self) -> Option<Instant> {
-        let deadline = self.tree.rebuild_at()?;
+        let deadline = self
+            .tree
+            .rebuild_at()
+            .into_iter()
+            .chain(self.tree.paint_deadline())
+            .min()?;
         let now = self.clock.as_ref()?.now();
         Instant::now().checked_add(deadline.saturating_sub(now))
     }

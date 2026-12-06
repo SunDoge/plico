@@ -35,6 +35,7 @@ mod gestures;
 mod view_input;
 pub use view_input::{ViewInput, ViewInputHandler};
 pub mod icons;
+mod indicator;
 mod inline_link;
 pub use gestures::GestureInput;
 mod input;
@@ -141,6 +142,7 @@ pub use engine::CollectionEvent;
 pub use engine::{DragContact, Engine};
 #[doc(hidden)]
 pub use engine::{TableCellInput, TableColumnInput};
+pub use indicator::{MeterLevels, MeterOptions, ProgressOptions};
 pub use model::{
     Align, BoxShadow, Changes, Color, CornerRadii, CubicBezier, Easing, FocusAxis, FontFamily,
     FrameDelta, FrameError, FrameStats, ImplicitKey, Justify, Key, Kind, LinearGradient, Motion,

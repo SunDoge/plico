@@ -337,23 +337,7 @@ pub fn choice<T: PartialEq>(
 }
 
 /// Styling for a labeled progress bar.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct ProgressOptions {
-    /// Fill from the logical end instead of the start.
-    pub reverse: bool,
-    pub fill: Color,
-    pub track: Color,
-}
-
-impl Default for ProgressOptions {
-    fn default() -> Self {
-        Self {
-            reverse: false,
-            fill: Color::Accent,
-            track: Color::Border,
-        }
-    }
-}
+pub use crate::ProgressOptions;
 
 /// A labeled progress bar. Finite negative values indicate indeterminate
 /// activity. Other values are clamped to 0..=1; non-finite values become zero.

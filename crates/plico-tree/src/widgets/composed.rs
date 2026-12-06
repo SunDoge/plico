@@ -1,28 +1,10 @@
 //! High-level composed controls built purely out of owned builders (zero extra `Widget` kinds!).
 
 use crate::{
-    style::{Align, Color},
+    style::Color,
     ui::Ui,
-    widgets::{box_, button, button_base, column, row, text},
+    widgets::{button, button_base, column, row, text},
 };
-
-/// Render a labeled horizontal progress bar (`0.0..=1.0`).
-#[track_caller]
-#[rustfmt::skip]
-pub fn progress(ui: &mut Ui<'_>, label: &str, value: f32) {
-    let clamped = if value.is_finite() { value.clamp(0., 1.) } else { 0. };
-    ui.scope(|ui| {
-        column().width_full().gap(6.).show(ui, |ui| {
-            row().width_full().align(Align::Center).show(ui, |ui| {
-                text(label).font_size(13.).grow(1.).show(ui);
-                crate::fmt!("{:.0}%", clamped * 100.).font_size(12.).color(Color::Muted).show(ui);
-            });
-            box_().width_full().height(6.).radius(3.).background(Color::Border).clip(true).with(ui, |ui| {
-                box_().width_percent(clamped * 100.).height_full().radius(3.).background(Color::Accent).show(ui);
-            });
-        });
-    });
-}
 
 /// Render a segmented control (mutates `*selected` on click, returns whether changed).
 #[track_caller]

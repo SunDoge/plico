@@ -24,6 +24,7 @@ pub mod form;
 pub mod grid;
 pub mod hosted;
 pub mod image;
+mod indicator;
 pub mod input;
 pub mod inputs;
 pub mod kit;
@@ -44,10 +45,10 @@ pub use alert_dialog::{AlertButton, AlertChoice, alert_dialog};
 pub use aspect_fit::{AspectFit, AspectFitWidget, aspect_fit};
 pub use button::{Button, ButtonVariant, ButtonWidget, button, button_base};
 pub use checkbox_group::{CheckboxGroupItem, checkbox_group};
-pub use composed::{collapsible, progress, segmented};
+pub use composed::{collapsible, segmented};
 pub use data::{
-    fieldset, grid_view, link, meter, outline_row, pagination, progress_ring, property_field,
-    rating, ruby_text, settings_row, settings_section, spinner,
+    fieldset, grid_view, link, outline_row, pagination, property_field, rating, ruby_text,
+    settings_row, settings_section,
 };
 pub use decimal_input::{DecimalInput, decimal_input};
 pub use feedback::{Tone, alert, badge, notification};
@@ -56,6 +57,10 @@ pub use form::{Field, FieldWidget, Form, FormWidget, field, form};
 pub use grid::{Grid, GridWidget, grid};
 pub use hosted::{Hosted, HostedWidget, hosted};
 pub use image::{BitmapView, BitmapWidget, ImageAssetWidget, ImageView, bitmap, image};
+pub use indicator::{
+    MeterLevels, MeterOptions, ProgressOptions, meter, meter_with, progress, progress_bar,
+    progress_ring, progress_with, spinner, spinner_with,
+};
 pub use input::{
     InputNavigation, TextInput, TextInputResponse, TextInputWidget, text_area, text_input,
 };

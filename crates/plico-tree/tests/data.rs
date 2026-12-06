@@ -36,7 +36,16 @@ impl TreeView for DataApp {
                 counter.set(counter.get() + 1);
                 fmt!("Row #{i}").show(ui);
             });
-            meter(ui, "Disk", 0.72, 0.6, 0.85);
+            meter(
+                ui,
+                "Disk",
+                0.72,
+                0. ..=1.,
+                MeterLevels {
+                    warning: Some(0.6),
+                    critical: Some(0.85),
+                },
+            );
             row().gap(12.).align(Align::Center).show(ui, |ui| {
                 progress_ring(ui, 0.65, 36.);
                 spinner(ui, 28.);

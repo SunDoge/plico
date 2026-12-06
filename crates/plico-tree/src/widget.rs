@@ -310,6 +310,27 @@ impl<'a> PaintCx<'a> {
         self.tree.device_scale
     }
 
+    /// Monotonic time of the current frame.
+    pub fn now(&self) -> std::time::Duration {
+        self.tree.event_time
+    }
+
+    /// Accessibility settings supplied by the window or browser.
+    pub fn display_preferences(&self) -> plico::DisplayPreferences {
+        self.tree.display_preferences
+    }
+
+    /// Repaint this widget at the given frame-clock time without running a declaration.
+    /// Deadlines are suspended while the widget is outside the visible region.
+    /// Request the next deadline from each paint for repeated animation.
+    pub fn repaint_at(&mut self, at: std::time::Duration) {
+        self.tree
+            .paint_deadlines
+            .entry(self.node_id)
+            .and_modify(|deadline| *deadline = (*deadline).min(at))
+            .or_insert(at);
+    }
+
     pub(crate) fn embedded_view_opening(&self) -> Option<Rect> {
         self.tree
             .embedded_views

@@ -1,93 +1,18 @@
 //! Indicator, navigation, and structured data widgets composed from `plico-tree` owned builders.
 //!
-//! Covers: `meter`, `progress_ring`, `spinner`, `rating`,
+//! Covers: `rating`,
 //! `pagination`, `ruby_text`, `link`, `fieldset`, `property_field`,
 //! `settings_section`, `settings_row`, `grid_view`, and `outline_row`.
 
-use std::f32::consts::PI;
 use std::hash::Hash;
 
 use plico::Track;
 
 use crate::{
-    fmt,
     style::{Align, Color, Justify},
     ui::Ui,
-    widgets::{
-        TableColumn, box_, button, button_base, column, divider, grid, row, spacer, svg_source,
-        text,
-    },
+    widgets::{TableColumn, button, button_base, column, divider, grid, row, spacer, text},
 };
-
-/// Threshold-colored horizontal meter (`0.0..=1.0`).
-#[track_caller]
-#[rustfmt::skip]
-pub fn meter(ui: &mut Ui<'_>, label: &str, value: f32, low: f32, high: f32) {
-    let v = value.clamp(0., 1.);
-    let fill = if v >= high {
-        Color::Literal(0xef4444)
-    } else if v >= low { Color::Literal(0xf59e0b) } else { Color::Literal(0x22c55e) };
-    ui.scope(|ui| {
-        column().width_full().gap(4.).show(ui, |ui| {
-            row().width_full().justify(Justify::SpaceBetween).show(ui, |ui| {
-                text(label).font_size(12.).weight(500).show(ui);
-                fmt!("{:.0}%", v * 100.).font_size(12.).color(Color::Muted).show(ui);
-            });
-            box_().width_full().height(8.).radius(4.).background(Color::Control).clip(true).with(ui, |ui| {
-                box_().width_percent(v * 100.).height_full().radius(4.).background(fill).show(ui);
-            });
-        });
-    });
-}
-
-/// Circular vector progress ring (`0.0..=1.0`).
-#[track_caller]
-#[rustfmt::skip]
-pub fn progress_ring(ui: &mut Ui<'_>, value: f32, size: f32) {
-    let v = value.clamp(0., 1.);
-    let r = 18.0_f32;
-    let c = 2. * PI * r;
-    let dash = c * v;
-    let gap = (c - dash).max(0.01);
-    let accent = ui.theme().resolve(Color::Accent);
-    let track = ui.theme().resolve(Color::Border);
-    let markup = format!(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44">
-            <circle cx="22" cy="22" r="{r}" fill="none" stroke="#{track:06x}" stroke-width="4"/>
-            <circle cx="22" cy="22" r="{r}" fill="none" stroke="#{accent:06x}" stroke-width="4"
-                stroke-linecap="round" stroke-dasharray="{dash:.2} {gap:.2}"
-                transform="rotate(-90 22 22)"/>
-        </svg>"##
-    );
-    ui.scope(|ui| {
-        svg_source(markup).size(size, size).show(ui);
-    });
-}
-
-/// Animated vector loading spinner driven by `ui.now()`.
-#[track_caller]
-#[rustfmt::skip]
-pub fn spinner(ui: &mut Ui<'_>, size: f32) {
-    let angle = if ui.display_preferences().reduce_motion {
-        0.
-    } else {
-        ui.request_animation_frame();
-        (ui.now().as_secs_f32() * 360.) % 360.
-    };
-    let accent = ui.theme().resolve(Color::Accent);
-    let track = ui.theme().resolve(Color::Border);
-    let markup = format!(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44">
-            <circle cx="22" cy="22" r="18" fill="none" stroke="#{track:06x}" stroke-width="4"/>
-            <circle cx="22" cy="22" r="18" fill="none" stroke="#{accent:06x}" stroke-width="4"
-                stroke-linecap="round" stroke-dasharray="32 90"
-                transform="rotate({angle:.1} 22 22)"/>
-        </svg>"##
-    );
-    ui.scope(|ui| {
-        svg_source(markup).size(size, size).show(ui);
-    });
-}
 
 /// Interactive star rating (`1..=max`); mutates `*value` and returns `true` when changed.
 #[track_caller]
