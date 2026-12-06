@@ -1,4 +1,4 @@
-//! Pointer and keyboard editing of the dual-thumb range slider.
+//! Pointer and keyboard editing of sliders and the dual-thumb range control.
 #[path = "../../../tests/support/key.rs"]
 mod key_events;
 #[path = "../../../tests/support/pointer.rs"]
@@ -51,6 +51,85 @@ fn click(source: &mut Source<Demo>, text: &mut TextContext, fraction: f64) {
     source.handle_event(pointer(PointerPhase::Down, x, y));
     source.handle_event(pointer(PointerPhase::Up, x, y));
     source.build_frame(text, 400, 100);
+}
+
+#[test]
+fn a_held_scrubber_keeps_its_value_across_playhead_updates() {
+    struct Scrubber {
+        playhead: f64,
+        response: SliderResponse,
+        seeks: Vec<f64>,
+    }
+
+    impl HostView for Scrubber {
+        #[component]
+        fn show(&mut self, cx: &mut UiContext) {
+            let mut shown = self.playhead;
+            self.response = slider(cx, "Playhead", &mut shown, 0.0..=100.)
+                .step(1.)
+                .retain_value_while_pressed()
+                .response();
+            if self.response.changed() {
+                self.seeks.push(self.response.value());
+            }
+        }
+    }
+
+    let mut source = Source::new(Scrubber {
+        playhead: 20.,
+        response: SliderResponse::default(),
+        seeks: Vec::new(),
+    });
+    let mut text = TextContext::new();
+    source.build_frame(&mut text, 400, 100);
+    let [x0, y0, x1, y1] = source
+        .semantics()
+        .node_by_role(SemanticRole::Slider, "Playhead", None)
+        .unwrap()
+        .bounds;
+    let x = |fraction: f64| f64::from(x0) + f64::from(x1 - x0) * fraction;
+    let y = f64::from(y0 + y1) / 2.;
+    source.handle_event(pointer(PointerPhase::Down, x(0.2), y));
+    source.handle_event(pointer(PointerPhase::Move, x(0.75), y));
+    source.build_frame(&mut text, 400, 100);
+    let held = source.view().response;
+    assert!(held.pressed());
+    assert!(held.value() > 65.);
+    assert_eq!(source.view().seeks, [held.value()]);
+
+    for playhead in [21., 22., 23.] {
+        source.update(|view| view.playhead = playhead);
+        if playhead == 22. {
+            source.handle_event(pointer(PointerPhase::Move, x(0.75), y));
+        }
+        source.build_frame(&mut text, 400, 100);
+        let response = source.view().response;
+        assert!(response.pressed());
+        assert_eq!(response.value(), held.value());
+        assert_eq!(source.view().seeks, [held.value()]);
+    }
+
+    source.handle_event(pointer(PointerPhase::Cancel, x(0.75), y));
+    source.build_frame(&mut text, 400, 100);
+    assert!(!source.view().response.pressed());
+    assert_eq!(source.view().response.value(), 23.);
+    assert_eq!(source.view().seeks, [held.value()]);
+
+    source.handle_event(key("ArrowRight"));
+    source.build_frame(&mut text, 400, 100);
+    assert_eq!(source.view().seeks, [held.value(), 24.]);
+
+    source.handle_event(pointer(PointerPhase::Down, x(0.3), y));
+    source.build_frame(&mut text, 400, 100);
+    let before_release = source.view().seeks.len();
+    source.handle_event(pointer(PointerPhase::Up, x(0.6), y));
+    source.build_frame(&mut text, 400, 100);
+    assert!(!source.view().response.pressed());
+    assert_eq!(source.view().seeks.len(), before_release + 1);
+    assert!((55. ..=65.).contains(source.view().seeks.last().unwrap()));
+    source.update(|view| view.playhead = 64.);
+    source.build_frame(&mut text, 400, 100);
+    assert_eq!(source.view().response.value(), 64.);
 }
 
 #[test]

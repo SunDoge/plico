@@ -9,6 +9,12 @@ use std::{
     sync::{Arc, LazyLock},
 };
 
+mod replace;
+
+#[cfg(test)]
+#[path = "text/slice_tests.rs"]
+mod slice_tests;
+
 pub const OBJECT_REPLACEMENT: char = '\u{fffc}';
 
 /// An object that occupies one position in the text.
@@ -315,8 +321,32 @@ impl Text {
         Arc::ptr_eq(&self.0, &other.0)
     }
 
+    pub(super) fn changed_paragraphs(
+        &self,
+        now: &Self,
+        relevant: impl Fn(&Range<usize>) -> bool,
+        mut visit: impl FnMut(Range<usize>),
+    ) {
+        debug_assert_eq!(self.paragraph_count(), now.paragraph_count());
+        sequence::changed_paragraphs(&self.0, &now.0, 0, &relevant, &mut visit);
+    }
+
+    pub(super) fn shared_paragraph_edges(&self, now: &Self) -> (usize, usize) {
+        let limit = self.paragraph_count().min(now.paragraph_count());
+        let prefix = sequence::shared_edge(&self.0, &now.0, limit, false);
+        let suffix = sequence::shared_edge(&self.0, &now.0, limit - prefix, true);
+        (prefix, suffix)
+    }
+
     pub fn paragraph(&self, index: usize) -> Option<&Paragraph> {
         self.0.get(index)
+    }
+
+    pub(super) fn list_number(&self, index: usize, indent: u8) -> usize {
+        let mut number = 1;
+        self.0
+            .count_numbered_before(index, u16::from(indent) + 1, &mut number);
+        number
     }
 
     pub fn paragraphs(&self) -> impl ExactSizeIterator<Item = &Paragraph> {
@@ -406,132 +436,48 @@ impl Text {
         if range.is_empty() {
             return Self::default();
         }
-        let (first, mut start, _) = self.locate(range.start);
-        let (last, _, _) = self.locate(range.end);
-        let leaves: Vec<_> = self
-            .0
-            .range(first, last + 1)
-            .map(|paragraph| {
-                let len = paragraph.len();
-                let mut runs = Vec::new();
-                paragraph.append_range(
-                    range.start.saturating_sub(start)..range.end.saturating_sub(start).min(len),
-                    &mut runs,
-                );
-                start += len + 1;
-                leaf(Paragraph {
-                    style: paragraph.style.clone(),
-                    runs,
-                    end_attributes: paragraph.end_attributes.clone(),
-                })
-            })
-            .collect();
-        Self(sequence::build(&leaves).unwrap())
-    }
-
-    pub fn replace_string(
-        &self,
-        range: Range<usize>,
-        text: impl Into<String>,
-        attributes: Attributes,
-    ) -> Self {
-        let style = self.paragraph_style_at(range.start.min(range.end)).clone();
-        let fragment = Self::from_paragraphs([Paragraph {
-            style,
-            runs: vec![Run::new(text, attributes)],
-            end_attributes: None,
-        }]);
-        self.replace(range, &fragment)
-    }
-
-    /// Replace a rune range. A joined paragraph takes the style of its
-    /// first remaining text. IDs follow existing text and never come from
-    /// the inserted fragment.
-    pub fn replace(&self, range: Range<usize>, fragment: &Self) -> Self {
-        let start = range.start.min(range.end).min(self.len());
-        let end = range.start.max(range.end).min(self.len());
-        if start == end && fragment.is_empty() {
-            return self.clone();
-        }
-        let (first_index, first_start, first) = self.locate(start);
-        let (last_index, last_start, last) = self.locate(end);
-        let prefix = start - first_start;
-        let suffix = end - last_start;
-        let mut head = Vec::new();
-        first.append_range(0..prefix, &mut head);
-        let mut incoming = fragment.paragraphs();
-        let leading = incoming.next().unwrap();
-        for run in &leading.runs {
-            push_run(&mut head, &run.text, &run.attributes);
-        }
-        let mut leaves = Vec::with_capacity(fragment.paragraph_count());
-        if incoming.len() == 0 {
-            last.append_range(suffix..last.len(), &mut head);
-            let mut style = if prefix > 0 {
-                first.style.clone()
-            } else if !leading.is_empty() {
-                leading.style.clone()
-            } else {
-                last.style.clone()
-            };
-            style.id = if prefix > 0 || !leading.is_empty() {
-                &first.style.id
-            } else {
-                &last.style.id
-            }
-            .clone();
-            leaves.push(leaf(Paragraph {
-                style,
-                runs: head,
-                end_attributes: last.end_attributes.clone(),
-            }));
-        } else {
-            let moved = first_index == last_index && prefix == 0;
-            let mut style = if prefix > 0 {
-                first.style.clone()
-            } else {
-                leading.style.clone()
-            };
-            style.id = if moved {
-                String::new()
-            } else {
-                first.style.id.clone()
-            };
-            leaves.push(leaf(Paragraph {
-                style,
-                runs: head,
-                end_attributes: leading.end_attributes.clone(),
-            }));
-            while incoming.len() > 1 {
-                let mut paragraph = incoming.next().unwrap().clone();
-                paragraph.style.id.clear();
-                leaves.push(leaf(paragraph));
-            }
-            let trailing = incoming.next().unwrap();
-            let mut style = if trailing.is_empty() {
-                last.style.clone()
-            } else {
-                trailing.style.clone()
-            };
-            style.id = if first_index != last_index || moved {
-                last.style.id.clone()
-            } else {
-                String::new()
-            };
-            let mut runs = trailing.runs.clone();
-            last.append_range(suffix..last.len(), &mut runs);
-            leaves.push(leaf(Paragraph {
-                style,
+        let (first, first_start, first_paragraph) = self.locate(range.start);
+        let (last, last_start, last_paragraph) = self.locate(range.end);
+        let trim = |paragraph: &Paragraph, node: &Tree, range: Range<usize>| {
+            let mut runs = Vec::new();
+            node.visit_text(range, |text, attrs| push_run(&mut runs, text, attrs));
+            leaf(Paragraph {
+                style: paragraph.style.clone(),
                 runs,
-                end_attributes: last.end_attributes.clone(),
-            }));
+                end_attributes: paragraph.end_attributes.clone(),
+            })
+        };
+        let from = range.start - first_start;
+        let to = range.end - last_start;
+        let first_node = self.leaf_at(first).1;
+        if first == last {
+            return Self(if from == 0 && to == first_node.runes - 1 {
+                first_node.clone()
+            } else {
+                trim(first_paragraph, first_node, from..to)
+            });
         }
-        Self(sequence::replace(
-            &self.0,
-            first_index,
-            last_index - first_index + 1,
-            &leaves,
-        ))
+
+        let mut selected = sequence::slice(&self.0, first..last + 1);
+        if from != 0 {
+            let edge = trim(first_paragraph, first_node, from..first_node.runes - 1);
+            selected = sequence::replace(&selected, 0, 1, &[edge]);
+        }
+        let last_node = self.leaf_at(last).1;
+        if to != last_node.runes - 1 {
+            let edge = trim(last_paragraph, last_node, 0..to);
+            selected = sequence::replace(&selected, last - first, 1, &[edge]);
+        }
+        Self(selected)
+    }
+
+    /// Read scalars without building an attributed fragment. Inline objects
+    /// keep their replacement characters, as in the document's `Display`.
+    pub(super) fn text_in(&self, range: Range<usize>) -> String {
+        let range = range.start.min(self.len())..range.end.min(self.len());
+        let mut output = String::with_capacity(range.len());
+        self.0.append_text(range, &mut output);
+        output
     }
 
     pub fn format(&self, range: Range<usize>, mut update: impl FnMut(&mut Attributes)) -> Self {

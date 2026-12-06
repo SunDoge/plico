@@ -86,3 +86,31 @@ fn rich_geometry_excludes_offscreen_paragraphs_and_tracks_scroll() {
         Some(tail)
     );
 }
+
+#[test]
+fn native_range_queries_floor_surrogate_offsets_near_the_end_of_a_long_paragraph() {
+    let prefix = "abc 日本語 🙂 ".repeat(1_001);
+    let unit = prefix.encode_utf16().count();
+    let rune = prefix.chars().count();
+    let doc = Document::new(Text::new(format!("{prefix}😀tail")));
+    doc.set_selection(rune, rune);
+    let mut h = harness(doc, [500., 160.]);
+    h.paint();
+    let editor = h.widget();
+    let text = editor.ime_query_text(unit + 1..unit + 2).unwrap();
+    assert_eq!(text.value, "😀");
+    assert_eq!(text.actual_range, Some(unit..unit + 2));
+    let before_emoji = editor.ime_query_bounds(unit..unit).unwrap();
+    assert_eq!(
+        editor.ime_query_bounds(unit + 1..unit + 1),
+        Some(before_emoji.clone())
+    );
+    let [x, top, _, bottom] = before_emoji.value;
+    assert_eq!(
+        editor.ime_character_index_for_point(Point {
+            x: f64::from(x + 0.1),
+            y: f64::from((top + bottom) * 0.5),
+        }),
+        Some(unit)
+    );
+}

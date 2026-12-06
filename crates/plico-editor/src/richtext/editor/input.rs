@@ -555,7 +555,7 @@ impl RichTextEditor {
                     ));
                 }
             } else if !key.repeat && !range.is_empty() {
-                let selected = text.slice(range).to_string();
+                let selected = text.text_in(range);
                 let selected = selected.trim();
                 let is_url = !selected.contains(char::is_whitespace)
                     && ["http://", "https://", "mailto:", "www."]
@@ -967,7 +967,7 @@ fn surrounding(text: &crate::richtext::Text, selection: [usize; 2], context: usi
     let range = ordered(selection);
     let start = range.start.saturating_sub(context);
     let end = range.end.saturating_add(context).min(text.len());
-    let text = text.slice(start..end).to_string();
+    let text = text.text_in(start..end);
     let endpoints = selection.map(|offset| byte_at(&text, offset - start));
     Surrounding {
         text,

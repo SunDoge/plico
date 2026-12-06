@@ -1,7 +1,8 @@
 // Native paragraph layout following MyGO ui/richtext/view.go and heights.go.
 use super::super::{Attachment, ListKind, Paragraph, ParagraphStyle, Text};
 use super::attachment_windows::AttachmentWindows;
-use super::selection_paint::SelectionLines;
+use super::selection_paint::{BackgroundSpan, SelectionLines};
+use super::text_positions::TextPositions;
 use parley::{
     Affinity, Alignment, AlignmentOptions, Cursor, FontFamily, FontStyle, FontWeight, InlineBox,
     InlineBoxKind, Layout, PositionedInlineBox, PositionedLayoutItem, StyleProperty, VerticalAlign,
@@ -30,13 +31,14 @@ pub(super) fn paragraph_font_size(font: f32, heading: u8) -> f32 {
 pub(super) type TextLayout = Layout<[u8; 4]>;
 
 pub(super) struct Shaped {
-    pub text: String,
+    text: String,
+    positions: TextPositions,
     pub layout: Arc<TextLayout>,
     pub left: f32,
     pub above: f32,
     below: f32,
     pub height: f32,
-    pub backgrounds: Vec<(Range<usize>, u32, bool)>,
+    pub backgrounds: Vec<BackgroundSpan>,
     pub attachments: Vec<Attachment>,
     pub attachment_offsets: Vec<usize>,
     pub positioned_attachments: Vec<PositionedInlineBox>,
@@ -47,11 +49,19 @@ pub(super) struct Shaped {
 
 impl Shaped {
     pub fn cursor(&self, rune: usize, affinity: Affinity) -> Cursor {
-        Cursor::from_byte_index(&self.layout, byte_at(&self.text, rune), affinity)
+        Cursor::from_byte_index(&self.layout, self.byte_at(rune), affinity)
+    }
+
+    pub fn text_len(&self) -> usize {
+        self.text.len()
+    }
+
+    pub fn byte_at(&self, rune: usize) -> usize {
+        self.positions.byte_at(&self.text, rune)
     }
 
     pub fn rune_at(&self, byte: usize) -> usize {
-        self.text[..byte.min(self.text.len())].chars().count()
+        self.positions.rune_at(&self.text, byte)
     }
 
     /// Width changes affect line breaking and inline box sizes, while the
@@ -275,6 +285,7 @@ pub(super) fn shape(
     let height = above + layout.height().max(font_size) + below;
     let selection_lines = SelectionLines::new(&layout);
     Shaped {
+        positions: TextPositions::new(&text),
         text,
         layout: Arc::new(layout),
         left,

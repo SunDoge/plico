@@ -21,6 +21,7 @@ struct Instance {
 }
 
 impl Instance {
+    const VIDEO: f32 = 9.;
     // This slot is otherwise only used by the image branch of the quad shader.
     const ERASE: f32 = 2.;
 
@@ -236,7 +237,7 @@ pub struct FrameBatchStats {
     /// Prepared draws clipped by an analytical rounded rectangle instead of a
     /// sampled coverage mask.
     pub analytic_clip_draws: u64,
-    /// Prepared plain fills whose entire AA quad is inside a rectangular clip.
+    /// Prepared fills and glyphs whose clip coverage is identically one.
     /// Counted before damage filtering, rather than once per scissor replay.
     pub clip_coverage_skips: u64,
     /// Scene color render passes, including isolated layers.
@@ -309,7 +310,8 @@ pub(crate) fn draw_damage_bounds(draw: &crate::Draw<'_>) -> Option<kurbo::Rect> 
     };
     match draw {
         crate::Draw::Quad(q) | crate::Draw::Erase(q) => quad(q),
-        crate::Draw::Image(image) => quad(&image.quad),
+        crate::Draw::Image(image)
+        | crate::Draw::PositionedGlyph(crate::image::PositionedGlyph(image)) => quad(&image.quad),
         crate::Draw::CoveragePath(path) => quad(&path.quad),
         crate::Draw::ExternalImage(image) => quad(&image.quad),
         crate::Draw::Layer(layer) => quad(&layer.quad),
@@ -425,6 +427,8 @@ pub struct Renderer {
     pub(crate) svgs: crate::svg::SvgCache,
     pub(crate) paths: crate::path::PathCache,
     pub(crate) glyphs: std::rc::Rc<std::cell::RefCell<crate::glyphs::GlyphCache>>,
+    positioned_glyph_atlas: Option<crate::positioned_glyph_atlas::PositionedGlyphAtlas>,
+    positioned_glyph_atlas_height: u32,
     pub(crate) masks: crate::mask::MaskCache,
     pub(crate) scene_prepare_depth: u8,
     layer_depth: u8,
@@ -757,12 +761,13 @@ struct ColorGlyphVertex {
     @builtin(vertex_index) index: u32,
     @location(0) rect: vec4f,
     @location(1) color: vec4f,
+    @location(4) config: vec4f,
     @location(5) clip: vec4f,
     @location(6) uv: vec4f,
     @location(8) clip_params: vec4f,
     @location(9) mask_rect: vec4f,
 ) -> ColorGlyphVertex {
-    let geometry=quad_geometry(index,rect);
+    let geometry=glyph_geometry(index,rect,config.w>0.);
     var out: ColorGlyphVertex;
     out.position=geometry.position;
     out.color=color;
@@ -923,12 +928,17 @@ enum RunTexture {
     Unused,
     Atlas,
     Image(usize),
+    Video(usize),
 }
 
 impl RunTexture {
     fn for_instance(instance: &Instance) -> Self {
         match instance.config[2] {
+            Instance::VIDEO => Self::Video(instance.config[3] as usize),
             4. => Self::Image(instance.config[3] as usize),
+            // Zero denotes the native paragraph atlas. A nonzero value
+            // identifies a color glyph in a retained image atlas.
+            3. if instance.config[3] > 0. => Self::Image(instance.config[3] as usize - 1),
             1. | 2. | 3. => Self::Atlas,
             _ => Self::Unused,
         }
@@ -936,8 +946,9 @@ impl RunTexture {
 
     fn join(self, next: Self) -> Option<Self> {
         match (self, next) {
-            (Self::Unused, bound) | (bound, Self::Unused) => Some(bound),
             (left, right) if left == right => Some(left),
+            (Self::Video(_), _) | (_, Self::Video(_)) => None,
+            (Self::Unused, bound) | (bound, Self::Unused) => Some(bound),
             _ => None,
         }
     }
@@ -1021,21 +1032,35 @@ fn pipeline_class(instance: &Instance, force_general: bool) -> PipelineClass {
 /// margin, even when the quad fits within their bounding box. Negative
 /// clip_params.x means rectangular clip coverage is identically one.
 fn skip_interior_clip(instance: &mut Instance) -> bool {
-    if !is_plain(instance)
-        || instance.clip_params[0] > 1.5
-        || instance.clip_params[2] != 0.
-        || !(0. ..=1.).contains(&instance.color[3])
-    {
+    let rounded = instance.clip_params[0] > 1.5;
+    let eligible = if rounded {
+        instance.config[2] == 3. && instance.config[3] > 0.
+    } else {
+        is_plain(instance)
+    };
+    if !eligible || instance.clip_params[2] != 0. || !(0. ..=1.).contains(&instance.color[3]) {
         return false;
     }
     let [x, y, w, h] = instance.rect;
     let [cx, cy, cw, ch] = instance.clip;
     const ROOM: f32 = 3.;
-    if cx <= x - ROOM && cy <= y - ROOM && cx + cw >= x + w + ROOM && cy + ch >= y + h + ROOM {
-        instance.clip_params[0] = -1.;
-        return true;
+    let [left, top, right, bottom] = [x - ROOM, y - ROOM, x + w + ROOM, y + h + ROOM];
+    if !(cx <= left && cy <= top && cx + cw >= right && cy + ch >= bottom) {
+        return false;
     }
-    false
+    if rounded {
+        // Between the corner arcs on either axis, the rounded rectangle
+        // covers the same pixels as its bounding rectangle.
+        let [tl, tr, br, bl] = instance.mask_rect;
+        let radius = tl.max(tr).max(br).max(bl);
+        let inside_columns = cx + radius <= left && right <= cx + cw - radius;
+        let inside_rows = cy + radius <= top && bottom <= cy + ch - radius;
+        if !(inside_columns || inside_rows) {
+            return false;
+        }
+    }
+    instance.clip_params[0] = -1.;
+    true
 }
 
 pub(crate) mod backdrop;

@@ -4,6 +4,8 @@ use plico::{Engine, Kind, UiContext};
 use plico_renderer::{TextContext, layout::PlacedNode};
 use std::{collections::HashMap, sync::Arc};
 
+mod scroll_targets;
+
 fn layout(
     adapter: &mut Adapter,
     engine: &mut Engine,

@@ -8,14 +8,14 @@ use std::sync::Arc;
 #[ignore = "requires a working wgpu adapter"]
 fn straight_rgba_and_bgra_uploads_match_premultiplied_rgba() {
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
-    let size = [65, 3];
+    let size = [129, 3];
     let source: Vec<u8> = (0..size[0] * size[1])
         .flat_map(|i| {
             [
                 (i * 37) as u8,
                 (i * 71) as u8,
                 (i * 113) as u8,
-                (i * 17) as u8,
+                if i < 256 { 255 } else { (i * 17) as u8 },
             ]
         })
         .collect();
@@ -50,6 +50,17 @@ fn straight_rgba_and_bgra_uploads_match_premultiplied_rgba() {
         expect,
         ImageFormat::Rgba8,
         ImageAlphaType::AlphaPremultiplied,
+    );
+    let bitmap = plico::Bitmap::from_rgba(size[0], size[1], source.clone()).unwrap();
+    let image =
+        plico_renderer::image::RasterImage::from_bitmap(&bitmap).with_quality(ImageQuality::Low);
+    let mut bitmap_scene = Scene::new();
+    bitmap_scene.draw_image(image.brush().into(), Affine::IDENTITY);
+    assert_eq!(
+        reference,
+        renderer
+            .render_scene(&bitmap_scene, size, [0.; 4], false)
+            .unwrap(),
     );
     assert_eq!(
         reference,

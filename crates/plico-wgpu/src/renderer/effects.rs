@@ -7,7 +7,10 @@ pub(super) fn visit_images(items: DrawSource<'_>, visit: &mut impl FnMut(u64)) {
     };
     for draw in draws {
         match draw {
-            crate::Draw::Image(image) => visit(image.image.data.id()),
+            crate::Draw::Image(image)
+            | crate::Draw::PositionedGlyph(crate::image::PositionedGlyph(image)) => {
+                visit(image.image.data.id());
+            }
             crate::Draw::CoveragePath(image) => visit(image.image.data.id()),
             crate::Draw::SetMask(mask) => visit(mask.image.data.id()),
             crate::Draw::SetCoverage(mask) => visit(mask.image.data.id()),
@@ -133,6 +136,8 @@ impl Renderer {
     /// Drop native positioned-font and bitmap caches; retained scenes can still
     /// own already prepared bitmap resources.
     pub fn trim_positioned_glyph_cache(&mut self) {
+        self.positioned_glyph_atlas = None;
+        self.positioned_glyph_atlas_height = crate::positioned_glyph_atlas::INITIAL_HEIGHT;
         #[cfg(not(target_arch = "wasm32"))]
         {
             *self.glyphs.borrow_mut() = Default::default();

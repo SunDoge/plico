@@ -33,14 +33,7 @@ impl Adapter {
         engine: &Engine,
         point: Point,
     ) -> Option<(NodeId, ScrollAxis, ScrollbarPart)> {
-        let hit_at = |index: usize| {
-            let node = &self.placed[index];
-            if !self.modal_allows(engine, self.reverse[&node.node_id]) {
-                return None;
-            }
-            if !self.visual_contains(node.node_id, point.x, point.y) {
-                return None;
-            }
+        let hit_bar = |node: &PlacedNode| {
             let point = self.layout_point(node.node_id, point.x, point.y)?;
             scrollbar::hit(node, point).map(|hit| (node.node_id, hit.axis, hit.part))
         };
@@ -49,14 +42,14 @@ impl Adapter {
             .flatten()
             .and_then(|entity| self.backend_id(entity))
             .filter(|&id| self.input_scrollbar(id).is_some())
-            .and_then(|id| self.placed_indices.get(&id).copied())
-            .and_then(hit_at);
-        input.or_else(|| {
-            self.scroll_indices
-                .iter()
-                .rev()
-                .find_map(|&index| hit_at(index))
-        })
+            .and_then(|id| self.placed_indices.get(&id))
+            .map(|&index| &self.placed[index])
+            .filter(|node| {
+                self.modal_allows(engine, self.reverse[&node.node_id])
+                    && self.visual_contains_node(node, point.x, point.y)
+            })
+            .and_then(hit_bar);
+        input.or_else(|| self.find_scroll_port_at(engine, point, |_, node| hit_bar(node)))
     }
 
     pub(super) fn disclose_collection_item(

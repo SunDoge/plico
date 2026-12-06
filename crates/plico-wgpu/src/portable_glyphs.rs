@@ -83,7 +83,7 @@ impl Default for GlyphCache {
     fn default() -> Self {
         Self {
             context: ScaleContext::new(),
-            rasters: ByteLru::new(256),
+            rasters: ByteLru::sparse(crate::POSITIONED_GLYPH_RASTERS),
             glyph_scratch: Vec::new(),
             #[cfg(any(
                 test,
@@ -178,7 +178,7 @@ impl GlyphCache {
             return Err(unsupported("non-solid positioned glyph brush"));
         };
         let [a, b, c, d, x, y] = transform.as_coeffs();
-        let scale = a.hypot(b);
+        let scale = crate::glyph_transform::glyph_scale(a, b);
         if ![a, b, c, d, x, y, scale, *brush_alpha as f64]
             .iter()
             .all(|value| value.is_finite())
@@ -201,9 +201,11 @@ impl GlyphCache {
         let first = &glyphs[0];
         let [gx, gy] = [f64::from(first.x), f64::from(first.y)];
         let shift = [(a * gx + c * gy + x).floor(), (b * gx + d * gy + y).floor()];
-        let residual = kurbo::Affine::new([a / scale, b / scale, c / scale, d / scale, 0., 0.])
-            * glyph_transform.unwrap_or(kurbo::Affine::IDENTITY);
-        let [ra, rb, rc, rd, re, rf] = residual.as_coeffs();
+        let [ra, rb, rc, rd, re, rf] = crate::glyph_transform::normalized_glyph_transform(
+            [a, b, c, d],
+            scale,
+            *glyph_transform,
+        );
         let color = {
             let mut value = color.components;
             value[3] *= *brush_alpha;

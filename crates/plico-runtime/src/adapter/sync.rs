@@ -4,6 +4,45 @@ use plico_renderer::style::PaintFlags;
 use plico_renderer::{Scene, style::MotionTransform};
 
 impl Adapter {
+    pub(super) fn sync_style_presentation(&mut self, entity: Entity) -> bool {
+        let Some((opacity, translate)) = self.motions.presentation_sample(entity) else {
+            return false;
+        };
+        let Some(retained) = self.nodes.get_mut(&entity) else {
+            return false;
+        };
+        let key = &mut retained.paint_key;
+        if !matches!(key.kind, Kind::Column | Kind::Row | Kind::Text)
+            || key.style.styled_button
+            || key.style.disabled
+            || key.style.scale != [1.; 2]
+            || key.raster_correction.is_some()
+        {
+            return false;
+        }
+        let moved = key.style.translate != translate;
+        if !moved && key.style.opacity == opacity {
+            return true;
+        }
+        let paint = self.tree.get_node_context_mut(retained.id).unwrap();
+        key.style.opacity = opacity;
+        paint.opacity = opacity;
+        if moved {
+            key.style.translate = translate;
+            key.motion_transform = translation_motion([1.; 2], [1.; 2], translate);
+            paint.motion_transform = key.motion_transform;
+            paint.runtime_transform = runtime_transform([1.; 2], translate);
+            self.stats.changes |=
+                plico::Changes::TRANSFORM | plico::Changes::HIT_TEST | plico::Changes::SEMANTICS;
+        }
+        self.stats.changes.insert(plico::Changes::PAINT);
+        self.stats.paint_writes += 1;
+        self.presentation_dirty = true;
+        self.presentation_roots.insert(retained.id);
+        self.paint_dirty.push(retained.id);
+        true
+    }
+
     pub(super) fn sync_sampled_drawings(&mut self, engine: &Engine) {
         while let Some(entity) = self.sampled_drawings.pop() {
             let (Some(retained), Some(drawing)) =
@@ -337,14 +376,8 @@ impl Adapter {
             }
             style
         });
-        let motion_transform = if visual_style.scale == [1.; 2]
-            && target.scale == [1.; 2]
-            && visual_style.translate != [0.; 2]
-        {
-            MotionTransform::RestingTranslation([0.; 2])
-        } else {
-            MotionTransform::None
-        };
+        let motion_transform =
+            translation_motion(visual_style.scale, target.scale, visual_style.translate);
         let key = PaintKey {
             bitmap_id,
             style: visual_style,
@@ -748,6 +781,24 @@ fn set_focus_ring(paint: &mut Paint, style: &plico::Style, theme: Theme, progres
     }
 }
 
+fn translation_motion(
+    scale: [f32; 2],
+    target_scale: [f32; 2],
+    translate: [f32; 2],
+) -> MotionTransform {
+    if scale == [1.; 2] && target_scale == [1.; 2] && translate != [0.; 2] {
+        MotionTransform::RestingTranslation([0.; 2])
+    } else {
+        MotionTransform::None
+    }
+}
+
+fn runtime_transform([sx, sy]: [f32; 2], [x, y]: [f32; 2]) -> Option<[f32; 6]> {
+    // Canonical identity lets Scene encoding use the parent matrix directly.
+    let matrix = [sx, 0., 0., sy, x, y];
+    (matrix != [1., 0., 0., 1., 0., 0.]).then_some(matrix)
+}
+
 pub(crate) fn make_paint(
     kind: Kind,
     style: plico::Style,
@@ -757,14 +808,6 @@ pub(crate) fn make_paint(
     font_family: Arc<str>,
 ) -> Paint {
     let (hovered, _, focus, _) = interaction;
-    let runtime_transform = [
-        style.scale[0],
-        0.,
-        0.,
-        style.scale[1],
-        style.translate[0],
-        style.translate[1],
-    ];
     let sticky_insets = if style.layout.position == plico::Position::Absolute {
         Default::default()
     } else {
@@ -823,12 +866,7 @@ pub(crate) fn make_paint(
                 })
             }),
         opacity: style.opacity,
-        // Absence is the canonical identity representation. Besides making
-        // the retained state truthful, this lets scene encoding reuse the
-        // parent world matrix instead of composing two origin translations
-        // and an identity matrix for every ordinary node.
-        runtime_transform: (runtime_transform != [1., 0., 0., 1., 0., 0.])
-            .then_some(runtime_transform),
+        runtime_transform: runtime_transform(style.scale, style.translate),
         border_radii: if let Some(radii) = style.corner_radii {
             CornerRadii {
                 top_left: radii.top_left,

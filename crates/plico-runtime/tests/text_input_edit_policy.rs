@@ -234,7 +234,7 @@ fn accessible_text_geometry_follows_soft_wrap_and_the_windowed_editor_scroll() {
         scrolled
             .visible
             .iter()
-            .flat_map(|layout| &layout.runs)
+            .flat_map(|layout| layout.runs.iter())
             .any(|run| run.value.contains("Row 74") && run.geometry.is_some())
     );
 }

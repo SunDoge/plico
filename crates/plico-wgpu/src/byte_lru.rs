@@ -15,6 +15,13 @@ impl<K: Hash + Eq, V> ByteLru<K, V> {
         }
     }
 
+    pub(crate) fn sparse(capacity: usize) -> Self {
+        Self {
+            entries: LruCache::sparse(NonZeroUsize::new(capacity).unwrap()),
+            bytes: 0,
+        }
+    }
+
     #[inline]
     pub(crate) fn get(&mut self, key: &K) -> Option<&V> {
         self.entries.get(key).map(|(value, _)| value)

@@ -1,14 +1,23 @@
 //! Scroll-linked vertical placement after normal flow layout.
 use super::Adapter;
+use std::ops::Range;
 
 impl Adapter {
     /// Shift sticky nodes within their scroll port after each fresh flatten.
     /// Taffy lays them out in normal flow; this pass applies the CSS sticky
     /// vertical constraints and its containing-block limit.
-    pub(super) fn apply_sticky(&mut self, recompose: bool) -> bool {
-        let mut shifted = false;
+    pub(super) fn apply_sticky(&mut self, recompose: bool, projected: Option<Range<usize>>) {
+        let positions = if let Some(range) = projected {
+            let indices = &self.vertical_sticky_indices;
+            let start = indices.partition_point(|index| *index < range.start);
+            let end = indices.partition_point(|index| *index < range.end);
+            start..end
+        } else {
+            self.shifted_vertical_sticky.clear();
+            0..self.vertical_sticky_indices.len()
+        };
         let mut pending = None;
-        for position in 0..self.vertical_sticky_indices.len() {
+        for position in positions {
             let index = self.vertical_sticky_indices[position];
             let node = &self.placed[index];
             let insets = &node.paint.sticky_insets;
@@ -73,7 +82,7 @@ impl Adapter {
                 delta = delta.min((next_top - node.rect[3]).max(0.));
             }
             if delta.abs() > 0.01 {
-                shifted = true;
+                self.shifted_vertical_sticky.insert(node.node_id);
                 // Nested sticky shifts belong to the enclosing pending
                 // range, so each affected subtree is recomposed just once.
                 if recompose
@@ -93,11 +102,12 @@ impl Adapter {
                     node.scroll.port[1] += delta;
                     node.scroll.port[3] += delta;
                 }
+            } else {
+                self.shifted_vertical_sticky.remove(&node.node_id);
             }
         }
         if let Some((root, _)) = pending {
             self.update_presentation_subtree(root);
         }
-        shifted
     }
 }

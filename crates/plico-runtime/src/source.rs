@@ -105,6 +105,8 @@ pub struct Source<V: HostView> {
     requests: plico::Changes,
     requested_reduced_motion: bool,
     target_scene: Option<(Scene, u64, u64)>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) hosted_render: Option<crate::surface::HostedRenderCache>,
     scene_scratch: plico_renderer::scene::SceneScratch,
     scene_parts: plico_renderer::scene::SceneParts,
     background: Option<Color>,
@@ -152,6 +154,8 @@ impl<V: HostView> Source<V> {
             requests: plico::Changes::empty(),
             requested_reduced_motion: false,
             target_scene: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            hosted_render: None,
             scene_scratch: Default::default(),
             scene_parts: Default::default(),
             background: None,
@@ -257,6 +261,11 @@ impl<V: HostView> Source<V> {
     /// Paint-ordered retained layout from the latest successful frame.
     pub fn placed_nodes(&self) -> &[PlacedNode] {
         &self.adapter.placed
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn paint_revision(&self) -> u64 {
+        self.revision
     }
 
     /// Presentation-space bounds after retained transforms and motion.
@@ -427,7 +436,7 @@ impl<V: HostView> Source<V> {
         self.adapter.motions.set_enabled(!reduced);
         self.adapter.shared_matches.reduced = reduced;
         self.adapter.smooth_scroll_enabled = !reduced;
-        self.adapter.scrollbars.reduced_motion = reduced;
+        self.adapter.scrollbars.set_reduced_motion(reduced);
         if reduced {
             self.adapter.finish_scroll();
         }
@@ -937,21 +946,23 @@ impl<V: HostView> Source<V> {
         // immutable subtrees so one drawing sample need not rebuild them.
         let retained_drawing =
             snapshot.is_none() && layers[0].len() >= 128 && self.engine.has_animated_drawings();
-        let scroll_root =
-            (snapshot.is_none() && !self.adapter.scene_full_dirty && flights.is_empty())
-                .then_some(self.adapter.scene_scroll_root)
-                .flatten();
+        let scroll_roots =
+            if snapshot.is_none() && !self.adapter.scene_full_dirty && flights.is_empty() {
+                self.adapter.scene_scroll_roots.as_slice()
+            } else {
+                &[]
+            };
         if !flights.is_empty()
             || snapshot.is_none() && !self.adapter.popup_motions.is_empty()
             || retained_drawing
-            || scroll_root.is_some()
+            || !scroll_roots.is_empty()
         {
             let stats = self.adapter.stats;
             let can_patch = !openings_changed
                 && self.declarations_reused
                 && !self.adapter.scene_full_dirty
                 && stats.layout_runs == 0
-                && (stats.flatten_visits == 0 || scroll_root.is_some())
+                && (stats.flatten_visits == 0 || !scroll_roots.is_empty())
                 && stats.created == 0
                 && stats.removed == 0
                 && self
@@ -965,12 +976,12 @@ impl<V: HostView> Source<V> {
                     .flat_map(|&id| self.adapter.placed_chain(id).map(|node| node.node_id))
                     .collect()
             });
-            let ancestors = scroll_root.into_iter().flat_map(|id| {
+            let ancestors = scroll_roots.iter().flat_map(|&id| {
                 self.adapter
                     .placed_ancestors(id)
                     .map(|ancestor| ancestor.node_id)
             });
-            self.scene_parts.set_scroll_root(scroll_root, ancestors);
+            self.scene_parts.set_scroll_roots(scroll_roots, ancestors);
             plico_renderer::scene::patch_presented_scene(
                 scene,
                 layers[0],

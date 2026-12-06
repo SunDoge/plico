@@ -27,6 +27,7 @@ pub(crate) struct DevicePipelines {
     pub(super) blit: crate::blit::BlitPipelines,
     pub(super) plus: OnceCell<wgpu::RenderPipeline>,
     pub(super) erase: OnceCell<wgpu::RenderPipeline>,
+    video: OnceCell<VideoPipeline>,
     pub(super) classes: SharedClassPipelines,
 }
 
@@ -109,7 +110,51 @@ impl DevicePipelines {
             blit: Default::default(),
             plus: OnceCell::new(),
             erase: OnceCell::new(),
+            video: OnceCell::new(),
             classes,
+        })
+    }
+
+    pub(super) fn video(&self, device: &wgpu::Device) -> &VideoPipeline {
+        self.video.get_or_init(|| {
+            let fragment = wgpu::ShaderStages::FRAGMENT;
+            let texture = bindings::sampled(wgpu::TextureViewDimension::D2, true);
+            let binding_layout = bindings::layout(
+                device,
+                Some("Plico NV12 video"),
+                [
+                    (fragment, texture),
+                    (fragment, bindings::FILTERING_SAMPLER),
+                    (fragment, texture),
+                ],
+            );
+            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("Plico NV12 video pipeline layout"),
+                bind_group_layouts: &[
+                    Some(&self.frame_layout),
+                    Some(&binding_layout),
+                    Some(&self.atlas_layout),
+                ],
+                immediate_size: 0,
+            });
+            let source = QUAD_WGSL.rsplit_once("@fragment").expect("quad fragment").0;
+            let code = format!(
+                "{source}\n{}\n{}",
+                include_str!("../video_yuv.wgsl"),
+                include_str!("../video_quad.wgsl"),
+            );
+            let pipeline = Self::compile_class(
+                device,
+                &layout,
+                &code,
+                "",
+                ("vs_main", "fs_video"),
+                "Plico NV12 video",
+            );
+            VideoPipeline {
+                binding_layout,
+                pipeline,
+            }
         })
     }
 
@@ -330,4 +375,9 @@ impl DevicePipelines {
             ),
         ]
     }
+}
+
+pub(super) struct VideoPipeline {
+    pub(super) binding_layout: wgpu::BindGroupLayout,
+    pub(super) pipeline: wgpu::RenderPipeline,
 }

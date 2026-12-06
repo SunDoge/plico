@@ -244,12 +244,17 @@ pub enum PaintCommand {
 
 impl PaintCommand {
     fn transformed(mut self, parent: Affine) -> Self {
-        if let Self::MovingParagraph { offset, .. } = &mut self {
+        self.apply_transform(parent);
+        self
+    }
+
+    fn apply_transform(&mut self, parent: Affine) {
+        if let Self::MovingParagraph { offset, .. } = self {
             let [a, b, c, d, _, _] = parent.as_coeffs();
             let [x, y] = *offset;
             *offset = [a * x + c * y, b * x + d * y];
         }
-        let transform = match &mut self {
+        let transform = match self {
             Self::Fragment { transform, .. }
             | Self::PushLayer { transform, .. }
             | Self::PushClip { transform, .. }
@@ -265,10 +270,9 @@ impl PaintCommand {
             | Self::ExternalSurface { transform, .. }
             | Self::Paragraph { transform, .. }
             | Self::MovingParagraph { transform, .. } => transform,
-            Self::PopLayer => return self,
+            Self::PopLayer => return,
         };
         *transform = parent * *transform;
-        self
     }
 }
 
@@ -446,14 +450,16 @@ impl<'a> IntoIterator for &'a CommandBuffer {
     }
 }
 
-/// Paint spans of a regular vertical scrollport, before fragment expansion.
+/// Paint spans of a regular scrollport, before fragment expansion.
 #[doc(hidden)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ScrollPaint {
     pub clip: usize,
     pub overlay: usize,
+    /// First horizontal scrollbar command. Vertical commands precede it.
+    pub horizontal_overlay: usize,
     pub close: usize,
-    pub offset: f64,
+    pub offset: [f64; 2],
 }
 
 /// Cloneable, backend-specific retained scene fragment used by Wabou widgets.
@@ -593,20 +599,33 @@ impl Scene {
 
     /// Expand retained subtree references into the ordinary flat command stream.
     pub fn flattened(&self) -> Self {
-        let mut flat = Self::with_tolerance(self.tolerance);
-        self.flatten_into(&mut flat.commands, Affine::IDENTITY);
-        flat
+        let mut commands = Vec::with_capacity(self.commands.expanded_size().commands);
+        Self::expand_commands(&self.commands, &mut commands, Affine::IDENTITY);
+        Self {
+            tolerance: self.tolerance,
+            commands: commands.into(),
+            scroll_paint: None,
+        }
     }
 
-    fn flatten_into(&self, output: &mut Vec<PaintCommand>, transform: Affine) {
-        for command in self.commands.iter() {
+    fn expand_commands(
+        commands: &[PaintCommand],
+        output: &mut Vec<PaintCommand>,
+        transform: Affine,
+    ) {
+        for command in commands {
             match command {
                 PaintCommand::Fragment {
                     scene,
                     transform: local,
-                } => scene.flatten_into(output, transform * *local),
+                } => Self::expand_commands(&scene.commands, output, transform * *local),
                 command if transform == Affine::IDENTITY => output.push(command.clone()),
-                command => output.push(command.clone().transformed(transform)),
+                command => {
+                    // Transform in place so the full command is written to the
+                    // output only once.
+                    output.push(command.clone());
+                    output.last_mut().unwrap().apply_transform(transform);
+                }
             }
         }
     }
@@ -1042,7 +1061,14 @@ impl Scene {
 
     /// Append a retained fragment under `transform`.
     pub fn append_scene(&mut self, scene: Scene, transform: Affine) {
-        for command in scene.commands {
+        let commands = match Arc::try_unwrap(scene.commands.0) {
+            Ok(storage) => storage.commands,
+            Err(shared) => {
+                Self::expand_commands(&shared.commands, &mut self.commands, transform);
+                return;
+            }
+        };
+        for command in commands {
             match command {
                 PaintCommand::Fragment {
                     scene: fragment,
@@ -1148,13 +1174,25 @@ mod snapshot_tests {
         scene.append_cached_scene(leaf, Affine::translate((7., 8.)));
 
         let mut expected = Scene::new();
-        expected.append_scene(scene.clone(), Affine::IDENTITY);
+        for transform in [
+            Affine::IDENTITY,
+            Affine::translate((6., 8.)) * Affine::scale(2.),
+            Affine::translate((7., 8.)),
+        ] {
+            expected.fill(Fill::NonZero, transform, Color::WHITE, None, &rect);
+        }
         assert_eq!(scene.flattened(), expected);
+        let mut appended = Scene::new();
+        appended.append_scene(scene.clone(), Affine::IDENTITY);
+        assert_eq!(appended, expected);
         assert!(
             scene
                 .commands
                 .iter()
                 .all(|op| matches!(op, PaintCommand::Fragment { .. }))
         );
+        let mut owned = Scene::new();
+        owned.append_scene(scene, Affine::IDENTITY);
+        assert_eq!(owned, expected);
     }
 }

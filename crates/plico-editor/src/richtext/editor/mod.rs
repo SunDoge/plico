@@ -5,9 +5,13 @@ mod clipboard;
 mod ime;
 mod input;
 mod layout;
+#[cfg(test)]
+mod measured_tests;
+mod measurements;
 mod menu;
 mod paint;
 mod selection_paint;
+mod text_positions;
 
 use super::{Document, Text, sequence::Tree};
 use clipboard::Clipboard;
@@ -25,7 +29,6 @@ use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet, HashMap},
     ops::Range,
-    sync::Arc,
     time::Duration,
 };
 
@@ -223,37 +226,21 @@ impl RichTextEditor {
         let resized = self.layout_width != width;
         self.layout_width = width;
         if resized || self.shown.as_ref().is_none_or(|shown| !shown.same(text)) {
-            let (anchor, offset) = self.scroll_anchor();
-            if let Some(shown) = self.shown.take() {
-                let theme = self.theme;
-                self.measured.retain(|&index, old| {
-                    if index >= text.paragraph_count()
-                        || !Arc::ptr_eq(&old.leaf, text.leaf_at(index).1)
-                        || code_neighbors(&shown, index) != code_neighbors(text, index)
-                    {
-                        return false;
-                    }
-                    if resized {
-                        let Some(shaped) = &mut old.shaped else {
-                            return false;
-                        };
-                        shaped.rewrap(width, &text.paragraph(index).unwrap().style, theme);
-                        old.height = shaped.height;
-                    }
-                    true
-                });
-            } else {
-                self.measured.clear();
-            }
-            self.heights.reset(
-                text.paragraph_count(),
-                f32::from(self.theme.metrics.font_size) * 1.4,
-            );
-            for (&index, old) in &self.measured {
-                self.heights.set(index, None, Some(old.height));
-            }
-            self.shaped_indices
-                .retain(|index| self.measured.contains_key(index));
+            let anchor = self.scroll_anchor();
+            let shown = self.shown.take();
+            let (anchor, offset) = match &shown {
+                Some(shown) if shown.paragraph_count() != text.paragraph_count() => {
+                    self.splice_measured(shown, text, resized, anchor)
+                }
+                Some(shown) if !resized => {
+                    self.update_measured(shown, text);
+                    anchor
+                }
+                _ => {
+                    self.rebuild_measured(shown.as_ref(), text, resized);
+                    anchor
+                }
+            };
             if self.scroll > 0. {
                 self.scroll = self.heights.top(anchor.min(text.paragraph_count() - 1))
                     + offset
@@ -386,16 +373,20 @@ impl RichTextEditor {
         )
     }
 
-    fn hit(&self, point: Point) -> Option<(usize, usize, Affinity)> {
-        let text = self.shown.as_ref()?;
+    fn paragraph_at_y(&self, y: f64) -> Option<(usize, &Shaped)> {
+        self.shown.as_ref()?;
         let index = self
             .heights
-            .at(point.y + self.scroll - f64::from(padding(self.theme)[1]));
-        let paragraph = self.shaped(index)?;
+            .at(y + self.scroll - f64::from(padding(self.theme)[1]));
+        Some((index, self.shaped(index)?))
+    }
+
+    fn hit(&self, point: Point) -> Option<(usize, usize, Affinity)> {
+        let (index, paragraph) = self.paragraph_at_y(point.y)?;
         let x = point.x as f32 - paragraph.left;
         let y = point.y as f32 - self.vertical_origin(index, paragraph);
         let cursor = Cursor::from_point(&paragraph.layout, x, y);
-        let start = text.leaf_at(index).0;
+        let start = self.shown.as_ref()?.leaf_at(index).0;
         Some((
             start + paragraph.rune_at(cursor.index()),
             index,
@@ -557,17 +548,6 @@ impl Widget for RichTextEditor {
     fn ime_state(&self) -> Option<WidgetImeState> {
         self.input_method_state()
     }
-}
-
-fn code_neighbors(text: &Text, index: usize) -> (bool, bool) {
-    (
-        index
-            .checked_sub(1)
-            .and_then(|i| text.paragraph(i))
-            .is_some_and(|p| p.style.code_block),
-        text.paragraph(index + 1)
-            .is_some_and(|p| p.style.code_block),
-    )
 }
 
 fn ordered([a, b]: [usize; 2]) -> Range<usize> {

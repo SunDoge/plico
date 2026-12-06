@@ -96,3 +96,65 @@ fn retained_images_survive_without_draws_and_retired_images_are_reclaimed() {
     upload(&mut renderer, &idle);
     assert_eq!(renderer.image_cache_stats().2, uploads + 1);
 }
+
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn pressure_reuses_compatible_textures_with_live_cpu_snapshots() {
+    use kurbo::Affine;
+    use plico_renderer::Scene;
+
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let with_pixels = |pixels| ImageData {
+        data: peniko::Blob::new(Arc::new(pixels)),
+        ..source()
+    };
+    let images: Vec<_> = (0..=256)
+        .map(|index| with_pixels(vec![index as u8, (index >> 8) as u8, 123, 255]))
+        .collect();
+    let render = |renderer: &mut Renderer, image: &ImageData| {
+        let mut scene = Scene::new();
+        scene.draw_image(image.into(), Affine::IDENTITY);
+        renderer
+            .render_scene(&scene, [1, 1], [0.; 4], false)
+            .unwrap()
+    };
+    let mut warmup = Scene::new();
+    for (index, image) in images[..256].iter().enumerate() {
+        warmup.draw_image(
+            image.into(),
+            Affine::translate(((index % 16) as f64, (index / 16) as f64)),
+        );
+    }
+    let pixels = renderer
+        .render_scene(&warmup, [16, 16], [0.; 4], false)
+        .unwrap();
+    assert!(
+        pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(&images[..256])
+            .all(|(pixel, image)| pixel == image.data.data())
+    );
+    let bindings = renderer.image_binding_stats().1;
+    assert_eq!(renderer.image_cache_stats().0, 256);
+    assert_eq!(render(&mut renderer, &images[256]), images[256].data.data());
+    assert_eq!(renderer.image_binding_stats().1, bindings);
+    assert_eq!(renderer.image_cache_stats().0, 256);
+    assert_eq!(renderer.image_cache_stats().2, 257);
+
+    // Replaying the evicted source must reupload the original CPU snapshot.
+    assert_eq!(render(&mut renderer, &images[0]), images[0].data.data());
+    assert_eq!(renderer.image_cache_stats().2, 258);
+
+    // The next eviction candidate is still referenced by this draw stream.
+    let new = with_pixels(vec![0, 64, 255, 255]);
+    let mut scene = Scene::new();
+    scene.draw_image((&new).into(), Affine::IDENTITY);
+    scene.draw_image((&images[2]).into(), Affine::translate((1., 0.)));
+    let pixels = renderer
+        .render_scene(&scene, [2, 1], [0.; 4], false)
+        .unwrap();
+    assert_eq!(&pixels[..4], new.data.data());
+    assert_eq!(&pixels[4..], images[2].data.data());
+}

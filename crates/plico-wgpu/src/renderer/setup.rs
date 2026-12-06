@@ -223,6 +223,8 @@ impl Renderer {
             svgs: Default::default(),
             paths: Default::default(),
             glyphs: Default::default(),
+            positioned_glyph_atlas: None,
+            positioned_glyph_atlas_height: crate::positioned_glyph_atlas::INITIAL_HEIGHT,
             masks: Default::default(),
             scene_prepare_depth: 0,
             layer_depth: 0,

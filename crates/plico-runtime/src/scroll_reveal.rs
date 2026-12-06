@@ -145,7 +145,7 @@ impl Adapter {
                             && engine.observes_scroll_axis(entity, axis)
                     });
                 }
-                self.scroll_offsets.insert(id, next);
+                self.scroll_offsets.set(id, next);
                 composed = Some(self.rebuild_placed(self.nodes[&engine.root()].id));
             }
         }

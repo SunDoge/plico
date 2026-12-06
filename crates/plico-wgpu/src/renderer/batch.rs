@@ -84,7 +84,8 @@ fn draw_clip_radii(draw: crate::Draw<'_>) -> [f32; 4] {
         crate::Draw::Quad(value) | crate::Draw::Erase(value) | crate::Draw::Effect(_, value) => {
             quad(value)
         }
-        crate::Draw::Image(image) => quad(&image.quad),
+        crate::Draw::Image(image)
+        | crate::Draw::PositionedGlyph(crate::image::PositionedGlyph(image)) => quad(&image.quad),
         crate::Draw::CoveragePath(path) => quad(&path.quad),
         crate::Draw::ExternalImage(image) => quad(&image.quad),
         crate::Draw::Layer(layer) => quad(&layer.quad),
@@ -108,7 +109,8 @@ fn draw_info(draw: crate::Draw<'_>, mask: Option<[f32; 4]>) -> OcclusionInfo {
             visible: quad(value),
             ..Default::default()
         },
-        crate::Draw::Image(value) => OcclusionInfo {
+        crate::Draw::Image(value)
+        | crate::Draw::PositionedGlyph(crate::image::PositionedGlyph(value)) => OcclusionInfo {
             visible: quad(&value.quad),
             ..Default::default()
         },
@@ -162,7 +164,8 @@ fn validate_culled_draw(renderer: &Renderer, draw: crate::Draw<'_>, _size: [u32;
         crate::Draw::Quad(quad) | crate::Draw::Erase(quad) | crate::Draw::Effect(_, quad) => {
             quad.validate()
         }
-        crate::Draw::Image(image) => {
+        crate::Draw::Image(image)
+        | crate::Draw::PositionedGlyph(crate::image::PositionedGlyph(image)) => {
             image.validate()?;
             renderer.validate_image_source(&image.image)
         }
@@ -344,6 +347,7 @@ impl Renderer {
         size: [u32; 2],
         origin: [f32; 2],
         encoder: &mut wgpu::CommandEncoder,
+        folded_background: bool,
     ) -> Result<PreparedInstances> {
         #[cfg(all(target_os = "linux", feature = "system-text"))]
         {
@@ -370,7 +374,7 @@ impl Renderer {
                     warm?;
                 }
             }
-            let result = self.encode_items(items, size, origin, encoder);
+            let result = self.encode_items(items, size, origin, encoder, folded_background);
             let result = if matches!(
                 result,
                 Err(Error::Text {
@@ -382,7 +386,7 @@ impl Renderer {
                     .expect("atlas full implies atlas exists")
                     .clear();
                 self.text_stats.recycled_frames += 1;
-                self.encode_items(items, size, origin, encoder)
+                self.encode_items(items, size, origin, encoder, folded_background)
             } else {
                 result
             };
@@ -391,7 +395,7 @@ impl Renderer {
             Ok(instances)
         }
         #[cfg(not(all(target_os = "linux", feature = "system-text")))]
-        self.encode_items(items, size, origin, encoder)
+        self.encode_items(items, size, origin, encoder, folded_background)
     }
     #[cfg(all(target_os = "linux", feature = "system-text"))]
     fn warm_layer_text(&mut self, items: DrawSource<'_>, size: [u32; 2]) -> Result<()> {
@@ -526,6 +530,7 @@ impl Renderer {
         size: [u32; 2],
         origin: [f32; 2],
         encoder: &mut wgpu::CommandEncoder,
+        folded_background: bool,
     ) -> Result<PreparedInstances> {
         let [width, height] = size;
         let mut instances = std::mem::take(&mut self.pass_scratch.instances);
@@ -562,7 +567,16 @@ impl Renderer {
                 .is_none_or(|timer| !timer.records_stages()))
         .then(Vec::new);
         let mut active_mask: Option<(f32, [f32; 4])> = None;
-        for (index, item) in items.iter().enumerate() {
+        let mut last_image = None;
+        let mut glyph_slot = None;
+        let glyph_atlas_supported = crate::positioned_glyph_atlas::PositionedGlyphAtlas::supported(
+            self.layer_texture_limit(),
+        );
+        for (index, item) in items
+            .iter()
+            .enumerate()
+            .skip(usize::from(folded_background))
+        {
             let analytic_clip = draw_clip_radii(item);
             if analytic_clip != [0.; 4] && active_mask.is_some() {
                 return Err(Error::InvalidInput {
@@ -793,7 +807,8 @@ impl Renderer {
                         ],
                     });
                 }
-                crate::Draw::Image(image) => {
+                crate::Draw::Image(image)
+                | crate::Draw::PositionedGlyph(crate::image::PositionedGlyph(image)) => {
                     let q = &image.quad;
                     image.validate()?;
                     if q.rect[2] <= 0. || q.rect[3] <= 0. {
@@ -801,90 +816,146 @@ impl Renderer {
                     }
                     let mut atlas_tile = image.transformed_path_atlas_tile();
                     let mut coverage_channel = 2.;
-                    let resource = if image.quality == peniko::ImageQuality::Low
-                        && image.extend == [peniko::Extend::Pad; 2]
-                        && image.uv == [0., 0., 1., 1.]
-                        && image.uv_transform.is_none()
-                        && matches!(image.tint, Some(crate::image::ImageTint::PathCoverage(_)))
+                    let glyph_uv = if matches!(item, crate::Draw::PositionedGlyph(_))
+                        && glyph_atlas_supported
                     {
-                        self.pack_mask(&image.image, true)?.map(|tile| {
-                            atlas_tile = Some(tile);
-                            coverage_channel = 3.;
-                            self.path_masks.as_ref().unwrap().binding.clone()
-                        })
+                        self.positioned_glyph_atlas
+                            .get_or_insert_with(|| {
+                                crate::positioned_glyph_atlas::PositionedGlyphAtlas::new(
+                                    &self.device,
+                                    &self.atlas_texture.layout,
+                                    self.positioned_glyph_atlas_height,
+                                )
+                            })
+                            .place(&image.image)
                     } else {
                         None
                     };
-                    let resource = match resource {
-                        Some(resource) => resource,
-                        None => self.images.get(
-                            &self.device,
-                            &self.queue,
-                            &self.atlas_texture.layout,
-                            &image.image,
-                            crate::image::ImageSampling {
+                    if let Some(uv) = glyph_uv {
+                        let slot = *glyph_slot.get_or_insert_with(|| {
+                            let binding = self
+                                .positioned_glyph_atlas
+                                .as_ref()
+                                .unwrap()
+                                .binding
+                                .clone();
+                            self.intern_frame_image(binding)
+                        });
+                        // The raster already includes glyph AA and maps to
+                        // whole device pixels. Sample it like a color glyph.
+                        instances.push(Instance {
+                            rect: q.rect,
+                            color: [0., 0., 0., image.alpha],
+                            config: [0., 0., 3., (slot + 1) as f32],
+                            clip: q.clip.unwrap_or([0., 0., width as f32, height as f32]),
+                            uv,
+                            clip_params: [f32::from(q.clip_antialias), 0., 0., 0.],
+                            ..bytemuck::Zeroable::zeroed()
+                        });
+                    } else {
+                        let resource = if image.quality == peniko::ImageQuality::Low
+                            && image.extend == [peniko::Extend::Pad; 2]
+                            && image.uv == [0., 0., 1., 1.]
+                            && image.uv_transform.is_none()
+                            && matches!(image.tint, Some(crate::image::ImageTint::PathCoverage(_)))
+                        {
+                            self.pack_mask(&image.image, true)?.map(|tile| {
+                                atlas_tile = Some(tile);
+                                coverage_channel = 3.;
+                                self.path_masks.as_ref().unwrap().binding.clone()
+                            })
+                        } else {
+                            None
+                        };
+                        let (slot, mip_levels) = if let Some(resource) = resource {
+                            let mip_levels = resource.mip_levels;
+                            (self.intern_frame_image(resource), mip_levels)
+                        } else {
+                            let sampling = crate::image::ImageSampling {
                                 quality: image.quality,
                                 extend: image.extend,
-                                // A mip chain would sample neighboring masks.
-                                mipmaps: atlas_tile.is_none(),
-                                sample_mips: image.may_minify(),
-                            },
-                        )?,
-                    };
-                    let mip_levels = resource.mip_levels;
-                    let slot = self.intern_frame_image(resource);
-                    let (color, mask_mode) = match image.tint {
-                        Some(crate::image::ImageTint::Color([r, g, b, a])) => {
-                            ([r, g, b, a * image.alpha], 1.)
-                        }
-                        Some(crate::image::ImageTint::PathCoverage(rgba)) => {
-                            (rgba.map(|value| f32::from(value) / 255.), coverage_channel)
-                        }
-                        None => ([0., 0., 0., image.alpha], 0.),
-                    };
-                    instances.push(Instance {
-                        mask_rect: [0.; 4],
-                        radii: shrink_radii([q.rect[2], q.rect[3]], q.radii),
-                        rect: q.rect,
-                        color,
-                        color2: [
-                            mip_levels as f32,
-                            f32::from(image.grayscale),
-                            mask_mode,
-                            image.alpha,
-                        ],
-                        border: atlas_tile.unwrap_or([0.; 4]),
-                        config: [q.radii[0], 0., 4., slot as f32],
-                        clip: q.clip.unwrap_or([0., 0., width as f32, height as f32]),
-                        uv: image
-                            .uv_transform
-                            .map_or(image.uv, |m| [m[0], m[1], m[2], m[3]]),
-                        gradient: {
-                            let mode = |v| match v {
-                                peniko::Extend::Pad => 0.,
-                                peniko::Extend::Repeat => 1.,
-                                peniko::Extend::Reflect => 2.,
+                                // Packed nearest-sampled subimages have no mip chain.
+                                mipmaps: atlas_tile.is_none()
+                                    && (image.quality != peniko::ImageQuality::Low
+                                        || image.uv == [0., 0., 1., 1.]),
+                                sample_mips: image.quality != peniko::ImageQuality::Low
+                                    && image.may_minify(),
                             };
-                            [
-                                mode(image.extend[0]),
-                                mode(image.extend[1]),
-                                image.uv_transform.map_or(0., |m| m[4]),
-                                image.uv_transform.map_or(0., |m| m[5]),
-                            ]
-                        },
-                        clip_params: [
-                            if q.clip_antialias { 1. } else { 0. },
-                            if image.uv_transform.is_some() { 1. } else { 0. },
-                            0.,
-                            if image.quality == peniko::ImageQuality::High {
-                                1.
-                            } else if image.quality == peniko::ImageQuality::Low {
-                                -1.
+                            let key = sampling.binding_key(&image.image);
+                            // Adjacent draws can reuse the slot without another LRU
+                            // lookup. Other commands may encode a layer or a mask.
+                            let binding = if let Some((previous, old_key, binding)) = &last_image
+                                && *previous + 1 == index
+                                && *old_key == key
+                            {
+                                *binding
                             } else {
-                                0.
+                                let resource = self.images.get(
+                                    &self.device,
+                                    &self.queue,
+                                    &self.atlas_texture.layout,
+                                    &image.image,
+                                    sampling,
+                                )?;
+                                let mip_levels = resource.mip_levels;
+                                (self.intern_frame_image(resource), mip_levels)
+                            };
+                            last_image = Some((index, key, binding));
+                            binding
+                        };
+                        let (color, mask_mode) = match image.tint {
+                            Some(crate::image::ImageTint::Color([r, g, b, a])) => {
+                                ([r, g, b, a * image.alpha], 1.)
+                            }
+                            Some(crate::image::ImageTint::PathCoverage(rgba)) => {
+                                (rgba.map(|value| f32::from(value) / 255.), coverage_channel)
+                            }
+                            None => ([0., 0., 0., image.alpha], 0.),
+                        };
+                        instances.push(Instance {
+                            mask_rect: [0.; 4],
+                            radii: shrink_radii([q.rect[2], q.rect[3]], q.radii),
+                            rect: q.rect,
+                            color,
+                            color2: [
+                                mip_levels as f32,
+                                f32::from(image.grayscale),
+                                mask_mode,
+                                image.alpha,
+                            ],
+                            border: atlas_tile.unwrap_or([0.; 4]),
+                            config: [q.radii[0], 0., 4., slot as f32],
+                            clip: q.clip.unwrap_or([0., 0., width as f32, height as f32]),
+                            uv: image
+                                .uv_transform
+                                .map_or_else(|| image.uv, |m| [m[0], m[1], m[2], m[3]]),
+                            gradient: {
+                                let mode = |v| match v {
+                                    peniko::Extend::Pad => 0.,
+                                    peniko::Extend::Repeat => 1.,
+                                    peniko::Extend::Reflect => 2.,
+                                };
+                                [
+                                    mode(image.extend[0]),
+                                    mode(image.extend[1]),
+                                    image.uv_transform.map_or(0., |m| m[4]),
+                                    image.uv_transform.map_or(0., |m| m[5]),
+                                ]
                             },
-                        ],
-                    });
+                            clip_params: [
+                                if q.clip_antialias { 1. } else { 0. },
+                                if image.uv_transform.is_some() { 1. } else { 0. },
+                                0.,
+                                if image.quality == peniko::ImageQuality::High {
+                                    1.
+                                } else if image.quality == peniko::ImageQuality::Low {
+                                    -1.
+                                } else {
+                                    0.
+                                },
+                            ],
+                        });
+                    }
                 }
                 crate::Draw::CoveragePath(path) => {
                     let q = &path.quad;
@@ -924,33 +995,43 @@ impl Renderer {
                     if q.rect[2] <= 0. || q.rect[3] <= 0. {
                         continue;
                     }
-                    let texture = image
-                        .surface
-                        .downcast_ref::<crate::ExternalTexture>()
-                        .ok_or_else(|| Error::Unsupported {
-                            command: 0,
-                            reason: "external image is not a wgpu texture".into(),
-                        })?;
-                    let view = texture
-                        .texture()
-                        .create_view(&wgpu::TextureViewDescriptor::default());
-                    let resource = crate::image::GpuImage::from_view(
-                        &self.device,
-                        &self.atlas_texture.layout,
-                        &view,
-                    );
+                    let (resource, colorimetry, chroma_offset, kind) = if let Some(video) =
+                        image.surface.downcast_ref::<crate::ExternalNv12Texture>()
+                    {
+                        let layout = &self.pipelines.video(&self.device).binding_layout;
+                        let (colorimetry, chroma_offset) = video.shader_parameters();
+                        let resource = std::rc::Rc::new(crate::image::GpuImage {
+                            bind: video.binding(&self.device, layout),
+                            mip_levels: 1,
+                        });
+                        (resource, colorimetry, chroma_offset, Instance::VIDEO)
+                    } else {
+                        let texture = image
+                            .surface
+                            .downcast_ref::<crate::ExternalTexture>()
+                            .ok_or_else(|| Error::Unsupported {
+                                command: 0,
+                                reason: "external image is not a wgpu texture".into(),
+                            })?;
+                        let resource = crate::image::GpuImage::from_layer(
+                            &self.device,
+                            &self.atlas_texture.layout,
+                            texture.texture(),
+                        );
+                        (resource, [1., 0., 0., 0.], [0.; 4], 4.)
+                    };
                     let slot = self.intern_frame_image(resource);
                     instances.push(Instance {
                         mask_rect: [0.; 4],
                         radii: shrink_radii([q.rect[2], q.rect[3]], q.radii),
                         rect: q.rect,
                         color: [0., 0., 0., image.alpha],
-                        color2: [1., 0., 0., 0.],
+                        color2: colorimetry,
                         border: [0.; 4],
-                        config: [q.radii[0], 0., 4., slot as f32],
+                        config: [q.radii[0], 0., kind, slot as f32],
                         clip: q.clip.unwrap_or([0., 0., width as f32, height as f32]),
                         uv: [0., 0., 1., 1.],
-                        gradient: [0.; 4],
+                        gradient: chroma_offset,
                         clip_params: [if q.clip_antialias { 1. } else { 0. }, 0., 0., 0.],
                     });
                 }

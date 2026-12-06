@@ -166,7 +166,7 @@ impl Adapter {
             if rtl {
                 next[0] = position.maximum[0] - next[0];
             }
-            self.scroll_offsets.insert(id, next);
+            self.scroll_offsets.set(id, next);
         }
         moved
     }

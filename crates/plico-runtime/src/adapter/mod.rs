@@ -337,7 +337,7 @@ pub struct Adapter {
     /// Which thumb of a range slider the pointer/keyboard edits (0 low, 1 high).
     pub(super) slider_thumbs: HashMap<Entity, usize>,
     pub(super) focus_visible: bool,
-    pub(super) scroll_offsets: HashMap<NodeId, [f32; 2]>,
+    pub(super) scroll_offsets: layout::ScrollOffsets,
     pub(super) scroll_dirty: bool,
     pub(super) scroll_snap_rest: HashMap<(NodeId, usize), Option<crate::scroll_snap::SnapMarker>>,
     pub(super) scroll_snap_quiet: HashMap<(NodeId, usize), Duration>,
@@ -395,13 +395,15 @@ pub struct Adapter {
     pub(super) control_align_indices: Vec<usize>,
     pub(super) input_align_indices: Vec<usize>,
     pub(super) geometry_dirty: bool,
-    sticky_vertical_shifted: bool,
+    shifted_vertical_sticky: HashSet<NodeId>,
     pub(super) geometry_roots: HashSet<Entity>,
     pub(super) topology_roots: HashSet<Entity>,
     pub(super) removed_node_ids: Vec<NodeId>,
     pub(crate) scene_dirty_nodes: HashSet<NodeId>,
     pub(crate) scene_full_dirty: bool,
-    pub(crate) scene_scroll_root: Option<NodeId>,
+    pub(crate) scene_scroll_roots: Vec<NodeId>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) scene_scroll_ranges: Vec<std::ops::Range<usize>>,
     pub(super) paint_dirty: Vec<NodeId>,
     pub(crate) sampled_drawings: Vec<Entity>,
     pub(super) last_theme: Option<Theme>,
@@ -477,7 +479,7 @@ impl Default for Adapter {
             slider_pointer_anchor: None,
             slider_thumbs: HashMap::new(),
             focus_visible: false,
-            scroll_offsets: HashMap::new(),
+            scroll_offsets: layout::ScrollOffsets::default(),
             scroll_dirty: false,
             scroll_motions: HashMap::new(),
             tracked_scroll_motions: HashMap::new(),
@@ -535,13 +537,15 @@ impl Default for Adapter {
             control_align_indices: Vec::new(),
             input_align_indices: Vec::new(),
             geometry_dirty: false,
-            sticky_vertical_shifted: false,
+            shifted_vertical_sticky: HashSet::new(),
             geometry_roots: HashSet::new(),
             topology_roots: HashSet::new(),
             removed_node_ids: Vec::new(),
             scene_dirty_nodes: HashSet::new(),
             scene_full_dirty: false,
-            scene_scroll_root: None,
+            scene_scroll_roots: Vec::new(),
+            #[cfg(not(target_arch = "wasm32"))]
+            scene_scroll_ranges: Vec::new(),
             paint_dirty: Vec::new(),
             sampled_drawings: Vec::new(),
             last_theme: None,
@@ -702,7 +706,7 @@ impl Adapter {
         self.removed_node_ids.clear();
         self.scene_dirty_nodes.clear();
         self.scene_full_dirty = false;
-        self.scene_scroll_root = None;
+        self.scene_scroll_roots.clear();
         let start = Instant::now();
         let full = self.nodes.is_empty()
             || (changes.contains(plico::Changes::STRUCTURE) && declared.is_empty());
@@ -722,7 +726,6 @@ impl Adapter {
         ) {
             dirty.extend(declared.iter().copied());
         }
-        dirty.extend(self.motions.drain_dirty());
         let previous_focus = self.focused;
         for state in [&mut self.hovered, &mut self.pressed] {
             if state.is_some_and(|e| {
@@ -837,6 +840,17 @@ impl Adapter {
             self.motions.snap_theme();
             dirty.extend(self.nodes.keys().copied());
         }
+        let retained_presentation =
+            changes.is_empty() && !full && !self.geometry_dirty && !theme_changed;
+        if retained_presentation {
+            while let Some(entity) = self.motions.pop_dirty() {
+                if !dirty.contains(&entity) && !self.sync_style_presentation(entity) {
+                    dirty.insert(entity);
+                }
+            }
+        } else {
+            dirty.extend(self.motions.drain_dirty());
+        }
         {
             let semantic = self.semantic.get_mut();
             if full {
@@ -932,7 +946,7 @@ impl Adapter {
                 self.scroll_motions.remove(&(n.id, 0));
                 self.scroll_motions.remove(&(n.id, 1));
                 self.tracked_scroll_motions.remove(&n.id);
-                self.scrollbars.states.remove(&n.id);
+                self.scrollbars.remove(n.id);
                 self.refresh_nodes.remove(&e);
                 if self.scrollbar_drag.is_some_and(|(id, ..)| id == n.id) {
                     self.scrollbar_drag = None;
@@ -990,12 +1004,12 @@ impl Adapter {
                             .get(&(node.id, axis))
                             .is_some_and(Option::is_some)
                     {
-                        let current = &mut self.scroll_offsets.entry(node.id).or_default()[axis];
+                        let current = self.scroll_offsets.get(&node.id).map_or(0., |p| p[axis]);
                         if let Some(motion) = self.scroll_motions.get_mut(&(node.id, axis)) {
-                            motion.rebase_snap(offset - *current);
+                            motion.rebase_snap(offset - current);
                         }
-                        self.scroll_dirty |= *current != offset;
-                        *current = offset;
+                        self.scroll_dirty |= current != offset;
+                        self.scroll_offsets.set_axis(node.id, axis, offset);
                         continue;
                     }
                     // Immediate reveal must mount and display the same virtual rows.
@@ -1010,7 +1024,7 @@ impl Adapter {
         self.scroll_dirty |= snap_targets_changed;
         let start = Instant::now();
         let mut presentation_composed = false;
-        let mut scroll_patch = None;
+        let mut scroll_patches = Vec::new();
         let mut stable_selection_slots = !self.geometry_dirty && !self.scroll_dirty;
         if self.geometry_dirty {
             let root = self.nodes[&engine.root()].id;
@@ -1055,13 +1069,7 @@ impl Adapter {
                 }
                 // A fixed-size measurement change can leave every Taffy box
                 // unchanged. Its resolved Paint still needs to reach `placed`.
-                for id in &self.paint_dirty {
-                    if let Some(index) = self.placed_indices.get(id) {
-                        self.placed[*index].paint =
-                            self.tree.get_node_context(*id).unwrap().clone();
-                        self.stats.paint_patches += 1;
-                    }
-                }
+                self.patch_placed_paint();
             }
             // geometry_dirty deliberately stays set: tall centered controls
             // realign their text every frame through the geometry branch
@@ -1069,101 +1077,68 @@ impl Adapter {
             // those frames once nothing new sets it. Observers must not read
             // it as "this frame did layout work" - check stats instead.
         } else if self.scroll_dirty {
-            scroll_patch = self.project_changed_scrollport();
-            presentation_composed =
-                scroll_patch.is_some() || self.rebuild_placed(self.nodes[&engine.root()].id);
-        } else {
-            for id in &self.paint_dirty {
-                if let Some(index) = self.placed_indices.get(id) {
-                    self.placed[*index].paint = self.tree.get_node_context(*id).unwrap().clone();
-                    self.stats.paint_patches += 1;
-                }
+            scroll_patches = self.project_changed_scrollports();
+            if !scroll_patches.is_empty() {
+                self.patch_placed_paint();
             }
+            presentation_composed =
+                !scroll_patches.is_empty() || self.rebuild_placed(self.nodes[&engine.root()].id);
+        } else {
+            self.patch_placed_paint();
         }
         if self.align_indices_dirty {
             self.reindex_placed();
         }
         let stable_projection_visits = stable_selection_slots.then_some(self.stats.flatten_visits);
         if self.apply_tracked_scroll_requests(engine) {
-            scroll_patch = None;
+            scroll_patches.clear();
             presentation_composed = self.rebuild_placed(self.nodes[&engine.root()].id);
             self.scroll_dirty = true;
         }
-        if resized || theme_changed || self.scroll_dirty && scroll_patch.is_none() {
+        if resized || theme_changed || self.scroll_dirty && scroll_patches.is_empty() {
             self.scene_full_dirty = true;
         }
+        let mut input_aligned_outside_scroll = false;
         if self.geometry_dirty || self.scroll_dirty {
-            let scroll_projection = !self.geometry_dirty
-                && self.stats.sync_visits == 0
-                && self.paint_dirty.is_empty()
-                && self.popup_placements.is_empty();
             #[cfg(feature = "profiling")]
             let _span =
                 tracing::trace_span!(target: "plico::layout", "backend.geometry_post").entered();
             self.position_popovers(engine, tcx, width, height);
-            let mut clamped = false;
-            // An omitted node keeps its offset until it is placed again. When
-            // a visible port becomes a plain container, drop its old offset
-            // and re-flatten if its children still carry that translation.
-            self.scroll_offsets.retain(|id, _| {
-                let Some(&index) = self.placed_indices.get(id) else {
-                    return true;
-                };
-                let node = &self.placed[index];
-                if !node.scroll.scrollable.contains(&true) {
-                    clamped |= node.scroll.offset != [0., 0.];
-                    return false;
-                }
-                true
-            });
-            for &index in &self.scroll_indices {
-                let p = &self.placed[index];
-                let offset = std::array::from_fn(|axis| {
-                    let key = (p.node_id, axis);
-                    if self
-                        .scroll_motions
-                        .get(&key)
-                        .is_some_and(|m| m.target > p.scroll.range[axis])
-                        && !matches!(
-                            self.scroll_snap_rest.get(&key),
-                            Some(Some(
-                                crate::scroll_snap::SnapMarker::Row(_)
-                                    | crate::scroll_snap::SnapMarker::VirtualEnd
-                            ))
-                        )
-                    {
-                        self.scroll_motions.remove(&key);
-                    }
-                    if p.scroll.scrollable[axis] {
-                        p.scroll.offset[axis].clamp(0., p.scroll.range[axis])
-                    } else {
-                        0.
-                    }
-                });
-                clamped |= offset != p.scroll.offset;
-                self.scroll_offsets.insert(p.node_id, offset);
-            }
+            let local_offsets = self.popup_placements.is_empty() && !snap_targets_changed;
+            let mut clamped =
+                self.reconcile_scroll_offsets(if local_offsets { &scroll_patches } else { &[] });
             if self.geometry_dirty || snap_targets_changed {
                 clamped |= self.sync_scroll_snap_layout(engine);
             }
             if clamped {
-                scroll_patch = None;
+                scroll_patches.clear();
                 self.scene_full_dirty = true;
                 presentation_composed = self.rebuild_placed(self.nodes[&engine.root()].id);
             }
+            self.scroll_offsets.clear_changes();
             self.scroll_dirty = false;
-            self.scene_scroll_root = scroll_patch
-                .as_ref()
-                .map(|range| self.placed[range.start].node_id);
+            self.scene_scroll_roots.extend(
+                scroll_patches
+                    .iter()
+                    .map(|range| self.placed[range.start].node_id),
+            );
             {
                 #[cfg(feature = "profiling")]
                 let _span =
                     tracing::trace_span!(target: "plico::layout", "backend.align").entered();
-                let projected = (scroll_projection
+                let all = 0..self.placed.len();
+                let projected = (!self.geometry_dirty
                     && self.popup_placements.is_empty()
-                    && !self.sticky_vertical_shifted)
-                    .then(|| scroll_patch.clone().unwrap_or(0..self.placed.len()));
-                self.align_controls(tcx, engine, projected);
+                    && (!scroll_patches.is_empty()
+                        || self.stats.sync_visits == 0
+                            && self.paint_dirty.is_empty()
+                            && self.shifted_vertical_sticky.is_empty()))
+                .then_some(if scroll_patches.is_empty() {
+                    std::slice::from_ref(&all)
+                } else {
+                    &scroll_patches
+                });
+                input_aligned_outside_scroll = self.align_controls(tcx, engine, projected);
             }
         } else {
             #[cfg(feature = "profiling")]
@@ -1178,6 +1153,8 @@ impl Adapter {
         self.apply_input_scroll_requests(engine);
         while let Some(id) = self.input_scroll_dirty.pop() {
             if let Some(&index) = self.placed_indices.get(&id) {
+                input_aligned_outside_scroll |= !scroll_patches.is_empty()
+                    && !scroll_patches.iter().any(|range| range.contains(&index));
                 self.align_input(index, tcx, engine);
                 self.scene_dirty_nodes.insert(id);
                 self.stats.paint_writes += 1;
@@ -1227,7 +1204,8 @@ impl Adapter {
                     .unwrap_or(owner)
             });
         let fallback = self.reveal_target.take().or(focus);
-        if let Some(composed) = self.reveal_scroll_targets(engine, fallback) {
+        let reveal_scroll = self.reveal_scroll_targets(engine, fallback);
+        if let Some(composed) = reveal_scroll {
             presentation_composed = composed;
             self.scene_full_dirty = true;
             self.position_popovers(engine, tcx, width, height);
@@ -1253,7 +1231,7 @@ impl Adapter {
         {
             self.update_presentation_roots();
         } else if self.geometry_dirty || self.stats.flatten_visits > 0 || self.presentation_dirty {
-            self.update_presentation(presentation_composed, scroll_patch.is_some());
+            self.update_presentation(presentation_composed, !scroll_patches.is_empty());
         }
         self.scene_dirty_nodes
             .extend(self.paint_dirty.iter().copied());
@@ -1262,7 +1240,26 @@ impl Adapter {
         {
             self.reposition_moving_popovers(engine, tcx, width, height);
         }
-        self.update_scrollbars(engine);
+        // A local scroll can move its descendants under a stationary pointer.
+        // Editors, popups and authored transforms can also change bars outside it.
+        let scrollbar_global_geometry = !changes.is_empty()
+            || self.geometry_dirty
+            || self.placed_indices_changed
+            || presentation_changed
+            || input_aligned_outside_scroll
+            || self.popup_motion_changed
+            || !self.shared_matches.flights.is_empty()
+            || reveal_scroll.is_some();
+        let scrollbar_patches = if !scrollbar_global_geometry && self.popup_placements.is_empty() {
+            scroll_patches.as_slice()
+        } else {
+            &[]
+        };
+        let scrollbar_geometry_changed = scrollbar_global_geometry
+            || self.stats.flatten_visits != 0
+            || self.stats.presentation_visits != 0
+            || self.stats.input_align_checks != 0;
+        self.update_scrollbar_frame(engine, scrollbar_geometry_changed, scrollbar_patches);
         self.sync_custom_input_focus(engine);
         self.sync_scroll_refresh(engine);
         // Paragraph selection uses layout-local coordinates. A pure scroll
@@ -1312,6 +1309,10 @@ impl Adapter {
             self.stats.changes.insert(plico::Changes::PAINT);
         }
         self.update_tooltip(engine, tcx, width, height);
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.scene_scroll_ranges = scroll_patches;
+        }
         self.stats.layout_micros = start.elapsed().as_micros();
         #[cfg(feature = "profiling")]
         tracing::trace!(target: "plico::perf", placed = self.placed.len(),

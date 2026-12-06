@@ -91,7 +91,7 @@ fn layout_scroll_reuse_matches_replay_with_overlay() {
             assert!(
                 actual == expected,
                 "scale {scale}, offset {}, shift {did_shift}",
-                hint.offset
+                hint.offset[1]
             );
         }
         eprintln!("layout scroll scale={scale} reused {shifted}/8 wheel updates with overlay");
@@ -110,6 +110,25 @@ fn scroll(content: &Scene, offset: f64) -> Scene {
     scene
 }
 
+fn scroll_with_sidebar(content: &Scene, offset: f64, sidebar: Rect, retained: bool) -> Scene {
+    let mut scene = scroll(content, offset);
+    let mut fragment = Scene::new();
+    let receiver = if retained { &mut fragment } else { &mut scene };
+    receiver.fill(
+        peniko::Fill::NonZero,
+        Affine::IDENTITY,
+        peniko::Color::BLACK,
+        None,
+        &sidebar,
+    );
+    if retained {
+        let mut group = Scene::new();
+        group.append_cached_scene(fragment, Affine::IDENTITY);
+        scene.append_cached_scene(group, Affine::IDENTITY);
+    }
+    scene
+}
+
 #[test]
 fn scroll_copy_accepts_static_fills_inside_retained_sibling_fragments() {
     use crate::renderer::scroll_reuse::ScrollFrame;
@@ -123,28 +142,27 @@ fn scroll_copy_accepts_static_fills_inside_retained_sibling_fragments() {
         None,
         &Rect::new(20., 36., 80., 72.),
     );
-    let frame = |offset, sidebar: Rect| {
-        let mut scene = scroll(&rows, offset);
-        let mut fragment = Scene::new();
-        fragment.fill(
-            Fill::NonZero,
-            Affine::IDENTITY,
-            Color::BLACK,
-            None,
-            &sidebar,
-        );
-        scene.append_cached_scene(fragment, Affine::IDENTITY);
+    let frame = |offset, sidebar, retained| {
+        let scene = scroll_with_sidebar(&rows, offset, sidebar, retained);
         ScrollFrame::new(&scene, [256, 240], [1.; 4])
     };
     let clear_sidebar = Rect::new(0., 0., 4., 12.);
-    let previous = frame(0., clear_sidebar).unwrap();
+    let previous = frame(0., clear_sidebar, true).unwrap();
+    for retained in [false, true] {
+        assert!(
+            frame(-6., clear_sidebar, retained)
+                .unwrap()
+                .shift_from(&previous)
+                .is_some()
+        );
+    }
     assert!(
-        frame(-6., clear_sidebar)
+        frame(-6., Rect::new(1., 0., 4., 12.), false)
             .unwrap()
             .shift_from(&previous)
-            .is_some()
+            .is_none()
     );
-    assert!(frame(-6., Rect::new(0., 0., 128., 128.)).is_none());
+    assert!(frame(-6., Rect::new(0., 0., 128., 128.), true).is_none());
 }
 
 #[test]
@@ -235,16 +253,18 @@ fn scroll_reuse_uses_only_submitted_pixels_and_matches_replay() {
         assert!(actual == expected);
     };
 
-    let first = scroll(&content, -0.25);
+    let sidebar = Rect::new(0., 0., 4., 12.);
+    let with_sidebar = |offset, retained| scroll_with_sidebar(&content, offset, sidebar, retained);
+    let first = with_sidebar(-0.25, true);
     verify(&mut renderer, &first, false);
-    let shifted = scroll(&content, -6.25);
+    let shifted = with_sidebar(-6.25, false);
     verify(&mut renderer, &shifted, true);
-    verify(&mut renderer, &scroll(&content, -3.25), true);
-    verify(&mut renderer, &scroll(&content, -3.5), false);
+    verify(&mut renderer, &with_sidebar(-3.25, true), true);
+    verify(&mut renderer, &with_sidebar(-3.5, true), false);
 
     let baseline = renderer.read_retained_rgba().unwrap().unwrap().1;
     let pending = renderer
-        .plan_scene_frame(&scroll(&content, -6.5), size, background, true)
+        .plan_scene_frame(&with_sidebar(-6.5, true), size, background, true)
         .unwrap();
     assert!(pending.shift.is_some());
     let pending = renderer.encode_scene_plan(pending).unwrap();
@@ -275,4 +295,165 @@ fn scroll_reuse_uses_only_submitted_pixels_and_matches_replay() {
     );
     verify(&mut renderer, &scroll(&content, -24.5), false);
     verify(&mut renderer, &scroll(&content, -28.5), true);
+}
+
+pub(crate) struct HorizontalCards {
+    pub(crate) direction: plico::Direction,
+    pub(crate) vertical: bool,
+}
+
+impl plico_runtime::HostView for HorizontalCards {
+    fn show(&mut self, cx: &mut plico::UiContext) {
+        use plico::prelude::*;
+
+        row(cx)
+            .width(240.)
+            .height(208.)
+            .direction(self.direction)
+            .background(Color::Literal(0xeff3f7))
+            .scroll_x(true)
+            .scroll_y(self.vertical)
+            .children(|cx| {
+                let height = if self.vertical { 420. } else { 195. };
+                row(cx)
+                    .width(492.)
+                    .height(height)
+                    .shrink(0.)
+                    .gap(4.)
+                    .children(|cx| {
+                        for index in 0..20 {
+                            column(cx)
+                                .width(20.)
+                                .height(height - 7. - (index % 5) as f32 * 20.)
+                                .shrink(0.)
+                                .radius(3.)
+                                .background(Color::Literal(0x184680 + index))
+                                .end();
+                        }
+                    });
+            });
+    }
+}
+
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn horizontal_layout_scroll_reuse_matches_replay_with_overlay() {
+    check_layout_scroll_reuse_with_overlay(false);
+}
+
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn diagonal_layout_scroll_reuse_matches_replay_with_both_overlays() {
+    check_layout_scroll_reuse_with_overlay(true);
+}
+
+fn check_layout_scroll_reuse_with_overlay(vertical: bool) {
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    renderer.scroll_reuse.enabled = true;
+    let mut reference = pollster::block_on(Renderer::new()).unwrap();
+    let logical = (240, 208);
+    let background = [1.; 4];
+    for direction in [plico::Direction::Ltr, plico::Direction::Rtl] {
+        let sign = if direction == plico::Direction::Ltr {
+            1.
+        } else {
+            -1.
+        };
+        for scale in [1., 1.25, 2.] {
+            let size = [
+                (f64::from(logical.0) * scale) as u32,
+                (f64::from(logical.1) * scale) as u32,
+            ];
+            let mut source = plico_runtime::Source::new(HorizontalCards {
+                direction,
+                vertical,
+            });
+            let mut text = TextContext::new();
+            let mut scene = Scene::new();
+            let mut shifted = 0;
+            renderer.invalidate_scene_damage();
+            for delta in [0., 4., 4., 4., 4., -4., -4., 0.25, 4.] {
+                if delta != 0. {
+                    let UiEvent::Wheel(mut event) = wheel(0.) else {
+                        unreachable!()
+                    };
+                    event.delta_x = sign * delta;
+                    if vertical {
+                        event.delta_y = delta;
+                    }
+                    assert!(source.handle_event(UiEvent::Wheel(event)).handled);
+                }
+                source
+                    .render_frame(&mut scene, &mut text, logical, scale)
+                    .unwrap();
+                let hint = scene.scroll_paint().expect("horizontal scroll paint span");
+                let plan = renderer
+                    .plan_scene_frame(&scene, size, background, true)
+                    .unwrap();
+                let did_shift = plan.shift.is_some();
+                if did_shift {
+                    assert!(hint.close - hint.overlay >= if vertical { 2 } else { 1 });
+                    shifted += 1;
+                }
+                if delta == 0.25 {
+                    assert!(!did_shift, "fractional pixels require replay");
+                }
+                let encoder = renderer.encode_scene_plan(plan).unwrap();
+                let actual = renderer.read_frame(encoder, size).unwrap();
+                let expected = reference
+                    .render_scene(&scene, size, background, false)
+                    .unwrap();
+                assert!(
+                    actual == expected,
+                    "{direction:?}, scale {scale}, offset {:?}, shift {did_shift}",
+                    hint.offset
+                );
+            }
+            assert!(shifted > 0, "{direction:?} at {scale}× reused no frames");
+            eprintln!(
+                "{direction:?} vertical={vertical} scale={scale} reused {shifted}/8 wheel updates"
+            );
+        }
+    }
+}
+
+#[test]
+fn scroll_reuse_requires_integral_displacement_and_the_same_body() {
+    use crate::renderer::scroll_reuse::ScrollFrame;
+
+    let mut body = Scene::new();
+    body.fill(
+        peniko::Fill::NonZero,
+        Affine::IDENTITY,
+        peniko::Color::BLACK,
+        None,
+        &Rect::new(12., 20., 90., 84.),
+    );
+    let frame = |content: &Scene, x, y| {
+        let mut scene = Scene::new();
+        scene.push_clip_layer(Affine::IDENTITY, &Rect::new(8., 16., 248., 224.));
+        scene.append_cached_scene(content.clone(), Affine::translate((x, y)));
+        scene.pop_layer();
+        ScrollFrame::new(&scene, [256, 240], [1.; 4]).unwrap()
+    };
+    let previous = frame(&body, 0.25, 0.);
+    let shift = frame(&body, -5.75, 0.).shift_from(&previous).unwrap();
+    assert_eq!(shift.repaint_regions(), vec![[242, 16, 6, 208]]);
+    let shift = frame(&body, 6.25, 0.).shift_from(&previous).unwrap();
+    assert_eq!(shift.repaint_regions(), vec![[8, 16, 6, 208]]);
+    let shift = frame(&body, -5.75, 4.).shift_from(&previous).unwrap();
+    assert_eq!(
+        shift.repaint_regions(),
+        vec![[242, 16, 6, 208], [8, 16, 234, 4]]
+    );
+    assert!(frame(&body, -5.75, 1.5).shift_from(&previous).is_none());
+    assert!(frame(&body, -6., 0.).shift_from(&previous).is_none());
+    body.fill(
+        peniko::Fill::NonZero,
+        Affine::IDENTITY,
+        peniko::Color::BLACK,
+        None,
+        &Rect::new(100., 20., 110., 80.),
+    );
+    assert!(frame(&body, -5.75, 0.).shift_from(&previous).is_none());
 }

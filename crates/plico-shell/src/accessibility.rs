@@ -1037,7 +1037,9 @@ mod tests {
                         geometry: Some(geometry(16., vec![10.])),
                         ..Default::default()
                     },
-                ],
+                ]
+                .into(),
+                offset_y: 0.,
             });
         let update = update_stable_tree(&after, &positioned, 1., [0., 0.]).unwrap();
         assert_eq!(update.nodes.len(), 3);

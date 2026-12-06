@@ -66,6 +66,23 @@ struct RowPaintContext<'a> {
     device_scale: f64,
 }
 
+fn selection_on_row(selection: Option<SelectionRange>, line: Line) -> Option<SelectionRange> {
+    selection.filter(|selection| (selection.start.row..=selection.end.row).contains(&line))
+}
+
+fn painted_columns(cells: &[Square], selection: Option<SelectionRange>) -> usize {
+    // The terminal background already covers default cells. A selection can
+    // still paint them, and any styled blank keeps its nondefault square.
+    if selection.is_some() {
+        cells.len()
+    } else {
+        cells
+            .iter()
+            .rposition(|cell| *cell != Square::default())
+            .map_or(0, |last| last + 1)
+    }
+}
+
 fn cell_has_no_glyph(square: Square, character: char) -> bool {
     matches!(square.wide(), Wide::Spacer | Wide::LeadingSpacer)
         || character == '\0'
@@ -125,14 +142,16 @@ impl TerminalWidget {
         display_offset: usize,
         row_index: usize,
     ) {
-        let row = &self.visible_rows[row_index];
+        let row = &self.visible_rows[row_index].inner;
+        let cells = &row[..row.len().min(self.size.columns)];
+        let line = Line(row_index as i32 - display_offset as i32);
+        let selection = selection_on_row(selection, line);
         let y = row_index as f32 * self.line_height;
-        for column in 0..self.size.columns.min(row.inner.len()) {
-            let square = row[Column(column)];
-            let point = Pos::new(
-                Line(row_index as i32 - display_offset as i32),
-                Column(column),
-            );
+        for (column, &square) in cells[..painted_columns(cells, selection)]
+            .iter()
+            .enumerate()
+        {
+            let point = Pos::new(line, Column(column));
             let selected = selection
                 .is_some_and(|selection| selection_contains_square(selection, point, square));
             let (character, style) = match square.content_tag() {

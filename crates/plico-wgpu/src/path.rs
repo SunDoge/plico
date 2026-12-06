@@ -21,7 +21,7 @@ struct Raster {
 }
 pub(crate) struct PathCache {
     entries: ByteLru<u64, Raster>,
-    pub(crate) atlas: crate::path_atlas::TransformedAtlas,
+    pub(crate) atlas: crate::raster_atlas::RasterAtlas,
 }
 
 #[derive(Clone)]

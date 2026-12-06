@@ -44,22 +44,28 @@ fn url_allowed(url: &str) -> bool {
     plico_renderer::platform::allowed_external_url(url).is_some()
 }
 
-fn native_bounds(text: &SemanticText, bounds: [f32; 4], scale: f64, offset: [f64; 2]) -> Rect {
+fn native_bounds(
+    text: &SemanticText,
+    bounds: [f32; 4],
+    offset_y: f32,
+    scale: f64,
+    offset: [f64; 2],
+) -> Rect {
     let [x0, y0, x1, y1] = bounds;
     let x = f64::from(text.origin[0]) + offset[0];
     let y = f64::from(text.origin[1]) + offset[1];
     let zoom = f64::from(text.scale);
     Rect::new(
         (x + f64::from(x0) * zoom) * scale,
-        (y + f64::from(y0) * zoom) * scale,
+        (y + f64::from(y0 + offset_y) * zoom) * scale,
         (x + f64::from(x1) * zoom) * scale,
-        (y + f64::from(y1) * zoom) * scale,
+        (y + f64::from(y1 + offset_y) * zoom) * scale,
     )
 }
 
 fn inline_objects(
     text: &SemanticText,
-    runs: &[&SemanticTextRun],
+    runs: &[ProjectedRun<'_>],
     scale: f64,
     offset: [f64; 2],
     disabled: bool,
@@ -87,8 +93,16 @@ fn inline_objects(
             }
             let bounds = span
                 .iter()
-                .filter_map(|run| run.geometry.as_ref())
-                .map(|geometry| native_bounds(text, geometry.bounds, scale, offset))
+                .filter_map(|run| {
+                    let geometry = run.geometry.as_ref()?;
+                    Some(native_bounds(
+                        text,
+                        geometry.bounds,
+                        run.offset_y,
+                        scale,
+                        offset,
+                    ))
+                })
                 .reduce(|bounds, next| bounds.union(next));
             if let Some(bounds) = bounds {
                 node.set_bounds(bounds);
@@ -110,7 +124,13 @@ fn inline_objects(
                 let mut node = Node::new(Role::Image);
                 node.set_label(attachment.label.clone());
                 if let Some(geometry) = &run.geometry {
-                    node.set_bounds(native_bounds(text, geometry.bounds, scale, offset));
+                    node.set_bounds(native_bounds(
+                        text,
+                        geometry.bounds,
+                        run.offset_y,
+                        scale,
+                        offset,
+                    ));
                 }
                 node.set_children(vec![run_id(text, run.start)]);
                 nodes.push((object_id(text, ATTACHMENT, attachment.start), node));
@@ -212,8 +232,23 @@ fn make_run(run: &SemanticTextRun) -> Node {
     node
 }
 
-pub(super) fn projected_runs(text: &SemanticText) -> Vec<&SemanticTextRun> {
+#[derive(Clone, Copy)]
+pub(super) struct ProjectedRun<'a> {
+    run: &'a SemanticTextRun,
+    offset_y: f32,
+}
+
+impl std::ops::Deref for ProjectedRun<'_> {
+    type Target = SemanticTextRun;
+
+    fn deref(&self) -> &SemanticTextRun {
+        self.run
+    }
+}
+
+pub(super) fn projected_runs(text: &SemanticText) -> Vec<ProjectedRun<'_>> {
     let mut runs = Vec::with_capacity(text.runs.len());
+    let logical_run = |run| ProjectedRun { run, offset_y: 0. };
     let mut position = 0;
     for layout in &text.visible {
         if layout.replaces.start < position
@@ -222,15 +257,22 @@ pub(super) fn projected_runs(text: &SemanticText) -> Vec<&SemanticTextRun> {
         {
             continue;
         }
-        runs.extend(&text.runs[position..layout.replaces.start]);
-        runs.extend(&layout.runs);
+        runs.extend(
+            text.runs[position..layout.replaces.start]
+                .iter()
+                .map(logical_run),
+        );
+        runs.extend(layout.runs.iter().map(|run| ProjectedRun {
+            run,
+            offset_y: layout.offset_y,
+        }));
         position = layout.replaces.end;
     }
-    runs.extend(&text.runs[position..]);
+    runs.extend(text.runs[position..].iter().map(logical_run));
     runs
 }
 
-fn neighbors(runs: &[&SemanticTextRun], index: usize) -> (Option<usize>, Option<usize>) {
+fn neighbors(runs: &[ProjectedRun<'_>], index: usize) -> (Option<usize>, Option<usize>) {
     let previous = index
         .checked_sub(1)
         .and_then(|previous| (!runs[previous].ends_line).then_some(runs[previous].start));
@@ -243,19 +285,25 @@ fn neighbors(runs: &[&SemanticTextRun], index: usize) -> (Option<usize>, Option<
 
 fn positioned_run(
     text: &SemanticText,
-    runs: &[&SemanticTextRun],
+    runs: &[ProjectedRun<'_>],
     index: usize,
     scale: f64,
     offset: [f64; 2],
 ) -> (NodeId, Node) {
     let run = runs[index];
-    let mut node = make_run(run);
+    let mut node = make_run(run.run);
     if let Some(geometry) = &run.geometry
         && geometry.positions.len() == run.character_lengths.len()
         && geometry.widths.len() == run.character_lengths.len()
     {
         let zoom = f64::from(text.scale);
-        node.set_bounds(native_bounds(text, geometry.bounds, scale, offset));
+        node.set_bounds(native_bounds(
+            text,
+            geometry.bounds,
+            run.offset_y,
+            scale,
+            offset,
+        ));
         node.set_text_direction(if geometry.right_to_left {
             TextDirection::RightToLeft
         } else {
@@ -289,7 +337,7 @@ fn positioned_run(
 pub(super) fn append_runs(
     nodes: &mut Vec<(NodeId, Node)>,
     text: &SemanticText,
-    runs: &[&SemanticTextRun],
+    runs: &[ProjectedRun<'_>],
     scale: f64,
     offset: [f64; 2],
     disabled: bool,
@@ -301,7 +349,7 @@ pub(super) fn append_runs(
 pub(super) fn changed_runs(
     old: &SemanticText,
     text: &SemanticText,
-    runs: &[&SemanticTextRun],
+    runs: &[ProjectedRun<'_>],
     scale: f64,
     offset: [f64; 2],
     disabled: [bool; 2],
@@ -316,9 +364,12 @@ pub(super) fn changed_runs(
                 at += 1;
             }
             if let Some(old_run) = previous.get(at)
-                && (std::ptr::eq(*old_run, *run) || old_run == run)
+                && (std::ptr::eq(old_run.run, run.run) || old_run.run == run.run)
                 && neighbors(&previous, at) == neighbors(runs, index)
-                && (run.geometry.is_none() || old.origin == text.origin && old.scale == text.scale)
+                && (run.geometry.is_none()
+                    || old_run.offset_y == run.offset_y
+                        && old.origin == text.origin
+                        && old.scale == text.scale)
             {
                 return None;
             }
@@ -337,7 +388,7 @@ pub(super) fn changed_runs(
     changed
 }
 
-pub(super) fn attach(parent: &mut Node, text: &SemanticText, runs: &[&SemanticTextRun]) {
+pub(super) fn attach(parent: &mut Node, text: &SemanticText, runs: &[ProjectedRun<'_>]) {
     if runs.is_empty() {
         return;
     }
@@ -358,7 +409,7 @@ pub(super) fn attach(parent: &mut Node, text: &SemanticText, runs: &[&SemanticTe
     }
 }
 
-fn position_at(text: &SemanticText, runs: &[&SemanticTextRun], offset: usize) -> TextPosition {
+fn position_at(text: &SemanticText, runs: &[ProjectedRun<'_>], offset: usize) -> TextPosition {
     let index = runs
         .partition_point(|run| run.start <= offset)
         .saturating_sub(1);
@@ -386,7 +437,7 @@ fn position_at(text: &SemanticText, runs: &[&SemanticTextRun], offset: usize) ->
 
 fn offset_at(
     text: &SemanticText,
-    runs: &[&SemanticTextRun],
+    runs: &[ProjectedRun<'_>],
     position: TextPosition,
 ) -> Option<usize> {
     let start = usize::try_from(position.node.0.checked_sub(first_run(text))?).ok()?;
@@ -473,7 +524,8 @@ mod tests {
         });
         visible.visible.push(SemanticTextLayout {
             replaces: 0..1,
-            runs: vec![positioned],
+            runs: vec![positioned].into(),
+            offset_y: 0.,
         });
         let runs = projected_runs(&visible);
         let changed = changed_runs(&offscreen, &visible, &runs, 2., [1., 2.], [false; 2]);
@@ -482,6 +534,19 @@ mod tests {
         assert_eq!(node.bounds(), Some(Rect::new(31., 56., 91., 101.)));
         assert_eq!(node.character_positions(), Some(&[0., 18., 42.][..]));
         assert_eq!(node.character_widths(), Some(&[18., 24., 18.][..]));
+        let mut translated = visible.clone();
+        translated.visible[0].offset_y = 3.;
+        let moved = changed_runs(
+            &visible,
+            &translated,
+            &projected_runs(&translated),
+            2.,
+            [1., 2.],
+            [false; 2],
+        );
+        assert_eq!(moved.len(), 1);
+        assert_eq!(moved[0].0, changed[0].0);
+        assert_eq!(moved[0].1.bounds(), Some(Rect::new(31., 65., 91., 110.)));
         let retired = changed_runs(
             &visible,
             &offscreen,

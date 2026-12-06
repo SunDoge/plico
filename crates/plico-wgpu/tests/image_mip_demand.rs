@@ -78,12 +78,14 @@ fn profile_magnified_image_upload() {
 
 #[test]
 #[ignore = "requires a working wgpu adapter with storage mip generation"]
-fn magnification_defers_mips_until_the_same_bitmap_is_minified() {
+fn native_size_and_magnification_defer_mips_until_the_same_bitmap_is_minified() {
     let source = photo();
-    let mut magnified = ImageQuad::new(Quad::new([0., 0., 1024., 1024.], [1.; 4]), source.clone());
-    magnified.quality = peniko::ImageQuality::High;
-    let mut minified = ImageQuad::new(Quad::new([0., 0., 96., 96.], [1.; 4]), source);
-    minified.quality = magnified.quality;
+    let draw = |rect| {
+        let mut image = ImageQuad::new(Quad::new(rect, [1.; 4]), source.clone());
+        image.quality = peniko::ImageQuality::High;
+        image
+    };
+    let minified = draw([0., 0., 96., 96.]);
     let size = [128, 128];
     let background = [0.; 4];
     let mut eager = pollster::block_on(Renderer::new()).unwrap();
@@ -91,27 +93,77 @@ fn magnification_defers_mips_until_the_same_bitmap_is_minified() {
         .render_items(&[Draw::Image(&minified)], size, background, 0.)
         .unwrap();
     assert_eq!(eager.frame_budget().command_buffers, 2);
-    let expected_magnified = eager
-        .render_items(&[Draw::Image(&magnified)], size, background, 0.)
-        .unwrap();
+    for side in [source.width as f32, 1024.] {
+        let first = draw([0., 0., side, side]);
+        let expected = eager
+            .render_items(&[Draw::Image(&first)], size, background, 0.)
+            .unwrap();
+        let mut deferred = pollster::block_on(Renderer::new()).unwrap();
+        let actual = deferred
+            .render_items(&[Draw::Image(&first)], size, background, 0.)
+            .unwrap();
+        assert_eq!(deferred.frame_budget().command_buffers, 1);
+        assert_eq!(actual, expected);
+        let uploads = deferred.image_cache_stats().2;
 
-    let mut deferred = pollster::block_on(Renderer::new()).unwrap();
-    let actual_magnified = deferred
-        .render_items(&[Draw::Image(&magnified)], size, background, 0.)
-        .unwrap();
-    assert_eq!(deferred.frame_budget().command_buffers, 1);
-    assert!(actual_magnified == expected_magnified);
-    let uploads = deferred.image_cache_stats().2;
+        let actual_minified = deferred
+            .render_items(&[Draw::Image(&minified)], size, background, 0.)
+            .unwrap();
+        assert_eq!(deferred.frame_budget().command_buffers, 2);
+        assert_eq!(deferred.image_cache_stats().2, uploads);
+        assert_eq!(actual_minified, expected_minified);
+        let warmed = deferred
+            .render_items(&[Draw::Image(&minified)], size, background, 0.)
+            .unwrap();
+        assert_eq!(deferred.frame_budget().command_buffers, 1);
+        assert_eq!(warmed, expected_minified);
+    }
 
-    let actual_minified = deferred
-        .render_items(&[Draw::Image(&minified)], size, background, 0.)
+    let mut fractional = pollster::block_on(Renderer::new()).unwrap();
+    let fractional_image = draw([0.25, 0., source.width as f32, source.height as f32]);
+    fractional
+        .render_items(&[Draw::Image(&fractional_image)], size, background, 0.)
         .unwrap();
-    assert_eq!(deferred.frame_budget().command_buffers, 2);
-    assert_eq!(deferred.image_cache_stats().2, uploads);
-    assert!(actual_minified == expected_minified);
-    let warmed = deferred
-        .render_items(&[Draw::Image(&minified)], size, background, 0.)
-        .unwrap();
-    assert_eq!(deferred.frame_budget().command_buffers, 1);
-    assert!(warmed == expected_minified);
+    assert_eq!(fractional.frame_budget().command_buffers, 2);
+}
+
+#[test]
+#[ignore = "requires a working wgpu adapter with storage mip generation"]
+fn adjacent_images_keep_independent_sampling_requests() {
+    const WIDTH: usize = 192;
+    let source = photo();
+    let side = source.width as f32;
+    let draw = |rect, quality| {
+        let mut image = ImageQuad::new(Quad::new(rect, [1.; 4]), source.clone());
+        image.quality = quality;
+        image
+    };
+    let mut native = draw([0., 0., side, side], peniko::ImageQuality::High);
+    native.quad.clip = Some([0., 0., 48., 96.]);
+    let filtered = draw([64., 0., 40., 40.], peniko::ImageQuality::High);
+    let nearest = draw([128., 0., 40., 40.], peniko::ImageQuality::Low);
+    let draws = [
+        Draw::Image(&native),
+        Draw::Image(&filtered),
+        Draw::Image(&nearest),
+    ];
+    let size = [WIDTH as u32, 96];
+    let bg = [0.; 4];
+    let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+    let together = renderer.render_items(&draws, size, bg, 0.).unwrap();
+    assert_eq!(renderer.frame_budget().command_buffers, 2);
+    assert_eq!(renderer.image_cache_stats().2, 1);
+
+    let mut reference = pollster::block_on(Renderer::new()).unwrap();
+    for (draw, x) in draws.into_iter().zip([0, 64, 128]) {
+        let separate = reference.render_items(&[draw], size, bg, 0.).unwrap();
+        for (actual, expected) in together
+            .as_chunks::<{ WIDTH * 4 }>()
+            .0
+            .iter()
+            .zip(separate.as_chunks::<{ WIDTH * 4 }>().0)
+        {
+            assert_eq!(&actual[x * 4..(x + 48) * 4], &expected[x * 4..(x + 48) * 4]);
+        }
+    }
 }

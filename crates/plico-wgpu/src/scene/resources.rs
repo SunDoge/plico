@@ -140,7 +140,10 @@ mod tests {
         ) {
             for draw in scene.draw_iter() {
                 match draw {
-                    Draw::Image(image) => images(image.image.data.id()),
+                    Draw::Image(image)
+                    | Draw::PositionedGlyph(crate::image::PositionedGlyph(image)) => {
+                        images(image.image.data.id());
+                    }
                     Draw::CoveragePath(image) => images(image.image.data.id()),
                     Draw::SetMask(mask) => images(mask.image.data.id()),
                     Draw::SetCoverage(mask) => images(mask.image.data.id()),

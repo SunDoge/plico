@@ -1,16 +1,20 @@
 //! Upload plans for completed atlas writes.
 #[derive(Clone, Copy)]
-pub(super) struct MaskUpload {
-    pub(super) rect: [u32; 4],
+pub(crate) struct AtlasUpload {
+    pub(crate) rect: [u32; 4],
     texels: u32,
 }
 
-impl MaskUpload {
-    pub(super) fn new(rect: [u32; 4]) -> Self {
+impl AtlasUpload {
+    pub(crate) fn new(rect: [u32; 4]) -> Self {
         Self {
             rect,
             texels: area(rect),
         }
+    }
+
+    pub(crate) fn bytes(self, bytes_per_texel: u32) -> u64 {
+        u64::from(area(self.rect)) * u64::from(bytes_per_texel)
     }
 
     fn merge(&mut self, next: Self) -> bool {
@@ -31,11 +35,11 @@ fn area([left, top, right, bottom]: [u32; 4]) -> u32 {
     (right - left) * (bottom - top)
 }
 
-fn shelf_order(upload: &MaskUpload) -> (u32, u32) {
+fn shelf_order(upload: &AtlasUpload) -> (u32, u32) {
     (upload.rect[1], upload.rect[0])
 }
 
-fn coalesce(uploads: &mut Vec<MaskUpload>) {
+fn coalesce(uploads: &mut Vec<AtlasUpload>) {
     let mut written = 0;
     for index in 0..uploads.len() {
         let next = uploads[index];
@@ -48,10 +52,10 @@ fn coalesce(uploads: &mut Vec<MaskUpload>) {
     uploads.truncate(written);
 }
 
-pub(super) fn select_uploads<'a>(
-    dirty: &'a mut Vec<MaskUpload>,
-    spatial: &'a mut Vec<MaskUpload>,
-) -> &'a [MaskUpload] {
+pub(crate) fn select_uploads<'a>(
+    dirty: &'a mut Vec<AtlasUpload>,
+    spatial: &'a mut Vec<AtlasUpload>,
+) -> &'a [AtlasUpload] {
     // Draw order can alternate between allocation shelves. Try packing nearby
     // writes together while preserving the old plan as a bound on both copy
     // calls and uploaded texels.
@@ -65,7 +69,7 @@ pub(super) fn select_uploads<'a>(
     }
     spatial.sort_unstable_by_key(shelf_order);
     coalesce(spatial);
-    let texels = |plan: &[MaskUpload]| plan.iter().map(|upload| area(upload.rect)).sum::<u32>();
+    let texels = |plan: &[AtlasUpload]| plan.iter().map(|upload| area(upload.rect)).sum::<u32>();
     let old = (dirty.len(), texels(dirty));
     let new = (spatial.len(), texels(spatial));
     if new.0 <= old.0 && new.1 <= old.1 && new != old {
@@ -82,7 +86,7 @@ mod tests {
     #[test]
     fn separated_draws_on_the_same_shelf_share_one_upload() {
         let mut dirty = [[0, 0, 16, 16], [96, 96, 112, 112], [16, 0, 32, 16]]
-            .map(MaskUpload::new)
+            .map(AtlasUpload::new)
             .to_vec();
         let mut spatial = Vec::new();
         let planned = select_uploads(&mut dirty, &mut spatial);
@@ -99,7 +103,7 @@ mod tests {
     #[test]
     fn spatial_order_keeps_the_original_plan_when_it_expands_transfers() {
         let mut dirty = [[0, 0, 16, 16], [0, 16, 16, 32], [36, 0, 52, 16]]
-            .map(MaskUpload::new)
+            .map(AtlasUpload::new)
             .to_vec();
         let mut spatial = Vec::new();
         let planned = select_uploads(&mut dirty, &mut spatial);

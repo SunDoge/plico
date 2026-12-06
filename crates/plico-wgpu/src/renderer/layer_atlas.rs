@@ -402,7 +402,13 @@ impl Renderer {
         std::mem::swap(&mut self.pass_scratch, scratch);
         self.layer_depth += 1;
         let result = self
-            .encode_items(DrawSource::Prepared(&layer.scene), size, origin, encoder)
+            .encode_items(
+                DrawSource::Prepared(&layer.scene),
+                size,
+                origin,
+                encoder,
+                false,
+            )
             .map(|prepared| {
                 self.pass_scratch.instances = prepared.instances;
                 self.pass_scratch.scissors = prepared.scissors;

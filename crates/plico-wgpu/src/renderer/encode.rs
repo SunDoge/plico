@@ -6,6 +6,34 @@ use super::effects::visit_images;
 use super::ring::intersect_scissor;
 use super::*;
 
+fn solid_background(items: DrawSource<'_>, [width, height]: [u32; 2]) -> Option<[f32; 4]> {
+    let crate::Draw::Quad(quad) = items.iter().next()? else {
+        return None;
+    };
+    let viewport = [0., 0., width as f32, height as f32];
+    let color = quad.colors[0];
+    // The first draw can become the pass clear only when it replaces every
+    // pixel. Limit this to unambiguous RGBA8 source colors.
+    (quad.rect == viewport
+        && matches!(quad.geometry, crate::QuadGeometry::AxisAligned)
+        && quad.clip.is_none_or(|clip| clip == viewport)
+        && quad.clip_radii == [0.; 4]
+        && quad.radii == [0.; 4]
+        && quad.shadow_sigma == 0.
+        && quad.shadow_smoothing == 0.
+        && quad.shadow_hole.is_none()
+        && quad.border_width == 0.
+        && !quad.material
+        && color[3] == 1.
+        && quad.colors[1] == color
+        && color.iter().all(|channel| {
+            let byte = f64::from(*channel) * 255.;
+            (byte - byte.round()).abs() < 0.0001
+        })
+        && quad.validate().is_ok())
+    .then_some(color)
+}
+
 fn combined_damage_scissor(scissors: &[InstanceScissor], areas: &[[u32; 4]]) -> Option<[u32; 4]> {
     if scissors.len() < 2 {
         return None;
@@ -137,6 +165,15 @@ impl Renderer {
         if !unchanged {
             self.images.begin_frame();
             visit_images(items, &mut |image| self.images.retain_source(image));
+            let texture_limit = self.layer_texture_limit();
+            if let Some(height) = self
+                .positioned_glyph_atlas
+                .as_mut()
+                .and_then(|atlas| atlas.begin_frame(texture_limit))
+            {
+                self.positioned_glyph_atlas = None;
+                self.positioned_glyph_atlas_height = height;
+            }
             if let Some(masks) = &mut self.path_masks {
                 if masks.full || masks.unsubmitted {
                     self.path_masks = None;
@@ -150,7 +187,16 @@ impl Renderer {
         if result.is_ok()
             && let Some(masks) = &mut self.path_masks
         {
-            self.images.uploads += masks.upload(&self.queue);
+            let (copies, bytes) = masks.upload(&self.queue);
+            self.images.uploads += copies;
+            self.images.upload_bytes += bytes;
+        }
+        if result.is_ok()
+            && let Some(glyphs) = &mut self.positioned_glyph_atlas
+        {
+            let (copies, bytes) = glyphs.upload(&self.queue);
+            self.images.uploads += copies;
+            self.images.upload_bytes += bytes;
         }
         if result.is_ok()
             && let Some(mips) = self.images.pending_mip_commands(&self.device)
@@ -304,6 +350,15 @@ impl Renderer {
         } else {
             items
         };
+        let folded_background = if self.layer_depth == 0
+            && self.inherited_backdrop.is_none()
+            && self.source == crate::DEFAULT_MATERIAL
+            && !self.force_general
+        {
+            solid_background(items, size)
+        } else {
+            None
+        };
         let prepare_started = Instant::now();
         let mut prepared = if regions.is_some_and(|r| r.is_empty()) {
             let mut instances = std::mem::take(&mut self.pass_scratch.instances);
@@ -315,7 +370,7 @@ impl Renderer {
                 scissors,
             }
         } else {
-            self.prepare_instances(items, size, origin, encoder)?
+            self.prepare_instances(items, size, origin, encoder, folded_background.is_some())?
         };
         if let Some(regions) = regions {
             let mut write = 0;
@@ -415,6 +470,7 @@ impl Renderer {
         // The retained target is RGBA8. Quantize both the load-op and
         // shader clear from the same values so replays cannot introduce a
         // one-byte seam when a channel falls on a quantization boundary.
+        let background = folded_background.unwrap_or(background);
         let clear = [
             background[0] * background[3],
             background[1] * background[3],
@@ -905,7 +961,9 @@ impl Renderer {
                 },
             )
         });
-        let (pipeline, specialized) = if run.erase {
+        let (pipeline, specialized) = if matches!(run.texture, RunTexture::Video(_)) {
+            (&self.pipelines.video(&self.device).pipeline, false)
+        } else if run.erase {
             (
                 self.erase_pipeline
                     .as_ref()
@@ -929,7 +987,9 @@ impl Renderer {
         };
         let atlas_bind = &self.atlas_texture.bind;
         let texture_bind = match run.texture {
-            RunTexture::Image(slot) => &self.pass_scratch.images[slot].bind,
+            RunTexture::Image(slot) | RunTexture::Video(slot) => {
+                &self.pass_scratch.images[slot].bind
+            }
             RunTexture::Unused | RunTexture::Atlas => atlas_bind,
         };
         let mask_bind = run.mask.binding(

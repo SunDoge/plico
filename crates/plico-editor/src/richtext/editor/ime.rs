@@ -14,7 +14,7 @@ impl RichTextEditor {
         let (a, start) = text.utf16_boundary(range.start.min(range.end));
         let (b, end) = text.utf16_boundary(range.start.max(range.end));
         Some(plico::ImeRangeResult {
-            value: text.slice(a..b).to_string(),
+            value: text.text_in(a..b),
             actual_range: Some(start..end),
         })
     }
@@ -95,8 +95,8 @@ impl RichTextEditor {
         // Limit the rope slices before allocating, even for a document-wide selection.
         let start = left.saturating_sub(1024);
         let end = right.saturating_add(1024).min(text.len());
-        let before = text.slice(start..left).to_string();
-        let after = text.slice(right..end).to_string();
+        let before = text.text_in(start..left);
+        let after = text.text_in(right..end);
         let caret = before.len();
         let anchor_byte = if composing {
             caret

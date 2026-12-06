@@ -25,3 +25,7 @@ already encoded/submitted buffers.
 three physical pixels inside its rectangular clip skips redundant fragment clip
 coverage. Plico retains its own instance layout and shader flag; edge-adjacent,
 masked, material and gradient draws retain the existing coverage path.
+
+`src/video_yuv.wgsl` adapts NV12 sampling coordinates and
+YCbCr conversion from MyGO `internal/gpu/metal/shader.metal` at `e577a4d7`,
+Copyright (c) 2026 MyGo contributors, MIT. See `mygo-LICENSE`.

@@ -1,7 +1,7 @@
 //! Host-owned scroll interpolation driven exclusively by the injected frame clock.
 use std::time::Duration;
 
-use plico_renderer::Point;
+use plico_renderer::{Point, layout::PlacedNode};
 use taffy::NodeId;
 
 // MyGO ui/touch.go and ui/draggable.go.
@@ -502,15 +502,37 @@ impl crate::Adapter {
         (moved, declarations)
     }
 
-    pub(super) fn scroll_start_at(
+    pub(super) fn scroll_start_at(&self, engine: &plico::Engine, point: Point) -> Option<usize> {
+        self.find_scroll_port_at(engine, point, |index, _| Some(index))
+    }
+
+    pub(super) fn find_scroll_port_at<T>(
         &self,
         engine: &plico::Engine,
-        point: plico_renderer::Point,
-    ) -> Option<usize> {
-        self.scroll_indices.iter().rev().copied().find(|&index| {
-            let id = self.placed[index].node_id;
-            self.visual_contains(id, point.x, point.y)
-                && self.modal_allows(engine, self.reverse[&id])
+        point: Point,
+        target: impl Fn(usize, &PlacedNode) -> Option<T>,
+    ) -> Option<T> {
+        let eligible = |index, node: &PlacedNode| {
+            if self.modal_allows(engine, self.reverse[&node.node_id]) {
+                target(index, node)
+            } else {
+                None
+            }
+        };
+        // A small list of ports is cheaper to check directly and avoids
+        // building the broader hit index for an otherwise idle window.
+        if self.scroll_indices.len() <= 16 || !self.shared_matches.flights.is_empty() {
+            return self.scroll_indices.iter().rev().find_map(|&index| {
+                let node = &self.placed[index];
+                self.visual_contains_node(node, point.x, point.y)
+                    .then(|| eligible(index, node))
+                    .flatten()
+            });
+        }
+        self.find_visual_at(point, |node| {
+            let index = *self.placed_indices.get(&node.node_id)?;
+            self.scroll_indices.binary_search(&index).ok()?;
+            eligible(index, node)
         })
     }
 
@@ -643,15 +665,13 @@ impl crate::Adapter {
         let mut result = self.advance_tracked_scrolls(now, engine);
         self.scroll_motions.retain(|&(id, axis), motion| {
             let (value, active) = motion.sample(now);
-            let offset = self.scroll_offsets.entry(id).or_default();
-            if offset[axis] != value {
+            if self.scroll_offsets.set_axis(id, axis, value) {
                 result.changed = true;
                 result.declarations |= self
                     .reverse
                     .get(&id)
                     .is_some_and(|entity| engine.observes_scroll_axis(*entity, axis));
             }
-            offset[axis] = value;
             active
         });
         let (flung, declares_fling) = self.advance_scroll_fling(now, engine);
@@ -695,7 +715,7 @@ impl crate::Adapter {
                 .insert((id, axis), ScrollMotion::new(current, target, now));
         } else {
             self.scroll_motions.remove(&(id, axis));
-            self.scroll_offsets.entry(id).or_default()[axis] = target;
+            self.scroll_offsets.set_axis(id, axis, target);
             self.scroll_dirty |= current != target;
         }
     }
@@ -728,7 +748,7 @@ impl crate::Adapter {
         self.scroll_fling = None;
         self.clear_scroll_elastic();
         for ((id, axis), motion) in self.scroll_motions.drain() {
-            self.scroll_offsets.entry(id).or_default()[axis] = motion.target;
+            self.scroll_offsets.set_axis(id, axis, motion.target);
             self.scroll_dirty = true;
         }
     }

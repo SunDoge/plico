@@ -324,24 +324,37 @@ impl TextRasterWatch {
 pub struct SceneParts {
     by_node: HashMap<NodeId, ScenePart>,
     leaf_run_owners: HashMap<NodeId, NodeId>,
+    hosted_runs: Option<hosted_runs::HostedSiblingRuns>,
     viewport: Option<(u32, u32, u64)>,
-    scroll_root: Option<NodeId>,
+    scroll_roots: Vec<NodeId>,
     scroll_ancestors: Vec<NodeId>,
     pub rebuilt: usize,
     pub reused: usize,
 }
 
+mod hosted_runs;
+
 impl SceneParts {
-    /// Keep the moving port and its enclosing clips in the main paint stream.
-    pub fn set_scroll_root(
-        &mut self,
-        root: Option<NodeId>,
-        ancestors: impl Iterator<Item = NodeId>,
-    ) {
-        if self.scroll_root != root {
+    #[doc(hidden)]
+    pub fn contains_scroll_root(&self, id: NodeId) -> bool {
+        self.scroll_roots.contains(&id)
+    }
+
+    /// Clear retained paint on the next encode, keeping the paint order of
+    /// the declared scroll roots.
+    #[doc(hidden)]
+    pub fn invalidate(&mut self) {
+        self.viewport = None;
+    }
+
+    /// Keep moving ports and their enclosing clips in the main paint stream.
+    pub fn set_scroll_roots(&mut self, roots: &[NodeId], ancestors: impl Iterator<Item = NodeId>) {
+        if self.scroll_roots != roots {
             self.viewport = None;
+            self.hosted_runs = None;
+            self.scroll_roots.clear();
+            self.scroll_roots.extend_from_slice(roots);
         }
-        self.scroll_root = root;
         self.scroll_ancestors.clear();
         self.scroll_ancestors.extend(ancestors);
     }
@@ -485,9 +498,15 @@ fn clip_bounds(clip: [f32; 4], transform: Affine) -> Option<Rect> {
     Some(Rect::new(x0, y0, x1, y1))
 }
 
-fn draw_scrollbars(scene: &mut Scene, node: &PlacedNode, transform: Affine, device_scale: f64) {
+fn draw_scrollbars(
+    scene: &mut Scene,
+    node: &PlacedNode,
+    transform: Affine,
+    device_scale: f64,
+) -> usize {
+    let mut horizontal_overlay = scene.commands.len();
     if node.scroll.opacity <= 0.0 {
-        return;
+        return horizontal_overlay;
     }
     let style = node.paint.scrollbar_style();
     let fade = |color: Color| {
@@ -500,6 +519,9 @@ fn draw_scrollbars(scene: &mut Scene, node: &PlacedNode, transform: Affine, devi
         )
     };
     for axis in [ScrollAxis::Vertical, ScrollAxis::Horizontal] {
+        if axis == ScrollAxis::Horizontal {
+            horizontal_overlay = scene.commands.len();
+        }
         if let Some(track) = scrollbar_track(node, axis) {
             let track = snap_box(track, device_scale);
             scene.fill(
@@ -535,6 +557,7 @@ fn draw_scrollbars(scene: &mut Scene, node: &PlacedNode, transform: Affine, devi
             &rect.to_rounded_rect(radius),
         );
     }
+    horizontal_overlay
 }
 
 fn draw_outline(
@@ -1339,15 +1362,104 @@ pub fn patch_presented_scene(
     dirty: Option<&HashSet<NodeId>>,
     flights: &[PresentedFlight],
 ) {
-    let size = (size.0.into() as f32, size.1.into() as f32);
+    if parts.hosted_runs.take().is_some() {
+        parts.viewport = None;
+    }
+    patch_scene(
+        scene,
+        nodes,
+        overlays,
+        tcx,
+        (size.0.into() as f32, size.1.into() as f32),
+        base_color,
+        scale,
+        parts,
+        Some(scratch),
+        dirty.map(|ids| ids.iter().copied()),
+        |_, id| id,
+        flights,
+    );
+}
+
+/// Re-encode a hosted widget's paint and its ancestors with the ordinary
+/// logical transforms used by `build_scene_scaled`.
+/// Reuse `parts` while the slot placement and its surrounding nodes are
+/// stable. Pass dirty placement indices, including their ancestors, when
+/// paint changes. Reset the cache when the ordering changes.
+#[doc(hidden)]
+#[allow(clippy::too_many_arguments)]
+pub fn patch_hosted_scene(
+    scene: &mut Scene,
+    nodes: &[PlacedNode],
+    tcx: &mut TextContext,
+    size: (u32, u32),
+    base_color: Color,
+    scale: f64,
+    parts: &mut SceneParts,
+    slot: usize,
+    dirty: impl Iterator<Item = usize>,
+) {
+    if parts
+        .hosted_runs
+        .as_ref()
+        .is_none_or(|runs| runs.slot != slot)
+    {
+        let scroll_roots: HashSet<_> = parts.scroll_roots.iter().copied().collect();
+        let scrollports = nodes
+            .iter()
+            .enumerate()
+            .filter(|(_, node)| scroll_roots.contains(&node.node_id))
+            .map(|(index, _)| index);
+        parts.hosted_runs = Some(hosted_runs::HostedSiblingRuns::new(
+            nodes,
+            slot,
+            scrollports,
+        ));
+        parts.viewport = None;
+    }
+    patch_scene(
+        scene,
+        nodes,
+        &[],
+        tcx,
+        (size.0 as f32, size.1 as f32),
+        base_color,
+        scale,
+        parts,
+        None,
+        Some(dirty),
+        |parts, index| {
+            let owner = parts.hosted_runs.as_ref().unwrap().owner(index);
+            nodes[owner].node_id
+        },
+        &[],
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn patch_scene<T>(
+    scene: &mut Scene,
+    nodes: &[PlacedNode],
+    overlays: &[PlacedNode],
+    tcx: &mut TextContext,
+    size: (f32, f32),
+    base_color: Color,
+    scale: f64,
+    parts: &mut SceneParts,
+    scratch: Option<&mut SceneScratch>,
+    dirty: Option<impl Iterator<Item = T>>,
+    dirty_node: impl Fn(&SceneParts, T) -> NodeId,
+    flights: &[PresentedFlight],
+) {
     let viewport = (size.0.to_bits(), size.1.to_bits(), scale.to_bits());
     let dirty = dirty.filter(|_| parts.viewport == Some(viewport));
     if let Some(dirty) = dirty {
-        for id in dirty {
-            if let Some(owner) = parts.leaf_run_owners.get(id) {
+        for entry in dirty {
+            let id = dirty_node(parts, entry);
+            if let Some(owner) = parts.leaf_run_owners.get(&id) {
                 parts.by_node.remove(owner);
             }
-            parts.by_node.remove(id);
+            parts.by_node.remove(&id);
         }
     } else {
         parts.by_node.clear();
@@ -1363,22 +1475,40 @@ pub fn patch_presented_scene(
     if base_color != Color::TRANSPARENT {
         scene.fill(Fill::NonZero, device, base_color, None, &bg);
     }
-    scratch.text_raster.begin_frame();
+    let openings = HashMap::new();
+    let (openings, text_raster) = if let Some(scratch) = scratch {
+        scratch.text_raster.begin_frame();
+        (
+            &scratch.embedded_view_openings,
+            Some(&mut scratch.text_raster),
+        )
+    } else {
+        (&openings, None)
+    };
     let mut encoder = Encoder {
         tcx,
         device,
         bg,
         viewport: bg,
         device_scale: scale,
-        use_presentations: true,
+        use_presentations: text_raster.is_some(),
         parts: Some(parts),
         flights,
-        text_raster: Some(&mut scratch.text_raster),
-        openings: &scratch.embedded_view_openings,
+        text_raster,
+        openings,
     };
     encoder.encode_nodes::<false>(scene, nodes, &[], Affine::IDENTITY, bg, TextRaster::RESTING);
     encoder.encode_flights_at(scene, nodes, nodes.len());
-    encoder.parts = None;
+    if encoder.use_presentations
+        && encoder
+            .parts
+            .as_ref()
+            .is_some_and(|parts| parts.scroll_roots.len() > 1)
+    {
+        // The GPU scroll-copy hint describes a single translated body.
+        scene.scroll_paint = None;
+    }
+    let saved_parts = encoder.parts.take();
     encoder.flights = &[];
     encoder.encode_nodes::<false>(
         scene,
@@ -1388,14 +1518,15 @@ pub fn patch_presented_scene(
         bg,
         TextRaster::RESTING,
     );
-    let text = &mut scratch.text_raster;
     // A reused fragment did not visit its children, but their last scale
     // still determines the raster density when they next change.
-    text.scales.retain(|id, (last, _)| {
-        *last == text.frame
-            || parts.by_node.contains_key(id)
-            || parts.leaf_run_owners.contains_key(id)
-    });
+    if let (Some(text), Some(parts)) = (encoder.text_raster, saved_parts) {
+        text.scales.retain(|id, (last, _)| {
+            *last == text.frame
+                || parts.by_node.contains_key(id)
+                || parts.leaf_run_owners.contains_key(id)
+        });
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1598,7 +1729,7 @@ impl Encoder<'_> {
         }
         if let Some(parts) = self.parts.as_ref() {
             let id = batch.nodes[*cursor].node_id;
-            let moving_port = parts.scroll_root == Some(id);
+            let moving_port = parts.scroll_roots.contains(&id);
             if moving_port || parts.scroll_ancestors.contains(&id) {
                 // Ancestors are emitted directly but can still reuse their
                 // other children. The port keeps its flat scroll-copy span.
@@ -1642,9 +1773,14 @@ impl Encoder<'_> {
 
             let mut fragment = Scene::new();
             let bucketed = self.text_raster.as_ref().map_or(0, |text| text.bucketed);
-            let run_end = (!SUBTREE_CULL && self.flights.is_empty())
-                .then(|| leaf_run_end(batch.nodes, start))
-                .flatten();
+            let hosted_run = parts.hosted_runs.as_ref().and_then(|runs| runs.end(start));
+            let leaf_run =
+                (parts.hosted_runs.is_none() && !SUBTREE_CULL && self.flights.is_empty())
+                    .then(|| leaf_run_end(batch.nodes, start))
+                    .flatten();
+            // Hosted runs contain only static siblings. Store their commands
+            // directly in the run instead of retaining each descendant too.
+            let saved_parts = hosted_run.and_then(|_| self.parts.take());
             loop {
                 self.encode_subtree_inner::<SUBTREE_CULL>(
                     &mut fragment,
@@ -1654,12 +1790,15 @@ impl Encoder<'_> {
                     inherited_clip,
                     inherited_text,
                 );
-                if run_end.is_none_or(|end| *cursor >= end) {
+                if hosted_run.or(leaf_run).is_none_or(|end| *cursor >= end) {
                     break;
                 }
             }
+            if saved_parts.is_some() {
+                self.parts = saved_parts;
+            }
             let parts = self.parts.as_mut().unwrap();
-            if let Some(end) = run_end {
+            if let Some(end) = leaf_run {
                 for member in &batch.nodes[start + 1..end] {
                     parts.by_node.remove(&member.node_id);
                     parts.leaf_run_owners.insert(member.node_id, id);
@@ -1674,7 +1813,7 @@ impl Encoder<'_> {
                     transform,
                     world_opacity,
                     inherited_text,
-                    run_parent_transform: run_end.map(|_| parent_transform),
+                    run_parent_transform: hosted_run.or(leaf_run).map(|_| parent_transform),
                     text_needs_frame: self
                         .text_raster
                         .as_ref()
@@ -1807,8 +1946,8 @@ impl Encoder<'_> {
         let scroll_clip = (layers == 1
             && self.parts.is_none()
             && n.own_clip.is_some()
-            && n.scroll.scrollable == [false, true]
-            && n.scroll.range[1] > 0.
+            && n.scroll.scrollable.contains(&true)
+            && n.scroll.range.iter().any(|&range| range > 0.)
             && css_transform == Affine::IDENTITY
             && matches!(
                 scene.commands.last(),
@@ -1847,15 +1986,21 @@ impl Encoder<'_> {
         // overlay scrollbar; do not recompute visual bounds and transform
         // them a second time for those nodes.
         let overlay = scene.commands.len();
-        if paints_node && n.scroll.opacity > 0.0 {
-            draw_scrollbars(scene, n, node_transform, self.device_scale);
-        }
+        let horizontal_overlay = if paints_node && n.scroll.opacity > 0.0 {
+            draw_scrollbars(scene, n, node_transform, self.device_scale)
+        } else {
+            overlay
+        };
         if let Some(clip) = scroll_clip.filter(|_| joined_outlines.is_empty()) {
             scene.scroll_paint = Some(crate::paint::ScrollPaint {
                 clip,
                 overlay,
+                horizontal_overlay,
                 close: scene.commands.len(),
-                offset: -f64::from(n.scroll.offset[1]) * self.device_scale,
+                offset: n
+                    .scroll
+                    .offset
+                    .map(|offset| -f64::from(offset) * self.device_scale),
             });
         }
         if !joined_outlines.is_empty() {
@@ -2936,6 +3081,37 @@ mod tests {
         node.rect = rect;
         node.paint.background = Some(Color::BLACK);
         node
+    }
+
+    #[test]
+    fn hosted_sibling_runs_stop_at_the_slot_ancestors_and_joined_outlines() {
+        let mut nodes: Vec<_> = [0, 1, 2, 1, 2, 1, 2, 2, 1, 1, 2, 1, 0, 0]
+            .into_iter()
+            .map(|depth| test_node(depth, [0., 0., 40., 20.]))
+            .collect();
+        nodes[8].paint.flags = nodes[8]
+            .paint
+            .flags
+            .with_joined_edge(Some(plico::JoinedEdge::new(false, true)));
+        let runs = hosted_runs::HostedSiblingRuns::new(&nodes, 6, []);
+        let ranges: Vec<_> = (0..nodes.len())
+            .filter_map(|start| runs.end(start).map(|end| start..end))
+            .collect();
+        assert_eq!(ranges, [1..5, 9..12, 12..14]);
+        assert_eq!(runs.owner(4), 1);
+        assert_eq!(runs.owner(6), 6);
+        assert_eq!(runs.owner(10), 9);
+        let with_scrollport = hosted_runs::HostedSiblingRuns::new(&nodes, 6, [3]);
+        let ranges: Vec<_> = (0..nodes.len())
+            .filter_map(|start| with_scrollport.end(start).map(|end| start..end))
+            .collect();
+        assert_eq!(ranges, [9..12, 12..14]);
+        let with_two_scrollports = hosted_runs::HostedSiblingRuns::new(&nodes, 6, [3, 10]);
+        let ranges: Vec<_> = (0..nodes.len())
+            .filter_map(|start| with_two_scrollports.end(start).map(|end| start..end))
+            .collect();
+        assert_eq!(ranges.len(), 1);
+        assert_eq!(ranges[0], 12..14);
     }
 
     fn encoded(nodes: &[PlacedNode]) -> Scene {

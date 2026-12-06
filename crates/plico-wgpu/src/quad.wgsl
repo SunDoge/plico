@@ -45,10 +45,13 @@ struct Vertex {
     @interpolate(flat)
     @location(11) radii: vec4f,
 }
-fn quad_local(index: u32, size: vec2f) -> vec2f {
+fn quad_corner(index: u32) -> vec2f {
     let corners = array<vec2f, 6>(vec2f(0, 0), vec2f(1, 0), vec2f(0, 1), vec2f(0, 1), vec2f(1, 0), vec2f(1, 1));
+    return corners[index];
+}
+fn quad_local(index: u32, size: vec2f) -> vec2f {
     // Include the 1px antialiasing fringe, rather than clipping it at the quad.
-    return corners[index] * (size + 2.) - 1.;
+    return quad_corner(index) * (size + 2.) - 1.;
 }
 
 fn quad_position(world: vec2f) -> vec4f {
@@ -57,6 +60,15 @@ fn quad_position(world: vec2f) -> vec4f {
 
 fn quad_geometry(index: u32, rect: vec4f) -> QuadGeometry {
     let local = quad_local(index, rect.zw);
+    return QuadGeometry(quad_position(rect.xy + local), local, rect.zw);
+}
+
+fn glyph_geometry(index: u32, rect: vec4f, pixel_aligned: bool) -> QuadGeometry {
+    if !pixel_aligned {
+        return quad_geometry(index, rect);
+    }
+    // Pixel-aligned bitmaps do not need samples outside their raster extent.
+    let local = quad_corner(index) * rect.zw;
     return QuadGeometry(quad_position(rect.xy + local), local, rect.zw);
 }
 
@@ -85,7 +97,12 @@ fn vs_main(
     @location(9) mask_rect: vec4f,
     @location(10) radii: vec4f,
 ) -> Vertex {
-    let geometry = oriented_quad_geometry(index, rect, select(vec4f(0.), uv, config.z == 0.));
+    var geometry: QuadGeometry;
+    if config.z == 3. && config.w > 0. {
+        geometry = glyph_geometry(index, rect, true);
+    } else {
+        geometry = oriented_quad_geometry(index, rect, select(vec4f(0.), uv, config.z == 0.));
+    }
     let local = geometry.local;
     let world = rect.xy + local;
     var out: Vertex;

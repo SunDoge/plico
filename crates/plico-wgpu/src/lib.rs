@@ -2,6 +2,8 @@
 //!
 //! Shared Scene rendering is always available; system text and window hosting
 //! remain separate features. The rendering path does not invoke Vello.
+mod atlas_shelves;
+mod atlas_uploads;
 mod backdrop_batch;
 mod backdrop_composite;
 mod backdrop_context;
@@ -16,6 +18,7 @@ mod byte_lru;
 mod external;
 #[cfg(any(all(target_os = "macos", feature = "surface"), test))]
 mod frame_pass;
+mod glyph_transform;
 #[cfg(all(target_os = "linux", feature = "system-text"))]
 mod glyphs;
 #[cfg(not(target_os = "linux"))]
@@ -32,9 +35,15 @@ pub mod pass;
 pub mod pipeline;
 #[cfg(all(test, target_os = "linux"))]
 mod portable_glyphs;
+mod positioned_glyph_atlas;
+
+// A viewport can use hundreds of individual glyphs at multiple device-pixel
+// phases. Keep the working set while still bounding each cache by bytes.
+const POSITIONED_GLYPH_RASTERS: usize = 4096;
 #[cfg(test)]
 #[path = "glyphs/profile.rs"]
 mod positioned_glyph_profile;
+mod raster_atlas;
 mod renderer;
 #[cfg(all(feature = "recording", not(target_arch = "wasm32")))]
 mod retained_readback;
@@ -98,7 +107,7 @@ mod svg;
 #[cfg(all(target_os = "linux", feature = "system-text"))]
 pub mod text;
 mod texture;
-pub use external::ExternalTexture;
+pub use external::{ChromaSiting, ExternalNv12Texture, ExternalTexture, YuvMatrix};
 pub use renderer::LayerPoolStats;
 pub use renderer::{ForegroundGpuTiming, FrameBatchStats, GpuPassTotal, GpuStageSample, Renderer};
 
@@ -313,6 +322,8 @@ pub enum Draw<'a> {
     /// A quad whose alpha removes destination coverage.
     Erase(&'a Quad),
     Image(&'a image::ImageQuad),
+    #[doc(hidden)]
+    PositionedGlyph(image::PositionedGlyph<'a>),
     #[doc(hidden)]
     CoveragePath(&'a image::CoveragePath),
     ExternalImage(&'a image::ExternalImageQuad),

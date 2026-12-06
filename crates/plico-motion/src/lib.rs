@@ -9,6 +9,9 @@ use std::{collections::HashMap, hash::Hash, time::Duration};
 use serde::Deserialize;
 use slotmap::{SlotMap, new_key_type};
 
+#[cfg(test)]
+mod arena_profile;
+
 /// Opaque identifier for a runtime-owned scalar animation curve.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ValueMotionId(u32);
@@ -386,8 +389,15 @@ impl<const N: usize> Motion<N> {
 
 /// Compact generational storage which samples only active motions.
 pub struct MotionArena<const N: usize> {
-    motions: SlotMap<MotionId, Motion<N>>,
+    motions: SlotMap<MotionId, MotionSlot<N>>,
     active: Vec<MotionId>,
+}
+
+struct MotionSlot<const N: usize> {
+    motion: Motion<N>,
+    // Membership is checked through the generational key; the list keeps
+    // sampling and final notifications in activation order.
+    active: bool,
 }
 
 impl<const N: usize> Default for MotionArena<N> {
@@ -410,11 +420,7 @@ impl<const N: usize> MotionArena<N> {
     ) -> MotionId {
         let motion = Tween::new(from, target, duration, easing);
         let active = !duration.is_zero() && from != target;
-        let id = self.motions.insert(Motion::Tween(motion));
-        if active {
-            self.active.push(id);
-        }
-        id
+        self.insert(Motion::Tween(motion), active)
     }
 
     /// Insert an analytic spring.
@@ -426,7 +432,11 @@ impl<const N: usize> MotionArena<N> {
     ) -> MotionId {
         let motion = Spring::new(value, target, options);
         let active = value != target;
-        let id = self.motions.insert(Motion::Spring(motion));
+        self.insert(Motion::Spring(motion), active)
+    }
+
+    fn insert(&mut self, motion: Motion<N>, active: bool) -> MotionId {
+        let id = self.motions.insert(MotionSlot { motion, active });
         if active {
             self.active.push(id);
         }
@@ -435,7 +445,7 @@ impl<const N: usize> MotionArena<N> {
 
     /// Current sampled value, or `None` for a stale handle.
     pub fn value(&self, id: MotionId) -> Option<[f64; N]> {
-        self.motions.get(id).map(Motion::value)
+        self.motions.get(id).map(|slot| slot.motion.value())
     }
 
     /// Retarget a tween from its current sampled value.
@@ -446,14 +456,20 @@ impl<const N: usize> MotionArena<N> {
         duration: Duration,
         easing: Easing,
     ) -> bool {
-        let active = {
-            let Some(Motion::Tween(motion)) = self.motions.get_mut(id) else {
-                return false;
-            };
-            motion.retarget(target, duration, easing);
-            !duration.is_zero() && motion.value != target
+        let Some(MotionSlot {
+            motion: Motion::Tween(motion),
+            active,
+        }) = self.motions.get_mut(id)
+        else {
+            return false;
         };
-        self.set_active(id, active);
+        motion.retarget(target, duration, easing);
+        Self::set_active(
+            &mut self.active,
+            id,
+            active,
+            !duration.is_zero() && motion.value != target,
+        );
         true
     }
 
@@ -464,24 +480,27 @@ impl<const N: usize> MotionArena<N> {
         target: [f64; N],
         options: SpringPhysics,
     ) -> bool {
-        let active = {
-            let Some(Motion::Spring(motion)) = self.motions.get_mut(id) else {
-                return false;
-            };
-            motion.target = target;
-            motion.options = sanitize_spring(options);
-            !motion.is_settled()
+        let Some(MotionSlot {
+            motion: Motion::Spring(motion),
+            active,
+        }) = self.motions.get_mut(id)
+        else {
+            return false;
         };
-        self.set_active(id, active);
+        motion.target = target;
+        motion.options = sanitize_spring(options);
+        Self::set_active(&mut self.active, id, active, !motion.is_settled());
         true
     }
 
-    fn set_active(&mut self, id: MotionId, active: bool) {
-        let present = self.active.contains(&id);
-        if active && !present {
-            self.active.push(id);
-        } else if !active && present {
-            self.active.retain(|candidate| *candidate != id);
+    fn set_active(tracks: &mut Vec<MotionId>, id: MotionId, active: &mut bool, next: bool) {
+        if *active != next {
+            *active = next;
+            if next {
+                tracks.push(id);
+            } else {
+                tracks.retain(|candidate| *candidate != id);
+            }
         }
     }
 
@@ -501,16 +520,24 @@ impl<const N: usize> MotionArena<N> {
         }
         dirty.extend_from_slice(&self.active);
         self.active.retain(|id| {
-            self.motions
-                .get_mut(*id)
-                .is_some_and(|motion| motion.advance(elapsed))
+            let slot = &mut self.motions[*id];
+            let running = slot.motion.advance(elapsed);
+            if !running {
+                slot.active = false;
+            }
+            running
         });
     }
 
     /// Remove a motion and invalidate its handle generation.
     pub fn remove(&mut self, id: MotionId) -> bool {
-        self.active.retain(|candidate| *candidate != id);
-        self.motions.remove(id).is_some()
+        let Some(slot) = self.motions.remove(id) else {
+            return false;
+        };
+        if slot.active {
+            self.active.retain(|candidate| *candidate != id);
+        }
+        true
     }
 
     /// Whether another animation frame is required.
@@ -520,7 +547,7 @@ impl<const N: usize> MotionArena<N> {
 
     /// Whether one live motion still requires frame sampling.
     pub fn is_running(&self, id: MotionId) -> bool {
-        self.active.contains(&id)
+        self.motions.get(id).is_some_and(|slot| slot.active)
     }
 
     /// Number of retained motions, including settled values.
@@ -1489,6 +1516,35 @@ mod tests {
         assert_eq!(arena.advance(Duration::from_secs(1)), [id]);
         assert_eq!(arena.value(id), Some([0.0]));
         assert!(!arena.is_active());
+    }
+
+    #[test]
+    fn active_membership_tracks_snap_settle_reactivation_and_removal() {
+        let mut arena = MotionArena::<1>::default();
+        let duration = Duration::from_millis(100);
+        let tween = arena.insert_tween([0.], [1.], duration, Easing::Linear);
+        let spring = arena.insert_spring([0.], [1.], SpringPhysics::default());
+        assert!(arena.retarget_tween(tween, [2.], Duration::ZERO, Easing::Linear));
+        assert!(!arena.is_running(tween));
+        assert_eq!(arena.value(tween), Some([2.]));
+        assert!(arena.retarget_spring(spring, [0.], SpringPhysics::default()));
+        assert!(!arena.is_active());
+
+        assert!(arena.retarget_spring(spring, [2.], SpringPhysics::default()));
+        assert!(arena.retarget_tween(tween, [3.], duration, Easing::Linear));
+        assert!(arena.retarget_tween(tween, [4.], duration, Easing::Linear));
+        assert_eq!(arena.advance(duration), [spring, tween]);
+        assert_eq!(arena.value(tween), Some([4.]));
+        assert!(!arena.is_running(tween));
+        assert!(arena.is_running(spring));
+
+        assert!(arena.remove(spring));
+        let replacement = arena.insert_spring([0.], [1.], SpringPhysics::default());
+        assert!(!arena.is_running(spring));
+        assert!(!arena.retarget_spring(spring, [3.], SpringPhysics::default()));
+        assert_ne!(spring, replacement);
+        assert!(arena.is_running(replacement));
+        assert_eq!(arena.advance(duration), [replacement]);
     }
 
     #[test]

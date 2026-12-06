@@ -673,11 +673,12 @@ impl Adapter {
         });
     }
 
-    pub(super) fn reuse_projected_input(
+    pub(super) fn reuse_scroll_input(
         &mut self,
         index: usize,
         epoch: usize,
         engine: &Engine,
+        projected: bool,
     ) -> bool {
         let node = &self.placed[index];
         let entity = self.reverse[&node.node_id];
@@ -702,6 +703,11 @@ impl Adapter {
         };
         if key.revision != buffer.revision() || geometry.placeholder.as_ref() != placeholder {
             return false;
+        }
+        if !projected {
+            // The editor was outside the replaced slots. Its retained widget,
+            // local caret geometry and scrollbar already belong to this box.
+            return true;
         }
         // Pure projection reset the placed scroll metrics. Restore them for
         // editors with an internal range or differing projected state.
@@ -983,7 +989,7 @@ impl Adapter {
             self.scrollbar_drag = None;
         }
         if node.scroll.scrollable == [false; 2] {
-            self.scrollbars.states.remove(&node.node_id);
+            self.scrollbars.remove(node.node_id);
             node.scroll.opacity = 0.;
             node.scroll.interaction = 0;
             return;
@@ -998,11 +1004,10 @@ impl Adapter {
 
     fn publish_input_paint(&mut self, index: usize, scene: Scene) {
         let fragment = Arc::new(scene);
-        self.placed[index].paint.widget = Some(fragment.clone());
-        self.tree
-            .get_node_context_mut(self.placed[index].node_id)
-            .unwrap()
-            .widget = Some(fragment);
+        let node = &mut self.placed[index];
+        node.paint.widget = Some(fragment.clone());
+        self.scene_dirty_nodes.insert(node.node_id);
+        self.tree.get_node_context_mut(node.node_id).unwrap().widget = Some(fragment);
     }
     fn input_position(&self, entity: Entity, point: Point) -> Option<usize> {
         let (geometry, [x, y]) = self.input_point(entity, point)?;
@@ -2223,10 +2228,10 @@ mod multiline_tests {
         source.update(|view| view.0.set("short".to_owned().into()));
         frame(&mut source);
         assert_eq!(scroll(&source).range[1], 0.);
-        assert!(!source.adapter.scrollbars.states.contains_key(&id));
+        assert!(!source.adapter.scrollbars.has_state(id));
         source.update(|view| view.0.set("line\n".repeat(100).into()));
         frame(&mut source);
-        assert!(source.adapter.scrollbars.states.contains_key(&id));
+        assert!(source.adapter.scrollbars.has_state(id));
         let thumb = anchor(&source);
         pointer(&mut source, PointerPhase::Move, thumb);
         frame(&mut source);

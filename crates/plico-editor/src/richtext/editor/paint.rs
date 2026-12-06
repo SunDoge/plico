@@ -2,7 +2,7 @@
 // MyGO ui/richtext/paint.go. Glyphs and their decorations come from Parley.
 use super::{
     RichTextEditor, Shaped, View,
-    layout::{byte_at, padding, quote_bar_x},
+    layout::{padding, quote_bar_x},
     ordered,
 };
 use crate::richtext::{ListKind, ParagraphStyle, Text};
@@ -10,6 +10,7 @@ use kurbo::{Affine, BezPath, Rect, RoundedRect};
 use parley::Affinity;
 use peniko::{Color, Fill};
 use plico_renderer::{PaintContext, Point, text::layout_text};
+use std::ops::Range;
 
 impl RichTextEditor {
     pub(super) fn paint_document(&self, cx: &mut PaintContext<'_>, view: &View) {
@@ -56,7 +57,12 @@ impl RichTextEditor {
                 }
             }
             self.paint_marker(cx, &view.text, index, paragraph, y, font);
-            for (range, tint, code) in &paragraph.backgrounds {
+            for (range, tint, code) in paragraph.selection_lines.visible_spans(
+                &paragraph.layout,
+                &paragraph.backgrounds,
+                &selection_viewport,
+                |(range, ..)| range,
+            ) {
                 paragraph.selection_lines.geometry_in(
                     &paragraph.layout,
                     range.clone(),
@@ -79,9 +85,9 @@ impl RichTextEditor {
             let end = start + leaf.runes - 1;
             let local_byte = |rune: usize| {
                 if rune >= end {
-                    paragraph.text.len()
+                    paragraph.text_len()
                 } else {
-                    byte_at(&paragraph.text, rune.saturating_sub(start))
+                    paragraph.byte_at(rune.saturating_sub(start))
                 }
             };
             if self.focused && !selected.is_empty() && selected.start <= end && selected.end > start
@@ -212,14 +218,7 @@ impl RichTextEditor {
                 );
             }
             ListKind::Numbers => {
-                let mut ordinal = 1;
-                for previous in (0..index).rev() {
-                    let previous = &text.paragraph(previous).unwrap().style;
-                    if previous.list != ListKind::Numbers || previous.indent < style.indent {
-                        break;
-                    }
-                    ordinal += usize::from(previous.indent == style.indent);
-                }
+                let ordinal = text.list_number(index, style.indent);
                 let font = self.theme.metrics.font_size as f32;
                 let label = plico_renderer::text::layout_text_styled(
                     cx.text(),
@@ -292,24 +291,47 @@ impl RichTextEditor {
         if !self.composition.text.is_empty() {
             return None;
         }
-        let (_, index, _) = self.hit(point)?;
-        let paragraph = self.shaped(index)?;
+        let (index, paragraph) = self.paragraph_at_y(point.y)?;
         let local = kurbo::Point::new(
             point.x - f64::from(paragraph.left),
             point.y - f64::from(self.vertical_origin(index, paragraph)),
         );
-        paragraph.links.iter().find_map(|(range, url)| {
-            let mut inside = false;
-            paragraph.selection_lines.geometry_in(
-                &paragraph.layout,
-                range.clone(),
-                local.y..local.y,
-                |rect| inside |= rect.contains(local),
-            );
-            inside.then_some(url.as_str())
-        })
+        link_at_local(paragraph, local)
     }
 }
+
+fn link_at_local(paragraph: &Shaped, point: kurbo::Point) -> Option<&str> {
+    // Like MyGO's linkAt, narrow the logical range before checking the
+    // actual hit rectangles. Caret affinity alone cannot identify a link.
+    let links = paragraph.selection_lines.visible_spans(
+        &paragraph.layout,
+        &paragraph.links,
+        &(point.y..point.y),
+        |(range, _)| range,
+    );
+    link_at_spans(paragraph, links, point)
+}
+
+fn link_at_spans<'a>(
+    paragraph: &Shaped,
+    links: &'a [(Range<usize>, String)],
+    point: kurbo::Point,
+) -> Option<&'a str> {
+    links.iter().find_map(|(range, url)| {
+        let mut inside = false;
+        paragraph.selection_lines.geometry_in(
+            &paragraph.layout,
+            range.clone(),
+            point.y..point.y,
+            |rect| inside |= rect.contains(point),
+        );
+        inside.then_some(url.as_str())
+    })
+}
+
+#[cfg(test)]
+#[path = "paint/link_tests.rs"]
+mod link_tests;
 
 fn task_box(paragraph: &Shaped, y: f64, font: f32) -> Rect {
     let size = f64::from(font);

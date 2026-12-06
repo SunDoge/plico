@@ -392,13 +392,23 @@ impl SemanticText {
     pub const INPUT_REVISION: u64 = 1 << 63;
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 /// Layout projection replacing a paragraph's logical runs.
 pub struct SemanticTextLayout {
     /// Index range into the logical runs of the document.
     pub replaces: std::ops::Range<usize>,
     /// Runs segmented by style, visual line, and text direction.
-    pub runs: Vec<SemanticTextRun>,
+    pub runs: Arc<[SemanticTextRun]>,
+    /// Vertical translation from run coordinates to widget coordinates.
+    pub offset_y: f32,
+}
+
+impl PartialEq for SemanticTextLayout {
+    fn eq(&self, other: &Self) -> bool {
+        self.replaces == other.replaces
+            && self.offset_y == other.offset_y
+            && (Arc::ptr_eq(&self.runs, &other.runs) || self.runs == other.runs)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]

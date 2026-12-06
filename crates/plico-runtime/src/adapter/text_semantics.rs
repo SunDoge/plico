@@ -193,7 +193,8 @@ fn visible_runs(
         if characters.range(byte..end).next().is_some() {
             visible.push(SemanticTextLayout {
                 replaces: index..index + 1,
-                runs: position_run(run, template, characters, byte),
+                runs: position_run(run, template, characters, byte).into(),
+                offset_y: 0.,
             });
         }
         byte = end;

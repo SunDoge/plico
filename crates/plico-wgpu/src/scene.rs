@@ -339,6 +339,7 @@ enum PreparedDraw {
     Layer(usize),
     Effect(usize),
     Image(usize),
+    PositionedGlyph(usize),
     CoveragePath(usize),
     ExternalImage(usize),
     SetMask(usize),
@@ -375,7 +376,9 @@ impl PreparedDraw {
             Self::Quad(index) | Self::Erase(index) => payloads.quads[*index].clip_radii = radii,
             Self::Layer(index) => payloads.layers[*index].quad.clip_radii = radii,
             Self::Effect(index) => payloads.effects[*index].1.clip_radii = radii,
-            Self::Image(index) => payloads.images[*index].quad.clip_radii = radii,
+            Self::Image(index) | Self::PositionedGlyph(index) => {
+                payloads.images[*index].quad.clip_radii = radii;
+            }
             Self::CoveragePath(index) => payloads.coverage_paths[*index].quad.clip_radii = radii,
             Self::ExternalImage(index) => payloads.external_images[*index].quad.clip_radii = radii,
             Self::SetMask(_) | Self::ResetMask => {}
@@ -390,7 +393,7 @@ impl PreparedDraw {
             Self::Quad(i) | Self::Erase(i) => device_rect(payloads.quads[*i].rect),
             Self::Layer(i) => device_rect(payloads.layers[*i].quad.rect),
             Self::Effect(i) => device_rect(payloads.effects[*i].1.rect),
-            Self::Image(i) => device_rect(payloads.images[*i].quad.rect),
+            Self::Image(i) | Self::PositionedGlyph(i) => device_rect(payloads.images[*i].quad.rect),
             Self::CoveragePath(i) => device_rect(payloads.coverage_paths[*i].quad.rect),
             Self::ExternalImage(i) => device_rect(payloads.external_images[*i].quad.rect),
             #[cfg(all(target_os = "linux", feature = "system-text"))]
@@ -469,7 +472,9 @@ impl PreparedScene {
                 PreparedDraw::Quad(i) | PreparedDraw::Erase(i) => self.payloads.quads[*i].clip,
                 PreparedDraw::Layer(i) => self.payloads.layers[*i].quad.clip,
                 PreparedDraw::Effect(i) => self.payloads.effects[*i].1.clip,
-                PreparedDraw::Image(i) => self.payloads.images[*i].quad.clip,
+                PreparedDraw::Image(i) | PreparedDraw::PositionedGlyph(i) => {
+                    self.payloads.images[*i].quad.clip
+                }
                 PreparedDraw::CoveragePath(i) => self.payloads.coverage_paths[*i].quad.clip,
                 PreparedDraw::ExternalImage(i) => self.payloads.external_images[*i].quad.clip,
                 #[cfg(all(target_os = "linux", feature = "system-text"))]
@@ -642,6 +647,9 @@ impl PreparedScene {
                 Draw::Effect(effect, q)
             }
             PreparedDraw::Image(i) => Draw::Image(&data.images[*i]),
+            PreparedDraw::PositionedGlyph(i) => {
+                Draw::PositionedGlyph(crate::image::PositionedGlyph(&data.images[*i]))
+            }
             PreparedDraw::CoveragePath(i) => Draw::CoveragePath(&data.coverage_paths[*i]),
             PreparedDraw::ExternalImage(i) => Draw::ExternalImage(&data.external_images[*i]),
             PreparedDraw::SetMask(mask) => Draw::SetCoverage(&data.masks[*mask]),
@@ -1298,6 +1306,7 @@ impl Renderer {
         let mut layer_indices = Vec::new();
         let mut pending_paths = Vec::new();
         let mut transformed_paths = Vec::new();
+        let mut positioned_glyphs = Vec::new();
         let mut backdrop_groups = Vec::new();
         let mut backdrop_shaders = Vec::new();
         let mut skip_children = 0;
@@ -1659,10 +1668,7 @@ impl Renderer {
                         {
                             return Err(unsupported(index, "invalid external wgpu surface"));
                         }
-                        if surface
-                            .downcast_ref::<crate::ExternalTexture>()
-                            .is_none_or(|texture| texture.size() != [width, height])
-                        {
+                        if crate::external::surface_size(surface) != Some([width, height]) {
                             return Err(unsupported(index, "external surface resource mismatch"));
                         }
                         let rect = Rect::new(0., 0., f64::from(width), f64::from(height));
@@ -2256,6 +2262,13 @@ impl Renderer {
                                 continue;
                             };
                             let q = quad(bounds, [0.; 4], Affine::IDENTITY, clip, index)?;
+                            if crate::raster_atlas::RasterAtlas::accepts(&image)
+                                && q.rect[0].fract() == 0.
+                                && q.rect[1].fract() == 0.
+                                && q.rect[2..] == [image.width as f32, image.height as f32]
+                            {
+                                positioned_glyphs.push(draws.len());
+                            }
                             draws.push(image_draw(
                                 &mut payloads,
                                 crate::image::ImageQuad {
@@ -2713,8 +2726,15 @@ impl Renderer {
         let texture_limit = self.layer_texture_limit();
         self.paths
             .atlas
-            .pack(&mut payloads.images, &mut transformed_paths, texture_limit);
-        crate::path_atlas::pack(&mut payloads.images, &mut pending_paths, texture_limit);
+            .pack(&mut payloads.images, &transformed_paths, texture_limit);
+        crate::raster_atlas::pack(&mut payloads.images, &mut pending_paths, texture_limit);
+        if positioned_glyphs.len() >= 8 {
+            for slot in positioned_glyphs {
+                if let PreparedDraw::Image(image) = draws[slot] {
+                    draws[slot] = PreparedDraw::PositionedGlyph(image);
+                }
+            }
+        }
         if reused_root_fills == 0 && root_fills >= QUAD_BLOCK_LEN {
             payloads.quads.keep_leading(root_fills);
             // The first draws are one quad per command and their ink is

@@ -6,6 +6,68 @@ use std::{hint::black_box, time::Instant};
 
 #[cfg(all(target_os = "linux", feature = "system-text"))]
 #[test]
+fn cairo_positioned_glyph_working_set_keeps_hundreds_of_rasters() {
+    use crate::glyphs::GlyphCache;
+    assert_reuses_working_set(GlyphCache::default(), GlyphCache::raster);
+}
+
+#[test]
+fn swash_positioned_glyph_working_set_keeps_hundreds_of_rasters() {
+    #[cfg(not(target_os = "linux"))]
+    use crate::glyphs::GlyphCache;
+    #[cfg(target_os = "linux")]
+    use crate::portable_glyphs::GlyphCache;
+    assert_reuses_working_set(GlyphCache::default(), GlyphCache::raster);
+}
+
+fn assert_reuses_working_set<C>(
+    mut cache: C,
+    raster: impl Fn(&mut C, &PaintCommand, Rect) -> Result<Option<(Option<ImageData>, Rect)>>,
+) {
+    let mut text = TextContext::new();
+    let layout = layout_text(&mut text, "M", 18.);
+    let scene = text.glyph_scene(&layout);
+    let command = scene
+        .commands
+        .iter()
+        .find(|command| matches!(command, PaintCommand::GlyphRun { .. }))
+        .unwrap();
+    let commands: Vec<_> = (0..512)
+        .map(|value| {
+            let mut command = command.clone();
+            let PaintCommand::GlyphRun { brush, .. } = &mut command else {
+                unreachable!();
+            };
+            *brush = peniko::Brush::Solid(peniko::Color::from_rgba8(
+                (value % 256) as u8,
+                (value / 256) as u8,
+                200,
+                255,
+            ));
+            command
+        })
+        .collect();
+    let clip = Rect::new(-10., -10., 100., 100.);
+    let mut read = || {
+        commands
+            .iter()
+            .map(|command| {
+                raster(&mut cache, command, clip)
+                    .unwrap()
+                    .unwrap()
+                    .0
+                    .unwrap()
+                    .data
+                    .id()
+            })
+            .collect::<Vec<_>>()
+    };
+    let first = read();
+    assert_eq!(first, read());
+}
+
+#[cfg(all(target_os = "linux", feature = "system-text"))]
+#[test]
 #[ignore = "manual CPU benchmark for warm positioned glyph raster lookups"]
 fn profile_cairo_positioned_glyph_cache_hits() {
     use crate::glyphs::GlyphCache;
@@ -68,5 +130,69 @@ fn profile<C>(
         runs.len(),
         samples[250],
         samples[475]
+    );
+}
+
+#[cfg(all(target_os = "linux", feature = "system-text"))]
+#[test]
+#[ignore = "manual CPU benchmark for a warm terminal-sized grid"]
+fn profile_cairo_terminal_glyph_cache_hits() {
+    let mut cache = crate::glyphs::GlyphCache::default();
+    let mut text = TextContext::new();
+    let layout = layout_text(&mut text, "Plico", 18.);
+    let scene = text.glyph_scene(&layout);
+    let command = scene
+        .commands
+        .iter()
+        .find(|command| matches!(command, PaintCommand::GlyphRun { .. }))
+        .unwrap();
+    let PaintCommand::GlyphRun { glyphs, .. } = command else {
+        unreachable!()
+    };
+    let commands: Vec<_> = (0..48)
+        .flat_map(|row| (0..64).map(move |column| (row, column)))
+        .map(|(row, column)| {
+            let mut command = command.clone();
+            let PaintCommand::GlyphRun {
+                glyphs: instance,
+                transform,
+                ..
+            } = &mut command
+            else {
+                unreachable!()
+            };
+            let cell = glyphs[(row + column) % glyphs.len()];
+            *instance = vec![plico_renderer::Glyph { x: 0., ..cell }].into();
+            *transform =
+                kurbo::Affine::translate((column as f64 * 9., row as f64 * 22.)) * *transform;
+            command
+        })
+        .collect();
+    let clip = Rect::new(-50., -50., 650., 1150.);
+    let mut samples = Vec::with_capacity(160);
+    let mut initial = None;
+    let mut pixels = 0;
+    for frame in 0..180 {
+        let start = Instant::now();
+        for command in &commands {
+            let (image, bounds) = cache.raster(black_box(command), clip).unwrap().unwrap();
+            let image = image.unwrap();
+            pixels = black_box(pixels + u64::from(image.width) * u64::from(image.height));
+            black_box(bounds);
+        }
+        let elapsed = start.elapsed();
+        let stats = cache.stats();
+        assert_eq!(stats, *initial.get_or_insert(stats));
+        if frame >= 20 {
+            samples.push(elapsed);
+        }
+    }
+    assert!(pixels > 0);
+    samples.sort_unstable();
+    eprintln!(
+        "{} terminal glyphs: p50 {:?}, p95 {:?}",
+        commands.len(),
+        samples[80],
+        samples[152]
     );
 }
