@@ -8,8 +8,7 @@ use std::hash::Hash;
 use kurbo::{Affine, Rect};
 use peniko::Fill;
 use plico_renderer::{
-    PointerButton, PointerPhase, Scene, UiEvent, WHEEL_LINE_DELTA, WheelDeltaMode,
-    corner_shape::corner_shape, style::CornerRadii,
+    PointerButton, PointerPhase, Scene, UiEvent, corner_shape::corner_shape, style::CornerRadii,
 };
 
 use crate::{
@@ -32,6 +31,7 @@ pub struct ScrollWidget {
     pub viewport_height: f32,
     pending_reveal: Option<(f32, f32)>,
     fit_content: bool,
+    aria_label: Option<String>,
     drag: Option<ScrollbarDrag>,
 }
 
@@ -72,6 +72,27 @@ impl ScrollWidget {
             thumb,
             travel,
         })
+    }
+
+    /// Reveal just enough to include the focus ring if the control and ring fit.
+    /// MyGO ui/scroll.go at e577a4d76f94326295a74b8d543c10faebe784f0.
+    pub(crate) fn reveal_focus(&mut self, bounds: Rect, viewport: Rect, ring: f64) -> f64 {
+        if !self.scrollable_y() || self.style.disabled {
+            return 0.;
+        }
+        let inner = viewport.inset(-f64::from(self.style.border_width));
+        let room = inner.height();
+        let ring = ring.min(((room - bounds.height()) * 0.5).max(0.));
+        let top = bounds.y0 - ring;
+        let bottom = bounds.y1 + ring;
+        let adjustment = if top < inner.y0 || bottom - top > room {
+            top - inner.y0
+        } else {
+            (bottom - inner.y1).max(0.)
+        };
+        let previous = self.offset_y;
+        self.scroll_to(previous + adjustment as f32);
+        f64::from(self.offset_y - previous)
     }
 
     fn scroll_to(&mut self, offset: f32) -> EventResult {
@@ -190,18 +211,21 @@ impl Widget for ScrollWidget {
         scene.pop_layer();
     }
 
+    fn accessibility(&self, _cx: &crate::AccessCx<'_>, node: &mut plico_renderer::SemanticNode) {
+        if let Some(label) = &self.aria_label {
+            node.role = plico_renderer::SemanticRole::Group;
+            node.label = Some(label.clone());
+        }
+    }
+
     fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
         if self.style.disabled {
             return EventResult::IGNORED;
         }
         match event {
-            UiEvent::Wheel(event) => {
-                let dy = match event.delta_mode {
-                    WheelDeltaMode::Pixel => event.delta_y,
-                    WheelDeltaMode::Line => event.delta_y * WHEEL_LINE_DELTA,
-                };
-                self.scroll_to(self.offset_y + dy as f32)
-            }
+            // Both pixel and line inputs reach the tree normalized to DIPs
+            // by the host. The mode records provenance, not measurement units.
+            UiEvent::Wheel(event) => self.scroll_to(self.offset_y + event.delta_y as f32),
             UiEvent::Pointer(event) => {
                 let y = event.position.y;
                 match event.phase {
@@ -260,10 +284,16 @@ pub struct Scroll {
     style: BoxStyle,
     reveal: Option<(f32, f32)>,
     fit_content: bool,
+    aria_label: Option<String>,
 }
 
 impl Scroll {
     impl_box_style_methods!(style);
+
+    pub fn aria_label(mut self, label: impl Into<String>) -> Self {
+        self.aria_label = Some(label.into());
+        self
+    }
 
     pub fn key(mut self, key: impl Hash) -> Self {
         self.key = Some(Key::of(key));
@@ -319,6 +349,7 @@ impl WidgetSpec for Scroll {
                 viewport_height: 0.,
                 pending_reveal: self.reveal,
                 fit_content: self.fit_content,
+                aria_label: self.aria_label,
                 drag: None,
             },
             Response {
@@ -335,6 +366,7 @@ impl WidgetSpec for Scroll {
             widget.fit_content = self.fit_content;
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
+        widget.aria_label = self.aria_label;
         if self.style.disabled {
             widget.drag = None;
         }
@@ -360,5 +392,6 @@ pub fn scroll() -> Scroll {
         style: BoxStyle::default(),
         reveal: None,
         fit_content: false,
+        aria_label: None,
     }
 }

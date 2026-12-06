@@ -8,6 +8,7 @@ pub mod style;
 pub mod testing;
 pub mod tree;
 pub mod ui;
+mod visibility;
 pub mod widget;
 pub mod widgets;
 

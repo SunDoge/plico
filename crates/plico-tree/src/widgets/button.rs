@@ -47,6 +47,8 @@ pub struct ButtonWidget {
     pub style: BoxStyle,
     pub font_size: f32,
     text_color: Option<Color>,
+    focus_ring_offset: f32,
+    focus_ring_color: Color,
     pub weight: u16,
     pressed_inside: bool,
     pending_click: bool,
@@ -88,6 +90,10 @@ impl Widget for ButtonWidget {
 
     fn captured_cursor(&self) -> Option<crate::CursorStyle> {
         self.style.cursor.filter(|_| !self.style.disabled)
+    }
+
+    fn focus_ring_outset(&self) -> f64 {
+        f64::from(self.focus_ring_offset + 2.).max(0.)
     }
 
     fn clips_children(&self) -> bool {
@@ -183,11 +189,12 @@ impl Widget for ButtonWidget {
 
         // Focus ring
         if cx.focused() && !style.disabled {
-            let focus_brush = resolve_color(cx.theme(), Color::Focus);
-            let ring_rect = cx.rect().inflate(1.5, 1.5);
+            let focus_brush = resolve_color(cx.theme(), self.focus_ring_color);
+            let gap = self.focus_ring_offset + 1.;
+            let ring_rect = cx.rect().inflate(f64::from(gap), f64::from(gap));
             let ring = corner_shape(
                 ring_rect,
-                CornerRadii::uniform(style.radius + 1.5),
+                CornerRadii::uniform((style.radius + gap).max(0.)),
                 style.corner_smoothing,
             );
             scene.stroke(&Stroke::new(2.), Affine::IDENTITY, focus_brush, None, &ring);
@@ -362,6 +369,8 @@ pub struct Button<'t> {
     style: BoxStyle,
     font_size: Option<f32>,
     text_color: Option<Color>,
+    focus_ring_offset: f32,
+    focus_ring_color: Color,
     weight: u16,
 }
 
@@ -400,6 +409,17 @@ impl<'t> Button<'t> {
 
     pub fn ghost(mut self) -> Self {
         self.variant = ButtonVariant::Ghost;
+        self
+    }
+
+    /// Space from the control's edge to the inside of the focus ring.
+    pub fn focus_ring_offset(mut self, offset: f32) -> Self {
+        self.focus_ring_offset = offset;
+        self
+    }
+
+    pub fn focus_ring_color(mut self, color: Color) -> Self {
+        self.focus_ring_color = color;
         self
     }
 
@@ -479,6 +499,8 @@ impl WidgetSpec for Button<'_> {
                 style: self.style,
                 font_size: self.font_size.unwrap_or(14.),
                 text_color: self.text_color,
+                focus_ring_offset: self.focus_ring_offset,
+                focus_ring_color: self.focus_ring_color,
                 weight: self.weight,
                 pressed_inside: false,
                 pending_click: false,
@@ -497,6 +519,13 @@ impl WidgetSpec for Button<'_> {
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
         widget.style.cursor = self.style.cursor;
+        if self.focus_ring_offset != widget.focus_ring_offset
+            || self.focus_ring_color != widget.focus_ring_color
+        {
+            widget.focus_ring_offset = self.focus_ring_offset;
+            widget.focus_ring_color = self.focus_ring_color;
+            dirty |= DirtyFlags::PAINT;
+        }
         if self.text_color != widget.text_color {
             widget.text_color = self.text_color;
             dirty |= DirtyFlags::PAINT;
@@ -552,6 +581,8 @@ pub fn button<'t>(label: impl Into<Cow<'t, str>>) -> Button<'t> {
         style: BoxStyle::default(),
         font_size: None,
         text_color: None,
+        focus_ring_offset: 0.5,
+        focus_ring_color: Color::Focus,
         weight: 500,
     }
 }
@@ -569,6 +600,8 @@ pub fn button_base<'t>(accessible_label: impl Into<Cow<'t, str>>) -> Button<'t> 
         style: BoxStyle::default(),
         font_size: None,
         text_color: None,
+        focus_ring_offset: 0.5,
+        focus_ring_color: Color::Focus,
         weight: 500,
     }
 }

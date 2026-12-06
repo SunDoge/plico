@@ -9,7 +9,7 @@ use taffy::prelude::*;
 use crate::{
     impl_box_style_methods,
     key::{Key, NodeId},
-    style::{BoxStyle, Color, FlexDirection},
+    style::{BoxStyle, Color, FlexDirection, Length},
     ui::Ui,
     widget::{
         BoxConstraints, DirtyFlags, InnerResponse, LayoutCx, PaintCx, Point, Response, Size,
@@ -175,6 +175,35 @@ impl Widget for FlexWidget {
     }
 
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
+        if !cx.has_children() {
+            // Empty boxes still participate in manual layout (e.g. scroll spacers).
+            let style = &self.style;
+            let size = |preferred: Length, min, max, available, padding: f32| {
+                let min = BoxStyle::resolve_axis(min, available, 0.);
+                let max = BoxStyle::resolve_axis(max, available, f32::INFINITY);
+                BoxStyle::resolve_axis(preferred, available, padding)
+                    .max(min)
+                    .min(max.max(min))
+                    .max(padding)
+            };
+            let border = 2. * style.border_width;
+            return constraints.constrain(Size::new(
+                size(
+                    style.width,
+                    style.min_width,
+                    style.max_width,
+                    constraints.max.width,
+                    style.padding.left + style.padding.right + border,
+                ),
+                size(
+                    style.height,
+                    style.min_height,
+                    style.max_height,
+                    constraints.max.height,
+                    style.padding.top + style.padding.bottom + border,
+                ),
+            ));
+        }
         let root_style = self.style.to_taffy_flex(self.direction);
         self.layout.run(root_style, cx, constraints)
     }

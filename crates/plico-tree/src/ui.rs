@@ -42,6 +42,7 @@ impl<'t> Ui<'t> {
         mut scratch: Vec<(Key, NodeId)>,
     ) -> Self {
         scratch.clear();
+        tree.visibility.begin(parent);
         Self {
             tree,
             theme,
@@ -91,6 +92,13 @@ impl<'t> Ui<'t> {
     #[inline]
     pub fn viewport_width(&self) -> f32 {
         self.tree.viewport.width
+    }
+
+    /// Observe how much of the current container is visible. Zero requires
+    /// positive overlap. Margins expand the window and enclosing scrollports.
+    /// The first declaration reads false until layout resolves visibility.
+    pub fn in_view(&mut self, amount: f32, margin: crate::Edges<f32>) -> bool {
+        self.tree.visibility.observe(self.parent, amount, margin)
     }
 
     /// Run another declaration pass after a local state transition.
@@ -254,7 +262,7 @@ impl<'t> Ui<'t> {
 
     #[inline]
     pub(crate) fn set_focus(&mut self, id: NodeId) {
-        self.tree.set_focus(Some(id));
+        self.tree.focus_with_reveal(id);
     }
 
     /// Reusable formatting buffer for zero-allocation `fmt!` text.
@@ -380,6 +388,7 @@ impl<'t> Ui<'t> {
 
     /// Non-generic parent push (keeps per-closure monomorphization to 3 lines).
     fn enter_parent(&mut self, child_id: NodeId) -> ParentFrame {
+        self.tree.visibility.begin(child_id);
         let mut scratch = self.tree.child_scratch.pop().unwrap_or_default();
         scratch.clear();
         ParentFrame {
@@ -413,6 +422,7 @@ impl<'t> Ui<'t> {
 
     #[inline]
     pub(crate) fn finish_parent(&mut self) {
+        self.tree.visibility.finish(self.parent);
         if self.fast_path {
             let parent = self.tree.pod_mut(self.parent);
             if parent.children.len() > self.cursor {

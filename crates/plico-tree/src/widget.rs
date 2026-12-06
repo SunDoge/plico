@@ -539,6 +539,11 @@ pub trait Widget: Any {
         None
     }
 
+    /// Distance the focus indicator extends beyond the layout bounds.
+    fn focus_ring_outset(&self) -> f64 {
+        0.
+    }
+
     /// Whether pointer hits inside this widget should target it (rather than pass through).
     fn interactive(&self) -> bool {
         false

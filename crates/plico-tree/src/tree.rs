@@ -168,6 +168,7 @@ pub(crate) struct TreeInner {
     pub(crate) pressed: Option<NodeId>,
     pointer_position: Option<KurboPoint>,
     pub(crate) focused: Option<NodeId>,
+    focus_reveal: Option<NodeId>,
     pub(crate) focus_revision: u64,
     pub(crate) window_focused: bool,
     pub(crate) multi_click_settings: plico_renderer::MultiClickSettings,
@@ -186,6 +187,7 @@ pub(crate) struct TreeInner {
     pub(crate) format_buf: String,
     pub(crate) env: EnvStack,
     pub(crate) viewport: Size,
+    pub(crate) visibility: crate::visibility::Visibility,
     pub(crate) display_preferences: DisplayPreferences,
     pub(crate) safe_area: Edges<f32>,
     pub(crate) device_scale: f64,
@@ -210,6 +212,7 @@ impl TreeInner {
             pressed: None,
             pointer_position: None,
             focused: None,
+            focus_reveal: None,
             focus_revision: 0,
             window_focused: true,
             multi_click_settings: Default::default(),
@@ -228,6 +231,7 @@ impl TreeInner {
             format_buf: String::new(),
             env: EnvStack::default(),
             viewport: Size::new(800., 600.),
+            visibility: Default::default(),
             display_preferences: DisplayPreferences::default(),
             safe_area: Edges::all(0.),
             device_scale: 1.,
@@ -314,6 +318,7 @@ impl TreeInner {
                 self.focus_revision = self.focus_revision.wrapping_add(1);
             }
             self.overlays.retain(|&oid| oid != id);
+            self.visibility.remove(id);
             for (_, child) in pod.children {
                 self.remove_subtree(child);
             }
@@ -673,6 +678,56 @@ impl TreeInner {
         }
     }
 
+    pub(crate) fn focus_with_reveal(&mut self, target: NodeId) {
+        self.set_focus(Some(target));
+        self.focus_reveal = Some(target);
+    }
+
+    fn reveal_focused_widget(&mut self) -> bool {
+        use crate::widgets::ScrollWidget;
+
+        let Some(target) = self
+            .focus_reveal
+            .take()
+            .filter(|id| self.focused == Some(*id))
+        else {
+            return false;
+        };
+        let Some(pod) = self.get_pod(target) else {
+            return false;
+        };
+        let mut bounds = pod.world_rect;
+        let ring = pod.widget.as_deref().map_or(0., Widget::focus_ring_outset);
+        let mut node = target;
+        let mut changed = false;
+        // Apply the inner scroll offsets to the target box before revealing
+        // it in outer viewports. Overlay roots are in window coordinates.
+        loop {
+            let pod = self.pod(node);
+            if pod.widget.as_deref().is_some_and(Widget::is_overlay) {
+                break;
+            }
+            let Some(parent) = pod.parent else { break };
+            node = parent;
+            let viewport = self.pod(node).world_rect;
+            let Some(scroll) = self
+                .pod_mut(node)
+                .widget
+                .as_deref_mut()
+                .and_then(|widget| widget.as_any_mut().downcast_mut::<ScrollWidget>())
+            else {
+                continue;
+            };
+            let moved = scroll.reveal_focus(bounds, viewport, ring);
+            if moved != 0. {
+                bounds = bounds + kurbo::Vec2::new(0., -moved);
+                self.mark_dirty(node, DirtyFlags::LAYOUT | DirtyFlags::PAINT);
+                changed = true;
+            }
+        }
+        changed
+    }
+
     fn notify_focus(&mut self, id: NodeId, focused: bool) {
         let dirty = self
             .pod_mut(id)
@@ -886,11 +941,19 @@ impl Tree {
     /// Run layout for the entire tree within `viewport` (logical DIPs).
     pub fn layout(&mut self, text: &mut TextContext, viewport: Size) {
         self.inner.layout_runs = 0;
+        self.layout_geometry(text, viewport);
+        if self.inner.reveal_focused_widget() {
+            self.layout_geometry(text, viewport);
+        }
+    }
+
+    fn layout_geometry(&mut self, text: &mut TextContext, viewport: Size) {
+        let before = self.inner.layout_runs;
         let root = self.inner.root;
         let constraints = BoxConstraints::tight(viewport);
         self.inner
             .layout_node_direct(root, constraints, text, &self.theme);
-        if self.inner.layout_runs == 0 {
+        if self.inner.layout_runs == before {
             return;
         }
 
@@ -907,6 +970,13 @@ impl Tree {
             self.inner.compute_world_rects(overlay_id, KurboPoint::ZERO);
             index += 1;
         }
+    }
+
+    pub(crate) fn refresh_visibility(&mut self) -> bool {
+        let mut visibility = std::mem::take(&mut self.inner.visibility);
+        let changed = visibility.refresh(&self.inner);
+        self.inner.visibility = visibility;
+        changed
     }
 
     /// Paint the logical tree into a scene expressed in physical pixels.
@@ -1288,7 +1358,7 @@ impl Tree {
             None if backwards => focusables.len() - 1,
             None => 0,
         };
-        self.inner.set_focus(Some(focusables[next]));
+        self.inner.focus_with_reveal(focusables[next]);
         self.needs_paint = true;
         EventResult {
             request_paint: true,

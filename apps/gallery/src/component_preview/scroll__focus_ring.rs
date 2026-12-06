@@ -2,13 +2,12 @@
 //! @name Keyboard focus
 
 // MyGO ui/focus_reveal_test.go (2b2ff53d, MIT).
-use plico::prelude::*;
+use plico_tree::prelude::*;
 
-#[component]
 #[rustfmt::skip]
-pub(super) fn preview(cx: &mut UiContext) {
-    scroll(cx).aria_label("Commands").height(152.).width(240.).background(Color::Panel) + |cx| {
-        column(cx).padding(12.).gap(10.) + |cx| {
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    scroll().aria_label("Commands").size(240., 152.).background(Color::Panel).show(ui, |ui| {
+        column().width_full().padding(12.).gap(10.).show(ui, |ui| {
             for label in [
                 "New",
                 "Open",
@@ -19,8 +18,8 @@ pub(super) fn preview(cx: &mut UiContext) {
                 "Export",
                 "Close",
             ] {
-                button(cx).key(label).text(label).focus_ring_offset(3.).focus_ring_color(Color::Info);
+                button(label).key(label).focus_ring_offset(3.).focus_ring_color(Color::Info).show(ui);
             }
-        };
-    };
+        });
+    });
 }

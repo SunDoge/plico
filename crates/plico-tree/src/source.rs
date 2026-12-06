@@ -212,13 +212,22 @@ impl<V: TreeView> TreeSource<V> {
         true
     }
 
+    fn layout_view(&mut self, tcx: &mut TextContext) {
+        self.tree.layout(tcx, self.viewport);
+        if self.tree.refresh_visibility() {
+            self.settle();
+            self.tree.layout(tcx, self.viewport);
+            self.tree.needs_rebuild |= self.tree.refresh_visibility();
+        }
+    }
+
     /// Dispatch a synthetic event and immediately re-settle (for headless tests).
     pub fn dispatch(&mut self, tcx: &mut TextContext, event: UiEvent) -> EventResponse {
         let _ = self.prepare_for_event(tcx);
         let resp = self.handle_event(event);
         if self.tree.needs_rebuild {
             self.settle();
-            self.tree.layout(tcx, self.viewport);
+            self.layout_view(tcx);
         }
         resp
     }
@@ -232,7 +241,7 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
     fn prepare_for_event(&mut self, tcx: &mut TextContext) -> Result<(), FrameSourceError> {
         if !self.initialized || self.tree.needs_rebuild {
             self.settle();
-            self.tree.layout(tcx, self.viewport);
+            self.layout_view(tcx);
         }
         if let Some(id) = self.tree.focused() {
             let dirty = self
@@ -257,7 +266,7 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
         if !self.initialized || self.tree.needs_rebuild {
             self.settle();
         }
-        self.tree.layout(tcx, self.viewport);
+        self.layout_view(tcx);
         self.tree.inner.sync_embedded_views(self.viewport);
         if self.semantics_enabled {
             self.last_semantics = Some(self.tree.build_semantic_snapshot());
@@ -281,7 +290,7 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
         if !self.initialized || self.tree.needs_rebuild {
             self.settle();
         }
-        self.tree.layout(tcx, self.viewport);
+        self.layout_view(tcx);
         let build_ms = start_build.elapsed().as_secs_f64() * 1000.;
 
         let start_paint = Instant::now();
@@ -403,9 +412,10 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
                 if !focusable {
                     return false;
                 }
-                if self.tree.focused() != Some(id) {
-                    self.tree.inner.set_focus(Some(id));
-                    self.tree.needs_paint = true;
+                let changed = self.tree.focused() != Some(id);
+                self.tree.inner.focus_with_reveal(id);
+                self.tree.needs_paint = true;
+                if changed {
                     self.settle();
                 }
                 true
@@ -512,7 +522,8 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
     }
 
     fn has_anim(&self) -> bool {
-        self.clock.is_some() && self.tree.animation_requested()
+        (self.initialized && self.tree.needs_rebuild)
+            || (self.clock.is_some() && self.tree.animation_requested())
     }
 
     fn animation_deadline(&self) -> Option<Instant> {

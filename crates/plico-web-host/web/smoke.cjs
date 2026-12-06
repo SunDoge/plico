@@ -277,6 +277,30 @@ const { chromium } = require("playwright");
       await page.keyboard.press("Enter");
       await page.waitForFunction(() => window.plico.semantics().some(node => node.label === "Archived"));
       await healthy();
+      preview.searchParams.set("component", "scroll--visibility");
+      await page.goto(preview.href);
+      const hasLabel = label => page.waitForFunction(label =>
+        window.plico?.frames && window.plico.semantics().some(node => node.label === label), label
+      );
+      await hasLabel("Within 32 px · yes");
+      await hasLabel("In view · no");
+      await moveOver("Scroll viewport");
+      await page.mouse.wheel(0, 104);
+      await hasLabel("Fully visible · yes");
+      await page.mouse.wheel(0, 120);
+      await hasLabel("In view · no");
+      preview.searchParams.set("component", "scroll--focus-ring");
+      await page.goto(preview.href);
+      await hasLabel("Commands");
+      await page.locator("canvas").focus();
+      for (let i = 0; i < 5; i++) await page.keyboard.press("Tab");
+      await page.waitForFunction(() => {
+        const nodes = window.plico.semantics();
+        const commands = nodes.find(node => node.label === "Commands");
+        const rename = nodes.find(node => node.label === "Rename");
+        return commands && rename && Math.abs(commands.bounds[3] - rename.bounds[3] - 5) < 1;
+      });
+      await healthy();
       await require("./wheel-smoke.cjs")(page, preview.href);
       await healthy();
       preview.searchParams.set("component", "decimal-input");

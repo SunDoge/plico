@@ -281,6 +281,30 @@ impl TreeSession {
     }
 
     #[napi]
+    pub fn scroll(&mut self, x: f64, y: f64, dx: f64, dy: f64) -> Result<()> {
+        use plico_renderer::{GesturePhase, Point, WheelDeltaMode, WheelEvent};
+
+        if ![x, y, dx, dy].into_iter().all(f64::is_finite) {
+            return Err(Error::from_reason(
+                "scroll coordinates and deltas must be finite",
+            ));
+        }
+        self.tester.source.dispatch(
+            &mut self.tester.text,
+            UiEvent::Wheel(WheelEvent {
+                position: Point { x, y },
+                delta_x: dx,
+                delta_y: dy,
+                delta_mode: WheelDeltaMode::Pixel,
+                phase: GesturePhase::Changed,
+                modifiers: plico::Modifiers::empty(),
+            }),
+        );
+        self.tester.frame();
+        Ok(())
+    }
+
+    #[napi]
     pub fn type_text(&mut self, text: String) -> Result<()> {
         self.apply(Command::Text { text })
     }

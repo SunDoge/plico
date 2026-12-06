@@ -144,8 +144,6 @@ apps/gallery/src/component_preview/rating__sakuga_stars.rs
 apps/gallery/src/component_preview/router_navigation.rs
 apps/gallery/src/component_preview/ruby_text.rs
 apps/gallery/src/component_preview/scroll.rs
-apps/gallery/src/component_preview/scroll__focus_ring.rs
-apps/gallery/src/component_preview/scroll__visibility.rs
 apps/gallery/src/component_preview/search.rs
 apps/gallery/src/component_preview/search__choose.rs
 apps/gallery/src/component_preview/segmented.rs
@@ -199,6 +197,8 @@ apps/gallery/src/component_preview_legacy/decimal_input.rs
 apps/gallery/src/component_preview_legacy/editable_text.rs
 apps/gallery/src/component_preview_legacy/number_input.rs
 apps/gallery/src/component_preview_legacy/range_slider.rs
+apps/gallery/src/component_preview_legacy/scroll__focus_ring.rs
+apps/gallery/src/component_preview_legacy/scroll__visibility.rs
 apps/gallery/src/component_preview_legacy/slider.rs
 apps/gallery/src/component_preview_legacy/slider__range.rs
 apps/gallery/src/component_preview_legacy/slider__stepped.rs

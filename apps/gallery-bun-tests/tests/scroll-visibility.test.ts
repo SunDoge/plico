@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { target } from "./fixtures";
 
 test("scrolling reports entry, half and full coverage on both viewport edges", () => {
-  const ui = mountPreview("scroll--visibility");
+  const ui = mountRetainedPreview("scroll--visibility");
   const {left, top} = ui.control(target("group", "Scroll viewport")).bounds;
   const labels = ["Within 32 px", "In view", "Half visible", "Fully visible"];
   const check = (scroll: number, active: number) => {
@@ -20,4 +20,23 @@ test("scrolling reports entry, half and full coverage on both viewport edges", (
   check(39, 2);
   check(1, 1);
   check(-120, 4);
+});
+
+test("Tab, Shift-Tab and accessibility focus reveal the whole focus ring", () => {
+  const ui = mountRetainedPreview("scroll--focus-ring");
+  const viewport = ui.control(target("group", "Commands")).bounds;
+  for (let i = 0; i < 5; i++) ui.key("Tab");
+  const rename = ui.control(target("button", "Rename"));
+  expect(rename.focused).toBe(true);
+  expect(viewport.bottom - rename.bounds.bottom).toBeCloseTo(5, 0);
+
+  for (let i = 0; i < 3; i++) ui.key("Tab", ["shift"]);
+  const open = ui.control(target("button", "Open"));
+  expect(open.focused).toBe(true);
+  expect(open.bounds.top - viewport.top).toBeCloseTo(5, 0);
+
+  ui.focus(target("button", "Close"));
+  const close = ui.control(target("button", "Close"));
+  expect(close.focused).toBe(true);
+  expect(viewport.bottom - close.bounds.bottom).toBeCloseTo(5, 0);
 });
