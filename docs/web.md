@@ -38,9 +38,9 @@ cargo clippy -p plico-web-host --features gallery --target wasm32-unknown-unknow
 
 ## 应用接入
 
-WebHost<V: HostView> 是可复用 Rust 宿主，不要求应用使用 gallery：
+`WebHost<S: BrowserSource>` 是可复用 Rust 宿主，支持 `TreeSource`：
 
-- `WebHost::new_wgpu(canvas, view, BrowserBackend::Auto).await` 创建 wgpu 宿主；
+- `WebHost::with_source(canvas, source, clock, BrowserBackend::Auto).await` 创建 wgpu 宿主；
   `WebGpu` / `WebGl` 可显式选择后端，需要默认启用的 `wgpu` feature。
 - wgpu 使用 CSS/FontFace 加载字体，
   不通过 `load_font` 入口注册二进制字体。动态替换字体后需清理文字缓存并重新声明。
@@ -138,7 +138,7 @@ const host = await SplitHost.create(canvas, renderModule);
 测试保留为本地按需验证，不加入常规 CI。
 
 计数器的三个 UI 版本都是可由浏览器直接实例化的 WASM。宿主和 UI 使用
-`web-demo::protocol` 的 rkyv 请求和帧，交换上限为每方向 1 MiB。
+`web-demo::protocol` 的 rkyv 请求和帧，交换上限为每方向 1 MiB。ABI 18 用带稳定 ID 的控件声明和文本增量，浏览器宿主通过 `plico-tree` 布局、绘制和分发输入。
 宿主保留画布、服务和 checkpoint，兼容模块接续计数，无法读取旧 checkpoint
 的模块报告重置原因。模块调用失败或返回无效树时，当前 UI 继续处理输入。
 `SplitHost.stats()` 和 `semantics()` 按需生成 JSON，供调试和测试读取。

@@ -1,23 +1,80 @@
 use plico::{Clock, VirtualClock};
 use plico_renderer::{FrameSource, Scene, TextContext, UiEvent};
+#[cfg(any(feature = "gallery", feature = "component-previews"))]
 use plico_runtime::{HostView, Source};
 use std::time::Duration;
 use wasm_bindgen::prelude::*;
 
+/// Browser-specific operations atop a generic frame source.
+pub trait BrowserSource: FrameSource {
+    fn browser_request_rebuild(&mut self);
+
+    fn browser_wake_delay(&self) -> Option<Duration> {
+        Some(
+            self.animation_deadline()?
+                .saturating_duration_since(web_time::Instant::now()),
+        )
+    }
+
+    fn browser_preferences(&mut self, _preferences: plico::DisplayPreferences) {}
+    fn browser_occluded(&mut self, _hidden: bool) -> bool {
+        false
+    }
+    fn browser_selected_text(&self) -> Option<String> {
+        None
+    }
+    fn browser_has_focused_text_input(&self) -> bool {
+        false
+    }
+}
+
+#[cfg(any(feature = "gallery", feature = "component-previews"))]
+impl<V: HostView> BrowserSource for Source<V> {
+    fn browser_request_rebuild(&mut self) {
+        self.request_rebuild();
+    }
+
+    fn browser_wake_delay(&self) -> Option<Duration> {
+        self.wake_delay()
+    }
+
+    fn browser_preferences(&mut self, preferences: plico::DisplayPreferences) {
+        self.set_display_preferences(preferences);
+    }
+
+    fn browser_occluded(&mut self, hidden: bool) -> bool {
+        self.set_window_occluded(hidden)
+    }
+
+    fn browser_selected_text(&self) -> Option<String> {
+        self.selected_text()
+    }
+
+    fn browser_has_focused_text_input(&self) -> bool {
+        self.has_focused_text_input()
+    }
+}
+
+impl<V: plico_tree::TreeView> BrowserSource for plico_tree::TreeSource<V> {
+    fn browser_request_rebuild(&mut self) {
+        self.request_rebuild();
+    }
+}
+
 /// Owns layout, retained scene and a browser renderer; the browser drives time/events.
-pub struct WebHost<V: HostView> {
-    pub source: Source<V>,
+pub struct WebHost<S: BrowserSource> {
+    pub source: S,
     canvas: web_sys::HtmlCanvasElement,
     renderer: Box<plico_wgpu::web::WebRenderer>,
     pub(crate) text: TextContext,
     scene: Scene,
     clock: VirtualClock,
 }
-impl<V: HostView> WebHost<V> {
-    #[cfg(feature = "wgpu")]
-    pub async fn new_wgpu(
+impl<S: BrowserSource> WebHost<S> {
+    pub async fn with_source(
         canvas: web_sys::HtmlCanvasElement,
-        view: V,
+        mut source: S,
+        clock: VirtualClock,
         backend: plico_wgpu::web::BrowserBackend,
     ) -> Result<Self, JsValue> {
         static HOOK: std::sync::Once = std::sync::Once::new();
@@ -29,15 +86,6 @@ impl<V: HostView> WebHost<V> {
         let renderer = plico_wgpu::web::WebRenderer::new(canvas.clone(), backend)
             .await
             .map_err(|e| error(e.to_string()))?;
-        Ok(Self::with_renderer(canvas, view, Box::new(renderer)))
-    }
-    fn with_renderer(
-        canvas: web_sys::HtmlCanvasElement,
-        view: V,
-        renderer: Box<plico_wgpu::web::WebRenderer>,
-    ) -> Self {
-        let clock = VirtualClock::default();
-        let mut source = Source::with_clock(view, clock.clone());
         source.set_wake_callback(std::sync::Arc::new(|| {
             if let Some(window) = web_sys::window()
                 && let Ok(event) = web_sys::Event::new("plico-wake")
@@ -45,34 +93,33 @@ impl<V: HostView> WebHost<V> {
                 let _ = window.dispatch_event(&event);
             }
         }));
-        Self {
+        Ok(Self {
             source,
             canvas,
-            renderer,
+            renderer: Box::new(renderer),
             text: TextContext::new(),
             scene: Scene::new(),
             clock,
-        }
+        })
     }
     pub fn renderer_name(&self) -> &'static str {
         self.renderer.backend_name()
     }
 
     pub(crate) fn set_reduced_motion(&mut self, reduced: bool) {
-        self.source
-            .set_display_preferences(plico::DisplayPreferences {
-                reduce_motion: reduced,
-                ..Default::default()
-            });
+        self.source.browser_preferences(plico::DisplayPreferences {
+            reduce_motion: reduced,
+            ..Default::default()
+        });
     }
 
     pub(crate) fn visibility(&mut self, time: f64, hidden: bool) -> Result<(), JsValue> {
         self.set_time(time)?;
-        if self.source.set_window_occluded(hidden) && hidden {
+        if self.source.browser_occluded(hidden) && hidden {
             // A background document can stop receiving animation frames immediately.
             // Deliver the hidden declaration before the next visible frame resumes it.
             self.source
-                .try_prepare_for_event(&mut self.text)
+                .prepare_for_event(&mut self.text)
                 .map_err(|e| error(e.to_string()))?;
         }
         Ok(())
@@ -80,7 +127,7 @@ impl<V: HostView> WebHost<V> {
 
     pub fn load_font(&mut self, bytes: Vec<u8>) {
         self.text.load_font(bytes);
-        self.source.request_rebuild();
+        self.source.browser_request_rebuild();
     }
     fn set_time(&self, milliseconds: f64) -> Result<(), JsValue> {
         let time = Duration::try_from_secs_f64(milliseconds / 1000.)
@@ -127,7 +174,11 @@ impl<V: HostView> WebHost<V> {
         if self.source.has_anim() {
             return 0.;
         }
-        self.source.wake_delay().unwrap_or_default().as_secs_f64() * 1000.
+        self.source
+            .browser_wake_delay()
+            .unwrap_or_default()
+            .as_secs_f64()
+            * 1000.
     }
     /// Flush the previous discrete input before routing the next one.
     pub fn dispatch(
@@ -137,12 +188,12 @@ impl<V: HostView> WebHost<V> {
     ) -> Result<plico_renderer::EventResponse, JsValue> {
         self.set_time(milliseconds)?;
         self.source
-            .try_prepare_for_event(&mut self.text)
+            .prepare_for_event(&mut self.text)
             .map_err(|e| error(e.to_string()))?;
         Ok(self.source.handle_event(event))
     }
     pub fn selected_text(&self) -> Option<String> {
-        self.source.selected_text()
+        self.source.browser_selected_text()
     }
     /// The browser owns clipboard access during its paste event.
     pub fn paste(&mut self, time: f64, text: String) -> Result<bool, JsValue> {
@@ -153,7 +204,7 @@ impl<V: HostView> WebHost<V> {
     }
     /// Called after a cut event has copied the editor selection to the clipboard.
     pub fn cut_selection(&mut self, time: f64) -> Result<(), JsValue> {
-        if self.source.has_focused_text_input() {
+        if self.source.browser_has_focused_text_input() {
             let key =
                 plico::KeyEvent::logical(plico::KeyPhase::Down, "x", plico::Modifiers::CONTROL);
             self.dispatch(time, UiEvent::Key(key))?;
@@ -251,7 +302,7 @@ impl<V: HostView> WebHost<V> {
             && !event.alt_key()
             && (key.eq_ignore_ascii_case("v")
                 || (!event.shift_key() && matches!(key.as_str(), "c" | "C" | "x" | "X")))
-            && (self.source.has_focused_text_input()
+            && (self.source.browser_has_focused_text_input()
                 || (key.eq_ignore_ascii_case("c") && self.selected_text().is_some()))
         {
             return Ok(false);
@@ -460,7 +511,7 @@ pub(crate) use export_input_bindings;
 #[cfg(any(feature = "gallery", feature = "component-previews"))]
 #[wasm_bindgen]
 pub struct Gallery {
-    host: WebHost<GalleryView>,
+    host: WebHost<Source<GalleryView>>,
 }
 #[cfg(any(feature = "gallery", feature = "component-previews"))]
 #[wasm_bindgen]
@@ -492,8 +543,15 @@ impl Gallery {
         #[cfg(not(feature = "gallery"))]
         let view = GalleryView(component_preview.ok_or_else(|| error("missing component slug"))?);
 
+        let clock = VirtualClock::default();
         Ok(Self {
-            host: WebHost::new_wgpu(canvas, view, backend).await?,
+            host: WebHost::with_source(
+                canvas,
+                Source::with_clock(view, clock.clone()),
+                clock,
+                backend,
+            )
+            .await?,
         })
     }
     pub fn renderer_name(&self) -> String {

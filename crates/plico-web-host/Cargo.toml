@@ -14,18 +14,20 @@ crate-type = ["rlib", "cdylib"]
 
 [features]
 default = ["wgpu"]
-wgpu = ["dep:js-sys", "dep:plico-wgpu", "dep:wasm-bindgen-futures"]
-gallery = ["dep:gallery", "dep:plico-app-host", "wgpu"]
-component-previews = ["dep:gallery", "wgpu"]
+wgpu = ["dep:plico-tree", "dep:js-sys", "dep:plico-wgpu", "dep:wasm-bindgen-futures"]
+gallery = ["dep:plico-runtime", "dep:gallery", "dep:plico-app-host", "wgpu"]
+component-previews = ["dep:plico-runtime", "dep:gallery", "wgpu"]
 split = ["dep:rkyv", "dep:web-demo", "wgpu"]
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+web-time = "1.1"
+plico-tree = { workspace = true, optional = true }
 web-demo = { path = "../../apps/web-demo", optional = true }
 rkyv = { workspace = true, optional = true }
 plico-wgpu = { path = "../plico-wgpu", default-features = false, features = ["web"], optional = true }
 plico.workspace = true
 js-sys = { version = "0.3", optional = true }
-plico-runtime = { path = "../plico-runtime" }
+plico-runtime = { path = "../plico-runtime", optional = true }
 plico-app-host = { workspace = true, optional = true }
 gallery = { path = "../../apps/gallery", default-features = false, optional = true }
 plico-renderer.workspace = true

@@ -19,7 +19,6 @@ PATTERNS = [
 ALLOWLIST_PREFIXES = (
     "apps/gallery/",
     "apps/gallery-bun-tests/",
-    "apps/web-demo/",          # WASM split-host protocol (retained separately)
     "apps/lvgl-esp32p4/",      # Embedded ESP32 target
     "examples/web_view.rs",
 )

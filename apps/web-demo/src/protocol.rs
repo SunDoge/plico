@@ -1,13 +1,13 @@
-//! Binary contract of the split counter demo, shared by its guest and browser host.
-use plico::{FrameTime, PathKey, Theme, ViewNode};
+//! Split-WASM UI contract. The host owns layout, input routing and painting.
+use plico::KeyEvent;
 use plico_dev::StateSnapshot;
 use rkyv::{Archive, Deserialize, Serialize};
+use std::collections::HashSet;
 
-// The guest archives ViewNode, including semantic widget roles.
-pub const ABI: u32 = 17;
+pub const ABI: u32 = 18;
 pub const CAPACITY: usize = 1 << 20;
 
-#[derive(Clone, Default, Archive, Serialize, Deserialize, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Default, Archive, Serialize, Deserialize, serde::Serialize)]
 pub struct ServiceSnapshot {
     pub instance: u64,
     pub progress: u64,
@@ -18,127 +18,192 @@ pub struct Input {
     pub base: Option<u64>,
     pub services: ServiceSnapshot,
     pub state: StateSnapshot,
-    pub viewport: Option<[f32; 2]>,
-    pub window_occluded: bool,
-    pub display_preferences: plico::DisplayPreferences,
-    pub hovered: Option<Vec<PathKey>>,
-    pub scroll_viewports: Vec<(Vec<PathKey>, [f32; 2])>,
-    pub time: FrameTime,
-    pub clicks: Vec<Vec<PathKey>>,
-    pub values: Vec<(Vec<PathKey>, f64)>,
-    pub key_events: Vec<plico::KeyEvent>,
+    pub clicks: Vec<u32>,
+    pub key_events: Vec<KeyEvent>,
+}
+
+/// Preorder declarations with stable, frame-wide widget IDs. Each button's ID
+/// is also its action token. Depth is bounded before the host builds widgets.
+#[derive(Clone, Debug, PartialEq, Eq, Archive, Serialize, Deserialize)]
+pub struct Node {
+    pub id: u32,
+    pub depth: u8,
+    pub widget: Widget,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Archive, Serialize, Deserialize)]
+pub enum Widget {
+    Scroll,
+    Column { padding: u16, gap: u16 },
+    Row { gap: u16 },
+    Text { value: String, size: u16 },
+    Svg { source: String, size: u16 },
+    Button { label: String },
+}
+
+impl Widget {
+    fn container(&self) -> bool {
+        matches!(self, Self::Scroll | Self::Column { .. } | Self::Row { .. })
+    }
 }
 
 #[derive(Archive, Serialize, Deserialize)]
-pub struct Output<N = Vec<ViewNode>> {
+pub enum Update {
+    Full(Vec<Node>),
+    Text(Vec<(u32, String)>),
+}
+
+impl Update {
+    pub fn between(previous: &[Node], next: &[Node]) -> Option<Self> {
+        if previous.len() != next.len() {
+            return None;
+        }
+        let mut changes = Vec::new();
+        for (a, b) in previous.iter().zip(next) {
+            if a == b {
+                continue;
+            }
+            if a.id == b.id
+                && a.depth == b.depth
+                && let (Widget::Text { size: old, .. }, Widget::Text { size, value }) =
+                    (&a.widget, &b.widget)
+                && old == size
+            {
+                changes.push((a.id, value.clone()));
+            } else {
+                return None;
+            }
+        }
+        Some(Self::Text(changes))
+    }
+}
+
+#[derive(Archive, Serialize, Deserialize)]
+pub struct Reply {
+    pub abi: u32,
     pub revision: u64,
-    pub version: u32,
     pub state: StateSnapshot,
-    pub theme: Theme,
-    pub nodes: N,
+    pub update: Update,
     pub reset: Option<String>,
     pub key_handled: bool,
-    pub requests: u16,
 }
-
-pub fn render(input: Input) -> plico_dev::Result<Output> {
-    let frame = plico_dev::services::render::<super::Counter>(plico_dev::Request {
-        services: serde_json::json!(input.services),
-        state: input.state,
-        viewport: input.viewport,
-        window_occluded: input.window_occluded,
-        display_preferences: input.display_preferences,
-        hovered: input.hovered,
-        scroll_viewports: input.scroll_viewports,
-        time: input.time,
-        clicks: input.clicks,
-        values: input.values,
-        key_events: input.key_events,
-        ..Default::default()
-    })?;
-    if !frame.commands.is_empty() {
-        return Err(plico_dev::Error::Module {
-            message: "split counter has no command executor".into(),
-        });
-    }
-    Ok(Output {
-        revision: 0,
-        version: frame.version,
-        state: frame.state,
-        theme: frame.theme,
-        nodes: frame.nodes,
-        reset: frame.reset,
-        key_handled: frame.key_handled,
-        requests: frame.requests.bits(),
-    })
-}
-
-impl<N> Output<N> {
-    pub fn map_nodes<T>(self, transform: impl FnOnce(N) -> T) -> Output<T> {
-        Output {
-            revision: self.revision,
-            version: self.version,
-            state: self.state,
-            theme: self.theme,
-            nodes: transform(self.nodes),
-            reset: self.reset,
-            key_handled: self.key_handled,
-            requests: self.requests,
-        }
-    }
-}
-
-pub type Reply = Output<plico_dev::tree_update::TreeUpdate>;
 
 impl Reply {
-    pub fn resolve(
-        self,
-        base: Option<u64>,
-        previous: &mut Vec<ViewNode>,
-    ) -> plico_dev::Result<Output> {
-        use plico_dev::tree_update::TreeUpdate;
-        fn portable(nodes: &[ViewNode]) -> bool {
-            nodes.iter().all(|n| {
-                !matches!(n.kind, plico::Kind::Shader | plico::Kind::TextInput)
-                    && portable(&n.children)
-            })
+    /// Validate before committing any state, including when replacing a module.
+    pub fn resolve(self, base: Option<u64>, previous: &[Node]) -> plico_dev::Result<Frame> {
+        if self.abi != ABI {
+            return Err(plico_dev::Error::Protocol { actual: self.abi });
         }
-        if self.version != plico_dev::PROTOCOL_VERSION {
-            return Err(plico_dev::Error::Protocol {
-                actual: self.version,
-            });
-        }
-        let full = matches!(self.nodes, TreeUpdate::Full(_));
-        if !full && base.and_then(|r| r.checked_add(1)) != Some(self.revision) {
-            return Err(plico_dev::Error::Tree {
-                message: "text update has no matching baseline".into(),
-            });
-        }
-        let Output {
-            revision,
-            version,
-            state,
-            theme,
+        let nodes = match self.update {
+            Update::Full(nodes) => {
+                validate(&nodes)?;
+                nodes
+            }
+            Update::Text(changes) => {
+                if base.and_then(|v| v.checked_add(1)) != Some(self.revision) {
+                    return Err(invalid("text update has no matching baseline"));
+                }
+                let mut nodes = previous.to_vec();
+                let mut seen = HashSet::new();
+                for (id, next) in changes {
+                    let target = nodes.iter_mut().find(|node| node.id == id);
+                    if !seen.insert(id)
+                        || !matches!(
+                            target,
+                            Some(Node {
+                                widget: Widget::Text { .. },
+                                ..
+                            })
+                        )
+                    {
+                        return Err(invalid("invalid text update target"));
+                    }
+                    if let Some(Node {
+                        widget: Widget::Text { value, .. },
+                        ..
+                    }) = target
+                    {
+                        *value = next;
+                    }
+                }
+                nodes
+            }
+        };
+        Ok(Frame {
+            revision: self.revision,
+            state: self.state,
             nodes,
-            reset,
-            key_handled,
-            requests,
-        } = self;
-        let nodes = nodes.resolve(previous)?;
-        if full && !portable(&nodes) {
-            return Err(plico_dev::Error::Tree {
-                message: "unsupported portable web node".into(),
-            });
-        }
-        Ok(Output {
-            revision,
-            version,
-            state,
-            theme,
-            nodes,
-            reset,
-            key_handled,
-            requests,
+            reset: self.reset,
         })
+    }
+}
+
+pub struct Frame {
+    pub revision: u64,
+    pub state: StateSnapshot,
+    pub nodes: Vec<Node>,
+    pub reset: Option<String>,
+}
+
+fn validate(nodes: &[Node]) -> plico_dev::Result<()> {
+    let mut seen = HashSet::with_capacity(nodes.len());
+    for (index, node) in nodes.iter().enumerate() {
+        if node.id == 0 || !seen.insert(node.id) || node.depth > 48 {
+            return Err(invalid("invalid or duplicate widget ID or depth"));
+        }
+        if let Some(previous) = index.checked_sub(1).map(|index| &nodes[index]) {
+            if node.depth > previous.depth
+                && (node.depth != previous.depth + 1 || !previous.widget.container())
+            {
+                return Err(invalid("widget has no container parent"));
+            }
+        } else if node.depth != 0 {
+            return Err(invalid("first widget must be at root depth"));
+        }
+    }
+    Ok(())
+}
+
+fn invalid(message: &str) -> plico_dev::Error {
+    plico_dev::Error::Tree {
+        message: message.into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn invalid_deltas_leave_the_baseline_intact() {
+        let original = crate::render(Input::default()).unwrap();
+        let nodes = original.resolve(None, &[]).unwrap().nodes;
+        let bad = |changes| Reply {
+            abi: ABI,
+            revision: 2,
+            state: StateSnapshot::default(),
+            update: Update::Text(changes),
+            reset: None,
+            key_handled: false,
+        };
+        assert!(
+            bad(vec![(4, "test".into()), (4, "again".into())])
+                .resolve(Some(1), &nodes)
+                .is_err()
+        );
+        assert!(
+            bad(vec![(1, "container".into())])
+                .resolve(Some(1), &nodes)
+                .is_err()
+        );
+        assert!(bad(vec![]).resolve(Some(2), &nodes).is_err());
+        assert_eq!(
+            nodes,
+            crate::render(Input::default())
+                .unwrap()
+                .resolve(None, &[])
+                .unwrap()
+                .nodes
+        );
     }
 }

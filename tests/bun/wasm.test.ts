@@ -1,4 +1,6 @@
-import { commandTest } from "./suite";
+import { cargoTest, commandTest } from "./suite";
+
+cargoTest("Split-WASM widget protocol", "-p", "web-demo", "--lib");
 
 commandTest(
   "WASM module roundtrip on the native host",

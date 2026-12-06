@@ -679,6 +679,10 @@ impl Tree {
         }
     }
 
+    pub fn last_created_nodes(&self) -> usize {
+        self.inner.created
+    }
+
     pub fn last_layout_runs(&self) -> usize {
         self.inner.layout_runs
     }

@@ -1,34 +1,15 @@
 use crate::WebHost;
 use js_sys::Function;
-use plico::{FrameTime, Key, PathKey, Theme, UiContext, ViewNode};
-use plico_runtime::HostView;
+use plico_tree::prelude::*;
 use serde_json::json;
-use std::collections::HashMap;
 use wasm_bindgen::prelude::*;
-use web_demo::protocol::{CAPACITY, Input as Request, Output as Frame, Reply, ServiceSnapshot};
-
-struct ReplayKey {
-    id: u64,
-    visited: bool,
-}
+use web_demo::protocol::{CAPACITY, Frame, Input, Node, Reply, ServiceSnapshot, Widget};
 
 struct RemoteView {
     module: Function,
     frame: Frame,
-    keys: HashMap<Vec<PathKey>, ReplayKey>,
-    next_key: u64,
-    pending: Vec<Vec<PathKey>>,
-    pending_values: Vec<(Vec<PathKey>, f64)>,
-    scroll_viewports: Vec<(Vec<PathKey>, [f32; 2])>,
-    time: FrameTime,
-    rendered_time: FrameTime,
-    viewport: [f32; 2],
-    window_occluded: bool,
-    display_preferences: plico::DisplayPreferences,
-    rendered_scrolls: Vec<(Vec<PathKey>, [f32; 2])>,
-    hovered: Option<Vec<PathKey>>,
-    rendered_hovered: Option<Vec<PathKey>>,
     services: ServiceSnapshot,
+    pending: Vec<u32>,
     dirty: bool,
     reloads: u64,
     calls: u64,
@@ -36,263 +17,171 @@ struct RemoteView {
     output_bytes: u64,
     module_error: Option<String>,
 }
+
 impl RemoteView {
     fn new(module: Function) -> Result<Self, JsValue> {
         let services = ServiceSnapshot {
             instance: 1,
             progress: 0,
         };
-        let (frame, initial_input, initial_output) = call(
+        let (reply, input, output) = call(
             &module,
-            &Request {
+            &Input {
                 services: services.clone(),
                 ..Default::default()
             },
         )?;
-        let frame = frame.resolve(None, &mut Vec::new()).map_err(err)?;
         Ok(Self {
             module,
-            frame,
+            frame: reply.resolve(None, &[]).map_err(err)?,
             services,
-            keys: HashMap::new(),
-            next_key: 0,
-            pending: vec![],
-            pending_values: vec![],
-            scroll_viewports: vec![],
-            time: FrameTime::default(),
-            rendered_time: FrameTime::default(),
-            viewport: [720., 820.],
-            window_occluded: false,
-            display_preferences: Default::default(),
-            rendered_scrolls: vec![],
-            hovered: None,
-            rendered_hovered: None,
+            pending: Vec::new(),
             dirty: false,
             reloads: 0,
             calls: 1,
-            input_bytes: initial_input as u64,
-            output_bytes: initial_output as u64,
+            input_bytes: input as u64,
+            output_bytes: output as u64,
             module_error: None,
         })
     }
-    fn request(&self, clicks: Vec<Vec<PathKey>>, values: Vec<(Vec<PathKey>, f64)>) -> Request {
-        Request {
+
+    fn request(&self) -> Input {
+        Input {
             state: self.frame.state.clone(),
             services: self.services.clone(),
-            viewport: Some(self.viewport),
-            window_occluded: self.window_occluded,
-            display_preferences: self.display_preferences,
-            hovered: self.hovered.clone(),
-            scroll_viewports: self.scroll_viewports.clone(),
-            time: self.time,
-            clicks,
-            values,
             ..Default::default()
         }
     }
-    fn invoke(&mut self, module: &Function, request: &Request) -> Result<Reply, JsValue> {
-        let (frame, input, output) = call(module, request)?;
+
+    fn invoke(&mut self, module: &Function, request: &Input) -> Result<Reply, JsValue> {
+        let (reply, input, output) = call(module, request)?;
         self.calls += 1;
         self.input_bytes += input as u64;
         self.output_bytes += output as u64;
-        Ok(frame)
+        Ok(reply)
     }
+
     fn activate(&mut self, module: Function) -> Result<(), JsValue> {
-        // No host/UI state changes until the whole candidate frame validates.
-        let request = self.request(vec![], vec![]);
+        let request = self.request();
         let frame = self
             .invoke(&module, &request)?
-            .resolve(None, &mut Vec::new())
+            .resolve(None, &[])
             .map_err(err)?;
         self.module = module;
         self.accept(frame);
         self.reloads += 1;
         Ok(())
     }
+
     fn accept(&mut self, frame: Frame) {
         self.frame = frame;
-        self.rendered_time = self.time;
-        self.rendered_scrolls = self.scroll_viewports.clone();
-        self.rendered_hovered = self.hovered.clone();
         self.dirty = false;
         self.module_error = None;
     }
-    fn dispatch(
-        &mut self,
-        clicks: Vec<Vec<PathKey>>,
-        values: Vec<(Vec<PathKey>, f64)>,
-    ) -> Result<(), JsValue> {
-        let mut request = self.request(clicks, values);
-        self.update(&mut request)?;
-        Ok(())
-    }
-    fn update(&mut self, request: &mut Request) -> Result<bool, JsValue> {
+
+    fn update(&mut self, mut request: Input) -> bool {
         request.base = Some(self.frame.revision);
         let module = self.module.clone();
-        let reply = self.invoke(&module, request)?;
-        if !request.key_events.is_empty() && !reply.key_handled {
-            return Ok(false);
-        }
-        let frame = reply
-            .resolve(request.base, &mut self.frame.nodes)
-            .map_err(err)?;
-        self.accept(frame);
-        Ok(true)
-    }
-    fn replay(&mut self, ui: &mut UiContext<'_>) {
-        let mut hovered = None;
-        struct Replay<'a> {
-            hovered: &'a mut Option<Vec<PathKey>>,
-            keys: &'a mut HashMap<Vec<PathKey>, ReplayKey>,
-            next: &'a mut u64,
-            clicks: &'a mut Vec<Vec<PathKey>>,
-            values: &'a mut Vec<(Vec<PathKey>, f64)>,
-            scrolls: &'a mut Vec<(Vec<PathKey>, [f32; 2])>,
-        }
-        impl Replay<'_> {
-            fn nodes(
-                &mut self,
-                ui: &mut UiContext<'_>,
-                nodes: &[ViewNode],
-                path: &mut Vec<PathKey>,
-            ) {
-                for n in nodes {
-                    path.push(n.key.clone());
-                    let key = if let Some(entry) = self.keys.get_mut(path.as_slice()) {
-                        entry.visited = true;
-                        entry.id
-                    } else {
-                        *self.next += 1;
-                        let id = *self.next;
-                        self.keys
-                            .insert(path.clone(), ReplayKey { id, visited: true });
-                        id
-                    };
-                    if let Some(bitmap) = &n.bitmap {
-                        ui.bitmap_element(Key::Number(key), n.style, &n.text, bitmap);
-                    } else if n.kind == plico::Kind::Shader {
-                        if let Some(params) = &n.shader {
-                            ui.shader_element(Key::Number(key), n.style, &n.text, params);
-                        }
-                    } else if n.kind == plico::Kind::Text {
-                        ui.rich_text_element(Key::Number(key), n.style, &n.text, &n.spans);
-                    } else if n.kind == plico::Kind::Slider {
-                        if let Some(mut range) = n.numeric
-                            && let Some(value) =
-                                ui.slider_element(Key::Number(key), n.style, &n.text, &mut range)
-                        {
-                            self.values.push((path.clone(), value));
-                        }
-                    } else {
-                        let (_, clicked) = ui.element_with_grid(
-                            Key::Number(key),
-                            n.kind,
-                            n.style,
-                            &n.text,
-                            n.grid.as_ref(),
-                            |ui| {
-                                if ui.hovered() {
-                                    *self.hovered = Some(path.clone());
-                                }
-                                if n.style.scroll_y
-                                    && let Some(viewport) = ui.scroll_viewport()
-                                {
-                                    if let Some((_, old)) =
-                                        self.scrolls.iter_mut().find(|(p, _)| p == path)
-                                    {
-                                        if *old != viewport {
-                                            *old = viewport;
-                                            ui.request_rebuild();
-                                        }
-                                    } else {
-                                        self.scrolls.push((path.clone(), viewport));
-                                        ui.request_rebuild();
-                                    }
-                                }
-                                self.nodes(ui, &n.children, path);
-                            },
-                        );
-                        if clicked {
-                            self.clicks.push(path.clone());
-                        }
-                    }
-                    path.pop();
-                }
+        let result = self.invoke(&module, &request).and_then(|reply| {
+            if !request.key_events.is_empty() && !reply.key_handled {
+                return Ok(None);
             }
-        }
-        Replay {
-            hovered: &mut hovered,
-            keys: &mut self.keys,
-            next: &mut self.next_key,
-            clicks: &mut self.pending,
-            values: &mut self.pending_values,
-            scrolls: &mut self.scroll_viewports,
-        }
-        .nodes(ui, &self.frame.nodes, &mut Vec::new());
-        self.hovered = hovered;
-        // Virtualized children are unmounted. Do not retain a path-to-ID entry
-        // for every row ever visited during a long session.
-        self.keys.retain(|_, key| std::mem::take(&mut key.visited));
-        self.scroll_viewports
-            .retain(|(path, _)| self.keys.contains_key(path));
-    }
-}
-impl HostView for RemoteView {
-    fn set_frame_time(&mut self, time: FrameTime) {
-        self.time = time;
-    }
-    fn theme(&self) -> Theme {
-        self.frame.theme
-    }
-    fn on_unhandled_key(&mut self, key: &plico_renderer::KeyEvent) -> bool {
-        let mut request = self.request(vec![], vec![]);
-        request.key_events.push(key.clone());
-        match self.update(&mut request) {
-            Ok(handled) => handled,
-            Err(e) => {
-                self.module_error = Some(format!("{e:?}"));
+            reply
+                .resolve(request.base, &self.frame.nodes)
+                .map(Some)
+                .map_err(err)
+        });
+        match result {
+            Ok(Some(frame)) => {
+                self.accept(frame);
+                true
+            }
+            Ok(None) => false,
+            Err(error) => {
+                self.module_error = Some(format!("{error:?}"));
+                self.dirty = false;
                 false
             }
         }
     }
-    fn show(&mut self, ui: &mut UiContext<'_>) {
-        self.dirty |= self.window_occluded != ui.window_occluded()
-            || self.display_preferences != ui.display_preferences();
-        self.window_occluded = ui.window_occluded();
-        self.display_preferences = ui.display_preferences();
-        let resized = self.viewport != ui.viewport_size();
-        self.viewport = ui.viewport_size();
-        let clicks = std::mem::take(&mut self.pending);
-        let values = std::mem::take(&mut self.pending_values);
-        let input = !clicks.is_empty() || !values.is_empty();
-        let ticking = (self.frame.requests & plico::Changes::ANIMATE.bits() != 0)
-            && self.time != self.rendered_time;
-        if (self.dirty
-            || resized
-            || input
-            || ticking
-            || self.rendered_scrolls != self.scroll_viewports
-            || self.rendered_hovered != self.hovered)
-            && let Err(e) = self.dispatch(clicks, values)
-        {
-            self.module_error = Some(format!("{e:?}"));
-            self.dirty = false;
-            self.frame.requests &= !plico::Changes::ANIMATE.bits();
+}
+
+impl TreeView for RemoteView {
+    fn on_unhandled_key(&mut self, key: &plico::KeyEvent) -> bool {
+        let mut request = self.request();
+        request.key_events.push(key.clone());
+        self.update(request)
+    }
+
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        if self.dirty {
+            self.update(self.request());
         }
-        let previous_hover = self.hovered.clone();
-        self.replay(ui);
-        if previous_hover != self.hovered {
-            ui.request_rebuild();
+        replay(
+            ui,
+            &mut self.frame.nodes.iter().peekable(),
+            0,
+            &mut self.pending,
+        );
+    }
+
+    fn commit_declaration(&mut self) -> bool {
+        if self.pending.is_empty() {
+            return false;
         }
-        if self.frame.requests & plico::Changes::ANIMATE.bits() != 0 {
-            ui.request_animation_frame();
-        }
-        if input || !self.pending.is_empty() || !self.pending_values.is_empty() {
-            ui.request_rebuild();
+        let mut request = self.request();
+        request.clicks = std::mem::take(&mut self.pending);
+        self.update(request)
+    }
+}
+
+fn replay(
+    ui: &mut Ui<'_>,
+    nodes: &mut std::iter::Peekable<std::slice::Iter<'_, Node>>,
+    depth: u8,
+    clicks: &mut Vec<u32>,
+) {
+    while nodes.peek().is_some_and(|node| node.depth == depth) {
+        let node = nodes.next().expect("peeked node");
+        let id = node.id;
+        let children = |ui: &mut Ui<'_>| replay(ui, nodes, depth + 1, clicks);
+        match &node.widget {
+            Widget::Scroll => {
+                scroll().key(id).size_full().show(ui, children);
+            }
+            Widget::Column { padding, gap } => {
+                column()
+                    .key(id)
+                    .width_full()
+                    .padding(f32::from(*padding))
+                    .gap(f32::from(*gap))
+                    .show(ui, children);
+            }
+            Widget::Row { gap } => {
+                row().key(id).gap(f32::from(*gap)).show(ui, children);
+            }
+            Widget::Text { value, size } => {
+                text(value.as_str())
+                    .key(id)
+                    .font_size(f32::from(*size))
+                    .show(ui);
+            }
+            Widget::Svg { source, size } => {
+                svg_source(source.as_str())
+                    .key(id)
+                    .size(f32::from(*size), f32::from(*size))
+                    .show(ui);
+            }
+            Widget::Button { label } => {
+                if button(label.as_str()).key(id).show(ui).clicked() {
+                    clicks.push(id);
+                }
+            }
         }
     }
 }
-fn call(module: &Function, request: &Request) -> Result<(Reply, usize, usize), JsValue> {
+
+fn call(module: &Function, request: &Input) -> Result<(Reply, usize, usize), JsValue> {
     let input = rkyv::to_bytes::<rkyv::rancor::Error>(request).map_err(err)?;
     if input.len() > CAPACITY {
         return Err(err("UI request exceeds buffer capacity"));
@@ -312,12 +201,11 @@ fn err(message: impl std::fmt::Display) -> JsValue {
     JsValue::from_str(&message.to_string())
 }
 
-/// Experimental independently instantiated UI module + resident browser host.
+/// Independently instantiated UI module with a retained browser host.
 #[wasm_bindgen]
 pub struct SplitHost {
-    host: WebHost<RemoteView>,
+    host: WebHost<TreeSource<RemoteView>>,
     font_loads: u64,
-    service_ticks: u64,
 }
 #[wasm_bindgen]
 impl SplitHost {
@@ -331,15 +219,19 @@ impl SplitHost {
         canvas: web_sys::HtmlCanvasElement,
         module: Function,
     ) -> Result<Self, JsValue> {
+        use plico_renderer::FrameSource;
+        let clock = plico::VirtualClock::default();
+        let mut source = TreeSource::with_clock(RemoteView::new(module)?, clock.clone());
+        source.set_semantics_enabled(true);
         Ok(Self {
-            host: WebHost::new_wgpu(
+            host: WebHost::with_source(
                 canvas,
-                RemoteView::new(module)?,
+                source,
+                clock,
                 plico_wgpu::web::BrowserBackend::Auto,
             )
             .await?,
             font_loads: 0,
-            service_ticks: 0,
         })
     }
     pub fn load_font(&mut self, bytes: Vec<u8>) {
@@ -347,41 +239,46 @@ impl SplitHost {
         self.font_loads += 1;
     }
     pub fn activate(&mut self, module: Function) -> Result<(), JsValue> {
-        self.host
-            .source
-            .try_prepare_for_event(&mut self.host.text)
-            .map_err(err)?;
-        self.host.source.update(|view| view.activate(module))?;
+        self.host.source.view_mut().activate(module)?;
+        self.host.source.request_rebuild();
         Ok(())
     }
     pub fn advance_service(&mut self) {
-        self.service_ticks += 1;
         self.host.source.update(|view| {
-            view.services.progress = self.service_ticks;
+            view.services.progress += 1;
             view.dirty = true;
         });
     }
     pub fn stats(&self) -> String {
         let view = self.host.source.view();
-        let diagnostics = self.host.source.frame_diagnostics();
         serde_json::to_string(&json!({
-            "state":view.frame.state.decode::<serde_json::Value>().ok(),"state_bytes":view.frame.state,"reset":view.frame.reset,"error":view.module_error,
-            "reloads":view.reloads,"calls":view.calls,
-            "input_bytes":view.input_bytes,"output_bytes":view.output_bytes,
-            "font_loads":self.font_loads, "text_cache":self.host.text.cache_entries(),"service":view.services,
-            "nodes":view.keys.len(),"svg_parses":diagnostics.backend.svg_parses,
-            "created":diagnostics.backend.created
+            "state": view.frame.state.decode::<serde_json::Value>().ok(),
+            "state_bytes": view.frame.state,
+            "reset": view.frame.reset,
+            "error": view.module_error,
+            "reloads": view.reloads,
+            "calls": view.calls,
+            "input_bytes": view.input_bytes,
+            "output_bytes": view.output_bytes,
+            "font_loads": self.font_loads,
+            "text_cache": self.host.text.cache_entries(),
+            "service": view.services,
+            "nodes": view.frame.nodes.len(),
+            "created": self.host.source.tree.last_created_nodes(),
         }))
         .unwrap()
     }
-    pub fn semantics(&self) -> String {
-        let nodes = self.host.source.semantics().nodes;
+    pub fn semantics(&mut self) -> String {
+        let snapshot = self.host.source.semantics();
         serde_json::to_string(
-            &nodes
+            &snapshot
+                .nodes
                 .iter()
-                .map(|n| {
+                .map(|node| {
                     json!({
-                        "label":n.label,"bounds":n.bounds,"role":format!("{:?}",n.role)
+                        "label": node.label,
+                        "bounds": node.bounds,
+                        "role": format!("{:?}", node.role),
                     })
                 })
                 .collect::<Vec<_>>(),

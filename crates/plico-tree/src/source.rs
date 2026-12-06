@@ -228,7 +228,7 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
     ) -> Result<(usize, f64, f64), FrameSourceError> {
         tcx.set_native_paragraph_scale(scale);
         self.tree.set_device_scale(scale);
-        let start_build = std::time::Instant::now();
+        let start_build = Instant::now();
         self.sync_clock_and_viewport(Size::new(width as f32, height as f32));
         if !self.initialized || self.tree.needs_rebuild {
             self.settle();
@@ -239,7 +239,7 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
         }
         let build_ms = start_build.elapsed().as_secs_f64() * 1000.;
 
-        let start_paint = std::time::Instant::now();
+        let start_paint = Instant::now();
         self.tree.paint(scene, tcx, self.viewport);
         let paint_ms = start_paint.elapsed().as_secs_f64() * 1000.;
 

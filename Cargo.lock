@@ -8823,6 +8823,7 @@ dependencies = [
  "plico-app-host",
  "plico-renderer",
  "plico-runtime",
+ "plico-tree",
  "plico-wgpu",
  "rkyv",
  "serde_json",
@@ -8830,6 +8831,7 @@ dependencies = [
  "wasm-bindgen-futures",
  "web-demo",
  "web-sys",
+ "web-time",
 ]
 
 [[package]]
