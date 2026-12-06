@@ -363,6 +363,7 @@ pub struct Button<'t> {
     key: Option<Key>,
     label: Cow<'t, str>,
     aria_label: Option<Cow<'t, str>>,
+    tooltip: Option<Cow<'t, str>>,
     icon_source: Option<&'static str>,
     icon_size: f32,
     variant: ButtonVariant,
@@ -399,6 +400,12 @@ impl<'t> Button<'t> {
 
     pub fn aria_label(mut self, label: impl Into<Cow<'t, str>>) -> Self {
         self.aria_label = Some(label.into());
+        self
+    }
+
+    /// Attach a delayed, accessible tooltip to this button.
+    pub fn tooltip(mut self, message: impl Into<Cow<'t, str>>) -> Self {
+        self.tooltip = Some(message.into());
         self
     }
 
@@ -456,7 +463,9 @@ impl<'t> Button<'t> {
         if self.style.padding == Edges::all(0.) {
             self.style.padding = Edges::new(6., 12., 6., 12.);
         }
+        let tooltip = self.tooltip.take();
         let (id, mut resp) = ui.widget(self);
+        ui.tree.tooltips.set(id, tooltip.as_deref());
         resp.hovered = ui.is_hovered(id);
         resp.focused = ui.is_focused(id);
         (id, resp)
@@ -470,7 +479,9 @@ impl<'t> Button<'t> {
         children: impl FnOnce(&mut Ui<'_>) -> R,
     ) -> InnerResponse<R> {
         self.variant = ButtonVariant::CustomBase;
+        let tooltip = self.tooltip.take();
         let (id, mut response, inner) = ui.container(self, children);
+        ui.tree.tooltips.set(id, tooltip.as_deref());
         response.hovered = ui.is_hovered(id);
         response.focused = ui.is_focused(id);
         InnerResponse { inner, response }
@@ -575,6 +586,7 @@ pub fn button<'t>(label: impl Into<Cow<'t, str>>) -> Button<'t> {
         key: None,
         label: label.into(),
         aria_label: None,
+        tooltip: None,
         icon_source: None,
         icon_size: 15.,
         variant: ButtonVariant::Standard,
@@ -594,6 +606,7 @@ pub fn button_base<'t>(accessible_label: impl Into<Cow<'t, str>>) -> Button<'t> 
         key: None,
         label: accessible_label.into(),
         aria_label: None,
+        tooltip: None,
         icon_source: None,
         icon_size: 15.,
         variant: ButtonVariant::CustomBase,

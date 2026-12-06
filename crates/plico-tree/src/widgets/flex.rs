@@ -242,6 +242,7 @@ pub struct Flex {
     style: BoxStyle,
     semantics: Option<(SemanticRole, String)>,
     selectable: bool,
+    tooltip: Option<String>,
 }
 
 impl Flex {
@@ -258,8 +259,12 @@ impl Flex {
         self
     }
 
-    pub fn key(mut self, key: impl Hash) -> Self {
-        self.key = Some(Key::of(key));
+    pub fn key(self, key: impl Hash) -> Self {
+        self.with_key(Key::of(key))
+    }
+
+    pub(super) fn with_key(mut self, key: Key) -> Self {
+        self.key = Some(key);
         self
     }
 
@@ -278,6 +283,16 @@ impl Flex {
         self.named_semantics(SemanticRole::Log, label)
     }
 
+    pub(crate) fn image_label(self, label: impl Into<String>) -> Self {
+        self.named_semantics(SemanticRole::Image, label)
+    }
+
+    /// Attach a tooltip without adding a layout child.
+    pub fn tooltip(mut self, message: impl Into<String>) -> Self {
+        self.tooltip = Some(message.into());
+        self
+    }
+
     fn named_semantics(mut self, role: SemanticRole, label: impl Into<String>) -> Self {
         self.semantics = Some((role, label.into()));
         self
@@ -292,13 +307,15 @@ impl Flex {
     /// Submit this container and build its children.
     #[track_caller]
     pub fn show<R>(
-        self,
+        mut self,
         ui: &mut Ui<'_>,
         children: impl FnOnce(&mut Ui<'_>) -> R,
     ) -> InnerResponse<R> {
         let selectable = self.selectable;
+        let tooltip = self.tooltip.take();
         let (id, response, inner) = ui.container(self, children);
         ui.tree.text_selection.set_scope(id, selectable);
+        ui.tree.tooltips.set(id, tooltip.as_deref());
         InnerResponse { inner, response }
     }
 }
@@ -379,6 +396,7 @@ impl BoxBuilder {
             style: self.style,
             semantics: None,
             selectable: false,
+            tooltip: None,
         });
         ui.tree.text_selection.set_scope(id, false);
         resp
@@ -398,6 +416,7 @@ impl BoxBuilder {
                 style: self.style,
                 semantics: None,
                 selectable: false,
+                tooltip: None,
             },
             children,
         );
@@ -415,6 +434,7 @@ pub fn column() -> Flex {
         style: BoxStyle::default(),
         semantics: None,
         selectable: false,
+        tooltip: None,
     }
 }
 
@@ -427,6 +447,7 @@ pub fn row() -> Flex {
         style: BoxStyle::default(),
         semantics: None,
         selectable: false,
+        tooltip: None,
     }
 }
 

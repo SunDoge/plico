@@ -25,6 +25,22 @@ pub struct GoldenOptions {
     pub per_mille: Option<u32>,
 }
 
+pub(crate) fn screenshot_result(
+    frame: CapturedFrame,
+    png_path: Option<String>,
+) -> Result<Screenshot> {
+    if let Some(path) = png_path {
+        frame
+            .write_png(path)
+            .map_err(|error| Error::from_reason(error.to_string()))?;
+    }
+    Ok(Screenshot {
+        width: frame.width(),
+        height: frame.height(),
+        rgba: frame.into_rgba().into(),
+    })
+}
+
 impl Session {
     fn capture_frame(&mut self, scale: f64) -> Result<CapturedFrame> {
         self.tester
@@ -52,16 +68,7 @@ impl Session {
             .map(|options| (options.scale.unwrap_or(1.), options.png_path))
             .unwrap_or((1., None));
         let frame = self.capture_frame(scale)?;
-        if let Some(path) = png_path {
-            frame
-                .write_png(path)
-                .map_err(|error| Error::from_reason(error.to_string()))?;
-        }
-        Ok(Screenshot {
-            width: frame.width(),
-            height: frame.height(),
-            rgba: frame.into_rgba().into(),
-        })
+        screenshot_result(frame, png_path)
     }
 
     /// Explicitly create or update a PNG reference for the current virtual frame.

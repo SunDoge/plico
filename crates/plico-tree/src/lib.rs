@@ -7,6 +7,7 @@ mod selection;
 pub mod source;
 pub mod style;
 pub mod testing;
+mod tooltip;
 pub mod tree;
 pub mod ui;
 mod visibility;
@@ -48,8 +49,8 @@ pub mod prelude {
             settings_row, settings_section, shader, sidebar, skeleton, slider, spacer, spinner,
             spinner_with, split_button, split_pane, stat, stepper, svg, svg_source, switch,
             table_header, table_row, tabs, tag, text, text_area, text_fmt, text_input, time_input,
-            toast, toast_host, toggle_button, token_field, toolbar, tooltip, tree_item,
-            virtual_list, web_view,
+            toast, toast_host, toggle_button, token_field, toolbar, tree_item, virtual_list,
+            web_view,
         },
     };
 }

@@ -260,22 +260,6 @@ pub fn command_palette(
     activated
 }
 
-/// Hover-aware tooltip wrapper showing a floating hint label above/below its anchor.
-#[track_caller]
-#[rustfmt::skip]
-pub fn tooltip<R>(ui: &mut Ui<'_>, tip: &str, body: impl FnOnce(&mut Ui<'_>) -> R) -> R {
-    ui.scope(|ui| {
-        let out = column().gap(4.).show(ui, body);
-        if out.response.hovered {
-            row().padding_x(8.).padding_y(4.).radius(6.).background(Color::Panel).border(1., Color::Border)
-                .elevation(Elevation::FLOATING).show(ui, |ui| {
-                    text(tip).font_size(11.).color(Color::Foreground).show(ui);
-                });
-        }
-        out.inner
-    })
-}
-
 /// Managed stack of dismissible toast notifications.
 #[track_caller]
 #[rustfmt::skip]

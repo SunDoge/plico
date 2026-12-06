@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { pixels } from "../support/pixels";
 import { target } from "../tests/fixtures";
 
 test("rating previews an empty star without changing its committed value", () => {
-  const ui = mountPreview("rating");
+  const ui = mountRetainedPreview("rating");
   const rating = target("slider", "Rating");
   const { left, top, right, bottom } = ui.control(rating).bounds;
   const side = bottom - top;

@@ -191,6 +191,7 @@ pub(crate) struct TreeInner {
     pub(crate) env: EnvStack,
     pub(crate) viewport: Size,
     pub(crate) visibility: crate::visibility::Visibility,
+    pub(crate) tooltips: crate::tooltip::Tooltips,
     pub(crate) text_selection: crate::selection::Selection,
     pub(crate) display_preferences: DisplayPreferences,
     pub(crate) safe_area: Edges<f32>,
@@ -239,6 +240,7 @@ impl TreeInner {
             env: EnvStack::default(),
             viewport: Size::new(800., 600.),
             visibility: Default::default(),
+            tooltips: Default::default(),
             text_selection: Default::default(),
             display_preferences: DisplayPreferences::default(),
             safe_area: Edges::all(0.),
@@ -331,6 +333,7 @@ impl TreeInner {
             }
             self.overlays.retain(|&oid| oid != id);
             self.visibility.remove(id);
+            self.tooltips.remove(id);
             for (_, child) in pod.children {
                 self.remove_subtree(child);
             }
@@ -638,6 +641,23 @@ impl TreeInner {
             }
         }
         self.hit_node(self.root, point, query)
+    }
+
+    fn tooltip_at(&self, point: KurboPoint) -> Option<NodeId> {
+        self.hit_at(point, |id, _, _| self.tooltips.contains(id).then_some(id))
+    }
+
+    pub(crate) fn refresh_tooltips(&mut self) -> bool {
+        if self.tooltips.is_empty() {
+            return false;
+        }
+        let hover = self
+            .pointer_position
+            .and_then(|point| self.tooltip_at(point));
+        let focus = self
+            .focused
+            .filter(|id| self.window_focused && self.tooltips.contains(*id));
+        self.tooltips.refresh(hover, focus, self.event_time)
     }
 
     fn hit_node<T>(
@@ -977,6 +997,9 @@ impl Tree {
             self.layout_geometry(text, viewport);
         }
         self.inner.validate_modal_text_selection();
+        if self.inner.layout_runs != 0 {
+            self.inner.refresh_tooltips();
+        }
     }
 
     pub(crate) fn geometry_dirty(&self) -> bool {
@@ -1078,6 +1101,17 @@ impl Tree {
             self.inner
                 .paint_node_direct(overlay_id, transform, scene, text, &self.theme);
         }
+        self.inner.tooltips.advance(self.time.now);
+        if let Some(anchor) = self
+            .inner
+            .tooltips
+            .shown()
+            .and_then(|id| self.inner.rect_of(id))
+        {
+            self.inner
+                .tooltips
+                .paint(anchor, viewport, scene, text, &self.theme, transform);
+        }
         self.needs_paint = false;
     }
 
@@ -1164,8 +1198,11 @@ impl Tree {
             };
             widget.accessibility(&cx, &mut node);
         }
-        let has_meaning =
-            node.role != SemanticRole::Generic || node.label.is_some() || node.value.is_some();
+        let tip = self.inner.tooltips.describe(id, &mut node);
+        let has_meaning = node.role != SemanticRole::Generic
+            || node.label.is_some()
+            || node.value.is_some()
+            || tip.is_some();
         if has_meaning {
             let slot_idx = nodes.len();
             nodes.push(node);
@@ -1173,6 +1210,10 @@ impl Tree {
             let mut child_ids = Vec::new();
             for &(_, child) in &pod.children {
                 self.project_semantics(child, nodes, &mut child_ids);
+            }
+            if let Some(tip) = tip {
+                child_ids.push(tip.id);
+                nodes.push(tip);
             }
             nodes[slot_idx].children = child_ids;
         } else {
@@ -1186,6 +1227,33 @@ impl Tree {
 
     /// Route a platform [`UiEvent`] through hit-testing, focus, and retained widgets.
     pub fn handle_event(&mut self, event: &UiEvent) -> EventResult {
+        if self.inner.tooltips.is_empty() {
+            return self.handle_widget_event(event);
+        }
+        let target = match event {
+            UiEvent::Pointer(ev) if ev.phase == PointerPhase::Down => self
+                .inner
+                .tooltip_at(KurboPoint::new(ev.position.x, ev.position.y)),
+            _ => None,
+        };
+        if self
+            .inner
+            .tooltips
+            .input(event, target, self.inner.event_time)
+        {
+            self.needs_paint = true;
+            return EventResult {
+                request_paint: true,
+                ..EventResult::HANDLED
+            };
+        }
+        let mut result = self.handle_widget_event(event);
+        result.request_paint |= self.inner.refresh_tooltips();
+        self.needs_paint |= result.request_paint;
+        result
+    }
+
+    fn handle_widget_event(&mut self, event: &UiEvent) -> EventResult {
         match event {
             UiEvent::Pointer(ev) => {
                 let pt = KurboPoint::new(ev.position.x, ev.position.y);

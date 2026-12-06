@@ -1,0 +1,291 @@
+//! Window-level tooltip behavior adapted from MyGO ui/tooltip.go (MIT, e577a4d7).
+
+use std::{collections::HashMap, sync::Arc, time::Duration};
+
+use kurbo::{Affine, Rect, Vec2};
+use peniko::Fill;
+use plico_renderer::{
+    KeyPhase, PointerButton, PointerPhase, Scene, SemanticNode, SemanticRole, TextContext, UiEvent,
+    corner_shape::corner_shape,
+    style::{CornerRadii, TextAlign},
+    text::{brush_for_color, layout_text_styled},
+};
+
+use crate::{
+    NodeId, Size,
+    style::{Color, Theme, resolve_color},
+};
+
+const DELAY: Duration = Duration::from_millis(600);
+const WARM: Duration = Duration::from_millis(400);
+
+struct Tip {
+    id: NodeId,
+    message: Arc<str>,
+}
+
+#[derive(Default)]
+pub(crate) struct Tooltips {
+    tips: HashMap<NodeId, Tip>,
+    hover: Option<NodeId>,
+    focus: Option<NodeId>,
+    hover_since: Duration,
+    focus_since: Duration,
+    pointer_focus: bool,
+    dismissed: Option<NodeId>,
+    shown: Option<NodeId>,
+    bounds: Option<Rect>,
+    last_hidden: Option<Duration>,
+    deadline: Option<Duration>,
+}
+
+impl Tooltips {
+    pub(crate) fn set(&mut self, anchor: NodeId, message: Option<&str>) {
+        if let Some(message) = message.filter(|message| !message.is_empty()) {
+            let tip = self.tips.entry(anchor).or_insert_with(|| Tip {
+                id: NodeId::allocate(anchor.slot()),
+                message: Arc::from(message),
+            });
+            if tip.message.as_ref() != message {
+                tip.message = Arc::from(message);
+            }
+        } else {
+            self.remove(anchor);
+        }
+    }
+
+    pub(crate) fn remove(&mut self, anchor: NodeId) {
+        self.tips.remove(&anchor);
+        if self.shown == Some(anchor) {
+            self.shown = None;
+            self.bounds = None;
+        }
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.tips.is_empty()
+    }
+
+    pub(crate) fn contains(&self, id: NodeId) -> bool {
+        self.tips.contains_key(&id)
+    }
+
+    pub(crate) fn deadline(&self) -> Option<Duration> {
+        self.deadline.filter(|_| !self.is_empty())
+    }
+
+    pub(crate) fn shown(&self) -> Option<NodeId> {
+        self.shown
+    }
+
+    pub(crate) fn semantic_focus(&mut self) {
+        self.pointer_focus = false;
+    }
+
+    pub(crate) fn dismiss(&mut self, id: NodeId) {
+        if self.contains(id) {
+            self.dismissed = Some(id);
+        }
+    }
+
+    /// Record input modality before focus and ordinary pointer input are routed.
+    /// Escape first closes the visible tooltip, even inside a modal.
+    pub(crate) fn input(
+        &mut self,
+        event: &UiEvent,
+        pressed: Option<NodeId>,
+        now: Duration,
+    ) -> bool {
+        match event {
+            UiEvent::Pointer(event)
+                if event.phase == PointerPhase::Down
+                    && event.button == Some(PointerButton::Primary) =>
+            {
+                self.pointer_focus = true;
+                if let Some(anchor) = pressed {
+                    self.dismiss(anchor);
+                }
+            }
+            UiEvent::Key(key) if key.phase == KeyPhase::Down => match key.key.as_str() {
+                "Escape" if self.shown.is_some() => {
+                    self.dismissed = self.shown;
+                    self.advance(now);
+                    return true;
+                }
+                "Tab" | "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight" => {
+                    self.pointer_focus = false;
+                }
+                "Enter" | " " | "Space" => {
+                    if let Some(anchor) = self.focus {
+                        self.dismiss(anchor);
+                    }
+                }
+                _ => {}
+            },
+            _ => {}
+        }
+        false
+    }
+
+    pub(crate) fn refresh(
+        &mut self,
+        hover: Option<NodeId>,
+        focus: Option<NodeId>,
+        now: Duration,
+    ) -> bool {
+        let focus = if self.pointer_focus { None } else { focus };
+        let changed = (self.hover, self.focus) != (hover, focus);
+        if self.hover != hover {
+            self.hover = hover;
+            self.hover_since = now;
+        }
+        if self.focus != focus {
+            self.focus = focus;
+            self.focus_since = now;
+        }
+        if self.dismissed != hover && self.dismissed != focus {
+            self.dismissed = None;
+        }
+        self.advance(now) || changed
+    }
+
+    pub(crate) fn advance(&mut self, now: Duration) -> bool {
+        let hover = self
+            .hover
+            .filter(|id| Some(*id) != self.dismissed && self.contains(*id));
+        let focus = self
+            .focus
+            .filter(|id| Some(*id) != self.dismissed && self.contains(*id));
+        let (shown, deadline) =
+            if focus.is_some() && (hover.is_none() || self.focus_since >= self.hover_since) {
+                (focus, None)
+            } else if let Some(hover) = hover {
+                let warm = self.shown.is_some()
+                    || self
+                        .last_hidden
+                        .is_some_and(|hidden| self.hover_since <= hidden.saturating_add(WARM));
+                let ready = self.hover_since.saturating_add(DELAY);
+                if warm || now >= ready {
+                    (Some(hover), None)
+                } else {
+                    (None, Some(ready))
+                }
+            } else {
+                (None, None)
+            };
+        let changed = (shown, deadline) != (self.shown, self.deadline);
+        if shown != self.shown {
+            if self.shown.is_some() {
+                self.last_hidden = Some(now);
+            }
+            self.bounds = None;
+            self.shown = shown;
+        }
+        self.deadline = deadline;
+        changed
+    }
+
+    pub(crate) fn describe(&self, anchor: NodeId, node: &mut SemanticNode) -> Option<SemanticNode> {
+        let tip = self.tips.get(&anchor)?;
+        node.described_by.push(tip.id.raw());
+        let rect = if self.shown == Some(anchor) {
+            self.bounds.unwrap_or_default()
+        } else {
+            Rect::ZERO
+        };
+        Some(SemanticNode {
+            id: tip.id.raw(),
+            role: SemanticRole::Tooltip,
+            label: Some(tip.message.to_string()),
+            value: None,
+            numeric_value: None,
+            min_numeric_value: None,
+            max_numeric_value: None,
+            numeric_value_step: None,
+            bounds: [
+                rect.x0 as f32,
+                rect.y0 as f32,
+                rect.x1 as f32,
+                rect.y1 as f32,
+            ],
+            children: Vec::new(),
+            controls: Vec::new(),
+            described_by: Vec::new(),
+            relations: None,
+            active_descendant: None,
+            disabled: false,
+            states: Default::default(),
+        })
+    }
+
+    pub(crate) fn paint(
+        &mut self,
+        anchor: Rect,
+        viewport: Size,
+        scene: &mut Scene,
+        text: &mut TextContext,
+        theme: &Theme,
+        transform: Affine,
+    ) {
+        let Some(tip) = self.shown.and_then(|id| self.tips.get(&id)) else {
+            return;
+        };
+        let unit = f64::from(theme.metrics.spacing);
+        let (pad_x, pad_y, gap) = (2. * unit, 1.25 * unit, 1.5 * unit);
+        let max_w = f64::from(viewport.width);
+        let max_h = f64::from(viewport.height);
+        let width = (unit * 80.).min(max_w - 2. * (unit + pad_x));
+        if width <= 0. || max_h <= 2. * unit {
+            self.bounds = None;
+            return;
+        }
+        let layout = layout_text_styled(
+            text,
+            tip.message.clone(),
+            f32::from(theme.metrics.font_size.saturating_sub(1)),
+            400.,
+            false,
+            None,
+            TextAlign::Start,
+            brush_for_color(resolve_color(theme, Color::Surface)),
+            Arc::from([]),
+            None,
+            Some(width as f32),
+        );
+        let w = f64::from(layout.width().ceil()).min(width) + 2. * pad_x;
+        let h = (f64::from(layout.height().ceil()) + 2. * pad_y).min(max_h - 2. * unit);
+        let x = (anchor.center().x - w / 2.).clamp(unit, (max_w - unit - w).max(unit));
+        let above = anchor.y0 - gap - h;
+        let y = if above >= unit {
+            above
+        } else {
+            anchor.y1 + gap
+        }
+        .clamp(unit, max_h - h - unit);
+        let rect = Rect::new(x, y, x + w, y + h);
+        self.bounds = Some(rect);
+        let radius = 1.25 * unit;
+        let shape = corner_shape(rect, CornerRadii::uniform(radius as f32), 1.);
+        scene.draw_box_shadow(
+            transform,
+            rect + Vec2::new(0., 2.),
+            peniko::Color::from_rgba8(0, 0, 0, 51),
+            radius,
+            4.,
+        );
+        scene.fill(
+            Fill::NonZero,
+            transform,
+            resolve_color(theme, Color::Foreground),
+            None,
+            &shape,
+        );
+        scene.push_clip_layer(transform, &shape);
+        let glyphs = text.glyph_scene(&layout);
+        scene.append_cached_scene(
+            (*glyphs).clone(),
+            transform * Affine::translate((x + pad_x, y + pad_y)),
+        );
+        scene.pop_layer();
+    }
+}

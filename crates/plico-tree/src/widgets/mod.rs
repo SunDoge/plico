@@ -13,6 +13,7 @@ mod glass_surface;
 pub use glass_surface::glass_surface;
 mod alert_dialog;
 pub mod aspect_fit;
+mod avatar;
 pub mod button;
 mod checkbox_face;
 mod checkbox_group;
@@ -44,6 +45,7 @@ mod virtual_list;
 
 pub use alert_dialog::{AlertButton, AlertChoice, alert_dialog};
 pub use aspect_fit::{AspectFit, AspectFitWidget, aspect_fit};
+pub use avatar::{Avatar, avatar};
 pub use button::{Button, ButtonVariant, ButtonWidget, button, button_base};
 pub use checkbox_group::{CheckboxGroupItem, checkbox_group};
 pub use composed::{collapsible, segmented};
@@ -71,15 +73,14 @@ pub use inputs::{
     search_field, time_input, token_field,
 };
 pub use kit::{
-    TableColumn, accordion, avatar, breadcrumbs, chip, empty_state, panel, popover, radio, select,
-    sidebar, skeleton, split_pane, stat, table_header, table_row, tabs, tag, toast, toolbar,
-    tree_item,
+    TableColumn, accordion, breadcrumbs, chip, empty_state, panel, popover, radio, select, sidebar,
+    skeleton, split_pane, stat, table_header, table_row, tabs, tag, toast, toolbar, tree_item,
 };
 pub use number_input::{NumberInput, number_input};
 pub use overlay::{Modal, ModalWidget, modal};
 pub use overlays::{
     SplitAction, combobox, command_palette, menu_button, radio_group, split_button, toast_host,
-    toggle_button, tooltip,
+    toggle_button,
 };
 pub use range_slider::{RangeSlider, range_slider};
 pub use scroll::{Scroll, ScrollAxis, ScrollWidget, scroll};

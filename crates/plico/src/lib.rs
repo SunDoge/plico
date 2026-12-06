@@ -34,6 +34,8 @@ mod engine;
 mod gestures;
 mod view_input;
 pub use view_input::{ViewInput, ViewInputHandler};
+#[doc(hidden)]
+pub mod avatar_appearance;
 pub mod icons;
 mod indicator;
 mod inline_link;

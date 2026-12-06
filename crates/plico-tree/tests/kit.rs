@@ -34,7 +34,7 @@ impl TreeView for KitDemo {
                                     self.chip_active = !self.chip_active;
                                 }
                                 tag(ui, "v2");
-                                avatar(ui, "PL", 28.);
+                                avatar("Plico Labs").size(28.).show(ui);
                             });
                             row().gap(8.).show(ui, |ui| {
                                 if radio(ui, "Fast", self.radio_choice == 0) {

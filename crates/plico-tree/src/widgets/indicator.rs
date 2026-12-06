@@ -45,8 +45,11 @@ impl Widget for Indicator {
     }
 
     fn layout(&mut self, _cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
-        self.style
-            .resolve_size(constraints, constraints.max.width, constraints.max.height)
+        // During an intrinsic flex measurement a percentage width may be
+        // unresolved. Use the track's minimum instead of the unbounded limit.
+        let intrinsic_width =
+            BoxStyle::resolve_axis(self.style.min_width, constraints.max.width, 0.);
+        self.style.resolve_size(constraints, intrinsic_width, 0.)
     }
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {

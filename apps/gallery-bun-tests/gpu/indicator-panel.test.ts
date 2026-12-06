@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { pixels } from "../support/pixels";
 import { target } from "../tests/fixtures";
 
 test("disk and battery paint opposite inclusive warning and critical thresholds", () => {
-  const ui = mountPreview("meter--indicators");
+  const ui = mountRetainedPreview("meter--indicators");
   ui.resize(460, 360);
   const ink = (label: string) => {
     const b = ui.control(target("meter", label)).bounds;

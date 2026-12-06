@@ -205,6 +205,8 @@ impl<V: TreeView> TreeSource<V> {
         }
         if self.tree.needs_rebuild {
             self.settle();
+            // An earlier sibling may read the value before the widget applies the edit.
+            self.settle();
         } else {
             self.last_semantics = None;
         }
@@ -400,6 +402,8 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
                         properties: PointerProperties::default(),
                     })
                 };
+                self.tree.inner.tooltips.dismiss(id);
+                self.tree.inner.refresh_tooltips();
                 let down = self.tree.inner.dispatch_to(id, &make(PointerPhase::Down));
                 let up = self.tree.inner.dispatch_to(id, &make(PointerPhase::Up));
                 if down.request_rebuild || up.request_rebuild {
@@ -423,6 +427,8 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
                 }
                 let changed = self.tree.focused() != Some(id);
                 self.tree.inner.focus_with_reveal(id);
+                self.tree.inner.tooltips.semantic_focus();
+                self.tree.inner.refresh_tooltips();
                 self.tree.needs_paint = true;
                 if changed {
                     self.settle();
@@ -542,6 +548,7 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
             .rebuild_at()
             .into_iter()
             .chain(self.tree.paint_deadline())
+            .chain(self.tree.inner.tooltips.deadline())
             .min()?;
         let now = self.clock.as_ref()?.now();
         Instant::now().checked_add(deadline.saturating_sub(now))

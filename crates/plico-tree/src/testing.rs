@@ -85,14 +85,15 @@ impl<V: TreeView> TreeTester<V> {
         self.frame();
     }
 
+    /// Logical pixel dimensions of the test window.
+    pub fn viewport_size(&self) -> (u32, u32) {
+        (self.viewport.width as u32, self.viewport.height as u32)
+    }
+
     pub fn frame(&mut self) {
+        let size = self.viewport_size();
         self.source
-            .render_frame(
-                &mut self.scene,
-                &mut self.text,
-                (self.viewport.width as u32, self.viewport.height as u32),
-                1.,
-            )
+            .render_frame(&mut self.scene, &mut self.text, size, 1.)
             .expect("TreeTester render_frame");
     }
 

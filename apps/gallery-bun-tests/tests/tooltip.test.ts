@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mountPreview } from "../generated";
+import { mountPreview, mountRetainedPreview } from "../generated";
 import { centerOf } from "../support/geometry";
 import { button, target } from "./fixtures";
 
@@ -7,7 +7,7 @@ test.each([
   { dialog: false, label: "Publish", reason: "Choose a destination to publish." },
   { dialog: true, label: "Print", reason: "Connect a printer first." },
 ])("disabled $label explains itself on hover and ignores activation", ({ dialog, label, reason }) => {
-  const ui = mountPreview("tooltip");
+  const ui = mountRetainedPreview("tooltip");
   if (dialog) {
     ui.click(button("Export"));
     ui.settle();
@@ -23,6 +23,8 @@ test.each([
   expect(ui.visible(tip)).toBe(false);
   ui.advance(1_000_000);
   expect(ui.visible(tip)).toBe(true);
+  expect(ui.control(control).bounds).toEqual(disabled.bounds);
+  expect(ui.control(tip).bounds.bottom).toBeLessThan(disabled.bounds.top);
   ui.clickAt(...point);
   ui.advance(700_000_000);
   expect(ui.visible(tip)).toBe(false);
@@ -71,7 +73,7 @@ test("pressing an unavailable menu item keeps its reason and menu open", () => {
 });
 
 test("tooltip precedence follows anchor changes across keyboard and pointer input", () => {
-  const ui = mountPreview("tooltip");
+  const ui = mountRetainedPreview("tooltip");
   const exporter = button("Export");
   const exportTip = target("tooltip", "Exports a copy of the current project.");
   const publishTip = target("tooltip", "Choose a destination to publish.");
@@ -88,7 +90,7 @@ test("tooltip precedence follows anchor changes across keyboard and pointer inpu
   expect(ui.visible(publishTip)).toBe(true);
   expect(ui.visible(exportTip)).toBe(false);
 
-  const other = mountPreview("tooltip");
+  const other = mountRetainedPreview("tooltip");
   other.movePointer(x, y);
   other.advance(600_000_000);
   expect(other.visible(publishTip)).toBe(true);

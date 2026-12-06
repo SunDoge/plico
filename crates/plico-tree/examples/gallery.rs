@@ -132,7 +132,7 @@ impl Gallery {
                     button("Disabled").disabled(true).show(ui);
                     badge(ui, &format!("Clicks: {}", self.clicks), Tone::Neutral);
                     tag(ui, "v2");
-                    avatar(ui, "PL", 30.);
+                    avatar("Plico Labs").size(30.).show(ui);
                 });
                 segmented(ui, &mut self.segment, &["Compact", "Standard", "Spacious"]);
                 row().gap(8.).align(Align::Center).show(ui, |ui| {

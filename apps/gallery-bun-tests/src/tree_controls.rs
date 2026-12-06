@@ -123,6 +123,8 @@ pub struct TreeSession {
     tester: TreeTester<Controls>,
     pub(crate) clipboard: TestClipboard,
     native_menu: Option<plico_renderer::EffectRequest>,
+    #[cfg(feature = "gpu-tests")]
+    capture: plico_desktop::CaptureSession,
 }
 
 impl TreeSession {
@@ -131,6 +133,8 @@ impl TreeSession {
             tester,
             clipboard: TestClipboard::default(),
             native_menu: None,
+            #[cfg(feature = "gpu-tests")]
+            capture: Default::default(),
         }
     }
 
@@ -167,6 +171,55 @@ impl TreeSession {
     #[napi]
     pub fn controls(&self, role: Option<String>) -> Result<Vec<ControlState>> {
         ControlState::from_snapshot(&self.tester.semantics(), role.as_deref())
+    }
+
+    #[napi]
+    pub fn resize(&mut self, width: u32, height: u32) -> Result<()> {
+        if width == 0 || height == 0 {
+            return Err(Error::from_reason("viewport size must be positive"));
+        }
+        self.tester.resize(width, height);
+        Ok(())
+    }
+
+    /// Capture the retained frame using the offscreen wgpu renderer.
+    #[cfg(feature = "gpu-tests")]
+    #[napi]
+    pub fn screenshot(
+        &mut self,
+        options: Option<crate::capture::ScreenshotOptions>,
+    ) -> Result<crate::capture::Screenshot> {
+        let (width, height) = self.tester.viewport_size();
+        let scale = options
+            .as_ref()
+            .and_then(|options| options.scale)
+            .unwrap_or(1.);
+        let frame = self
+            .capture
+            .render(
+                &mut self.tester.source,
+                plico_desktop::CaptureOptions {
+                    width,
+                    height,
+                    scale,
+                    settle_passes: 0,
+                },
+            )
+            .map_err(|error| Error::from_reason(error.to_string()))?;
+        self.tester.frame();
+        crate::capture::screenshot_result(frame, options.and_then(|options| options.png_path))
+    }
+
+    #[napi]
+    pub fn visible(&self, target: Target) -> Result<bool> {
+        let role = SemanticRole::from_name(&target.role).ok_or_else(|| {
+            Error::from_reason(format!("unknown semantic role {:?}", target.role))
+        })?;
+        Ok(self
+            .tester
+            .semantics()
+            .node_by_role(role, &target.label, target.occurrence())
+            .is_some_and(|node| node.bounds[0] < node.bounds[2] && node.bounds[1] < node.bounds[3]))
     }
 
     #[napi]

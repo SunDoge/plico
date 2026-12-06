@@ -1,6 +1,5 @@
-use plico::prelude::*;
+use plico_tree::prelude::*;
 
-#[component]
-pub(super) fn preview(cx: &mut UiContext) {
-    avatar(cx).name("Robin Chen").size(52.);
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    avatar("Robin Chen").size(52.).show(ui);
 }

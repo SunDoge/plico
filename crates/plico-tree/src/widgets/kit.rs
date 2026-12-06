@@ -75,18 +75,6 @@ pub fn chip(ui: &mut Ui<'_>, label: &str, selected: bool) -> bool {
     })
 }
 
-/// Circular initials avatar (`corner_smoothing = 0` for exact circle).
-#[track_caller]
-#[rustfmt::skip]
-pub fn avatar(ui: &mut Ui<'_>, initials: &str, size: f32) {
-    ui.scope(|ui| {
-        column().width(size).height(size).radius(size / 2.).corner_smoothing(0.).background(Color::Selection)
-            .border(1., Color::Accent).align(Align::Center).justify(Justify::Center).show(ui, |ui| {
-                text(initials).font_size((size * 0.4).max(10.)).weight(700).color(Color::Accent).show(ui);
-            });
-    });
-}
-
 /// Radio option button; returns `true` when clicked.
 #[track_caller]
 #[rustfmt::skip]

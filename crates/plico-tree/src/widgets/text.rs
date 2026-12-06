@@ -29,6 +29,7 @@ pub struct TextWidget {
     pub grow: f32,
     pub opacity: f32,
     cached_arc: Arc<str>,
+    semantic_hidden: bool,
     last_max_width: Option<f32>,
     selection_layout: Option<Arc<parley::Layout<[u8; 4]>>>,
 }
@@ -126,6 +127,9 @@ impl Widget for TextWidget {
     }
 
     fn accessibility(&self, _cx: &crate::AccessCx<'_>, node: &mut plico_renderer::SemanticNode) {
+        if self.semantic_hidden {
+            return;
+        }
         node.role = plico_renderer::SemanticRole::Label;
         node.label = Some(self.content.clone());
     }
@@ -143,6 +147,7 @@ pub struct Text<'t> {
     color: Color,
     grow: f32,
     opacity: f32,
+    semantic_hidden: bool,
 }
 
 impl<'t> Text<'t> {
@@ -168,6 +173,11 @@ impl<'t> Text<'t> {
 
     pub fn grow(mut self, value: f32) -> Self {
         self.grow = value;
+        self
+    }
+
+    pub(crate) fn semantic_hidden(mut self) -> Self {
+        self.semantic_hidden = true;
         self
     }
 
@@ -204,6 +214,7 @@ impl WidgetSpec for Text<'_> {
         (
             TextWidget {
                 content: s,
+                semantic_hidden: self.semantic_hidden,
                 font_size: self.font_size.unwrap_or(14.),
                 weight: self.weight,
                 color: self.color,
@@ -220,6 +231,10 @@ impl WidgetSpec for Text<'_> {
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
         let font_size = self.font_size.unwrap_or(14.);
+        if widget.semantic_hidden != self.semantic_hidden {
+            widget.semantic_hidden = self.semantic_hidden;
+            dirty |= DirtyFlags::ACCESS;
+        }
         if widget.content.as_str() != self.content.as_ref() {
             widget.content.clear();
             widget.content.push_str(&self.content);
@@ -307,6 +322,7 @@ impl<'a> FormattedText<'a> {
             color: self.color,
             grow: self.grow,
             opacity: self.opacity,
+            semantic_hidden: false,
         };
         let _ = ui.widget(spec);
         ui.tree.format_buf = buf;
@@ -324,6 +340,7 @@ pub fn text<'t>(content: impl Into<Cow<'t, str>>) -> Text<'t> {
         color: Color::Foreground,
         grow: 0.,
         opacity: 1.,
+        semantic_hidden: false,
     }
 }
 
