@@ -165,6 +165,7 @@ pub(crate) struct TreeInner {
     pub(crate) hovered: Option<NodeId>,
     pub(crate) pressed: Option<NodeId>,
     pub(crate) focused: Option<NodeId>,
+    pub(crate) window_focused: bool,
     pub(crate) visited: usize,
     pub(crate) created: usize,
     pub(crate) removed: usize,
@@ -191,6 +192,7 @@ impl TreeInner {
             hovered: None,
             pressed: None,
             focused: None,
+            window_focused: true,
             visited: 0,
             created: 0,
             removed: 0,
@@ -517,9 +519,37 @@ impl TreeInner {
         }
     }
 
+    pub(crate) fn focused_widget(&self) -> Option<&WidgetPod> {
+        self.focused
+            .filter(|_| self.window_focused)
+            .map(|id| self.pod(id))
+    }
+
+    pub(crate) fn set_focus(&mut self, focus: Option<NodeId>) {
+        if self.focused == focus {
+            return;
+        }
+        if let Some(old) = self.focused {
+            self.notify_focus(old, false);
+        }
+        self.focused = focus;
+        if let Some(id) = focus {
+            self.notify_focus(id, self.window_focused);
+        }
+    }
+
+    fn notify_focus(&mut self, id: NodeId, focused: bool) {
+        let dirty = self
+            .pod_mut(id)
+            .widget
+            .as_deref_mut()
+            .map_or(DirtyFlags::empty(), |widget| widget.focus_changed(focused));
+        self.mark_dirty(id, dirty | DirtyFlags::PAINT);
+    }
+
     pub(crate) fn dispatch_to(&mut self, id: NodeId, event: &UiEvent) -> EventResult {
         let rect = self.pod(id).world_rect;
-        let focused = self.focused == Some(id);
+        let focused = self.window_focused && self.focused == Some(id);
         let mut request_focus = None;
         let mut widget = match self.pod_mut(id).widget.take() {
             Some(w) => w,
@@ -547,13 +577,7 @@ impl TreeInner {
             self.mark_dirty(id, dirty);
         }
         if let Some(target) = request_focus {
-            if let Some(old) = self.focused
-                && old != target
-            {
-                self.mark_dirty(old, DirtyFlags::PAINT);
-            }
-            self.focused = Some(target);
-            self.mark_dirty(target, DirtyFlags::PAINT);
+            self.set_focus(Some(target));
         }
         result
     }
@@ -874,6 +898,8 @@ impl Tree {
                             result.request_rebuild |= r.request_rebuild;
                             result.request_paint |= r.request_paint;
                             result.request_layout |= r.request_layout;
+                            result.consume_key_text |= r.consume_key_text;
+                            result.clipboard = r.clipboard;
                         }
                         if result.request_rebuild {
                             self.needs_rebuild = true;
@@ -894,7 +920,7 @@ impl Tree {
                                     .as_deref()
                                     .is_some_and(Widget::focusable)
                                 {
-                                    self.inner.focused = Some(target);
+                                    self.inner.set_focus(Some(target));
                                 }
                                 let r = self.inner.dispatch_to(target, event);
                                 if r.request_rebuild {
@@ -907,7 +933,7 @@ impl Tree {
                                     ..r
                                 };
                             }
-                            self.inner.focused = None;
+                            self.inner.set_focus(None);
                             self.needs_paint = true;
                         }
                         EventResult::IGNORED
@@ -960,6 +986,20 @@ impl Tree {
                     }
                 }
                 if ev.phase == KeyPhase::Down && ev.key == "Tab" {
+                    if let Some(id) = self.inner.focused
+                        && self
+                            .inner
+                            .focused_widget()
+                            .and_then(|pod| pod.widget.as_deref())
+                            .is_some_and(Widget::accepts_text_input)
+                    {
+                        let result = self.inner.dispatch_to(id, event);
+                        if result.handled {
+                            self.needs_rebuild |= result.request_rebuild;
+                            self.needs_paint |= result.request_paint || result.request_layout;
+                            return result;
+                        }
+                    }
                     let mut focusables = Vec::new();
                     let focus_root = self
                         .inner
@@ -989,7 +1029,7 @@ impl Tree {
                             None if ev.modifiers.shift() => focusables.len() - 1,
                             None => 0,
                         };
-                        self.inner.focused = Some(focusables[next]);
+                        self.inner.set_focus(Some(focusables[next]));
                         self.needs_paint = true;
                         return EventResult {
                             handled: true,
@@ -1028,7 +1068,19 @@ impl Tree {
                 }
                 EventResult::IGNORED
             }
-            UiEvent::TextInput(_) | UiEvent::Ime(_) => {
+            UiEvent::Focus(focused) if *focused != self.inner.window_focused => {
+                self.inner.window_focused = *focused;
+                if let Some(id) = self.inner.focused {
+                    self.inner.notify_focus(id, *focused);
+                    self.needs_paint = true;
+                    return EventResult {
+                        request_paint: true,
+                        ..EventResult::IGNORED
+                    };
+                }
+                EventResult::IGNORED
+            }
+            UiEvent::TextInput(_) | UiEvent::Ime(_) | UiEvent::Paste(_) => {
                 if let Some(target) = self.inner.focused {
                     let r = self.inner.dispatch_to(target, event);
                     if r.request_rebuild {

@@ -148,6 +148,7 @@ impl Widget for ScrollWidget {
                     request_paint: true,
                     request_layout: true,
                     consume_key_text: false,
+                    clipboard: None,
                 };
             }
         }

@@ -4,13 +4,14 @@
 //! implements [`Widget`] directly and participates in the same layout,
 //! painting, hit-testing, focus, and accessibility pipeline.
 
-use std::any::Any;
+use std::{any::Any, ops::Range};
 
 use bitflags::bitflags;
 use kurbo::{Affine, Rect, Stroke};
 use peniko::Fill;
 use plico_renderer::{
-    Scene, SemanticNode, TextContext, UiEvent, corner_shape::corner_shape, style::CornerRadii,
+    ClipboardRequest, Scene, SemanticNode, TextContext, UiEvent, WidgetImeState,
+    corner_shape::corner_shape, style::CornerRadii,
 };
 
 use crate::{
@@ -96,7 +97,7 @@ impl BoxConstraints {
 }
 
 /// Outcome of handling an input event in [`Widget::on_event`].
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EventResult {
     /// Whether the event was consumed (stops bubbling).
     pub handled: bool,
@@ -108,6 +109,8 @@ pub struct EventResult {
     pub request_layout: bool,
     /// Whether a handled key event should suppress any associated text input.
     pub consume_key_text: bool,
+    /// Clipboard operation to perform after dispatching the event.
+    pub clipboard: Option<ClipboardRequest>,
 }
 
 impl EventResult {
@@ -117,6 +120,7 @@ impl EventResult {
         request_paint: false,
         request_layout: false,
         consume_key_text: false,
+        clipboard: None,
     };
 
     pub const HANDLED: Self = Self {
@@ -125,6 +129,7 @@ impl EventResult {
         request_paint: false,
         request_layout: false,
         consume_key_text: false,
+        clipboard: None,
     };
 
     pub const REBUILD: Self = Self {
@@ -133,6 +138,7 @@ impl EventResult {
         request_paint: true,
         request_layout: false,
         consume_key_text: false,
+        clipboard: None,
     };
 }
 
@@ -216,6 +222,11 @@ impl<'a> LayoutCx<'a> {
     #[inline]
     pub fn text(&mut self) -> &mut TextContext {
         self.text
+    }
+
+    /// Physical pixels per logical pixel on this frame's target.
+    pub fn device_scale(&self) -> f64 {
+        self.tree.device_scale
     }
 
     /// Direct child IDs of the current widget.
@@ -447,6 +458,33 @@ pub trait Widget: Any {
         None
     }
 
+    /// Whether the focused widget accepts platform text entry.
+    fn accepts_text_input(&self) -> bool {
+        self.ime_text().is_some()
+    }
+
+    /// Composition and selection state in widget-local coordinates.
+    fn ime_state(&self) -> Option<WidgetImeState> {
+        None
+    }
+
+    fn ime_query_text(&self, _range: Range<usize>) -> Option<plico::ImeRangeResult<String>> {
+        None
+    }
+
+    fn ime_query_bounds(&self, _range: Range<usize>) -> Option<plico::ImeRangeResult<[f32; 4]>> {
+        None
+    }
+
+    fn ime_character_index_for_point(&self, _point: plico_renderer::Point) -> Option<usize> {
+        None
+    }
+
+    /// Notify the widget when keyboard focus changes, including window activation.
+    fn focus_changed(&mut self, _focused: bool) -> DirtyFlags {
+        DirtyFlags::empty()
+    }
+
     /// Whether pointer hits inside this widget should target it (rather than pass through).
     fn interactive(&self) -> bool {
         false
@@ -461,6 +499,11 @@ pub trait Widget: Any {
     /// Whether this overlay blocks events & focus behind it (modal focus trap).
     fn is_modal(&self) -> bool {
         false
+    }
+
+    /// Synchronize any text or layout caches needed by the next event.
+    fn prepare_for_event(&mut self, _text: &mut TextContext) -> DirtyFlags {
+        DirtyFlags::empty()
     }
 
     /// Measure and lay out this widget (and any children) within `constraints`.

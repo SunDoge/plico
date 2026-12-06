@@ -3996,6 +3996,7 @@ dependencies = [
  "plico-renderer",
  "plico-sf-symbols",
  "plico-shell",
+ "plico-tree",
  "plico-video",
  "plico-wgpu",
  "pollster 1.0.1",

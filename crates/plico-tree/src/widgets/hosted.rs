@@ -4,12 +4,13 @@
 
 use std::cell::RefCell;
 use std::hash::Hash;
+use std::ops::Range;
 use std::rc::Rc;
 
 use kurbo::Affine;
 use plico_renderer::{
-    MeasureContext, PaintContext, PointerButton, PointerPhase, Scene, UiEvent,
-    Widget as RendererWidget, WidgetAvailableSpace, WidgetGeometry, style::CornerRadii,
+    MeasureContext, PaintContext, Scene, TextContext, UiEvent, Widget as RendererWidget,
+    WidgetAvailableSpace, WidgetChanges, WidgetGeometry, WidgetImeState, style::CornerRadii,
 };
 
 use crate::{
@@ -34,7 +35,11 @@ pub struct HostedWidget<W: RendererWidget + 'static> {
 
 impl<W: RendererWidget + 'static> Drop for HostedWidget<W> {
     fn drop(&mut self) {
-        self.inner.borrow_mut().unmount();
+        let mut inner = self.inner.borrow_mut();
+        if self.focused {
+            let _ = inner.focus_changed(false);
+        }
+        inner.unmount();
     }
 }
 
@@ -51,6 +56,35 @@ impl<W: RendererWidget + 'static> Widget for HostedWidget<W> {
         self.inner.borrow().accepts_input()
     }
 
+    fn accepts_text_input(&self) -> bool {
+        self.inner.borrow().accepts_text_input()
+    }
+
+    fn ime_state(&self) -> Option<WidgetImeState> {
+        self.inner.borrow().ime_state()
+    }
+
+    fn ime_query_text(&self, range: Range<usize>) -> Option<plico::ImeRangeResult<String>> {
+        self.inner.borrow().ime_query_text(range)
+    }
+
+    fn ime_query_bounds(&self, range: Range<usize>) -> Option<plico::ImeRangeResult<[f32; 4]>> {
+        self.inner.borrow().ime_query_bounds(range)
+    }
+
+    fn ime_character_index_for_point(&self, point: plico_renderer::Point) -> Option<usize> {
+        self.inner.borrow().ime_character_index_for_point(point)
+    }
+
+    fn focus_changed(&mut self, focused: bool) -> DirtyFlags {
+        self.focused = focused;
+        dirty_flags(self.inner.borrow_mut().focus_changed(focused))
+    }
+
+    fn prepare_for_event(&mut self, text: &mut TextContext) -> DirtyFlags {
+        dirty_flags(self.inner.borrow_mut().prepare_for_event(text))
+    }
+
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
         let fallback_w = if constraints.max.width.is_finite() {
             constraints.max.width
@@ -64,6 +98,7 @@ impl<W: RendererWidget + 'static> Widget for HostedWidget<W> {
         };
         let resolved = self.style.resolve_size(constraints, fallback_w, fallback_h);
         let (w, h) = (resolved.width, resolved.height);
+        let scale = cx.device_scale();
         let measured = {
             let mut inner = self.inner.borrow_mut();
             let mut mcx = MeasureContext::new(
@@ -72,7 +107,7 @@ impl<W: RendererWidget + 'static> Widget for HostedWidget<W> {
                     WidgetAvailableSpace::Definite(w),
                     WidgetAvailableSpace::Definite(h),
                 ],
-                1.,
+                scale,
                 cx.text(),
             );
             inner.measure(&mut mcx)
@@ -103,7 +138,7 @@ impl<W: RendererWidget + 'static> Widget for HostedWidget<W> {
             self.last_size = final_size;
             self.inner.borrow_mut().layout_changed(WidgetGeometry {
                 content_size: [final_size.width, final_size.height],
-                device_scale: 1.,
+                device_scale: scale,
                 local_to_window: [1., 0., 0., 1., 0., 0.],
                 window_to_local: [1., 0., 0., 1., 0., 0.],
             });
@@ -120,11 +155,12 @@ impl<W: RendererWidget + 'static> Widget for HostedWidget<W> {
             return;
         }
         let radii = CornerRadii::uniform(self.style.radius);
+        let scale = cx.device_scale();
         let mut paint = PaintContext::new_clipped_with_radii_at(
             w,
             h,
             radii,
-            1.,
+            scale,
             [1., 0., 0., 1., rect.x0, rect.y0],
             cx.text(),
         );
@@ -134,17 +170,6 @@ impl<W: RendererWidget + 'static> Widget for HostedWidget<W> {
     }
 
     fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
-        if let UiEvent::Pointer(ev) = event
-            && ev.phase == PointerPhase::Down
-            && ev.button == Some(PointerButton::Primary)
-            && self.inner.borrow().accepts_focus()
-        {
-            cx.focus_self();
-            if !self.focused {
-                self.focused = true;
-                self.inner.borrow_mut().focus_changed(true);
-            }
-        }
         let rect = cx.rect();
         let local_event = match event {
             UiEvent::Pointer(ev) => {
@@ -152,6 +177,9 @@ impl<W: RendererWidget + 'static> Widget for HostedWidget<W> {
                 local.position.x -= rect.x0;
                 local.position.y -= rect.y0;
                 UiEvent::Pointer(local)
+            }
+            UiEvent::Wheel(_) if !self.inner.borrow().accepts_wheel() => {
+                return EventResult::IGNORED;
             }
             UiEvent::Wheel(ev) => {
                 let mut local = *ev;
@@ -163,16 +191,33 @@ impl<W: RendererWidget + 'static> Widget for HostedWidget<W> {
         };
         let res = self.inner.borrow_mut().handle_event(&local_event);
         let changes = res.changes();
+        let dirty = dirty_flags(changes);
         EventResult {
             handled: res.is_handled(),
-            request_rebuild: changes.intersects(plico_renderer::WidgetChanges::LAYOUT),
-            request_paint: res.is_handled() || res.requests_redraw() || !changes.is_empty(),
-            request_layout: changes.intersects(plico_renderer::WidgetChanges::LAYOUT),
-            consume_key_text: res.is_handled(),
+            request_rebuild: changes.intersects(
+                WidgetChanges::LAYOUT
+                    | WidgetChanges::VALUE
+                    | WidgetChanges::SELECTION
+                    | WidgetChanges::HOST_VIEW,
+            ),
+            request_paint: res.is_handled() || res.requests_redraw() || !dirty.is_empty(),
+            request_layout: dirty.contains(DirtyFlags::LAYOUT),
+            consume_key_text: res.consumes_key_text(),
+            clipboard: res.clipboard_request().cloned(),
         }
     }
 
     crate::impl_widget_any!();
+}
+
+fn dirty_flags(changes: WidgetChanges) -> DirtyFlags {
+    if changes.contains(WidgetChanges::LAYOUT) {
+        DirtyFlags::LAYOUT | DirtyFlags::PAINT
+    } else if changes.is_empty() {
+        DirtyFlags::empty()
+    } else {
+        DirtyFlags::PAINT
+    }
 }
 
 /// Owned builder for hosting a framework `plico_renderer::Widget` inside `plico-tree`.
@@ -240,12 +285,19 @@ impl<W: RendererWidget + 'static> WidgetSpec for Hosted<W> {
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
         if !Rc::ptr_eq(&widget.inner, &self.inner) {
-            widget.inner.borrow_mut().unmount();
+            {
+                let mut inner = widget.inner.borrow_mut();
+                if widget.focused {
+                    let _ = inner.focus_changed(false);
+                }
+                inner.unmount();
+            }
             widget.inner = self.inner;
             {
                 let mut inner = widget.inner.borrow_mut();
                 let _ = inner.mounted();
                 let _ = inner.visibility_changed(true);
+                let _ = inner.focus_changed(widget.focused);
             }
             widget.last_size = Size::ZERO;
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;

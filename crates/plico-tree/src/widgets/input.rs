@@ -263,6 +263,7 @@ impl Widget for TextInputWidget {
                             request_rebuild: true,
                             request_paint: true,
                             consume_key_text: true,
+                            clipboard: None,
                             ..EventResult::IGNORED
                         };
                     }
@@ -271,6 +272,7 @@ impl Widget for TextInputWidget {
                             handled: true,
                             request_paint: true,
                             consume_key_text: false,
+                            clipboard: None,
                             ..EventResult::IGNORED
                         };
                     }
@@ -293,6 +295,7 @@ impl Widget for TextInputWidget {
                         request_rebuild: true,
                         request_paint: true,
                         consume_key_text: true,
+                        clipboard: None,
                         ..EventResult::IGNORED
                     };
                 }
@@ -313,6 +316,7 @@ impl Widget for TextInputWidget {
                             request_rebuild: true,
                             request_paint: true,
                             consume_key_text: true,
+                            clipboard: None,
                             ..EventResult::IGNORED
                         };
                     }

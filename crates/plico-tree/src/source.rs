@@ -7,7 +7,7 @@ use plico_renderer::{
     PointerProperties, Scene, SemanticAction, SemanticSnapshot, TextContext, UiEvent, WakeCallback,
     layout::PlacedNode,
 };
-use std::sync::Arc;
+use std::{ops::Range, sync::Arc};
 use web_time::Instant;
 
 use crate::{
@@ -186,6 +186,21 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
             self.settle();
             self.tree.layout(tcx, self.viewport);
         }
+        if let Some(id) = self.tree.focused() {
+            let dirty = self
+                .tree
+                .inner
+                .pod_mut(id)
+                .widget
+                .as_deref_mut()
+                .map_or_else(crate::DirtyFlags::empty, |widget| {
+                    widget.prepare_for_event(tcx)
+                });
+            if !dirty.is_empty() {
+                self.tree.inner.mark_dirty(id, dirty);
+                self.tree.needs_paint = true;
+            }
+        }
         Ok(())
     }
 
@@ -279,7 +294,17 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
                     return false;
                 };
                 if self.tree.inner.pods.get(idx).is_some_and(Option::is_some) {
-                    self.tree.inner.focused = Some(crate::key::NodeId(idx));
+                    if !self
+                        .tree
+                        .inner
+                        .pod(crate::key::NodeId(idx))
+                        .widget
+                        .as_deref()
+                        .is_some_and(crate::Widget::focusable)
+                    {
+                        return false;
+                    }
+                    self.tree.inner.set_focus(Some(crate::key::NodeId(idx)));
                     self.tree.needs_paint = true;
                     true
                 } else {
@@ -292,9 +317,26 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
 
     fn ime_state(&self) -> Option<ImeState> {
         let id = self.tree.focused()?;
-        let pod = self.tree.inner.pods.get(id.0)?.as_ref()?;
-        let text = pod.widget.as_deref()?.ime_text()?;
+        let pod = self.tree.inner.focused_widget()?;
+        let widget = pod.widget.as_deref()?;
         let r = pod.world_rect;
+        if let Some(state) = widget.ime_state() {
+            return Some(ImeState {
+                client_id: (id.0 as u64) + 1,
+                cursor_area: window_bounds(state.cursor_area, r.origin()),
+                surrounding_text: state.surrounding_text,
+                surrounding_cursor: state.surrounding_cursor,
+                surrounding_anchor: state.surrounding_anchor,
+                selection_utf16: state.selection_utf16,
+                selection_reversed: state.selection_reversed,
+                marked_range_utf16: state.marked_range_utf16,
+                purpose: state.purpose,
+                multiline: state.multiline,
+                completion: state.completion,
+                spellcheck: state.spellcheck,
+            });
+        }
+        let text = widget.ime_text()?;
         let utf16_len = text.encode_utf16().count();
         Some(ImeState {
             client_id: (id.0 as u64) + 1,
@@ -310,6 +352,41 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
             completion: false,
             spellcheck: false,
         })
+    }
+
+    fn ime_text_for_range(&self, range: Range<usize>) -> Option<String> {
+        self.ime_query_text(range).map(|result| result.value)
+    }
+
+    fn ime_bounds_for_range(&self, range: Range<usize>) -> Option<[f64; 4]> {
+        self.ime_query_bounds(range).map(|result| result.value)
+    }
+
+    fn ime_query_text(&self, range: Range<usize>) -> Option<plico::ImeRangeResult<String>> {
+        let widget = self.tree.inner.focused_widget()?.widget.as_deref()?;
+        widget.ime_query_text(range.start.min(range.end)..range.start.max(range.end))
+    }
+
+    fn ime_query_bounds(&self, range: Range<usize>) -> Option<plico::ImeRangeResult<[f64; 4]>> {
+        let pod = self.tree.inner.focused_widget()?;
+        let result = pod
+            .widget
+            .as_deref()?
+            .ime_query_bounds(range.start.min(range.end)..range.start.max(range.end))?;
+        Some(plico::ImeRangeResult {
+            value: window_bounds(result.value, pod.world_rect.origin()),
+            actual_range: result.actual_range,
+        })
+    }
+
+    fn ime_character_index_for_point(&self, point: RendererPoint) -> Option<usize> {
+        let pod = self.tree.inner.focused_widget()?;
+        pod.widget
+            .as_deref()?
+            .ime_character_index_for_point(RendererPoint {
+                x: point.x - pod.world_rect.x0,
+                y: point.y - pod.world_rect.y0,
+            })
     }
 
     fn base_color(&self) -> peniko::Color {
@@ -365,7 +442,24 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
             handled: r.handled,
             request_redraw: r.request_paint || r.request_rebuild || r.request_layout,
             consume_key_text: r.consume_key_text,
+            text_input: Some(
+                self.tree
+                    .inner
+                    .focused_widget()
+                    .and_then(|pod| pod.widget.as_deref())
+                    .is_some_and(crate::Widget::accepts_text_input),
+            ),
+            clipboard: r.clipboard,
             ..EventResponse::IGNORED
         }
     }
+}
+
+fn window_bounds([x0, y0, x1, y1]: [f32; 4], origin: kurbo::Point) -> [f64; 4] {
+    [
+        f64::from(x0) + origin.x,
+        f64::from(y0) + origin.y,
+        f64::from(x1) + origin.x,
+        f64::from(y1) + origin.y,
+    ]
 }

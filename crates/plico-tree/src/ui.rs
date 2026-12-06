@@ -233,7 +233,7 @@ impl<'t> Ui<'t> {
 
     #[inline]
     pub(crate) fn set_focus(&mut self, id: NodeId) {
-        self.tree.focused = Some(id);
+        self.tree.set_focus(Some(id));
     }
 
     /// Reusable formatting buffer for zero-allocation `fmt!` text.
