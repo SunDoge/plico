@@ -1,7 +1,6 @@
 //! Open custom layout widget example: `form()` / `field()` with single-pass
 //! intrinsic label-column alignment (impossible in Plico v1's immediate API!).
 
-use std::any::Any;
 use std::borrow::Cow;
 use std::sync::Arc;
 
@@ -78,13 +77,7 @@ impl Widget for FormWidget {
         cx.paint_children(scene);
     }
 
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
-    }
+    crate::impl_widget_any!();
 }
 
 pub struct FieldWidget {
@@ -169,13 +162,7 @@ impl Widget for FieldWidget {
         cx.paint_children(scene);
     }
 
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
-    }
+    crate::impl_widget_any!();
 }
 
 #[must_use = "call .show(ui, |ui| { ... }) to render"]

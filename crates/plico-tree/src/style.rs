@@ -100,6 +100,29 @@ impl Default for BoxStyle {
 }
 
 impl BoxStyle {
+    /// Resolve one layout axis against available space and an intrinsic fallback.
+    #[inline]
+    pub fn resolve_axis(len: Length, available: f32, fallback: f32) -> f32 {
+        match len {
+            Length::Px(v) => v,
+            Length::Percent(p) if available.is_finite() => available * (p / 100.),
+            _ => fallback,
+        }
+    }
+
+    /// Resolve width and height from `self` against `constraints` and fallback sizes.
+    #[inline]
+    pub fn resolve_size(
+        &self,
+        constraints: crate::widget::BoxConstraints,
+        fallback_w: f32,
+        fallback_h: f32,
+    ) -> crate::widget::Size {
+        let w = Self::resolve_axis(self.width, constraints.max.width, fallback_w);
+        let h = Self::resolve_axis(self.height, constraints.max.height, fallback_h);
+        constraints.constrain(crate::widget::Size::new(w, h))
+    }
+
     /// Convert to a `taffy::Style` for Flex/Block layout containers.
     pub fn to_taffy_flex(&self, direction: FlexDirection) -> taffy::Style {
         let to_dim = |l: Length| match l {

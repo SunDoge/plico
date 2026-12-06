@@ -1,6 +1,5 @@
 //! Owned text builder backed by Parley shaping and `plico_renderer::TextContext`.
 
-use std::any::Any;
 use std::borrow::Cow;
 use std::hash::Hash;
 use std::sync::Arc;
@@ -110,13 +109,7 @@ impl Widget for TextWidget {
         node.label = Some(self.content.clone());
     }
 
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
-    }
+    crate::impl_widget_any!();
 }
 
 /// Owned builder for text nodes. Borrows `&'t str` with zero allocation when unchanged.

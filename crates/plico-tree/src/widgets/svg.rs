@@ -1,6 +1,5 @@
 //! Owned `svg(...)`, `icon(...)`, and `svg_source(...)` builders caching parsed `plico_renderer::svg::SvgImage`.
 
-use std::any::Any;
 use std::borrow::Cow;
 use std::hash::Hash;
 
@@ -75,13 +74,7 @@ impl Widget for SvgWidget {
         scene.draw_svg(img.document().clone(), transform);
     }
 
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
-    }
+    crate::impl_widget_any!();
 }
 
 /// Owned SVG / icon builder.

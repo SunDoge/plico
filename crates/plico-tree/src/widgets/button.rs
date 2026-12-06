@@ -1,16 +1,17 @@
 //! Owned `button(...)` and `button_base(...)` builders with hover/press/focus/click
 //! and keyboard activation (Enter / Space).
 
-use std::any::Any;
 use std::borrow::Cow;
 use std::hash::Hash;
 use std::sync::Arc;
 
 use kurbo::{Affine, Stroke};
+use plico::SvgAsset;
 use plico_renderer::{
     KeyPhase, PointerButton, PointerPhase, Scene, UiEvent,
     corner_shape::corner_shape,
     style::{CornerRadii, TextAlign},
+    svg::SvgImage,
     text::{brush_for_color, layout_text_styled, single_line_text_metrics},
 };
 
@@ -37,6 +38,9 @@ pub enum ButtonVariant {
 /// Retained interactive button widget.
 pub struct ButtonWidget {
     pub label: String,
+    pub aria_label: Option<String>,
+    pub icon_source: Option<&'static str>,
+    pub icon_size: f32,
     pub variant: ButtonVariant,
     pub style: BoxStyle,
     pub font_size: f32,
@@ -44,6 +48,21 @@ pub struct ButtonWidget {
     pressed_inside: bool,
     pending_click: bool,
     cached_arc: Arc<str>,
+    cached_icon_rgb: u32,
+    cached_icon: Option<SvgImage>,
+}
+
+impl ButtonWidget {
+    fn ensure_icon(&mut self, rgb: u32) {
+        if let Some(src) = self.icon_source {
+            if self.cached_icon.is_none() || self.cached_icon_rgb != rgb {
+                self.cached_icon_rgb = rgb;
+                self.cached_icon = SvgImage::parse_with_current_color(src, rgb).ok();
+            }
+        } else {
+            self.cached_icon = None;
+        }
+    }
 }
 
 impl Widget for ButtonWidget {
@@ -73,23 +92,13 @@ impl Widget for ButtonWidget {
                 total_w += sz.width + if i > 0 { self.style.gap } else { 0. };
                 max_h = max_h.max(sz.height);
             }
-            let w = match self.style.width {
-                crate::Length::Px(v) => v,
-                crate::Length::Percent(p) if constraints.max.width.is_finite() => {
-                    constraints.max.width * (p / 100.)
-                }
-                _ => total_w,
-            };
-            let h = match self.style.height {
-                crate::Length::Px(v) => v,
-                _ => (max_h + self.style.padding.top + self.style.padding.bottom).max(
-                    match self.style.min_height {
-                        crate::Length::Px(v) => v,
-                        _ => 0.,
-                    },
-                ),
-            };
-            return constraints.constrain(Size::new(w, h));
+            let fallback_h = (max_h + self.style.padding.top + self.style.padding.bottom).max(
+                match self.style.min_height {
+                    crate::Length::Px(v) => v,
+                    _ => 0.,
+                },
+            );
+            return self.style.resolve_size(constraints, total_w, fallback_h);
         }
 
         if self.cached_arc.as_ref() != self.label.as_str() {
@@ -99,28 +108,44 @@ impl Widget for ButtonWidget {
             ButtonVariant::Primary => Color::OnAccent,
             _ => Color::Foreground,
         };
-        let rgba = brush_for_color(resolve_color(cx.theme(), fg));
-        let layout = layout_text_styled(
-            cx.text(),
-            self.cached_arc.clone(),
-            self.font_size,
-            f32::from(self.weight),
-            false,
-            None,
-            TextAlign::Center,
-            rgba,
-            Arc::from([]),
-            None,
-            None,
-        );
-        let w = layout.width().ceil() + self.style.padding.left + self.style.padding.right;
+        self.ensure_icon(cx.theme().resolve(fg));
+        let icon_w = if self.icon_source.is_some() {
+            self.icon_size
+        } else {
+            0.
+        };
+        let (text_w, text_h) = if self.label.is_empty() {
+            (0., 0.)
+        } else {
+            let rgba = brush_for_color(resolve_color(cx.theme(), fg));
+            let layout = layout_text_styled(
+                cx.text(),
+                self.cached_arc.clone(),
+                self.font_size,
+                f32::from(self.weight),
+                false,
+                None,
+                TextAlign::Center,
+                rgba,
+                Arc::from([]),
+                None,
+                None,
+            );
+            (layout.width().ceil(), layout.height().ceil())
+        };
+        let gap = if icon_w > 0. && text_w > 0. {
+            self.style.gap.max(6.)
+        } else {
+            0.
+        };
+        let fallback_w = icon_w + gap + text_w + self.style.padding.left + self.style.padding.right;
         let min_h = match self.style.min_height {
             crate::Length::Px(v) => v,
             _ => f32::from(cx.theme().metrics.control_height),
         };
-        let h = (layout.height().ceil() + self.style.padding.top + self.style.padding.bottom)
-            .max(min_h);
-        constraints.constrain(Size::new(w, h))
+        let fallback_h =
+            (text_h.max(icon_w) + self.style.padding.top + self.style.padding.bottom).max(min_h);
+        self.style.resolve_size(constraints, fallback_w, fallback_h)
     }
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
@@ -174,34 +199,63 @@ impl Widget for ButtonWidget {
             ButtonVariant::Primary => Color::OnAccent,
             _ => Color::Foreground,
         };
-        let arc = if self.cached_arc.as_ref() == self.label.as_str() {
-            self.cached_arc.clone()
-        } else {
-            Arc::from(self.label.as_str())
-        };
-        let rgba = brush_for_color(resolve_color(cx.theme(), fg));
-        let layout = layout_text_styled(
-            cx.text(),
-            arc,
-            self.font_size,
-            f32::from(self.weight),
-            false,
-            None,
-            TextAlign::Start,
-            rgba,
-            Arc::from([]),
-            None,
-            None,
-        );
-        let glyph_scene = cx.text().glyph_scene(&layout);
         let rect = cx.rect();
-        let x = rect.x0 + ((rect.width() - f64::from(layout.width())).max(0.) * 0.5);
-        let y_off = single_line_text_metrics(&layout, rect.height() as f32)
-            .map_or(0., |m| f64::from(m.line_box[1]));
-        scene.append_cached_scene(
-            (*glyph_scene).clone(),
-            Affine::translate((x, rect.y0 + y_off)),
-        );
+        let icon_w = if self.cached_icon.is_some() {
+            f64::from(self.icon_size)
+        } else {
+            0.
+        };
+        let text_layout = if self.label.is_empty() {
+            None
+        } else {
+            let arc = if self.cached_arc.as_ref() == self.label.as_str() {
+                self.cached_arc.clone()
+            } else {
+                Arc::from(self.label.as_str())
+            };
+            let rgba = brush_for_color(resolve_color(cx.theme(), fg));
+            Some(layout_text_styled(
+                cx.text(),
+                arc,
+                self.font_size,
+                f32::from(self.weight),
+                false,
+                None,
+                TextAlign::Start,
+                rgba,
+                Arc::from([]),
+                None,
+                None,
+            ))
+        };
+        let text_w = text_layout.as_ref().map_or(0., |l| f64::from(l.width()));
+        let gap = if icon_w > 0. && text_w > 0. {
+            f64::from(self.style.gap.max(6.))
+        } else {
+            0.
+        };
+        let total = icon_w + gap + text_w;
+        let mut cursor_x = rect.x0 + ((rect.width() - total).max(0.) * 0.5);
+        if let Some(img) = &self.cached_icon {
+            let [iw, ih] = img.size();
+            if iw > 0. && ih > 0. {
+                let s = f64::from(self.icon_size);
+                let iy = rect.y0 + ((rect.height() - s).max(0.) * 0.5);
+                let transform = Affine::translate((cursor_x, iy))
+                    * Affine::scale_non_uniform(s / f64::from(iw), s / f64::from(ih));
+                scene.draw_svg(img.document().clone(), transform);
+                cursor_x += icon_w + gap;
+            }
+        }
+        if let Some(layout) = text_layout {
+            let glyph_scene = cx.text().glyph_scene(&layout);
+            let y_off = single_line_text_metrics(&layout, rect.height() as f32)
+                .map_or(0., |m| f64::from(m.line_box[1]));
+            scene.append_cached_scene(
+                (*glyph_scene).clone(),
+                Affine::translate((cursor_x, rect.y0 + y_off)),
+            );
+        }
     }
 
     fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
@@ -260,20 +314,18 @@ impl Widget for ButtonWidget {
 
     fn accessibility(&self, _cx: &crate::AccessCx<'_>, node: &mut plico_renderer::SemanticNode) {
         node.role = plico_renderer::SemanticRole::Button;
-        node.label = Some(self.label.clone());
+        node.label = Some(
+            self.aria_label
+                .clone()
+                .unwrap_or_else(|| self.label.clone()),
+        );
         node.disabled = self.style.disabled;
         if self.style.selected {
             node.states.selected = Some(true);
         }
     }
 
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
-    }
+    crate::impl_widget_any!();
 }
 
 /// Owned button builder.
@@ -281,6 +333,9 @@ impl Widget for ButtonWidget {
 pub struct Button<'t> {
     key: Option<Key>,
     label: Cow<'t, str>,
+    aria_label: Option<Cow<'t, str>>,
+    icon_source: Option<&'static str>,
+    icon_size: f32,
     variant: ButtonVariant,
     style: BoxStyle,
     font_size: Option<f32>,
@@ -292,6 +347,21 @@ impl<'t> Button<'t> {
 
     pub fn key(mut self, key: impl Hash) -> Self {
         self.key = Some(Key::of(key));
+        self
+    }
+
+    pub fn icon(mut self, asset: &SvgAsset) -> Self {
+        self.icon_source = Some(asset.source());
+        self
+    }
+
+    pub fn icon_size(mut self, size: f32) -> Self {
+        self.icon_size = size;
+        self
+    }
+
+    pub fn aria_label(mut self, label: impl Into<Cow<'t, str>>) -> Self {
+        self.aria_label = Some(label.into());
         self
     }
 
@@ -364,6 +434,9 @@ impl WidgetSpec for Button<'_> {
         (
             ButtonWidget {
                 label: s,
+                aria_label: self.aria_label.map(Cow::into_owned),
+                icon_source: self.icon_source,
+                icon_size: self.icon_size,
                 variant: self.variant,
                 style: self.style,
                 font_size: self.font_size.unwrap_or(14.),
@@ -371,6 +444,8 @@ impl WidgetSpec for Button<'_> {
                 pressed_inside: false,
                 pending_click: false,
                 cached_arc,
+                cached_icon_rgb: 0,
+                cached_icon: None,
             },
             Response {
                 enabled,
@@ -385,6 +460,15 @@ impl WidgetSpec for Button<'_> {
         if widget.label.as_str() != self.label.as_ref() {
             widget.label.clear();
             widget.label.push_str(&self.label);
+            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
+        }
+        if widget.aria_label.as_deref() != self.aria_label.as_deref() {
+            widget.aria_label = self.aria_label.map(Cow::into_owned);
+        }
+        if widget.icon_source != self.icon_source || widget.icon_size != self.icon_size {
+            widget.icon_source = self.icon_source;
+            widget.icon_size = self.icon_size;
+            widget.cached_icon = None;
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
         if widget.variant != self.variant
@@ -416,6 +500,9 @@ pub fn button<'t>(label: impl Into<Cow<'t, str>>) -> Button<'t> {
     Button {
         key: None,
         label: label.into(),
+        aria_label: None,
+        icon_source: None,
+        icon_size: 15.,
         variant: ButtonVariant::Standard,
         style: BoxStyle::default(),
         font_size: None,
@@ -429,6 +516,9 @@ pub fn button_base<'t>(accessible_label: impl Into<Cow<'t, str>>) -> Button<'t> 
     Button {
         key: None,
         label: accessible_label.into(),
+        aria_label: None,
+        icon_source: None,
+        icon_size: 15.,
         variant: ButtonVariant::CustomBase,
         style: BoxStyle::default(),
         font_size: None,

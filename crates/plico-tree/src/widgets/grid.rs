@@ -1,6 +1,5 @@
 //! Owned CSS Grid container (`grid()`) backed by Taffy Grid layout.
 
-use std::any::Any;
 use std::hash::Hash;
 
 use kurbo::Affine;
@@ -121,13 +120,7 @@ impl Widget for GridWidget {
         }
     }
 
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
-    }
+    crate::impl_widget_any!();
 }
 
 /// Owned CSS Grid container builder.

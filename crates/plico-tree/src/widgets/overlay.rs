@@ -1,7 +1,6 @@
 //! Portal overlay widgets (`modal`, `popover`) that escape ancestor `clip` / `scroll`
 //! containers, trap focus/events when modal, and expose `SemanticSnapshot::modal_root`.
 
-use std::any::Any;
 use std::borrow::Cow;
 use std::hash::Hash;
 
@@ -163,13 +162,7 @@ impl Widget for ModalWidget {
         node.label = Some(self.title.clone());
     }
 
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
-    }
+    crate::impl_widget_any!();
 }
 
 /// Result returned by [`Modal::show`].

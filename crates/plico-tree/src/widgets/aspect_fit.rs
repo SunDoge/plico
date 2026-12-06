@@ -1,8 +1,6 @@
 //! Single-pass aspect-ratio container widget (eliminates manual window-pixel
 //! subtraction such as Framebank's `height - 239. - footer`).
 
-use std::any::Any;
-
 use plico_renderer::Scene;
 
 use crate::{
@@ -51,13 +49,7 @@ impl Widget for AspectFitWidget {
         cx.paint_children(scene);
     }
 
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
-    }
+    crate::impl_widget_any!();
 }
 
 #[must_use = "call .show(ui, |ui| { ... }) to render"]

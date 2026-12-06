@@ -1,6 +1,5 @@
 //! Owned `bitmap(...)` raster image widget rendering `plico::Bitmap` RGBA pixels.
 
-use std::any::Any;
 use std::hash::Hash;
 
 use kurbo::Affine;
@@ -97,13 +96,7 @@ impl Widget for BitmapWidget {
         scene.pop_layer();
     }
 
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
-    }
+    crate::impl_widget_any!();
 }
 
 /// Owned raster bitmap builder.

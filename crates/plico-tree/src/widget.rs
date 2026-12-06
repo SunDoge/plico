@@ -481,6 +481,20 @@ pub trait Widget: Any {
     fn as_any_mut(&mut self) -> &mut dyn Any;
 }
 
+/// Implement `Widget::as_any` and `Widget::as_any_mut` boilerplate in one line.
+#[macro_export]
+macro_rules! impl_widget_any {
+    () => {
+        fn as_any(&self) -> &dyn ::std::any::Any {
+            self
+        }
+
+        fn as_any_mut(&mut self) -> &mut dyn ::std::any::Any {
+            self
+        }
+    };
+}
+
 /// Owned declarative specification that reconciles into a retained [`Widget`].
 ///
 /// Implementing [`WidgetSpec`] makes any custom widget a first-class owned builder

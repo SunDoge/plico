@@ -1,6 +1,5 @@
 //! Owned Flexbox container & box primitives backed by Taffy + continuous corners.
 
-use std::any::Any;
 use std::hash::Hash;
 
 use kurbo::Affine;
@@ -150,13 +149,7 @@ impl Widget for FlexWidget {
         }
     }
 
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
-    }
+    crate::impl_widget_any!();
 }
 
 /// Owned builder for vertical/horizontal flex containers (`column()`, `row()`).

@@ -28,7 +28,9 @@ pub use form::{Field, FieldWidget, Form, FormWidget, field, form};
 pub use grid::{Grid, GridWidget, grid};
 pub use hosted::{Hosted, HostedWidget, hosted};
 pub use image::{BitmapView, BitmapWidget, bitmap};
-pub use input::{InputNavigation, TextInput, TextInputResponse, TextInputWidget, text_input};
+pub use input::{
+    InputNavigation, TextInput, TextInputResponse, TextInputWidget, text_area, text_input,
+};
 pub use kit::{
     TableColumn, Tone, accordion, alert, avatar, breadcrumbs, chip, empty_state, panel, popover,
     radio, select, sidebar, skeleton, split_pane, stat, stepper, table_header, table_row, tabs,

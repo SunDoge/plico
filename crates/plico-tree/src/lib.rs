@@ -35,7 +35,7 @@ pub mod prelude {
             collapsible, column, divider, empty_state, field, form, grid, hosted, icon, modal,
             panel, popover, progress, radio, row, scroll, segmented, select, sidebar, skeleton,
             slider, spacer, split_pane, stat, stepper, svg, svg_source, switch, table_header,
-            table_row, tabs, tag, text, text_fmt, text_input, toast, toolbar, tree_item,
+            table_row, tabs, tag, text, text_area, text_fmt, text_input, toast, toolbar, tree_item,
         },
     };
 }

@@ -2,7 +2,6 @@
 //! surfaces (such as `plico-terminal` and `plico-editor`), letting them mount directly
 //! anywhere in the retained widget tree without a single-slot `SurfaceSource` wrapper.
 
-use std::any::Any;
 use std::cell::RefCell;
 use std::hash::Hash;
 use std::rc::Rc;
@@ -53,32 +52,18 @@ impl<W: RendererWidget + 'static> Widget for HostedWidget<W> {
     }
 
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
-        let w = match self.style.width {
-            crate::Length::Px(v) => v,
-            crate::Length::Percent(p) if constraints.max.width.is_finite() => {
-                constraints.max.width * (p / 100.)
-            }
-            _ => {
-                if constraints.max.width.is_finite() {
-                    constraints.max.width
-                } else {
-                    400.
-                }
-            }
+        let fallback_w = if constraints.max.width.is_finite() {
+            constraints.max.width
+        } else {
+            400.
         };
-        let h = match self.style.height {
-            crate::Length::Px(v) => v,
-            crate::Length::Percent(p) if constraints.max.height.is_finite() => {
-                constraints.max.height * (p / 100.)
-            }
-            _ => {
-                if constraints.max.height.is_finite() {
-                    constraints.max.height
-                } else {
-                    300.
-                }
-            }
+        let fallback_h = if constraints.max.height.is_finite() {
+            constraints.max.height
+        } else {
+            300.
         };
+        let resolved = self.style.resolve_size(constraints, fallback_w, fallback_h);
+        let (w, h) = (resolved.width, resolved.height);
         let measured = {
             let mut inner = self.inner.borrow_mut();
             let mut mcx = MeasureContext::new(
@@ -187,13 +172,7 @@ impl<W: RendererWidget + 'static> Widget for HostedWidget<W> {
         }
     }
 
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
-    }
+    crate::impl_widget_any!();
 }
 
 /// Owned builder for hosting a framework `plico_renderer::Widget` inside `plico-tree`.

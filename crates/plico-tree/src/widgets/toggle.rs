@@ -1,6 +1,5 @@
 //! Owned `switch(...)` and `checkbox(...)` controlled toggle builders.
 
-use std::any::Any;
 use std::borrow::Cow;
 use std::hash::Hash;
 use std::sync::Arc;
@@ -181,13 +180,7 @@ impl Widget for ToggleWidget {
         });
     }
 
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
-    }
+    crate::impl_widget_any!();
 }
 
 /// Owned builder for controlled `switch` / `checkbox` controls.

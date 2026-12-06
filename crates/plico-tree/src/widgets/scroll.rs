@@ -1,7 +1,6 @@
 //! Owned vertical `scroll()` viewport widget with wheel handling, rounded clip,
 //! and overlay scrollbar thumb (retained offset — scrolling never re-runs `show()`!).
 
-use std::any::Any;
 use std::hash::Hash;
 
 use kurbo::{Affine, Rect};
@@ -54,21 +53,9 @@ impl Widget for ScrollWidget {
     }
 
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
-        let vw = match self.style.width {
-            crate::Length::Px(v) => v,
-            crate::Length::Percent(p) if constraints.max.width.is_finite() => {
-                constraints.max.width * (p / 100.)
-            }
-            _ => constraints.max.width,
-        };
-        let vh = match self.style.height {
-            crate::Length::Px(v) => v,
-            crate::Length::Percent(p) if constraints.max.height.is_finite() => {
-                constraints.max.height * (p / 100.)
-            }
-            _ => constraints.max.height,
-        };
-        let viewport = constraints.constrain(Size::new(vw, vh));
+        let viewport =
+            self.style
+                .resolve_size(constraints, constraints.max.width, constraints.max.height);
         self.viewport_height = viewport.height;
 
         let inner_w = (viewport.width - self.style.padding.left - self.style.padding.right).max(0.);
@@ -167,13 +154,7 @@ impl Widget for ScrollWidget {
         EventResult::IGNORED
     }
 
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
-    }
+    crate::impl_widget_any!();
 }
 
 /// Owned vertical scroll container builder.

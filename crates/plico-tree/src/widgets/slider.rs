@@ -1,6 +1,5 @@
 //! Owned `slider(...)` controlled numeric widget with pointer drag & keyboard stepping.
 
-use std::any::Any;
 use std::borrow::Cow;
 use std::hash::Hash;
 use std::ops::RangeInclusive;
@@ -201,13 +200,7 @@ impl Widget for SliderWidget {
         node.disabled = self.style.disabled;
     }
 
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
-    }
+    crate::impl_widget_any!();
 }
 
 /// Owned controlled slider builder.

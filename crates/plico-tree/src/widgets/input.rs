@@ -1,6 +1,5 @@
 //! Owned `text_input(...)` controlled single-line text field with IME & navigation support.
 
-use std::any::Any;
 use std::borrow::Cow;
 use std::hash::Hash;
 use std::sync::Arc;
@@ -66,6 +65,7 @@ pub struct TextInputWidget {
     pub style: BoxStyle,
     font_size: f32,
     navigation: bool,
+    multiline: bool,
     preedit: Option<String>,
     pending_text: Option<String>,
     pending_submit: bool,
@@ -98,27 +98,20 @@ impl Widget for TextInputWidget {
     }
 
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
-        let h = match self.style.height {
-            crate::Length::Px(v) => v,
-            _ => match self.style.min_height {
+        let default_h = if self.multiline {
+            88.
+        } else {
+            match self.style.min_height {
                 crate::Length::Px(v) => v,
                 _ => f32::from(cx.theme().metrics.control_height),
-            },
-        };
-        let w = match self.style.width {
-            crate::Length::Px(v) => v,
-            crate::Length::Percent(p) if constraints.max.width.is_finite() => {
-                constraints.max.width * (p / 100.)
-            }
-            _ => {
-                if constraints.max.width.is_finite() {
-                    constraints.max.width.min(220.)
-                } else {
-                    220.
-                }
             }
         };
-        constraints.constrain(Size::new(w, h))
+        let default_w = if constraints.max.width.is_finite() {
+            constraints.max.width.min(220.)
+        } else {
+            220.
+        };
+        self.style.resolve_size(constraints, default_w, default_h)
     }
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
@@ -285,6 +278,15 @@ impl Widget for TextInputWidget {
                 }
 
                 if ev.key == "Enter" && ev.modifiers.is_empty() {
+                    if self.multiline {
+                        let mut buf = self
+                            .pending_text
+                            .take()
+                            .unwrap_or_else(|| self.value.clone());
+                        buf.push('\n');
+                        self.pending_text = Some(buf);
+                        return EventResult::REBUILD;
+                    }
                     self.pending_submit = true;
                     return EventResult {
                         handled: true,
@@ -353,13 +355,7 @@ impl Widget for TextInputWidget {
         node.disabled = self.style.disabled;
     }
 
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
-    }
+    crate::impl_widget_any!();
 }
 
 /// Owned controlled text input builder.
@@ -374,6 +370,7 @@ pub struct TextInput<'t> {
     autofocus: bool,
     request_focus: bool,
     navigation: bool,
+    multiline: bool,
     explicit_border: bool,
     explicit_padding: bool,
 }
@@ -408,6 +405,11 @@ impl<'t> TextInput<'t> {
 
     pub fn navigation(mut self, enabled: bool) -> Self {
         self.navigation = enabled;
+        self
+    }
+
+    pub fn multiline(mut self, enabled: bool) -> Self {
+        self.multiline = enabled;
         self
     }
 
@@ -475,6 +477,7 @@ impl WidgetSpec for TextInput<'_> {
                 style: self.style,
                 font_size: self.font_size.unwrap_or(14.),
                 navigation: self.navigation,
+                multiline: self.multiline,
                 preedit: None,
                 pending_text: None,
                 pending_submit: false,
@@ -519,10 +522,12 @@ impl WidgetSpec for TextInput<'_> {
         if widget.style != self.style
             || widget.font_size != font_size
             || widget.navigation != self.navigation
+            || widget.multiline != self.multiline
         {
             widget.style = self.style;
             widget.font_size = font_size;
             widget.navigation = self.navigation;
+            widget.multiline = self.multiline;
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
         (
@@ -552,7 +557,14 @@ pub fn text_input<'t>(label: impl Into<Cow<'t, str>>, value: &'t mut String) -> 
         autofocus: false,
         request_focus: false,
         navigation: false,
+        multiline: false,
         explicit_border: false,
         explicit_padding: false,
     }
+}
+
+/// Declare a controlled multiline text area.
+#[inline]
+pub fn text_area<'t>(label: impl Into<Cow<'t, str>>, value: &'t mut String) -> TextInput<'t> {
+    text_input(label, value).multiline(true)
 }
