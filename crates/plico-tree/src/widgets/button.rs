@@ -73,13 +73,23 @@ impl Widget for ButtonWidget {
                 total_w += sz.width + if i > 0 { self.style.gap } else { 0. };
                 max_h = max_h.max(sz.height);
             }
-            let h = (max_h + self.style.padding.top + self.style.padding.bottom).max(
-                match self.style.min_height {
-                    crate::Length::Px(v) => v,
-                    _ => 0.,
-                },
-            );
-            return constraints.constrain(Size::new(total_w, h));
+            let w = match self.style.width {
+                crate::Length::Px(v) => v,
+                crate::Length::Percent(p) if constraints.max.width.is_finite() => {
+                    constraints.max.width * (p / 100.)
+                }
+                _ => total_w,
+            };
+            let h = match self.style.height {
+                crate::Length::Px(v) => v,
+                _ => (max_h + self.style.padding.top + self.style.padding.bottom).max(
+                    match self.style.min_height {
+                        crate::Length::Px(v) => v,
+                        _ => 0.,
+                    },
+                ),
+            };
+            return constraints.constrain(Size::new(w, h));
         }
 
         if self.cached_arc.as_ref() != self.label.as_str() {

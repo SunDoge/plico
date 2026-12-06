@@ -31,6 +31,6 @@ pub use input::{InputNavigation, TextInput, TextInputResponse, TextInputWidget, 
 pub use overlay::{Modal, ModalWidget, modal};
 pub use scroll::{Scroll, ScrollWidget, scroll};
 pub use slider::{Slider, SliderWidget, slider};
-pub use svg::{Svg, SvgWidget, icon, svg};
+pub use svg::{Svg, SvgWidget, icon, svg, svg_source};
 pub use text::{FormattedText, Text, TextWidget, text, text_fmt};
 pub use toggle::{Toggle, ToggleWidget, checkbox, switch};

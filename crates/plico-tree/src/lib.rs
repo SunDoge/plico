@@ -32,8 +32,8 @@ pub mod prelude {
         widgets::{
             InputNavigation, TextInputResponse, aspect_fit, badge, bitmap, box_, button,
             button_base, checkbox, collapsible, column, divider, field, form, grid, hosted, icon,
-            modal, progress, row, scroll, segmented, slider, spacer, svg, switch, text, text_fmt,
-            text_input,
+            modal, progress, row, scroll, segmented, slider, spacer, svg, svg_source, switch, text,
+            text_fmt, text_input,
         },
     };
 }

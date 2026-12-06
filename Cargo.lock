@@ -10278,8 +10278,8 @@ version = "0.7.0"
 dependencies = [
  "plico",
  "plico-desktop",
- "plico-dev",
  "plico-example-icons",
+ "plico-tree",
  "snafu",
  "usage-rs",
 ]

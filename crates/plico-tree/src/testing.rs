@@ -5,7 +5,8 @@ use std::time::Duration;
 
 use plico_renderer::{
     FrameSource, KeyEvent, KeyPhase, Modifiers, Point as RendererPoint, PointerButton,
-    PointerEvent, PointerPhase, PointerProperties, Scene, SemanticSnapshot, TextContext, UiEvent,
+    PointerEvent, PointerPhase, PointerProperties, Scene, SemanticAction, SemanticNode,
+    SemanticSnapshot, TextContext, UiEvent,
 };
 
 use crate::{
@@ -56,6 +57,7 @@ impl<V: TreeView> TreeTester<V> {
             now: self.now,
             delta,
         });
+        self.source.request_rebuild();
         self.frame();
     }
 
@@ -124,6 +126,48 @@ impl<V: TreeView> TreeTester<V> {
             .unwrap_or_else(|| panic!("text_input `{label}` not found"));
         let rect = self.source.tree.rect_of(id);
         self.click_point(rect.center().x as f32, rect.center().y as f32);
+    }
+
+    pub fn find(&self, label: &str) -> Option<SemanticNode> {
+        self.semantics()
+            .exposed_nodes()
+            .into_iter()
+            .find(|n| n.label.as_deref() == Some(label))
+            .cloned()
+    }
+
+    pub fn has_text(&self, label: &str) -> bool {
+        self.find(label).is_some()
+    }
+
+    pub fn click(&mut self, label: &str) {
+        let snap = self.semantics();
+        let node = snap
+            .exposed_nodes()
+            .into_iter()
+            .find(|n| {
+                n.label.as_deref() == Some(label)
+                    && matches!(
+                        n.role,
+                        plico_renderer::SemanticRole::Button
+                            | plico_renderer::SemanticRole::CheckBox
+                            | plico_renderer::SemanticRole::Switch
+                            | plico_renderer::SemanticRole::TextInput
+                    )
+            })
+            .or_else(|| {
+                snap.exposed_nodes()
+                    .into_iter()
+                    .find(|n| n.label.as_deref() == Some(label))
+            })
+            .cloned()
+            .unwrap_or_else(|| panic!("node `{label}` not found"));
+        assert!(
+            self.source
+                .handle_semantic_action(SemanticAction::Click { target: node.id }),
+            "semantic click on `{label}` was not handled"
+        );
+        self.frame();
     }
 
     pub fn press_key(&mut self, key: &str) {

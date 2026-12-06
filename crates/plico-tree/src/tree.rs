@@ -787,17 +787,22 @@ impl Tree {
             };
             widget.accessibility(&cx, &mut node);
         }
-        let mut child_ids = Vec::new();
-        for &(_, child) in &pod.children {
-            self.project_semantics(child, nodes, &mut child_ids);
-        }
         let has_meaning =
             node.role != SemanticRole::Generic || node.label.is_some() || node.value.is_some();
         if has_meaning {
-            node.children = child_ids;
+            let slot_idx = nodes.len();
             nodes.push(node);
             parent_children.push(sem_id);
+            let mut child_ids = Vec::new();
+            for &(_, child) in &pod.children {
+                self.project_semantics(child, nodes, &mut child_ids);
+            }
+            nodes[slot_idx].children = child_ids;
         } else {
+            let mut child_ids = Vec::new();
+            for &(_, child) in &pod.children {
+                self.project_semantics(child, nodes, &mut child_ids);
+            }
             parent_children.extend(child_ids);
         }
     }

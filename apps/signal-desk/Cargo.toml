@@ -7,8 +7,8 @@ publish = false
 
 [dependencies]
 plico.workspace = true
+plico-tree.workspace = true
 plico-example-icons.workspace = true
-plico-dev.workspace = true
 plico-desktop = { path = "../../crates/plico-desktop", default-features = false, features = ["wgpu"] }
 snafu.workspace = true
 usage-rs.workspace = true

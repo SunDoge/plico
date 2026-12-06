@@ -167,6 +167,20 @@ impl Widget for ToggleWidget {
         }
     }
 
+    fn accessibility(&self, _cx: &crate::AccessCx<'_>, node: &mut plico_renderer::SemanticNode) {
+        node.role = match self.kind {
+            ToggleKind::Switch => plico_renderer::SemanticRole::Switch,
+            ToggleKind::Checkbox => plico_renderer::SemanticRole::CheckBox,
+        };
+        node.label = Some(self.label.clone());
+        node.disabled = self.disabled;
+        node.states.checked = Some(if self.checked {
+            plico_renderer::SemanticToggleState::On
+        } else {
+            plico_renderer::SemanticToggleState::Off
+        });
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }
