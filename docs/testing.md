@@ -29,6 +29,8 @@ point as TypeScript component tests.
 | `bun run test:recipes` | Type-checked recipe authoring and generation |
 | `bun run test:gallery` | Build the native addon, then exercise registered previews and parameter matrices |
 | `bun run test:gpu` | Renderer pixel tests and Gallery screenshots on a working wgpu adapter |
+| `bun run build:gpu-tests` | Build the native GPU executables and the shared Gallery addon |
+| `bun run test:quick` | Rerun recipes, Gallery behavior, and native and Gallery GPU checks without Cargo |
 | `bun run test:native-ci` | Desktop and GPU checks together, sharing one native test build per feature set |
 | `bun run test:wasm` | Build a `wasm32-unknown-unknown` guest and exercise it through the native host |
 | `bun run test:android` | Host tests, both Android Rust targets, dependency boundaries, and JVM permission-mapping tests (Android SDK 35 and JDK required) |
@@ -44,6 +46,10 @@ The combined Linux job builds desktop and GPU test executables together and Bun
 runs the selected filters directly. The GStreamer suite uses a separate build
 so the Gallery media component is still tested with its default desktop feature
 disabled. The Gallery GPU addon is built once and reused by the typed Gallery tests.
+
+For repeated local runs, use `bun run build:gpu-tests` once and then rerun
+`bun run test:quick` against those binaries. Rebuild after Rust or feature
+changes or after cleaning the target directory.
 
 ## Bun component tests
 

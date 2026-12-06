@@ -9,12 +9,8 @@ pub(super) struct Job<K> {
     generation: u64,
     pub(super) in_flight: InFlight,
 }
-enum Queued<K> {
-    Visible(Job<K>),
-    Preload(Box<Preload>),
-}
 pub(super) enum Work<K, T> {
-    Preload(Box<Preload>),
+    Preload(Preload),
     Load(Job<K>),
     Abandon(Vec<Notify<T>>),
 }
@@ -40,10 +36,13 @@ pub(super) struct Entry<T> {
 }
 pub(super) struct Queue<K, T> {
     pub entries: HashMap<K, Entry<T>>,
-    jobs: Vec<Queued<K>>,
+    jobs: Vec<Job<K>>,
+    preloads: Vec<Preload>,
     pub running: usize,
     generation: u64,
     held: u128,
+    // Refresh or invalidation can leave an earlier timestamp until the next sweep.
+    oldest_failure: Option<Duration>,
 }
 
 impl<K, T> Default for Queue<K, T> {
@@ -51,9 +50,11 @@ impl<K, T> Default for Queue<K, T> {
         Self {
             entries: HashMap::new(),
             jobs: Vec::new(),
+            preloads: Vec::new(),
             running: 0,
             generation: 0,
             held: 0,
+            oldest_failure: None,
         }
     }
 }
@@ -78,19 +79,35 @@ impl<K: Clone + Hash + Eq, T> Queue<K, T> {
     }
 
     pub fn subscribe(&mut self, key: K, refresh: bool, now: Duration, notify: Notify<T>) -> bool {
-        if self.entries.len() > 2048 {
-            self.entries.retain(
-                |_, e| !matches!(&e.phase,Phase::Failed{at,..} if now.saturating_sub(*at)>=RETRY),
-            );
+        if self.entries.len() > 2048
+            && self
+                .oldest_failure
+                .is_some_and(|at| now.saturating_sub(at) >= RETRY)
+        {
+            self.oldest_failure = None;
+            self.entries.retain(|_, entry| {
+                if let Phase::Failed { at, .. } = entry.phase {
+                    if now.saturating_sub(at) >= RETRY {
+                        return false;
+                    }
+                    self.oldest_failure = Some(self.oldest_failure.map_or(at, |old| old.min(at)));
+                }
+                true
+            });
         }
+        let mut existing = self.entries.get_mut(&key);
+        if let Some(entry) = &mut existing
+            && matches!(entry.phase, Phase::Loading { refresh: forced, .. } if forced || !refresh)
+        {
+            entry.waiters.push(notify);
+            return false;
+        }
+
         self.generation += 1;
         let generation = self.generation;
         let in_flight = InFlight::default();
-        if let Some(entry) = self.entries.get_mut(&key) {
+        if let Some(entry) = existing {
             entry.waiters.push(notify);
-            if matches!(&entry.phase,Phase::Loading {refresh:forced,..} if *forced || !refresh) {
-                return false;
-            }
             match &entry.phase {
                 Phase::Ready { bytes, .. } => self.held -= *bytes as u128,
                 Phase::Loading { in_flight, .. } => in_flight.cancel(),
@@ -115,25 +132,21 @@ impl<K: Clone + Hash + Eq, T> Queue<K, T> {
                 },
             );
         }
-        self.jobs.push(Queued::Visible(Job {
+        self.jobs.push(Job {
             key,
             refresh,
             generation,
             in_flight,
-        }));
+        });
         true
     }
 
     pub(super) fn preload(&mut self, job: Preload) {
-        self.jobs.push(Queued::Preload(Box::new(job)));
+        self.preloads.push(job);
     }
 
     pub fn next(&mut self, now: Duration) -> Option<Work<K, T>> {
-        while let Some(item) = self.jobs.pop() {
-            let job = match item {
-                Queued::Visible(job) => job,
-                Queued::Preload(job) => return Some(Work::Preload(job)),
-            };
+        while let Some(job) = self.jobs.pop() {
             let Some(entry) = self.entries.get(&job.key) else {
                 continue;
             };
@@ -146,7 +159,9 @@ impl<K: Clone + Hash + Eq, T> Queue<K, T> {
             }
             return Some(Work::Load(job));
         }
-        None
+        // Keep the most recent work first within each stack. A speculative
+        // download can use an idle slot after all visible work is dispatched.
+        self.preloads.pop().map(Work::Preload)
     }
 
     pub fn finish(
@@ -169,12 +184,16 @@ impl<K: Clone + Hash + Eq, T> Queue<K, T> {
                     image: image.clone(),
                     bytes,
                 };
-                self.evict(budget as u128, |key, used| {
-                    key != &job.key && now.saturating_sub(used) >= RECENT
-                });
+                let eligible =
+                    |key: &K, used| key != &job.key && now.saturating_sub(used) >= RECENT;
+                let budget = budget as u128;
+                if self.held > budget && !self.evict_one(self.held - budget, eligible) {
+                    self.evict(budget, eligible);
+                }
                 ImageOutcome::Ready { image, wait }
             }
             Err(message) => {
+                self.oldest_failure = Some(self.oldest_failure.map_or(now, |at| at.min(now)));
                 entry.phase = Phase::Failed {
                     message: message.clone(),
                     at: now,
@@ -187,8 +206,7 @@ impl<K: Clone + Hash + Eq, T> Queue<K, T> {
 
     pub(super) fn invalidate(&mut self, matches: impl Fn(&K) -> bool) -> Vec<Notify<T>> {
         let mut waiters = Vec::new();
-        self.jobs
-            .retain(|work| !matches!(work, Queued::Visible(job) if matches(&job.key)));
+        self.jobs.retain(|job| !matches(&job.key));
         self.entries.retain(|key, entry| {
             if !matches(key) {
                 return true;
@@ -208,6 +226,32 @@ impl<K: Clone + Hash + Eq, T> Queue<K, T> {
         self.evict(self.held / 4, |_, _| true);
     }
 
+    fn evict_one(&mut self, excess: u128, eligible: impl Fn(&K, Duration) -> bool) -> bool {
+        let oldest = self
+            .entries
+            .iter()
+            .filter_map(|(key, entry)| {
+                if let Phase::Ready { bytes, .. } = entry.phase
+                    && eligible(key, entry.used)
+                {
+                    Some((entry.used, key, bytes as u128))
+                } else {
+                    None
+                }
+            })
+            .min_by_key(|(used, _, _)| *used);
+        let Some((_, key, bytes)) = oldest else {
+            return true;
+        };
+        if bytes < excess {
+            return false;
+        }
+        let key = key.clone();
+        self.entries.remove(&key);
+        self.held -= bytes;
+        true
+    }
+
     fn evict(&mut self, budget: u128, eligible: impl Fn(&K, Duration) -> bool) {
         if self.held <= budget {
             return;
@@ -219,19 +263,87 @@ impl<K: Clone + Hash + Eq, T> Queue<K, T> {
                 if let Phase::Ready { bytes, .. } = e.phase
                     && eligible(key, e.used)
                 {
-                    Some((e.used, key.clone(), bytes))
+                    Some((e.used, key, bytes))
                 } else {
                     None
                 }
             })
             .collect();
         eligible.sort_by_key(|(used, _, _)| *used);
+        let mut remaining = self.held;
+        let mut victims = Vec::new();
         for (_, key, bytes) in eligible {
-            self.entries.remove(&key);
-            self.held -= bytes as u128;
-            if self.held <= budget {
+            victims.push(key.clone());
+            remaining -= bytes as u128;
+            if remaining <= budget {
                 break;
             }
         }
+        for key in victims {
+            self.entries.remove(&key);
+        }
+        self.held = remaining;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn large_arrival_evicts_multiple_older_images_without_dropping_newer_ones() {
+        let mut queue = Queue::<usize, ()>::default();
+        let load = |queue: &mut Queue<usize, ()>, key, now, bytes, budget| {
+            queue.subscribe(key, false, now, Box::new(|_| ()));
+            let Some(Work::Load(job)) = queue.next(now) else {
+                panic!("new request was not scheduled");
+            };
+            queue
+                .finish(job, Ok((Arc::new(()), bytes)), now, budget)
+                .unwrap();
+        };
+        for key in 0..4 {
+            load(&mut queue, key, Duration::from_secs(key as u64), 8, 32);
+        }
+        load(&mut queue, 4, Duration::from_secs(10), 16, 32);
+        assert_eq!(queue.held, 32);
+        assert!(!queue.entries.contains_key(&0));
+        assert!(!queue.entries.contains_key(&1));
+        assert!((2..=4).all(|key| queue.entries.contains_key(&key)));
+    }
+
+    #[test]
+    fn large_queue_sweeps_failed_entries_only_after_their_cooldown() {
+        let mut queue = Queue::<usize, ()>::default();
+        for (key, at) in [(0, Duration::ZERO), (1, Duration::from_secs(2))] {
+            queue.subscribe(key, false, at, Box::new(|_| ()));
+            let Some(Work::Load(job)) = queue.next(at) else {
+                panic!("new request was not scheduled");
+            };
+            queue.finish(job, Err("offline".into()), at, 64).unwrap();
+        }
+
+        let before_expiry = RETRY - Duration::from_millis(1);
+        for key in 2..2050 {
+            queue.subscribe(key, false, before_expiry, Box::new(|_| ()));
+        }
+        assert_eq!(queue.oldest_failure, Some(Duration::ZERO));
+        assert!(queue.entries.contains_key(&0));
+        assert!(queue.entries.contains_key(&1));
+
+        queue.subscribe(2050, false, RETRY, Box::new(|_| ()));
+        assert!(!queue.entries.contains_key(&0));
+        assert!(queue.entries.contains_key(&1));
+        assert_eq!(queue.oldest_failure, Some(Duration::from_secs(2)));
+
+        queue.subscribe(
+            2051,
+            false,
+            RETRY + Duration::from_secs(2),
+            Box::new(|_| ()),
+        );
+        assert!(!queue.entries.contains_key(&1));
+        assert!(queue.entries.contains_key(&2));
+        assert_eq!(queue.oldest_failure, None);
     }
 }

@@ -71,11 +71,10 @@ impl App {
             }
             WindowEvent::Moved(_) => self.sync_window_metrics(),
             WindowEvent::Occluded(occluded) => {
-                if occluded
-                    && !self.window_metrics.occluded
+                if occluded != self.window_metrics.occluded
                     && let Some(shell) = self.state.as_mut()
                 {
-                    shell.trim_gpu_cache();
+                    shell.set_occluded(occluded, Instant::now());
                 }
                 self.window_metrics.occluded = occluded;
                 self.sync_window_metrics();

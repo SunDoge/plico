@@ -31,7 +31,7 @@ fn error(value: impl std::fmt::Display) -> CheckError {
         message: value.to_string(),
     }
 }
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Phase {
     Initial,
     Warmup,
@@ -59,6 +59,18 @@ impl Phase {
 struct Native {
     window: Arc<dyn Window>,
     gpu: WgpuWindow,
+}
+impl Native {
+    fn request_resize(&self, width: f64, height: f64) {
+        let before = self.window.surface_size();
+        let result = self
+            .window
+            .request_surface_size(LogicalSize::new(width, height).into());
+        eprintln!(
+            "surface-resize: requested {width}x{height} logical, previous={}x{} physical, reported={result:?}",
+            before.width, before.height
+        );
+    }
 }
 struct Probe {
     native: Option<Native>,
@@ -149,9 +161,7 @@ impl Probe {
                     self.phase = Phase::Resize;
                     self.old_extent = [extent.width, extent.height];
                     for size in [(520., 350.), (580., 360.), (540., 340.)] {
-                        let _ = native
-                            .window
-                            .request_surface_size(LogicalSize::new(size.0, size.1).into());
+                        native.request_resize(size.0, size.1);
                     }
                     native.window.request_redraw();
                 }
@@ -161,21 +171,37 @@ impl Probe {
                 // synchronized resize frame, before drawing ordinary content.
                 self.old_extent = [extent.width, extent.height];
                 self.phase = Phase::ResizeAfterSync;
-                let _ = native
-                    .window
-                    .request_surface_size(LogicalSize::new(560., 350.).into());
+                native.request_resize(560., 350.);
                 native.window.request_redraw();
             }
             Phase::ResizeAfterSync => {
                 memory::report("resized")?;
                 self.phase = Phase::Idle;
                 self.idle_pass_stats = native.gpu.presentation_pass_stats();
-                self.deadline = Some(
+                let deadline = native
+                    .gpu
+                    .maintenance_deadline()
+                    .ok_or_else(|| error("idle cleanup not armed"))?;
+                #[cfg(target_os = "macos")]
+                {
+                    // Simulate the visibility policy transition without relying
+                    // on another window to cover the native test window.
+                    let start = deadline - Duration::from_secs(2);
+                    let covered = start + Duration::from_millis(100);
+                    native.gpu.set_occluded(true, covered);
+                    if native.gpu.maintenance_deadline()
+                        != Some(covered + Duration::from_millis(500))
+                    {
+                        return Err(error("occlusion did not shorten the idle deadline"));
+                    }
                     native
                         .gpu
-                        .maintenance_deadline()
-                        .ok_or_else(|| error("idle cleanup not armed"))?,
-                );
+                        .set_occluded(false, covered + Duration::from_millis(200));
+                    if native.gpu.maintenance_deadline() != Some(deadline) {
+                        return Err(error("short occlusion did not restore the idle deadline"));
+                    }
+                }
+                self.deadline = Some(deadline);
             }
             Phase::AfterIdle => {
                 memory::report("idle-recovered")?;
@@ -352,7 +378,13 @@ impl ApplicationHandler for Probe {
         }
         let now = Instant::now();
         if now >= self.watchdog && self.phase != Phase::Done {
-            self.fail(event_loop, error("event-loop progress exceeded 20s"));
+            self.fail(
+                event_loop,
+                error(format!(
+                    "event-loop progress exceeded 20s in {:?}",
+                    self.phase
+                )),
+            );
             return;
         }
         if self.deadline.is_some_and(|deadline| deadline <= now) {
@@ -378,20 +410,28 @@ impl ApplicationHandler for Probe {
                             }
                         }
                         native.gpu.maintain(now);
-                        if native.gpu.maintenance_deadline().is_some() {
-                            self.fail(event_loop, error("idle maintenance was not consumed"));
-                            return;
+                        if let Some(next) = native.gpu.maintenance_deadline() {
+                            if next <= now {
+                                self.fail(event_loop, error("idle maintenance did not advance"));
+                                return;
+                            }
+                            self.deadline = Some(next);
+                        } else {
+                            if let Err(failure) =
+                                check_trimmed_target(&mut native.gpu, "idle-trimmed")
+                            {
+                                self.fail(event_loop, failure);
+                                return;
+                            }
+                            self.phase = Phase::AfterIdle;
+                            native.window.request_redraw();
                         }
-                        if let Err(error) = memory::report("idle-trimmed") {
-                            self.fail(event_loop, error);
-                            return;
-                        }
-                        self.phase = Phase::AfterIdle;
-                        native.window.request_redraw();
                     }
                     Phase::Hidden => {
-                        if let Err(error) = memory::report("hidden-trimmed") {
-                            self.fail(event_loop, error);
+                        if let Err(failure) =
+                            check_trimmed_target(&mut native.gpu, "hidden-trimmed")
+                        {
+                            self.fail(event_loop, failure);
                             return;
                         }
                         self.phase = Phase::AfterHide;
@@ -411,6 +451,14 @@ impl ApplicationHandler for Probe {
         ));
     }
 }
+
+fn check_trimmed_target(gpu: &mut WgpuWindow, phase: &str) -> Result<(), CheckError> {
+    if gpu.read_retained_rgba().map_err(error)?.is_some() {
+        return Err(error(format!("{phase} still has retained frame pixels")));
+    }
+    memory::report(phase)
+}
+
 fn main() -> Result<(), CheckError> {
     memory::report("startup")?;
     // Use the same backend selection as applications, including native Wayland.

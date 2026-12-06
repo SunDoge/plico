@@ -62,14 +62,48 @@ fn paced_surface_present_mode(
 struct IdleResources {
     deadline: Option<std::time::Instant>,
     #[cfg(any(target_os = "macos", test))]
+    last_used: Option<std::time::Instant>,
+    #[cfg(any(target_os = "macos", test))]
+    occluded: bool,
+    #[cfg(any(target_os = "macos", test))]
     trimmed: bool,
 }
 #[cfg(any(target_os = "macos", target_os = "linux", test))]
 impl IdleResources {
+    const VISIBLE_DELAY: std::time::Duration = std::time::Duration::from_secs(2);
+    #[cfg(any(target_os = "macos", test))]
+    const OCCLUDED_DELAY: std::time::Duration = std::time::Duration::from_millis(500);
+
     fn used(&mut self, now: std::time::Instant) {
-        self.deadline = Some(now + std::time::Duration::from_secs(2));
+        let delay = Self::VISIBLE_DELAY;
+        #[cfg(any(target_os = "macos", test))]
+        let delay = if self.occluded {
+            Self::OCCLUDED_DELAY
+        } else {
+            delay
+        };
+        self.deadline = Some(now + delay);
+        #[cfg(any(target_os = "macos", test))]
+        {
+            self.last_used = Some(now);
+        }
         // Offscreen captures also use GPU resources. They rearm cleanup but
         // do not restore the native swapchain: fit_surface owns that transition.
+    }
+
+    #[cfg(any(target_os = "macos", test))]
+    fn set_occluded(&mut self, occluded: bool, now: std::time::Instant) {
+        if self.occluded == occluded {
+            return;
+        }
+        self.occluded = occluded;
+        if let Some(deadline) = &mut self.deadline {
+            if occluded {
+                *deadline = (*deadline).min(now + Self::OCCLUDED_DELAY);
+            } else if let Some(last_used) = self.last_used {
+                *deadline = last_used + Self::VISIBLE_DELAY;
+            }
+        }
     }
     fn due(&self, now: std::time::Instant) -> bool {
         self.deadline.is_some_and(|deadline| deadline <= now)
@@ -403,7 +437,11 @@ impl WgpuWindow {
         self.retained_size = None;
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         {
-            self.idle_resources = IdleResources::default();
+            self.idle_resources = IdleResources {
+                #[cfg(any(target_os = "macos", test))]
+                occluded: self.idle_resources.occluded,
+                ..Default::default()
+            };
         }
         #[cfg(all(
             any(target_os = "linux", target_os = "windows", target_os = "macos"),
@@ -695,14 +733,8 @@ impl WgpuWindow {
             && !self.surface_needs_fit()
             && self
                 .renderer
-                .prepared_frame_unchanged(&prepared, self.damage_enabled)
+                .skip_unchanged_prepared_frame(&prepared, self.damage_enabled)
         {
-            // Keep damage diagnostics identical to the normal unchanged path,
-            // without arming a drawable waiter for work requiring no texture.
-            let plan = self
-                .renderer
-                .plan_prepared_frame(prepared, self.damage_enabled);
-            debug_assert!(plan.unchanged());
             self.present_skipped = true;
             self.cancel_surface_waiter();
             self.cancel_transaction_wait();
@@ -1082,10 +1114,50 @@ impl WgpuWindow {
     pub fn maintain(&mut self, now: std::time::Instant) {
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         if !self.acquire_pending && self.idle_resources.due(now) {
+            #[cfg(any(target_os = "macos", test))]
+            if self.device.is_available()
+                && self
+                    .surface_acquire
+                    .as_ref()
+                    .is_some_and(|worker| worker.is_fetching())
+            {
+                // Match MyGO's busy trim retry. An idle prefetch has no waiting
+                // frame but draining it here would still block the event loop.
+                self.idle_resources.deadline = Some(now + IdleResources::OCCLUDED_DELAY);
+                return;
+            }
             self.trim_gpu_cache();
         }
         #[cfg(not(any(target_os = "macos", target_os = "linux")))]
         let _ = now;
+    }
+    /// Update the idle maintenance policy when the compositor covers the window.
+    pub fn set_occluded(&mut self, occluded: bool, now: std::time::Instant) {
+        #[cfg(target_os = "macos")]
+        self.schedule_occlusion_trim(occluded, now);
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = now;
+            if occluded {
+                self.trim_gpu_cache();
+            }
+        }
+    }
+
+    #[cfg(any(
+        target_os = "macos",
+        all(target_os = "linux", feature = "window", test)
+    ))]
+    fn schedule_occlusion_trim(&mut self, occluded: bool, now: std::time::Instant) {
+        if occluded {
+            // A covered window no longer needs a queued frame. Let an in-flight
+            // fetch finish on its worker while the maintenance deadline runs.
+            self.cancel_transaction_wait();
+            self.abandon_pending_frame();
+            self.cancel_surface_waiter();
+            self.acquire_pending = false;
+        }
+        self.idle_resources.set_occluded(occluded, now);
     }
     /// Drain acquisition while the native window is still visible, before the
     /// host hides/minimizes it. Retain target pixels for OS window animations.
@@ -1368,6 +1440,22 @@ mod tests {
                     nonblocking
                 });
 
+                let normal_trim_at = gpu.maintenance_deadline().unwrap();
+                let occluded_at = normal_trim_at - IdleResources::VISIBLE_DELAY
+                    + std::time::Duration::from_millis(100);
+                gpu.schedule_occlusion_trim(true, occluded_at);
+                let trim_at = occluded_at + IdleResources::OCCLUDED_DELAY;
+                assert_eq!(gpu.maintenance_deadline(), Some(trim_at));
+                gpu.maintain(trim_at);
+                assert_eq!(
+                    gpu.maintenance_deadline(),
+                    Some(trim_at + std::time::Duration::from_millis(500)),
+                    "idle trim must reschedule while a drawable is being fetched"
+                );
+                assert!(gpu.renderer.target_storage_bytes().0 > 0);
+                gpu.schedule_occlusion_trim(false, trim_at);
+                assert_eq!(gpu.maintenance_deadline(), Some(normal_trim_at));
+
                 let mut changed = Scene::new();
                 changed.fill(
                     peniko::Fill::NonZero,
@@ -1603,7 +1691,9 @@ mod tests {
                 );
                 gpu.renderer.configure_surface(&gpu.surface, &small);
                 gpu.configured_size = [1, 1];
-                gpu.trim_gpu_cache();
+                gpu.maintain(gpu.maintenance_deadline().unwrap());
+                assert_eq!(gpu.maintenance_deadline(), None);
+                assert_eq!(gpu.renderer.target_storage_bytes(), (0, 0));
                 // configure() would panic if the prefetched SurfaceTexture
                 // were still live; this exercises drain with real GPU owners.
                 gpu.renderer.configure_surface(&gpu.surface, &small);
@@ -1701,6 +1791,34 @@ mod tests {
             "offscreen work must preserve the surface trim state"
         );
         assert_eq!(idle.deadline, Some(now + Duration::from_secs(103)));
+    }
+
+    #[test]
+    fn occlusion_shortens_idle_timeout_without_extending_it_on_duplicate_events() {
+        use std::time::{Duration, Instant};
+        let now = Instant::now();
+        let mut idle = super::IdleResources::default();
+        idle.set_occluded(true, now);
+        assert_eq!(idle.deadline, None, "occlusion alone creates no GPU work");
+        idle.set_occluded(false, now);
+
+        idle.used(now);
+        idle.set_occluded(true, now + Duration::from_millis(100));
+        idle.set_occluded(true, now + Duration::from_millis(300));
+        assert_eq!(idle.deadline, Some(now + Duration::from_millis(600)));
+        idle.set_occluded(false, now + Duration::from_millis(400));
+        assert_eq!(idle.deadline, Some(now + Duration::from_secs(2)));
+
+        idle.set_occluded(true, now + Duration::from_millis(1800));
+        assert_eq!(idle.deadline, Some(now + Duration::from_secs(2)));
+        idle.used(now + Duration::from_millis(1900));
+        assert_eq!(idle.deadline, Some(now + Duration::from_millis(2400)));
+        idle.trimmed();
+        idle.set_occluded(false, now + Duration::from_millis(2500));
+        assert_eq!(
+            idle.deadline, None,
+            "visibility does not rearm a completed trim"
+        );
     }
 
     #[test]

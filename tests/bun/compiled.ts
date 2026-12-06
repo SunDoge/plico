@@ -1,4 +1,5 @@
 import { beforeAll, test } from "bun:test";
+import { mkdir, rename, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { cargoTestCommand, commandTimeout, root, runCommand } from "./process";
 
@@ -62,11 +63,40 @@ async function compile(selections: Selection[], { features = [], noDefaultFeatur
   return artifacts;
 }
 
-/** Build the selected native test harnesses together, then run their libtest filters from Bun. */
 export function compiledTests(selections: Selection[], options: BuildOptions = {}) {
+  registerTests(selections, () => compile(selections, options));
+}
+
+const manifestPath = join(root, "reports", "bun", `gpu-${process.platform}-${process.arch}.json`);
+
+export async function buildGpuTests(selections: Selection[], options: BuildOptions) {
+  await rm(manifestPath, { force: true });
+  const artifacts = await compile(selections, options);
+  await mkdir(dirname(manifestPath), { recursive: true });
+  const temporary = `${manifestPath}.${process.pid}.tmp`;
+  try {
+    await Bun.write(temporary, JSON.stringify(artifacts));
+    await rename(temporary, manifestPath);
+  } finally {
+    await rm(temporary, { force: true });
+  }
+}
+
+/** Run libtest filters without invoking Cargo. */
+export function runCompiledGpuTests(selections: Selection[]) {
+  registerTests(selections, async () => {
+    const manifest = Bun.file(manifestPath);
+    if (!(await manifest.exists())) {
+      throw new Error("Build the GPU test executables with bun run build:gpu-tests");
+    }
+    return await manifest.json() as Artifact[];
+  }, " Run bun run build:gpu-tests.");
+}
+
+function registerTests(selections: Selection[], prepare: () => Promise<Artifact[]>, missingHint = "") {
   let artifacts: Artifact[];
   beforeAll(async () => {
-    artifacts = await compile(selections, options);
+    artifacts = await prepare();
   }, commandTimeout + 5000);
 
   for (const { title, package: pkg, directory = "crates", targets, args = [] } of selections) {
@@ -79,8 +109,8 @@ export function compiledTests(selections: Selection[], options: BuildOptions = {
             ? artifact.target.kind.some(kind => kind === "lib" || kind === "rlib")
             : artifact.target.kind.includes("test") && artifact.target.name === target.test),
         );
-        if (!artifact?.executable) {
-          throw new Error(`No test executable for ${pkg}/${target === "lib" ? target : target.test}`);
+        if (!artifact?.executable || !(await Bun.file(artifact.executable).exists())) {
+          throw new Error(`No test executable for ${pkg}/${target === "lib" ? target : target.test}.${missingHint}`);
         }
         await runCommand([artifact.executable, ...args], commandTimeout, "rust-tests", dirname(manifest));
       }

@@ -62,6 +62,12 @@ export const gpuCases: Selection[] = [
     args: ["capture::retained", "--ignored"],
   },
   {
+    title: "window idle and occlusion maintenance deadlines",
+    package: "plico-wgpu",
+    targets: ["lib"],
+    args: ["idle_resources_arm_once", "occlusion_shortens_idle_timeout"],
+  },
+  {
     title: "image sequences, video formats and soundtracks",
     package: "plico-render",
     targets: [{ test: "image_sequence" }, { test: "soundtrack" }, { test: "video_formats" }],
@@ -104,3 +110,6 @@ export const gpuMediaCases: Selection[] = [
 ];
 
 export const gpuMediaFeatures = ["plico-video/gstreamer-wgpu", "plico-render/linux-gstreamer"];
+
+export const gpuCasesForHost = process.platform === "linux" ? [...gpuCases, ...gpuMediaCases] : gpuCases;
+export const gpuFeaturesForHost = process.platform === "linux" ? gpuMediaFeatures : [];

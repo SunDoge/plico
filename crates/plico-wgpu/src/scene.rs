@@ -157,6 +157,7 @@ pub struct PreparedScene {
     ink: Vec<Option<Rect>>,
     backdrop_groups: Vec<(usize, Rect, Rect)>,
     backdrop_shaders: Vec<BackdropRead>,
+    has_external_surface: OnceCell<bool>,
     backdrop_bounds: Option<Rect>,
     backdrop_size: [u32; 2],
     #[cfg(all(target_os = "linux", feature = "system-text"))]
@@ -428,6 +429,14 @@ pub struct PreparedStorageStats {
     pub ink_bytes: usize,
 }
 impl PreparedScene {
+    fn has_external_surface(&self) -> bool {
+        *self.has_external_surface.get_or_init(|| {
+            self.flattened
+                .iter_from(0)
+                .any(|cmd| matches!(cmd, PaintCommand::ExternalSurface { .. }))
+        })
+    }
+
     /// The input footprint of backdrop effects, including effects in child layers.
     pub(crate) fn backdrop_bounds(&self) -> Option<Rect> {
         self.backdrop_bounds
@@ -2855,6 +2864,7 @@ impl Renderer {
             ink,
             backdrop_groups,
             backdrop_shaders,
+            has_external_surface: OnceCell::new(),
             backdrop_bounds,
             backdrop_size: size,
             #[cfg(all(target_os = "linux", feature = "system-text"))]
@@ -2941,12 +2951,7 @@ impl Renderer {
         let use_fixed_gaussian = !self.force_generic_backdrop;
         let region =
             prepared.update_damage_with_retained_backdrops(&mut self.scene_damage, size, |clean| {
-                if !prepared.backdrop_shaders.is_empty()
-                    && !prepared
-                        .flattened
-                        .iter_from(0)
-                        .any(|cmd| matches!(cmd, PaintCommand::ExternalSurface { .. }))
-                {
+                if !prepared.backdrop_shaders.is_empty() && !prepared.has_external_surface() {
                     for read in &prepared.backdrop_shaders {
                         let capture_region = if size == prepared.backdrop_size {
                             read.region
@@ -3075,6 +3080,38 @@ impl Renderer {
                 frame.size[1],
             )
     }
+    /// A window with no pending encoder can keep the submitted target when
+    /// the exact prepared scene still matches its damage history.
+    #[cfg(any(feature = "surface", test))]
+    pub(crate) fn skip_unchanged_prepared_frame(
+        &mut self,
+        frame: &PreparedFrame,
+        damage: bool,
+    ) -> bool {
+        if !damage || self.scene_background != Some(frame.background) {
+            return false;
+        }
+        let started = tracing::enabled!(target: "plico::perf::damage", tracing::Level::TRACE)
+            .then(std::time::Instant::now);
+        if !self
+            .scene_damage
+            .retain_unchanged_prepared(&frame.prepared.flattened, frame.size)
+        {
+            return false;
+        }
+        if let Some(started) = started {
+            tracing::trace!(
+                target: "plico::perf::damage",
+                damage_ms = started.elapsed().as_secs_f64() * 1e3,
+                damage_coverage = 0.,
+                damage_rect_count = 0,
+                full_redraw = false,
+                "wgpu scene damage"
+            );
+        }
+        true
+    }
+
     /// Advance history only for a frame the caller is ready to encode. A later
     /// encoding/acquisition/submission failure must still invalidate history.
     pub(crate) fn plan_prepared_frame(
@@ -3289,6 +3326,90 @@ mod storage_profile {
     }
 
     #[test]
+    #[ignore = "manual Release benchmark; requires a working wgpu adapter"]
+    fn profile_retained_backdrop_planning() {
+        use plico_renderer::{ShaderEffectId, ShaderEffectSource, TextContext};
+        use std::time::Instant;
+        let mut renderer = pollster::block_on(Renderer::new()).unwrap();
+        let size = [512, 384];
+        let mut scene = Scene::new();
+        for i in 0..32_768 {
+            let x = f64::from(i % 256);
+            let y = f64::from(i / 256);
+            scene.fill(
+                peniko::Fill::NonZero,
+                Affine::IDENTITY,
+                peniko::Color::WHITE,
+                None,
+                &Rect::new(x, y, x + 1., y + 1.),
+            );
+        }
+        let source = ShaderEffectSource::with_backdrop(
+            "fn plico_effect(uv: vec2f) -> vec4f { return plico_backdrop_at(uv); }",
+            true,
+        )
+        .unwrap();
+        let mut text = TextContext::new();
+        let mut paint = plico_renderer::widget::PaintContext::new(40., 40., 1., &mut text);
+        paint.draw_shader_effect(ShaderEffectId::new(), source, 0., [].into());
+        scene.append_scene(paint.finish(), Affine::translate((384., 280.)));
+        let prepared = renderer.prepare_scene(&scene, size).unwrap();
+        assert_eq!(prepared.flattened.len(), 32_769);
+        assert!(
+            renderer
+                .scene_regions(&prepared, size, [1.; 4], true)
+                .is_none()
+        );
+        let mut times = Vec::new();
+        for frame in 0..144 {
+            let start = Instant::now();
+            let regions = renderer
+                .scene_regions(&prepared, size, [1.; 4], true)
+                .unwrap();
+            let elapsed = start.elapsed();
+            assert!(regions.is_empty());
+            if frame >= 24 {
+                times.push(elapsed);
+            }
+        }
+        times.sort_unstable();
+        eprintln!(
+            "32768 fills + backdrop: plan p50={:?}, p95={:?}",
+            times[60], times[114]
+        );
+        let mut old_path = Vec::new();
+        let mut fast_path = Vec::new();
+        for frame in 0..144 {
+            for fast in [frame % 2 == 0, frame % 2 != 0] {
+                let frame_state = PreparedFrame {
+                    prepared: prepared.clone(),
+                    size,
+                    background: [1.; 4],
+                };
+                let start = Instant::now();
+                if fast {
+                    assert!(renderer.skip_unchanged_prepared_frame(&frame_state, true));
+                } else {
+                    assert!(renderer.prepared_frame_unchanged(&frame_state, true));
+                    assert!(renderer.plan_prepared_frame(frame_state, true).unchanged());
+                }
+                let elapsed = start.elapsed();
+                if frame >= 24 {
+                    let series = if fast { &mut fast_path } else { &mut old_path };
+                    series.push(elapsed);
+                }
+                assert_eq!(renderer.scene_damage_coverage(size), 0.);
+            }
+        }
+        old_path.sort_unstable();
+        fast_path.sort_unstable();
+        eprintln!(
+            "window unchanged check + plan p50={:?}, fast p50={:?}",
+            old_path[60], fast_path[60],
+        );
+    }
+
+    #[test]
     #[ignore = "manual CPU storage/materialization experiment"]
     fn prepared_scene_storage_and_materialization() {
         use std::{hint::black_box, mem::size_of, sync::Arc, time::Instant};
@@ -3335,6 +3456,7 @@ mod storage_profile {
             ink: Vec::new(),
             backdrop_groups: Vec::new(),
             backdrop_shaders: Vec::new(),
+            has_external_surface: OnceCell::new(),
             backdrop_bounds: None,
             backdrop_size: [0; 2],
             #[cfg(all(target_os = "linux", feature = "system-text"))]

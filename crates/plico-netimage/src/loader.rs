@@ -162,7 +162,8 @@ where
     }
 
     /// Warm encoded files for upcoming URLs on the same six workers as visible images.
-    /// No pixels are decoded, retained, or delivered to a view.
+    /// Queued visible requests take priority. No pixels are decoded, retained,
+    /// or delivered to a view.
     pub fn preload<'a>(&self, cache: &NetImageCache, urls: impl IntoIterator<Item = &'a str>) {
         for url in urls {
             if let Some(job) = Preload::reserve(cache, url) {

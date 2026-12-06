@@ -423,8 +423,14 @@ fn abandoned_prepared_frames_preserve_partial_damage_and_pixels() {
         .prepare_scene_frame(&baseline, size, [1.; 4])
         .unwrap();
     assert!(!renderer.prepared_frame_unchanged(&other_background, true));
+    assert!(!renderer.skip_unchanged_prepared_frame(&other_background, true));
+    assert!(!renderer.skip_unchanged_prepared_frame(&probe, false));
+    assert!(renderer.scene_damage_coverage(size) > 0.);
+    assert!(renderer.skip_unchanged_prepared_frame(&probe, true));
+    assert_eq!(renderer.scene_damage_coverage(size), 0.);
     renderer.invalidate_scene_damage();
     assert!(!renderer.prepared_frame_unchanged(&probe, true));
+    assert!(!renderer.skip_unchanged_prepared_frame(&probe, true));
     renderer
         .render_scene(&baseline, size, background, true)
         .unwrap();

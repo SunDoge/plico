@@ -422,6 +422,24 @@ impl SceneDamageTracker {
                 .is_some_and(|previous| commands.same_commands(previous))
     }
 
+    /// Record an unchanged frame without replaying its commands. The exact
+    /// command stream has the same retained bounds. Refresh the snapshot
+    /// identity so later updates can still match a shared prefix.
+    #[doc(hidden)]
+    pub fn retain_unchanged_prepared(
+        &mut self,
+        commands: &PreparedCommands,
+        [width, height]: [u32; 2],
+    ) -> bool {
+        if !self.matches_prepared_commands(commands, width, height) {
+            return false;
+        }
+        self.previous = Some(commands.clone());
+        self.regions.clear();
+        self.unchanged_backdrop_inputs.clear();
+        true
+    }
+
     /// Estimate conservative damage from the target's last command stream.
     /// `ink` returns physical-pixel ink bounds *after* the command transform.
     /// Return `None` for unknown bounds. The tracker adds a one-pixel guard

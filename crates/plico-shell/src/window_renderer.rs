@@ -207,6 +207,11 @@ impl WindowRenderer {
         self.surface.trim_gpu_cache();
     }
 
+    pub(crate) fn set_occluded(&mut self, occluded: bool, now: Instant) {
+        #[cfg(feature = "wgpu")]
+        self.surface.set_occluded(occluded, now);
+    }
+
     pub(crate) fn present(
         &mut self,
         scene: &mut Scene,

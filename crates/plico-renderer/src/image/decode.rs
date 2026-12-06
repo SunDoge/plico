@@ -1,4 +1,4 @@
-use super::{DecodeLimits, png_thumbnail, thumbnail_box, thumbnail_dimensions};
+use super::{DecodeLimits, jpeg_thumbnail, png_thumbnail, thumbnail_box, thumbnail_dimensions};
 
 pub(super) fn pixels(
     bytes: &[u8],
@@ -12,6 +12,12 @@ pub(super) fn pixels(
         && let Some((image, opaque)) = png_thumbnail::decode(bytes, limits, max_side)
     {
         return Ok((image, opaque));
+    }
+    if format == image::ImageFormat::Jpeg
+        && max_side > 0
+        && let Some(image) = jpeg_thumbnail::decode(bytes, limits, max_side)?
+    {
+        return Ok((image, true));
     }
     let image = match format {
         image::ImageFormat::Png => {
@@ -185,6 +191,47 @@ mod tests {
             "alpha WebP thumbnail: p50={:?} p95={:?}",
             elapsed[40], elapsed[76]
         );
+    }
+
+    #[test]
+    #[ignore = "manual Release benchmark for JPEG thumbnail decoding"]
+    fn profile_scaled_jpeg_thumbnail() {
+        let rgb = image::RgbImage::from_fn(1536, 2048, |x, y| {
+            image::Rgb([(x / 4) as u8, (y / 6) as u8, ((x + y) / 5) as u8])
+        });
+        let mut bytes = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new(&mut bytes)
+            .encode(
+                rgb.as_raw(),
+                rgb.width(),
+                rgb.height(),
+                image::ExtendedColorType::Rgb8,
+            )
+            .unwrap();
+        let limits = DecodeLimits::default();
+        let mut samples = [Vec::new(), Vec::new()];
+        for round in 0..88 {
+            for mode in if round % 2 == 0 { [0, 1] } else { [1, 0] } {
+                let start = Instant::now();
+                let thumbnail = if mode == 0 {
+                    let decoder =
+                        image::codecs::jpeg::JpegDecoder::new(std::io::Cursor::new(&bytes))
+                            .unwrap();
+                    into_thumbnail(super::decode_with(decoder, limits).unwrap(), 512)
+                } else {
+                    super::pixels(&bytes, limits, 512).unwrap().0
+                };
+                let elapsed = start.elapsed();
+                assert_eq!(black_box(thumbnail).dimensions(), (384, 512));
+                if round >= 8 {
+                    samples[mode].push(elapsed);
+                }
+            }
+        }
+        for (name, values) in ["full decode", "scaled IDCT"].into_iter().zip(&mut samples) {
+            values.sort_unstable();
+            eprintln!("{name}: p50={:?} p95={:?}", values[40], values[76]);
+        }
     }
 
     #[test]

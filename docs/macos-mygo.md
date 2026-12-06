@@ -109,9 +109,15 @@ wgpu surface 暂时配置为 1×1（Metal 后端对应 CAMetalLayer.drawableSize
 单窗口与多窗口共享相同调度。后续 Linux 的回收适配见 `linux-mygo.md`；
 Linux 保持真实 surface extent，不缩小 swapchain 配置。
 
+沿用 MyGO `trimWait` 的策略，空闲维护到期时若后台仍在获取 drawable，将回收推迟 500 ms。后台预取可能没有等待中的帧，维护仍需要检查获取线程。受控 Xvfb 回归在真实窗口中阻塞后台获取，验证维护立即返回并保留目标，后台工作结束后一次维护即可释放资源。该路径已通过 Apple Silicon 交叉编译。
+
+窗口被遮挡时，沿用 MyGO 将现有回收期限提前到最晚 500 ms 后的做法。短暂遮挡解除时恢复上一次 GPU 活动的正常空闲期限，重复遮挡通知也不会推迟回收。遮挡时待呈现的编码器和唤醒请求会被取消，后台获取继续运行。Linux 原生窗口回归通过注入遮挡状态，验证提前回收、后台忙时延后及重新可见后三段行为。 Bun 的 GPU 测试复用现有 Rust 测试产物，执行空闲和遮挡期限的纯逻辑回归。
+
 GPU 回归验证目标字节清零、静态 scene 必须重建以及重建像素一致；宿主测试验证维护
 唤醒不吞掉动画或更早的 UI 定时。Linux GPU 测试不能验证 Core Animation 显示保持，
 macOS 上静止两秒后的画面与恢复交互、实际 RSS 变化仍需实测，未宣称具体内存降幅。
+
+MyGO 缩小 layer 后会在后台取一张 1×1 drawable，促使 Metal 释放旧尺寸的备用 drawable。Plico 保留缩小配置。锁定的 wgpu Metal 后端会跳过已遮挡窗口的获取，且配置时关闭 `nextDrawable` 超时。直接增加空闲获取会让下一次恢复尺寸的路径等待这一额外操作，因此暂不启用。
 
 ## NSView display link 动画调度
 
@@ -465,6 +471,8 @@ ready-to-show，60 次连续变化绘制，连续请求三个尺寸后采用 nat
 事件循环使用截止时间和 worker proxy，不用轮询等待。检查未完成而关闭窗口、丢失
 完成状态、缺少预期捕获像素等都会返回非零；进度超过 20 秒也会报错。该截止时间
 不能中断自身已经卡住的原生调用，不能冒充外部进程强制超时。
+验证程序会跟随后台获取导致的新维护期限，并在回收完成后检查保留目标已释放。macOS 分支还在真实 surface 上模拟短暂遮挡的策略切换，检查期限缩短及恢复。
+本地已在 Xvfb 软件 Vulkan 和 Intel ARL 的 XWayland、原生 Wayland 路径验证回收后恢复及最后一帧像素。原生 Wayland 的第二次 resize 由隔离 Sway 会话发出，应用单独请求该 resize 时测试会停在 `ResizeAfterSync`。 程序会将请求尺寸、调用前尺寸和 winit 返回值写到标准错误。测试合成器可在收到第二次请求后发出真实的 resize，再继续验证。
 
 ```sh
 cargo run --locked -p plico-wgpu --features window --example surface-lifecycle

@@ -1,7 +1,4 @@
-import { compiledTests } from "./compiled";
-import { gpuCases, gpuMediaCases, gpuMediaFeatures } from "./gpu-cases";
+import { runCompiledGpuTests } from "./compiled";
+import { gpuCasesForHost } from "./gpu-cases";
 
-compiledTests(gpuCases);
-if (process.platform === "linux") {
-  compiledTests(gpuMediaCases, { features: gpuMediaFeatures });
-}
+runCompiledGpuTests(gpuCasesForHost);
