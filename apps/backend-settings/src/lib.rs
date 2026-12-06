@@ -113,7 +113,7 @@ impl TreeView for ImmediateSettings {
     #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         self.animations.advance(ui.now());
-        self.animations.set_reduced(self.reduced_motion);
+        self.animations.set_reduced(self.reduced_motion || ui.display_preferences().reduce_motion);
         if self.router.current() != Page::Overview {
             self.animations.cancel();
         }

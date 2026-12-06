@@ -117,7 +117,12 @@ pub fn progress_ring(ui: &mut Ui<'_>, value: f32, size: f32) {
 #[track_caller]
 #[rustfmt::skip]
 pub fn spinner(ui: &mut Ui<'_>, size: f32) {
-    let angle = (ui.now().as_secs_f32() * 360.) % 360.;
+    let angle = if ui.display_preferences().reduce_motion {
+        0.
+    } else {
+        ui.request_animation_frame();
+        (ui.now().as_secs_f32() * 360.) % 360.
+    };
     let accent = ui.theme().resolve(Color::Accent);
     let track = ui.theme().resolve(Color::Border);
     let markup = format!(
@@ -128,7 +133,6 @@ pub fn spinner(ui: &mut Ui<'_>, size: f32) {
                 transform="rotate({angle:.1} 22 22)"/>
         </svg>"##
     );
-    ui.request_animation_frame();
     ui.scope(|ui| {
         svg_source(markup).size(size, size).show(ui);
     });

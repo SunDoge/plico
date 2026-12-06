@@ -59,6 +59,16 @@ impl<'t> Ui<'t> {
         self.theme
     }
 
+    /// Accessibility settings supplied by the current window or browser.
+    pub fn display_preferences(&self) -> plico::DisplayPreferences {
+        self.tree.display_preferences
+    }
+
+    /// Logical insets covered by system bars, cutouts, or the keyboard.
+    pub fn safe_area(&self) -> plico::Edges<f32> {
+        self.tree.safe_area
+    }
+
     /// Injected deterministic frame clock.
     #[inline]
     pub fn time(&self) -> FrameTime {

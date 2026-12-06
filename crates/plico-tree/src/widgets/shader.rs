@@ -120,6 +120,7 @@ impl<'a> Shader<'a> {
     #[track_caller]
     pub fn show(mut self, ui: &mut Ui<'_>) -> Result<(), String> {
         self.now = ui.now();
+        self.paused |= ui.display_preferences().reduce_motion;
         let running = self.animated && !self.paused;
         let (_, result) = ui.widget(self);
         if running && result.is_ok() {

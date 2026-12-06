@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use kurbo::{Affine, Point as KurboPoint, Rect};
 use peniko::Fill;
+use plico::{DisplayPreferences, Edges};
 use plico_renderer::{
     KeyPhase, PointerButton, PointerPhase, Scene, SemanticNode, SemanticRole, SemanticSnapshot,
     SemanticStates, TextContext, UiEvent,
@@ -180,6 +181,8 @@ pub(crate) struct TreeInner {
     pub(crate) format_buf: String,
     pub(crate) env: EnvStack,
     pub(crate) viewport: Size,
+    pub(crate) display_preferences: DisplayPreferences,
+    pub(crate) safe_area: Edges<f32>,
     pub(crate) device_scale: f64,
     pub(crate) animation_requested: bool,
     pub(crate) rebuild_at: Option<std::time::Duration>,
@@ -214,6 +217,8 @@ impl TreeInner {
             format_buf: String::new(),
             env: EnvStack::default(),
             viewport: Size::new(800., 600.),
+            display_preferences: DisplayPreferences::default(),
+            safe_area: Edges::all(0.),
             device_scale: 1.,
             animation_requested: false,
             rebuild_at: None,
@@ -638,6 +643,7 @@ pub struct TreeFrameStats {
 pub struct Tree {
     pub(crate) inner: TreeInner,
     pub(crate) theme: Theme,
+    requested_theme: Theme,
     pub(crate) time: FrameTime,
     pub(crate) needs_rebuild: bool,
     pub(crate) needs_paint: bool,
@@ -654,6 +660,7 @@ impl Tree {
         Self {
             inner: TreeInner::new(),
             theme: Theme::light(),
+            requested_theme: Theme::light(),
             time: FrameTime {
                 now: Duration::ZERO,
                 delta: Duration::ZERO,
@@ -664,10 +671,36 @@ impl Tree {
     }
 
     pub fn set_theme(&mut self, theme: Theme) {
-        if self.theme != theme {
-            self.theme = theme;
+        self.requested_theme = theme;
+        let effective = theme.follow_preferences(self.inner.display_preferences);
+        if self.theme != effective {
+            self.theme = effective;
             self.invalidate_paint();
         }
+    }
+
+    /// Apply accessibility preferences supplied by the host.
+    pub fn set_display_preferences(&mut self, preferences: DisplayPreferences) -> bool {
+        let previous = self.inner.display_preferences;
+        if previous == preferences {
+            return false;
+        }
+        self.inner.display_preferences = preferences;
+        self.set_theme(self.requested_theme);
+        if previous.reduce_transparency != preferences.reduce_transparency {
+            self.invalidate_paint();
+        }
+        self.needs_rebuild = true;
+        true
+    }
+
+    pub(crate) fn set_safe_area(&mut self, insets: Edges<f32>) -> bool {
+        if self.inner.safe_area == insets {
+            return false;
+        }
+        self.inner.safe_area = insets;
+        self.needs_rebuild = true;
+        true
     }
 
     pub(crate) fn set_device_scale(&mut self, scale: f64) {

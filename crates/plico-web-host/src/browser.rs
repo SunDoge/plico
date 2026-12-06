@@ -59,6 +59,10 @@ impl<V: plico_tree::TreeView> BrowserSource for plico_tree::TreeSource<V> {
     fn browser_request_rebuild(&mut self) {
         self.request_rebuild();
     }
+
+    fn browser_preferences(&mut self, preferences: plico::DisplayPreferences) {
+        self.tree.set_display_preferences(preferences);
+    }
 }
 
 /// Owns layout, retained scene and a browser renderer; the browser drives time/events.

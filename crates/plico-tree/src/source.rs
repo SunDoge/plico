@@ -456,6 +456,19 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
     }
 
     fn handle_event(&mut self, event: UiEvent) -> EventResponse {
+        if let UiEvent::WindowMetrics(metrics) = &event {
+            let preferences = self
+                .tree
+                .set_display_preferences(metrics.display_preferences());
+            let safe_area = self.tree.set_safe_area(metrics.safe_area);
+            if preferences || safe_area {
+                return EventResponse {
+                    handled: true,
+                    request_redraw: true,
+                    ..EventResponse::IGNORED
+                };
+            }
+        }
         let mut r = self.tree.handle_event(&event);
         if !r.handled
             && let UiEvent::Key(ref key) = event

@@ -348,7 +348,7 @@ impl<'a> PaintCx<'a> {
         // 2. Material surface (LiquidGlass or opaque fallback) or regular background fill
         if let Some(glass) = style.material {
             let shape = corner_shape(self.rect, radii, style.corner_smoothing);
-            if glass.enabled {
+            if glass.enabled && !self.tree.display_preferences.reduce_transparency {
                 let tint = resolve_color(self.theme, crate::Color::Panel).multiply_alpha(0.68);
                 scene.fill(Fill::NonZero, Affine::IDENTITY, tint, None, &shape);
                 let rim = peniko::Color::from_rgba8(255, 255, 255, 90);
@@ -359,7 +359,7 @@ impl<'a> PaintCx<'a> {
                 );
                 scene.stroke(&Stroke::new(1.), Affine::IDENTITY, rim, None, &rim_shape);
             } else {
-                let fallback = resolve_color(self.theme, crate::Color::Panel);
+                let fallback = resolve_color(self.theme, glass.fallback);
                 scene.fill(Fill::NonZero, Affine::IDENTITY, fallback, None, &shape);
             }
         } else {

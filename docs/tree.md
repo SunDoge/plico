@@ -10,6 +10,7 @@
 2. **Minimal `Ui` Surface**
    - `Ui` intentionally exposes **no widget methods** (`ui.text`, `ui.button`, etc.).
    - `Ui` only provides tree & runtime primitives: `scope`, `keyed`, `memo`, `provide`, `env::<T>()`, `local`, `time`, `theme`, `widget`, `container`.
+   - Native window metrics supply `ui.display_preferences()` and `ui.safe_area()`. The tree resolves high-contrast colors from the app theme, applies the glass fallback for reduced transparency, and pauses built-in decorative animation for reduced motion.
    - `ui.widget` and `ui.container` return a mount-scoped `NodeId`. Use business keys to reconcile declarations and `ui.rect_of(id)` to read the last layout of another mounted node. Geometry is unavailable before layout and after unmount. A remount gets a new ID, including for accessibility and IME.
 3. **Full Readable Style Names + Common Helpers**
    - Full property names (`.padding()`, `.background()`, `.radius()`, `.font_size()`, `.border()`) paired with ergonomic helpers (`.width_full()`, `.height_full()`, `.size_full()`, `.center()`).
