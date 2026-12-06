@@ -148,13 +148,13 @@ impl<W: RendererWidget + 'static> Widget for HostedWidget<W> {
         let rect = cx.rect();
         let local_event = match event {
             UiEvent::Pointer(ev) => {
-                let mut local = ev.clone();
+                let mut local = *ev;
                 local.position.x -= rect.x0;
                 local.position.y -= rect.y0;
                 UiEvent::Pointer(local)
             }
             UiEvent::Wheel(ev) => {
-                let mut local = ev.clone();
+                let mut local = *ev;
                 local.position.x -= rect.x0;
                 local.position.y -= rect.y0;
                 UiEvent::Wheel(local)

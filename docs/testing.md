@@ -29,8 +29,9 @@ point as TypeScript component tests.
 | `bun run test:recipes` | Type-checked recipe authoring and generation |
 | `bun run test:gallery` | Build the native addon, then exercise registered previews and parameter matrices |
 | `bun run test:gpu` | Renderer pixel tests and Gallery screenshots on a working wgpu adapter |
-| `bun run build:gpu-tests` | Build the native GPU test executables together and generate the Gallery addon shared by the CPU and GPU suites |
-| `bun run test:quick` | Rerun recipes, Gallery behavior, and native and Gallery GPU checks from the existing build |
+| `bun run build:gpu-tests` | Build the native GPU executables and the shared Gallery addon |
+| `bun run test:quick` | Rerun recipes, Gallery behavior, and native and Gallery GPU checks without Cargo |
+| `bun run test:native-ci` | Desktop and GPU checks together, sharing one native test build per feature set |
 | `bun run test:wasm` | Build a `wasm32-unknown-unknown` guest and exercise it through the native host |
 | `bun run test:android` | Host tests, both Android Rust targets, dependency boundaries, and JVM permission-mapping tests (Android SDK 35 and JDK required) |
 | `bun run test:linux` | Native surfaces, isolated X11 clipboard ownership (requires Xvfb, xclip and GTK3 development headers), GPU regressions, and a live window; use `xvfb-run -a bun run test:linux` on a headless runner |
@@ -41,20 +42,14 @@ The Linux and macOS native suites save stage logs and summaries under
 `reports/`. CI selects the suites for each runner and installs their native
 dependencies before executing them.
 
-For repeated runs, build the native tests once before editing TypeScript.
-Linux enables GStreamer in the same native GPU build. The Gallery addon
-supports both behavior and pixel assertions.
+The combined Linux job builds desktop and GPU test executables together and Bun
+runs the selected filters directly. The GStreamer suite uses a separate build
+so the Gallery media component is still tested with its default desktop feature
+disabled. The Gallery GPU addon is built once and reused by the typed Gallery tests.
 
-```sh
-bun run build:gpu-tests
-bun run test:quick
-```
-
-The quick suite runs the existing binaries without invoking Cargo. Rebuild
-after Rust or Cargo feature changes, or after cleaning the target directory.
-Use `test:gallery:quick` or `test:gallery:gpu:quick` to filter Gallery cases.
-The full workspace, doctest, cross-compilation, and platform suites keep
-their own commands and build requirements.
+For repeated local runs, use `bun run build:gpu-tests` once and then rerun
+`bun run test:quick` against those binaries. Rebuild after Rust or feature
+changes or after cleaning the target directory.
 
 ## Bun component tests
 

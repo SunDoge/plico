@@ -811,7 +811,7 @@ impl Tree {
     pub fn handle_event(&mut self, event: &UiEvent) -> EventResult {
         match event {
             UiEvent::Pointer(ev) => {
-                let pt = KurboPoint::new(f64::from(ev.position.x), f64::from(ev.position.y));
+                let pt = KurboPoint::new(ev.position.x, ev.position.y);
                 let mut hit = None;
                 let mut blocked_by_modal = false;
                 for &overlay_id in self.inner.overlays.iter().rev() {

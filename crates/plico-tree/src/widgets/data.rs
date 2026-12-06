@@ -152,11 +152,10 @@ pub fn rating(ui: &mut Ui<'_>, label: &str, value: &mut usize, max: usize) -> bo
                     text(if filled { "★" } else { "☆" }).font_size(16.)
                         .color(if filled { Color::Literal(0xf59e0b) } else { Color::Muted }).show(ui);
                 }).clicked()
+                    && *value != star
                 {
-                    if *value != star {
-                        *value = star;
-                        changed = true;
-                    }
+                    *value = star;
+                    changed = true;
                 }
             }
         });

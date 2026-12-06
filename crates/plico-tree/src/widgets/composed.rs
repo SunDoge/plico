@@ -51,11 +51,10 @@ pub fn segmented(ui: &mut Ui<'_>, selected: &mut usize, labels: &[&str]) -> bool
                     text(label).font_size(13.).weight(if active { 600 } else { 500 })
                         .color(if active { Color::OnAccent } else { Color::Foreground }).show(ui);
                 }).clicked()
+                    && *selected != i
                 {
-                    if *selected != i {
-                        *selected = i;
-                        changed = true;
-                    }
+                    *selected = i;
+                    changed = true;
                 }
             }
         });

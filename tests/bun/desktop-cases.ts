@@ -1,0 +1,57 @@
+import type { Selection } from "./compiled";
+import { cargoTest } from "./suite";
+
+export function desktopPackageTests() {
+  cargoTest("Markdown native text stack", "-p", "plico-markdown", "--all-targets", "--all-features");
+  cargoTest("renderer application", "-p", "plico-render", "--all-targets", "--all-features");
+}
+
+export const desktopCases: Selection[] = [
+  {
+    title: "desktop SVG lifetimes and toggle behavior",
+    package: "plico-desktop",
+    targets: [{ test: "svg_assets" }, { test: "toggles" }, { test: "native_surface" }],
+  },
+  {
+    title: "desktop Gallery host, navigation and sidebar motion",
+    package: "gallery",
+    directory: "apps",
+    targets: ["lib", { test: "sidebar" }, { test: "theme_transition" }],
+  },
+  {
+    title: "desktop controller state and connection lifetimes",
+    package: "plico-gamepad",
+    targets: ["lib"],
+  },
+  {
+    title: "named filesystem subscriptions and AccessKit tree updates",
+    package: "plico-shell",
+    targets: ["lib"],
+    args: ["watch::", "accessibility::tests"],
+  },
+];
+
+export const desktopMediaCases: Selection[] = [
+  {
+    title: "GStreamer native video playback, seeks, and HTTP",
+    package: "plico-video",
+    targets: [{ test: "gstreamer_playback" }],
+    args: ["--ignored", "--skip", "gstreamer_gpu"],
+  },
+  {
+    title: "Gallery GStreamer component preroll and playback",
+    package: "gallery",
+    directory: "apps",
+    targets: [{ test: "gstreamer_video" }],
+    args: ["--ignored"],
+  },
+  {
+    title: "Framebank in-app GStreamer video preview",
+    package: "framebank",
+    directory: "apps",
+    targets: ["lib"],
+    args: ["--ignored"],
+  },
+];
+
+export const desktopMediaFeatures = ["plico-video/gstreamer", "gallery/gstreamer", "framebank/video"];

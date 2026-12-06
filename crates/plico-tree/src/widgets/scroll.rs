@@ -136,7 +136,7 @@ impl Widget for ScrollWidget {
         if let UiEvent::Wheel(ev) = event {
             let dy = match ev.delta_mode {
                 WheelDeltaMode::Pixel => ev.delta_y as f32,
-                WheelDeltaMode::Line => (ev.delta_y * f64::from(WHEEL_LINE_DELTA)) as f32,
+                WheelDeltaMode::Line => (ev.delta_y * WHEEL_LINE_DELTA) as f32,
             };
             let next = (self.offset_y + dy).clamp(0., self.max_scroll());
             if (next - self.offset_y).abs() > 0.01 {

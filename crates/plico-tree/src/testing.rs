@@ -44,11 +44,11 @@ impl<V: TreeView> TreeTester<V> {
     }
 
     pub fn view(&self) -> &V {
-        &self.source.view
+        self.source.view()
     }
 
     pub fn view_mut(&mut self) -> &mut V {
-        &mut self.source.view
+        self.source.view_mut()
     }
 
     pub fn advance(&mut self, delta: Duration) {

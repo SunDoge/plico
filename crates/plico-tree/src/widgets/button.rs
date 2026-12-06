@@ -275,10 +275,9 @@ impl Widget for ButtonWidget {
                 }
                 PointerPhase::Up if self.pressed_inside => {
                     self.pressed_inside = false;
-                    let inside = cx.rect().contains(kurbo::Point::new(
-                        f64::from(ev.position.x),
-                        f64::from(ev.position.y),
-                    ));
+                    let inside = cx
+                        .rect()
+                        .contains(kurbo::Point::new(ev.position.x, ev.position.y));
                     if inside {
                         self.pending_click = true;
                         EventResult::REBUILD

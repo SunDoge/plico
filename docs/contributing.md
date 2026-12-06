@@ -59,27 +59,18 @@ Git 能无冲突合并 `Cargo.toml` 和 `Cargo.lock`，不代表 Cargo 的依赖
 
 ## CI
 
-普通 pull request / main push 保留两个 CI job：Linux **Lightweight Rust checks** 与 **Windows compile**。
-Windows 等 Linux 检查成功后再执行。纯文档与发布配置改动通过 GitHub 原生
-`paths-ignore` 跳过整个 CI；手动运行仍执行全部检查。不维护自定义变更分类器，
-也不为筛选逻辑调用 GitHub API。Linux 负责：
+普通 pull request 和 main push 都会并行运行 Android、浏览器、Linux 静态检查、
+Linux 桌面测试、Windows 编译检查和 Windows 原生测试。纯文档与发布配置改动由
+GitHub 原生的 `paths-ignore` 跳过。手动触发会执行全部任务。
 
-- 检查 Rust 与 component 格式和 Widget 边界；所有 Cargo 命令使用 `--locked`。
-- 测试 `plico`、`plico-macros`、`plico-motion`、`plico-dev`、
-  `plico-cli`、`plico-markdown`、`plico-i18n`、`plico-render`，以及无窗口的
-  runtime 语义协议测试。
-- 其余主线代码通过 workspace Clippy 检查，使用 wgpu 与全局热键；FLTK、LVGL、ESP-IDF 不进入主线矩阵。额外对 WASM host 的 gallery/split 组合运行 Clippy，避免浏览器专属代码被 native 构建跳过。不运行 OS 自动化。
-- formatter、测试与 Clippy 在同一 runner 复用缓存；取消同分支的过期运行，15 分钟超时。
+- Linux 静态任务运行 Plico 格式检查、主线 Clippy 和 X11 剪贴板回归。Bevy 单独检查库。FLTK、LVGL、ESP-IDF 和 Linux NSH 不进入主线矩阵。
+- Linux 桌面任务通过 Bun 共用每套 feature 的原生测试构建，用 Mesa 软件 Vulkan 检查渲染结果，再复用 Gallery 插件跑像素与交互断言。
+- Windows 编译任务检查 MSVC 主线和 Bevy。Windows 原生任务运行单实例、剪贴板、媒体和 Gallery 等行为测试。
+- 浏览器任务检查 WASM Clippy 和宿主互操作，再用 Chromium、Firefox 和 WebKit 检查网页场景。Android 任务检查两个架构和宿主边界，并跑框架边界、核心 Rust、音频和 recipe 测试。
 
-Windows 只运行同一条 wgpu 主线的 `cargo check --all-targets`，不运行测试或桌面自动化，20 分钟超时。
-
-CI 不启动窗口/GPU、不截图，不安装 mise 工具集、不运行 release-plz 仿真或
-cargo-machete，不设置全量/窗口验收开关，也不增加定时全量任务。
-headless 热重载进程验收、其他平台和可选后端验证脚本保留为本地工具。
-
-这是成本优先的基本门槛，不等于所有后端都通过验证。发布前按改动范围在本地检查
-可选后端、热重载、IME、窗口和性能。main 的 Git tag / GitHub Release 仍由独立
-Release workflow 管理。Actions 固定到 commit，不依赖本机 mbx 或原 Wabou checkout。
+Actions 固定到 commit，所有 Cargo 命令使用 `--locked`。Rust 缓存保留第三方依赖，
+大体积 workspace 测试程序留在当前 runner。main 上成功的任务写入缓存，同一分支
+的新提交会取消过期运行。发布与标签仍由独立的 Release workflow 管理。
 
 ## 统一版本
 

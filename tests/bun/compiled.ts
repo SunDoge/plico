@@ -7,6 +7,7 @@ type Target = "lib" | { test: string };
 export type Selection = {
   title: string;
   package: string;
+  directory?: "apps";
   targets: Target[];
   args?: string[];
 };
@@ -19,9 +20,12 @@ type Artifact = {
   executable: string | null;
 };
 
-const manifestPath = join(root, "reports", "bun", `gpu-${process.platform}-${process.arch}.json`);
+type BuildOptions = {
+  features?: string[];
+  noDefaultFeatures?: boolean;
+};
 
-export async function buildGpuTests(selections: Selection[], features: string[]) {
+async function compile(selections: Selection[], { features = [], noDefaultFeatures }: BuildOptions) {
   const packages = new Set(selections.map(selection => selection.package));
   const targets = selections.flatMap(selection => selection.targets);
   const tests = new Set(targets.flatMap(target => target === "lib" ? [] : [target.test]));
@@ -29,12 +33,11 @@ export async function buildGpuTests(selections: Selection[], features: string[])
     ...[...packages].flatMap(pkg => ["-p", pkg]),
     ...(targets.includes("lib") ? ["--lib"] : []),
     ...[...tests].flatMap(name => ["--test", name]),
+    ...(noDefaultFeatures ? ["--no-default-features"] : []),
     ...(features.length ? ["--features", features.join(",")] : []),
     "--no-run",
     "--message-format=json",
   ]);
-  // An unsuccessful rebuild must not leave a manifest for the previous binaries.
-  await rm(manifestPath, { force: true });
   const child = Bun.spawn(command, {
     cwd: root,
     stdin: "ignore",
@@ -57,6 +60,18 @@ export async function buildGpuTests(selections: Selection[], features: string[])
     }
   }
   if (status !== 0) throw new Error(`${command.join(" ")} exited with ${child.signalCode ?? status}`);
+  return artifacts;
+}
+
+export function compiledTests(selections: Selection[], options: BuildOptions = {}) {
+  registerTests(selections, () => compile(selections, options));
+}
+
+const manifestPath = join(root, "reports", "bun", `gpu-${process.platform}-${process.arch}.json`);
+
+export async function buildGpuTests(selections: Selection[], options: BuildOptions) {
+  await rm(manifestPath, { force: true });
+  const artifacts = await compile(selections, options);
   await mkdir(dirname(manifestPath), { recursive: true });
   const temporary = `${manifestPath}.${process.pid}.tmp`;
   try {
@@ -69,27 +84,33 @@ export async function buildGpuTests(selections: Selection[], features: string[])
 
 /** Run libtest filters without invoking Cargo. */
 export function runCompiledGpuTests(selections: Selection[]) {
-  let artifacts: Artifact[];
-  beforeAll(async () => {
+  registerTests(selections, async () => {
     const manifest = Bun.file(manifestPath);
     if (!(await manifest.exists())) {
       throw new Error("Build the GPU test executables with bun run build:gpu-tests");
     }
-    artifacts = await manifest.json() as Artifact[];
-  });
+    return await manifest.json() as Artifact[];
+  }, " Run bun run build:gpu-tests.");
+}
 
-  for (const { title, package: pkg, targets, args = [] } of selections) {
+function registerTests(selections: Selection[], prepare: () => Promise<Artifact[]>, missingHint = "") {
+  let artifacts: Artifact[];
+  beforeAll(async () => {
+    artifacts = await prepare();
+  }, commandTimeout + 5000);
+
+  for (const { title, package: pkg, directory = "crates", targets, args = [] } of selections) {
     test(title, async () => {
-      const manifest = join(root, "crates", pkg, "Cargo.toml");
+      const manifest = join(root, directory, pkg, "Cargo.toml");
       for (const target of targets) {
         const artifact = artifacts.find(artifact =>
           artifact.manifest_path === manifest &&
           (target === "lib"
-            ? artifact.target.kind.includes("lib")
+            ? artifact.target.kind.some(kind => kind === "lib" || kind === "rlib")
             : artifact.target.kind.includes("test") && artifact.target.name === target.test),
         );
         if (!artifact?.executable || !(await Bun.file(artifact.executable).exists())) {
-          throw new Error(`Missing executable for ${pkg}/${target === "lib" ? target : target.test}. Run bun run build:gpu-tests.`);
+          throw new Error(`No test executable for ${pkg}/${target === "lib" ? target : target.test}.${missingHint}`);
         }
         await runCommand([artifact.executable, ...args], commandTimeout, "rust-tests", dirname(manifest));
       }
