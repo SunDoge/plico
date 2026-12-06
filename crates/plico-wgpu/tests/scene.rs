@@ -36,28 +36,56 @@ fn external_gpu_surface_participates_in_scene_composition() {
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
     });
-    gpu.queue.write_texture(
-        texture.as_image_copy(),
-        &[255; 8 * 8 * 4],
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(8 * 4),
-            rows_per_image: Some(8),
-        },
-        texture.size(),
-    );
     let resource = Arc::new(plico_wgpu::ExternalTexture::new(texture, [8, 8]));
-    let mut scene = Scene::new();
-    scene.draw_external_surface(
-        plico_renderer::ExternalSurface::new(7, 1, [8, 8], "wgpu", resource),
-        Affine::translate((8., 8.)) * Affine::scale(2.),
-        1.,
-    );
+    let upload = |color: [u8; 4]| {
+        let texture = resource.texture();
+        gpu.queue.write_texture(
+            texture.as_image_copy(),
+            &color.repeat(8 * 8),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(8 * 4),
+                rows_per_image: Some(8),
+            },
+            texture.size(),
+        );
+    };
+    let external_scene = |revision| {
+        let mut scene = Scene::new();
+        scene.draw_external_surface(
+            plico_renderer::ExternalSurface::new(7, revision, [8, 8], "wgpu", resource.clone()),
+            Affine::translate((8., 8.)) * Affine::scale(2.),
+            1.,
+        );
+        scene
+    };
+    upload([255; 4]);
     let pixels = renderer
-        .render_scene(&scene, [32, 32], [0., 0., 0., 1.], false)
+        .render_scene(&external_scene(1), [32, 32], [0., 0., 0., 1.], false)
         .unwrap();
     let center = (16 * 32 + 16) * 4;
     assert_eq!(&pixels[center..center + 4], &[255, 255, 255, 255]);
+
+    let id = plico_renderer::ShaderEffectId::new();
+    let source = plico_renderer::ShaderEffectSource::with_backdrop(
+        "fn plico_effect(uv: vec2f) -> vec4f { return plico_backdrop_at(uv); }",
+        true,
+    )
+    .unwrap();
+    let mut text = TextContext::new();
+    let mut paint = plico_renderer::widget::PaintContext::new(8., 8., 1., &mut text);
+    paint.draw_shader_effect(id, source, 0., [].into());
+    let backdrop = paint.finish();
+    for (revision, color) in [(1, [255; 4]), (2, [255, 64, 255, 255])] {
+        upload(color);
+        let mut frame = external_scene(revision);
+        frame.append_scene(backdrop.clone(), Affine::translate((12., 12.)));
+        let pixels = renderer
+            .render_scene(&frame, [32, 32], [0., 0., 0., 1.], true)
+            .unwrap();
+        assert_eq!(&pixels[center..center + 4], &color);
+        assert_eq!(renderer.batch_stats().backdrop_copies, 1);
+    }
 }
 
 #[test]

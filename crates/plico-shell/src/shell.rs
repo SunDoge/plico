@@ -634,6 +634,9 @@ impl Shell {
     pub(crate) fn trim_gpu_cache(&mut self) {
         self.renderer.trim_gpu_cache();
     }
+    pub(crate) fn set_occluded(&mut self, occluded: bool, now: std::time::Instant) {
+        self.renderer.set_occluded(occluded, now);
+    }
 
     /// Borrow the platform window.
     pub fn window(&self) -> &Arc<dyn Window> {
