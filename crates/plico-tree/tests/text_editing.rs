@@ -126,3 +126,62 @@ fn idle_time_between_rename_presses_is_measured_without_intermediate_redraws() {
             .is_some()
     );
 }
+
+#[test]
+fn native_menu_uses_its_window_and_ignores_a_reply_for_an_old_document() {
+    use plico_renderer::{
+        EffectCompletion, Point, PointerButton, PointerEvent, PointerPhase, WindowMetrics,
+        platform::{EffectPayload, EffectResult, EffectScope, initial_window_resource_key},
+    };
+
+    let mut tester = TreeTester::new(Demo("original".into()));
+    let window = initial_window_resource_key(4);
+    tester
+        .source
+        .handle_event(UiEvent::WindowMetrics(WindowMetrics {
+            window_key: window,
+            ..Default::default()
+        }));
+    let [x0, y0, x1, y1] = tester
+        .semantics()
+        .node_by_role(SemanticRole::TextInput, "Message", None)
+        .unwrap()
+        .bounds;
+    let position = Point {
+        x: f64::from((x0 + x1) / 2.),
+        y: f64::from((y0 + y1) / 2.),
+    };
+    let response = tester.source.handle_event(UiEvent::Pointer(PointerEvent {
+        position,
+        phase: PointerPhase::Down,
+        button: Some(PointerButton::Secondary),
+        buttons: 2,
+        modifiers: Default::default(),
+        properties: Default::default(),
+    }));
+    assert!(response.handled);
+    let request = tester.source.take_effect().unwrap();
+    assert_eq!(request.scope, EffectScope::Window(window));
+    let EffectPayload::ContextMenuShow(menu) = &request.payload else {
+        panic!("expected a native text menu");
+    };
+    assert_eq!(menu.window_id, window);
+    assert!(menu.keyboard_focus.is_none());
+    tester.source.complete_effect(EffectCompletion {
+        id: request.id,
+        op: request.payload.op(),
+        result: EffectResult::ContextMenuSelection(Some("paste".into())),
+    });
+    let read = tester.source.take_effect().unwrap();
+    assert!(matches!(read.payload, EffectPayload::ClipboardRead));
+    tester.type_text("x");
+    let edited = tester.view().0.clone();
+    assert_ne!(edited, "original");
+    tester.source.complete_effect(EffectCompletion {
+        id: read.id,
+        op: read.payload.op(),
+        result: EffectResult::ClipboardText(Some("late paste".into())),
+    });
+    tester.frame();
+    assert_eq!(tester.view().0, edited);
+}

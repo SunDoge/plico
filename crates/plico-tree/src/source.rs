@@ -19,6 +19,8 @@ use crate::{
     widget::Size,
 };
 
+mod effects;
+
 /// Minimal application contract for `plico-tree` views.
 pub trait TreeView {
     fn theme(&self) -> Theme {
@@ -52,6 +54,7 @@ pub trait TreeView {
 pub struct TreeSource<V: TreeView> {
     pub view: V,
     pub tree: Tree,
+    effects: effects::Effects,
     viewport: Size,
     clock: Option<Box<dyn plico::Clock>>,
     last_clock_now: std::time::Duration,
@@ -67,6 +70,7 @@ impl<V: TreeView> TreeSource<V> {
         Self {
             view,
             tree,
+            effects: effects::Effects::default(),
             viewport: Size::new(800., 600.),
             clock: None,
             last_clock_now: std::time::Duration::ZERO,
@@ -527,11 +531,11 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
     }
 
     fn take_effect(&mut self) -> Option<EffectRequest> {
-        self.view.take_effect()
+        self.drain_effect()
     }
 
     fn complete_effect(&mut self, completion: EffectCompletion) {
-        self.view.complete_effect(completion);
+        self.finish_effect(completion);
     }
 
     fn handle_event(&mut self, event: UiEvent) -> EventResponse {
@@ -539,6 +543,7 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
             self.tree.inner.event_time = clock.now();
         }
         if let UiEvent::WindowMetrics(metrics) = &event {
+            self.effects.window = metrics.window_key;
             let preferences = self
                 .tree
                 .set_display_preferences(metrics.display_preferences());
@@ -550,6 +555,11 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
                     ..EventResponse::IGNORED
                 };
             }
+        }
+        if !cfg!(target_arch = "wasm32")
+            && let Some(response) = self.open_text_menu(&event)
+        {
+            return response;
         }
         let focused = self.tree.focused();
         let mut r = self.tree.handle_event(&event);

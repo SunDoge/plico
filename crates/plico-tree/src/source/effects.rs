@@ -1,0 +1,261 @@
+//! Window-owned effects for retained UI, including text editing menus.
+
+use std::collections::{HashMap, VecDeque};
+
+use plico_renderer::{
+    ClipboardRequest, EventResponse, KeyPhase, PointerButton, PointerPhase, UiEvent,
+    platform::{
+        ContextMenuRequest, EffectCompletion, EffectId, EffectOp, EffectPayload, EffectRequest,
+        EffectResult, EffectScope, MenuPosition, WindowResourceKey, initial_window_resource_key,
+    },
+};
+
+use crate::{NodeId, Widget, widgets::TextInputWidget};
+
+use super::{TreeSource, TreeView};
+
+#[derive(Clone, Copy)]
+struct Target {
+    node: NodeId,
+    revision: u64,
+    focus_revision: u64,
+    epoch: u64,
+}
+
+enum Route {
+    View(EffectId),
+    Menu(Target, Vec<String>),
+    Paste(Target),
+    Internal,
+}
+
+pub(super) struct Effects {
+    pub window: WindowResourceKey,
+    next: u32,
+    epoch: u64,
+    pending: HashMap<EffectId, (EffectOp, Route)>,
+    queued: VecDeque<EffectRequest>,
+}
+
+impl Default for Effects {
+    fn default() -> Self {
+        Self {
+            window: initial_window_resource_key(0),
+            next: 0,
+            epoch: 0,
+            pending: HashMap::new(),
+            queued: VecDeque::new(),
+        }
+    }
+}
+
+impl Effects {
+    fn register(&mut self, op: EffectOp, route: Route) -> EffectId {
+        loop {
+            self.next = self.next.wrapping_add(1);
+            let id = EffectId(self.next);
+            if let std::collections::hash_map::Entry::Vacant(entry) = self.pending.entry(id) {
+                entry.insert((op, route));
+                return id;
+            }
+        }
+    }
+
+    fn enqueue(&mut self, payload: EffectPayload, route: Route) {
+        let id = self.register(payload.op(), route);
+        self.queued.push_back(EffectRequest {
+            id,
+            scope: EffectScope::Window(self.window),
+            payload,
+        });
+    }
+}
+
+impl<V: TreeView> TreeSource<V> {
+    pub(super) fn drain_effect(&mut self) -> Option<EffectRequest> {
+        if let Some(effect) = self.effects.queued.pop_front() {
+            return Some(effect);
+        }
+        let mut effect = self.view.take_effect()?;
+        effect.id = self
+            .effects
+            .register(effect.payload.op(), Route::View(effect.id));
+        Some(effect)
+    }
+
+    pub(super) fn finish_effect(&mut self, mut completion: EffectCompletion) {
+        if !self
+            .effects
+            .pending
+            .get(&completion.id)
+            .is_some_and(|(op, _)| *op == completion.op)
+        {
+            return;
+        }
+        let (_, route) = self.effects.pending.remove(&completion.id).unwrap();
+        match (route, completion.result) {
+            (Route::View(original), result) => {
+                completion.id = original;
+                completion.result = result;
+                self.view.complete_effect(completion);
+            }
+            (Route::Menu(target, available), EffectResult::ContextMenuSelection(Some(command)))
+                if available.contains(&command) && self.menu_target_current(target) =>
+            {
+                let mut clipboard = None;
+                self.edit_accessible_widget(target.node.raw(), |widget| {
+                    let input = widget
+                        .as_any_mut()
+                        .downcast_mut::<TextInputWidget>()
+                        .unwrap();
+                    let mut result = input.apply_menu_command(&command);
+                    clipboard = result.clipboard.take();
+                    result
+                });
+                match clipboard {
+                    Some(ClipboardRequest::Write(text)) => self
+                        .effects
+                        .enqueue(EffectPayload::ClipboardWrite { text }, Route::Internal),
+                    Some(ClipboardRequest::Read) => {
+                        self.effects
+                            .enqueue(EffectPayload::ClipboardRead, Route::Paste(target));
+                    }
+                    _ => {}
+                }
+            }
+            (Route::Paste(target), EffectResult::ClipboardText(Some(text)))
+                if !text.is_empty() && self.menu_target_current(target) =>
+            {
+                self.edit_accessible_widget(target.node.raw(), |widget| {
+                    let input = widget
+                        .as_any_mut()
+                        .downcast_mut::<TextInputWidget>()
+                        .unwrap();
+                    input.paste_from_menu(text)
+                });
+            }
+            _ => {}
+        }
+    }
+
+    fn menu_target_current(&self, target: Target) -> bool {
+        let tree = &self.tree.inner;
+        let Some(input) = self
+            .tree
+            .mounted_widget(target.node)
+            .and_then(|widget| widget.as_any().downcast_ref::<TextInputWidget>())
+        else {
+            return false;
+        };
+        let modal = tree
+            .overlays
+            .iter()
+            .rev()
+            .copied()
+            .find(|&node| self.tree.mounted_widget(node).is_some_and(Widget::is_modal));
+        let allowed = modal.is_none_or(|modal| {
+            let mut current = Some(target.node);
+            while let Some(node) = current {
+                if node == modal {
+                    return true;
+                }
+                current = tree.get_pod(node).and_then(|pod| pod.parent);
+            }
+            false
+        });
+        allowed
+            && target.epoch == self.effects.epoch
+            && tree.focused == Some(target.node)
+            && tree.focus_revision == target.focus_revision
+            && input.menu_revision() == Some(target.revision)
+    }
+
+    pub(super) fn open_text_menu(&mut self, event: &UiEvent) -> Option<EventResponse> {
+        let (id, pointer) = match event {
+            UiEvent::Pointer(pointer)
+                if pointer.phase == PointerPhase::Down
+                    && (pointer.button == Some(PointerButton::Secondary)
+                        || (cfg!(target_os = "macos")
+                            && pointer.button == Some(PointerButton::Primary)
+                            && pointer.modifiers == plico::Modifiers::CONTROL)) =>
+            {
+                let position = kurbo::Point::new(pointer.position.x, pointer.position.y);
+                (self.tree.inner.pointer_target(position)?, Some(position))
+            }
+            UiEvent::Key(key)
+                if key.phase == KeyPhase::Down
+                    && !key.repeat
+                    && ((key.key == "ContextMenu" && key.modifiers.is_empty())
+                        || (key.key == "F10" && key.modifiers == plico::Modifiers::SHIFT)) =>
+            {
+                (self.tree.focused()?, None)
+            }
+            _ => return None,
+        };
+        let rect = self.tree.rect_of(id)?;
+        let widget = self.tree.inner.get_pod(id)?.widget.as_deref()?;
+        if !widget.interactive() || !widget.as_any().is::<TextInputWidget>() {
+            return None;
+        }
+        let old_focus = self.tree.focused();
+        if pointer.is_some() {
+            self.tree.inner.set_focus(Some(id));
+        }
+        if old_focus != self.tree.focused() {
+            self.settle();
+        }
+        self.tree.inner.get_pod(id)?;
+        let widget = self.tree.inner.pod_mut(id).widget.as_deref_mut()?;
+        let input = widget.as_any_mut().downcast_mut::<TextInputWidget>()?;
+        if let Some(point) = pointer {
+            input.prepare_pointer_menu(point - rect.origin());
+        }
+        let revision = input.menu_revision()?;
+        let position = pointer.unwrap_or_else(|| {
+            let [x, y] = input.menu_anchor();
+            rect.origin() + kurbo::Vec2::new(f64::from(x), f64::from(y))
+        });
+        let items = input.menu_items();
+        let available = items
+            .iter()
+            .filter_map(|item| {
+                let command = item.as_command()?;
+                command.enabled.then(|| command.id.to_owned())
+            })
+            .collect();
+        self.effects.epoch = self.effects.epoch.wrapping_add(1);
+        let target = Target {
+            node: id,
+            revision,
+            focus_revision: self.tree.inner.focus_revision,
+            epoch: self.effects.epoch,
+        };
+        // A modal may have mounted during the focus declaration.
+        if !self.menu_target_current(target) {
+            return None;
+        }
+        self.effects.enqueue(
+            EffectPayload::ContextMenuShow(ContextMenuRequest {
+                window_id: self.effects.window,
+                position: Some(MenuPosition {
+                    x: position.x.round() as i32,
+                    y: position.y.round() as i32,
+                }),
+                right_to_left: false,
+                keyboard_focus: pointer.is_none().then_some(plico::MenuKeyboardFocus::First),
+                items,
+            }),
+            Route::Menu(target, available),
+        );
+        self.tree.inner.mark_dirty(id, crate::DirtyFlags::PAINT);
+        self.tree.needs_paint = true;
+        self.last_semantics = None;
+        Some(EventResponse {
+            handled: true,
+            consume_key_text: true,
+            request_redraw: true,
+            text_input: Some(true),
+            ..EventResponse::IGNORED
+        })
+    }
+}

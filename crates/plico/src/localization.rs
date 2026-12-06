@@ -141,6 +141,13 @@ impl Default for TextEditMenuLabels {
 }
 
 impl TextEditMenuLabels {
+    /// Resolve the standard text edit menu labels through an application's localizer.
+    pub fn localized(localizer: &dyn Localizer) -> Self {
+        let mut labels = Self::default();
+        labels.translate(localizer);
+        labels
+    }
+
     /// Build the standard platform-specific editing menu.
     pub fn items(
         &self,

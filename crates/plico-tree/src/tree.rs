@@ -167,6 +167,7 @@ pub(crate) struct TreeInner {
     pub(crate) hovered: Option<NodeId>,
     pub(crate) pressed: Option<NodeId>,
     pub(crate) focused: Option<NodeId>,
+    pub(crate) focus_revision: u64,
     pub(crate) window_focused: bool,
     pub(crate) multi_click_settings: plico_renderer::MultiClickSettings,
     pub(crate) event_time: Duration,
@@ -206,6 +207,7 @@ impl TreeInner {
             hovered: None,
             pressed: None,
             focused: None,
+            focus_revision: 0,
             window_focused: true,
             multi_click_settings: Default::default(),
             event_time: Duration::ZERO,
@@ -610,6 +612,7 @@ impl TreeInner {
             self.notify_focus(old, false);
         }
         self.focused = focus;
+        self.focus_revision = self.focus_revision.wrapping_add(1);
         if let Some(id) = focus {
             self.notify_focus(id, self.window_focused);
         }

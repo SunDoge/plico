@@ -24,7 +24,13 @@ fn label(item: &ContextMenuItem) -> &str {
     }
 }
 
-fn native_choice(mut items: &[ContextMenuItem], path: &[&str]) -> Result<String, Error> {
+/// Labels visible in a native menu request, including separator markers.
+pub fn native_menu_labels(items: &[ContextMenuItem]) -> Vec<String> {
+    items.iter().map(|item| label(item).to_owned()).collect()
+}
+
+/// Resolve a path of menu labels to an enabled native command.
+pub fn native_menu_choice(mut items: &[ContextMenuItem], path: &[&str]) -> Result<String, Error> {
     for (depth, &name) in path.iter().enumerate() {
         let item = items
             .iter()
@@ -194,7 +200,7 @@ impl<V: HostView> Tester<V> {
         let index = self
             .native_menu_index()?
             .ok_or_else(|| error("no menu is open"))?;
-        let choice = native_choice(native_items(&self.effects[index]).unwrap(), path)?;
+        let choice = native_menu_choice(native_items(&self.effects[index]).unwrap(), path)?;
         self.finish_native_menu(index, Some(choice))
     }
 

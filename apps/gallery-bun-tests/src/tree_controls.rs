@@ -1,5 +1,7 @@
 //! Headless control matrices mounted directly in the retained tree.
 
+mod menu;
+
 use gallery::component_preview::{ComponentPreview, PreviewView};
 use napi::bindgen_prelude::{Error, Result};
 use napi_derive::napi;
@@ -111,6 +113,7 @@ impl TreeView for Controls {
 pub struct TreeSession {
     tester: TreeTester<Controls>,
     pub(crate) clipboard: TestClipboard,
+    native_menu: Option<plico_renderer::EffectRequest>,
 }
 
 impl TreeSession {
@@ -118,6 +121,7 @@ impl TreeSession {
         Self {
             tester,
             clipboard: TestClipboard::default(),
+            native_menu: None,
         }
     }
 

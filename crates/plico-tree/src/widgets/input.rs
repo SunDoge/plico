@@ -2,9 +2,9 @@
 
 use std::hash::Hash;
 use std::sync::Arc;
-use std::{borrow::Cow, cell::RefCell};
+use std::{borrow::Cow, cell::RefCell, rc::Rc};
 
-use plico::{InputEdit, NumericTextRange, TextBuffer};
+use plico::{InputEdit, Localizer, NumericTextRange, TextBuffer};
 use plico_renderer::{
     KeyPhase, Scene, UiEvent, WidgetImePurpose, WidgetImeState,
     platform::accessibility::SemanticText,
@@ -13,6 +13,7 @@ use plico_renderer::{
 pub use plico::InputNavigation;
 
 mod editing;
+mod menu;
 mod rendering;
 
 use crate::{
@@ -67,6 +68,7 @@ pub struct TextInputWidget {
     pub style: BoxStyle,
     font_size: f32,
     navigation: bool,
+    localizer: Option<Rc<dyn Localizer>>,
     numeric: Option<NumericTextRange>,
     validation_error: String,
     multiline: bool,
@@ -286,6 +288,7 @@ pub struct TextInput<'t> {
     autofocus: bool,
     request_focus: bool,
     navigation: bool,
+    localizer: Option<Rc<dyn Localizer>>,
     numeric: Option<NumericTextRange>,
     validation_error: Cow<'t, str>,
     multiline: bool,
@@ -379,6 +382,7 @@ impl<'t> TextInput<'t> {
             self.style.padding = Edges::new(6., 10., 6., 10.);
         }
         self.now = ui.now();
+        self.localizer = ui.env::<Rc<dyn Localizer>>().cloned();
         let want_focus = self.request_focus;
         let (id, mut resp) = ui.widget(self);
         let needs_autofocus = ui
@@ -420,6 +424,7 @@ impl WidgetSpec for TextInput<'_> {
                 style: self.style,
                 font_size: self.font_size.unwrap_or(14.),
                 navigation: self.navigation,
+                localizer: self.localizer,
                 numeric: self.numeric,
                 validation_error: self.validation_error.into_owned(),
                 multiline: self.multiline,
@@ -444,6 +449,7 @@ impl WidgetSpec for TextInput<'_> {
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
         widget.now = self.now;
+        widget.localizer = self.localizer;
         widget.numeric = self.numeric;
         if widget.validation_error != self.validation_error {
             self.validation_error
@@ -530,6 +536,7 @@ pub fn text_input<'t>(label: impl Into<Cow<'t, str>>, value: &'t mut String) -> 
         autofocus: false,
         request_focus: false,
         navigation: false,
+        localizer: None,
         numeric: None,
         validation_error: Cow::Borrowed(""),
         multiline: false,

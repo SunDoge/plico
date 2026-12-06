@@ -6,6 +6,7 @@ mod clipboard;
 mod menu;
 pub use clipboard::TestClipboard;
 use clipboard::route_event;
+pub use menu::{native_menu_choice, native_menu_labels};
 use plico::ClipboardContent;
 
 use crate::{HostView, Source};

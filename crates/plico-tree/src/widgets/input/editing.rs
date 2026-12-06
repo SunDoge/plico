@@ -293,7 +293,7 @@ impl TextInputWidget {
         self.apply_edit(edit)
     }
 
-    fn clipboard_selection(&mut self, cut: bool) -> EventResult {
+    pub(super) fn clipboard_selection(&mut self, cut: bool) -> EventResult {
         let Some(value) = self
             .buffer
             .selected_text()

@@ -37,6 +37,19 @@ impl TestClipboard {
         };
     }
 
+    /// Complete a clipboard effect without an OS clipboard.
+    pub fn complete_effect(
+        &mut self,
+        request: &mut plico_renderer::EffectRequest,
+    ) -> Option<EffectCompletion> {
+        let result = execute(self, &mut request.payload)?;
+        Some(EffectCompletion {
+            id: request.id,
+            op: request.payload.op(),
+            result,
+        })
+    }
+
     fn write(&mut self, content: ClipboardContent) {
         if content.is_empty() {
             self.clear_if_owned();
@@ -166,12 +179,8 @@ impl<V: HostView> Tester<V> {
             .extend(std::iter::from_fn(|| self.source.take_effect()));
         let mut handled = false;
         self.effects.retain_mut(|request| {
-            if let Some(result) = execute(content, &mut request.payload) {
-                self.source.complete_effect(EffectCompletion {
-                    id: request.id,
-                    op: request.payload.op(),
-                    result,
-                });
+            if let Some(completion) = content.complete_effect(request) {
+                self.source.complete_effect(completion);
                 handled = true;
                 false
             } else {
