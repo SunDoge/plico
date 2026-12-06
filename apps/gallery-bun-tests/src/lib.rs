@@ -11,3 +11,4 @@ mod ime;
 mod input;
 mod menu;
 mod session;
+mod tree_controls;

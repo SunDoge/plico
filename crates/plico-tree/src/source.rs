@@ -357,6 +357,18 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
                 self.tree.needs_paint = true;
                 true
             }
+            SemanticAction::SetNumericValue { target, value } => {
+                let Some(id) = NodeId::from_raw(target) else {
+                    return false;
+                };
+                if !self.tree.set_numeric_value(id, value) {
+                    return false;
+                }
+                if self.tree.needs_rebuild {
+                    self.settle();
+                }
+                true
+            }
             _ => false,
         }
     }

@@ -22,6 +22,8 @@ use crate::{
     },
 };
 
+const THUMB_STROKE: f64 = 1.5;
+
 pub struct SliderWidget {
     pub label: String,
     pub value: f64,
@@ -29,6 +31,7 @@ pub struct SliderWidget {
     pub max: f64,
     pub step: f64,
     pub style: BoxStyle,
+    vertical: bool,
     dragging: bool,
     pending_value: Option<f64>,
 }
@@ -36,7 +39,7 @@ pub struct SliderWidget {
 impl SliderWidget {
     fn clamp_and_step(&self, raw: f64) -> f64 {
         let clamped = raw.clamp(self.min, self.max);
-        if self.step > 0. {
+        if self.step > 0. && clamped > self.min && clamped < self.max {
             let steps = ((clamped - self.min) / self.step).round();
             (self.min + steps * self.step).clamp(self.min, self.max)
         } else {
@@ -44,12 +47,33 @@ impl SliderWidget {
         }
     }
 
-    fn value_from_x(&self, rect: Rect, x: f64) -> f64 {
-        let thumb_r = 8.;
-        let track_x0 = rect.x0 + thumb_r;
-        let track_w = (rect.width() - thumb_r * 2.).max(1.);
-        let frac = ((x - track_x0) / track_w).clamp(0., 1.);
-        self.clamp_and_step(self.min + frac * (self.max - self.min))
+    fn track_geometry(&self, rect: Rect) -> (f64, f64, f64, f64) {
+        let (length, thickness) = if self.vertical {
+            (rect.height(), rect.width())
+        } else {
+            (rect.width(), rect.height())
+        };
+        let outline = THUMB_STROKE * 0.5;
+        let radius = (length.min(thickness) * 0.5 - outline).clamp(0., 8.);
+        let inset = (radius + outline).min(length * 0.5);
+        (length, thickness, radius, inset)
+    }
+
+    fn pointer_value(&self, rect: Rect, position: plico_renderer::Point) -> f64 {
+        let (length, _, _, inset) = self.track_geometry(rect);
+        let axis = if self.vertical {
+            rect.y1 - position.y
+        } else {
+            position.x - rect.x0
+        };
+        if axis <= inset {
+            return self.min;
+        }
+        if axis >= length - inset {
+            return self.max;
+        }
+        let fraction = (axis - inset) / (length - 2. * inset);
+        self.clamp_and_step(self.min + fraction * (self.max - self.min))
     }
 }
 
@@ -67,31 +91,46 @@ impl Widget for SliderWidget {
     }
 
     fn layout(&mut self, _cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
-        let w = match self.style.width {
-            crate::Length::Px(v) => v,
-            crate::Length::Percent(p) if constraints.max.width.is_finite() => {
-                constraints.max.width * (p / 100.)
-            }
-            _ => 200.,
+        let [width, height] = if self.vertical {
+            [24., 200.]
+        } else {
+            [200., 24.]
         };
-        constraints.constrain(Size::new(w, 24.))
+        self.style.resolve_size(constraints, width, height)
     }
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
         let rect = cx.rect();
-        let thumb_r = 8.;
-        let track_h = 4.;
-        let track_y = rect.y0 + (rect.height() - track_h) * 0.5;
-        let track_x0 = rect.x0 + thumb_r;
-        let track_x1 = (rect.x1 - thumb_r).max(track_x0);
+        let (length, thickness, thumb_r, inset) = self.track_geometry(rect);
+        let half_track = thickness.min(4.) * 0.5;
+        let center = rect.center();
+        let track = |from, to| {
+            if self.vertical {
+                Rect::new(
+                    center.x - half_track,
+                    rect.y1 - to,
+                    center.x + half_track,
+                    rect.y1 - from,
+                )
+            } else {
+                Rect::new(
+                    rect.x0 + from,
+                    center.y - half_track,
+                    rect.x0 + to,
+                    center.y + half_track,
+                )
+            }
+        };
+        let track_start = inset;
+        let track_end = length - inset;
         let frac = if (self.max - self.min).abs() > f64::EPSILON {
             ((self.value - self.min) / (self.max - self.min)).clamp(0., 1.)
         } else {
             0.
         };
-        let fill_x = track_x0 + frac * (track_x1 - track_x0);
+        let fill_end = track_start + frac * (track_end - track_start);
 
-        let track_rect = Rect::new(track_x0, track_y, track_x1, track_y + track_h);
+        let track_rect = track(track_start, track_end);
         let track_shape = corner_shape(track_rect, CornerRadii::uniform(2.), 0.);
         scene.fill(
             Fill::NonZero,
@@ -101,8 +140,8 @@ impl Widget for SliderWidget {
             &track_shape,
         );
 
-        let active_rect = Rect::new(track_x0, track_y, fill_x, track_y + track_h);
-        if active_rect.width() > 0. {
+        let active_rect = track(track_start, fill_end);
+        if fill_end > track_start {
             let active_shape = corner_shape(active_rect, CornerRadii::uniform(2.), 0.);
             scene.fill(
                 Fill::NonZero,
@@ -113,7 +152,12 @@ impl Widget for SliderWidget {
             );
         }
 
-        let thumb = Circle::new((fill_x, rect.center().y), thumb_r);
+        let thumb_center = if self.vertical {
+            (center.x, rect.y1 - fill_end)
+        } else {
+            (rect.x0 + fill_end, center.y)
+        };
+        let thumb = Circle::new(thumb_center, thumb_r);
         scene.fill(
             Fill::NonZero,
             Affine::IDENTITY,
@@ -122,7 +166,7 @@ impl Widget for SliderWidget {
             &thumb,
         );
         scene.stroke(
-            &Stroke::new(1.5),
+            &Stroke::new(THUMB_STROKE),
             Affine::IDENTITY,
             resolve_color(
                 cx.theme(),
@@ -137,6 +181,19 @@ impl Widget for SliderWidget {
         );
     }
 
+    fn set_numeric_value(&mut self, value: f64) -> EventResult {
+        if self.style.disabled || !value.is_finite() {
+            return EventResult::IGNORED;
+        }
+        let value = self.clamp_and_step(value);
+        if value == self.value {
+            EventResult::HANDLED
+        } else {
+            self.pending_value = Some(value);
+            EventResult::REBUILD
+        }
+    }
+
     fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
         if self.style.disabled {
             return EventResult::IGNORED;
@@ -146,12 +203,12 @@ impl Widget for SliderWidget {
                 PointerPhase::Down if ev.button == Some(PointerButton::Primary) => {
                     cx.focus_self();
                     self.dragging = true;
-                    let next = self.value_from_x(cx.rect(), ev.position.x);
+                    let next = self.pointer_value(cx.rect(), ev.position);
                     self.pending_value = Some(next);
                     EventResult::REBUILD
                 }
                 PointerPhase::Move if self.dragging => {
-                    let next = self.value_from_x(cx.rect(), ev.position.x);
+                    let next = self.pointer_value(cx.rect(), ev.position);
                     if (next - self.value).abs() > f64::EPSILON {
                         self.pending_value = Some(next);
                         EventResult::REBUILD
@@ -213,6 +270,7 @@ pub struct Slider<'t> {
     max: f64,
     step: f64,
     style: BoxStyle,
+    vertical: bool,
 }
 
 impl<'t> Slider<'t> {
@@ -225,6 +283,12 @@ impl<'t> Slider<'t> {
 
     pub fn step(mut self, step: f64) -> Self {
         self.step = step.max(0.);
+        self
+    }
+
+    /// Run the track vertically, with larger values toward the top.
+    pub fn vertical(mut self, vertical: bool) -> Self {
+        self.vertical = vertical;
         self
     }
 
@@ -255,6 +319,7 @@ impl WidgetSpec for Slider<'_> {
                 max: self.max,
                 step: self.step,
                 style: self.style,
+                vertical: self.vertical,
                 dragging: false,
                 pending_value: None,
             },
@@ -280,14 +345,20 @@ impl WidgetSpec for Slider<'_> {
             || widget.min != self.min
             || widget.max != self.max
             || widget.step != self.step
-            || widget.style != self.style
         {
             widget.value = clamped;
             widget.min = self.min;
             widget.max = self.max;
             widget.step = self.step;
-            widget.style = self.style;
             dirty |= DirtyFlags::PAINT;
+        }
+        if widget.style != self.style || widget.vertical != self.vertical {
+            widget.style = self.style;
+            widget.vertical = self.vertical;
+            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
+        }
+        if widget.style.disabled {
+            widget.dragging = false;
         }
         (
             dirty,
@@ -315,6 +386,7 @@ pub fn slider<'t>(
         min,
         max,
         step: 0.,
+        vertical: false,
         style: BoxStyle::default(),
     }
 }

@@ -87,6 +87,36 @@ for (const config of sliderCases) {
   });
 }
 
+test("vertical slider tracks pointer capture outside both ends", () => {
+  const ui = mountSlider({
+    initial: 50,
+    step: 5,
+    vertical: true,
+    disabled: false,
+    length: 160,
+  });
+  const { left, right, top, bottom } = ui.control(slider).bounds;
+  const x = (left + right) / 2;
+  const center = (top + bottom) / 2;
+  ui.drag(x, center, x, top - 20);
+  expect(ui.control(slider).numericValue).toBe(100);
+  ui.drag(x, center, x, bottom + 20);
+  expect(ui.control(slider).numericValue).toBe(0);
+});
+
+test("slider exposes the same stepped value via scripted accessibility input", () => {
+  const config = { initial: 24, step: 6, vertical: true, disabled: false, length: 160 };
+  const ui = mountSlider(config);
+  ui.setNumericValue("Volume", 83);
+  expect(ui.control(slider).numericValue).toBe(84);
+  ui.setNumericValue("Volume", 100);
+  expect(ui.control(slider).numericValue).toBe(100);
+
+  const disabled = mountSlider({ ...config, disabled: true });
+  expect(() => disabled.setNumericValue("Volume", 83)).toThrow();
+  expect(disabled.control(slider).numericValue).toBe(24);
+});
+
 for (const initial of [false, true]) {
   for (const disabled of [false, true]) {
     test(`switch initial=${initial} disabled=${disabled}`, () => {

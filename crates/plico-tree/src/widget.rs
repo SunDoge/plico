@@ -540,6 +540,11 @@ pub trait Widget: Any {
         EventResult::IGNORED
     }
 
+    /// Accept a numeric value from assistive technology or scripted input.
+    fn set_numeric_value(&mut self, _value: f64) -> EventResult {
+        EventResult::IGNORED
+    }
+
     /// Accept a replacement value from a native text control.
     fn replace_native_text(&mut self, _text: &str) -> EventResult {
         EventResult::IGNORED

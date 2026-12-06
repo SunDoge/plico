@@ -1206,20 +1206,24 @@ impl Tree {
     /// Queue an invocation from a native backend without synthesizing a
     /// pointer event in coordinates owned by that backend.
     pub fn activate(&mut self, id: NodeId) -> bool {
-        self.apply_native_edit(id, |widget| widget.activate())
+        self.apply_widget_action(id, |widget| widget.activate())
     }
 
     /// Deliver a complete field value from a native text control.
     pub fn replace_native_text(&mut self, id: NodeId, text: &str) -> bool {
-        self.apply_native_edit(id, |widget| widget.replace_native_text(text))
+        self.apply_widget_action(id, |widget| widget.replace_native_text(text))
     }
 
     /// Submit a field from a native text control.
     pub fn submit_native_text(&mut self, id: NodeId) -> bool {
-        self.apply_native_edit(id, |widget| widget.submit_native_text())
+        self.apply_widget_action(id, |widget| widget.submit_native_text())
     }
 
-    fn apply_native_edit(
+    pub(crate) fn set_numeric_value(&mut self, id: NodeId, value: f64) -> bool {
+        self.apply_widget_action(id, |widget| widget.set_numeric_value(value))
+    }
+
+    fn apply_widget_action(
         &mut self,
         id: NodeId,
         edit: impl FnOnce(&mut dyn Widget) -> EventResult,

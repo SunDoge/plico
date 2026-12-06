@@ -58,7 +58,7 @@ pub struct ControlState {
 }
 
 impl ControlState {
-    fn from_node(tree: &SemanticSnapshot, node: &SemanticNode) -> Self {
+    pub(crate) fn from_node(tree: &SemanticSnapshot, node: &SemanticNode) -> Self {
         let text = tree.input_text.get(&node.id).or_else(|| {
             let (owner, text) = tree.hosted_text.as_ref()?;
             (*owner == node.id).then_some(text)

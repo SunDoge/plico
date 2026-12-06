@@ -3,10 +3,7 @@ use std::any::Any;
 use gallery::{Gallery, component_preview::ComponentPreview};
 use napi::bindgen_prelude::{Error, Result};
 use napi_derive::napi;
-use plico::{
-    FrameTime, Theme, UiContext,
-    widgets::{slider, switch},
-};
+use plico::{FrameTime, Theme, UiContext};
 use plico_app_host::NativeApp;
 use plico_runtime::{HostView, KeyEvent};
 
@@ -18,8 +15,6 @@ impl<T: HostView + Any> ComponentFixture for T {}
 pub(crate) enum Fixture {
     Component(Box<dyn ComponentFixture>),
     Gallery(Box<NativeApp<Gallery>>),
-    Slider { config: SliderConfig, value: f64 },
-    Switch { checked: bool, disabled: bool },
 }
 
 impl HostView for Fixture {
@@ -33,7 +28,6 @@ impl HostView for Fixture {
         match self {
             Self::Gallery(app) => app.on_unhandled_key(event),
             Self::Component(view) => view.on_unhandled_key(event),
-            _ => false,
         }
     }
 
@@ -48,40 +42,8 @@ impl HostView for Fixture {
         match self {
             Self::Gallery(app) => app.show(cx),
             Self::Component(view) => view.show(cx),
-            Self::Slider { config, value } => {
-                let length = config.length as f32;
-                let (width, height) = if config.vertical {
-                    (24., length)
-                } else {
-                    (length, 24.)
-                };
-                slider(cx, "Volume", value, 0.0..=100.0)
-                    .step(config.step)
-                    .vertical(config.vertical)
-                    .disabled(config.disabled)
-                    .width(width)
-                    .height(height);
-            }
-            Self::Switch { checked, disabled } => {
-                switch(cx, "Notifications", checked).disabled(*disabled);
-            }
         }
     }
-}
-
-#[napi(object)]
-pub struct SliderConfig {
-    pub initial: f64,
-    pub step: f64,
-    pub vertical: bool,
-    pub disabled: bool,
-    pub length: f64,
-}
-
-#[napi(object)]
-pub struct SwitchConfig {
-    pub initial: bool,
-    pub disabled: bool,
 }
 
 #[napi]
@@ -102,32 +64,6 @@ pub fn mount_preview(slug: String) -> Result<Session> {
 #[napi]
 pub fn mount_gallery() -> Result<Session> {
     Session::mount(Fixture::Gallery(Box::new(NativeApp(Gallery::default()))))
-}
-
-#[napi]
-pub fn mount_slider(config: SliderConfig) -> Result<Session> {
-    if !(0.0..=100.0).contains(&config.initial)
-        || !config.step.is_finite()
-        || config.step <= 0.
-        || !(config.length as f32).is_finite()
-        || config.length < 1.
-    {
-        return Err(Error::from_reason(
-            "slider requires an initial value in [0, 100], a positive finite step, and a finite length of at least one pixel",
-        ));
-    }
-    Session::mount(Fixture::Slider {
-        value: config.initial,
-        config,
-    })
-}
-
-#[napi]
-pub fn mount_switch(config: SwitchConfig) -> Result<Session> {
-    Session::mount(Fixture::Switch {
-        checked: config.initial,
-        disabled: config.disabled,
-    })
 }
 
 #[napi]
