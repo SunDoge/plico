@@ -30,10 +30,12 @@ pub mod prelude {
         AUTO, Align, Color, Edges, Elevation, FrameTime, Justify, Length, LiquidGlass, Metrics,
         Position, Response, Theme, TreeSource, TreeView, Ui, fmt, fr, px,
         widgets::{
-            InputNavigation, TextInputResponse, aspect_fit, badge, bitmap, box_, button,
-            button_base, checkbox, collapsible, column, divider, field, form, grid, hosted, icon,
-            modal, progress, row, scroll, segmented, slider, spacer, svg, svg_source, switch, text,
-            text_fmt, text_input,
+            InputNavigation, TableColumn, TextInputResponse, Tone, accordion, alert, aspect_fit,
+            avatar, badge, bitmap, box_, breadcrumbs, button, button_base, checkbox, chip,
+            collapsible, column, divider, empty_state, field, form, grid, hosted, icon, modal,
+            panel, popover, progress, radio, row, scroll, segmented, select, sidebar, skeleton,
+            slider, spacer, split_pane, stat, stepper, svg, svg_source, switch, table_header,
+            table_row, tabs, tag, text, text_fmt, text_input, toast, toolbar, tree_item,
         },
     };
 }

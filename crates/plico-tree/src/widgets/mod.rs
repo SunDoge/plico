@@ -12,6 +12,7 @@ pub mod grid;
 pub mod hosted;
 pub mod image;
 pub mod input;
+pub mod kit;
 pub mod overlay;
 pub mod scroll;
 pub mod slider;
@@ -28,6 +29,11 @@ pub use grid::{Grid, GridWidget, grid};
 pub use hosted::{Hosted, HostedWidget, hosted};
 pub use image::{BitmapView, BitmapWidget, bitmap};
 pub use input::{InputNavigation, TextInput, TextInputResponse, TextInputWidget, text_input};
+pub use kit::{
+    TableColumn, Tone, accordion, alert, avatar, breadcrumbs, chip, empty_state, panel, popover,
+    radio, select, sidebar, skeleton, split_pane, stat, stepper, table_header, table_row, tabs,
+    tag, toast, toolbar, tree_item,
+};
 pub use overlay::{Modal, ModalWidget, modal};
 pub use scroll::{Scroll, ScrollWidget, scroll};
 pub use slider::{Slider, SliderWidget, slider};

@@ -1,0 +1,115 @@
+use plico_tree::{Size, TreeTester, prelude::*};
+
+#[derive(Default)]
+struct KitDemo {
+    tab: usize,
+    chip_active: bool,
+    radio_choice: usize,
+    tree_open: bool,
+    select_idx: usize,
+    select_open: bool,
+    popover_open: bool,
+    selected_row: usize,
+    step_value: i32,
+    crumb_clicked: Option<usize>,
+}
+
+impl TreeView for KitDemo {
+    #[rustfmt::skip]
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        column().size_full().padding(16.).gap(12.).show(ui, |ui| {
+            tabs(ui, &mut self.tab, &["Overview", "Data", "Overlays"]);
+            if let Some(idx) = breadcrumbs(ui, &["Workspace", "Components", "Kit"]) {
+                self.crumb_clicked = Some(idx);
+            }
+            match self.tab {
+                0 => {
+                    panel(
+                        ui,
+                        Some("Controls"),
+                        Some("Composed from owned builders"),
+                        |ui| {
+                            row().gap(8.).align(Align::Center).show(ui, |ui| {
+                                if chip(ui, "Pinned", self.chip_active) {
+                                    self.chip_active = !self.chip_active;
+                                }
+                                tag(ui, "v2");
+                                avatar(ui, "PL", 28.);
+                            });
+                            row().gap(8.).show(ui, |ui| {
+                                if radio(ui, "Fast", self.radio_choice == 0) {
+                                    self.radio_choice = 0;
+                                }
+                                if radio(ui, "Balanced", self.radio_choice == 1) {
+                                    self.radio_choice = 1;
+                                }
+                            });
+                            stepper(ui, "Workers", &mut self.step_value, 0, 8);
+                            alert(ui, Tone::Info, "Ready", "Zero extra widget kinds.");
+                        },
+                    );
+                }
+                1 => {
+                    let cols = [TableColumn::new("Name", 1.), TableColumn::new("State", 0.6)];
+                    table_header(ui, &cols);
+                    for (i, (name, state)) in [("Tree", "Active"), ("Renderer", "Ready")].into_iter().enumerate()
+                    {
+                        if table_row(ui, i, self.selected_row == i, &cols, &[name, state]) {
+                            self.selected_row = i;
+                        }
+                    }
+                    tree_item(ui, "src", false, Some(&mut self.tree_open), 0, |ui| {
+                        tree_item(ui, "lib.rs", true, None, 1, |_| {});
+                    });
+                }
+                _ => {
+                    select(ui, "Release", &mut self.select_idx, &["Stable", "Beta", "Nightly"], &mut self.select_open);
+                    popover(ui, "Open Popover", &mut self.popover_open, 280., |ui| {
+                        text("Popover content").show(ui);
+                    });
+                    toast(ui, Tone::Success, "Saved");
+                    empty_state(ui, "Nothing here", "Add items to begin.");
+                }
+            }
+        });
+    }
+}
+
+#[test]
+fn kit_controls_interact_end_to_end() {
+    let mut t = TreeTester::with_viewport(KitDemo::default(), Size::new(800., 640.));
+
+    // Overview tab: chip, radio, stepper, breadcrumbs
+    t.click("Pinned");
+    assert!(t.view().chip_active);
+    t.click("Balanced");
+    assert_eq!(t.view().radio_choice, 1);
+    t.click("+");
+    assert_eq!(t.view().step_value, 1);
+    t.click("Workspace");
+    assert_eq!(t.view().crumb_clicked, Some(0));
+
+    // Data tab: table_row & tree_item
+    t.click("Data");
+    assert_eq!(t.view().tab, 1);
+    t.click("Renderer");
+    assert_eq!(t.view().selected_row, 1);
+    assert!(!t.has_text("lib.rs"));
+    t.click("src");
+    assert!(t.view().tree_open);
+    assert!(t.has_text("lib.rs"));
+
+    // Overlays tab: select & popover with Escape dismiss
+    t.click("Overlays");
+    assert_eq!(t.view().tab, 2);
+    t.click("Release");
+    assert!(t.view().select_open);
+    t.click("Nightly");
+    assert_eq!(t.view().select_idx, 2);
+    assert!(!t.view().select_open);
+    t.click("Open Popover");
+    assert!(t.view().popover_open);
+    assert!(t.has_text("Popover content"));
+    t.press_key("Escape");
+    assert!(!t.view().popover_open);
+}
