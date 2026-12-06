@@ -36,15 +36,19 @@
 
 ### Migrated onto `plico-tree`
 - **Root examples**: `examples/counter.rs`, `examples/window_resize.rs`, `examples/materials.rs`
-- **`plico-tree` examples**: `bench_tree`, `counter`, `framebank` (full media library showcase)
+- **`plico-tree` examples**: `bench_tree`, `counter`, `framebank` (full media library showcase), `gallery` (5-page component gallery)
+- **Widget kit (`crates/plico-tree/src/widgets/kit.rs`)**: 21 composed controls (`panel`, `stat`, `alert`, `tag`, `chip`, `avatar`, `radio`, `tabs`, `breadcrumbs`, `empty_state`, `toolbar`, `sidebar`, `accordion`, `tree_item`, `table_header`, `table_row`, `select`, `popover`, `toast`, `split_pane`, `skeleton`, `stepper`) + `badge`, `progress`, `segmented`, `collapsible`, `hosted`
 - **Desktop apps**:
   - `apps/services-demo` (`TreeServiceApp` + `TreeServiceView`, 3/3 integration tests passing)
   - `apps/launcher` (autofocus, IME preedit/commit, keyboard navigation, scroll reveal, 5/5 integration tests passing)
   - `apps/terminal` (`hosted(&self.terminal)` directly inside `column()`, zero `SurfaceSource`)
+  - `apps/backend-settings` (routed workspace + virtual clock + animations, `nsh`/`fltk` test shells disabled, 4/4 tests passing)
+  - `apps/signal-desk` (Liquid Glass system monitor + dynamic SVG charts + modal settings, 4/4 tests passing)
 - **Tooling**:
   - `plico fmt` supports `#[rustfmt::skip]` functions taking `&mut Ui` without `#[component]`
   - `plico new` generates a `plico-tree` starter app with `PreviewScenario::render_tree`
 
 ### Remaining v1 Targets (Coexisting Cleanly)
-- `apps/backend-settings` (cross-backend `wgpu`/`nsh`/`fltk` harness; `nsh` and `fltk` still consume v1 `plico::View`)
-- `apps/signal-desk`, `apps/framebank` (production app with video/stillroom), `apps/gallery` (28-page showcase + Bun Gallery suite)
+- `apps/framebank` (production app with Stillroom Magic Move spring animation & video)
+- `apps/gallery` (legacy 28-page showcase + Bun Gallery suite)
+- `apps/web-demo` (WASM host/UI split protocol, retained separately per project conventions)
