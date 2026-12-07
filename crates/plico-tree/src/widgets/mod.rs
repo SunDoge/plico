@@ -20,11 +20,11 @@ mod canvas;
 mod checkbox_face;
 mod checkbox_group;
 mod color_picker;
-pub mod composed;
 pub(crate) mod context_menu;
 pub mod data;
 mod date_input;
 mod decimal_input;
+mod disclosure;
 mod discrete_control;
 pub mod flex;
 pub mod form;
@@ -68,13 +68,13 @@ pub use calendar::{Calendar, CalendarResponse, calendar};
 pub use canvas::{Canvas, CanvasFrame, canvas};
 pub use checkbox_group::{CheckboxGroupItem, checkbox_group};
 pub use color_picker::{ColorPicker, ColorWell, color_picker, color_well};
-pub use composed::collapsible;
 pub use context_menu::{ContextMenu, context_menu};
 pub use data::{
-    grid_view, link, outline_row, pagination, ruby_text, settings_row, settings_section,
+    RubyText, grid_view, link, outline_row, pagination, ruby_text, settings_row, settings_section,
 };
 pub use date_input::{DateInput, date_input};
 pub use decimal_input::{DecimalInput, decimal_input};
+pub use disclosure::{Accordion, Disclosure, accordion, accordion_item, collapsible};
 pub use discrete_control::{rating, stepper};
 pub use feedback::{Tone, alert, badge, notification};
 pub use flex::{BoxBuilder, Flex, FlexWidget, box_, column, divider, row, spacer};
@@ -93,8 +93,8 @@ pub use input::{
     InputNavigation, TextInput, TextInputResponse, TextInputWidget, text_area, text_input,
 };
 pub use kit::{
-    TableColumn, accordion, chip, empty_state, panel, radio, skeleton, split_pane, stat,
-    table_header, table_row, tag, toast, tree_item,
+    TableColumn, Tag, chip, empty_state, panel, radio, skeleton, split_pane, stat, table_header,
+    table_row, tag, toast, tree_item,
 };
 pub use loading::{LoadingIndicator, LoadingKind, LoadingOptions, loading_indicator};
 pub use menu::{Menu, MenuItem, menu};

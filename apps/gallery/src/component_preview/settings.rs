@@ -1,19 +1,20 @@
 //! Organize related controls into a labeled settings section.
 //! @family Layout
 
-use plico::prelude::*;
+use plico_tree::prelude::*;
 
-#[component]
 #[rustfmt::skip]
-pub(super) fn preview(cx: &mut UiContext) {
-    let state = cx.state(|| true);
-    let mut enabled = state.get();
-    column(cx).width_percent(100.).max_width(px(400.)) + |cx| {
-        settings_section(cx, "Workspace") + |cx| {
-            settings_row(cx, "Notifications") + |cx| {
-                switch(cx, "Enable", &mut enabled);
-            };
-        };
-    };
-    state.set(enabled);
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    ui.local(
+        || true,
+        |enabled, ui| {
+            column().width_full().max_width(400.).show(ui, |ui| {
+                settings_section(ui, "Workspace", None, |ui| {
+                    settings_row(ui, "Notifications", None, |ui| {
+                        switch("Enable", enabled).show(ui);
+                    });
+                });
+            });
+        },
+    );
 }

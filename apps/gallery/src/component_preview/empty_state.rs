@@ -1,19 +1,24 @@
 //! Present the next action when a collection is empty.
 //! @family Feedback
 
-use plico::prelude::*;
+use plico_tree::prelude::*;
 
-#[component]
 #[rustfmt::skip]
-pub(super) fn preview(cx: &mut UiContext) {
-    let state = cx.state(|| false);
-    if state.get() {
-        text(cx, "Project created");
-    } else {
-        column(cx).width_percent(100.).max_width(px(350.)) + |cx| {
-            if empty_state(cx, "No projects", "Start by adding a project.", Some("Add project")) {
-                state.set(true);
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    ui.local(
+        || false,
+        |created, ui| {
+            if *created {
+                text("Project created").show(ui);
+            } else {
+                let clicked = column().width_full().max_width(350.).show(ui, |ui| {
+                    empty_state(ui, "No projects", "Start by adding a project.", Some("Add project"))
+                }).inner;
+                if clicked {
+                    *created = true;
+                    ui.request_rebuild();
+                }
             }
-        };
-    }
+        },
+    );
 }

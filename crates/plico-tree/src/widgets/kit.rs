@@ -4,12 +4,14 @@
 //! `text`, `button`, `button_base`, `modal`, `divider`, etc.) — zero extra `Widget`
 //! kinds and minimal monomorphization.
 
+use std::rc::Rc;
+
 use crate::{
     style::{Align, Color, Elevation, Justify},
     ui::Ui,
-    widgets::{box_, button_base, column, grid, row, text},
+    widgets::{box_, button, button_base, column, grid, icon, row, text},
 };
-use plico::{Tone, Track};
+use plico::{Localizer, Tone, Track, icons};
 
 /// Bordered card panel with optional title and description.
 #[track_caller]
@@ -49,30 +51,65 @@ pub fn stat(ui: &mut Ui<'_>, label: &str, value: &str, note: Option<&str>) {
     });
 }
 
-/// Compact non-interactive tag pill.
-#[track_caller]
-#[rustfmt::skip]
-pub fn tag(ui: &mut Ui<'_>, label: &str) {
-    ui.scope(|ui| {
-        row().padding_x(8.).padding_y(3.).radius(6.).background(Color::Control).border(1., Color::Border)
-            .show(ui, |ui| {
-                text(label).font_size(12.).weight(500).show(ui);
-            });
-    });
+/// A tag with an optional removal action.
+#[must_use = "call .show(ui) to render"]
+pub struct Tag<'a> {
+    label: &'a str,
+    removable: bool,
 }
 
-/// Selectable pill chip; returns `true` when clicked.
+pub fn tag(label: &str) -> Tag<'_> {
+    Tag {
+        label,
+        removable: false,
+    }
+}
+
+impl Tag<'_> {
+    pub fn removable(mut self) -> Self {
+        self.removable = true;
+        self
+    }
+
+    /// Returns true for a removal request.
+    #[track_caller]
+    #[rustfmt::skip]
+    pub fn show(self, ui: &mut Ui<'_>) -> bool {
+        let radius = f32::from(ui.theme().metrics.radius);
+        row().padding_x(8.).padding_y(if self.removable { 0. } else { 3. }).gap(6.).radius(radius).align(Align::Center)
+            .background(Color::Control).border(1., Color::Border).show(ui, |ui| {
+                text(self.label).font_size(12.).weight(500).show(ui);
+                if !self.removable {
+                    return false;
+                }
+                let locale = ui.env::<Rc<dyn Localizer>>().cloned();
+                let remove = locale.as_deref().unwrap_or_else(|| plico::english()).remove_token(self.label);
+                button("").aria_label(remove).icon(&icons::X).icon_size(14.).text_color(Color::Muted).ghost()
+                    .size(28., 28.).padding(4.).show(ui).clicked()
+            }).inner
+    }
+}
+
+/// Selectable pill chip; returns true when the user activates it.
+/// Visual reference: CUI src/cui_controls.c, 6e6b3532 (MIT, licenses/CUI-MIT.txt).
 #[track_caller]
 #[rustfmt::skip]
 pub fn chip(ui: &mut Ui<'_>, label: &str, selected: bool) -> bool {
-    ui.scope(|ui| {
-        button_base(label).selected(selected).padding_x(12.).padding_y(5.).radius(999.).corner_smoothing(0.)
-            .background(if selected { Color::Selection } else { Color::Control }).hover_background(Color::ControlHover)
-            .border(1., if selected { Color::Accent } else { Color::Border }).show_children(ui, |ui| {
-                text(label).font_size(12.).weight(if selected { 600 } else { 500 })
-                    .color(if selected { Color::Accent } else { Color::Foreground }).show(ui);
+    let metrics = ui.theme().metrics;
+    let height = f32::from(metrics.control_small());
+    let size = f32::from(metrics.icon_small());
+    button_base(label).selected(selected).toggle_state(selected).align(Align::Center).height(height).min_width(0.)
+        .gap(6.).padding_x(f32::from(metrics.space(3))).radius(height * 0.5).corner_smoothing(0.)
+        .background(if selected { Color::Selection } else { Color::Panel })
+        .hover_background(if selected { Color::Selection } else { Color::ControlHover })
+        .pressed_background(if selected { Color::Selection } else { Color::ControlPressed }).border(1.,
+            if selected { Color::Focus } else { Color::Border }).show_children(ui, |ui| {
+                if selected {
+                    icon(&icons::CHECK).size(size, size).color(Color::Accent).show(ui);
+                }
+                text(label).font_size(f32::from(metrics.label_size)).weight(if selected { 600 } else { 500 })
+                    .color(if selected { Color::Accent } else { Color::Foreground }).semantic_hidden().show(ui);
             }).clicked()
-    })
 }
 
 /// Radio option button; returns `true` when clicked.
@@ -96,27 +133,16 @@ pub fn radio(ui: &mut Ui<'_>, label: &str, selected: bool) -> bool {
     })
 }
 
-/// Centered empty-state placeholder.
+/// Centered empty-state content. Returns true for the optional action.
 #[track_caller]
 #[rustfmt::skip]
-pub fn empty_state(ui: &mut Ui<'_>, title: &str, description: &str) {
-    ui.scope(|ui| {
-        column().width_full().padding(32.).gap(8.).radius(10.).background(Color::Panel).border(1., Color::Border)
-            .align(Align::Center).justify(Justify::Center).show(ui, |ui| {
-                text(title).font_size(16.).weight(650).show(ui);
-                text(description).font_size(13.).color(Color::Muted).show(ui);
-            });
-    });
-}
-
-/// Bordered accordion container for [`crate::widgets::collapsible`] sections.
-#[track_caller]
-#[rustfmt::skip]
-pub fn accordion<R>(ui: &mut Ui<'_>, body: impl FnOnce(&mut Ui<'_>) -> R) -> R {
-    ui.scope(|ui| {
-        column().width_full().padding(10.).gap(6.).radius(10.).background(Color::Panel).border(1., Color::Border)
-            .show(ui, body).inner
-    })
+pub fn empty_state(ui: &mut Ui<'_>, title: &str, description: &str, action: Option<&str>) -> bool {
+    let title_size = f32::from(ui.theme().metrics.font_size) + 4.;
+    column().width_full().padding(28.).gap(12.).align(Align::Center).justify(Justify::Center).show(ui, |ui| {
+        text(title).font_size(title_size).weight(650).show(ui);
+        text(description).color(Color::Muted).show(ui);
+        action.is_some_and(|label| button(label).primary().show(ui).clicked())
+    }).inner
 }
 
 /// Hierarchical tree item row with optional disclosure toggle and nested children.

@@ -1,7 +1,9 @@
 use crate::session::{Bounds, Session, Target, test_error};
 use napi::bindgen_prelude::{Error, Result};
 use napi_derive::napi;
-use plico_renderer::{SemanticNode, SemanticRole, SemanticSnapshot, SemanticToggleState};
+use plico_renderer::{
+    SemanticCurrent, SemanticNode, SemanticRole, SemanticSnapshot, SemanticToggleState,
+};
 
 #[napi(string_enum = "lowercase")]
 pub enum ToggleState {
@@ -51,6 +53,7 @@ pub struct ControlState {
     pub popup: Option<String>,
     pub checked: Option<ToggleState>,
     pub selected: Option<bool>,
+    pub current_page: bool,
     pub expanded: Option<bool>,
     pub disabled: bool,
     pub focused: bool,
@@ -105,6 +108,7 @@ impl ControlState {
             numeric_value: node.numeric_value,
             checked: node.states.checked.map(Into::into),
             selected: node.states.selected,
+            current_page: node.states.current == Some(SemanticCurrent::Page),
             expanded: node.states.expanded,
             disabled: node.disabled,
             focused: tree.focus == Some(node.id),

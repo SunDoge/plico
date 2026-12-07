@@ -123,7 +123,7 @@ impl Gallery {
                     button("Ghost").ghost().show(ui);
                     button("Disabled").disabled(true).show(ui);
                     badge(ui, &format!("Clicks: {}", self.clicks), Tone::Neutral);
-                    tag(ui, "v2");
+                    tag("v2").show(ui);
                     avatar("Plico Labs").size(30.).show(ui);
                 });
                 segmented(&mut self.segment, &["Compact", "Standard", "Spacious"]).show(ui);
@@ -192,11 +192,11 @@ impl Gallery {
                 fmt!("Preview: {} <{}>", self.name, self.email).font_size(12.).color(Color::Muted).show(ui);
             },
         );
-        accordion(ui, |ui| {
-            collapsible(ui, "General", &mut self.general_open, |ui| {
+        accordion().show(ui, |ui| {
+            accordion_item("General", &mut self.general_open).show(ui, |ui| {
                 text("Shared workspace preferences.").font_size(13.).color(Color::Muted).show(ui);
             });
-            collapsible(ui, "Privacy", &mut self.privacy_open, |ui| {
+            accordion_item("Privacy", &mut self.privacy_open).show(ui, |ui| {
                 text("Local-only telemetry and crash reports.").font_size(13.).color(Color::Muted).show(ui);
             });
         });
@@ -252,7 +252,7 @@ impl Gallery {
                 });
             }
             _ => {
-                empty_state(ui, "No background jobs", "Start a task to view progress here.");
+                empty_state(ui, "No background jobs", "Start a task to view progress here.", None);
                 panel(ui, Some("Loading Skeleton"), None, |ui| {
                     skeleton(ui, 260., 16.);
                     skeleton(ui, 180., 12.);

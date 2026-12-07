@@ -8,56 +8,103 @@ use std::hash::Hash;
 use plico::Track;
 
 use crate::{
-    style::{Align, Color, Justify},
+    style::{Align, Color},
     ui::Ui,
     widgets::{TableColumn, button, button_base, column, divider, grid, row, spacer, text},
 };
 
-/// Page navigation strip (`1..=total_pages`); mutates `*page` and returns `true` when changed.
+/// One-based pagination with at most five numeric buttons regardless of the total.
 #[track_caller]
 #[rustfmt::skip]
 pub fn pagination(ui: &mut Ui<'_>, page: &mut usize, total_pages: usize) -> bool {
     let total = total_pages.max(1);
-    *page = (*page).clamp(1, total);
-    let before = *page;
-    ui.scope(|ui| {
-        row().gap(4.).align(Align::Center).show(ui, |ui| {
-            if button("Prev").disabled(*page <= 1).show(ui).clicked() {
-                *page = page.saturating_sub(1).max(1);
+    let current = (*page).clamp(1, total);
+    let pages = [
+        1,
+        current.saturating_sub(1).max(1),
+        current,
+        current.saturating_add(1).min(total),
+        total,
+    ];
+    let result = row().named_semantics(plico_renderer::SemanticRole::Navigation, "Pagination").gap(4.).wrap(true)
+        .align(Align::Center).show(ui, |ui| {
+            let mut selected = current;
+            if button("Previous").aria_label("Previous page").ghost().disabled(current == 1).show(ui).clicked()
+                && current > 1
+            {
+                selected = current - 1;
             }
-            for p in 1..=total.min(7) {
-                let active = *page == p;
-                let label = format!("{p}");
-                if button_base(label.as_str()).key(p).selected(active).width(30.).height(30.).radius(6.)
-                    .align(Align::Center).justify(Justify::Center)
-                    .background(if active { Color::Accent } else { Color::Control })
-                    .hover_background(if active { Color::AccentHover } else { Color::ControlHover })
-                    .show_children(ui, |ui| {
-                        text(label.as_str()).font_size(12.).weight(if active { 700 } else { 500 })
-                            .color(if active { Color::OnAccent } else { Color::Foreground }).show(ui);
-                    }).clicked()
-                {
-                    *page = p;
+            let mut previous = 0;
+            for number in pages {
+                if number == previous {
+                    continue;
                 }
+                if previous > 0 && number - previous > 1 {
+                    text("…").key(("gap", number)).color(Color::Muted).semantic_hidden().show(ui);
+                }
+                let control = button(number.to_string()).aria_label(format!("Page {number}")).key(number)
+                    .current_page(number == current);
+                let control = if current == number { control.primary() } else { control.ghost() };
+                if control.show(ui).clicked() {
+                    selected = number;
+                }
+                previous = number;
             }
-            if button("Next").disabled(*page >= total).show(ui).clicked() {
-                *page = (*page + 1).min(total);
+            if button("Next").aria_label("Next page").ghost().disabled(current == total).show(ui).clicked()
+                && current < total
+            {
+                selected = current + 1;
             }
-        });
-    });
-    *page != before
+            selected
+        }).inner;
+    *page = result;
+    result != current
 }
 
-/// Base text with a smaller phonetic ruby annotation centered above it.
-#[track_caller]
-#[rustfmt::skip]
-pub fn ruby_text(ui: &mut Ui<'_>, base: &str, annotation: &str) {
-    ui.scope(|ui| {
-        column().align(Align::Center).gap(1.).show(ui, |ui| {
-            text(annotation).font_size(10.).color(Color::Muted).show(ui);
-            text(base).font_size(15.).weight(500).show(ui);
+#[must_use = "call .show(ui) to render"]
+pub struct RubyText<'a> {
+    base: &'a str,
+    annotation: Option<&'a str>,
+    font_size: Option<f32>,
+}
+
+pub fn ruby_text(base: &str) -> RubyText<'_> {
+    RubyText {
+        base,
+        annotation: None,
+        font_size: None,
+    }
+}
+
+impl<'a> RubyText<'a> {
+    pub fn annotation(mut self, annotation: &'a str) -> Self {
+        self.annotation = Some(annotation);
+        self
+    }
+
+    pub fn font_size(mut self, size: f32) -> Self {
+        if size.is_finite() && size > 0. {
+            self.font_size = Some(size);
+        }
+        self
+    }
+
+    /// Keep the reading slot even when a fragment has no annotation, aligning adjacent baselines.
+    #[track_caller]
+    #[rustfmt::skip]
+    pub fn show(self, ui: &mut Ui<'_>) {
+        let metrics = ui.theme().metrics;
+        let base_size = self.font_size.unwrap_or(f32::from(metrics.font_size));
+        let annotation_size = f32::from(metrics.label_size);
+        column().align(Align::Center).shrink(0.).show(ui, |ui| {
+            row().height(annotation_size * 1.5).shrink(0.).align(Align::Center).show(ui, |ui| {
+                if let Some(annotation) = self.annotation {
+                    text(annotation).font_size(annotation_size).color(Color::Muted).show(ui);
+                }
+            });
+            text(self.base).font_size(base_size).show(ui);
         });
-    });
+    }
 }
 
 /// Clickable accented link; returns `true` when clicked.

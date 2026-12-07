@@ -218,7 +218,7 @@ impl Widget for ToggleWidget {
             UiEvent::Key(ev)
                 if cx.focused()
                     && ev.phase == KeyPhase::Down
-                    && matches!(ev.key.as_str(), " " | "Enter") =>
+                    && matches!(ev.key.as_str(), " " | "Space" | "Enter") =>
             {
                 self.pending_toggle = true;
                 EventResult::REBUILD

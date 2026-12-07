@@ -62,6 +62,15 @@ Tab 停靠点，方向键在两段之间移动，主操作获得焦点时可用 
 布局和键盘行为参考 MyGO `e577a4d7` 的 `ui/toolbar.go` 与 `ui/focusgroup.go`。
 [MyGO 许可证](../licenses/MyGo-MIT.txt) · [Gallery 交互测试](../apps/gallery-bun-tests/tests/toolbar-layout.test.ts)
 
+## Retained 折叠区与手风琴
+
+`collapsible(label, open).show(ui, …)` 和 `accordion_item(label, open).show(ui, …)`
+使用同一套 200 ms 展开动画。面板按完整内容测量，动画期间逐帧裁剪；反向切换继承当前高度，
+减弱动态效果时直接落位。手风琴的方向键、Home 与 End 只在标题间移动，Tab 仍可进入已打开的面板。
+
+参考 MyGO `e577a4d7` 的 `ui/collapsible.go`。
+[MyGO 许可证](../licenses/MyGo-MIT.txt) · [布局和焦点测试](../crates/plico-tree/tests/disclosure.rs)
+
 ## 已有实现
 
 [反馈与数值控件规格](mygo-indicators.md)记录六个控件的 MyGO 源码契约和整批验收项。

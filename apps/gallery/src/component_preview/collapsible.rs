@@ -1,14 +1,15 @@
-use plico::prelude::*;
+use plico_tree::prelude::*;
 
-#[component]
 #[rustfmt::skip]
-pub(super) fn preview(cx: &mut UiContext) {
-    let expanded = cx.state(|| false);
-    let mut open = expanded.get();
-    column(cx).width(250) + |cx| {
-        collapsible(cx, "Build details", &mut open, |cx| {
-            text(cx, "9 checks passed.").color(Color::Muted);
-        });
-    };
-    expanded.set(open);
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    ui.local(
+        || false,
+        |open, ui| {
+            column().width(250.).show(ui, |ui| {
+                collapsible("Build details", open).show(ui, |ui| {
+                    text("9 checks passed.").color(Color::Muted).show(ui);
+                });
+            });
+        },
+    );
 }

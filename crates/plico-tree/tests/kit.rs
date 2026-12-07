@@ -32,7 +32,7 @@ impl TreeView for KitDemo {
                                 if chip(ui, "Pinned", self.chip_active) {
                                     self.chip_active = !self.chip_active;
                                 }
-                                tag(ui, "v2");
+                                tag("v2").show(ui);
                                 avatar("Plico Labs").size(28.).show(ui);
                             });
                             row().gap(8.).show(ui, |ui| {
@@ -75,7 +75,7 @@ impl TreeView for KitDemo {
                         text("Popover content").show(ui);
                     });
                     toast(ui, Tone::Success, "Saved");
-                    empty_state(ui, "Nothing here", "Add items to begin.");
+                    empty_state(ui, "Nothing here", "Add items to begin.", None);
                 }
             }
         });

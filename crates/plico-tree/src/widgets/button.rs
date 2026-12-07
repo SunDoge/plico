@@ -365,6 +365,18 @@ impl Widget for ButtonWidget {
         }
     }
 
+    fn set_expanded(&mut self, expanded: bool) -> EventResult {
+        if self
+            .semantics
+            .disclosure
+            .is_some_and(|current| current != expanded)
+        {
+            self.activate()
+        } else {
+            EventResult::IGNORED
+        }
+    }
+
     fn activate(&mut self) -> EventResult {
         if self.style.disabled {
             return EventResult::IGNORED;
@@ -434,8 +446,16 @@ impl Widget for ButtonWidget {
                 if cx.focused()
                     && ev.phase == KeyPhase::Down
                     && ev.modifiers.is_empty()
-                    && self.semantics.is_choice()
-                    && let Some(intent) = ChoiceNavigation::from_key(&ev.key) =>
+                    && let Some(intent) = ChoiceNavigation::from_key(&ev.key)
+                    && (self.semantics.is_choice()
+                        || (self.semantics.accordion_header
+                            && matches!(
+                                intent,
+                                ChoiceNavigation::Up
+                                    | ChoiceNavigation::Down
+                                    | ChoiceNavigation::First
+                                    | ChoiceNavigation::Last
+                            ))) =>
             {
                 self.pending_click = Some(Activation::Navigate(intent));
                 EventResult::REBUILD
@@ -443,7 +463,9 @@ impl Widget for ButtonWidget {
             UiEvent::Key(ev)
                 if cx.focused()
                     && ev.phase == KeyPhase::Down
-                    && !(ev.repeat && self.semantics.popup.is_some())
+                    && !(ev.repeat
+                        && (self.semantics.popup.is_some()
+                            || self.semantics.disclosure.is_some()))
                     && (matches!(ev.key.as_str(), "Enter" | " " | "Space")
                         || (self.semantics.menu_keys()
                             && matches!(ev.key.as_str(), "ArrowDown" | "ArrowUp"))) =>
@@ -465,8 +487,14 @@ impl Widget for ButtonWidget {
             .semantics
             .role
             .unwrap_or(plico_renderer::SemanticRole::Button);
+        if self.semantics.current_page {
+            node.states.current = Some(plico_renderer::SemanticCurrent::Page);
+        }
         node.states.popup = self.semantics.popup.map(|(role, _)| role);
-        node.states.expanded = self.semantics.popup.map(|(_, expanded)| expanded);
+        node.states.expanded = self
+            .semantics
+            .disclosure
+            .or_else(|| self.semantics.popup.map(|(_, expanded)| expanded));
         node.label = Some(
             self.aria_label
                 .clone()
@@ -518,6 +546,9 @@ struct ButtonSemantics {
     pressed: Option<bool>,
     underline: bool,
     submenu: bool,
+    disclosure: Option<bool>,
+    current_page: bool,
+    accordion_header: bool,
     track_menu_hover: bool,
     role: Option<plico_renderer::SemanticRole>,
     popup: Option<(plico_renderer::SemanticPopup, bool)>,
@@ -610,6 +641,17 @@ impl<'t> Button<'t> {
     pub(super) fn choice(mut self, role: SemanticRole, underline: bool) -> Self {
         self.semantics.underline = underline;
         self.semantics.role = Some(role);
+        self
+    }
+
+    pub(super) fn current_page(mut self, current: bool) -> Self {
+        self.semantics.current_page = current;
+        self
+    }
+
+    pub(super) fn disclosure(mut self, open: bool, in_accordion: bool) -> Self {
+        self.semantics.disclosure = Some(open);
+        self.semantics.accordion_header = in_accordion;
         self
     }
 
