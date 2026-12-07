@@ -465,7 +465,8 @@ impl Widget for ButtonWidget {
                     && ev.phase == KeyPhase::Down
                     && !(ev.repeat
                         && (self.semantics.popup.is_some()
-                            || self.semantics.disclosure.is_some()))
+                            || self.semantics.disclosure.is_some()
+                            || self.semantics.role == Some(SemanticRole::Switch)))
                     && (matches!(ev.key.as_str(), "Enter" | " " | "Space")
                         || (self.semantics.menu_keys()
                             && matches!(ev.key.as_str(), "ArrowDown" | "ArrowUp"))) =>
@@ -953,4 +954,12 @@ pub fn button_base<'t>(accessible_label: impl Into<Cow<'t, str>>) -> Button<'t> 
         focus_ring_color: Color::Focus,
         weight: 500,
     }
+}
+
+/// An unstyled switch with custom content. Update the controlled value when clicked.
+pub fn switch_base<'t>(accessible_label: impl Into<Cow<'t, str>>, checked: bool) -> Button<'t> {
+    let mut base = button_base(accessible_label).shrink(0.);
+    base.semantics.role = Some(SemanticRole::Switch);
+    base.semantics.checked = Some(checked);
+    base
 }

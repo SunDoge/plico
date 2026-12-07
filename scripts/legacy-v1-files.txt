@@ -73,7 +73,6 @@ apps/gallery/src/component_preview/router_navigation.rs
 apps/gallery/src/component_preview/slide_to_confirm.rs
 apps/gallery/src/component_preview/slider__sakuga_speed.rs
 apps/gallery/src/component_preview/switch__sakuga_splash.rs
-apps/gallery/src/component_preview/switch__starred.rs
 apps/gallery/src/component_preview/table.rs
 apps/gallery/src/component_preview/text_input__sakuga_dust.rs
 apps/gallery/src/component_preview/timeline.rs
@@ -190,6 +189,7 @@ apps/gallery/src/component_preview_legacy/split_pane.rs
 apps/gallery/src/component_preview_legacy/stat.rs
 apps/gallery/src/component_preview_legacy/stepper.rs
 apps/gallery/src/component_preview_legacy/switch.rs
+apps/gallery/src/component_preview_legacy/switch__starred.rs
 apps/gallery/src/component_preview_legacy/switch__states.rs
 apps/gallery/src/component_preview_legacy/tabs.rs
 apps/gallery/src/component_preview_legacy/tabs__period.rs

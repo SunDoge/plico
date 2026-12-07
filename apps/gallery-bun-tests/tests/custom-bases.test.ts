@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mountPreview, mountRetainedPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { target } from "./fixtures";
 
 test("period pills share one tab selection across keyboard and pointer", () => {
@@ -14,13 +14,14 @@ test("period pills share one tab selection across keyboard and pointer", () => {
 });
 
 test("Starred supports pointer and keyboard activation on the same switch", () => {
-  const ui = mountPreview("switch--starred");
+  const ui = mountRetainedPreview("switch--starred");
   const pill = target("switch", "Starred");
+  const id = ui.control(pill).id;
   expect(ui.control(pill).checked).toBe("off");
   ui.click(pill);
-  expect(ui.control(pill).checked).toBe("on");
+  expect(ui.control(pill)).toMatchObject({ id, checked: "on", focused: true });
   ui.key("Space");
-  expect(ui.control(pill).checked).toBe("off");
+  expect(ui.control(pill)).toMatchObject({ id, checked: "off", focused: true });
 });
 
 test("fruit select keeps a provisional choice until committed", () => {
