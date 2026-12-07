@@ -1,0 +1,10 @@
+{
+  "viewport": { "width": 760, "height": 560, "scale": 1 },
+  "steps": [
+    { "after_ms": 120, "command": { "action": "click", "role": "button", "label": "Network" } },
+    { "after_ms": 180, "command": { "action": "click", "role": "button", "label": "Display settings" } },
+    { "after_ms": 250, "command": { "action": "click", "role": "switch", "label": "Opaque surfaces" } },
+    { "after_ms": 180, "command": { "action": "click", "role": "switch", "label": "Opaque surfaces" } }
+  ],
+  "time_ms": 200
+}

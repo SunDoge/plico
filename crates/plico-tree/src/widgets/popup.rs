@@ -12,13 +12,13 @@ use plico::{
 use plico_renderer::{KeyPhase, Scene, SemanticNode, SemanticPopup, SemanticRole, UiEvent};
 
 use crate::{
-    NodeId, Ui,
+    LiquidGlass, NodeId, Ui,
     style::{Color, Elevation},
     widget::{
         AccessCx, BoxConstraints, DirtyFlags, EventCx, EventResult, LayoutCx, PaintCx, Point, Size,
         Widget, WidgetSpec,
     },
-    widgets::{Button, button, column, scroll},
+    widgets::{Button, button, column, glass_surface, scroll},
 };
 
 #[derive(Clone, Copy, PartialEq)]
@@ -315,6 +315,7 @@ pub struct AnchoredPopover<'a> {
     gap: f32,
     margin: f32,
     motion: Motion,
+    material: Option<LiquidGlass>,
 }
 
 impl<'a> AnchoredPopover<'a> {
@@ -322,6 +323,17 @@ impl<'a> AnchoredPopover<'a> {
         if width.is_finite() {
             self.width = width.max(0.);
         }
+        self
+    }
+
+    /// Supply a standard button with custom styling or an icon for the anchor.
+    pub fn trigger(mut self, trigger: Button<'a>) -> Self {
+        self.trigger = trigger;
+        self
+    }
+
+    pub fn material(mut self, material: LiquidGlass) -> Self {
+        self.material = Some(material);
         self
     }
 
@@ -408,7 +420,7 @@ impl<'a> AnchoredPopover<'a> {
                 motion: self.motion,
                 keyboard: response.keyboard_activation,
             }
-            .show(ui, self.open, body)
+            .show_surface(ui, self.open, true, self.material, body)
         })
     }
 }
@@ -434,10 +446,22 @@ impl Portal<'_> {
 
     #[track_caller]
     pub(super) fn show_with_focus<R>(
+        self,
+        ui: &mut Ui<'_>,
+        open: &mut bool,
+        focus_on_open: bool,
+        body: impl FnOnce(&mut Ui<'_>) -> (R, bool),
+    ) -> Option<R> {
+        self.show_surface(ui, open, focus_on_open, None, body)
+    }
+
+    #[track_caller]
+    fn show_surface<R>(
         mut self,
         ui: &mut Ui<'_>,
         open: &mut bool,
         focus_on_open: bool,
+        material: Option<LiquidGlass>,
         body: impl FnOnce(&mut Ui<'_>) -> (R, bool),
     ) -> Option<R> {
         let trigger = self.place.anchor;
@@ -509,17 +533,30 @@ impl Portal<'_> {
         let (inner, selected) = ui.with_parent(popup, |ui| {
             let spacing = f32::from(ui.theme().metrics.spacing);
             let radius = f32::from(ui.theme().metrics.panel_radius());
-            scroll()
+            let content = scroll()
                 .fit_content()
                 .width_full()
                 .padding(if compact { spacing } else { spacing * 3. })
                 .gap(if compact { spacing * 0.5 } else { spacing * 2. })
-                .radius(radius)
-                .border(1., Color::Border)
-                .background(Color::Panel)
-                .elevation(Elevation::FLOATING)
-                .show(ui, body)
-                .inner
+                .radius(radius);
+            if let Some(material) = material {
+                column()
+                    .width_full()
+                    .radius(radius)
+                    .elevation(Elevation::FLOATING)
+                    .show(ui, |ui| {
+                        let _ = glass_surface(ui, material, radius, 1.);
+                        content.show(ui, body).inner
+                    })
+                    .inner
+            } else {
+                content
+                    .border(1., Color::Border)
+                    .background(Color::Panel)
+                    .elevation(Elevation::FLOATING)
+                    .show(ui, body)
+                    .inner
+            }
         });
         if status.opened {
             ui.tree.popup_controls.insert(anchor, popup);
@@ -560,6 +597,7 @@ pub fn anchored_popover<'a>(
         gap: 8.,
         margin: 12.,
         motion: Motion::Quick,
+        material: None,
     }
 }
 

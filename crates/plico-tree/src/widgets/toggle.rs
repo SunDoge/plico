@@ -39,6 +39,7 @@ pub struct ToggleWidget {
     direction: plico::Direction,
     pending_toggle: bool,
     checkbox_press: bool,
+    indicator_only: bool,
     cached_arc: Arc<str>,
 }
 
@@ -80,6 +81,10 @@ impl Widget for ToggleWidget {
     }
 
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
+        let (ind_w, ind_h, gap) = self.indicator_dimensions(cx.theme());
+        if self.indicator_only {
+            return constraints.constrain(Size::new(ind_w, ind_h.max(24.)));
+        }
         if self.cached_arc.as_ref() != self.label.as_str() {
             self.cached_arc = Arc::from(self.label.as_str());
         }
@@ -97,7 +102,6 @@ impl Widget for ToggleWidget {
             None,
             None,
         );
-        let (ind_w, ind_h, gap) = self.indicator_dimensions(cx.theme());
         let w = ind_w
             + if self.label.is_empty() {
                 0.
@@ -147,7 +151,7 @@ impl Widget for ToggleWidget {
             }
         }
 
-        if self.label.is_empty() {
+        if self.indicator_only || self.label.is_empty() {
             return;
         }
         let arc = if self.cached_arc.as_ref() == self.label.as_str() {
@@ -301,6 +305,7 @@ pub struct Toggle<'t> {
     disabled: bool,
     font_size: Option<f32>,
     direction: Option<plico::Direction>,
+    indicator_only: bool,
 }
 
 impl<'t> Toggle<'t> {
@@ -316,6 +321,12 @@ impl<'t> Toggle<'t> {
 
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+
+    /// Paint only the control indicator and retain the accessible name.
+    pub fn indicator_only(mut self) -> Self {
+        self.indicator_only = true;
         self
     }
 
@@ -355,6 +366,7 @@ impl WidgetSpec for Toggle<'_> {
                 direction: self.direction.unwrap_or(plico::Direction::Ltr),
                 pending_toggle: false,
                 checkbox_press: false,
+                indicator_only: self.indicator_only,
                 cached_arc,
             },
             Response {
@@ -385,6 +397,10 @@ impl WidgetSpec for Toggle<'_> {
             widget.disabled = self.disabled;
             dirty |= DirtyFlags::PAINT;
         }
+        if widget.indicator_only != self.indicator_only {
+            widget.indicator_only = self.indicator_only;
+            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
+        }
         if widget.label.as_str() != self.label.as_ref() {
             widget.label.clear();
             widget.label.push_str(&self.label);
@@ -413,6 +429,7 @@ pub fn switch<'t>(label: impl Into<Cow<'t, str>>, value: &'t mut bool) -> Toggle
         disabled: false,
         font_size: None,
         direction: None,
+        indicator_only: false,
     }
 }
 
@@ -430,5 +447,6 @@ pub fn checkbox<'t>(
         disabled: false,
         font_size: None,
         direction: None,
+        indicator_only: false,
     }
 }

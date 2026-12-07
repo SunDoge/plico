@@ -1,11 +1,12 @@
-use plico::SvgAsset;
+use plico::{AttachmentPoint, Motion, SvgAsset};
 use plico_desktop::{PreviewScenario, PreviewViewport, WindowOptions};
-use plico_tree::{fmt, prelude::*};
+use plico_tree::{fmt, prelude::*, widgets::glass_surface};
 use snafu::{ResultExt, Snafu};
 use std::{collections::hash_map::RandomState, hash::BuildHasher, path::PathBuf, time::Duration};
 
 mod icons;
 mod telemetry;
+mod toolbar_motion;
 
 use telemetry::{Host, Sample, Storage, Traffic, traffic_path};
 
@@ -29,6 +30,7 @@ const SEGMENT_INSET: f32 = 2.;
 const SEGMENT_GAP: f32 = 1.;
 const SEGMENT_WIDTH: f32 = 73.;
 const SEGMENT_HEIGHT: f32 = TOOLBAR_HEIGHT - 2. * SEGMENT_INSET;
+static ATMOSPHERE: plico::ShaderAsset = plico::shader_asset!("../assets/atmosphere.wgsl");
 const VIEWS: [(&str, &SvgAsset); 4] = [
     ("Overview", &icons::ACTIVITY),
     ("Compute", &icons::CPU),
@@ -127,7 +129,7 @@ impl TreeView for Monitor {
 
     #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
-        let [width, _height] = ui.viewport_size();
+        let [width, height] = ui.viewport_size();
         let compact = width < 1090.;
         let sidebar_available = width >= 900.;
         let sidebar_visible = sidebar_available && !self.sidebar_hidden;
@@ -158,6 +160,7 @@ impl TreeView for Monitor {
             ..LiquidGlass::default()
         };
         column().size_full().background(BACKGROUND).clip(true).show(ui, |ui| {
+            let _ = shader(&ATMOSPHERE).absolute(0., 0.).size(width, height).show(ui);
             row().size_full().padding_right(16.).padding_left(if sidebar_visible { 0. } else { 16. })
                 .gap(SIDEBAR_GUTTER).show(ui, |ui| {
                     if sidebar_visible {
@@ -180,19 +183,6 @@ impl TreeView for Monitor {
             if sidebar_available {
                 self.sidebar_toggle(ui, glass, sidebar_width);
             }
-            if modal("Display settings", self.settings_open).width(310.).show(ui, |ui| {
-                column().width_full().gap(12.).show(ui, |ui| {
-                    text("Display settings").font_size(16.).weight(650).show(ui);
-                    divider().show(ui);
-                    switch("Opaque surfaces", &mut self.opaque).show(ui);
-                    text("Use solid panels").font_size(12.).color(Color::Muted).show(ui);
-                    switch("Pause sample playback", &mut self.paused).show(ui);
-                    text("Freeze the live charts").font_size(12.).color(Color::Muted).show(ui);
-                });
-            }).dismissed()
-            {
-                self.settings_open = false;
-            }
         });
     }
 }
@@ -208,47 +198,47 @@ impl Monitor {
             fallback: Color::Literal(0x1b1f2b),
             ..glass
         };
-        column().width(width).height_full().shrink(0.).padding_x(6.).padding_y(9.).gap(6.).material(rail)
-            .show(ui, |ui| {
-                row().height(22.).gap(8.).padding_x(5.).align(Align::Center).show(ui, |ui| {
-                    svg(&icons::RADIO).size(15., 15.).color(TRANSMIT).show(ui);
-                    text("Signal Desk").font_size(12.).weight(690).show(ui);
-                });
-                column().width_full().gap(1.).show(ui, |ui| {
-                    if nav_item(ui, "Home", &icons::HOUSE, self.view == 5) {
-                        self.view = 5;
-                    }
-                    if nav_item(ui, "Dashboard", &icons::LAYOUT_GRID, self.view == 0) {
-                        self.view = 0;
-                    }
-                });
-                column().width_full().gap(1.).show(ui, |ui| {
-                    pane_heading(ui, "Manage");
-                    if nav_item(ui, "Servers", &icons::SERVER, self.view == 4) {
-                        self.view = 4;
-                    }
-                    for (id, (label, icon_asset)) in VIEWS.into_iter().enumerate().skip(1) {
-                        ui.keyed(id, |ui| {
-                            if nav_item(ui, label, icon_asset, self.view == id) {
-                                self.view = id;
-                            }
-                        });
-                    }
-                });
-                column().width_full().gap(1.).show(ui, |ui| {
-                    pane_heading(ui, "Sessions");
-                    for (id, host) in telemetry::HOSTS.iter().enumerate() {
-                        ui.keyed(id, |ui| {
-                            if nav_item(ui, host.name, &icons::MONITOR, self.host == id) {
-                                self.host = id;
-                                self.view = 0;
-                            }
-                        });
-                    }
-                });
-                spacer().show(ui);
-                self.preferences_trigger(ui, false);
+        column().width(width).height_full().shrink(0.).padding_x(6.).padding_y(9.).gap(6.).show(ui, |ui| {
+            let _ = glass_surface(ui, rail, 0., 1.);
+            row().height(22.).gap(8.).padding_x(5.).align(Align::Center).show(ui, |ui| {
+                svg(&icons::RADIO).size(15., 15.).color(TRANSMIT).show(ui);
+                text("Signal Desk").font_size(12.).weight(690).show(ui);
             });
+            column().width_full().gap(1.).show(ui, |ui| {
+                if nav_item(ui, "Home", &icons::HOUSE, self.view == 5) {
+                    self.view = 5;
+                }
+                if nav_item(ui, "Dashboard", &icons::LAYOUT_GRID, self.view == 0) {
+                    self.view = 0;
+                }
+            });
+            column().width_full().gap(1.).show(ui, |ui| {
+                pane_heading(ui, "Manage");
+                if nav_item(ui, "Servers", &icons::SERVER, self.view == 4) {
+                    self.view = 4;
+                }
+                for (id, (label, icon_asset)) in VIEWS.into_iter().enumerate().skip(1) {
+                    ui.keyed(id, |ui| {
+                        if nav_item(ui, label, icon_asset, self.view == id) {
+                            self.view = id;
+                        }
+                    });
+                }
+            });
+            column().width_full().gap(1.).show(ui, |ui| {
+                pane_heading(ui, "Sessions");
+                for (id, host) in telemetry::HOSTS.iter().enumerate() {
+                    ui.keyed(id, |ui| {
+                        if nav_item(ui, host.name, &icons::MONITOR, self.host == id) {
+                            self.host = id;
+                            self.view = 0;
+                        }
+                    });
+                }
+            });
+            spacer().show(ui);
+            self.preferences(ui, glass, false);
+        });
     }
 
     #[rustfmt::skip]
@@ -315,15 +305,15 @@ impl Monitor {
                         });
                 }
                 row().height(TOOLBAR_HEIGHT).padding(SEGMENT_INSET).gap(SEGMENT_GAP).align(Align::Center)
-                    .radius(TOOLBAR_HEIGHT / 2.).material(glass).show(ui, |ui| {
+                    .radius(TOOLBAR_HEIGHT / 2.).show(ui, |ui| {
+                        let _ = glass_surface(ui, glass, TOOLBAR_HEIGHT / 2., 0.);
+                        toolbar_motion::indicator(ui, self.view, VIEWS.len());
                         for (index, (label, _)) in VIEWS.into_iter().enumerate() {
                             let selected = self.view == index;
                             let mut item = button_base(label).key(index).width(SEGMENT_WIDTH).height(SEGMENT_HEIGHT)
                                 .radius(SEGMENT_HEIGHT / 2.).align(Align::Center).justify(Justify::Center)
                                 .selected(selected);
-                            if selected {
-                                item = item.background(SEGMENT_SELECTED).elevation(Elevation::CONTROL);
-                            } else {
+                            if !selected {
                                 item = item.hover_background(SEGMENT_HOVERED).pressed_background(SEGMENT_SELECTED);
                             }
                             if item.show_children(ui, |ui| {
@@ -333,6 +323,7 @@ impl Monitor {
                             }).clicked()
                             {
                                 self.view = index;
+                                ui.request_rebuild();
                             }
                         }
                     });
@@ -345,20 +336,36 @@ impl Monitor {
                         self.paused = !self.paused;
                     }
                     if !sidebar_visible {
-                        self.preferences_trigger(ui, true);
+                        self.preferences(ui, glass, true);
                     }
                 });
             });
     }
 
     #[rustfmt::skip]
-    fn preferences_trigger(&mut self, ui: &mut Ui<'_>, compact: bool) {
+    fn preferences(&mut self, ui: &mut Ui<'_>, glass: LiquidGlass, compact: bool) {
         let label = if compact { "Display settings" } else { "Settings" };
-        if button(if compact { "" } else { label }).icon(&icons::SETTINGS_2).icon_size(14.).aria_label(label).ghost()
-            .height(28.).padding_x(8.).font_size(12.).show(ui).clicked()
-        {
-            self.settings_open = !self.settings_open;
-        }
+        let trigger = button(if compact { "" } else { label }).icon(&icons::SETTINGS_2).icon_size(14.).aria_label(label)
+            .ghost().height(28.).padding_x(8.).font_size(12.);
+        let (opaque, paused) = (&mut self.opaque, &mut self.paused);
+        let placement = if compact {
+            [AttachmentPoint::BottomEnd, AttachmentPoint::TopEnd]
+        } else {
+            [AttachmentPoint::TopEnd, AttachmentPoint::BottomStart]
+        };
+        anchored_popover(label, &mut self.settings_open).trigger(trigger).width(292.)
+            .attachment(placement[0], placement[1]).motion(Motion::Smooth).material(LiquidGlass {
+            fallback: Color::Literal(0x222936),
+            tint_opacity: 0.,
+            ..glass
+        }).show(ui, |ui| {
+            column().width_full().gap(10.).show(ui, |ui| {
+                text("Display settings").font_size(16.).weight(650).show(ui);
+                divider().show(ui);
+                preference(ui, "Opaque surfaces", "Use solid panels", opaque);
+                preference(ui, "Pause sample playback", "Freeze the live charts", paused);
+            });
+        });
     }
 
     #[rustfmt::skip]
@@ -414,6 +421,19 @@ impl Monitor {
             }
         }
     }
+}
+
+#[rustfmt::skip]
+fn preference(ui: &mut Ui<'_>, label: &str, description: &str, checked: &mut bool) {
+    row().width_full().align(Align::Center).gap(8.).show(ui, |ui| {
+        column().width(0.).min_width(0.).grow(1.).gap(2.).show(ui, |ui| {
+            text(label).font_size(13.).weight(600).semantic_hidden().show(ui);
+            text(description).font_size(12.).color(Color::Muted).show(ui);
+        });
+        if switch(label, checked).indicator_only().show(ui).changed() {
+            ui.request_rebuild();
+        }
+    });
 }
 
 #[rustfmt::skip]
@@ -767,6 +787,26 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires a working wgpu adapter"]
+    fn glass_preferences_render_during_opening_and_opaque_switching() {
+        let script = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("scenarios/preferences.json");
+        let scenario = PreviewScenario::<()>::load(script).unwrap();
+        let mut frames = 0;
+        scenario
+            .record_tree_frames(
+                20,
+                |()| Monitor::default(),
+                |_, frame| {
+                    assert_eq!((frame.width(), frame.height()), (760, 560));
+                    frames += 1;
+                    Ok(())
+                },
+            )
+            .unwrap();
+        assert!(frames > 15);
+    }
+
+    #[test]
     fn compact_toolbar_and_display_preferences_work() {
         let mut driver = TreeTester::with_viewport(Monitor::default(), Size::new(760., 560.));
         driver.click("Network");
@@ -774,6 +814,7 @@ mod tests {
         assert!(!driver.has_text("Processor"));
         driver.click("Display settings");
         assert!(driver.view().settings_open);
+        assert!(driver.semantics().modal_root.is_none());
         assert!(driver.has_text("Use solid panels"));
         driver.click("Opaque surfaces");
         assert!(driver.view().opaque);
