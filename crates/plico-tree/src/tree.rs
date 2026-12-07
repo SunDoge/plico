@@ -32,12 +32,22 @@ struct RootWidget;
 
 impl Widget for RootWidget {
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
-        let children = cx.children();
-        for child in children {
-            cx.layout_child(child, constraints);
-            cx.place_child(child, Point::ZERO);
+        let safe_area = cx.tree.safe_area;
+        let viewport = constraints.max;
+        let content_size = Size::new(
+            (viewport.width - safe_area.left - safe_area.right).max(0.),
+            (viewport.height - safe_area.top - safe_area.bottom).max(0.),
+        );
+        let content_constraints = BoxConstraints::tight(content_size);
+        let origin = Point::new(
+            safe_area.left.min(viewport.width),
+            safe_area.top.min(viewport.height),
+        );
+        for child in cx.children() {
+            cx.layout_child(child, content_constraints);
+            cx.place_child(child, origin);
         }
-        constraints.max
+        viewport
     }
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
@@ -1308,10 +1318,15 @@ impl Tree {
     }
 
     pub(crate) fn set_safe_area(&mut self, insets: Edges<f32>) -> bool {
+        let [top, right, bottom, left] = insets
+            .values()
+            .map(|inset| if inset.is_finite() { inset.max(0.) } else { 0. });
+        let insets = Edges::new(top, right, bottom, left);
         if self.inner.safe_area == insets {
             return false;
         }
         self.inner.safe_area = insets;
+        self.inner.mark_dirty(self.inner.root, DirtyFlags::ALL);
         self.needs_rebuild = true;
         true
     }

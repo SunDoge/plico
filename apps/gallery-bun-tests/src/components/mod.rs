@@ -11,7 +11,6 @@ use crate::{
 mod accessibility;
 mod attachment;
 mod mobile_back;
-mod mobile_navigation;
 mod selection;
 mod shortcuts;
 

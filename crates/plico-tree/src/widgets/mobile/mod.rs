@@ -225,6 +225,10 @@ impl BottomBarListWidget {
                 bottom: self.bottom,
                 ..plico::Edges::all(0.)
             },
+            margin: plico::Edges {
+                bottom: -self.bottom,
+                ..plico::Edges::all(0.)
+            },
             ..crate::BoxStyle::default()
         }
     }

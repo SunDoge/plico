@@ -6,6 +6,7 @@ mod calendar;
 mod capture;
 mod gallery_shell;
 mod menu;
+mod mobile_navigation;
 mod pointer;
 mod sidebar;
 mod toolbar;
@@ -45,6 +46,7 @@ enum Controls {
     Calendar(calendar::Fixture),
     Sidebar(sidebar::Fixture),
     Toolbar(toolbar::Fixture),
+    MobileNavigation(mobile_navigation::Navigation),
     Alert(alert::Alert),
     Cursor(pointer::CursorDemo),
     Slider { config: SliderConfig, value: f64 },
@@ -89,6 +91,7 @@ impl TreeView for Controls {
             Self::Calendar(fixture) => fixture.show(ui),
             Self::Sidebar(fixture) => fixture.show(ui),
             Self::Toolbar(fixture) => fixture.show(ui),
+            Self::MobileNavigation(navigation) => navigation.show(ui),
             Self::Cursor(cursor) => cursor.show(ui),
             Self::Slider { config, value } => {
                 let length = config.length as f32;
