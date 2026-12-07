@@ -2,6 +2,7 @@
 //! assistant orb and the wind example's flowing field, all authored in WGSL.
 use crate::heading;
 use plico::prelude::*;
+pub(crate) mod retained;
 
 static ORB: plico::ShaderAsset = plico::shader_asset!("../assets/shaders/orb.wgsl");
 static WIND: plico::ShaderAsset = plico::shader_asset!("../assets/shaders/wind.wgsl");

@@ -393,6 +393,7 @@ impl Widget for ButtonWidget {
                     }
                     EventResult {
                         handled: true,
+                        request_rebuild: self.semantics.track_press,
                         request_paint: true,
                         ..EventResult::IGNORED
                     }
@@ -408,6 +409,7 @@ impl Widget for ButtonWidget {
                     } else {
                         EventResult {
                             handled: true,
+                            request_rebuild: self.semantics.track_press,
                             request_paint: true,
                             ..EventResult::IGNORED
                         }
@@ -417,6 +419,7 @@ impl Widget for ButtonWidget {
                     self.pressed_inside = false;
                     EventResult {
                         handled: false,
+                        request_rebuild: self.semantics.track_press,
                         request_paint: true,
                         ..EventResult::IGNORED
                     }
@@ -559,6 +562,7 @@ struct ButtonSemantics {
     accordion_header: bool,
     track_menu_hover: bool,
     track_hover: bool,
+    track_press: bool,
     role: Option<plico_renderer::SemanticRole>,
     popup: Option<(plico_renderer::SemanticPopup, bool)>,
     option_set: Option<(usize, usize)>,
@@ -647,6 +651,12 @@ impl<'t> Button<'t> {
     /// Request a declaration when the pointer enters or leaves this button.
     pub fn track_hover(mut self) -> Self {
         self.semantics.track_hover = true;
+        self
+    }
+
+    /// Request declaration on pointer press and release for custom content feedback.
+    pub fn track_press(mut self) -> Self {
+        self.semantics.track_press = true;
         self
     }
 
@@ -952,6 +962,7 @@ impl WidgetSpec for Button<'_> {
                     _ => None,
                 },
                 enabled: !self.style.disabled,
+                pressed: widget.pressed_inside && !self.style.disabled,
                 ..Response::default()
             },
         )

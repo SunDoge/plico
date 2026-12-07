@@ -25,6 +25,7 @@ pub struct RetainedGallery {
     glass: Glass,
     black_hole: bool,
     shaders: PlaygroundPage,
+    pub effects: crate::effects::Effects,
     component_kit: crate::component_kit::ComponentKit,
     cui_showcase: crate::cui_showcase::CuiShowcase,
     #[cfg(all(feature = "host", not(target_arch = "wasm32")))]
@@ -86,6 +87,7 @@ impl TreeView for RetainedGallery {
             Page::BlackHole => crate::black_hole::retained::page(ui, &mut self.black_hole),
             Page::Game2048 => self.game2048.show_retained(ui, language),
             Page::ShaderPlayground => self.shaders.show(ui),
+            Page::Effects => self.effects.show_retained(ui),
             Page::ComponentKit => self.component_kit.show_retained(ui),
             Page::CuiShowcase => self.cui_showcase.show_retained(ui),
             Page::SakugaVfx => crate::sakuga::retained_page(ui),

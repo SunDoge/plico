@@ -212,6 +212,25 @@ impl LiquidGlass {
         )
     }
 
+    /// Resolve the optics for a glass control, including normalized hover and press amounts.
+    pub fn control_shader_surface(
+        self,
+        theme: &Theme,
+        radius: f32,
+        corner_smoothing: f32,
+        hover: f32,
+        press: f32,
+    ) -> GlassShaderSurface {
+        self.validated().resolve_surface(
+            theme,
+            [0.; 2],
+            [radius, corner_smoothing],
+            Some([hover, press]),
+            None,
+            None,
+        )
+    }
+
     fn resolve_surface(
         self,
         theme: &Theme,

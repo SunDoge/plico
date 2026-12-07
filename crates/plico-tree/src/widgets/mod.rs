@@ -42,6 +42,7 @@ pub mod image;
 mod image_flight;
 mod indicator;
 pub mod input;
+mod inset_shadow;
 mod inspector;
 pub mod kit;
 pub mod liquid;
@@ -124,6 +125,7 @@ pub use indicator::{
 pub use input::{
     InputNavigation, TextInput, TextInputResponse, TextInputWidget, text_area, text_input,
 };
+pub use inset_shadow::{InsetShadow, inset_shadow};
 pub use inspector::inspector;
 pub use kit::{
     TableColumn, Tag, chip, empty_state, panel, skeleton, stat, table_header, table_row, tag, toast,

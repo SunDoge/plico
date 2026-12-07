@@ -3,12 +3,9 @@
 use std::ops::RangeInclusive;
 
 use plico::SvgAsset;
-use plico_renderer::{PointerButton, PointerPhase, Scene, SemanticNode, SemanticRole, UiEvent};
 
 use crate::{
-    AccessCx, Align, BoxConstraints, Color, DirtyFlags, Elevation, EventCx, EventResult, Justify,
-    LayoutCx, Length, LiquidGlass, PaintCx, Position, Size, Ui, Widget, WidgetSpec,
-    style::{BoxStyle, FlexDirection},
+    Align, Color, Elevation, Justify, LiquidGlass, Position, Ui,
     widgets::{
         Flex, MenuItem, SelectOption, anchored_popover, box_, button as plain_button, button_base,
         checkbox, column, glass_surface, icon, menu, row, select as plain_select,
@@ -204,181 +201,8 @@ pub fn action_button(ui: &mut Ui<'_>, label: &str, state: ActionState) -> bool {
         .clicked()
 }
 
-struct SlideToConfirmWidget {
-    label: String,
-    width: f32,
-    disabled: bool,
-    dragging: bool,
-    drag_start_x: f64,
-    progress: f32,
-    confirmed: bool,
-    taffy_layout: super::flex::TaffyLayout,
-}
-
-impl Widget for SlideToConfirmWidget {
-    fn taffy_style(&self) -> taffy::Style {
-        BoxStyle {
-            width: Length::Px(self.width),
-            height: Length::Px(48.),
-            radius: 24.,
-            align: Some(Align::Center),
-            justify: Some(Justify::Center),
-            material: Some(LiquidGlass::regular()),
-            ..BoxStyle::default()
-        }
-        .to_taffy_flex(FlexDirection::Row)
-    }
-
-    fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
-        let root_style = self.taffy_style();
-        self.taffy_layout.run(root_style, cx, constraints)
-    }
-
-    fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
-        let style = BoxStyle {
-            width: Length::Px(self.width),
-            height: Length::Px(48.),
-            radius: 24.,
-            background: Some(Color::Control),
-            border_width: 1.,
-            border_color: Some(Color::Border),
-            material: Some(LiquidGlass::regular()),
-            ..BoxStyle::default()
-        };
-        cx.paint_box(scene, &style);
-        cx.paint_children(scene);
-    }
-
-    fn focusable(&self) -> bool {
-        !self.disabled
-    }
-
-    fn interactive(&self) -> bool {
-        !self.disabled
-    }
-
-    fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
-        if self.disabled {
-            return EventResult::IGNORED;
-        }
-        match event {
-            UiEvent::Pointer(ev) => match ev.phase {
-                PointerPhase::Down if ev.button == Some(PointerButton::Primary) => {
-                    cx.focus_self();
-                    self.dragging = true;
-                    self.drag_start_x = ev.position.x;
-                    EventResult::HANDLED
-                }
-                PointerPhase::Move if self.dragging => {
-                    let travel = (f64::from(self.width) - 48.).max(1.);
-                    self.progress =
-                        ((ev.position.x - self.drag_start_x) / travel).clamp(0., 1.) as f32;
-                    EventResult {
-                        handled: true,
-                        request_paint: true,
-                        ..EventResult::IGNORED
-                    }
-                }
-                PointerPhase::Up | PointerPhase::Cancel if self.dragging => {
-                    self.dragging = false;
-                    if self.progress >= 0.85 {
-                        self.confirmed = true;
-                        self.progress = 0.;
-                        EventResult::REBUILD
-                    } else {
-                        self.progress = 0.;
-                        EventResult {
-                            handled: true,
-                            request_paint: true,
-                            ..EventResult::IGNORED
-                        }
-                    }
-                }
-                _ => EventResult::IGNORED,
-            },
-            UiEvent::Key(ev)
-                if cx.focused()
-                    && ev.phase == plico_renderer::KeyPhase::Down
-                    && matches!(ev.key.as_str(), "Enter" | " ") =>
-            {
-                self.confirmed = true;
-                EventResult::REBUILD
-            }
-            _ => EventResult::IGNORED,
-        }
-    }
-
-    fn accessibility(&self, _: &AccessCx<'_>, node: &mut SemanticNode) {
-        node.role = SemanticRole::Button;
-        node.label = Some(self.label.clone());
-        node.disabled = self.disabled;
-    }
-
-    crate::impl_widget_any!();
-}
-
-struct SlideToConfirmSpec<'a> {
-    label: &'a str,
-    width: f32,
-    disabled: bool,
-}
-
-impl WidgetSpec for SlideToConfirmSpec<'_> {
-    type Widget = SlideToConfirmWidget;
-    type Response = bool;
-
-    fn mount(self) -> (Self::Widget, Self::Response) {
-        (
-            SlideToConfirmWidget {
-                label: self.label.to_owned(),
-                width: self.width,
-                disabled: self.disabled,
-                dragging: false,
-                drag_start_x: 0.,
-                progress: 0.,
-                confirmed: false,
-                taffy_layout: super::flex::TaffyLayout::default(),
-            },
-            false,
-        )
-    }
-
-    fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
-        let mut dirty = DirtyFlags::empty();
-        if widget.label != self.label || widget.disabled != self.disabled {
-            self.label.clone_into(&mut widget.label);
-            widget.disabled = self.disabled;
-            dirty |= DirtyFlags::ACCESS;
-        }
-        if (widget.width - self.width).abs() > f32::EPSILON {
-            widget.width = self.width;
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
-        }
-        let confirmed = std::mem::take(&mut widget.confirmed);
-        (dirty, confirmed)
-    }
-}
-
-/// Drag-to-confirm glass pill control.
-#[track_caller]
-pub fn slide_to_confirm(ui: &mut Ui<'_>, label: &str, state: ActionState, width: f32) -> bool {
-    let (_, confirmed, ()) = ui.container(
-        SlideToConfirmSpec {
-            label,
-            width,
-            disabled: state == ActionState::Pending,
-        },
-        |ui| {
-            text(label)
-                .font_size(14.)
-                .weight(600)
-                .color(Color::Muted)
-                .semantic_hidden()
-                .show(ui);
-        },
-    );
-    confirmed
-}
+mod slide;
+pub use slide::slide_to_confirm;
 
 /// Glass segmented tab bar.
 #[track_caller]
@@ -469,4 +293,122 @@ pub fn glass_slider(
         .step(step)
         .width(width)
         .show(ui);
+}
+
+/// A scene-backed button with separately animated hover and press optics.
+#[track_caller]
+#[rustfmt::skip]
+pub fn material_button(
+    ui: &mut Ui<'_>,
+    label: &str,
+    material: LiquidGlass,
+    primary: bool,
+    enabled: bool,
+    elevation: Option<Elevation>,
+) -> bool {
+    ui.local(
+        || [false; 2],
+        |interaction, ui| {
+            let hover = animate_optics(ui, interaction[0], 120);
+            let press = animate_optics(ui, interaction[1], 150);
+            let mut control = button_base(label).height(40.).padding_x(12.).radius(20.).position(Position::Relative)
+                .align(Align::Center).justify(Justify::Center).track_hover().track_press().disabled(!enabled);
+            if let Some(elevation) = elevation {
+                control = control.elevation(elevation);
+            }
+            let response = control.show_children(ui, |ui| {
+                let mut material = material;
+                if primary {
+                    material.tint = Color::Accent;
+                    material.tint_opacity = material.tint_opacity.max(0.24);
+                    material.fallback = Color::Accent;
+                }
+                super::glass_surface::glass_control_surface(
+                    ui,
+                    material,
+                    20.,
+                    1.,
+                    [hover, press],
+                ).expect("valid glass button shader");
+                let color = if !enabled {
+                    Color::Muted
+                } else if primary && ui.display_preferences().reduce_transparency {
+                    Color::OnAccent
+                } else {
+                    Color::Foreground
+                };
+                text(label).color(color).weight(600).semantic_hidden().show(ui);
+            }).response;
+            let next = [enabled && response.hovered(), enabled && response.pressed()];
+            if *interaction != next {
+                *interaction = next;
+                ui.request_rebuild();
+            }
+            response.clicked()
+        },
+    )
+}
+
+#[track_caller]
+fn animate_optics(ui: &mut Ui<'_>, active: bool, ms: u64) -> f32 {
+    ui.animate_to(
+        f32::from(active),
+        plico::Animation::tween(std::time::Duration::from_millis(ms), plico::Easing::EaseOut),
+    )
+}
+
+/// A clipped ribbon of text refracted through a glass badge.
+/// The speed is in loops per second. Zero holds a static label.
+#[track_caller]
+#[rustfmt::skip]
+pub fn badge_with_speed(ui: &mut Ui<'_>, label: &str, width: f32, speed: f32) {
+    ui.local(
+        || (None, 0_f64),
+        |(previous, phase), ui| {
+            let preferences = ui.display_preferences();
+            let active = speed.is_finite()
+                && speed > 0.
+                && !preferences.reduce_motion
+                && !preferences.reduce_transparency;
+            let width = width.max(24.);
+            let now = ui.now();
+            if active {
+                if let Some(before) = previous.replace(now) {
+                    *phase = (*phase + now.saturating_sub(before).as_secs_f64() * f64::from(speed)).fract();
+                }
+                ui.request_animation_frame();
+            } else {
+                *previous = None;
+            }
+            row().size(width, 26.).radius(13.).clip(true).align(Align::Center).justify(Justify::Center).show(ui, |ui| {
+                if active {
+                    let advance = width;
+                    row().absolute(0., 0.).height_full().translate(-(*phase as f32) * advance, 0.).show(ui, |ui| {
+                        for index in 0..2 {
+                            row().key(index).size(advance, 26.).shrink(0.).gap(4.).align(Align::Center)
+                                .show(ui, |ui| {
+                                    box_().size(4., 4.).background(Color::Foreground).show(ui);
+                                    text(label).font_size(12.).weight(600).semantic_hidden().show(ui);
+                                });
+                        }
+                    });
+                } else {
+                    text(label).font_size(12.).weight(600).show(ui);
+                }
+                if !preferences.reduce_transparency {
+                    glass_surface(
+                        ui,
+                        LiquidGlass {
+                            bevel: 5.,
+                            refraction: 0.42,
+                            rim: 0.7,
+                            ..LiquidGlass::lens()
+                        },
+                        13.,
+                        1.,
+                    ).expect("valid glass badge shader");
+                }
+            });
+        },
+    );
 }
