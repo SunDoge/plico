@@ -209,3 +209,83 @@ fn growing_split_column_keeps_virtual_list_geometry_and_scrollbar_finite() {
     assert!(!ui.has_text("Row 0"));
     assert!(ui.has_text("Row 107"));
 }
+
+#[test]
+fn virtual_cards_reuse_intrinsic_measurements_at_row_boundary() {
+    struct Cards;
+    impl TreeView for Cards {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            row().size_full().show(ui, |ui| {
+                box_().width(180.).shrink(0.).show(ui);
+                column()
+                    .width(780.)
+                    .height_full()
+                    .padding(16.)
+                    .show(ui, |ui| {
+                        text("Library").font_size(24.).show(ui);
+                        virtual_list(ui, 2048, 224., 660., None, |ui, index| {
+                            row().width_full().height(220.).gap(12.).show(ui, |ui| {
+                                for card in 0..4 {
+                                    column().key(card).size(176., 220.).padding(1.).show(
+                                        ui,
+                                        |ui| {
+                                            button_base(format!("Card {index}/{card}"))
+                                                .width_full()
+                                                .height(156.)
+                                                .show_children(ui, |ui| {
+                                                    column().width_full().height(156.).show(
+                                                        ui,
+                                                        |ui| {
+                                                            box_()
+                                                                .size_full()
+                                                                .background(Color::Control)
+                                                                .show(ui);
+                                                        },
+                                                    );
+                                                });
+                                            column()
+                                                .width_full()
+                                                .grow(1.)
+                                                .padding(10.)
+                                                .gap(6.)
+                                                .show(ui, |ui| {
+                                                    text("Example game").ellipsis(true).show(ui);
+                                                    row().width_full().gap(6.).show(ui, |ui| {
+                                                        text("Last played yesterday")
+                                                            .grow(1.)
+                                                            .ellipsis(true)
+                                                            .show(ui);
+                                                        text("1 hour").show(ui);
+                                                    });
+                                                });
+                                        },
+                                    );
+                                }
+                            });
+                        });
+                    });
+            });
+        }
+    }
+
+    let mut ui = TreeTester::with_viewport(Cards, Size::new(960., 740.));
+    let before = ui.find("Card 2/0").unwrap();
+    ui.source.handle_event(UiEvent::Wheel(WheelEvent {
+        position: Point { x: 350., y: 220. },
+        delta_x: 0.,
+        delta_y: 898.,
+        delta_mode: WheelDeltaMode::Pixel,
+        phase: GesturePhase::Changed,
+        modifiers: Modifiers::empty(),
+    }));
+    ui.frame();
+    let moved = ui.find("Card 2/0").unwrap();
+    assert_eq!(before.id, moved.id);
+    assert_eq!(moved.bounds[1], before.bounds[1] - 898.);
+    assert!(ui.find("Card 8/0").is_some());
+    let layout_runs = ui.source.tree.last_layout_runs();
+    assert!(
+        layout_runs < 4_000,
+        "{layout_runs} layouts across one virtual window"
+    );
+}

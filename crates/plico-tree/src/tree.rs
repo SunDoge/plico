@@ -238,6 +238,7 @@ pub(crate) struct TreeInner {
     pub(crate) removed: usize,
     pub(crate) duplicate_keys: usize,
     pub(crate) layout_runs: usize,
+    measurements: HashMap<(NodeId, [u32; 4]), Size>,
     placement_dirty: bool,
     pub(crate) layout_needs_rebuild: bool,
     pub(crate) paint_runs: usize,
@@ -311,6 +312,7 @@ impl TreeInner {
             removed: 0,
             duplicate_keys: 0,
             layout_runs: 0,
+            measurements: HashMap::new(),
             placement_dirty: false,
             layout_needs_rebuild: false,
             paint_runs: 0,
@@ -610,6 +612,28 @@ impl TreeInner {
                 .as_deref()
                 .map_or(taffy::Style::DEFAULT, Widget::taffy_style)
         }
+    }
+
+    pub(crate) fn measure_node(
+        &mut self,
+        id: NodeId,
+        constraints: BoxConstraints,
+        text: &mut TextContext,
+        theme: &Theme,
+    ) -> Size {
+        let axes = [
+            constraints.min.width,
+            constraints.min.height,
+            constraints.max.width,
+            constraints.max.height,
+        ];
+        let key = (id, axes.map(f32::to_bits));
+        if let Some(&size) = self.measurements.get(&key) {
+            return size;
+        }
+        let size = self.layout_node(id, constraints, text, theme);
+        self.measurements.insert(key, size);
+        size
     }
 
     pub(crate) fn layout_node(
@@ -1541,6 +1565,9 @@ impl Tree {
     }
 
     fn layout_geometry(&mut self, text: &mut TextContext, viewport: Size) {
+        // Intrinsic probes only share results within this geometry pass. Final
+        // placement still lays out each child at its allocated size.
+        self.inner.measurements.clear();
         let before = self.inner.layout_runs;
         let root = self.inner.root;
         let constraints = BoxConstraints::tight(viewport);

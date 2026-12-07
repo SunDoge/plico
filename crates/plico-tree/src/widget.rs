@@ -263,6 +263,13 @@ impl<'a> LayoutCx<'a> {
             .layout_node(child, constraints, self.text, self.theme)
     }
 
+    /// Read a Taffy measurement without discarding geometry from the final
+    /// placement pass when an ancestor repeats the same intrinsic query.
+    pub(crate) fn measure_child(&mut self, child: NodeId, constraints: BoxConstraints) -> Size {
+        self.tree
+            .measure_node(child, constraints, self.text, self.theme)
+    }
+
     /// Place a laid-out child at `origin` relative to this widget's top-left corner.
     pub fn place_child(&mut self, child: NodeId, origin: Point) {
         self.tree.set_child_origin(child, origin);

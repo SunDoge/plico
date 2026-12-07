@@ -124,7 +124,7 @@ impl TaffyLayout {
                     );
                     let min_w = inputs.known_dimensions.width.unwrap_or(0.);
                     let min_h = inputs.known_dimensions.height.unwrap_or(0.);
-                    let measured = cx.layout_child(
+                    let measured = cx.measure_child(
                         child_id,
                         BoxConstraints {
                             min: Size::new(min_w, min_h),
