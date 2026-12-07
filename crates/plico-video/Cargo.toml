@@ -8,6 +8,7 @@ description = "Host-owned video players and retained video views for Plico"
 
 [features]
 default = []
+ui = ["dep:plico-tree"]
 gstreamer = ["dep:gstreamer", "dep:gstreamer-app", "dep:gstreamer-video", "dep:url"]
 gstreamer-wgpu = ["gstreamer", "gstreamer-video/v1_18", "dep:plico-renderer", "dep:plico-wgpu", "dep:wgpu"]
 gstreamer-player = ["gstreamer-wgpu", "dep:plico-desktop"]
@@ -45,6 +46,7 @@ gif = "0.14"
 png = "0.18"
 snafu.workspace = true
 plico.workspace = true
+plico-tree = { workspace = true, optional = true }
 
 [dev-dependencies]
 crc32fast = "1"
@@ -80,3 +82,7 @@ crate-type = ["cdylib"]
 [[test]]
 name = "mpv_memory"
 required-features = ["mpv"]
+
+[[test]]
+name = "view"
+required-features = ["ui"]

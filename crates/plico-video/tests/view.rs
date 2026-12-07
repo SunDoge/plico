@@ -1,4 +1,5 @@
-use plico::{Bitmap, DisplayPreferences, Engine, FrameTime};
+use plico::Bitmap;
+use plico_tree::{TreeTester, TreeView, Ui};
 use plico_video::{FramePlayer, VideoFrame, video};
 use std::time::Duration;
 
@@ -6,24 +7,22 @@ fn ms(n: u64) -> Duration {
     Duration::from_millis(n)
 }
 
-fn show(engine: &mut Engine, player: &mut FramePlayer<Bitmap>, now: u64, mounted: bool) {
-    engine.set_time(FrameTime {
-        now: ms(now),
-        ..Default::default()
-    });
-    engine
-        .frame_declarations(|cx| {
-            if mounted {
-                video(cx, player).aria_label("Sample");
-            }
-        })
-        .unwrap();
+struct Preview {
+    player: FramePlayer<Bitmap>,
+    mounted: bool,
+}
+
+impl TreeView for Preview {
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        if self.mounted {
+            video(ui, &mut self.player).aria_label("Sample").show(ui);
+        }
+    }
 }
 
 #[test]
 fn video_wakes_only_for_visible_motion_and_resumes_after_being_remounted() {
-    let mut engine = Engine::default();
-    let mut player = FramePlayer::from_frames(
+    let player = FramePlayer::from_frames(
         (0..3)
             .map(|v| VideoFrame {
                 image: Bitmap::from_rgba(1, 1, vec![v, 0, 0, 255]).unwrap(),
@@ -33,29 +32,48 @@ fn video_wakes_only_for_visible_motion_and_resumes_after_being_remounted() {
     )
     .unwrap();
     let first = player.image().clone();
-    show(&mut engine, &mut player, 0, true);
-    assert_eq!(engine.wake_deadline(), Some(ms(100)));
-    show(&mut engine, &mut player, 125, true);
-    let second = player.image().clone();
-    assert_ne!(second, first);
-    engine.set_window_occluded(true);
-    show(&mut engine, &mut player, 125, true);
-    assert_eq!(engine.wake_deadline(), None);
-    engine.set_window_occluded(false);
-    show(&mut engine, &mut player, 2000, true);
-    assert_eq!(engine.wake_deadline(), Some(ms(2075)));
-    show(&mut engine, &mut player, 2000, false);
-    show(&mut engine, &mut player, 4000, true);
-    assert_eq!(engine.wake_deadline(), Some(ms(4075)));
-    engine.set_display_preferences(DisplayPreferences {
-        reduce_motion: true,
-        ..Default::default()
+    let mut tester = TreeTester::new(Preview {
+        player,
+        mounted: true,
     });
-    show(&mut engine, &mut player, 4000, true);
-    assert_eq!(player.image(), &first);
-    assert_eq!(engine.wake_deadline(), None);
-    engine.set_display_preferences(Default::default());
-    show(&mut engine, &mut player, 5000, true);
-    assert_eq!(player.image(), &second);
-    assert_eq!(engine.wake_deadline(), Some(ms(5075)));
+    assert_eq!(tester.source.tree.rebuild_at(), Some(ms(100)));
+    tester.advance(ms(125));
+    tester.source.request_rebuild();
+    tester.frame();
+    let second = tester.view().player.image().clone();
+    assert_ne!(second, first);
+
+    tester.source.set_window_occluded(true);
+    tester.frame();
+    assert_eq!(tester.source.tree.rebuild_at(), None);
+    tester.advance(ms(1875));
+    tester.source.set_window_occluded(false);
+    tester.frame();
+    assert_eq!(tester.source.tree.rebuild_at(), Some(ms(2075)));
+
+    tester.source.update(|view| view.mounted = false);
+    tester.frame();
+    tester.advance(ms(2000));
+    tester.source.update(|view| view.mounted = true);
+    tester.frame();
+    assert_eq!(tester.source.tree.rebuild_at(), Some(ms(4075)));
+
+    tester
+        .source
+        .tree
+        .set_display_preferences(plico::DisplayPreferences {
+            reduce_motion: true,
+            ..Default::default()
+        });
+    tester.frame();
+    assert_eq!(tester.view().player.image(), &first);
+    assert_eq!(tester.source.tree.rebuild_at(), None);
+    tester.advance(ms(1000));
+    tester
+        .source
+        .tree
+        .set_display_preferences(Default::default());
+    tester.frame();
+    assert_eq!(tester.view().player.image(), &second);
+    assert_eq!(tester.source.tree.rebuild_at(), Some(ms(5075)));
 }

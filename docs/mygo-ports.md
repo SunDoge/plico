@@ -337,7 +337,7 @@ wgpu 材质包含 Regular/Clear/Clarity、悬停／按压反馈、连续内外�
 - Markdown：`plico-markdown`。
 - Video：`plico-video::FramePlayer` 可在默认构建中播放带时长的预解码帧；
   原生解码器最多预读两帧。宿主传入时钟、可见性和减少动态效果设置，播放器返回下次唤醒时间。
-  Gallery 的 `video` 预览使用 `plico_video::video(cx, &mut player)` 显示波形短片，
+  Gallery 的 `video` 预览使用 `plico_video::video(ui, &mut player).show(ui)` 显示波形短片，
   支持播放、暂停、键盘定位和循环。桌面和 Web 都使用 `Bitmap` 接收解码后的 RGBA8；
   分离式 WASM 的单条归档上限为 1 MiB，需把节点元数据和像素一起计入。
   [预览源码](../apps/gallery/src/component_preview/video.rs) · [像素回归](../apps/gallery-bun-tests/gpu/video.test.ts)

@@ -6,7 +6,7 @@ use plico_video::{
 };
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
-/// Preview a composition through [`plico_video::video`]. The first frame is
+/// The `composition_player` example displays this player using `plico_video::video`. The first frame is
 /// ready on return. The decoder owns a private scene, virtual clock and wgpu
 /// capture session on the video worker. Forward worker wakes to the window's
 /// event loop. Playback, pause, seek, looping and reduced motion use the same

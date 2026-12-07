@@ -72,7 +72,6 @@ crates/plico-dev/examples/task_service.rs
 crates/plico-nsh/examples/counter.rs
 crates/plico-nsh/examples/update_cost.rs
 crates/plico-nsh/examples/vault_updates.rs
-crates/plico-render/examples/composition_player.rs
 crates/plico-render/examples/hello.rs
 crates/plico-render/examples/timeline.rs
 crates/plico-runtime/examples/scroll_cost.rs

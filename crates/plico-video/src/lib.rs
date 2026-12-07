@@ -38,7 +38,9 @@ pub use frames::{
 
 mod apng;
 mod gif;
+#[cfg(feature = "ui")]
 mod view;
+#[cfg(feature = "ui")]
 pub use view::video;
 
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]

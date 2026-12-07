@@ -1,9 +1,10 @@
 //! Preview a composed animation with the same frames produced by export.
 //! Run with `cargo run -p plico-render --example composition_player`.
-use plico::prelude::*;
-use plico_desktop::{HostView, Source, WakeCallback, WindowOptions};
+use plico::{Bitmap, SystemClock};
+use plico_desktop::{WakeCallback, WindowOptions};
 use plico_render::{Composition, new_player};
-use plico_video::FramePlayer;
+use plico_tree::prelude::*;
+use plico_video::{FramePlayer, video};
 use std::{
     sync::{
         Arc, Mutex,
@@ -18,43 +19,49 @@ struct Preview {
     ready: Arc<AtomicBool>,
     looping: bool,
 }
-impl HostView for Preview {
+impl TreeView for Preview {
     fn set_wake_callback(&mut self, wake: WakeCallback) {
         *self.wake.lock().unwrap() = Some(wake);
     }
     fn poll_updates(&mut self) -> bool {
         self.ready.swap(false, Ordering::AcqRel)
     }
-    #[component]
     #[rustfmt::skip]
-    fn show(&mut self, cx: &mut UiContext<'_>) {
-        column(cx).width_percent(100.).padding(16).gap(10) + |cx| {
-            plico_video::video(cx, &mut self.player).size(480., 200.);
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        column().width_full().padding(16.).gap(10.).show(ui, |ui| {
+            video(ui, &mut self.player).size(480., 200.).show(ui);
             let duration = self.player.duration().unwrap_or_default().as_secs_f64();
-            let mut seconds = self.player.position(cx.now()).as_secs_f64();
-            if slider(cx, "Preview time", &mut seconds, 0.0..=duration).width(300.).changed() {
+            let mut seconds = self.player.position(ui.now()).as_secs_f64();
+            if duration > 0.
+                && slider("Preview time", &mut seconds, 0.0..=duration).width(300.).retain_value_while_pressed()
+                    .show(ui).changed()
+            {
                 self.player.seek(Duration::from_secs_f64(seconds));
+                ui.request_rebuild();
             }
-            row(cx).gap(10) + |cx| {
-                if button(cx).text(if self.player.playing() { "Pause" } else { "Play" }).clicked() {
+            row().gap(10.).show(ui, |ui| {
+                if button(if self.player.playing() { "Pause" } else { "Play" }).show(ui).clicked() {
                     if self.player.playing() {
                         self.player.pause();
                     } else {
                         self.player.play();
                     }
+                    ui.request_rebuild();
                 }
-                if button(cx).text("Rewind").clicked() {
+                if button("Rewind").show(ui).clicked() {
                     self.player.seek(Duration::ZERO);
+                    ui.request_rebuild();
                 }
-                if checkbox(cx, "Loop", &mut self.looping).changed() {
+                if checkbox("Loop", &mut self.looping).show(ui).changed() {
                     self.player.set_loop(self.looping);
+                    ui.request_rebuild();
                 }
-                text!(cx, "{seconds:.2} / {duration:.2} s");
-            };
+                text_fmt(format_args!("{seconds:.2} / {duration:.2} s")).show(ui);
+            });
             if let Some(error) = self.player.error() {
-                text(cx, error.to_string());
+                text(error.to_string()).show(ui);
             }
-        };
+        });
     }
 }
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -84,12 +91,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     })?;
     plico_desktop::run_source(
-        Source::new(Preview {
-            player,
-            wake,
-            ready,
-            looping: false,
-        }),
+        TreeSource::with_clock(
+            Preview {
+                player,
+                wake,
+                ready,
+                looping: false,
+            },
+            SystemClock::default(),
+        ),
         WindowOptions::new()
             .title("Composition preview")
             .initial_inner_size(540, 320),

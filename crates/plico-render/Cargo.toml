@@ -36,6 +36,8 @@ name = "hello"
 plico-video = { path = "../plico-video" }
 
 [dev-dependencies]
+plico-tree.workspace = true
+plico-video = { path = "../plico-video", features = ["ui"] }
 plico-i18n = { path = "../plico-i18n" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
