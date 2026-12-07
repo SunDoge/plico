@@ -110,7 +110,8 @@ This is a service-based integration; it does not inject an executor into `cx`.
 Validation: core local-state tests cover keyed instances, conditional calls,
 unmount/reset, equal writes and non-Clone value destruction. Task tests cover
 completion, replacement, dropped futures, cancellation, late results, host drop
-and background-thread completion. `local_state` is a runnable core example.
+and background-thread completion. Run `cargo run -p plico-tree --example local_state`
+for a Tree component with private state.
 
 ## Persistent local storage
 
@@ -166,6 +167,9 @@ outstanding handles, but those handles no longer attach to future declarations.
 Calling remove/clear unconditionally inside show will naturally reset repeatedly;
 use an explicit user action or host cleanup boundary.
 
-Run `cargo run -p plico --example persisted_state` for unmount and Engine
-recreation. Tests also cover key isolation, unopened entries, incompatible types,
-failed import atomicity and checkpoint recovery through the real dev protocol.
+The legacy storage tests cover key isolation, unopened entries, incompatible
+types, failed import atomicity and checkpoint recovery.
+
+In a Tree view, put persistent values in the host's application state.
+Run `cargo run -p plico-desktop --example persisted_state` to verify that a
+typed JSON snapshot survives page unmount and recreation of the Tree session.

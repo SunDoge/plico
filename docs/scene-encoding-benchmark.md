@@ -15,7 +15,7 @@ cargo run --locked --release -p plico-desktop --example scene_work
 cargo run --locked --release -p plico-desktop --example scene_work -- --rows 1000 --unculled
 ```
 
-当前基准同样输出声明、同步、几何与 scene 分阶段 CSV，以及场景构建/复用次数。
+当前基准输出 Tree 的构建与 Scene 时间、布局和绘制次数。每类前 8 帧还会与新建 Tree 的完整绘制逐条核对。
 历史 A/B 使用 release、三个串行交替 trial；原始 CSV 属于本地 reports 产物，不参与提交。
 
 这是 CPU 实验，不创建窗口、不提交 GPU、不等待 VSync，不测功耗或 FPS。

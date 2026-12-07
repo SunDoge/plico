@@ -1,7 +1,6 @@
 //! Full scene encoding and cache-reuse costs. CPU only; no GPU or window.
-use plico::prelude::*;
-use plico_desktop::{HostView, Source};
 use plico_renderer::{FrameSource, Scene, TextContext};
+use plico_tree::prelude::*;
 use std::time::{Duration, Instant};
 
 #[derive(usage_rs::Cli)]
@@ -11,7 +10,7 @@ struct Options {
     samples: usize,
     #[usage(long)]
     rows: Option<usize>,
-    /// Synthetic tall viewport: all rows visible instead of normal culling.
+    /// Synthetic tall viewport that fits every row.
     #[usage(long)]
     unculled: bool,
 }
@@ -32,33 +31,33 @@ struct App {
     flip: bool,
     calls: usize,
 }
-impl HostView for App {
+impl TreeView for App {
     #[component]
     #[rustfmt::skip]
-    fn show(&mut self, cx: &mut UiContext) {
+    fn show(&mut self, ui: &mut Ui<'_>) {
         self.calls += 1;
         let alpha = if self.flip && matches!(self.case, Case::Opacity) { 0.8 } else { 1. };
-        column(cx).width_percent(100.).height_percent(100.).clip(true).opacity(alpha) + |cx| {
+        column().size_full().clip(true).opacity(alpha).show(ui, |ui| {
             for index in 0..self.rows {
                 let first = index == 0;
                 let colored = self.flip
                     && (matches!(self.case, Case::ColorAll)
                         || first && matches!(self.case, Case::ColorOne));
                 let fill = if colored { Color::Accent } else { Color::Panel };
-                let width = if first && self.flip && matches!(self.case, Case::SizeOne) { 781 } else { 780 };
+                let width = if first && self.flip && matches!(self.case, Case::SizeOne) { 781. } else { 780. };
                 let label = if first && self.flip && matches!(self.case, Case::TextOne) {
                     "Retained row B"
                 } else {
                     "Retained row A"
                 };
-                row(cx).key(index).width(width).height(24).shrink(0.).background(fill) + |cx| {
-                    text(cx, label);
-                };
+                row().key(index).width(width).height(24.).shrink(0.).background(fill).show(ui, |ui| {
+                    text(label).show(ui);
+                });
             }
             if self.flip && matches!(self.case, Case::Structure) {
-                text(cx, "Conditional child");
+                text("Conditional child").show(ui);
             }
-        };
+        });
     }
 }
 fn percentile(values: &mut [f64], percentile: f64) -> f64 {
@@ -72,7 +71,7 @@ fn run(rows: usize, case: Case, options: &Options) {
         600
     };
     let clock = plico::VirtualClock::default();
-    let mut source = Source::with_clock(
+    let mut source = TreeSource::with_clock(
         App {
             rows,
             case,
@@ -81,7 +80,6 @@ fn run(rows: usize, case: Case, options: &Options) {
         },
         clock.clone(),
     );
-    source.set_reduced_motion(true);
     let mut text = TextContext::new();
     let mut scene = Scene::new();
     source
@@ -89,8 +87,11 @@ fn run(rows: usize, case: Case, options: &Options) {
         .unwrap();
     let mut total = Vec::with_capacity(options.samples);
     let mut encode = Vec::with_capacity(options.samples);
-    let mut phases = [0u128; 3];
-    let mut counts = [0usize; 4];
+    let mut build_us = 0.;
+    let mut layout_runs = 0;
+    let mut paint_runs = 0;
+    let mut show_calls = 0;
+    let mut flattened_commands = 0;
     let mut verified = 0;
     for frame in 0..options.samples + 20 {
         clock.advance(Duration::from_millis(16)).unwrap();
@@ -99,49 +100,49 @@ fn run(rows: usize, case: Case, options: &Options) {
         }
         let calls = source.view().calls;
         let start = Instant::now();
-        let (_, _, scene_ms) = source
+        let (_, build_ms, scene_ms) = source
             .render_frame(&mut scene, &mut text, (800, height), 1.)
             .unwrap();
         let elapsed = start.elapsed().as_secs_f64() * 1e6;
         if matches!(case, Case::Idle | Case::Redeclare) {
-            let backend = source.frame_diagnostics().backend;
-            assert_eq!(backend.scene_reuses, 1);
-            assert_eq!(backend.scene_builds, 0);
+            assert_eq!(source.tree.last_layout_runs(), 0);
+            assert_eq!(source.tree.last_paint_runs(), 0);
             assert_eq!(
                 source.view().calls - calls,
                 usize::from(matches!(case, Case::Redeclare))
             );
         } else {
-            assert_eq!(source.frame_diagnostics().backend.scene_builds, 1);
+            assert!(source.tree.last_paint_runs() > 0);
         }
         if frame >= 20 {
             total.push(elapsed);
             encode.push(scene_ms * 1000.);
-            phases[0] += source.frame_diagnostics().declaration_micros;
-            let backend = source.frame_diagnostics().backend;
-            phases[1] += backend.sync_micros;
-            phases[2] += backend.layout_micros;
-            counts[0] += backend.scene_builds;
-            counts[1] += backend.scene_reuses;
-            counts[2] += source.view().calls - calls;
-            counts[3] += scene.commands.len();
+            build_us += build_ms * 1000.;
+            layout_runs += source.tree.last_layout_runs();
+            paint_runs += source.tree.last_paint_runs();
+            show_calls += source.view().calls - calls;
+            if frame == 20 {
+                flattened_commands = scene.flattened().commands.len();
+            }
         } else if frame < 8 {
-            // Check every workload against a full encoder outside timing.
-            // Counting glyphs alone cannot detect leaked clips/opacity.
-            let nodes = source.build_frame(&mut text, 800, height);
-            let mut full = Scene::new();
-            plico_renderer::scene::build_scene_scaled_layers(
-                &mut full,
-                &[&nodes],
-                &mut text,
-                800,
-                height,
-                source.base_color(),
-                1.,
+            // Compare the retained result with a freshly laid-out and painted Tree.
+            let app = source.view();
+            let mut fresh = TreeSource::with_clock(
+                App {
+                    rows,
+                    case,
+                    flip: app.flip,
+                    calls: 0,
+                },
+                clock.clone(),
             );
+            let mut full = Scene::new();
+            fresh
+                .render_frame(&mut full, &mut text, (800, height), 1.)
+                .unwrap();
             assert_eq!(
-                scene.commands.as_slice(),
-                full.commands.as_slice(),
+                scene.flattened().commands,
+                full.flattened().commands,
                 "{case:?} frame {frame}"
             );
             verified += 1;
@@ -149,28 +150,22 @@ fn run(rows: usize, case: Case, options: &Options) {
     }
     let n = options.samples as f64;
     println!(
-        "{rows},{},{case:?},{},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{},{},{},{},{verified}",
+        "{rows},{},{case:?},{},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{layout_runs},{paint_runs},{show_calls},{flattened_commands},{verified}",
         if options.unculled { "tall" } else { "viewport" },
         options.samples,
         percentile(&mut total, 0.5),
         percentile(&mut total, 0.95),
-        phases[0] as f64 / n,
-        phases[1] as f64 / n,
-        phases[2] as f64 / n,
+        build_us / n,
         encode.iter().sum::<f64>() / n,
         percentile(&mut encode, 0.5),
         percentile(&mut encode, 0.95),
-        counts[0],
-        counts[1],
-        counts[2],
-        counts[3] / options.samples
     );
 }
 fn main() {
     let options = Options::parse();
     assert!(options.samples > 0 && options.rows != Some(0));
     println!(
-        "rows,visibility,case,samples,total_p50_us,total_p95_us,declare_mean_us,sync_mean_us,geometry_mean_us,scene_mean_us,scene_p50_us,scene_p95_us,full_frames,reused_frames,show_calls,commands,verified_frames"
+        "rows,visibility,case,samples,total_p50_us,total_p95_us,build_mean_us,scene_mean_us,scene_p50_us,scene_p95_us,layout_runs,paint_runs,show_calls,flattened_commands_first_sample,verified_frames"
     );
     for rows in options
         .rows

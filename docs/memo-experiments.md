@@ -128,6 +128,10 @@ PLICO_BASELINE_BIN_DIR=/tmp/plico-probes-before python3 scripts/check-memo-cost.
 
 后续调度优化将原生 retained 采样和主动快照构建分开，详见 [声明帧与保留帧](frame-scheduling.md)。复用声明不再仅限于活动动画；干净的原生采样可以直接复用 Scene。memo_backend_probe 的唯一工作负载调整是把 direct_unchanged 的预期 show 次数从 120 改为 0，其余场景和采样方式不变。
 
+当前 `memo_backend_probe` 已迁到 Tree。时钟驱动的样本使用单个文字的
+`reveal()` 变换，并断言绘制发生变化、应用声明和布局次数为零。
+下文的 `host_opacity` 数据来自旧宿主的透明度实验。
+
 保存本节改动前的 release 二进制，与新版本交替执行三轮，取各轮 p50 的中位数：
 
 | 场景 | 本节改动前 | 本节改动后 | 采样期 show 次数 |
