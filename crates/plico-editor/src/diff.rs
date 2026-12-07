@@ -436,7 +436,7 @@ struct Expansion {
 struct LiveDocument {
     editor: CodeEditorState,
     revision: u64,
-    inline: Option<(&'static str, EditorProjection)>,
+    inline: Option<(Option<&'static str>, EditorProjection)>,
     comparisons: ComparisonService,
     pending: Option<PendingComparison>,
 }
@@ -522,6 +522,7 @@ pub struct DiffState {
     line_drag: Option<LineDrag>,
     last_drag_scroll: Option<std::time::Duration>,
     prepared: Option<(DiffLayout, usize, bool)>,
+    row_generation: u64,
     horizontal: [Sideways; 2],
 }
 
@@ -551,6 +552,7 @@ impl DiffState {
             line_drag: None,
             last_drag_scroll: None,
             prepared: None,
+            row_generation: 0,
             horizontal: [Sideways::default(); 2],
         }
     }
@@ -593,15 +595,24 @@ impl DiffState {
     /// Host the returned editor with `SurfaceSource` using the same unique slot key.
     /// The new-side source rows become the editor's visible lines.
     pub fn inline_editor(&mut self, slot: &'static str) -> Option<CodeEditor> {
+        self.attach_inline_editor(Some(slot))
+            .map(|(editor, _)| editor)
+    }
+
+    fn attach_inline_editor(
+        &mut self,
+        legacy_slot: Option<&'static str>,
+    ) -> Option<(CodeEditor, EditorProjection)> {
         let live = self.live.as_mut()?;
         let projection = EditorProjection::default();
-        live.inline = Some((slot, projection.clone()));
+        live.inline = Some((legacy_slot, projection.clone()));
         self.prepared = None;
-        Some(CodeEditor::projected(
+        let editor = CodeEditor::projected(
             live.editor.clone(),
-            projection,
+            projection.clone(),
             live.comparisons.clone(),
-        ))
+        );
+        Some((editor, projection))
     }
 
     /// Whether a background full comparison is pending. While this is true,
@@ -875,6 +886,7 @@ impl DiffState {
         self.line_drag = None;
         self.last_drag_scroll = None;
         self.prepared = Some(options);
+        self.row_generation = self.row_generation.wrapping_add(2);
         self.rows.clear();
         self.hunk_rows.clear();
         if self.comparing() {
@@ -1255,7 +1267,7 @@ pub fn diff_view_with_annotations(
                             }
                         },
                     );
-                    if let Some((slot, _)) = &inline {
+                    if let Some((Some(slot), _)) = &inline {
                         column(cx)
                             .key(*slot)
                             .absolute(0., 0.)

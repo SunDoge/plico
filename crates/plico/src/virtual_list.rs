@@ -122,12 +122,15 @@ impl HeightBlock {
     }
 }
 
+/// Sparse measured heights, shared by the immediate and retained virtual lists.
+#[doc(hidden)]
 #[derive(Debug)]
-struct VariableHeights {
+pub struct VariableHeights {
     count: usize,
     ids: Vec<usize>,
     blocks: Vec<HeightBlock>,
     estimate: f32,
+    fixed_estimate: bool,
     prefix_sum: Vec<f64>,
     prefix_count: Vec<usize>,
     // Entries through this prefix remain valid. Rebuild from the first
@@ -142,9 +145,18 @@ impl VariableHeights {
             ids: Vec::new(),
             blocks: Vec::new(),
             estimate,
+            fixed_estimate: false,
             prefix_sum: vec![0.],
             prefix_count: vec![0],
             dirty_from: None,
+        }
+    }
+
+    /// Use a fixed estimate for unmeasured rows.
+    pub fn with_estimate(count: usize, estimate: f32) -> Self {
+        Self {
+            fixed_estimate: true,
+            ..Self::new(count, estimate)
         }
     }
 
@@ -174,6 +186,9 @@ impl VariableHeights {
 
     fn average(&mut self) -> f64 {
         self.index();
+        if self.fixed_estimate {
+            return f64::from(self.estimate);
+        }
         let measured = self.prefix_count.last().copied().unwrap_or(0);
         if measured == 0 {
             f64::from(self.estimate)
@@ -195,7 +210,8 @@ impl VariableHeights {
         self.prefix_sum[at] + (id * HEIGHT_BLOCK - self.prefix_count[at]) as f64 * average
     }
 
-    fn top(&mut self, index: usize) -> f64 {
+    /// Pixel offset of the row or end of the list.
+    pub fn top(&mut self, index: usize) -> f64 {
         let index = index.min(self.count);
         let average = self.average();
         let block_id = index / HEIGHT_BLOCK;
@@ -213,7 +229,8 @@ impl VariableHeights {
         y
     }
 
-    fn row_at(&mut self, y: f64) -> usize {
+    /// Index of the row containing a pixel offset.
+    pub fn row_at(&mut self, y: f64) -> usize {
         if self.count == 0 {
             return 0;
         }
@@ -267,7 +284,8 @@ impl VariableHeights {
         first + (rows - 1)
     }
 
-    fn set(&mut self, index: usize, height: f32) -> bool {
+    /// Record the height after layout and report whether it changed.
+    pub fn set(&mut self, index: usize, height: f32) -> bool {
         if index >= self.count || !height.is_finite() || height <= 0. {
             return false;
         }
@@ -293,7 +311,8 @@ impl VariableHeights {
         true
     }
 
-    fn resize(&mut self, count: usize) {
+    /// Change the row count, dropping truncated measurements.
+    pub fn resize(&mut self, count: usize) {
         let block_count = count.div_ceil(HEIGHT_BLOCK);
         let keep = self.ids.partition_point(|id| *id < block_count);
         if keep < self.blocks.len() {

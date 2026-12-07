@@ -214,7 +214,7 @@ pub(crate) struct TreeInner {
     pointer_position: Option<KurboPoint>,
     pub(crate) focused: Option<NodeId>,
     focus_reveal: Option<NodeId>,
-    pub(crate) scroll_reveal: Option<NodeId>,
+    pub(crate) scroll_reveal: Option<(NodeId, Option<[f32; 2]>)>,
     pub(crate) option_focus: Option<NodeId>,
     pub(crate) focus_revision: u64,
     pub(crate) window_focused: bool,
@@ -764,7 +764,7 @@ impl TreeInner {
         pod.dirty.remove(DirtyFlags::PAINT);
     }
 
-    pub(crate) fn hit_path(&self, id: NodeId, point: KurboPoint, out: &mut Vec<NodeId>) {
+    pub(crate) fn wheel_path(&self, id: NodeId, point: KurboPoint, out: &mut Vec<NodeId>) {
         let pod = self.pod(id);
         if pod.layout_hidden
             || !pod.world_rect.contains(point)
@@ -775,12 +775,15 @@ impl TreeInner {
         let depth = out.len();
         out.push(id);
         for &(_, child) in pod.children.iter().rev() {
-            self.hit_path(child, point, out);
+            self.wheel_path(child, point, out);
             if out.len() > depth + 1 {
                 return;
             }
         }
-        if !pod.widget.as_deref().is_some_and(Widget::interactive) {
+        if !pod.widget.as_deref().is_some_and(|widget| {
+            widget.accepts_wheel()
+                && widget.pointer_hit_test(KurboPoint::ORIGIN + pod.world_to_local(point))
+        }) {
             // Paint-only siblings and transparent scopes must not intercept wheel input.
             out.pop();
         }
@@ -892,6 +895,7 @@ impl TreeInner {
             }
         }
         query(id, widget, None)
+            .filter(|_| widget.pointer_hit_test(KurboPoint::ORIGIN + pod.world_to_local(point)))
     }
 
     pub(crate) fn is_inert(&self, mut id: NodeId) -> bool {
@@ -1089,16 +1093,20 @@ impl TreeInner {
         else {
             return false;
         };
-        self.reveal_widget(target)
+        self.reveal_widget(target, None)
     }
 
-    fn reveal_widget(&mut self, target: NodeId) -> bool {
+    fn reveal_widget(&mut self, target: NodeId, vertical: Option<[f32; 2]>) -> bool {
         use crate::widgets::ScrollWidget;
 
         let Some(pod) = self.get_pod(target) else {
             return false;
         };
         let mut bounds = pod.world_rect;
+        if let Some([top, bottom]) = vertical {
+            bounds.y1 = bounds.y0 + f64::from(bottom) * pod.world_scale;
+            bounds.y0 += f64::from(top) * pod.world_scale;
+        }
         let ring = pod.widget.as_deref().map_or(0., Widget::focus_ring_outset) * pod.world_scale;
         let mut node = target;
         let mut changed = false;
@@ -1438,7 +1446,7 @@ impl Tree {
             .inner
             .scroll_reveal
             .take()
-            .is_some_and(|target| self.inner.reveal_widget(target));
+            .is_some_and(|(target, vertical)| self.inner.reveal_widget(target, vertical));
         if changed || revealed {
             self.layout_geometry(text, viewport);
         }
@@ -2258,7 +2266,7 @@ impl Tree {
                 let pt = KurboPoint::new(ev.position.x, ev.position.y);
                 let mut path = Vec::new();
                 for &overlay in self.inner.overlays.iter().rev() {
-                    self.inner.hit_path(overlay, pt, &mut path);
+                    self.inner.wheel_path(overlay, pt, &mut path);
                     if !path.is_empty() {
                         break;
                     }
@@ -2273,7 +2281,7 @@ impl Tree {
                     }
                 }
                 if path.is_empty() {
-                    self.inner.hit_path(self.inner.root, pt, &mut path);
+                    self.inner.wheel_path(self.inner.root, pt, &mut path);
                 }
                 for target in path.into_iter().rev() {
                     let r = self.inner.dispatch_to(target, event);

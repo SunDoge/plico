@@ -113,6 +113,23 @@ impl<'t> Ui<'t> {
         }
     }
 
+    /// Drain cross-axis wheel movement as (viewport fraction, logical pixels).
+    pub fn take_cross_scroll(&mut self, id: NodeId) -> Vec<(f32, f32)> {
+        if self.tree.get_pod(id).is_none() {
+            return Vec::new();
+        }
+        self.tree
+            .pod_mut(id)
+            .widget
+            .as_deref_mut()
+            .and_then(|widget| {
+                widget
+                    .as_any_mut()
+                    .downcast_mut::<crate::widgets::ScrollWidget>()
+            })
+            .map_or_else(Vec::new, crate::widgets::ScrollWidget::take_cross_scroll)
+    }
+
     /// Observe how much of the current container is visible. Zero requires
     /// positive overlap. Margins expand the window and enclosing scrollports.
     /// The first declaration reads false until layout resolves visibility.
@@ -356,7 +373,14 @@ impl<'t> Ui<'t> {
 
     /// Ask ancestor scroll containers to reveal a declared node after layout.
     pub fn reveal_in_scroll(&mut self, id: NodeId) {
-        self.tree.scroll_reveal = self.tree.get_pod(id).map(|_| id);
+        self.tree.scroll_reveal = self.tree.get_pod(id).map(|_| (id, None));
+    }
+
+    /// Reveal a vertical interval measured from the top of a declared node.
+    pub fn reveal_in_scroll_region(&mut self, id: NodeId, vertical: [f32; 2]) {
+        if vertical[0].is_finite() && vertical[1].is_finite() && vertical[0] <= vertical[1] {
+            self.tree.scroll_reveal = self.tree.get_pod(id).map(|_| (id, Some(vertical)));
+        }
     }
 
     /// Move keyboard focus to a mounted, focusable node and reveal it in its scroll container.

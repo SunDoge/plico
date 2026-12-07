@@ -114,6 +114,8 @@ pub use timeline::{
 mod visibility;
 pub use visibility::VisibleRegion;
 mod virtual_list;
+#[doc(hidden)]
+pub use virtual_list::VariableHeights;
 pub use virtual_list::{VariableVirtualList, VirtualList, VirtualListResponse};
 mod decimal;
 pub use decimal::DecimalDraft;

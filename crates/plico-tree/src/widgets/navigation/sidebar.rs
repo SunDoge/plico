@@ -82,7 +82,7 @@ impl Sidebar {
                 if let Some(id) = active
                     && ui.is_focused(owner)
                 {
-                    ui.tree.scroll_reveal = Some(id);
+                    ui.reveal_in_scroll(id);
                 }
             }
         }

@@ -39,6 +39,7 @@ pub struct TextWidget {
     current_page: bool,
     heading: Option<u8>,
     ellipsis: bool,
+    wrap: bool,
     spans: Box<[plico::TextSpan]>,
     links: Option<Box<TextLinks>>,
     last_max_width: Option<f32>,
@@ -125,6 +126,7 @@ impl Widget for TextWidget {
     fn taffy_style(&self) -> taffy::Style {
         taffy::Style {
             flex_grow: self.grow,
+            flex_shrink: if self.wrap || self.ellipsis { 1. } else { 0. },
             min_size: if self.ellipsis {
                 taffy::Size {
                     width: taffy::LengthPercentageAuto::length(0.),
@@ -141,10 +143,7 @@ impl Widget for TextWidget {
     }
 
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
-        let max_width = constraints
-            .max
-            .width
-            .is_finite()
+        let max_width = ((self.wrap || self.ellipsis) && constraints.max.width.is_finite())
             .then_some(constraints.max.width);
         self.last_max_width = max_width;
         let arc = self.ensure_arc();
@@ -288,6 +287,7 @@ pub struct Text<'t> {
     current_page: bool,
     heading: Option<u8>,
     ellipsis: bool,
+    wrap: bool,
     spans: &'t [plico::TextSpan],
     links: &'t [InlineLink],
 }
@@ -327,6 +327,12 @@ impl<'t> Text<'t> {
     /// Fit the displayed string on one line without changing its accessible text.
     pub fn ellipsis(mut self, ellipsis: bool) -> Self {
         self.ellipsis = ellipsis;
+        self
+    }
+
+    /// Allow soft wrapping at the available width. Explicit newlines still start new lines.
+    pub fn wrap(mut self, wrap: bool) -> Self {
+        self.wrap = wrap;
         self
     }
 
@@ -411,6 +417,7 @@ impl WidgetSpec for Text<'_> {
                 current_page: self.current_page,
                 heading: self.heading,
                 ellipsis: self.ellipsis,
+                wrap: self.wrap,
                 spans: self.spans.into(),
                 links: TextLinks::new(self.links),
                 font_size: self.font_size.unwrap_or(14.),
@@ -448,9 +455,13 @@ impl WidgetSpec for Text<'_> {
             widget.spans = self.spans.into();
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
-        if widget.ellipsis != self.ellipsis || widget.font_family != self.font_family {
+        if widget.ellipsis != self.ellipsis
+            || widget.wrap != self.wrap
+            || widget.font_family != self.font_family
+        {
             widget.font_family = self.font_family;
             widget.ellipsis = self.ellipsis;
+            widget.wrap = self.wrap;
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
         if widget.semantic_hidden != self.semantic_hidden
@@ -572,6 +583,7 @@ impl<'a> FormattedText<'a> {
             current_page: false,
             heading: self.heading,
             ellipsis: self.ellipsis,
+            wrap: true,
             spans: &[],
             links: &[],
         };
@@ -597,6 +609,7 @@ pub fn text<'t>(content: impl Into<Cow<'t, str>>) -> Text<'t> {
         current_page: false,
         heading: None,
         ellipsis: false,
+        wrap: true,
         spans: &[],
         links: &[],
     }

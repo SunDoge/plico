@@ -41,6 +41,8 @@ pub struct ScrollWidget {
     drag: Option<ScrollbarDrag>,
     touch_drag: Option<TouchDrag>,
     declared_row: Option<(f32, usize)>,
+    variable: Option<Box<VariableRows>>,
+    cross_scroll: Option<Vec<(f32, f32)>>,
     track_offset: bool,
     scrolled_toward_start: bool,
     snap_interval: Option<f32>,
@@ -48,6 +50,14 @@ pub struct ScrollWidget {
     pull_to_refresh: bool,
     pull_start: Option<(plico_renderer::PointerId, f64)>,
     refresh_requested: bool,
+}
+
+struct VariableRows {
+    heights: plico::VariableHeights,
+    nodes: Vec<(usize, crate::NodeId)>,
+    generation: u64,
+    estimate: f32,
+    width: f32,
 }
 
 #[derive(Clone, Copy)]
@@ -119,6 +129,13 @@ impl ScrollWidget {
 
     fn first_visible_row(&self, height: f32) -> usize {
         (self.offset / height).floor() as usize
+    }
+
+    pub(crate) fn take_cross_scroll(&mut self) -> Vec<(f32, f32)> {
+        self.cross_scroll
+            .as_mut()
+            .map(std::mem::take)
+            .unwrap_or_default()
     }
 
     fn defer_snap(&mut self, now: std::time::Duration, mut result: EventResult) -> EventResult {
@@ -259,12 +276,23 @@ impl Widget for ScrollWidget {
             let inner_cross = (viewport.width - cross_start - cross_end).max(0.);
             BoxConstraints::loose(axis.size(Size::new(inner_cross, f32::INFINITY)))
         };
+        let mut measurement = self
+            .variable
+            .as_deref_mut()
+            .map(|list| (&mut list.heights, list.nodes.iter().peekable()));
+        let mut measured = false;
         let mut cursor = start + along_inset;
         for (index, child) in children.iter().copied().enumerate() {
             if index > 0 {
                 cursor += self.style.gap;
             }
             let size = axis.size(cx.layout_child(child, child_limit));
+            if let Some((heights, rows)) = &mut measurement
+                && rows.peek().is_some_and(|(_, node)| *node == child)
+            {
+                let (row, _) = rows.next().unwrap();
+                measured |= heights.set(*row, size.height);
+            }
             cx.place_child(child, axis.point(cross_start, cursor - self.offset));
             cursor += size.height;
         }
@@ -290,6 +318,7 @@ impl Widget for ScrollWidget {
             _ => self.offset,
         };
         self.offset = self.offset.clamp(0., self.max_scroll());
+        cx.tree.layout_needs_rebuild |= measured;
         if let Some((row_height, row)) = self.declared_row
             && self.first_visible_row(row_height) != row
         {
@@ -364,7 +393,16 @@ impl Widget for ScrollWidget {
                 } else {
                     (event.delta_x, event.delta_y)
                 };
-                let (_, delta) = self.axis.orient(x, y);
+                let (cross, delta) = self.axis.orient(x, y);
+                if cross.abs() > delta.abs()
+                    && let Some(events) = &mut self.cross_scroll
+                {
+                    let area = self.axis.rect(cx.rect());
+                    let (position, _) = self.axis.orient(event.position.x, event.position.y);
+                    let ratio = (position - area.x0) / area.width().max(1.);
+                    events.push((ratio as f32, cross as f32));
+                    return EventResult::REBUILD;
+                }
                 let result = self.scroll_to(self.offset + delta as f32);
                 self.defer_snap(cx.now, result)
             }
@@ -509,6 +547,7 @@ pub struct Scroll {
     request: Option<ScrollRequest>,
     fit_content: bool,
     track_offset: bool,
+    track_cross_scroll: bool,
     snap_interval: Option<f32>,
     pull_to_refresh: bool,
     zoomed_content: Option<ZoomedContent>,
@@ -543,6 +582,11 @@ impl Scroll {
     }
 
     /// Request a declaration when interaction changes the scroll offset.
+    pub(super) fn track_cross_scroll(mut self, track: bool) -> Self {
+        self.track_cross_scroll = track;
+        self
+    }
+
     pub fn track_offset(mut self) -> Self {
         self.track_offset = true;
         self
@@ -678,6 +722,51 @@ impl Scroll {
         .2
     }
 
+    #[track_caller]
+    pub(super) fn show_variable(
+        self,
+        ui: &mut Ui<'_>,
+        count: usize,
+        estimate: f32,
+        generation: u64,
+        children: impl FnOnce(
+            &mut Ui<'_>,
+            &mut plico::VariableHeights,
+            f32,
+        ) -> Vec<(usize, crate::NodeId)>,
+    ) -> crate::NodeId {
+        let width = ui.viewport_width();
+        ui.container(self.track_offset(), |ui| {
+            let (offset, previous) = {
+                let scroll = ui
+                    .current_widget_mut::<ScrollWidget>()
+                    .expect("mounted scroll");
+                (scroll.offset(), scroll.variable.take())
+            };
+            let mut variable = previous
+                .filter(|list| {
+                    list.generation == generation
+                        && list.estimate == estimate
+                        && list.width == width
+                })
+                .unwrap_or_else(|| {
+                    Box::new(VariableRows {
+                        heights: plico::VariableHeights::with_estimate(count, estimate),
+                        nodes: Vec::new(),
+                        generation,
+                        estimate,
+                        width,
+                    })
+                });
+            variable.heights.resize(count);
+            variable.nodes = children(ui, &mut variable.heights, offset);
+            ui.current_widget_mut::<ScrollWidget>()
+                .expect("mounted scroll")
+                .variable = Some(variable);
+        })
+        .0
+    }
+
     /// Build a window of fixed-height rows from the retained scroll offset.
     #[track_caller]
     pub(super) fn show_virtual(
@@ -722,6 +811,8 @@ impl WidgetSpec for Scroll {
                 drag: None,
                 touch_drag: None,
                 declared_row: None,
+                variable: None,
+                cross_scroll: self.track_cross_scroll.then(Vec::new),
                 track_offset: self.track_offset,
                 scrolled_toward_start: false,
                 snap_interval: self.snap_interval,
@@ -761,6 +852,11 @@ impl WidgetSpec for Scroll {
         }
         widget.declared_row = None;
         widget.track_offset = self.track_offset;
+        match (self.track_cross_scroll, &mut widget.cross_scroll) {
+            (true, slot @ None) => *slot = Some(Vec::new()),
+            (false, slot) => *slot = None,
+            _ => {}
+        }
         if widget.snap_interval != self.snap_interval {
             widget.snap_interval = self.snap_interval;
             widget.snap_at = None;
@@ -797,6 +893,7 @@ pub fn scroll() -> Scroll {
         request: None,
         fit_content: false,
         track_offset: false,
+        track_cross_scroll: false,
         snap_interval: None,
         pull_to_refresh: false,
         zoomed_content: None,

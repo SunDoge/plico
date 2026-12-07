@@ -240,7 +240,7 @@ impl<V: TreeView> TreeSource<V> {
             self.tree.needs_rebuild |=
                 self.tree.inner.layout_needs_rebuild | self.tree.refresh_visibility();
         }
-        self.sync_hosted_geometry();
+        self.sync_hosted_geometry(tcx);
         if scrolled {
             self.tree.inner.retarget_selection_drag();
         }

@@ -1,4 +1,4 @@
-//! Fixed-height virtual rows on a retained scrolling viewport.
+//! Fixed- and mixed-height virtual rows on retained scrolling viewports.
 
 use std::{hash::Hash, ops::Range};
 
@@ -106,6 +106,12 @@ pub fn variable_virtual_list<K: Hash>(
 pub struct VariableVirtualListOptions {
     /// A row to bring into the viewport on this declaration. Takes priority over `scroll_by`.
     pub reveal: Option<usize>,
+    /// If present, reveal this interval from the top of the revealed row after layout.
+    pub reveal_region: Option<[f32; 2]>,
+    /// Bump when the same index can refer to different content or layout.
+    pub generation: u64,
+    /// Forward cross-axis wheel movement to the owner of the list.
+    pub track_cross_scroll: bool,
     /// Keep one offscreen row mounted, for example while it owns an active pointer gesture.
     pub keep_row: Option<usize>,
     /// Relative scroll offset in logical pixels.
@@ -127,34 +133,50 @@ pub fn variable_virtual_list_with_options<K: Hash>(
     const OVERSCAN: usize = 3;
     let est = estimated_height.max(1.);
     let viewport = viewport_height.max(est);
-    let window_rows = (viewport / est).ceil() as usize;
-    let scroll = scroll().width_full().height(viewport);
-    let scroll = if let Some(index) = options.reveal.filter(|&index| index < count) {
-        scroll.reveal_item(Some(index), est)
-    } else {
-        scroll.scroll_by(options.scroll_by)
-    };
+    let target = options.reveal.filter(|&index| index < count);
+    let scroll = scroll().width_full().height(viewport).track_cross_scroll(options.track_cross_scroll);
     let mut rendered = 0..0;
-    let node = scroll.show_virtual(ui, est, |ui, first_visible| {
-        let first = first_visible.saturating_sub(OVERSCAN).min(count);
-        let end = first.saturating_add(window_rows.saturating_add(OVERSCAN * 2)).min(count);
-        let keep = options.keep_row.filter(|&index| index < count);
+    let node = scroll.show_variable(ui, count, est, options.generation, |ui, heights, offset| {
+        let requested = if let Some(row) = target {
+            let start = heights.top(row) as f32;
+            let limits = options.reveal_region.map(|[a, b]| [start + a, start + b])
+                .unwrap_or([start, heights.top(row + 1) as f32]);
+            if limits[0] < offset { limits[0] } else { offset.max(limits[1] - viewport) }
+        } else {
+            offset + options.scroll_by
+        }.clamp(0., (heights.top(count) as f32 - viewport).max(0.));
+        if (requested - offset).abs() > 0.01 {
+            ui.scroll_content_to(requested);
+        }
+        let first = heights.row_at(f64::from(requested)).saturating_sub(OVERSCAN).min(count);
+        let end = heights.row_at(f64::from(requested + viewport)).saturating_add(1 + OVERSCAN).min(count);
+        let keep = options.keep_row.or(target).filter(|&index| index < count);
         let mut previous = 0;
+        let mut measured = Vec::with_capacity(end.saturating_sub(first) + 1);
         for index in keep.filter(|&index| index < first).into_iter().chain(first..end)
             .chain(keep.filter(|&index| index >= end))
         {
             if previous < index {
-                box_().key(("unmounted range", previous)).width_full().height((index - previous) as f32 * est).show(ui);
+                let height = (heights.top(index) - heights.top(previous)) as f32;
+                box_().key(("unmounted range", previous)).width_full().height(height).show(ui);
             }
-            column().key(row_key(index)).width_full().show(ui, |ui| {
+            let (node, _) = column().key(row_key(index)).width_full().show_id(ui, |ui| {
                 render_row(ui, index);
             });
+            if target == Some(index)
+                && let Some(vertical) = options.reveal_region
+            {
+                ui.reveal_in_scroll_region(node, vertical);
+            }
+            measured.push((index, node));
             previous = index + 1;
         }
         if previous < count {
-            box_().key(("unmounted range", previous)).width_full().height((count - previous) as f32 * est).show(ui);
+            let height = (heights.top(count) - heights.top(previous)) as f32;
+            box_().key(("unmounted range", previous)).width_full().height(height).show(ui);
         }
         rendered = first..end;
+        measured
     });
     (node, rendered)
 }

@@ -8,7 +8,9 @@ use plico_tree::{
     widgets::{VariableVirtualListOptions, variable_virtual_list_with_options},
 };
 
+mod inline;
 mod selection;
+pub use inline::{InlineEditor, inline_editor};
 use selection::GutterInput;
 
 use super::{
@@ -25,6 +27,17 @@ pub fn diff_view(ui: &mut Ui<'_>, state: &mut DiffState, height: f32) -> DiffVie
     diff_view_with_annotations(ui, state, height, &[], |_, _| {})
 }
 
+/// Display one comparison with an editor covering its new-side source rows.
+#[track_caller]
+pub fn editable_diff_view(
+    ui: &mut Ui<'_>,
+    state: &mut DiffState,
+    editor: &InlineEditor,
+    height: f32,
+) -> DiffViewResponse {
+    show_diff(ui, state, height, Some(editor), &[], |_, _| {})
+}
+
 /// Show a comparison with application-provided content beneath expanded source rows.
 #[track_caller]
 #[rustfmt::skip]
@@ -33,6 +46,19 @@ pub fn diff_view_with_annotations(
     state: &mut DiffState,
     height: f32,
     annotations: &[DiffAnnotation],
+    annotation: impl FnMut(&mut Ui<'_>, &DiffAnnotation),
+) -> DiffViewResponse {
+    show_diff(ui, state, height, None, annotations, annotation)
+}
+
+#[track_caller]
+#[rustfmt::skip]
+fn show_diff(
+    ui: &mut Ui<'_>,
+    state: &mut DiffState,
+    height: f32,
+    editor: Option<&InlineEditor>,
+    annotations: &[DiffAnnotation],
     mut annotation: impl FnMut(&mut Ui<'_>, &DiffAnnotation),
 ) -> DiffViewResponse {
     state.refresh_document();
@@ -40,6 +66,7 @@ pub fn diff_view_with_annotations(
     if state.comparing() {
         ui.request_rebuild_at(ui.now() + std::time::Duration::from_millis(32));
     }
+    let caret = editor.and_then(|editor| editor.reveal(state));
     let annotations = Annotations::new(annotations);
     let mut response = DiffViewResponse {
         rendered: 0..0,
@@ -51,6 +78,15 @@ pub fn diff_view_with_annotations(
     let gutter = ui.local(
         || None,
         |list, ui| {
+            let has_bars = editor.is_some() && inline::has_horizontal_bars(state);
+            if has_bars && let Some(node) = *list {
+                for (cross, delta) in ui.take_cross_scroll(node) {
+                    let pane = state.pane(usize::from(cross >= 0.5));
+                    state.horizontal_pan(pane, delta);
+                }
+            }
+            let bar_height = if has_bars { 12. } else { 0. };
+            let viewport = (height - bar_height).max(ROW_HEIGHT);
             let (mut gutter, scroll_by) = GutterInput::viewport(ui, state, *list);
             column().width_full().show(ui, |ui| {
                 if state.hunk_actions {
@@ -61,45 +97,57 @@ pub fn diff_view_with_annotations(
                 let active = state.active_hunk().and_then(|index| state.hunk_rows.get(index));
                 let reveal = std::mem::take(&mut state.reveal_hunk).then(|| active.map(|rows| rows.start)).flatten();
                 let options = VariableVirtualListOptions {
-                    reveal,
+                    reveal: reveal.or(caret.map(|(row, _)| row)),
+                    reveal_region: if reveal.is_none() { caret.and_then(|(_, region)| region) } else { None },
+                    generation: state.row_generation ^ u64::from(state.wrap),
+                    track_cross_scroll: has_bars,
                     keep_row: state.line_drag.map(|drag| drag.row),
                     scroll_by,
                 };
-                let (node, rendered) = variable_virtual_list_with_options(
-                    ui,
-                    response.row_count,
-                    ROW_HEIGHT,
-                    height,
-                    |index| state.row(index).key(),
-                    options,
-                    |ui, index| {
-                        let entry = state.row(index);
-                        if let Row::Gap { hunk, count } = entry {
-                            let last = hunk == state.document.hunks().len();
-                            if let Some(direction) =
-                                gap(ui, count, hunk == 0, last, state.expansion_lines.max(1))
-                            {
-                                expansion = Some((hunk, direction));
+                let mut source_cells = editor.map(|_| Vec::new());
+                let (node, rendered) = column().width_full().show(ui, |ui| {
+                    let (node, rendered) = variable_virtual_list_with_options(
+                        ui,
+                        response.row_count,
+                        ROW_HEIGHT,
+                        viewport,
+                        |index| state.row(index).key(),
+                        options,
+                        |ui, index| {
+                            let entry = state.row(index);
+                            if let Row::Gap { hunk, count } = entry {
+                                let last = hunk == state.document.hunks().len();
+                                if let Some(direction) = gap(ui, count, hunk == 0, last,
+                                    state.expansion_lines.max(1)) {
+                                    expansion = Some((hunk, direction));
+                                }
+                            } else {
+                                let highlighted = state.hunk_actions
+                                    && active.is_some_and(|rows| rows.contains(&index));
+                                gutter.row(index);
+                                source_row(ui, state, entry, highlighted, &mut gutter, &mut source_cells);
+                                let [old, new] = annotations.at(entry);
+                                if !old.is_empty() || !new.is_empty() {
+                                    row().width_full().gap(1.).show(ui, |ui| {
+                                        if state.layout == DiffLayout::Split {
+                                            annotation_column(ui, old.iter(), &mut annotation);
+                                            annotation_column(ui, new.iter(), &mut annotation);
+                                        } else {
+                                            annotation_column(ui, old.iter().chain(new), &mut annotation);
+                                        }
+                                    });
+                                }
                             }
-                        } else {
-                            let highlighted = state.hunk_actions
-                                && active.is_some_and(|rows| rows.contains(&index));
-                            gutter.row(index);
-                            source_row(ui, state, entry, highlighted, &mut gutter);
-                            let [old, new] = annotations.at(entry);
-                            if !old.is_empty() || !new.is_empty() {
-                                row().width_full().gap(1.).show(ui, |ui| {
-                                    if state.layout == DiffLayout::Split {
-                                        annotation_column(ui, old.iter(), &mut annotation);
-                                        annotation_column(ui, new.iter(), &mut annotation);
-                                    } else {
-                                        annotation_column(ui, old.iter().chain(new), &mut annotation);
-                                    }
-                                });
-                            }
-                        }
-                    },
-                );
+                        },
+                    );
+                    if let (Some(editor), Some(cells)) = (editor, source_cells) {
+                        editor.show(ui, node, cells, viewport);
+                    }
+                    (node, rendered)
+                }).inner;
+                if has_bars {
+                    inline::horizontal_bars(ui, state, bar_height);
+                }
                 *list = Some(node);
                 response.rendered = rendered;
             });
@@ -196,6 +244,7 @@ fn source_row(
     entry: Row,
     active: bool,
     selection: &mut GutterInput,
+    source_cells: &mut Option<Vec<inline::Cell>>,
 ) {
     let (old, new, changed) = super::source_cells(entry);
     let row = row().width_full().min_height(ROW_HEIGHT).align(Align::Stretch);
@@ -205,13 +254,13 @@ fn source_row(
             box_().width(2.).shrink(0.).background(if active { Color::Accent } else { Color::Border }).show(ui);
         }
         if state.layout == DiffLayout::Split {
-            source_cell(ui, state, DiffSide::Old, old, changed, selection);
+            source_cell(ui, state, DiffSide::Old, old, changed, selection, source_cells);
             box_().width(1.).shrink(0.).background(Color::Border).show(ui);
-            source_cell(ui, state, DiffSide::New, new, changed, selection);
+            source_cell(ui, state, DiffSide::New, new, changed, selection, source_cells);
         } else if matches!(new, Line::Fill) {
-            source_cell(ui, state, DiffSide::Old, old, changed, selection);
+            source_cell(ui, state, DiffSide::Old, old, changed, selection, source_cells);
         } else {
-            source_cell(ui, state, DiffSide::New, new, changed, selection);
+            source_cell(ui, state, DiffSide::New, new, changed, selection, source_cells);
         }
     });
 }
@@ -224,6 +273,7 @@ fn source_cell(
     line: Line<'_>,
     changed: bool,
     selection: &mut GutterInput,
+    source_cells: &mut Option<Vec<inline::Cell>>,
 ) {
     let theme = *ui.theme();
     let accent = if side == DiffSide::Old { Color::Danger } else { Color::Success };
@@ -278,10 +328,36 @@ fn source_cell(
                         text(if side == DiffSide::Old { "−" } else { "+" }).font_size(12.).color(accent).show(ui);
                     }
                 }
-                row().width(0.).grow(1.).clip(true).padding_x(7.).show(ui, |ui| {
-                    text(source).font_family(CODE_FONT.clone()).font_size(13.).grow(1.).ellipsis(!state.wrap)
-                        .spans(&spans).show(ui);
+                let edit = source_cells.is_some() && side == DiffSide::New;
+                let measured = source_cells.is_some() && !state.wrap;
+                let font = if source_cells.is_some() { f32::from(crate::projection::FONT) } else { 13. };
+                let pane = state.pane(pane);
+                let horizontal = if state.wrap { 0. } else { state.horizontal[pane].offset };
+                let (text_cell, content) = row().width(0.).grow(1.).clip(true).padding_x(7.).show_id(ui, |ui| {
+                    let label = text(source).font_family(CODE_FONT.clone()).font_size(font).spans(&spans);
+                    if measured {
+                        let (node, _) = row().shrink(0.).translate(-horizontal, 0.)
+                            .show_id(ui, |ui| label.wrap(false).show(ui));
+                        Some(node)
+                    } else {
+                        label.grow(1.).ellipsis(!state.wrap).show(ui);
+                        None
+                    }
                 });
+                if let Some(cells) = source_cells {
+                    cells.push(inline::Cell {
+                        node: text_cell,
+                        content: content.inner,
+                        pane,
+                        edit,
+                        number: index,
+                        background: theme.resolve(bg),
+                        foreground: theme.resolve(Color::Foreground),
+                        accent: theme.resolve(Color::Accent),
+                        wrap: state.wrap,
+                        horizontal,
+                    });
+                }
                 gutter
             });
             if let Some(gutter) = response.inner {

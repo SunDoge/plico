@@ -950,7 +950,7 @@ impl Widget for CodeEditor {
             .as_ref()
             .is_some_and(ComparisonService::poll)
         {
-            WidgetChanges::LAYOUT
+            WidgetChanges::LAYOUT | WidgetChanges::HOST_VIEW
         } else {
             WidgetChanges::empty()
         }

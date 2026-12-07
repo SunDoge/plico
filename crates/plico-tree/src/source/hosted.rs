@@ -2,7 +2,8 @@
 
 use kurbo::Affine;
 use plico_renderer::{
-    MultiClickSettings, WakeCallback, WidgetChanges, WidgetGeometry, source::GpuContext,
+    MultiClickSettings, TextContext, WakeCallback, WidgetChanges, WidgetGeometry,
+    source::GpuContext,
 };
 
 use crate::{DirtyFlags, NodeId, tree::TreeInner};
@@ -41,10 +42,10 @@ impl TreeInner {
 }
 
 impl<V: TreeView> TreeSource<V> {
-    pub(super) fn sync_hosted_geometry(&mut self) {
+    pub(super) fn sync_hosted_geometry(&mut self, text: &mut TextContext) {
         let time = self.tree.time();
-        let tree = &mut self.tree.inner;
-        for index in 0..tree.hosted.nodes.len() {
+        for index in 0..self.tree.inner.hosted.nodes.len() {
+            let tree = &mut self.tree.inner;
             let id = tree.hosted.nodes[index];
             let device_scale = tree.device_scale;
             let pod = tree.pod_mut(id);
@@ -56,8 +57,15 @@ impl<V: TreeView> TreeSource<V> {
                 local_to_window: placement.as_coeffs(),
                 window_to_local: placement.inverse().as_coeffs(),
             };
-            if let Some(widget) = pod.widget.as_deref_mut() {
+            if let Some(mut widget) = pod.widget.take() {
                 widget.sync_hosted_geometry(geometry, time);
+                let changes = widget.hosted_layout_feedback(text, &|node| tree.rect_of(node));
+                tree.pod_mut(id).widget = Some(widget);
+                if changes.contains(WidgetChanges::LAYOUT) {
+                    // Layout feedback may ask the enclosing view to reveal content.
+                    self.tree.needs_rebuild = true;
+                }
+                self.apply_hosted_changes(id, changes);
             }
         }
     }
@@ -77,6 +85,10 @@ impl<V: TreeView> TreeSource<V> {
             return false;
         };
         let changes = widget.poll_hosted();
+        self.apply_hosted_changes(id, changes)
+    }
+
+    fn apply_hosted_changes(&mut self, id: NodeId, changes: WidgetChanges) -> bool {
         if changes.is_empty() {
             return false;
         }
@@ -89,7 +101,7 @@ impl<V: TreeView> TreeSource<V> {
         if changes.contains(WidgetChanges::SEMANTICS) {
             dirty |= DirtyFlags::ACCESS;
         }
-        tree.mark_dirty(id, dirty);
+        self.tree.inner.mark_dirty(id, dirty);
         self.tree.needs_paint = true;
         self.last_semantics = None;
         true

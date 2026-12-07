@@ -319,7 +319,7 @@ impl<'a, T: PartialEq + Clone> Select<'a, T> {
             && !state.previewing
             && Some(active) != old_focus
         {
-            ui.tree.scroll_reveal = Some(active);
+            ui.reveal_in_scroll(active);
         }
         if let Some(option) =
             chosen.and_then(|key| self.options.iter().find(|item| item.key == key))

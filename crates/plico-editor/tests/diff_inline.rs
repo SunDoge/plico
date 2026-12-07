@@ -1,26 +1,27 @@
 #[path = "../../../tests/support/pointer.rs"]
 mod pointer_events;
-use plico::prelude::*;
-use plico_editor::{CodeEditor, CodeEditorState, DiffLayout, DiffState, diff_view};
-use plico_renderer::{
-    FrameSource, ImeEvent, KeyEvent, KeyLocation, KeyPhase, Point, PointerButton, PointerPhase,
-    TextContext, UiEvent,
+use plico::Modifiers;
+use plico_editor::{
+    CodeEditorState, DiffLayout, DiffSide, DiffState,
+    retained_diff::{InlineEditor, editable_diff_view, inline_editor},
 };
-use plico_runtime::{HostView, SurfaceSource};
+use plico_renderer::{
+    FrameSource, GesturePhase, ImeEvent, KeyEvent, KeyLocation, KeyPhase, Point, PointerButton,
+    PointerPhase, Scene, TextContext, UiEvent, WheelDeltaMode, WheelEvent,
+};
+use plico_tree::prelude::*;
 
-const SLOT: &str = "editable-diff";
+struct View(DiffState, InlineEditor);
 
-struct View(DiffState);
-
-impl HostView for View {
-    #[component]
-    fn show(&mut self, cx: &mut UiContext<'_>) {
-        diff_view(cx, &mut self.0, 220.);
+impl TreeView for View {
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        editable_diff_view(ui, &mut self.0, &self.1, 220.);
     }
 }
 
 struct HostedDiff {
-    source: SurfaceSource<View, CodeEditor>,
+    source: TreeSource<View>,
+    scene: Scene,
     editor: CodeEditorState,
     text: TextContext,
 }
@@ -36,9 +37,10 @@ impl HostedDiff {
         state.layout = layout;
         state.wrap = wrap;
         state.line_selection = true;
-        let widget = state.inline_editor(SLOT).unwrap();
+        let widget = inline_editor(&mut state).unwrap();
         let mut host = Self {
-            source: SurfaceSource::new(View(state), widget, SLOT),
+            source: TreeSource::new(View(state, widget)),
+            scene: Scene::new(),
             editor,
             text: TextContext::new(),
         };
@@ -49,13 +51,15 @@ impl HostedDiff {
 
     fn settle(&mut self) {
         for _ in 0..4 {
-            self.source.build_frame(&mut self.text, 660, 360);
+            self.source
+                .render_frame(&mut self.scene, &mut self.text, (660, 360), 1.)
+                .unwrap();
         }
         self.source.prepare_for_event(&mut self.text).unwrap();
     }
 
     fn position(&self, label: &str) -> Point {
-        let snapshot = self.source.source.semantics();
+        let snapshot = self.source.semantic_snapshot().unwrap();
         let node = snapshot
             .exposed_nodes()
             .into_iter()
@@ -70,30 +74,51 @@ impl HostedDiff {
 
     fn click(&mut self, position: Point) {
         for phase in [PointerPhase::Down, PointerPhase::Up] {
-            self.source.handle_event(pointer_events::event(
-                phase,
-                position,
-                Some(PointerButton::Primary),
-                u32::from(phase == PointerPhase::Down),
-                Modifiers::empty(),
-            ));
+            self.source.dispatch(
+                &mut self.text,
+                pointer_events::event(
+                    phase,
+                    position,
+                    Some(PointerButton::Primary),
+                    u32::from(phase == PointerPhase::Down),
+                    Modifiers::empty(),
+                ),
+            );
         }
+    }
+
+    fn wheel(&mut self, position: Point, delta_x: f64, delta_y: f64) {
+        self.source.dispatch(
+            &mut self.text,
+            UiEvent::Wheel(WheelEvent {
+                position,
+                delta_x,
+                delta_y,
+                delta_mode: WheelDeltaMode::Pixel,
+                phase: GesturePhase::Changed,
+                modifiers: Modifiers::empty(),
+            }),
+        );
+        self.settle();
     }
 
     fn key(&mut self, key: &str, modifiers: Modifiers) {
         self.source.prepare_for_event(&mut self.text).unwrap();
-        self.source.handle_event(UiEvent::Key(KeyEvent {
-            phase: KeyPhase::Down,
-            key: key.into(),
-            key_without_modifiers: key.into(),
-            code: String::new(),
-            text: None,
-            text_with_all_modifiers: None,
-            location: KeyLocation::Standard,
-            modifiers,
-            repeat: false,
-            synthetic: false,
-        }));
+        self.source.dispatch(
+            &mut self.text,
+            UiEvent::Key(KeyEvent {
+                phase: KeyPhase::Down,
+                key: key.into(),
+                key_without_modifiers: key.into(),
+                code: String::new(),
+                text: None,
+                text_with_all_modifiers: None,
+                location: KeyLocation::Standard,
+                modifiers,
+                repeat: false,
+                synthetic: false,
+            }),
+        );
         self.settle();
     }
 }
@@ -140,7 +165,7 @@ fn clicking_the_new_text_edits_in_place_and_preserves_undo_for_both_layouts() {
         host.settle();
         assert_eq!(host.editor.text(), "same\n更新new value\n");
         assert_eq!(
-            host.source.source.view().0.document().new_text(),
+            host.source.view().0.document().new_text(),
             host.editor.text()
         );
         assert!(host.position("更新new value").x > 0.);
@@ -220,8 +245,7 @@ fn unwrapped_caret_moves_the_pane_and_keeps_scrolled_text_clickable() {
         let old = host.position("old value");
         host.click(host.position(&line));
         host.key("End", Modifiers::empty());
-        let [offset, _] = host.source.widget.scroll_offset();
-        assert!(offset > 600., "{offset}");
+        assert!(host.position(&line).x < -600.);
         assert_eq!(host.editor.selection(), [line.len(), line.len()]);
         let caret = host.source.ime_state().unwrap().cursor_area;
         let (left, right) = if layout == DiffLayout::Split {
@@ -243,7 +267,7 @@ fn unwrapped_caret_moves_the_pane_and_keeps_scrolled_text_clickable() {
         assert_eq!(host.editor.selection(), [line.len(), line.len()]);
         host.key("Home", Modifiers::empty());
         assert_eq!(host.editor.selection(), [0, 0]);
-        assert_eq!(host.source.widget.scroll_offset()[0], 0.);
+        assert!(host.position(&line).x > 0.);
     }
 }
 
@@ -256,12 +280,12 @@ fn pasting_a_long_unwrapped_line_reveals_the_new_caret_without_an_extra_input() 
     host.source.handle_event(UiEvent::Paste(addition.clone()));
     host.settle();
     assert_eq!(host.editor.text(), format!("after{addition}"));
-    assert!(host.source.widget.scroll_offset()[0] > 0.);
+    assert!(host.position(&format!("after{addition}")).x < 0.);
     let caret = host.source.ime_state().unwrap().cursor_area;
     assert!(caret[0] > 330. && caret[2] < 660., "{caret:?}");
     host.key("z", Modifiers::CONTROL);
     assert_eq!(host.editor.text(), "after");
-    assert_eq!(host.source.widget.scroll_offset()[0], 0.);
+    assert!(host.position("after").x > 0.);
 }
 
 #[test]
@@ -319,4 +343,42 @@ fn projected_geometry_maps_the_suffix_after_a_multiline_composition_replacement(
             Some(offset)
         );
     }
+}
+
+#[test]
+fn projected_surface_routes_vertical_wheel_and_preserves_old_gutter_selection() {
+    let old: String = (1..=60).map(|line| format!("old row {line}\n")).collect();
+    let new: String = (1..=60).map(|line| format!("new row {line}\n")).collect();
+    let mut host = HostedDiff::new(&old, &new, DiffLayout::Split);
+    host.click(host.position("Old line 1"));
+    host.settle();
+    let selection = host.source.view().0.selected_lines().unwrap();
+    assert_eq!(
+        (selection.side, selection.start, selection.end),
+        (DiffSide::Old, 0, 0)
+    );
+
+    let first = host.position("new row 1");
+    host.click(first);
+    host.wheel(first, 0., 22. * 24.);
+    let interior = host.position("new row 25");
+    assert!((0. ..220.).contains(&interior.y), "{interior:?}");
+    host.click(interior);
+    host.source
+        .dispatch(&mut host.text, UiEvent::TextInput("changed ".into()));
+    assert!(host.editor.text().contains("changed new row 25\n"));
+}
+
+#[test]
+fn horizontal_wheel_pans_the_comparison_without_editing() {
+    let line = "long new line ".repeat(30);
+    let mut host = HostedDiff::new("previous", &line, DiffLayout::Split);
+    let old = host.position("previous");
+    let start = host.position(&line);
+    host.wheel(start, 180., 0.);
+    let after = host.position(&line);
+    assert!(after.x < start.x - 150.);
+    assert_eq!(after.y, start.y);
+    assert_eq!(host.position("previous"), old);
+    assert_eq!(host.editor.text(), line);
 }

@@ -162,7 +162,7 @@ impl Suggestions {
             dirty
         });
         if let Some(target) = reveal {
-            ui.tree.scroll_reveal = Some(target);
+            ui.reveal_in_scroll(target);
         }
         choice
     }

@@ -642,6 +642,16 @@ pub trait Widget: Any {
         0.
     }
 
+    /// Whether an interactive widget accepts a pointer at this widget-local point.
+    fn pointer_hit_test(&self, _point: kurbo::Point) -> bool {
+        true
+    }
+
+    /// Whether a widget participates in choosing a scroll event target.
+    fn accepts_wheel(&self) -> bool {
+        self.interactive()
+    }
+
     /// Whether pointer hits inside this widget should target it (rather than pass through).
     fn interactive(&self) -> bool {
         false
@@ -783,6 +793,15 @@ pub trait Widget: Any {
         _geometry: plico_renderer::WidgetGeometry,
         _time: FrameTime,
     ) {
+    }
+
+    #[doc(hidden)]
+    fn hosted_layout_feedback(
+        &mut self,
+        _text: &mut TextContext,
+        _rect: &dyn Fn(NodeId) -> Option<Rect>,
+    ) -> plico_renderer::WidgetChanges {
+        plico_renderer::WidgetChanges::empty()
     }
 
     #[doc(hidden)]

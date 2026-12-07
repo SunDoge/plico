@@ -8,14 +8,14 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use kurbo::Affine;
+use kurbo::{Affine, Rect};
 use plico_renderer::{
     MeasureContext, PaintContext, Scene, TextContext, UiEvent, Widget as RendererWidget,
     WidgetAvailableSpace, WidgetChanges, WidgetGeometry, WidgetImeState, style::CornerRadii,
 };
 
 use crate::{
-    impl_box_style_methods,
+    NodeId, impl_box_style_methods,
     key::Key,
     style::{BoxStyle, FlexDirection},
     ui::Ui,
@@ -24,6 +24,8 @@ use crate::{
         Widget, WidgetSpec,
     },
 };
+
+type LayoutObserver = Box<dyn Fn(&dyn Fn(NodeId) -> Option<Rect>) -> WidgetChanges>;
 
 /// Retained bridge hosting a framework `plico_renderer::Widget` inside `plico-tree`.
 pub struct HostedWidget<W: RendererWidget + 'static> {
@@ -36,6 +38,7 @@ pub struct HostedWidget<W: RendererWidget + 'static> {
     // The native accessibility tree uses the exposed revision to identify text runs.
     semantic_revision: Cell<Option<(u64, u64)>>,
     services_installed: bool,
+    observe_layout: Option<LayoutObserver>,
     focused: bool,
 }
 
@@ -80,6 +83,18 @@ impl<W: RendererWidget + 'static> Widget for HostedWidget<W> {
 
     fn interactive(&self) -> bool {
         self.inner.borrow().accepts_input()
+    }
+
+    fn pointer_hit_test(&self, point: kurbo::Point) -> bool {
+        self.inner.borrow().pointer_hit_test(plico_renderer::Point {
+            x: point.x,
+            y: point.y,
+        })
+    }
+
+    fn accepts_wheel(&self) -> bool {
+        let inner = self.inner.borrow();
+        inner.accepts_input() && inner.accepts_wheel()
     }
 
     fn accepts_text_input(&self) -> bool {
@@ -133,6 +148,18 @@ impl<W: RendererWidget + 'static> Widget for HostedWidget<W> {
             self.geometry = Some(geometry);
             inner.layout_changed(geometry);
         }
+    }
+
+    fn hosted_layout_feedback(
+        &mut self,
+        text: &mut TextContext,
+        rect: &dyn Fn(NodeId) -> Option<Rect>,
+    ) -> WidgetChanges {
+        let changes = self
+            .observe_layout
+            .as_ref()
+            .map_or_else(WidgetChanges::empty, |observe| observe(rect));
+        changes | self.inner.borrow_mut().layout_feedback(text)
     }
 
     fn poll_hosted(&mut self) -> WidgetChanges {
@@ -347,6 +374,7 @@ pub struct Hosted<W: RendererWidget + 'static> {
     style: BoxStyle,
     revision: u64,
     request_focus: bool,
+    observe_layout: Option<LayoutObserver>,
 }
 
 impl<W: RendererWidget + 'static> Hosted<W> {
@@ -373,6 +401,16 @@ impl<W: RendererWidget + 'static> Hosted<W> {
     /// Focus the hosted widget once its declaration is reconciled.
     pub fn request_focus(mut self, request: bool) -> Self {
         self.request_focus = request;
+        self
+    }
+
+    /// Update external layout data using the current window-space geometry of retained nodes.
+    /// Report whether the observed geometry requires repaint or an enclosing view update.
+    pub fn observe_layout(
+        mut self,
+        observe: impl Fn(&dyn Fn(NodeId) -> Option<Rect>) -> WidgetChanges + 'static,
+    ) -> Self {
+        self.observe_layout = Some(Box::new(observe));
         self
     }
 
@@ -424,6 +462,7 @@ impl<W: RendererWidget + 'static> WidgetSpec for Hosted<W> {
                 instance: 0,
                 semantic_revision: Cell::new(None),
                 services_installed: false,
+                observe_layout: self.observe_layout,
                 focused: false,
             },
             Response {
@@ -435,6 +474,7 @@ impl<W: RendererWidget + 'static> WidgetSpec for Hosted<W> {
 
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
+        widget.observe_layout = self.observe_layout;
         if !Rc::ptr_eq(&widget.inner, &self.inner) {
             {
                 let mut inner = widget.inner.borrow_mut();
@@ -489,5 +529,6 @@ pub fn hosted<W: RendererWidget + 'static>(widget: &Rc<RefCell<W>>) -> Hosted<W>
         style: BoxStyle::default(),
         revision: 0,
         request_focus: false,
+        observe_layout: None,
     }
 }

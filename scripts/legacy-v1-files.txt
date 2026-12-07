@@ -6,7 +6,6 @@ apps/gallery-bun-tests/src/components/mobile_navigation.rs
 apps/gallery-bun-tests/src/components/selection.rs
 apps/gallery-bun-tests/src/components/shortcuts.rs
 apps/gallery-bun-tests/src/fixtures.rs
-apps/gallery/examples/diff_editor.rs
 apps/gallery/src/black_hole.rs
 apps/gallery/src/calendar.rs
 apps/gallery/src/charts.rs
