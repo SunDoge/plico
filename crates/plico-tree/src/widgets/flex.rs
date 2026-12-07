@@ -440,11 +440,21 @@ impl Flex {
         let selectable = self.selectable;
         let tooltip = self.tooltip.take();
         let (id, mut response, inner) = ui.container(self, children);
-        response.hovered = ui.is_hovered(id);
-        ui.tree.text_selection.set_scope(id, selectable);
-        ui.tree.tooltips.set(id, tooltip.as_deref());
+        finish_flex(ui, id, &mut response, selectable, tooltip.as_deref());
         (id, InnerResponse { inner, response })
     }
+}
+
+fn finish_flex(
+    ui: &mut Ui<'_>,
+    id: crate::NodeId,
+    response: &mut Response,
+    selectable: bool,
+    tooltip: Option<&str>,
+) {
+    response.hovered = ui.is_hovered(id);
+    ui.tree.text_selection.set_scope(id, selectable);
+    ui.tree.tooltips.set(id, tooltip);
 }
 
 impl WidgetSpec for Flex {

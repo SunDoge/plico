@@ -841,11 +841,7 @@ impl<'t> Button<'t> {
         let tooltip = self.tooltip.take();
         let immediate = self.tooltip_immediate;
         let (id, mut resp) = ui.widget(self);
-        ui.tree
-            .tooltips
-            .set_with_delay(id, tooltip.as_deref(), immediate);
-        resp.hovered = ui.is_hovered(id);
-        resp.focused = ui.is_focused(id);
+        finish_button(ui, id, &mut resp, tooltip.as_deref(), immediate);
         (id, resp)
     }
 
@@ -869,13 +865,21 @@ impl<'t> Button<'t> {
         let tooltip = self.tooltip.take();
         let immediate = self.tooltip_immediate;
         let (id, mut response, inner) = ui.container(self, children);
-        ui.tree
-            .tooltips
-            .set_with_delay(id, tooltip.as_deref(), immediate);
-        response.hovered = ui.is_hovered(id);
-        response.focused = ui.is_focused(id);
+        finish_button(ui, id, &mut response, tooltip.as_deref(), immediate);
         (id, InnerResponse { inner, response })
     }
+}
+
+fn finish_button(
+    ui: &mut Ui<'_>,
+    id: crate::NodeId,
+    response: &mut Response,
+    tooltip: Option<&str>,
+    immediate: bool,
+) {
+    ui.tree.tooltips.set_with_delay(id, tooltip, immediate);
+    response.hovered = ui.is_hovered(id);
+    response.focused = ui.is_focused(id);
 }
 
 impl WidgetSpec for Button<'_> {

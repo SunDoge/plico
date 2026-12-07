@@ -343,9 +343,7 @@ impl<'t> Ui<'t> {
         spec: S,
         children: impl FnOnce(&mut Ui<'_>) -> R,
     ) -> (NodeId, S::Response, R) {
-        let caller = Location::caller();
-        let key = spec.explicit_key().unwrap_or_else(|| Key::caller(caller));
-        let (id, response) = self.reconcile_spec(key, spec);
+        let (id, response) = self.widget(spec);
         let inner = self.with_parent(id, children);
         (id, response, inner)
     }

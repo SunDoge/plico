@@ -662,26 +662,7 @@ impl Scroll {
         let snap = self.snap_interval;
         let (_id, response, inner) = ui.container(self, |ui| {
             if let Some(interval) = snap {
-                let now = ui.now();
-                let scroll = ui
-                    .current_widget_mut::<ScrollWidget>()
-                    .expect("mounted scroll");
-                if let Some(deadline) = scroll.snap_at {
-                    if now >= deadline {
-                        scroll.snap_at = None;
-                        let offset = scroll.offset;
-                        let end = scroll.max_scroll();
-                        let nearest = ((offset / interval).round() * interval).min(end);
-                        let target = if (end - offset).abs() < (nearest - offset).abs() {
-                            end
-                        } else {
-                            nearest
-                        };
-                        ui.scroll_content_to(target);
-                    } else {
-                        ui.request_rebuild_at(deadline);
-                    }
-                }
+                snap_scroll_content(ui, interval);
             }
             children(ui)
         });
@@ -785,6 +766,31 @@ impl Scroll {
         })
         .0
     }
+}
+
+fn snap_scroll_content(ui: &mut Ui<'_>, interval: f32) {
+    let now = ui.now();
+    let scroll = ui
+        .current_widget_mut::<ScrollWidget>()
+        .expect("mounted scroll");
+    let Some(deadline) = scroll.snap_at else {
+        return;
+    };
+    if now < deadline {
+        ui.request_rebuild_at(deadline);
+        return;
+    }
+
+    scroll.snap_at = None;
+    let offset = scroll.offset;
+    let end = scroll.max_scroll();
+    let nearest = ((offset / interval).round() * interval).min(end);
+    let target = if (end - offset).abs() < (nearest - offset).abs() {
+        end
+    } else {
+        nearest
+    };
+    ui.scroll_content_to(target);
 }
 
 impl WidgetSpec for Scroll {
