@@ -286,7 +286,7 @@ impl Widget for ButtonWidget {
                     );
                 }
             }
-            cx.paint_children(scene);
+            cx.paint_box_children(scene, &style);
             return;
         }
 

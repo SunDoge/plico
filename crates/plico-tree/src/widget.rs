@@ -374,6 +374,21 @@ impl<'a> PaintCx<'a> {
             .paint_node(child, self.rect.origin(), scene, self.text, self.theme);
     }
 
+    pub(crate) fn paint_box_children(&mut self, scene: &mut Scene, style: &BoxStyle) {
+        if style.clip {
+            let shape = corner_shape(
+                self.rect,
+                CornerRadii::uniform(style.radius),
+                style.corner_smoothing,
+            );
+            scene.push_clip_layer(Affine::IDENTITY, &shape);
+        }
+        self.paint_children(scene);
+        if style.clip {
+            scene.pop_layer();
+        }
+    }
+
     /// Shared helper: paint layered elevation shadows, continuous-corner fill / material,
     /// and optional inside border.
     pub fn paint_box(&self, scene: &mut Scene, style: &BoxStyle) {

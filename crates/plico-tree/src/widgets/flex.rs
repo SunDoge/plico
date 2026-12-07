@@ -243,18 +243,7 @@ impl Widget for FlexWidget {
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
         cx.paint_box(scene, &self.style);
-        if self.style.clip {
-            let shape = corner_shape(
-                cx.rect(),
-                CornerRadii::uniform(self.style.radius),
-                self.style.corner_smoothing,
-            );
-            scene.push_clip_layer(Affine::IDENTITY, &shape);
-            cx.paint_children(scene);
-            scene.pop_layer();
-        } else {
-            cx.paint_children(scene);
-        }
+        cx.paint_box_children(scene, &self.style);
         if cx.focused() && self.focusable() {
             let outline = corner_shape(
                 cx.rect().inflate(1., 1.),
