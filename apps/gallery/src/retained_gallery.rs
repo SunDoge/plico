@@ -32,6 +32,8 @@ pub struct RetainedGallery {
     #[cfg(all(feature = "host", not(target_arch = "wasm32")))]
     images: crate::images::retained::ImagesPage,
     pub game2048: crate::game2048::Game,
+    pub mines: crate::mines::Mines,
+    mines_key: Option<String>,
 }
 
 #[cfg(all(feature = "host", not(target_arch = "wasm32")))]
@@ -69,6 +71,28 @@ impl TreeView for RetainedGallery {
         if self.shell.navigation.handle_key(event) {
             return true;
         }
+        if self.shell.navigation.page() == Page::Mines
+            && event.phase == plico::KeyPhase::Down
+            && event.modifiers.is_empty()
+            && self.mines.playing
+            && matches!(
+                event.key.as_str(),
+                "Escape"
+                    | "r"
+                    | "R"
+                    | "f"
+                    | "F"
+                    | "ArrowLeft"
+                    | "ArrowRight"
+                    | "ArrowUp"
+                    | "ArrowDown"
+                    | "Enter"
+                    | " "
+            )
+        {
+            self.mines_key = Some(event.key.as_str().to_owned());
+            return true;
+        }
         self.shell.navigation.page() == Page::Game2048
             && event.phase == plico::KeyPhase::Down
             && event.modifiers.is_empty()
@@ -76,6 +100,7 @@ impl TreeView for RetainedGallery {
     }
 
     fn show(&mut self, ui: &mut Ui<'_>) {
+        let collapsed = self.shell.navigation.collapsed;
         self.shell.show(ui, |ui, page, language| match page {
             Page::Workspace => self.workspace.show_retained(ui, language),
             Page::ComponentBrowser => self.browser.show(ui, language),
@@ -90,6 +115,10 @@ impl TreeView for RetainedGallery {
             Page::Glass => self.glass.show_retained(ui, language),
             Page::BlackHole => crate::black_hole::retained::page(ui, &mut self.black_hole),
             Page::Game2048 => self.game2048.show_retained(ui, language),
+            Page::Mines => {
+                self.mines
+                    .show_retained(ui, collapsed, self.mines_key.take().as_deref())
+            }
             Page::ShaderPlayground => self.shaders.show(ui),
             Page::Motion => self.motion.show(ui, language),
             Page::Effects => self.effects.show_retained(ui),

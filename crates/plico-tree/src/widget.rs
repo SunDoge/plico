@@ -148,6 +148,7 @@ impl EventResult {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Response {
     pub(crate) clicked: bool,
+    pub(crate) secondary_clicked: bool,
     pub(crate) keyboard_activation: Option<plico::MenuKeyboardFocus>,
     pub(crate) choice_navigation: Option<crate::widgets::button::ChoiceNavigation>,
     pub(crate) changed: bool,
@@ -161,6 +162,12 @@ impl Response {
     #[inline]
     pub const fn clicked(self) -> bool {
         self.clicked
+    }
+
+    /// Whether the secondary pointer button activated this widget.
+    #[inline]
+    pub const fn secondary_clicked(self) -> bool {
+        self.secondary_clicked
     }
 
     #[inline]
@@ -717,6 +724,16 @@ pub trait Widget: Any {
 
     /// Invoke this widget from its native projection or accessibility action.
     fn activate(&mut self) -> EventResult {
+        EventResult::IGNORED
+    }
+
+    /// Opt in to a secondary pointer press that starts on this widget.
+    fn accepts_secondary_click(&self) -> bool {
+        false
+    }
+
+    /// Invoke the secondary action after release on the original widget.
+    fn activate_secondary(&mut self) -> EventResult {
         EventResult::IGNORED
     }
 

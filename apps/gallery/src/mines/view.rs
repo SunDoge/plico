@@ -1,4 +1,5 @@
 // Palette, proportions and reveal timing adapted from Graphite Mines (MIT).
+mod retained;
 use super::{Mines, Status};
 use plico::BoxShadow;
 use plico::prelude::*;

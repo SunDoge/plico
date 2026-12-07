@@ -88,6 +88,7 @@ pub struct ButtonWidget {
     pub weight: u16,
     pressed_inside: bool,
     pending_click: Option<Activation>,
+    pending_secondary: bool,
     semantics: ButtonSemantics,
     cached_arc: Arc<str>,
     cached_icon_rgb: u32,
@@ -380,6 +381,18 @@ impl Widget for ButtonWidget {
         EventResult::REBUILD
     }
 
+    fn accepts_secondary_click(&self) -> bool {
+        self.semantics.secondary_clicks && !self.style.disabled
+    }
+
+    fn activate_secondary(&mut self) -> EventResult {
+        if !self.accepts_secondary_click() {
+            return EventResult::IGNORED;
+        }
+        self.pending_secondary = true;
+        EventResult::REBUILD
+    }
+
     fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
         if self.style.disabled {
             return EventResult::IGNORED;
@@ -398,7 +411,9 @@ impl Widget for ButtonWidget {
                         ..EventResult::IGNORED
                     }
                 }
-                PointerPhase::Up if self.pressed_inside => {
+                PointerPhase::Up
+                    if self.pressed_inside && ev.button != Some(PointerButton::Secondary) =>
+                {
                     self.pressed_inside = false;
                     let inside = cx
                         .rect()
@@ -563,6 +578,7 @@ struct ButtonSemantics {
     track_menu_hover: bool,
     track_hover: bool,
     track_press: bool,
+    secondary_clicks: bool,
     role: Option<plico_renderer::SemanticRole>,
     popup: Option<(plico_renderer::SemanticPopup, bool)>,
     option_set: Option<(usize, usize)>,
@@ -657,6 +673,12 @@ impl<'t> Button<'t> {
     /// Request declaration on pointer press and release for custom content feedback.
     pub fn track_press(mut self) -> Self {
         self.semantics.track_press = true;
+        self
+    }
+
+    /// Publish a distinct click when the secondary pointer button is released on this button.
+    pub fn secondary_clicks(mut self) -> Self {
+        self.semantics.secondary_clicks = true;
         self
     }
 
@@ -827,7 +849,7 @@ impl<'t> Button<'t> {
     }
 
     #[track_caller]
-    pub(super) fn show_children_id<R>(
+    pub fn show_children_id<R>(
         mut self,
         ui: &mut Ui<'_>,
         children: impl FnOnce(&mut Ui<'_>) -> R,
@@ -874,6 +896,7 @@ impl WidgetSpec for Button<'_> {
                 weight: self.weight,
                 pressed_inside: false,
                 pending_click: None,
+                pending_secondary: false,
                 semantics: self.semantics,
                 cached_arc,
                 cached_icon_rgb: 0,
@@ -953,6 +976,8 @@ impl WidgetSpec for Button<'_> {
                     activation,
                     Some(Activation::Pointer | Activation::Keyboard(_))
                 ),
+                secondary_clicked: std::mem::take(&mut widget.pending_secondary)
+                    && widget.accepts_secondary_click(),
                 keyboard_activation: match activation {
                     Some(Activation::Keyboard(focus)) => Some(focus),
                     _ => None,

@@ -302,6 +302,19 @@ impl<'t> Ui<'t> {
         self.tree.focused == Some(id)
     }
 
+    /// Move keyboard focus to a mounted, focusable node and reveal it in its scroll container.
+    pub fn request_focus(&mut self, id: NodeId) {
+        if self
+            .tree
+            .get_pod(id)
+            .and_then(|pod| pod.widget.as_deref())
+            .is_some_and(Widget::focusable)
+            && !self.tree.is_inert(id)
+        {
+            self.tree.focus_with_reveal(id);
+        }
+    }
+
     #[inline]
     pub(crate) fn set_focus(&mut self, id: NodeId) {
         self.tree.focus_with_reveal(id);

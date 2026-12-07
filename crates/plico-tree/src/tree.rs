@@ -197,6 +197,12 @@ pub(crate) struct PaintSchedule {
     pub(crate) next_frame: bool,
 }
 
+#[derive(Clone, Copy)]
+struct SecondaryPress {
+    owner: NodeId,
+    click: bool,
+}
+
 /// Internal storage of [`Tree`], borrowed by [`LayoutCx`] and [`PaintCx`].
 pub(crate) struct TreeInner {
     pods: Vec<Option<WidgetPod>>,
@@ -204,6 +210,7 @@ pub(crate) struct TreeInner {
     pub(crate) root: NodeId,
     pub(crate) hovered: Option<NodeId>,
     pub(crate) pressed: Option<NodeId>,
+    secondary_pressed: Option<SecondaryPress>,
     pointer_position: Option<KurboPoint>,
     pub(crate) focused: Option<NodeId>,
     focus_reveal: Option<NodeId>,
@@ -268,6 +275,7 @@ impl TreeInner {
             root,
             hovered: None,
             pressed: None,
+            secondary_pressed: None,
             pointer_position: None,
             focused: None,
             focus_reveal: None,
@@ -416,6 +424,12 @@ impl TreeInner {
             if self.pressed == Some(id) {
                 self.pressed = None;
             }
+            if self
+                .secondary_pressed
+                .is_some_and(|press| press.owner == id)
+            {
+                self.secondary_pressed = None;
+            }
             if self.focused == Some(id) {
                 self.focused = None;
                 self.focus_revision = self.focus_revision.wrapping_add(1);
@@ -516,6 +530,12 @@ impl TreeInner {
             }
             if self.pressed.is_some_and(|id| self.contains_node(child, id)) {
                 self.pressed = None;
+            }
+            if self
+                .secondary_pressed
+                .is_some_and(|press| self.contains_node(child, press.owner))
+            {
+                self.secondary_pressed = None;
             }
             if self.focused.is_some_and(|id| self.contains_node(child, id)) {
                 self.set_focus(None);
@@ -1720,6 +1740,11 @@ impl Tree {
 
     /// Route a platform [`UiEvent`] through hit-testing, focus, and retained widgets.
     pub fn handle_event(&mut self, event: &UiEvent) -> EventResult {
+        if matches!(event, UiEvent::Focus(false))
+            || matches!(event, UiEvent::Pointer(ev) if ev.phase == PointerPhase::Cancel)
+        {
+            self.inner.secondary_pressed = None;
+        }
         let pointer_redraw = self.update_pointer_position(event);
         if let Some(mut result) = self.open_context_menu(event) {
             result.request_paint |= pointer_redraw;
@@ -1866,10 +1891,74 @@ impl Tree {
         )
     }
 
+    fn handle_secondary_pointer(
+        &mut self,
+        event: &UiEvent,
+        phase: PointerPhase,
+        point: KurboPoint,
+    ) -> EventResult {
+        let hit = self.inner.pointer_target(point);
+        match phase {
+            PointerPhase::Down => {
+                self.inner.secondary_pressed = None;
+                let Some(owner) = hit else {
+                    return EventResult::IGNORED;
+                };
+                if self
+                    .inner
+                    .pod(owner)
+                    .widget
+                    .as_deref()
+                    .is_some_and(Widget::accepts_secondary_click)
+                {
+                    self.inner.secondary_pressed = Some(SecondaryPress { owner, click: true });
+                    return EventResult::HANDLED;
+                }
+                let result = self.dispatch_secondary(owner, event);
+                if result.handled {
+                    self.inner.secondary_pressed = Some(SecondaryPress {
+                        owner,
+                        click: false,
+                    });
+                }
+                result
+            }
+            PointerPhase::Up => match self.inner.secondary_pressed.take() {
+                Some(press) if press.click => {
+                    if hit == Some(press.owner)
+                        && self
+                            .apply_widget_action(press.owner, |widget| widget.activate_secondary())
+                    {
+                        EventResult::REBUILD
+                    } else {
+                        EventResult::HANDLED
+                    }
+                }
+                Some(press) => self.dispatch_secondary(press.owner, event),
+                None => hit.map_or(EventResult::IGNORED, |owner| {
+                    self.dispatch_secondary(owner, event)
+                }),
+            },
+            _ => hit.map_or(EventResult::IGNORED, |owner| {
+                self.dispatch_secondary(owner, event)
+            }),
+        }
+    }
+
+    fn dispatch_secondary(&mut self, owner: NodeId, event: &UiEvent) -> EventResult {
+        let result = self.inner.dispatch_to(owner, event);
+        self.needs_rebuild |= result.request_rebuild;
+        self.needs_paint |= result.request_paint;
+        result
+    }
+
     fn handle_widget_event(&mut self, event: &UiEvent) -> EventResult {
         match event {
             UiEvent::Pointer(ev) => {
                 let pt = KurboPoint::new(ev.position.x, ev.position.y);
+                if ev.button == Some(PointerButton::Secondary) {
+                    return self.handle_secondary_pointer(event, ev.phase, pt);
+                }
                 if let Some(result) = self.inner.select_with_pointer(ev, pt) {
                     self.needs_paint |= result.request_paint;
                     if result.handled || self.inner.pointer_target(pt).is_none() {
