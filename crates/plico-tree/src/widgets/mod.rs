@@ -135,7 +135,7 @@ pub use navigation::{
     sidebar_section,
 };
 pub use number_input::{NumberInput, number_input};
-pub use numeric_text::{numeric_text, numeric_text_with};
+pub use numeric_text::{NumericText, numeric_text};
 pub use overlay::{Modal, ModalWidget, modal};
 pub use overlays::{ToggleButton, toast_host, toast_viewport, toggle_button};
 pub use popup::{AnchoredPopover, anchored_popover};

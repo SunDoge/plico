@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
-import { mountPreview, type Screenshot } from "../generated";
+import { mountRetainedPreview, type Screenshot } from "../generated";
 import { pixels } from "../support/pixels";
 import { target } from "../tests/fixtures";
 
 function frames(reduced: boolean, down = false) {
-  const ui = mountPreview("numeric-text--formatted");
+  const ui = mountRetainedPreview("numeric-text--formatted");
   ui.resize(360, 190);
   ui.setReducedMotion(reduced);
   if (down) {
@@ -56,7 +56,7 @@ test("only the changed digit rolls and reduced motion keeps both digits on the b
 });
 
 test("check strokes reveal progressively and a hovered tile lifts six logical pixels", () => {
-  const ui = mountPreview("numeric-text");
+  const ui = mountRetainedPreview("numeric-text");
   ui.resize(420, 240);
   const check = target("checkbox", "Task completed");
   const {left, top} = ui.control(check).bounds;

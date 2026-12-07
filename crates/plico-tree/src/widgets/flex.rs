@@ -157,6 +157,7 @@ pub struct FlexWidget {
     layout: TaffyLayout,
     semantics: Option<(SemanticRole, String)>,
     pub(crate) context_menu: Option<Box<super::context_menu::ContextTarget>>,
+    track_hover: bool,
     pub(super) underline: Option<Box<super::selection::underline::Underline>>,
 }
 
@@ -190,6 +191,14 @@ impl Widget for FlexWidget {
                 .context_menu
                 .as_ref()
                 .is_some_and(|menu| menu.focusable)
+    }
+
+    fn interactive(&self) -> bool {
+        self.track_hover && !self.style.disabled
+    }
+
+    fn hover_changed(&mut self, _: bool) -> bool {
+        self.track_hover
     }
 
     fn pointer_cursor(&self) -> Option<crate::CursorStyle> {
@@ -284,9 +293,16 @@ pub struct Flex {
     selectable: bool,
     tooltip: Option<String>,
     context_focusable: Option<bool>,
+    track_hover: bool,
 }
 
 impl Flex {
+    /// Receive hover changes in the declaration pass. The container becomes a pointer target.
+    pub fn track_hover(mut self) -> Self {
+        self.track_hover = true;
+        self
+    }
+
     pub(crate) fn with_box_style(mut self, style: BoxStyle) -> Self {
         self.style = style;
         self
@@ -389,7 +405,8 @@ impl Flex {
     ) -> (crate::NodeId, InnerResponse<R>) {
         let selectable = self.selectable;
         let tooltip = self.tooltip.take();
-        let (id, response, inner) = ui.container(self, children);
+        let (id, mut response, inner) = ui.container(self, children);
+        response.hovered = ui.is_hovered(id);
         ui.tree.text_selection.set_scope(id, selectable);
         ui.tree.tooltips.set(id, tooltip.as_deref());
         (id, InnerResponse { inner, response })
@@ -415,6 +432,7 @@ impl WidgetSpec for Flex {
                 layout: TaffyLayout::default(),
                 semantics: self.semantics,
                 underline: None,
+                track_hover: self.track_hover,
                 context_menu: self
                     .context_focusable
                     .filter(|_| enabled)
@@ -430,6 +448,7 @@ impl WidgetSpec for Flex {
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
         widget.style.cursor = self.style.cursor;
+        widget.track_hover = self.track_hover;
         if widget.direction != self.direction
             || widget.style != self.style
             || widget.grid_cell != self.grid_cell
@@ -506,6 +525,7 @@ impl BoxBuilder {
             selectable: false,
             tooltip: None,
             context_focusable: None,
+            track_hover: false,
         });
         ui.tree.text_selection.set_scope(id, false);
         resp
@@ -529,6 +549,7 @@ impl BoxBuilder {
                 selectable: false,
                 tooltip: None,
                 context_focusable: None,
+                track_hover: false,
             },
             children,
         );
@@ -550,6 +571,7 @@ pub fn column() -> Flex {
         selectable: false,
         tooltip: None,
         context_focusable: None,
+        track_hover: false,
     }
 }
 
@@ -566,6 +588,7 @@ pub fn row() -> Flex {
         selectable: false,
         tooltip: None,
         context_focusable: None,
+        track_hover: false,
     }
 }
 

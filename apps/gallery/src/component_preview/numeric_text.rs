@@ -17,15 +17,15 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
                         *direction = true;
                     }
                     column().width(80.).align(Align::Center).show(ui, |ui| {
-                        numeric_text(ui, &counter.to_string(), *direction);
+                        numeric_text(&counter.to_string(), *direction).font_size(32.).weight(700).show(ui);
                     });
                     if button("+").aria_label("Increase").show(ui).clicked() {
                         *counter = counter.saturating_add(1);
                         *direction = false;
                     }
                     let drawn = ui.animate_to(if *checked { 1. } else { 0. }, Animation::SMOOTH);
-                    let resp = button_base("Task completed").width(36.).height(36.).radius(8.).border(2., Color::Border)
-                        .show_children(ui, |ui| {
+                    let resp = checkbox_base("Task completed", *checked).width(36.).height(36.).radius(8.)
+                        .border(2., Color::Border).show_children(ui, |ui| {
                             canvas(drawn, |&drawn, _frame, drawing| {
                                 let mut path = BezPath::new();
                                 path.move_to((7., 17.));
@@ -45,8 +45,10 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
                         let amount =
                             ui.animate_to(if hovered[id] { 1. } else { 0. }, Animation::SNAPPY);
                         let scale = 1. + 0.06 * amount;
-                        let resp = column().key(id).width(56.).height(40.).radius(8.).background(Color::Literal(color))
-                            .translate(0., -6. * amount).scale(scale).show(ui, |_| {}).response;
+                        let resp = column().key(id).width(56.).height(40.).track_hover().show(ui, |ui| {
+                            column().width_full().height_full().radius(8.).background(Color::Literal(color))
+                                .translate(0., -6. * amount).scale(scale).show(ui, |_| {});
+                        }).response;
                         hovered[id] = resp.hovered();
                     }
                 });
