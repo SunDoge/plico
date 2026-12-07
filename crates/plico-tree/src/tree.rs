@@ -551,25 +551,39 @@ impl TreeInner {
         self.pod_mut(child).origin = origin;
     }
 
-    pub(crate) fn taffy_style_of(&self, child: NodeId) -> taffy::Style {
-        let mut pod = self.pod(child);
-        // Identity and state scopes around a single widget inherit its outer
-        // layout. The scope itself only forwards the constraints it receives.
-        while pod.widget_type == TypeId::of::<PassThroughWidget>() {
-            let mut children = pod
+    fn scope_child_style(&self, pod: &WidgetPod) -> Option<taffy::Style> {
+        let widget = pod.widget.as_deref()?;
+        if widget.is_overlay() {
+            return None;
+        }
+        if pod.widget_type == TypeId::of::<PassThroughWidget>() {
+            // A scope around one visual child inherits its outer style even
+            // when it also owns state, animation channels or overlays.
+            let mut styles = pod
                 .children
                 .iter()
-                .map(|&(_, child)| self.pod(child))
-                .filter(|pod| !pod.widget.as_deref().is_some_and(Widget::is_overlay));
-            let Some(child) = children.next() else { break };
-            if children.next().is_some() {
-                break;
+                .filter_map(|&(_, child)| self.scope_child_style(self.pod(child)));
+            let first = styles.next()?;
+            if styles.next().is_none() {
+                return Some(first);
             }
-            pod = child;
         }
-        pod.widget
-            .as_deref()
-            .map_or(taffy::Style::DEFAULT, Widget::taffy_style)
+        let style = widget.taffy_style();
+        (style.display != taffy::Display::None).then_some(style)
+    }
+
+    pub(crate) fn taffy_style_of(&self, child: NodeId) -> taffy::Style {
+        let pod = self.pod(child);
+        if pod.widget_type == TypeId::of::<PassThroughWidget>() {
+            self.scope_child_style(pod).unwrap_or(taffy::Style {
+                display: taffy::Display::None,
+                ..taffy::Style::DEFAULT
+            })
+        } else {
+            pod.widget
+                .as_deref()
+                .map_or(taffy::Style::DEFAULT, Widget::taffy_style)
+        }
     }
 
     pub(crate) fn layout_node(

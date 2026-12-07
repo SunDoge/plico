@@ -152,14 +152,14 @@ cargo run --locked -p stillroom --features recording,video
 `plico-desktop/wgpu` 提供 `capture` 与 `PreviewScenario`，桌面实时绘制与离屏预览都使用 wgpu。
 
 ```rust,ignore
-let frame = scenario.render(plico_desktop::NativeApp)?;
+let frame = scenario.render_tree(gallery::retained_gallery::ScenarioState::gallery)?;
 frame.write_png(output)?;
 ```
 
 低层 frame source 使用 `capture(&mut source, CaptureOptions::new(width, height))`，原生 widget source 可用
 `render_source`。声明、脚本事件几何和最终绘制复用同一套文字服务。
 
-Gallery 可直接使用已有场景：
+Gallery 的截图、录制和交互窗口共用同一棵界面树。已有场景可以直接运行：
 
 ```sh
 mkdir -p reports

@@ -190,3 +190,40 @@ fn full_effects_page_renders_through_wgpu() {
     };
     assert_ne!(pixel(360, 370), pixel(5, 370));
 }
+
+#[test]
+fn material_buttons_keep_their_intrinsic_size_at_the_capture_viewport() {
+    use gallery::retained_gallery::ScenarioState;
+
+    let state = serde_json::from_value::<ScenarioState>(serde_json::json!({
+        "router": { "current": "Effects" }, "effects": { "paused": true, "glass_style": "regular" }
+    }))
+    .unwrap();
+    let tester = TreeTester::with_viewport(state.gallery(), Size::new(1120., 900.));
+    let snapshot = tester.semantics();
+    let buttons = |labels: &[&str]| {
+        labels
+            .iter()
+            .map(|label| {
+                let bounds = snapshot
+                    .node_by_role(SemanticRole::Button, label, None)
+                    .unwrap()
+                    .bounds;
+                assert!(
+                    (40. ..=132.).contains(&(bounds[2] - bounds[0])),
+                    "{label}: {bounds:?}"
+                );
+                assert_eq!(bounds[3] - bounds[1], 40., "{label}: {bounds:?}");
+                bounds
+            })
+            .collect::<Vec<_>>()
+    };
+    let profiles = buttons(&["Custom", "Regular", "Clear", "Lens"]);
+    let actions = buttons(&["Continue", "Secondary", "Unavailable"]);
+    for row in [&profiles, &actions] {
+        for pair in row.windows(2) {
+            assert_eq!(pair[0][1], pair[1][1]);
+            assert!(pair[0][2] < pair[1][0]);
+        }
+    }
+}

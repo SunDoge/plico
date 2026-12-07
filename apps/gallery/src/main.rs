@@ -47,26 +47,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         })
         .transpose()?;
     #[cfg(any(feature = "desktop", feature = "wgpu"))]
-    let scenario = || -> Result<_, Box<dyn std::error::Error>> {
-        let mut scenario = if let Some(path) = &options.scenario {
-            plico_desktop::PreviewScenario::<gallery::Gallery>::load(path)?
-        } else {
-            Default::default()
-        };
-        if component.is_some() {
-            scenario.state.component_preview = component;
-        }
-        Ok(scenario)
+    let scenario = || -> Result<_, plico_desktop::PreviewError> {
+        options.scenario.as_ref().map_or_else(
+            || Ok(Default::default()),
+            plico_desktop::PreviewScenario::<gallery::retained_gallery::ScenarioState>::load,
+        )
     };
     #[cfg(any(feature = "desktop", feature = "wgpu"))]
     if let Some(output) = options.record {
         let scenario = scenario()?;
-        if let Some(view) = tree_preview(&scenario.state) {
-            scenario.record_tree_mp4(output, options.fps, |_| view)?;
-        } else if let Some(view) = retained_scenario(&scenario.state, options.scenario.is_none()) {
-            scenario.record_tree_mp4(output, options.fps, |_| view)?;
+        if let Some(component) = component {
+            scenario.record_tree_mp4(output, options.fps, |state| state.preview(component))?;
         } else {
-            scenario.record_mp4(output, options.fps, plico_desktop::NativeApp)?;
+            scenario.record_tree_mp4(output, options.fps, |state| state.gallery())?;
         }
         return Ok(());
     }
@@ -82,14 +75,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let mut captured = None;
         for _ in 0..options.frames.unwrap_or(1).max(1) {
             let scenario = scenario()?;
-            captured = Some(if let Some(view) = tree_preview(&scenario.state) {
-                scenario.render_tree_in(&mut session, |_| view)?
-            } else if let Some(view) =
-                retained_scenario(&scenario.state, options.scenario.is_none())
-            {
-                scenario.render_tree_in(&mut session, |_| view)?
+            captured = Some(if let Some(component) = component {
+                scenario.render_tree_in(&mut session, |state| state.preview(component))?
             } else {
-                scenario.render_in(&mut session, plico_desktop::NativeApp)?
+                scenario.render_tree_in(&mut session, |state| state.gallery())?
             });
         }
         captured
@@ -149,13 +138,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         return Ok(());
     }
-    let app = gallery::Gallery {
-        component_preview: component,
-        ..Default::default()
-    };
-    let source: Box<dyn plico_renderer::FrameSource> = if let Some(view) = tree_preview(&app) {
+    let source: Box<dyn plico_renderer::FrameSource> = if let Some(component) = component {
         Box::new(plico_tree::TreeSource::with_clock(
-            view,
+            gallery::retained_gallery::ScenarioState::default().preview(component),
             plico::SystemClock::default(),
         ))
     } else {
@@ -172,46 +157,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .min_inner_size(640, 740),
     )?;
     Ok(())
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn tree_preview(app: &gallery::Gallery) -> Option<gallery::component_preview::PreviewView> {
-    app.component_preview?.tree_view(plico_dev::App::theme(app))
-}
-
-#[cfg(all(
-    not(target_arch = "wasm32"),
-    any(feature = "desktop", feature = "wgpu")
-))]
-fn retained_scenario(
-    app: &gallery::Gallery,
-    default_scenario: bool,
-) -> Option<gallery::retained_gallery::RetainedGallery> {
-    let page = app.router.current();
-    if app.component_preview.is_some()
-        || (!default_scenario
-            && !matches!(
-                page,
-                gallery::Page::MotionWall
-                    | gallery::Page::LiquidGlass
-                    | gallery::Page::LiquidGlassShowcase
-                    | gallery::Page::Patterns
-                    | gallery::Page::ComponentBrowser
-            ))
-    {
-        return None;
-    }
-    let mut view = gallery::retained_gallery::RetainedGallery::default();
-    view.shell.navigation.go(page);
-    view.shell.navigation.language = app.language;
-    view.shell.navigation.compact = app.compact;
-    view.shell.navigation.collapsed = app.sidebar_collapsed;
-    view.shell.dark = app.dark;
-    view.shell.large = app.large;
-    view.patterns = app.patterns.clone();
-    view.motion_wall = app.motion_wall.clone();
-    view.liquid_showcase = app.liquid_showcase.clone();
-    Some(view)
 }
 
 #[cfg(target_arch = "wasm32")]

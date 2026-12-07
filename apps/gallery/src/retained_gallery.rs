@@ -1,5 +1,8 @@
 //! Retained Gallery window and its migrated pages.
 
+mod scenario;
+pub use scenario::ScenarioState;
+
 use plico::Localizer;
 use plico_tree::{Theme, TreeView, Ui};
 

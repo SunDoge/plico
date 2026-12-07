@@ -19,6 +19,10 @@ pub struct ControlsPage {
 }
 
 impl ControlsPage {
+    pub(crate) fn set_count(&mut self, count: u32) {
+        self.count = count;
+    }
+
     #[rustfmt::skip]
     pub fn show(&mut self, ui: &mut Ui<'_>, language: i18n::Language) {
         let locale = i18n::catalog(language);

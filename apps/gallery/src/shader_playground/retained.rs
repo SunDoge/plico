@@ -13,6 +13,13 @@ pub(crate) struct PlaygroundPage {
 }
 
 impl PlaygroundPage {
+    pub(crate) fn new(settings: Playground) -> Self {
+        Self {
+            settings,
+            ..Self::default()
+        }
+    }
+
     #[rustfmt::skip]
     pub(crate) fn show(&mut self, ui: &mut Ui<'_>) {
         text("Shader playground").font_size(28.).weight(700).show(ui);
