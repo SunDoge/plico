@@ -48,6 +48,7 @@ pub struct ScrollWidget {
 #[derive(Clone, Copy)]
 enum ScrollRequest {
     Offset(f32),
+    Delta(f32),
     Reveal { start: f32, end: f32 },
 }
 
@@ -268,6 +269,7 @@ impl Widget for ScrollWidget {
         let previous = self.offset;
         self.offset = match self.pending_scroll.take() {
             Some(ScrollRequest::Offset(offset)) => offset,
+            Some(ScrollRequest::Delta(delta)) => self.offset + delta,
             Some(ScrollRequest::Reveal { start, .. }) if start < self.offset => start,
             Some(ScrollRequest::Reveal { end, .. }) if end > self.offset + self.viewport_extent => {
                 end - self.viewport_extent
@@ -531,6 +533,12 @@ impl Scroll {
     /// The offset is clamped using the resulting content and viewport sizes.
     pub fn scroll_to(mut self, offset: f32) -> Self {
         self.request = offset.is_finite().then_some(ScrollRequest::Offset(offset));
+        self
+    }
+
+    /// Move the viewport by a relative displacement in logical pixels.
+    pub fn scroll_by(mut self, delta: f32) -> Self {
+        self.request = (delta != 0. && delta.is_finite()).then_some(ScrollRequest::Delta(delta));
         self
     }
 

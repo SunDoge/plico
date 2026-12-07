@@ -1,6 +1,6 @@
 //! Fixed-height virtual rows on a retained scrolling viewport.
 
-use std::hash::Hash;
+use std::{hash::Hash, ops::Range};
 
 use crate::{
     ui::Ui,
@@ -97,39 +97,64 @@ pub fn variable_virtual_list<K: Hash>(
     row_key: impl Fn(usize) -> K,
     render_row: impl FnMut(&mut Ui<'_>, usize),
 ) {
-    variable_virtual_list_reveal(ui, count, estimated_height, viewport_height, row_key, None, render_row);
+    variable_virtual_list_with_options(ui, count, estimated_height, viewport_height, row_key,
+        VariableVirtualListOptions::default(), render_row);
 }
 
-/// Display a mixed-height list and optionally reveal a row by index.
+/// Optional viewport changes and retention for a mixed-height list.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct VariableVirtualListOptions {
+    /// A row to bring into the viewport on this declaration. Takes priority over `scroll_by`.
+    pub reveal: Option<usize>,
+    /// Keep one offscreen row mounted, for example while it owns an active pointer gesture.
+    pub keep_row: Option<usize>,
+    /// Relative scroll offset in logical pixels.
+    pub scroll_by: f32,
+}
+
+/// Display a mixed-height list, returning the scroll node and overscan range.
 #[track_caller]
 #[rustfmt::skip]
-pub fn variable_virtual_list_reveal<K: Hash>(
+pub fn variable_virtual_list_with_options<K: Hash>(
     ui: &mut Ui<'_>,
     count: usize,
     estimated_height: f32,
     viewport_height: f32,
     row_key: impl Fn(usize) -> K,
-    reveal: Option<usize>,
+    options: VariableVirtualListOptions,
     mut render_row: impl FnMut(&mut Ui<'_>, usize),
-) {
+) -> (crate::NodeId, Range<usize>) {
     const OVERSCAN: usize = 3;
     let est = estimated_height.max(1.);
     let viewport = viewport_height.max(est);
     let window_rows = (viewport / est).ceil() as usize;
-    scroll().width_full().height(viewport).reveal_item(reveal.filter(|&index| index < count), est)
-        .show_virtual(ui, est, |ui, first_visible| {
+    let scroll = scroll().width_full().height(viewport);
+    let scroll = if let Some(index) = options.reveal.filter(|&index| index < count) {
+        scroll.reveal_item(Some(index), est)
+    } else {
+        scroll.scroll_by(options.scroll_by)
+    };
+    let mut rendered = 0..0;
+    let node = scroll.show_virtual(ui, est, |ui, first_visible| {
         let first = first_visible.saturating_sub(OVERSCAN).min(count);
         let end = first.saturating_add(window_rows.saturating_add(OVERSCAN * 2)).min(count);
-        if first != 0 {
-            box_().width_full().height(first as f32 * est).show(ui);
-        }
-        for index in first..end {
+        let keep = options.keep_row.filter(|&index| index < count);
+        let mut previous = 0;
+        for index in keep.filter(|&index| index < first).into_iter().chain(first..end)
+            .chain(keep.filter(|&index| index >= end))
+        {
+            if previous < index {
+                box_().key(("unmounted range", previous)).width_full().height((index - previous) as f32 * est).show(ui);
+            }
             column().key(row_key(index)).width_full().show(ui, |ui| {
                 render_row(ui, index);
             });
+            previous = index + 1;
         }
-        if end < count {
-            box_().width_full().height((count - end) as f32 * est).show(ui);
+        if previous < count {
+            box_().key(("unmounted range", previous)).width_full().height((count - previous) as f32 * est).show(ui);
         }
+        rendered = first..end;
     });
+    (node, rendered)
 }

@@ -2,7 +2,7 @@
 
 use std::{cell::RefCell, collections::VecDeque, hash::Hash, rc::Rc, time::Duration};
 
-use plico::{Animation, CursorStyle, DragBounds, ValueChannel};
+use plico::{Animation, CursorStyle, DragBounds, Modifiers, ValueChannel};
 use plico_renderer::{
     KeyPhase, PointerButton, PointerPhase, Scene, SemanticNode, SemanticRole, UiEvent,
 };
@@ -32,6 +32,7 @@ pub struct DragAreaWidget {
     label: String,
     pointer: Option<plico_renderer::PointerId>,
     ended: Option<DragEnd>,
+    started: Option<Modifiers>,
     activate_on_click: bool,
     moved: bool,
     clicked: bool,
@@ -117,6 +118,7 @@ impl Widget for DragAreaWidget {
         let primary = ev.button == Some(PointerButton::Primary) || (touch && ev.properties.primary);
         if ev.phase == PointerPhase::Down && primary && self.pointer.is_none() {
             self.pointer = Some(ev.properties.id);
+            self.started = Some(ev.modifiers);
             self.moved = false;
             self.last_pos = (ev.position.x, ev.position.y);
             return EventResult::REBUILD;
@@ -174,6 +176,8 @@ pub struct DragAreaResponse {
     /// Incremental logical pixels since the previous declaration.
     pub delta: (f64, f64),
     pub pressed: bool,
+    /// Modifiers when the primary pointer pressed this area since the last declaration.
+    pub started: Option<Modifiers>,
     /// The area was clicked without dragging, or activated by keyboard or accessibility.
     pub clicked: bool,
     pub ended: Option<DragEnd>,
@@ -213,6 +217,7 @@ impl WidgetSpec for DragArea {
                 label: self.label,
                 pointer: None,
                 ended: None,
+                started: None,
                 activate_on_click: self.activate_on_click,
                 moved: false,
                 clicked: false,
@@ -244,6 +249,7 @@ impl WidgetSpec for DragArea {
             DragAreaResponse {
                 delta: std::mem::take(&mut widget.pending_delta),
                 pressed: widget.pointer.is_some(),
+                started: widget.started.take(),
                 clicked: std::mem::take(&mut widget.clicked) && !widget.style.disabled,
                 ended: widget.ended.take(),
             },

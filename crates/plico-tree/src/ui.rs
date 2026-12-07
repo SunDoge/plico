@@ -290,7 +290,11 @@ impl<'t> Ui<'t> {
         (id, response, inner)
     }
 
-    /// Query whether a retained widget currently owns hover/focus.
+    /// Latest pointer position in window coordinates, or `None` after it leaves.
+    pub fn pointer_position(&self) -> Option<kurbo::Point> {
+        self.tree.pointer_position()
+    }
+
     /// Read another node's last window-space layout. Returns `None` if it has
     /// not been laid out, was removed, or belongs to another tree.
     pub fn rect_of(&self, id: NodeId) -> Option<kurbo::Rect> {

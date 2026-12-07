@@ -3,7 +3,13 @@
 use std::sync::{Arc, LazyLock};
 
 use plico::Color;
-use plico_tree::{prelude::*, widgets::variable_virtual_list_reveal};
+use plico_tree::{
+    prelude::*,
+    widgets::{VariableVirtualListOptions, variable_virtual_list_with_options},
+};
+
+mod selection;
+use selection::GutterInput;
 
 use super::{
     Annotations, DiffAnnotation, DiffIndicators, DiffLayout, DiffReviewAction, DiffReviewRequest,
@@ -42,63 +48,71 @@ pub fn diff_view_with_annotations(
         selection_changed: false,
     };
     let mut expansion = None;
-    let mut selection = None;
-    column().width_full().show(ui, |ui| {
-        if state.hunk_actions {
-            response.review = review(ui, state);
-        } else if state.comparing() {
-            text("Comparing…").color(Color::Muted).show(ui);
-        }
-        let active = state.active_hunk().and_then(|index| state.hunk_rows.get(index));
-        let reveal = std::mem::take(&mut state.reveal_hunk).then(|| active.map(|rows| rows.start)).flatten();
-        variable_virtual_list_reveal(
-            ui,
-            response.row_count,
-            ROW_HEIGHT,
-            height,
-            |index| state.row(index).key(),
-            reveal,
-            |ui, index| {
-                if response.rendered.is_empty() {
-                    response.rendered.start = index;
+    let gutter = ui.local(
+        || None,
+        |list, ui| {
+            let (mut gutter, scroll_by) = GutterInput::viewport(ui, state, *list);
+            column().width_full().show(ui, |ui| {
+                if state.hunk_actions {
+                    response.review = review(ui, state);
+                } else if state.comparing() {
+                    text("Comparing…").color(Color::Muted).show(ui);
                 }
-                response.rendered.end = index + 1;
-                let entry = state.row(index);
-                if let Row::Gap { hunk, count } = entry {
-                    if let Some(direction) = gap(ui, count, hunk == 0, hunk == state.document.hunks().len(),
-                        state.expansion_lines.max(1)) {
-                        expansion = Some((hunk, direction));
-                    }
-                } else {
-                    let highlighted =
-                        state.hunk_actions && active.is_some_and(|rows| rows.contains(&index));
-                    source_row(ui, state, entry, highlighted, &mut selection);
-                    let [old, new] = annotations.at(entry);
-                    if !old.is_empty() || !new.is_empty() {
-                        row().width_full().gap(1.).show(ui, |ui| {
-                            if state.layout == DiffLayout::Split {
-                                annotation_column(ui, old.iter(), &mut annotation);
-                                annotation_column(ui, new.iter(), &mut annotation);
-                            } else {
-                                annotation_column(ui, old.iter().chain(new), &mut annotation);
+                let active = state.active_hunk().and_then(|index| state.hunk_rows.get(index));
+                let reveal = std::mem::take(&mut state.reveal_hunk).then(|| active.map(|rows| rows.start)).flatten();
+                let options = VariableVirtualListOptions {
+                    reveal,
+                    keep_row: state.line_drag.map(|drag| drag.row),
+                    scroll_by,
+                };
+                let (node, rendered) = variable_virtual_list_with_options(
+                    ui,
+                    response.row_count,
+                    ROW_HEIGHT,
+                    height,
+                    |index| state.row(index).key(),
+                    options,
+                    |ui, index| {
+                        let entry = state.row(index);
+                        if let Row::Gap { hunk, count } = entry {
+                            let last = hunk == state.document.hunks().len();
+                            if let Some(direction) =
+                                gap(ui, count, hunk == 0, last, state.expansion_lines.max(1))
+                            {
+                                expansion = Some((hunk, direction));
                             }
-                        });
-                    }
-                }
-            },
-        );
-    });
+                        } else {
+                            let highlighted = state.hunk_actions
+                                && active.is_some_and(|rows| rows.contains(&index));
+                            gutter.row(index);
+                            source_row(ui, state, entry, highlighted, &mut gutter);
+                            let [old, new] = annotations.at(entry);
+                            if !old.is_empty() || !new.is_empty() {
+                                row().width_full().gap(1.).show(ui, |ui| {
+                                    if state.layout == DiffLayout::Split {
+                                        annotation_column(ui, old.iter(), &mut annotation);
+                                        annotation_column(ui, new.iter(), &mut annotation);
+                                    } else {
+                                        annotation_column(ui, old.iter().chain(new), &mut annotation);
+                                    }
+                                });
+                            }
+                        }
+                    },
+                );
+                *list = Some(node);
+                response.rendered = rendered;
+            });
+            gutter
+        },
+    );
     if let Some((hunk, direction)) = expansion {
         state.expand_gap(hunk, direction);
         ui.request_rebuild();
     }
-    if let Some((side, index)) = selection {
-        let before = state.selected_lines();
-        state.select_line(side, index, false);
-        response.selection_changed = state.selected_lines() != before;
-        if response.selection_changed {
-            ui.request_rebuild();
-        }
+    response.selection_changed = gutter.apply(state);
+    if response.selection_changed {
+        ui.request_rebuild();
     }
     response
 }
@@ -181,7 +195,7 @@ fn source_row(
     state: &DiffState,
     entry: Row,
     active: bool,
-    selection: &mut Option<(DiffSide, usize)>,
+    selection: &mut GutterInput,
 ) {
     let (old, new, changed) = super::source_cells(entry);
     let row = row().width_full().min_height(ROW_HEIGHT).align(Align::Stretch);
@@ -209,7 +223,7 @@ fn source_cell(
     side: DiffSide,
     line: Line<'_>,
     changed: bool,
-    selection: &mut Option<(DiffSide, usize)>,
+    selection: &mut GutterInput,
 ) {
     let theme = *ui.theme();
     let accent = if side == DiffSide::Old { Color::Danger } else { Color::Success };
@@ -238,16 +252,19 @@ fn source_cell(
             let spans = other.map_or_else(Vec::new, |other| {
                 inline_spans(source, visible_line(&state.document.line(1 - pane, other)), state.inline, accent)
             });
-            cell.background(bg).show(ui, |ui| {
+            let (cell, response) = cell.background(bg).show_id(ui, |ui| {
+                let mut gutter = None;
                 if state.line_numbers {
                     let number = (index + 1).to_string();
                     if state.line_selection {
                         let side_label = if side == DiffSide::Old { "Old" } else { "New" };
-                        if button(number).aria_label(format!("{side_label} line {}", index + 1)).ghost()
-                            .size(44., ROW_HEIGHT).show(ui).clicked()
-                        {
-                            *selection = Some((side, index));
-                        }
+                        let area = drag_area(format!("{side_label} line {}", index + 1)).activate_on_click()
+                            .width(super::gutter_width(state)).height_full().min_height(ROW_HEIGHT).align(Align::End)
+                            .justify(Justify::Center).padding_x(6.).shrink(0.);
+                        gutter = Some(area.show(ui, |ui| {
+                            let color = if selected { Color::Accent } else { Color::Muted };
+                            text(number).font_size(12.).color(color).semantic_hidden().show(ui);
+                        }));
                     } else {
                         row().width(44.).shrink(0.).justify(Justify::End).padding_x(6.).show(ui, |ui| {
                             text(number).color(Color::Muted).font_size(12.).show(ui);
@@ -265,7 +282,11 @@ fn source_cell(
                     text(source).font_family(CODE_FONT.clone()).font_size(13.).grow(1.).ellipsis(!state.wrap)
                         .spans(&spans).show(ui);
                 });
+                gutter
             });
+            if let Some(gutter) = response.inner {
+                selection.observe(side, index, gutter, ui.rect_of(cell));
+            }
         }
     }
 }
