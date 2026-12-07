@@ -73,6 +73,18 @@ fn is_component(node: Node<'_>, source: &[u8]) -> bool {
     }
     false
 }
+fn has_ui_param(node: Node<'_>, source: &[u8]) -> bool {
+    let Some(params) = node.child_by_field_name("parameters") else {
+        return false;
+    };
+    let text = compact(&source[params.byte_range()]);
+    text.windows(6).enumerate().any(|(i, w)| {
+        w == b"&mutUi"
+            && !text
+                .get(i + 6)
+                .is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_')
+    })
+}
 fn components<'t>(tree: &'t Tree, source: &[u8], masked: bool) -> Vec<Component<'t>> {
     let mut result = Vec::new();
     for node in nodes(tree.root_node())
@@ -95,7 +107,9 @@ fn components<'t>(tree: &'t Tree, source: &[u8], masked: bool) -> Vec<Component<
             }
             previous = attr.prev_named_sibling();
         }
-        if component && let Some(skip) = skip {
+        if (component || has_ui_param(node, source))
+            && let Some(skip) = skip
+        {
             result.push(Component { node, skip });
         }
     }
@@ -849,9 +863,10 @@ impl<'p> Formatter<'p> {
     }
     fn format(&mut self, source: &[u8]) -> Result<Vec<u8>> {
         let tree = self.parse(source)?;
-        // Ordinary modules need syntax validation and rustfmt only. Every
-        // supported component attribute contains this literal identifier.
-        if !std::str::from_utf8(source).is_ok_and(|text| text.contains("component")) {
+        // Ordinary modules need syntax validation and rustfmt only.
+        if !std::str::from_utf8(source)
+            .is_ok_and(|text| text.contains("component") || text.contains("rustfmt::skip"))
+        {
             return self.rustfmt(source);
         }
         let selected = components(&tree, source, false);

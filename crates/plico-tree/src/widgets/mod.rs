@@ -1,0 +1,59 @@
+//! Built-in owned widget builders.
+//!
+//! All built-in widgets use the exact same [`crate::Widget`] + [`crate::WidgetSpec`]
+//! protocol available to application and third-party crates.
+
+pub mod aspect_fit;
+pub mod button;
+pub mod composed;
+pub mod data;
+pub mod flex;
+pub mod form;
+pub mod grid;
+pub mod hosted;
+pub mod image;
+pub mod input;
+pub mod inputs;
+pub mod kit;
+pub mod overlay;
+pub mod overlays;
+pub mod scroll;
+pub mod slider;
+pub mod svg;
+pub mod text;
+pub mod toggle;
+
+pub use aspect_fit::{AspectFit, AspectFitWidget, aspect_fit};
+pub use button::{Button, ButtonVariant, ButtonWidget, button, button_base};
+pub use composed::{badge, collapsible, progress, segmented};
+pub use data::{
+    fieldset, grid_view, link, meter, outline_row, pagination, progress_ring, property_field,
+    rating, ruby_text, settings_row, settings_section, spinner, virtual_list,
+};
+pub use flex::{BoxBuilder, Flex, FlexWidget, box_, column, divider, row, spacer};
+pub use form::{Field, FieldWidget, Form, FormWidget, field, form};
+pub use grid::{Grid, GridWidget, grid};
+pub use hosted::{Hosted, HostedWidget, hosted};
+pub use image::{BitmapView, BitmapWidget, ImageAssetWidget, ImageView, bitmap, image};
+pub use input::{
+    InputNavigation, TextInput, TextInputResponse, TextInputWidget, text_area, text_input,
+};
+pub use inputs::{
+    FindAction, calendar, color_picker, color_well, date_input, decimal_input, editable_text,
+    find_bar, number_input, search_field, time_input, token_field,
+};
+pub use kit::{
+    TableColumn, Tone, accordion, alert, avatar, breadcrumbs, chip, empty_state, panel, popover,
+    radio, select, sidebar, skeleton, split_pane, stat, stepper, table_header, table_row, tabs,
+    tag, toast, toolbar, tree_item,
+};
+pub use overlay::{Modal, ModalWidget, modal};
+pub use overlays::{
+    AlertChoice, SplitAction, alert_dialog, checkbox_group, combobox, command_palette, menu_button,
+    radio_group, range_slider, split_button, toast_host, toggle_button, tooltip,
+};
+pub use scroll::{Scroll, ScrollWidget, scroll};
+pub use slider::{Slider, SliderWidget, slider};
+pub use svg::{Svg, SvgWidget, icon, svg, svg_source};
+pub use text::{FormattedText, Text, TextWidget, text, text_fmt};
+pub use toggle::{Toggle, ToggleWidget, checkbox, switch};

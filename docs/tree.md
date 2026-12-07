@@ -1,0 +1,54 @@
+# Plico Tree (`plico-tree`) — Owned Builders & Open Retained Widget Tree
+
+`plico-tree` is Plico's v2 UI core: an **immediate-mode declaration API with owned value builders**, **zero-macro `#[track_caller]` identity**, and an **open, hierarchical retained `Widget` tree** rendered directly through `plico-wgpu`.
+
+## Design Pillars
+
+1. **Owned Value Builders (Zero Borrow Lifetimes, Zero `Drop` Submission)**
+   - Widgets are plain owned values (`column()`, `row()`, `grid()`, `text()`, `button()`, `switch()`, `checkbox()`, `text_input()`, `slider()`, `scroll()`, `modal()`, `form()`, `field()`, `aspect_fit()`, `bitmap()`, `svg()`, `icon()`, `hosted()`, plus composed `badge`, `progress`, `segmented`, `collapsible`).
+   - Builders submit explicitly via `.show(ui)` or `.show(ui, |ui| { ... })` — eliminating `&'a mut UiContext` borrow conflicts, `Drop`-time submission hacks, and the `#[component]` proc-macro.
+2. **Minimal `Ui` Surface**
+   - `Ui` intentionally exposes **no widget methods** (`ui.text`, `ui.button`, etc.).
+   - `Ui` only provides tree & runtime primitives: `scope`, `keyed`, `memo`, `provide`, `env::<T>()`, `local`, `time`, `theme`, `widget`, `container`.
+3. **Full Readable Style Names + Common Helpers**
+   - Full property names (`.padding()`, `.background()`, `.radius()`, `.font_size()`, `.border()`) paired with ergonomic helpers (`.width_full()`, `.height_full()`, `.size_full()`, `.center()`).
+   - `plico fmt` formats `#[rustfmt::skip]` functions taking `&mut Ui` with packed horizontal chains so UI trees stay compact and visually scannable.
+4. **Open Hierarchical Retained `Widget` Tree**
+   - Built-in widgets (`Flex`, `Grid`, `Text`, `Button`, `Toggle`, `TextInput`, `Slider`, `Scroll`, `Form`, `AspectFit`, `Modal`, `Bitmap`, `Svg`, `Hosted`) and user/framework widgets all implement the same `Widget` + `WidgetSpec` traits (`layout`, `paint`, `on_event`, `accessibility`).
+   - Single-pass multi-child constraint layouts (`form` / `field` shared label column, `aspect_fit`) work natively without multi-frame feedback loops.
+   - `hosted(&rc_widget)` mounts any `plico_renderer::Widget` (such as `TerminalWidget` or `EditorWidget`) directly inside the tree without a single-slot `SurfaceSource` wrapper.
+5. **Compile-Time Discipline**
+   - Core reconciliation (`prepare_slot`, `commit_new_slot`, `enter_parent`, `leave_parent`) and Taffy layout (`run_taffy_layout`) are non-generic to avoid monomorphization bloat.
+
+## Measured Performance (`bench_tree` vs v1 `memo_probe`, Release, 0 Allocs)
+
+| Scenario | Plico v1 (`memo_probe`) | `plico-tree` (`bench_tree`) | Speedup |
+| --- | ---: | ---: | ---: |
+| 100 rows (300 nodes) | 87.5 µs | **9.15 µs** | ~9.6× |
+| 1,000 rows (3,000 nodes) | 651.5 µs | **90.62 µs** | ~7.2× |
+| 10,000 rows (30,000 nodes) | 8,170.2 µs | **666.00 µs** | ~12.3× |
+| 10,000 rows `memo` (unchanged) | 755.1 µs | **0.049 µs (49 ns)** | ~15,400× |
+
+- Clean frames with persistent Taffy + per-`WidgetPod` layout & local `Scene` paint caches: **`layout_runs == 0`, `paint_runs == 0`**.
+- Hover/focus changes repaint only the affected widget pod (`layout_runs == 0`).
+
+## Migration Status
+
+### Migrated onto `plico-tree`
+- **Root examples**: `examples/counter.rs`, `examples/window_resize.rs`, `examples/materials.rs`
+- **`plico-tree` examples**: `bench_tree`, `counter`, `framebank` (full media library showcase), `gallery` (5-page component gallery)
+- **Widget kit (`crates/plico-tree/src/widgets/kit.rs`)**: 21 composed controls (`panel`, `stat`, `alert`, `tag`, `chip`, `avatar`, `radio`, `tabs`, `breadcrumbs`, `empty_state`, `toolbar`, `sidebar`, `accordion`, `tree_item`, `table_header`, `table_row`, `select`, `popover`, `toast`, `split_pane`, `skeleton`, `stepper`) + `badge`, `progress`, `segmented`, `collapsible`, `hosted`
+- **Desktop apps**:
+  - `apps/services-demo` (`TreeServiceApp` + `TreeServiceView`, 3/3 integration tests passing)
+  - `apps/launcher` (autofocus, IME preedit/commit, keyboard navigation, scroll reveal, 5/5 integration tests passing)
+  - `apps/terminal` (`hosted(&self.terminal)` directly inside `column()`, zero `SurfaceSource`)
+  - `apps/backend-settings` (routed workspace + virtual clock + animations, `nsh`/`fltk` test shells disabled, 4/4 tests passing)
+  - `apps/signal-desk` (Liquid Glass system monitor + dynamic SVG charts + modal settings, 4/4 tests passing)
+- **Tooling**:
+  - `plico fmt` supports `#[rustfmt::skip]` functions taking `&mut Ui` without `#[component]`
+  - `plico new` generates a `plico-tree` starter app with `PreviewScenario::render_tree`
+
+### Remaining v1 Targets (Coexisting Cleanly)
+- `apps/framebank` (production app with Stillroom Magic Move spring animation & video)
+- `apps/gallery` (legacy 28-page showcase + Bun Gallery suite)
+- `apps/web-demo` (WASM host/UI split protocol, retained separately per project conventions)

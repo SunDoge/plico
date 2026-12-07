@@ -13,6 +13,8 @@ desktop = ["dep:plico-desktop"]
 
 [dependencies]
 plico.workspace = true
+plico-tree.workspace = true
+plico-app-host.workspace = true
 plico-example-icons.workspace = true
 plico-dev.workspace = true
 plico-desktop = { path = "../../crates/plico-desktop", optional = true, default-features = false, features = ["wgpu"] }

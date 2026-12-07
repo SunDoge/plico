@@ -137,6 +137,43 @@ impl<S> PreviewScenario<S> {
         self.render_in(&mut CaptureSession::default(), create)
     }
 
+    /// Render a `plico-tree` view into an offscreen PNG-ready [`CapturedFrame`].
+    pub fn render_tree<V: plico_tree::TreeView>(
+        self,
+        create: impl FnOnce(S) -> V,
+    ) -> Result<CapturedFrame, PreviewError> {
+        self.render_tree_in(&mut CaptureSession::default(), create)
+    }
+
+    /// Render a `plico-tree` view reusing an existing GPU [`CaptureSession`].
+    pub fn render_tree_in<V: plico_tree::TreeView>(
+        self,
+        session: &mut CaptureSession,
+        create: impl FnOnce(S) -> V,
+    ) -> Result<CapturedFrame, PreviewError> {
+        self.physical_size()?;
+        let v = self.viewport;
+        let mut source = plico_tree::TreeSource::new(create(self.state));
+        let mut text = TextContext::new();
+        let renderer = session
+            .renderer()
+            .map_err(|source| PreviewError::Capture { source })?;
+        crate::capture::configure_text(renderer, &mut text, v.scale)
+            .map_err(|source| PreviewError::Capture { source })?;
+        source.build_frame(&mut text, v.width, v.height);
+        if self.time_ms > 0 {
+            let delta = Duration::from_millis(self.time_ms);
+            source
+                .tree
+                .set_time(plico_tree::FrameTime { now: delta, delta });
+            source.request_rebuild();
+            source.build_frame(&mut text, v.width, v.height);
+        }
+        crate::capture::render_with_text(&mut source, renderer, &mut text, v.capture_options())
+            .map(|(image, _)| image)
+            .map_err(|source| PreviewError::Capture { source })
+    }
+
     /// Native surfaces use the supplied clock when constructing their source.
     /// Scripted commands target Plico controls; native widget internals remain
     /// the widget's own testing contract.

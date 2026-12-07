@@ -26,15 +26,6 @@ commandTest("Windows MSVC workspace builds with wgpu", [
   "backend-settings/wgpu,plico-shell/global-hotkeys,plico-audio/output",
   "--all-targets",
 ]);
-commandTest("NSH native backend builds on Windows", [
-  ...base,
-  "-p",
-  "backend-settings",
-  "--no-default-features",
-  "--features",
-  "nsh",
-  "--all-targets",
-]);
 commandTest("Bevy plugin builds for Windows MSVC", [
   ...base,
   "-p",

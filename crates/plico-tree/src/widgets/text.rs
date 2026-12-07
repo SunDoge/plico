@@ -1,0 +1,323 @@
+//! Owned text builder backed by Parley shaping and `plico_renderer::TextContext`.
+
+use std::borrow::Cow;
+use std::hash::Hash;
+use std::sync::Arc;
+
+use kurbo::Affine;
+use plico_renderer::{
+    Scene,
+    style::TextAlign,
+    text::{brush_for_color, layout_text_styled},
+};
+
+use crate::{
+    key::Key,
+    style::{Color, resolve_color},
+    ui::Ui,
+    widget::{BoxConstraints, DirtyFlags, LayoutCx, PaintCx, Size, Widget, WidgetSpec},
+};
+
+/// Retained text widget caching its string and style.
+pub struct TextWidget {
+    pub content: String,
+    pub font_size: f32,
+    pub weight: u16,
+    pub color: Color,
+    pub grow: f32,
+    pub opacity: f32,
+    cached_arc: Arc<str>,
+    last_max_width: Option<f32>,
+}
+
+impl TextWidget {
+    fn ensure_arc(&mut self) -> Arc<str> {
+        if self.cached_arc.as_ref() != self.content.as_str() {
+            self.cached_arc = Arc::from(self.content.as_str());
+        }
+        self.cached_arc.clone()
+    }
+}
+
+impl Widget for TextWidget {
+    fn taffy_style(&self) -> taffy::Style {
+        taffy::Style {
+            flex_grow: self.grow,
+            ..taffy::Style::DEFAULT
+        }
+    }
+
+    fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
+        let max_width = constraints
+            .max
+            .width
+            .is_finite()
+            .then_some(constraints.max.width);
+        self.last_max_width = max_width;
+        let arc = self.ensure_arc();
+        let rgba = brush_for_color(resolve_color(cx.theme(), self.color));
+        let layout = layout_text_styled(
+            cx.text(),
+            arc,
+            self.font_size,
+            f32::from(self.weight),
+            false,
+            None,
+            TextAlign::Start,
+            rgba,
+            Arc::from([]),
+            None,
+            max_width,
+        );
+        constraints.constrain(Size::new(layout.width().ceil(), layout.height().ceil()))
+    }
+
+    fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
+        if self.opacity <= 0.001 {
+            return;
+        }
+        let color = resolve_color(cx.theme(), self.color).multiply_alpha(self.opacity);
+        let rgba = brush_for_color(color);
+        let arc = if self.cached_arc.as_ref() == self.content.as_str() {
+            self.cached_arc.clone()
+        } else {
+            Arc::from(self.content.as_str())
+        };
+        let layout = layout_text_styled(
+            cx.text(),
+            arc,
+            self.font_size,
+            f32::from(self.weight),
+            false,
+            None,
+            TextAlign::Start,
+            rgba,
+            Arc::from([]),
+            None,
+            self.last_max_width,
+        );
+        let glyph_scene = cx.text().glyph_scene(&layout);
+        let origin = cx.rect().origin();
+        scene.append_cached_scene(
+            (*glyph_scene).clone(),
+            Affine::translate((origin.x, origin.y)),
+        );
+    }
+
+    fn accessibility(&self, _cx: &crate::AccessCx<'_>, node: &mut plico_renderer::SemanticNode) {
+        node.role = plico_renderer::SemanticRole::Label;
+        node.label = Some(self.content.clone());
+    }
+
+    crate::impl_widget_any!();
+}
+
+/// Owned builder for text nodes. Borrows `&'t str` with zero allocation when unchanged.
+#[must_use = "call .show(ui) to render"]
+pub struct Text<'t> {
+    key: Option<Key>,
+    content: Cow<'t, str>,
+    font_size: Option<f32>,
+    weight: u16,
+    color: Color,
+    grow: f32,
+    opacity: f32,
+}
+
+impl<'t> Text<'t> {
+    pub fn key(mut self, key: impl Hash) -> Self {
+        self.key = Some(Key::of(key));
+        self
+    }
+
+    pub fn font_size(mut self, size: f32) -> Self {
+        self.font_size = Some(size);
+        self
+    }
+
+    pub fn weight(mut self, weight: u16) -> Self {
+        self.weight = weight;
+        self
+    }
+
+    pub fn color(mut self, color: Color) -> Self {
+        self.color = color;
+        self
+    }
+
+    pub fn grow(mut self, value: f32) -> Self {
+        self.grow = value;
+        self
+    }
+
+    pub fn opacity(mut self, value: f32) -> Self {
+        self.opacity = value.clamp(0., 1.);
+        self
+    }
+
+    #[track_caller]
+    pub fn show(mut self, ui: &mut Ui<'_>) {
+        if self.font_size.is_none() {
+            self.font_size = Some(f32::from(ui.theme().metrics.font_size));
+        }
+        let _ = ui.widget(self);
+    }
+}
+
+impl WidgetSpec for Text<'_> {
+    type Widget = TextWidget;
+    type Response = ();
+
+    fn explicit_key(&self) -> Option<Key> {
+        self.key
+    }
+
+    fn mount(self) -> (Self::Widget, Self::Response) {
+        let s = self.content.into_owned();
+        let cached_arc = Arc::from(s.as_str());
+        (
+            TextWidget {
+                content: s,
+                font_size: self.font_size.unwrap_or(14.),
+                weight: self.weight,
+                color: self.color,
+                grow: self.grow,
+                opacity: self.opacity,
+                cached_arc,
+                last_max_width: None,
+            },
+            (),
+        )
+    }
+
+    fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
+        let mut dirty = DirtyFlags::empty();
+        let font_size = self.font_size.unwrap_or(14.);
+        if widget.content.as_str() != self.content.as_ref() {
+            widget.content.clear();
+            widget.content.push_str(&self.content);
+            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
+        }
+        if widget.font_size != font_size || widget.weight != self.weight || widget.grow != self.grow
+        {
+            widget.font_size = font_size;
+            widget.weight = self.weight;
+            widget.grow = self.grow;
+            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
+        }
+        if widget.color != self.color || (widget.opacity - self.opacity).abs() > 1e-4 {
+            widget.color = self.color;
+            widget.opacity = self.opacity;
+            dirty |= DirtyFlags::PAINT;
+        }
+        (dirty, ())
+    }
+}
+
+/// Zero-allocation formatted text builder using `Ui`'s reusable scratch buffer.
+#[must_use = "call .show(ui) to render"]
+pub struct FormattedText<'a> {
+    key: Option<Key>,
+    args: std::fmt::Arguments<'a>,
+    font_size: Option<f32>,
+    weight: u16,
+    color: Color,
+    grow: f32,
+    opacity: f32,
+}
+
+impl<'a> FormattedText<'a> {
+    pub fn key(mut self, key: impl Hash) -> Self {
+        self.key = Some(Key::of(key));
+        self
+    }
+
+    pub fn font_size(mut self, size: f32) -> Self {
+        self.font_size = Some(size);
+        self
+    }
+
+    pub fn weight(mut self, weight: u16) -> Self {
+        self.weight = weight;
+        self
+    }
+
+    pub fn color(mut self, color: Color) -> Self {
+        self.color = color;
+        self
+    }
+
+    pub fn grow(mut self, value: f32) -> Self {
+        self.grow = value;
+        self
+    }
+
+    pub fn opacity(mut self, value: f32) -> Self {
+        self.opacity = value.clamp(0., 1.);
+        self
+    }
+
+    #[track_caller]
+    pub fn show(self, ui: &mut Ui<'_>) {
+        // Format into Ui's reusable buffer with 0 heap allocations!
+        let formatted_len = {
+            let s = ui.format_into(self.args);
+            s.len()
+        };
+        let _ = formatted_len;
+        let font_size = self
+            .font_size
+            .unwrap_or_else(|| f32::from(ui.theme().metrics.font_size));
+        let caller = std::panic::Location::caller();
+        let key = self.key.unwrap_or_else(|| Key::caller(caller));
+        // Reconcile directly from the borrowed format buffer without allocating a temporary String
+        let buf = std::mem::take(&mut ui.tree.format_buf);
+        let spec = Text {
+            key: Some(key),
+            content: Cow::Borrowed(buf.as_str()),
+            font_size: Some(font_size),
+            weight: self.weight,
+            color: self.color,
+            grow: self.grow,
+            opacity: self.opacity,
+        };
+        let _ = ui.widget(spec);
+        ui.tree.format_buf = buf;
+    }
+}
+
+/// Declare static or borrowed text.
+#[inline]
+pub fn text<'t>(content: impl Into<Cow<'t, str>>) -> Text<'t> {
+    Text {
+        key: None,
+        content: content.into(),
+        font_size: None,
+        weight: 400,
+        color: Color::Foreground,
+        grow: 0.,
+        opacity: 1.,
+    }
+}
+
+/// Declare zero-allocation formatted text.
+#[inline]
+pub fn text_fmt(args: std::fmt::Arguments<'_>) -> FormattedText<'_> {
+    FormattedText {
+        key: None,
+        args,
+        font_size: None,
+        weight: 400,
+        color: Color::Foreground,
+        grow: 0.,
+        opacity: 1.,
+    }
+}
+
+/// Ergonomic zero-allocation formatted text macro (no `ui` parameter needed!).
+#[macro_export]
+macro_rules! fmt {
+    ($($arg:tt)*) => {
+        $crate::widgets::text_fmt(::core::format_args!($($arg)*))
+    };
+}

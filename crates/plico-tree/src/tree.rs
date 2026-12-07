@@ -1,0 +1,1042 @@
+//! Hierarchical retained widget tree with O(1) steady-state reconciliation,
+//! true O(1) `memo`, Taffy + custom layout, hit-testing, focus, and Scene painting.
+
+use std::any::{Any, TypeId};
+use std::collections::HashMap;
+use std::time::Duration;
+
+use kurbo::{Affine, Point as KurboPoint, Rect};
+use peniko::Fill;
+use plico_renderer::{
+    KeyPhase, PointerButton, PointerPhase, Scene, SemanticNode, SemanticRole, SemanticSnapshot,
+    SemanticStates, TextContext, UiEvent,
+};
+use std::sync::Arc;
+
+use crate::{
+    key::{Key, NodeId},
+    style::{FrameTime, Theme, resolve_color},
+    ui::Ui,
+    widget::{
+        BoxConstraints, DirtyFlags, EventCx, EventResult, LayoutCx, PaintCx, Point, Size, Widget,
+    },
+};
+
+/// Transparent root container widget.
+struct RootWidget;
+
+impl Widget for RootWidget {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
+        let children = cx.children();
+        for child in children {
+            cx.layout_child(child, constraints);
+            cx.place_child(child, Point::ZERO);
+        }
+        constraints.max
+    }
+
+    fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
+        cx.paint_children(scene);
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+
+    fn as_any_mut(&mut self) -> &mut dyn Any {
+        self
+    }
+}
+
+/// Transparent scope / memo / local-state wrapper widget.
+pub(crate) struct PassThroughWidget {
+    pub(crate) dep_type: Option<TypeId>,
+    pub(crate) dep: Option<Box<dyn Any>>,
+    pub(crate) local_type: Option<TypeId>,
+    pub(crate) local: Option<Box<dyn Any>>,
+}
+
+impl PassThroughWidget {
+    pub(crate) fn scope() -> Self {
+        Self {
+            dep_type: None,
+            dep: None,
+            local_type: None,
+            local: None,
+        }
+    }
+
+    pub(crate) fn local<L: 'static>(val: L) -> Self {
+        Self {
+            dep_type: None,
+            dep: None,
+            local_type: Some(TypeId::of::<L>()),
+            local: Some(Box::new(val)),
+        }
+    }
+}
+
+impl Widget for PassThroughWidget {
+    fn taffy_style(&self) -> taffy::Style {
+        taffy::Style {
+            size: taffy::Size {
+                width: taffy::Dimension::percent(1.0),
+                height: taffy::Dimension::percent(1.0),
+            },
+            ..taffy::Style::DEFAULT
+        }
+    }
+
+    fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
+        let children = cx.children();
+        let mut max_w: f32 = 0.;
+        let mut max_h: f32 = 0.;
+        for child in children {
+            let sz = cx.layout_child(child, constraints);
+            cx.place_child(child, Point::ZERO);
+            max_w = max_w.max(sz.width);
+            max_h = max_h.max(sz.height);
+        }
+        constraints.constrain(Size::new(max_w, max_h))
+    }
+
+    fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
+        cx.paint_children(scene);
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+
+    fn as_any_mut(&mut self) -> &mut dyn Any {
+        self
+    }
+}
+
+/// Retained slot for one mounted [`Widget`] node.
+pub(crate) struct WidgetPod {
+    pub(crate) parent: Option<NodeId>,
+    pub(crate) widget_type: TypeId,
+    pub(crate) widget: Option<Box<dyn Widget>>,
+    pub(crate) children: Vec<(Key, NodeId)>,
+    pub(crate) origin: Point,
+    pub(crate) size: Size,
+    pub(crate) world_rect: Rect,
+    pub(crate) dirty: DirtyFlags,
+    pub(crate) last_constraints: Option<BoxConstraints>,
+    pub(crate) cached_scene: Option<Scene>,
+    pub(crate) last_paint_state: (bool, bool, bool),
+}
+
+/// Scoped typed environment stack (replaces hardcoded fields on `UiContext`).
+#[derive(Default)]
+pub(crate) struct EnvStack {
+    slots: HashMap<TypeId, Vec<Box<dyn Any>>>,
+}
+
+impl EnvStack {
+    pub(crate) fn push<T: 'static>(&mut self, value: T) {
+        self.slots
+            .entry(TypeId::of::<T>())
+            .or_default()
+            .push(Box::new(value));
+    }
+
+    pub(crate) fn pop<T: 'static>(&mut self) {
+        if let Some(stack) = self.slots.get_mut(&TypeId::of::<T>()) {
+            stack.pop();
+        }
+    }
+
+    #[inline]
+    pub(crate) fn get<T: 'static>(&self) -> Option<&T> {
+        self.slots
+            .get(&TypeId::of::<T>())?
+            .last()?
+            .downcast_ref::<T>()
+    }
+}
+
+/// Internal storage of [`Tree`], borrowed by [`LayoutCx`] and [`PaintCx`].
+pub(crate) struct TreeInner {
+    pub(crate) pods: Vec<Option<WidgetPod>>,
+    free: Vec<usize>,
+    pub(crate) root: NodeId,
+    pub(crate) hovered: Option<NodeId>,
+    pub(crate) pressed: Option<NodeId>,
+    pub(crate) focused: Option<NodeId>,
+    pub(crate) visited: usize,
+    pub(crate) created: usize,
+    pub(crate) removed: usize,
+    pub(crate) duplicate_keys: usize,
+    pub(crate) layout_runs: usize,
+    pub(crate) paint_runs: usize,
+    pub(crate) overlays: Vec<NodeId>,
+    pub(crate) semantics_revision: u64,
+    pub(crate) child_scratch: Vec<Vec<(Key, NodeId)>>,
+    pub(crate) format_buf: String,
+    pub(crate) env: EnvStack,
+    pub(crate) viewport: Size,
+    pub(crate) animation_requested: bool,
+    pub(crate) rebuild_at: Option<std::time::Duration>,
+}
+
+impl TreeInner {
+    fn new() -> Self {
+        let mut inner = Self {
+            pods: Vec::new(),
+            free: Vec::new(),
+            root: NodeId(0),
+            hovered: None,
+            pressed: None,
+            focused: None,
+            visited: 0,
+            created: 0,
+            removed: 0,
+            duplicate_keys: 0,
+            layout_runs: 0,
+            paint_runs: 0,
+            overlays: Vec::new(),
+            semantics_revision: 0,
+            child_scratch: Vec::new(),
+            format_buf: String::new(),
+            env: EnvStack::default(),
+            viewport: Size::new(800., 600.),
+            animation_requested: false,
+            rebuild_at: None,
+        };
+        inner.root = inner.alloc_pod(None, TypeId::of::<RootWidget>(), Box::new(RootWidget));
+        inner
+    }
+
+    pub(crate) fn alloc_pod(
+        &mut self,
+        parent: Option<NodeId>,
+        widget_type: TypeId,
+        widget: Box<dyn Widget>,
+    ) -> NodeId {
+        self.created += 1;
+        let pod = WidgetPod {
+            parent,
+            widget_type,
+            widget: Some(widget),
+            children: Vec::new(),
+            origin: Point::ZERO,
+            size: Size::ZERO,
+            world_rect: Rect::ZERO,
+            dirty: DirtyFlags::ALL,
+            last_constraints: None,
+            cached_scene: None,
+            last_paint_state: (false, false, false),
+        };
+        if let Some(idx) = self.free.pop() {
+            self.pods[idx] = Some(pod);
+            NodeId(idx)
+        } else {
+            let idx = self.pods.len();
+            self.pods.push(Some(pod));
+            NodeId(idx)
+        }
+    }
+
+    /// Propagate dirty flags upward so unchanged sibling subtrees stay cached.
+    pub(crate) fn mark_dirty(&mut self, id: NodeId, flags: DirtyFlags) {
+        if flags.is_empty() {
+            return;
+        }
+        let mut current = Some(id);
+        while let Some(nid) = current {
+            let Some(pod) = self.pods.get_mut(nid.0).and_then(Option::as_mut) else {
+                break;
+            };
+            let prev = pod.dirty;
+            pod.dirty.insert(flags);
+            if flags.contains(DirtyFlags::PAINT) {
+                pod.cached_scene = None;
+            }
+            if pod.dirty == prev {
+                break;
+            }
+            current = pod.parent;
+        }
+    }
+
+    pub(crate) fn remove_subtree(&mut self, id: NodeId) {
+        if let Some(pod) = self.pods[id.0].take() {
+            self.removed += 1;
+            self.free.push(id.0);
+            if self.hovered == Some(id) {
+                self.hovered = None;
+            }
+            if self.pressed == Some(id) {
+                self.pressed = None;
+            }
+            if self.focused == Some(id) {
+                self.focused = None;
+            }
+            self.overlays.retain(|&oid| oid != id);
+            for (_, child) in pod.children {
+                self.remove_subtree(child);
+            }
+        }
+    }
+
+    #[inline]
+    pub(crate) fn pod(&self, id: NodeId) -> &WidgetPod {
+        self.pods[id.0].as_ref().expect("valid NodeId")
+    }
+
+    #[inline]
+    pub(crate) fn pod_mut(&mut self, id: NodeId) -> &mut WidgetPod {
+        self.pods[id.0].as_mut().expect("valid NodeId")
+    }
+
+    pub(crate) fn children_of(&self, id: NodeId) -> Vec<NodeId> {
+        self.pod(id).children.iter().map(|&(_, c)| c).collect()
+    }
+
+    pub(crate) fn set_child_origin(&mut self, child: NodeId, origin: Point) {
+        self.pod_mut(child).origin = origin;
+    }
+
+    pub(crate) fn taffy_style_of(&self, child: NodeId) -> taffy::Style {
+        self.pod(child)
+            .widget
+            .as_deref()
+            .map_or(taffy::Style::DEFAULT, Widget::taffy_style)
+    }
+
+    pub(crate) fn layout_node(
+        &mut self,
+        id: NodeId,
+        constraints: BoxConstraints,
+        text: &mut TextContext,
+        theme: &Theme,
+    ) -> Size {
+        if self
+            .pod(id)
+            .widget
+            .as_deref()
+            .is_some_and(Widget::is_overlay)
+        {
+            if !self.overlays.contains(&id) {
+                self.overlays.push(id);
+            }
+            return Size::ZERO;
+        }
+        self.layout_node_direct(id, constraints, text, theme)
+    }
+
+    pub(crate) fn layout_node_direct(
+        &mut self,
+        id: NodeId,
+        constraints: BoxConstraints,
+        text: &mut TextContext,
+        theme: &Theme,
+    ) -> Size {
+        {
+            let pod = self.pod(id);
+            if !pod.dirty.contains(DirtyFlags::LAYOUT) && pod.last_constraints == Some(constraints)
+            {
+                return pod.size;
+            }
+        }
+        self.layout_runs += 1;
+        let mut widget = self
+            .pod_mut(id)
+            .widget
+            .take()
+            .expect("re-entrant widget layout");
+        let size = {
+            let mut cx = LayoutCx {
+                tree: self,
+                text,
+                theme,
+                node_id: id,
+            };
+            widget.layout(&mut cx, constraints)
+        };
+        let pod = self.pod_mut(id);
+        pod.widget = Some(widget);
+        if pod.size != size {
+            pod.cached_scene = None;
+            pod.dirty.insert(DirtyFlags::PAINT);
+        }
+        pod.size = size;
+        pod.last_constraints = Some(constraints);
+        pod.dirty.remove(DirtyFlags::LAYOUT);
+        size
+    }
+
+    pub(crate) fn compute_world_rects(&mut self, id: NodeId, parent_origin: KurboPoint) {
+        let (origin, size, children) = {
+            let pod = self.pod_mut(id);
+            let world_origin = KurboPoint::new(
+                parent_origin.x + f64::from(pod.origin.x),
+                parent_origin.y + f64::from(pod.origin.y),
+            );
+            pod.world_rect = Rect::new(
+                world_origin.x,
+                world_origin.y,
+                world_origin.x + f64::from(pod.size.width),
+                world_origin.y + f64::from(pod.size.height),
+            );
+            let children: Vec<NodeId> = pod.children.iter().map(|&(_, c)| c).collect();
+            (world_origin, pod.size, children)
+        };
+        let _ = size;
+        for child in children {
+            self.compute_world_rects(child, origin);
+        }
+    }
+
+    pub(crate) fn paint_node(
+        &mut self,
+        id: NodeId,
+        parent_origin: KurboPoint,
+        scene: &mut Scene,
+        text: &mut TextContext,
+        theme: &Theme,
+    ) {
+        if self
+            .pod(id)
+            .widget
+            .as_deref()
+            .is_some_and(Widget::is_overlay)
+        {
+            return;
+        }
+        self.paint_node_direct(id, parent_origin, scene, text, theme);
+    }
+
+    pub(crate) fn paint_node_direct(
+        &mut self,
+        id: NodeId,
+        parent_origin: KurboPoint,
+        scene: &mut Scene,
+        text: &mut TextContext,
+        theme: &Theme,
+    ) {
+        let state = (
+            self.hovered == Some(id),
+            self.pressed == Some(id),
+            self.focused == Some(id),
+        );
+        let (origin, size) = {
+            let pod = self.pod(id);
+            if !pod.dirty.contains(DirtyFlags::PAINT)
+                && pod.last_paint_state == state
+                && let Some(cached) = &pod.cached_scene
+            {
+                let x = parent_origin.x + f64::from(pod.origin.x);
+                let y = parent_origin.y + f64::from(pod.origin.y);
+                scene.append_cached_scene(cached.clone(), Affine::translate((x, y)));
+                return;
+            }
+            (pod.origin, pod.size)
+        };
+
+        self.paint_runs += 1;
+        let widget = match self.pod_mut(id).widget.take() {
+            Some(w) => w,
+            None => return,
+        };
+        let local_rect = Rect::new(0., 0., f64::from(size.width), f64::from(size.height));
+        let mut local_scene = Scene::new();
+        {
+            let mut cx = PaintCx {
+                tree: self,
+                text,
+                theme,
+                node_id: id,
+                rect: local_rect,
+                hovered: state.0,
+                pressed: state.1,
+                focused: state.2,
+            };
+            widget.paint(&mut cx, &mut local_scene);
+        }
+        let x = parent_origin.x + f64::from(origin.x);
+        let y = parent_origin.y + f64::from(origin.y);
+        scene.append_cached_scene(local_scene.clone(), Affine::translate((x, y)));
+
+        let pod = self.pod_mut(id);
+        pod.widget = Some(widget);
+        pod.cached_scene = Some(local_scene);
+        pod.last_paint_state = state;
+        pod.dirty.remove(DirtyFlags::PAINT);
+    }
+
+    pub(crate) fn hit_path(&self, id: NodeId, point: KurboPoint, out: &mut Vec<NodeId>) {
+        let pod = self.pod(id);
+        if !pod.world_rect.contains(point) {
+            return;
+        }
+        out.push(id);
+        for &(_, child) in pod.children.iter().rev() {
+            let before = out.len();
+            self.hit_path(child, point, out);
+            if out.len() > before {
+                return;
+            }
+        }
+    }
+
+    pub(crate) fn hit_test(&self, id: NodeId, point: KurboPoint) -> Option<NodeId> {
+        let pod = self.pod(id);
+        if !pod.world_rect.contains(point) {
+            return None;
+        }
+        // Reverse paint order (top-most child wins)
+        for &(_, child) in pod.children.iter().rev() {
+            if let Some(hit) = self.hit_test(child, point) {
+                return Some(hit);
+            }
+        }
+        if pod.widget.as_deref().is_some_and(Widget::interactive) {
+            Some(id)
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn collect_focusable(&self, id: NodeId, out: &mut Vec<NodeId>) {
+        let pod = self.pod(id);
+        if pod.widget.as_deref().is_some_and(Widget::focusable) {
+            out.push(id);
+        }
+        for &(_, child) in &pod.children {
+            self.collect_focusable(child, out);
+        }
+    }
+
+    pub(crate) fn dispatch_to(&mut self, id: NodeId, event: &UiEvent) -> EventResult {
+        let rect = self.pod(id).world_rect;
+        let focused = self.focused == Some(id);
+        let mut request_focus = None;
+        let mut widget = match self.pod_mut(id).widget.take() {
+            Some(w) => w,
+            None => return EventResult::IGNORED,
+        };
+        let result = {
+            let mut cx = EventCx {
+                node_id: id,
+                rect,
+                focused,
+                request_focus: &mut request_focus,
+            };
+            widget.on_event(&mut cx, event)
+        };
+        let pod = self.pod_mut(id);
+        pod.widget = Some(widget);
+        let mut dirty = DirtyFlags::empty();
+        if result.request_paint {
+            dirty.insert(DirtyFlags::PAINT);
+        }
+        if result.request_layout {
+            dirty.insert(DirtyFlags::LAYOUT);
+        }
+        if !dirty.is_empty() {
+            self.mark_dirty(id, dirty);
+        }
+        if let Some(target) = request_focus {
+            if let Some(old) = self.focused
+                && old != target
+            {
+                self.mark_dirty(old, DirtyFlags::PAINT);
+            }
+            self.focused = Some(target);
+            self.mark_dirty(target, DirtyFlags::PAINT);
+        }
+        result
+    }
+}
+
+/// Frame statistics reported by [`Tree::declare`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TreeFrameStats {
+    pub visited: usize,
+    pub created: usize,
+    pub removed: usize,
+    pub duplicate_keys: usize,
+}
+
+/// Top-level retained UI tree driven by immediate declarations.
+pub struct Tree {
+    pub(crate) inner: TreeInner,
+    pub(crate) theme: Theme,
+    pub(crate) time: FrameTime,
+    pub(crate) needs_rebuild: bool,
+    pub(crate) needs_paint: bool,
+}
+
+impl Default for Tree {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Tree {
+    pub fn new() -> Self {
+        Self {
+            inner: TreeInner::new(),
+            theme: Theme::light(),
+            time: FrameTime {
+                now: Duration::ZERO,
+                delta: Duration::ZERO,
+            },
+            needs_rebuild: true,
+            needs_paint: true,
+        }
+    }
+
+    pub fn set_theme(&mut self, theme: Theme) {
+        if self.theme != theme {
+            self.theme = theme;
+            self.needs_paint = true;
+            for pod in self.inner.pods.iter_mut().flatten() {
+                pod.dirty.insert(DirtyFlags::PAINT);
+                pod.cached_scene = None;
+            }
+        }
+    }
+
+    pub fn last_layout_runs(&self) -> usize {
+        self.inner.layout_runs
+    }
+
+    pub fn last_paint_runs(&self) -> usize {
+        self.inner.paint_runs
+    }
+
+    pub fn theme(&self) -> &Theme {
+        &self.theme
+    }
+
+    pub fn set_time(&mut self, time: FrameTime) {
+        self.time = time;
+    }
+
+    pub fn set_viewport(&mut self, viewport: Size) {
+        self.inner.viewport = viewport;
+    }
+
+    pub fn animation_requested(&self) -> bool {
+        self.inner.animation_requested
+    }
+
+    pub fn rebuild_at(&self) -> Option<std::time::Duration> {
+        self.inner.rebuild_at
+    }
+
+    pub fn time(&self) -> FrameTime {
+        self.time
+    }
+
+    pub fn focused(&self) -> Option<NodeId> {
+        self.inner.focused
+    }
+
+    pub fn hovered(&self) -> Option<NodeId> {
+        self.inner.hovered
+    }
+
+    pub fn rect_of(&self, id: NodeId) -> Rect {
+        self.inner.pod(id).world_rect
+    }
+
+    pub fn size_of(&self, id: NodeId) -> Size {
+        self.inner.pod(id).size
+    }
+
+    /// Execute one immediate declaration pass against the retained tree.
+    pub fn declare(&mut self, build: impl FnOnce(&mut Ui<'_>)) -> TreeFrameStats {
+        self.inner.visited = 0;
+        self.inner.created = 0;
+        self.inner.removed = 0;
+        self.inner.duplicate_keys = 0;
+        self.inner.animation_requested = false;
+        self.inner.rebuild_at = None;
+        let root = self.inner.root;
+        let scratch = self.inner.child_scratch.pop().unwrap_or_default();
+        let mut ui = Ui::new(&mut self.inner, &self.theme, self.time, root, scratch);
+        build(&mut ui);
+        ui.finish_parent();
+        self.needs_rebuild = false;
+        self.needs_paint = true;
+        TreeFrameStats {
+            visited: self.inner.visited,
+            created: self.inner.created,
+            removed: self.inner.removed,
+            duplicate_keys: self.inner.duplicate_keys,
+        }
+    }
+
+    /// Run layout for the entire tree within `viewport` (logical DIPs).
+    pub fn layout(&mut self, text: &mut TextContext, viewport: Size) {
+        self.inner.layout_runs = 0;
+        self.inner.overlays.clear();
+        let root = self.inner.root;
+        self.inner
+            .layout_node_direct(root, BoxConstraints::tight(viewport), text, &self.theme);
+        if self.inner.layout_runs > 0 {
+            self.inner.compute_world_rects(root, KurboPoint::ZERO);
+        }
+        let overlays = self.inner.overlays.clone();
+        for overlay_id in overlays {
+            self.inner.set_child_origin(overlay_id, Point::ZERO);
+            self.inner.layout_node_direct(
+                overlay_id,
+                BoxConstraints::tight(viewport),
+                text,
+                &self.theme,
+            );
+            self.inner.compute_world_rects(overlay_id, KurboPoint::ZERO);
+        }
+    }
+
+    /// Paint the retained tree into `scene`.
+    pub fn paint(&mut self, scene: &mut Scene, text: &mut TextContext, viewport: Size) {
+        self.inner.paint_runs = 0;
+        scene.reset();
+        let bg = resolve_color(&self.theme, crate::Color::Surface);
+        let bounds = Rect::new(
+            0.,
+            0.,
+            f64::from(viewport.width),
+            f64::from(viewport.height),
+        );
+        scene.fill(Fill::NonZero, Affine::IDENTITY, bg, None, &bounds);
+        let root = self.inner.root;
+        self.inner
+            .paint_node_direct(root, KurboPoint::ZERO, scene, text, &self.theme);
+        let overlays = self.inner.overlays.clone();
+        for overlay_id in overlays {
+            self.inner
+                .paint_node_direct(overlay_id, KurboPoint::ZERO, scene, text, &self.theme);
+        }
+        self.needs_paint = false;
+    }
+
+    /// Build an immutable AccessKit-compatible [`SemanticSnapshot`] of the retained tree.
+    pub fn build_semantic_snapshot(&mut self) -> Arc<SemanticSnapshot> {
+        self.inner.semantics_revision += 1;
+        let mut nodes = Vec::new();
+        let mut root_children = Vec::new();
+        let mut modal_root = None;
+        for &overlay_id in self.inner.overlays.iter().rev() {
+            if self
+                .inner
+                .pod(overlay_id)
+                .widget
+                .as_deref()
+                .is_some_and(Widget::is_modal)
+            {
+                modal_root = Some((overlay_id.0 as u64) + 1);
+                break;
+            }
+        }
+        self.project_semantics(self.inner.root, &mut nodes, &mut root_children);
+        Arc::new(SemanticSnapshot {
+            revision: self.inner.semantics_revision,
+            nodes,
+            root_children,
+            focus: self.inner.focused.map(|id| (id.0 as u64) + 1),
+            modal_root,
+            hosted_text: None,
+            input_text: std::collections::BTreeMap::new(),
+        })
+    }
+
+    fn project_semantics(
+        &self,
+        id: NodeId,
+        nodes: &mut Vec<SemanticNode>,
+        parent_children: &mut Vec<u64>,
+    ) {
+        let pod = self.inner.pod(id);
+        let sem_id = (id.0 as u64) + 1;
+        let mut node = SemanticNode {
+            id: sem_id,
+            role: SemanticRole::Generic,
+            label: None,
+            value: None,
+            numeric_value: None,
+            min_numeric_value: None,
+            max_numeric_value: None,
+            numeric_value_step: None,
+            bounds: [
+                pod.world_rect.x0 as f32,
+                pod.world_rect.y0 as f32,
+                pod.world_rect.x1 as f32,
+                pod.world_rect.y1 as f32,
+            ],
+            children: Vec::new(),
+            controls: Vec::new(),
+            described_by: Vec::new(),
+            relations: None,
+            active_descendant: None,
+            disabled: false,
+            states: SemanticStates::default(),
+        };
+        if let Some(widget) = pod.widget.as_deref() {
+            let cx = crate::widget::AccessCx {
+                theme: &self.theme,
+                rect: pod.world_rect,
+                focused: self.inner.focused == Some(id),
+            };
+            widget.accessibility(&cx, &mut node);
+        }
+        let has_meaning =
+            node.role != SemanticRole::Generic || node.label.is_some() || node.value.is_some();
+        if has_meaning {
+            let slot_idx = nodes.len();
+            nodes.push(node);
+            parent_children.push(sem_id);
+            let mut child_ids = Vec::new();
+            for &(_, child) in &pod.children {
+                self.project_semantics(child, nodes, &mut child_ids);
+            }
+            nodes[slot_idx].children = child_ids;
+        } else {
+            let mut child_ids = Vec::new();
+            for &(_, child) in &pod.children {
+                self.project_semantics(child, nodes, &mut child_ids);
+            }
+            parent_children.extend(child_ids);
+        }
+    }
+
+    /// Route a platform [`UiEvent`] through hit-testing, focus, and retained widgets.
+    pub fn handle_event(&mut self, event: &UiEvent) -> EventResult {
+        match event {
+            UiEvent::Pointer(ev) => {
+                let pt = KurboPoint::new(ev.position.x, ev.position.y);
+                let mut hit = None;
+                let mut blocked_by_modal = false;
+                for &overlay_id in self.inner.overlays.iter().rev() {
+                    if let Some(h) = self.inner.hit_test(overlay_id, pt) {
+                        hit = Some(h);
+                        break;
+                    }
+                    if self
+                        .inner
+                        .pod(overlay_id)
+                        .widget
+                        .as_deref()
+                        .is_some_and(Widget::is_modal)
+                    {
+                        blocked_by_modal = true;
+                        break;
+                    }
+                }
+                if hit.is_none() && !blocked_by_modal {
+                    hit = self.inner.hit_test(self.inner.root, pt);
+                }
+                match ev.phase {
+                    PointerPhase::Move => {
+                        let mut result = EventResult::IGNORED;
+                        if self.inner.hovered != hit {
+                            if let Some(old) = self.inner.hovered {
+                                self.inner.mark_dirty(old, DirtyFlags::PAINT);
+                            }
+                            self.inner.hovered = hit;
+                            if let Some(new) = hit {
+                                self.inner.mark_dirty(new, DirtyFlags::PAINT);
+                            }
+                            result.request_paint = true;
+                            self.needs_paint = true;
+                        }
+                        if let Some(target) = self.inner.pressed.or(hit) {
+                            let r = self.inner.dispatch_to(target, event);
+                            result.handled |= r.handled;
+                            result.request_rebuild |= r.request_rebuild;
+                            result.request_paint |= r.request_paint;
+                            result.request_layout |= r.request_layout;
+                        }
+                        if result.request_rebuild {
+                            self.needs_rebuild = true;
+                        }
+                        if result.request_paint {
+                            self.needs_paint = true;
+                        }
+                        result
+                    }
+                    PointerPhase::Down => {
+                        if ev.button == Some(PointerButton::Primary) {
+                            self.inner.pressed = hit;
+                            if let Some(target) = hit {
+                                if self
+                                    .inner
+                                    .pod(target)
+                                    .widget
+                                    .as_deref()
+                                    .is_some_and(Widget::focusable)
+                                {
+                                    self.inner.focused = Some(target);
+                                }
+                                let r = self.inner.dispatch_to(target, event);
+                                if r.request_rebuild {
+                                    self.needs_rebuild = true;
+                                }
+                                self.needs_paint = true;
+                                return EventResult {
+                                    handled: true,
+                                    request_paint: true,
+                                    ..r
+                                };
+                            }
+                            self.inner.focused = None;
+                            self.needs_paint = true;
+                        }
+                        EventResult::IGNORED
+                    }
+                    PointerPhase::Up | PointerPhase::Cancel => {
+                        let pressed = self.inner.pressed.take();
+                        let target = pressed.or(hit);
+                        if let Some(target) = target {
+                            let r = self.inner.dispatch_to(target, event);
+                            if r.request_rebuild {
+                                self.needs_rebuild = true;
+                            }
+                            self.needs_paint = true;
+                            return EventResult {
+                                request_paint: true,
+                                ..r
+                            };
+                        }
+                        EventResult::IGNORED
+                    }
+                    PointerPhase::Leave => {
+                        if let Some(old) = self.inner.hovered.take() {
+                            self.inner.pod_mut(old).dirty.insert(DirtyFlags::PAINT);
+                            self.needs_paint = true;
+                            return EventResult {
+                                handled: false,
+                                request_paint: true,
+                                ..EventResult::IGNORED
+                            };
+                        }
+                        EventResult::IGNORED
+                    }
+                    PointerPhase::Enter => EventResult::IGNORED,
+                }
+            }
+            UiEvent::Key(ev) => {
+                if ev.phase == KeyPhase::Down
+                    && ev.key == "Escape"
+                    && let Some(&overlay_id) = self.inner.overlays.last()
+                {
+                    let r = self.inner.dispatch_to(overlay_id, event);
+                    if r.handled {
+                        if r.request_rebuild {
+                            self.needs_rebuild = true;
+                        }
+                        if r.request_paint {
+                            self.needs_paint = true;
+                        }
+                        return r;
+                    }
+                }
+                if ev.phase == KeyPhase::Down && ev.key == "Tab" {
+                    let mut focusables = Vec::new();
+                    let focus_root = self
+                        .inner
+                        .overlays
+                        .iter()
+                        .rev()
+                        .copied()
+                        .find(|&id| {
+                            self.inner
+                                .pod(id)
+                                .widget
+                                .as_deref()
+                                .is_some_and(Widget::is_modal)
+                        })
+                        .unwrap_or(self.inner.root);
+                    self.inner.collect_focusable(focus_root, &mut focusables);
+                    if !focusables.is_empty() {
+                        let next = match self
+                            .inner
+                            .focused
+                            .and_then(|f| focusables.iter().position(|&id| id == f))
+                        {
+                            Some(idx) if ev.modifiers.shift() => {
+                                (idx + focusables.len() - 1) % focusables.len()
+                            }
+                            Some(idx) => (idx + 1) % focusables.len(),
+                            None if ev.modifiers.shift() => focusables.len() - 1,
+                            None => 0,
+                        };
+                        self.inner.focused = Some(focusables[next]);
+                        self.needs_paint = true;
+                        return EventResult {
+                            handled: true,
+                            request_paint: true,
+                            ..EventResult::IGNORED
+                        };
+                    }
+                }
+                if let Some(target) = self.inner.focused {
+                    let r = self.inner.dispatch_to(target, event);
+                    if r.request_rebuild {
+                        self.needs_rebuild = true;
+                    }
+                    if r.request_paint {
+                        self.needs_paint = true;
+                    }
+                    return r;
+                }
+                EventResult::IGNORED
+            }
+            UiEvent::Wheel(ev) => {
+                let pt = KurboPoint::new(ev.position.x, ev.position.y);
+                let mut path = Vec::new();
+                self.inner.hit_path(self.inner.root, pt, &mut path);
+                for target in path.into_iter().rev() {
+                    let r = self.inner.dispatch_to(target, event);
+                    if r.handled {
+                        if r.request_rebuild {
+                            self.needs_rebuild = true;
+                        }
+                        if r.request_paint || r.request_layout {
+                            self.needs_paint = true;
+                        }
+                        return r;
+                    }
+                }
+                EventResult::IGNORED
+            }
+            UiEvent::TextInput(_) | UiEvent::Ime(_) => {
+                if let Some(target) = self.inner.focused {
+                    let r = self.inner.dispatch_to(target, event);
+                    if r.request_rebuild {
+                        self.needs_rebuild = true;
+                    }
+                    if r.request_paint {
+                        self.needs_paint = true;
+                    }
+                    return r;
+                }
+                EventResult::IGNORED
+            }
+            _ => EventResult::IGNORED,
+        }
+    }
+
+    /// Look up the first retained widget of type `W` (useful in deterministic tests).
+    pub fn find_widget<W: Widget>(&self, pred: impl Fn(&W) -> bool) -> Option<NodeId> {
+        for (idx, pod) in self.inner.pods.iter().enumerate() {
+            let Some(pod) = pod else { continue };
+            if let Some(w) = pod
+                .widget
+                .as_deref()
+                .and_then(|w| w.as_any().downcast_ref::<W>())
+                && pred(w)
+            {
+                return Some(NodeId(idx));
+            }
+        }
+        None
+    }
+}

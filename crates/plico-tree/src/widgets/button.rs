@@ -1,0 +1,526 @@
+//! Owned `button(...)` and `button_base(...)` builders with hover/press/focus/click
+//! and keyboard activation (Enter / Space).
+
+use std::borrow::Cow;
+use std::hash::Hash;
+use std::sync::Arc;
+
+use kurbo::{Affine, Stroke};
+use plico::SvgAsset;
+use plico_renderer::{
+    KeyPhase, PointerButton, PointerPhase, Scene, UiEvent,
+    corner_shape::corner_shape,
+    style::{CornerRadii, TextAlign},
+    svg::SvgImage,
+    text::{brush_for_color, layout_text_styled, single_line_text_metrics},
+};
+
+use crate::{
+    impl_box_style_methods,
+    key::Key,
+    style::{BoxStyle, Color, Edges, FlexDirection, resolve_color},
+    ui::Ui,
+    widget::{
+        BoxConstraints, DirtyFlags, EventCx, EventResult, InnerResponse, LayoutCx, PaintCx,
+        Response, Size, Widget, WidgetSpec,
+    },
+};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ButtonVariant {
+    #[default]
+    Standard,
+    Primary,
+    Ghost,
+    CustomBase,
+}
+
+/// Retained interactive button widget.
+pub struct ButtonWidget {
+    pub label: String,
+    pub aria_label: Option<String>,
+    pub icon_source: Option<&'static str>,
+    pub icon_size: f32,
+    pub variant: ButtonVariant,
+    pub style: BoxStyle,
+    pub font_size: f32,
+    pub weight: u16,
+    pressed_inside: bool,
+    pending_click: bool,
+    cached_arc: Arc<str>,
+    cached_icon_rgb: u32,
+    cached_icon: Option<SvgImage>,
+}
+
+impl ButtonWidget {
+    fn ensure_icon(&mut self, rgb: u32) {
+        if let Some(src) = self.icon_source {
+            if self.cached_icon.is_none() || self.cached_icon_rgb != rgb {
+                self.cached_icon_rgb = rgb;
+                self.cached_icon = SvgImage::parse_with_current_color(src, rgb).ok();
+            }
+        } else {
+            self.cached_icon = None;
+        }
+    }
+}
+
+impl Widget for ButtonWidget {
+    fn taffy_style(&self) -> taffy::Style {
+        self.style.to_taffy_flex(FlexDirection::Row)
+    }
+
+    fn focusable(&self) -> bool {
+        !self.style.disabled
+    }
+
+    fn interactive(&self) -> bool {
+        !self.style.disabled
+    }
+
+    fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
+        let children = cx.children();
+        if !children.is_empty() {
+            // Custom children layout (button_base)
+            let mut total_w: f32 = self.style.padding.left + self.style.padding.right;
+            let mut max_h: f32 = 0.;
+            let mut x = self.style.padding.left;
+            for (i, child) in children.iter().copied().enumerate() {
+                let sz = cx.layout_child(child, BoxConstraints::loose(constraints.max));
+                cx.place_child(child, crate::widget::Point::new(x, self.style.padding.top));
+                x += sz.width + self.style.gap;
+                total_w += sz.width + if i > 0 { self.style.gap } else { 0. };
+                max_h = max_h.max(sz.height);
+            }
+            let fallback_h = (max_h + self.style.padding.top + self.style.padding.bottom).max(
+                match self.style.min_height {
+                    crate::Length::Px(v) => v,
+                    _ => 0.,
+                },
+            );
+            return self.style.resolve_size(constraints, total_w, fallback_h);
+        }
+
+        if self.cached_arc.as_ref() != self.label.as_str() {
+            self.cached_arc = Arc::from(self.label.as_str());
+        }
+        let fg = match self.variant {
+            ButtonVariant::Primary => Color::OnAccent,
+            _ => Color::Foreground,
+        };
+        self.ensure_icon(cx.theme().resolve(fg));
+        let icon_w = if self.icon_source.is_some() {
+            self.icon_size
+        } else {
+            0.
+        };
+        let (text_w, text_h) = if self.label.is_empty() {
+            (0., 0.)
+        } else {
+            let rgba = brush_for_color(resolve_color(cx.theme(), fg));
+            let layout = layout_text_styled(
+                cx.text(),
+                self.cached_arc.clone(),
+                self.font_size,
+                f32::from(self.weight),
+                false,
+                None,
+                TextAlign::Center,
+                rgba,
+                Arc::from([]),
+                None,
+                None,
+            );
+            (layout.width().ceil(), layout.height().ceil())
+        };
+        let gap = if icon_w > 0. && text_w > 0. {
+            self.style.gap.max(6.)
+        } else {
+            0.
+        };
+        let fallback_w = icon_w + gap + text_w + self.style.padding.left + self.style.padding.right;
+        let min_h = match self.style.min_height {
+            crate::Length::Px(v) => v,
+            _ => f32::from(cx.theme().metrics.control_height),
+        };
+        let fallback_h =
+            (text_h.max(icon_w) + self.style.padding.top + self.style.padding.bottom).max(min_h);
+        self.style.resolve_size(constraints, fallback_w, fallback_h)
+    }
+
+    fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
+        let mut style = self.style;
+        match self.variant {
+            ButtonVariant::Primary => {
+                style.background.get_or_insert(Color::Accent);
+                style.hover_background.get_or_insert(Color::AccentHover);
+                style.pressed_background.get_or_insert(Color::AccentPressed);
+            }
+            ButtonVariant::Standard => {
+                style.background.get_or_insert(Color::Control);
+                style.hover_background.get_or_insert(Color::ControlHover);
+                style
+                    .pressed_background
+                    .get_or_insert(Color::ControlPressed);
+                if style.border_width == 0. {
+                    style.border_width = 1.;
+                    style.border_color = Some(Color::Border);
+                }
+            }
+            ButtonVariant::Ghost => {
+                style.hover_background.get_or_insert(Color::ControlHover);
+                style
+                    .pressed_background
+                    .get_or_insert(Color::ControlPressed);
+            }
+            ButtonVariant::CustomBase => {}
+        }
+
+        cx.paint_box(scene, &style);
+
+        // Focus ring
+        if cx.focused() && !style.disabled {
+            let focus_brush = resolve_color(cx.theme(), Color::Focus);
+            let ring_rect = cx.rect().inflate(1.5, 1.5);
+            let ring = corner_shape(
+                ring_rect,
+                CornerRadii::uniform(style.radius + 1.5),
+                style.corner_smoothing,
+            );
+            scene.stroke(&Stroke::new(2.), Affine::IDENTITY, focus_brush, None, &ring);
+        }
+
+        if self.variant == ButtonVariant::CustomBase {
+            cx.paint_children(scene);
+            return;
+        }
+
+        let fg = match self.variant {
+            ButtonVariant::Primary => Color::OnAccent,
+            _ => Color::Foreground,
+        };
+        let rect = cx.rect();
+        let icon_w = if self.cached_icon.is_some() {
+            f64::from(self.icon_size)
+        } else {
+            0.
+        };
+        let text_layout = if self.label.is_empty() {
+            None
+        } else {
+            let arc = if self.cached_arc.as_ref() == self.label.as_str() {
+                self.cached_arc.clone()
+            } else {
+                Arc::from(self.label.as_str())
+            };
+            let rgba = brush_for_color(resolve_color(cx.theme(), fg));
+            Some(layout_text_styled(
+                cx.text(),
+                arc,
+                self.font_size,
+                f32::from(self.weight),
+                false,
+                None,
+                TextAlign::Start,
+                rgba,
+                Arc::from([]),
+                None,
+                None,
+            ))
+        };
+        let text_w = text_layout.as_ref().map_or(0., |l| f64::from(l.width()));
+        let gap = if icon_w > 0. && text_w > 0. {
+            f64::from(self.style.gap.max(6.))
+        } else {
+            0.
+        };
+        let total = icon_w + gap + text_w;
+        let mut cursor_x = rect.x0 + ((rect.width() - total).max(0.) * 0.5);
+        if let Some(img) = &self.cached_icon {
+            let [iw, ih] = img.size();
+            if iw > 0. && ih > 0. {
+                let s = f64::from(self.icon_size);
+                let iy = rect.y0 + ((rect.height() - s).max(0.) * 0.5);
+                let transform = Affine::translate((cursor_x, iy))
+                    * Affine::scale_non_uniform(s / f64::from(iw), s / f64::from(ih));
+                scene.draw_svg(img.document().clone(), transform);
+                cursor_x += icon_w + gap;
+            }
+        }
+        if let Some(layout) = text_layout {
+            let glyph_scene = cx.text().glyph_scene(&layout);
+            let y_off = single_line_text_metrics(&layout, rect.height() as f32)
+                .map_or(0., |m| f64::from(m.line_box[1]));
+            scene.append_cached_scene(
+                (*glyph_scene).clone(),
+                Affine::translate((cursor_x, rect.y0 + y_off)),
+            );
+        }
+    }
+
+    fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
+        if self.style.disabled {
+            return EventResult::IGNORED;
+        }
+        match event {
+            UiEvent::Pointer(ev) => match ev.phase {
+                PointerPhase::Down if ev.button == Some(PointerButton::Primary) => {
+                    self.pressed_inside = true;
+                    cx.focus_self();
+                    EventResult {
+                        handled: true,
+                        request_paint: true,
+                        ..EventResult::IGNORED
+                    }
+                }
+                PointerPhase::Up if self.pressed_inside => {
+                    self.pressed_inside = false;
+                    let inside = cx
+                        .rect()
+                        .contains(kurbo::Point::new(ev.position.x, ev.position.y));
+                    if inside {
+                        self.pending_click = true;
+                        EventResult::REBUILD
+                    } else {
+                        EventResult {
+                            handled: true,
+                            request_paint: true,
+                            ..EventResult::IGNORED
+                        }
+                    }
+                }
+                PointerPhase::Cancel => {
+                    self.pressed_inside = false;
+                    EventResult {
+                        handled: false,
+                        request_paint: true,
+                        ..EventResult::IGNORED
+                    }
+                }
+                _ => EventResult::IGNORED,
+            },
+            UiEvent::Key(ev)
+                if cx.focused()
+                    && ev.phase == KeyPhase::Down
+                    && matches!(ev.key.as_str(), "Enter" | " ") =>
+            {
+                self.pending_click = true;
+                EventResult::REBUILD
+            }
+            _ => EventResult::IGNORED,
+        }
+    }
+
+    fn accessibility(&self, _cx: &crate::AccessCx<'_>, node: &mut plico_renderer::SemanticNode) {
+        node.role = plico_renderer::SemanticRole::Button;
+        node.label = Some(
+            self.aria_label
+                .clone()
+                .unwrap_or_else(|| self.label.clone()),
+        );
+        node.disabled = self.style.disabled;
+        if self.style.selected {
+            node.states.selected = Some(true);
+        }
+    }
+
+    crate::impl_widget_any!();
+}
+
+/// Owned button builder.
+#[must_use = "call .show(ui) to render"]
+pub struct Button<'t> {
+    key: Option<Key>,
+    label: Cow<'t, str>,
+    aria_label: Option<Cow<'t, str>>,
+    icon_source: Option<&'static str>,
+    icon_size: f32,
+    variant: ButtonVariant,
+    style: BoxStyle,
+    font_size: Option<f32>,
+    weight: u16,
+}
+
+impl<'t> Button<'t> {
+    impl_box_style_methods!(style);
+
+    pub fn key(mut self, key: impl Hash) -> Self {
+        self.key = Some(Key::of(key));
+        self
+    }
+
+    pub fn icon(mut self, asset: &SvgAsset) -> Self {
+        self.icon_source = Some(asset.source());
+        self
+    }
+
+    pub fn icon_size(mut self, size: f32) -> Self {
+        self.icon_size = size;
+        self
+    }
+
+    pub fn aria_label(mut self, label: impl Into<Cow<'t, str>>) -> Self {
+        self.aria_label = Some(label.into());
+        self
+    }
+
+    pub fn primary(mut self) -> Self {
+        self.variant = ButtonVariant::Primary;
+        self
+    }
+
+    pub fn ghost(mut self) -> Self {
+        self.variant = ButtonVariant::Ghost;
+        self
+    }
+
+    pub fn font_size(mut self, size: f32) -> Self {
+        self.font_size = Some(size);
+        self
+    }
+
+    pub fn weight(mut self, weight: u16) -> Self {
+        self.weight = weight;
+        self
+    }
+
+    /// Submit a standard label button.
+    #[track_caller]
+    pub fn show(mut self, ui: &mut Ui<'_>) -> Response {
+        let m = ui.theme().metrics;
+        if self.font_size.is_none() {
+            self.font_size = Some(f32::from(m.font_size));
+        }
+        if self.style.radius == 0. {
+            self.style.radius = f32::from(m.radius);
+        }
+        if self.style.padding == Edges::all(0.) {
+            self.style.padding = Edges::new(6., 12., 6., 12.);
+        }
+        let (id, mut resp) = ui.widget(self);
+        resp.hovered = ui.is_hovered(id);
+        resp.focused = ui.is_focused(id);
+        resp
+    }
+
+    /// Submit a custom-content button container (`button_base`).
+    #[track_caller]
+    pub fn show_children<R>(
+        mut self,
+        ui: &mut Ui<'_>,
+        children: impl FnOnce(&mut Ui<'_>) -> R,
+    ) -> InnerResponse<R> {
+        self.variant = ButtonVariant::CustomBase;
+        let (id, mut response, inner) = ui.container(self, children);
+        response.hovered = ui.is_hovered(id);
+        response.focused = ui.is_focused(id);
+        InnerResponse { inner, response }
+    }
+}
+
+impl WidgetSpec for Button<'_> {
+    type Widget = ButtonWidget;
+    type Response = Response;
+
+    fn explicit_key(&self) -> Option<Key> {
+        self.key
+    }
+
+    fn mount(self) -> (Self::Widget, Self::Response) {
+        let s = self.label.into_owned();
+        let cached_arc = Arc::from(s.as_str());
+        let enabled = !self.style.disabled;
+        (
+            ButtonWidget {
+                label: s,
+                aria_label: self.aria_label.map(Cow::into_owned),
+                icon_source: self.icon_source,
+                icon_size: self.icon_size,
+                variant: self.variant,
+                style: self.style,
+                font_size: self.font_size.unwrap_or(14.),
+                weight: self.weight,
+                pressed_inside: false,
+                pending_click: false,
+                cached_arc,
+                cached_icon_rgb: 0,
+                cached_icon: None,
+            },
+            Response {
+                enabled,
+                ..Response::default()
+            },
+        )
+    }
+
+    fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
+        let mut dirty = DirtyFlags::empty();
+        let font_size = self.font_size.unwrap_or(14.);
+        if widget.label.as_str() != self.label.as_ref() {
+            widget.label.clear();
+            widget.label.push_str(&self.label);
+            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
+        }
+        if widget.aria_label.as_deref() != self.aria_label.as_deref() {
+            widget.aria_label = self.aria_label.map(Cow::into_owned);
+        }
+        if widget.icon_source != self.icon_source || widget.icon_size != self.icon_size {
+            widget.icon_source = self.icon_source;
+            widget.icon_size = self.icon_size;
+            widget.cached_icon = None;
+            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
+        }
+        if widget.variant != self.variant
+            || widget.style != self.style
+            || widget.font_size != font_size
+            || widget.weight != self.weight
+        {
+            widget.variant = self.variant;
+            widget.style = self.style;
+            widget.font_size = font_size;
+            widget.weight = self.weight;
+            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
+        }
+        let clicked = !self.style.disabled && std::mem::take(&mut widget.pending_click);
+        (
+            dirty,
+            Response {
+                clicked,
+                enabled: !self.style.disabled,
+                ..Response::default()
+            },
+        )
+    }
+}
+
+/// Declare a themed button.
+#[inline]
+pub fn button<'t>(label: impl Into<Cow<'t, str>>) -> Button<'t> {
+    Button {
+        key: None,
+        label: label.into(),
+        aria_label: None,
+        icon_source: None,
+        icon_size: 15.,
+        variant: ButtonVariant::Standard,
+        style: BoxStyle::default(),
+        font_size: None,
+        weight: 500,
+    }
+}
+
+/// Declare an unstyled button container (render children via `.show_children(ui, |ui| ...)`).
+#[inline]
+pub fn button_base<'t>(accessible_label: impl Into<Cow<'t, str>>) -> Button<'t> {
+    Button {
+        key: None,
+        label: accessible_label.into(),
+        aria_label: None,
+        icon_source: None,
+        icon_size: 15.,
+        variant: ButtonVariant::CustomBase,
+        style: BoxStyle::default(),
+        font_size: None,
+        weight: 500,
+    }
+}

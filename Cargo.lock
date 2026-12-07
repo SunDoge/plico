@@ -710,21 +710,18 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 name = "backend-settings"
 version = "0.7.1"
 dependencies = [
- "fltk",
  "libc",
  "plico",
  "plico-desktop",
  "plico-example-icons",
- "plico-fltk",
  "plico-motion",
- "plico-nsh",
  "plico-renderer",
  "plico-runtime",
  "plico-shell",
+ "plico-tree",
  "snafu",
  "tracing",
  "tracing-subscriber",
- "usage-rs",
 ]
 
 [[package]]
@@ -3460,6 +3457,7 @@ dependencies = [
  "plico-desktop",
  "plico-dev",
  "plico-runtime",
+ "plico-tree",
 ]
 
 [[package]]
@@ -3811,10 +3809,10 @@ dependencies = [
  "open",
  "plico",
  "plico-desktop",
- "plico-dev",
  "plico-example-icons",
  "plico-renderer",
  "plico-runtime",
+ "plico-tree",
  "plico-video",
  "rfd",
  "serde",
@@ -5911,6 +5909,7 @@ dependencies = [
  "plico-example-icons",
  "plico-renderer",
  "plico-shell",
+ "plico-tree",
  "snafu",
  "usage-rs",
 ]
@@ -8215,6 +8214,7 @@ dependencies = [
  "plico-dev",
  "plico-renderer",
  "plico-runtime",
+ "plico-tree",
  "serde",
  "serde_json",
 ]
@@ -8282,6 +8282,7 @@ dependencies = [
  "plico-renderer",
  "plico-runtime",
  "plico-shell",
+ "plico-tree",
  "plico-wgpu",
  "pollster 1.0.1",
  "serde",
@@ -8728,6 +8729,21 @@ dependencies = [
  "tracing",
  "usage-rs",
  "wgpu 31.0.1",
+]
+
+[[package]]
+name = "plico-tree"
+version = "0.7.1"
+dependencies = [
+ "bitflags 2.13.2",
+ "kurbo",
+ "parley 0.12.0",
+ "peniko",
+ "plico",
+ "plico-desktop",
+ "plico-motion",
+ "plico-renderer",
+ "taffy 0.16.1",
 ]
 
 [[package]]
@@ -10207,11 +10223,13 @@ name = "services-demo"
 version = "0.7.1"
 dependencies = [
  "plico",
+ "plico-app-host",
  "plico-desktop",
  "plico-dev",
  "plico-example-icons",
  "plico-renderer",
  "plico-shell",
+ "plico-tree",
  "serde",
  "snafu",
  "usage-rs",
@@ -10260,8 +10278,8 @@ version = "0.7.1"
 dependencies = [
  "plico",
  "plico-desktop",
- "plico-dev",
  "plico-example-icons",
+ "plico-tree",
  "snafu",
  "usage-rs",
 ]
@@ -11077,6 +11095,7 @@ dependencies = [
  "plico-example-icons",
  "plico-renderer",
  "plico-terminal",
+ "plico-tree",
  "serde_json",
  "snafu",
  "usage-rs",

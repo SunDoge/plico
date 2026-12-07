@@ -1,8 +1,9 @@
 //! A native command palette. The catalog is synthetic; application entries are
-//! previews, never shell commands. Native buffers and host actions are not serialized.
+//! previews, never shell commands.
 pub mod icons;
-use plico::{InputEdit, prelude::*};
-use plico_desktop::{EffectPayload, EffectQueue, EffectRequest, HostView, WindowCommand};
+use plico::{InputEdit, SvgAsset};
+use plico_desktop::{EffectPayload, EffectQueue, EffectRequest, WindowCommand};
+use plico_tree::{fmt, prelude::*};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub enum Category {
@@ -11,6 +12,7 @@ pub enum Category {
     Applications,
     Commands,
 }
+
 #[derive(Clone, Copy)]
 enum Action {
     Preview,
@@ -18,6 +20,7 @@ enum Action {
     Clear,
     Close,
 }
+
 struct Entry {
     id: &'static str,
     title: &'static str,
@@ -26,6 +29,7 @@ struct Entry {
     icon: &'static SvgAsset,
     action: Action,
 }
+
 static ENTRIES: &[Entry] = &[
     Entry {
         id: "code",
@@ -119,7 +123,8 @@ static ENTRIES: &[Entry] = &[
 
 #[derive(Default)]
 struct LauncherModel {
-    query: TextBuffer,
+    query: String,
+    composing: bool,
     dark: bool,
     category: Category,
     matches: Vec<usize>,
@@ -131,6 +136,7 @@ struct LauncherModel {
     feedback: String,
     effects: EffectQueue,
 }
+
 impl LauncherModel {
     fn new() -> Self {
         Self {
@@ -141,12 +147,12 @@ impl LauncherModel {
             ..Self::default()
         }
     }
+
     fn refresh(&mut self) {
-        let query = self.query.text().unwrap_or_default();
-        if query == self.last_query && self.category == self.last_category {
+        if self.query == self.last_query && self.category == self.last_category {
             return;
         }
-        let normalized = query.trim().to_lowercase();
+        let normalized = self.query.trim().to_lowercase();
         self.matches.clear();
         for (i, entry) in ENTRIES.iter().enumerate() {
             let application = matches!(entry.action, Action::Preview);
@@ -168,11 +174,12 @@ impl LauncherModel {
         self.matches
             .sort_by_key(|i| !ENTRIES[*i].title.to_lowercase().starts_with(&normalized));
         self.selected = (!self.matches.is_empty()).then_some(0);
-        self.last_query = query;
+        self.last_query.clone_from(&self.query);
         self.last_category = self.category;
         self.feedback.clear();
         self.reveal = self.selected;
     }
+
     fn navigate(&mut self, action: InputNavigation) {
         self.focus_search = false;
         if action == InputNavigation::Cancel {
@@ -204,6 +211,7 @@ impl LauncherModel {
         );
         self.reveal = self.selected;
     }
+
     fn activate(&mut self, index: usize) {
         let Some(&id) = self.matches.get(index) else {
             return;
@@ -212,7 +220,7 @@ impl LauncherModel {
         let entry = &ENTRIES[id];
         match entry.action {
             Action::Preview => {
-                self.feedback = format!("已预览 {} · 演示不会启动外部程序", entry.title)
+                self.feedback = format!("已预览 {} · 演示不会启动外部程序", entry.title);
             }
             Action::Theme => {
                 self.dark = !self.dark;
@@ -234,6 +242,7 @@ impl LauncherModel {
 pub struct Launcher {
     model: LauncherModel,
 }
+
 impl Default for Launcher {
     fn default() -> Self {
         Self {
@@ -241,6 +250,7 @@ impl Default for Launcher {
         }
     }
 }
+
 impl Launcher {
     pub fn selected_id(&self) -> Option<&'static str> {
         self.model
@@ -248,33 +258,42 @@ impl Launcher {
             .and_then(|i| self.model.matches.get(i))
             .map(|i| ENTRIES[*i].id)
     }
+
     pub fn result_count(&self) -> usize {
         self.model.matches.len()
     }
+
     pub fn feedback(&self) -> String {
         self.model.feedback.clone()
     }
+
     pub fn dark(&self) -> bool {
         self.model.dark
     }
+
     pub fn query_is_empty(&self) -> bool {
         self.model.query.is_empty()
     }
+
     pub fn query_is_composing(&self) -> bool {
-        self.model.query.is_composing()
+        self.model.composing
     }
+
     pub fn clear_query(&mut self) {
         self.model.query.clear();
         self.model.refresh();
     }
+
     pub fn set_category(&mut self, category: Category) {
         self.model.category = category;
         self.model.refresh();
         self.model.focus_search = true;
     }
+
     pub fn set_dark(&mut self, dark: bool) {
         self.model.dark = dark;
     }
+
     #[doc(hidden)]
     pub fn select_result(&mut self, index: usize) {
         self.model.selected = Some(index);
@@ -282,42 +301,49 @@ impl Launcher {
     }
 
     pub fn edit_query(&mut self, edit: InputEdit) {
-        self.model.query.edit(edit);
+        match edit {
+            InputEdit::Insert(s) => self.model.query.push_str(&s),
+            InputEdit::Backspace => {
+                self.model.query.pop();
+            }
+            _ => {}
+        }
         self.model.refresh();
     }
 }
 
-#[component]
 #[rustfmt::skip]
-fn application(cx: &mut UiContext, model: &mut LauncherModel) {
-    column(cx).width_percent(100.).height_percent(100.).background(Color::Surface) + |cx| {
-        search(cx, model);
-        separator(cx);
-        filters(cx, model);
-        results(cx, model);
-        column(cx).grow(1.).end();
-        separator(cx);
-        row(cx).height(30.).padding_x(22).gap(8).align(Align::Center) + |cx| {
-            text(cx, if model.feedback.is_empty() { "应用目录为演示数据" } else { &model.feedback }).font_size(11).color(Color::Muted);
-        };
-        row(cx).height(40.).padding_x(22).gap(8).align(Align::Center).background(Color::Panel) + |cx| {
-            icon(cx, &icons::COMMAND).size(14., 14.).color(Color::Muted);
-            text(cx, "Plico").font_size(12).weight(650);
-            column(cx).grow(1.).end();
-            text(cx, "↑ ↓ 选择    ↵ 确认    esc 返回 / 关闭").font_size(11).color(Color::Muted);
-        };
-    };
+fn application(ui: &mut Ui<'_>, model: &mut LauncherModel) {
+    column().size_full().background(Color::Surface).show(ui, |ui| {
+        search(ui, model);
+        divider().show(ui);
+        filters(ui, model);
+        results(ui, model);
+        spacer().show(ui);
+        divider().show(ui);
+        row().width_full().height(30.).padding_x(22.).gap(8.).align(Align::Center).show(ui, |ui| {
+            text(if model.feedback.is_empty() { "应用目录为演示数据" } else { &model.feedback }).font_size(11.)
+                .color(Color::Muted).show(ui);
+        });
+        row().width_full().height(40.).padding_x(22.).gap(8.).align(Align::Center).background(Color::Panel)
+            .show(ui, |ui| {
+            icon(&icons::COMMAND).size(14., 14.).color(Color::Muted).show(ui);
+            text("Plico").font_size(12.).weight(650).show(ui);
+            spacer().show(ui);
+            text("↑ ↓ 选择    ↵ 确认    esc 返回 / 关闭").font_size(11.).color(Color::Muted).show(ui);
+        });
+    });
 }
 
-#[component]
 #[rustfmt::skip]
-fn search(cx: &mut UiContext, model: &mut LauncherModel) {
-    row(cx).height(74.).padding_x(22).gap(16).align(Align::Center) + |cx| {
-        icon(cx, &icons::SEARCH).size(22., 22.).color(Color::Muted);
-        let response = text_input(cx, "搜索应用与命令", &model.query).placeholder("搜索应用与命令…").autofocus(true)
-            .request_focus(model.focus_search).navigation(true).width(0.).grow(1.).height(48.).font_size(20)
-            .padding(0).border(0., Color::Border).background(Color::Surface).response();
+fn search(ui: &mut Ui<'_>, model: &mut LauncherModel) {
+    row().width_full().height(74.).padding_x(22.).gap(16.).align(Align::Center).show(ui, |ui| {
+        icon(&icons::SEARCH).size(22., 22.).color(Color::Muted).show(ui);
+        let response = text_input("搜索应用与命令", &mut model.query).placeholder("搜索应用与命令…").autofocus(true)
+            .request_focus(model.focus_search).navigation(true).width(0.).grow(1.).height(48.).font_size(20.)
+            .borderless().padding_zero().background(Color::Surface).show(ui);
         model.focus_search = false;
+        model.composing = response.composing();
         if response.changed() {
             model.refresh();
         }
@@ -329,94 +355,86 @@ fn search(cx: &mut UiContext, model: &mut LauncherModel) {
         {
             model.activate(index);
         }
-        let close = button_base(cx, "关闭").padding(8).radius(6.).hover_background(Color::Control).children(|cx| {
-            icon(cx, &icons::X).size(16., 16.).color(Color::Muted);
-        }).response;
-        if close.clicked() {
+        if button("").icon(&icons::X).aria_label("关闭").ghost().padding(8.).radius(6.).show(ui).clicked() {
             model.effects.push(EffectPayload::window(WindowCommand::Close));
         }
-    };
+    });
 }
 
-#[component]
 #[rustfmt::skip]
-fn filters(cx: &mut UiContext, model: &mut LauncherModel) {
-    row(cx).padding_x(16).height(42.).gap(6).align(Align::Center) + |cx| {
+fn filters(ui: &mut Ui<'_>, model: &mut LauncherModel) {
+    row().width_full().padding_x(16.).height(42.).gap(6.).align(Align::Center).show(ui, |ui| {
         for (category, label) in [
             (Category::All, "全部"),
             (Category::Applications, "应用"),
             (Category::Commands, "命令"),
         ] {
-            cx.keyed(label, |cx| {
-                let response = button_base(cx, label).selected(model.category == category).padding_x(12)
-                    .padding_y(5).radius(6.)
-                    .background(if model.category == category { Color::Control } else { Color::Surface })
-                    .hover_background(Color::Control).children(|cx| {
-                    text(cx, label).font_size(12).weight(600);
-                }).response;
-                if response.clicked() {
-                    model.category = category;
-                    model.refresh();
-                    model.focus_search = true;
-                }
-            });
+            let active = model.category == category;
+            if button_base(label).key(label).selected(active).padding_x(12.).padding_y(5.).radius(6.)
+                .background(if active { Color::Control } else { Color::Surface }).hover_background(Color::Control)
+                .show_children(ui, |ui| {
+                text(label).font_size(12.).weight(600).show(ui);
+            }).clicked()
+            {
+                model.category = category;
+                model.refresh();
+                model.focus_search = true;
+            }
         }
-        column(cx).grow(1.).end();
-        plico::text!(cx, "{} 个结果", model.matches.len()).font_size(11).color(Color::Muted);
-    };
+        spacer().show(ui);
+        fmt!("{} 个结果", model.matches.len()).font_size(11.).color(Color::Muted).show(ui);
+    });
 }
 
-#[component]
 #[rustfmt::skip]
-fn results(cx: &mut UiContext, model: &mut LauncherModel) {
+fn results(ui: &mut Ui<'_>, model: &mut LauncherModel) {
     if model.matches.is_empty() {
-        let _ = column(cx).height(336.).justify(Justify::Center).align(Align::Center).gap(12) + |cx| {
-            icon(cx, &icons::SEARCH).size(28., 28.).color(Color::Muted);
-            text(cx, "没有找到匹配项").font_size(16).weight(600);
-            text(cx, "试试应用名称，或按 Escape 清除搜索").font_size(12).color(Color::Muted);
-        };
+        column().width_full().height(336.).justify(Justify::Center).align(Align::Center).gap(12.).show(ui, |ui| {
+            icon(&icons::SEARCH).size(28., 28.).color(Color::Muted).show(ui);
+            text("没有找到匹配项").font_size(16.).weight(600).show(ui);
+            text("试试应用名称，或按 Escape 清除搜索").font_size(12.).color(Color::Muted).show(ui);
+        });
         return;
     }
     let matches = model.matches.clone();
     let selected = model.selected;
     let reveal = model.reveal.take();
     let mut activate = None;
-    virtual_list(cx, matches.len(), 56.).height(336.).reveal(reveal).rows(
-        |i| ENTRIES[matches[i]].id,
-        |cx, i| {
-            let entry = &ENTRIES[matches[i]];
+    scroll().width_full().height(336.).gap(2.).reveal_row(reveal, 56.).show(ui, |ui| {
+        for (i, &entry_idx) in matches.iter().enumerate() {
+            let entry = &ENTRIES[entry_idx];
             let is_selected = selected == Some(i);
-            let _ = column(cx).padding_x(10) + |cx| {
-                let response = button_base(cx, entry.title).width_percent(100.).height(54.).padding_x(14)
-                    .gap(14).radius(8.).align(Align::Center).selected(is_selected)
+            column().key(entry.id).width_full().padding_x(10.).show(ui, |ui| {
+                if button_base(entry.title).width_full().height(54.).padding_x(14.).gap(14.).radius(8.)
+                    .align(Align::Center).selected(is_selected)
                     .background(if is_selected { Color::Selection } else { Color::Surface })
-                    .hover_background(Color::Control).motion(Motion::Quick).children(|cx| {
-                    column(cx).width(32.).height(32.).radius(8.).align(Align::Center)
-                        .justify(Justify::Center).background(Color::Panel) + |cx|
-                    {
-                        icon(cx, entry.icon).size(19., 19.);
-                    };
-                    column(cx).grow(1.).gap(3) + |cx| {
-                        text(cx, entry.title).font_size(14).weight(600);
-                        text(cx, entry.detail).font_size(11).color(Color::Muted);
-                    };
-                    text(cx, if matches!(entry.action, Action::Preview) { "预览" } else { "执行" }).font_size(11).color(Color::Muted);
+                    .hover_background(Color::Control).show_children(ui, |ui| {
+                    column().width(32.).height(32.).radius(8.).align(Align::Center).justify(Justify::Center)
+                        .background(Color::Panel).show(ui, |ui| {
+                        icon(entry.icon).size(19., 19.).show(ui);
+                    });
+                    column().width(0.).grow(1.).gap(3.).show(ui, |ui| {
+                        text(entry.title).font_size(14.).weight(600).show(ui);
+                        text(entry.detail).font_size(11.).color(Color::Muted).show(ui);
+                    });
+                    text(if matches!(entry.action, Action::Preview) { "预览" } else { "执行" }).font_size(11.)
+                        .color(Color::Muted).show(ui);
                     if is_selected {
-                        icon(cx, &icons::CORNER_DOWN_LEFT).size(15., 15.).color(Color::Muted);
+                        icon(&icons::CORNER_DOWN_LEFT).size(15., 15.).color(Color::Muted).show(ui);
                     }
-                }).response;
-                if response.clicked() {
+                }).clicked()
+                {
                     activate = Some(i);
                 }
-            };
-        },
-    );
+            });
+        }
+    });
     if let Some(i) = activate {
         model.activate(i);
     }
 }
 
-impl HostView for Launcher {
+impl TreeView for Launcher {
     fn on_unhandled_key(&mut self, key: &plico_desktop::KeyEvent) -> bool {
         if key.key == "Escape" && key.modifiers.is_empty() && !key.repeat {
             self.model.navigate(InputNavigation::Cancel);
@@ -426,9 +444,11 @@ impl HostView for Launcher {
             false
         }
     }
+
     fn take_effect(&mut self) -> Option<EffectRequest> {
         self.model.effects.pop()
     }
+
     fn theme(&self) -> Theme {
         if self.dark() {
             Theme {
@@ -445,7 +465,8 @@ impl HostView for Launcher {
             Theme::light()
         }
     }
-    fn show(&mut self, cx: &mut UiContext) {
-        application(cx, &mut self.model);
+
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        application(ui, &mut self.model);
     }
 }

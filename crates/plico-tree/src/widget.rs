@@ -1,0 +1,516 @@
+//! Open retained `Widget` protocol and layout/paint/event contexts.
+//!
+//! Unlike Plico v1's closed `enum Kind`, every built-in and custom widget
+//! implements [`Widget`] directly and participates in the same layout,
+//! painting, hit-testing, focus, and accessibility pipeline.
+
+use std::any::Any;
+
+use bitflags::bitflags;
+use kurbo::{Affine, Rect, Stroke};
+use peniko::Fill;
+use plico_renderer::{
+    Scene, SemanticNode, TextContext, UiEvent, corner_shape::corner_shape, style::CornerRadii,
+};
+
+use crate::{
+    key::NodeId,
+    style::{BoxStyle, FrameTime, Theme, resolve_color},
+};
+
+bitflags! {
+    /// Per-node dirty bits propagated up the retained tree.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct DirtyFlags: u8 {
+        const LAYOUT = 1 << 0;
+        const PAINT  = 1 << 1;
+        const ACCESS = 1 << 2;
+        const ALL    = Self::LAYOUT.bits() | Self::PAINT.bits() | Self::ACCESS.bits();
+    }
+}
+
+/// Logical 2D size in DIPs.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Size {
+    pub width: f32,
+    pub height: f32,
+}
+
+impl Size {
+    pub const ZERO: Self = Self {
+        width: 0.,
+        height: 0.,
+    };
+
+    #[inline]
+    pub const fn new(width: f32, height: f32) -> Self {
+        Self { width, height }
+    }
+}
+
+/// Logical 2D point in DIPs.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Point {
+    pub x: f32,
+    pub y: f32,
+}
+
+impl Point {
+    pub const ZERO: Self = Self { x: 0., y: 0. };
+
+    #[inline]
+    pub const fn new(x: f32, y: f32) -> Self {
+        Self { x, y }
+    }
+}
+
+/// Min/max logical box constraints passed to [`Widget::layout`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BoxConstraints {
+    pub min: Size,
+    pub max: Size,
+}
+
+impl BoxConstraints {
+    pub fn tight(size: Size) -> Self {
+        Self {
+            min: size,
+            max: size,
+        }
+    }
+
+    pub fn loose(max: Size) -> Self {
+        Self {
+            min: Size::ZERO,
+            max,
+        }
+    }
+
+    #[inline]
+    pub fn constrain(&self, size: Size) -> Size {
+        Size {
+            width: size.width.clamp(self.min.width, self.max.width),
+            height: size.height.clamp(self.min.height, self.max.height),
+        }
+    }
+}
+
+/// Outcome of handling an input event in [`Widget::on_event`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EventResult {
+    /// Whether the event was consumed (stops bubbling).
+    pub handled: bool,
+    /// Whether the application view should re-run to consume queued widget actions.
+    pub request_rebuild: bool,
+    /// Whether this widget's visual appearance changed (paint-only dirty).
+    pub request_paint: bool,
+    /// Whether this widget's geometry changed.
+    pub request_layout: bool,
+    /// Whether a handled key event should suppress any associated text input.
+    pub consume_key_text: bool,
+}
+
+impl EventResult {
+    pub const IGNORED: Self = Self {
+        handled: false,
+        request_rebuild: false,
+        request_paint: false,
+        request_layout: false,
+        consume_key_text: false,
+    };
+
+    pub const HANDLED: Self = Self {
+        handled: true,
+        request_rebuild: false,
+        request_paint: false,
+        request_layout: false,
+        consume_key_text: false,
+    };
+
+    pub const REBUILD: Self = Self {
+        handled: true,
+        request_rebuild: true,
+        request_paint: true,
+        request_layout: false,
+        consume_key_text: false,
+    };
+}
+
+/// Immutable interaction snapshot returned by interactive widgets.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Response {
+    pub(crate) clicked: bool,
+    pub(crate) changed: bool,
+    pub(crate) hovered: bool,
+    pub(crate) focused: bool,
+    pub(crate) enabled: bool,
+}
+
+impl Response {
+    #[inline]
+    pub const fn clicked(self) -> bool {
+        self.clicked
+    }
+
+    #[inline]
+    pub const fn changed(self) -> bool {
+        self.changed
+    }
+
+    #[inline]
+    pub const fn hovered(self) -> bool {
+        self.hovered
+    }
+
+    #[inline]
+    pub const fn focused(self) -> bool {
+        self.focused
+    }
+
+    #[inline]
+    pub const fn enabled(self) -> bool {
+        self.enabled
+    }
+}
+
+/// Response wrapper for container widgets that also return a closure value.
+#[derive(Clone, Copy, Debug)]
+pub struct InnerResponse<R> {
+    pub inner: R,
+    pub response: Response,
+}
+
+impl<R> InnerResponse<R> {
+    #[inline]
+    pub const fn clicked(&self) -> bool {
+        self.response.clicked
+    }
+
+    #[inline]
+    pub const fn hovered(&self) -> bool {
+        self.response.hovered
+    }
+
+    #[inline]
+    pub const fn focused(&self) -> bool {
+        self.response.focused
+    }
+}
+
+/// Layout context passed to [`Widget::layout`], enabling single-pass child measurement.
+pub struct LayoutCx<'a> {
+    pub(crate) tree: &'a mut crate::tree::TreeInner,
+    pub(crate) text: &'a mut TextContext,
+    pub(crate) theme: &'a Theme,
+    pub(crate) node_id: NodeId,
+}
+
+impl<'a> LayoutCx<'a> {
+    /// Active theme snapshot.
+    #[inline]
+    pub fn theme(&self) -> &Theme {
+        self.theme
+    }
+
+    /// Borrow the Parley / native text context for measurement.
+    #[inline]
+    pub fn text(&mut self) -> &mut TextContext {
+        self.text
+    }
+
+    /// Direct child IDs of the current widget.
+    #[inline]
+    pub fn children(&self) -> Vec<NodeId> {
+        self.tree.children_of(self.node_id)
+    }
+
+    /// Measure and lay out a child widget in a single pass.
+    pub fn layout_child(&mut self, child: NodeId, constraints: BoxConstraints) -> Size {
+        self.tree
+            .layout_node(child, constraints, self.text, self.theme)
+    }
+
+    /// Place a laid-out child at `origin` relative to this widget's top-left corner.
+    pub fn place_child(&mut self, child: NodeId, origin: Point) {
+        self.tree.set_child_origin(child, origin);
+    }
+
+    /// Read a child's `BoxStyle` if it participates in Flex/Grid layout.
+    pub fn child_taffy_style(&self, child: NodeId) -> taffy::Style {
+        self.tree.taffy_style_of(child)
+    }
+}
+
+/// Paint context passed to [`Widget::paint`].
+pub struct PaintCx<'a> {
+    pub(crate) tree: &'a mut crate::tree::TreeInner,
+    pub(crate) text: &'a mut TextContext,
+    pub(crate) theme: &'a Theme,
+    pub(crate) node_id: NodeId,
+    pub(crate) rect: Rect,
+    pub(crate) hovered: bool,
+    pub(crate) pressed: bool,
+    pub(crate) focused: bool,
+}
+
+impl<'a> PaintCx<'a> {
+    #[inline]
+    pub fn theme(&self) -> &Theme {
+        self.theme
+    }
+
+    #[inline]
+    pub fn rect(&self) -> Rect {
+        self.rect
+    }
+
+    #[inline]
+    pub fn size(&self) -> Size {
+        Size::new(self.rect.width() as f32, self.rect.height() as f32)
+    }
+
+    #[inline]
+    pub fn hovered(&self) -> bool {
+        self.hovered
+    }
+
+    #[inline]
+    pub fn pressed(&self) -> bool {
+        self.pressed
+    }
+
+    #[inline]
+    pub fn focused(&self) -> bool {
+        self.focused
+    }
+
+    #[inline]
+    pub fn text(&mut self) -> &mut TextContext {
+        self.text
+    }
+
+    /// Paint all children of the current widget in order.
+    pub fn paint_children(&mut self, scene: &mut Scene) {
+        let children = self.tree.children_of(self.node_id);
+        for child in children {
+            self.tree
+                .paint_node(child, self.rect.origin(), scene, self.text, self.theme);
+        }
+    }
+
+    /// Shared helper: paint layered elevation shadows, continuous-corner fill / material,
+    /// and optional inside border.
+    pub fn paint_box(&self, scene: &mut Scene, style: &BoxStyle) {
+        let radii = CornerRadii::uniform(style.radius);
+
+        // 1. Layered elevation shadows (ambient + contact)
+        if let Some(elevation) = style.elevation {
+            for shadow in [elevation.ambient, elevation.contact].into_iter().flatten() {
+                let mut brush = resolve_color(self.theme, shadow.color);
+                brush = brush.multiply_alpha(shadow.opacity);
+                let srect = self
+                    .rect
+                    .inflate(f64::from(shadow.spread), f64::from(shadow.spread))
+                    + kurbo::Vec2::new(f64::from(shadow.offset_x), f64::from(shadow.offset_y));
+                let profile = plico_renderer::ShadowProfile {
+                    radius: f64::from((style.radius + shadow.spread).max(0.)),
+                    std_dev: f64::from(shadow.blur.max(0.)) * 0.5,
+                    corner_smoothing: style.corner_smoothing,
+                };
+                scene.draw_box_shadow_profile(Affine::IDENTITY, srect, brush, profile);
+            }
+        }
+
+        // 2. Material surface (LiquidGlass or opaque fallback) or regular background fill
+        if let Some(glass) = style.material {
+            let shape = corner_shape(self.rect, radii, style.corner_smoothing);
+            if glass.enabled {
+                let tint = resolve_color(self.theme, crate::Color::Panel).multiply_alpha(0.68);
+                scene.fill(Fill::NonZero, Affine::IDENTITY, tint, None, &shape);
+                let rim = peniko::Color::from_rgba8(255, 255, 255, 90);
+                let rim_shape = corner_shape(
+                    self.rect.inset(-0.5),
+                    CornerRadii::uniform((style.radius - 0.5).max(0.)),
+                    style.corner_smoothing,
+                );
+                scene.stroke(&Stroke::new(1.), Affine::IDENTITY, rim, None, &rim_shape);
+            } else {
+                let fallback = resolve_color(self.theme, crate::Color::Panel);
+                scene.fill(Fill::NonZero, Affine::IDENTITY, fallback, None, &shape);
+            }
+        } else {
+            let bg = if style.disabled {
+                style.background
+            } else if self.pressed {
+                style
+                    .pressed_background
+                    .or(style.hover_background)
+                    .or(style.background)
+            } else if self.hovered {
+                style.hover_background.or(style.background)
+            } else {
+                style.background
+            };
+
+            if let Some(color) = bg {
+                let mut brush = resolve_color(self.theme, color);
+                if style.opacity < 1. {
+                    brush = brush.multiply_alpha(style.opacity);
+                }
+                let shape = corner_shape(self.rect, radii, style.corner_smoothing);
+                scene.fill(Fill::NonZero, Affine::IDENTITY, brush, None, &shape);
+            }
+        }
+
+        // 3. Optional inside border
+        if style.border_width > 0.
+            && let Some(border_color) = style.border_color
+        {
+            let mut brush = resolve_color(self.theme, border_color);
+            if style.opacity < 1. {
+                brush = brush.multiply_alpha(style.opacity);
+            }
+            let inset = f64::from(style.border_width) * 0.5;
+            let stroke = Stroke::new(f64::from(style.border_width));
+            let shape = corner_shape(
+                self.rect.inset(-inset),
+                CornerRadii::uniform((style.radius - style.border_width * 0.5).max(0.)),
+                style.corner_smoothing,
+            );
+            scene.stroke(&stroke, Affine::IDENTITY, brush, None, &shape);
+        }
+    }
+}
+
+/// Event dispatch context passed to [`Widget::on_event`].
+pub struct EventCx<'a> {
+    pub(crate) node_id: NodeId,
+    pub(crate) rect: Rect,
+    pub(crate) focused: bool,
+    pub(crate) request_focus: &'a mut Option<NodeId>,
+}
+
+impl<'a> EventCx<'a> {
+    #[inline]
+    pub fn node_id(&self) -> NodeId {
+        self.node_id
+    }
+
+    #[inline]
+    pub fn rect(&self) -> Rect {
+        self.rect
+    }
+
+    #[inline]
+    pub fn focused(&self) -> bool {
+        self.focused
+    }
+
+    /// Request keyboard focus for this widget.
+    #[inline]
+    pub fn focus_self(&mut self) {
+        *self.request_focus = Some(self.node_id);
+    }
+}
+
+/// Accessibility context passed to [`Widget::accessibility`].
+pub struct AccessCx<'a> {
+    pub theme: &'a Theme,
+    pub rect: Rect,
+    pub focused: bool,
+}
+
+/// Open retained widget trait.
+///
+/// Built-in widgets (`Flex`, `Text`, `Button`, `Switch`, `TextInput`, `Slider`,
+/// `Form`, `AspectFit`) and user/framework widgets (`Editor`, `Terminal`, `Chart`)
+/// all implement this single trait.
+pub trait Widget: Any {
+    /// Return a `taffy::Style` if this widget supplies Flex/Grid item properties
+    /// to an enclosing Flex/Grid parent.
+    fn taffy_style(&self) -> taffy::Style {
+        taffy::Style::DEFAULT
+    }
+
+    /// Whether this widget can receive pointer/keyboard focus.
+    fn focusable(&self) -> bool {
+        false
+    }
+
+    /// Return the current committed text if this widget accepts IME input when focused.
+    fn ime_text(&self) -> Option<&str> {
+        None
+    }
+
+    /// Whether pointer hits inside this widget should target it (rather than pass through).
+    fn interactive(&self) -> bool {
+        false
+    }
+
+    /// Whether this widget renders in the top-level window overlay pass,
+    /// escaping ancestor `clip` and `scroll` containers.
+    fn is_overlay(&self) -> bool {
+        false
+    }
+
+    /// Whether this overlay blocks events & focus behind it (modal focus trap).
+    fn is_modal(&self) -> bool {
+        false
+    }
+
+    /// Measure and lay out this widget (and any children) within `constraints`.
+    fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size;
+
+    /// Emit 2D paint commands into Plico's backend-neutral [`Scene`].
+    fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene);
+
+    /// Handle pointer, keyboard, wheel, or IME events.
+    fn on_event(&mut self, _cx: &mut EventCx<'_>, _event: &UiEvent) -> EventResult {
+        EventResult::IGNORED
+    }
+
+    /// Populate accessibility metadata for assistive technology and testing.
+    fn accessibility(&self, _cx: &AccessCx<'_>, _node: &mut SemanticNode) {}
+
+    /// Advance host-driven animations. Return `true` to request another frame.
+    fn on_anim_frame(&mut self, _time: FrameTime) -> bool {
+        false
+    }
+
+    fn as_any(&self) -> &dyn Any;
+    fn as_any_mut(&mut self) -> &mut dyn Any;
+}
+
+/// Implement `Widget::as_any` and `Widget::as_any_mut` boilerplate in one line.
+#[macro_export]
+macro_rules! impl_widget_any {
+    () => {
+        fn as_any(&self) -> &dyn ::std::any::Any {
+            self
+        }
+
+        fn as_any_mut(&mut self) -> &mut dyn ::std::any::Any {
+            self
+        }
+    };
+}
+
+/// Owned declarative specification that reconciles into a retained [`Widget`].
+///
+/// Implementing [`WidgetSpec`] makes any custom widget a first-class owned builder
+/// usable with `.show(ui)` — identical to built-in widgets.
+pub trait WidgetSpec: Sized {
+    type Widget: Widget;
+    type Response;
+
+    /// Optional explicit key overriding `#[track_caller]` identity (for dynamic lists).
+    fn explicit_key(&self) -> Option<crate::Key> {
+        None
+    }
+
+    /// Create the retained widget on first mount.
+    fn mount(self) -> (Self::Widget, Self::Response);
+
+    /// Update an already-mounted retained widget in place, returning `(dirty, response)`.
+    fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response);
+}

@@ -7,6 +7,7 @@ publish = false
 
 [dev-dependencies]
 plico.workspace = true
+plico-tree.workspace = true
 plico-desktop = { path = "crates/plico-desktop", default-features = false, features = ["wgpu"] }
 plico-dev.workspace = true
 plico-runtime.workspace = true
@@ -59,6 +60,7 @@ winit = "=0.31.0-beta.4"
 zeroize = "1.9"
 
 plico = { path = "crates/plico" }
+plico-tree = { path = "crates/plico-tree" }
 plico-example-icons = { path = "crates/plico-example-icons" }
 plico-renderer = { path = "crates/plico-renderer" }
 plico-shell = { path = "crates/plico-shell", default-features = false }

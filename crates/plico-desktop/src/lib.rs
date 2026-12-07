@@ -1,7 +1,9 @@
 //! Desktop window host for the Plico runtime. The declaration runtime lives in
 //! `plico-runtime`; this crate keeps the native launchers, the development CLI
 //! binary, and desktop services through plico-shell.
-pub use plico_app_host::{NativeApp, ServiceView, impl_host_view_for_app, tasks};
+pub use plico_app_host::{
+    NativeApp, ServiceView, TreeServiceApp, TreeServiceView, impl_host_view_for_app, tasks,
+};
 pub use plico_runtime::{
     BackendStats, BatchStats, FontAsset, FrameDiagnostics, HitTestDiagnostics, HostView,
     NativeView, Source, SourceError, testing,
@@ -60,6 +62,15 @@ pub fn run_view<V: plico::View + 'static>(
     options: WindowOptions,
 ) -> Result<(), DesktopError> {
     run_source(Source::new(NativeView(view)), options)
+}
+
+/// Launch a `plico-tree` view with owned builders and the open retained widget tree.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn run_tree<V: plico_tree::TreeView + 'static>(
+    view: V,
+    options: WindowOptions,
+) -> Result<(), DesktopError> {
+    run_source(plico_tree::TreeSource::new(view), options)
 }
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "wgpu"))]

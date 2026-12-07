@@ -4,27 +4,23 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish = false
+autoexamples = false
 
 [features]
 profiling = ["plico-runtime/profiling", "dep:tracing", "dep:tracing-subscriber"]
 default = ["wgpu"]
-fltk = ["dep:plico-fltk", "plico-fltk/native", "dep:fltk-native"]
-nsh = ["dep:plico-nsh", "plico-nsh/native"]
 # Offline capture uses the shell's headless offscreen renderer (wgpu by default).
 wgpu = ["dep:plico-desktop", "plico-desktop/wgpu", "dep:tracing-subscriber"]
 
 [dependencies]
 tracing = { workspace = true, optional = true }
-usage-rs.workspace = true
 snafu.workspace = true
 plico.workspace = true
+plico-tree.workspace = true
 plico-example-icons.workspace = true
 tracing-subscriber = { version = "0.3", optional = true, features = ["env-filter"] }
 plico-renderer.workspace = true
 plico-motion.workspace = true
-fltk-native = { package = "fltk", version = "1.5", optional = true }
-plico-fltk = { path = "../../crates/plico-fltk", optional = true }
-plico-nsh = { path = "../../crates/plico-nsh", optional = true }
 plico-desktop = { path = "../../crates/plico-desktop", optional = true, default-features = false }
 plico-runtime = { path = "../../crates/plico-runtime" }
 plico-shell = { path = "../../crates/plico-shell", optional = true }
@@ -32,14 +28,6 @@ plico-shell = { path = "../../crates/plico-shell", optional = true }
 [[example]]
 name = "sidebar_capture"
 required-features = ["wgpu"]
-
-[[example]]
-name = "fltk_probe"
-required-features = ["fltk"]
-
-[[example]]
-name = "fltk_schedule_probe"
-required-features = ["fltk"]
 
 [dev-dependencies]
 plico-shell = { path = "../../crates/plico-shell" }

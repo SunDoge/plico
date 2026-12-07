@@ -65,7 +65,7 @@ GitHub 原生的 `paths-ignore` 跳过。手动触发会执行全部任务。
 
 - Linux 静态任务运行 Plico 格式检查、主线 Clippy 和 X11 剪贴板回归。Bevy 单独检查库。FLTK、LVGL、ESP-IDF 和 Linux NSH 不进入主线矩阵。
 - Linux 桌面任务通过 Bun 共用每套 feature 的原生测试构建，用 Mesa 软件 Vulkan 检查渲染结果，再复用 Gallery 插件跑像素与交互断言。
-- Windows 编译任务检查 MSVC 主线、NSH 和 Bevy。Windows 原生任务运行单实例、剪贴板、媒体和 Gallery 等行为测试。
+- Windows 编译任务检查 MSVC 主线和 Bevy。Windows 原生任务运行单实例、剪贴板、媒体和 Gallery 等行为测试。
 - 浏览器任务检查 WASM Clippy 和宿主互操作，再用 Chromium、Firefox 和 WebKit 检查网页场景。Android 任务检查两个架构和宿主边界，并跑框架边界、核心 Rust、音频和 recipe 测试。
 
 Actions 固定到 commit，所有 Cargo 命令使用 `--locked`。Rust 缓存保留第三方依赖，

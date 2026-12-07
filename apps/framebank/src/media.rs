@@ -48,6 +48,7 @@ pub struct Asset {
     pub format: String,
     pub duration: f64,
     pub palette: Vec<[u8; 3]>,
+    #[allow(dead_code)]
     pub poster_dimensions: (u32, u32),
     pub poster: ImageAsset,
     pub wall_preview: ImageAsset,

@@ -1,0 +1,283 @@
+//! Portal overlay widgets (`modal`, `popover`) that escape ancestor `clip` / `scroll`
+//! containers, trap focus/events when modal, and expose `SemanticSnapshot::modal_root`.
+
+use std::borrow::Cow;
+use std::hash::Hash;
+
+use kurbo::{Affine, Rect};
+use peniko::Fill;
+use plico_renderer::{
+    KeyPhase, PointerButton, PointerPhase, Scene, SemanticNode, SemanticRole, UiEvent,
+};
+
+use crate::{
+    impl_box_style_methods,
+    key::Key,
+    style::{BoxStyle, Color, Edges, resolve_color},
+    ui::Ui,
+    widget::{
+        AccessCx, BoxConstraints, DirtyFlags, EventCx, EventResult, LayoutCx, PaintCx, Point, Size,
+        Widget, WidgetSpec,
+    },
+};
+
+/// Retained modal dialog overlay rendered at the window root above all clipped/scrolled content.
+pub struct ModalWidget {
+    pub title: String,
+    pub style: BoxStyle,
+    pub dismiss_on_backdrop: bool,
+    panel_rect: Rect,
+    pending_close: bool,
+}
+
+impl Widget for ModalWidget {
+    fn is_overlay(&self) -> bool {
+        true
+    }
+
+    fn is_modal(&self) -> bool {
+        true
+    }
+
+    fn interactive(&self) -> bool {
+        true
+    }
+
+    fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
+        // Modal occupies full window viewport so backdrop intercepts background clicks.
+        let vw = constraints.max.width;
+        let vh = constraints.max.height;
+        let max_panel_w = match self.style.max_width {
+            crate::Length::Px(v) => v.min(vw - 32.),
+            _ => 420.0_f32.min((vw - 32.).max(120.)),
+        };
+        let panel_w = match self.style.width {
+            crate::Length::Px(v) => v.min(vw - 32.),
+            _ => max_panel_w,
+        };
+        let inner_w = (panel_w - self.style.padding.left - self.style.padding.right).max(0.);
+        let children = cx.children();
+        let mut y = self.style.padding.top;
+        for (i, child) in children.iter().copied().enumerate() {
+            if i > 0 {
+                y += self.style.gap;
+            }
+            let sz = cx.layout_child(
+                child,
+                BoxConstraints::loose(Size::new(inner_w, (vh - 64.).max(80.))),
+            );
+            y += sz.height;
+        }
+        let panel_h = (y + self.style.padding.bottom).min((vh - 32.).max(80.));
+        let px = ((vw - panel_w) * 0.5).max(0.);
+        let py = ((vh - panel_h) * 0.5).max(0.);
+        self.panel_rect = Rect::new(
+            f64::from(px),
+            f64::from(py),
+            f64::from(px + panel_w),
+            f64::from(py + panel_h),
+        );
+
+        let mut cy = py + self.style.padding.top;
+        for (i, child) in children.iter().copied().enumerate() {
+            if i > 0 {
+                cy += self.style.gap;
+            }
+            let sz = cx.tree.pod(child).size;
+            cx.place_child(child, Point::new(px + self.style.padding.left, cy));
+            cy += sz.height;
+        }
+        Size::new(vw, vh)
+    }
+
+    fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
+        // Translucent backdrop covering full viewport
+        let backdrop = peniko::Color::from_rgba8(0, 0, 0, 110);
+        scene.fill(Fill::NonZero, Affine::IDENTITY, backdrop, None, &cx.rect());
+
+        // Dialog panel with continuous corners
+        let mut panel_style = self.style;
+        panel_style.background.get_or_insert(Color::Panel);
+        if panel_style.border_width == 0. {
+            panel_style.border_width = 1.;
+            panel_style.border_color = Some(Color::Border);
+        }
+        let prev_rect = cx.rect;
+        // Paint panel box at self.panel_rect
+        let radii = plico_renderer::style::CornerRadii::uniform(panel_style.radius);
+        let fill_color = resolve_color(cx.theme(), panel_style.background.unwrap_or(Color::Panel));
+        let shape = plico_renderer::corner_shape::corner_shape(
+            self.panel_rect,
+            radii,
+            panel_style.corner_smoothing,
+        );
+        scene.fill(Fill::NonZero, Affine::IDENTITY, fill_color, None, &shape);
+        if panel_style.border_width > 0.
+            && let Some(bc) = panel_style.border_color
+        {
+            let stroke = kurbo::Stroke::new(f64::from(panel_style.border_width));
+            let bshape = plico_renderer::corner_shape::corner_shape(
+                self.panel_rect
+                    .inset(-f64::from(panel_style.border_width) * 0.5),
+                plico_renderer::style::CornerRadii::uniform(
+                    (panel_style.radius - panel_style.border_width * 0.5).max(0.),
+                ),
+                panel_style.corner_smoothing,
+            );
+            scene.stroke(
+                &stroke,
+                Affine::IDENTITY,
+                resolve_color(cx.theme(), bc),
+                None,
+                &bshape,
+            );
+        }
+        let _ = prev_rect;
+        cx.paint_children(scene);
+    }
+
+    fn on_event(&mut self, _cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
+        match event {
+            UiEvent::Key(ev) if ev.phase == KeyPhase::Down && ev.key == "Escape" => {
+                self.pending_close = true;
+                EventResult::REBUILD
+            }
+            UiEvent::Pointer(ev)
+                if ev.phase == PointerPhase::Down && ev.button == Some(PointerButton::Primary) =>
+            {
+                let pt = kurbo::Point::new(ev.position.x, ev.position.y);
+                if !self.panel_rect.contains(pt) && self.dismiss_on_backdrop {
+                    self.pending_close = true;
+                    return EventResult::REBUILD;
+                }
+                // Always consume background clicks while modal is open (event isolation!)
+                EventResult::HANDLED
+            }
+            _ => EventResult::IGNORED,
+        }
+    }
+
+    fn accessibility(&self, _cx: &AccessCx<'_>, node: &mut SemanticNode) {
+        node.role = SemanticRole::Dialog;
+        node.label = Some(self.title.clone());
+    }
+
+    crate::impl_widget_any!();
+}
+
+/// Result returned by [`Modal::show`].
+pub struct ModalResponse<R> {
+    pub inner: Option<R>,
+    dismissed: bool,
+}
+
+impl<R> ModalResponse<R> {
+    /// Whether the user requested dismissal via Escape or backdrop click this frame.
+    #[inline]
+    pub const fn dismissed(&self) -> bool {
+        self.dismissed
+    }
+}
+
+/// Owned modal dialog builder. Takes `open: bool` by value so child closures can
+/// freely mutate `self.open` without borrow conflicts.
+#[must_use = "call .show(ui, |ui| { ... }) to render"]
+pub struct Modal<'t> {
+    key: Option<Key>,
+    title: Cow<'t, str>,
+    open: bool,
+    style: BoxStyle,
+    dismiss_on_backdrop: bool,
+}
+
+impl<'t> Modal<'t> {
+    impl_box_style_methods!(style);
+
+    pub fn key(mut self, key: impl Hash) -> Self {
+        self.key = Some(Key::of(key));
+        self
+    }
+
+    pub fn dismiss_on_backdrop(mut self, allow: bool) -> Self {
+        self.dismiss_on_backdrop = allow;
+        self
+    }
+
+    #[track_caller]
+    pub fn show<R>(
+        mut self,
+        ui: &mut Ui<'_>,
+        children: impl FnOnce(&mut Ui<'_>) -> R,
+    ) -> ModalResponse<R> {
+        if !self.open {
+            return ModalResponse {
+                inner: None,
+                dismissed: false,
+            };
+        }
+        if self.style.radius == 0. {
+            self.style.radius = 14.;
+        }
+        if self.style.padding == Edges::all(0.) {
+            self.style.padding = Edges::all(20.);
+        }
+        if self.style.gap == 0. {
+            self.style.gap = 12.;
+        }
+        let (_id, dismissed, inner) = ui.container(self, children);
+        ModalResponse {
+            inner: Some(inner),
+            dismissed,
+        }
+    }
+}
+
+impl WidgetSpec for Modal<'_> {
+    type Widget = ModalWidget;
+    type Response = bool;
+
+    fn explicit_key(&self) -> Option<Key> {
+        self.key
+    }
+
+    fn mount(self) -> (Self::Widget, Self::Response) {
+        (
+            ModalWidget {
+                title: self.title.into_owned(),
+                style: self.style,
+                dismiss_on_backdrop: self.dismiss_on_backdrop,
+                panel_rect: Rect::ZERO,
+                pending_close: false,
+            },
+            false,
+        )
+    }
+
+    fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
+        let mut dirty = DirtyFlags::empty();
+        let dismissed = std::mem::take(&mut widget.pending_close);
+        if widget.title.as_str() != self.title.as_ref()
+            || widget.style != self.style
+            || widget.dismiss_on_backdrop != self.dismiss_on_backdrop
+        {
+            widget.title.clear();
+            widget.title.push_str(&self.title);
+            widget.style = self.style;
+            widget.dismiss_on_backdrop = self.dismiss_on_backdrop;
+            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
+        }
+        (dirty, dismissed)
+    }
+}
+
+/// Declare a portal modal dialog that escapes ancestor clips/scrolls and traps focus.
+#[inline]
+pub fn modal<'t>(title: impl Into<Cow<'t, str>>, open: bool) -> Modal<'t> {
+    Modal {
+        key: None,
+        title: title.into(),
+        open,
+        style: BoxStyle::default(),
+        dismiss_on_backdrop: true,
+    }
+}

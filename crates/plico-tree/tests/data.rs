@@ -1,0 +1,100 @@
+use std::cell::Cell;
+use std::rc::Rc;
+
+use plico_tree::{Size, TreeTester, prelude::*};
+
+struct DataApp {
+    rendered_rows: Rc<Cell<usize>>,
+    rating_val: usize,
+    page: usize,
+    link_clicked: bool,
+    outline_open: bool,
+    dark: bool,
+}
+
+impl Default for DataApp {
+    fn default() -> Self {
+        Self {
+            rendered_rows: Rc::new(Cell::new(0)),
+            rating_val: 3,
+            page: 1,
+            link_clicked: false,
+            outline_open: false,
+            dark: false,
+        }
+    }
+}
+
+impl TreeView for DataApp {
+    #[rustfmt::skip]
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        self.rendered_rows.set(0);
+        let counter = Rc::clone(&self.rendered_rows);
+        scroll().size_full().padding(16.).gap(12.).show(ui, |ui| {
+            // 100,000-row virtual list: only visible rows + overscan should be declared!
+            virtual_list(ui, 100_000, 32., 200., None, move |ui, i| {
+                counter.set(counter.get() + 1);
+                fmt!("Row #{i}").show(ui);
+            });
+            meter(ui, "Disk", 0.72, 0.6, 0.85);
+            row().gap(12.).align(Align::Center).show(ui, |ui| {
+                progress_ring(ui, 0.65, 36.);
+                spinner(ui, 28.);
+                ruby_text(ui, "漢字", "かんじ");
+            });
+            rating(ui, "Score", &mut self.rating_val, 5);
+            pagination(ui, &mut self.page, 5);
+            if link(ui, "Documentation") {
+                self.link_clicked = true;
+            }
+            fieldset(ui, "Metadata", |ui| {
+                property_field(ui, "Engine", "plico-tree");
+            });
+            settings_section(ui, "Appearance", Some("Theme preferences"), |ui| {
+                settings_row(ui, "Dark mode", Some("Use dark palette"), |ui| {
+                    switch("Dark mode", &mut self.dark).show(ui);
+                });
+            });
+            let cols = [TableColumn::new("Node", 1.), TableColumn::new("Kind", 0.6)];
+            table_header(ui, &cols);
+            outline_row(ui, "root", 0, false, Some(&mut self.outline_open), &cols, &["crates", "dir"]);
+            if self.outline_open {
+                outline_row(ui, "child", 1, true, None, &cols, &["plico-tree-child", "crate"]);
+            }
+        });
+    }
+}
+
+#[test]
+fn data_and_indicator_family_including_100k_virtual_list_works() {
+    let mut t = TreeTester::with_viewport(DataApp::default(), Size::new(800., 900.));
+
+    // 100k-row virtual list must only declare a small visible window (< 25 rows)!
+    let declared = t.view().rendered_rows.get();
+    assert!(
+        declared > 0 && declared < 25,
+        "expected small visible window, got {declared}"
+    );
+
+    // Rating
+    t.click("Score 5 star");
+    assert_eq!(t.view().rating_val, 5);
+
+    // Pagination
+    t.click("Next");
+    assert_eq!(t.view().page, 2);
+
+    // Link
+    t.click("Documentation");
+    assert!(t.view().link_clicked);
+
+    // Settings row switch
+    t.click("Dark mode");
+    assert!(t.view().dark);
+
+    // Outline row expand
+    assert!(!t.has_text("plico-tree-child"));
+    t.click("crates");
+    assert!(t.view().outline_open);
+    assert!(t.has_text("plico-tree-child"));
+}

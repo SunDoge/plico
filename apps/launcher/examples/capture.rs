@@ -1,8 +1,9 @@
 use launcher::Launcher;
-use plico_desktop::Source;
 use plico_renderer::{FrameSource, Scene, TextContext};
+use plico_tree::TreeSource;
 use snafu::{ResultExt, Snafu};
 use std::path::PathBuf;
+
 #[derive(usage_rs::Cli)]
 #[usage(bin = "launcher-capture", about = "Capture the launcher demo")]
 struct Options {
@@ -15,6 +16,7 @@ struct Options {
     #[usage(long, default = "680")]
     width: u32,
 }
+
 #[derive(Debug, Snafu)]
 enum Error {
     #[snafu(display("capture failed: {source}"))]
@@ -24,6 +26,7 @@ enum Error {
     #[snafu(display("{message}"))]
     Input { message: String },
 }
+
 fn run() -> Result<(), Error> {
     let options = Options::parse();
     snafu::ensure!(
@@ -38,16 +41,11 @@ fn run() -> Result<(), Error> {
     let mut app = Launcher::default();
     app.set_dark(!options.light);
     app.edit_query(plico::InputEdit::Insert(options.query.into()));
-    let clock = plico::VirtualClock::default();
-    let mut source = Source::with_clock(app, clock);
+    let mut source = TreeSource::new(app);
     let mut tcx = TextContext::new();
-    let nodes = source
-        .try_build_frame(&mut tcx, options.width, 526)
-        .map_err(|error| Error::Input {
-            message: error.to_string(),
-        })?;
     let mut scene = Scene::new();
-    source.paint_scene(&mut scene, &nodes, &mut tcx, (options.width, 526), 1.);
+    source.build_frame(&mut tcx, options.width, 526);
+    source.paint_scene(&mut scene, &mut tcx, (options.width, 526), 1.);
     let out = options.out.to_str().ok_or(Error::Input {
         message: "output must be UTF-8".to_owned(),
     })?;
@@ -61,6 +59,7 @@ fn run() -> Result<(), Error> {
         .context(RenderSnafu)?;
     Ok(())
 }
+
 fn main() -> std::process::ExitCode {
     match run() {
         Ok(()) => std::process::ExitCode::SUCCESS,

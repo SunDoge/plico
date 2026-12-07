@@ -1,4 +1,4 @@
-use plico::prelude::*;
+use plico_tree::prelude::*;
 
 #[derive(Default)]
 struct Application {
@@ -7,44 +7,45 @@ struct Application {
     global: i32,
 }
 
-impl plico_dev::App for Application {
-    #[component]
+impl TreeView for Application {
     #[rustfmt::skip]
-    fn show(&mut self, cx: &mut UiContext<'_>) {
-        grid(cx).width_percent(100.).height_percent(100.).padding(24).gap(16).grid_columns([fr(1.), fr(1.)])
-            .grid_rows([fr(1.), fr(1.)]) + |cx|
-        {
-            counter(cx, "Local A · application state", &mut self.local_a);
-            counter(cx, "Local B · application state", &mut self.local_b);
-            counter(cx, "Global A · shared state", &mut self.global);
-            counter(cx, "Global B · shared state", &mut self.global);
-        };
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        grid().size_full().padding(24.).gap(16.).grid_columns([fr(1.), fr(1.)]).grid_rows([fr(1.), fr(1.)])
+            .show(ui, |ui| {
+            counter(ui, "Local A · application state", &mut self.local_a);
+            counter(ui, "Local B · application state", &mut self.local_b);
+            counter(ui, "Global A · shared state", &mut self.global);
+            counter(ui, "Global B · shared state", &mut self.global);
+        });
     }
 }
 
-#[component]
+#[track_caller]
 #[rustfmt::skip]
-fn counter(cx: &mut UiContext, title: &str, count: &mut i32) {
-    column(cx).min_width(0.).padding(16).gap(12).radius(12.).background(Color::Panel).border(1., Color::Border) + |cx| {
-        text(cx, title).font_size(16).weight(600);
-        text!(cx, "{}", *count).font_size(36);
-        row(cx).gap(8).wrap(true) + |cx| {
-            if button(cx).text("−").aria_label("Decrement").ghost().clicked() {
-                *count -= 1;
-            }
-            if button(cx).text("+").aria_label("Increment").primary().clicked() {
-                *count += 1;
-            }
-            if button(cx).text("Reset").clicked() {
-                *count = 0;
-            }
-        };
-    };
+fn counter(ui: &mut Ui<'_>, title: &str, count: &mut i32) {
+    ui.scope(|ui| {
+        column().min_width(0.).padding(16.).gap(12.).radius(12.).background(Color::Panel).border(1., Color::Border)
+            .show(ui, |ui| {
+            text(title).font_size(16.).weight(600).show(ui);
+            fmt!("{count}").font_size(36.).show(ui);
+            row().gap(8.).wrap(true).show(ui, |ui| {
+                if button("−").ghost().show(ui).clicked() {
+                    *count -= 1;
+                }
+                if button("+").primary().show(ui).clicked() {
+                    *count += 1;
+                }
+                if button("Reset").show(ui).clicked() {
+                    *count = 0;
+                }
+            });
+        });
+    });
 }
 
 fn main() -> Result<(), plico_desktop::DesktopError> {
-    plico_desktop::run(
-        Application::default(),
+    plico_desktop::run_source(
+        TreeSource::new(Application::default()),
         plico_desktop::WindowOptions::new()
             .title("Local and global counters")
             .initial_inner_size(640, 480)
