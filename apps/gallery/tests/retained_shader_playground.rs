@@ -8,7 +8,7 @@ use plico_tree::TreeTester;
 
 fn playground() -> TreeTester<RetainedGallery> {
     let mut gallery = RetainedGallery::default();
-    gallery.shell.navigation.page = Page::ShaderPlayground;
+    gallery.shell.navigation.go(Page::ShaderPlayground);
     let mut tester = TreeTester::new(gallery);
     tester.resize(1120, 820);
     tester

@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use plico::{Localizer, Route, SvgAsset};
+use plico::{Localizer, Route, Router, SvgAsset};
 use plico_tree::prelude::*;
 
 use crate::{LOGO, Page, i18n, icons};
@@ -63,13 +63,26 @@ pub(crate) const SECTIONS: &[(&str, &str, &[Page])] = &[
 /// State shared by the Gallery shell and its navigation.
 #[derive(Default)]
 pub struct Navigation {
-    pub page: Page,
+    router: Router<Page>,
+    announced_page: Option<Page>,
     pub language: i18n::Language,
     pub compact: bool,
     pub collapsed: bool,
 }
 
 impl Navigation {
+    pub fn page(&self) -> Page {
+        self.router.current()
+    }
+
+    pub fn go(&mut self, page: Page) {
+        self.router.go(page);
+    }
+
+    pub(crate) fn handle_key(&mut self, event: &plico::KeyEvent) -> bool {
+        self.router.handle_key_event(event)
+    }
+
     #[rustfmt::skip]
     pub fn show(&mut self, ui: &mut Ui<'_>) {
         let catalog = i18n::catalog(self.language);
@@ -77,7 +90,7 @@ impl Navigation {
             Animation::tween(Duration::from_millis(240), Easing::EaseOut));
         let reveal = ((width - 100.) / 50.).clamp(0., 1.);
         let title_reveal = ((width - 150.) / 30.).clamp(0., 1.);
-        let before = (self.page, self.language, self.compact, self.collapsed);
+        let before = (self.page(), self.language, self.compact, self.collapsed);
         column().width(width).height_full().shrink(0.).clip(true).background(Color::Panel).show(ui, |ui| {
             // Keep the expanded contents laid out at a fixed width and move the clipped edge.
             column().width(224.).height_full().shrink(0.).gap(12.).padding_y(10.).show(ui, |ui| {
@@ -97,13 +110,10 @@ impl Navigation {
                                         .color(Color::Muted).opacity(reveal).show(ui);
                                     for &page in routes {
                                         let name = catalog.text(page.id(), page.label());
-                                        if sidebar_entry(name, self.page == page).key(page.id())
+                                        if sidebar_entry(name, self.page() == page).key(page.id())
                                             .icon(route_icon(page)).label_opacity(reveal).show(ui).clicked()
                                         {
-                                            if self.page != page {
-                                                self.page = page;
-                                                ui.announce(catalog.text(page.id(), page.label()));
-                                            }
+                                            self.go(page);
                                         }
                                     }
                                 });
@@ -140,7 +150,13 @@ impl Navigation {
                 }
             });
         });
-        if (self.page, self.language, self.compact, self.collapsed) != before {
+        let page = self.page();
+        if let Some(previous) = self.announced_page.replace(page)
+            && previous != page
+        {
+            ui.announce(i18n::catalog(self.language).text(page.id(), page.label()));
+        }
+        if (page, self.language, self.compact, self.collapsed) != before {
             ui.request_rebuild();
         }
     }

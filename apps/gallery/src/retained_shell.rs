@@ -44,7 +44,7 @@ impl Shell {
                         switch(catalog.text("dark-theme", "Dark theme"), &mut self.dark).show(ui);
                         checkbox(catalog.text("large-text", "Large text"), &mut self.large).show(ui);
                     });
-                    let current = self.navigation.page;
+                    let current = self.navigation.page();
                     column().key(current as usize).width_full().height(0.).min_height(0.).grow(1.)
                         .show(ui, |ui| page(ui, current, self.navigation.language));
                 });

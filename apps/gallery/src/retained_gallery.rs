@@ -25,6 +25,7 @@ pub struct RetainedGallery {
     glass: Glass,
     black_hole: bool,
     shaders: PlaygroundPage,
+    motion: crate::retained_motion::MotionPage,
     pub effects: crate::effects::Effects,
     component_kit: crate::component_kit::ComponentKit,
     cui_showcase: crate::cui_showcase::CuiShowcase,
@@ -53,7 +54,7 @@ impl TreeView for RetainedGallery {
 
     #[cfg(all(feature = "host", not(target_arch = "wasm32")))]
     fn poll_updates(&mut self) -> bool {
-        self.shell.navigation.page == Page::Images && self.images.poll_updates()
+        self.shell.navigation.page() == Page::Images && self.images.poll_updates()
     }
 
     #[cfg(all(feature = "host", not(target_arch = "wasm32")))]
@@ -65,7 +66,10 @@ impl TreeView for RetainedGallery {
     }
 
     fn on_unhandled_key(&mut self, event: &plico::KeyEvent) -> bool {
-        self.shell.navigation.page == Page::Game2048
+        if self.shell.navigation.handle_key(event) {
+            return true;
+        }
+        self.shell.navigation.page() == Page::Game2048
             && event.phase == plico::KeyPhase::Down
             && event.modifiers.is_empty()
             && self.game2048.key(event.key.as_str())
@@ -87,6 +91,7 @@ impl TreeView for RetainedGallery {
             Page::BlackHole => crate::black_hole::retained::page(ui, &mut self.black_hole),
             Page::Game2048 => self.game2048.show_retained(ui, language),
             Page::ShaderPlayground => self.shaders.show(ui),
+            Page::Motion => self.motion.show(ui, language),
             Page::Effects => self.effects.show_retained(ui),
             Page::ComponentKit => self.component_kit.show_retained(ui),
             Page::CuiShowcase => self.cui_showcase.show_retained(ui),

@@ -35,6 +35,7 @@ pub mod retained_controls;
 pub mod retained_gallery;
 pub mod retained_layout;
 pub mod retained_lists;
+mod retained_motion;
 pub mod retained_shell;
 pub mod retained_sidebar;
 mod sakuga;

@@ -4,7 +4,7 @@ use plico_tree::TreeTester;
 
 fn page(page: Page) -> TreeTester<RetainedGallery> {
     let mut gallery = RetainedGallery::default();
-    gallery.shell.navigation.page = page;
+    gallery.shell.navigation.go(page);
     let mut tester = TreeTester::new(gallery);
     tester.resize(1600, 1000);
     tester

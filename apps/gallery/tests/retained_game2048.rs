@@ -7,7 +7,7 @@ use plico_tree::TreeTester;
 #[test]
 fn keyboard_slide_preserves_tile_identity_and_settles() {
     let mut gallery = RetainedGallery::default();
-    gallery.shell.navigation.page = Page::Game2048;
+    gallery.shell.navigation.go(Page::Game2048);
     gallery.game2048 = Game::from_cells([[0, 0, 0, 8], [0; 4], [0; 4], [0; 4]]);
     let mut ui = TreeTester::new(gallery);
     ui.resize(1120, 820);

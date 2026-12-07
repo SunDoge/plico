@@ -9,7 +9,7 @@ use plico_tree::{Size, TreeTester};
 
 fn viewer() -> TreeTester<RetainedGallery> {
     let mut gallery = RetainedGallery::default();
-    gallery.shell.navigation.page = Page::Effects;
+    gallery.shell.navigation.go(Page::Effects);
     gallery.effects.paused = true;
     TreeTester::with_viewport(gallery, Size::new(1440., 1500.))
 }

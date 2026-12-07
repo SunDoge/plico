@@ -15,7 +15,7 @@ use plico_tree::TreeTester;
 
 fn tester() -> (TreeTester<RetainedGallery>, ImageSurfaceState, u64) {
     let mut gallery = RetainedGallery::default();
-    gallery.shell.navigation.page = Page::Images;
+    gallery.shell.navigation.go(Page::Images);
     let surface = gallery.images().surface.clone();
     let ticket = surface.begin_loading();
     let mut tester = TreeTester::new(gallery);
@@ -82,7 +82,7 @@ fn animated_image_repaints_on_frame_deadlines_and_pause_replay_work() {
     assert!(shows_frame(&tester, &image, 0));
     tester
         .source
-        .update(|view| view.shell.navigation.page = Page::Workspace);
+        .update(|view| view.shell.navigation.go(Page::Workspace));
     tester.frame();
     assert!(tester.source.animation_deadline().is_none());
 }
