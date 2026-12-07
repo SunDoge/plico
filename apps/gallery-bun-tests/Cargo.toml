@@ -18,7 +18,6 @@ bun-tests = [
     "dep:napi-build",
     "dep:napi-derive",
     "dep:plico",
-    "dep:plico-app-host",
     "dep:plico-renderer",
     "dep:plico-runtime",
     "dep:plico-tree",
@@ -29,7 +28,6 @@ gallery = { path = "../gallery", default-features = false, optional = true }
 napi = { version = "3", default-features = false, features = ["napi6", "dyn-symbols"], optional = true }
 napi-derive = { version = "3", optional = true }
 plico = { workspace = true, optional = true }
-plico-app-host = { workspace = true, optional = true }
 plico-desktop = { path = "../../crates/plico-desktop", default-features = false, features = ["wgpu"], optional = true }
 plico-renderer = { workspace = true, optional = true }
 plico-runtime = { workspace = true, optional = true }

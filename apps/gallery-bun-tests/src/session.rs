@@ -67,10 +67,6 @@ pub struct Session {
 }
 
 impl Session {
-    pub(crate) fn mount(fixture: Fixture) -> Result<Self> {
-        Self::mount_sized(fixture, 640, 480)
-    }
-
     pub(crate) fn mount_sized(fixture: Fixture, width: u32, height: u32) -> Result<Self> {
         let tester = Tester::with_clipboard(fixture, width, height).map_err(test_error)?;
         Ok(Self {

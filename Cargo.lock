@@ -4020,7 +4020,6 @@ dependencies = [
  "napi-build",
  "napi-derive",
  "plico",
- "plico-app-host",
  "plico-desktop",
  "plico-renderer",
  "plico-runtime",

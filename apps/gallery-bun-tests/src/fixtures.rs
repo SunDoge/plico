@@ -1,48 +1,22 @@
 use std::any::Any;
 
-use gallery::{Gallery, component_preview::ComponentPreview};
-use napi::bindgen_prelude::Result;
+use gallery::component_preview::ComponentPreview;
 use napi_derive::napi;
-use plico::{FrameTime, Theme, UiContext};
-use plico_app_host::NativeApp;
+use plico::UiContext;
 use plico_runtime::{HostView, KeyEvent};
-
-use crate::session::Session;
 
 pub(crate) trait ComponentFixture: HostView + Any {}
 impl<T: HostView + Any> ComponentFixture for T {}
 
-pub(crate) enum Fixture {
-    Component(Box<dyn ComponentFixture>),
-    Gallery(Box<NativeApp<Gallery>>),
-}
+pub(crate) struct Fixture(pub(crate) Box<dyn ComponentFixture>);
 
 impl HostView for Fixture {
-    fn set_frame_time(&mut self, time: FrameTime) {
-        if let Self::Gallery(app) = self {
-            app.set_frame_time(time);
-        }
-    }
-
     fn on_unhandled_key(&mut self, event: &KeyEvent) -> bool {
-        match self {
-            Self::Gallery(app) => app.on_unhandled_key(event),
-            Self::Component(view) => view.on_unhandled_key(event),
-        }
-    }
-
-    fn theme(&self) -> Theme {
-        match self {
-            Self::Gallery(app) => app.theme(),
-            _ => Theme::default(),
-        }
+        self.0.on_unhandled_key(event)
     }
 
     fn show(&mut self, cx: &mut UiContext<'_>) {
-        match self {
-            Self::Gallery(app) => app.show(cx),
-            Self::Component(view) => view.show(cx),
-        }
+        self.0.show(cx);
     }
 }
 
@@ -56,9 +30,4 @@ pub fn retained_preview_names() -> Vec<String> {
     ComponentPreview::retained_slugs()
         .map(str::to_owned)
         .collect()
-}
-
-#[napi]
-pub fn mount_gallery() -> Result<Session> {
-    Session::mount(Fixture::Gallery(Box::new(NativeApp(Gallery::default()))))
 }

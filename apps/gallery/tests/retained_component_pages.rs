@@ -58,6 +58,20 @@ fn component_kit_updates_feedback_navigation_and_corner_smoothing() {
     assert!(tester.has_text("Continuous corners"));
     set_value(&mut tester, "Corner smoothing", 0.35);
     assert!(tester.has_text("Smoothing: 0.35"));
+
+    use plico::drawing::Rect;
+    use plico_renderer::{PaintCommand, corner_shape::corner_shape, style::CornerRadii};
+    let scene = tester.scene.flattened();
+    let rect = Rect::new(0., 0., 300., 160.);
+    for smoothing in [0., 0.35] {
+        let expected = corner_shape(rect, CornerRadii::uniform(28.), smoothing);
+        assert!(
+            scene.commands.iter().any(|command| {
+                matches!(command, PaintCommand::Fill { shape, .. } if *shape == expected)
+            }),
+            "missing rendered sample with smoothing {smoothing}"
+        );
+    }
 }
 
 #[test]
