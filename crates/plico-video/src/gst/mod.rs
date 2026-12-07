@@ -10,11 +10,11 @@ mod worker;
 pub use {native_frames::GstreamerNv12Frame, surface::GstreamerSurface};
 
 use input::Input;
-use plico::{Bitmap, Image, UiContext, widgets::bitmap};
+use plico::Bitmap;
 use snafu::Snafu;
 use std::{
     path::Path,
-    sync::{Arc, Mutex, OnceLock, mpsc},
+    sync::{Arc, Mutex, mpsc},
     thread::JoinHandle,
     time::Duration,
 };
@@ -234,24 +234,4 @@ fn file_uri(path: &Path) -> Result<String, GstreamerError> {
         .map_err(|error| GstreamerError::Uri {
             message: error.to_string(),
         })
-}
-
-/// Draw the latest decoded frame. Pass a component rebuild handle to the player
-/// when opening it so new frames wake the window.
-#[track_caller]
-pub fn gstreamer_video<'u, 'e>(
-    cx: &'u mut UiContext<'e>,
-    player: &GstreamerPlayer,
-) -> Image<'u, 'e> {
-    static POSTER: OnceLock<Bitmap> = OnceLock::new();
-    let snapshot = player.snapshot.lock().unwrap();
-    let image = snapshot
-        .frame
-        .as_ref()
-        .map(|frame| &frame.image)
-        .unwrap_or_else(|| {
-            POSTER
-                .get_or_init(|| Bitmap::from_rgba(1, 1, vec![0, 0, 0, 255]).expect("valid poster"))
-        });
-    bitmap(cx, image)
 }

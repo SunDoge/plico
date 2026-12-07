@@ -1,7 +1,6 @@
 use super::{InputAnchor, WebHost, error};
 use plico::VirtualClock;
 use plico_renderer::{EventResponse, FrameSource, SemanticSnapshot, UiEvent, WidgetImePurpose};
-use plico_runtime::{HostView, Source};
 use plico_tree::TreeSource;
 use std::sync::Arc;
 use wasm_bindgen::prelude::*;
@@ -10,15 +9,6 @@ enum GalleryHost {
     #[cfg(feature = "gallery")]
     Full(Box<WebHost<TreeSource<gallery::retained_gallery::RetainedGallery>>>),
     Tree(Box<WebHost<TreeSource<gallery::component_preview::PreviewView>>>),
-    Video(Box<WebHost<Source<VideoPreview>>>),
-}
-
-struct VideoPreview(gallery::component_preview::ComponentPreview);
-
-impl HostView for VideoPreview {
-    fn show(&mut self, ui: &mut plico::UiContext<'_>) {
-        self.0.show_legacy(ui);
-    }
 }
 
 macro_rules! forward_web_host {
@@ -29,7 +19,6 @@ macro_rules! forward_web_host {
                     #[cfg(feature = "gallery")]
                     Self::Full(host) => host.$name($($arg),*),
                     Self::Tree(host) => host.$name($($arg),*),
-                    Self::Video(host) => host.$name($($arg),*),
                 }
             }
         )*
@@ -59,7 +48,6 @@ impl GalleryHost {
             #[cfg(feature = "gallery")]
             Self::Full(host) => host.source.ime_state(),
             Self::Tree(host) => host.source.ime_state(),
-            Self::Video(host) => return host.source.input_anchor(),
         }?;
         let secret = matches!(
             state.purpose,
@@ -73,7 +61,6 @@ impl GalleryHost {
             #[cfg(feature = "gallery")]
             Self::Full(host) => host.source.semantic_snapshot(),
             Self::Tree(host) => host.source.semantic_snapshot(),
-            Self::Video(host) => Some(host.source.semantics().into()),
         }
     }
 }
@@ -108,13 +95,6 @@ impl Gallery {
             .transpose()?;
         let clock = VirtualClock::default();
         if let Some(preview) = component_preview {
-            if preview.uses_legacy_video() {
-                let source = Source::with_clock(VideoPreview(preview), clock.clone());
-                let host = WebHost::with_source(canvas, source, clock, backend).await?;
-                return Ok(Self {
-                    host: GalleryHost::Video(Box::new(host)),
-                });
-            }
             let view = preview
                 .tree_view(plico::Theme::light())
                 .expect("registered preview");

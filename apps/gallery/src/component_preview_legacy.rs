@@ -1,10 +1,8 @@
-//! Legacy fixtures still used by media backends and Sakuga regression tests.
+//! Legacy fixtures still used by Sakuga regression tests.
 
 use plico::prelude::*;
 
 use crate::{component_preview::ComponentPreview, sakuga};
-
-mod video;
 
 impl ComponentPreview {
     pub fn show_legacy(self, ui: &mut UiContext<'_>) {
@@ -18,7 +16,6 @@ pub(super) fn show(slug: &str, ui: &mut UiContext<'_>) {
         "checkbox--sakuga-slash" => sakuga::checkbox_demo,
         "progress--sakuga-storm" => sakuga::storm_progress,
         "tooltip--sakuga-speech" => sakuga::speech_tooltip,
-        "video" => video::preview,
         _ => return,
     };
     column(ui)

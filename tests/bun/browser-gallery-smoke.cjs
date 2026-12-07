@@ -25,6 +25,9 @@ const { chromium } = require("playwright");
     url.searchParams.set("renderer", "webgl");
     const find = label => page.evaluate(label => window.plico.semantics().find(n => n.label === label), label);
     async function click(label) {
+      await page.waitForFunction(label => !document.querySelector("#error").hidden
+        || window.plico?.semantics().some(n => n.label === label), label);
+      assert.equal(await page.locator("#error").textContent(), "");
       const node = await find(label);
       assert.ok(node, label);
       const [x, y, right, bottom] = node.bounds;
@@ -38,7 +41,9 @@ const { chromium } = require("playwright");
       n.label === "Component browser" && n.value === "Loading indicators"));
     url.searchParams.set("component", "video");
     await page.goto(url.href);
-    await page.waitForFunction(() => window.media?.readyState >= 2 || !document.querySelector("#error").hidden);
+    await page.waitForFunction(() => !document.querySelector("#error").hidden
+      || (window.media?.readyState >= 2
+        && window.plico?.semantics().some(n => n.label === "Playback position")));
     assert.equal(await page.locator("#error").textContent(), "");
     async function rgb() {
       const img = await find("RGB film");

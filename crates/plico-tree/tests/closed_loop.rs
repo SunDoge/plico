@@ -968,3 +968,62 @@ fn frame_scales_scene_roots_and_keeps_layout_and_input_logical() {
     click_at(&mut source, &mut text, (x0 + x1) / 2., (y0 + y1) / 2.);
     assert!(source.view().0);
 }
+
+#[test]
+fn an_async_local_wakes_once_per_batch_and_stops_after_unmount() {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    #[derive(Default)]
+    struct AsyncView {
+        mounted: bool,
+        handle: Option<plico_tree::RebuildHandle>,
+    }
+
+    impl TreeView for AsyncView {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            if self.mounted {
+                ui.local_async(
+                    |handle| handle,
+                    |handle, ui| {
+                        self.handle = Some(handle.clone());
+                        text("Mounted").show(ui);
+                    },
+                );
+            }
+        }
+    }
+
+    let mut tester = plico_tree::TreeTester::new(AsyncView {
+        mounted: true,
+        ..Default::default()
+    });
+    let handle = tester.view().handle.clone().unwrap();
+    let wakes = Arc::new(AtomicUsize::new(0));
+    tester.source.set_wake_callback(Arc::new({
+        let wakes = wakes.clone();
+        move || {
+            wakes.fetch_add(1, Ordering::Relaxed);
+        }
+    }));
+
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| handle.request());
+        }
+    });
+    assert_eq!(wakes.load(Ordering::Relaxed), 1);
+    assert!(tester.source.poll_async());
+    assert!(!tester.source.poll_async());
+
+    handle.request();
+    assert_eq!(wakes.load(Ordering::Relaxed), 2);
+    tester.source.update(|view| view.mounted = false);
+    tester.frame();
+    assert!(!tester.has_text("Mounted"));
+    assert!(!tester.source.poll_async());
+    handle.request();
+    assert_eq!(wakes.load(Ordering::Relaxed), 2);
+}

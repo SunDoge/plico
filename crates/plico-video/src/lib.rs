@@ -10,7 +10,7 @@ mod gst;
 ))]
 pub use gst::{
     GstreamerError, GstreamerFrame, GstreamerOptions, GstreamerPlayer, GstreamerSnapshot,
-    GstreamerState, gstreamer_video,
+    GstreamerState,
 };
 
 #[cfg(all(
@@ -44,4 +44,4 @@ pub use view::video;
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 mod browser;
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
-pub use browser::{BrowserVideoError, BrowserVideoPlayer, BrowserVideoState, browser_video};
+pub use browser::{BrowserVideoError, BrowserVideoPlayer, BrowserVideoState};

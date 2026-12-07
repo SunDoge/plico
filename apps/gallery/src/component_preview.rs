@@ -46,22 +46,6 @@ impl ComponentPreview {
         LABELS.iter().position(|&name| name == label).map(Self)
     }
 
-    /// The standalone player still uses the original media lifecycle.
-    pub fn uses_legacy_video(self) -> bool {
-        self.slug() == "video"
-            && cfg!(any(
-                target_arch = "wasm32",
-                all(
-                    feature = "gstreamer",
-                    any(
-                        target_os = "linux",
-                        target_os = "macos",
-                        target_os = "windows"
-                    )
-                )
-            ))
-    }
-
     /// Owned-tree view used by standalone desktop and Web previews.
     pub fn tree_view(self, theme: Theme) -> Option<PreviewView> {
         Some(PreviewView {

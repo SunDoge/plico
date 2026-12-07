@@ -158,11 +158,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             view,
             plico::SystemClock::default(),
         ))
-    } else if component.is_some_and(|preview| preview.uses_legacy_video()) {
-        Box::new(plico_desktop::Source::with_clock(
-            plico_desktop::NativeApp(app),
-            plico::SystemClock::default(),
-        ))
     } else {
         Box::new(plico_tree::TreeSource::with_clock(
             gallery::retained_gallery::RetainedGallery::default(),
@@ -181,11 +176,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn tree_preview(app: &gallery::Gallery) -> Option<gallery::component_preview::PreviewView> {
-    let preview = app.component_preview?;
-    if preview.uses_legacy_video() {
-        return None;
-    }
-    preview.tree_view(plico_dev::App::theme(app))
+    app.component_preview?.tree_view(plico_dev::App::theme(app))
 }
 
 #[cfg(all(

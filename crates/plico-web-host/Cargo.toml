@@ -16,7 +16,7 @@ crate-type = ["rlib", "cdylib"]
 default = ["wgpu"]
 wgpu = ["dep:plico-tree", "dep:js-sys", "dep:plico-wgpu", "dep:wasm-bindgen-futures"]
 gallery = ["component-previews"]
-component-previews = ["dep:plico-runtime", "dep:gallery", "wgpu"]
+component-previews = ["dep:gallery", "wgpu"]
 split = ["dep:rkyv", "dep:web-demo", "wgpu"]
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
@@ -27,7 +27,6 @@ rkyv = { workspace = true, optional = true }
 plico-wgpu = { path = "../plico-wgpu", default-features = false, features = ["web"], optional = true }
 plico.workspace = true
 js-sys = { version = "0.3", optional = true }
-plico-runtime = { path = "../plico-runtime", optional = true }
 gallery = { path = "../../apps/gallery", default-features = false, optional = true }
 plico-renderer.workspace = true
 wasm-bindgen = "0.2"

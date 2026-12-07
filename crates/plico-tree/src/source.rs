@@ -156,6 +156,16 @@ impl<V: TreeView> TreeSource<V> {
         self.tree.needs_rebuild = true;
     }
 
+    /// Update presentation visibility for retained media and other components.
+    pub fn set_window_occluded(&mut self, occluded: bool) -> bool {
+        if self.tree.inner.window_occluded == occluded {
+            return false;
+        }
+        self.tree.inner.window_occluded = occluded;
+        self.request_rebuild();
+        true
+    }
+
     pub fn request_rebuild(&mut self) {
         self.tree.needs_rebuild = true;
     }
@@ -592,11 +602,12 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
     }
 
     fn set_wake_callback(&mut self, wake: WakeCallback) {
+        self.tree.inner.rebuild_inbox.set_wake(wake.clone());
         self.view.set_wake_callback(wake);
     }
 
     fn poll_async(&mut self) -> bool {
-        if self.view.poll_updates() {
+        if self.tree.inner.rebuild_inbox.take() | self.view.poll_updates() {
             self.tree.needs_rebuild = true;
             true
         } else {
@@ -622,7 +633,8 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
                 .tree
                 .set_display_preferences(metrics.display_preferences());
             let safe_area = self.tree.set_safe_area(metrics.safe_area);
-            if preferences || safe_area || effects_changed {
+            let visibility = self.set_window_occluded(metrics.occluded);
+            if preferences || safe_area || effects_changed || visibility {
                 return EventResponse {
                     handled: true,
                     request_redraw: true,

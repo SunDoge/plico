@@ -31,8 +31,9 @@ The browser uses its HTML media element.
 
 Store one `GstreamerPlayer` in application or component state. Use
 `open_path`, `open_url`, `open_bytes` or `open_owned_bytes`, and pass a callback
-that requests a rebuild from `cx.rebuild_handle()`. Render it with
-`gstreamer_video(cx, &player)`.
+that requests a declaration through the handle provided by `ui.local_async`.
+Read the latest bitmap from `player.snapshot().frame` and display it with
+`bitmap(frame).show(ui)`.
 The player exposes pause, play, time-based seek, looping, mute, and a snapshot
 with duration, seek support, playback state, errors and the latest decoded
 bitmap with its stream timestamp. Media without a playable video track reports
@@ -397,22 +398,19 @@ cargo test --locked --release -p plico-runtime --lib profile_hosted_placement_sn
 
 ## Browser media
 
-On `wasm32-unknown-unknown`, store a `BrowserVideoPlayer::open(bytes, mime)`
-in component or application state. Declare `browser_video(cx, &player)` to
-show its latest picture. The view subscribes to media events on mount and
-releases the subscription on unmount. The browser plays audio directly.
-Decoded pictures pass through a canvas as RGBA bitmaps.
-Use `open_url(url)` for streamed media. Its origin must permit anonymous
-CORS access for pixels to be readable. Caller-supplied blob URLs remain
-valid after close.
+On `wasm32-unknown-unknown`, initialize `BrowserVideoPlayer::from_bytes(bytes,
+mime, wake)` in `ui.local_async`. Call `play()` to start, update visibility and
+motion preferences with `set_presentation`, and use `take_frame` to retrieve
+new RGBA pictures. Retain the last picture while paused or awaiting a new
+frame. The browser plays audio directly. Use `from_url(url, wake)` for
+streamed media. Its origin must permit anonymous CORS access for pixels to be
+readable. Caller-supplied blob URLs remain valid after close.
 
-The view starts playback on its first mount. If browser autoplay policy
-denies sound, the backend retries muted. Muted media pauses while unmounted,
-hidden or motion is reduced. Audible media can continue in the background.
-Explicit pause persists on remount. Dropping the player or calling `close()`
-stops playback, detaches listeners and revokes a player-owned blob URL. Hosts that
-manage rendering themselves can use `from_bytes(bytes, mime, wake)`,
-`set_presentation` and `take_frame`.
+If browser autoplay policy denies sound, the backend retries muted. Muted
+media pauses while its picture is hidden, the window is hidden, or motion
+is reduced. Audible media can continue while its picture is hidden. Dropping
+the player or calling `close()` stops playback, detaches listeners and revokes
+a player-owned blob URL.
 
 The Gallery's Video component plays an embedded WebM on Web. Its desktop
 preview uses clocked bitmap frames in builds without GStreamer.

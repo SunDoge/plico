@@ -67,6 +67,7 @@ name = "diff_editor"
 required-features = ["desktop"]
 
 [dev-dependencies]
+peniko.workspace = true
 image = { workspace = true, features = ["gif"] }
 plico-renderer = { workspace = true }
 plico-shell = { workspace = true }

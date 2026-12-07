@@ -5,6 +5,7 @@ pub mod chart;
 mod embedded_view;
 pub mod key;
 mod presentation;
+mod rebuild;
 mod selection;
 pub mod source;
 pub mod style;
@@ -20,6 +21,7 @@ pub use key::{Key, NodeId};
 pub use plico::CheckState;
 pub use plico_renderer::Scene;
 pub use presentation::Presentation;
+pub use rebuild::RebuildHandle;
 pub use source::{TreeSource, TreeView};
 pub use style::{
     AUTO, Align, BoxStyle, Color, CursorStyle, Edges, Elevation, FlexDirection, FrameTime, Justify,

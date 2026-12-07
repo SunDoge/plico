@@ -18,9 +18,6 @@ apps/gallery/src/charts/series.rs
 apps/gallery/src/cloth.rs
 apps/gallery/src/component_kit.rs
 apps/gallery/src/component_preview_legacy.rs
-apps/gallery/src/component_preview_legacy/video.rs
-apps/gallery/src/component_preview_legacy/video/frames.rs
-apps/gallery/src/component_preview_legacy/video/gstreamer.rs
 apps/gallery/src/components.rs
 apps/gallery/src/cui_showcase.rs
 apps/gallery/src/data_table.rs

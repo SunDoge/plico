@@ -65,6 +65,11 @@ impl<'t> Ui<'t> {
         self.tree.display_preferences
     }
 
+    /// Whether the host has hidden or occluded the current window.
+    pub fn window_occluded(&self) -> bool {
+        self.tree.window_occluded
+    }
+
     /// Logical insets covered by system bars, cutouts, or the keyboard.
     pub fn safe_area(&self) -> plico::Edges<f32> {
         self.tree.safe_area
@@ -254,6 +259,30 @@ impl<'t> Ui<'t> {
             m.local = Some(slot);
         }
         result
+    }
+
+    /// Mount component-local state with a handle for background notifications.
+    /// The handle stops requesting frames when this call site unmounts.
+    #[track_caller]
+    pub fn local_async<L: 'static, R>(
+        &mut self,
+        init: impl FnOnce(crate::RebuildHandle) -> L,
+        body: impl FnOnce(&mut L, &mut Ui<'_>) -> R,
+    ) -> R {
+        self.local(
+            || {
+                (
+                    std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+                    None,
+                )
+            },
+            |(mount, value), ui| {
+                let value = value.get_or_insert_with(|| {
+                    init(crate::RebuildHandle::new(&ui.tree.rebuild_inbox, mount))
+                });
+                body(value, ui)
+            },
+        )
     }
 
     pub(crate) fn first_child(&self) -> Option<NodeId> {

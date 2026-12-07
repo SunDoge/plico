@@ -231,6 +231,7 @@ pub struct Slider<'t> {
     vertical: bool,
     channel_inset: Option<f32>,
     unstyled: bool,
+    retain_value_while_pressed: bool,
 }
 
 impl<'t> Slider<'t> {
@@ -249,6 +250,12 @@ impl<'t> Slider<'t> {
 
     pub fn step(mut self, step: f64) -> Self {
         self.step = step.max(0.);
+        self
+    }
+
+    /// Keep the thumb under the pointer while an external value updates.
+    pub fn retain_value_while_pressed(mut self) -> Self {
+        self.retain_value_while_pressed = true;
         self
     }
 
@@ -312,14 +319,20 @@ impl WidgetSpec for Slider<'_> {
             widget.label = self.label.into_owned();
             dirty |= DirtyFlags::ACCESS;
         }
-        if let Some(next) = widget.pending_value.take()
+        let input = widget.pending_value.take();
+        if let Some(next) = input
             && !self.style.disabled
             && (next - *self.value).abs() > f64::EPSILON
         {
             *self.value = next;
             changed = true;
         }
-        let clamped = (*self.value).clamp(self.min, self.max);
+        let value = if self.retain_value_while_pressed && widget.dragging && input.is_none() {
+            widget.value
+        } else {
+            *self.value
+        };
+        let clamped = value.clamp(self.min, self.max);
         if (widget.value - clamped).abs() > f64::EPSILON
             || widget.min != self.min
             || widget.max != self.max
@@ -378,6 +391,7 @@ pub fn slider<'t>(
         vertical: false,
         channel_inset: None,
         unstyled: false,
+        retain_value_while_pressed: false,
         style: BoxStyle::default(),
     }
 }

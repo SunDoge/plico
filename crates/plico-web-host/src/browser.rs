@@ -1,7 +1,5 @@
 use plico::{Clock, CursorStyle, VirtualClock};
 use plico_renderer::{FrameSource, Scene, TextContext, UiEvent};
-#[cfg(any(feature = "gallery", feature = "component-previews"))]
-use plico_runtime::{HostView, Source};
 use std::time::Duration;
 use wasm_bindgen::prelude::*;
 
@@ -30,33 +28,6 @@ pub trait BrowserSource: FrameSource {
     }
 }
 
-#[cfg(any(feature = "gallery", feature = "component-previews"))]
-impl<V: HostView> BrowserSource for Source<V> {
-    fn browser_request_rebuild(&mut self) {
-        self.request_rebuild();
-    }
-
-    fn browser_wake_delay(&self) -> Option<Duration> {
-        self.wake_delay()
-    }
-
-    fn browser_preferences(&mut self, preferences: plico::DisplayPreferences) {
-        self.set_display_preferences(preferences);
-    }
-
-    fn browser_occluded(&mut self, hidden: bool) -> bool {
-        self.set_window_occluded(hidden)
-    }
-
-    fn browser_selected_text(&self) -> Option<String> {
-        self.selected_text()
-    }
-
-    fn browser_has_focused_text_input(&self) -> bool {
-        self.has_focused_text_input()
-    }
-}
-
 impl<V: plico_tree::TreeView> BrowserSource for plico_tree::TreeSource<V> {
     fn browser_init_text(&mut self, text: &mut TextContext) {
         use plico_renderer::text::FontAsset;
@@ -76,6 +47,10 @@ impl<V: plico_tree::TreeView> BrowserSource for plico_tree::TreeSource<V> {
 
     fn browser_preferences(&mut self, preferences: plico::DisplayPreferences) {
         self.tree.set_display_preferences(preferences);
+    }
+
+    fn browser_occluded(&mut self, hidden: bool) -> bool {
+        self.set_window_occluded(hidden)
     }
 
     fn browser_selected_text(&self) -> Option<String> {
