@@ -445,6 +445,22 @@ impl Scroll {
         InnerResponse { inner, response }
     }
 
+    /// Declare content and return the last laid-out offset along the scroll axis.
+    #[track_caller]
+    pub fn show_with_offset<R>(
+        self,
+        ui: &mut Ui<'_>,
+        children: impl FnOnce(&mut Ui<'_>) -> R,
+    ) -> (f32, R) {
+        ui.container(self, |ui| {
+            let offset = ui
+                .current_widget_mut::<ScrollWidget>()
+                .map_or(0., |scroll| scroll.offset());
+            (offset, children(ui))
+        })
+        .2
+    }
+
     /// Build a window of fixed-height rows from the retained scroll offset.
     #[track_caller]
     pub(super) fn show_virtual(

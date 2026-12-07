@@ -11,7 +11,7 @@ use plico_renderer::{
     style::CornerRadii,
 };
 
-use super::picture_motion::PictureMotion;
+use super::{image_flight::SharedImage, picture_motion::PictureMotion};
 
 use crate::{
     impl_box_style_methods,
@@ -57,13 +57,29 @@ fn paint_image_data(
     let dx = rect.x0 + (rw - dw) * 0.5;
     let dy = rect.y0 + (rh - dh) * 0.5;
 
+    let content = Rect::new(dx, dy, dx + dw, dy + dh);
+    paint_image_rects(scene, image_data, style, rect, content, alpha);
+}
+
+fn paint_image_rects(
+    scene: &mut Scene,
+    image_data: &ImageData,
+    style: &BoxStyle,
+    rect: Rect,
+    content: Rect,
+    alpha: f32,
+) {
     let clip = corner_shape(
         rect,
         CornerRadii::uniform(style.radius),
         style.corner_smoothing,
     );
     scene.push_clip_layer(Affine::IDENTITY, &clip);
-    let transform = Affine::translate((dx, dy)) * Affine::scale(scale);
+    let transform = Affine::translate(content.origin().to_vec2())
+        * Affine::scale_non_uniform(
+            content.width() / f64::from(image_data.width),
+            content.height() / f64::from(image_data.height),
+        );
     scene.draw_image(
         ImageBrush {
             image: image_data,
@@ -189,6 +205,8 @@ pub struct ImageAssetWidget {
     identity: (usize, usize),
     image_data: Option<ImageData>,
     motion: PictureMotion<ImageData>,
+    shared: Option<SharedImage>,
+    shared_revision: u64,
     label: Option<String>,
     style: BoxStyle,
     cover: bool,
@@ -208,6 +226,10 @@ impl Widget for ImageAssetWidget {
             .to_taffy_flex(crate::style::FlexDirection::Column)
     }
 
+    fn tracks_world_rect(&self) -> bool {
+        self.shared.is_some()
+    }
+
     fn layout(&mut self, _cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
         let (iw, ih) = self
             .image_data
@@ -217,6 +239,16 @@ impl Widget for ImageAssetWidget {
     }
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
+        if let Some(shared) = &self.shared
+            && let Some(data) = &self.image_data
+            && let Some((clip, content)) =
+                shared.sample(cx, [data.width as f32, data.height as f32], self.cover)
+        {
+            let mut flight = Scene::new();
+            paint_image_rects(&mut flight, data, &self.style, clip, content, 1.);
+            cx.paint_image_flight(flight);
+            return;
+        }
         self.motion.paint(
             cx,
             scene,
@@ -246,6 +278,7 @@ pub struct ImageView<'a> {
     style: BoxStyle,
     cover: bool,
     label: Option<String>,
+    shared: Option<SharedImage>,
     animate: bool,
     now: Duration,
 }
@@ -274,10 +307,22 @@ impl<'a> ImageView<'a> {
         self
     }
 
+    /// Draw using the shared picture's window-space presentation.
+    pub fn shared_element(mut self, shared: &SharedImage) -> Self {
+        self.shared = Some(shared.clone());
+        self
+    }
+
     #[track_caller]
-    pub fn show(mut self, ui: &mut Ui<'_>) {
+    pub fn show(self, ui: &mut Ui<'_>) {
+        self.show_id(ui);
+    }
+
+    /// Mount the image and return its layout identity for geometry queries.
+    #[track_caller]
+    pub fn show_id(mut self, ui: &mut Ui<'_>) -> crate::NodeId {
         self.now = ui.now();
-        let _ = ui.widget(self);
+        ui.widget(self).0
     }
 }
 
@@ -296,6 +341,8 @@ impl WidgetSpec for ImageView<'_> {
                 identity: (data.as_ptr() as usize, data.len()),
                 image_data: ImageAssetWidget::decode_asset(self.asset),
                 motion: PictureMotion::default(),
+                shared_revision: self.shared.as_ref().map_or(0, SharedImage::revision),
+                shared: self.shared,
                 label: self.label,
                 style: self.style,
                 cover: self.cover,
@@ -316,6 +363,12 @@ impl WidgetSpec for ImageView<'_> {
             );
             widget.motion.replace(old, self.animate.then_some(self.now));
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
+        }
+        let revision = self.shared.as_ref().map_or(0, SharedImage::revision);
+        if widget.shared != self.shared || widget.shared_revision != revision {
+            widget.shared = self.shared;
+            widget.shared_revision = revision;
+            dirty |= DirtyFlags::PAINT;
         }
         if widget.label != self.label {
             widget.label = self.label;
@@ -339,6 +392,7 @@ pub fn image(asset: &ImageAsset) -> ImageView<'_> {
         style: BoxStyle::default(),
         cover: false,
         label: None,
+        shared: None,
         animate: false,
         now: Duration::ZERO,
     }

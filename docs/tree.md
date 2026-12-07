@@ -56,6 +56,15 @@ enabled. The retained widget samples the shared content spring through
 paint-only deadlines. Use `.aria_label(...)` for meaningful artwork; the
 accessibility tree exposes the current name throughout the transition.
 
+To move the same photo between views, attach one `SharedImage` handle to
+the destination builder with `.shared_element(&handle)`. An image's
+`.show_id(ui)` returns the source identity for
+`handle.start_from(ui, source, dimensions, spring)`. Call `retarget`
+to reverse a move or animate a change to the active picture's layout.
+The handle uses the last presented crop and preserves spring velocity on
+reversal. The destination owns hit testing. The moving photo paints above
+ordinary window content until it reaches the destination’s clip.
+
 ## Backdrop effects
 
 `backdrop_blur(options).show(ui)` applies a uniform blur.

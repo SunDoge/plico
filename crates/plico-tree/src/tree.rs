@@ -224,6 +224,7 @@ pub(crate) struct TreeInner {
     pub(crate) paint_deadlines: HashMap<NodeId, PaintSchedule>,
     due_paint: Vec<NodeId>,
     pub(crate) overlays: Vec<NodeId>,
+    pub(crate) image_flights: Vec<(NodeId, Scene)>,
     pub(crate) modal_openers: HashMap<NodeId, NodeId>,
     pub(crate) popup_controls: HashMap<NodeId, NodeId>,
     menu_search: Option<(NodeId, PrefixSearch)>,
@@ -283,6 +284,7 @@ impl TreeInner {
             paint_deadlines: HashMap::new(),
             due_paint: Vec::new(),
             overlays: Vec::new(),
+            image_flights: Vec::new(),
             modal_openers: HashMap::new(),
             popup_controls: HashMap::new(),
             menu_search: None,
@@ -415,6 +417,7 @@ impl TreeInner {
             self.relocated_popups.remove(&id);
             self.relocated_popups.retain(|_, anchor| *anchor != id);
             self.overlays.retain(|&oid| oid != id);
+            self.image_flights.retain(|(node, _)| *node != id);
             self.visibility.remove(id);
             self.tooltips.remove(id);
             if self.native_menus.remove(id) {
@@ -596,20 +599,26 @@ impl TreeInner {
     }
 
     fn compute_world_rects(&mut self, id: NodeId, parent: Affine) {
-        let (transform, children) = {
+        let (transform, children, repaint) = {
             let pod = self.pod_mut(id);
             let transform = parent * pod.placement();
             let [scale, _, _, _, x, y] = transform.as_coeffs();
-            pod.world_rect = Rect::new(
+            let bounds = Rect::new(
                 x,
                 y,
                 x + f64::from(pod.size.width) * scale,
                 y + f64::from(pod.size.height) * scale,
             );
+            let repaint = bounds != pod.world_rect
+                && pod.widget.as_deref().is_some_and(Widget::tracks_world_rect);
+            pod.world_rect = bounds;
             pod.world_scale = scale;
             let children: Vec<NodeId> = pod.children.iter().map(|&(_, c)| c).collect();
-            (transform, children)
+            (transform, children, repaint)
         };
+        if repaint {
+            self.mark_dirty(id, DirtyFlags::PAINT);
+        }
         for child in children {
             let pod = self.pod(child);
             if pod.layout_hidden || self.relocated_popups.contains_key(&child) {
@@ -676,6 +685,7 @@ impl TreeInner {
         if !self.paint_deadlines.is_empty() {
             self.paint_deadlines.remove(&id);
         }
+        self.image_flights.retain(|(node, _)| *node != id);
         let widget = match self.pod_mut(id).widget.take() {
             Some(w) => w,
             None => return,
@@ -1435,6 +1445,11 @@ impl Tree {
         let root = self.inner.root;
         self.inner
             .paint_node_direct(root, transform, scene, text, &self.theme);
+        for (id, image) in &self.inner.image_flights {
+            if crate::visibility::is_visible(&self.inner, *id) {
+                scene.append_cached_scene(image.clone(), transform);
+            }
+        }
         let overlays = self.inner.overlays.clone();
         for overlay_id in overlays {
             self.inner

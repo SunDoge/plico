@@ -1,6 +1,8 @@
 //! Stillroom — calm Liquid Glass reference wall & single-pass `aspect_fit` photo viewer on `plico-tree`.
 use super::*;
-use plico_tree::widgets::glass_surface;
+use plico::SpringOptions;
+use plico_tree::widgets::{SharedImage, glass_surface};
+use std::time::Duration;
 
 #[path = "stillroom/inspector.rs"]
 mod inspector;
@@ -14,6 +16,17 @@ const TEXT: Color = Color::Literal(0xf2f6fc);
 const MUTED: Color = Color::Literal(0xb1bece);
 const HEADER: f32 = 62.;
 const RADIUS: f32 = 15.;
+// Magic Move's spring from MyGO Gallery. See apps/stillroom/README.md.
+const TILE_FLIGHT: SpringOptions = SpringOptions {
+    duration: Duration::from_millis(450),
+    bounce: 0.12,
+    ..SpringOptions::SMOOTH
+};
+const RETURN_FLIGHT: SpringOptions = SpringOptions {
+    duration: Duration::from_millis(330),
+    bounce: 0.,
+    ..TILE_FLIGHT
+};
 
 pub(super) fn theme() -> Theme {
     Theme {
@@ -52,19 +65,31 @@ fn glass(intensity: f32) -> LiquidGlass {
 #[derive(Default)]
 pub(super) struct PreviewState {
     pub(super) immersive: bool,
+    picture: SharedImage,
+    returning: Option<u64>,
+    wall_offset: f32,
+    restore_wall_offset: bool,
 }
 
 impl PreviewState {
     pub(super) fn reset(&mut self) {
         self.immersive = false;
+        self.picture = SharedImage::default();
+        self.returning = None;
     }
 
-    pub(super) fn leave(&mut self) {
+    pub(super) fn leave(&mut self, photo: Option<u64>) {
         self.immersive = false;
+        self.returning = photo;
+        self.restore_wall_offset = true;
+        if photo.is_some() {
+            self.picture.retarget(RETURN_FLIGHT);
+        }
     }
 
     pub(super) fn toggle_immersive(&mut self) {
         self.immersive = !self.immersive;
+        self.picture.retarget(RETURN_FLIGHT);
     }
 }
 
@@ -123,6 +148,7 @@ impl Library {
             let _ = glass_surface(ui, glass(0.72), 24., 0.);
             if icon_button(ui, "Back to library", &ARROW_LEFT, false) {
                 self.back();
+                ui.request_rebuild();
             }
             text(asset.title.as_str()).font_size(15.).weight(700).color(TEXT).grow(1.).ellipsis(true).show(ui);
             let count = self.filtered();
@@ -134,6 +160,7 @@ impl Library {
                     .radius(9.).show(ui).clicked()
             {
                 self.stillroom.toggle_immersive();
+                ui.request_rebuild();
             }
             if icon_button(ui, "Open original file", &EXTERNAL_LINK,
                 asset.path.is_none() && asset.kind == Kind::Photo) {
@@ -163,8 +190,9 @@ impl Library {
         }
         let mut toggle = false;
         let draw = |ui: &mut Ui<'_>, fill: bool| {
-            button_base("Toggle immersive zoom").size_full().radius(RADIUS).clip(true).show_children(ui, |ui| {
-                image(&asset.poster).size_full().cover(fill).content_transition().show(ui);
+            button_base("Toggle immersive zoom").size_full().radius(RADIUS).show_children(ui, |ui| {
+                image(&asset.poster).size_full().cover(fill).radius(RADIUS).shared_element(&self.stillroom.picture)
+                    .content_transition().show(ui);
             }).clicked()
         };
         if self.stillroom.immersive {
@@ -174,6 +202,7 @@ impl Library {
         }
         if toggle {
             self.stillroom.toggle_immersive();
+            ui.request_rebuild();
         }
     }
 

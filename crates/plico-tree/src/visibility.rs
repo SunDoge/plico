@@ -102,13 +102,22 @@ pub(crate) fn is_visible(tree: &TreeInner, node: NodeId) -> bool {
 }
 
 fn visible_fraction(tree: &TreeInner, node: NodeId, margin: Edges<f32>) -> f64 {
-    let Some(pod) = tree.get_pod(node) else {
+    let Some(bounds) = tree.get_pod(node).map(|pod| pod.world_rect) else {
         return 0.;
     };
-    let bounds = pod.world_rect;
-    if bounds.area() <= 0. {
+    let area = bounds.area();
+    if area <= 0. {
         return 0.;
     }
+    clipped_bounds(tree, node, bounds, margin).map_or(0., |visible| visible.area() / area)
+}
+
+pub(crate) fn clipped_bounds(
+    tree: &TreeInner,
+    node: NodeId,
+    bounds: Rect,
+    margin: Edges<f32>,
+) -> Option<Rect> {
     let viewport = Rect::new(
         0.,
         0.,
@@ -119,7 +128,7 @@ fn visible_fraction(tree: &TreeInner, node: NodeId, margin: Edges<f32>) -> f64 {
     let mut current = node;
     while let Some(pod) = tree.get_pod(current) {
         if pod.layout_hidden {
-            return 0.;
+            return None;
         }
         if pod.widget.as_deref().is_some_and(crate::Widget::is_overlay) {
             break;
@@ -140,10 +149,10 @@ fn visible_fraction(tree: &TreeInner, node: NodeId, margin: Edges<f32>) -> f64 {
             };
             visible = visible.intersect(clip);
             if visible.area() == 0. {
-                return 0.;
+                return None;
             }
         }
         current = parent_id;
     }
-    visible.area() / bounds.area()
+    (visible.area() > 0.).then_some(visible)
 }

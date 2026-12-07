@@ -131,3 +131,115 @@ fn reduced_motion_preserves_the_fade_at_full_icon_size() {
     assert_eq!(photo_alphas(&tester).len(), 2);
     assert!(tester.settle_for(40, Duration::from_millis(16)));
 }
+
+#[test]
+fn a_shared_image_reverses_at_the_presented_position_without_redeclaring() {
+    use plico::SpringOptions;
+    use plico_renderer::PaintCommand;
+    use plico_tree::widgets::SharedImage;
+
+    #[derive(Default)]
+    struct Route {
+        shared: SharedImage,
+        detail: bool,
+        shift: f32,
+        declarations: usize,
+    }
+
+    impl TreeView for Route {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            self.declarations += 1;
+            column().size_full().show(ui, |ui| {
+                let picture = image(&SHORE).cover(true).shared_element(&self.shared);
+                if self.detail {
+                    picture.absolute(250., 100.).size(360., 240.).show(ui);
+                } else {
+                    picture
+                        .absolute(20. + self.shift, 40.)
+                        .size(120., 90.)
+                        .show(ui);
+                }
+                box_()
+                    .absolute(135., 40.)
+                    .size(120., 90.)
+                    .background(Color::Accent)
+                    .show(ui);
+            });
+        }
+    }
+
+    fn clip_bounds(t: &TreeTester<Route>) -> kurbo::Rect {
+        use kurbo::Shape;
+        t.scene
+            .flattened()
+            .commands
+            .iter()
+            .find_map(|command| match command {
+                PaintCommand::PushClip { clip, transform } => {
+                    Some(transform.transform_rect_bbox(clip.bounding_box()))
+                }
+                _ => None,
+            })
+            .unwrap()
+    }
+
+    let mut t = TreeTester::new(Route::default());
+    t.source.update(|view| view.shift = 18.);
+    t.frame();
+    let thumbnail = clip_bounds(&t);
+    assert_eq!(thumbnail.x0, 38.);
+    t.source.update(|view| {
+        view.shared.retarget(SpringOptions::SMOOTH);
+        view.detail = true;
+    });
+    t.frame();
+    assert_eq!(clip_bounds(&t), thumbnail);
+    assert!(t.frame_pending());
+    let declarations = t.view().declarations;
+    t.advance(Duration::from_millis(70));
+    let moving = clip_bounds(&t);
+    assert!(moving.x0 > thumbnail.x0 && moving.x0 < 250.);
+    let scene = t.scene.flattened();
+    let clip = scene
+        .commands
+        .iter()
+        .position(|command| matches!(command, PaintCommand::PushClip { .. }))
+        .unwrap();
+    let sibling = scene
+        .commands
+        .iter()
+        .rposition(|command| {
+            matches!(
+                command,
+                PaintCommand::Fill {
+                    brush: peniko::Brush::Solid(_),
+                    ..
+                }
+            )
+        })
+        .unwrap();
+    assert!(clip > sibling, "the flight paints above ordinary siblings");
+    assert_eq!(t.view().declarations, declarations);
+
+    t.source.update(|view| {
+        view.shared.retarget(SpringOptions::SMOOTH);
+        view.detail = false;
+    });
+    t.frame();
+    assert!((clip_bounds(&t).x0 - moving.x0).abs() < 0.01);
+    assert!(t.frame_pending());
+    assert!(t.settle_for(120, Duration::from_millis(16)));
+    assert_eq!(clip_bounds(&t), thumbnail);
+
+    t.source.handle_event(UiEvent::WindowMetrics(WindowMetrics {
+        reduced_motion: true,
+        ..WindowMetrics::default()
+    }));
+    t.source.update(|view| {
+        view.shared.retarget(SpringOptions::SMOOTH);
+        view.detail = true;
+    });
+    t.frame();
+    assert_eq!(clip_bounds(&t), kurbo::Rect::new(250., 100., 610., 340.));
+    assert!(!t.frame_pending());
+}

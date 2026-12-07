@@ -171,8 +171,15 @@ impl Library {
 
     fn back(&mut self) {
         self.effects.push_back(Effect::StopVideo);
+        let photo = self.selected.filter(|id| {
+            self.design == Design::Stillroom
+                && self
+                    .assets
+                    .iter()
+                    .any(|asset| asset.id == *id && asset.kind == Kind::Photo)
+        });
         self.selected = None;
-        self.stillroom.leave();
+        self.stillroom.leave(photo);
         self.playback = None;
         if self.design == Design::Framebank {
             self.related = false;

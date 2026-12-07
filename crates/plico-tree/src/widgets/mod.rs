@@ -33,6 +33,7 @@ pub mod form;
 pub mod grid;
 pub mod hosted;
 pub mod image;
+mod image_flight;
 mod indicator;
 pub mod input;
 pub mod kit;
@@ -91,6 +92,7 @@ pub use form::{
 pub use grid::{Grid, GridWidget, grid};
 pub use hosted::{Hosted, HostedWidget, hosted};
 pub use image::{BitmapView, BitmapWidget, ImageAssetWidget, ImageView, bitmap, image};
+pub use image_flight::SharedImage;
 pub use indicator::{
     MeterLevels, MeterOptions, ProgressOptions, meter, meter_with, progress, progress_bar,
     progress_ring, progress_with, spinner, spinner_with,

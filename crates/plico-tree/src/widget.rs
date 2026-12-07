@@ -360,6 +360,11 @@ impl<'a> PaintCx<'a> {
             .copied()
     }
 
+    /// Submit an active shared picture above ordinary window content.
+    pub(crate) fn paint_image_flight(&mut self, image: Scene) {
+        self.tree.image_flights.push((self.node_id, image));
+    }
+
     /// Paint all children of the current widget in order.
     pub fn paint_children(&mut self, scene: &mut Scene) {
         let children = self.tree.children_of(self.node_id);
@@ -624,6 +629,11 @@ pub trait Widget: Any {
 
     /// Whether pointer hits inside this widget should target it (rather than pass through).
     fn interactive(&self) -> bool {
+        false
+    }
+
+    /// Whether moving the widget in window space invalidates its local paint.
+    fn tracks_world_rect(&self) -> bool {
         false
     }
 

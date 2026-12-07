@@ -131,3 +131,35 @@ fn stillroom_wall_packs_different_aspect_ratios_by_column() {
         assert!((actual - ratio).abs() < 0.01);
     }
 }
+
+#[test]
+fn stillroom_reverses_the_photo_flight_and_restores_the_wall_scroll() {
+    use plico_renderer::{GesturePhase, Modifiers, Point, UiEvent, WheelDeltaMode, WheelEvent};
+    use std::time::Duration;
+
+    let library = Library::new(crate::media::samples().unwrap(), false, Design::Stillroom);
+    let mut t = TreeTester::with_viewport(library, Size::new(900., 600.));
+    t.source.dispatch(
+        &mut t.text,
+        UiEvent::Wheel(WheelEvent {
+            position: Point { x: 300., y: 220. },
+            delta_x: 0.,
+            delta_y: 180.,
+            delta_mode: WheelDeltaMode::Pixel,
+            phase: GesturePhase::Changed,
+            modifiers: Modifiers::empty(),
+        }),
+    );
+    t.frame();
+    let label = "Road to red rock";
+    let before = t.find(label).unwrap().bounds;
+    t.click(label);
+    assert!(t.frame_pending());
+    t.advance(Duration::from_millis(60));
+    t.click("Back to library");
+    assert!(t.view().selected.is_none());
+    assert!(t.frame_pending());
+    assert_eq!(t.find(label).unwrap().bounds, before);
+    assert!(t.settle_for(120, Duration::from_millis(16)));
+    assert_eq!(t.find(label).unwrap().bounds, before);
+}
