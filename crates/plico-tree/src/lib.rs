@@ -35,6 +35,7 @@ pub use widget::{
 
 /// Convenient imports for Plico v2 views.
 pub mod prelude {
+    pub use crate::widgets::liquid;
     pub use crate::{
         AUTO, Align, CheckState, Color, CursorStyle, Edges, Elevation, FrameTime, Justify, Length,
         LiquidGlass, Metrics, Position, Response, Theme, TreeSource, TreeView, Ui, fmt, fr, px,

@@ -92,7 +92,7 @@ test("checkbox commits changes on click", () => {
 });
 
 test("one outside press moves from an open menu to a sibling popover", () => {
-  const ui = mountPreview("liquid-overlays");
+  const ui = mountRetainedPreview("liquid-overlays");
   const actions = target("button", "Actions");
   const settings = target("button", "Settings");
   const row = target("menuitem", "Duplicate");

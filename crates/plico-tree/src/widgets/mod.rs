@@ -40,6 +40,7 @@ mod image_flight;
 mod indicator;
 pub mod input;
 pub mod kit;
+pub mod liquid;
 mod loading;
 mod menu;
 pub(crate) mod native_menu;
