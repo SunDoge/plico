@@ -683,6 +683,7 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
             || self.theme_transition_active()
             || (self.clock.is_some()
                 && (self.tree.animation_requested()
+                    || !self.tree.inner.presentation_motions.is_empty()
                     || self.tree.paint_frame_requested()
                     || self.tree.inner.selection_scroll_pending()))
     }

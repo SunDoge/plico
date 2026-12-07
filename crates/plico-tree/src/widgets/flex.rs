@@ -159,6 +159,7 @@ pub struct FlexWidget {
     direction: FlexDirection,
     style: BoxStyle,
     presentation: Presentation,
+    animated_placement: bool,
     grid_cell: Option<([i16; 2], [u16; 2])>,
     basis: Option<f32>,
     align_self: Option<taffy::AlignSelf>,
@@ -308,6 +309,7 @@ pub struct Flex {
     direction: FlexDirection,
     style: BoxStyle,
     presentation: Presentation,
+    animated_placement: bool,
     grid_cell: Option<([i16; 2], [u16; 2])>,
     basis: Option<f32>,
     align_self: Option<taffy::AlignSelf>,
@@ -457,6 +459,29 @@ impl Flex {
         finish_flex(ui, id, &mut response, selectable, tooltip.as_deref());
         (id, InnerResponse { inner, response })
     }
+
+    /// Animate changes to the container's translation and scale between declarations.
+    /// The first placement appears at its target. Subsequent frames sample the
+    /// active transform without redeclaring the view or laying out its children.
+    #[track_caller]
+    pub fn show_animated<R>(
+        mut self,
+        ui: &mut Ui<'_>,
+        animation: plico::Animation,
+        children: impl FnOnce(&mut Ui<'_>) -> R,
+    ) -> InnerResponse<R> {
+        animation.validate();
+        let selectable = self.selectable;
+        let tooltip = self.tooltip.take();
+        let target = self.presentation;
+        self.animated_placement = true;
+        let (id, mut response) = ui.widget(self);
+        let now = ui.now();
+        ui.tree.animate_presentation(id, target, animation, now);
+        let inner = ui.with_parent(id, children);
+        finish_flex(ui, id, &mut response, selectable, tooltip.as_deref());
+        InnerResponse { inner, response }
+    }
 }
 
 fn finish_flex(
@@ -486,6 +511,7 @@ impl WidgetSpec for Flex {
                 direction: self.direction,
                 style: self.style,
                 presentation: self.presentation,
+                animated_placement: self.animated_placement,
                 grid_cell: self.grid_cell,
                 basis: self.basis,
                 align_self: self.align_self,
@@ -525,10 +551,13 @@ impl WidgetSpec for Flex {
             widget.style = self.style;
             dirty = DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
-        if widget.presentation != self.presentation {
-            widget.presentation = self.presentation;
+        if !self.animated_placement
+            && (widget.animated_placement || widget.presentation != self.presentation)
+        {
             dirty |= DirtyFlags::PLACEMENT;
         }
+        widget.animated_placement = self.animated_placement;
+        widget.presentation = self.presentation;
         if widget.semantics != self.semantics {
             widget.semantics = self.semantics;
             dirty |= DirtyFlags::ACCESS;
@@ -587,6 +616,7 @@ impl BoxBuilder {
             direction: FlexDirection::Column,
             style: self.style,
             presentation: Presentation::default(),
+            animated_placement: false,
             grid_cell: None,
             basis: None,
             align_self: None,
@@ -614,6 +644,7 @@ impl BoxBuilder {
                 direction: FlexDirection::Column,
                 style: self.style,
                 presentation: Presentation::default(),
+                animated_placement: false,
                 grid_cell: None,
                 basis: None,
                 align_self: None,
@@ -639,6 +670,7 @@ pub fn column() -> Flex {
         direction: FlexDirection::Column,
         style: BoxStyle::default(),
         presentation: Presentation::default(),
+        animated_placement: false,
         grid_cell: None,
         basis: None,
         align_self: None,
@@ -659,6 +691,7 @@ pub fn row() -> Flex {
         direction: FlexDirection::Row,
         style: BoxStyle::default(),
         presentation: Presentation::default(),
+        animated_placement: false,
         grid_cell: None,
         basis: None,
         align_self: None,

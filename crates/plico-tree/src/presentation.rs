@@ -1,6 +1,11 @@
-use kurbo::{Affine, Vec2};
+//! Retained placement channels follow MyGO ui/pose.go at e577a4d7 (MIT).
+//! See licenses/MyGo-MIT.txt.
+use std::time::Duration;
 
-use crate::{Point, Size};
+use kurbo::{Affine, Vec2};
+use plico::{Animation, ValueChannel};
+
+use crate::{NodeId, Point, Size, tree::TreeInner};
 
 /// Positive uniform scaling about the node's center and translation in
 /// logical pixels. Layout keeps using the node's untransformed size.
@@ -47,5 +52,87 @@ impl Presentation {
         let center =
             Vec2::new(f64::from(size.width), f64::from(size.height)) * (0.5 * (1. - scale));
         Affine::translate(offset + center) * Affine::scale(scale)
+    }
+}
+
+/// Active channels live beside the arena only while a declared pose is moving.
+pub(crate) struct PlacementMotion {
+    channels: [ValueChannel; 3],
+    target: Presentation,
+    animation: Animation,
+}
+
+impl PlacementMotion {
+    fn new(from: Presentation, target: Presentation, animation: Animation, now: Duration) -> Self {
+        let [x, y] = from.translation;
+        Self {
+            channels: [x, y, from.scale].map(|value| ValueChannel::new(value, now)),
+            target,
+            animation,
+        }
+    }
+
+    fn sample(&mut self, now: Duration, reduced: bool) -> (Presentation, bool) {
+        let [x, y] = self.target.translation;
+        let [horizontal, vertical, scale] = &mut self.channels;
+        let (x, tx) = horizontal.sample(now, x, self.animation, reduced);
+        let (y, ty) = vertical.sample(now, y, self.animation, reduced);
+        let (scale, ts) = scale.sample(now, self.target.scale, self.animation, reduced);
+        let moving = tx || ty || ts;
+        let value = if moving {
+            Presentation::default()
+                .translated(x, y)
+                .scaled(scale.max(0.001))
+        } else {
+            self.target
+        };
+        (value, moving)
+    }
+}
+
+impl TreeInner {
+    pub(crate) fn animate_presentation(
+        &mut self,
+        id: NodeId,
+        target: Presentation,
+        mut animation: Animation,
+        now: Duration,
+    ) {
+        let reduced = self.display_preferences.reduce_motion;
+        animation.non_motion = false;
+        if reduced {
+            self.presentation_motions.remove(&id);
+            self.apply_presentation(id, target);
+            return;
+        }
+        let current = self.pod(id).presentation;
+        if current == target && !self.presentation_motions.contains_key(&id) {
+            return;
+        }
+        let motion = self
+            .presentation_motions
+            .entry(id)
+            .or_insert_with(|| PlacementMotion::new(current, target, animation, now));
+        motion.target = target;
+        motion.animation = animation;
+        let (value, moving) = motion.sample(now, false);
+        if !moving {
+            self.presentation_motions.remove(&id);
+        }
+        self.apply_presentation(id, value);
+    }
+
+    pub(crate) fn sample_presentations(&mut self, now: Duration) {
+        if self.presentation_motions.is_empty() {
+            return;
+        }
+        let reduced = self.display_preferences.reduce_motion;
+        let mut motions = std::mem::take(&mut self.presentation_motions);
+        motions.retain(|&id, motion| {
+            let (value, moving) = motion.sample(now, reduced);
+            self.apply_presentation(id, value);
+            moving
+        });
+        self.presentation_motions = motions;
     }
 }

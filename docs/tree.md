@@ -28,7 +28,8 @@
 
 Use `#[component]` on reusable UI functions or methods that declare widgets.
 The macro gives each call a namespace for its direct widget keys and local
-state. Children keep their normal layout parent, so a component can declare
+state. This prevents a helper used at two call sites from declaring both
+instances under the same component identity. Children keep their normal layout parent, so a component can declare
 several siblings:
 
 ```rust
@@ -130,6 +131,13 @@ uniformly scale its retained subtree. The transform is applied around the
 center after layout, and the scene, pointer hit regions and accessibility
 bounds use the same placement. The node's local scene can be reused while its
 presentation changes.
+
+Use `.show_animated(ui, animation, children)` to animate changes to translation
+and uniform scale on the source's frame clock. The first frame uses the
+declared placement. Later target changes retarget from the current sample.
+Motion frames reuse the local scene and layout, while hit testing and
+accessibility geometry follow the presented placement. Reduced motion applies
+the target immediately.
 
 ## Chart layout and inspection
 

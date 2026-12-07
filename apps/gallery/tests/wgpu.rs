@@ -333,38 +333,55 @@ fn mines_reveal_reuses_positioned_glyphs_and_partial_pixels_match_full() {
 
 #[test]
 #[ignore = "requires a working wgpu adapter and system fonts"]
-fn retained_scale_motion_shapes_native_text_once_and_keeps_static_quality() {
+fn retained_scale_motion_shapes_text_once_and_keeps_static_quality() {
+    use plico_renderer::{Glyph, PaintCommand};
+    use plico_tree::prelude::*;
+    use std::sync::Arc;
+
     struct Demo {
         scale: f32,
         shows: usize,
     }
-    impl Default for Demo {
-        fn default() -> Self {
-            Self {
-                scale: 1.,
-                shows: 0,
-            }
-        }
-    }
-    impl plico_dev::App for Demo {
-        #[plico::component]
-        fn show(&mut self, cx: &mut plico::UiContext) {
+
+    impl TreeView for Demo {
+        fn show(&mut self, ui: &mut Ui<'_>) {
             self.shows += 1;
-            plico::widgets::column(cx)
-                .width(260.)
-                .height(100.)
-                .padding(24)
-                .scale(self.scale, self.scale)
-                .transition(240)
-                .children(|cx| {
-                    plico::widgets::text(cx, "Native 123 中文")
-                        .font_size(24)
-                        .weight(600);
-                });
+            column().size_full().show(ui, |ui| {
+                column()
+                    .size(260., 100.)
+                    .padding(24.)
+                    .scale(self.scale)
+                    .show_animated(
+                        ui,
+                        Animation::tween(Duration::from_millis(240), Easing::EaseOut),
+                        |ui| {
+                            text("Native 123 中文").font_size(24.).weight(600).show(ui);
+                        },
+                    );
+            });
         }
     }
+
+    let glyph_runs = |scene: &Scene| -> Vec<Arc<[Glyph]>> {
+        scene
+            .flattened()
+            .commands
+            .into_iter()
+            .filter_map(|command| match command {
+                PaintCommand::GlyphRun { glyphs, .. } => Some(glyphs),
+                _ => None,
+            })
+            .collect()
+    };
+
     let clock = VirtualClock::default();
-    let mut source = Source::with_clock(plico_desktop::NativeApp(Demo::default()), clock.clone());
+    let mut source = TreeSource::with_clock(
+        Demo {
+            scale: 1.,
+            shows: 0,
+        },
+        clock.clone(),
+    );
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut text = TextContext::new();
     renderer.configure_text(&mut text, 1.).unwrap();
@@ -372,38 +389,44 @@ fn retained_scale_motion_shapes_native_text_once_and_keeps_static_quality() {
     source
         .render_frame(&mut scene, &mut text, (400, 200), 1.)
         .unwrap();
-    renderer
+    let original = renderer
         .render_scene(&scene, [400, 200], [1.; 4], false)
         .unwrap();
-    source.update(|view| view.0.scale = 1.2);
+    let shaped = glyph_runs(&scene);
+    assert!(!shaped.is_empty(), "fixture must paint positioned glyphs");
+
+    source.update(|view| view.scale = 1.2);
     source
         .render_frame(&mut scene, &mut text, (400, 200), 1.)
         .unwrap();
-    renderer
-        .render_scene(&scene, [400, 200], [1.; 4], false)
-        .unwrap();
-    let shows = source.view().0.shows;
-    let mut misses = None;
+    assert!(source.has_anim());
+    let shows = source.view().shows;
     for ms in [16, 32, 64, 100, 160, 220] {
         clock.set(Duration::from_millis(ms)).unwrap();
         source
             .render_frame(&mut scene, &mut text, (400, 200), 1.)
             .unwrap();
-        renderer
+        let current = renderer
             .render_scene(&scene, [400, 200], [1.; 4], false)
             .unwrap();
+        assert!(
+            current != original,
+            "scale motion was never presented at {ms} ms"
+        );
         assert_eq!(
-            source.view().0.shows,
+            source.view().shows,
             shows,
             "motion re-evaluated the application"
         );
-        assert_eq!(source.frame_diagnostics().backend.layout_runs, 0);
-        let current = renderer.paragraph_cache_stats().misses;
-        if let Some(misses) = misses {
-            assert_eq!(current, misses, "scale motion reshaped text at {ms} ms");
-        }
-        misses = Some(current);
+        assert_eq!(source.tree.last_layout_runs(), 0);
+        let runs = glyph_runs(&scene);
+        assert_eq!(runs.len(), shaped.len());
+        assert!(
+            runs.iter().zip(&shaped).all(|(a, b)| Arc::ptr_eq(a, b)),
+            "scale motion replaced the shaped glyph runs at {ms} ms"
+        );
     }
+
     clock.set(Duration::from_millis(260)).unwrap();
     source
         .render_frame(&mut scene, &mut text, (400, 200), 1.)
@@ -411,10 +434,10 @@ fn retained_scale_motion_shapes_native_text_once_and_keeps_static_quality() {
     let animated = renderer
         .render_scene(&scene, [400, 200], [1.; 4], false)
         .unwrap();
-    let mut baseline = Source::new(plico_desktop::NativeApp(Demo {
+    let mut baseline = TreeSource::new(Demo {
         scale: 1.2,
         shows: 0,
-    }));
+    });
     let mut direct = pollster::block_on(Renderer::new()).unwrap();
     let mut text = TextContext::new();
     direct.configure_text(&mut text, 1.).unwrap();
@@ -425,8 +448,8 @@ fn retained_scale_motion_shapes_native_text_once_and_keeps_static_quality() {
     let expected = direct
         .render_scene(&scene, [400, 200], [1.; 4], false)
         .unwrap();
-    assert_eq!(
-        animated, expected,
+    assert!(
+        animated == expected,
         "settled text differs from exact native rasterization"
     );
     assert!(!source.has_anim());

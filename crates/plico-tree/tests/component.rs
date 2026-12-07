@@ -117,3 +117,43 @@ fn separate_component_calls_keep_independent_local_state() {
     assert!(test.has_text("First: 0"));
     assert!(test.has_text("Second: 1"));
 }
+
+#[component]
+fn readout(ui: &mut Ui<'_>, label: &str, value: &str) -> [NodeId; 2] {
+    let caption = text(label).show_with_links(ui).0;
+    let value = text(value).show_with_links(ui).0;
+    [caption, value]
+}
+
+#[derive(Default)]
+struct Readouts {
+    updated: bool,
+    ids: [[Option<NodeId>; 2]; 2],
+}
+
+impl TreeView for Readouts {
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        column().show(ui, |ui| {
+            self.ids[0] = readout(ui, "CPU", if self.updated { "45%" } else { "30%" }).map(Some);
+            self.ids[1] = readout(ui, "Memory", "60%").map(Some);
+        });
+    }
+}
+
+#[test]
+fn component_keeps_instance_and_internal_call_sites_distinct_without_explicit_keys() {
+    let mut test = TreeTester::new(Readouts::default());
+    let before = test.view().ids;
+    let ids: std::collections::HashSet<_> =
+        before.into_iter().flatten().map(Option::unwrap).collect();
+    assert_eq!(ids.len(), 4);
+    for text in ["CPU", "30%", "Memory", "60%"] {
+        assert!(test.has_text(text));
+    }
+
+    test.source.update(|view| view.updated = true);
+    test.frame();
+    assert_eq!(test.view().ids, before);
+    assert_eq!(test.source.tree.last_created_nodes(), 0);
+    assert!(test.has_text("45%"));
+}

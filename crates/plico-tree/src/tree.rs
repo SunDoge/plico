@@ -240,6 +240,7 @@ pub(crate) struct TreeInner {
     pub(crate) layout_runs: usize,
     measurements: HashMap<(NodeId, [u32; 4]), Size>,
     placement_dirty: bool,
+    pub(crate) presentation_motions: HashMap<NodeId, crate::presentation::PlacementMotion>,
     pub(crate) layout_needs_rebuild: bool,
     pub(crate) paint_runs: usize,
     pub(crate) paint_deadlines: HashMap<NodeId, PaintSchedule>,
@@ -314,6 +315,7 @@ impl TreeInner {
             layout_runs: 0,
             measurements: HashMap::new(),
             placement_dirty: false,
+            presentation_motions: HashMap::new(),
             layout_needs_rebuild: false,
             paint_runs: 0,
             paint_deadlines: HashMap::new(),
@@ -397,20 +399,28 @@ impl TreeInner {
         }
     }
 
+    pub(crate) fn apply_presentation(&mut self, id: NodeId, value: crate::Presentation) {
+        let pod = self.pod_mut(id);
+        if pod.presentation == value {
+            return;
+        }
+        pod.presentation = value;
+        let parent = pod.parent;
+        self.placement_dirty = true;
+        // Only the parent assembles the relocated fragment. Its child's local scene stays cached.
+        if let Some(parent) = parent {
+            self.mark_dirty(parent, DirtyFlags::PAINT);
+        }
+    }
+
     /// Propagate dirty flags upward so unchanged sibling subtrees stay cached.
     pub(crate) fn mark_dirty(&mut self, id: NodeId, mut flags: DirtyFlags) {
         if flags.contains(DirtyFlags::PLACEMENT) {
             flags.remove(DirtyFlags::PLACEMENT);
-            let pod = self.pod_mut(id);
-            if let Some(widget) = pod.widget.as_deref() {
-                pod.presentation = widget.presentation();
-            }
-            let parent = pod.parent;
-            self.placement_dirty = true;
-            // The parent assembles the relocated fragment. Keep the node's
-            // local scene and all child fragments cached.
-            if let Some(parent) = parent {
-                self.mark_dirty(parent, DirtyFlags::PAINT);
+            self.presentation_motions.remove(&id);
+            if let Some(widget) = self.pod(id).widget.as_deref() {
+                let presentation = widget.presentation();
+                self.apply_presentation(id, presentation);
             }
         }
         if flags.is_empty() {
@@ -441,6 +451,7 @@ impl TreeInner {
     pub(crate) fn remove_subtree(&mut self, id: NodeId) {
         if let Some(pod) = self.pods[id.slot()].take() {
             self.removed += 1;
+            self.presentation_motions.remove(&id);
             self.text_selection.set_scope(id, false);
             if !self.paint_deadlines.is_empty() {
                 self.paint_deadlines.remove(&id);
@@ -1473,6 +1484,12 @@ impl Tree {
             false
         };
         self.inner.animation_owners.iter().copied().any(contains)
+            || self
+                .inner
+                .presentation_motions
+                .keys()
+                .copied()
+                .any(contains)
             || self.inner.paint_deadlines.iter().any(|(&id, schedule)| {
                 schedule.next_frame
                     && contains(id)
@@ -1541,6 +1558,7 @@ impl Tree {
         #[cfg(feature = "profiling")]
         let _guard = span.enter();
 
+        self.inner.sample_presentations(self.time.now);
         let fractional_layout = viewport.width.fract() != 0. || viewport.height.fract() != 0.;
         if fractional_layout != self.inner.fractional_layout {
             self.inner.fractional_layout = fractional_layout;

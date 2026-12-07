@@ -10,7 +10,7 @@ export const desktopCases: Selection[] = [
   {
     title: "retained tree identity, layout, input, and rendering",
     package: "plico-tree",
-    targets: [{ test: "closed_loop" }],
+    targets: [{ test: "closed_loop" }, { test: "component" }, { test: "presentation" }],
   },
   {
     title: "desktop SVG lifetimes and toggle behavior",
