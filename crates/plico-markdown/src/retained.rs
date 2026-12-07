@@ -7,16 +7,19 @@ use plico_tree::prelude::*;
 
 use super::{
     AnchorResolver, Block, BlockKind, Stream, Table, TaskChange, anchor, blocks::FONT, footnotes,
+    link::LinkPreview,
 };
 
 impl Stream {
     /// Advance the playhead and declare the displayed Markdown blocks. Returns
-    /// whether a document link has taken over the scroll position.
+    /// whether a document link has taken over the scroll position. The preview
+    /// callback can override the visible tooltip of a complete link.
     #[track_caller]
     pub fn show_retained(
         &mut self,
         ui: &mut Ui<'_>,
         anchor_block: Option<AnchorResolver<'_>>,
+        link_preview: Option<LinkPreview<'_>>,
         mut on_task: impl FnMut(TaskChange),
         mut open_url: impl FnMut(String),
     ) -> bool {
@@ -35,6 +38,7 @@ impl Stream {
             reduced: self.reduced_motion || ui.display_preferences().reduce_motion,
             source: self.document.source(),
             on_task: &mut on_task,
+            link_preview,
             anchor,
             activation: None,
         };
@@ -76,6 +80,7 @@ struct DocumentView<'a> {
     reduced: bool,
     source: &'a str,
     on_task: &'a mut dyn FnMut(TaskChange),
+    link_preview: Option<LinkPreview<'a>>,
     anchor: Option<anchor::Target>,
     activation: Option<InlineLinkActivation>,
 }
@@ -236,7 +241,7 @@ impl DocumentView<'_> {
                     || !link.is_scoped()
                     || link.url().starts_with('#'))
         };
-        let links = if block.links.iter().all(active) {
+        let links = if self.link_preview.is_none() && block.links.iter().all(active) {
             Cow::Borrowed(block.links.as_ref())
         } else {
             Cow::Owned(
@@ -244,7 +249,16 @@ impl DocumentView<'_> {
                     .links
                     .iter()
                     .filter(|link| active(link))
-                    .cloned()
+                    .map(|link| {
+                        let preview = self
+                            .link_preview
+                            .filter(|_| !link.url().is_empty())
+                            .and_then(|preview| preview(link.url()));
+                        match preview {
+                            Some(preview) => link.clone().with_tooltip_preview(preview),
+                            None => link.clone(),
+                        }
+                    })
                     .collect(),
             )
         };

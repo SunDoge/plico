@@ -48,6 +48,7 @@ pub struct TextWidget {
 
 struct TextLinks {
     links: Box<[InlineLink]>,
+    tips: Box<[Option<Arc<str>>]>,
     regions: Vec<(usize, Rect)>,
     pressed: Option<usize>,
     activated: Option<usize>,
@@ -58,6 +59,10 @@ impl TextLinks {
         (!links.is_empty()).then(|| {
             Box::new(Self {
                 links: links.into(),
+                tips: links
+                    .iter()
+                    .map(|link| link.tooltip().map(Arc::from))
+                    .collect(),
                 regions: Vec::new(),
                 pressed: None,
                 activated: None,
@@ -66,16 +71,16 @@ impl TextLinks {
     }
 
     fn at(&self, point: kurbo::Point) -> Option<usize> {
-        self.regions
-            .iter()
-            .find_map(|&(index, rect)| rect.contains(point).then_some(index))
+        self.regions.iter().find_map(|&(index, rect)| {
+            (self.links[index].can_activate() && rect.contains(point)).then_some(index)
+        })
     }
 
     fn layout(&mut self, layout: &ParagraphLayout, text: &str) {
         self.regions.clear();
         for (index, link) in self.links.iter().enumerate() {
             let range = link.range();
-            if link.can_activate()
+            if (link.can_activate() || self.tips[index].is_some())
                 && !range.is_empty()
                 && text.is_char_boundary(range.start)
                 && text.is_char_boundary(range.end)
@@ -95,6 +100,25 @@ impl TextLinks {
 }
 
 impl TextWidget {
+    pub(crate) fn inline_tip(
+        &self,
+        anchor: crate::NodeId,
+        point: kurbo::Point,
+    ) -> Option<crate::tooltip::InlineTip> {
+        let links = self.links.as_ref()?;
+        links.regions.iter().find_map(|&(index, rect)| {
+            let message = links.tips[index]
+                .as_ref()
+                .filter(|_| rect.contains(point))?;
+            Some(crate::tooltip::InlineTip {
+                anchor,
+                index,
+                rect,
+                message: message.clone(),
+            })
+        })
+    }
+
     pub(crate) fn selection_layout(&self) -> Option<ParagraphLayout> {
         self.selection_layout
             .as_ref()
@@ -394,7 +418,13 @@ impl<'t> Text<'t> {
         if self.font_size.is_none() {
             self.font_size = Some(f32::from(ui.theme().metrics.font_size));
         }
-        ui.widget(self)
+        let tooltips = self
+            .links
+            .iter()
+            .any(|link| link.tooltip().is_some_and(|tip| !tip.is_empty()));
+        let (id, action) = ui.widget(self);
+        ui.tree.tooltips.set_inline_anchor(id, tooltips);
+        (id, action)
     }
 }
 

@@ -2,7 +2,7 @@ use plico::Localizer;
 use plico_markdown::RevealUnit;
 use plico_tree::prelude::*;
 
-use super::{Chat, REPLY, reply_anchor};
+use super::{Chat, REPLY, reference_preview, reply_anchor};
 
 impl Chat {
     #[rustfmt::skip]
@@ -48,7 +48,7 @@ impl Chat {
                 });
                 let was_revealing = self.stream.is_revealing();
                 let mut task_changes = Vec::new();
-                let scrolled = self.stream.show_retained(ui, Some(&reply_anchor),
+                let scrolled = self.stream.show_retained(ui, Some(&reply_anchor), Some(&reference_preview),
                     |change| task_changes.push(change), |url| self.open_url = Some(url));
                 if was_revealing && !self.stream.is_revealing() {
                     ui.request_rebuild();

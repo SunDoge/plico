@@ -135,7 +135,6 @@ pub struct Gallery {
     pub liquid_showcase: liquid_showcase::Showcase,
     #[serde(skip)]
     pub spring: SpringDemo,
-    pub markdown_chat: markdown_chat::Chat,
     pub count: u32,
     pub notifications: bool,
     pub autosave: bool,
@@ -231,7 +230,9 @@ impl Gallery {
                     }
                     Page::Controls => self.controls_page(ui),
                     Page::Motion => self.motion_page(ui),
-                    Page::Markdown => self.markdown_chat.show(ui),
+                    Page::Markdown => {
+                        text(ui, "Markdown chat runs on RetainedGallery.");
+                    }
                     Page::Glass => {
                         text(ui, "Glass in motion runs on RetainedGallery.");
                     }

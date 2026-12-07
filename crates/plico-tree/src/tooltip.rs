@@ -23,6 +23,14 @@ use crate::{
 const DELAY: Duration = Duration::from_millis(600);
 const WARM: Duration = Duration::from_millis(400);
 
+#[derive(PartialEq)]
+pub(crate) struct InlineTip {
+    pub(crate) anchor: NodeId,
+    pub(crate) index: usize,
+    pub(crate) rect: Rect,
+    pub(crate) message: Arc<str>,
+}
+
 struct Tip {
     id: NodeId,
     message: Arc<str>,
@@ -32,6 +40,8 @@ struct Tip {
 #[derive(Default)]
 pub(crate) struct Tooltips {
     tips: HashMap<NodeId, Tip>,
+    inline_anchors: HashSet<NodeId>,
+    inline: Option<(InlineTip, Tip)>,
     hover: Option<NodeId>,
     focus: Option<NodeId>,
     hover_since: Duration,
@@ -73,7 +83,71 @@ impl Tooltips {
         }
     }
 
+    pub(crate) fn set_inline_anchor(&mut self, anchor: NodeId, present: bool) {
+        if present {
+            self.inline_anchors.insert(anchor);
+        } else if !self.inline_anchors.is_empty() && self.inline_anchors.remove(&anchor) {
+            self.remove(anchor);
+        }
+    }
+
+    pub(crate) fn is_inline_anchor(&self, id: NodeId) -> bool {
+        self.inline_anchors.contains(&id)
+    }
+
+    pub(crate) fn set_inline_hover(&mut self, next: Option<InlineTip>, now: Duration) -> bool {
+        let previous = self.inline.as_ref().map(|(inline, _)| inline);
+        if previous == next.as_ref() {
+            return false;
+        }
+        if let (Some(previous), Some(next)) = (previous, &next)
+            && previous.anchor == next.anchor
+            && previous.index != next.index
+        {
+            self.dismissed.remove(&next.anchor);
+            self.hover_since = now;
+        }
+
+        let previous = self.inline.take();
+        self.inline = next.map(|next| {
+            let id = previous
+                .filter(|(previous, _)| {
+                    previous.anchor == next.anchor && previous.index == next.index
+                })
+                .map_or_else(|| NodeId::allocate(next.anchor.slot()), |(_, tip)| tip.id);
+            let tip = Tip {
+                id,
+                message: Arc::clone(&next.message),
+                immediate: false,
+            };
+            (next, tip)
+        });
+        true
+    }
+
+    pub(crate) fn inline_rect(&self, anchor: NodeId) -> Option<Rect> {
+        self.inline
+            .as_ref()
+            .filter(|(inline, _)| inline.anchor == anchor)
+            .map(|(inline, _)| inline.rect)
+    }
+
+    fn tip(&self, anchor: NodeId) -> Option<&Tip> {
+        self.tips.get(&anchor).or_else(|| {
+            let (inline, tip) = self.inline.as_ref()?;
+            (inline.anchor == anchor).then_some(tip)
+        })
+    }
+
     pub(crate) fn remove(&mut self, anchor: NodeId) {
+        self.inline_anchors.remove(&anchor);
+        if self
+            .inline
+            .as_ref()
+            .is_some_and(|(inline, _)| inline.anchor == anchor)
+        {
+            self.inline = None;
+        }
         self.tips.remove(&anchor);
         self.dismissed.remove(&anchor);
         if self.shown == Some(anchor) {
@@ -83,11 +157,11 @@ impl Tooltips {
     }
 
     pub(crate) fn is_empty(&self) -> bool {
-        self.tips.is_empty()
+        self.tips.is_empty() && self.inline_anchors.is_empty()
     }
 
     pub(crate) fn contains(&self, id: NodeId) -> bool {
-        self.tips.contains_key(&id)
+        self.tip(id).is_some()
     }
 
     pub(crate) fn deadline(&self) -> Option<Duration> {
@@ -196,7 +270,7 @@ impl Tooltips {
                     || self
                         .last_hidden
                         .is_some_and(|hidden| self.hover_since <= hidden.saturating_add(WARM));
-                let delay = if self.tips.get(&hover).is_some_and(|t| t.immediate) {
+                let delay = if self.tip(hover).is_some_and(|t| t.immediate) {
                     Duration::ZERO
                 } else {
                     DELAY
@@ -223,7 +297,7 @@ impl Tooltips {
     }
 
     pub(crate) fn describe(&self, anchor: NodeId, node: &mut SemanticNode) -> Option<SemanticNode> {
-        let tip = self.tips.get(&anchor)?;
+        let tip = self.tip(anchor)?;
         node.described_by.push(tip.id.raw());
         let rect = if self.shown == Some(anchor) {
             self.bounds.unwrap_or_default()
@@ -264,7 +338,7 @@ impl Tooltips {
         theme: &Theme,
         transform: Affine,
     ) {
-        let Some(tip) = self.shown.and_then(|id| self.tips.get(&id)) else {
+        let Some(tip) = self.shown.and_then(|id| self.tip(id)) else {
             return;
         };
         let unit = f64::from(theme.metrics.spacing);

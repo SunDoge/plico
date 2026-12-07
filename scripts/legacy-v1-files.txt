@@ -11,7 +11,6 @@ apps/gallery/src/components.rs
 apps/gallery/src/effects.rs
 apps/gallery/src/lib.rs
 apps/gallery/src/liquid_showcase.rs
-apps/gallery/src/markdown_chat.rs
 apps/gallery/src/sakuga.rs
 apps/gallery/src/sakuga/checkbox.rs
 apps/gallery/src/sakuga/choices.rs

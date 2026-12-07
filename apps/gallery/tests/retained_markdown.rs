@@ -197,3 +197,57 @@ fn inline_anchor_and_email_activate_at_their_glyph_positions() {
         Some(plico_desktop::EffectPayload::OpenUrl { url }) if url == "mailto:hello@example.org?subject=Markdown")
     );
 }
+
+#[test]
+fn authored_link_preview_is_delayed_and_anchored_at_the_link() {
+    let mut test = chat();
+    test.resize(1120, 2400);
+    check(&mut test, "Reduce motion");
+    test.click_button("Send remaining");
+    assert!(test.settle_for(120, Duration::from_millis(16)));
+
+    let link = test.text_bounds("Check").unwrap();
+    let move_pointer = |test: &mut plico_tree::TreeTester<_>, position| {
+        test.source.dispatch(
+            &mut test.text,
+            UiEvent::Pointer(plico_renderer::PointerEvent {
+                phase: plico_renderer::PointerPhase::Move,
+                position,
+                button: None,
+                buttons: 0,
+                modifiers: Modifiers::empty(),
+                properties: Default::default(),
+            }),
+        );
+        test.frame();
+    };
+    let label = "CommonMark specification\nhttps://commonmark.org/";
+    let bounds = |test: &plico_tree::TreeTester<_>| {
+        test.semantics()
+            .node_by_role(SemanticRole::Tooltip, label, None)
+            .map(|node| node.bounds)
+            .filter(|[left, top, right, bottom]| left < right && top < bottom)
+    };
+
+    move_pointer(
+        &mut test,
+        Point {
+            x: link.center().x,
+            y: link.center().y,
+        },
+    );
+    test.advance(Duration::from_millis(599));
+    assert!(bounds(&test).is_none());
+    test.advance(Duration::from_millis(1));
+    let [left, _, right, bottom] = bounds(&test).expect("preview over link");
+    assert!((f64::from((left + right) / 2.) - link.center().x).abs() < 3.);
+    assert!(f64::from(bottom) <= link.y0);
+    move_pointer(
+        &mut test,
+        Point {
+            x: link.x1 + 6.,
+            y: link.center().y,
+        },
+    );
+    assert!(bounds(&test).is_none());
+}

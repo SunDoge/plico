@@ -861,21 +861,39 @@ impl TreeInner {
         self.hit_node(self.root, point, query)
     }
 
-    fn tooltip_at(&self, point: KurboPoint) -> Option<NodeId> {
-        self.hit_at(point, |id, _, _| self.tooltips.contains(id).then_some(id))
+    fn tooltip_at(&self, point: KurboPoint) -> Option<(NodeId, Option<crate::tooltip::InlineTip>)> {
+        self.hit_at(point, |id, widget, _| {
+            if self.tooltips.is_inline_anchor(id) {
+                let pod = self.pod(id);
+                let local = KurboPoint::ORIGIN + pod.world_to_local(point);
+                let mut tip = widget
+                    .as_any()
+                    .downcast_ref::<crate::widgets::TextWidget>()?
+                    .inline_tip(id, local)?;
+                tip.rect = Rect::from_points(
+                    pod.local_to_world(tip.rect.origin().to_vec2()),
+                    pod.local_to_world(kurbo::Vec2::new(tip.rect.x1, tip.rect.y1)),
+                )
+                .intersect(pod.world_rect);
+                return Some((id, Some(tip)));
+            }
+            self.tooltips.contains(id).then_some((id, None))
+        })
     }
 
     pub(crate) fn refresh_tooltips(&mut self) -> bool {
         if self.tooltips.is_empty() {
             return false;
         }
-        let hover = self
+        let (hover, inline) = self
             .pointer_position
-            .and_then(|point| self.tooltip_at(point));
+            .and_then(|point| self.tooltip_at(point))
+            .map_or((None, None), |(id, inline)| (Some(id), inline));
+        let inline_changed = self.tooltips.set_inline_hover(inline, self.event_time);
         let focus = self
             .focused
             .filter(|id| self.window_focused && self.tooltips.contains(*id));
-        self.tooltips.refresh(hover, focus, self.event_time)
+        self.tooltips.refresh(hover, focus, self.event_time) || inline_changed
     }
 
     fn hit_node<T>(
@@ -1667,12 +1685,12 @@ impl Tree {
                 .paint_node_direct(overlay_id, transform, scene, text, &self.theme);
         }
         self.inner.tooltips.advance(self.time.now);
-        if let Some(anchor) = self
-            .inner
-            .tooltips
-            .shown()
-            .and_then(|id| self.inner.rect_of(id))
-        {
+        if let Some(anchor) = self.inner.tooltips.shown().and_then(|id| {
+            self.inner
+                .tooltips
+                .inline_rect(id)
+                .or_else(|| self.inner.rect_of(id))
+        }) {
             self.inner
                 .tooltips
                 .paint(anchor, viewport, scene, text, &self.theme, transform);
@@ -1854,6 +1872,7 @@ impl Tree {
             UiEvent::Pointer(ev) if ev.phase == PointerPhase::Down => self
                 .inner
                 .tooltip_at(KurboPoint::new(ev.position.x, ev.position.y))
+                .map(|(id, _)| id)
                 .filter(|&id| {
                     self.inner.containing_menu(id).is_none()
                         || self
