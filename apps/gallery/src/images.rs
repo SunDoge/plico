@@ -1,5 +1,6 @@
 //! Network/decode jobs stay in GalleryHost. UI sends commands; the framework owns painting.
 mod host;
+pub(crate) mod retained;
 pub use host::GalleryHost;
 use plico::prelude::*;
 use plico_netimage::{ImageLoadContext, ImageLoader, ImageOutcome, LoadedImage};
@@ -261,3 +262,13 @@ fn load(
         .map_err(|e| e.to_string())
 }
 type AnimationLoader = ImageLoader<Format, LoadedImage<Arc<AnimatedImage>>>;
+
+fn animation_loader() -> &'static AnimationLoader {
+    static LOADER: OnceLock<AnimationLoader> = OnceLock::new();
+    LOADER.get_or_init(|| {
+        ImageLoader::new(
+            |format, refresh, context| load(*format, refresh, context),
+            |decoded| usize::try_from(decoded.image.byte_len()).unwrap_or(usize::MAX),
+        )
+    })
+}

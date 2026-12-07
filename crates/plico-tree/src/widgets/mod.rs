@@ -12,6 +12,7 @@ pub use editable_text::{EditableText, EditableTextResponse, editable_text};
 mod glass_surface;
 pub use glass_surface::glass_surface;
 mod alert_dialog;
+mod animated_image;
 pub mod aspect_fit;
 mod avatar;
 mod backdrop;
@@ -77,6 +78,7 @@ mod virtual_grid;
 mod virtual_list;
 
 pub use alert_dialog::{AlertButton, AlertChoice, alert_dialog};
+pub use animated_image::{AnimatedImageView, animated_image};
 pub use aspect_fit::{AspectFit, AspectFitWidget, aspect_fit};
 pub use avatar::{Avatar, avatar};
 pub use backdrop::{Backdrop, backdrop_blur, scroll_edge};

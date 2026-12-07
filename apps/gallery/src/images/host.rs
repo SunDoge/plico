@@ -8,17 +8,8 @@ pub struct GalleryHost {
 }
 impl GalleryHost {
     pub fn new(app: crate::Gallery) -> Self {
-        static LOADER: OnceLock<AnimationLoader> = OnceLock::new();
-        let loader = LOADER
-            .get_or_init(|| {
-                ImageLoader::new(
-                    |format, refresh, context| load(*format, refresh, context),
-                    |decoded| usize::try_from(decoded.image.byte_len()).unwrap_or(usize::MAX),
-                )
-            })
-            .clone();
         Self {
-            loader,
+            loader: animation_loader().clone(),
             app,
             effects: plico_desktop::EffectQueue::default(),
         }

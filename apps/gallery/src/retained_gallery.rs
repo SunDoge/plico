@@ -27,12 +27,40 @@ pub struct RetainedGallery {
     shaders: PlaygroundPage,
     component_kit: crate::component_kit::ComponentKit,
     cui_showcase: crate::cui_showcase::CuiShowcase,
+    #[cfg(all(feature = "host", not(target_arch = "wasm32")))]
+    images: crate::images::retained::ImagesPage,
     pub game2048: crate::game2048::Game,
+}
+
+#[cfg(all(feature = "host", not(target_arch = "wasm32")))]
+impl RetainedGallery {
+    /// Shared image resource handle for the host and offline capture fixtures.
+    pub fn images(&self) -> &crate::images::Images {
+        &self.images.images
+    }
 }
 
 impl TreeView for RetainedGallery {
     fn theme(&self) -> Theme {
         self.shell.theme()
+    }
+
+    #[cfg(all(feature = "host", not(target_arch = "wasm32")))]
+    fn set_wake_callback(&mut self, wake: plico_renderer::WakeCallback) {
+        self.images.set_wake_callback(wake);
+    }
+
+    #[cfg(all(feature = "host", not(target_arch = "wasm32")))]
+    fn poll_updates(&mut self) -> bool {
+        self.shell.navigation.page == Page::Images && self.images.poll_updates()
+    }
+
+    #[cfg(all(feature = "host", not(target_arch = "wasm32")))]
+    fn on_app_lifecycle(&mut self, event: plico::AppLifecycleEvent) -> bool {
+        if event == plico::AppLifecycleEvent::MemoryWarning {
+            self.images.drop_memory();
+        }
+        false
     }
 
     fn on_unhandled_key(&mut self, event: &plico::KeyEvent) -> bool {
@@ -61,6 +89,15 @@ impl TreeView for RetainedGallery {
             Page::ComponentKit => self.component_kit.show_retained(ui),
             Page::CuiShowcase => self.cui_showcase.show_retained(ui),
             Page::SakugaVfx => crate::sakuga::retained_page(ui),
+            Page::Images => {
+                #[cfg(all(feature = "host", not(target_arch = "wasm32")))]
+                self.images.show(ui, language);
+                #[cfg(not(all(feature = "host", not(target_arch = "wasm32"))))]
+                plico_tree::widgets::text(
+                    "Network image playback is available in the desktop gallery.",
+                )
+                .show(ui);
+            }
             _ => {}
         });
         crate::black_hole::retained::overlay(ui, self.black_hole);

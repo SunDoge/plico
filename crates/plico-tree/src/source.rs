@@ -35,6 +35,10 @@ pub trait TreeView {
         false
     }
 
+    fn on_app_lifecycle(&mut self, _event: plico::AppLifecycleEvent) -> bool {
+        false
+    }
+
     fn on_unhandled_key(&mut self, _key: &KeyEvent) -> bool {
         false
     }
@@ -635,6 +639,13 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
         let focused = self.tree.focused();
         let mut r = self.tree.handle_event(&event);
         r.request_rebuild |= focused != self.tree.focused();
+        if let UiEvent::AppLifecycle(event) = &event
+            && self.view.on_app_lifecycle(*event)
+        {
+            r.handled = true;
+            r.request_rebuild = true;
+            r.request_paint = true;
+        }
 
         if !r.handled
             && let UiEvent::Key(ref key) = event
