@@ -4,7 +4,10 @@ use std::{hash::Hash, sync::Arc, time::Duration};
 
 use kurbo::Affine;
 use plico::ShaderAsset;
-use plico_renderer::{PaintContext, Scene, ShaderEffectId, ShaderEffectSource, style::CornerRadii};
+use plico_renderer::{
+    PaintContext, Scene, ShaderEffectId, ShaderEffectSource, corner_shape::corner_shape,
+    style::CornerRadii,
+};
 
 use crate::{
     BoxConstraints, BoxStyle, DirtyFlags, FlexDirection, Key, LayoutCx, PaintCx, Size, Ui, Widget,
@@ -78,17 +81,15 @@ impl Widget for ShaderWidget {
         );
         let scale = cx.device_scale();
         let text = cx.text();
-        let mut paint = if self.style.clip {
-            PaintContext::new_clipped_with_radii(
-                size.width,
-                size.height,
+        let mut paint = PaintContext::new(size.width, size.height, scale, text);
+        if self.style.clip {
+            let shape = corner_shape(
+                rect,
                 CornerRadii::uniform(self.style.radius),
-                scale,
-                text,
-            )
-        } else {
-            PaintContext::new(size.width, size.height, scale, text)
-        };
+                self.style.corner_smoothing,
+            );
+            scene.push_clip_layer(Affine::IDENTITY, &shape);
+        }
         paint.draw_shader_effect(
             self.id,
             source.clone(),
@@ -96,6 +97,9 @@ impl Widget for ShaderWidget {
             self.values.clone(),
         );
         scene.append_scene(paint.finish(), Affine::translate((rect.x0, rect.y0)));
+        if self.style.clip {
+            scene.pop_layer();
+        }
     }
 
     crate::impl_widget_any!();
@@ -103,6 +107,11 @@ impl Widget for ShaderWidget {
 
 impl<'a> Shader<'a> {
     impl_box_style_methods!(style);
+
+    pub(super) fn box_style(mut self, style: BoxStyle) -> Self {
+        self.style = style;
+        self
+    }
 
     pub fn key(mut self, value: impl Hash) -> Self {
         self.key = Some(Key::of(value));

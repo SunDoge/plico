@@ -47,6 +47,14 @@ indentation and any suffix after a packed argument list. If moving a children
 block would exceed that budget, it stays at the builder's base indentation.
 Ordinary Rust follows rustfmt and the repository's rustfmt configuration.
 
+## Backdrop effects
+
+`backdrop_blur(options).show(ui)` applies a uniform blur.
+`scroll_edge(side, options).show(ui)` fades from the configured edge to
+the original scene. Both sample previously painted content within the same
+window. Declare the backdrop between its background and any sharp foreground
+content. Set size, position and radius with the regular box style methods.
+
 ## Tabs and segmented choices
 
 `tabs(&mut selected, labels).show(ui)` and `segmented(&mut selected, labels).show(ui)`

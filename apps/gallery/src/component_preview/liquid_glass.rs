@@ -1,17 +1,14 @@
-use plico::prelude::*;
+use plico_tree::{prelude::*, widgets::glass_surface};
 
-#[component]
 #[rustfmt::skip]
-pub(super) fn preview(cx: &mut UiContext) {
-    column(cx).width_percent(100.).max_width(Length::Px(480.)).height(174).clip(true).radius(18.)
-        .background(Color::Literal(0x4c5481)).align(Align::Center).justify(Justify::Center) + |cx|
-    {
-        column(cx).absolute(-34., -34.).width(220).height(220).radius(110.).background(Color::Literal(0xd58e72))
-            .end();
-        column(cx).absolute(152., 50.).width(300).height(130).radius(65.).background(Color::Literal(0x6aa6af))
-            .end();
-        column(cx).padding(22).radius(18.).material(LiquidGlass::regular()) + |cx| {
-            text(cx, "Liquid Glass").weight(650).color(Color::Literal(0xffffff));
-        };
-    };
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    column().width_full().max_width(480.).height(174.).clip(true).radius(18.).background(Color::Literal(0x4c5481))
+        .align(Align::Center).justify(Justify::Center).show(ui, |ui| {
+            box_().absolute(-34., -34.).size(220., 220.).radius(110.).background(Color::Literal(0xd58e72)).show(ui);
+            box_().absolute(152., 50.).size(300., 130.).radius(65.).background(Color::Literal(0x6aa6af)).show(ui);
+            column().padding(22.).show(ui, |ui| {
+                glass_surface(ui, LiquidGlass::regular(), 18., 1.).expect("valid liquid glass WGSL");
+                text("Liquid Glass").weight(650).color(Color::Literal(0xffffff)).show(ui);
+            });
+        });
 }

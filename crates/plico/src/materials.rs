@@ -553,13 +553,44 @@ static BACKDROP_BLUR: crate::ShaderAsset =
 pub const fn backdrop_blur_shader() -> crate::ShaderAsset {
     BACKDROP_BLUR
 }
+impl BackdropBlur {
+    /// Resolve the shared blur shader and its uniform or edge-specific parameters.
+    pub fn shader_surface(
+        self,
+        theme: &Theme,
+        edge: Option<ScrollEdgeSide>,
+    ) -> (crate::ShaderAsset, [f32; 8]) {
+        let options = self.validated();
+        let tint = theme.resolve(options.tint);
+        let mode = match edge {
+            None => 0.,
+            Some(ScrollEdgeSide::Top) => 1.,
+            Some(ScrollEdgeSide::Bottom) => 2.,
+            Some(ScrollEdgeSide::Left) => 3.,
+            Some(ScrollEdgeSide::Right) => 4.,
+        };
+        (
+            BACKDROP_BLUR.prefilter_backdrop(options.radius),
+            [
+                options.radius,
+                mode,
+                options.tint_opacity,
+                0.,
+                ((tint >> 16) & 255) as f32 / 255.,
+                ((tint >> 8) & 255) as f32 / 255.,
+                (tint & 255) as f32 / 255.,
+                0.,
+            ],
+        )
+    }
+}
 /// Noninteractive uniform scene blur. Position/size it over existing content,
 /// before the sharp foreground that should remain unblurred.
 pub fn backdrop_blur<'u, 'e>(
     cx: &'u mut UiContext<'e>,
     options: BackdropBlur,
 ) -> crate::Shader<'u, 'e, 'static> {
-    blur_surface(cx, options, 0.)
+    blur_surface(cx, options, None)
 }
 /// A noninteractive progressive scene blur; the opposite edge is unchanged.
 pub fn scroll_edge<'u, 'e>(
@@ -567,34 +598,13 @@ pub fn scroll_edge<'u, 'e>(
     side: ScrollEdgeSide,
     options: BackdropBlur,
 ) -> crate::Shader<'u, 'e, 'static> {
-    blur_surface(
-        cx,
-        options,
-        match side {
-            ScrollEdgeSide::Top => 1.,
-            ScrollEdgeSide::Bottom => 2.,
-            ScrollEdgeSide::Left => 3.,
-            ScrollEdgeSide::Right => 4.,
-        },
-    )
+    blur_surface(cx, options, Some(side))
 }
 fn blur_surface<'u, 'e>(
     cx: &'u mut UiContext<'e>,
     options: BackdropBlur,
-    mode: f32,
+    edge: Option<ScrollEdgeSide>,
 ) -> crate::Shader<'u, 'e, 'static> {
-    let options = options.validated();
-    let tint = cx.theme().resolve(options.tint);
-    shader(cx, &BACKDROP_BLUR)
-        .prefilter_backdrop(options.radius)
-        .values(&[
-            options.radius,
-            mode,
-            options.tint_opacity,
-            0.,
-            ((tint >> 16) & 255) as f32 / 255.,
-            ((tint >> 8) & 255) as f32 / 255.,
-            (tint & 255) as f32 / 255.,
-            0.,
-        ])
+    let (asset, values) = options.shader_surface(&cx.theme(), edge);
+    shader(cx, &asset).values(&values)
 }

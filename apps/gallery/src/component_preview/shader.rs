@@ -1,10 +1,11 @@
 //! Draw a WGSL effect on the canvas backend.
 //! @family Materials
 
-use plico::prelude::*;
+use plico::ShaderAsset;
+use plico_tree::prelude::*;
 
-#[component]
-pub(super) fn preview(cx: &mut UiContext) {
+#[rustfmt::skip]
+pub(super) fn preview(ui: &mut Ui<'_>) {
     static PAINT: ShaderAsset = ShaderAsset::new(
         r#"
         fn plico_effect(uv: vec2<f32>) -> vec4<f32> {
@@ -12,5 +13,5 @@ pub(super) fn preview(cx: &mut UiContext) {
         }
     "#,
     );
-    shader(cx, &PAINT).width(228.).height(126.).radius(16.);
+    shader(&PAINT).size(228., 126.).radius(16.).clip(true).show(ui).expect("valid gallery WGSL");
 }

@@ -20,7 +20,6 @@ apps/gallery/src/cloth.rs
 apps/gallery/src/component_kit.rs
 apps/gallery/src/component_preview.rs
 apps/gallery/src/component_preview/animated_list.rs
-apps/gallery/src/component_preview/backdrop_blur.rs
 apps/gallery/src/component_preview/button__appearances.rs
 apps/gallery/src/component_preview/button__sakuga_impact.rs
 apps/gallery/src/component_preview/checkbox__sakuga_slash.rs
@@ -37,13 +36,11 @@ apps/gallery/src/component_preview/game_view.rs
 apps/gallery/src/component_preview/grid_view.rs
 apps/gallery/src/component_preview/icons__replacement.rs
 apps/gallery/src/component_preview/icons__system.rs
-apps/gallery/src/component_preview/image.rs
 apps/gallery/src/component_preview/image__crossfade.rs
 apps/gallery/src/component_preview/inspector.rs
 apps/gallery/src/component_preview/liquid_action.rs
 apps/gallery/src/component_preview/liquid_buttons.rs
 apps/gallery/src/component_preview/liquid_cards.rs
-apps/gallery/src/component_preview/liquid_glass.rs
 apps/gallery/src/component_preview/liquid_navigation.rs
 apps/gallery/src/component_preview/liquid_overlays.rs
 apps/gallery/src/component_preview/liquid_toggles.rs
@@ -76,7 +73,6 @@ apps/gallery/src/component_preview/progress__sakuga_storm.rs
 apps/gallery/src/component_preview/radio__sakuga_pop.rs
 apps/gallery/src/component_preview/rating__sakuga_stars.rs
 apps/gallery/src/component_preview/router_navigation.rs
-apps/gallery/src/component_preview/shader.rs
 apps/gallery/src/component_preview/skeleton.rs
 apps/gallery/src/component_preview/slide_to_confirm.rs
 apps/gallery/src/component_preview/slider__sakuga_speed.rs
@@ -104,6 +100,7 @@ apps/gallery/src/component_preview_legacy/anchored_popover__side.rs
 apps/gallery/src/component_preview_legacy/audio_waveform.rs
 apps/gallery/src/component_preview_legacy/autocomplete.rs
 apps/gallery/src/component_preview_legacy/avatar.rs
+apps/gallery/src/component_preview_legacy/backdrop_blur.rs
 apps/gallery/src/component_preview_legacy/badge.rs
 apps/gallery/src/component_preview_legacy/badge__tones.rs
 apps/gallery/src/component_preview_legacy/breadcrumbs.rs
@@ -142,10 +139,12 @@ apps/gallery/src/component_preview_legacy/fieldset.rs
 apps/gallery/src/component_preview_legacy/find_bar.rs
 apps/gallery/src/component_preview_legacy/form.rs
 apps/gallery/src/component_preview_legacy/icons.rs
+apps/gallery/src/component_preview_legacy/image.rs
 apps/gallery/src/component_preview_legacy/keyframes.rs
 apps/gallery/src/component_preview_legacy/keyframes__cubic_bezier.rs
 apps/gallery/src/component_preview_legacy/layout.rs
 apps/gallery/src/component_preview_legacy/link.rs
+apps/gallery/src/component_preview_legacy/liquid_glass.rs
 apps/gallery/src/component_preview_legacy/loading_indicators.rs
 apps/gallery/src/component_preview_legacy/menu.rs
 apps/gallery/src/component_preview_legacy/menu__command_icons.rs
@@ -178,6 +177,7 @@ apps/gallery/src/component_preview_legacy/select.rs
 apps/gallery/src/component_preview_legacy/select__checkmarks.rs
 apps/gallery/src/component_preview_legacy/select__long_labels.rs
 apps/gallery/src/component_preview_legacy/settings.rs
+apps/gallery/src/component_preview_legacy/shader.rs
 apps/gallery/src/component_preview_legacy/sidebar.rs
 apps/gallery/src/component_preview_legacy/slider.rs
 apps/gallery/src/component_preview_legacy/slider__range.rs
