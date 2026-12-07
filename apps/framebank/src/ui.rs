@@ -389,19 +389,16 @@ impl Library {
     }
 
     #[rustfmt::skip]
-    fn detail(&mut self, ui: &mut Ui<'_>, asset: &Asset, width: f32, height: f32) {
+    fn detail(&mut self, ui: &mut Ui<'_>, asset: &Asset, width: f32) {
         let sidebar_w = if width >= 1080. { 294. } else { 248. };
         let stage_width = (width - sidebar_w - 58.).max(260.);
-        let footer = if self.importing || !self.notice.is_empty() { 28. } else { 0. };
-        let stage_height =
-            (height - 239. - footer - if asset.kind == Kind::Video { 44. } else { 0. }).max(205.);
         column().width_full().height(0.).grow(1.).padding(18.).gap(13.).show(ui, |ui| {
             row().height(40.).width_full().shrink(0.).gap(10.).align(Align::Center).show(ui, |ui| {
                 if button("Library").icon(&ARROW_LEFT).height(36.).radius(8.).show(ui).clicked() {
                     self.back();
                 }
                 box_().width(1.).height(22.).background(EDGE).show(ui);
-                text(asset.title.as_str()).font_size(19.).weight(700).color(INK).show(ui);
+                text(asset.title.as_str()).font_size(19.).weight(700).color(INK).ellipsis(true).show(ui);
                 spacer().show(ui);
                 if asset.kind == Kind::Photo {
                     if self.zoom > 1. {
@@ -435,7 +432,7 @@ impl Library {
             });
             row().width_full().height(0.).grow(1.).gap(14.).align(Align::Stretch).show(ui, |ui| {
                 column().width(0.).min_width(0.).height_full().grow(1.).gap(8.).clip(true).show(ui, |ui| {
-                    self.stage(ui, asset, stage_width, stage_height);
+                    self.stage(ui, asset);
                     if asset.kind == Kind::Video {
                         self.video_controls(ui, asset);
                     }
@@ -447,16 +444,15 @@ impl Library {
     }
 
     #[rustfmt::skip]
-    fn stage(&self, ui: &mut Ui<'_>, asset: &Asset, width: f32, height: f32) {
+    fn stage(&self, ui: &mut Ui<'_>, asset: &Asset) {
         let (w, h) = asset.dimensions;
-        let scale = (width / w as f32).min(height / h as f32) * self.zoom;
-        let (sw, sh) = (w as f32 * scale, h as f32 * scale);
-        column().width_full().height(0.).grow(1.).min_height(150.).background(VIEWPORT).radius(RADIUS).border(1., EDGE)
-            .clip(true).align(Align::Center).justify(Justify::Center).show(ui, |ui| {
+        let ratio = w.max(1) as f32 / h.max(1) as f32;
+        scroll().key(asset.id).width_full().height(0.).grow(1.).min_height(150.).background(VIEWPORT).radius(RADIUS)
+            .border(1., EDGE).aria_label("Media preview").zoomed_content(ratio, self.zoom, self.pan).show(ui, |ui| {
                 if let Some(frame) = self.video_frame.as_ref().filter(|_| asset.kind == Kind::Video) {
-                    bitmap(frame).width(sw).height(sh).show(ui);
+                    bitmap(frame).size_full().show(ui);
                 } else {
-                    image(&asset.poster).width(sw).height(sh).show(ui);
+                    image(&asset.poster).size_full().show(ui);
                 }
             });
     }
@@ -625,14 +621,14 @@ impl Library {
 
     #[rustfmt::skip]
     fn draw(&mut self, ui: &mut Ui<'_>) {
-        let [width, height] = ui.viewport_size();
+        let width = ui.viewport_width();
         column().size_full().background(BG).clip(true).show(ui, |ui| {
             self.header(ui);
             line(ui);
             if let Some(asset) = self.selected.and_then(|id| self.assets.iter().find(|asset| id == asset.id))
                 .cloned()
             {
-                self.detail(ui, &asset, width, height);
+                self.detail(ui, &asset, width);
             } else {
                 row().width_full().height(0.).grow(1.).show(ui, |ui| {
                     self.sidebar(ui);

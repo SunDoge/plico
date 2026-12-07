@@ -251,3 +251,48 @@ fn declared_offsets_clamp_to_layout_and_remain_after_the_command_is_removed() {
         Some(id)
     );
 }
+
+#[test]
+fn zoomed_content_pans_to_both_edges_and_restores_the_fit_on_reset() {
+    struct View {
+        zoom: f32,
+        position: f32,
+    }
+
+    impl TreeView for View {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            scroll()
+                .size(200., 120.)
+                .border(2., Color::Border)
+                .zoomed_content(2., self.zoom, self.position)
+                .show(ui, |ui| text("picture").show(ui));
+        }
+    }
+
+    let mut tester = TreeTester::with_viewport(
+        View {
+            zoom: 2.,
+            position: 0.,
+        },
+        Size::new(200., 120.),
+    );
+    let left = tester.text_bounds("picture").unwrap();
+    assert_eq!((left.x0, left.width(), left.height()), (2., 392., 196.));
+
+    tester.source.update(|view| view.position = 1.);
+    tester.frame();
+    let right = tester.text_bounds("picture").unwrap();
+    assert_eq!(right.x1, 198.);
+    assert_eq!(right.size(), left.size());
+
+    wheel(&mut tester, 70., WheelDeltaMode::Pixel);
+    assert_eq!(tester.text_bounds("picture").unwrap().y0, -68.);
+
+    tester.source.update(|view| view.zoom = 1.);
+    tester.frame();
+    let fit = tester.text_bounds("picture").unwrap();
+    assert_eq!(
+        (fit.x0, fit.y0, fit.width(), fit.height()),
+        (2., 11., 196., 98.)
+    );
+}

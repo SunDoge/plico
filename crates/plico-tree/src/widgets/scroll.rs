@@ -35,6 +35,7 @@ pub struct ScrollWidget {
     viewport_extent: f32,
     pending_scroll: Option<ScrollRequest>,
     fit_content: bool,
+    zoomed_content: Option<ZoomedContent>,
     aria_label: Option<String>,
     drag: Option<ScrollbarDrag>,
     declared_row: Option<(f32, usize)>,
@@ -44,6 +45,21 @@ pub struct ScrollWidget {
 enum ScrollRequest {
     Offset(f32),
     Reveal { start: f32, end: f32 },
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct ZoomedContent {
+    aspect_ratio: f32,
+    zoom: f32,
+    cross_position: f32,
+}
+
+impl ZoomedContent {
+    fn size(self, axis: ScrollAxis, available: Size) -> Size {
+        let available = axis.size(available);
+        let height = (available.width / self.aspect_ratio).min(available.height) * self.zoom;
+        axis.size(Size::new(height * self.aspect_ratio, height))
+    }
 }
 
 struct ScrollbarDrag {
@@ -180,12 +196,38 @@ impl Widget for ScrollWidget {
             constraints.max.height,
         ));
         let padding = self.style.padding;
-        let (cross_start, start) = axis.orient(padding.left, padding.top);
-        let (cross_end, end) = axis.orient(padding.right, padding.bottom);
-        let inner_cross = (viewport.width - cross_start - cross_end).max(0.);
-        let child_limit = BoxConstraints::loose(axis.size(Size::new(inner_cross, f32::INFINITY)));
+        let (mut cross_start, mut start) = axis.orient(padding.left, padding.top);
+        let (mut cross_end, mut end) = axis.orient(padding.right, padding.bottom);
         let children = cx.children();
-        let mut cursor = start;
+        let mut along_inset = 0.;
+        let child_limit = if let Some(zoom) = self.zoomed_content
+            && children.len() == 1
+        {
+            // The fitted image uses the scrollport's actual content box.
+            let border = self.style.border_width;
+            cross_start += border;
+            cross_end += border;
+            start += border;
+            end += border;
+            let available = Size::new(
+                (viewport.width - cross_start - cross_end).max(0.),
+                (viewport.height - start - end).max(0.),
+            );
+            let size = zoom.size(axis, available);
+            let cross_room = available.width - size.width;
+            cross_start += cross_room
+                * if cross_room < 0. {
+                    zoom.cross_position
+                } else {
+                    0.5
+                };
+            along_inset = (available.height - size.height).max(0.) * 0.5;
+            BoxConstraints::tight(axis.size(size))
+        } else {
+            let inner_cross = (viewport.width - cross_start - cross_end).max(0.);
+            BoxConstraints::loose(axis.size(Size::new(inner_cross, f32::INFINITY)))
+        };
+        let mut cursor = start + along_inset;
         for (index, child) in children.iter().copied().enumerate() {
             if index > 0 {
                 cursor += self.style.gap;
@@ -194,7 +236,7 @@ impl Widget for ScrollWidget {
             cx.place_child(child, axis.point(cross_start, cursor - self.offset));
             cursor += size.height;
         }
-        self.content_extent = cursor + end;
+        self.content_extent = cursor + end + along_inset;
         if self.fit_content {
             viewport.height = self
                 .content_extent
@@ -217,7 +259,7 @@ impl Widget for ScrollWidget {
             cx.tree.layout_needs_rebuild = true;
         }
         if (self.offset - previous).abs() > 0.01 {
-            let mut cursor = start;
+            let mut cursor = start + along_inset;
             for child in children {
                 cx.place_child(child, axis.point(cross_start, cursor - self.offset));
                 cursor += axis.size(cx.tree.pod(child).size).height + self.style.gap;
@@ -327,6 +369,7 @@ pub struct Scroll {
     axis: ScrollAxis,
     request: Option<ScrollRequest>,
     fit_content: bool,
+    zoomed_content: Option<ZoomedContent>,
     aria_label: Option<String>,
 }
 
@@ -351,6 +394,23 @@ impl Scroll {
 
     pub(super) fn fit_content(mut self) -> Self {
         self.fit_content = true;
+        self
+    }
+
+    /// Fit the sole child to the viewport at its width-to-height ratio, then zoom it.
+    /// Overflow scrolls along the configured axis. Across that axis, a value of
+    /// 0 shows the leading edge, 0.5 the center, and 1 the trailing edge.
+    pub fn zoomed_content(mut self, aspect_ratio: f32, zoom: f32, cross_position: f32) -> Self {
+        self.zoomed_content =
+            (aspect_ratio.is_finite() && aspect_ratio > 0.).then(|| ZoomedContent {
+                aspect_ratio,
+                zoom: if zoom.is_finite() { zoom.max(1.) } else { 1. },
+                cross_position: if cross_position.is_finite() {
+                    cross_position.clamp(0., 1.)
+                } else {
+                    0.5
+                },
+            });
         self
     }
 
@@ -423,6 +483,7 @@ impl WidgetSpec for Scroll {
                 viewport_extent: 0.,
                 pending_scroll: self.request,
                 fit_content: self.fit_content,
+                zoomed_content: self.zoomed_content,
                 aria_label: self.aria_label,
                 drag: None,
                 declared_row: None,
@@ -443,9 +504,13 @@ impl WidgetSpec for Scroll {
             widget.drag = None;
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
-        if widget.style != self.style || widget.fit_content != self.fit_content {
+        if widget.style != self.style
+            || widget.fit_content != self.fit_content
+            || widget.zoomed_content != self.zoomed_content
+        {
             widget.style = self.style;
             widget.fit_content = self.fit_content;
+            widget.zoomed_content = self.zoomed_content;
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
         widget.aria_label = self.aria_label;
@@ -476,6 +541,7 @@ pub fn scroll() -> Scroll {
         axis: ScrollAxis::Vertical,
         request: None,
         fit_content: false,
+        zoomed_content: None,
         aria_label: None,
     }
 }

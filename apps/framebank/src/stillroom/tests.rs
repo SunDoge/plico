@@ -42,3 +42,38 @@ fn framebank_filters_favorites_and_inspects_assets() {
     t.click("Library");
     assert!(t.view().selected.is_none());
 }
+
+#[test]
+fn framebank_pan_buttons_move_the_zoomed_photo_and_reset_restores_fit() {
+    use plico_tree::widgets::ImageAssetWidget;
+
+    let assets = crate::media::samples().unwrap();
+    let mut library = Library::new(assets, false, Design::Framebank);
+    library.select(1);
+    let mut t = TreeTester::with_viewport(library, Size::new(1280., 850.));
+    let photo = t
+        .source
+        .tree
+        .find_widget::<ImageAssetWidget>(|_| true)
+        .unwrap();
+    let fit = t.source.tree.rect_of(photo).unwrap();
+
+    for _ in 0..3 {
+        t.click("Zoom in");
+    }
+    let zoomed = t.source.tree.rect_of(photo).unwrap();
+    assert!(zoomed.width() > fit.width());
+
+    t.click("Pan right");
+    let right = t.source.tree.rect_of(photo).unwrap();
+    assert!(right.x0 < zoomed.x0);
+    assert!((right.width() - zoomed.width()).abs() < 1e-3);
+
+    t.click("Pan left");
+    let centered = t.source.tree.rect_of(photo).unwrap();
+    assert!((centered.x0 - zoomed.x0).abs() < 1e-3);
+
+    t.click("Reset zoom to fit");
+    assert_eq!(t.source.tree.rect_of(photo), Some(fit));
+    assert!(t.find("Pan right").is_none());
+}
