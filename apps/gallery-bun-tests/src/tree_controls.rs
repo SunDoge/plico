@@ -174,6 +174,31 @@ impl TreeSession {
     }
 
     #[napi]
+    pub fn set_accessibility_enabled(&mut self, enabled: bool) {
+        self.tester.set_accessibility_enabled(enabled);
+    }
+
+    #[napi]
+    pub fn take_announcements(&mut self) -> Vec<String> {
+        self.tester.take_accessibility_announcements()
+    }
+
+    #[napi]
+    pub fn take_alerts(&mut self) -> Vec<String> {
+        self.tester.take_accessibility_alerts()
+    }
+
+    #[napi]
+    pub fn semantic_click(&mut self, target: Target) -> Result<()> {
+        let occurrence = target.occurrence();
+        self.apply(Command::Click {
+            role: target.role,
+            label: target.label,
+            occurrence,
+        })
+    }
+
+    #[napi]
     pub fn resize(&mut self, width: u32, height: u32) -> Result<()> {
         if width == 0 || height == 0 {
             return Err(Error::from_reason("viewport size must be positive"));

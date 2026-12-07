@@ -39,6 +39,7 @@ pub mod overlays;
 mod popup;
 mod range_slider;
 pub mod scroll;
+mod search;
 mod select;
 mod select_input;
 mod selection;
@@ -58,14 +59,16 @@ pub use canvas::{Canvas, CanvasFrame, canvas};
 pub use checkbox_group::{CheckboxGroupItem, checkbox_group};
 pub use composed::collapsible;
 pub use data::{
-    fieldset, grid_view, link, outline_row, pagination, property_field, ruby_text, settings_row,
-    settings_section,
+    grid_view, link, outline_row, pagination, ruby_text, settings_row, settings_section,
 };
 pub use decimal_input::{DecimalInput, decimal_input};
 pub use discrete_control::{rating, stepper};
 pub use feedback::{Tone, alert, badge, notification};
 pub use flex::{BoxBuilder, Flex, FlexWidget, box_, column, divider, row, spacer};
-pub use form::{Field, FieldWidget, Form, FormWidget, field, form};
+pub use form::{
+    Field, FieldWidget, Fieldset, Form, FormWidget, PropertyField, field, fieldset, form,
+    property_field,
+};
 pub use grid::{Grid, GridWidget, grid};
 pub use hosted::{Hosted, HostedWidget, hosted};
 pub use image::{BitmapView, BitmapWidget, ImageAssetWidget, ImageView, bitmap, image};
@@ -77,8 +80,8 @@ pub use input::{
     InputNavigation, TextInput, TextInputResponse, TextInputWidget, text_area, text_input,
 };
 pub use inputs::{
-    FindAction, calendar, calendar_with_week_start, color_picker, color_well, date_input, find_bar,
-    search_field, time_input, token_field,
+    calendar, calendar_with_week_start, color_picker, color_well, date_input, time_input,
+    token_field,
 };
 pub use kit::{
     TableColumn, accordion, breadcrumbs, chip, empty_state, panel, radio, sidebar, skeleton,
@@ -94,6 +97,7 @@ pub use overlays::{
 pub use popup::{ActionMenu, AnchoredPopover, action_menu, anchored_popover};
 pub use range_slider::{RangeSlider, range_slider};
 pub use scroll::{Scroll, ScrollAxis, ScrollWidget, scroll};
+pub use search::{FindAction, FindBar, SearchField, find_bar, search_field};
 pub use select::{Select, SelectOption, select};
 pub use selection::{Selection, segmented, tabs};
 pub use shader::{Shader, ShaderWidget, shader};

@@ -95,7 +95,7 @@ impl Library {
                             }
                         });
                         spacer().show(ui);
-                        search_field(ui, "Search Stillroom", &mut self.query, "Filter wall…");
+                        search_field("Search Stillroom", &mut self.query).placeholder("Filter wall…").show(ui);
                     }
                 });
             if let Some(asset) = self.selected.and_then(|id| self.assets.iter().find(|a| a.id == id)).cloned() {
@@ -118,17 +118,16 @@ impl Library {
                                 .material(glass(0.86)).border(1., LINE).show(ui, |ui| {
                                     text(asset.title.as_str()).font_size(18.).weight(700).color(TEXT).show(ui);
                                     divider().show(ui);
-                                    property_field(ui, "Collection", asset.group);
-                                    property_field(ui, "Format", asset.format.as_str());
+                                    property_field("Collection", asset.group).show(ui);
+                                    property_field("Format", asset.format.as_str()).show(ui);
                                     property_field(
-                                        ui,
                                         "Dimensions",
-                                        &format!(
+                                        format!(
                                     "{} × {}",
                                     asset.dimensions.0, asset.dimensions.1
                                 ),
-                                    );
-                                    property_field(ui, "Size", &byte_label(asset.bytes));
+                                    ).show(ui);
+                                    property_field("Size", byte_label(asset.bytes)).show(ui);
                                     spacer().show(ui);
                                     if button(if asset.favorite { "Favorited" } else { "Favorite" }).icon(&STAR)
                                         .primary().width_full().show(ui).clicked()

@@ -1,0 +1,212 @@
+//! Search and find controls following MyGO ui/combobox.go and ui/feedback.go (MIT).
+
+use std::borrow::Cow;
+
+use kurbo::Circle;
+use plico::drawing::{BezPath, Drawing};
+
+use crate::{
+    Ui,
+    style::{Align, Color, Length},
+    widgets::{
+        CanvasFrame, InputNavigation, TextInputResponse, button, button_base, canvas, icon, row,
+        text, text_input,
+    },
+};
+
+#[must_use = "call .show(ui) to render"]
+pub struct SearchField<'a> {
+    label: Cow<'a, str>,
+    query: &'a mut String,
+    placeholder: Cow<'a, str>,
+    width: Length,
+}
+
+pub fn search_field<'a>(label: impl Into<Cow<'a, str>>, query: &'a mut String) -> SearchField<'a> {
+    SearchField {
+        label: label.into(),
+        query,
+        placeholder: "Search…".into(),
+        width: Length::Percent(100.),
+    }
+}
+
+impl<'a> SearchField<'a> {
+    pub fn placeholder(mut self, value: impl Into<Cow<'a, str>>) -> Self {
+        self.placeholder = value.into();
+        self
+    }
+
+    pub fn width(mut self, width: impl Into<Length>) -> Self {
+        self.width = width.into();
+        self
+    }
+
+    #[track_caller]
+    pub fn show(self, ui: &mut Ui<'_>) -> TextInputResponse {
+        let radius = f32::from(ui.theme().metrics.radius);
+        row()
+            .width(self.width)
+            .max_width(Length::Percent(100.))
+            .padding_x(8.)
+            .gap(6.)
+            .align(Align::Center)
+            .radius(radius)
+            .background(Color::Surface)
+            .border(1., Color::Border)
+            .show(ui, |ui| {
+                magnifier(ui);
+                let (input, mut response) = text_input(self.label, self.query)
+                    .placeholder(self.placeholder)
+                    .width(0.)
+                    .grow(1.)
+                    .min_width(0.)
+                    .padding_zero()
+                    .borderless()
+                    .search(true)
+                    .navigation(true)
+                    .show_id(ui);
+                if !self.query.is_empty() {
+                    let clicked = button_base("Clear search")
+                        .keep_focus()
+                        .size(20., 20.)
+                        .radius(10.)
+                        .background(Color::ControlHover)
+                        .align(Align::Center)
+                        .justify(crate::Justify::Center)
+                        .show_children(ui, |ui| {
+                            icon(&plico::icons::X)
+                                .size(12., 12.)
+                                .color(Color::Muted)
+                                .show(ui);
+                        })
+                        .clicked();
+                    if clicked || response.navigation() == Some(InputNavigation::Cancel) {
+                        self.query.clear();
+                        response.changed = true;
+                        ui.set_focus(input);
+                        ui.request_rebuild();
+                    }
+                }
+                response
+            })
+            .inner
+    }
+}
+
+/// Action emitted by the find bar. The application owns the matching model.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FindAction {
+    Previous,
+    Next,
+    Close,
+}
+
+#[must_use = "call .show(ui) to render"]
+pub struct FindBar<'a> {
+    query: &'a mut String,
+    current: usize,
+    total: usize,
+}
+
+pub fn find_bar(query: &mut String, current: usize, total: usize) -> FindBar<'_> {
+    FindBar {
+        query,
+        current,
+        total,
+    }
+}
+
+impl FindBar<'_> {
+    #[track_caller]
+    pub fn show(self, ui: &mut Ui<'_>) -> Option<FindAction> {
+        use plico_renderer::SemanticRole;
+        let spacing = f32::from(ui.theme().metrics.spacing);
+        row()
+            .named_semantics(SemanticRole::Toolbar, "Find")
+            .width_full()
+            .align(Align::Center)
+            .padding_y(spacing * 1.5)
+            .padding_x(spacing * 3.)
+            .gap(spacing * 2.)
+            .background(Color::Surface)
+            .border(1., Color::Border)
+            .show(ui, |ui| {
+                magnifier(ui);
+                let end = self.query.len();
+                let response = text_input("Find", self.query)
+                    .find_navigation()
+                    .search(true)
+                    .navigation(true)
+                    .initial_selection(0, end)
+                    .autofocus(true)
+                    .placeholder("Find in page…")
+                    .width(0.)
+                    .min_width(0.)
+                    .grow(1.)
+                    .show(ui);
+                if response.changed() {
+                    ui.request_rebuild();
+                }
+                let count = if self.query.is_empty() {
+                    String::new()
+                } else if self.total == 0 {
+                    "No matches".to_owned()
+                } else {
+                    format!("{} of {}", self.current.min(self.total - 1) + 1, self.total)
+                };
+                text(count)
+                    .font_size(12.)
+                    .color(Color::Muted)
+                    .status()
+                    .show(ui);
+                let previous = button("↑")
+                    .aria_label("Previous match")
+                    .disabled(self.total == 0)
+                    .show(ui)
+                    .clicked();
+                let next = button("↓")
+                    .aria_label("Next match")
+                    .disabled(self.total == 0)
+                    .show(ui)
+                    .clicked();
+                let close = button("Done")
+                    .aria_label("Close find bar")
+                    .show(ui)
+                    .clicked();
+                let navigation = response.navigation();
+                if close || navigation == Some(InputNavigation::Cancel) {
+                    Some(FindAction::Close)
+                } else if self.total == 0 {
+                    None
+                } else if previous || navigation == Some(InputNavigation::Previous) {
+                    Some(FindAction::Previous)
+                } else if next || navigation == Some(InputNavigation::Next) || response.submitted()
+                {
+                    Some(FindAction::Next)
+                } else {
+                    None
+                }
+            })
+            .inner
+    }
+}
+
+#[track_caller]
+fn magnifier(ui: &mut Ui<'_>) {
+    canvas((), draw_magnifier)
+        .size(16., 16.)
+        .shrink(0.)
+        .show(ui);
+}
+
+fn draw_magnifier(_: &(), _: CanvasFrame, drawing: &mut Drawing) -> bool {
+    use plico::drawing::Shape;
+    let mut shape = Circle::new((6.8, 6.8), 4.2).to_path(0.05);
+    let mut handle = BezPath::new();
+    handle.move_to((9.8, 9.8));
+    handle.line_to((14., 14.));
+    shape.extend(handle.elements().iter().copied());
+    drawing.stroke(shape, Color::Muted, 1.5);
+    false
+}

@@ -68,6 +68,9 @@ pub struct TextInputWidget {
     pub style: BoxStyle,
     font_size: f32,
     navigation: bool,
+    search: bool,
+    find_navigation: bool,
+    description: String,
     localizer: Option<Rc<dyn Localizer>>,
     numeric: Option<NumericTextRange>,
     validation_error: String,
@@ -91,6 +94,22 @@ impl TextInputWidget {
 
     pub fn is_multiline(&self) -> bool {
         self.multiline
+    }
+
+    pub(crate) fn handles_find_shortcut(&self) -> bool {
+        self.find_navigation && !self.style.disabled
+    }
+
+    pub(crate) fn navigate_find(&mut self, previous: bool) -> EventResult {
+        self.pending_nav = Some(if previous {
+            InputNavigation::Previous
+        } else {
+            InputNavigation::Next
+        });
+        EventResult {
+            consume_key_text: true,
+            ..EventResult::REBUILD
+        }
     }
 
     pub fn is_composing(&self) -> bool {
@@ -263,6 +282,12 @@ impl Widget for TextInputWidget {
         node.label = Some(self.label.clone());
         node.value = Some(self.value.clone());
         node.disabled = self.style.disabled;
+        node.states.search = self.search;
+        if !self.description.is_empty() {
+            node.relations
+                .get_or_insert_with(Default::default)
+                .description = Some(self.description.clone());
+        }
         if !self.validation_error.is_empty() {
             node.states.invalid = true;
             node.relations
@@ -292,6 +317,9 @@ pub struct TextInput<'t> {
     autofocus: bool,
     request_focus: bool,
     navigation: bool,
+    search: bool,
+    find_navigation: bool,
+    description: Cow<'t, str>,
     localizer: Option<Rc<dyn Localizer>>,
     numeric: Option<NumericTextRange>,
     validation_error: Cow<'t, str>,
@@ -335,6 +363,17 @@ impl<'t> TextInput<'t> {
         self
     }
 
+    /// Expose this input as a search field to the host.
+    pub fn search(mut self, enabled: bool) -> Self {
+        self.search = enabled;
+        self
+    }
+
+    pub(super) fn find_navigation(mut self) -> Self {
+        self.find_navigation = true;
+        self
+    }
+
     pub fn multiline(mut self, enabled: bool) -> Self {
         self.multiline = enabled;
         self
@@ -371,7 +410,12 @@ impl<'t> TextInput<'t> {
     }
 
     #[track_caller]
-    pub fn show(mut self, ui: &mut Ui<'_>) -> TextInputResponse {
+    pub fn show(self, ui: &mut Ui<'_>) -> TextInputResponse {
+        self.show_id(ui).1
+    }
+
+    #[track_caller]
+    pub(super) fn show_id(mut self, ui: &mut Ui<'_>) -> (crate::NodeId, TextInputResponse) {
         let m = ui.theme().metrics;
         if self.font_size.is_none() {
             self.font_size = Some(f32::from(m.font_size));
@@ -384,6 +428,14 @@ impl<'t> TextInput<'t> {
         }
         if !self.explicit_padding && self.style.padding == Edges::all(0.) {
             self.style.padding = Edges::new(6., 10., 6., 10.);
+        }
+        if let Some(field) = ui.env::<super::form::FieldLabel>() {
+            if self.label.is_empty() {
+                self.label = Cow::Owned(field.name.clone());
+            }
+            if !field.description.is_empty() {
+                self.description = Cow::Owned(field.description.clone());
+            }
         }
         self.now = ui.now();
         self.localizer = ui.env::<Rc<dyn Localizer>>().cloned();
@@ -401,7 +453,7 @@ impl<'t> TextInput<'t> {
         }
         resp.hovered = ui.is_hovered(id);
         resp.focused = ui.is_focused(id);
-        resp
+        (id, resp)
     }
 }
 
@@ -428,6 +480,9 @@ impl WidgetSpec for TextInput<'_> {
                 style: self.style,
                 font_size: self.font_size.unwrap_or(14.),
                 navigation: self.navigation,
+                search: self.search,
+                find_navigation: self.find_navigation,
+                description: self.description.into_owned(),
                 localizer: self.localizer,
                 numeric: self.numeric,
                 validation_error: self.validation_error.into_owned(),
@@ -477,6 +532,7 @@ impl WidgetSpec for TextInput<'_> {
             widget.buffer.set(self.value.clone().into());
         }
         let submitted = std::mem::take(&mut widget.pending_submit) && !self.style.disabled;
+        widget.find_navigation = self.find_navigation;
         let navigation = if self.style.disabled {
             widget.pending_nav = None;
             None
@@ -495,6 +551,12 @@ impl WidgetSpec for TextInput<'_> {
         }
         if widget.label.as_str() != self.label.as_ref() {
             self.label.as_ref().clone_into(&mut widget.label);
+            dirty |= DirtyFlags::ACCESS;
+        }
+        if widget.description != self.description || widget.search != self.search {
+            widget.description = self.description.into_owned();
+            widget.search = self.search;
+            dirty |= DirtyFlags::ACCESS;
         }
         if widget.placeholder.as_str() != self.placeholder.as_ref() {
             widget.placeholder.clear();
@@ -540,6 +602,9 @@ pub fn text_input<'t>(label: impl Into<Cow<'t, str>>, value: &'t mut String) -> 
         autofocus: false,
         request_focus: false,
         navigation: false,
+        search: false,
+        find_navigation: false,
+        description: Cow::Borrowed(""),
         localizer: None,
         numeric: None,
         validation_error: Cow::Borrowed(""),

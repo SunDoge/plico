@@ -1549,6 +1549,63 @@ impl Tree {
         dismissed
     }
 
+    fn handle_find_shortcut(&mut self, key: &plico_renderer::KeyEvent) -> Option<EventResult> {
+        use crate::widgets::TextInputWidget;
+        let modifiers = key.modifiers - plico::Modifiers::SHIFT;
+        let matches = if cfg!(target_os = "macos") {
+            modifiers == plico::Modifiers::META
+                && key.key_without_modifiers.eq_ignore_ascii_case("g")
+        } else {
+            modifiers.is_empty() && key.key == "F3"
+        };
+        if !matches || key.phase != KeyPhase::Down || key.repeat {
+            return None;
+        }
+        let text_input = |id| {
+            self.inner
+                .pod(id)
+                .widget
+                .as_deref()?
+                .as_any()
+                .downcast_ref::<TextInputWidget>()
+        };
+        if self
+            .inner
+            .focused
+            .and_then(text_input)
+            .is_some_and(TextInputWidget::is_composing)
+        {
+            return None;
+        }
+        let modal = self.inner.overlays.iter().rev().copied().find(|&id| {
+            self.inner
+                .pod(id)
+                .widget
+                .as_deref()
+                .is_some_and(Widget::is_modal)
+        });
+        let target = self
+            .inner
+            .focused
+            .into_iter()
+            .chain(self.inner.pods.iter().flatten().map(|pod| pod.id))
+            .find(|&id| {
+                text_input(id).is_some_and(TextInputWidget::handles_find_shortcut)
+                    && modal.is_none_or(|modal| self.inner.contains_node(modal, id))
+                    && !self.inner.is_inert(id)
+            })?;
+        self.needs_rebuild = true;
+        Some(
+            self.inner
+                .pod_mut(target)
+                .widget
+                .as_deref_mut()?
+                .as_any_mut()
+                .downcast_mut::<TextInputWidget>()?
+                .navigate_find(key.modifiers.shift()),
+        )
+    }
+
     fn top_interactive_overlay(&self) -> Option<NodeId> {
         self.inner
             .overlays
@@ -1692,6 +1749,9 @@ impl Tree {
                 }
             }
             UiEvent::Key(ev) => {
+                if let Some(result) = self.handle_find_shortcut(ev) {
+                    return result;
+                }
                 if ev.phase == KeyPhase::Down
                     && ev.modifiers.is_empty()
                     && self.move_menu_focus(ev.key.as_str())

@@ -72,32 +72,6 @@ pub fn link(ui: &mut Ui<'_>, label: &str) -> bool {
     })
 }
 
-/// Titled form fieldset container.
-#[track_caller]
-#[rustfmt::skip]
-pub fn fieldset<R>(ui: &mut Ui<'_>, legend: &str, body: impl FnOnce(&mut Ui<'_>) -> R) -> R {
-    ui.scope(|ui| {
-        column().width_full().padding(14.).gap(10.).radius(8.).background(Color::Panel).border(1., Color::Border)
-            .show(ui, |ui| {
-                text(legend).font_size(12.).weight(700).color(Color::Muted).show(ui);
-                divider().show(ui);
-                body(ui)
-            }).inner
-    })
-}
-
-/// Compact key/value inspector property row.
-#[track_caller]
-#[rustfmt::skip]
-pub fn property_field(ui: &mut Ui<'_>, label: &str, value: &str) {
-    ui.scope(|ui| {
-        row().width_full().justify(Justify::SpaceBetween).gap(12.).align(Align::Center).show(ui, |ui| {
-            text(label).font_size(12.).color(Color::Muted).show(ui);
-            text(value).font_size(12.).weight(600).show(ui);
-        });
-    });
-}
-
 /// Structured settings section card.
 #[track_caller]
 #[rustfmt::skip]

@@ -1,14 +1,15 @@
-use plico::prelude::*;
+use plico_tree::prelude::*;
 
-#[component]
 #[rustfmt::skip]
-pub(super) fn preview(cx: &mut UiContext) {
-    let owner = cx.state(|| "Plico".to_owned());
-    let mut value = owner.get();
-    form(cx, |cx| {
-        field(cx, "Project name").description("Shown in the workspace.") + |cx| {
-            text_input_string(cx, "", &mut value).width(220);
-        };
-    });
-    owner.set(value);
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    ui.local(
+        || "Plico".to_owned(),
+        |value, ui| {
+            form().show(ui, |ui| {
+                field("Project name").description("Shown in the workspace.").show(ui, |ui| {
+                    text_input("", value).width(220.).show(ui);
+                });
+            });
+        },
+    );
 }

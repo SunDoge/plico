@@ -558,13 +558,15 @@ impl Library {
                         text(asset.title.as_str()).font_size(22.).weight(740).color(INK).show(ui);
                         line(ui);
                         heading(ui, "FILE DETAILS");
-                        property_field(ui, "Collection", asset.group);
-                        property_field(ui, "Format", asset.format.as_str());
-                        property_field(ui, "Dimensions",
-                            &format!("{} × {}", asset.dimensions.0, asset.dimensions.1));
-                        property_field(ui, "File size", &byte_label(asset.bytes));
+                        property_field("Collection", asset.group).show(ui);
+                        property_field("Format", asset.format.as_str()).show(ui);
+                        property_field(
+                            "Dimensions",
+                            format!("{} × {}", asset.dimensions.0, asset.dimensions.1),
+                        ).show(ui);
+                        property_field("File size", byte_label(asset.bytes)).show(ui);
                         if asset.kind == Kind::Video {
-                            property_field(ui, "Duration", &time_label(asset.duration));
+                            property_field("Duration", time_label(asset.duration)).show(ui);
                         }
                         line(ui);
                         heading(ui, "COLOR PALETTE");

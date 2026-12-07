@@ -46,8 +46,8 @@ impl TreeView for InputsApp {
     #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         scroll().size_full().padding(16.).gap(12.).show(ui, |ui| {
-            search_field(ui, "Search", &mut self.query, "Search…");
-            if let Some(act) = find_bar(ui, &mut self.find_query, 0, 3) {
+            search_field("Search", &mut self.query).placeholder("Search…").show(ui);
+            if let Some(act) = find_bar(&mut self.find_query, 0, 3).show(ui) {
                 self.last_find = Some(act);
             }
             number_input("Count", &mut self.count, 0. ..=10., 1.).show(ui);

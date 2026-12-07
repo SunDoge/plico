@@ -10,6 +10,8 @@ use plico_renderer::{
     SemanticSnapshot, TextContext, UiEvent,
 };
 
+use plico_renderer::platform::accessibility::{LiveAnnouncements, LiveRegions};
+
 use crate::{
     source::{TreeSource, TreeView},
     widget::Size,
@@ -23,6 +25,7 @@ pub struct TreeTester<V: TreeView> {
     pub scene: Scene,
     viewport: Size,
     clock: VirtualClock,
+    reader: Option<(LiveRegions, LiveAnnouncements)>,
 }
 
 impl<V: TreeView> TreeTester<V> {
@@ -38,6 +41,7 @@ impl<V: TreeView> TreeTester<V> {
             scene: Scene::new(),
             viewport,
             clock,
+            reader: None,
         };
         tester.source.set_semantics_enabled(true);
         tester.frame();
@@ -95,6 +99,41 @@ impl<V: TreeView> TreeTester<V> {
         self.source
             .render_frame(&mut self.scene, &mut self.text, size, 1.)
             .expect("TreeTester render_frame");
+        if let Some((regions, pending)) = &mut self.reader {
+            let live = self
+                .source
+                .semantic_snapshot()
+                .map_or_else(LiveAnnouncements::default, |snapshot| {
+                    regions.update_shared(&snapshot)
+                });
+            pending.polite.extend(live.polite);
+            pending.assertive.extend(live.assertive);
+        }
+    }
+
+    /// Attach or detach a test screen reader using the latest snapshot as its baseline.
+    pub fn set_accessibility_enabled(&mut self, enabled: bool) {
+        if enabled && self.reader.is_none() {
+            let mut regions = LiveRegions::default();
+            regions.update_shared(&self.semantics());
+            self.reader = Some((regions, LiveAnnouncements::default()));
+        } else if !enabled {
+            self.reader = None;
+        }
+    }
+
+    pub fn take_accessibility_announcements(&mut self) -> Vec<String> {
+        self.reader
+            .as_mut()
+            .map(|(_, pending)| std::mem::take(&mut pending.polite))
+            .unwrap_or_default()
+    }
+
+    pub fn take_accessibility_alerts(&mut self) -> Vec<String> {
+        self.reader
+            .as_mut()
+            .map(|(_, pending)| std::mem::take(&mut pending.assertive))
+            .unwrap_or_default()
     }
 
     pub fn semantics(&self) -> Arc<SemanticSnapshot> {

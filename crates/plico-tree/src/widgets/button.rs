@@ -117,7 +117,7 @@ impl Widget for ButtonWidget {
     }
 
     fn focusable(&self) -> bool {
-        !self.style.disabled && !self.is_select_option()
+        !self.style.disabled && !self.is_select_option() && !self.semantics.keep_focus
     }
 
     fn interactive(&self) -> bool {
@@ -453,6 +453,7 @@ impl Widget for ButtonWidget {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct ButtonSemantics {
+    keep_focus: bool,
     underline: bool,
     role: Option<plico_renderer::SemanticRole>,
     popup: Option<(plico_renderer::SemanticPopup, bool)>,
@@ -532,6 +533,11 @@ impl<'t> Button<'t> {
     pub(super) fn choice(mut self, role: SemanticRole, underline: bool) -> Self {
         self.semantics.underline = underline;
         self.semantics.role = Some(role);
+        self
+    }
+
+    pub(super) fn keep_focus(mut self) -> Self {
+        self.semantics.keep_focus = true;
         self
     }
 

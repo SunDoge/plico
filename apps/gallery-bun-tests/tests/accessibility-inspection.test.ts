@@ -95,12 +95,24 @@ test("the screen reader separates alert changes from appended log entries across
 });
 
 test("the find bar announces each changed match count in navigation order", () => {
-  const ui = mountPreview("find-bar");
+  const ui = mountRetainedPreview("find-bar");
   ui.setAccessibilityEnabled(true);
   expect(ui.takeAnnouncements()).toEqual([]);
   ui.click(button("Next match"));
   ui.click(button("Previous match"));
   expect(ui.takeAnnouncements()).toEqual(["2 of 2", "1 of 2"]);
+  const find = target("textbox", "Find");
+  ui.focus(find);
+  ui.key("Enter", ["shift"]);
+  expect(ui.takeAnnouncements()).toEqual(["2 of 2"]);
+  ui.focus(button("Previous match"));
+  if (process.platform === "darwin") {
+    ui.key("g", ["meta"]);
+  } else {
+    ui.key("F3");
+  }
+  expect(ui.takeAnnouncements()).toEqual(["1 of 2"]);
+  expect(ui.control(button("Previous match")).focused).toBe(true);
   ui.settle();
   expect(ui.takeAnnouncements()).toEqual([]);
   expect(ui.takeAlerts()).toEqual([]);

@@ -204,6 +204,9 @@ impl TextInputWidget {
             };
         }
 
+        if self.find_navigation && key == "Enter" && mods == plico::Modifiers::SHIFT {
+            return self.navigate_find(true);
+        }
         if key == "Enter" && mods.is_empty() {
             if self.multiline {
                 return self.apply_edit(InputEdit::Insert("\n".to_owned().into()));

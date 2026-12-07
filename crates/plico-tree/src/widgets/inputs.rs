@@ -12,84 +12,10 @@ use crate::{
     style::{Align, Color, Justify},
     ui::Ui,
     widgets::{
-        InputNavigation, TextInputResponse, box_, button, button_base, column, grid, row, slider,
-        spacer, text, text_input,
+        InputNavigation, box_, button, button_base, column, grid, row, slider, spacer, text,
+        text_input,
     },
 };
-
-/// Search input paired with an automatic clear (`×`) button when non-empty.
-#[track_caller]
-#[rustfmt::skip]
-pub fn search_field(
-    ui: &mut Ui<'_>,
-    label: &str,
-    query: &mut String,
-    placeholder: &str,
-) -> TextInputResponse {
-    ui.scope(|ui| {
-        row().width_full().gap(6.).align(Align::Center).show(ui, |ui| {
-            let mut resp = text_input(label, query).placeholder(placeholder).width(0.).grow(1.).show(ui);
-            if !query.is_empty()
-                && button("×").aria_label("Clear search").ghost().width(28.).height(28.).show(ui).clicked()
-            {
-                query.clear();
-                resp.changed = true;
-            }
-            resp
-        }).inner
-    })
-}
-
-/// Action emitted by [`find_bar`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FindAction {
-    Previous,
-    Next,
-    Close,
-}
-
-/// Compact in-page find bar with match counter and prev/next/close controls.
-#[track_caller]
-#[rustfmt::skip]
-pub fn find_bar(
-    ui: &mut Ui<'_>,
-    query: &mut String,
-    current_match: usize,
-    total_matches: usize,
-) -> Option<FindAction> {
-    let mut action = None;
-    ui.scope(|ui| {
-        row().width_full().padding(8.).gap(8.).radius(8.).background(Color::Panel).border(1., Color::Border)
-            .align(Align::Center).show(ui, |ui| {
-                let resp = text_input("Find", query).placeholder("Find in page…").navigation(true).width(0.).grow(1.)
-                    .show(ui);
-                if resp.submitted() {
-                    action = Some(FindAction::Next);
-                } else if resp.navigation() == Some(InputNavigation::Cancel) {
-                    action = Some(FindAction::Close);
-                }
-                if total_matches == 0 {
-                    text("0 / 0").font_size(12.).color(Color::Muted).show(ui);
-                } else {
-                    fmt!("{} / {}", current_match + 1, total_matches).font_size(12.).color(Color::Muted).show(ui);
-                }
-                if button("↑").aria_label("Previous match").ghost().width(28.).height(28.).disabled(total_matches == 0)
-                    .show(ui).clicked()
-                {
-                    action = Some(FindAction::Previous);
-                }
-                if button("↓").aria_label("Next match").ghost().width(28.).height(28.).disabled(total_matches == 0)
-                    .show(ui).clicked()
-                {
-                    action = Some(FindAction::Next);
-                }
-                if button("×").aria_label("Close find bar").ghost().width(28.).height(28.).show(ui).clicked() {
-                    action = Some(FindAction::Close);
-                }
-            });
-    });
-    action
-}
 
 // Compact integer stepper used by date and time controls.
 #[track_caller]

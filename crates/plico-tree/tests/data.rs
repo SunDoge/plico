@@ -56,8 +56,8 @@ impl TreeView for DataApp {
             if link(ui, "Documentation") {
                 self.link_clicked = true;
             }
-            fieldset(ui, "Metadata", |ui| {
-                property_field(ui, "Engine", "plico-tree");
+            fieldset("Metadata").show(ui, |ui| {
+                property_field("Engine", "plico-tree").show(ui);
             });
             settings_section(ui, "Appearance", Some("Theme preferences"), |ui| {
                 settings_row(ui, "Dark mode", Some("Use dark palette"), |ui| {
