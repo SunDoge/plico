@@ -7,13 +7,18 @@ use plico_renderer::{Scene, corner_shape::corner_shape, style::CornerRadii};
 
 use crate::{Color, PaintCx, style::resolve_color};
 
-pub(super) fn paint(cx: &mut PaintCx<'_>, scene: &mut Scene, state: CheckState, disabled: bool) {
+pub(super) fn paint(
+    cx: &mut PaintCx<'_>,
+    scene: &mut Scene,
+    x: f64,
+    state: CheckState,
+    disabled: bool,
+) {
     let theme = cx.theme();
     let accent = resolve_color(theme, Color::Accent);
     let on_accent = resolve_color(theme, Color::OnAccent);
     let unit = f64::from(theme.metrics.space(1));
     let size = unit * 4.;
-    let x = cx.rect().x0;
     let y = cx.rect().center().y - size * 0.5;
     let bounds = Rect::new(x, y, x + size, y + size);
     let radii = CornerRadii::uniform(unit as f32);

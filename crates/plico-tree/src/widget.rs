@@ -662,6 +662,11 @@ pub trait Widget: Any {
         EventResult::IGNORED
     }
 
+    /// Apply an explicit expansion state from assistive technology.
+    fn set_expanded(&mut self, _expanded: bool) -> EventResult {
+        EventResult::IGNORED
+    }
+
     /// Accept a numeric value from assistive technology or scripted input.
     fn set_numeric_value(&mut self, _value: f64) -> EventResult {
         EventResult::IGNORED

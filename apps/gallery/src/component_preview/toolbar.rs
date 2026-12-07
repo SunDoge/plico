@@ -1,20 +1,23 @@
 //! Group actions with an expanding spacer.
 //! @family Navigation
 
-use plico::prelude::*;
+use plico_tree::prelude::*;
 
-#[component]
 #[rustfmt::skip]
-pub(super) fn preview(cx: &mut UiContext) {
-    let state = cx.state(|| "None");
-    toolbar(cx).width_percent(100.).max_width(px(420.)) + |cx| {
-        if button(cx).text("New").clicked() {
-            state.set("New");
-        }
-        if button(cx).text("Open").clicked() {
-            state.set("Open");
-        }
-        toolbar_spacer(cx);
-        text(cx, state.get()).color(Color::Muted);
-    };
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    ui.local(
+        || "None",
+        |status, ui| {
+            toolbar().max_width(420.).show(ui, |ui| {
+                if button("New").show(ui).clicked() {
+                    *status = "New";
+                }
+                if button("Open").show(ui).clicked() {
+                    *status = "Open";
+                }
+                spacer().show(ui);
+                text(*status).color(Color::Muted).show(ui);
+            });
+        },
+    );
 }

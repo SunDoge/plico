@@ -77,19 +77,13 @@ impl TreeView for Gallery {
     #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         row().size_full().background(Color::Surface).show(ui, |ui| {
-            sidebar(ui, 210., |ui| {
+            sidebar().width(210.).height_full().show(ui, |ui| {
                 text("Plico Tree").font_size(20.).weight(750).show(ui);
                 text("Owned Builders · Open Tree").font_size(11.).color(Color::Muted).show(ui);
                 divider().show(ui);
                 for (i, &label) in PAGES.iter().enumerate() {
                     let active = self.page == i;
-                    if button_base(label).key(i).selected(active).width_full().padding_x(10.).padding_y(8.).radius(6.)
-                        .background(if active { Color::Selection } else { Color::Panel })
-                        .hover_background(Color::ControlHover).show_children(ui, |ui| {
-                            text(label).font_size(13.).weight(if active { 650 } else { 450 })
-                                .color(if active { Color::Accent } else { Color::Foreground }).show(ui);
-                        }).clicked()
-                    {
+                    if sidebar_entry(label, active).key(i).show(ui).clicked() {
                         self.page = i;
                     }
                 }
@@ -97,7 +91,7 @@ impl TreeView for Gallery {
                 switch("Dark theme", &mut self.dark).show(ui);
             });
             scroll().width(0.).grow(1.).height_full().padding(24.).gap(18.).show(ui, |ui| {
-                breadcrumbs(ui, &["Plico", "Gallery", PAGES[self.page]]);
+                breadcrumbs(&["Plico", "Gallery", PAGES[self.page]]).show(ui);
                 text(PAGES[self.page]).font_size(26.).weight(750).show(ui);
                 match self.page {
                     0 => self.controls_page(ui),

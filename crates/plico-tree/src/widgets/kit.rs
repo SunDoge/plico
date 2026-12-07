@@ -96,33 +96,6 @@ pub fn radio(ui: &mut Ui<'_>, label: &str, selected: bool) -> bool {
     })
 }
 
-/// Clickable breadcrumb trail; returns the clicked segment index if any.
-#[track_caller]
-#[rustfmt::skip]
-pub fn breadcrumbs(ui: &mut Ui<'_>, items: &[&str]) -> Option<usize> {
-    let mut clicked = None;
-    ui.scope(|ui| {
-        row().gap(6.).align(Align::Center).wrap(true).show(ui, |ui| {
-            let last = items.len().saturating_sub(1);
-            for (i, &item) in items.iter().enumerate() {
-                if i > 0 {
-                    text("/").key(("sep", i)).font_size(12.).color(Color::Muted).show(ui);
-                }
-                if i == last {
-                    text(item).key(i).font_size(13.).weight(600).show(ui);
-                } else if button_base(item).key(i).padding_x(4.).padding_y(2.).radius(4.)
-                    .hover_background(Color::ControlHover).show_children(ui, |ui| {
-                        text(item).font_size(13.).color(Color::Muted).show(ui);
-                    }).clicked()
-                {
-                    clicked = Some(i);
-                }
-            }
-        });
-    });
-    clicked
-}
-
 /// Centered empty-state placeholder.
 #[track_caller]
 #[rustfmt::skip]
@@ -134,26 +107,6 @@ pub fn empty_state(ui: &mut Ui<'_>, title: &str, description: &str) {
                 text(description).font_size(13.).color(Color::Muted).show(ui);
             });
     });
-}
-
-/// Horizontal toolbar strip.
-#[track_caller]
-#[rustfmt::skip]
-pub fn toolbar<R>(ui: &mut Ui<'_>, body: impl FnOnce(&mut Ui<'_>) -> R) -> R {
-    ui.scope(|ui| {
-        row().width_full().padding_x(8.).padding_y(6.).gap(8.).radius(8.).background(Color::Panel)
-            .border(1., Color::Border).align(Align::Center).wrap(true).show(ui, body).inner
-    })
-}
-
-/// Vertical sidebar container.
-#[track_caller]
-#[rustfmt::skip]
-pub fn sidebar<R>(ui: &mut Ui<'_>, width: f32, body: impl FnOnce(&mut Ui<'_>) -> R) -> R {
-    ui.scope(|ui| {
-        column().width(width).height_full().shrink(0.).padding(12.).gap(8.).background(Color::Panel)
-            .border(1., Color::Border).show(ui, body).inner
-    })
 }
 
 /// Bordered accordion container for [`crate::widgets::collapsible`] sections.

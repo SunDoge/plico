@@ -448,6 +448,9 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
                 }
                 true
             }
+            SemanticAction::SetExpanded { target, expanded } => {
+                self.edit_accessible_widget(target, |widget| widget.set_expanded(expanded))
+            }
             SemanticAction::SetNumericValue { target, value } => {
                 self.edit_accessible_widget(target, |widget| widget.set_numeric_value(value))
             }

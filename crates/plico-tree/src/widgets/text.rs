@@ -31,6 +31,7 @@ pub struct TextWidget {
     cached_arc: Arc<str>,
     semantic_hidden: bool,
     status: bool,
+    current_page: bool,
     ellipsis: bool,
     last_max_width: Option<f32>,
     selection_layout: Option<Arc<parley::Layout<[u8; 4]>>>,
@@ -153,6 +154,9 @@ impl Widget for TextWidget {
             plico_renderer::SemanticRole::Label
         };
         node.label = Some(self.content.clone());
+        if self.current_page {
+            node.states.current = Some(plico_renderer::SemanticCurrent::Page);
+        }
     }
 
     crate::impl_widget_any!();
@@ -170,6 +174,7 @@ pub struct Text<'t> {
     opacity: f32,
     semantic_hidden: bool,
     status: bool,
+    current_page: bool,
     ellipsis: bool,
 }
 
@@ -208,6 +213,11 @@ impl<'t> Text<'t> {
     /// Announce changes to the text as a polite status update.
     pub fn status(mut self) -> Self {
         self.status = true;
+        self
+    }
+
+    pub(super) fn current_page(mut self) -> Self {
+        self.current_page = true;
         self
     }
 
@@ -252,6 +262,7 @@ impl WidgetSpec for Text<'_> {
                 content: s,
                 semantic_hidden: self.semantic_hidden,
                 status: self.status,
+                current_page: self.current_page,
                 ellipsis: self.ellipsis,
                 font_size: self.font_size.unwrap_or(14.),
                 weight: self.weight,
@@ -273,9 +284,13 @@ impl WidgetSpec for Text<'_> {
             widget.ellipsis = self.ellipsis;
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
-        if widget.semantic_hidden != self.semantic_hidden || widget.status != self.status {
+        if widget.semantic_hidden != self.semantic_hidden
+            || widget.status != self.status
+            || widget.current_page != self.current_page
+        {
             widget.semantic_hidden = self.semantic_hidden;
             widget.status = self.status;
+            widget.current_page = self.current_page;
             dirty |= DirtyFlags::ACCESS;
         }
         if widget.content.as_str() != self.content.as_ref() {
@@ -367,6 +382,7 @@ impl<'a> FormattedText<'a> {
             opacity: self.opacity,
             semantic_hidden: false,
             status: false,
+            current_page: false,
             ellipsis: false,
         };
         let _ = ui.widget(spec);
@@ -387,6 +403,7 @@ pub fn text<'t>(content: impl Into<Cow<'t, str>>) -> Text<'t> {
         opacity: 1.,
         semantic_hidden: false,
         status: false,
+        current_page: false,
         ellipsis: false,
     }
 }

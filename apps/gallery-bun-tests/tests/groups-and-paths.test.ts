@@ -1,12 +1,12 @@
 import { expect, test } from "bun:test";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { button, target } from "./fixtures";
 
 const checkbox = (name: string) => target("checkbox", name);
 const link = (name: string) => target("link", name);
 
 test.each(["LTR", "RTL"])("%s groups reflect member state and paths open one level at a time", direction => {
-  const ui = mountPreview("breadcrumbs--groups-and-paths");
+  const ui = mountRetainedPreview("breadcrumbs--groups-and-paths");
   ui.resize(640, 450);
   if (direction === "RTL") ui.click(checkbox("Right to left"));
   ui.settle();

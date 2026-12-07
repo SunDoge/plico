@@ -1871,6 +1871,7 @@ impl Tree {
                     self.inner.notify_focus(id, *focused);
                     self.needs_paint = true;
                     return EventResult {
+                        request_rebuild: true,
                         request_paint: true,
                         ..EventResult::IGNORED
                     };

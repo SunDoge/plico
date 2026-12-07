@@ -82,7 +82,7 @@ impl TreeView for Controls {
                 button("Primary").primary().show(ui);
                 button("Disabled").disabled(true).show(ui);
             });
-            toolbar(ui, |ui| {
+            toolbar().show(ui, |ui| {
                 button("Toolbar action").ghost().show(ui);
             });
             text_input("Name", &mut self.value).width(240.).show(ui);
@@ -90,14 +90,9 @@ impl TreeView for Controls {
             switch("", &mut self.checked).show(ui);
             segmented(&mut self.selected, &["Password", "Passphrase", "Username"]).show(ui);
             column().width(240.).height(120.).show(ui, |ui| {
-                sidebar(ui, 240., |ui| {
-                    button_base("Inbox").selected(true).width_full().padding(6.).radius(6.).background(Color::Selection)
-                        .show_children(ui, |ui| {
-                            text("Inbox").font_size(13.).weight(600).color(Color::Accent).show(ui);
-                        });
-                    button_base("Archive").width_full().padding(6.).radius(6.).show_children(ui, |ui| {
-                        text("Archive").font_size(13.).show(ui);
-                    });
+                sidebar().width(240.).height_full().show(ui, |ui| {
+                    sidebar_entry("Inbox", true).show(ui);
+                    sidebar_entry("Archive", false).show(ui);
                 });
             });
             calendar(&mut self.month).browse(true).show(ui);

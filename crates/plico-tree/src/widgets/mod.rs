@@ -35,6 +35,7 @@ pub mod input;
 pub mod kit;
 mod loading;
 pub(crate) mod native_menu;
+mod navigation;
 mod number_input;
 pub mod overlay;
 pub mod overlays;
@@ -87,11 +88,15 @@ pub use input::{
     InputNavigation, TextInput, TextInputResponse, TextInputWidget, text_area, text_input,
 };
 pub use kit::{
-    TableColumn, accordion, breadcrumbs, chip, empty_state, panel, radio, sidebar, skeleton,
-    split_pane, stat, table_header, table_row, tag, toast, toolbar, tree_item,
+    TableColumn, accordion, chip, empty_state, panel, radio, skeleton, split_pane, stat,
+    table_header, table_row, tag, toast, tree_item,
 };
 pub use loading::{LoadingIndicator, LoadingKind, LoadingOptions, loading_indicator};
 pub use native_menu::{NativeMenuButton, native_menu_button};
+pub use navigation::{
+    Breadcrumbs, Sidebar, SidebarChoice, SidebarEntry, SidebarSection, breadcrumbs,
+    navigation_entry, sidebar, sidebar_choice, sidebar_entry, sidebar_section, toolbar,
+};
 pub use number_input::{NumberInput, number_input};
 pub use overlay::{Modal, ModalWidget, modal};
 pub use overlays::{

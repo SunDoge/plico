@@ -14,7 +14,7 @@ export function keyTo(ui: Pick<Session, "key" | "control">, key: string, target:
 }
 
 /** Press and release at the same measured point, without a preceding hover. */
-export function tapCenter(ui: Session, box: MeasuredBox) {
+export function tapCenter(ui: Pick<Session, "pressAt" | "releaseAt">, box: MeasuredBox) {
   const point = centerOf(box);
   ui.pressAt(...point);
   ui.releaseAt(...point);

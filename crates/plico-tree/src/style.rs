@@ -41,6 +41,7 @@ pub struct BoxStyle {
     pub grow: f32,
     pub shrink: f32,
     pub wrap: bool,
+    pub direction: plico::Direction,
     pub align: Option<Align>,
     pub justify: Option<Justify>,
     pub background: Option<Color>,
@@ -79,6 +80,7 @@ impl Default for BoxStyle {
             grow: 0.,
             shrink: 1.,
             wrap: false,
+            direction: plico::Direction::Ltr,
             align: None,
             justify: None,
             background: None,
@@ -144,6 +146,10 @@ impl BoxStyle {
 
         taffy::Style {
             display: taffy::Display::Flex,
+            direction: match self.direction {
+                plico::Direction::Ltr => taffy::Direction::Ltr,
+                plico::Direction::Rtl => taffy::Direction::Rtl,
+            },
             position: match self.position {
                 Position::Static | Position::Relative => taffy::Position::Relative,
                 Position::Absolute => taffy::Position::Absolute,
@@ -429,6 +435,12 @@ macro_rules! impl_box_style_methods {
 
         pub fn corner_smoothing(mut self, value: f32) -> Self {
             self.$field.corner_smoothing = value.clamp(0., 1.);
+            self
+        }
+
+        /// Set the inline layout direction.
+        pub fn direction(mut self, direction: plico::Direction) -> Self {
+            self.$field.direction = direction;
             self
         }
 

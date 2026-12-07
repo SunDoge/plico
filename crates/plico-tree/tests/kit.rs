@@ -18,7 +18,7 @@ impl TreeView for KitDemo {
     fn show(&mut self, ui: &mut Ui<'_>) {
         column().size_full().padding(16.).gap(12.).show(ui, |ui| {
             tabs(&mut self.tab, &["Overview", "Data", "Overlays"]).show(ui);
-            if let Some(idx) = breadcrumbs(ui, &["Workspace", "Components", "Kit"]) {
+            if let Some(idx) = breadcrumbs(&["Workspace", "Components", "Kit"]).show(ui) {
                 self.crumb_clicked = Some(idx);
             }
             match self.tab {

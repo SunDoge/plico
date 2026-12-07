@@ -36,6 +36,7 @@ pub struct ToggleWidget {
     state: CheckState,
     pub disabled: bool,
     font_size: f32,
+    direction: plico::Direction,
     pending_toggle: bool,
     checkbox_press: bool,
     cached_arc: Arc<str>,
@@ -97,6 +98,13 @@ impl Widget for ToggleWidget {
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
         let rect = cx.rect();
+        let rtl = self.direction == plico::Direction::Rtl;
+        let (ind_w, _, gap) = self.indicator_dimensions(cx.theme());
+        let indicator_x = if rtl {
+            rect.x1 - f64::from(ind_w)
+        } else {
+            rect.x0
+        };
         match self.kind {
             ToggleKind::Switch => {
                 let checked = self.state == CheckState::On;
@@ -109,14 +117,10 @@ impl Widget for ToggleWidget {
                     },
                 );
                 let y = rect.y0 + (rect.height() - 20.) * 0.5;
-                let track = Rect::new(rect.x0, y, rect.x0 + 36., y + 20.);
+                let track = Rect::new(indicator_x, y, indicator_x + 36., y + 20.);
                 let shape = corner_shape(track, CornerRadii::uniform(10.), 0.);
                 scene.fill(Fill::NonZero, Affine::IDENTITY, track_color, None, &shape);
-                let knob_x = if checked {
-                    rect.x0 + 26.
-                } else {
-                    rect.x0 + 10.
-                };
+                let knob_x = indicator_x + if checked ^ rtl { 26. } else { 10. };
                 let knob = Circle::new((knob_x, y + 10.), 8.);
                 scene.fill(
                     Fill::NonZero,
@@ -127,7 +131,7 @@ impl Widget for ToggleWidget {
                 );
             }
             ToggleKind::Checkbox => {
-                super::checkbox_face::paint(cx, scene, self.state, self.disabled)
+                super::checkbox_face::paint(cx, scene, indicator_x, self.state, self.disabled)
             }
         }
 
@@ -154,12 +158,16 @@ impl Widget for ToggleWidget {
             None,
         );
         let glyph_scene = cx.text().glyph_scene(&layout);
-        let (ind_w, _, gap) = self.indicator_dimensions(cx.theme());
+        let x = if rtl {
+            indicator_x - f64::from(gap + layout.width())
+        } else {
+            indicator_x + f64::from(ind_w + gap)
+        };
         let y_off = single_line_text_metrics(&layout, rect.height() as f32)
             .map_or(0., |m| f64::from(m.line_box[1]));
         scene.append_cached_scene(
             (*glyph_scene).clone(),
-            Affine::translate((rect.x0 + f64::from(ind_w + gap), rect.y0 + y_off)),
+            Affine::translate((x, rect.y0 + y_off)),
         );
     }
 
@@ -280,11 +288,17 @@ pub struct Toggle<'t> {
     value: CheckboxValue<'t>,
     disabled: bool,
     font_size: Option<f32>,
+    direction: Option<plico::Direction>,
 }
 
 impl<'t> Toggle<'t> {
     pub fn key(mut self, key: impl Hash) -> Self {
         self.key = Some(Key::of(key));
+        self
+    }
+
+    pub fn direction(mut self, direction: plico::Direction) -> Self {
+        self.direction = Some(direction);
         self
     }
 
@@ -297,6 +311,9 @@ impl<'t> Toggle<'t> {
     pub fn show(mut self, ui: &mut Ui<'_>) -> Response {
         if self.font_size.is_none() {
             self.font_size = Some(f32::from(ui.theme().metrics.font_size));
+        }
+        if self.direction.is_none() {
+            self.direction = ui.env::<plico::Direction>().copied();
         }
         let (id, mut resp) = ui.widget(self);
         resp.hovered = ui.is_hovered(id);
@@ -323,6 +340,7 @@ impl WidgetSpec for Toggle<'_> {
                 state: self.value.state(),
                 disabled: self.disabled,
                 font_size: self.font_size.unwrap_or(14.),
+                direction: self.direction.unwrap_or(plico::Direction::Ltr),
                 pending_toggle: false,
                 checkbox_press: false,
                 cached_arc,
@@ -336,6 +354,11 @@ impl WidgetSpec for Toggle<'_> {
 
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
+        let direction = self.direction.unwrap_or(plico::Direction::Ltr);
+        if widget.direction != direction {
+            widget.direction = direction;
+            dirty |= DirtyFlags::PAINT;
+        }
         let toggled = std::mem::take(&mut widget.pending_toggle) && !self.disabled;
         let state = if toggled {
             self.value.flip()
@@ -377,6 +400,7 @@ pub fn switch<'t>(label: impl Into<Cow<'t, str>>, value: &'t mut bool) -> Toggle
         value: value.into(),
         disabled: false,
         font_size: None,
+        direction: None,
     }
 }
 
@@ -393,5 +417,6 @@ pub fn checkbox<'t>(
         value: value.into(),
         disabled: false,
         font_size: None,
+        direction: None,
     }
 }

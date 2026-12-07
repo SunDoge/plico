@@ -4,6 +4,7 @@ mod alert;
 mod calendar;
 mod menu;
 mod pointer;
+mod sidebar;
 
 use gallery::component_preview::{ComponentPreview, PreviewView};
 use napi::bindgen_prelude::{Error, Result};
@@ -37,6 +38,7 @@ pub struct SwitchConfig {
 enum Controls {
     Preview(PreviewView),
     Calendar(calendar::Fixture),
+    Sidebar(sidebar::Fixture),
     Alert(alert::Alert),
     Cursor(pointer::CursorDemo),
     Slider { config: SliderConfig, value: f64 },
@@ -68,6 +70,7 @@ impl TreeView for Controls {
         column().align(Align::Start).show(ui, |ui| match self {
             Self::Preview(_) | Self::Alert(_) => unreachable!(),
             Self::Calendar(fixture) => fixture.show(ui),
+            Self::Sidebar(fixture) => fixture.show(ui),
             Self::Cursor(cursor) => cursor.show(ui),
             Self::Slider { config, value } => {
                 let length = config.length as f32;
@@ -435,6 +438,11 @@ impl TreeSession {
                 "session does not contain a decimal field",
             )),
         }
+    }
+
+    #[napi]
+    pub fn set_expanded(&mut self, label: String, expanded: bool) -> Result<()> {
+        self.apply(Command::SetExpanded { label, expanded })
     }
 
     #[napi]

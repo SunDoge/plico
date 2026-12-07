@@ -221,6 +221,10 @@ impl<'t> Ui<'t> {
         result
     }
 
+    pub(crate) fn has_declared_sibling(&self) -> bool {
+        self.cursor != 0
+    }
+
     /// Mount or update an open leaf [`WidgetSpec`] at the caller's site (or explicit key).
     #[track_caller]
     pub fn widget<S: WidgetSpec>(&mut self, spec: S) -> (NodeId, S::Response) {
