@@ -1,5 +1,6 @@
 //! Retained Gallery window and its migrated pages.
 
+use plico::Localizer;
 use plico_tree::{Theme, TreeView, Ui};
 
 use crate::{
@@ -36,6 +37,7 @@ pub struct RetainedGallery {
     pub markdown_chat: crate::markdown_chat::Chat,
     #[cfg(all(feature = "host", not(target_arch = "wasm32")))]
     effects_queue: plico_desktop::EffectQueue,
+    pub liquid_showcase: crate::liquid_showcase::Showcase,
     pub motion_wall: crate::motion_wall::MotionWall,
     pub node_editor: crate::node_editor_demo::NodeEditorDemo,
     #[cfg(not(target_arch = "wasm32"))]
@@ -76,6 +78,10 @@ impl TreeView for RetainedGallery {
 
     #[cfg(all(feature = "host", not(target_arch = "wasm32")))]
     fn take_effect(&mut self) -> Option<plico_renderer::EffectRequest> {
+        if let Some(url) = self.liquid_showcase.card_link.take() {
+            self.effects_queue
+                .push(plico_desktop::EffectPayload::OpenUrl { url: url.into() });
+        }
         if let Some(url) = self.markdown_chat.open_url.take() {
             self.effects_queue
                 .push(plico_desktop::EffectPayload::OpenUrl { url });
@@ -150,6 +156,20 @@ impl TreeView for RetainedGallery {
             }
             Page::ShaderPlayground => self.shaders.show(ui),
             Page::Motion => self.motion.show(ui, language),
+            Page::LiquidGlass | Page::LiquidGlassShowcase => {
+                let sidebar = if collapsed { 64. } else { 224. };
+                let inset = f32::from(ui.theme().metrics.spacing) * 12.;
+                let catalog = crate::i18n::catalog(language);
+                let label = catalog.text("liquid-glass-autoplay", "Autoplay animations");
+                let heading = catalog.text("liquid-glass-showcase", "Liquid Glass Showcase");
+                self.liquid_showcase.show_retained(
+                    ui,
+                    ui.viewport_width() - sidebar - inset,
+                    page == Page::LiquidGlassShowcase,
+                    heading.as_ref(),
+                    label.as_ref(),
+                );
+            }
             Page::MotionWall => {
                 let sidebar = if collapsed { 64. } else { 224. };
                 let inset = f32::from(ui.theme().metrics.spacing) * 6.;

@@ -6,7 +6,7 @@ use kurbo::{Point, Rect};
 use plico::{AttachmentPoint, Direction, Motion, Shortcut, SvgAsset, icons};
 use plico_renderer::{SemanticPopup, SemanticRole};
 
-use crate::{Align, Color, NodeId, Ui};
+use crate::{Align, Color, LiquidGlass, NodeId, Ui};
 
 use super::{
     AnchoredPopover, anchored_popover, box_, button_base, column, icon,
@@ -125,6 +125,26 @@ pub fn menu<'a>(label: &'a str, open: &'a mut bool) -> Menu<'a> {
 impl<'a> Menu<'a> {
     pub fn width(mut self, width: f32) -> Self {
         self.popup = self.popup.width(width);
+        self
+    }
+
+    pub fn material(mut self, material: LiquidGlass) -> Self {
+        self.popup = self.popup.material(material);
+        self
+    }
+
+    pub fn focus_on_open(mut self, focus: bool) -> Self {
+        self.popup = self.popup.focus_on_open(focus);
+        self
+    }
+
+    pub fn over_anchor(mut self, centered: bool) -> Self {
+        if centered {
+            self.popup = self
+                .popup
+                .attachment(AttachmentPoint::Center, AttachmentPoint::Center)
+                .gap(0.);
+        }
         self
     }
 

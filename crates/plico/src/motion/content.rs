@@ -48,7 +48,8 @@ impl<T: Copy + Eq> ContentTransition<T> {
         frame
     }
 
-    fn advance(
+    /// Sample with an explicit clock. Hosts schedule another frame while progress is below one.
+    pub fn advance(
         &mut self,
         now: Duration,
         reduce_motion: bool,

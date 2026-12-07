@@ -3,7 +3,7 @@
 
 use std::{borrow::Cow, hash::Hash, time::Duration};
 
-use plico::{AttachmentPoint, Motion};
+use plico::{AttachmentPoint, LiquidGlass, Motion};
 use plico_renderer::SemanticRole;
 
 use crate::{
@@ -45,6 +45,8 @@ impl<'a, T> SelectOption<'a, T> {
 #[derive(Default)]
 struct State {
     open: bool,
+    preview_token: Option<u64>,
+    previewing: bool,
     active: Option<Key>,
     hovered: Option<Key>,
     prefix: String,
@@ -123,13 +125,33 @@ pub struct Select<'a, T> {
     label: Cow<'a, str>,
     value: &'a mut T,
     options: &'a [SelectOption<'a, T>],
+    placeholder: Cow<'a, str>,
+    material: Option<LiquidGlass>,
+    preview_token: Option<u64>,
     width: Option<f32>,
     checkmarks: bool,
     disabled: bool,
     key: Option<Key>,
 }
 
-impl<T: PartialEq + Clone> Select<'_, T> {
+impl<'a, T: PartialEq + Clone> Select<'a, T> {
+    pub fn placeholder(mut self, label: impl Into<Cow<'a, str>>) -> Self {
+        self.placeholder = label.into();
+        self
+    }
+
+    pub fn material(mut self, material: LiquidGlass) -> Self {
+        self.material = Some(material);
+        self
+    }
+
+    /// Open once for each new token while leaving focus in its current control.
+    /// Removing the token closes an untouched preview.
+    pub fn preview(mut self, token: Option<u64>) -> Self {
+        self.preview_token = token;
+        self
+    }
+
     pub fn width(mut self, width: f32) -> Self {
         if width.is_finite() {
             self.width = Some(width.max(0.));
@@ -167,7 +189,7 @@ impl<T: PartialEq + Clone> Select<'_, T> {
             .options
             .iter()
             .find(|option| option.value == *self.value);
-        let value = selection.map_or("", |option| option.label);
+        let value = selection.map_or(self.placeholder.as_ref(), |option| option.label);
         let committed = selection
             .filter(|option| !option.disabled)
             .map(|option| option.key)
@@ -181,6 +203,16 @@ impl<T: PartialEq + Clone> Select<'_, T> {
         if disabled {
             state.set_open(false, committed);
         }
+        if state.preview_token != self.preview_token {
+            if state.previewing {
+                state.set_open(false, committed);
+            }
+            state.previewing = self.preview_token.is_some() && !state.open && !disabled;
+            if state.previewing {
+                state.set_open(true, committed);
+            }
+            state.preview_token = self.preview_token;
+        }
         if state.open
             && !self
                 .options
@@ -193,7 +225,7 @@ impl<T: PartialEq + Clone> Select<'_, T> {
         let metrics = ui.theme().metrics;
         let space = f32::from(metrics.spacing);
         let width = self.width.unwrap_or(space * 35.);
-        let visual = button_base(self.label.as_ref())
+        let mut visual = button_base(self.label.as_ref())
             .width(width)
             .max_width(Length::Percent(100.))
             .padding_x(if self.checkmarks { 10. } else { space * 2.5 })
@@ -208,6 +240,9 @@ impl<T: PartialEq + Clone> Select<'_, T> {
             .border(1., Color::Border)
             .clip(true)
             .disabled(disabled);
+        if let Some(material) = self.material {
+            visual = visual.material(material);
+        }
         let (anchor, input, _) = ui.container(
             TriggerSpec {
                 button: visual,
@@ -225,6 +260,7 @@ impl<T: PartialEq + Clone> Select<'_, T> {
         );
         let mut chosen = None;
         if let Some(input) = input.filter(|_| !disabled) {
+            state.previewing = false;
             let before = (state.open, state.active);
             chosen = state.input(input, committed, self.options);
             if before != (state.open, state.active) {
@@ -260,7 +296,7 @@ impl<T: PartialEq + Clone> Select<'_, T> {
             motion: Motion::Quick,
             keyboard: None,
         }
-        .show(ui, &mut open, |ui| {
+        .show_surface(ui, &mut open, !state.previewing, self.material, |ui| {
             let (active_node, choice) =
                 options(ui, self.options, state, self.value, self.checkmarks, space);
             ((active_node, choice), choice.is_some())
@@ -280,6 +316,7 @@ impl<T: PartialEq + Clone> Select<'_, T> {
             trigger.highlight(active);
         }
         if let Some(active) = active
+            && !state.previewing
             && Some(active) != old_focus
         {
             ui.tree.scroll_reveal = Some(active);
@@ -396,6 +433,9 @@ pub fn select<'a, T>(
         label: label.into(),
         value,
         options,
+        placeholder: Cow::Borrowed(""),
+        material: None,
+        preview_token: None,
         width: None,
         checkmarks: false,
         disabled: false,

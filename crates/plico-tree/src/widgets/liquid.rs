@@ -8,12 +8,12 @@ use crate::{
     Align, Color, Elevation, Justify, LiquidGlass, Position, Ui,
     widgets::{
         Flex, MenuItem, SelectOption, anchored_popover, box_, button as plain_button, button_base,
-        checkbox, column, glass_surface, icon, menu, row, select as plain_select,
+        checkbox, checkbox_base, column, glass_surface, icon, menu, row, select as plain_select,
         slider as plain_slider, switch, tabs as plain_tabs, text,
     },
 };
 
-pub use plico::widgets::liquid::ActionState;
+pub use plico::widgets::liquid::{ActionState, ClearButtonResponse};
 
 /// Glass card container.
 pub fn card() -> Flex {
@@ -79,28 +79,67 @@ pub fn button(ui: &mut Ui<'_>, label: &str) -> bool {
 /// Large clear glass button with leading icon.
 #[track_caller]
 pub fn clear_button(ui: &mut Ui<'_>, label: &str, glyph: &SvgAsset) -> bool {
-    button_base(label)
-        .position(Position::Relative)
-        .height(64.)
-        .radius(32.)
-        .padding_x(32.)
-        .gap(10.)
-        .align(Align::Center)
-        .justify(Justify::Center)
-        .material(LiquidGlass::clear())
-        .show_children(ui, |ui| {
-            icon(glyph)
-                .size(20., 20.)
-                .color(Color::Literal(0xffffff))
-                .show(ui);
-            text(label)
-                .font_size(18.)
-                .weight(600)
-                .color(Color::Literal(0xffffff))
-                .semantic_hidden()
-                .show(ui);
+    clear_button_with_pulse(ui, label, glyph, None).clicked
+}
+
+/// Animate a scripted press without focusing or activating the button.
+#[track_caller]
+#[rustfmt::skip]
+pub fn clear_button_with_pulse(
+    ui: &mut Ui<'_>,
+    label: &str,
+    glyph: &SvgAsset,
+    token: Option<u64>,
+) -> ClearButtonResponse {
+    row().height(64.).show(ui, |ui| {
+        ui.local(ClearInteraction::default, |interaction, ui| {
+            let now = ui.now();
+            let reduced = ui.display_preferences().reduce_motion;
+            if token != interaction.token {
+                interaction.token = token;
+                interaction.release = (token.is_some() && !reduced)
+                    .then(|| now + std::time::Duration::from_millis(160));
+            }
+            let pulse_finished = interaction.release.is_some_and(|deadline| now >= deadline);
+            if pulse_finished || reduced {
+                interaction.release = None;
+            }
+            if let Some(deadline) = interaction.release {
+                ui.request_rebuild_at(deadline);
+            }
+            let active = interaction.release.is_some();
+            let hover = animate_optics(ui, !reduced && (interaction.hovered || active), 120);
+            let press = animate_optics(ui, !reduced && (interaction.pressed || active), 150);
+            let response = button_base(label).height(64.).radius(32.).padding_x(32.).align(Align::Center)
+                .justify(Justify::Center).track_hover().track_press().show_children(ui, |ui| {
+                    let _ = super::glass_surface::glass_control_surface(ui, LiquidGlass::clear(), 32., 0.,
+                        [hover, press]);
+                    row().gap(10.).align(Align::Center).scale(1. + hover * 0.04 + press * 0.04).show(ui, |ui| {
+                        icon(glyph).size(20., 20.).show(ui);
+                        text(label).font_size(18.).weight(600).semantic_hidden().show(ui);
+                    });
+                }).response;
+            if (interaction.hovered, interaction.pressed)
+                != (response.hovered(), response.pressed())
+            {
+                interaction.hovered = response.hovered();
+                interaction.pressed = response.pressed();
+                ui.request_rebuild();
+            }
+            ClearButtonResponse {
+                clicked: response.clicked(),
+                pulse_finished,
+            }
         })
-        .clicked()
+    }).inner
+}
+
+#[derive(Default)]
+struct ClearInteraction {
+    token: Option<u64>,
+    release: Option<std::time::Duration>,
+    hovered: bool,
+    pressed: bool,
 }
 
 /// Grouped glass button container.
@@ -152,6 +191,12 @@ pub fn group_separator(ui: &mut Ui<'_>, vertical: bool) {
 /// Rounded glass status badge.
 #[track_caller]
 pub fn badge(ui: &mut Ui<'_>, label: &str, min_width: f32) {
+    badge_with_material(ui, label, min_width, LiquidGlass::regular());
+}
+
+/// Badge using a custom glass tint.
+#[track_caller]
+pub fn badge_with_material(ui: &mut Ui<'_>, label: &str, min_width: f32, material: LiquidGlass) {
     row()
         .min_width(min_width)
         .height(28.)
@@ -159,7 +204,7 @@ pub fn badge(ui: &mut Ui<'_>, label: &str, min_width: f32) {
         .radius(14.)
         .align(Align::Center)
         .justify(Justify::Center)
-        .material(LiquidGlass::regular())
+        .material(material)
         .show(ui, |ui| {
             text(label).font_size(13.).weight(600).show(ui);
         });
@@ -173,21 +218,45 @@ pub fn action_button(ui: &mut Ui<'_>, label: &str, state: ActionState) -> bool {
         ActionState::Pending => "Working…",
         ActionState::Success => "Done",
     };
-    let bg = match state {
-        ActionState::Success => Color::Accent,
-        _ => Color::Panel,
+    action_button_display(ui, label, display, state, state == ActionState::Pending)
+}
+
+/// Customize the current label of a glass action button.
+#[track_caller]
+pub fn action_button_with_label(ui: &mut Ui<'_>, label: &str, state: ActionState) -> bool {
+    action_button_display(ui, label, label, state, state != ActionState::Idle)
+}
+
+#[track_caller]
+fn action_button_display(
+    ui: &mut Ui<'_>,
+    label: &str,
+    display: &str,
+    state: ActionState,
+    disabled: bool,
+) -> bool {
+    let success = state == ActionState::Success;
+    let material = if success {
+        LiquidGlass {
+            tint: Color::Success,
+            tint_opacity: 0.88,
+            fallback: Color::Success,
+            ..LiquidGlass::regular()
+        }
+    } else {
+        LiquidGlass::regular()
     };
-    let fg = match state {
-        ActionState::Success => Color::OnAccent,
-        _ => Color::Foreground,
+    let fg = if success {
+        Color::OnAccent
+    } else {
+        Color::Foreground
     };
     button_base(label)
-        .disabled(state == ActionState::Pending)
+        .disabled(disabled)
         .height(44.)
         .padding_x(24.)
         .radius(22.)
-        .background(bg)
-        .material(LiquidGlass::regular())
+        .material(material)
         .align(Align::Center)
         .justify(Justify::Center)
         .show_children(ui, |ui| {
@@ -202,12 +271,12 @@ pub fn action_button(ui: &mut Ui<'_>, label: &str, state: ActionState) -> bool {
 }
 
 mod slide;
-pub use slide::slide_to_confirm;
+pub use slide::{slide_to_confirm, slide_to_confirm_xl};
 
 /// Glass segmented tab bar.
 #[track_caller]
-pub fn tabs(ui: &mut Ui<'_>, selected: &mut usize, labels: &[&str], _tab_width: f32) {
-    let _ = plain_tabs(selected, labels).show(ui);
+pub fn tabs(ui: &mut Ui<'_>, selected: &mut usize, labels: &[&str], tab_width: f32) {
+    let _ = plain_tabs(selected, labels).glass_pill(tab_width).show(ui);
 }
 
 /// Glass dropdown menu wrapping [`menu`].
@@ -263,7 +332,7 @@ pub fn glass_switch_with_description(
                     .color(Color::Muted)
                     .show(ui);
             });
-            switch(title, checked).show(ui);
+            switch(title, checked).indicator_only().show(ui);
         });
 }
 
@@ -276,7 +345,37 @@ pub fn glass_checkbox(ui: &mut Ui<'_>, label: &str, checked: &mut bool) {
 /// Circular glass checkbox.
 #[track_caller]
 pub fn glass_checkbox_circle(ui: &mut Ui<'_>, label: &str, checked: &mut bool) {
-    checkbox(label, checked).show(ui);
+    let fill = if *checked {
+        Color::Accent
+    } else {
+        Color::Control
+    };
+    let response = checkbox_base(label, *checked)
+        .height(24.)
+        .gap(7.)
+        .align(Align::Center)
+        .show_children(ui, |ui| {
+            row()
+                .size(17., 17.)
+                .radius(8.5)
+                .border(1., Color::Border)
+                .background(fill)
+                .align(Align::Center)
+                .justify(Justify::Center)
+                .show(ui, |ui| {
+                    if *checked {
+                        icon(&plico::icons::CHECK)
+                            .size(12., 12.)
+                            .color(Color::OnAccent)
+                            .show(ui);
+                    }
+                });
+            text(label).semantic_hidden().show(ui);
+        });
+    if response.clicked() {
+        *checked = !*checked;
+        ui.request_rebuild();
+    }
 }
 
 /// Glass slider.
@@ -289,10 +388,46 @@ pub fn glass_slider(
     step: f64,
     width: f32,
 ) {
-    plain_slider(label, value, range)
-        .step(step)
-        .width(width)
-        .show(ui);
+    let width = width.max(32.);
+    row().size(width, 28.).show(ui, |ui| {
+        let (min, max) = (*range.start(), *range.end());
+        let response = plain_slider(label, value, range)
+            .step(step)
+            .unstyled()
+            .channel_inset(12.)
+            .size(width, 28.)
+            .show(ui);
+        if response.changed() {
+            ui.request_rebuild();
+        }
+        let fraction = if max > min {
+            ((*value - min) / (max - min)).clamp(0., 1.) as f32
+        } else {
+            0.
+        };
+        let center = 12. + (width - 24.) * fraction;
+        box_()
+            .absolute(0., 11.)
+            .size(width, 6.)
+            .radius(3.)
+            .background(Color::ControlPressed)
+            .show(ui);
+        box_()
+            .absolute(0., 11.)
+            .size(center, 6.)
+            .radius(3.)
+            .background(Color::Accent)
+            .show(ui);
+        let press = animate_optics(ui, response.pressed(), 130);
+        let diameter = 22. + press * 4.;
+        row()
+            .absolute(-diameter * 0.5, (28. - diameter) * 0.5)
+            .size(diameter, diameter)
+            .radius(diameter * 0.5)
+            .translate(center, 0.)
+            .material(LiquidGlass::regular())
+            .show(ui, |_| {});
+    });
 }
 
 /// A scene-backed button with separately animated hover and press optics.

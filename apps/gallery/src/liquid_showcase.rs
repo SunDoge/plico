@@ -1,5 +1,7 @@
 //! Native component exhibition after onemorethink.dev's landing grid.
 //! Upstream MIT attribution and revision are in third_party/liquid-glass.md.
+mod retained;
+
 use plico::{
     prelude::*,
     widgets::liquid::{self, ActionState},

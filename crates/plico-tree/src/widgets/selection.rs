@@ -40,6 +40,7 @@ pub struct Selection<'a> {
     aria_label: &'a str,
     appearance: Appearance,
     equal: bool,
+    glass_width: Option<f32>,
 }
 
 impl<'a> Selection<'a> {
@@ -60,6 +61,11 @@ impl<'a> Selection<'a> {
         if matches!(self.appearance, Appearance::Underline) {
             self.appearance = Appearance::Pill;
         }
+        self
+    }
+
+    pub(super) fn glass_pill(mut self, tab_width: f32) -> Self {
+        self.glass_width = Some(tab_width.max(32.));
         self
     }
 
@@ -97,17 +103,47 @@ impl<'a> Selection<'a> {
             Appearance::Radio { horizontal: true } => row().gap(spacing * 2.),
             Appearance::Radio { horizontal: false } => column().gap(spacing * 2.),
         };
+        let track = if self.glass_width.is_some() {
+            row()
+                .height(48.)
+                .padding(4.)
+                .gap(4.)
+                .radius(24.)
+                .background(ui.theme().with_alpha(Color::Foreground, 0.08))
+        } else {
+            track
+        };
+        let glass_width = self.glass_width;
+        let underline = glass_width.is_none() && matches!(appearance, Appearance::Underline);
         ui.scope(|ui| {
             self.declare(
                 ui,
                 track,
                 &mut |item, active| {
-                    themed_item(item, appearance, active, spacing, radius, direction)
+                    if let Some(width) = glass_width {
+                        item.width(width).height(40.).radius(20.)
+                    } else {
+                        themed_item(item, appearance, active, spacing, radius, direction)
+                    }
                 },
                 &mut |ui, label, active| {
-                    themed_label(ui, label, appearance, active, spacing);
+                    if glass_width.is_some() {
+                        text(label)
+                            .font_size(14.)
+                            .weight(600)
+                            .ellipsis(true)
+                            .semantic_hidden()
+                            .color(if active {
+                                Color::Foreground
+                            } else {
+                                Color::Muted
+                            })
+                            .show(ui);
+                    } else {
+                        themed_label(ui, label, appearance, active, spacing);
+                    }
                 },
-                matches!(appearance, Appearance::Underline),
+                underline,
             )
         })
     }
@@ -165,6 +201,17 @@ impl<'a> Selection<'a> {
         let mut clicked = None;
         let mut ids = Vec::with_capacity(count);
         let (track_id, track) = track.show_id(ui, |ui| {
+            if let (Some(width), Some(selected)) = (self.glass_width, selected) {
+                let target = display_index(selected) as f32 * (width + 4.);
+                let position = ui.animate_to(target, plico::Animation::SNAPPY);
+                row()
+                    .absolute(4., 4.)
+                    .size(width, 40.)
+                    .radius(20.)
+                    .translate(position, 0.)
+                    .material(crate::LiquidGlass::regular())
+                    .show(ui, |_| {});
+            }
             for slot in 0..count {
                 let index = display_index(slot);
                 let label = self.labels[index];
@@ -328,6 +375,7 @@ pub fn tabs<'a>(value: &'a mut usize, labels: &'a [&'a str]) -> Selection<'a> {
         aria_label: "",
         disabled: &[],
         equal: false,
+        glass_width: None,
     }
 }
 

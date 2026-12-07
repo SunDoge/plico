@@ -316,6 +316,7 @@ pub struct AnchoredPopover<'a> {
     margin: f32,
     motion: Motion,
     material: Option<LiquidGlass>,
+    focus_on_open: bool,
 }
 
 impl<'a> AnchoredPopover<'a> {
@@ -329,6 +330,12 @@ impl<'a> AnchoredPopover<'a> {
     /// Supply a standard button with custom styling or an icon for the anchor.
     pub fn trigger(mut self, trigger: Button<'a>) -> Self {
         self.trigger = trigger;
+        self
+    }
+
+    /// Keep the existing keyboard focus when opening programmatically.
+    pub fn focus_on_open(mut self, focus: bool) -> Self {
+        self.focus_on_open = focus;
         self
     }
 
@@ -420,7 +427,13 @@ impl<'a> AnchoredPopover<'a> {
                 motion: self.motion,
                 keyboard: response.keyboard_activation,
             }
-            .show_surface(ui, self.open, true, self.material, body)
+            .show_surface(
+                ui,
+                self.open,
+                self.focus_on_open || response.clicked(),
+                self.material,
+                body,
+            )
         })
     }
 }
@@ -456,7 +469,7 @@ impl Portal<'_> {
     }
 
     #[track_caller]
-    fn show_surface<R>(
+    pub(super) fn show_surface<R>(
         mut self,
         ui: &mut Ui<'_>,
         open: &mut bool,
@@ -598,6 +611,7 @@ pub fn anchored_popover<'a>(
         margin: 12.,
         motion: Motion::Quick,
         material: None,
+        focus_on_open: true,
     }
 }
 

@@ -1,6 +1,9 @@
 //! Spring-grid photo demo, inspired by rit3zh/glass-reflection-android (MIT).
 use plico::{ImageAsset, prelude::*};
 
+mod retained;
+pub(crate) use retained::RetainedCloth;
+
 const CARD: [f32; 2] = [152., 160.];
 const STAGE: [f32; 2] = [220., 197.];
 

@@ -14,12 +14,13 @@ use crate::{
 };
 
 const HEIGHT: f32 = 44.;
-const INSET: f64 = 2.;
+const LARGE_HEIGHT: f32 = 96.;
 const THRESHOLD: f32 = 0.9;
 
 struct SlideToConfirmWidget {
     label: String,
     width: f32,
+    height: f32,
     disabled: bool,
     dragging: bool,
     drag_start_x: f64,
@@ -34,8 +35,8 @@ impl Widget for SlideToConfirmWidget {
     fn taffy_style(&self) -> taffy::Style {
         BoxStyle {
             width: Length::Px(self.width),
-            height: Length::Px(HEIGHT),
-            radius: HEIGHT * 0.5,
+            height: Length::Px(self.height),
+            radius: self.height * 0.5,
             align: Some(Align::Center),
             justify: Some(Justify::Center),
             material: Some(LiquidGlass::regular()),
@@ -52,8 +53,8 @@ impl Widget for SlideToConfirmWidget {
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
         let style = BoxStyle {
             width: Length::Px(self.width),
-            height: Length::Px(HEIGHT),
-            radius: HEIGHT * 0.5,
+            height: Length::Px(self.height),
+            radius: self.height * 0.5,
             background: Some(Color::Control),
             border_width: 1.,
             border_color: Some(Color::Border),
@@ -75,10 +76,11 @@ impl Widget for SlideToConfirmWidget {
             cx.repaint_next_frame();
         }
         let rect = cx.rect();
-        let diameter = (rect.height() - 2. * INSET).max(0.);
+        let inset = if self.height == LARGE_HEIGHT { 4. } else { 2. };
+        let diameter = (rect.height() - 2. * inset).max(0.);
         let travel = (rect.width() - rect.height()).max(0.);
-        let left = rect.x0 + INSET + f64::from(shown.clamp(0., 1.)) * travel;
-        let thumb = Rect::new(left, rect.y0 + INSET, left + diameter, rect.y1 - INSET);
+        let left = rect.x0 + inset + f64::from(shown.clamp(0., 1.)) * travel;
+        let thumb = Rect::new(left, rect.y0 + inset, left + diameter, rect.y1 - inset);
         let (fill, ink) = if self.success {
             (Color::Success, Color::OnAccent)
         } else {
@@ -119,6 +121,14 @@ impl Widget for SlideToConfirmWidget {
         !self.disabled
     }
 
+    fn activate(&mut self) -> EventResult {
+        if self.disabled {
+            return EventResult::IGNORED;
+        }
+        self.confirmed = true;
+        EventResult::REBUILD
+    }
+
     fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
         if self.disabled {
             return EventResult::IGNORED;
@@ -127,7 +137,7 @@ impl Widget for SlideToConfirmWidget {
             UiEvent::Pointer(ev) => match ev.phase {
                 PointerPhase::Down
                     if ev.button == Some(PointerButton::Primary)
-                        && ev.position.x <= cx.rect().x0 + f64::from(HEIGHT) =>
+                        && ev.position.x <= cx.rect().x0 + cx.rect().height() =>
                 {
                     cx.focus_self();
                     self.dragging = true;
@@ -135,7 +145,7 @@ impl Widget for SlideToConfirmWidget {
                     EventResult::HANDLED
                 }
                 PointerPhase::Move if self.dragging => {
-                    let travel = (cx.rect().width() - f64::from(HEIGHT)).max(1.);
+                    let travel = (cx.rect().width() - cx.rect().height()).max(1.);
                     self.progress =
                         ((ev.position.x - self.drag_start_x) / travel).clamp(0., 1.) as f32;
                     EventResult {
@@ -166,8 +176,7 @@ impl Widget for SlideToConfirmWidget {
                     && ev.phase == plico_renderer::KeyPhase::Down
                     && matches!(ev.key.as_str(), "Enter" | " ") =>
             {
-                self.confirmed = true;
-                EventResult::REBUILD
+                self.activate()
             }
             _ => EventResult::IGNORED,
         }
@@ -185,6 +194,7 @@ impl Widget for SlideToConfirmWidget {
 struct SlideToConfirmSpec<'a> {
     label: &'a str,
     width: f32,
+    height: f32,
     disabled: bool,
     success: bool,
     now: std::time::Duration,
@@ -199,6 +209,7 @@ impl WidgetSpec for SlideToConfirmSpec<'_> {
             SlideToConfirmWidget {
                 label: self.label.to_owned(),
                 width: self.width,
+                height: self.height,
                 disabled: self.disabled,
                 dragging: false,
                 drag_start_x: 0.,
@@ -219,8 +230,9 @@ impl WidgetSpec for SlideToConfirmSpec<'_> {
             widget.disabled = self.disabled;
             dirty |= DirtyFlags::ACCESS;
         }
-        if (widget.width - self.width).abs() > f32::EPSILON {
+        if widget.width != self.width || widget.height != self.height {
             widget.width = self.width;
+            widget.height = self.height;
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
         if widget.success != self.success {
@@ -235,18 +247,30 @@ impl WidgetSpec for SlideToConfirmSpec<'_> {
 /// Drag-to-confirm glass pill control.
 #[track_caller]
 pub fn slide_to_confirm(ui: &mut Ui<'_>, label: &str, state: ActionState, width: f32) -> bool {
+    slide(ui, label, state, width, HEIGHT)
+}
+
+/// Larger alarm-style pill sharing the same input and settle behavior.
+#[track_caller]
+pub fn slide_to_confirm_xl(ui: &mut Ui<'_>, label: &str, state: ActionState, width: f32) -> bool {
+    slide(ui, label, state, width, LARGE_HEIGHT)
+}
+
+#[track_caller]
+fn slide(ui: &mut Ui<'_>, label: &str, state: ActionState, width: f32, height: f32) -> bool {
     let now = ui.now();
     let (_, confirmed, ()) = ui.container(
         SlideToConfirmSpec {
             label,
-            width: width.max(HEIGHT + 36.),
+            width: width.max(height + 36.),
+            height,
             disabled: state != ActionState::Idle,
             success: state == ActionState::Success,
             now,
         },
         |ui| {
             text(label)
-                .font_size(14.)
+                .font_size(if height == LARGE_HEIGHT { 20. } else { 14. })
                 .weight(600)
                 .color(Color::Muted)
                 .semantic_hidden()

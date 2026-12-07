@@ -63,7 +63,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let scenario = scenario()?;
         if let Some(view) = tree_preview(&scenario.state) {
             scenario.record_tree_mp4(output, options.fps, |_| view)?;
-        } else if let Some(view) = motion_wall_preview(&scenario.state) {
+        } else if let Some(view) = exhibition_preview(&scenario.state) {
             scenario.record_tree_mp4(output, options.fps, |_| view)?;
         } else {
             scenario.record_mp4(output, options.fps, plico_desktop::NativeApp)?;
@@ -84,7 +84,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let scenario = scenario()?;
             captured = Some(if let Some(view) = tree_preview(&scenario.state) {
                 scenario.render_tree_in(&mut session, |_| view)?
-            } else if let Some(view) = motion_wall_preview(&scenario.state) {
+            } else if let Some(view) = exhibition_preview(&scenario.state) {
                 scenario.render_tree_in(&mut session, |_| view)?
             } else {
                 scenario.render_in(&mut session, plico_desktop::NativeApp)?
@@ -183,11 +183,14 @@ fn tree_preview(app: &gallery::Gallery) -> Option<gallery::component_preview::Pr
     not(target_arch = "wasm32"),
     any(feature = "desktop", feature = "wgpu")
 ))]
-fn motion_wall_preview(
+fn exhibition_preview(
     app: &gallery::Gallery,
 ) -> Option<gallery::retained_gallery::RetainedGallery> {
     let page = app.router.current();
-    if page != gallery::Page::MotionWall {
+    if !matches!(
+        page,
+        gallery::Page::MotionWall | gallery::Page::LiquidGlass | gallery::Page::LiquidGlassShowcase
+    ) {
         return None;
     }
     let mut view = gallery::retained_gallery::RetainedGallery::default();
@@ -198,6 +201,7 @@ fn motion_wall_preview(
     view.shell.dark = app.dark;
     view.shell.large = app.large;
     view.motion_wall = app.motion_wall.clone();
+    view.liquid_showcase = app.liquid_showcase.clone();
     Some(view)
 }
 
