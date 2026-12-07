@@ -147,7 +147,7 @@ impl ScrollWidget {
     }
 
     fn scrollbar(&self, rect: Rect) -> Option<ScrollbarGeometry> {
-        if !self.scrollable() || self.style.disabled || rect.is_zero_area() {
+        if !self.scrollable() || self.style.disabled || !rect.is_finite() || rect.is_zero_area() {
             return None;
         }
         let rect = self.axis.rect(rect);
@@ -158,6 +158,9 @@ impl ScrollWidget {
         let travel = track_height - thumb_height;
         let top = track.y0 + 2. + f64::from(self.offset / self.max_scroll()) * travel;
         let thumb = Rect::new(rect.x1 - 9., top, rect.x1 - 3., top + thumb_height);
+        if !thumb.is_finite() {
+            return None;
+        }
         Some(ScrollbarGeometry {
             track: self.axis.rect(track),
             thumb: self.axis.rect(thumb),
@@ -249,8 +252,11 @@ impl Widget for ScrollWidget {
         let (mut cross_end, mut end) = axis.orient(padding.right, padding.bottom);
         let children = cx.children();
         let mut along_inset = 0.;
+        let measure_cross = !viewport.width.is_finite();
         let child_limit = if let Some(zoom) = self.zoomed_content
             && children.len() == 1
+            && !measure_cross
+            && viewport.height.is_finite()
         {
             // The fitted image uses the scrollport's actual content box.
             let border = self.style.border_width;
@@ -282,6 +288,7 @@ impl Widget for ScrollWidget {
             .map(|list| (&mut list.heights, list.nodes.iter().peekable()));
         let mut measured = false;
         let mut cursor = start + along_inset;
+        let mut content_cross = 0_f32;
         for (index, child) in children.iter().copied().enumerate() {
             if index > 0 {
                 cursor += self.style.gap;
@@ -293,8 +300,17 @@ impl Widget for ScrollWidget {
                 let (row, _) = rows.next().unwrap();
                 measured |= heights.set(*row, size.height);
             }
+            if measure_cross && size.width.is_finite() {
+                content_cross = content_cross.max(size.width);
+            }
             cx.place_child(child, axis.point(cross_start, cursor - self.offset));
             cursor += size.height;
+        }
+        if measure_cross {
+            // Intrinsic measurement must give the flex parent a finite cross
+            // size. The final layout pass then supplies the allocated width.
+            viewport.width =
+                (content_cross + cross_start + cross_end).max(axis.size(constraints.min).width);
         }
         self.content_extent = cursor + end + along_inset;
         if self.fit_content || !viewport.height.is_finite() {

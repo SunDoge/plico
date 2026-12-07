@@ -1,6 +1,6 @@
 use plico_renderer::{
-    FrameSource, GesturePhase, Modifiers, Point, PointerButton, PointerEvent, PointerPhase,
-    PointerProperties, UiEvent, WheelDeltaMode, WheelEvent,
+    FrameSource, GesturePhase, Modifiers, PaintCommand, Point, PointerButton, PointerEvent,
+    PointerPhase, PointerProperties, UiEvent, WheelDeltaMode, WheelEvent,
 };
 use plico_tree::{Size, TreeTester, prelude::*};
 
@@ -12,11 +12,25 @@ struct List {
     reveal: Option<usize>,
     declarations: usize,
     clicked: Option<usize>,
+    split: bool,
 }
 
 impl TreeView for List {
     fn show(&mut self, ui: &mut Ui<'_>) {
         self.declarations += 1;
+        if self.split {
+            row().size_full().show(ui, |ui| {
+                box_().width(224.).shrink(0.).show(ui);
+                column().grow(1.).show(ui, |ui| self.list(ui));
+            });
+        } else {
+            self.list(ui);
+        }
+    }
+}
+
+impl List {
+    fn list(&mut self, ui: &mut Ui<'_>) {
         virtual_list(
             ui,
             self.count,
@@ -44,6 +58,7 @@ fn mount(reveal: Option<usize>) -> TreeTester<List> {
             reveal,
             declarations: 0,
             clicked: None,
+            split: false,
         },
         Size::new(240., VIEWPORT_HEIGHT),
     )
@@ -136,4 +151,56 @@ fn a_large_wheel_delta_replaces_the_visible_rows_without_mounting_the_list() {
     assert_eq!(row.bounds[1], 10.);
     assert!(row_zero(&test).is_none());
     assert!(test.semantics().nodes.len() < 32);
+}
+
+#[test]
+fn growing_split_column_keeps_virtual_list_geometry_and_scrollbar_finite() {
+    use plico::drawing::Shape;
+
+    let mut ui = TreeTester::with_viewport(
+        List {
+            count: 2_048,
+            reveal: None,
+            declarations: 0,
+            clicked: None,
+            split: true,
+        },
+        Size::new(960., 740.),
+    );
+    let row = ui.find("Row 0").unwrap();
+    assert_eq!([row.bounds[0], row.bounds[2]], [224., 960.]);
+    let scene = ui.scene.flattened();
+    let mut thumb = None;
+    for command in &scene.commands {
+        if let PaintCommand::Fill {
+            shape, transform, ..
+        } = command
+        {
+            let rect = transform.transform_rect_bbox(shape.bounding_box());
+            assert!(rect.is_finite(), "{rect:?}");
+            if rect.width() == 6. && rect.height() == 24. {
+                thumb = Some(rect);
+            }
+        }
+    }
+    assert_eq!(thumb.unwrap().x1, 957.);
+
+    assert!(
+        ui.source
+            .dispatch(
+                &mut ui.text,
+                UiEvent::Wheel(WheelEvent {
+                    position: Point { x: 250., y: 20. },
+                    delta_x: 0.,
+                    delta_y: 3_200.,
+                    delta_mode: WheelDeltaMode::Pixel,
+                    phase: GesturePhase::Changed,
+                    modifiers: Modifiers::empty(),
+                })
+            )
+            .handled
+    );
+    ui.frame();
+    assert!(!ui.has_text("Row 0"));
+    assert!(ui.has_text("Row 107"));
 }
