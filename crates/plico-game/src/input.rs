@@ -60,7 +60,7 @@ impl Input {
         self.focused
     }
 
-    pub(crate) fn step(&mut self) {
+    pub fn step(&mut self) {
         self.pressed.clear();
         self.released.clear();
         self.b_pressed = [false; 3];
@@ -73,14 +73,17 @@ impl Input {
         }
         self.buttons = [false; 3];
     }
-    pub(crate) fn focus(&mut self, focused: bool) {
+    pub fn set_size(&mut self, size: [f32; 2]) {
+        self.size = size;
+    }
+    pub fn focus(&mut self, focused: bool) {
         if !focused {
             self.released.extend(self.down.drain());
             self.release_buttons();
         }
         self.focused = focused;
     }
-    pub(crate) fn handle(&mut self, event: ViewInput) -> bool {
+    pub fn handle(&mut self, event: ViewInput) -> bool {
         match event {
             ViewInput::Key(key) => {
                 if key.phase == KeyPhase::Down

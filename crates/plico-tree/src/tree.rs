@@ -943,6 +943,19 @@ impl TreeInner {
         }
     }
 
+    pub(crate) fn collect_window_key_targets(&self, id: NodeId, out: &mut Vec<NodeId>) {
+        let pod = self.pod(id);
+        if pod.layout_hidden || pod.widget.as_deref().is_some_and(Widget::is_inert) {
+            return;
+        }
+        if pod.widget.as_deref().is_some_and(Widget::wants_window_keys) {
+            out.push(id);
+        }
+        for &(_, child) in &pod.children {
+            self.collect_window_key_targets(child, out);
+        }
+    }
+
     pub(crate) fn focused_widget(&self) -> Option<&WidgetPod> {
         self.focused
             .filter(|_| self.window_focused)
@@ -1933,7 +1946,28 @@ impl Tree {
                     }
                     result = r;
                 }
-                self.run_context_shortcut(ev).unwrap_or(result)
+                if let Some(r) = self.run_context_shortcut(ev) {
+                    return r;
+                }
+                let mut key_targets = Vec::new();
+                self.inner
+                    .collect_window_key_targets(self.inner.root, &mut key_targets);
+                for target in key_targets {
+                    if Some(target) == self.inner.focused {
+                        continue;
+                    }
+                    let r = self.inner.dispatch_to(target, event);
+                    if r.request_rebuild {
+                        self.needs_rebuild = true;
+                    }
+                    if r.request_paint {
+                        self.needs_paint = true;
+                    }
+                    if r.handled {
+                        return r;
+                    }
+                }
+                result
             }
             UiEvent::Wheel(ev) => {
                 let pt = KurboPoint::new(ev.position.x, ev.position.y);
@@ -1978,8 +2012,21 @@ impl Tree {
                 if !focused {
                     self.inner.text_selection.cancel_drag();
                 }
+                let mut notified = false;
                 if let Some(id) = self.inner.focused {
                     self.inner.notify_focus(id, *focused);
+                    notified = true;
+                }
+                let mut key_targets = Vec::new();
+                self.inner
+                    .collect_window_key_targets(self.inner.root, &mut key_targets);
+                for target in key_targets {
+                    if Some(target) != self.inner.focused {
+                        self.inner.notify_focus(target, *focused);
+                        notified = true;
+                    }
+                }
+                if notified {
                     self.needs_paint = true;
                     return EventResult {
                         request_rebuild: true,

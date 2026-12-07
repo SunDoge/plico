@@ -687,6 +687,12 @@ pub trait Widget: Any {
         false
     }
 
+    /// Whether this widget receives unhandled window key events and window focus
+    /// changes even when not keyboard-focused (e.g. game surfaces).
+    fn wants_window_keys(&self) -> bool {
+        false
+    }
+
     /// Synchronize any text or layout caches needed by the next event.
     fn prepare_for_event(&mut self, _text: &mut TextContext) -> DirtyFlags {
         DirtyFlags::empty()

@@ -47,10 +47,11 @@ pub mod prelude {
             accordion, accordion_item, alert, alert_dialog, anchored_popover, aspect_fit,
             autocomplete, avatar, back_button, backdrop_blur, badge, bitmap, box_, breadcrumbs,
             button, button_base, calendar, canvas, checkbox, checkbox_group, chip, choice,
-            collapsible, color_picker, color_well, column, combobox, command_palette, context_menu,
-            data_table, date_input, decimal_input, divider, drag_area_content, drag_drop_scope,
-            drag_source, draggable_box, drop_target_for, editable_text, empty_state, field,
-            fieldset, find_bar, form, forward_button, grid, grid_view, hosted, icon, image, link,
+            cloth_surface, collapsible, color_picker, color_well, column, combobox,
+            command_palette, context_menu, data_table, date_input, decimal_input, divider,
+            drag_area_content, drag_drop_scope, drag_source, draggable_box, drop_target_for,
+            editable_text, empty_state, field, fieldset, find_bar, form, forward_button,
+            game_surface, glass_surface, grid, grid_view, hosted, icon, image, inspector, link,
             loading_indicator, menu, meter, meter_with, modal, native_menu_button, nav_menu,
             navigation_entry, net_image, notification, number_input, numeric_text,
             numeric_text_with, outline, outline_row, outline_table, pagination, panel, progress,
@@ -66,8 +67,8 @@ pub mod prelude {
     };
     pub use plico::materials::{BackdropBlur, ScrollEdgeSide};
     pub use plico::widgets::{
-        NetImageOptions, NetImageSource, OutlineState, OutlineTableState, TableColumnSpec,
-        TableState, Toast, ToastHost,
+        ClothMotion, ClothSurface, NetImageOptions, NetImageSource, OutlineState,
+        OutlineTableState, TableColumnSpec, TableState, Toast, ToastHost,
     };
     pub use plico::{
         Animation, DragBounds, Easing, ImageFit, ListItemFrame, Placement, Route, Router,

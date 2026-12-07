@@ -34,12 +34,14 @@ mod discrete_control;
 mod drag;
 pub mod flex;
 pub mod form;
+mod game_surface;
 pub mod grid;
 pub mod hosted;
 pub mod image;
 mod image_flight;
 mod indicator;
 pub mod input;
+mod inspector;
 pub mod kit;
 pub mod liquid;
 mod loading;
@@ -102,6 +104,7 @@ pub use form::{
     Field, FieldWidget, Fieldset, Form, FormWidget, PropertyField, field, fieldset, form,
     property_field,
 };
+pub use game_surface::game_surface;
 pub use grid::{Grid, GridWidget, grid};
 pub use hosted::{Hosted, HostedWidget, hosted};
 pub use image::{
@@ -116,6 +119,7 @@ pub use indicator::{
 pub use input::{
     InputNavigation, TextInput, TextInputResponse, TextInputWidget, text_area, text_input,
 };
+pub use inspector::inspector;
 pub use kit::{
     TableColumn, Tag, chip, empty_state, panel, skeleton, stat, table_header, table_row, tag, toast,
 };
@@ -149,7 +153,7 @@ pub use text::{FormattedText, Text, TextWidget, text, text_fmt};
 pub use time_input::{TimeInput, time_input};
 pub use toggle::{CheckboxValue, Toggle, ToggleWidget, checkbox, switch};
 pub use toolbar::{Toolbar, toolbar};
-pub use tree::{tree, tree_item};
+pub use tree::{tree, tree_item, tree_with_label};
 pub use virtual_grid::{VirtualGridView, virtual_grid_view};
 pub use virtual_list::{variable_virtual_list, virtual_list};
 

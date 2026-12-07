@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use plico::VirtualClock;
+use plico::{Clock, VirtualClock};
 use plico_renderer::{
     FrameSource, KeyEvent, KeyPhase, Modifiers, Point as RendererPoint, PointerButton,
     PointerEvent, PointerPhase, PointerProperties, Scene, SemanticAction, SemanticNode,
@@ -56,8 +56,38 @@ impl<V: TreeView> TreeTester<V> {
         self.source.view_mut()
     }
 
-    /// Advance the host's virtual clock and render the frame at that time.
+    /// Advance the host's virtual clock and render any scheduled or active frames.
     pub fn advance(&mut self, delta: Duration) {
+        let target = self
+            .clock
+            .now()
+            .checked_add(delta)
+            .expect("TreeTester clock overflow");
+        if !self.source.has_anim() {
+            while let Some(due) = self.source.tree.rebuild_at() {
+                if due > target {
+                    break;
+                }
+                let step = due.saturating_sub(self.clock.now());
+                if !step.is_zero() {
+                    self.clock.advance(step).expect("TreeTester clock overflow");
+                }
+                self.frame();
+                if self.source.has_anim() {
+                    break;
+                }
+            }
+            let remaining = target.saturating_sub(self.clock.now());
+            if !remaining.is_zero() {
+                self.clock
+                    .advance(remaining)
+                    .expect("TreeTester clock overflow");
+            }
+            if self.source.has_anim() || self.source.tree.rebuild_at().is_none() {
+                self.frame();
+            }
+            return;
+        }
         self.clock
             .advance(delta)
             .expect("TreeTester clock overflow");

@@ -102,6 +102,7 @@ fn paint_image_rects(
 pub struct BitmapWidget {
     bitmap: Bitmap,
     image_data: ImageData,
+    label: Option<String>,
     style: BoxStyle,
     cover: bool,
 }
@@ -128,6 +129,13 @@ impl Widget for BitmapWidget {
         );
     }
 
+    fn accessibility(&self, _: &crate::AccessCx<'_>, node: &mut SemanticNode) {
+        if let Some(label) = &self.label {
+            node.role = SemanticRole::Image;
+            node.label = Some(label.clone());
+        }
+    }
+
     crate::impl_widget_any!();
 }
 
@@ -136,6 +144,7 @@ impl Widget for BitmapWidget {
 pub struct BitmapView<'a> {
     key: Option<Key>,
     bitmap: &'a Bitmap,
+    label: Option<String>,
     style: BoxStyle,
     cover: bool,
 }
@@ -150,6 +159,11 @@ impl<'a> BitmapView<'a> {
 
     pub fn cover(mut self, cover: bool) -> Self {
         self.cover = cover;
+        self
+    }
+
+    pub fn aria_label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
         self
     }
 
@@ -173,6 +187,7 @@ impl WidgetSpec for BitmapView<'_> {
             BitmapWidget {
                 bitmap: self.bitmap.clone(),
                 image_data,
+                label: self.label,
                 style: self.style,
                 cover: self.cover,
             },
@@ -186,6 +201,10 @@ impl WidgetSpec for BitmapView<'_> {
             widget.bitmap = self.bitmap.clone();
             widget.image_data = make_image_data(self.bitmap);
             dirty |= DirtyFlags::PAINT;
+        }
+        if widget.label != self.label {
+            widget.label = self.label;
+            dirty |= DirtyFlags::ACCESS;
         }
         if widget.style != self.style || widget.cover != self.cover {
             widget.style = self.style;
@@ -202,6 +221,7 @@ pub fn bitmap(frame: &Bitmap) -> BitmapView<'_> {
     BitmapView {
         key: None,
         bitmap: frame,
+        label: None,
         style: BoxStyle::default(),
         cover: false,
     }

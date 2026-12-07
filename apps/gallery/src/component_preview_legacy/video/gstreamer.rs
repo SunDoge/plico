@@ -4,7 +4,7 @@ use std::time::Duration;
 
 #[component]
 #[rustfmt::skip]
-pub(in crate::component_preview) fn preview(cx: &mut UiContext<'_>) {
+pub(in crate::component_preview_legacy) fn preview(cx: &mut UiContext<'_>) {
     let wake = cx.rebuild_handle();
     let autoplay = !cx.display_preferences().reduce_motion;
     let storage = cx.state(|| {

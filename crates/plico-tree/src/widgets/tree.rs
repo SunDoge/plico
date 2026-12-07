@@ -103,6 +103,7 @@ impl TreeState {
 struct TreeWidget {
     state: Rc<RefCell<TreeState>>,
     style: BoxStyle,
+    label: Option<String>,
     taffy_layout: super::flex::TaffyLayout,
 }
 
@@ -123,6 +124,7 @@ impl Widget for TreeWidget {
 
     fn accessibility(&self, _: &AccessCx<'_>, node: &mut SemanticNode) {
         node.role = SemanticRole::Tree;
+        node.label = self.label.clone();
     }
 
     crate::impl_widget_any!();
@@ -130,6 +132,7 @@ impl Widget for TreeWidget {
 
 struct TreeSpec {
     style: BoxStyle,
+    label: Option<String>,
 }
 
 impl WidgetSpec for TreeSpec {
@@ -142,6 +145,7 @@ impl WidgetSpec for TreeSpec {
             TreeWidget {
                 state: Rc::clone(&state),
                 style: self.style,
+                label: self.label,
                 taffy_layout: super::flex::TaffyLayout::default(),
             },
             state,
@@ -154,6 +158,10 @@ impl WidgetSpec for TreeSpec {
             widget.style = self.style;
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
+        if widget.label != self.label {
+            widget.label = self.label;
+            dirty |= DirtyFlags::ACCESS;
+        }
         (dirty, Rc::clone(&widget.state))
     }
 }
@@ -161,12 +169,23 @@ impl WidgetSpec for TreeSpec {
 /// A hierarchical tree container with keyboard navigation and typeahead.
 #[track_caller]
 pub fn tree(ui: &mut Ui<'_>, content: impl FnOnce(&mut Ui<'_>)) {
+    tree_impl(ui, None, content);
+}
+
+/// A hierarchical tree container with an explicit accessible label.
+#[track_caller]
+pub fn tree_with_label(ui: &mut Ui<'_>, label: &str, content: impl FnOnce(&mut Ui<'_>)) {
+    tree_impl(ui, Some(label.to_owned()), content);
+}
+
+#[track_caller]
+fn tree_impl(ui: &mut Ui<'_>, label: Option<String>, content: impl FnOnce(&mut Ui<'_>)) {
     let style = BoxStyle {
         width: crate::Length::Percent(100.),
         gap: 0.,
         ..BoxStyle::default()
     };
-    let (owner, state) = ui.widget(TreeSpec { style });
+    let (owner, state) = ui.widget(TreeSpec { style, label });
     state.borrow_mut().rows.clear();
     ui.with_parent(owner, |ui| {
         ui.provide(

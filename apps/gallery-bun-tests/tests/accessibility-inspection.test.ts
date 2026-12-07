@@ -119,7 +119,7 @@ test("the find bar announces each changed match count in navigation order", () =
 });
 
 test("Inspector switches between the element tree and frame diagnostics", () => {
-  const ui = mountPreview("inspector");
+  const ui = mountRetainedPreview("inspector");
   ui.click(target("tab", "Performance"));
   expect(ui.hasText("Waiting for frame samples")).toBe(true);
   expect(ui.hasText("Slowest")).toBe(true);
@@ -138,7 +138,7 @@ test("Inspector switches between the element tree and frame diagnostics", () => 
 });
 
 test("Inspector resizing preserves room for both panes and restores the chosen width", () => {
-  const ui = mountPreview("inspector");
+  const ui = mountRetainedPreview("inspector");
   ui.resize(900, 600);
   ui.settle();
   const divider = target("separator", "Inspector divider");

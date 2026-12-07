@@ -519,6 +519,54 @@ impl TreeSession {
     }
 
     #[napi]
+    pub fn key_down(
+        &mut self,
+        key: String,
+        modifiers: Option<Vec<KeyModifier>>,
+        repeat: Option<bool>,
+        code: Option<String>,
+    ) -> Result<()> {
+        let mods = modifier_flags(modifiers);
+        let mut ev = plico_renderer::KeyEvent::logical(plico_renderer::KeyPhase::Down, key, mods);
+        if let Some(code) = code {
+            ev.code = code;
+        }
+        ev.repeat = repeat.unwrap_or(false);
+        let event = UiEvent::Key(ev);
+        let _ = self.tester.source.prepare_for_event(&mut self.tester.text);
+        self.tester.source.dispatch(&mut self.tester.text, event);
+        self.tester.frame();
+        Ok(())
+    }
+
+    #[napi]
+    pub fn key_up(
+        &mut self,
+        key: String,
+        modifiers: Option<Vec<KeyModifier>>,
+        code: Option<String>,
+    ) -> Result<()> {
+        let mods = modifier_flags(modifiers);
+        let mut ev = plico_renderer::KeyEvent::logical(plico_renderer::KeyPhase::Up, key, mods);
+        if let Some(code) = code {
+            ev.code = code;
+        }
+        let event = UiEvent::Key(ev);
+        let _ = self.tester.source.prepare_for_event(&mut self.tester.text);
+        self.tester.source.dispatch(&mut self.tester.text, event);
+        self.tester.frame();
+        Ok(())
+    }
+
+    #[napi]
+    pub fn set_window_focus(&mut self, focused: bool) {
+        self.tester
+            .source
+            .dispatch(&mut self.tester.text, UiEvent::Focus(focused));
+        self.tester.frame();
+    }
+
+    #[napi]
     pub fn hover(&mut self, label: String) -> Result<()> {
         let snap = self.tester.semantics();
         let node = snap
