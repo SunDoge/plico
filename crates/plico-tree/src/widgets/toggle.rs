@@ -43,6 +43,10 @@ pub struct ToggleWidget {
 }
 
 impl ToggleWidget {
+    pub(super) fn is_checked(&self) -> bool {
+        self.state == CheckState::On
+    }
+
     fn indicator_dimensions(&self, theme: &crate::Theme) -> (f32, f32, f32) {
         match self.kind {
             ToggleKind::Switch => (36., 20., 8.),
@@ -55,6 +59,14 @@ impl ToggleWidget {
 }
 
 impl Widget for ToggleWidget {
+    fn activate(&mut self) -> EventResult {
+        if self.disabled {
+            return EventResult::IGNORED;
+        }
+        self.pending_toggle = true;
+        EventResult::REBUILD
+    }
+
     fn focusable(&self) -> bool {
         !self.disabled
     }

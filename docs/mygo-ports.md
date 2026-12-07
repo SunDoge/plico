@@ -31,6 +31,17 @@ Tab 停靠点，方向键在两段之间移动，主操作获得焦点时可用 
 行为参考 MyGO `e577a4d7` 的 `ui/splitbutton.go` 与 `ui/popovermenu.go`。
 [MyGO 许可证](../licenses/MyGo-MIT.txt) · [键盘与布局测试](../crates/plico-tree/tests/overlays.rs)
 
+## Retained 工具栏
+
+`plico_tree::widgets::toolbar().show(ui, |ui| …)` 根据控件的固有宽度保留能放下的
+前缀，其余命令投影到工具栏末端的 More 菜单。操作仍交给原控件，缩放窗口时保留控件 ID
+和绑定状态。普通操作、开关和分段选择可从 More 触发，隐藏的菜单按钮从 More 打开自己的菜单。
+可以用 `.wrap(true)` 保留全部控件并换行。整个工具栏占一个 Tab 停靠点，方向键可以跨过
+拆分按钮和控件组。
+
+布局和键盘行为参考 MyGO `e577a4d7` 的 `ui/toolbar.go` 与 `ui/focusgroup.go`。
+[MyGO 许可证](../licenses/MyGo-MIT.txt) · [Gallery 交互测试](../apps/gallery-bun-tests/tests/toolbar-layout.test.ts)
+
 ## 已有实现
 
 [反馈与数值控件规格](mygo-indicators.md)记录六个控件的 MyGO 源码契约和整批验收项。

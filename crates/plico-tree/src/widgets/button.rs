@@ -96,6 +96,21 @@ impl ButtonWidget {
         self.semantics.role == Some(plico_renderer::SemanticRole::Option)
     }
 
+    pub(super) fn menu_projection(&self) -> Option<(Option<bool>, bool)> {
+        if self.is_select_option() || self.semantics.keep_focus {
+            return None;
+        }
+        let checked = self
+            .semantics
+            .checked
+            .or(self.semantics.pressed)
+            .or_else(|| {
+                (self.semantics.role == Some(SemanticRole::RadioButton))
+                    .then_some(self.style.selected)
+            });
+        Some((checked, self.semantics.menu_keys()))
+    }
+
     fn ensure_icon(&mut self, rgb: u32) {
         if let Some(src) = self.icon_source {
             if self.cached_icon.is_none() || self.cached_icon_rgb != rgb {
@@ -467,13 +482,19 @@ impl Widget for ButtonWidget {
         if self.style.selected || self.is_select_option() || self.semantics.is_choice() {
             node.states.selected = Some(self.style.selected);
         }
-        if node.role == SemanticRole::RadioButton {
-            node.states.checked = Some(if self.style.selected {
+        let toggle_state = |on| {
+            if on {
                 SemanticToggleState::On
             } else {
                 SemanticToggleState::Off
-            });
-        }
+            }
+        };
+        node.states.pressed = self.semantics.pressed.map(toggle_state);
+        node.states.checked = self
+            .semantics
+            .checked
+            .or_else(|| (node.role == SemanticRole::RadioButton).then_some(self.style.selected))
+            .map(toggle_state);
     }
 
     crate::impl_widget_any!();
@@ -483,6 +504,8 @@ impl Widget for ButtonWidget {
 struct ButtonSemantics {
     keep_focus: bool,
     group_tab_stop: Option<bool>,
+    checked: Option<bool>,
+    pressed: Option<bool>,
     underline: bool,
     role: Option<plico_renderer::SemanticRole>,
     popup: Option<(plico_renderer::SemanticPopup, bool)>,
@@ -590,6 +613,17 @@ impl<'t> Button<'t> {
 
     pub(super) fn menu_item(mut self) -> Self {
         self.semantics.role = Some(plico_renderer::SemanticRole::MenuItem);
+        self
+    }
+
+    pub(super) fn menu_check(mut self, checked: bool) -> Self {
+        self.semantics.role = Some(SemanticRole::MenuItemCheckBox);
+        self.semantics.checked = Some(checked);
+        self
+    }
+
+    pub(super) fn toggle_state(mut self, pressed: bool) -> Self {
+        self.semantics.pressed = Some(pressed);
         self
     }
 

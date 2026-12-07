@@ -12,25 +12,45 @@ use crate::{
     },
 };
 
-/// Stateful toggle button; flips `*active` on click and returns `true` when toggled.
-#[track_caller]
-#[rustfmt::skip]
-pub fn toggle_button(ui: &mut Ui<'_>, label: &str, active: &mut bool) -> bool {
-    let mut toggled = false;
-    ui.scope(|ui| {
-        if button_base(label).selected(*active).padding_x(12.).padding_y(6.).radius(6.)
-            .background(if *active { Color::Accent } else { Color::Control })
-            .hover_background(if *active { Color::AccentHover } else { Color::ControlHover }).border(1.,
-                if *active { Color::Accent } else { Color::Border }).show_children(ui, |ui| {
-                    text(label).font_size(13.).weight(if *active { 600 } else { 500 })
-                        .color(if *active { Color::OnAccent } else { Color::Foreground }).show(ui);
-                }).clicked()
-        {
-            *active = !*active;
-            toggled = true;
+/// Controlled toggle button with a pressed accessibility state.
+#[must_use = "call .show(ui) to render"]
+pub struct ToggleButton<'a> {
+    label: &'a str,
+    active: &'a mut bool,
+    disabled: bool,
+}
+
+pub fn toggle_button<'a>(label: &'a str, active: &'a mut bool) -> ToggleButton<'a> {
+    ToggleButton {
+        label,
+        active,
+        disabled: false,
+    }
+}
+
+impl ToggleButton<'_> {
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    #[track_caller]
+    #[rustfmt::skip]
+    pub fn show(self, ui: &mut Ui<'_>) -> bool {
+        let response = button_base(self.label).toggle_state(*self.active).selected(*self.active).disabled(self.disabled)
+            .padding_x(12.).padding_y(6.).radius(6.)
+            .background(if *self.active { Color::Accent } else { Color::Control })
+            .hover_background(if *self.active { Color::AccentHover } else { Color::ControlHover }).border(1.,
+                if *self.active { Color::Accent } else { Color::Border }).show_children(ui, |ui| {
+            text(self.label).font_size(13.).weight(if *self.active { 600 } else { 500 })
+                .color(if *self.active { Color::OnAccent } else { Color::Foreground }).semantic_hidden().show(ui);
+        });
+        if response.clicked() {
+            *self.active = !*self.active;
+            ui.request_rebuild();
         }
-    });
-    toggled
+        response.clicked()
+    }
 }
 
 /// Vertical stack of radio buttons; mutates `*selected` and returns `true` if changed.

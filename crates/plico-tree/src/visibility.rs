@@ -118,6 +118,9 @@ fn visible_fraction(tree: &TreeInner, node: NodeId, margin: Edges<f32>) -> f64 {
     let mut visible = bounds.intersect(with_margin(viewport, margin));
     let mut current = node;
     while let Some(pod) = tree.get_pod(current) {
+        if pod.layout_hidden {
+            return 0.;
+        }
         if pod.widget.as_deref().is_some_and(crate::Widget::is_overlay) {
             break;
         }

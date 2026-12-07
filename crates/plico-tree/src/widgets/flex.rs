@@ -41,16 +41,25 @@ impl TaffyLayout {
         cx: &mut LayoutCx<'_>,
         constraints: BoxConstraints,
     ) -> Size {
+        self.run_children(root_style, cx, constraints, &cx.children())
+    }
+
+    pub(super) fn run_children(
+        &mut self,
+        root_style: taffy::Style,
+        cx: &mut LayoutCx<'_>,
+        constraints: BoxConstraints,
+        children: &[NodeId],
+    ) -> Size {
         let Self {
             taffy,
             child_taffy_ids,
             child_ids_buf,
         } = self;
-        let children = cx.children();
         taffy.clear();
         child_taffy_ids.clear();
         child_ids_buf.clear();
-        for &child in &children {
+        for &child in children {
             let child_style = cx.child_taffy_style(child);
             if let Ok(tid) = taffy.new_leaf_with_context(child_style, child) {
                 child_taffy_ids.push((child, tid));

@@ -11,7 +11,7 @@ use plico::{Direction, Localizer, icons};
 use plico_renderer::SemanticRole;
 use std::{borrow::Cow, rc::Rc};
 
-use super::{Button, Flex, button_base, icon, row, text};
+use super::{Button, button_base, icon, row, text};
 use crate::{Align, Color, Length, Ui};
 
 #[must_use = "call .show(ui) to render"]
@@ -133,19 +133,4 @@ pub fn navigation_entry<'a>(label: impl Into<Cow<'a, str>>, selected: bool) -> B
         item.hover_background(Color::ControlHover)
             .pressed_background(Color::ControlPressed)
     }
-}
-
-/// A wrapping toolbar for local actions. Use a growing spacer to align the trailing group.
-pub fn toolbar() -> Flex {
-    row()
-        .width_full()
-        .padding_x(8.)
-        .padding_y(6.)
-        .gap(8.)
-        .radius(8.)
-        .background(Color::Panel)
-        .border(1., Color::Border)
-        .align(Align::Center)
-        .wrap(true)
-        .named_semantics(SemanticRole::Toolbar, "Toolbar")
 }

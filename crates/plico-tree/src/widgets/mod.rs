@@ -55,6 +55,7 @@ pub mod svg;
 pub mod text;
 mod time_input;
 pub mod toggle;
+pub(crate) mod toolbar;
 mod virtual_list;
 
 pub use alert_dialog::{AlertButton, AlertChoice, alert_dialog};
@@ -96,11 +97,11 @@ pub use loading::{LoadingIndicator, LoadingKind, LoadingOptions, loading_indicat
 pub use native_menu::{NativeMenuButton, native_menu_button};
 pub use navigation::{
     Breadcrumbs, Sidebar, SidebarChoice, SidebarEntry, SidebarSection, breadcrumbs,
-    navigation_entry, sidebar, sidebar_choice, sidebar_entry, sidebar_section, toolbar,
+    navigation_entry, sidebar, sidebar_choice, sidebar_entry, sidebar_section,
 };
 pub use number_input::{NumberInput, number_input};
 pub use overlay::{Modal, ModalWidget, modal};
-pub use overlays::{command_palette, radio_group, toast_host, toggle_button};
+pub use overlays::{ToggleButton, command_palette, radio_group, toast_host, toggle_button};
 pub use popup::{ActionMenu, AnchoredPopover, action_menu, anchored_popover};
 pub use range_slider::{RangeSlider, range_slider};
 pub use scroll::{Scroll, ScrollAxis, ScrollWidget, scroll};
@@ -117,6 +118,7 @@ pub use svg::{Svg, SvgWidget, icon, svg, svg_source};
 pub use text::{FormattedText, Text, TextWidget, text, text_fmt};
 pub use time_input::{TimeInput, time_input};
 pub use toggle::{CheckboxValue, Toggle, ToggleWidget, checkbox, switch};
+pub use toolbar::{Toolbar, toolbar};
 pub use virtual_list::virtual_list;
 
 pub mod web_view;

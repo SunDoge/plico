@@ -27,6 +27,7 @@ enum Route {
     Menu(Target, Vec<String>),
     NativeMenu {
         anchor: NodeId,
+        position_anchor: NodeId,
         window: WindowResourceKey,
         enabled: Vec<String>,
     },
@@ -139,8 +140,8 @@ impl<V: TreeView> TreeSource<V> {
         while let Some(request) = self.tree.inner.native_menus.requests.pop_front() {
             let Some(rect) = self
                 .tree
-                .rect_of(request.anchor)
-                .filter(|_| !self.tree.inner.is_inert(request.anchor))
+                .rect_of(request.position_anchor)
+                .filter(|_| !self.tree.inner.is_inert(request.position_anchor))
             else {
                 self.tree.inner.native_menus.remove(request.anchor);
                 self.tree.inner.tooltips.popup_closed(request.anchor);
@@ -161,6 +162,7 @@ impl<V: TreeView> TreeSource<V> {
                 }),
                 Route::NativeMenu {
                     anchor: request.anchor,
+                    position_anchor: request.position_anchor,
                     window: self.effects.window,
                     enabled,
                 },
@@ -195,6 +197,7 @@ impl<V: TreeView> TreeSource<V> {
             (
                 Route::NativeMenu {
                     anchor,
+                    position_anchor,
                     window,
                     enabled,
                 },
@@ -206,7 +209,13 @@ impl<V: TreeView> TreeSource<V> {
                     self.tree.inner.tooltips.popup_closed(anchor);
                     if let EffectResult::ContextMenuSelection(Some(command)) = result
                         && enabled.contains(&command)
-                        && !self.tree.inner.is_inert(anchor)
+                        && !self.tree.inner.is_inert(position_anchor)
+                        && self
+                            .tree
+                            .inner
+                            .get_pod(anchor)
+                            .and_then(|pod| pod.widget.as_deref())
+                            .is_some_and(Widget::interactive)
                     {
                         self.tree
                             .inner

@@ -400,11 +400,23 @@ pub(super) struct Portal<'a> {
 impl Portal<'_> {
     #[track_caller]
     pub(super) fn show<R>(
-        self,
+        mut self,
         ui: &mut Ui<'_>,
         open: &mut bool,
         body: impl FnOnce(&mut Ui<'_>) -> (R, bool),
     ) -> Option<R> {
+        let trigger = self.place.anchor;
+        let overflow = ui.tree.overflow_openers.get(&trigger).copied();
+        let mut moved_to_toolbar = false;
+        if let Some(anchor) = overflow {
+            self.place.anchor = anchor;
+            self.place.target = None;
+            moved_to_toolbar = !ui.tree.layout_hidden(trigger) || ui.tree.layout_hidden(anchor);
+            if moved_to_toolbar {
+                *open = false;
+                ui.request_rebuild();
+            }
+        }
         let anchor = self.place.anchor;
         let menu = self.role == SemanticRole::Menu;
         let compact = menu || self.role == SemanticRole::ListBox;
@@ -414,14 +426,32 @@ impl Portal<'_> {
             role: self.role,
             open: *open,
             now: ui.tree.event_time,
-            motion: if ui.display_preferences().reduce_motion {
+            motion: if moved_to_toolbar || ui.display_preferences().reduce_motion {
                 Motion::None
             } else {
                 self.motion
             },
         });
+        let relocated = overflow.is_some() && (*open || status.exit_at.is_some());
+        if relocated {
+            ui.tree.relocated_popups.insert(popup, anchor);
+        } else {
+            ui.tree.relocated_popups.remove(&popup);
+            if overflow.is_some() {
+                ui.tree.overflow_openers.remove(&trigger);
+            }
+        }
         if status.closed {
+            let restore = moved_to_toolbar
+                && !ui.tree.layout_hidden(trigger)
+                && ui
+                    .tree
+                    .focused
+                    .is_some_and(|id| ui.tree.contains_node(popup, id));
             ui.tree.close_popup(popup, anchor);
+            if restore {
+                ui.set_focus(trigger);
+            }
         }
         if status.presence_changed
             && let Some(parent) = ui.tree.pod(popup).parent

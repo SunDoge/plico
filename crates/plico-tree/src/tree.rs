@@ -24,6 +24,7 @@ use crate::{
 };
 
 mod menu_keyboard;
+mod toolbar_keyboard;
 
 /// Transparent root container widget.
 struct RootWidget;
@@ -125,6 +126,7 @@ pub(crate) struct WidgetPod {
     pub(crate) children: Vec<(Key, NodeId)>,
     pub(crate) origin: Point,
     pub(crate) size: Size,
+    pub(crate) layout_hidden: bool,
     pub(crate) world_rect: Rect,
     pub(crate) world_scale: f64,
     presentation: crate::Presentation,
@@ -224,6 +226,9 @@ pub(crate) struct TreeInner {
     pub(crate) modal_openers: HashMap<NodeId, NodeId>,
     pub(crate) popup_controls: HashMap<NodeId, NodeId>,
     menu_search: Option<(NodeId, PrefixSearch)>,
+    // A projected toolbar command opens its original menu from the visible overflow button.
+    pub(crate) overflow_openers: HashMap<NodeId, NodeId>,
+    pub(crate) relocated_popups: HashMap<NodeId, NodeId>,
     pub(crate) native_menus: crate::widgets::native_menu::NativeMenus,
     pub(crate) embedded_views: crate::embedded_view::EmbeddedViews,
     pub(crate) semantics_revision: u64,
@@ -280,6 +285,8 @@ impl TreeInner {
             modal_openers: HashMap::new(),
             popup_controls: HashMap::new(),
             menu_search: None,
+            overflow_openers: HashMap::new(),
+            relocated_popups: HashMap::new(),
             native_menus: Default::default(),
             embedded_views: Default::default(),
             semantics_revision: 0,
@@ -333,6 +340,7 @@ impl TreeInner {
             children: Vec::new(),
             origin: Point::ZERO,
             size: Size::ZERO,
+            layout_hidden: false,
             world_rect: Rect::ZERO,
             world_scale: 1.,
             dirty: DirtyFlags::ALL,
@@ -401,6 +409,10 @@ impl TreeInner {
                 self.focused = None;
                 self.focus_revision = self.focus_revision.wrapping_add(1);
             }
+            self.overflow_openers.remove(&id);
+            self.overflow_openers.retain(|_, anchor| *anchor != id);
+            self.relocated_popups.remove(&id);
+            self.relocated_popups.retain(|_, anchor| *anchor != id);
             self.overlays.retain(|&oid| oid != id);
             self.visibility.remove(id);
             self.tooltips.remove(id);
@@ -462,6 +474,40 @@ impl TreeInner {
 
     pub(crate) fn children_of(&self, id: NodeId) -> Vec<NodeId> {
         self.pod(id).children.iter().map(|&(_, c)| c).collect()
+    }
+
+    pub(crate) fn layout_hidden(&self, mut id: NodeId) -> bool {
+        while let Some(pod) = self.get_pod(id) {
+            if pod.layout_hidden {
+                return true;
+            }
+            let Some(parent) = pod.parent else {
+                return false;
+            };
+            id = parent;
+        }
+        true
+    }
+
+    /// Exclude a mounted child from presentation and input without changing its key
+    /// or discarding its retained state. Layout can still measure it.
+    pub(crate) fn set_layout_hidden(&mut self, child: NodeId, hidden: bool) {
+        if self.pod(child).layout_hidden == hidden {
+            return;
+        }
+        self.pod_mut(child).layout_hidden = hidden;
+        self.mark_dirty(child, DirtyFlags::PAINT | DirtyFlags::ACCESS);
+        if hidden {
+            if self.hovered.is_some_and(|id| self.contains_node(child, id)) {
+                self.layout_needs_rebuild |= self.set_hovered(None).request_rebuild;
+            }
+            if self.pressed.is_some_and(|id| self.contains_node(child, id)) {
+                self.pressed = None;
+            }
+            if self.focused.is_some_and(|id| self.contains_node(child, id)) {
+                self.set_focus(None);
+            }
+        }
     }
 
     pub(crate) fn set_child_origin(&mut self, child: NodeId, origin: Point) {
@@ -564,12 +610,11 @@ impl TreeInner {
             (transform, children)
         };
         for child in children {
-            if let Some(widget) = self
-                .pod(child)
-                .widget
-                .as_deref()
-                .filter(|widget| widget.is_overlay())
-            {
+            let pod = self.pod(child);
+            if pod.layout_hidden || self.relocated_popups.contains_key(&child) {
+                continue;
+            }
+            if let Some(widget) = pod.widget.as_deref().filter(|widget| widget.is_overlay()) {
                 if widget.overlay_present() && !self.is_inert(id) {
                     self.overlays.push(child);
                 }
@@ -587,12 +632,8 @@ impl TreeInner {
         text: &mut TextContext,
         theme: &Theme,
     ) {
-        if self
-            .pod(id)
-            .widget
-            .as_deref()
-            .is_some_and(Widget::is_overlay)
-        {
+        let pod = self.pod(id);
+        if pod.layout_hidden || pod.widget.as_deref().is_some_and(Widget::is_overlay) {
             return;
         }
         self.paint_node_direct(
@@ -664,7 +705,10 @@ impl TreeInner {
 
     pub(crate) fn hit_path(&self, id: NodeId, point: KurboPoint, out: &mut Vec<NodeId>) {
         let pod = self.pod(id);
-        if !pod.world_rect.contains(point) || pod.widget.as_deref().is_some_and(Widget::is_inert) {
+        if pod.layout_hidden
+            || !pod.world_rect.contains(point)
+            || pod.widget.as_deref().is_some_and(Widget::is_inert)
+        {
             return;
         }
         out.push(id);
@@ -751,7 +795,7 @@ impl TreeInner {
         query: impl Fn(NodeId, &dyn Widget, Option<CursorStyle>) -> Option<T> + Copy,
     ) -> Option<T> {
         let pod = self.pod(id);
-        if !pod.world_rect.contains(point) {
+        if pod.layout_hidden || !pod.world_rect.contains(point) {
             return None;
         }
         let widget = pod.widget.as_deref()?;
@@ -775,10 +819,10 @@ impl TreeInner {
             let Some(pod) = self.get_pod(id) else {
                 return true;
             };
-            if pod.widget.as_deref().is_some_and(Widget::is_inert) {
+            if pod.layout_hidden || pod.widget.as_deref().is_some_and(Widget::is_inert) {
                 return true;
             }
-            let Some(parent) = pod.parent else {
+            let Some(parent) = self.relocated_popups.get(&id).copied().or(pod.parent) else {
                 return false;
             };
             id = parent;
@@ -786,7 +830,10 @@ impl TreeInner {
     }
 
     pub(crate) fn close_popup(&mut self, popup: NodeId, anchor: NodeId) {
-        self.popup_controls.remove(&anchor);
+        if self.popup_controls.get(&anchor) == Some(&popup) {
+            self.popup_controls.remove(&anchor);
+            self.tooltips.popup_closed(anchor);
+        }
         self.modal_openers.remove(&popup);
         if self
             .menu_search
@@ -795,12 +842,12 @@ impl TreeInner {
         {
             self.menu_search = None;
         }
-        self.tooltips.popup_closed(anchor);
         if self.focused.is_some_and(|id| self.contains_node(popup, id)) {
-            let restore = self
-                .get_pod(anchor)
-                .and_then(|pod| pod.widget.as_deref())
-                .is_some_and(Widget::focusable);
+            let restore = !self.is_inert(anchor)
+                && self
+                    .get_pod(anchor)
+                    .and_then(|pod| pod.widget.as_deref())
+                    .is_some_and(Widget::focusable);
             self.set_focus(restore.then_some(anchor));
         }
         if let Some(hovered) = self.hovered.filter(|&id| self.contains_node(popup, id)) {
@@ -813,7 +860,7 @@ impl TreeInner {
         }
     }
 
-    fn contains_node(&self, ancestor: NodeId, mut child: NodeId) -> bool {
+    pub(crate) fn contains_node(&self, ancestor: NodeId, mut child: NodeId) -> bool {
         while child != ancestor {
             let Some(parent) = self.get_pod(child).and_then(|pod| pod.parent) else {
                 return false;
@@ -846,7 +893,11 @@ impl TreeInner {
 
     pub(crate) fn collect_focusable(&self, id: NodeId, out: &mut Vec<NodeId>) {
         let pod = self.pod(id);
-        if pod.widget.as_deref().is_some_and(Widget::is_inert) {
+        if pod.layout_hidden || pod.widget.as_deref().is_some_and(Widget::is_inert) {
+            return;
+        }
+        if let Some(toolbar) = self.toolbar_widget(id) {
+            out.extend(self.toolbar_tab_entry(id, toolbar));
             return;
         }
         if pod
@@ -880,6 +931,7 @@ impl TreeInner {
         self.focused = focus;
         self.focus_revision = self.focus_revision.wrapping_add(1);
         if let Some(id) = focus {
+            self.remember_toolbar_focus(id);
             self.notify_focus(id, self.window_focused);
         }
     }
@@ -1257,6 +1309,23 @@ impl Tree {
         // while refreshing world geometry so cached siblings stay in paint order.
         self.inner.overlays.clear();
         self.inner.compute_world_rects(root, Affine::IDENTITY);
+        let relocated = self
+            .inner
+            .relocated_popups
+            .iter()
+            .filter_map(|(&id, &anchor)| {
+                (!self.inner.is_inert(anchor)
+                    && self
+                        .inner
+                        .pod(id)
+                        .widget
+                        .as_deref()
+                        .is_some_and(Widget::overlay_present))
+                .then_some(id)
+            });
+        let mut relocated: Vec<_> = relocated.collect();
+        relocated.sort_unstable_by_key(|id| id.raw());
+        self.inner.overlays.extend(relocated);
         let mut index = 0;
         while let Some(overlay_id) = self.inner.overlays.get(index).copied() {
             self.inner.set_child_origin(overlay_id, Point::ZERO);
@@ -1386,6 +1455,11 @@ impl Tree {
             }
         }
         self.project_semantics(self.inner.root, &mut nodes, &mut root_children);
+        for &overlay in &self.inner.overlays {
+            if self.inner.relocated_popups.contains_key(&overlay) {
+                self.project_semantics(overlay, &mut nodes, &mut root_children);
+            }
+        }
         let input_text = nodes
             .iter()
             .filter(|node| node.role == SemanticRole::TextInput)
@@ -1419,7 +1493,7 @@ impl Tree {
         parent_children: &mut Vec<u64>,
     ) {
         let pod = self.inner.pod(id);
-        if pod.widget.as_deref().is_some_and(Widget::is_inert) {
+        if pod.layout_hidden || pod.widget.as_deref().is_some_and(Widget::is_inert) {
             return;
         }
         let sem_id = id.raw();
@@ -1470,7 +1544,9 @@ impl Tree {
             parent_children.push(sem_id);
             let mut child_ids = Vec::new();
             for &(_, child) in &pod.children {
-                self.project_semantics(child, nodes, &mut child_ids);
+                if !self.inner.relocated_popups.contains_key(&child) {
+                    self.project_semantics(child, nodes, &mut child_ids);
+                }
             }
             if let Some(tip) = tip {
                 child_ids.push(tip.id);
@@ -1480,7 +1556,9 @@ impl Tree {
         } else {
             let mut child_ids = Vec::new();
             for &(_, child) in &pod.children {
-                self.project_semantics(child, nodes, &mut child_ids);
+                if !self.inner.relocated_popups.contains_key(&child) {
+                    self.project_semantics(child, nodes, &mut child_ids);
+                }
             }
             parent_children.extend(child_ids);
         }
@@ -1777,6 +1855,12 @@ impl Tree {
                         return moved;
                     }
                 }
+                if self.move_toolbar_focus(ev) {
+                    return EventResult {
+                        request_paint: true,
+                        ..EventResult::HANDLED
+                    };
+                }
                 if let Some(result) = self.inner.select_with_key(ev) {
                     self.needs_paint |= result.request_paint;
                     return result;
@@ -1959,7 +2043,7 @@ impl Tree {
         let Some(widget) = self.inner.get_pod(id).and_then(|pod| pod.widget.as_deref()) else {
             return false;
         };
-        if !widget.interactive() && !widget.focusable() {
+        if self.inner.is_inert(id) || (!widget.interactive() && !widget.focusable()) {
             return false;
         }
         let result = edit(

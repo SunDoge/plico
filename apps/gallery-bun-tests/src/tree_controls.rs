@@ -5,6 +5,7 @@ mod calendar;
 mod menu;
 mod pointer;
 mod sidebar;
+mod toolbar;
 
 use gallery::component_preview::{ComponentPreview, PreviewView};
 use napi::bindgen_prelude::{Error, Result};
@@ -39,6 +40,7 @@ enum Controls {
     Preview(PreviewView),
     Calendar(calendar::Fixture),
     Sidebar(sidebar::Fixture),
+    Toolbar(toolbar::Fixture),
     Alert(alert::Alert),
     Cursor(pointer::CursorDemo),
     Slider { config: SliderConfig, value: f64 },
@@ -71,6 +73,7 @@ impl TreeView for Controls {
             Self::Preview(_) | Self::Alert(_) => unreachable!(),
             Self::Calendar(fixture) => fixture.show(ui),
             Self::Sidebar(fixture) => fixture.show(ui),
+            Self::Toolbar(fixture) => fixture.show(ui),
             Self::Cursor(cursor) => cursor.show(ui),
             Self::Slider { config, value } => {
                 let length = config.length as f32;
@@ -211,34 +214,6 @@ impl TreeSession {
         }
         self.tester.resize(width, height);
         Ok(())
-    }
-
-    /// Capture the retained frame using the offscreen wgpu renderer.
-    #[cfg(feature = "gpu-tests")]
-    #[napi]
-    pub fn screenshot(
-        &mut self,
-        options: Option<crate::capture::ScreenshotOptions>,
-    ) -> Result<crate::capture::Screenshot> {
-        let (width, height) = self.tester.viewport_size();
-        let scale = options
-            .as_ref()
-            .and_then(|options| options.scale)
-            .unwrap_or(1.);
-        let frame = self
-            .capture
-            .render(
-                &mut self.tester.source,
-                plico_desktop::CaptureOptions {
-                    width,
-                    height,
-                    scale,
-                    settle_passes: 0,
-                },
-            )
-            .map_err(|error| Error::from_reason(error.to_string()))?;
-        self.tester.frame();
-        crate::capture::screenshot_result(frame, options.and_then(|options| options.png_path))
     }
 
     #[napi]
@@ -459,6 +434,37 @@ impl TreeSession {
         self.apply(Command::PointerDown { x, y })?;
         self.apply(Command::PointerMove { x: to_x, y: to_y })?;
         self.apply(Command::PointerUp { x: to_x, y: to_y })
+    }
+}
+
+#[cfg(feature = "gpu-tests")]
+#[napi]
+impl TreeSession {
+    /// Capture the retained frame using the offscreen wgpu renderer.
+    #[napi]
+    pub fn screenshot(
+        &mut self,
+        options: Option<crate::capture::ScreenshotOptions>,
+    ) -> Result<crate::capture::Screenshot> {
+        let (width, height) = self.tester.viewport_size();
+        let scale = options
+            .as_ref()
+            .and_then(|options| options.scale)
+            .unwrap_or(1.);
+        let frame = self
+            .capture
+            .render(
+                &mut self.tester.source,
+                plico_desktop::CaptureOptions {
+                    width,
+                    height,
+                    scale,
+                    settle_passes: 0,
+                },
+            )
+            .map_err(|error| Error::from_reason(error.to_string()))?;
+        self.tester.frame();
+        crate::capture::screenshot_result(frame, options.and_then(|options| options.png_path))
     }
 }
 

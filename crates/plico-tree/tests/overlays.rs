@@ -50,7 +50,7 @@ impl TreeView for OverlaysApp {
     #[rustfmt::skip]
     fn show(&mut self, ui: &mut Ui<'_>) {
         scroll().size_full().padding(16.).gap(12.).show(ui, |ui| {
-            toggle_button(ui, "Bold", &mut self.bold);
+            toggle_button("Bold", &mut self.bold).show(ui);
             let [alpha, beta] = &mut self.checks;
             checkbox_group(
                 ui,

@@ -5,7 +5,6 @@ apps/gallery-bun-tests/src/components/mobile_back.rs
 apps/gallery-bun-tests/src/components/mobile_navigation.rs
 apps/gallery-bun-tests/src/components/selection.rs
 apps/gallery-bun-tests/src/components/shortcuts.rs
-apps/gallery-bun-tests/src/components/toolbar.rs
 apps/gallery-bun-tests/src/components/workspace.rs
 apps/gallery-bun-tests/src/fixtures.rs
 apps/gallery/examples/diff_editor.rs
@@ -109,8 +108,6 @@ apps/gallery/src/component_preview/text_input__sakuga_dust.rs
 apps/gallery/src/component_preview/timeline.rs
 apps/gallery/src/component_preview/toast.rs
 apps/gallery/src/component_preview/toast__sakuga_streak.rs
-apps/gallery/src/component_preview/toggle_button.rs
-apps/gallery/src/component_preview/toolbar__document.rs
 apps/gallery/src/component_preview/tooltip__sakuga_speech.rs
 apps/gallery/src/component_preview/tree.rs
 apps/gallery/src/component_preview/variable_virtual_list.rs
@@ -202,8 +199,10 @@ apps/gallery/src/component_preview_legacy/text_area.rs
 apps/gallery/src/component_preview_legacy/text_input.rs
 apps/gallery/src/component_preview_legacy/text_input__states.rs
 apps/gallery/src/component_preview_legacy/time_input.rs
+apps/gallery/src/component_preview_legacy/toggle_button.rs
 apps/gallery/src/component_preview_legacy/token_field.rs
 apps/gallery/src/component_preview_legacy/toolbar.rs
+apps/gallery/src/component_preview_legacy/toolbar__document.rs
 apps/gallery/src/component_preview_legacy/tooltip.rs
 apps/gallery/src/component_preview_legacy/tooltip__popup.rs
 apps/gallery/src/component_preview_legacy/virtual_list.rs

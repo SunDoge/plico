@@ -15,7 +15,6 @@ mod mobile_back;
 mod mobile_navigation;
 mod selection;
 mod shortcuts;
-mod toolbar;
 mod workspace;
 
 impl Session {

@@ -15,6 +15,7 @@ use crate::{
 
 pub(crate) struct NativeMenuRequest {
     pub(crate) anchor: NodeId,
+    pub(crate) position_anchor: NodeId,
     pub(crate) keyboard: Option<plico::MenuKeyboardFocus>,
     pub(crate) rtl: bool,
     pub(crate) items: Vec<ContextMenuItem>,
@@ -65,12 +66,14 @@ impl<'a> NativeMenuButton<'a> {
             .popup(SemanticPopup::Menu, false)
             .show_id(ui);
         if response.clicked() && !ui.tree.native_menus.open.contains(&anchor) {
+            let position_anchor = ui.tree.overflow_openers.remove(&anchor).unwrap_or(anchor);
             let items = items();
             if !items.is_empty() {
                 let rtl = ui.env::<Direction>() == Some(&Direction::Rtl);
                 ui.tree.native_menus.open.insert(anchor);
                 ui.tree.native_menus.requests.push_back(NativeMenuRequest {
                     anchor,
+                    position_anchor,
                     keyboard: response.keyboard_activation,
                     rtl,
                     items,
