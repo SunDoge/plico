@@ -1,5 +1,5 @@
 //! Plico v2 core: minimal `Ui` cursor, owned value builders, `#[track_caller]`
-//! zero-macro identity, and an open, hierarchical retained [`Widget`] tree.
+//! identity with optional component namespaces, and an open retained [`Widget`] tree.
 
 pub mod chart;
 mod embedded_view;
@@ -20,7 +20,7 @@ pub mod widget;
 pub mod widgets;
 
 pub use key::{Key, NodeId};
-pub use plico::CheckState;
+pub use plico::{CheckState, component};
 pub use plico_renderer::Scene;
 pub use presentation::Presentation;
 pub use rebuild::RebuildHandle;
@@ -42,7 +42,8 @@ pub mod prelude {
     pub use crate::widgets::liquid;
     pub use crate::{
         AUTO, Align, CheckState, Color, CursorStyle, Edges, Elevation, FrameTime, Justify, Length,
-        LiquidGlass, Metrics, Position, Response, Theme, TreeSource, TreeView, Ui, fmt, fr, px,
+        LiquidGlass, Metrics, Position, Response, Theme, TreeSource, TreeView, Ui, component, fmt,
+        fr, px,
         widgets::{
             AlertButton, AlertChoice, CanvasFrame, CheckboxGroupItem, CommandItem, CommandPalette,
             DragAreaResponse, DragEnd, DropTargetResponse, FindAction, InputNavigation,

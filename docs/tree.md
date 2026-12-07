@@ -1,12 +1,12 @@
 # Plico Tree (`plico-tree`) — Owned Builders & Open Retained Widget Tree
 
-`plico-tree` is Plico's v2 UI core: an **immediate-mode declaration API with owned value builders**, **zero-macro `#[track_caller]` identity**, and an **open, hierarchical retained `Widget` tree** rendered directly through `plico-wgpu`.
+`plico-tree` is Plico's v2 UI core: an **immediate-mode declaration API with owned value builders**, **`#[track_caller]` identity with optional component namespaces**, and an **open, hierarchical retained `Widget` tree** rendered directly through `plico-wgpu`.
 
 ## Design Pillars
 
 1. **Owned Value Builders (Zero Borrow Lifetimes, Zero `Drop` Submission)**
    - Widgets are plain owned values (`column()`, `row()`, `grid()`, `text()`, `button()`, `switch()`, `checkbox()`, `text_input()`, `slider()`, `scroll()`, `modal()`, `form()`, `field()`, `aspect_fit()`, `bitmap()`, `svg()`, `icon()`, `hosted()`, plus composed `badge`, `progress`, `segmented`, `collapsible`).
-   - Builders submit explicitly via `.show(ui)` or `.show(ui, |ui| { ... })` — eliminating `&'a mut UiContext` borrow conflicts, `Drop`-time submission hacks, and the `#[component]` proc-macro.
+   - Builders submit explicitly via `.show(ui)` or `.show(ui, |ui| { ... })`. Builders can be configured before they borrow the UI cursor.
 2. **Minimal `Ui` Surface**
    - `Ui` intentionally exposes **no widget methods** (`ui.text`, `ui.button`, etc.).
    - `Ui` only provides tree & runtime primitives: `scope`, `keyed`, `memo`, `provide`, `env::<T>()`, `local`, `time`, `theme`, `widget`, `container`.
@@ -23,6 +23,29 @@
    - `web_view(resource).show(ui, children)` places a native browser from the retained layout, including ancestor clipping, overlay coverage, and directional Tab handoff. The window host owns the browser and keeps its page state when the slot is hidden.
 5. **Compile-Time Discipline**
    - Core reconciliation (`prepare_slot`, `commit_new_slot`, `enter_parent`, `leave_parent`) and Taffy layout (`TaffyLayout`) are non-generic to avoid monomorphization bloat.
+
+## Component identity
+
+Use `#[component]` on reusable UI functions or methods that declare widgets.
+The macro gives each call a namespace for its direct widget keys and local
+state. Children keep their normal layout parent, so a component can declare
+several siblings:
+
+```rust
+use plico_tree::prelude::*;
+
+#[component]
+fn readout(ui: &mut Ui<'_>, label: &str, value: &str) {
+    text(label).weight(650).show(ui);
+    text(value).show(ui);
+}
+```
+
+Call `readout` at different source locations for independent instances. In a
+loop, give the item container a stable business key before calling the
+component. Widget builders create their usual keys at `.show()` through
+`#[track_caller]`. Plain Rust helpers for styles or single builders can stay
+unannotated.
 
 ## Formatting owned builders
 

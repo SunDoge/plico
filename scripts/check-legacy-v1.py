@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Guard against introducing new v1 UiContext / #[component] usage in applications and examples.
+"""Guard against introducing new v1 UiContext usage in applications and examples.
 
 Only explicitly listed legacy files are allowed to reference v1
 declaration APIs while they are being migrated to `plico-tree`.
@@ -11,7 +11,6 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 PATTERNS = [
     re.compile(r"\bUiContext\b"),
-    re.compile(r"#\[\s*component\s*\]"),
     re.compile(r"\bplico::prelude\b"),
 ]
 

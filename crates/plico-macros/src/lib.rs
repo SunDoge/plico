@@ -1,4 +1,4 @@
-//! Compile-time declaration sites. No file/line/column participates in identity.
+//! Declaration-site macros for the immediate and retained UI APIs.
 use proc_macro::TokenStream;
 use proc_macro2::TokenStream as Tokens;
 use quote::{ToTokens, quote};
@@ -298,7 +298,7 @@ fn parse_component_function(input: TokenStream) -> Result<ItemFn, TokenStream> {
     })
 }
 
-/// Assign component identities to ordinary Rust declarations and closures.
+/// Give a component call its own declaration identity.
 #[proc_macro_attribute]
 pub fn component(args: TokenStream, input: TokenStream) -> TokenStream {
     if !args.is_empty() {
@@ -324,19 +324,51 @@ pub fn component(args: TokenStream, input: TokenStream) -> TokenStream {
         .into_compile_error()
         .into();
     }
-    let ui=function.sig.inputs.iter().find_map(|arg|match arg {
-        FnArg::Typed(arg) if matches!(&*arg.ty,Type::Reference(reference) if reference.mutability.is_some() && matches!(&*reference.elem,Type::Path(path) if path.path.segments.last().is_some_and(|s|s.ident=="UiContext"))) => match &*arg.pat {Pat::Ident(p)=>Some(p.ident.clone()),_=>None},
-        _=>None,
+    let context = function.sig.inputs.iter().find_map(|argument| {
+        let FnArg::Typed(argument) = argument else {
+            return None;
+        };
+        let (Type::Reference(reference), Pat::Ident(binding)) = (&*argument.ty, &*argument.pat)
+        else {
+            return None;
+        };
+        if reference.mutability.is_none() || binding.by_ref.is_some() {
+            return None;
+        }
+        let Type::Path(path) = &*reference.elem else {
+            return None;
+        };
+        let name = &path.path.segments.last()?.ident;
+        (name == "Ui" || name == "UiContext").then(|| (binding.clone(), name == "Ui"))
     });
-    let Some(ui) = ui else {
+    let Some((binding, retained)) = context else {
         return syn::Error::new_spanned(
             &function.sig,
-            "component requires a named &mut UiContext parameter",
+            "component requires a named &mut Ui or &mut UiContext parameter",
         )
         .into_compile_error()
         .into();
     };
+    let ui = binding.ident.clone();
     let name = &function.sig.ident;
+    if retained {
+        if !function
+            .attrs
+            .iter()
+            .any(|attr| attr.path().is_ident("track_caller"))
+        {
+            function.attrs.push(parse_quote!(#[track_caller]));
+        }
+        let body = &function.block;
+        *function.block = parse_quote!({
+            #ui.__component(
+                ::core::concat!(::core::module_path!(), "::", ::core::stringify!(#name),
+                    "@", ::core::file!(), ":", ::core::line!(), ":", ::core::column!()),
+                |#binding| #body,
+            )
+        });
+        return quote!(#function).into();
+    }
     let runtime = runtime();
     let namespace = quote!(concat!(module_path!(), "::", stringify!(#name)));
     let mut expand = Expand {

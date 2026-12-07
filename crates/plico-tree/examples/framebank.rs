@@ -2,7 +2,7 @@
 //!
 //! Demonstrates:
 //! - Owned builders, full readable style names + `.width_full()` / `.size_full()`
-//! - Zero `#[component]` proc-macros, zero borrowing builder lifetimes
+//! - Owned builders and ordinary Rust component functions
 //! - Minimal `Ui` cursor (no widget methods on `Ui`)
 //! - Single-pass `aspect_fit` detail stage (no manual pixel subtraction!)
 //! - Single-pass `form` inspector metadata alignment

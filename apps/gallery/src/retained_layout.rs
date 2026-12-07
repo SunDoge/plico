@@ -116,14 +116,14 @@ fn flex_card(ui: &mut Ui<'_>, l: &dyn Localizer, expanded: bool) {
     });
 }
 
+#[component]
 fn title(ui: &mut Ui<'_>, label: &str, badge_text: &str) {
-    ui.scope(|ui| {
-        row()
-            .gap(12.)
-            .justify(Justify::SpaceBetween)
-            .show(ui, |ui| {
-                text(label).font_size(16.).weight(650).show(ui);
-                badge(ui, badge_text, Tone::Neutral);
-            });
-    });
+    row()
+        .width_full()
+        .gap(12.)
+        .justify(Justify::SpaceBetween)
+        .show(ui, |ui| {
+            text(label).font_size(16.).weight(650).show(ui);
+            badge(ui, badge_text, Tone::Neutral);
+        });
 }

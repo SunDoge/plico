@@ -17,6 +17,7 @@ use crate::{
 
 struct ParentFrame {
     parent: NodeId,
+    component: Option<Key>,
     cursor: usize,
     new_children: Vec<(Key, NodeId)>,
     fast_path: bool,
@@ -28,6 +29,7 @@ pub struct Ui<'t> {
     theme: &'t Theme,
     time: FrameTime,
     parent: NodeId,
+    component: Option<Key>,
     cursor: usize,
     new_children: Vec<(Key, NodeId)>,
     fast_path: bool,
@@ -48,6 +50,7 @@ impl<'t> Ui<'t> {
             theme,
             time,
             parent,
+            component: None,
             cursor: 0,
             new_children: scratch,
             fast_path: true,
@@ -203,6 +206,22 @@ impl<'t> Ui<'t> {
         self.tree.env.push(value);
         let result = body(self);
         self.tree.env.pop::<T>();
+        result
+    }
+
+    /// Enter the identity namespace of a component without inserting a layout node.
+    #[track_caller]
+    #[doc(hidden)]
+    pub fn __component<R>(
+        &mut self,
+        definition: &'static str,
+        body: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let call = Key::caller(Location::caller());
+        let previous = self.component;
+        self.component = Some(Key::of((previous, call, definition)));
+        let result = body(self);
+        self.component = previous;
         result
     }
 
@@ -535,6 +554,7 @@ impl<'t> Ui<'t> {
         key: Key,
         make: impl FnOnce() -> PassThroughWidget,
     ) -> NodeId {
+        let key = self.component_key(key);
         let ty = TypeId::of::<PassThroughWidget>();
         if let Some(id) = self.prepare_slot(key, ty) {
             id
@@ -545,6 +565,7 @@ impl<'t> Ui<'t> {
 
     #[inline]
     fn reconcile_spec<S: WidgetSpec>(&mut self, key: Key, spec: S) -> (NodeId, S::Response) {
+        let key = self.component_key(key);
         let target_type = TypeId::of::<S::Widget>();
         if let Some(id) = self.prepare_slot(key, target_type) {
             let pod = self.tree.pod_mut(id);
@@ -564,6 +585,12 @@ impl<'t> Ui<'t> {
         let (widget, response) = spec.mount();
         let id = self.commit_new_slot(key, target_type, Box::new(widget));
         (id, response)
+    }
+
+    #[inline]
+    fn component_key(&self, key: Key) -> Key {
+        self.component
+            .map_or(key, |component| Key::of((component, key)))
     }
 
     /// Non-generic child slot lookup & slow-path reuse (avoids monomorphizing
@@ -634,6 +661,7 @@ impl<'t> Ui<'t> {
         target_type: TypeId,
         make: impl FnOnce() -> Box<dyn Widget>,
     ) -> NodeId {
+        let key = self.component_key(key);
         if let Some(id) = self.prepare_slot(key, target_type) {
             id
         } else {
@@ -648,6 +676,7 @@ impl<'t> Ui<'t> {
         scratch.clear();
         ParentFrame {
             parent: std::mem::replace(&mut self.parent, child_id),
+            component: self.component.take(),
             cursor: std::mem::replace(&mut self.cursor, 0),
             new_children: std::mem::replace(&mut self.new_children, scratch),
             fast_path: std::mem::replace(&mut self.fast_path, true),
@@ -658,6 +687,7 @@ impl<'t> Ui<'t> {
     fn leave_parent(&mut self, frame: ParentFrame) {
         self.finish_parent();
         self.parent = frame.parent;
+        self.component = frame.component;
         self.cursor = frame.cursor;
         self.new_children = frame.new_children;
         self.fast_path = frame.fast_path;
