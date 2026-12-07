@@ -595,6 +595,54 @@ impl TreeSession {
     }
 
     #[napi]
+    pub fn pinch(
+        &mut self,
+        delta: f64,
+        stage: Option<crate::gestures::GestureStage>,
+    ) -> Result<()> {
+        let ev = UiEvent::Gesture(plico_renderer::GestureEvent::Pinch {
+            delta,
+            position: None,
+            phase: stage
+                .unwrap_or(crate::gestures::GestureStage::Changed)
+                .into(),
+        });
+        let _ = self.tester.source.prepare_for_event(&mut self.tester.text);
+        self.tester.source.dispatch(&mut self.tester.text, ev);
+        self.tester.frame();
+        Ok(())
+    }
+
+    #[napi]
+    pub fn pan(
+        &mut self,
+        dx: f64,
+        dy: f64,
+        stage: Option<crate::gestures::GestureStage>,
+    ) -> Result<()> {
+        let ev = UiEvent::Gesture(plico_renderer::GestureEvent::Pan {
+            delta_x: dx,
+            delta_y: dy,
+            phase: stage
+                .unwrap_or(crate::gestures::GestureStage::Changed)
+                .into(),
+        });
+        let _ = self.tester.source.prepare_for_event(&mut self.tester.text);
+        self.tester.source.dispatch(&mut self.tester.text, ev);
+        self.tester.frame();
+        Ok(())
+    }
+
+    #[napi]
+    pub fn smart_zoom(&mut self) -> Result<()> {
+        let ev = UiEvent::Gesture(plico_renderer::GestureEvent::DoubleTap);
+        let _ = self.tester.source.prepare_for_event(&mut self.tester.text);
+        self.tester.source.dispatch(&mut self.tester.text, ev);
+        self.tester.frame();
+        Ok(())
+    }
+
+    #[napi]
     pub fn hover(&mut self, label: String) -> Result<()> {
         let snap = self.tester.semantics();
         let node = snap

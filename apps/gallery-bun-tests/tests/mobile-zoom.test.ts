@@ -1,12 +1,12 @@
 import { expect, test } from "bun:test";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { centerOf } from "../support/geometry";
 import { button, target } from "./fixtures";
 
 const photo = target("img", "Shore photograph");
 
 test("pinch preserves its focal point; pan and wheel clamp to the enlarged photograph", () => {
-  const ui = mountPreview("mobile-zoom");
+  const ui = mountRetainedPreview("mobile-zoom");
   const [x, y] = centerOf(ui.control(photo));
   ui.movePointer(x + 40, y - 20);
   ui.pinch(1);
@@ -23,7 +23,7 @@ test("pinch preserves its focal point; pan and wheel clamp to the enlarged photo
 });
 
 test.each(["native", "mouse"])("double tap zooms at the pointer and resets (%s)", input => {
-  const ui = mountPreview("mobile-zoom");
+  const ui = mountRetainedPreview("mobile-zoom");
   const [x, y] = centerOf(ui.control(photo));
   ui.movePointer(x + 24, y + 12);
   const twice = () => {
@@ -42,7 +42,7 @@ test.each(["native", "mouse"])("double tap zooms at the pointer and resets (%s)"
 });
 
 test("two touch contacts pinch around their moving midpoint", () => {
-  const ui = mountPreview("mobile-zoom");
+  const ui = mountRetainedPreview("mobile-zoom");
   const [x, y] = centerOf(ui.control(photo));
   ui.touchAt("down", x - 20, y, 1, true);
   ui.touchAt("down", x + 20, y, 2, false);
@@ -54,7 +54,7 @@ test("two touch contacts pinch around their moving midpoint", () => {
 });
 
 test("raw pinch consumes overlapping native pinch events", () => {
-  const ui = mountPreview("mobile-zoom");
+  const ui = mountRetainedPreview("mobile-zoom");
   const [x, y] = centerOf(ui.control(photo));
   ui.touchAt("down", x - 20, y, 3, true);
   ui.touchAt("down", x + 20, y, 4, false);
@@ -66,7 +66,7 @@ test("raw pinch consumes overlapping native pinch events", () => {
 });
 
 test("a second tap from a new primary contact completes a double tap", () => {
-  const ui = mountPreview("mobile-zoom");
+  const ui = mountRetainedPreview("mobile-zoom");
   const [x, y] = centerOf(ui.control(photo));
   for (const id of [10, 11]) {
     ui.touchAt("down", x, y, id, true);

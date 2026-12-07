@@ -2,8 +2,11 @@
 
 mod drawer;
 mod list;
+mod pager;
 mod sheet;
 mod swipe;
+mod wheel;
+mod zoom;
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -20,9 +23,12 @@ use taffy::{
 
 pub use drawer::{DrawerOptions, drawer};
 pub use list::{RowOptions, list_row, section};
+pub use pager::{page_dots, page_view};
 pub use plico::widgets::mobile::{BottomBarOptions, Destination, Look, TopBarOptions};
 pub use sheet::{ActionSheetOptions, SheetAction, SheetOptions, action_sheet, sheet};
 pub use swipe::{SwipeAction, SwipeOptions, SwipeSelection, SwipeState, swipe_row};
+pub use wheel::{wheel, wheel_date_picker, wheel_time_picker};
+pub use zoom::{ZoomOptions, ZoomState, zoomable};
 
 use crate::style::{FlexDirection, resolve_color};
 use crate::widgets::{button_base, column, icon, row, switch_base, text};

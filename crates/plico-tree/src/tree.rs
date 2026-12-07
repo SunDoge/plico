@@ -1831,7 +1831,18 @@ impl Tree {
                         result
                     }
                     PointerPhase::Down => {
-                        if ev.button != Some(PointerButton::Primary) {
+                        let is_touch =
+                            ev.properties.pointer_type == plico_renderer::PointerType::Touch;
+                        if ev.button != Some(PointerButton::Primary) && !is_touch {
+                            return EventResult::IGNORED;
+                        }
+                        if is_touch && !ev.properties.primary {
+                            if let Some(target) = self.inner.pressed.or(hit) {
+                                let r = self.inner.dispatch_to(target, event);
+                                self.needs_rebuild |= r.request_rebuild;
+                                self.needs_paint |= r.request_paint;
+                                return r;
+                            }
                             return EventResult::IGNORED;
                         }
                         let hover = self.inner.set_hovered(hit);
@@ -1871,10 +1882,18 @@ impl Tree {
                         result
                     }
                     PointerPhase::Up | PointerPhase::Cancel => {
-                        let pressed = self.inner.pressed.take();
-                        if let Some(id) = pressed {
-                            self.inner.mark_press_observers(id);
-                        }
+                        let is_secondary_touch = ev.properties.pointer_type
+                            == plico_renderer::PointerType::Touch
+                            && !ev.properties.primary;
+                        let pressed = if is_secondary_touch {
+                            self.inner.pressed
+                        } else {
+                            let p = self.inner.pressed.take();
+                            if let Some(id) = p {
+                                self.inner.mark_press_observers(id);
+                            }
+                            p
+                        };
                         let target = pressed.or(hit);
                         let mut result =
                             target.map_or(EventResult::IGNORED, |target| EventResult {
@@ -2096,6 +2115,25 @@ impl Tree {
                         request_paint: true,
                         ..EventResult::IGNORED
                     };
+                }
+                EventResult::IGNORED
+            }
+            UiEvent::Gesture(_) => {
+                let target = self.inner.hovered.or(self.inner.pressed).or_else(|| {
+                    self.inner.pointer_position.and_then(|pt| {
+                        self.inner
+                            .hit_at(pt, |id, w, _| w.interactive().then_some(id))
+                    })
+                });
+                if let Some(target) = target {
+                    let r = self.inner.dispatch_to(target, event);
+                    if r.request_rebuild {
+                        self.needs_rebuild = true;
+                    }
+                    if r.request_paint || r.request_layout {
+                        self.needs_paint = true;
+                    }
+                    return r;
                 }
                 EventResult::IGNORED
             }

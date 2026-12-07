@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
 import { drag } from "../support/interaction";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { button, target } from "./fixtures";
 import { centerOf, widthOf } from "../support/geometry";
 
 test.each([320, 600])("mobile pages swipe one at a time and survive a resize at width %d", width => {
-  const ui = mountPreview("mobile-pager");
+  const ui = mountRetainedPreview("mobile-pager");
   ui.resize(width, 420);
   const group = target("group", "Pages");
   const box = ui.control(group).bounds;
@@ -27,7 +27,7 @@ test.each([320, 600])("mobile pages swipe one at a time and survive a resize at 
 });
 
 test("pager rubber-bands at its first edge, cancels back, and advances one page on a short throw", () => {
-  const ui = mountPreview("mobile-pager");
+  const ui = mountRetainedPreview("mobile-pager");
   ui.resize(400, 420);
   ui.settle();
   const [x, y] = centerOf(ui.control(target("group", "Pages")));
