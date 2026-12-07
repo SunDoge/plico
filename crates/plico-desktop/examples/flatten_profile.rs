@@ -189,7 +189,7 @@ fn run(rows: usize, case: Case, counters: &Arc<Mutex<Counters>>) {
         }
     }
     println!(
-        "{rows},{case:?},{},{:.3},{:.3},{:.3},{:.3},{:.2},{:.2},{:.0},{:.3},{}",
+        "{rows},{case:?},{},{:.3},{:.3},{:.3},{:.3},{:.2},{:.2},{:.0},{:.3},{},",
         source.placed_nodes().len(),
         percentile(&mut total, 0.5),
         percentile(&mut total, 0.95),
@@ -203,60 +203,55 @@ fn run(rows: usize, case: Case, counters: &Arc<Mutex<Counters>>) {
     );
 }
 
-fn run_gallery(page: gallery::Page, label: &str, resize: bool, counters: &Arc<Mutex<Counters>>) {
+fn run_gallery(page: gallery::Page, label: &str, resize: bool) {
+    use plico_renderer::{SemanticAction, SemanticRole};
+    use plico_tree::TreeSource;
+
     let clock = VirtualClock::default();
-    let mut app = gallery::Gallery::default();
-    app.router.go(page);
-    let mut source = Source::with_clock(plico_desktop::NativeApp(app), clock.clone());
+    let mut app = gallery::retained_gallery::RetainedGallery::default();
+    app.shell.navigation.go(page);
+    let mut source = TreeSource::with_clock(app, clock.clone());
     let mut text = TextContext::new();
     let mut scene = Scene::new();
-    let (mut totals, mut layouts, mut flattens) = (Vec::new(), Vec::new(), Vec::new());
-    let (mut sum_total, mut sum_flatten, mut calls, mut visits) = (0., 0., 0, 0);
-    let mut phases = [0.; 7];
+    let mut totals = Vec::with_capacity(120);
+    let mut build_sum = 0.;
+    let mut scene_sum = 0.;
+    let mut count = 0;
     for frame in 0..180 {
         clock.advance(Duration::from_millis(16)).unwrap();
-        if matches!(page, gallery::Page::Motion) && frame % 60 == 0 {
-            source.update(|view| view.0.expanded = !view.0.expanded);
+        if page == gallery::Page::Motion && frame % 60 == 1 {
+            let target = source
+                .semantics()
+                .node_by_role(SemanticRole::Button, "Animate layout", None)
+                .expect("retained motion control")
+                .id;
+            assert!(source.handle_semantic_action(SemanticAction::Click { target }));
         }
         let width = 1280 + u32::from(resize && frame % 2 == 0);
-        *counters.lock().unwrap() = Counters::default();
         let start = Instant::now();
-        let (_, _, scene_ms) = source
+        let (nodes, build_ms, scene_ms) = source
             .render_frame(&mut scene, &mut text, (width, 850), 1.)
             .unwrap();
-        let elapsed = start.elapsed().as_secs_f64() * 1e6;
+        count = nodes;
         if frame >= 60 {
-            let c = *counters.lock().unwrap();
-            totals.push(elapsed);
-            layouts.push(c.layout_ns as f64 / 1000.);
-            flattens.push(c.flatten_ns as f64 / 1000.);
-            sum_total += elapsed;
-            sum_flatten += c.flatten_ns as f64 / 1000.;
-            calls += c.flatten_calls;
-            let backend = source.frame_diagnostics().backend;
-            visits += backend.flatten_visits;
-            phases[0] += source.frame_diagnostics().declaration_micros as f64;
-            phases[1] += backend.sync_micros as f64;
-            phases[2] += backend.layout_micros as f64;
-            phases[3] += scene_ms * 1000.;
-            phases[4] += c.selection_ns as f64 / 1000.;
-            phases[5] += c.presentation_ns as f64 / 1000.;
-            phases[6] += c.index_ns as f64 / 1000.;
+            totals.push(start.elapsed().as_secs_f64() * 1e6);
+            build_sum += build_ms * 1000.;
+            scene_sum += scene_ms * 1000.;
         }
     }
-    println!(
-        "0,{label},{},{:.3},{:.3},{:.3},{:.3},{:.2},{:.2},{:.0},{:.3},{}",
-        source.placed_nodes().len(),
-        percentile(&mut totals, 0.5),
-        percentile(&mut totals, 0.95),
-        percentile(&mut layouts, 0.5),
-        percentile(&mut flattens, 0.5),
-        sum_flatten / sum_total * 100.,
-        calls as f64 / 120.,
-        visits as f64 / 120.,
-        clone_cost(source.placed_nodes()),
-        phases.map(|v| format!("{:.3}", v / 120.)).join(",")
-    );
+    // The retained tree reports combined declaration and layout time.
+    let mut columns = [
+        "0".to_owned(),
+        label.to_owned(),
+        count.to_string(),
+        format!("{:.3}", percentile(&mut totals, 0.5)),
+        format!("{:.3}", percentile(&mut totals, 0.95)),
+    ]
+    .to_vec();
+    columns.resize(19, String::new());
+    columns[14] = format!("{:.3}", scene_sum / 120.);
+    columns[18] = format!("{:.3}", build_sum / 120.);
+    println!("{}", columns.join(","));
 }
 
 fn main() {
@@ -267,7 +262,7 @@ fn main() {
     ));
     tracing::subscriber::with_default(subscriber, || {
         println!(
-            "rows,case,placed,frame_p50_us,frame_p95_us,taffy_p50_us,flatten_p50_us,flatten_mean_share_pct,flatten_calls_per_frame,flatten_visits_per_frame,clone_p50_us,declaration_mean_us,sync_mean_us,backend_mean_us,scene_mean_us,selection_mean_us,presentation_mean_us,index_mean_us"
+            "rows,case,nodes,frame_p50_us,frame_p95_us,taffy_p50_us,flatten_p50_us,flatten_mean_share_pct,flatten_calls_per_frame,flatten_visits_per_frame,clone_p50_us,declaration_mean_us,sync_mean_us,backend_mean_us,scene_mean_us,selection_mean_us,presentation_mean_us,index_mean_us,tree_build_mean_us"
         );
         for (page, label, resize) in [
             (gallery::Page::Workspace, "GalleryWorkspaceIdle", false),
@@ -275,7 +270,7 @@ fn main() {
             (gallery::Page::Layout, "GalleryLayoutResize", true),
             (gallery::Page::Motion, "GalleryMotion", false),
         ] {
-            run_gallery(page, label, resize, &counters);
+            run_gallery(page, label, resize);
         }
         for rows in [200, 2000, 10000] {
             for case in [

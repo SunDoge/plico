@@ -24,7 +24,6 @@ mod cui_showcase;
 mod diff_viewer;
 pub mod game2048;
 pub mod glass;
-mod layout_demo;
 mod liquid_showcase;
 pub mod markdown_chat;
 pub mod mines;
@@ -137,7 +136,6 @@ pub struct Gallery {
     #[serde(skip)]
     pub spring: SpringDemo,
     pub markdown_chat: markdown_chat::Chat,
-    pub glass: glass::Glass,
     pub count: u32,
     pub notifications: bool,
     pub autosave: bool,
@@ -153,7 +151,6 @@ pub struct Gallery {
     pub compact: bool,
     pub sidebar_collapsed: bool,
     pub release_details: bool,
-    pub workspace: workspace::Workspace,
     pub dialog: plico::ModalState,
     pub quick_settings: plico::PopoverState,
     pub action_menu: plico::PopoverState,
@@ -223,15 +220,21 @@ impl Gallery {
                     l.text(plico::Route::id(&route), plico::Route::label(&route));
                 self.router.set_title(page_label.as_ref());
                 self.router.view().show(ui, |ui, page| match page {
-                    Page::Workspace => self.workspace.show(ui),
+                    Page::Workspace => {
+                        text(ui, "Project workspace runs on RetainedGallery.");
+                    }
                     Page::ComponentBrowser => {
                         text(ui, "Component browser runs on RetainedGallery.");
                     }
-                    Page::Layout => self.layout_page(ui),
+                    Page::Layout => {
+                        text(ui, "Layout playground runs on RetainedGallery.");
+                    }
                     Page::Controls => self.controls_page(ui),
                     Page::Motion => self.motion_page(ui),
                     Page::Markdown => self.markdown_chat.show(ui),
-                    Page::Glass => self.glass.show(ui),
+                    Page::Glass => {
+                        text(ui, "Glass in motion runs on RetainedGallery.");
+                    }
                     Page::Images => {
                         text(ui, "Image playback runs on RetainedGallery.");
                     }
@@ -262,9 +265,6 @@ impl Gallery {
                 });
             })
         };
-    }
-    fn layout_page(&mut self, ui: &mut UiContext) {
-        layout_demo::show(ui, &mut self.expanded);
     }
     #[component]
     #[rustfmt::skip]

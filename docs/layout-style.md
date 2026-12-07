@@ -60,7 +60,9 @@ cargo test -p plico-desktop --test style_motion
 
 模拟时钟测试覆盖中间几何/语义/命中一致、间距和内边距、连续 retarget、卸载、结束休眠、reduced motion 和长时间 idle。核心测试覆盖显式高度缓存更新和非法属性拒绝。
 
-示例生成 reports/layout-style 的 0/70/140/280 ms 真实 Vello PNG 和 report.json；batch.json 记录 100/1000 个同时布局动画的单次 CPU 采样，并断言纯动画帧应用调用次数不变。它不包含 GPU/呈现耗时，不能据此声称实际 FPS。
+示例通过 Tree 和离屏 wgpu 生成 `reports/layout-style` 下 0、70、140、280、4000 ms 的 PNG。
+`report.json` 记录 CPU 构建与场景编码耗时。`batch.json` 记录 100 和 1000 行同时改变宽度时的 CPU 采样，
+并验证动画结束后没有额外声明或布局。两份报告的耗时均不含 GPU 渲染、PNG 编码和呈现。
 
 Gallery 的 JSON 场景覆盖两次展开/收起和中间动画采样；它验证静态应用、虚拟时钟与真实 renderer 的开发通路，不替代真实桌面逐帧流畅度检查。
 

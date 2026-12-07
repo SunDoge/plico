@@ -26,7 +26,10 @@ impl Workspace {
                     .find(|project| project.id == self.selected && !project.archived)
                 {
                     let id = project.id;
-                    if ui.keyed(id, |ui| preferences(ui, locale, project, space, size)) {
+                    if ui.keyed(id, |ui| {
+                        column().width_full().gap(space * 3.)
+                            .show(ui, |ui| preferences(ui, locale, project, space, size)).inner
+                    }) {
                         project.archived = true;
                         self.selected = self.projects.iter().find(|p| !p.archived).map_or(0, |p| p.id);
                         ui.request_rebuild();
@@ -152,7 +155,9 @@ fn preferences(
             save_actions(ui, locale, project, space, size);
         },
     );
-    action(locale.text("archive-project", "Archive project"), &icons::ARCHIVE).show(ui).clicked()
+    row().show(ui, |ui| {
+        action(locale.text("archive-project", "Archive project"), &icons::ARCHIVE).show(ui).clicked()
+    }).inner
 }
 
 #[rustfmt::skip]

@@ -9,8 +9,6 @@ apps/gallery/src/cloth.rs
 apps/gallery/src/component_preview_legacy.rs
 apps/gallery/src/components.rs
 apps/gallery/src/effects.rs
-apps/gallery/src/glass.rs
-apps/gallery/src/layout_demo.rs
 apps/gallery/src/lib.rs
 apps/gallery/src/liquid_showcase.rs
 apps/gallery/src/markdown_chat.rs
@@ -27,13 +25,11 @@ apps/gallery/src/sakuga/splash_switch.rs
 apps/gallery/src/sakuga/tooltip.rs
 apps/gallery/src/sidebar.rs
 apps/gallery/src/timeline_intro.rs
-apps/gallery/src/workspace.rs
 apps/gallery/tests/theme_transition.rs
 apps/gallery/tests/wgpu.rs
 crates/plico-bevy/examples/overlay.rs
 crates/plico-desktop/examples/desktop-integration.rs
 crates/plico-desktop/examples/flatten_profile.rs
-crates/plico-desktop/examples/layout-style.rs
 crates/plico-desktop/examples/memo_backend_probe.rs
 crates/plico-desktop/examples/performance.rs
 crates/plico-desktop/examples/scene_work.rs

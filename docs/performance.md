@@ -745,13 +745,14 @@ cargo run --release -p plico-desktop --features profiling --example flatten_prof
 ```
 
 Rust 探针用虚拟时钟驱动静态、重新声明、单点颜色、透明度、位移、尺寸、
-非虚拟滚动、虚拟滚动和结构更新，并包含真实 gallery 页面。输出 CSV。
+非虚拟滚动、虚拟滚动和结构更新，并包含真实 Gallery 页面。CSV 中 Gallery 行使用新版 Tree，
+合并声明与布局的耗时列为 `tree_build_mean_us`。合成旧后端场景保留各旧阶段的计数。
 合成场景预热 40 帧、采样 120 帧；gallery 预热 60 帧、采样 120 帧。
 只订阅上述阶段，不记录每个节点的 span；数据是带少量 tracing 开销的阶段
 wall-time，不是硬件采样。帧总时间不包括输入事件处理、GPU 或窗口呈现。
 静态结果表示尝试构建一帧的成本，不意味着窗口空闲时应持续请求帧。
 
-本机 release 的代表性结果（微秒，值随负载/缓存状态波动）：
+旧版 immediate 后端的历史 release 样本（微秒）：
 
 | 场景 | 实际 placed 节点 | 帧构建 p50 | flatten p50 | flatten 累计占比 |
 | --- | ---: | ---: | ---: | ---: |

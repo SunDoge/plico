@@ -1,51 +1,60 @@
-use gallery::{Gallery, Page};
-use plico::{Clock, VirtualClock};
-use plico_desktop::Source;
-use plico_renderer::{FrameSource, PaintCommand, Scene, TextContext};
 use std::time::Duration;
+
+use gallery::{Page, retained_gallery::RetainedGallery};
+use plico_renderer::{FrameSource, PaintCommand, Scene, SemanticAction, SemanticRole};
+use plico_tree::{Size, TreeTester};
+
+fn blend_radius(scene: &Scene) -> Option<f32> {
+    scene.flattened().commands.iter().find_map(|command| {
+        if let PaintCommand::Shader { effect, .. } = command
+            && effect.reads_backdrop()
+        {
+            Some(effect.uniform_words()[4])
+        } else {
+            None
+        }
+    })
+}
+
 #[test]
 fn glass_background_moves_without_layout_and_pause_returns_to_idle() {
-    let clock = VirtualClock::default();
-    let mut source = Source::with_clock(
-        Gallery {
-            router: plico::Router::new(Page::Glass),
-            ..Default::default()
-        },
-        clock.clone(),
-    );
-    let mut tcx = TextContext::new();
-    source.build_frame(&mut tcx, 1120, 820);
-    clock.advance(Duration::from_secs(1)).unwrap();
-    let nodes = source.build_frame(&mut tcx, 1120, 820);
-    let backend = source.frame_diagnostics().backend;
-    assert_eq!(backend.layout_runs, 0);
-    assert_eq!(backend.text_measure_invalidations, 0);
-    assert!(source.has_anim());
-    let mut scene = Scene::new();
-    source.paint_scene(&mut scene, &nodes, &mut tcx, (1120, 820), 1.);
-    assert!(scene.commands.iter().any(|c| matches!(
-        c,
-        PaintCommand::PushLayer {
-            filter: Some(_),
-            ..
-        }
-    )));
-    source.update(|view| view.glass.moving = false);
-    clock.advance(Duration::from_secs(1)).unwrap();
-    source.build_frame(&mut tcx, 1120, 820);
-    // The checkbox itself has a short checked-state transition.
-    clock.advance(Duration::from_millis(240)).unwrap();
-    source.build_frame(&mut tcx, 1120, 820);
-    assert!(!source.has_anim());
-    source.update(|view| view.glass.blur = 8.);
-    source.build_frame(&mut tcx, 1120, 820);
-    // The numeric slider label also changes width; test paint-only invalidation
-    // independently in the backend fixture without changing any text.
+    let mut view = RetainedGallery::default();
+    view.shell.navigation.go(Page::Glass);
+    let mut ui = TreeTester::with_viewport(view, Size::new(1120., 820.));
+    let initial = ui.text_bounds("SLOW RADIO").unwrap();
+    assert!(ui.source.has_anim());
+    assert_eq!(blend_radius(&ui.scene), Some(18.));
+
+    ui.advance(Duration::from_secs(1));
+    let moved = ui.text_bounds("SLOW RADIO").unwrap();
+    assert_ne!(moved.x0, initial.x0);
+    assert_eq!(moved.size(), initial.size());
+    assert_eq!(ui.source.tree.last_layout_runs(), 0);
+    assert_eq!(ui.source.tree.last_created_nodes(), 0);
+
+    ui.click("Move background");
+    let paused = ui.text_bounds("SLOW RADIO").unwrap();
+    ui.advance(Duration::from_secs(1));
+    assert_eq!(ui.text_bounds("SLOW RADIO").unwrap(), paused);
+    assert!(!ui.frame_pending());
+
+    let slider = ui
+        .semantics()
+        .node_by_role(SemanticRole::Slider, "Backdrop blur", None)
+        .unwrap()
+        .id;
     assert!(
-        source
-            .placed_nodes()
-            .iter()
-            .any(|p| p.paint.backdrop_blur == 8.)
+        ui.source
+            .handle_semantic_action(SemanticAction::SetNumericValue {
+                target: slider,
+                value: 8.
+            })
     );
-    assert!(clock.now() >= Duration::from_secs(2));
+    ui.frame();
+    assert_eq!(blend_radius(&ui.scene), Some(8.));
+
+    ui.click("Blur background");
+    assert_eq!(blend_radius(&ui.scene), None);
+    ui.click("Blur background");
+    assert_eq!(blend_radius(&ui.scene), Some(8.));
 }

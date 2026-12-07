@@ -279,10 +279,10 @@ def run_runtime():
                                         preexec_fn=lambda: os.sched_setaffinity(0, {cpu}), check=True)
                 (OUT / f'runtime-{spec["name"]}-{round_number}.csv').write_text(result.stdout)
                 for line in result.stdout.splitlines():
-                    page, median, p95, declaration, checksum = line.split(',')
+                    page, median, p95, build, checksum = line.split(',')
                     runtime_rows.append(dict(name=spec['name'], round=round_number, page=page,
                                              median_us=float(median), p95_us=float(p95),
-                                             declaration_us=int(declaration), checksum=int(checksum), cpu=cpu))
+                                             build_us=float(build), checksum=int(checksum), cpu=cpu))
                 (OUT / 'runtime-results.json').write_text(json.dumps(runtime_rows, indent=2) + '\n')
                 print(f'runtime/{spec["name"]}/{round_number}: complete', flush=True)
         for page in {r['page'] for r in runtime_rows}:
