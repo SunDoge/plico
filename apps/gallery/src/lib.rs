@@ -138,16 +138,9 @@ pub struct Gallery {
     pub effects: effects::Effects,
     #[serde(default)]
     pub liquid_showcase: liquid_showcase::Showcase,
-    pub motion_wall: motion_wall::MotionWall,
-    pub shader_playground: shader_playground::Playground,
     pub component_kit: component_kit::ComponentKit,
-    #[serde(skip)]
-    pub charts: charts::Charts,
     pub cui_showcase: cui_showcase::CuiShowcase,
     pub node_editor: node_editor_demo::NodeEditorDemo,
-    #[serde(skip)]
-    #[cfg(not(target_arch = "wasm32"))]
-    pub diff_viewer: diff_viewer::DiffViewer,
     #[serde(skip)]
     pub spring: SpringDemo,
     pub game2048: game2048::Game,
@@ -234,23 +227,9 @@ impl App for Gallery {
 }
 
 impl Gallery {
-    #[cfg(not(target_arch = "wasm32"))]
-    fn diff_page(&mut self, ui: &mut UiContext<'_>) {
-        diff_viewer::page(ui, &mut self.diff_viewer);
-    }
-
-    #[cfg(target_arch = "wasm32")]
-    fn diff_page(&mut self, ui: &mut UiContext<'_>) {
-        heading(ui, "Diff viewer", "Available in the desktop Gallery.");
-    }
-
     #[component]
     #[rustfmt::skip]
     fn show_localized(&mut self, ui: &mut UiContext) {
-        if self.motion_wall.presentation && self.router.show(Page::MotionWall) {
-            motion_wall::page(ui, &mut self.motion_wall, self.dark, self.sidebar_collapsed);
-            return;
-        }
         let l = ui.localizer();
         let m = ui.theme().metrics;
         row(ui).width_percent(100.).height_percent(100.).align(Align::Stretch) + |ui| {
@@ -277,7 +256,6 @@ impl Gallery {
                     Page::Motion => self.motion_page(ui),
                     Page::Lists => self.lists_page(ui),
                     Page::DataTable => data_table::page(ui),
-                    Page::Charts => charts::page(ui, &mut self.charts),
                     Page::TreeView => tree_view::page(ui),
                     Page::Game2048 => self.game2048.show(ui),
                     Page::Mines => self.mines.show(ui, self.sidebar_collapsed),
@@ -296,17 +274,15 @@ impl Gallery {
                         self.sidebar_collapsed),
                     Page::LiquidGlassShowcase => liquid_showcase::wall(ui, &mut self.liquid_showcase,
                         self.dark, self.sidebar_collapsed),
-                    Page::MotionWall => motion_wall::page(ui, &mut self.motion_wall, self.dark,
-                        self.sidebar_collapsed),
+                    Page::Charts
+                    | Page::DiffViewer
+                    | Page::MotionWall
+                    | Page::ShaderPlayground => {}
                     Page::SakugaVfx => sakuga::page(ui),
                     Page::Effects => effects::page(ui, &mut self.effects),
-                    Page::ShaderPlayground => {
-                        shader_playground::page(ui, &mut self.shader_playground)
-                    }
                     Page::ComponentKit => component_kit::page(ui, &mut self.component_kit),
                     Page::CuiShowcase => cui_showcase::page(ui, &mut self.cui_showcase),
                     Page::NodeEditor => node_editor_demo::page(ui, &mut self.node_editor),
-                    Page::DiffViewer => self.diff_page(ui),
                 });
             })
         };

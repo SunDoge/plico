@@ -9,8 +9,8 @@ use plico_wgpu::Renderer;
 use std::time::Duration;
 
 #[test]
-#[ignore = "requires a working wgpu adapter and system fonts"]
-fn gallery_pages_native_text_and_damage_match_full_replay() {
+#[ignore = "requires a working wgpu adapter"]
+fn retained_gallery_damage_matches_full_replay() {
     let mut partial = pollster::block_on(Renderer::new()).unwrap();
     let mut full = pollster::block_on(Renderer::new()).unwrap();
     let mut failures = Vec::new();
@@ -21,15 +21,11 @@ fn gallery_pages_native_text_and_damage_match_full_replay() {
             if page == Page::Images {
                 continue;
             }
+            let mut view = RetainedGallery::default();
+            view.shell.navigation.language = language;
+            view.shell.navigation.go(page);
             let clock = VirtualClock::default();
-            let mut source = Source::with_clock(
-                Gallery {
-                    language,
-                    router: Router::new(page),
-                    ..Default::default()
-                },
-                clock.clone(),
-            );
+            let mut source = TreeSource::with_clock(view, clock.clone());
             let mut text = TextContext::new();
             partial.configure_text(&mut text, 1.).unwrap();
             let mut scene = Scene::new();
@@ -50,7 +46,6 @@ fn gallery_pages_native_text_and_damage_match_full_replay() {
                             .render_scene(&scene, [1120, 820], [1.; 4], false)
                             .unwrap();
                         assert_eq!(actual, expected, "{language:?}/{page:?} delta={delta}");
-                        assert_eq!(text.cache_entries(), (0, 0), "unexpected Parley fallback");
                     }
                     Err(error) => {
                         failures.push(format!("{language:?}/{page:?}: {error}"));

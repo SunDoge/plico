@@ -19,7 +19,6 @@ plico-desktop = { path = "../../crates/plico-desktop", optional = true, default-
 plico.workspace = true
 plico-example-icons.workspace = true
 plico-sf-symbols = { path = "../../crates/plico-sf-symbols" }
-plico-permissionflow = { path = "../../crates/plico-permissionflow", features = ["ui"] }
 plico-video = { path = "../../crates/plico-video", features = ["ui"] }
 plico-audio = { path = "../../crates/plico-audio" }
 plico-i18n = { path = "../../crates/plico-i18n" }
@@ -97,6 +96,7 @@ name = "code_editor"
 required-features = ["host"]
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+plico-permissionflow = { path = "../../crates/plico-permissionflow", features = ["ui"] }
 plico-editor = { path = "../../crates/plico-editor" }
 
 [[example]]

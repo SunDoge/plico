@@ -12,16 +12,29 @@ use plico_tree::{
 };
 
 use super::{COLORS, LinePlot, frame_bounds, noise, paint_line};
-use crate::charts::{Charts, MONTHS, PLATFORMS, SHARES, sample};
+use crate::charts::{MONTHS, PLATFORMS, SHARES, sample};
 
-#[derive(Default)]
 pub(crate) struct Sales {
-    data: Charts,
+    sales: [f64; 12],
+    month: Option<usize>,
+    shuffle: u64,
     bars: [Option<Animated>; 12],
 }
 
-pub(crate) fn sales(ui: &mut Ui<'_>, view: &mut Sales) {
-    let Sales { data: state, bars } = view;
+impl Default for Sales {
+    fn default() -> Self {
+        Self {
+            sales: std::array::from_fn(|i| {
+                40. + 50. * (i as f64 / 3.5).sin() + 20. * noise(i as u64)
+            }),
+            month: None,
+            shuffle: 0,
+            bars: Default::default(),
+        }
+    }
+}
+
+pub(crate) fn sales(ui: &mut Ui<'_>, state: &mut Sales) {
     row().gap(8.).align(Align::Center).show(ui, |ui| {
         let caption = state.month.map_or_else(
             || "Click a bar to choose its month.".to_owned(),
@@ -63,7 +76,7 @@ pub(crate) fn sales(ui: &mut Ui<'_>, view: &mut Sales) {
                 .size_full()
                 .show(ui);
             for (i, (&value, &month)) in state.sales.iter().zip(MONTHS).enumerate() {
-                let top = animate_bar(ui, &mut bars[i], y.at(value));
+                let top = animate_bar(ui, &mut state.bars[i], y.at(value));
                 let span = chart::Span {
                     lo: y.at(0.),
                     hi: top,

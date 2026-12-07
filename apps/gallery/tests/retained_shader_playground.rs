@@ -100,3 +100,30 @@ fn liquid_search_follows_pointer_then_springs_open_and_accepts_text() {
         Some("glass")
     );
 }
+
+#[test]
+fn release_waits_for_the_spring_and_preserves_the_query_when_reattached() {
+    let mut tester = playground();
+    tester.click_button("Liquid search");
+    assert!(tester.find("Search").is_none());
+    tester.click_button("Release drop");
+    assert!(
+        tester.find("Search").is_none(),
+        "field cannot jump ahead of the glass"
+    );
+    tester.advance(Duration::from_millis(160));
+    assert!(tester.find("Search").is_none());
+    tester.advance(Duration::from_secs(3));
+    tester.focus_input("Search");
+    tester.type_text("Plico");
+
+    tester.click_button("Attach drop");
+    tester.advance(Duration::from_secs(3));
+    assert!(tester.find("Search").is_none());
+    tester.click_button("Pause");
+    tester.click_button("Release drop");
+    assert_eq!(
+        tester.find("Search").unwrap().value.as_deref(),
+        Some("Plico")
+    );
+}

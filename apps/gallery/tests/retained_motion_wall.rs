@@ -3,7 +3,7 @@ use std::time::Duration;
 use gallery::{Page, retained_gallery::RetainedGallery};
 use plico_renderer::{
     FrameSource, Modifiers, Point, PointerButton, PointerEvent, PointerPhase, SemanticAction,
-    SemanticToggleState, UiEvent,
+    SemanticRole, SemanticToggleState, UiEvent,
 };
 use plico_tree::{Size, TreeTester};
 
@@ -15,25 +15,51 @@ fn motion_wall_resumes_its_clock_and_supports_manual_interaction() {
     assert!(test.has_text("Motion Wall"));
     assert!(test.frame_pending());
     assert!(test.has_text("74.2"));
-    test.advance(Duration::from_millis(3750));
+    assert!(test.has_text("Canyon"));
+    let level = |test: &TreeTester<RetainedGallery>| {
+        test.semantics()
+            .node_by_role(SemanticRole::Slider, "Output level", None)
+            .unwrap()
+            .numeric_value
+    };
+    let contrast = |test: &TreeTester<RetainedGallery>| {
+        test.semantics()
+            .node_by_role(SemanticRole::CheckBox, "Check contrast", None)
+            .unwrap()
+            .states
+            .checked
+    };
+    assert_eq!(level(&test), Some(66.));
+    assert_eq!(contrast(&test), Some(SemanticToggleState::On));
+    test.advance(Duration::from_millis(1710));
+    assert!(test.has_text("Canyon"));
+    assert_eq!(level(&test), Some(86.));
+    test.advance(Duration::from_millis(150));
+    assert!(test.has_text("Mira Chen"));
+    test.advance(Duration::from_millis(1860));
+    assert!(test.has_text("Alpine"));
+    assert!(test.has_text("Access verified"));
     assert!(!test.has_text("74.2"));
 
     test.click_toggle("Play animations");
-    assert_eq!(
-        test.find("Play animations").unwrap().states.checked,
-        Some(SemanticToggleState::Off)
-    );
+    assert_eq!(contrast(&test), Some(SemanticToggleState::Off));
+    test.click("Builds");
+    test.advance(Duration::from_millis(300));
+    test.click("Free 3.8 GB");
+    test.advance(Duration::from_millis(1450));
+    assert!(test.has_text("70.4"));
+    test.click_toggle("Check contrast");
+    test.click("Add seat");
+    test.click("Next photo ›");
+    test.advance(Duration::from_millis(4500));
     assert!(test.settle_for(120, Duration::from_millis(16)));
-    let add = test.find("Add seat").unwrap().id;
-    assert!(
-        test.source
-            .handle_semantic_action(SemanticAction::Click { target: add })
-    );
-    test.frame();
+    assert_eq!(contrast(&test), Some(SemanticToggleState::On));
     assert!(test.has_text("4"));
+    assert!(test.has_text("Alpine"));
+    assert!(!test.has_text("Access verified"));
     let review = test.find("Review layout").unwrap();
-    let contrast = test.find("Check contrast").unwrap();
-    assert!(review.bounds[3] < contrast.bounds[1]);
+    let contrast_bounds = test.find("Check contrast").unwrap().bounds;
+    assert!(review.bounds[3] < contrast_bounds[1]);
 
     test.click_toggle("Play animations");
     assert!(test.frame_pending());

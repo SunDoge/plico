@@ -10,10 +10,7 @@ use plico_tree::{prelude::*, widgets::progress_ring_sized};
 
 use crate::{LOGO, icons};
 
-use super::{
-    BAND_HEIGHTS, BANDS as LEGACY_BANDS, Frame, GAP, Look, MotionWall, PERIOD, PHOTOS, smooth,
-    swell,
-};
+use super::{Frame, GAP, Look, MotionWall, PERIOD, PHOTOS, smooth, swell};
 
 mod capacity;
 mod credentials;
@@ -31,11 +28,36 @@ use tools::*;
 static MONO: LazyLock<Arc<str>> = LazyLock::new(|| Arc::from("monospace"));
 
 type Specimen = fn(&mut Ui<'_>, Frame, f32, &mut MotionState);
-const SPECIMENS: [[Specimen; 5]; 4] = [
-    [storage, plan, activity, review, share],
-    [command, export, reaction, seats, access],
-    [post, checklist, search, password, scenes],
-    [view, preview, release, level, status_island],
+const BAND_HEIGHTS: [f32; 4] = [281., 111., 278., 111.];
+const BANDS: [[(&str, Specimen); 5]; 4] = [
+    [
+        ("Storage", storage),
+        ("Studio plan", plan),
+        ("Activity", activity),
+        ("Review", review),
+        ("Share project", share),
+    ],
+    [
+        ("Command", command),
+        ("Export", export),
+        ("Reactions", reaction),
+        ("Seats", seats),
+        ("Access code", access),
+    ],
+    [
+        ("Post", post),
+        ("Checklist", checklist),
+        ("Search", search),
+        ("Password strength", password),
+        ("Field notes", scenes),
+    ],
+    [
+        ("View", view),
+        ("Preview", preview),
+        ("Release", release),
+        ("Output level", level),
+        ("Status", status_island),
+    ],
 ];
 
 struct MotionState {
@@ -158,7 +180,7 @@ impl MotionWall {
                             checkbox("Play animations", &mut self.autoplay).show(ui);
                         }
                     });
-                for (band, specimens) in SPECIMENS.iter().enumerate() {
+                for (band, specimens) in BANDS.iter().enumerate() {
                     for (index, lane) in specimens.chunks(columns).enumerate() {
                         row()
                             .key((band, index))
@@ -166,12 +188,11 @@ impl MotionWall {
                             .gap(GAP)
                             .shrink(0.)
                             .show(ui, |ui| {
-                                for (offset, show) in lane.iter().enumerate() {
-                                    let title = LEGACY_BANDS[band][index * columns + offset].title;
+                                for &(title, show) in lane {
                                     specimen(
                                         ui,
                                         title,
-                                        *show,
+                                        show,
                                         frame,
                                         tile_width,
                                         BAND_HEIGHTS[band],
