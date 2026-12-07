@@ -340,6 +340,15 @@ fn compatible_input(graph: &Graph, from: Endpoint, to: Endpoint) -> bool {
     source.kind.is_empty() || input.kind.is_empty() || source.kind == input.kind
 }
 
+mod retained;
+pub use retained::retained_node_editor;
+
+fn edge_reach(dx: f32, zoom: f32) -> f32 {
+    // Nearby forward ports should not overshoot, while backward edges need
+    // a larger shoulder to stay legible around adjacent nodes.
+    (dx.abs() * 0.5).max(if dx >= 0. { 8. * zoom } else { 48. * zoom })
+}
+
 fn edges_svg(graph: &Graph, state: &EditorState, size: [f32; 2]) -> String {
     let mut body = String::new();
     for edge in &graph.edges {
@@ -351,15 +360,7 @@ fn edges_svg(graph: &Graph, state: &EditorState, size: [f32; 2]) -> String {
         };
         let from = screen(from, state);
         let to = screen(to, state);
-        let dx = to[0] - from[0];
-        let reach = if dx >= 0. {
-            // Nearby forward ports should not overshoot and fold back on
-            // themselves. Backward edges keep a larger shoulder so their
-            // direction remains legible around adjacent nodes.
-            (dx * 0.5).max(8. * state.zoom)
-        } else {
-            (dx.abs() * 0.5).max(48. * state.zoom)
-        };
+        let reach = edge_reach(to[0] - from[0], state.zoom);
         body.push_str(&format!(
             r#"<path d="M {:.2} {:.2} C {:.2} {:.2}, {:.2} {:.2}, {:.2} {:.2}"/>"#,
             from[0],

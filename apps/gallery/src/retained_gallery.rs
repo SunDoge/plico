@@ -33,6 +33,7 @@ pub struct RetainedGallery {
     images: crate::images::retained::ImagesPage,
     pub game2048: crate::game2048::Game,
     pub mines: crate::mines::Mines,
+    pub node_editor: crate::node_editor_demo::NodeEditorDemo,
     mines_key: Option<String>,
 }
 
@@ -109,6 +110,7 @@ impl TreeView for RetainedGallery {
             Page::Layout => self.layout.show(ui, language),
             Page::Lists => self.lists.show(ui, language),
             Page::TreeView => self.tree.show(ui, language),
+            Page::NodeEditor => self.node_editor.show_retained(ui),
             Page::DataTable => self.table.show_retained(ui, language),
             Page::Charts => self.charts.show(ui),
             Page::Localization => self.localization.show(ui, language),

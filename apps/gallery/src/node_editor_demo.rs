@@ -68,15 +68,7 @@ pub fn page(cx: &mut UiContext, demo: &mut NodeEditorDemo) {
                 ..Default::default()
             },
         );
-        if let Some(edge) = response.connection_created {
-            demo.status = format!("Created connection {}.", edge.0);
-        } else if let Some(error) = response.connection_error {
-            demo.status = error.to_string();
-        } else if response.graph_changed {
-            demo.status = "Graph updated.".into();
-        } else if response.selection_changed {
-            demo.status = "Selection updated.".into();
-        }
+        demo.update_status(response);
         row(cx).justify(Justify::SpaceBetween).gap(12) + |cx| {
             text(cx, &demo.status).font_size(12).color(Color::Muted);
             text!(
@@ -87,4 +79,46 @@ pub fn page(cx: &mut UiContext, demo: &mut NodeEditorDemo) {
             ).font_size(12).color(Color::Muted);
         };
     };
+}
+
+impl NodeEditorDemo {
+    #[rustfmt::skip]
+    pub(crate) fn show_retained(&mut self, ui: &mut plico_tree::Ui<'_>) {
+        use plico_tree::prelude::*;
+        text("Node editor").font_size(28.).weight(700).show(ui);
+        text("Reusable Rust graph state with ordinary Plico nodes and one batched Bézier edge layer.")
+            .color(Color::Muted).show(ui);
+        column().height(0.).grow(1.).padding_right(24.).gap(10.).show(ui, |ui| {
+            let response = plico_node_editor::retained_node_editor(
+                ui,
+                &mut self.graph,
+                &mut self.editor,
+                EditorOptions {
+                    height: 590.,
+                    ..Default::default()
+                },
+            );
+            self.update_status(response);
+            row().justify(Justify::SpaceBetween).gap(12.).show(ui, |ui| {
+                text(&self.status).font_size(12.).color(Color::Muted).show(ui);
+                text_fmt(format_args!(
+                    "{} nodes · {} edges",
+                    self.graph.nodes.len(),
+                    self.graph.edges.len()
+                )).font_size(12.).color(Color::Muted).show(ui);
+            });
+        });
+    }
+
+    fn update_status(&mut self, response: plico_node_editor::EditorResponse) {
+        if let Some(edge) = response.connection_created {
+            self.status = format!("Created connection {}.", edge.0);
+        } else if let Some(error) = response.connection_error {
+            self.status = error.to_string();
+        } else if response.graph_changed {
+            self.status = "Graph updated.".into();
+        } else if response.selection_changed {
+            self.status = "Selection updated.".into();
+        }
+    }
 }

@@ -8501,6 +8501,7 @@ name = "plico-node-editor"
 version = "0.7.1"
 dependencies = [
  "plico",
+ "plico-tree",
  "serde",
  "serde_json",
  "snafu",

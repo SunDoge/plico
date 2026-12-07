@@ -25,13 +25,16 @@ fn apply_drag_bounds(bounds: DragBounds, raw: f32, [lo, hi]: [f32; 2]) -> f32 {
 }
 
 // ---------------------------------------------------------------------------
-// 1. Simple bounded drag area (drag_area_content)
+// 1. Simple bounded drag area
 // ---------------------------------------------------------------------------
 
 pub struct DragAreaWidget {
     label: String,
     pointer: Option<plico_renderer::PointerId>,
     ended: Option<DragEnd>,
+    activate_on_click: bool,
+    moved: bool,
+    clicked: bool,
     last_pos: (f64, f64),
     pending_delta: (f64, f64),
     style: BoxStyle,
@@ -40,6 +43,7 @@ pub struct DragAreaWidget {
 
 impl DragAreaWidget {
     fn record_position(&mut self, position: plico_renderer::Point) {
+        self.moved |= (position.x, position.y) != self.last_pos;
         self.pending_delta.0 += position.x - self.last_pos.0;
         self.pending_delta.1 += position.y - self.last_pos.1;
         self.last_pos = (position.x, position.y);
@@ -56,13 +60,34 @@ impl Widget for DragAreaWidget {
         self.taffy_layout.run(root_style, cx, constraints)
     }
 
+    fn clips_children(&self) -> bool {
+        self.style.clip
+    }
+
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
-        cx.paint_box(scene, &self.style);
-        cx.paint_children(scene);
+        let mut style = self.style;
+        if self.focusable() && cx.focused() && cx.tree.focus_visible {
+            style.border_width = style.border_width.max(1.);
+            style.border_color = Some(crate::Color::Focus);
+        }
+        cx.paint_box(scene, &style);
+        cx.paint_box_children(scene, &style);
     }
 
     fn interactive(&self) -> bool {
-        true
+        !self.style.disabled
+    }
+
+    fn focusable(&self) -> bool {
+        self.activate_on_click && !self.style.disabled
+    }
+
+    fn activate(&mut self) -> EventResult {
+        if !self.focusable() {
+            return EventResult::IGNORED;
+        }
+        self.clicked = true;
+        EventResult::REBUILD
     }
 
     fn pointer_cursor(&self) -> Option<CursorStyle> {
@@ -73,14 +98,26 @@ impl Widget for DragAreaWidget {
         })
     }
 
-    fn on_event(&mut self, _cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
+    fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
         let UiEvent::Pointer(ev) = event else {
+            if let UiEvent::Key(key) = event
+                && cx.focused()
+                && key.phase == KeyPhase::Down
+                && key.modifiers.is_empty()
+                && matches!(key.key.as_str(), "Enter" | " ")
+            {
+                return self.activate();
+            }
             return EventResult::IGNORED;
         };
+        if self.style.disabled {
+            return EventResult::IGNORED;
+        }
         let touch = ev.properties.pointer_type == plico_renderer::PointerType::Touch;
         let primary = ev.button == Some(PointerButton::Primary) || (touch && ev.properties.primary);
         if ev.phase == PointerPhase::Down && primary && self.pointer.is_none() {
             self.pointer = Some(ev.properties.id);
+            self.moved = false;
             self.last_pos = (ev.position.x, ev.position.y);
             return EventResult::REBUILD;
         }
@@ -93,6 +130,9 @@ impl Widget for DragAreaWidget {
                 self.record_position(ev.position);
                 self.pointer = None;
                 self.ended = Some(DragEnd::Released);
+                self.clicked |= self.activate_on_click
+                    && !self.moved
+                    && cx.rect().contains((ev.position.x, ev.position.y));
             }
             PointerPhase::Cancel => {
                 self.pointer = None;
@@ -104,8 +144,13 @@ impl Widget for DragAreaWidget {
     }
 
     fn accessibility(&self, _: &AccessCx<'_>, node: &mut SemanticNode) {
-        node.role = SemanticRole::Group;
+        node.role = if self.activate_on_click {
+            SemanticRole::Button
+        } else {
+            SemanticRole::Group
+        };
         node.label = Some(self.label.clone());
+        node.disabled = self.style.disabled;
     }
 
     crate::impl_widget_any!();
@@ -114,6 +159,7 @@ impl Widget for DragAreaWidget {
 /// An interactive container that reports pointer drag motion.
 pub struct DragArea {
     label: String,
+    activate_on_click: bool,
     style: BoxStyle,
 }
 
@@ -128,11 +174,19 @@ pub struct DragAreaResponse {
     /// Incremental logical pixels since the previous declaration.
     pub delta: (f64, f64),
     pub pressed: bool,
+    /// The area was clicked without dragging, or activated by keyboard or accessibility.
+    pub clicked: bool,
     pub ended: Option<DragEnd>,
 }
 
 impl DragArea {
     crate::impl_box_style_methods!(style);
+
+    /// Make this area a focusable button in addition to a drag target.
+    pub fn activate_on_click(mut self) -> Self {
+        self.activate_on_click = true;
+        self
+    }
 
     #[track_caller]
     pub fn show(self, ui: &mut Ui<'_>, children: impl FnOnce(&mut Ui<'_>)) -> DragAreaResponse {
@@ -144,6 +198,7 @@ impl DragArea {
 pub fn drag_area(label: impl Into<String>) -> DragArea {
     DragArea {
         label: label.into(),
+        activate_on_click: false,
         style: BoxStyle::default(),
     }
 }
@@ -158,6 +213,9 @@ impl WidgetSpec for DragArea {
                 label: self.label,
                 pointer: None,
                 ended: None,
+                activate_on_click: self.activate_on_click,
+                moved: false,
+                clicked: false,
                 last_pos: (0., 0.),
                 pending_delta: (0., 0.),
                 style: self.style,
@@ -177,11 +235,16 @@ impl WidgetSpec for DragArea {
             widget.style = self.style;
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
+        if widget.activate_on_click != self.activate_on_click {
+            widget.activate_on_click = self.activate_on_click;
+            dirty |= DirtyFlags::ACCESS;
+        }
         (
             dirty,
             DragAreaResponse {
                 delta: std::mem::take(&mut widget.pending_delta),
                 pressed: widget.pointer.is_some(),
+                clicked: std::mem::take(&mut widget.clicked) && !widget.style.disabled,
                 ended: widget.ended.take(),
             },
         )
