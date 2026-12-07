@@ -12,7 +12,6 @@ mod accessibility;
 mod attachment;
 mod mobile_back;
 mod selection;
-mod shortcuts;
 
 impl Session {
     fn mount_component(view: impl HostView + 'static, width: u32, height: u32) -> Result<Self> {

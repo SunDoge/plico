@@ -223,6 +223,8 @@ pub(crate) struct TreeInner {
     secondary_pressed: Option<SecondaryPress>,
     pointer_position: Option<KurboPoint>,
     pub(crate) focused: Option<NodeId>,
+    pub(crate) scoped_shortcuts: HashMap<NodeId, &'static [plico::Shortcut]>,
+    pub(crate) pending_shortcut: Option<(NodeId, plico::Shortcut)>,
     focus_reveal: Option<NodeId>,
     pub(crate) scroll_reveal: Option<(NodeId, Option<[f32; 2]>)>,
     pub(crate) option_focus: Option<NodeId>,
@@ -294,6 +296,8 @@ impl TreeInner {
             secondary_pressed: None,
             pointer_position: None,
             focused: None,
+            scoped_shortcuts: HashMap::new(),
+            pending_shortcut: None,
             focus_reveal: None,
             scroll_reveal: None,
             option_focus: None,
@@ -466,6 +470,7 @@ impl TreeInner {
             self.visibility.remove(id);
             self.hosted.nodes.retain(|&node| node != id);
             self.tooltips.remove(id);
+            self.scoped_shortcuts.remove(&id);
             self.native_drags.remove(id);
             self.native_drops.remove(id);
             if self.native_menus.remove(id) {
@@ -1481,6 +1486,7 @@ impl Tree {
         let mut ui = Ui::new(&mut self.inner, &self.theme, self.time, root, scratch);
         build(&mut ui);
         ui.finish_parent();
+        self.inner.pending_shortcut = None;
         self.inner.refresh_text_selection();
         self.needs_rebuild = self.inner.declaration_requested;
         self.needs_paint = true;
@@ -2069,6 +2075,48 @@ impl Tree {
         result
     }
 
+    fn activate_scoped_shortcut(&mut self, key: &plico::KeyEvent) -> bool {
+        if self.inner.scoped_shortcuts.is_empty() || !self.inner.window_focused {
+            return false;
+        }
+        let Some(focused) = self.inner.focused.filter(|&id| !self.inner.is_inert(id)) else {
+            return false;
+        };
+        let modal = self.inner.overlays.iter().rev().copied().find(|&id| {
+            self.inner
+                .pod(id)
+                .widget
+                .as_deref()
+                .is_some_and(Widget::is_modal)
+        });
+        if modal.is_some_and(|id| !self.inner.contains_node(id, focused)) {
+            return false;
+        }
+        let scoped = std::iter::successors(Some(focused), |&id| {
+            if Some(id) == modal {
+                None
+            } else {
+                self.inner.pod(id).parent
+            }
+        })
+        .find_map(|id| {
+            self.inner
+                .scoped_shortcuts
+                .get(&id)?
+                .iter()
+                .copied()
+                .find(|binding| binding.matches(key))
+                .map(|binding| (id, binding))
+        });
+        if let Some(hit) = scoped {
+            self.inner.pending_shortcut = Some(hit);
+            self.needs_rebuild = true;
+            true
+        } else {
+            false
+        }
+    }
+
     fn handle_widget_event(&mut self, event: &UiEvent) -> EventResult {
         match event {
             UiEvent::Pointer(ev) => {
@@ -2323,6 +2371,12 @@ impl Tree {
                         return r;
                     }
                     result = r;
+                }
+                if self.activate_scoped_shortcut(ev) {
+                    return EventResult {
+                        consume_key_text: true,
+                        ..EventResult::REBUILD
+                    };
                 }
                 if let Some(r) = self.run_context_shortcut(ev) {
                     return r;

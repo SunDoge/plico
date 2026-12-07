@@ -8,6 +8,7 @@ mod gallery_shell;
 mod menu;
 mod mobile_navigation;
 mod pointer;
+mod shortcuts;
 mod sidebar;
 mod toolbar;
 
@@ -49,6 +50,7 @@ enum Controls {
     MobileNavigation(mobile_navigation::Navigation),
     Alert(alert::Alert),
     Cursor(pointer::CursorDemo),
+    ScopedShortcuts(shortcuts::Scopes),
     Slider { config: SliderConfig, value: f64 },
     Switch { checked: bool, disabled: bool },
     TextInput { value: String, multiline: bool },
@@ -93,6 +95,7 @@ impl TreeView for Controls {
             Self::Toolbar(fixture) => fixture.show(ui),
             Self::MobileNavigation(navigation) => navigation.show(ui),
             Self::Cursor(cursor) => cursor.show(ui),
+            Self::ScopedShortcuts(scopes) => scopes.show(ui),
             Self::Slider { config, value } => {
                 let length = config.length as f32;
                 let (width, height) = if config.vertical {

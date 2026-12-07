@@ -45,6 +45,7 @@ impl<'t> Ui<'t> {
     ) -> Self {
         scratch.clear();
         tree.visibility.begin(parent);
+        tree.scoped_shortcuts.remove(&parent);
         Self {
             tree,
             theme,
@@ -131,6 +132,24 @@ impl<'t> Ui<'t> {
                     .downcast_mut::<crate::widgets::ScrollWidget>()
             })
             .map_or_else(Vec::new, crate::widgets::ScrollWidget::take_cross_scroll)
+    }
+
+    /// Register this container's shortcuts. The nearest matching focus
+    /// ancestor receives the activation after the focused widget has handled input.
+    /// Call once per container with all bindings.
+    pub fn scoped_shortcuts(
+        &mut self,
+        bindings: &'static [plico::Shortcut],
+    ) -> Option<plico::Shortcut> {
+        if !bindings.is_empty() {
+            self.tree.scoped_shortcuts.insert(self.parent, bindings);
+        }
+        let (owner, binding) = self.tree.pending_shortcut?;
+        if owner != self.parent {
+            return None;
+        }
+        self.tree.pending_shortcut = None;
+        bindings.contains(&binding).then_some(binding)
     }
 
     /// Observe how much of the current container is visible. Zero requires
@@ -258,7 +277,12 @@ impl<'t> Ui<'t> {
                 m.dep_type == Some(TypeId::of::<D>())
                     && m.dep.as_deref().and_then(|d| d.downcast_ref::<D>()) == Some(&dep)
             });
-        if hit {
+        if hit
+            && !self
+                .tree
+                .pending_shortcut
+                .is_some_and(|(owner, _)| self.tree.contains_node(id, owner))
+        {
             return;
         }
         if let Some(w) = self.tree.pod_mut(id).widget.as_deref_mut()
@@ -688,6 +712,7 @@ impl<'t> Ui<'t> {
     /// Non-generic parent push (keeps per-closure monomorphization to 3 lines).
     fn enter_parent(&mut self, child_id: NodeId) -> ParentFrame {
         self.tree.visibility.begin(child_id);
+        self.tree.scoped_shortcuts.remove(&child_id);
         let mut scratch = self.tree.child_scratch.pop().unwrap_or_default();
         scratch.clear();
         ParentFrame {
