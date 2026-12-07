@@ -19,7 +19,13 @@ cargo run -p plico-desktop --example cache
 cargo run -p plico-desktop --example incremental
 ```
 
-reports/cache/report.json 使用 1000 个文本节点、每种路径 80 个模拟时钟帧。下面是同一次本机 CPU 样本的中位数，包含准备和 scene 编码，不含 GPU、present、窗口事件或 FPS。两条路径均已使用共享 Scene；它们的差别是是否导出 placed 快照。
+当前示例使用新版 Tree 和 1000 个文本节点。每种路径采样 80 个模拟时钟帧。
+`reports/cache/report.json` 对比直接保留场景片段与每帧显式导出扁平场景的 CPU 时间。
+`reports/incremental/report.json` 记录单个宽度或透明度动画在各阶段的声明、布局和绘制次数。
+两个示例都不提交 GPU 或测量 present。
+
+下表保留旧 immediate 后端的历史样本。该实验测量的是导出 placed 快照的开销，
+与新版示例显式导出扁平场景的开销不同。
 
 | 情况 | snapshot 路径 | retained 路径 | 节点导出克隆（80 帧） |
 |---|---:|---:|---:|
@@ -27,7 +33,7 @@ reports/cache/report.json 使用 1000 个文本节点、每种路径 80 个模�
 | 单节点 opacity 动画 | 604µs | 535µs | 80,160 → 0 |
 | 单节点 width 动画 | 1,214µs | 1,107µs | 80,160 → 0 |
 
-同报告还对 1001 条命令各测 200 次：复现旧 Vec 深拷贝操作的中位数为 55,343ns，共享 Scene 快照为 21ns。这是一个局部操作的对比，不能作为整帧或整个 GUI 的加速倍数。
+历史报告还对 1001 条命令各测 200 次：复现旧 Vec 深拷贝操作的中位数为 55,343ns，共享 Scene 快照为 21ns。这是一个局部操作的对比，不能作为整帧或整个 GUI 的加速倍数。
 
 reports/cache/before/report.json 是修改前运行原 incremental 示例的直接结果，after/report.json 是修改后的同一示例。它们只有单次各阶段样本，用于保留历史证据，不据此声称稳定百分比。
 
@@ -38,4 +44,4 @@ reports/cache/before/report.json 是修改前运行原 incremental 示例的直�
 - retained_frame.rs 对 Controls/Motion 的两种路径逐像素比较，包含 Tooltip、WGSL、主题转场开始/中间/结束。
 - 对应版本的完整 workspace 测试、严格 Clippy、rustfmt 通过；静态 Gallery 场景覆盖浮层、标量、WGSL 与 Tooltip。历史测试数量不作为当前覆盖率承诺。
 
-当前 paint 变化仍完整编码 Scene；布局变化仍重新 flatten。共享命令上的写入/追加可能触发整份 COW 复制，主题转场合成也没有因此变成 O(1)。这轮减少的是不必要的输出复制与不可变快照深拷贝，尚未实现按节点/子树缓存绘制片段、局部命令重编码或完整 O(活跃节点) 的渲染管线。UI 函数执行和 core 协调仍有自身开销。
+上述旧后端在 paint 变化时完整编码 Scene，在布局变化时重新 flatten。共享命令上的写入/追加可能触发整份 COW 复制，主题转场合成也没有因此变成 O(1)。这轮减少的是不必要的输出复制与不可变快照深拷贝，尚未实现按节点/子树缓存绘制片段、局部命令重编码或完整 O(活跃节点) 的渲染管线。UI 函数执行和 core 协调仍有自身开销。

@@ -32,15 +32,11 @@ apps/gallery/src/workspace.rs
 apps/gallery/tests/theme_transition.rs
 apps/gallery/tests/wgpu.rs
 crates/plico-bevy/examples/overlay.rs
-crates/plico-desktop/examples/cache.rs
 crates/plico-desktop/examples/desktop-integration.rs
 crates/plico-desktop/examples/flatten_profile.rs
-crates/plico-desktop/examples/incremental.rs
 crates/plico-desktop/examples/layout-style.rs
 crates/plico-desktop/examples/memo_backend_probe.rs
 crates/plico-desktop/examples/performance.rs
-crates/plico-desktop/examples/property_work.rs
-crates/plico-desktop/examples/scene_cost.rs
 crates/plico-desktop/examples/scene_work.rs
 crates/plico-desktop/examples/scroll_work.rs
 crates/plico-desktop/examples/state_style.rs
