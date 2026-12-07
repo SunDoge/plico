@@ -67,8 +67,8 @@ impl TreeView for OverlaysApp {
             {
                 self.menu_pick = Some(idx);
             }
-            if let Some(act) =
-                split_button(ui, "Deploy", &["Staging", "Prod"], &mut self.split_open)
+            if let Some(act) = split_button("Deploy", &mut self.split_open).primary().menu_label("Deploy menu")
+                .show(ui, &["Staging", "Prod"])
             {
                 self.split_act = Some(act);
             }
@@ -208,4 +208,191 @@ fn a_short_alert_scrolls_its_message_without_moving_its_actions_or_the_page() {
     assert!(bounds(&ui, SemanticRole::Label, &message)[1] < body[1]);
     assert_eq!(bounds(&ui, SemanticRole::Button, "Save"), action);
     assert_eq!(bounds(&ui, SemanticRole::Label, "Background"), background);
+}
+
+#[test]
+fn menu_search_cycles_matches_and_preserves_space_activation() {
+    use plico_renderer::{KeyEvent, KeyPhase, Modifiers, UiEvent};
+    use std::time::Duration;
+
+    #[derive(Default)]
+    struct Menu {
+        open: bool,
+        chosen: Option<usize>,
+    }
+
+    impl TreeView for Menu {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            let items = ["Italic", "Inspector", "New Rules", "New Révision"];
+            if let Some(chosen) = action_menu("Actions", &mut self.open).show(ui, &items) {
+                self.chosen = Some(chosen);
+            }
+        }
+    }
+
+    let mut t = TreeTester::with_viewport(Menu::default(), Size::new(400., 300.));
+    let focused = |tester: &TreeTester<Menu>, label| {
+        let snapshot = tester.semantics();
+        let id = snapshot
+            .nodes
+            .iter()
+            .find(|node| node.label.as_deref() == Some(label))
+            .unwrap()
+            .id;
+        assert_eq!(snapshot.focus, Some(id), "focus was expected on {label}");
+    };
+    t.click("Actions");
+    focused(&t, "Italic");
+    for label in ["Inspector", "Italic"] {
+        t.press_key("i");
+        focused(&t, label);
+    }
+    let shortcut = UiEvent::Key(KeyEvent::logical(KeyPhase::Down, "b", Modifiers::CONTROL));
+    assert!(!t.source.dispatch(&mut t.text, shortcut).handled);
+    focused(&t, "Italic");
+    t.advance(Duration::from_secs(1));
+    for key in ["N", "E", "W", "Space", "r", "é"] {
+        let key = UiEvent::Key(KeyEvent::logical(KeyPhase::Down, key, Modifiers::SHIFT));
+        assert!(t.source.dispatch(&mut t.text, key).consume_key_text);
+        t.frame();
+    }
+    assert!(t.view().open);
+    focused(&t, "New Révision");
+    t.advance(Duration::from_secs(1));
+    t.press_key("Space");
+    assert_eq!(t.view().chosen, Some(3));
+    assert!(!t.view().open);
+    focused(&t, "Actions");
+    t.press_key("ArrowUp");
+    focused(&t, "New Révision");
+    t.press_key("n");
+    focused(&t, "New Rules");
+    t.press_key("Escape");
+    t.press_key("ArrowUp");
+    t.press_key("Space");
+    assert_eq!(t.view().chosen, Some(3), "reopening should clear typeahead");
+    assert!(!t.view().open);
+}
+
+#[test]
+fn split_button_keeps_one_tab_stop_and_attaches_its_menu_without_reflow() {
+    use plico_renderer::{KeyEvent, KeyPhase, Modifiers, SemanticRole, UiEvent};
+
+    #[derive(Default)]
+    struct Split {
+        open: bool,
+    }
+
+    impl TreeView for Split {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            column().padding(15.).gap(10.).width(240.).show(ui, |ui| {
+                button("Before").show(ui);
+                split_button("Deploy", &mut self.open).show(ui, &["Staging", "Production"]);
+                button("After").show(ui);
+            });
+        }
+    }
+
+    let mut t = TreeTester::with_viewport(Split::default(), Size::new(420., 360.));
+    let node = |tester: &TreeTester<Split>, label| {
+        tester
+            .semantics()
+            .nodes
+            .iter()
+            .find(|node| node.label.as_deref() == Some(label))
+            .unwrap()
+            .clone()
+    };
+    let after = node(&t, "After");
+    let main = t
+        .semantics()
+        .nodes
+        .iter()
+        .find(|node| node.role == SemanticRole::Button && node.label.as_deref() == Some("Deploy"))
+        .unwrap()
+        .clone();
+    let arrow = node(&t, "More options");
+    t.click("Before");
+    t.press_key("Tab");
+    assert_eq!(t.semantics().focus, Some(main.id));
+    t.press_key("ArrowRight");
+    assert_eq!(t.semantics().focus, Some(arrow.id));
+    t.press_key("Tab");
+    assert_eq!(t.semantics().focus, Some(after.id));
+    t.click("Before");
+    t.press_key("Tab");
+    t.press_key("ArrowLeft");
+    assert_eq!(t.semantics().focus, Some(main.id));
+    let alt_down = UiEvent::Key(KeyEvent::logical(
+        KeyPhase::Down,
+        "ArrowDown",
+        Modifiers::ALT,
+    ));
+    assert!(t.source.dispatch(&mut t.text, alt_down).handled);
+    t.frame();
+    let panel = t
+        .semantics()
+        .nodes
+        .iter()
+        .find(|node| node.role == SemanticRole::Menu)
+        .unwrap()
+        .bounds;
+    assert_eq!(node(&t, "After").bounds, after.bounds);
+    assert!(panel[1] >= arrow.bounds[3]);
+    assert_eq!(t.semantics().focus, Some(node(&t, "Staging").id));
+    t.press_key("Escape");
+    assert!(!t.view().open);
+    assert_eq!(t.semantics().focus, Some(arrow.id));
+}
+
+#[test]
+fn rtl_split_button_mirrors_navigation_and_can_disable_only_its_main_action() {
+    struct Split {
+        open: bool,
+        action_disabled: bool,
+    }
+
+    impl TreeView for Split {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            ui.provide(plico::Direction::Rtl, |ui| {
+                split_button("Publish", &mut self.open)
+                    .action_disabled(self.action_disabled)
+                    .show(ui, &["Schedule"]);
+            });
+        }
+    }
+
+    let mut t = TreeTester::with_viewport(
+        Split {
+            open: false,
+            action_disabled: false,
+        },
+        Size::new(360., 280.),
+    );
+    let snapshot = t.semantics();
+    let primary = snapshot
+        .nodes
+        .iter()
+        .find(|node| {
+            node.role == plico_renderer::SemanticRole::Button
+                && node.label.as_deref() == Some("Publish")
+        })
+        .unwrap();
+    let arrow = snapshot
+        .nodes
+        .iter()
+        .find(|node| node.label.as_deref() == Some("More options"))
+        .unwrap();
+    assert!(arrow.bounds[2] <= primary.bounds[0]);
+    t.press_key("Tab");
+    assert_eq!(t.semantics().focus, Some(primary.id));
+    t.press_key("ArrowLeft");
+    assert_eq!(t.semantics().focus, Some(arrow.id));
+
+    t.view_mut().action_disabled = true;
+    t.frame();
+    t.press_key("ArrowRight");
+    assert_eq!(t.semantics().focus, Some(arrow.id));
+    t.press_key("ArrowDown");
+    assert!(t.view().open);
 }

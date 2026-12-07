@@ -126,7 +126,9 @@ impl Widget for ButtonWidget {
     }
 
     fn tab_stop(&self) -> bool {
-        !self.semantics.is_choice() || self.style.selected
+        self.semantics
+            .group_tab_stop
+            .unwrap_or_else(|| !self.semantics.is_choice() || self.style.selected)
     }
 
     fn pointer_cursor(&self) -> Option<crate::CursorStyle> {
@@ -397,6 +399,20 @@ impl Widget for ButtonWidget {
             UiEvent::Key(ev)
                 if cx.focused()
                     && ev.phase == KeyPhase::Down
+                    && self.semantics.group_tab_stop.is_some()
+                    && !ev.repeat
+                    && ((ev.modifiers.is_empty()
+                        && matches!(ev.key.as_str(), "ArrowLeft" | "ArrowRight"))
+                        || (ev.modifiers == plico::Modifiers::ALT
+                            && ev.key == "ArrowDown"
+                            && !self.semantics.menu_keys())) =>
+            {
+                self.pending_click = ChoiceNavigation::from_key(&ev.key).map(Activation::Navigate);
+                EventResult::REBUILD
+            }
+            UiEvent::Key(ev)
+                if cx.focused()
+                    && ev.phase == KeyPhase::Down
                     && ev.modifiers.is_empty()
                     && self.semantics.is_choice()
                     && let Some(intent) = ChoiceNavigation::from_key(&ev.key) =>
@@ -466,6 +482,7 @@ impl Widget for ButtonWidget {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct ButtonSemantics {
     keep_focus: bool,
+    group_tab_stop: Option<bool>,
     underline: bool,
     role: Option<plico_renderer::SemanticRole>,
     popup: Option<(plico_renderer::SemanticPopup, bool)>,
@@ -552,6 +569,11 @@ impl<'t> Button<'t> {
     pub(super) fn choice(mut self, role: SemanticRole, underline: bool) -> Self {
         self.semantics.underline = underline;
         self.semantics.role = Some(role);
+        self
+    }
+
+    pub(super) fn split_segment(mut self, tab_stop: bool) -> Self {
+        self.semantics.group_tab_stop = Some(tab_stop);
         self
     }
 

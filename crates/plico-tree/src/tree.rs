@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use kurbo::{Affine, Point as KurboPoint, Rect};
 use peniko::Fill;
-use plico::{CursorStyle, DisplayPreferences, Edges};
+use plico::{CursorStyle, DisplayPreferences, Edges, widgets::PrefixSearch};
 use plico_renderer::{
     KeyPhase, PointerButton, PointerPhase, Scene, SemanticNode, SemanticRole, SemanticSnapshot,
     SemanticStates, TextContext, UiEvent,
@@ -22,6 +22,8 @@ use crate::{
         BoxConstraints, DirtyFlags, EventCx, EventResult, LayoutCx, PaintCx, Point, Size, Widget,
     },
 };
+
+mod menu_keyboard;
 
 /// Transparent root container widget.
 struct RootWidget;
@@ -221,6 +223,7 @@ pub(crate) struct TreeInner {
     pub(crate) overlays: Vec<NodeId>,
     pub(crate) modal_openers: HashMap<NodeId, NodeId>,
     pub(crate) popup_controls: HashMap<NodeId, NodeId>,
+    menu_search: Option<(NodeId, PrefixSearch)>,
     pub(crate) native_menus: crate::widgets::native_menu::NativeMenus,
     pub(crate) embedded_views: crate::embedded_view::EmbeddedViews,
     pub(crate) semantics_revision: u64,
@@ -276,6 +279,7 @@ impl TreeInner {
             overlays: Vec::new(),
             modal_openers: HashMap::new(),
             popup_controls: HashMap::new(),
+            menu_search: None,
             native_menus: Default::default(),
             embedded_views: Default::default(),
             semantics_revision: 0,
@@ -784,6 +788,13 @@ impl TreeInner {
     pub(crate) fn close_popup(&mut self, popup: NodeId, anchor: NodeId) {
         self.popup_controls.remove(&anchor);
         self.modal_openers.remove(&popup);
+        if self
+            .menu_search
+            .as_ref()
+            .is_some_and(|(menu, _)| *menu == popup)
+        {
+            self.menu_search = None;
+        }
         self.tooltips.popup_closed(anchor);
         if self.focused.is_some_and(|id| self.contains_node(popup, id)) {
             let restore = self
@@ -1606,51 +1617,6 @@ impl Tree {
         )
     }
 
-    fn top_interactive_overlay(&self) -> Option<NodeId> {
-        self.inner
-            .overlays
-            .iter()
-            .rev()
-            .find(|&&id| !self.inner.is_inert(id))
-            .copied()
-    }
-
-    fn focused_menu(&self) -> Option<(NodeId, NodeId)> {
-        let menu = self.top_interactive_overlay()?;
-        let widget = self.inner.pod(menu).widget.as_deref()?;
-        let opener = widget.overlay_anchor()?;
-        let focused = self.inner.focused?;
-        (widget.is_menu_overlay() && (opener == focused || self.inner.contains_node(menu, focused)))
-            .then_some((menu, opener))
-    }
-
-    fn move_menu_focus(&mut self, key: &str) -> bool {
-        if !matches!(key, "ArrowDown" | "ArrowUp" | "Home" | "End") {
-            return false;
-        }
-        let Some((id, _)) = self.focused_menu() else {
-            return false;
-        };
-        let mut items = Vec::new();
-        self.inner.collect_focusable(id, &mut items);
-        let Some(&first) = items.first() else {
-            return true;
-        };
-        let index = self
-            .inner
-            .focused
-            .and_then(|focused| items.iter().position(|&item| item == focused));
-        let next = match (key, index) {
-            ("End", _) | ("ArrowUp", None) => items[items.len() - 1],
-            ("ArrowUp", Some(index)) => items[(index + items.len() - 1) % items.len()],
-            ("ArrowDown", Some(index)) => items[(index + 1) % items.len()],
-            _ => first,
-        };
-        self.inner.focus_with_reveal(next);
-        self.needs_paint = true;
-        true
-    }
-
     fn handle_widget_event(&mut self, event: &UiEvent) -> EventResult {
         match event {
             UiEvent::Pointer(ev) => {
@@ -1749,6 +1715,9 @@ impl Tree {
                 }
             }
             UiEvent::Key(ev) => {
+                if let Some(result) = self.menu_typeahead(ev) {
+                    return result;
+                }
                 if let Some(result) = self.handle_find_shortcut(ev) {
                     return result;
                 }

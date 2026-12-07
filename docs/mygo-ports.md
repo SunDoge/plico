@@ -21,6 +21,16 @@ Rust 确定性测试覆盖 29 项的周期、静止姿势、定时器与关键�
 来源为 MyGO `2b2ff53d`，原始 SVG、动画关键帧与时序来自 loading.dev。
 [MyGO 许可证](../licenses/MyGo-MIT.txt) · [loading.dev 版权声明](../licenses/Loading-dev-MIT.md) · [GPU 回归](../apps/gallery-bun-tests/gpu/loading-indicators.test.ts)
 
+## Retained 菜单与拆分按钮
+
+`plico_tree::widgets::split_button(label, open).show(ui, items)` 将主操作和菜单箭头
+放在同一个控件面内。下拉菜单以箭头为锚点，打开时不参与父布局。两个操作段共用一个
+Tab 停靠点，方向键在两段之间移动，主操作获得焦点时可用 Alt+↓ 打开菜单。
+绘制菜单支持 Unicode 前缀、连续按同一字母循环，以及输入中的空格与空闲时确认之间的区分。
+
+行为参考 MyGO `e577a4d7` 的 `ui/splitbutton.go` 与 `ui/popovermenu.go`。
+[MyGO 许可证](../licenses/MyGo-MIT.txt) · [键盘与布局测试](../crates/plico-tree/tests/overlays.rs)
+
 ## 已有实现
 
 [反馈与数值控件规格](mygo-indicators.md)记录六个控件的 MyGO 源码契约和整批验收项。

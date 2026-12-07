@@ -49,6 +49,7 @@ mod selection;
 pub mod shader;
 pub mod slider;
 mod slider_track;
+mod split_button;
 mod suggestions;
 pub mod svg;
 pub mod text;
@@ -99,9 +100,7 @@ pub use navigation::{
 };
 pub use number_input::{NumberInput, number_input};
 pub use overlay::{Modal, ModalWidget, modal};
-pub use overlays::{
-    SplitAction, command_palette, radio_group, split_button, toast_host, toggle_button,
-};
+pub use overlays::{command_palette, radio_group, toast_host, toggle_button};
 pub use popup::{ActionMenu, AnchoredPopover, action_menu, anchored_popover};
 pub use range_slider::{RangeSlider, range_slider};
 pub use scroll::{Scroll, ScrollAxis, ScrollWidget, scroll};
@@ -110,6 +109,7 @@ pub use select::{Select, SelectOption, select};
 pub use selection::{Selection, segmented, tabs};
 pub use shader::{Shader, ShaderWidget, shader};
 pub use slider::{Slider, SliderWidget, slider};
+pub use split_button::{SplitAction, SplitButton, split_button};
 pub use suggestions::{
     SuggestionField, SuggestionResponse, TokenField, autocomplete, combobox, token_field,
 };

@@ -1,11 +1,10 @@
 //! Complete selection & overlay control family composed from `plico-tree` owned builders.
 //!
 //! Covers: `toggle_button`, `radio_group`,
-//! `menu_button`, `split_button`, `command_palette`,
-//! `tooltip`, and `toast_host`.
+//! `command_palette` and `toast_host`.
 
 use crate::{
-    style::{Align, Color, Elevation},
+    style::{Align, Color},
     ui::Ui,
     widgets::{
         InputNavigation, Tone, button, button_base, column, divider, modal, radio, row, scroll,
@@ -52,54 +51,6 @@ pub fn radio_group(ui: &mut Ui<'_>, items: &[&str], selected: &mut usize) -> boo
         });
     });
     changed
-}
-
-/// Action emitted by [`split_button`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SplitAction {
-    Primary,
-    Menu(usize),
-}
-
-/// Primary action button paired with an attached dropdown menu.
-#[track_caller]
-#[rustfmt::skip]
-pub fn split_button(
-    ui: &mut Ui<'_>,
-    primary_label: &str,
-    items: &[&str],
-    open: &mut bool,
-) -> Option<SplitAction> {
-    let mut action = None;
-    ui.scope(|ui| {
-        column().gap(4.).show(ui, |ui| {
-            row().gap(1.).align(Align::Center).show(ui, |ui| {
-                if button(primary_label).primary().show(ui).clicked() {
-                    action = Some(SplitAction::Primary);
-                    *open = false;
-                }
-                if button("▾").aria_label(format!("{primary_label} menu")).primary().width(30.).show(ui).clicked() {
-                    *open = !*open;
-                }
-            });
-            if *open {
-                column().width(200.).padding(4.).gap(2.).radius(8.).background(Color::Panel).border(1., Color::Border)
-                    .elevation(Elevation::FLOATING).show(ui, |ui| {
-                        for (i, &item) in items.iter().enumerate() {
-                            if button_base(item).key(i).width_full().padding_x(10.).padding_y(6.).radius(6.)
-                                .hover_background(Color::ControlHover).show_children(ui, |ui| {
-                                    text(item).font_size(13.).show(ui);
-                                }).clicked()
-                            {
-                                action = Some(SplitAction::Menu(i));
-                                *open = false;
-                            }
-                        }
-                    });
-            }
-        });
-    });
-    action
 }
 
 /// Modal keyboard-navigated command palette; returns the activated command index if any.

@@ -515,25 +515,32 @@ impl<'a> ActionMenu<'a> {
     pub fn show(self, ui: &mut Ui<'_>, items: &[&str]) -> Option<usize> {
         self.popup
             .show_popup(ui, SemanticPopup::Menu, |ui| {
-                let mut selected = None;
-                column().gap(2.).show(ui, |ui| {
-                    for (index, &label) in items.iter().enumerate() {
-                        if button(label)
-                            .menu_item()
-                            .key(index)
-                            .ghost()
-                            .width_full()
-                            .show(ui)
-                            .clicked()
-                        {
-                            selected = Some(index);
-                        }
-                    }
-                });
+                let selected = menu_items(ui, items);
                 (selected, selected.is_some())
             })
             .flatten()
     }
+}
+
+/// Declare the indexed commands shared by menu buttons and split controls.
+#[track_caller]
+pub(super) fn menu_items(ui: &mut Ui<'_>, items: &[&str]) -> Option<usize> {
+    let mut selected = None;
+    column().gap(2.).show(ui, |ui| {
+        for (index, &label) in items.iter().enumerate() {
+            if button(label)
+                .menu_item()
+                .key(index)
+                .ghost()
+                .width_full()
+                .show(ui)
+                .clicked()
+            {
+                selected = Some(index);
+            }
+        }
+    });
+    selected
 }
 
 pub fn action_menu<'a>(label: impl Into<Cow<'a, str>>, open: &'a mut bool) -> ActionMenu<'a> {

@@ -99,7 +99,6 @@ apps/gallery/src/component_preview/shader.rs
 apps/gallery/src/component_preview/skeleton.rs
 apps/gallery/src/component_preview/slide_to_confirm.rs
 apps/gallery/src/component_preview/slider__sakuga_speed.rs
-apps/gallery/src/component_preview/split_button.rs
 apps/gallery/src/component_preview/split_pane.rs
 apps/gallery/src/component_preview/stat.rs
 apps/gallery/src/component_preview/switch__sakuga_splash.rs
@@ -192,6 +191,7 @@ apps/gallery/src/component_preview_legacy/slider__stepped.rs
 apps/gallery/src/component_preview_legacy/slider__stepped_range.rs
 apps/gallery/src/component_preview_legacy/slider__vertical.rs
 apps/gallery/src/component_preview_legacy/spinner.rs
+apps/gallery/src/component_preview_legacy/split_button.rs
 apps/gallery/src/component_preview_legacy/stepper.rs
 apps/gallery/src/component_preview_legacy/switch.rs
 apps/gallery/src/component_preview_legacy/switch__states.rs
