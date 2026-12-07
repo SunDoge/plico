@@ -30,6 +30,7 @@ pub struct SliderWidget {
     pub style: BoxStyle,
     vertical: bool,
     channel_inset: Option<f32>,
+    unstyled: bool,
     dragging: bool,
     touch_pending: Option<(f64, f64)>,
     pending_value: Option<f64>,
@@ -98,6 +99,9 @@ impl Widget for SliderWidget {
     }
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
+        if self.unstyled {
+            return;
+        }
         let range = self.range();
         let track = Track::new(cx.rect(), self.vertical, range.tick_count());
         track.paint(cx, scene, range);
@@ -226,6 +230,7 @@ pub struct Slider<'t> {
     style: BoxStyle,
     vertical: bool,
     channel_inset: Option<f32>,
+    unstyled: bool,
 }
 
 impl<'t> Slider<'t> {
@@ -233,6 +238,12 @@ impl<'t> Slider<'t> {
 
     pub fn key(mut self, key: impl Hash) -> Self {
         self.key = Some(Key::of(key));
+        self
+    }
+
+    /// Keep pointer and keyboard input while the caller supplies its own track and thumb.
+    pub fn unstyled(mut self) -> Self {
+        self.unstyled = true;
         self
     }
 
@@ -247,7 +258,8 @@ impl<'t> Slider<'t> {
         self
     }
 
-    pub(super) fn channel_inset(mut self, inset: f32) -> Self {
+    /// Set the pointer channel inset for a custom slider track.
+    pub fn channel_inset(mut self, inset: f32) -> Self {
         self.channel_inset = Some(inset);
         self
     }
@@ -281,6 +293,7 @@ impl WidgetSpec for Slider<'_> {
                 style: self.style,
                 vertical: self.vertical,
                 channel_inset: self.channel_inset,
+                unstyled: self.unstyled,
                 dragging: false,
                 touch_pending: None,
                 pending_value: None,
@@ -328,6 +341,10 @@ impl WidgetSpec for Slider<'_> {
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
         widget.channel_inset = self.channel_inset;
+        if widget.unstyled != self.unstyled {
+            widget.unstyled = self.unstyled;
+            dirty |= DirtyFlags::PAINT;
+        }
         if widget.style.disabled {
             widget.dragging = false;
         }
@@ -360,6 +377,7 @@ pub fn slider<'t>(
         step: 0.,
         vertical: false,
         channel_inset: None,
+        unstyled: false,
         style: BoxStyle::default(),
     }
 }

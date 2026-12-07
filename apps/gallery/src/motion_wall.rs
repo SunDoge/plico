@@ -1,4 +1,5 @@
 //! Interactive specimens driven by a common clock and independent phases.
+mod retained;
 use crate::{LOGO, icons};
 use plico::{
     Easing, ImageAsset,

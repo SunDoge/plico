@@ -311,6 +311,11 @@ impl<'t> Ui<'t> {
     }
 
     #[inline]
+    pub fn current_pressed(&self) -> bool {
+        self.tree.pressed == Some(self.parent)
+    }
+
+    #[inline]
     pub fn is_hovered(&self, id: NodeId) -> bool {
         self.tree.hovered == Some(id)
     }
@@ -371,11 +376,34 @@ impl<'t> Ui<'t> {
     /// Animate a declaration or layout value toward `target` with a curve, spring, or delay.
     #[track_caller]
     pub fn animate_to(&mut self, target: f32, animation: plico::Animation) -> f32 {
+        self.animate_channel(None, target, animation)
+    }
+
+    /// Animate an item identified by a business key at this declaration site.
+    #[track_caller]
+    pub fn animate_to_keyed(
+        &mut self,
+        key: impl Hash,
+        target: f32,
+        animation: plico::Animation,
+    ) -> f32 {
+        let site = Key::caller(Location::caller());
+        self.animate_channel(Some(Key::of(("animation", site, key))), target, animation)
+    }
+
+    #[track_caller]
+    fn animate_channel(
+        &mut self,
+        key: Option<Key>,
+        target: f32,
+        animation: plico::Animation,
+    ) -> f32 {
         assert!(target.is_finite(), "animation target must be finite");
         animation.validate();
         let now = self.now();
         let reduced = self.display_preferences().reduce_motion;
         let (_, (value, active)) = self.widget(AnimateChannelSpec {
+            key,
             target,
             animation,
             now,
@@ -639,6 +667,7 @@ impl Widget for AnimateChannelWidget {
 }
 
 struct AnimateChannelSpec {
+    key: Option<Key>,
     target: f32,
     animation: plico::Animation,
     now: std::time::Duration,
@@ -648,6 +677,10 @@ struct AnimateChannelSpec {
 impl WidgetSpec for AnimateChannelSpec {
     type Widget = AnimateChannelWidget;
     type Response = (f32, bool);
+
+    fn explicit_key(&self) -> Option<Key> {
+        self.key
+    }
 
     fn mount(self) -> (Self::Widget, Self::Response) {
         let mut channel = plico::ValueChannel::new(self.target, self.now);

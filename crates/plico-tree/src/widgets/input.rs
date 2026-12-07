@@ -87,6 +87,9 @@ pub struct TextInputWidget {
     validation_error: String,
     multiline: bool,
     buffer: TextBuffer,
+    password_visible: bool,
+    password_caret: std::cell::Cell<Option<[f32; 4]>>,
+    password_revision: Option<u64>,
     hit_layout: RefCell<Option<rendering::InputLayout>>,
     vertical_goal: Option<(u64, f32)>,
     drag_selection: Option<editing::DragSelection>,
@@ -174,7 +177,11 @@ impl Widget for TextInputWidget {
     }
 
     fn ime_text(&self) -> Option<&str> {
-        (!self.style.disabled).then_some(self.value.as_str())
+        (!self.style.disabled && !self.buffer.is_secret()).then_some(self.value.as_str())
+    }
+
+    fn accepts_text_input(&self) -> bool {
+        !self.style.disabled
     }
 
     fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
@@ -209,21 +216,28 @@ impl Widget for TextInputWidget {
         if self.style.disabled {
             return None;
         }
-        let state = self.buffer.ime_snapshot()?;
+        let secret = self.buffer.is_secret();
+        let state = self.buffer.ime_snapshot().unwrap_or_default();
         Some(WidgetImeState {
-            cursor_area: self.buffer.caret_box().unwrap_or([
-                self.style.padding.left,
-                0.,
-                self.style.padding.left + 1.,
-                self.font_size,
-            ]),
+            cursor_area: self
+                .buffer
+                .caret_box()
+                .or(self.password_caret.get())
+                .unwrap_or([
+                    self.style.padding.left,
+                    0.,
+                    self.style.padding.left + 1.,
+                    self.font_size,
+                ]),
             surrounding_text: state.surrounding,
             surrounding_cursor: state.surrounding_cursor,
             surrounding_anchor: state.surrounding_anchor,
             selection_utf16: state.selection,
             selection_reversed: state.selection_reversed,
             marked_range_utf16: state.marked_range,
-            purpose: if self.numeric.is_some() {
+            purpose: if secret {
+                WidgetImePurpose::Password
+            } else if self.numeric.is_some() {
                 WidgetImePurpose::Number
             } else {
                 WidgetImePurpose::Normal
@@ -333,7 +347,7 @@ impl Widget for TextInputWidget {
                 .extend(controls.filter(|_| expanded).map(crate::NodeId::raw));
         }
         node.label = Some(self.label.clone());
-        node.value = Some(self.value.clone());
+        node.value = (!self.buffer.is_secret()).then(|| self.value.clone());
         node.disabled = self.style.disabled;
         node.states.search = self.search;
         if !self.description.is_empty() {
@@ -363,7 +377,8 @@ impl Widget for TextInputWidget {
 pub struct TextInput<'t> {
     key: Option<Key>,
     label: Cow<'t, str>,
-    value: &'t mut String,
+    value: InputValue<'t>,
+    password_visible: bool,
     placeholder: Cow<'t, str>,
     style: BoxStyle,
     font_size: Option<f32>,
@@ -385,11 +400,22 @@ pub struct TextInput<'t> {
     initial_selection: Option<(usize, usize)>,
 }
 
+enum InputValue<'t> {
+    String(&'t mut String),
+    Secret(&'t TextBuffer),
+}
+
 impl<'t> TextInput<'t> {
     impl_box_style_methods!(style);
 
     pub fn key(mut self, key: impl Hash) -> Self {
         self.key = Some(Key::of(key));
+        self
+    }
+
+    /// Reveal only the painted password. Clipboard, IME and accessibility stay protected.
+    pub fn password_visible(mut self, visible: bool) -> Self {
+        self.password_visible = visible;
         self
     }
 
@@ -537,11 +563,15 @@ impl WidgetSpec for TextInput<'_> {
     }
 
     fn mount(self) -> (Self::Widget, Self::Response) {
-        let buffer = editing::new_buffer(self.value, self.multiline);
+        let buffer = match self.value {
+            InputValue::String(value) => editing::new_buffer(value, self.multiline),
+            InputValue::Secret(buffer) => buffer.clone(),
+        };
         if let Some((start, end)) = self.initial_selection {
             buffer.edit(InputEdit::SelectRange(start, end));
         }
-        let value = buffer.text().expect("ordinary input buffer");
+        let value = buffer.text().unwrap_or_default();
+        let password_revision = buffer.is_secret().then(|| buffer.value_revision());
         let cached_arc = Arc::from(value.as_str());
         (
             TextInputWidget {
@@ -562,6 +592,9 @@ impl WidgetSpec for TextInput<'_> {
                 validation_error: self.validation_error.into_owned(),
                 multiline: self.multiline,
                 buffer,
+                password_visible: self.password_visible,
+                password_caret: Default::default(),
+                password_revision,
                 hit_layout: RefCell::new(None),
                 vertical_goal: None,
                 drag_selection: None,
@@ -597,19 +630,40 @@ impl WidgetSpec for TextInput<'_> {
             dirty |= DirtyFlags::PAINT;
         }
         let pending = std::mem::take(&mut widget.pending_edit);
-        let changed = pending
-            && !self.style.disabled
-            && widget.buffer.with_value(|value| {
-                if value == self.value.as_str() {
-                    return false;
+        let changed = match self.value {
+            InputValue::String(value) => {
+                let changed = pending
+                    && !self.style.disabled
+                    && !widget.buffer.is_secret()
+                    && widget.buffer.with_value(|current| {
+                        if current == value.as_str() {
+                            return false;
+                        }
+                        current.clone_into(value);
+                        true
+                    });
+                if widget.multiline != self.multiline || widget.buffer.is_secret() {
+                    widget.buffer = editing::new_buffer(value, self.multiline);
+                } else if (!pending || self.style.disabled) && (widget.value != *value || pending) {
+                    widget.buffer.set(value.clone().into());
                 }
-                value.clone_into(self.value);
-                true
-            });
-        if widget.multiline != self.multiline {
-            widget.buffer = editing::new_buffer(self.value, self.multiline);
-        } else if (!pending || self.style.disabled) && (widget.value != *self.value || pending) {
-            widget.buffer.set(self.value.clone().into());
+                changed
+            }
+            InputValue::Secret(buffer) => {
+                if !widget.buffer.same_storage(buffer) {
+                    widget.buffer = buffer.clone();
+                    widget.hit_layout.get_mut().take();
+                    widget.password_caret.set(None);
+                    dirty |= DirtyFlags::ACCESS | DirtyFlags::PAINT;
+                }
+                pending && !self.style.disabled
+            }
+        };
+        if widget.password_visible != self.password_visible {
+            widget.password_visible = self.password_visible;
+            widget.hit_layout.get_mut().take();
+            widget.password_caret.set(None);
+            dirty |= DirtyFlags::PAINT;
         }
         let submitted = std::mem::take(&mut widget.pending_submit) && !self.style.disabled;
         widget.find_navigation = self.find_navigation;
@@ -624,7 +678,21 @@ impl WidgetSpec for TextInput<'_> {
         } else {
             widget.pending_nav.take()
         };
-        if widget
+        let password_revision = widget
+            .buffer
+            .is_secret()
+            .then(|| widget.buffer.value_revision());
+        if widget.password_revision != password_revision {
+            widget.password_revision = password_revision;
+            dirty |= DirtyFlags::ACCESS | DirtyFlags::PAINT;
+        }
+        if password_revision.is_some() {
+            if !widget.value.is_empty() {
+                widget.value.clear();
+                widget.cached_arc = Arc::from("");
+                dirty |= DirtyFlags::ACCESS | DirtyFlags::PAINT;
+            }
+        } else if widget
             .buffer
             .with_value(|value| value != widget.value.as_str())
         {
@@ -678,10 +746,24 @@ impl WidgetSpec for TextInput<'_> {
 /// Declare a controlled single-line text input.
 #[inline]
 pub fn text_input<'t>(label: impl Into<Cow<'t, str>>, value: &'t mut String) -> TextInput<'t> {
+    input(label.into(), InputValue::String(value))
+}
+
+/// Declare a password input backed by an application-owned secret buffer.
+pub fn password_input<'t>(label: impl Into<Cow<'t, str>>, buffer: &'t TextBuffer) -> TextInput<'t> {
+    assert!(
+        buffer.is_secret(),
+        "password_input requires a secret TextBuffer"
+    );
+    input(label.into(), InputValue::Secret(buffer))
+}
+
+fn input<'t>(label: Cow<'t, str>, value: InputValue<'t>) -> TextInput<'t> {
     TextInput {
         key: None,
-        label: label.into(),
+        label,
         value,
+        password_visible: false,
         placeholder: Cow::Borrowed(""),
         style: BoxStyle::default(),
         font_size: None,

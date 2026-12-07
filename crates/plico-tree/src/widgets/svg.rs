@@ -86,7 +86,7 @@ impl Widget for SvgWidget {
             self.icon,
             |scene, img, rect, alpha, transform| {
                 let [iw, ih] = img.size();
-                if iw > 0. && ih > 0. {
+                if iw > 0. && ih > 0. && rect.width() > 0. && rect.height() > 0. {
                     let sx = rect.width() / f64::from(iw);
                     let sy = rect.height() / f64::from(ih);
                     let transform = transform

@@ -185,3 +185,45 @@ fn native_menu_uses_its_window_and_ignores_a_reply_for_an_old_document() {
     tester.frame();
     assert_eq!(tester.view().0, edited);
 }
+
+#[test]
+fn password_reveal_keeps_platform_text_and_clipboard_protected() {
+    struct Password {
+        buffer: plico::TextBuffer,
+        reveal: bool,
+    }
+
+    impl TreeView for Password {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            password_input("Password", &self.buffer)
+                .password_visible(self.reveal)
+                .show(ui);
+        }
+    }
+
+    let mut tester = TreeTester::new(Password {
+        buffer: plico::TextBuffer::secret(),
+        reveal: false,
+    });
+    tester.focus_input("Password");
+    tester.source.dispatch(
+        &mut tester.text,
+        UiEvent::Ime(ImeEvent::Commit("鍵😀".into())),
+    );
+    tester.frame();
+    assert!(tester.view().buffer.with_value(|value| value == "鍵😀"));
+    for reveal in [false, true] {
+        tester.source.update(|view| {
+            view.reveal = reveal;
+            view.buffer.edit(plico::InputEdit::SelectAll);
+        });
+        tester.frame();
+        assert!(tester.source.selected_text().is_none());
+        let ime = tester.source.ime_state().unwrap();
+        assert_eq!(ime.purpose, plico_renderer::WidgetImePurpose::Password);
+        assert!(ime.surrounding_text.is_empty());
+        let password = tester.find("Password").unwrap();
+        assert_eq!(password.value, None);
+        assert!(!tester.semantics().input_text.contains_key(&password.id));
+    }
+}

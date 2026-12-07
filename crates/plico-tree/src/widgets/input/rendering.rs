@@ -38,7 +38,9 @@ impl TextInputWidget {
         }
         cx.paint_box(scene, &style);
 
-        let presentation = self.is_composing().then(|| self.buffer.presentation());
+        let secret = self.buffer.is_secret();
+        let presentation = (self.is_composing() || secret && !self.buffer.is_empty())
+            .then(|| self.buffer.presentation_with(self.password_visible));
         let (content, color) = if let Some(presentation) = &presentation {
             (Arc::from(presentation.text.as_str()), self.color)
         } else if self.value.is_empty() {
@@ -58,6 +60,7 @@ impl TextInputWidget {
         let foreground = resolve_color(cx.theme(), color);
         let (layout, native_request) = shape(
             cx.text(),
+            secret,
             content.clone(),
             self.font_size,
             foreground,
@@ -169,18 +172,21 @@ impl TextInputWidget {
                 None,
                 &caret_line,
             );
-            self.buffer.set_host_caret_box(
-                self.buffer.revision(),
-                Some([
-                    caret.x0 as f32,
-                    caret.y0 as f32,
-                    caret.x1 as f32,
-                    caret.y1 as f32,
-                ]),
-            );
+            let caret_area = [
+                caret.x0 as f32,
+                caret.y0 as f32,
+                caret.x1 as f32,
+                caret.y1 as f32,
+            ];
+            if secret {
+                self.password_caret.set(Some(caret_area));
+            } else {
+                self.buffer
+                    .set_host_caret_box(self.buffer.revision(), Some(caret_area));
+            }
         }
         hit.offset = [x, y];
-        if self.value.is_empty() && presentation.is_none() {
+        if self.buffer.is_empty() && presentation.is_none() {
             *cached = None;
         }
         scene.pop_layer();
@@ -189,6 +195,7 @@ impl TextInputWidget {
 
 fn shape(
     text: &mut plico_renderer::TextContext,
+    secret: bool,
     content: Arc<str>,
     size: f32,
     color: peniko::Color,
@@ -196,7 +203,8 @@ fn shape(
 ) -> (ParagraphLayout, Option<Arc<ParagraphRequest>>) {
     // Canvas2D provides text ink, but its prefix widths do not expose the
     // visual ordering of bidi graphemes. Use the Web host's Parley fallback.
-    if !cfg!(target_arch = "wasm32")
+    if !secret
+        && !cfg!(target_arch = "wasm32")
         && text.has_native_editing()
         && let Some(request) = text.paragraph_request(
             &Paint {

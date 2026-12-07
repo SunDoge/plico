@@ -36,7 +36,9 @@ pub struct RetainedGallery {
     pub markdown_chat: crate::markdown_chat::Chat,
     #[cfg(all(feature = "host", not(target_arch = "wasm32")))]
     effects_queue: plico_desktop::EffectQueue,
+    pub motion_wall: crate::motion_wall::MotionWall,
     pub node_editor: crate::node_editor_demo::NodeEditorDemo,
+    #[cfg(not(target_arch = "wasm32"))]
     diff_viewer: crate::diff_viewer::DiffViewer,
     mines_key: Option<String>,
 }
@@ -114,6 +116,10 @@ impl TreeView for RetainedGallery {
     }
 
     fn show(&mut self, ui: &mut Ui<'_>) {
+        if self.motion_wall.presentation && self.shell.navigation.page() == Page::MotionWall {
+            self.motion_wall.show_retained(ui, ui.viewport_width());
+            return;
+        }
         let collapsed = self.shell.navigation.collapsed;
         self.shell.show(ui, |ui, page, language| match page {
             Page::Workspace => self.workspace.show_retained(ui, language),
@@ -124,7 +130,13 @@ impl TreeView for RetainedGallery {
             Page::Lists => self.lists.show(ui, language),
             Page::TreeView => self.tree.show(ui, language),
             Page::Markdown => self.markdown_chat.show_retained(ui, language),
-            Page::DiffViewer => self.diff_viewer.show_retained(ui),
+            Page::DiffViewer => {
+                #[cfg(not(target_arch = "wasm32"))]
+                self.diff_viewer.show_retained(ui);
+                #[cfg(target_arch = "wasm32")]
+                plico_tree::widgets::text("The diff viewer is available in the desktop gallery.")
+                    .show(ui);
+            }
             Page::NodeEditor => self.node_editor.show_retained(ui),
             Page::DataTable => self.table.show_retained(ui, language),
             Page::Charts => self.charts.show(ui),
@@ -138,6 +150,12 @@ impl TreeView for RetainedGallery {
             }
             Page::ShaderPlayground => self.shaders.show(ui),
             Page::Motion => self.motion.show(ui, language),
+            Page::MotionWall => {
+                let sidebar = if collapsed { 64. } else { 224. };
+                let inset = f32::from(ui.theme().metrics.spacing) * 6.;
+                self.motion_wall
+                    .show_retained(ui, ui.viewport_width() - sidebar - inset);
+            }
             Page::Effects => self.effects.show_retained(ui),
             Page::ComponentKit => self.component_kit.show_retained(ui),
             Page::CuiShowcase => self.cui_showcase.show_retained(ui),

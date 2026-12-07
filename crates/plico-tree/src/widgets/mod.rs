@@ -124,7 +124,8 @@ pub use indicator::{
     progress_ring, progress_ring_sized, progress_with, spinner, spinner_with,
 };
 pub use input::{
-    InputNavigation, TextInput, TextInputResponse, TextInputWidget, text_area, text_input,
+    InputNavigation, TextInput, TextInputResponse, TextInputWidget, password_input, text_area,
+    text_input,
 };
 pub use inset_shadow::{InsetShadow, inset_shadow};
 pub use inspector::inspector;

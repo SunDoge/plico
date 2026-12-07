@@ -102,13 +102,34 @@ impl TextInputWidget {
             .filter(|layout| layout.revision == self.buffer.value_revision())
             .map_or_else(
                 || VisualCaret {
-                    byte: self.buffer.with_value(str::len),
+                    byte: if self.buffer.is_secret() {
+                        usize::MAX
+                    } else {
+                        self.buffer.with_value(str::len)
+                    },
                     upstream: false,
                 },
                 |layout| layout.hit(event.position.x - rect.x0, event.position.y - rect.y0),
             );
         let revision = self.buffer.value_revision();
         let was_composing = self.is_composing();
+        if self.buffer.is_secret() {
+            let position = if down {
+                self.buffer
+                    .confirm_pointer_preedit(hit.byte, self.password_visible, 0, self.now)
+            } else {
+                hit.byte
+            };
+            let extend = !down || event.modifiers.shift();
+            let select = if self.password_visible {
+                InputEdit::SelectValue
+            } else {
+                InputEdit::Select
+            };
+            self.buffer.edit(select(position, extend));
+            self.drag_selection = Some(DragSelection::Caret);
+            return self.edit_result(revision, was_composing);
+        }
         let position = if down {
             self.buffer
                 .confirm_pointer_preedit(hit.byte, false, 0, self.now)
@@ -328,11 +349,12 @@ impl TextInputWidget {
             "ArrowLeft" | "ArrowRight" => {
                 self.preferred_x = None;
                 let right = key == "ArrowRight";
-                if let Some(hit) = self
-                    .hit_layout
-                    .borrow()
-                    .as_ref()
-                    .filter(|layout| layout.revision == self.buffer.value_revision())
+                if !self.buffer.is_secret()
+                    && let Some(hit) = self
+                        .hit_layout
+                        .borrow()
+                        .as_ref()
+                        .filter(|layout| layout.revision == self.buffer.value_revision())
                 {
                     let carets = hit.carets();
                     move_visual_selection(
