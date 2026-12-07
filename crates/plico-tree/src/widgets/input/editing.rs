@@ -301,7 +301,7 @@ impl TextInputWidget {
                     let upstream = self
                         .buffer
                         .visual_selection()
-                        .map_or(false, |(_, aff)| aff[0]);
+                        .is_some_and(|(_, aff)| aff[0]);
                     let caret = VisualCaret {
                         byte: head,
                         upstream,

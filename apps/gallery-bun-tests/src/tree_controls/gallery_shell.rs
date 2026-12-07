@@ -28,7 +28,7 @@ pub struct WorkspaceState {
 impl TreeSession {
     #[napi]
     pub fn workspace_state(&self) -> Result<WorkspaceState> {
-        let Controls::Gallery(view) = &self.tester.source.view else {
+        let Controls::Gallery(view) = self.tester.source.view() else {
             return Err(Error::from_reason("operation requires Gallery"));
         };
         let workspace = &view.workspace;

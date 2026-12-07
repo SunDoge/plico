@@ -1998,7 +1998,7 @@ impl Tree {
                                 while let Some(parent_id) = anc {
                                     let ar = self.inner.dispatch_to(parent_id, event);
                                     if ar.handled {
-                                        let mut cancel_ev = ev.clone();
+                                        let mut cancel_ev = *ev;
                                         cancel_ev.phase = PointerPhase::Cancel;
                                         let _ = self
                                             .inner

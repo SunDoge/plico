@@ -249,11 +249,13 @@ impl WidgetSpec for PagerSpec {
 
 impl Widget for PagerWidget {
     fn taffy_style(&self) -> taffy::Style {
-        let mut style = crate::BoxStyle::default();
-        style.width = crate::Length::Percent(100.);
-        style.height = crate::Length::Percent(100.);
-        style.clip = true;
-        style.position = Position::Relative;
+        let style = crate::BoxStyle {
+            width: crate::Length::Percent(100.),
+            height: crate::Length::Percent(100.),
+            clip: true,
+            position: Position::Relative,
+            ..crate::BoxStyle::default()
+        };
         style.to_taffy_flex(FlexDirection::Row)
     }
 
@@ -446,9 +448,11 @@ impl WidgetSpec for PagerPageSpec {
 
 impl Widget for PagerPageWidget {
     fn taffy_style(&self) -> taffy::Style {
-        let mut style = crate::BoxStyle::default();
-        style.width = crate::Length::Px(self.width);
-        style.height = crate::Length::Percent(100.);
+        let style = crate::BoxStyle {
+            width: crate::Length::Px(self.width),
+            height: crate::Length::Percent(100.),
+            ..crate::BoxStyle::default()
+        };
         style.to_taffy_flex(FlexDirection::Column)
     }
 

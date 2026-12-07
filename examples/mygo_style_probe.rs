@@ -33,11 +33,11 @@ impl TreeView for Families {
                         });
                         tree_item(ui, "Cargo.toml", false, None, 0, |_| {});
                     });
-                    accordion(ui, |ui| {
-                        collapsible(ui, "General", &mut self.general_open, |ui| {
+                    accordion().show(ui, |ui| {
+                        accordion_item("General", &mut self.general_open).show(ui, |ui| {
                             text("Shared settings").show(ui);
                         });
-                        collapsible(ui, "Privacy", &mut self.privacy_open, |ui| {
+                        accordion_item("Privacy", &mut self.privacy_open).show(ui, |ui| {
                             text("Private settings").show(ui);
                         });
                     });

@@ -214,7 +214,7 @@ fn days_in_month(year: u16, month: u8) -> u8 {
         1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
         4 | 6 | 9 | 11 => 30,
         2 => {
-            if (year % 4 == 0 && year % 100 != 0) || year % 400 == 0 {
+            if (year.is_multiple_of(4) && !year.is_multiple_of(100)) || year.is_multiple_of(400) {
                 29
             } else {
                 28
@@ -312,10 +312,8 @@ pub fn wheel_time_picker(ui: &mut Ui<'_>, time: &mut TimeOfDay, use_12_hour: boo
             changed |= wheel(ui, "Hour", &mut hour_idx, &hours);
             changed |= wheel(ui, "Minute", &mut minute_idx, &minutes);
         });
-        if changed {
-            if let Some(next) = TimeOfDay::new(hour_idx as u8, minute_idx as u8) {
-                *time = next;
-            }
+        if changed && let Some(next) = TimeOfDay::new(hour_idx as u8, minute_idx as u8) {
+            *time = next;
         }
     }
     changed
@@ -368,9 +366,11 @@ impl WidgetSpec for WheelSpec {
 
 impl Widget for WheelWidget {
     fn taffy_style(&self) -> taffy::Style {
-        let mut style = crate::BoxStyle::default();
-        style.min_width = crate::Length::Px(72.);
-        style.height = crate::Length::Px(WHEEL_HEIGHT);
+        let style = crate::BoxStyle {
+            min_width: crate::Length::Px(72.),
+            height: crate::Length::Px(WHEEL_HEIGHT),
+            ..crate::BoxStyle::default()
+        };
         style.to_taffy_flex(FlexDirection::Column)
     }
 

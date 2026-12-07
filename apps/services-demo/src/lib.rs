@@ -114,7 +114,7 @@ fn workspace(
 
 #[rustfmt::skip]
 fn state_details(ui: &mut Ui<'_>, details: &mut bool) {
-    checkbox("Show state details", details).show(ui);
+    checkbox("Show state details", &mut *details).show(ui);
     if *details {
         text("This counter belongs to the interface. Starting or cancelling a task does not reset it.")
             .color(Color::Muted).show(ui);

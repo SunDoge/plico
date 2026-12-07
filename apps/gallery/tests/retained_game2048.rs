@@ -28,7 +28,7 @@ fn keyboard_slide_preserves_tile_identity_and_settles() {
     ));
     assert!(ui.source.dispatch(&mut ui.text, event).handled);
     ui.frame();
-    assert_eq!(ui.source.view.game2048.cells()[0][0], 8);
+    assert_eq!(ui.source.view().game2048.cells()[0][0], 8);
     assert_eq!(read(&ui), (id, resting));
 
     ui.advance(Duration::from_millis(50));
@@ -42,6 +42,6 @@ fn keyboard_slide_preserves_tile_identity_and_settles() {
     assert!(!ui.frame_pending());
 
     ui.click_button("New game");
-    assert_eq!(ui.source.view.game2048.score, 0);
-    assert_eq!(ui.source.view.game2048.tiles.len(), 2);
+    assert_eq!(ui.source.view().game2048.score, 0);
+    assert_eq!(ui.source.view().game2048.tiles.len(), 2);
 }

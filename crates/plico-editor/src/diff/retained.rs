@@ -184,7 +184,7 @@ fn annotation_column<'a, 'b>(
 {
     column().width(0.).grow(1.).gap(4.).show(ui, |ui| {
         for (_, note) in entries {
-            column().key(&note.key).width_full().show(ui, |ui| annotation(ui, note));
+            column().key(note.key).width_full().show(ui, |ui| annotation(ui, note));
         }
     });
 }

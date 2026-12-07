@@ -28,18 +28,6 @@ pub(crate) struct Waveforms {
 }
 
 impl Waveforms {
-    pub(crate) fn draw(
-        &mut self,
-        elapsed: Duration,
-        width: f32,
-        height: f32,
-        scale: f64,
-    ) -> Drawing {
-        let mut drawing = Drawing::default();
-        self.draw_into(elapsed, width, height, scale, &mut drawing);
-        drawing
-    }
-
     pub(crate) fn draw_into(
         &mut self,
         elapsed: Duration,
@@ -110,7 +98,7 @@ mod tests {
         for micros in [0, 500, 17_000, 16_000_000, 40_000_500] {
             let elapsed = Duration::from_micros(micros);
             let scale = if micros % 1000 == 0 { 1. } else { 1.75 };
-            history.draw(elapsed, 120., 80., scale);
+            history.draw_into(elapsed, 120., 80., scale, &mut Drawing::default());
             let lo = (micros / 1000 - history.origin) as f32 + (micros % 1000) as f32 / 1000.;
             for (k, channel) in history.channels.iter().enumerate() {
                 assert!(channel.points.len() <= 2 * WINDOW as usize);

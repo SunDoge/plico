@@ -434,10 +434,10 @@ impl DecodedNetImage {
         let bytes = asset.data();
         if let Ok(text) = std::str::from_utf8(bytes) {
             let trimmed = text.trim_start();
-            if trimmed.starts_with("<svg") || trimmed.starts_with("<?xml") {
-                if let Ok(svg) = SvgImage::parse(text) {
-                    return Some(Self::Svg(svg));
-                }
+            if (trimmed.starts_with("<svg") || trimmed.starts_with("<?xml"))
+                && let Ok(svg) = SvgImage::parse(text)
+            {
+                return Some(Self::Svg(svg));
             }
         }
         let max_side = if max_side == 0 { 2048 } else { max_side };

@@ -108,16 +108,18 @@ fn run() -> Result<(), Error> {
     app.shell.dark = options.dark;
     app.shell.large = options.large;
     app.shell.navigation.compact = options.compact;
-    let mut scenario = PreviewScenario::<()>::default();
-    scenario.viewport = PreviewViewport {
-        width: options.width,
-        height: options.height,
-        scale: 1.,
-    };
-    scenario.time_ms = if page == Page::Images {
-        options.image_ms
-    } else {
-        options.game_ms
+    let mut scenario = PreviewScenario::<()> {
+        viewport: PreviewViewport {
+            width: options.width,
+            height: options.height,
+            scale: 1.,
+        },
+        time_ms: if page == Page::Images {
+            options.image_ms
+        } else {
+            options.game_ms
+        },
+        ..PreviewScenario::default()
     };
     if page == Page::Images {
         use gallery::images::Format;

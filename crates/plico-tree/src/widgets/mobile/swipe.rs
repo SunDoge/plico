@@ -263,10 +263,11 @@ struct SwipeFaceWidget {
 
 impl SwipeFaceWidget {
     fn box_style(&self) -> crate::BoxStyle {
-        let mut style = crate::BoxStyle::default();
-        style.width = crate::Length::Percent(100.);
-        style.background = Some(Color::Surface);
-        style
+        crate::BoxStyle {
+            width: crate::Length::Percent(100.),
+            background: Some(Color::Surface),
+            ..crate::BoxStyle::default()
+        }
     }
 }
 

@@ -358,12 +358,13 @@ struct DrawerPanelWidget {
 
 impl DrawerPanelWidget {
     fn box_style(&self) -> crate::BoxStyle {
-        let mut style = crate::BoxStyle::default();
-        style.width = crate::Length::Px(self.width);
-        style.height = crate::Length::Px(self.height);
-        style.background = Some(Color::Surface);
-        style.position = Position::Relative;
-        style
+        crate::BoxStyle {
+            width: crate::Length::Px(self.width),
+            height: crate::Length::Px(self.height),
+            background: Some(Color::Surface),
+            position: Position::Relative,
+            ..crate::BoxStyle::default()
+        }
     }
 }
 

@@ -218,11 +218,15 @@ struct BottomBarListWidget {
 
 impl BottomBarListWidget {
     fn box_style(&self) -> crate::BoxStyle {
-        let mut style = crate::BoxStyle::default();
-        style.width = crate::Length::Percent(100.);
-        style.background = Some(Color::Panel);
-        style.padding.bottom = self.bottom;
-        style
+        crate::BoxStyle {
+            width: crate::Length::Percent(100.),
+            background: Some(Color::Panel),
+            padding: plico::Edges {
+                bottom: self.bottom,
+                ..plico::Edges::all(0.)
+            },
+            ..crate::BoxStyle::default()
+        }
     }
 }
 

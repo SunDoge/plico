@@ -198,10 +198,12 @@ impl WidgetSpec for ZoomSpec {
 
 impl Widget for ZoomWidget {
     fn taffy_style(&self) -> taffy::Style {
-        let mut style = crate::BoxStyle::default();
-        style.width = crate::Length::Percent(100.);
-        style.height = crate::Length::Percent(100.);
-        style.clip = true;
+        let style = crate::BoxStyle {
+            width: crate::Length::Percent(100.),
+            height: crate::Length::Percent(100.),
+            clip: true,
+            ..crate::BoxStyle::default()
+        };
         style.to_taffy_flex(FlexDirection::Column)
     }
 

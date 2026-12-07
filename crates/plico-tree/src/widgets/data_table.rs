@@ -503,6 +503,10 @@ impl WidgetSpec for RowDisclosureSpec {
     }
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Shared collection behavior takes each row operation explicitly"
+)]
 fn process_collection_actions<K: Clone + Eq + Hash>(
     ctrl: &mut CollectionController,
     count: usize,
@@ -732,6 +736,10 @@ impl DataTable {
     }
 
     #[track_caller]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Collection rendering keeps its data callbacks explicit"
+    )]
     pub fn rows(
         self,
         ui: &mut Ui<'_>,
@@ -927,6 +935,10 @@ impl Outline {
     }
 
     #[track_caller]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Collection rendering keeps its data callbacks explicit"
+    )]
     pub fn rows<'a, K: Clone + Eq + Hash + 'a>(
         self,
         ui: &mut Ui<'_>,
@@ -1119,6 +1131,10 @@ impl OutlineTable {
     }
 
     #[track_caller]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Collection rendering keeps its data callbacks explicit"
+    )]
     pub fn rows<'a, K: Clone + Eq + Hash + 'a>(
         self,
         ui: &mut Ui<'_>,
