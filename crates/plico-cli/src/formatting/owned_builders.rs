@@ -117,13 +117,26 @@ fn closure_uses_context(
     let Some(args) = closure.parent().filter(|node| node.kind() == "arguments") else {
         return false;
     };
+    let method = call_method(args);
     let mut call_arguments = arguments(args);
     let first = call_arguments.next();
-    if matches!(first, Some(first) if first != closure) && call_arguments.last() != Some(closure) {
-        return false;
+    if first != Some(closure) && arguments(args).last() != Some(closure) {
+        // Split pane takes two children callbacks after the context. Rustfmt
+        // owns the argument list, but nested builders in either pane use the
+        // same context rules as an ordinary children block.
+        let is_show = method
+            .and_then(|method| method.child_by_field_name("field"))
+            .is_some_and(|field| &source[field.byte_range()] == b"show");
+        if !is_show
+            || call_arguments.next() != Some(closure)
+            || !matches!(call_arguments.next(), Some(other) if other.kind() == "closure_expression")
+            || call_arguments.next().is_some()
+        {
+            return false;
+        }
     }
 
-    if let Some(method) = call_method(args)
+    if let Some(method) = method
         && let Some(receiver) = method.child_by_field_name("value")
         && let Some(field) = method.child_by_field_name("field")
     {
@@ -133,7 +146,7 @@ fn closure_uses_context(
                     && parameters[1] == parameter
                     && is_ui_context(receiver, source);
             }
-            b"scope" | b"keyed" | b"memo" | b"provide" => {
+            b"scope" | b"keyed" | b"memo" | b"provide" | b"container" => {
                 return parameters == [parameter] && is_ui_context(receiver, source);
             }
             _ => {}

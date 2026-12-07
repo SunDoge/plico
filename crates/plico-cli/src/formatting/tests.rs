@@ -833,3 +833,41 @@ fn owned_children_respect_conditional_bindings_and_the_else_scope() {
     );
     assert_eq!(std::str::from_utf8(&output).unwrap(), expected);
 }
+
+#[test]
+fn owned_children_in_each_split_pane_keep_their_context() {
+    let input = br#"#[rustfmt::skip]
+fn draw(ui: &mut Ui<'_>, size: &mut f32) {
+    split_pane(size).show(
+        ui,
+        |first| {
+            first.container(spec(), |contents| {
+                row().aria_label("A container inside the first pane").show(contents, |ui| {
+                    text("Files").show(ui);
+                });
+            });
+        },
+        |second| {
+            row().aria_label("A container inside the second pane").show(second, |ui| {
+                text("Editor").show(ui);
+            });
+        },
+    );
+}
+"#;
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("owned.rs");
+    let mut formatter = Formatter::new(&path, "2024", 65).unwrap();
+    let output = formatter.format(input).unwrap();
+    let formatted = std::str::from_utf8(&output).unwrap();
+    assert!(
+        formatted.contains(".show(contents, |ui| {\n                        text(\"Files\").show(ui);\n                    });"),
+        "{formatted}"
+    );
+    assert!(
+        formatted.contains(".show(second, |ui| {\n                    text(\"Editor\").show(ui);\n                });"),
+        "{formatted}"
+    );
+    assert_eq!(formatter.format(&output).unwrap(), output);
+    assert_eq!(formatter.rustfmt(&output).unwrap(), output);
+}
