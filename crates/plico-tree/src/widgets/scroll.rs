@@ -36,7 +36,7 @@ pub struct ScrollWidget {
     pending_scroll: Option<ScrollRequest>,
     fit_content: bool,
     zoomed_content: Option<ZoomedContent>,
-    aria_label: Option<String>,
+    semantics: Option<(plico_renderer::SemanticRole, String)>,
     drag: Option<ScrollbarDrag>,
     declared_row: Option<(f32, usize)>,
 }
@@ -287,8 +287,8 @@ impl Widget for ScrollWidget {
     }
 
     fn accessibility(&self, _cx: &crate::AccessCx<'_>, node: &mut plico_renderer::SemanticNode) {
-        if let Some(label) = &self.aria_label {
-            node.role = plico_renderer::SemanticRole::Group;
+        if let Some((role, label)) = &self.semantics {
+            node.role = *role;
             node.label = Some(label.clone());
         }
     }
@@ -370,7 +370,7 @@ pub struct Scroll {
     request: Option<ScrollRequest>,
     fit_content: bool,
     zoomed_content: Option<ZoomedContent>,
-    aria_label: Option<String>,
+    semantics: Option<(plico_renderer::SemanticRole, String)>,
 }
 
 impl Scroll {
@@ -382,8 +382,16 @@ impl Scroll {
         self
     }
 
-    pub fn aria_label(mut self, label: impl Into<String>) -> Self {
-        self.aria_label = Some(label.into());
+    pub fn aria_label(self, label: impl Into<String>) -> Self {
+        self.named_semantics(plico_renderer::SemanticRole::Group, label)
+    }
+
+    pub(super) fn named_semantics(
+        mut self,
+        role: plico_renderer::SemanticRole,
+        label: impl Into<String>,
+    ) -> Self {
+        self.semantics = Some((role, label.into()));
         self
     }
 
@@ -468,7 +476,7 @@ impl Scroll {
         ui: &mut Ui<'_>,
         row_height: f32,
         children: impl FnOnce(&mut Ui<'_>, usize),
-    ) {
+    ) -> crate::NodeId {
         ui.container(self, |ui| {
             let scroll = ui
                 .current_widget_mut::<ScrollWidget>()
@@ -476,7 +484,8 @@ impl Scroll {
             let first_visible = scroll.first_visible_row(row_height);
             scroll.declared_row = Some((row_height, first_visible));
             children(ui, first_visible);
-        });
+        })
+        .0
     }
 }
 
@@ -500,7 +509,7 @@ impl WidgetSpec for Scroll {
                 pending_scroll: self.request,
                 fit_content: self.fit_content,
                 zoomed_content: self.zoomed_content,
-                aria_label: self.aria_label,
+                semantics: self.semantics,
                 drag: None,
                 declared_row: None,
             },
@@ -529,7 +538,10 @@ impl WidgetSpec for Scroll {
             widget.zoomed_content = self.zoomed_content;
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
-        widget.aria_label = self.aria_label;
+        if widget.semantics != self.semantics {
+            widget.semantics = self.semantics;
+            dirty |= DirtyFlags::ACCESS;
+        }
         widget.declared_row = None;
         if self.style.disabled {
             widget.drag = None;
@@ -558,6 +570,6 @@ pub fn scroll() -> Scroll {
         request: None,
         fit_content: false,
         zoomed_content: None,
-        aria_label: None,
+        semantics: None,
     }
 }

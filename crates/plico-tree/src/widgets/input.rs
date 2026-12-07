@@ -62,6 +62,13 @@ impl TextInputResponse {
     }
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+struct SuggestionPopup {
+    expanded: bool,
+    active: Option<crate::NodeId>,
+    controls: Option<crate::NodeId>,
+}
+
 pub struct TextInputWidget {
     pub label: String,
     pub value: String,
@@ -71,7 +78,7 @@ pub struct TextInputWidget {
     navigation: bool,
     search: bool,
     find_navigation: bool,
-    suggestion_popup: Option<(bool, Option<crate::NodeId>)>,
+    suggestion_popup: Option<SuggestionPopup>,
     pending_press: bool,
     description: String,
     localizer: Option<Rc<dyn Localizer>>,
@@ -119,12 +126,18 @@ impl TextInputWidget {
         &mut self,
         expanded: bool,
         active: Option<crate::NodeId>,
+        controls: Option<crate::NodeId>,
     ) -> DirtyFlags {
         let mut dirty = DirtyFlags::empty();
+        let next = SuggestionPopup {
+            expanded,
+            active,
+            controls,
+        };
         if let Some(state) = &mut self.suggestion_popup
-            && *state != (expanded, active)
+            && *state != next
         {
-            *state = (expanded, active);
+            *state = next;
             dirty |= DirtyFlags::ACCESS;
         }
         dirty
@@ -302,12 +315,19 @@ impl Widget for TextInputWidget {
 
     fn accessibility(&self, _cx: &crate::AccessCx<'_>, node: &mut plico_renderer::SemanticNode) {
         node.role = plico_renderer::SemanticRole::TextInput;
-        if let Some((expanded, active)) = self.suggestion_popup {
+        if let Some(SuggestionPopup {
+            expanded,
+            active,
+            controls,
+        }) = self.suggestion_popup
+        {
             node.role = plico_renderer::SemanticRole::ComboBox;
             node.states.text_editable = true;
             node.states.expanded = Some(expanded);
             node.states.popup = Some(plico_renderer::SemanticPopup::ListBox);
             node.active_descendant = active.filter(|_| expanded).map(crate::NodeId::raw);
+            node.controls
+                .extend(controls.filter(|_| expanded).map(crate::NodeId::raw));
         }
         node.label = Some(self.label.clone());
         node.value = Some(self.value.clone());
@@ -523,7 +543,7 @@ impl WidgetSpec for TextInput<'_> {
                 navigation: self.navigation,
                 search: self.search,
                 find_navigation: self.find_navigation,
-                suggestion_popup: self.suggestions.then_some((false, None)),
+                suggestion_popup: self.suggestions.then(SuggestionPopup::default),
                 pending_press: false,
                 description: self.description.into_owned(),
                 localizer: self.localizer,
@@ -578,7 +598,7 @@ impl WidgetSpec for TextInput<'_> {
         widget.find_navigation = self.find_navigation;
         let pressed = std::mem::take(&mut widget.pending_press);
         if self.suggestions != widget.suggestion_popup.is_some() {
-            widget.suggestion_popup = self.suggestions.then_some((false, None));
+            widget.suggestion_popup = self.suggestions.then(SuggestionPopup::default);
             dirty |= DirtyFlags::ACCESS;
         }
         let navigation = if self.style.disabled {

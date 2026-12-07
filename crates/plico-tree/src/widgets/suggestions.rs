@@ -155,7 +155,7 @@ impl Suggestions {
         let active = active_node.filter(|_| open);
         let mut reveal = None;
         update_editor(ui, anchor, |widget| {
-            let dirty = widget.set_suggestion_popup(open, active);
+            let dirty = widget.set_suggestion_popup(open, active, None);
             if !dirty.is_empty() {
                 reveal = active;
             }
@@ -172,7 +172,7 @@ fn select_editor_text(ui: &mut Ui<'_>, id: NodeId) {
     update_editor(ui, id, TextInputWidget::select_all);
 }
 
-fn update_editor(
+pub(super) fn update_editor(
     ui: &mut Ui<'_>,
     id: NodeId,
     update: impl FnOnce(&mut TextInputWidget) -> crate::DirtyFlags,

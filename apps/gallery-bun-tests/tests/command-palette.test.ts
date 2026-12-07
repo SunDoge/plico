@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { button, target } from "./fixtures";
 
 const opener = button("Open commands");
@@ -7,7 +7,7 @@ const field = target("combobox", "Search");
 const option = (name: string) => target("option", name);
 
 function open() {
-  const ui = mountPreview("command-palette");
+  const ui = mountRetainedPreview("command-palette");
   ui.click(opener);
   ui.settle();
   expect(ui.control(field).focused).toBe(true);
@@ -35,6 +35,8 @@ test.each([
 
 test("pages through enabled commands without wrapping and reveals virtual rows", () => {
   const ui = open();
+  expect(ui.control(field).controls).toEqual([ui.control(target("listbox", "Search")).id]);
+  expect(ui.control(option("Show Sidebar")).relations?.description).toBe("Show the navigation pane");
   expect(ui.control(option("Close workspace")).disabled).toBe(true);
   expect(ui.visible(option("Open file 32"))).toBe(false);
   ui.key("ArrowUp");
@@ -65,7 +67,7 @@ test("empty and disabled results cannot execute and Escape restores the opener",
 });
 
 test("an arriving command preserves keyboard selection by ID in the localized palette", () => {
-  const ui = mountPreview("command-palette--recent");
+  const ui = mountRetainedPreview("command-palette--recent");
   ui.click(target("radio", "简体中文"));
   ui.click(button("Search recent files"));
   ui.settle();

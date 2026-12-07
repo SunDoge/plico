@@ -1,15 +1,11 @@
 //! Complete selection & overlay control family composed from `plico-tree` owned builders.
 //!
-//! Covers: `toggle_button`, `radio_group`,
-//! `command_palette` and `toast_host`.
+//! Covers `toggle_button` and `toast_host`.
 
 use crate::{
     style::{Align, Color},
     ui::Ui,
-    widgets::{
-        InputNavigation, Tone, button, button_base, column, divider, modal, row, scroll, spacer,
-        text, text_input, toast,
-    },
+    widgets::{Tone, button, button_base, column, row, spacer, text, toast},
 };
 
 /// Controlled toggle button with a pressed accessibility state.
@@ -51,76 +47,6 @@ impl ToggleButton<'_> {
         }
         response.clicked()
     }
-}
-
-/// Modal keyboard-navigated command palette; returns the activated command index if any.
-#[track_caller]
-#[rustfmt::skip]
-pub fn command_palette(
-    ui: &mut Ui<'_>,
-    open: &mut bool,
-    query: &mut String,
-    selected: &mut usize,
-    commands: &[&str],
-) -> Option<usize> {
-    let mut activated = None;
-    ui.scope(|ui| {
-        let resp = modal("Command Palette", *open).width(460.).show(ui, |ui| {
-            let needle = query.trim().to_lowercase();
-            let matches: Vec<(usize, &str)> = commands.iter().copied().enumerate()
-                .filter(|(_, cmd)| needle.is_empty() || cmd.to_lowercase().contains(&needle)).collect();
-            if !matches.is_empty() {
-                *selected = (*selected).min(matches.len() - 1);
-            } else {
-                *selected = 0;
-            }
-            column().width_full().gap(8.).show(ui, |ui| {
-                let input = text_input("Command search", query).placeholder("Type a command…").autofocus(true)
-                    .navigation(true).width_full().show(ui);
-                if input.changed() {
-                    *selected = 0;
-                }
-                match input.navigation() {
-                    Some(InputNavigation::Next) if !matches.is_empty() => {
-                        *selected = (*selected + 1).min(matches.len() - 1);
-                    }
-                    Some(InputNavigation::Previous) => {
-                        *selected = selected.saturating_sub(1);
-                    }
-                    Some(InputNavigation::Cancel) => {
-                        *open = false;
-                    }
-                    _ => {}
-                }
-                if input.submitted()
-                    && let Some(&(idx, _)) = matches.get(*selected)
-                {
-                    activated = Some(idx);
-                    *open = false;
-                }
-                divider().show(ui);
-                scroll().width_full().height(220.).gap(2.).reveal_item(Some(*selected), 36.).show(ui, |ui| {
-                    for (pos, &(idx, label)) in matches.iter().enumerate() {
-                        let active = pos == *selected;
-                        if button_base(label).key(idx).selected(active).width_full().height(34.).padding_x(10.)
-                            .radius(6.).background(if active { Color::Selection } else { Color::Panel })
-                            .hover_background(Color::ControlHover).align(Align::Center).show_children(ui, |ui| {
-                                text(label).font_size(13.).weight(if active { 600 } else { 400 })
-                                    .color(if active { Color::Accent } else { Color::Foreground }).show(ui);
-                            }).clicked()
-                        {
-                            activated = Some(idx);
-                            *open = false;
-                        }
-                    }
-                });
-            });
-        });
-        if resp.dismissed() {
-            *open = false;
-        }
-    });
-    activated
 }
 
 /// Managed stack of dismissible toast notifications.

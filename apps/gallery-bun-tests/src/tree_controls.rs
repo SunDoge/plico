@@ -178,6 +178,22 @@ fn modifier_flags(modifiers: Option<Vec<KeyModifier>>) -> plico::Modifiers {
 
 #[napi]
 impl TreeSession {
+    /// Apply the Gallery's large-text preference to a retained preview.
+    #[napi]
+    pub fn set_gallery_large_text(&mut self, enabled: bool) -> Result<()> {
+        let Controls::Preview(view) = self.tester.view_mut() else {
+            return Err(Error::from_reason("large text requires a Gallery preview"));
+        };
+        let mut theme = Theme::light();
+        if enabled {
+            theme.metrics.font_size = theme.metrics.font_size.saturating_add(2);
+        }
+        view.set_theme(theme);
+        self.tester.source.request_rebuild();
+        self.tester.frame();
+        Ok(())
+    }
+
     /// Inspect the exposed semantic tree in source order, optionally filtering by role.
     #[napi]
     pub fn controls(&self, role: Option<String>) -> Result<Vec<ControlState>> {

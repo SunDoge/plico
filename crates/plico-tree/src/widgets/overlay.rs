@@ -26,6 +26,7 @@ pub struct ModalWidget {
     pub title: String,
     pub style: BoxStyle,
     pub dismiss_on_backdrop: bool,
+    backdrop_alpha: Option<u8>,
     panel_rect: Rect,
     pending_close: bool,
     alert: bool,
@@ -152,7 +153,10 @@ impl Widget for ModalWidget {
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
         // Translucent backdrop covering full viewport
-        let backdrop = peniko::Color::from_rgba8(0, 0, 0, if self.alert { 102 } else { 110 });
+        let alpha = self
+            .backdrop_alpha
+            .unwrap_or(if self.alert { 102 } else { 110 });
+        let backdrop = peniko::Color::from_rgba8(0, 0, 0, alpha);
         scene.fill(Fill::NonZero, Affine::IDENTITY, backdrop, None, &cx.rect());
 
         let mut panel_style = self.style;
@@ -233,6 +237,7 @@ pub struct Modal<'t> {
     open: bool,
     style: BoxStyle,
     dismiss_on_backdrop: bool,
+    backdrop_alpha: Option<u8>,
     alert: bool,
 }
 
@@ -246,6 +251,11 @@ impl<'t> Modal<'t> {
 
     pub fn dismiss_on_backdrop(mut self, allow: bool) -> Self {
         self.dismiss_on_backdrop = allow;
+        self
+    }
+
+    pub(super) fn backdrop_alpha(mut self, alpha: u8) -> Self {
+        self.backdrop_alpha = Some(alpha);
         self
     }
 
@@ -307,6 +317,7 @@ impl WidgetSpec for Modal<'_> {
                 title: self.title.into_owned(),
                 style: self.style,
                 dismiss_on_backdrop: self.dismiss_on_backdrop,
+                backdrop_alpha: self.backdrop_alpha,
                 panel_rect: Rect::ZERO,
                 pending_close: false,
                 alert: self.alert,
@@ -319,6 +330,10 @@ impl WidgetSpec for Modal<'_> {
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
         let dismissed = std::mem::take(&mut widget.pending_close);
+        if widget.backdrop_alpha != self.backdrop_alpha {
+            widget.backdrop_alpha = self.backdrop_alpha;
+            dirty |= DirtyFlags::PAINT;
+        }
         if widget.title.as_str() != self.title.as_ref()
             || widget.style != self.style
             || widget.dismiss_on_backdrop != self.dismiss_on_backdrop
@@ -344,6 +359,7 @@ pub fn modal<'t>(title: impl Into<Cow<'t, str>>, open: bool) -> Modal<'t> {
         open,
         style: BoxStyle::default(),
         dismiss_on_backdrop: true,
+        backdrop_alpha: None,
         alert: false,
     }
 }

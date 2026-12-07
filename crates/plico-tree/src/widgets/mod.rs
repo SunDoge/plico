@@ -22,6 +22,8 @@ mod checkbox_face;
 mod checkbox_group;
 mod choice;
 mod color_picker;
+mod command_palette;
+pub use command_palette::{CommandItem, CommandPalette, command_palette};
 pub(crate) mod context_menu;
 pub mod data;
 mod date_input;
@@ -113,7 +115,7 @@ pub use navigation::{
 };
 pub use number_input::{NumberInput, number_input};
 pub use overlay::{Modal, ModalWidget, modal};
-pub use overlays::{ToggleButton, command_palette, toast_host, toggle_button};
+pub use overlays::{ToggleButton, toast_host, toggle_button};
 pub use popup::{AnchoredPopover, anchored_popover};
 pub use range_slider::{RangeSlider, range_slider};
 pub use scroll::{Scroll, ScrollAxis, ScrollWidget, scroll};

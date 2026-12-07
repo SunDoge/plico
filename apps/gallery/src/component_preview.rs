@@ -85,6 +85,12 @@ pub struct PreviewView {
     theme: Theme,
 }
 
+impl PreviewView {
+    pub fn set_theme(&mut self, theme: Theme) {
+        self.theme = theme;
+    }
+}
+
 impl plico_tree::TreeView for PreviewView {
     fn theme(&self) -> Theme {
         self.theme

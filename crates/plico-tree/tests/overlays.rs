@@ -12,10 +12,8 @@ struct OverlaysApp {
     split_act: Option<SplitAction>,
     combo_q: String,
     combo_pick: Option<usize>,
-    palette_open: bool,
-    palette_q: String,
-    palette_sel: usize,
-    palette_act: Option<usize>,
+    palette: CommandPalette,
+    palette_act: Option<String>,
     alert_open: bool,
     alert_choice: Option<AlertChoice>,
     toasts: Vec<(Tone, String)>,
@@ -35,9 +33,7 @@ impl Default for OverlaysApp {
             split_act: None,
             combo_q: String::new(),
             combo_pick: None,
-            palette_open: false,
-            palette_q: String::new(),
-            palette_sel: 0,
+            palette: CommandPalette::default(),
             palette_act: None,
             alert_open: false,
             alert_choice: None,
@@ -78,10 +74,17 @@ impl TreeView for OverlaysApp {
                 self.combo_pick = Some(idx);
             }
             if button("Open Palette").show(ui).clicked() {
-                self.palette_open = true;
+                self.palette.open = true;
             }
-            if let Some(idx) = command_palette(ui, &mut self.palette_open, &mut self.palette_q, &mut self.palette_sel,
-                &["Toggle Theme", "Reload Window", "Open Settings"]) {
+            if let Some(idx) = command_palette(
+                ui,
+                &mut self.palette,
+                &[
+                    CommandItem::new("theme", "Toggle Theme"),
+                    CommandItem::new("reload", "Reload Window"),
+                    CommandItem::new("settings", "Open Settings"),
+                ],
+            ) {
                 self.palette_act = Some(idx);
             }
             if button("Delete Item").show(ui).clicked() {
@@ -128,11 +131,11 @@ fn selection_and_overlay_family_works() {
 
     // Command palette keyboard nav + Enter
     t.click("Open Palette");
-    assert!(t.view().palette_open);
+    assert!(t.view().palette.open);
     t.press_key("ArrowDown");
     t.press_key("Enter");
-    assert_eq!(t.view().palette_act, Some(1));
-    assert!(!t.view().palette_open);
+    assert_eq!(t.view().palette_act.as_deref(), Some("reload"));
+    assert!(!t.view().palette.open);
 
     // Alert dialog confirm
     t.click("Delete Item");

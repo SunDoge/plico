@@ -514,6 +514,13 @@ impl Widget for ButtonWidget {
                 .description
                 .clone_from(&node.value);
         }
+        if node.role == SemanticRole::Option
+            && let Some(description) = node.value.take()
+        {
+            node.relations
+                .get_or_insert_with(Default::default)
+                .description = Some(description);
+        }
         if let Some((position, size)) = self.semantics.option_set {
             node.states.set_position = Some(position);
             node.states.set_size = Some(size);
@@ -670,6 +677,13 @@ impl<'t> Button<'t> {
         self.semantics.role = Some(plico_renderer::SemanticRole::Option);
         self.semantics.option_set = Some((index + 1, count));
         self
+    }
+
+    pub(super) fn command_option(mut self, index: usize, count: usize, selected: bool) -> Self {
+        self.semantics.checked = Some(selected);
+        self.select_option(index, count)
+            .selected(selected)
+            .keep_focus()
     }
 
     pub(super) fn menu_item(mut self) -> Self {
