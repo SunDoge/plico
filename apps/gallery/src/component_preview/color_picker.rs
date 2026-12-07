@@ -2,15 +2,14 @@
 //! @family Controls
 //! @tall
 
-use plico::prelude::*;
+use plico_tree::prelude::*;
 
-#[component]
 #[rustfmt::skip]
-pub(super) fn preview(cx: &mut UiContext) {
-    let state = cx.state(|| Color::Literal(0x7455ab));
-    let mut color = state.get();
-    column(cx).width(248.).gap(8) + |cx| {
-        color_picker(cx, &mut color);
-    };
-    state.set(color);
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    ui.local(
+        || Color::Literal(0x7455ab),
+        |color, ui| {
+            color_picker(color).show(ui);
+        },
+    );
 }

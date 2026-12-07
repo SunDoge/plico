@@ -29,6 +29,7 @@ pub struct SliderWidget {
     pub step: f64,
     pub style: BoxStyle,
     vertical: bool,
+    channel_inset: Option<f32>,
     dragging: bool,
     pending_value: Option<f64>,
 }
@@ -58,6 +59,11 @@ impl SliderWidget {
 
     fn pointer_value(&self, rect: Rect, position: plico_renderer::Point) -> f64 {
         let track = Track::new(rect, self.vertical, self.range().tick_count());
+        let track = if let Some(inset) = self.channel_inset {
+            track.with_inset(f64::from(inset))
+        } else {
+            track
+        };
         let fraction = track.fraction(track.offset(position.x, position.y));
         self.clamp_and_step(self.min + fraction * (self.max - self.min))
     }
@@ -190,6 +196,7 @@ pub struct Slider<'t> {
     step: f64,
     style: BoxStyle,
     vertical: bool,
+    channel_inset: Option<f32>,
 }
 
 impl<'t> Slider<'t> {
@@ -208,6 +215,11 @@ impl<'t> Slider<'t> {
     /// Run the track vertically, with larger values toward the top.
     pub fn vertical(mut self, vertical: bool) -> Self {
         self.vertical = vertical;
+        self
+    }
+
+    pub(super) fn channel_inset(mut self, inset: f32) -> Self {
+        self.channel_inset = Some(inset);
         self
     }
 
@@ -239,6 +251,7 @@ impl WidgetSpec for Slider<'_> {
                 step: self.step,
                 style: self.style,
                 vertical: self.vertical,
+                channel_inset: self.channel_inset,
                 dragging: false,
                 pending_value: None,
             },
@@ -252,6 +265,10 @@ impl WidgetSpec for Slider<'_> {
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
         let mut changed = false;
+        if widget.label != self.label {
+            widget.label = self.label.into_owned();
+            dirty |= DirtyFlags::ACCESS;
+        }
         if let Some(next) = widget.pending_value.take()
             && !self.style.disabled
             && (next - *self.value).abs() > f64::EPSILON
@@ -280,6 +297,7 @@ impl WidgetSpec for Slider<'_> {
             widget.vertical = self.vertical;
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
+        widget.channel_inset = self.channel_inset;
         if widget.style.disabled {
             widget.dragging = false;
         }
@@ -310,6 +328,7 @@ pub fn slider<'t>(
         max,
         step: 0.,
         vertical: false,
+        channel_inset: None,
         style: BoxStyle::default(),
     }
 }

@@ -29,14 +29,11 @@ apps/gallery/src/component_preview/breadcrumbs.rs
 apps/gallery/src/component_preview/breadcrumbs__groups_and_paths.rs
 apps/gallery/src/component_preview/button__appearances.rs
 apps/gallery/src/component_preview/button__sakuga_impact.rs
-apps/gallery/src/component_preview/calendar__meeting.rs
 apps/gallery/src/component_preview/checkbox__sakuga_slash.rs
 apps/gallery/src/component_preview/chip.rs
 apps/gallery/src/component_preview/choice.rs
 apps/gallery/src/component_preview/cloth_surface.rs
 apps/gallery/src/component_preview/collapsible.rs
-apps/gallery/src/component_preview/color_picker.rs
-apps/gallery/src/component_preview/color_well.rs
 apps/gallery/src/component_preview/command_palette.rs
 apps/gallery/src/component_preview/command_palette__recent.rs
 apps/gallery/src/component_preview/context_menu.rs
@@ -141,6 +138,7 @@ apps/gallery/src/component_preview_legacy/badge__tones.rs
 apps/gallery/src/component_preview_legacy/button.rs
 apps/gallery/src/component_preview_legacy/button__disabled.rs
 apps/gallery/src/component_preview_legacy/calendar.rs
+apps/gallery/src/component_preview_legacy/calendar__meeting.rs
 apps/gallery/src/component_preview_legacy/calendar__pseudo_locales.rs
 apps/gallery/src/component_preview_legacy/chart_donut.rs
 apps/gallery/src/component_preview_legacy/chart_latency.rs
@@ -154,6 +152,8 @@ apps/gallery/src/component_preview_legacy/chart_time.rs
 apps/gallery/src/component_preview_legacy/checkbox.rs
 apps/gallery/src/component_preview_legacy/checkbox__states.rs
 apps/gallery/src/component_preview_legacy/checkbox_group.rs
+apps/gallery/src/component_preview_legacy/color_picker.rs
+apps/gallery/src/component_preview_legacy/color_well.rs
 apps/gallery/src/component_preview_legacy/combobox.rs
 apps/gallery/src/component_preview_legacy/date_input.rs
 apps/gallery/src/component_preview_legacy/decimal_input.rs

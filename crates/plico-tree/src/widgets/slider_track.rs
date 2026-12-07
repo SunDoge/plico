@@ -42,6 +42,11 @@ impl Track {
         }
     }
 
+    pub(super) fn with_inset(mut self, inset: f64) -> Self {
+        self.inset = inset.min(self.length * 0.5);
+        self
+    }
+
     pub fn position(&self, fraction: f64) -> f64 {
         self.inset + fraction * (self.length - 2. * self.inset)
     }

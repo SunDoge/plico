@@ -36,6 +36,8 @@ mod view_input;
 pub use view_input::{ViewInput, ViewInputHandler};
 #[doc(hidden)]
 pub mod avatar_appearance;
+#[doc(hidden)]
+pub mod color_edit;
 pub mod icons;
 mod indicator;
 mod inline_link;

@@ -19,6 +19,7 @@ mod calendar;
 mod canvas;
 mod checkbox_face;
 mod checkbox_group;
+mod color_picker;
 pub mod composed;
 pub mod data;
 mod date_input;
@@ -31,7 +32,6 @@ pub mod hosted;
 pub mod image;
 mod indicator;
 pub mod input;
-pub mod inputs;
 pub mod kit;
 mod loading;
 pub(crate) mod native_menu;
@@ -62,6 +62,7 @@ pub use button::{Button, ButtonVariant, ButtonWidget, button, button_base};
 pub use calendar::{Calendar, CalendarResponse, calendar};
 pub use canvas::{Canvas, CanvasFrame, canvas};
 pub use checkbox_group::{CheckboxGroupItem, checkbox_group};
+pub use color_picker::{ColorPicker, ColorWell, color_picker, color_well};
 pub use composed::collapsible;
 pub use data::{
     grid_view, link, outline_row, pagination, ruby_text, settings_row, settings_section,
@@ -85,7 +86,6 @@ pub use indicator::{
 pub use input::{
     InputNavigation, TextInput, TextInputResponse, TextInputWidget, text_area, text_input,
 };
-pub use inputs::{color_picker, color_well};
 pub use kit::{
     TableColumn, accordion, breadcrumbs, chip, empty_state, panel, radio, sidebar, skeleton,
     split_pane, stat, table_header, table_row, tag, toast, toolbar, tree_item,

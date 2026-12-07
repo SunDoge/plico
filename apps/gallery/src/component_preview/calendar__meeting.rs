@@ -3,54 +3,53 @@
 //! @tall
 
 // MyGO examples/gallery/main.go, controls / Dates, times and colors (2b2ff53d, MIT).
-use plico::prelude::*;
-use plico::{CalendarState, TimeOfDay};
+use plico_tree::prelude::*;
 
-#[component]
+use plico::{CalendarDate, CalendarState, TimeOfDay};
+
+struct Meeting {
+    date: CalendarState,
+    time: TimeOfDay,
+    tint: Color,
+    due: CalendarDate,
+}
+
+fn meeting() -> Meeting {
+    let date = CalendarDate::new(2026, 10, 15).expect("valid initial meeting");
+    Meeting {
+        date: CalendarState::new(date).with_selected(date),
+        time: TimeOfDay::new(9, 30).expect("valid initial time"),
+        tint: Color::Literal(0x2563eb),
+        due: CalendarDate::new(2026, 10, 29).expect("valid initial due date"),
+    }
+}
+
 #[rustfmt::skip]
-pub(super) fn preview(cx: &mut UiContext) {
-    let meeting = cx.state(|| {
-        let day = CalendarDate::new(2026, 10, 15).expect("valid initial meeting");
-        CalendarState::new(day).with_selected(day)
-    });
-    let time = cx.state(|| TimeOfDay::new(9, 30).expect("valid initial time"));
-    let tint = cx.state(|| Color::Literal(0x2563eb));
-    let tint_open = cx.state(|| false);
-    let due = cx.state(|| CalendarDate::new(2026, 10, 29).expect("valid initial due date"));
-    let due_open = cx.state(PopoverState::default);
-    let (mut date, mut clock) = (meeting.get(), time.get());
-    let (mut ink, mut editing_tint) = (tint.get(), tint_open.get());
-    let mut popup = due_open.get();
-    row(cx).width_percent(100.).wrap(true).gap(20.).align(Align::Start) + |cx| {
-        calendar(cx, &mut date, cx.localizer().week_start());
-        column(cx).gap(12.) + |cx| {
-            form(cx, |cx| {
-                field(cx, "Time") + |cx| {
-                    time_input(cx, "Meeting", &mut clock);
-                };
-                field(cx, "Tint") + |cx| {
-                    color_well(cx, "Meeting tint", &mut ink, &mut editing_tint);
-                };
-                field(cx, "Due") + |cx| {
-                    let mut chosen = due.get();
-                    let label = format!(
-                        "{} {}",
-                        cx.localizer().month_name(chosen),
-                        chosen.day()
-                    );
-                    date_picker_button(cx, "Due date", &label, &mut chosen, &mut popup);
-                    due.set(chosen);
-                };
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    ui.local(meeting, |state, ui| {
+        row().width_full().wrap(true).gap(20.).align(Align::Start).show(ui, |ui| {
+            calendar(&mut state.date).show(ui);
+            column().gap(12.).show(ui, |ui| {
+                form().show(ui, |ui| {
+                    field("Time").show(ui, |ui| {
+                        time_input("Meeting", &mut state.time).show(ui);
+                    });
+                    field("Tint").show(ui, |ui| {
+                        color_well("Meeting tint", &mut state.tint).show(ui);
+                    });
+                    field("Due").show(ui, |ui| {
+                        let label = format!(
+                            "{} {}",
+                            plico::english().month_name(state.due),
+                            state.due.day()
+                        );
+                        date_input("Due date", &mut state.due).caption(label).close_on_same_date(false).show(ui);
+                    });
+                });
+                if let Some(day) = state.date.selected() {
+                    fmt!("{} at {}", plico::english().full_date(day), state.time).color(state.tint).show(ui);
+                }
             });
-            if let Some(day) = date.selected() {
-                let label = cx.localizer().full_date(day);
-                text!(cx, "{label} at {clock}").color(ink);
-            }
-        };
-    };
-    meeting.set(date);
-    time.set(clock);
-    tint.set(ink);
-    tint_open.set(editing_tint);
-    due_open.set(popup);
+        });
+    });
 }

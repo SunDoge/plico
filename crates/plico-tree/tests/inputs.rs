@@ -13,7 +13,7 @@ struct InputsApp {
     day: plico::CalendarDate,
     month: plico::CalendarState,
     time: plico::TimeOfDay,
-    color: u32,
+    color: Color,
 }
 
 impl Default for InputsApp {
@@ -32,7 +32,7 @@ impl Default for InputsApp {
             day,
             month: plico::CalendarState::new(day).with_selected(day),
             time: plico::TimeOfDay::new(9, 30).unwrap(),
-            color: 0x3b82f6,
+            color: Color::Literal(0x3b82f6),
         }
     }
 }
@@ -52,7 +52,7 @@ impl TreeView for InputsApp {
             date_input("Date", &mut self.day).show(ui);
             time_input("Time", &mut self.time).show(ui);
             calendar(&mut self.month).show(ui);
-            color_picker(ui, &mut self.color);
+            color_picker(&mut self.color).show(ui);
         });
     }
 }
@@ -100,6 +100,6 @@ fn all_input_family_controls_work() {
     );
 
     // Color picker preset
-    t.click("#22C55E");
-    assert_eq!(t.view().color, 0x22c55e);
+    t.click("Green");
+    assert_eq!(t.view().color, Color::Literal(0x22c55e));
 }

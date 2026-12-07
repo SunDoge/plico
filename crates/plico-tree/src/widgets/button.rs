@@ -438,6 +438,12 @@ impl Widget for ButtonWidget {
         );
         node.disabled = self.style.disabled;
         node.value.clone_from(&self.aria_value);
+        if node.role == SemanticRole::ColorWell {
+            node.relations
+                .get_or_insert_with(Default::default)
+                .description
+                .clone_from(&node.value);
+        }
         if let Some((position, size)) = self.semantics.option_set {
             node.states.set_position = Some(position);
             node.states.set_size = Some(size);

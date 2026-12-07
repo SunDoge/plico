@@ -16,7 +16,7 @@ struct Families {
     general_open: bool,
     privacy_open: bool,
     selected: usize,
-    tint: u32,
+    tint: Color,
 }
 
 impl TreeView for Families {
@@ -57,7 +57,7 @@ impl TreeView for Families {
                         table_row(ui, "Runtime", false, &columns, &["Runtime", "Active"]);
                         table_row(ui, "Desktop", false, &columns, &["Desktop", "Review"]);
                     });
-                    color_picker(ui, &mut self.tint);
+                    color_picker(&mut self.tint).show(ui);
                 });
             });
         });
@@ -161,7 +161,7 @@ fn main() -> Result<(), PreviewError> {
                 general_open: true,
                 privacy_open: false,
                 selected: 0,
-                tint: 0x3b82f6,
+                tint: Color::Literal(0x3b82f6),
             })?
             .write_png(output.join(format!("plico-families-{name}.png")))
             .map_err(|source| PreviewError::Capture { source })?;

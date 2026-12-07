@@ -24,6 +24,7 @@ pub struct DateInput<'a> {
     locale: Option<&'a dyn Localizer>,
     week_start: Option<WeekStart>,
     width: Length,
+    close_on_same_date: bool,
 }
 
 pub fn date_input<'a>(label: impl Into<Cow<'a, str>>, date: &'a mut CalendarDate) -> DateInput<'a> {
@@ -34,6 +35,7 @@ pub fn date_input<'a>(label: impl Into<Cow<'a, str>>, date: &'a mut CalendarDate
         locale: None,
         week_start: None,
         width: Length::Auto,
+        close_on_same_date: true,
     }
 }
 
@@ -77,6 +79,12 @@ impl<'a> DateInput<'a> {
 
     pub fn width(mut self, width: impl Into<Length>) -> Self {
         self.width = width.into();
+        self
+    }
+
+    /// Set whether confirming the current value dismisses the calendar.
+    pub fn close_on_same_date(mut self, close: bool) -> Self {
+        self.close_on_same_date = close;
         self
     }
 
@@ -166,7 +174,8 @@ impl<'a> DateInput<'a> {
                     .request_focus(opened)
                     .reset_cursor(opened)
                     .show(ui);
-                (response.day_selected, response.day_selected)
+                let close = response.changed || (response.day_selected && self.close_on_same_date);
+                (response.day_selected, close)
             })
             .unwrap_or(false);
         if picked && let Some(day) = state.calendar.selected() {

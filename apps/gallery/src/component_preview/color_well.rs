@@ -1,14 +1,13 @@
-use plico::prelude::*;
+use plico_tree::prelude::*;
 
-#[component]
 #[rustfmt::skip]
-pub(super) fn preview(cx: &mut UiContext) {
-    let selected = cx.state(|| Color::Literal(0x7455ab));
-    let is_open = cx.state(|| false);
-    let (mut color, mut open) = (selected.get(), is_open.get());
-    column(cx).height(350.) + |cx| {
-        color_well(cx, "Accent color", &mut color, &mut open);
-    };
-    selected.set(color);
-    is_open.set(open);
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    ui.local(
+        || Color::Literal(0x7455ab),
+        |color, ui| {
+            column().height(350.).max_height(Length::Percent(100.)).align(Align::Start).show(ui, |ui| {
+                color_well("Accent color", color).show(ui);
+            });
+        },
+    );
 }
