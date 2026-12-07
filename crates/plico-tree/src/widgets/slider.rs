@@ -6,7 +6,7 @@ use std::ops::RangeInclusive;
 
 use kurbo::Rect;
 use plico::NumericRange;
-use plico_renderer::{KeyPhase, PointerButton, PointerPhase, Scene, UiEvent};
+use plico_renderer::{KeyPhase, PointerButton, PointerPhase, PointerType, Scene, UiEvent};
 
 use super::slider_track::{Track, cross_size};
 
@@ -31,6 +31,7 @@ pub struct SliderWidget {
     vertical: bool,
     channel_inset: Option<f32>,
     dragging: bool,
+    touch_pending: Option<(f64, f64)>,
     pending_value: Option<f64>,
 }
 
@@ -129,10 +130,32 @@ impl Widget for SliderWidget {
             UiEvent::Pointer(ev) => match ev.phase {
                 PointerPhase::Down if ev.button == Some(PointerButton::Primary) => {
                     cx.focus_self();
-                    self.dragging = true;
-                    let next = self.pointer_value(cx.rect(), ev.position);
-                    self.pending_value = Some(next);
-                    EventResult::REBUILD
+                    if ev.properties.pointer_type == PointerType::Touch {
+                        self.touch_pending = Some((ev.position.x, ev.position.y));
+                        EventResult::HANDLED
+                    } else {
+                        self.dragging = true;
+                        let next = self.pointer_value(cx.rect(), ev.position);
+                        self.pending_value = Some(next);
+                        EventResult::REBUILD
+                    }
+                }
+                PointerPhase::Move if let Some((sx, sy)) = self.touch_pending => {
+                    let dx = ev.position.x - sx;
+                    let dy = ev.position.y - sy;
+                    let (main, cross) = if self.vertical { (dy, dx) } else { (dx, dy) };
+                    if cross.abs() > 8. && cross.abs() > main.abs() {
+                        self.touch_pending = None;
+                        return EventResult::IGNORED;
+                    }
+                    if main.abs() > 8. {
+                        self.touch_pending = None;
+                        self.dragging = true;
+                        let next = self.pointer_value(cx.rect(), ev.position);
+                        self.pending_value = Some(next);
+                        return EventResult::REBUILD;
+                    }
+                    EventResult::IGNORED
                 }
                 PointerPhase::Move if self.dragging => {
                     let next = self.pointer_value(cx.rect(), ev.position);
@@ -143,6 +166,12 @@ impl Widget for SliderWidget {
                         EventResult::HANDLED
                     }
                 }
+                PointerPhase::Up if self.touch_pending.take().is_some() => {
+                    let next = self.pointer_value(cx.rect(), ev.position);
+                    self.pending_value = Some(next);
+                    EventResult::REBUILD
+                }
+                PointerPhase::Cancel if self.touch_pending.take().is_some() => EventResult::HANDLED,
                 PointerPhase::Up | PointerPhase::Cancel if self.dragging => {
                     self.dragging = false;
                     EventResult::REBUILD
@@ -253,6 +282,7 @@ impl WidgetSpec for Slider<'_> {
                 vertical: self.vertical,
                 channel_inset: self.channel_inset,
                 dragging: false,
+                touch_pending: None,
                 pending_value: None,
             },
             Response {

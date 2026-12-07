@@ -582,6 +582,19 @@ impl TreeSession {
     }
 
     #[napi]
+    pub fn system_back(&mut self) -> bool {
+        let ev = UiEvent::Key(plico_renderer::KeyEvent::logical(
+            plico_renderer::KeyPhase::Down,
+            "Escape",
+            plico_renderer::Modifiers::empty(),
+        ));
+        let _ = self.tester.source.prepare_for_event(&mut self.tester.text);
+        let handled = self.tester.source.dispatch(&mut self.tester.text, ev);
+        self.tester.frame();
+        handled.handled
+    }
+
+    #[napi]
     pub fn hover(&mut self, label: String) -> Result<()> {
         let snap = self.tester.semantics();
         let node = snap

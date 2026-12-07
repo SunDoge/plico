@@ -315,7 +315,9 @@ impl Widget for ScrollWidget {
         if self.style.disabled || !self.scrollable() {
             return;
         }
-        if event.properties.pointer_type == PointerType::Touch && self.touch_drag.is_none() {
+        if event.properties.pointer_type == PointerType::Touch
+            && !self.touch_drag.as_ref().is_some_and(|t| t.active)
+        {
             self.touch_drag = Some(TouchDrag {
                 pointer: event.properties.id,
                 start_x: event.position.x,
@@ -413,6 +415,9 @@ impl Widget for ScrollWidget {
                                 return EventResult::IGNORED;
                             }
                             td.active = true;
+                            td.start_x = event.position.x;
+                            td.start_y = event.position.y;
+                            return EventResult::HANDLED;
                         }
                         let next_offset = td.start_offset - main as f32;
                         EventResult {

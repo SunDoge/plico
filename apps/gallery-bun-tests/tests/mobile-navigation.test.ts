@@ -104,7 +104,7 @@ test("Material ink animates on contact and settles while the finger stays down",
 });
 
 test("system edges inset normal content while a modal drawer covers the whole client area", () => {
-  const ui = mountPreview("mobile-drawer");
+  const ui = mountRetainedPreview("mobile-drawer");
   const open = button("Open drawer");
   ui.setSafeArea(31, 17, 24, 9);
   ui.click(open);

@@ -1,6 +1,8 @@
 //! Mobile UI components for `plico-tree` following MyGO `ui/mobile/*` (MIT).
 
+mod drawer;
 mod list;
+mod sheet;
 mod swipe;
 
 use std::cell::Cell;
@@ -16,12 +18,14 @@ use taffy::{
     Style as TaffyStyle,
 };
 
+pub use drawer::{DrawerOptions, drawer};
 pub use list::{RowOptions, list_row, section};
 pub use plico::widgets::mobile::{BottomBarOptions, Destination, Look, TopBarOptions};
+pub use sheet::{ActionSheetOptions, SheetAction, SheetOptions, action_sheet, sheet};
 pub use swipe::{SwipeAction, SwipeOptions, SwipeSelection, SwipeState, swipe_row};
 
 use crate::style::{FlexDirection, resolve_color};
-use crate::widgets::{button_base, column, icon, modal, row, switch_base, text};
+use crate::widgets::{button_base, column, icon, row, switch_base, text};
 use crate::{
     AccessCx, BoxConstraints, DirtyFlags, EventCx, EventResult, LayoutCx, PaintCx, Scene, Size, Ui,
     Widget, WidgetSpec,
@@ -68,36 +72,6 @@ pub(crate) fn resolve_look(ui: &Ui<'_>, look: Look) -> Look {
 
 pub(crate) fn is_cupertino(ui: &Ui<'_>, look: Look) -> bool {
     resolve_look(ui, look) == Look::Cupertino
-}
-
-/// Basic modal bottom sheet (extended in Batch 7c with detents & nested scroll).
-#[track_caller]
-#[rustfmt::skip]
-pub fn sheet(
-    ui: &mut Ui<'_>,
-    open: &mut bool,
-    label: &str,
-    look: Look,
-    content: impl FnOnce(&mut Ui<'_>),
-) {
-    if !*open {
-        return;
-    }
-    let inherited = resolve_look(ui, look);
-    let close_flag = Rc::new(Cell::new(false));
-    let flag_for_modal = Rc::clone(&close_flag);
-    modal(label, *open).show(ui, |ui| {
-        with_look(ui, inherited, |ui| {
-            ui.provide(CloseModalFlag(flag_for_modal), |ui| {
-                column().width_percent(100.).padding(16.).gap(8.).background(Color::Surface).radius(16.)
-                    .show(ui, content);
-            });
-        });
-    });
-    if close_flag.get() {
-        *open = false;
-        ui.request_rebuild();
-    }
 }
 
 /// Screen title with slots for navigation and actions at the two ends.

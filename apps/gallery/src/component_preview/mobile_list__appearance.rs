@@ -41,7 +41,7 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
                     ui,
                     &mut state.privacy,
                     "Privacy settings",
-                    Look::Automatic,
+                    Default::default(),
                     |ui| {
                         if mobile::list_row(ui, "Done", RowOptions::default(), |_| {}, |_| {}) {
                             mobile::close_modal(ui);
