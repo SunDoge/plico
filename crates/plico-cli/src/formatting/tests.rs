@@ -740,3 +740,96 @@ fn owned_children_respect_local_and_destructured_context_bindings() {
         output
     );
 }
+
+#[test]
+fn owned_children_follow_widget_callbacks_with_extra_parameters() {
+    let input = br#"fn draw(ui: &mut Ui<'_>, service: Service) {
+    plot(axes)
+        .show(ui, |child, area| {
+        area
+            .with(child, |ui| {
+            sidebar_item("Home")
+                .show_with(ui, |ui| {
+                text("Trailing").show(ui);
+            });
+        });
+    });
+    segmented(labels, value)
+        .show_custom(ui, row(), style_item, |ui, label, selected| {
+        text(label).bold(selected).show(ui);
+    });
+    service
+        .with(service.context(), |value| {
+        inspect(value);
+    });
+}
+"#;
+    let expected = br#"fn draw(ui: &mut Ui<'_>, service: Service) {
+    plot(axes)
+        .show(ui, |child, area| {
+            area
+                .with(child, |ui| {
+                    sidebar_item("Home")
+                        .show_with(ui, |ui| {
+                            text("Trailing").show(ui);
+                        });
+                });
+        });
+    segmented(labels, value)
+        .show_custom(ui, row(), style_item, |ui, label, selected| {
+            text(label).bold(selected).show(ui);
+        });
+    service
+        .with(service.context(), |value| {
+        inspect(value);
+    });
+}
+"#;
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("owned.rs");
+    let mut formatter = Formatter::new(&path, "2024", 100).unwrap();
+    let output = formatter.align_owned_children(input.to_vec()).unwrap();
+    assert_eq!(std::str::from_utf8(&output), std::str::from_utf8(expected));
+    assert_eq!(
+        formatter.align_owned_children(output.clone()).unwrap(),
+        output
+    );
+}
+
+#[test]
+fn owned_children_respect_conditional_bindings_and_the_else_scope() {
+    let input = br#"fn draw(ui: &mut Ui<'_>, service: Service) {
+    if let Some(ui) = service.context()
+        && service
+            .show(ui, |value| {
+            inspect(value);
+        })
+    {
+        service
+            .with(ui, |value| {
+            inspect(value);
+        });
+    } else {
+        column()
+            .show(ui, |ui| {
+            text("Outer context").show(ui);
+        });
+    }
+    while let Some(ui) = service.context() {
+        service
+            .show(ui, |value| {
+            inspect(value);
+        });
+    }
+}
+"#;
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("owned.rs");
+    let mut formatter = Formatter::new(&path, "2024", 92).unwrap();
+    let output = formatter.align_owned_children(input.to_vec()).unwrap();
+    let expected = std::str::from_utf8(input).unwrap().replace(
+        ".show(ui, |ui| {\n            text(\"Outer context\").show(ui);\n        });",
+        ".show(ui, |ui| {\n                text(\"Outer context\").show(ui);\n            });",
+    );
+    assert_eq!(std::str::from_utf8(&output).unwrap(), expected);
+}

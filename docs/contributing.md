@@ -23,13 +23,16 @@ RUSTFMT="$(rustup which rustfmt)" cargo run --locked --profile ci -p plico-cli -
 
 ## UI 代码格式
 
-在声明新版控件的函数上使用 `#[rustfmt::skip]`，并以 `&mut Ui<'_>` 声明 UI 上下文。Plico
-formatter 以 Rust 语法树识别 `.show(ui, |ui| { … })` 和 `.show_children(ui, |ui| { … })`，
-按链式调用与闭包的层级安排缩进。短链合并在行宽以内，过长的链在方法之间换行。
-有换行的子视图闭包与打开它的终端方法对齐。缩进增加会超出行宽时，保留 rustfmt
-的缩进。上下文身份来自函数的 `&mut Ui<'_>` 参数、同一上下文的简单别名，或
-`Ui::local`、`Ui::keyed` 等回调参数。普通 Rust 函数仍由 rustfmt 格式化。
-Plico 检查专用格式化前后的 token，按 rustfmt 的惯例允许调整调用参数的末尾逗号。
+在声明新版控件的函数上使用 `#[rustfmt::skip]`，并以 `&mut Ui<'_>` 声明 UI 上下文。
+`plico fmt` 使用 Rust 语法树识别接收该上下文的子视图闭包。短构建链在行宽内合并，
+长链在方法边界换行。当闭包与 `.show(...)` 等方法在同一行打开时，闭合的 `}`
+与该方法对齐，子视图再缩进一级。参数已经纵向展开，或者进一步缩进会超过行宽时，
+保留 rustfmt 的布局。这套规则也适用于按钮自定义内容、侧栏尾部内容，以及同时接收
+UI 上下文与绘图区的图表闭包。
+
+上下文可来自函数参数、简单别名或 `Ui::local`、`Ui::keyed` 等回调。
+普通 Rust 函数仍交给 rustfmt。专用排版通过 token 校验保护注释、字符串与代码内容，
+允许调整调用参数的末尾逗号。`plico fmt --check` 使用同一套规则，只报告差异。
 
 ## 提交格式
 

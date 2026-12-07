@@ -146,6 +146,16 @@ fn closure_uses_context(
         && first.is_some_and(|context| is_ui_context(context, source))
 }
 
+fn condition_binds(condition: Node<'_>, name: &[u8], source: &[u8]) -> bool {
+    match condition.kind() {
+        "let_condition" => condition
+            .child_by_field_name("pattern")
+            .is_some_and(|pattern| binds(pattern, name, source)),
+        "let_chain" => arguments(condition).any(|part| condition_binds(part, name, source)),
+        _ => false,
+    }
+}
+
 // Recognize a context from an explicit Ui parameter or the context passed by
 // an enclosing builder. Method names by themselves also match ordinary APIs.
 fn is_ui_context(node: Node<'_>, source: &[u8]) -> bool {
@@ -191,6 +201,22 @@ fn is_ui_context(node: Node<'_>, source: &[u8]) -> bool {
                     sibling = declaration.prev_named_sibling();
                 }
             }
+            "if_expression" | "while_expression"
+                if (parent.child_by_field_name("consequence") == Some(child)
+                    || parent.child_by_field_name("body") == Some(child))
+                    && parent
+                        .child_by_field_name("condition")
+                        .is_some_and(|condition| condition_binds(condition, name, source)) =>
+            {
+                return false;
+            }
+            "let_chain"
+                if arguments(parent)
+                    .take_while(|part| *part != child)
+                    .any(|part| condition_binds(part, name, source)) =>
+            {
+                return false;
+            }
             "match_arm" | "for_expression"
                 if (parent.kind() == "match_arm"
                     || parent.child_by_field_name("body") == Some(child))
@@ -211,15 +237,21 @@ fn is_ui_context(node: Node<'_>, source: &[u8]) -> bool {
 /// Match the terminal method even when the builder spans multiple lines.
 fn children_call<'t>(args: Node<'t>, source: &[u8]) -> Option<(Node<'t>, Node<'t>)> {
     let method = call_method(args)?.child_by_field_name("field")?;
-    if !matches!(&source[method.byte_range()], b"show" | b"show_children") {
-        return None;
-    }
+    let intermediate_arguments = match &source[method.byte_range()] {
+        b"show" | b"show_children" | b"show_with" | b"with" => 0,
+        // Segmented controls take the track and an item-style callback before
+        // the content callback. The item-style callback uses ordinary Rust.
+        b"show_custom" => 2,
+        _ => return None,
+    };
     let mut args = arguments(args);
     let context = args.next()?;
-    let closure = args.next()?;
+    let closure = args.nth(intermediate_arguments)?;
     if closure.kind() != "closure_expression"
         || args.next().is_some()
-        || arguments(closure.child_by_field_name("parameters")?).count() != 1
+        || arguments(closure.child_by_field_name("parameters")?)
+            .next()
+            .is_none()
         || !is_ui_context(context, source)
     {
         return None;
