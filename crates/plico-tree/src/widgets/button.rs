@@ -612,6 +612,7 @@ pub struct Button<'t> {
     aria_shortcut: Option<Cow<'t, str>>,
     tooltip: Option<Cow<'t, str>>,
     tooltip_immediate: bool,
+    tooltip_bounds: Option<kurbo::Rect>,
     semantics: ButtonSemantics,
     icon_source: Option<&'static str>,
     icon_size: f32,
@@ -690,6 +691,7 @@ impl<'t> Button<'t> {
     pub fn tooltip(mut self, message: impl Into<Cow<'t, str>>) -> Self {
         self.tooltip = Some(message.into());
         self.tooltip_immediate = false;
+        self.tooltip_bounds = None;
         self
     }
 
@@ -697,6 +699,18 @@ impl<'t> Button<'t> {
     pub fn tooltip_immediate(mut self, message: impl Into<Cow<'t, str>>) -> Self {
         self.tooltip = Some(message.into());
         self.tooltip_immediate = true;
+        self.tooltip_bounds = None;
+        self
+    }
+
+    /// Use the standard tooltip interaction and accessibility with caller-drawn
+    /// content. The bounds are relative to the top-left of the laid-out button.
+    /// Use [`Ui::tooltip_open`] to drive the contents and [`Ui::tooltip_layer`] to draw them.
+    pub fn custom_tooltip(mut self, message: impl Into<Cow<'t, str>>, bounds: kurbo::Rect) -> Self {
+        self.tooltip = Some(message.into());
+        self.tooltip_immediate = true;
+        self.tooltip_bounds =
+            (bounds.is_finite() && bounds.width() > 0. && bounds.height() > 0.).then_some(bounds);
         self
     }
 
@@ -840,8 +854,9 @@ impl<'t> Button<'t> {
         }
         let tooltip = self.tooltip.take();
         let immediate = self.tooltip_immediate;
+        let bounds = self.tooltip_bounds;
         let (id, mut resp) = ui.widget(self);
-        finish_button(ui, id, &mut resp, tooltip.as_deref(), immediate);
+        finish_button(ui, id, &mut resp, tooltip.as_deref(), immediate, bounds);
         (id, resp)
     }
 
@@ -864,8 +879,9 @@ impl<'t> Button<'t> {
         self.variant = ButtonVariant::CustomBase;
         let tooltip = self.tooltip.take();
         let immediate = self.tooltip_immediate;
+        let bounds = self.tooltip_bounds;
         let (id, mut response, inner) = ui.container(self, children);
-        finish_button(ui, id, &mut response, tooltip.as_deref(), immediate);
+        finish_button(ui, id, &mut response, tooltip.as_deref(), immediate, bounds);
         (id, InnerResponse { inner, response })
     }
 }
@@ -876,8 +892,9 @@ fn finish_button(
     response: &mut Response,
     tooltip: Option<&str>,
     immediate: bool,
+    bounds: Option<kurbo::Rect>,
 ) {
-    ui.tree.tooltips.set_with_delay(id, tooltip, immediate);
+    ui.tree.tooltips.set_surface(id, tooltip, immediate, bounds);
     response.hovered = ui.is_hovered(id);
     response.focused = ui.is_focused(id);
 }
@@ -1020,6 +1037,7 @@ pub fn button<'t>(label: impl Into<Cow<'t, str>>) -> Button<'t> {
         aria_shortcut: None,
         tooltip: None,
         tooltip_immediate: false,
+        tooltip_bounds: None,
         semantics: ButtonSemantics::default(),
         icon_source: None,
         icon_size: 15.,
@@ -1044,6 +1062,7 @@ pub fn button_base<'t>(accessible_label: impl Into<Cow<'t, str>>) -> Button<'t> 
         aria_shortcut: None,
         tooltip: None,
         tooltip_immediate: false,
+        tooltip_bounds: None,
         semantics: ButtonSemantics::default(),
         icon_source: None,
         icon_size: 15.,

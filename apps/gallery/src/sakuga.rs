@@ -20,10 +20,10 @@ pub(super) use retained_demos::{
     impact_demo as retained_impact_demo, input_demo as retained_input_demo,
     radio_demo as retained_radio_demo, rating_demo as retained_rating_demo,
     slider_demo as retained_slider_demo, switch_demo as retained_switch_demo,
-    toast_demo as retained_toast_demo, tooltip_demo as retained_tooltip_demo,
+    toast_demo as retained_toast_demo,
 };
 pub(super) use retained_tabs::preview as retained_tabs_demo;
-pub(super) use tooltip::speech_tooltip;
+pub(super) use tooltip::speech_tooltip as retained_tooltip_demo;
 
 use plico::{Layout, TextBuffer, prelude::*};
 
@@ -109,7 +109,7 @@ pub(super) fn page(cx: &mut UiContext) {
         ("Progress", migrated_study),
         ("Rating", rating_demo),
         ("Toast", streak_toast),
-        ("Tooltip", speech_tooltip),
+        ("Tooltip", migrated_study),
     ];
     column(cx).width_percent(100.).height_percent(100.).scroll_y(true).padding(24).gap(18) + |cx| {
         text(cx, "Sakuga VFX").font_size(28).weight(750);

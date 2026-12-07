@@ -1516,7 +1516,9 @@ impl Tree {
         }
         self.inner.validate_modal_text_selection();
         if moved || self.inner.layout_runs != 0 {
+            let previous_tip = self.inner.tooltips.shown_custom();
             self.inner.refresh_tooltips();
+            self.inner.layout_needs_rebuild |= previous_tip != self.inner.tooltips.shown_custom();
             self.inner.layout_needs_rebuild |= self.inner.refresh_native_drop();
         }
     }
@@ -1868,6 +1870,7 @@ impl Tree {
             result.request_rebuild |= closed;
             return result;
         }
+        let previous_tip = self.inner.tooltips.shown_custom();
         let target = match event {
             UiEvent::Pointer(ev) if ev.phase == PointerPhase::Down => self
                 .inner
@@ -1892,6 +1895,7 @@ impl Tree {
             self.needs_paint = true;
             return EventResult {
                 request_paint: true,
+                request_rebuild: previous_tip != self.inner.tooltips.shown_custom(),
                 ..EventResult::HANDLED
             };
         }
@@ -1899,6 +1903,7 @@ impl Tree {
         result.request_paint |= pointer_redraw;
         result.request_rebuild |= closed;
         result.request_paint |= self.inner.refresh_tooltips();
+        result.request_rebuild |= previous_tip != self.inner.tooltips.shown_custom();
         self.needs_paint |= result.request_paint;
         result
     }

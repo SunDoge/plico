@@ -16,7 +16,7 @@ use plico_renderer::{
 };
 
 use crate::{
-    NodeId, Size,
+    BoxConstraints, DirtyFlags, LayoutCx, NodeId, PaintCx, Point, Size, Widget, WidgetSpec,
     style::{Color, Theme, resolve_color},
 };
 
@@ -35,6 +35,7 @@ struct Tip {
     id: NodeId,
     message: Arc<str>,
     immediate: bool,
+    custom_bounds: Option<Rect>,
 }
 
 #[derive(Default)]
@@ -58,26 +59,28 @@ pub(crate) struct Tooltips {
 impl Tooltips {
     #[inline]
     pub(crate) fn set(&mut self, anchor: NodeId, message: Option<&str>) {
-        self.set_with_delay(anchor, message, false);
+        self.set_surface(anchor, message, false, None);
     }
 
-    #[inline]
-    pub(crate) fn set_with_delay(
+    pub(crate) fn set_surface(
         &mut self,
         anchor: NodeId,
         message: Option<&str>,
         immediate: bool,
+        custom_bounds: Option<Rect>,
     ) {
         if let Some(message) = message.filter(|message| !message.is_empty()) {
             let tip = self.tips.entry(anchor).or_insert_with(|| Tip {
                 id: NodeId::allocate(anchor.slot()),
                 message: Arc::from(message),
                 immediate,
+                custom_bounds,
             });
             if tip.message.as_ref() != message {
                 tip.message = Arc::from(message);
             }
             tip.immediate = immediate;
+            tip.custom_bounds = custom_bounds;
         } else if !self.tips.is_empty() {
             self.remove(anchor);
         }
@@ -119,6 +122,7 @@ impl Tooltips {
                 id,
                 message: Arc::clone(&next.message),
                 immediate: false,
+                custom_bounds: None,
             };
             (next, tip)
         });
@@ -170,6 +174,15 @@ impl Tooltips {
 
     pub(crate) fn shown(&self) -> Option<NodeId> {
         self.shown
+    }
+
+    pub(crate) fn custom_bounds(&self, anchor: NodeId) -> Option<Rect> {
+        self.tip(anchor)?.custom_bounds
+    }
+
+    pub(crate) fn shown_custom(&self) -> Option<NodeId> {
+        self.shown
+            .filter(|&id| self.tip(id).is_some_and(|tip| tip.custom_bounds.is_some()))
     }
 
     pub(crate) fn semantic_focus(&mut self) {
@@ -341,6 +354,10 @@ impl Tooltips {
         let Some(tip) = self.shown.and_then(|id| self.tip(id)) else {
             return;
         };
+        if let Some(bounds) = tip.custom_bounds {
+            self.bounds = Some(custom_rect(bounds, anchor, viewport));
+            return;
+        }
         let unit = f64::from(theme.metrics.spacing);
         let (pad_x, pad_y, gap) = (2. * unit, 1.25 * unit, 1.5 * unit);
         let max_w = f64::from(viewport.width);
@@ -398,5 +415,81 @@ impl Tooltips {
             transform * Affine::translate((x + pad_x, y + pad_y)),
         );
         scene.pop_layer();
+    }
+}
+
+fn custom_rect(bounds: Rect, anchor: Rect, viewport: Size) -> Rect {
+    let x = (anchor.x0 + bounds.x0).clamp(0., (f64::from(viewport.width) - bounds.width()).max(0.));
+    let y =
+        (anchor.y0 + bounds.y0).clamp(0., (f64::from(viewport.height) - bounds.height()).max(0.));
+    Rect::from_origin_size((x, y), bounds.size())
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) struct TooltipLayer {
+    pub(crate) anchor: NodeId,
+    pub(crate) bounds: Rect,
+}
+
+impl Widget for TooltipLayer {
+    fn is_overlay(&self) -> bool {
+        true
+    }
+
+    fn is_inert(&self) -> bool {
+        true
+    }
+
+    fn overlay_anchor(&self) -> Option<NodeId> {
+        Some(self.anchor)
+    }
+
+    fn taffy_style(&self) -> taffy::Style {
+        taffy::Style {
+            display: taffy::Display::None,
+            ..taffy::Style::DEFAULT
+        }
+    }
+
+    fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
+        let Some(anchor) = cx.tree.rect_of(self.anchor) else {
+            return Size::ZERO;
+        };
+        let rect = custom_rect(self.bounds, anchor, constraints.max);
+        let size = Size::new(rect.width() as f32, rect.height() as f32);
+        for child in cx.children() {
+            cx.layout_child(child, BoxConstraints::tight(size));
+            cx.place_child(child, Point::ZERO);
+        }
+        cx.tree
+            .set_child_origin(cx.node_id, Point::new(rect.x0 as f32, rect.y0 as f32));
+        size
+    }
+
+    fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
+        if cx.size() != Size::ZERO {
+            cx.paint_children(scene);
+        }
+    }
+
+    crate::impl_widget_any!();
+}
+
+impl WidgetSpec for TooltipLayer {
+    type Widget = Self;
+    type Response = ();
+
+    fn mount(self) -> (Self::Widget, Self::Response) {
+        (self, ())
+    }
+
+    fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
+        let dirty = if self == *widget {
+            DirtyFlags::empty()
+        } else {
+            DirtyFlags::LAYOUT | DirtyFlags::PAINT
+        };
+        *widget = self;
+        (dirty, ())
     }
 }

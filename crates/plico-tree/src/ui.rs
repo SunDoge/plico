@@ -367,6 +367,22 @@ impl<'t> Ui<'t> {
         (id, response, inner)
     }
 
+    /// Whether a custom tooltip is open. This changes on hover, keyboard
+    /// focus, Escape, or activation, and schedules a declaration.
+    pub fn tooltip_open(&self, anchor: NodeId) -> bool {
+        self.tree.tooltips.shown_custom() == Some(anchor)
+    }
+
+    /// Draw the custom tooltip in window coordinates, above scroll clips.
+    /// The layer is transparent to input and accessibility. Keep declaring it
+    /// while exit artwork is visible, even after [`Self::tooltip_open`] is false.
+    #[track_caller]
+    pub fn tooltip_layer(&mut self, anchor: NodeId, children: impl FnOnce(&mut Ui<'_>)) {
+        if let Some(bounds) = self.tree.tooltips.custom_bounds(anchor) {
+            self.container(crate::tooltip::TooltipLayer { anchor, bounds }, children);
+        }
+    }
+
     /// Latest pointer position in window coordinates, or `None` after it leaves.
     pub fn pointer_position(&self) -> Option<kurbo::Point> {
         self.tree.pointer_position()

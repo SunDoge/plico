@@ -1,10 +1,7 @@
-use gallery::{
-    Gallery,
-    component_preview::{ComponentPreview, PreviewView},
-};
-use plico_desktop::testing::Tester;
+use gallery::component_preview::{ComponentPreview, PreviewView};
 use plico_renderer::{
-    KeyEvent, KeyPhase, Modifiers, PaintCommand, SemanticRole, SemanticToggleState, UiEvent,
+    KeyEvent, KeyPhase, Modifiers, PaintCommand, Point, PointerEvent, PointerPhase, SemanticRole,
+    SemanticToggleState, UiEvent,
 };
 use plico_tree::{Size, Theme, TreeTester};
 use std::time::Duration;
@@ -119,43 +116,66 @@ fn slash_checkbox_keeps_the_first_impact_during_a_quick_uncheck() {
 
 #[test]
 fn speech_tooltip_opens_immediately_and_retains_its_exit() {
-    let app = Gallery {
-        component_preview: ComponentPreview::from_slug("tooltip--sakuga-speech"),
-        ..Default::default()
-    };
-    let mut tester = Tester::new(app, 350, 278).unwrap();
-    let visible = |tester: &Tester<Gallery>| {
-        let [x, _, right, _] = tester
-            .get_by_role(SemanticRole::Tooltip, "Helpful hint!")
-            .unwrap()
-            .bounds;
-        right > x
-    };
-    let [left, top, right, bottom] = tester
-        .get_by_role(SemanticRole::Button, "Help")
-        .unwrap()
-        .bounds;
-    let (x, y) = (f64::from(left + right) / 2., f64::from(top + bottom) / 2.);
-    assert!(!visible(&tester));
-    tester.move_pointer(x, y).unwrap();
-    tester.advance(Duration::ZERO).unwrap();
-    assert!(visible(&tester));
-    tester.advance(Duration::from_millis(175)).unwrap();
-    tester.move_pointer(10., 10.).unwrap();
-    tester.advance(Duration::ZERO).unwrap();
-    assert!(!visible(&tester));
-    let painted = |tester: &Tester<Gallery>| {
-        tester
-            .placed_nodes()
+    let mut ui = preview("tooltip--sakuga-speech");
+    let visible_bounds = |ui: &TreeTester<PreviewView>| {
+        ui.semantics()
+            .nodes
             .iter()
-            .any(|node| node.paint.text.as_deref() == Some("Helpful hint!"))
+            .find(|node| {
+                node.role == SemanticRole::Tooltip && node.label.as_deref() == Some("Helpful hint!")
+            })
+            .unwrap()
+            .bounds
     };
-    assert!(painted(&tester));
-    tester.advance(Duration::from_millis(400)).unwrap();
-    assert!(!painted(&tester));
-    tester.key("Tab").unwrap();
-    tester.advance(Duration::ZERO).unwrap();
-    assert!(visible(&tester));
-    tester.key("Escape").unwrap();
-    assert!(!visible(&tester));
+    let move_to = |ui: &mut TreeTester<PreviewView>, x, y| {
+        ui.source.dispatch(
+            &mut ui.text,
+            UiEvent::Pointer(PointerEvent {
+                phase: PointerPhase::Move,
+                position: Point { x, y },
+                button: None,
+                buttons: 0,
+                modifiers: Modifiers::empty(),
+                properties: Default::default(),
+            }),
+        );
+        ui.frame();
+    };
+    let painted = |ui: &TreeTester<PreviewView>| {
+        ui.scene.flattened().commands.iter().any(
+            |command| matches!(command, PaintCommand::GlyphRun { glyphs, .. } if glyphs.len() > 3),
+        )
+    };
+    let help = ui.find("Help").unwrap();
+    let [left, top, right, bottom] = help.bounds;
+    let (x, y) = (f64::from(left + right) / 2., f64::from(top + bottom) / 2.);
+    assert_eq!(visible_bounds(&ui), [0.; 4]);
+    move_to(&mut ui, x, y);
+    let [tip_left, tip_top, tip_right, tip_bottom] = visible_bounds(&ui);
+    assert_eq!(tip_right - tip_left, 135.);
+    assert_eq!(tip_bottom - tip_top, 50.);
+    assert_eq!(tip_bottom, top - 16.);
+    ui.advance(Duration::from_millis(175));
+    assert!(painted(&ui));
+    assert!(ui.scene.flattened().commands.iter().any(|command| matches!(
+        command,
+        PaintCommand::Svg { .. }
+            | PaintCommand::FilteredPicture {
+                source: plico_renderer::PictureSource::RotatedSvg(..),
+                ..
+            }
+    )));
+    move_to(&mut ui, 10., 10.);
+    assert_eq!(visible_bounds(&ui), [0.; 4]);
+    assert!(painted(&ui));
+    ui.advance(Duration::from_millis(400));
+    assert!(!painted(&ui));
+
+    key(&mut ui, "Tab");
+    assert_eq!(ui.semantics().focus, Some(help.id));
+    assert_eq!(visible_bounds(&ui)[3], tip_bottom);
+    key(&mut ui, "Escape");
+    assert_eq!(visible_bounds(&ui), [0.; 4]);
+    assert_eq!(ui.semantics().focus, Some(help.id));
+    assert!(ui.settle_for(70, Duration::from_millis(16)));
 }

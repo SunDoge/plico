@@ -185,9 +185,3 @@ pub(crate) fn toast_demo(ui: &mut Ui<'_>) {
         toast_viewport(ui, toasts);
     });
 }
-
-pub(crate) fn tooltip_demo(ui: &mut Ui<'_>) {
-    stage(ui, |ui| {
-        button("Help").tooltip_immediate("Helpful hint!").show(ui);
-    });
-}

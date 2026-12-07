@@ -468,3 +468,74 @@ fn pointer_events_show_and_hide_a_tooltip_from_an_anchor_descendant_without_rede
     assert_eq!(tip_bounds(&tester), [0.; 4]);
     assert_eq!(tester.view().declarations, declarations);
 }
+
+#[test]
+fn custom_tooltip_escapes_its_scroll_clip_and_passes_pointer_input_through() {
+    #[derive(Default)]
+    struct CustomTooltip {
+        clicked: bool,
+    }
+
+    impl TreeView for CustomTooltip {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            column().size_full().show(ui, |ui| {
+                self.clicked |= button("Behind tooltip")
+                    .absolute(20., 5.)
+                    .size(130., 40.)
+                    .show(ui)
+                    .clicked();
+                scroll().absolute(20., 55.).size(160., 80.).show(ui, |ui| {
+                    let (anchor, _) = button_base("Anchor")
+                        .size(100., 35.)
+                        .custom_tooltip(
+                            "Description",
+                            plico::drawing::Rect::new(0., -50., 110., -10.),
+                        )
+                        .show_children_id(ui, |ui| text("Anchor").show(ui));
+                    if ui.tooltip_open(anchor) {
+                        ui.tooltip_layer(anchor, |ui| {
+                            button("Decorative only").size_full().show(ui);
+                        });
+                    }
+                });
+            });
+        }
+    }
+
+    let mut ui = TreeTester::new(CustomTooltip::default());
+    ui.source.dispatch(
+        &mut ui.text,
+        plico_renderer::UiEvent::Pointer(plico_renderer::PointerEvent {
+            phase: plico_renderer::PointerPhase::Move,
+            position: plico_renderer::Point { x: 60., y: 65. },
+            button: None,
+            buttons: 0,
+            modifiers: Default::default(),
+            properties: Default::default(),
+        }),
+    );
+    ui.frame();
+
+    let roles = ui.semantics();
+    let tooltip = roles
+        .nodes
+        .iter()
+        .find(|node| {
+            node.role == plico_renderer::SemanticRole::Tooltip
+                && node.label.as_deref() == Some("Description")
+        })
+        .unwrap();
+    assert_eq!(tooltip.bounds, [20., 5., 130., 45.]);
+    assert!(ui.find("Decorative only").is_none());
+
+    let glyph_runs = ui
+        .scene
+        .flattened()
+        .commands
+        .iter()
+        .filter(|command| matches!(command, plico_renderer::PaintCommand::GlyphRun { .. }))
+        .count();
+    assert_eq!(glyph_runs, 3);
+    ui.click_point(60., 25.);
+    assert!(ui.view().clicked);
+}

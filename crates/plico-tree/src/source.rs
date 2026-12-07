@@ -492,8 +492,10 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
                         properties: PointerProperties::default(),
                     })
                 };
+                let previous_tip = self.tree.inner.tooltips.shown_custom();
                 self.tree.inner.tooltips.dismiss(id);
                 self.tree.inner.refresh_tooltips();
+                self.tree.needs_rebuild |= previous_tip != self.tree.inner.tooltips.shown_custom();
                 let down = self.tree.inner.dispatch_to(id, &make(PointerPhase::Down));
                 let up = self.tree.inner.dispatch_to(id, &make(PointerPhase::Up));
                 if down.request_rebuild || up.request_rebuild {
@@ -527,8 +529,10 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
                 }
                 let changed = self.tree.focused() != Some(id);
                 self.tree.inner.focus_with_reveal(id);
+                let previous_tip = self.tree.inner.tooltips.shown_custom();
                 self.tree.inner.tooltips.semantic_focus();
                 self.tree.inner.refresh_tooltips();
+                self.tree.needs_rebuild |= previous_tip != self.tree.inner.tooltips.shown_custom();
                 self.tree.needs_paint = true;
                 if changed {
                     self.settle();
