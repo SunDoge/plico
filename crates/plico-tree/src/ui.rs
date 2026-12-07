@@ -178,6 +178,20 @@ impl<'t> Ui<'t> {
         });
     }
 
+    /// Resolve the inherited catalog, with English as the default.
+    pub fn localizer(&self) -> &dyn plico::Localizer {
+        if let Some(localizer) = self.env::<std::rc::Rc<dyn plico::Localizer>>() {
+            localizer.as_ref()
+        } else {
+            plico::english()
+        }
+    }
+
+    /// Resolve an application string in the current locale.
+    pub fn tr(&self, id: &str, fallback: &'static str) -> std::borrow::Cow<'_, str> {
+        self.localizer().text(id, fallback)
+    }
+
     /// Read a typed environment value provided by an enclosing [`Ui::provide`].
     #[inline]
     pub fn env<T: 'static>(&self) -> Option<&T> {

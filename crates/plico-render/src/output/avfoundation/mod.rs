@@ -10,7 +10,7 @@ use objc2::{
 use objc2_av_foundation::*;
 use objc2_core_media::CMTime;
 use objc2_foundation::{NSDictionary, NSString, NSURL};
-use plico::UiContext;
+use plico_tree::Ui;
 use std::{ffi::CString, fmt::Display, os::unix::ffi::OsStrExt, path::Path};
 use writer::Writer;
 
@@ -91,7 +91,7 @@ pub(super) fn encode<F>(
     opts: VideoOptions,
 ) -> Result<(), Error>
 where
-    F: FnMut(&mut UiContext<'_>, Frame),
+    F: FnMut(&mut Ui<'_>, Frame),
 {
     if container == "webm" {
         return Err(unsupported("WebM requires Encoder::Ffmpeg"));

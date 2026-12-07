@@ -61,6 +61,7 @@ pub struct TreeSource<V: TreeView> {
     pub tree: Tree,
     effects: effects::Effects,
     viewport: Size,
+    background: Option<peniko::Color>,
     clock: Option<Box<dyn plico::Clock>>,
     last_clock_now: std::time::Duration,
     initialized: bool,
@@ -77,6 +78,7 @@ impl<V: TreeView> TreeSource<V> {
             tree,
             effects: effects::Effects::default(),
             viewport: Size::new(800., 600.),
+            background: None,
             clock: None,
             last_clock_now: std::time::Duration::ZERO,
             initialized: false,
@@ -98,10 +100,14 @@ impl<V: TreeView> TreeSource<V> {
         source
     }
 
+    /// Set the host backdrop independently from widget colors.
+    pub fn with_background(mut self, background: peniko::Color) -> Self {
+        self.background = Some(background);
+        self
+    }
+
     fn sync_clock_and_viewport(&mut self, viewport: Size) {
-        if (viewport.width - self.viewport.width).abs() > 0.01
-            || (viewport.height - self.viewport.height).abs() > 0.01
-        {
+        if viewport != self.viewport {
             self.viewport = viewport;
             self.tree.set_viewport(viewport);
             self.tree.needs_rebuild = true;
@@ -190,7 +196,8 @@ impl<V: TreeView> TreeSource<V> {
         tcx.set_native_paragraph_scale(scale);
         self.tree.set_device_scale(scale);
         let viewport = Size::new(width as f32, height as f32);
-        self.tree.paint(scene, tcx, viewport);
+        self.tree
+            .paint_scene(scene, tcx, viewport, self.background.is_none());
     }
 
     fn settle(&mut self) {
@@ -336,10 +343,26 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
         (width, height): (u32, u32),
         scale: f64,
     ) -> Result<(usize, f64, f64), FrameSourceError> {
+        self.render_logical_frame(scene, tcx, (width as f32, height as f32), scale)
+    }
+
+    fn render_logical_frame(
+        &mut self,
+        scene: &mut Scene,
+        tcx: &mut TextContext,
+        (width, height): (f32, f32),
+        scale: f64,
+    ) -> Result<(usize, f64, f64), FrameSourceError> {
+        if ![width, height]
+            .into_iter()
+            .all(|size| size.is_finite() && size >= 0.)
+        {
+            return Err(FrameSourceError::new("invalid logical viewport dimensions"));
+        }
         tcx.set_native_paragraph_scale(scale);
         self.tree.set_device_scale(scale);
         let start_build = Instant::now();
-        self.sync_clock_and_viewport(Size::new(width as f32, height as f32));
+        self.sync_clock_and_viewport(Size::new(width, height));
         if !self.initialized || self.tree.needs_rebuild {
             self.settle();
         }
@@ -347,7 +370,8 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
         let build_ms = start_build.elapsed().as_secs_f64() * 1000.;
 
         let start_paint = Instant::now();
-        self.tree.paint(scene, tcx, self.viewport);
+        self.tree
+            .paint_scene(scene, tcx, self.viewport, self.background.is_none());
         let paint_ms = start_paint.elapsed().as_secs_f64() * 1000.;
 
         if self.semantics_enabled {
@@ -610,7 +634,8 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
     }
 
     fn base_color(&self) -> peniko::Color {
-        resolve_color(self.tree.theme(), Color::Surface)
+        self.background
+            .unwrap_or_else(|| resolve_color(self.tree.theme(), Color::Surface))
     }
 
     fn has_anim(&self) -> bool {

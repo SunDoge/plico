@@ -1,5 +1,5 @@
-use plico::prelude::*;
 use plico_render::{Composition, Error, FrameOptions, ImageOptions, images, images_with_options};
+use plico_tree::{Color, widgets::column};
 
 #[test]
 fn invalid_patterns_formats_and_quality_fail_before_draw() {
@@ -46,7 +46,11 @@ fn capture_sequence_decodes_with_requested_format_alpha_and_frame_numbers() {
         } else {
             Color::rgba(20, 100, 220, 128)
         };
-        column(cx).width(16.).height(16.).background(color).end();
+        column()
+            .width(16.)
+            .height(16.)
+            .background(color)
+            .show(cx, |_| {});
     })
     .transparent(true);
     for ext in ["PNG", "JpEg"] {

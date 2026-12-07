@@ -1,7 +1,8 @@
 //! Dimensions, timing and view settings for one MyGO-style composition.
 use super::{Error, MotionBlur, frame_nanos, frame_rate};
 use crate::{Frame, frame::DEFAULT_FPS};
-use plico::{Theme, UiContext};
+use plico::Theme;
+use plico_tree::Ui;
 
 pub(super) type SharedLocalizer = std::sync::Arc<dyn plico::Localizer + Send + Sync>;
 
@@ -24,7 +25,7 @@ pub struct Composition<F> {
 
 impl<F> Composition<F>
 where
-    F: FnMut(&mut UiContext<'_>, Frame),
+    F: FnMut(&mut Ui<'_>, Frame),
 {
     pub fn new(width: u32, height: u32, frame_count: u64, view: F) -> Self {
         Self {

@@ -56,6 +56,12 @@ impl TaffyLayout {
             child_taffy_ids,
             child_ids_buf,
         } = self;
+        // Whole-DIP rounding can drop the last physical pixel in an export.
+        if cx.tree.fractional_layout {
+            taffy.disable_rounding();
+        } else {
+            taffy.enable_rounding();
+        }
         taffy.clear();
         child_taffy_ids.clear();
         child_ids_buf.clear();

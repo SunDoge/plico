@@ -69,18 +69,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let ready = Arc::new(AtomicBool::new(false));
     let (worker_wake, worker_ready) = (wake.clone(), ready.clone());
     let comp = Composition::new(480, 200, 120, |cx, frame| {
-        use plico::drawing::{Drawing, Rect, Shape};
-        let mut drawing = Drawing::default();
-        drawing.fill(
-            Rect::new(0., 0., 480., 200.).to_path(0.1),
-            Color::Literal(0x192033),
-        );
-        let x = 32. + frame.progress() * 416.;
-        drawing.fill_rounded_rect(
-            Rect::new(x - 16., 84., x + 16., 116.).to_rounded_rect(6.),
-            Color::Literal(0xf5b875),
-        );
-        cx.draw(drawing);
+        use plico::drawing::{Rect, Shape};
+        canvas(frame.progress(), |progress, _, drawing| {
+            drawing.fill(
+                Rect::new(0., 0., 480., 200.).to_path(0.1),
+                Color::Literal(0x192033),
+            );
+            let x = 32. + progress * 416.;
+            drawing.fill_rounded_rect(
+                Rect::new(x - 16., 84., x + 16., 116.).to_rounded_rect(6.),
+                Color::Literal(0xf5b875),
+            );
+            false
+        })
+        .size_full()
+        .show(cx);
     })
     .fps(30.);
     let player = new_player(comp, move || {

@@ -1,6 +1,6 @@
 //! Exercise the public encoder using the real container and decoded picture.
-use plico::prelude::*;
 use plico_render::{Codec, Composition, VideoOptions, video};
+use plico_tree::{Color, widgets::column};
 use std::process::Command;
 
 #[test]
@@ -43,11 +43,11 @@ fn exports_the_codec_matrix_and_preserves_straight_alpha() {
         ("alpha.mov", Codec::ProRes4444, "prores", true, 65),
     ] {
         let mut comp = Composition::new(width as u32, 64, 1, |cx, _| {
-            column(cx)
+            column()
                 .width(32.)
                 .height(64.)
                 .background(Color::rgba(210, 64, 24, 128))
-                .end();
+                .show(cx, |_| {});
         })
         .transparent(true);
         let path = dir.path().join(name);

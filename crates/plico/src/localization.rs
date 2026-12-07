@@ -115,6 +115,64 @@ pub trait Localizer {
     }
 }
 
+impl<T: Localizer + ?Sized> Localizer for std::sync::Arc<T> {
+    fn locale(&self) -> &str {
+        (**self).locale()
+    }
+
+    fn text(&self, id: &str, fallback: &'static str) -> Cow<'_, str> {
+        (**self).text(id, fallback)
+    }
+
+    fn remove_token(&self, token: &str) -> String {
+        (**self).remove_token(token)
+    }
+
+    fn color_value(&self, saturation: u8, brightness: u8) -> String {
+        (**self).color_value(saturation, brightness)
+    }
+
+    fn find_matches(&self, current: usize, total: usize) -> String {
+        (**self).find_matches(current, total)
+    }
+
+    fn decimal_validation(&self, message: DecimalValidation<'_>) -> Cow<'_, str> {
+        (**self).decimal_validation(message)
+    }
+
+    fn month_name(&self, date: CalendarDate) -> Cow<'_, str> {
+        (**self).month_name(date)
+    }
+
+    fn month_year(&self, date: CalendarDate) -> String {
+        (**self).month_year(date)
+    }
+
+    fn weekday(&self, sunday_index: usize) -> Cow<'_, str> {
+        (**self).weekday(sunday_index)
+    }
+
+    fn short_date(&self, date: CalendarDate) -> String {
+        (**self).short_date(date)
+    }
+
+    fn full_date(&self, date: CalendarDate) -> String {
+        (**self).full_date(date)
+    }
+
+    fn week_start(&self) -> WeekStart {
+        (**self).week_start()
+    }
+
+    fn time_input_format(&self) -> TimeInputFormat<'_> {
+        (**self).time_input_format()
+    }
+
+    fn time_input_number(&self, value: u8, width: usize) -> String {
+        (**self).time_input_number(value, width)
+    }
+}
+
 /// Standard labels supplied by the declaration that hosts a native text editor.
 #[doc(hidden)]
 #[derive(Clone, Debug, PartialEq, Eq)]

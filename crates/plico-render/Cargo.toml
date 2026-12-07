@@ -17,6 +17,7 @@ crossbeam-channel = "0.5"
 peniko.workspace = true
 ffmpeg-sidecar.workspace = true
 plico.workspace = true
+plico-tree.workspace = true
 plico-desktop = { path = "../plico-desktop", default-features = false, features = ["wgpu"] }
 snafu.workspace = true
 tempfile.workspace = true
@@ -36,7 +37,6 @@ name = "hello"
 plico-video = { path = "../plico-video" }
 
 [dev-dependencies]
-plico-tree.workspace = true
 plico-video = { path = "../plico-video", features = ["ui"] }
 plico-i18n = { path = "../plico-i18n" }
 

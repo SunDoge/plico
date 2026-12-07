@@ -7,7 +7,7 @@ use crate::{Codec, Frame, audio::Track};
 use gst::prelude::*;
 use gstreamer as gst;
 use pipeline::{Pipeline, require};
-use plico::UiContext;
+use plico_tree::Ui;
 use std::{fmt::Display, path::Path};
 
 fn unsupported(reason: impl Display) -> Error {
@@ -29,7 +29,7 @@ pub(super) fn encode<F>(
     options: VideoOptions,
 ) -> Result<(), Error>
 where
-    F: FnMut(&mut UiContext<'_>, Frame),
+    F: FnMut(&mut Ui<'_>, Frame),
 {
     let VideoOptions {
         frames,

@@ -250,6 +250,7 @@ pub(crate) struct TreeInner {
     pub(crate) canvas_drawing: plico::drawing::Drawing,
     pub(crate) env: EnvStack,
     pub(crate) viewport: Size,
+    pub(crate) fractional_layout: bool,
     pub(crate) visibility: crate::visibility::Visibility,
     pub(crate) tooltips: crate::tooltip::Tooltips,
     pub(crate) text_selection: crate::selection::Selection,
@@ -317,6 +318,7 @@ impl TreeInner {
             canvas_drawing: Default::default(),
             env: EnvStack::default(),
             viewport: Size::new(800., 600.),
+            fractional_layout: false,
             visibility: Default::default(),
             tooltips: Default::default(),
             text_selection: Default::default(),
@@ -1437,6 +1439,13 @@ impl Tree {
 
     /// Run layout for the entire tree within `viewport` (logical DIPs).
     pub fn layout(&mut self, text: &mut TextContext, viewport: Size) {
+        let fractional_layout = viewport.width.fract() != 0. || viewport.height.fract() != 0.;
+        if fractional_layout != self.inner.fractional_layout {
+            self.inner.fractional_layout = fractional_layout;
+            for pod in self.inner.pods.iter_mut().flatten() {
+                pod.dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
+            }
+        }
         self.inner.layout_runs = 0;
         self.inner.layout_needs_rebuild = false;
         let moved = self.inner.placement_dirty;
@@ -1579,21 +1588,33 @@ impl Tree {
 
     /// Paint the logical tree into a scene expressed in physical pixels.
     pub fn paint(&mut self, scene: &mut Scene, text: &mut TextContext, viewport: Size) {
+        self.paint_scene(scene, text, viewport, true);
+    }
+
+    pub(crate) fn paint_scene(
+        &mut self,
+        scene: &mut Scene,
+        text: &mut TextContext,
+        viewport: Size,
+        paint_surface: bool,
+    ) {
         self.inner.paint_runs = 0;
         self.invalidate_due_paint();
         self.inner.sync_embedded_views(viewport);
         scene.reset();
-        let bg = resolve_color(&self.theme, crate::Color::Surface);
-        let bounds = Rect::new(
-            0.,
-            0.,
-            f64::from(viewport.width),
-            f64::from(viewport.height),
-        );
         // Only apply device scale at scene roots. Cached descendant fragments,
         // semantic bounds and input handling retain their logical coordinates.
         let transform = Affine::scale(self.inner.device_scale);
-        scene.fill(Fill::NonZero, transform, bg, None, &bounds);
+        if paint_surface {
+            let bg = resolve_color(&self.theme, crate::Color::Surface);
+            let bounds = Rect::new(
+                0.,
+                0.,
+                f64::from(viewport.width),
+                f64::from(viewport.height),
+            );
+            scene.fill(Fill::NonZero, transform, bg, None, &bounds);
+        }
         let root = self.inner.root;
         self.inner
             .paint_node_direct(root, transform, scene, text, &self.theme);

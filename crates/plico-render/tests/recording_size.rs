@@ -1,5 +1,6 @@
-use plico::{Color, prelude::column};
+use plico::Color;
 use plico_render::{Composition, still};
+use plico_tree::widgets::column;
 
 #[test]
 fn recorded_viewport_and_edge_pixels_match_mygo_recorder_sizes() {
@@ -16,11 +17,11 @@ fn recorded_viewport_and_edge_pixels_match_mygo_recorder_sizes() {
         let mut layout = None;
         let mut comp = Composition::new(w, h, 1, |ui, _| {
             layout = Some(ui.viewport_size());
-            column(ui)
-                .width_percent(100.)
-                .height_percent(100.)
+            column()
+                .width_full()
+                .height_full()
                 .background(Color::rgba(255, 0, 0, 255))
-                .end();
+                .show(ui, |_| {});
         })
         .transparent(true)
         .scale(scale);
@@ -56,23 +57,24 @@ fn recorded_viewport_and_edge_pixels_match_mygo_recorder_sizes() {
 
 #[test]
 fn retained_source_resizes_between_fractional_and_whole_viewports() {
-    use plico_desktop::{CaptureSession, CaptureViewport, HostView, Source};
+    use plico_desktop::{CaptureSession, CaptureViewport};
+    use plico_tree::{TreeSource, TreeView, Ui};
     struct Fill;
-    impl HostView for Fill {
-        fn show(&mut self, cx: &mut plico::UiContext<'_>) {
+    impl TreeView for Fill {
+        fn show(&mut self, cx: &mut Ui<'_>) {
             let color = if cx.viewport_width() > 3. {
                 Color::rgba(0, 255, 0, 255)
             } else {
                 Color::rgba(255, 0, 0, 255)
             };
-            column(cx)
-                .width_percent(100.)
-                .height_percent(100.)
+            column()
+                .width_full()
+                .height_full()
                 .background(color)
-                .end();
+                .show(cx, |_| {});
         }
     }
-    let mut source = Source::new(Fill);
+    let mut source = TreeSource::new(Fill);
     let mut capture = CaptureSession::default();
     for (w, color) in [
         (7, [255, 0, 0, 255]),

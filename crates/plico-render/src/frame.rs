@@ -1,6 +1,10 @@
 // Adapted from MyGO plugins/render/frame.go at 13a0b3e7 (MIT).
 use crate::{Curve, Interpolation, interpolate, interpolate_color};
-use plico::{Color, Layout, Position, SpringOptions, Theme, UiContext, prelude::column};
+use plico::{Color, SpringOptions, Theme};
+use plico_tree::{
+    Ui,
+    widgets::{Flex, column},
+};
 use std::time::Duration;
 
 pub(crate) const DEFAULT_FPS: f64 = 30.;
@@ -98,25 +102,16 @@ impl Frame<'_> {
     #[track_caller]
     pub fn sequence(
         self,
-        ui: &mut UiContext<'_>,
+        ui: &mut Ui<'_>,
         from: i64,
         count: i64,
-        view: impl FnOnce(&mut UiContext<'_>, Frame),
+        view: impl FnOnce(&mut Ui<'_>, Frame),
     ) {
         let (frame, visible) = self.shift(from, count);
-        let caller = std::panic::Location::caller();
-        let mut key = plico::macro_support::StableHasher::new();
-        key.write(b"plico-render.sequence");
-        key.write(caller.file().as_bytes());
-        key.write_u64(u64::from(caller.line()));
-        key.write_u64(u64::from(caller.column()));
-        ui.keyed(key.finish(), |ui| {
-            let _ = layer(ui)
-                + |ui| {
-                    if visible {
-                        view(ui, frame);
-                    }
-                };
+        layer().show(ui, |ui| {
+            if visible {
+                view(ui, frame);
+            }
         });
     }
 
@@ -154,9 +149,8 @@ impl Frame<'_> {
 }
 
 /// A full-size composition layer stacked above earlier siblings.
-#[track_caller]
-pub fn layer<'u, 'e>(ui: &'u mut UiContext<'e>) -> Layout<'u, 'e> {
-    column(ui).position(Position::Absolute).inset(0.)
+pub fn layer() -> Flex {
+    column().absolute(0., 0.).size_full()
 }
 
 #[cfg(test)]

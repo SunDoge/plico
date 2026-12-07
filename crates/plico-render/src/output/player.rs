@@ -1,6 +1,7 @@
 //! Composition decoder, after MyGO plugins/render/player.go at 2b2ff53d.
 use super::{Composition, CompositionView, Frame, Runner, Settings, frame_rate};
-use plico::{Bitmap, UiContext, VirtualClock};
+use plico::{Bitmap, VirtualClock};
+use plico_tree::Ui;
 use plico_video::{
     DecodeContext, DecodeResult, FrameDecoder, FramePlayer, FramePlayerError, VideoFrame,
 };
@@ -16,7 +17,7 @@ pub fn new_player<F>(
     wake: impl Fn() + Send + 'static,
 ) -> Result<FramePlayer<Bitmap>, FramePlayerError>
 where
-    F: FnMut(&mut UiContext<'_>, Frame) + Send + 'static,
+    F: FnMut(&mut Ui<'_>, Frame) + Send + 'static,
 {
     FramePlayer::from_decoder_factory(
         move || {
@@ -28,8 +29,7 @@ where
                 den: rate.1,
             };
             let view = Rc::new(RefCell::new(composition.view));
-            let draw =
-                move |ui: &mut UiContext<'_>, frame: Frame<'_>| (view.borrow_mut())(ui, frame);
+            let draw = move |ui: &mut Ui<'_>, frame: Frame<'_>| (view.borrow_mut())(ui, frame);
             Ok(Decoder {
                 runner: Runner::from_view(settings, draw, false, composition.localizer),
                 timeline,
@@ -61,12 +61,12 @@ impl Timeline {
     }
 }
 
-struct Decoder<F: FnMut(&mut UiContext<'_>, Frame)> {
+struct Decoder<F: FnMut(&mut Ui<'_>, Frame)> {
     runner: Runner<F>,
     timeline: Timeline,
     next: u64,
 }
-impl<F: FnMut(&mut UiContext<'_>, Frame) + Clone + 'static> FrameDecoder for Decoder<F> {
+impl<F: FnMut(&mut Ui<'_>, Frame) + Clone + 'static> FrameDecoder for Decoder<F> {
     type Image = Bitmap;
     fn next(&mut self, ctx: &DecodeContext) -> DecodeResult<Option<VideoFrame<Bitmap>>> {
         if ctx.cancelled() || self.next >= self.timeline.count {
