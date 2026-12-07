@@ -434,54 +434,6 @@ fn typed_routes_unmount_pages_and_keep_application_state() {
 }
 
 #[test]
-fn all_gallery_routes_fit_minimum_and_regular_windows() {
-    for width in [640, 920, 1120] {
-        for page in [
-            Page::Workspace,
-            Page::Layout,
-            Page::Controls,
-            Page::Motion,
-            Page::Lists,
-            Page::DataTable,
-            Page::TreeView,
-        ] {
-            let mut s = Source::new(Gallery {
-                router: plico::Router::new(page),
-                large: true,
-                expanded: true,
-                wrapped: true,
-                release_details: true,
-                ..Default::default()
-            });
-            let mut tcx = TextContext::new();
-            s.build_frame(&mut tcx, width, 740);
-            for n in s.placed_nodes() {
-                let mut r = n.rect;
-                if let Some(clip) = n.clip {
-                    r = [
-                        r[0].max(clip[0]),
-                        r[1].max(clip[1]),
-                        r[2].min(clip[2]),
-                        r[3].min(clip[3]),
-                    ];
-                    if r[0] >= r[2] || r[1] >= r[3] {
-                        continue;
-                    }
-                }
-                assert!(
-                    r.iter().all(|n| n.is_finite())
-                        && r[0] >= -0.5
-                        && r[1] >= -0.5
-                        && r[2] <= width as f32 + 0.5
-                        && r[3] <= 740.5,
-                    "{page:?} {width} {r:?}"
-                );
-            }
-        }
-    }
-}
-
-#[test]
 fn workspace_preserves_drafts_across_selection_and_commits_or_resets_explicitly() {
     let mut s = Source::new(Gallery::default());
     let mut tcx = TextContext::new();

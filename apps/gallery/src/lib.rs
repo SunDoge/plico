@@ -45,7 +45,7 @@ pub mod workspace;
 use components::icon_button;
 use plico::widgets::{
     avatar, badge, button, checkbox, collapsible, column, panel, progress, row, ruby_text,
-    segmented, separator, settings_row, settings_section, switch, text, virtual_list,
+    segmented, separator, settings_row, settings_section, switch, text,
 };
 
 static AURORA: plico::ShaderAsset = plico::shader_asset!("../assets/shaders/aurora.wgsl");
@@ -131,8 +131,6 @@ pub struct Gallery {
     #[serde(skip)]
     pub inspector: plico::widgets::InspectorState,
     pub language: i18n::Language,
-    /// Whether the gravitational-lens overlay distorts every page.
-    pub black_hole: bool,
     /// The desktop-patterns page's local demo state.
     pub patterns: patterns::Patterns,
     pub effects: effects::Effects,
@@ -140,7 +138,6 @@ pub struct Gallery {
     pub liquid_showcase: liquid_showcase::Showcase,
     pub component_kit: component_kit::ComponentKit,
     pub cui_showcase: cui_showcase::CuiShowcase,
-    pub node_editor: node_editor_demo::NodeEditorDemo,
     #[serde(skip)]
     pub spring: SpringDemo,
     pub game2048: game2048::Game,
@@ -254,19 +251,14 @@ impl Gallery {
                     Page::Layout => self.layout_page(ui),
                     Page::Controls => self.controls_page(ui),
                     Page::Motion => self.motion_page(ui),
-                    Page::Lists => self.lists_page(ui),
-                    Page::DataTable => data_table::page(ui),
-                    Page::TreeView => tree_view::page(ui),
                     Page::Game2048 => self.game2048.show(ui),
                     Page::Mines => self.mines.show(ui, self.sidebar_collapsed),
                     Page::Markdown => self.markdown_chat.show(ui),
                     Page::Glass => self.glass.show(ui),
                     Page::Calendar => calendar::page(ui),
-                    Page::Localization => i18n::page(ui, self.language),
                     Page::Images => {
                         text(ui, "Image playback runs on RetainedGallery.");
                     }
-                    Page::BlackHole => black_hole::page(ui, &mut self.black_hole),
                     Page::Patterns => {
                         patterns::page(ui, &mut self.patterns, &mut self.router)
                     }
@@ -275,50 +267,21 @@ impl Gallery {
                     Page::LiquidGlassShowcase => liquid_showcase::wall(ui, &mut self.liquid_showcase,
                         self.dark, self.sidebar_collapsed),
                     Page::Charts
+                    | Page::Lists
+                    | Page::DataTable
+                    | Page::TreeView
                     | Page::DiffViewer
                     | Page::MotionWall
+                    | Page::NodeEditor
+                    | Page::Localization
+                    | Page::BlackHole
                     | Page::ShaderPlayground => {}
                     Page::SakugaVfx => sakuga::page(ui),
                     Page::Effects => effects::page(ui, &mut self.effects),
                     Page::ComponentKit => component_kit::page(ui, &mut self.component_kit),
                     Page::CuiShowcase => cui_showcase::page(ui, &mut self.cui_showcase),
-                    Page::NodeEditor => node_editor_demo::page(ui, &mut self.node_editor),
                 });
             })
-        };
-        // The gravitational lens overlays every page when enabled. Declared
-        // last so its backdrop is everything painted before it.
-        black_hole::overlay(ui, &mut self.black_hole);
-    }
-    #[component]
-    #[rustfmt::skip]
-    fn lists_page(&mut self, ui: &mut UiContext) {
-        let l = ui.localizer();
-        heading(ui, &l.text("virtual-lists", "Virtual lists"),
-            &l.text("a-bounded-viewport-over-a-large-data-set", "A bounded viewport over a large data set."));
-        panel(ui, l.text("virtual-rows", "10,000 virtual rows").as_ref()).description(&l.text(
-            "only-the-visible-rows-are-built-scroll-to-explore",
-            "Only the visible rows are built. Scroll to explore.",
-        )) + |ui|
-        {
-            let swap = ui.state(|| false);
-            if button(ui).text(l.text("swap-virtual-rows", "Swap rows 2 and 3")).clicked() {
-                swap.set(!swap.get());
-            }
-            let swapped = swap.get();
-            let record = |index| match (swapped, index) {
-                (true, 1) => 2,
-                (true, 2) => 1,
-                _ => index,
-            };
-            virtual_list(ui, 10_000, 36.).height(216.).move_animation(plico::Animation::SMOOTH).rows(
-                |i| record(i) as u64,
-                |ui, i| {
-                    let _ = row(ui).height(36.).padding(8).align(Align::Center).children(|ui| {
-                        plico::text!(ui, "Record {:05}", record(i) + 1);
-                    });
-                },
-            );
         };
     }
     fn layout_page(&mut self, ui: &mut UiContext) {

@@ -64,7 +64,9 @@ fn ports_connect_and_selection_deletes_incident_edges() {
             .commands
             .iter()
             .filter(|cmd| {
-                matches!(cmd, PaintCommand::Stroke { style, .. } if style.width == 2.25)
+                matches!(cmd, PaintCommand::Stroke { style, shape, .. }
+                    if style.width == 2.25
+                        && shape.recorded_path_elements().is_some_and(|path| path.len() == 6))
             })
             .count(),
         1

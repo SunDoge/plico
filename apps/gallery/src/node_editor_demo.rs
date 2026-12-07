@@ -1,4 +1,3 @@
-use plico::prelude::*;
 use plico_node_editor::{EditorOptions, EditorState, Endpoint, Graph};
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -53,34 +52,6 @@ impl Default for NodeEditorDemo {
     }
 }
 
-#[component]
-#[rustfmt::skip]
-pub fn page(cx: &mut UiContext, demo: &mut NodeEditorDemo) {
-    crate::heading(cx, "Node editor",
-        "Reusable Rust graph state with ordinary Plico nodes and one batched Bézier edge layer.");
-    column(cx).height(0.).grow(1.).padding_right(24).gap(10) + |cx| {
-        let response = plico_node_editor::node_editor(
-            cx,
-            &mut demo.graph,
-            &mut demo.editor,
-            EditorOptions {
-                height: 590.,
-                ..Default::default()
-            },
-        );
-        demo.update_status(response);
-        row(cx).justify(Justify::SpaceBetween).gap(12) + |cx| {
-            text(cx, &demo.status).font_size(12).color(Color::Muted);
-            text!(
-                cx,
-                "{} nodes · {} edges",
-                demo.graph.nodes.len(),
-                demo.graph.edges.len()
-            ).font_size(12).color(Color::Muted);
-        };
-    };
-}
-
 impl NodeEditorDemo {
     #[rustfmt::skip]
     pub(crate) fn show_retained(&mut self, ui: &mut plico_tree::Ui<'_>) {
@@ -89,7 +60,7 @@ impl NodeEditorDemo {
         text("Reusable Rust graph state with ordinary Plico nodes and one batched Bézier edge layer.")
             .color(Color::Muted).show(ui);
         column().height(0.).grow(1.).padding_right(24.).gap(10.).show(ui, |ui| {
-            let response = plico_node_editor::retained_node_editor(
+            let response = plico_node_editor::node_editor(
                 ui,
                 &mut self.graph,
                 &mut self.editor,

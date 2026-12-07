@@ -127,3 +127,41 @@ fn release_waits_for_the_spring_and_preserves_the_query_when_reattached() {
         Some("Plico")
     );
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn cursor_lens_follows_the_pointer_and_stays_enabled_across_pages() {
+    let mut gallery = RetainedGallery::default();
+    gallery.shell.navigation.go(Page::BlackHole);
+    let mut tester = TreeTester::new(gallery);
+    assert!(tester.has_text("Overlay off"));
+    tester.click_toggle("Gravitational lens");
+    assert!(tester.has_text("Overlay on"));
+
+    for (x, y) in [(410., 260.), (520., 300.)] {
+        let event = UiEvent::Pointer(PointerEvent {
+            phase: PointerPhase::Move,
+            position: Point { x, y },
+            button: None,
+            buttons: 0,
+            modifiers: Modifiers::empty(),
+            properties: Default::default(),
+        });
+        tester.source.dispatch(&mut tester.text, event);
+        tester.frame();
+        assert_eq!(uniforms(&tester)[4..6], [x as f32, y as f32]);
+    }
+
+    let id = tester
+        .semantics()
+        .node_by_role(plico_renderer::SemanticRole::TreeItem, "Workspace", None)
+        .unwrap()
+        .id;
+    assert!(plico_renderer::FrameSource::handle_semantic_action(
+        &mut tester.source,
+        plico_renderer::SemanticAction::Click { target: id },
+    ));
+    tester.frame();
+    assert_eq!(tester.view().shell.navigation.page(), Page::Workspace);
+    assert_eq!(uniforms(&tester)[4..6], [520., 300.]);
+}
