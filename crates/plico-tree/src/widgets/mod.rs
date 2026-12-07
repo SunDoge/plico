@@ -43,6 +43,7 @@ mod navigation;
 mod number_input;
 pub mod overlay;
 pub mod overlays;
+mod picture_motion;
 mod popup;
 mod range_slider;
 pub mod scroll;

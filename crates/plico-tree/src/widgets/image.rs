@@ -1,12 +1,17 @@
 //! Owned `bitmap(...)` and `image(...)` raster widgets rendering `plico::Bitmap`
 //! and `plico::ImageAsset` with shared zero-copy `peniko::ImageData` painting.
 
-use std::hash::Hash;
+use std::{hash::Hash, time::Duration};
 
-use kurbo::Affine;
-use peniko::{ImageAlphaType, ImageBrush, ImageData, ImageFormat};
+use kurbo::{Affine, Rect};
+use peniko::{ImageAlphaType, ImageBrush, ImageData, ImageFormat, ImageSampler};
 use plico::{Bitmap, ImageAsset};
-use plico_renderer::{Scene, corner_shape::corner_shape, image::RasterImage, style::CornerRadii};
+use plico_renderer::{
+    Scene, SemanticNode, SemanticRole, corner_shape::corner_shape, image::RasterImage,
+    style::CornerRadii,
+};
+
+use super::picture_motion::PictureMotion;
 
 use crate::{
     impl_box_style_methods,
@@ -28,18 +33,18 @@ fn make_image_data(bitmap: &Bitmap) -> ImageData {
 }
 
 fn paint_image_data(
-    cx: &PaintCx<'_>,
     scene: &mut Scene,
     image_data: &ImageData,
     style: &BoxStyle,
     cover: bool,
+    rect: Rect,
+    alpha: f32,
 ) {
     let iw = f64::from(image_data.width);
     let ih = f64::from(image_data.height);
     if iw <= 0. || ih <= 0. {
         return;
     }
-    let rect = cx.rect();
     let rw = rect.width();
     let rh = rect.height();
     let scale = if cover {
@@ -62,7 +67,10 @@ fn paint_image_data(
     scene.draw_image(
         ImageBrush {
             image: image_data,
-            sampler: Default::default(),
+            sampler: ImageSampler {
+                alpha,
+                ..ImageSampler::default()
+            },
         },
         transform,
     );
@@ -88,7 +96,14 @@ impl Widget for BitmapWidget {
     }
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
-        paint_image_data(cx, scene, &self.image_data, &self.style, self.cover);
+        paint_image_data(
+            scene,
+            &self.image_data,
+            &self.style,
+            self.cover,
+            cx.rect(),
+            1.,
+        );
     }
 
     crate::impl_widget_any!();
@@ -173,6 +188,8 @@ pub fn bitmap(frame: &Bitmap) -> BitmapView<'_> {
 pub struct ImageAssetWidget {
     identity: (usize, usize),
     image_data: Option<ImageData>,
+    motion: PictureMotion<ImageData>,
+    label: Option<String>,
     style: BoxStyle,
     cover: bool,
 }
@@ -200,8 +217,21 @@ impl Widget for ImageAssetWidget {
     }
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
-        if let Some(data) = &self.image_data {
-            paint_image_data(cx, scene, data, &self.style, self.cover);
+        self.motion.paint(
+            cx,
+            scene,
+            self.image_data.as_ref(),
+            false,
+            |scene, data, bounds, alpha, _| {
+                paint_image_data(scene, data, &self.style, self.cover, bounds, alpha);
+            },
+        );
+    }
+
+    fn accessibility(&self, _: &crate::AccessCx<'_>, node: &mut SemanticNode) {
+        if let Some(label) = &self.label {
+            node.role = SemanticRole::Image;
+            node.label = Some(label.clone());
         }
     }
 
@@ -215,6 +245,9 @@ pub struct ImageView<'a> {
     asset: &'a ImageAsset,
     style: BoxStyle,
     cover: bool,
+    label: Option<String>,
+    animate: bool,
+    now: Duration,
 }
 
 impl<'a> ImageView<'a> {
@@ -230,8 +263,20 @@ impl<'a> ImageView<'a> {
         self
     }
 
+    pub fn aria_label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+
+    /// Crossfade replacements using the window clock.
+    pub fn content_transition(mut self) -> Self {
+        self.animate = true;
+        self
+    }
+
     #[track_caller]
-    pub fn show(self, ui: &mut Ui<'_>) {
+    pub fn show(mut self, ui: &mut Ui<'_>) {
+        self.now = ui.now();
         let _ = ui.widget(self);
     }
 }
@@ -250,6 +295,8 @@ impl WidgetSpec for ImageView<'_> {
             ImageAssetWidget {
                 identity: (data.as_ptr() as usize, data.len()),
                 image_data: ImageAssetWidget::decode_asset(self.asset),
+                motion: PictureMotion::default(),
+                label: self.label,
                 style: self.style,
                 cover: self.cover,
             },
@@ -263,8 +310,16 @@ impl WidgetSpec for ImageView<'_> {
         let id = (data.as_ptr() as usize, data.len());
         if widget.identity != id {
             widget.identity = id;
-            widget.image_data = ImageAssetWidget::decode_asset(self.asset);
+            let old = std::mem::replace(
+                &mut widget.image_data,
+                ImageAssetWidget::decode_asset(self.asset),
+            );
+            widget.motion.replace(old, self.animate.then_some(self.now));
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
+        }
+        if widget.label != self.label {
+            widget.label = self.label;
+            dirty |= DirtyFlags::ACCESS;
         }
         if widget.style != self.style || widget.cover != self.cover {
             widget.style = self.style;
@@ -283,5 +338,8 @@ pub fn image(asset: &ImageAsset) -> ImageView<'_> {
         asset,
         style: BoxStyle::default(),
         cover: false,
+        label: None,
+        animate: false,
+        now: Duration::ZERO,
     }
 }

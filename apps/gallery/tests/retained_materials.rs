@@ -68,3 +68,42 @@ fn retained_material_previews_render_through_wgpu() {
         }
     }
 }
+
+#[cfg(all(feature = "wgpu", target_os = "linux"))]
+#[test]
+#[ignore = "requires a working wgpu adapter"]
+fn retained_picture_replacements_render_different_pixels_while_in_flight() {
+    use std::time::Duration;
+
+    let mut renderer = pollster::block_on(plico_wgpu::Renderer::new()).unwrap();
+    for (slug, old_label, next_label) in [
+        ("image--crossfade", "Shore", "Ridge"),
+        ("icons--replacement", "Sun", "Moon"),
+    ] {
+        let mut tester = preview(slug);
+        let picture_pixels = |renderer: &mut plico_wgpu::Renderer, tester: &TreeTester<_>| {
+            let rgba = renderer
+                .render_scene(&tester.scene, [800, 600], [1.; 4], false)
+                .unwrap_or_else(|error| panic!("{slug}: {error}"));
+            (305..340)
+                .flat_map(|y| &rgba[(y * 800 + 385) * 4..(y * 800 + 415) * 4])
+                .copied()
+                .collect::<Vec<_>>()
+        };
+        let before = picture_pixels(&mut renderer, &tester);
+        assert!(tester.semantics().nodes.iter().any(|node| {
+            node.role == plico_renderer::SemanticRole::Image
+                && node.label.as_deref() == Some(old_label)
+        }));
+        tester.click(next_label);
+        assert!(tester.frame_pending());
+        assert_eq!(picture_pixels(&mut renderer, &tester), before, "{slug}");
+        tester.advance(Duration::from_millis(60));
+        let moving = picture_pixels(&mut renderer, &tester);
+        tester.advance(Duration::from_secs(1));
+        let after = picture_pixels(&mut renderer, &tester);
+        assert_ne!(moving, before, "{slug}");
+        assert_ne!(moving, after, "{slug}");
+        assert!(!tester.frame_pending());
+    }
+}

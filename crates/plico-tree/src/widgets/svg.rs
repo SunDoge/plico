@@ -1,11 +1,12 @@
 //! Owned `svg(...)`, `icon(...)`, and `svg_source(...)` builders caching parsed `plico_renderer::svg::SvgImage`.
 
-use std::borrow::Cow;
-use std::hash::Hash;
+use std::{borrow::Cow, cell::RefCell, hash::Hash, time::Duration};
 
 use kurbo::Affine;
 use plico::SvgAsset;
-use plico_renderer::{Scene, svg::SvgImage};
+use plico_renderer::{Scene, SemanticNode, SemanticRole, svg::SvgImage};
+
+use super::picture_motion::PictureMotion;
 
 use crate::{
     key::Key,
@@ -20,8 +21,10 @@ pub struct SvgWidget {
     height: f32,
     width_full: bool,
     color: Color,
-    cached_rgb: u32,
-    cached_image: Option<SvgImage>,
+    cache: RefCell<Option<(u32, Option<SvgImage>)>>,
+    motion: PictureMotion<SvgImage>,
+    label: Option<String>,
+    icon: bool,
 }
 
 impl SvgWidget {
@@ -35,13 +38,6 @@ impl SvgWidget {
 
     pub fn foreground(&self) -> Color {
         self.color
-    }
-
-    fn ensure_image(&mut self, rgb: u32) {
-        if self.cached_image.is_none() || self.cached_rgb != rgb {
-            self.cached_rgb = rgb;
-            self.cached_image = SvgImage::parse_with_current_color(&self.source, rgb).ok();
-        }
     }
 }
 
@@ -60,9 +56,7 @@ impl Widget for SvgWidget {
         }
     }
 
-    fn layout(&mut self, cx: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
-        let rgb = cx.theme().resolve(self.color);
-        self.ensure_image(rgb);
+    fn layout(&mut self, _: &mut LayoutCx<'_>, constraints: BoxConstraints) -> Size {
         let w = if self.width_full && constraints.max.width.is_finite() {
             constraints.max.width
         } else {
@@ -72,18 +66,54 @@ impl Widget for SvgWidget {
     }
 
     fn paint(&self, cx: &mut PaintCx<'_>, scene: &mut Scene) {
-        let Some(img) = &self.cached_image else {
-            return;
-        };
-        let [iw, ih] = img.size();
-        if iw <= 0. || ih <= 0. {
-            return;
+        let rgb = cx.theme().resolve(self.color);
+        let mut cache = self.cache.borrow_mut();
+        if cache
+            .as_ref()
+            .is_none_or(|(cached_rgb, _)| *cached_rgb != rgb)
+        {
+            *cache = Some((
+                rgb,
+                SvgImage::parse_with_current_color(&self.source, rgb).ok(),
+            ));
         }
-        let rect = cx.rect();
-        let sx = rect.width() / f64::from(iw);
-        let sy = rect.height() / f64::from(ih);
-        let transform = Affine::translate((rect.x0, rect.y0)) * Affine::scale_non_uniform(sx, sy);
-        scene.draw_svg(img.document().clone(), transform);
+        let current = cache.as_ref().and_then(|(_, image)| image.as_ref());
+        self.motion.paint(
+            cx,
+            scene,
+            current,
+            self.icon,
+            |scene, img, rect, alpha, transform| {
+                let [iw, ih] = img.size();
+                if iw > 0. && ih > 0. {
+                    let sx = rect.width() / f64::from(iw);
+                    let sy = rect.height() / f64::from(ih);
+                    let transform = transform
+                        * Affine::translate((rect.x0, rect.y0))
+                        * Affine::scale_non_uniform(sx, sy);
+                    if alpha < 1. {
+                        scene.push_layer(
+                            peniko::BlendMode::default(),
+                            alpha,
+                            Affine::IDENTITY,
+                            &rect,
+                            None,
+                        );
+                    }
+                    scene.draw_svg(img.document().clone(), transform);
+                    if alpha < 1. {
+                        scene.pop_layer();
+                    }
+                }
+            },
+        );
+    }
+
+    fn accessibility(&self, _: &crate::AccessCx<'_>, node: &mut SemanticNode) {
+        if let Some(label) = &self.label {
+            node.role = SemanticRole::Image;
+            node.label = Some(label.clone());
+        }
     }
 
     crate::impl_widget_any!();
@@ -98,6 +128,10 @@ pub struct Svg<'t> {
     height: f32,
     width_full: bool,
     color: Color,
+    label: Option<String>,
+    animate: bool,
+    now: Duration,
+    icon: bool,
 }
 
 impl<'t> Svg<'t> {
@@ -122,8 +156,20 @@ impl<'t> Svg<'t> {
         self
     }
 
+    pub fn aria_label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+
+    /// Crossfade replacements. Icons also scale about their center.
+    pub fn content_transition(mut self) -> Self {
+        self.animate = true;
+        self
+    }
+
     #[track_caller]
-    pub fn show(self, ui: &mut Ui<'_>) {
+    pub fn show(mut self, ui: &mut Ui<'_>) {
+        self.now = ui.now();
         let _ = ui.widget(self);
     }
 }
@@ -144,8 +190,10 @@ impl WidgetSpec for Svg<'_> {
                 height: self.height,
                 width_full: self.width_full,
                 color: self.color,
-                cached_rgb: 0,
-                cached_image: None,
+                cache: RefCell::default(),
+                motion: PictureMotion::default(),
+                label: self.label,
+                icon: self.icon,
             },
             (),
         )
@@ -155,8 +203,9 @@ impl WidgetSpec for Svg<'_> {
         let mut dirty = DirtyFlags::empty();
         if widget.source.as_ref() != self.source.as_ref() {
             widget.source = Cow::Owned(self.source.into_owned());
-            widget.cached_image = None;
-            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
+            let old = widget.cache.get_mut().take().and_then(|(_, image)| image);
+            widget.motion.replace(old, self.animate.then_some(self.now));
+            dirty |= DirtyFlags::PAINT;
         }
         if widget.width != self.width
             || widget.height != self.height
@@ -167,10 +216,14 @@ impl WidgetSpec for Svg<'_> {
             widget.width_full = self.width_full;
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
-        if widget.color != self.color {
+        if widget.color != self.color || widget.icon != self.icon {
             widget.color = self.color;
-            widget.cached_image = None;
+            widget.icon = self.icon;
             dirty |= DirtyFlags::PAINT;
+        }
+        if widget.label != self.label {
+            widget.label = self.label;
+            dirty |= DirtyFlags::ACCESS;
         }
         (dirty, ())
     }
@@ -186,13 +239,20 @@ pub fn svg(asset: &SvgAsset) -> Svg<'static> {
         height: 16.,
         width_full: false,
         color: Color::Foreground,
+        label: None,
+        animate: false,
+        now: Duration::ZERO,
+        icon: false,
     }
 }
 
 /// Declare a themed icon (defaults to 16×16 in `Color::Foreground`).
 #[inline]
 pub fn icon(asset: &SvgAsset) -> Svg<'static> {
-    svg(asset)
+    Svg {
+        icon: true,
+        ..svg(asset)
+    }
 }
 
 /// Declare a dynamic SVG from raw SVG markup (e.g., sparklines or charts).
@@ -205,5 +265,9 @@ pub fn svg_source<'t>(source: impl Into<Cow<'t, str>>) -> Svg<'t> {
         height: 16.,
         width_full: false,
         color: Color::Foreground,
+        label: None,
+        animate: false,
+        now: Duration::ZERO,
+        icon: false,
     }
 }

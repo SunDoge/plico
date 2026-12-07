@@ -47,6 +47,15 @@ indentation and any suffix after a packed argument list. If moving a children
 block would exceed that budget, it stays at the builder's base indentation.
 Ordinary Rust follows rustfmt and the repository's rustfmt configuration.
 
+## Picture replacement
+
+Add `.content_transition()` to an image, SVG or icon to animate changes at
+the same declaration site. The renderer fades the outgoing artwork and fades
+in the replacement. Icons also scale around their center when motion is
+enabled. The retained widget samples the shared content spring through
+paint-only deadlines. Use `.aria_label(...)` for meaningful artwork; the
+accessibility tree exposes the current name throughout the transition.
+
 ## Backdrop effects
 
 `backdrop_blur(options).show(ui)` applies a uniform blur.

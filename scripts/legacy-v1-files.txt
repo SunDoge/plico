@@ -34,9 +34,7 @@ apps/gallery/src/component_preview/draggable.rs
 apps/gallery/src/component_preview/draggable__free.rs
 apps/gallery/src/component_preview/game_view.rs
 apps/gallery/src/component_preview/grid_view.rs
-apps/gallery/src/component_preview/icons__replacement.rs
 apps/gallery/src/component_preview/icons__system.rs
-apps/gallery/src/component_preview/image__crossfade.rs
 apps/gallery/src/component_preview/inspector.rs
 apps/gallery/src/component_preview/liquid_action.rs
 apps/gallery/src/component_preview/liquid_buttons.rs
@@ -139,7 +137,9 @@ apps/gallery/src/component_preview_legacy/fieldset.rs
 apps/gallery/src/component_preview_legacy/find_bar.rs
 apps/gallery/src/component_preview_legacy/form.rs
 apps/gallery/src/component_preview_legacy/icons.rs
+apps/gallery/src/component_preview_legacy/icons__replacement.rs
 apps/gallery/src/component_preview_legacy/image.rs
+apps/gallery/src/component_preview_legacy/image__crossfade.rs
 apps/gallery/src/component_preview_legacy/keyframes.rs
 apps/gallery/src/component_preview_legacy/keyframes__cubic_bezier.rs
 apps/gallery/src/component_preview_legacy/layout.rs
