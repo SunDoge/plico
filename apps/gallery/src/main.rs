@@ -63,7 +63,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let scenario = scenario()?;
         if let Some(view) = tree_preview(&scenario.state) {
             scenario.record_tree_mp4(output, options.fps, |_| view)?;
-        } else if let Some(view) = retained_scenario(&scenario.state) {
+        } else if let Some(view) = retained_scenario(&scenario.state, options.scenario.is_none()) {
             scenario.record_tree_mp4(output, options.fps, |_| view)?;
         } else {
             scenario.record_mp4(output, options.fps, plico_desktop::NativeApp)?;
@@ -84,7 +84,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let scenario = scenario()?;
             captured = Some(if let Some(view) = tree_preview(&scenario.state) {
                 scenario.render_tree_in(&mut session, |_| view)?
-            } else if let Some(view) = retained_scenario(&scenario.state) {
+            } else if let Some(view) =
+                retained_scenario(&scenario.state, options.scenario.is_none())
+            {
                 scenario.render_tree_in(&mut session, |_| view)?
             } else {
                 scenario.render_in(&mut session, plico_desktop::NativeApp)?
@@ -156,6 +158,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             view,
             plico::SystemClock::default(),
         ))
+    } else if component.is_some_and(|preview| preview.uses_legacy_video()) {
+        Box::new(plico_desktop::Source::with_clock(
+            plico_desktop::NativeApp(app),
+            plico::SystemClock::default(),
+        ))
     } else {
         Box::new(plico_tree::TreeSource::with_clock(
             gallery::retained_gallery::RetainedGallery::default(),
@@ -174,22 +181,33 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn tree_preview(app: &gallery::Gallery) -> Option<gallery::component_preview::PreviewView> {
-    app.component_preview?.tree_view(plico_dev::App::theme(app))
+    let preview = app.component_preview?;
+    if preview.uses_legacy_video() {
+        return None;
+    }
+    preview.tree_view(plico_dev::App::theme(app))
 }
 
 #[cfg(all(
     not(target_arch = "wasm32"),
     any(feature = "desktop", feature = "wgpu")
 ))]
-fn retained_scenario(app: &gallery::Gallery) -> Option<gallery::retained_gallery::RetainedGallery> {
+fn retained_scenario(
+    app: &gallery::Gallery,
+    default_scenario: bool,
+) -> Option<gallery::retained_gallery::RetainedGallery> {
     let page = app.router.current();
-    if !matches!(
-        page,
-        gallery::Page::MotionWall
-            | gallery::Page::LiquidGlass
-            | gallery::Page::LiquidGlassShowcase
-            | gallery::Page::Patterns
-    ) {
+    if app.component_preview.is_some()
+        || (!default_scenario
+            && !matches!(
+                page,
+                gallery::Page::MotionWall
+                    | gallery::Page::LiquidGlass
+                    | gallery::Page::LiquidGlassShowcase
+                    | gallery::Page::Patterns
+                    | gallery::Page::ComponentBrowser
+            ))
+    {
         return None;
     }
     let mut view = gallery::retained_gallery::RetainedGallery::default();

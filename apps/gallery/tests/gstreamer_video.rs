@@ -52,7 +52,9 @@ fn native_gallery_preview_prerolls_and_plays_real_video() {
     let wait_for_color = |engine: &mut Engine, channel: usize| {
         let deadline = Instant::now() + Duration::from_secs(8);
         loop {
-            engine.frame_declarations(|cx| preview.show(cx)).unwrap();
+            engine
+                .frame_declarations(|cx| preview.show_legacy(cx))
+                .unwrap();
             if video_pixel(engine, engine.root()).is_some_and(|rgb| rgb[channel] > 150) {
                 break;
             }

@@ -17,6 +17,7 @@ use plico_dev::App;
 pub mod cloth;
 mod component_kit;
 pub mod component_preview;
+mod component_preview_legacy;
 mod components;
 mod cui_showcase;
 #[cfg(not(target_arch = "wasm32"))]
@@ -219,7 +220,7 @@ impl App for Gallery {
     }
     fn show(&mut self, ui: &mut UiContext) {
         if let Some(preview) = self.component_preview {
-            preview.show(ui);
+            preview.show_legacy(ui);
             return;
         }
         ui.localized(i18n::catalog(self.language), |ui| {
@@ -271,7 +272,9 @@ impl Gallery {
                 self.router.set_title(page_label.as_ref());
                 self.router.view().show(ui, |ui, page| match page {
                     Page::Workspace => self.workspace.show(ui),
-                    Page::ComponentBrowser => component_preview::browser(ui),
+                    Page::ComponentBrowser => {
+                        text(ui, "Component browser runs on RetainedGallery.");
+                    }
                     Page::Layout => self.layout_page(ui),
                     Page::Controls => self.controls_page(ui),
                     Page::Motion => self.motion_page(ui),

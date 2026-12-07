@@ -8833,7 +8833,6 @@ dependencies = [
  "gallery",
  "js-sys",
  "plico",
- "plico-app-host",
  "plico-renderer",
  "plico-runtime",
  "plico-tree",

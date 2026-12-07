@@ -1,29 +1,24 @@
 use super::{InputAnchor, WebHost, error};
 use plico::VirtualClock;
 use plico_renderer::{EventResponse, FrameSource, SemanticSnapshot, UiEvent, WidgetImePurpose};
-#[cfg(not(feature = "gallery"))]
-use plico_runtime::HostView;
-use plico_runtime::Source;
+use plico_runtime::{HostView, Source};
 use plico_tree::TreeSource;
 use std::sync::Arc;
 use wasm_bindgen::prelude::*;
 
-#[cfg(feature = "gallery")]
-type GalleryView = plico_app_host::NativeApp<gallery::Gallery>;
-
-#[cfg(all(feature = "component-previews", not(feature = "gallery")))]
-struct GalleryView(gallery::component_preview::ComponentPreview);
-
-#[cfg(all(feature = "component-previews", not(feature = "gallery")))]
-impl HostView for GalleryView {
-    fn show(&mut self, cx: &mut plico::UiContext<'_>) {
-        self.0.show(cx);
-    }
+enum GalleryHost {
+    #[cfg(feature = "gallery")]
+    Full(Box<WebHost<TreeSource<gallery::retained_gallery::RetainedGallery>>>),
+    Tree(Box<WebHost<TreeSource<gallery::component_preview::PreviewView>>>),
+    Video(Box<WebHost<Source<VideoPreview>>>),
 }
 
-enum GalleryHost {
-    Legacy(Box<WebHost<Source<GalleryView>>>),
-    Tree(Box<WebHost<TreeSource<gallery::component_preview::PreviewView>>>),
+struct VideoPreview(gallery::component_preview::ComponentPreview);
+
+impl HostView for VideoPreview {
+    fn show(&mut self, ui: &mut plico::UiContext<'_>) {
+        self.0.show_legacy(ui);
+    }
 }
 
 macro_rules! forward_web_host {
@@ -31,8 +26,10 @@ macro_rules! forward_web_host {
         $(
             fn $name($this: $receiver $(, $arg: $ty)*) $(-> $ret)? {
                 match $this {
-                    Self::Legacy(host) => host.$name($($arg),*),
+                    #[cfg(feature = "gallery")]
+                    Self::Full(host) => host.$name($($arg),*),
                     Self::Tree(host) => host.$name($($arg),*),
+                    Self::Video(host) => host.$name($($arg),*),
                 }
             }
         )*
@@ -58,23 +55,25 @@ impl GalleryHost {
     }
 
     fn input_anchor(&self) -> Option<(u64, [f64; 4], bool)> {
-        match self {
-            Self::Legacy(host) => host.source.input_anchor(),
-            Self::Tree(host) => {
-                let state = host.source.ime_state()?;
-                let secret = matches!(
-                    state.purpose,
-                    WidgetImePurpose::Password | WidgetImePurpose::Pin
-                );
-                Some((state.client_id, state.cursor_area, secret))
-            }
-        }
+        let state = match self {
+            #[cfg(feature = "gallery")]
+            Self::Full(host) => host.source.ime_state(),
+            Self::Tree(host) => host.source.ime_state(),
+            Self::Video(host) => return host.source.input_anchor(),
+        }?;
+        let secret = matches!(
+            state.purpose,
+            WidgetImePurpose::Password | WidgetImePurpose::Pin
+        );
+        Some((state.client_id, state.cursor_area, secret))
     }
 
     fn semantics(&self) -> Option<Arc<SemanticSnapshot>> {
         match self {
-            Self::Legacy(host) => Some(host.source.semantics().into()),
+            #[cfg(feature = "gallery")]
+            Self::Full(host) => host.source.semantic_snapshot(),
             Self::Tree(host) => host.source.semantic_snapshot(),
+            Self::Video(host) => Some(host.source.semantics().into()),
         }
     }
 }
@@ -108,9 +107,17 @@ impl Gallery {
             })
             .transpose()?;
         let clock = VirtualClock::default();
-        if let Some(view) =
-            component_preview.and_then(|preview| preview.tree_view(plico::Theme::light()))
-        {
+        if let Some(preview) = component_preview {
+            if preview.uses_legacy_video() {
+                let source = Source::with_clock(VideoPreview(preview), clock.clone());
+                let host = WebHost::with_source(canvas, source, clock, backend).await?;
+                return Ok(Self {
+                    host: GalleryHost::Video(Box::new(host)),
+                });
+            }
+            let view = preview
+                .tree_view(plico::Theme::light())
+                .expect("registered preview");
             let mut source = TreeSource::with_clock(view, clock.clone());
             source.set_semantics_enabled(true);
             let host = WebHost::with_source(canvas, source, clock, backend).await?;
@@ -119,22 +126,17 @@ impl Gallery {
             });
         }
         #[cfg(feature = "gallery")]
-        let view = plico_app_host::NativeApp(gallery::Gallery {
-            component_preview,
-            ..Default::default()
-        });
+        {
+            let view = gallery::retained_gallery::RetainedGallery::default();
+            let mut source = TreeSource::with_clock(view, clock.clone());
+            source.set_semantics_enabled(true);
+            let host = WebHost::with_source(canvas, source, clock, backend).await?;
+            Ok(Self {
+                host: GalleryHost::Full(Box::new(host)),
+            })
+        }
         #[cfg(not(feature = "gallery"))]
-        let view = GalleryView(component_preview.ok_or_else(|| error("missing component slug"))?);
-        let host = WebHost::with_source(
-            canvas,
-            Source::with_clock(view, clock.clone()),
-            clock,
-            backend,
-        )
-        .await?;
-        Ok(Self {
-            host: GalleryHost::Legacy(Box::new(host)),
-        })
+        Err(error("missing component slug"))
     }
     pub fn renderer_name(&self) -> String {
         self.host.renderer_name().into()
@@ -177,8 +179,16 @@ impl Gallery {
     }
     pub fn debug_state(&self) -> String {
         #[cfg(feature = "gallery")]
-        if let GalleryHost::Legacy(host) = &self.host {
-            return serde_json::to_string(&host.source.view().0).unwrap();
+        if let GalleryHost::Full(host) = &self.host {
+            let shell = &host.source.view().shell;
+            return serde_json::json!({
+                "page": shell.navigation.page(),
+                "language": shell.navigation.language,
+                "dark": shell.dark,
+                "large": shell.large,
+                "compact": shell.navigation.compact,
+            })
+            .to_string();
         }
         "{}".to_owned()
     }

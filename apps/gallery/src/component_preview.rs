@@ -1,100 +1,84 @@
 //! Focused examples shared by the Gallery browser host and component documentation.
 //! Every Rust file in `component_preview/` supplies one `preview` function.
-use plico::prelude::*;
 
-type PreviewFn = fn(&mut UiContext<'_>);
+use plico::Theme;
+
 type TreePreviewFn = fn(&mut plico_tree::Ui<'_>);
 
 include!(concat!(env!("OUT_DIR"), "/component_previews.rs"));
-
-fn liquid_preview_surface(
-    width: f32,
-    padding: u16,
-    gap: u16,
-    color: u32,
-) -> impl FnOnce(&mut Style) {
-    move |style| {
-        style
-            .width_percent(100.)
-            .max_width(px(width))
-            .padding(padding)
-            .gap(gap)
-            .align(Align::Center)
-            .radius(14.)
-            .background(Color::Literal(color));
-    }
-}
-
-fn motion_viewport(width: f32, height: f32) -> impl FnOnce(&mut Style) {
-    move |style| {
-        style
-            .width_percent(100.)
-            .max_width(width)
-            .height(height)
-            .radius(10.)
-            .border(1., Color::Border)
-            .clip(true);
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ComponentPreview(usize);
 
 impl ComponentPreview {
     pub fn slugs() -> impl ExactSizeIterator<Item = &'static str> {
-        PREVIEWS.iter().map(|(slug, ..)| *slug)
+        PREVIEWS.iter().map(|(slug, _)| *slug)
     }
 
-    pub fn retained_slugs() -> impl Iterator<Item = &'static str> {
-        PREVIEWS
-            .iter()
-            .filter_map(|(slug, _, preview)| preview.map(|_| *slug))
+    pub fn retained_slugs() -> impl ExactSizeIterator<Item = &'static str> {
+        Self::slugs()
+    }
+
+    pub fn labels() -> &'static [&'static str] {
+        LABELS
+    }
+
+    pub fn index(self) -> usize {
+        self.0
+    }
+
+    pub fn slug(self) -> &'static str {
+        PREVIEWS[self.0].0
+    }
+
+    pub fn from_index(index: usize) -> Option<Self> {
+        (index < PREVIEWS.len()).then_some(Self(index))
     }
 
     pub fn from_slug(slug: &str) -> Option<Self> {
         PREVIEWS
             .iter()
-            .position(|(name, ..)| *name == slug)
+            .position(|(name, _)| *name == slug)
             .map(Self)
     }
 
-    pub(crate) fn labels() -> &'static [&'static str] {
-        LABELS
+    pub fn from_label(label: &str) -> Option<Self> {
+        LABELS.iter().position(|&name| name == label).map(Self)
     }
 
-    pub(crate) fn from_label(label: &str) -> Option<Self> {
-        LABELS.iter().position(|name| *name == label).map(Self)
-    }
-
-    pub(crate) fn slug(self) -> &'static str {
-        PREVIEWS[self.0].0
-    }
-
-    pub(crate) fn show_retained(self, ui: &mut plico_tree::Ui<'_>) {
-        if let Some(preview) = PREVIEWS[self.0].2 {
-            show_retained(ui, preview);
-        }
+    /// The standalone player still uses the original media lifecycle.
+    pub fn uses_legacy_video(self) -> bool {
+        self.slug() == "video"
+            && cfg!(any(
+                target_arch = "wasm32",
+                all(
+                    feature = "gstreamer",
+                    any(
+                        target_os = "linux",
+                        target_os = "macos",
+                        target_os = "windows"
+                    )
+                )
+            ))
     }
 
     /// Owned-tree view used by standalone desktop and Web previews.
     pub fn tree_view(self, theme: Theme) -> Option<PreviewView> {
         Some(PreviewView {
-            preview: PREVIEWS[self.0].2?,
+            preview: PREVIEWS[self.0].1,
             theme,
         })
     }
 
-    #[component]
-    pub fn show(self, cx: &mut UiContext) {
-        let (_, preview, _) = PREVIEWS[self.0];
-        column(cx)
-            .width_percent(100.)
-            .height_percent(100.)
-            .padding(16)
+    pub fn show_retained(self, ui: &mut plico_tree::Ui<'_>) {
+        use plico_tree::prelude::*;
+        column()
+            .size_full()
+            .padding(16.)
             .align(Align::Center)
             .justify(Justify::Center)
             .background(Color::Surface)
-            .children(preview);
+            .show(ui, PREVIEWS[self.0].1);
     }
 }
 
@@ -115,44 +99,13 @@ impl plico_tree::TreeView for PreviewView {
     }
 
     fn show(&mut self, ui: &mut plico_tree::Ui<'_>) {
-        show_retained(ui, self.preview);
+        use plico_tree::prelude::*;
+        column()
+            .size_full()
+            .padding(16.)
+            .align(Align::Center)
+            .justify(Justify::Center)
+            .background(Color::Surface)
+            .show(ui, self.preview);
     }
-}
-
-fn show_retained(ui: &mut plico_tree::Ui<'_>, preview: TreePreviewFn) {
-    use plico_tree::prelude::*;
-    column()
-        .size_full()
-        .padding(16.)
-        .align(Align::Center)
-        .justify(Justify::Center)
-        .background(Color::Surface)
-        .show(ui, preview);
-}
-
-#[component]
-#[rustfmt::skip]
-pub(super) fn browser(cx: &mut UiContext<'_>) {
-    let selected = cx.state(|| String::from("Loading indicators"));
-    let mut label = selected.get();
-    let title = cx.tr("component-browser", "Component browser");
-    column(cx).width_percent(100.).height_percent(100.).gap(8) + |cx| {
-        text(cx, title.as_ref()).font_size(22).weight(650);
-        combobox_with(
-            cx,
-            &title,
-            &mut label,
-            LABELS,
-            SuggestionFieldOptions {
-                width: Some(280.into()),
-                ..Default::default()
-            },
-        );
-        if let Some(preview) = ComponentPreview::from_label(&label) {
-            column(cx).grow(1.).min_height(0.).width_percent(100.) + |cx| {
-                cx.keyed(preview.slug(), |cx| preview.show(cx));
-            };
-        }
-    };
-    selected.set(label);
 }

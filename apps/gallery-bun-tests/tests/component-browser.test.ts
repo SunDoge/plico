@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
-import { mountRetainedGallery, mountGallery } from "../generated";
+import { mountRetainedGallery } from "../generated";
 import { target } from "./fixtures";
 
 test("the desktop sidebar opens registered previews and searchable variants", () => {
-  const ui = mountGallery();
+  const ui = mountRetainedGallery();
   ui.resize(1120, 820);
   ui.click(target("treeitem", "Component browser"));
   const picker = target("combobox", "Component browser");
@@ -18,7 +18,7 @@ test("the desktop sidebar opens registered previews and searchable variants", ()
 });
 
 test("the Chinese Gallery exposes the component browser in its sidebar", () => {
-  const ui = mountGallery();
+  const ui = mountRetainedGallery();
   ui.resize(1120, 820);
   ui.click(target("button", "中文"));
   ui.click(target("treeitem", "组件浏览器"));

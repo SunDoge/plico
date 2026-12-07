@@ -3,9 +3,7 @@ use std::{env, fmt::Write as _, fs, path::PathBuf};
 fn main() {
     let root = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap());
     let directory = root.join("src/component_preview");
-    let legacy = root.join("src/component_preview_legacy");
     println!("cargo:rerun-if-changed={}", directory.display());
-    println!("cargo:rerun-if-changed={}", legacy.display());
 
     let mut sources: Vec<_> = fs::read_dir(&directory)
         .expect("read Gallery preview directory")
@@ -51,24 +49,14 @@ fn main() {
         let mut label = slug.replace("--", " / ").replace('-', " ");
         label[..1].make_ascii_uppercase();
         labels.push(label);
-        let old_file = legacy.join(path.file_name().unwrap());
-        let retained = if old_file.is_file() {
-            // The in-window Gallery still uses the old shell during migration.
-            let retained_module = format!("tree_{module}");
-            writeln!(modules, "#[path = {path:?}] mod {retained_module};").unwrap();
-            writeln!(modules, "#[path = {old_file:?}] mod {module};").unwrap();
-            format!("Some({retained_module}::preview)")
-        } else {
-            writeln!(modules, "#[path = {path:?}] mod {module};").unwrap();
-            "None".to_owned()
-        };
-        writeln!(entries, "    ({slug:?}, {module}::preview, {retained}),").unwrap();
+        writeln!(modules, "#[path = {path:?}] mod {module};").unwrap();
+        writeln!(entries, "    ({slug:?}, {module}::preview),").unwrap();
     }
 
     let output = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("component_previews.rs");
     fs::write(
         output,
-        format!("{modules}\nconst PREVIEWS: &[(&str, PreviewFn, Option<TreePreviewFn>)] = &[\n{entries}];\nconst LABELS: &[&str] = &{labels:?};\n"),
+        format!("{modules}\nconst PREVIEWS: &[(&str, TreePreviewFn)] = &[\n{entries}];\nconst LABELS: &[&str] = &{labels:?};\n"),
     )
     .expect("write Gallery preview registry");
 }

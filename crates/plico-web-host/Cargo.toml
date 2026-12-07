@@ -15,7 +15,7 @@ crate-type = ["rlib", "cdylib"]
 [features]
 default = ["wgpu"]
 wgpu = ["dep:plico-tree", "dep:js-sys", "dep:plico-wgpu", "dep:wasm-bindgen-futures"]
-gallery = ["dep:plico-runtime", "dep:gallery", "dep:plico-app-host", "wgpu"]
+gallery = ["component-previews"]
 component-previews = ["dep:plico-runtime", "dep:gallery", "wgpu"]
 split = ["dep:rkyv", "dep:web-demo", "wgpu"]
 
@@ -28,7 +28,6 @@ plico-wgpu = { path = "../plico-wgpu", default-features = false, features = ["we
 plico.workspace = true
 js-sys = { version = "0.3", optional = true }
 plico-runtime = { path = "../plico-runtime", optional = true }
-plico-app-host = { workspace = true, optional = true }
 gallery = { path = "../../apps/gallery", default-features = false, optional = true }
 plico-renderer.workspace = true
 wasm-bindgen = "0.2"
