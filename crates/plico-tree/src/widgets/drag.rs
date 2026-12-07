@@ -28,13 +28,22 @@ fn apply_drag_bounds(bounds: DragBounds, raw: f32, [lo, hi]: [f32; 2]) -> f32 {
 // 1. Simple bounded drag area (drag_area_content)
 // ---------------------------------------------------------------------------
 
-struct DragAreaWidget {
+pub struct DragAreaWidget {
     label: String,
-    dragging: bool,
+    pointer: Option<plico_renderer::PointerId>,
+    ended: Option<DragEnd>,
     last_pos: (f64, f64),
     pending_delta: (f64, f64),
     style: BoxStyle,
     taffy_layout: super::flex::TaffyLayout,
+}
+
+impl DragAreaWidget {
+    fn record_position(&mut self, position: plico_renderer::Point) {
+        self.pending_delta.0 += position.x - self.last_pos.0;
+        self.pending_delta.1 += position.y - self.last_pos.1;
+        self.last_pos = (position.x, position.y);
+    }
 }
 
 impl Widget for DragAreaWidget {
@@ -57,7 +66,7 @@ impl Widget for DragAreaWidget {
     }
 
     fn pointer_cursor(&self) -> Option<CursorStyle> {
-        Some(if self.dragging {
+        Some(if self.pointer.is_some() {
             CursorStyle::Grabbing
         } else {
             CursorStyle::Grab
@@ -68,26 +77,30 @@ impl Widget for DragAreaWidget {
         let UiEvent::Pointer(ev) = event else {
             return EventResult::IGNORED;
         };
-        match ev.phase {
-            PointerPhase::Down if ev.button == Some(PointerButton::Primary) => {
-                self.dragging = true;
-                self.last_pos = (ev.position.x, ev.position.y);
-                EventResult::HANDLED
-            }
-            PointerPhase::Move if self.dragging => {
-                let dx = ev.position.x - self.last_pos.0;
-                let dy = ev.position.y - self.last_pos.1;
-                self.last_pos = (ev.position.x, ev.position.y);
-                self.pending_delta.0 += dx;
-                self.pending_delta.1 += dy;
-                EventResult::REBUILD
-            }
-            PointerPhase::Up | PointerPhase::Cancel if self.dragging => {
-                self.dragging = false;
-                EventResult::REBUILD
-            }
-            _ => EventResult::IGNORED,
+        let touch = ev.properties.pointer_type == plico_renderer::PointerType::Touch;
+        let primary = ev.button == Some(PointerButton::Primary) || (touch && ev.properties.primary);
+        if ev.phase == PointerPhase::Down && primary && self.pointer.is_none() {
+            self.pointer = Some(ev.properties.id);
+            self.last_pos = (ev.position.x, ev.position.y);
+            return EventResult::REBUILD;
         }
+        if self.pointer != Some(ev.properties.id) {
+            return EventResult::IGNORED;
+        }
+        match ev.phase {
+            PointerPhase::Move => self.record_position(ev.position),
+            PointerPhase::Up if primary => {
+                self.record_position(ev.position);
+                self.pointer = None;
+                self.ended = Some(DragEnd::Released);
+            }
+            PointerPhase::Cancel => {
+                self.pointer = None;
+                self.ended = Some(DragEnd::Cancelled);
+            }
+            _ => return EventResult::IGNORED,
+        }
+        EventResult::REBUILD
     }
 
     fn accessibility(&self, _: &AccessCx<'_>, node: &mut SemanticNode) {
@@ -98,26 +111,59 @@ impl Widget for DragAreaWidget {
     crate::impl_widget_any!();
 }
 
-struct DragAreaSpec {
+/// An interactive container that reports pointer drag motion.
+pub struct DragArea {
     label: String,
     style: BoxStyle,
 }
 
-impl WidgetSpec for DragAreaSpec {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DragEnd {
+    Released,
+    Cancelled,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct DragAreaResponse {
+    /// Incremental logical pixels since the previous declaration.
+    pub delta: (f64, f64),
+    pub pressed: bool,
+    pub ended: Option<DragEnd>,
+}
+
+impl DragArea {
+    crate::impl_box_style_methods!(style);
+
+    #[track_caller]
+    pub fn show(self, ui: &mut Ui<'_>, children: impl FnOnce(&mut Ui<'_>)) -> DragAreaResponse {
+        let (_, response, ()) = ui.container(self, children);
+        response
+    }
+}
+
+pub fn drag_area(label: impl Into<String>) -> DragArea {
+    DragArea {
+        label: label.into(),
+        style: BoxStyle::default(),
+    }
+}
+
+impl WidgetSpec for DragArea {
     type Widget = DragAreaWidget;
-    type Response = (f64, f64);
+    type Response = DragAreaResponse;
 
     fn mount(self) -> (Self::Widget, Self::Response) {
         (
             DragAreaWidget {
                 label: self.label,
-                dragging: false,
+                pointer: None,
+                ended: None,
                 last_pos: (0., 0.),
                 pending_delta: (0., 0.),
                 style: self.style,
                 taffy_layout: super::flex::TaffyLayout::default(),
             },
-            (0., 0.),
+            DragAreaResponse::default(),
         )
     }
 
@@ -131,34 +177,14 @@ impl WidgetSpec for DragAreaSpec {
             widget.style = self.style;
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
-        let delta = std::mem::take(&mut widget.pending_delta);
-        (dirty, delta)
-    }
-}
-
-/// Interactive drag surface reporting incremental `(dx, dy)` pointer movement.
-#[track_caller]
-pub fn drag_area_content(
-    ui: &mut Ui<'_>,
-    label: &str,
-    content: impl FnOnce(&mut Ui<'_>),
-    on_drag: &mut dyn FnMut(f64, f64),
-) {
-    let style = BoxStyle {
-        width: crate::Length::Percent(100.),
-        height: crate::Length::Percent(100.),
-        ..BoxStyle::default()
-    };
-    let (_, (dx, dy), ()) = ui.container(
-        DragAreaSpec {
-            label: label.to_owned(),
-            style,
-        },
-        content,
-    );
-    if dx != 0. || dy != 0. {
-        on_drag(dx, dy);
-        ui.request_rebuild();
+        (
+            dirty,
+            DragAreaResponse {
+                delta: std::mem::take(&mut widget.pending_delta),
+                pressed: widget.pointer.is_some(),
+                ended: widget.ended.take(),
+            },
+        )
     }
 }
 

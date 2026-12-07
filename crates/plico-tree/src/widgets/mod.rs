@@ -98,8 +98,8 @@ pub use decimal_input::{DecimalInput, decimal_input};
 pub use disclosure::{Accordion, Disclosure, accordion, accordion_item, collapsible};
 pub use discrete_control::{rating, stepper};
 pub use drag::{
-    DragSource, DraggableBox, DropTargetResponse, SpringDragState, drag_area_content,
-    drag_drop_scope, drag_source, draggable_box, drop_target_for,
+    DragArea, DragAreaResponse, DragEnd, DragSource, DraggableBox, DropTargetResponse,
+    SpringDragState, drag_area, drag_drop_scope, drag_source, draggable_box, drop_target_for,
 };
 pub use feedback::{Tone, alert, badge, notification};
 pub use flex::{BoxBuilder, Flex, FlexWidget, box_, column, divider, row, spacer};

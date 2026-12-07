@@ -40,11 +40,11 @@ impl TextInputWidget {
 
         let presentation = self.is_composing().then(|| self.buffer.presentation());
         let (content, color) = if let Some(presentation) = &presentation {
-            (Arc::from(presentation.text.as_str()), Color::Foreground)
+            (Arc::from(presentation.text.as_str()), self.color)
         } else if self.value.is_empty() {
             (Arc::from(self.placeholder.as_str()), Color::Muted)
         } else {
-            (self.cached_arc.clone(), Color::Foreground)
+            (self.cached_arc.clone(), self.color)
         };
         let (head, anchor) = presentation.as_ref().map_or_else(
             || self.buffer.selection_bytes(),

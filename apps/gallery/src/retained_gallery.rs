@@ -6,7 +6,7 @@ use crate::{
     Page, calendar::CalendarPage, charts::ChartPage, data_table::TableState, glass::Glass,
     i18n::LocalizationPage, retained_browser::ComponentBrowser, retained_controls::ControlsPage,
     retained_layout::LayoutPage, retained_lists::ListsPage, retained_shell::Shell,
-    tree_view::TreePage, workspace::Workspace,
+    shader_playground::retained::PlaygroundPage, tree_view::TreePage, workspace::Workspace,
 };
 
 #[derive(Default)]
@@ -24,6 +24,7 @@ pub struct RetainedGallery {
     localization: LocalizationPage,
     glass: Glass,
     black_hole: bool,
+    shaders: PlaygroundPage,
     pub game2048: crate::game2048::Game,
 }
 
@@ -54,6 +55,7 @@ impl TreeView for RetainedGallery {
             Page::Glass => self.glass.show_retained(ui, language),
             Page::BlackHole => crate::black_hole::retained::page(ui, &mut self.black_hole),
             Page::Game2048 => self.game2048.show_retained(ui, language),
+            Page::ShaderPlayground => self.shaders.show(ui),
             _ => {}
         });
         crate::black_hole::retained::overlay(ui, self.black_hole);

@@ -2,6 +2,8 @@
 use crate::heading;
 use plico::prelude::*;
 
+pub(crate) mod retained;
+
 static ART_GLASS: plico::ShaderAsset = plico::shader_asset!("../assets/shaders/art-glass.wgsl");
 
 static SEARCH_ICON: plico::SvgAsset = plico::SvgAsset::new(
@@ -74,14 +76,7 @@ impl DropMotion {
 pub fn page(cx: &mut UiContext, state: &mut Playground) {
     heading(cx, "Shader playground", "Light, glass and liquid motion · adapted from aaaa-zhen/glsl-playground");
     row(cx).gap(8).wrap(true) + |cx| {
-        for (id, label) in [
-            ("wave", "Voice wave"),
-            ("dots", "Fluid dots"),
-            ("lens", "Liquid lens"),
-            ("search", "Liquid search"),
-            ("edge", "Edge light"),
-            ("art-glass", "Art glass"),
-        ] {
+        for (id, label) in STUDIES {
             cx.keyed(id, |cx| {
                 let control = button(cx).text(label);
                 let control = if state.study == id { control.primary() } else { control.ghost() };
@@ -160,45 +155,7 @@ pub fn page(cx: &mut UiContext, state: &mut Playground) {
                         };
                         let searching = state.study == "search";
                         let drop = drop_progress;
-                        let values = if searching {
-                            [
-                                0.5,
-                                0.035 + drop * 0.64,
-                                0.075 + drop * 0.25,
-                                0.10 - drop * 0.025,
-                                12.,
-                                66. - drop * 42.,
-                                state.refraction as f32,
-                                state.blur as f32,
-                                0.95,
-                                0.12,
-                                1.05,
-                                60.,
-                                1.,
-                                0.,
-                                0.,
-                                0.,
-                            ]
-                        } else {
-                            [
-                                0.52,
-                                0.52,
-                                0.30,
-                                0.34,
-                                -1.,
-                                0.,
-                                state.refraction as f32,
-                                state.blur as f32,
-                                0.94,
-                                0.12,
-                                1.12,
-                                100.,
-                                0.,
-                                0.45,
-                                0.,
-                                0.,
-                            ]
-                        };
+                        let values = lens_values(searching, drop, state.refraction as f32, state.blur as f32);
                         shader(cx, &plico::effects::liquid_lens()).absolute(0., 0.).width_percent(100.)
                             .height_percent(100.).values(&values).animated(!searching).paused(state.paused);
                         if searching {
@@ -258,15 +215,66 @@ pub fn page(cx: &mut UiContext, state: &mut Playground) {
                 }
             };
         }
-        text(cx, match state.study.as_str() {
-            "art-glass" => "Refractive glass spheres with opal inclusions, glitter rings and defocused lights.",
-            "dots" => "Six dots merge in pairs, gather and burst using damped spring equations.",
-            "lens" => "Curved refraction, spectral separation, a dark upper mirror and an equatorial highlight.",
-            "search" => "Drag down from the top edge, release or scrub the drop: gradient-aware smooth union blends the top edge into a capsule. The final field accepts text.",
-            "edge" => "Two light lobes follow a parabolic corner SDF. Procedural noise replaces the reference's 3D texture.",
-            _ => "Four spectral ribbons with Lorentzian glow and a soft envelope. Intensity controls the wave amplitude.",
-        }).color(Color::Muted).font_size(13).width_percent(100.);
+        text(cx, description(&state.study)).color(Color::Muted).font_size(13).width_percent(100.);
     };
+}
+
+const STUDIES: [(&str, &str); 6] = [
+    ("wave", "Voice wave"),
+    ("dots", "Fluid dots"),
+    ("lens", "Liquid lens"),
+    ("search", "Liquid search"),
+    ("edge", "Edge light"),
+    ("art-glass", "Art glass"),
+];
+
+fn lens_values(searching: bool, drop: f32, refraction: f32, blur: f32) -> [f32; 16] {
+    if searching {
+        [
+            0.5,
+            0.035 + drop * 0.64,
+            0.075 + drop * 0.25,
+            0.10 - drop * 0.025,
+            12.,
+            66. - drop * 42.,
+            refraction,
+            blur,
+            0.95,
+            0.12,
+            1.05,
+            60.,
+            1.,
+            0.,
+            0.,
+            0.,
+        ]
+    } else {
+        [
+            0.52, 0.52, 0.30, 0.34, -1., 0., refraction, blur, 0.94, 0.12, 1.12, 100., 0., 0.45,
+            0., 0.,
+        ]
+    }
+}
+
+fn description(study: &str) -> &'static str {
+    match study {
+        "art-glass" => {
+            "Refractive glass spheres with opal inclusions, glitter rings and defocused lights."
+        }
+        "dots" => "Six dots merge in pairs, gather and burst using damped spring equations.",
+        "lens" => {
+            "Curved refraction, spectral separation, a dark upper mirror and an equatorial highlight."
+        }
+        "search" => {
+            "Drag down from the top edge, release or scrub the drop: gradient-aware smooth union blends the top edge into a capsule. The final field accepts text."
+        }
+        "edge" => {
+            "Two light lobes follow a parabolic corner SDF. Procedural noise replaces the reference's 3D texture."
+        }
+        _ => {
+            "Four spectral ribbons with Lorentzian glow and a soft envelope. Intensity controls the wave amplitude."
+        }
+    }
 }
 
 #[cfg(test)]

@@ -75,6 +75,7 @@ pub struct TextInputWidget {
     pub placeholder: String,
     pub style: BoxStyle,
     font_size: f32,
+    color: crate::Color,
     navigation: bool,
     search: bool,
     find_navigation: bool,
@@ -365,6 +366,7 @@ pub struct TextInput<'t> {
     placeholder: Cow<'t, str>,
     style: BoxStyle,
     font_size: Option<f32>,
+    color: crate::Color,
     autofocus: bool,
     request_focus: bool,
     navigation: bool,
@@ -397,6 +399,12 @@ impl<'t> TextInput<'t> {
 
     pub fn font_size(mut self, size: f32) -> Self {
         self.font_size = Some(size);
+        self
+    }
+
+    /// Set the foreground of the entered and composing text.
+    pub fn color(mut self, color: crate::Color) -> Self {
+        self.color = color;
         self
     }
 
@@ -541,6 +549,7 @@ impl WidgetSpec for TextInput<'_> {
                 placeholder: self.placeholder.into_owned(),
                 style: self.style,
                 font_size: self.font_size.unwrap_or(14.),
+                color: self.color,
                 navigation: self.navigation,
                 search: self.search,
                 find_navigation: self.find_navigation,
@@ -572,6 +581,10 @@ impl WidgetSpec for TextInput<'_> {
 
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
+        if widget.color != self.color {
+            widget.color = self.color;
+            dirty |= DirtyFlags::PAINT;
+        }
         widget.now = self.now;
         widget.localizer = self.localizer;
         widget.numeric = self.numeric;
@@ -670,6 +683,7 @@ pub fn text_input<'t>(label: impl Into<Cow<'t, str>>, value: &'t mut String) -> 
         placeholder: Cow::Borrowed(""),
         style: BoxStyle::default(),
         font_size: None,
+        color: crate::Color::Foreground,
         autofocus: false,
         request_focus: false,
         navigation: false,

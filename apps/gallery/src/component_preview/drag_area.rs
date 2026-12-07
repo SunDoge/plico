@@ -11,20 +11,16 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
             let (old_x, old_y) = (*x, *y);
             column().width(216.).height(126.).position(Position::Relative).radius(10.).background(Color::Panel)
                 .show(ui, |ui| {
-                    drag_area_content(
-                        ui,
-                        "Move marker",
-                        |ui| {
-                            column().width(216.).height(126.).position(Position::Relative).show(ui, |ui| {
-                                box_().absolute((97. + old_x) as f32, (52. + old_y) as f32).width(22.).height(22.)
-                                    .radius(11.).background(Color::Accent).show(ui);
-                            });
-                        },
-                        &mut |dx, dy| {
-                            *x = (old_x + dx).clamp(-78., 78.);
-                            *y = (old_y + dy).clamp(-40., 40.);
-                        },
-                    );
+                    let response = drag_area("Move marker").size_full().show(ui, |ui| {
+                        box_().absolute((97. + old_x) as f32, (52. + old_y) as f32).size(22., 22.).radius(11.)
+                            .background(Color::Accent).show(ui);
+                    });
+                    let (dx, dy) = response.delta;
+                    *x = (old_x + dx).clamp(-78., 78.);
+                    *y = (old_y + dy).clamp(-40., 40.);
+                    if (*x, *y) != (old_x, old_y) {
+                        ui.request_rebuild();
+                    }
                 });
         },
     );
