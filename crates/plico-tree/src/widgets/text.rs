@@ -10,7 +10,7 @@ use plico_renderer::{
     Scene,
     paragraph::ParagraphLayout,
     style::TextAlign,
-    text::{brush_for_color, layout_text_styled_overflow},
+    text::{TextRun, brush_for_color, layout_text_styled_overflow, runs_for_spans},
 };
 
 use crate::{
@@ -34,6 +34,7 @@ pub struct TextWidget {
     current_page: bool,
     heading: Option<u8>,
     ellipsis: bool,
+    spans: Box<[plico::TextSpan]>,
     last_max_width: Option<f32>,
     selection_layout: Option<Arc<parley::Layout<[u8; 4]>>>,
 }
@@ -43,6 +44,19 @@ impl TextWidget {
         self.selection_layout
             .as_ref()
             .map(|layout| ParagraphLayout::Parley(layout.clone()))
+    }
+
+    fn resolve_spans(&self, theme: &crate::Theme, opacity: f32) -> Arc<[TextRun]> {
+        if self.spans.is_empty() {
+            return Arc::from([]);
+        }
+        runs_for_spans(
+            self.spans
+                .iter()
+                .filter(|span| span.valid_for(&self.content)),
+            self.font_size,
+            |color| resolve_color(theme, color.unwrap_or(self.color)).multiply_alpha(opacity),
+        )
     }
 
     fn ensure_arc(&mut self) -> Arc<str> {
@@ -81,6 +95,7 @@ impl Widget for TextWidget {
         self.last_max_width = max_width;
         let arc = self.ensure_arc();
         let rgba = brush_for_color(resolve_color(cx.theme(), self.color));
+        let runs = self.resolve_spans(cx.theme(), 1.);
         let layout = layout_text_styled_overflow(
             cx.text(),
             arc,
@@ -91,7 +106,7 @@ impl Widget for TextWidget {
             None,
             TextAlign::Start,
             rgba,
-            Arc::from([]),
+            runs,
             None,
             max_width,
             self.ellipsis,
@@ -107,6 +122,7 @@ impl Widget for TextWidget {
         }
         let color = resolve_color(cx.theme(), self.color).multiply_alpha(self.opacity);
         let rgba = brush_for_color(color);
+        let runs = self.resolve_spans(cx.theme(), self.opacity);
         let arc = if self.cached_arc.as_ref() == self.content.as_str() {
             self.cached_arc.clone()
         } else {
@@ -122,7 +138,7 @@ impl Widget for TextWidget {
             None,
             TextAlign::Start,
             rgba,
-            Arc::from([]),
+            runs,
             None,
             self.last_max_width,
             self.ellipsis,
@@ -181,6 +197,7 @@ pub struct Text<'t> {
     current_page: bool,
     heading: Option<u8>,
     ellipsis: bool,
+    spans: &'t [plico::TextSpan],
 }
 
 impl<'t> Text<'t> {
@@ -232,6 +249,12 @@ impl<'t> Text<'t> {
         self
     }
 
+    /// Shape styled byte ranges together as one paragraph. Invalid ranges are ignored.
+    pub fn spans(mut self, spans: &'t [plico::TextSpan]) -> Self {
+        self.spans = spans;
+        self
+    }
+
     pub fn opacity(mut self, value: f32) -> Self {
         self.opacity = value.clamp(0., 1.);
         self
@@ -275,6 +298,7 @@ impl WidgetSpec for Text<'_> {
                 current_page: self.current_page,
                 heading: self.heading,
                 ellipsis: self.ellipsis,
+                spans: self.spans.into(),
                 font_size: self.font_size.unwrap_or(14.),
                 weight: self.weight,
                 color: self.color,
@@ -291,6 +315,10 @@ impl WidgetSpec for Text<'_> {
     fn update(self, widget: &mut Self::Widget) -> (DirtyFlags, Self::Response) {
         let mut dirty = DirtyFlags::empty();
         let font_size = self.font_size.unwrap_or(14.);
+        if widget.spans.as_ref() != self.spans {
+            widget.spans = self.spans.into();
+            dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
+        }
         if widget.ellipsis != self.ellipsis {
             widget.ellipsis = self.ellipsis;
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
@@ -406,6 +434,7 @@ impl<'a> FormattedText<'a> {
             current_page: false,
             heading: self.heading,
             ellipsis: self.ellipsis,
+            spans: &[],
         };
         let _ = ui.widget(spec);
         ui.tree.format_buf = buf;
@@ -428,6 +457,7 @@ pub fn text<'t>(content: impl Into<Cow<'t, str>>) -> Text<'t> {
         current_page: false,
         heading: None,
         ellipsis: false,
+        spans: &[],
     }
 }
 

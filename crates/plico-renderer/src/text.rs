@@ -78,6 +78,26 @@ pub struct TextRun {
     pub color: [u8; 4],
 }
 
+/// Convert declared styled spans into runs for the shared text shaper.
+pub fn runs_for_spans<'a>(
+    spans: impl IntoIterator<Item = &'a plico::TextSpan>,
+    font_size: f32,
+    mut color_for: impl FnMut(Option<plico::Color>) -> Color,
+) -> Arc<[TextRun]> {
+    spans
+        .into_iter()
+        .map(|span| TextRun {
+            range: span.range.clone(),
+            font_size: font_size * f32::from(span.font_size_percent.unwrap_or(100)) / 100.,
+            font_weight: f32::from(span.weight),
+            font_italic: span.italic,
+            line_height: None,
+            strikethrough: span.strikethrough,
+            color: brush_for_color(color_for(span.color)),
+        })
+        .collect()
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 /// Synthetic styles requested by Parley after resolving the available fonts.
 pub struct TextSynthesis {

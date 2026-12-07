@@ -417,7 +417,11 @@ impl Adapter {
                     key.focus_progress,
                 );
             }
-            paint.text_runs = rich_runs(n.spans, visual_style, engine.theme());
+            paint.text_runs = plico_renderer::text::runs_for_spans(
+                n.spans,
+                f32::from(visual_style.font_size),
+                |color| resolve(color.unwrap_or(visual_style.foreground), engine.theme()),
+            );
             paint
                 .flags
                 .set(PaintFlags::CENTERED_BASELINE, key.centered_baseline);
@@ -644,29 +648,6 @@ pub(crate) fn resolve_font_family(family: plico::FontFamily, default: &Arc<str>)
     }
 }
 
-fn rich_runs(
-    spans: &[plico::TextSpan],
-    style: plico::Style,
-    theme: Theme,
-) -> Arc<[plico_renderer::text::TextRun]> {
-    spans
-        .iter()
-        .map(|span| plico_renderer::text::TextRun {
-            range: span.range.clone(),
-            font_size: f32::from(style.font_size)
-                * f32::from(span.font_size_percent.unwrap_or(100))
-                / 100.,
-            font_weight: span.weight as f32,
-            font_italic: span.italic,
-            line_height: None,
-            strikethrough: span.strikethrough,
-            color: plico_renderer::text::brush_for_color(resolve(
-                span.color.unwrap_or(style.foreground),
-                theme,
-            )),
-        })
-        .collect()
-}
 fn set_focus_ring(paint: &mut Paint, style: &plico::Style, theme: Theme, progress: f32) {
     paint.outline_offset = style
         .focus_ring_offset
