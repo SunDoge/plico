@@ -26,6 +26,7 @@ const WARM: Duration = Duration::from_millis(400);
 struct Tip {
     id: NodeId,
     message: Arc<str>,
+    immediate: bool,
 }
 
 #[derive(Default)]
@@ -47,14 +48,26 @@ pub(crate) struct Tooltips {
 impl Tooltips {
     #[inline]
     pub(crate) fn set(&mut self, anchor: NodeId, message: Option<&str>) {
+        self.set_with_delay(anchor, message, false);
+    }
+
+    #[inline]
+    pub(crate) fn set_with_delay(
+        &mut self,
+        anchor: NodeId,
+        message: Option<&str>,
+        immediate: bool,
+    ) {
         if let Some(message) = message.filter(|message| !message.is_empty()) {
             let tip = self.tips.entry(anchor).or_insert_with(|| Tip {
                 id: NodeId::allocate(anchor.slot()),
                 message: Arc::from(message),
+                immediate,
             });
             if tip.message.as_ref() != message {
                 tip.message = Arc::from(message);
             }
+            tip.immediate = immediate;
         } else if !self.tips.is_empty() {
             self.remove(anchor);
         }
@@ -183,7 +196,12 @@ impl Tooltips {
                     || self
                         .last_hidden
                         .is_some_and(|hidden| self.hover_since <= hidden.saturating_add(WARM));
-                let ready = self.hover_since.saturating_add(DELAY);
+                let delay = if self.tips.get(&hover).is_some_and(|t| t.immediate) {
+                    Duration::ZERO
+                } else {
+                    DELAY
+                };
+                let ready = self.hover_since.saturating_add(delay);
                 if warm || now >= ready {
                     (Some(hover), None)
                 } else {

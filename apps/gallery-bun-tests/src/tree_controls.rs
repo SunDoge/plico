@@ -519,6 +519,35 @@ impl TreeSession {
     }
 
     #[napi]
+    pub fn hover(&mut self, label: String) -> Result<()> {
+        let snap = self.tester.semantics();
+        let node = snap
+            .exposed_nodes()
+            .into_iter()
+            .find(|n| n.label.as_deref() == Some(label.as_str()))
+            .ok_or_else(|| Error::from_reason(format!("missing target {label:?}")))?;
+        let x = f64::from(node.bounds[0] + node.bounds[2]) * 0.5;
+        let y = f64::from(node.bounds[1] + node.bounds[3]) * 0.5;
+        self.apply(Command::PointerMove { x, y })
+    }
+
+    #[napi]
+    pub fn drag_by(&mut self, label: String, dx: f64, dy: f64) -> Result<()> {
+        if !dx.is_finite() || !dy.is_finite() {
+            return Err(test_error(plico_runtime::testing::Error::PointerPosition));
+        }
+        let snap = self.tester.semantics();
+        let node = snap
+            .exposed_nodes()
+            .into_iter()
+            .find(|n| n.label.as_deref() == Some(label.as_str()))
+            .ok_or_else(|| Error::from_reason(format!("missing target {label:?}")))?;
+        let x = f64::from(node.bounds[0] + node.bounds[2]) * 0.5;
+        let y = f64::from(node.bounds[1] + node.bounds[3]) * 0.5;
+        self.drag(x, y, x + dx, y + dy)
+    }
+
+    #[napi]
     pub fn drag(&mut self, x: f64, y: f64, to_x: f64, to_y: f64) -> Result<()> {
         if ![x, y, to_x, to_y].into_iter().all(f64::is_finite) {
             return Err(test_error(plico_runtime::testing::Error::PointerPosition));

@@ -1,7 +1,7 @@
-//! A help bubble springs out with puffs and lettering.
+//! A speech-bubble tooltip.
 //! @name Sakuga VFX
-use plico::prelude::*;
+use plico_tree::prelude::*;
 
-pub(super) fn preview(cx: &mut UiContext) {
-    crate::sakuga::speech_tooltip(cx);
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    crate::sakuga::retained_tooltip_demo(ui);
 }

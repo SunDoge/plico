@@ -585,6 +585,7 @@ pub struct Button<'t> {
     aria_value: Option<Cow<'t, str>>,
     aria_shortcut: Option<Cow<'t, str>>,
     tooltip: Option<Cow<'t, str>>,
+    tooltip_immediate: bool,
     semantics: ButtonSemantics,
     icon_source: Option<&'static str>,
     icon_size: f32,
@@ -638,6 +639,14 @@ impl<'t> Button<'t> {
     /// Attach a delayed, accessible tooltip to this button.
     pub fn tooltip(mut self, message: impl Into<Cow<'t, str>>) -> Self {
         self.tooltip = Some(message.into());
+        self.tooltip_immediate = false;
+        self
+    }
+
+    /// Attach an immediate (zero-delay) accessible tooltip to this button.
+    pub fn tooltip_immediate(mut self, message: impl Into<Cow<'t, str>>) -> Self {
+        self.tooltip = Some(message.into());
+        self.tooltip_immediate = true;
         self
     }
 
@@ -774,8 +783,11 @@ impl<'t> Button<'t> {
             self.style.padding = Edges::new(6., 12., 6., 12.);
         }
         let tooltip = self.tooltip.take();
+        let immediate = self.tooltip_immediate;
         let (id, mut resp) = ui.widget(self);
-        ui.tree.tooltips.set(id, tooltip.as_deref());
+        ui.tree
+            .tooltips
+            .set_with_delay(id, tooltip.as_deref(), immediate);
         resp.hovered = ui.is_hovered(id);
         resp.focused = ui.is_focused(id);
         (id, resp)
@@ -799,8 +811,11 @@ impl<'t> Button<'t> {
     ) -> (crate::NodeId, InnerResponse<R>) {
         self.variant = ButtonVariant::CustomBase;
         let tooltip = self.tooltip.take();
+        let immediate = self.tooltip_immediate;
         let (id, mut response, inner) = ui.container(self, children);
-        ui.tree.tooltips.set(id, tooltip.as_deref());
+        ui.tree
+            .tooltips
+            .set_with_delay(id, tooltip.as_deref(), immediate);
         response.hovered = ui.is_hovered(id);
         response.focused = ui.is_focused(id);
         (id, InnerResponse { inner, response })
@@ -934,6 +949,7 @@ pub fn button<'t>(label: impl Into<Cow<'t, str>>) -> Button<'t> {
         aria_value: None,
         aria_shortcut: None,
         tooltip: None,
+        tooltip_immediate: false,
         semantics: ButtonSemantics::default(),
         icon_source: None,
         icon_size: 15.,
@@ -957,6 +973,7 @@ pub fn button_base<'t>(accessible_label: impl Into<Cow<'t, str>>) -> Button<'t> 
         aria_value: None,
         aria_shortcut: None,
         tooltip: None,
+        tooltip_immediate: false,
         semantics: ButtonSemantics::default(),
         icon_source: None,
         icon_size: 15.,

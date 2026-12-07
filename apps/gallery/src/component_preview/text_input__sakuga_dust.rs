@@ -1,7 +1,7 @@
-//! An editable input that kicks up dust at the caret.
+//! A text input with drifting dust puffs.
 //! @name Sakuga VFX
-use plico::prelude::*;
+use plico_tree::prelude::*;
 
-pub(super) fn preview(cx: &mut UiContext) {
-    crate::sakuga::input_demo(cx);
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    crate::sakuga::retained_input_demo(ui);
 }

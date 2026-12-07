@@ -1,7 +1,7 @@
-//! A toast streaks in, lands in dust, then shrinks away.
+//! A toast with a streak entrance.
 //! @name Sakuga VFX
-use plico::prelude::*;
+use plico_tree::prelude::*;
 
-pub(super) fn preview(cx: &mut UiContext) {
-    crate::sakuga::streak_toast(cx);
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    crate::sakuga::retained_toast_demo(ui);
 }

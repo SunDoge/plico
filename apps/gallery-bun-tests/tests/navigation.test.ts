@@ -4,7 +4,7 @@ import { checkFrames } from "../support/frames";
 import { hz120, target } from "./fixtures";
 
 test("radio selection follows its arrow navigation", () => {
-  const ui = mountPreview("radio--sakuga-pop");
+  const ui = mountRetainedPreview("radio--sakuga-pop");
   const medium = target("radio", "Medium");
   const large = target("radio", "Large");
   ui.click(medium);

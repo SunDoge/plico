@@ -23,7 +23,7 @@ for (const slug of slugs) {
 }
 
 test("progress advances monotonically with virtual time and completes", () => {
-  const ui = mountPreview("progress--sakuga-storm");
+  const ui = mountRetainedPreview("progress--sakuga-storm");
   const progress = target("slider", "Upload completion");
   ui.click(target("button", "Play"));
   const value = () => ui.control(progress).numericValue ?? NaN;

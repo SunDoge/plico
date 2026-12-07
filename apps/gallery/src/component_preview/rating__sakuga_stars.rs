@@ -1,7 +1,7 @@
-//! Ratings light up one star at a time.
+//! A star rating with burst effects.
 //! @name Sakuga VFX
-use plico::prelude::*;
+use plico_tree::prelude::*;
 
-pub(super) fn preview(cx: &mut UiContext) {
-    crate::sakuga::rating_demo(cx);
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    crate::sakuga::retained_rating_demo(ui);
 }

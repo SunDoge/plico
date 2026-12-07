@@ -70,7 +70,7 @@ test("context menu opens by pointer and keyboard", () => {
 });
 
 test("tooltip stays visible during frames and dismisses on Escape", () => {
-  const ui = mountPreview("tooltip--sakuga-speech");
+  const ui = mountRetainedPreview("tooltip--sakuga-speech");
   ui.resize(350, 278);
   const hint = target("tooltip", "Helpful hint!");
   expect(ui.visible(hint)).toBe(false);
@@ -84,7 +84,7 @@ test("tooltip stays visible during frames and dismisses on Escape", () => {
 });
 
 test("checkbox commits changes on click", () => {
-  const ui = mountPreview("checkbox--sakuga-slash");
+  const ui = mountRetainedPreview("checkbox--sakuga-slash");
   const remember = target("checkbox", "Remember me");
   expect(ui.control(remember).checked).toBe("off");
   ui.click(remember);
