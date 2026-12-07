@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { pixels } from "../support/pixels";
 import { button } from "../tests/fixtures";
 
 test("the focused accordion header paints both ring pixels inside the clipped card", () => {
-  const ui = mountPreview("accordion");
+  const ui = mountRetainedPreview("accordion");
   ui.resize(500, 400);
   ui.key("Tab");
   for (const label of ["General", "Privacy"]) {

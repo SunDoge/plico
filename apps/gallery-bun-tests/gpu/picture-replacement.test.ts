@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { pixels } from "../support/pixels";
 import { radio, target } from "../tests/fixtures";
 
 function capture(slug: string, before: string, after: string, reduced: boolean) {
-  const ui = mountPreview(slug);
+  const ui = mountRetainedPreview(slug);
   ui.resize(300, 240);
   ui.setReducedMotion(reduced);
   const crop = (name: string) => {

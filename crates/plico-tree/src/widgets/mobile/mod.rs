@@ -415,8 +415,19 @@ impl Widget for InkWidget {
         let mut ripple = self.ripple.get();
         if parent_pressed {
             if ripple.is_none_or(|r| r.release.is_some()) {
+                let pod = cx.tree.pod(cx.node_id);
+                let origin =
+                    cx.tree
+                        .pointer_position()
+                        .map_or([size[0] * 0.5, size[1] * 0.5], |pointer| {
+                            let local = pod.world_to_local(pointer);
+                            [
+                                (local.x as f32).clamp(0., size[0]),
+                                (local.y as f32).clamp(0., size[1]),
+                            ]
+                        });
                 ripple = Some(Ripple {
-                    origin: [size[0] * 0.5, size[1] * 0.5],
+                    origin,
                     start: now,
                     release: None,
                 });

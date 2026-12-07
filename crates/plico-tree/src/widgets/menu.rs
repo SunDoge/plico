@@ -280,8 +280,16 @@ fn show_item<A: Copy + Hash>(
     previous_pointer: Option<Point>,
 ) -> Option<A> {
     let direction = layout.direction;
+    let highlighted = !item.disabled && ui.first_child().is_some_and(|row| ui.is_focused(row));
+    let theme = ui.theme();
+    let legible_danger = highlighted
+        && item.destructive
+        && theme.contrast_ratio(Color::Danger, Color::Accent)
+            >= theme.contrast_ratio(Color::OnAccent, Color::Accent).min(4.5);
     let color = if item.disabled {
         Color::Muted
+    } else if highlighted && (!item.destructive || !legible_danger) {
+        Color::OnAccent
     } else if item.destructive { Color::Danger } else { Color::Foreground };
     let is_submenu = matches!(item.entry, Entry::Submenu(..));
     let old_open = level.submenu;
@@ -289,6 +297,11 @@ fn show_item<A: Copy + Hash>(
         .gap(columns.space * 2.).padding_x(columns.space * 2.).padding_y(columns.space * 1.5).radius(columns.radius)
         .shrink(0.).hover_background(Color::ControlHover).pressed_background(Color::ControlPressed)
         .disabled(item.disabled);
+    let builder = if highlighted {
+        builder.background(Color::Accent).hover_background(Color::Accent).pressed_background(Color::Accent)
+    } else {
+        builder
+    };
     let builder = match item.mark {
         Some(Mark::Check(checked)) => builder.menu_check(checked),
         Some(Mark::Radio(selected)) => builder.menu_radio(selected),
@@ -324,14 +337,16 @@ fn show_item<A: Copy + Hash>(
         }
         if columns.icons {
             if let Some(asset) = item.icon {
-                glyph(ui, asset, columns.slot, if item.disabled { color } else { item.icon_color.unwrap_or(color) });
+                glyph(ui, asset, columns.slot,
+                    if item.disabled || highlighted { color } else { item.icon_color.unwrap_or(color) });
             } else {
                 box_().size(columns.slot, columns.slot).shrink(0.).show(ui);
             }
         }
         text(item.label).grow(1.).ellipsis(true).font_size(columns.font).color(color).semantic_hidden().show(ui);
         if let Some(label) = shortcut.as_deref() {
-            text(label).font_size(columns.font - 1.).color(Color::Muted).semantic_hidden().show(ui);
+            let ink = if highlighted { Color::OnAccent } else { Color::Muted };
+            text(label).font_size(columns.font - 1.).color(ink).semantic_hidden().show(ui);
         }
         if is_submenu {
             let arrow = if direction == Direction::Rtl { &icons::CHEVRON_LEFT } else { &icons::CHEVRON_RIGHT };

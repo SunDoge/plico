@@ -255,7 +255,7 @@ impl Widget for ButtonWidget {
         cx.paint_box(scene, &style);
 
         // Focus ring
-        if cx.focused() && !style.disabled {
+        if cx.focused() && !style.disabled && !self.semantics.track_menu_hover {
             let focus_brush = resolve_color(cx.theme(), self.focus_ring_color);
             let gap = self.focus_ring_offset + 1.;
             let ring_rect = cx.rect().inflate(f64::from(gap), f64::from(gap));

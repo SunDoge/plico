@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { pixels } from "../support/pixels";
 
 test("ship pixels interpolate between fixed simulation ticks", () => {
-  const ui = mountPreview("game-view");
+  const ui = mountRetainedPreview("game-view");
   const box = ui.control({ role: "group", label: "Flight deck" }).bounds;
   const row = () => pixels(ui.screenshot(), Math.ceil(box.left),
     Math.floor(box.bottom) - 13, Math.floor(box.right - box.left));

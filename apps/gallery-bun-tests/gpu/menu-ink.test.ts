@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { pixels } from "../support/pixels";
 import { button, target } from "../tests/fixtures";
 
 test("menu text and template icons use resting, highlighted and disabled ink", () => {
-  const ui = mountPreview("menu--command-icons");
+  const ui = mountRetainedPreview("menu--command-icons");
   ui.resize(640, 540);
   const open = () => { ui.click(button("Actions")); ui.settle(); };
   const countInk = (label: string, rgb: number, icon = false) => {

@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { pixels } from "../support/pixels";
 import { target } from "../tests/fixtures";
 
 test("the closing popover still paints after its controls leave the accessible tree", () => {
-  const ui = mountPreview("popover");
+  const ui = mountRetainedPreview("popover");
   ui.focus(target("button", "Quick settings"));
   ui.key("Enter");
   ui.settle();

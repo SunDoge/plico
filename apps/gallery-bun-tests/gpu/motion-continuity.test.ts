@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
-import { mountPreview, type Session } from "../generated";
+import { mountPreview, mountRetainedPreview, type Session } from "../generated";
 import { checkFrames, checkHandoff } from "../support/frames";
 import { pixels } from "../support/pixels";
 import { button, hz120, target } from "../tests/fixtures";
 
-function underlinePixels(ui: Session) {
+function underlinePixels(ui: Pick<Session, "control" | "screenshot">) {
   const left = ui.control(target("tab", "Overview")).bounds;
   const right = ui.control(target("tab", "Activity")).bounds;
   const x = Math.ceil(left.left);
@@ -31,7 +31,7 @@ test("tab underline survives a mid-flight reversal and lands on its original pix
 });
 
 test("popover reverses twice without dropping its painted surface", () => {
-  const ui = mountPreview("popover");
+  const ui = mountRetainedPreview("popover");
   const trigger = button("Quick settings");
   const panel = target("dialog", "Quick settings");
   ui.click(trigger);
