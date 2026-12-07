@@ -124,3 +124,45 @@ fn equal_segments_fit_narrow_groups_and_rtl_reverses_horizontal_keys() {
     ui.press_key("Home");
     assert_eq!(ui.view().segment, 0);
 }
+
+#[test]
+fn vertical_radio_group_keeps_storage_order_in_rtl_and_skips_disabled_options() {
+    struct Radios(usize);
+    impl TreeView for Radios {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            column().show(ui, |ui| {
+                ui.provide(plico::Direction::Rtl, |ui| {
+                    radio_group(&mut self.0, &["First", "Disabled", "Last"])
+                        .disabled_indices(&[1])
+                        .aria_label("Quality")
+                        .show(ui);
+                });
+                button("Outside").show(ui);
+            });
+        }
+    }
+    let mut tester = TreeTester::new(Radios(0));
+    let get = |tester: &TreeTester<Radios>, label| {
+        tester
+            .semantics()
+            .node_by_role(plico_renderer::SemanticRole::RadioButton, label, None)
+            .unwrap()
+            .clone()
+    };
+    let first = get(&tester, "First");
+    let last = get(&tester, "Last");
+    assert!(first.bounds[1] < last.bounds[1]);
+    tester.press_key("Tab");
+    assert_eq!(tester.semantics().focus, Some(first.id));
+    tester.press_key("ArrowDown");
+    assert_eq!(tester.view().0, 2);
+    assert_eq!(tester.semantics().focus, Some(last.id));
+    tester.press_key("Tab");
+    let snapshot = tester.semantics();
+    assert_eq!(
+        snapshot.focus,
+        snapshot
+            .node_by_role(plico_renderer::SemanticRole::Button, "Outside", None)
+            .map(|node| node.id)
+    );
+}

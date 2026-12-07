@@ -60,7 +60,7 @@ impl TreeView for OverlaysApp {
                     CheckboxGroupItem::new("beta", "Beta", beta),
                 ],
             );
-            radio_group(ui, &["One", "Two"], &mut self.radio_idx);
+            radio_group(&mut self.radio_idx, &["One", "Two"]).show(ui);
             range_slider("Price", &mut self.low, &mut self.high, 0. ..=100.).show(ui);
             let actions = ["Duplicate", "Archive"];
             let items = actions.map(|label| MenuItem::new(label, label));

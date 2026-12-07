@@ -71,6 +71,19 @@ Tab 停靠点，方向键在两段之间移动，主操作获得焦点时可用 
 参考 MyGO `e577a4d7` 的 `ui/collapsible.go`。
 [MyGO 许可证](../licenses/MyGo-MIT.txt) · [布局和焦点测试](../crates/plico-tree/tests/disclosure.rs)
 
+## Retained 分栏与单选组
+
+`split_pane(size).show(ui, first, second)` 在分隔线上方提供可拖动的手柄，
+支持横向、纵向、RTL、固定尺寸、百分比和分别限制两栏。分隔线在两栏之间接收 Tab 焦点，
+方向键和无障碍数值操作使用同一份实际容器尺寸。缩小窗口会限制显示尺寸，扩大后恢复应用原先请求的值。
+旧版与新版共用尺寸计算。
+
+`radio_group(value, labels)` 共用分段控件的键盘导航和禁用项处理，默认纵向。
+独立的 `choice(label, value, option)` 则公开按钮的选中状态。
+
+分栏和单选行为参考 MyGO `e577a4d7` 的 `ui/split.go`、`ui/toggle.go` 和 `ui/widgets.go`。
+[MyGO 许可证](../licenses/MyGo-MIT.txt) · [分栏测试](../crates/plico-tree/tests/split_pane.rs) · [Gallery 交互测试](../apps/gallery-bun-tests/tests/retained-layout.test.ts)
+
 ## 已有实现
 
 [反馈与数值控件规格](mygo-indicators.md)记录六个控件的 MyGO 源码契约和整批验收项。

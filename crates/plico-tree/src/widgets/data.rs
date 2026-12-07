@@ -112,9 +112,9 @@ impl<'a> RubyText<'a> {
 #[rustfmt::skip]
 pub fn link(ui: &mut Ui<'_>, label: &str) -> bool {
     ui.scope(|ui| {
-        button_base(label).padding_x(4.).padding_y(2.).radius(4.).hover_background(Color::ControlHover)
-            .show_children(ui, |ui| {
-                text(label).font_size(13.).weight(500).color(Color::Accent).show(ui);
+        button_base(label).choice(plico_renderer::SemanticRole::Link, false).padding_x(4.).padding_y(2.).radius(4.)
+            .hover_background(Color::ControlHover).show_children(ui, |ui| {
+                text(label).font_size(13.).weight(500).color(Color::Accent).semantic_hidden().show(ui);
             }).clicked()
     })
 }

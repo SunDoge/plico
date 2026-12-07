@@ -112,27 +112,6 @@ pub fn chip(ui: &mut Ui<'_>, label: &str, selected: bool) -> bool {
             }).clicked()
 }
 
-/// Radio option button; returns `true` when clicked.
-#[track_caller]
-#[rustfmt::skip]
-pub fn radio(ui: &mut Ui<'_>, label: &str, selected: bool) -> bool {
-    ui.scope(|ui| {
-        button_base(label).selected(selected).gap(8.).padding_y(4.).padding_x(6.).radius(6.)
-            .hover_background(Color::ControlHover).align(Align::Center).show_children(ui, |ui| {
-                column().width(16.).height(16.).radius(8.).corner_smoothing(0.).border(
-                    1.5,
-                    if selected { Color::Accent } else { Color::Border },
-                ).align(Align::Center).justify(Justify::Center).show(ui, |ui| {
-                    if selected {
-                        box_().width(8.).height(8.).radius(4.).corner_smoothing(0.).background(Color::Accent)
-                            .show(ui);
-                    }
-                });
-                text(label).font_size(13.).show(ui);
-            }).clicked()
-    })
-}
-
 /// Centered empty-state content. Returns true for the optional action.
 #[track_caller]
 #[rustfmt::skip]
@@ -254,25 +233,6 @@ pub fn toast(ui: &mut Ui<'_>, tone: Tone, message: &str) {
                 box_().width(8.).height(8.).radius(4.).corner_smoothing(0.).background(accent).show(ui);
                 text(message).font_size(13.).weight(500).show(ui);
             });
-    });
-}
-
-/// Two-pane proportional horizontal split.
-#[track_caller]
-#[rustfmt::skip]
-pub fn split_pane(
-    ui: &mut Ui<'_>,
-    ratio: f32,
-    left: impl FnOnce(&mut Ui<'_>),
-    right: impl FnOnce(&mut Ui<'_>),
-) {
-    let clamped = ratio.clamp(0.1, 0.9);
-    ui.scope(|ui| {
-        row().size_full().gap(12.).align(Align::Stretch).show(ui, |ui| {
-            column().width(0.).grow(clamped).height_full().show(ui, left);
-            box_().width(1.).height_full().background(Color::Border).show(ui);
-            column().width(0.).grow(1. - clamped).height_full().show(ui, right);
-        });
     });
 }
 

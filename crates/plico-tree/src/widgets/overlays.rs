@@ -7,8 +7,8 @@ use crate::{
     style::{Align, Color},
     ui::Ui,
     widgets::{
-        InputNavigation, Tone, button, button_base, column, divider, modal, radio, row, scroll,
-        spacer, text, text_input, toast,
+        InputNavigation, Tone, button, button_base, column, divider, modal, row, scroll, spacer,
+        text, text_input, toast,
     },
 };
 
@@ -51,26 +51,6 @@ impl ToggleButton<'_> {
         }
         response.clicked()
     }
-}
-
-/// Vertical stack of radio buttons; mutates `*selected` and returns `true` if changed.
-#[track_caller]
-#[rustfmt::skip]
-pub fn radio_group(ui: &mut Ui<'_>, items: &[&str], selected: &mut usize) -> bool {
-    let mut changed = false;
-    ui.scope(|ui| {
-        column().gap(4.).show(ui, |ui| {
-            for (i, &label) in items.iter().enumerate() {
-                ui.keyed(i, |ui| {
-                    if radio(ui, label, *selected == i) && *selected != i {
-                        *selected = i;
-                        changed = true;
-                    }
-                });
-            }
-        });
-    });
-    changed
 }
 
 /// Modal keyboard-navigated command palette; returns the activated command index if any.

@@ -19,6 +19,7 @@ mod calendar;
 mod canvas;
 mod checkbox_face;
 mod checkbox_group;
+mod choice;
 mod color_picker;
 pub(crate) mod context_menu;
 pub mod data;
@@ -52,6 +53,7 @@ pub mod shader;
 pub mod slider;
 mod slider_track;
 mod split_button;
+mod split_pane;
 mod suggestions;
 pub mod svg;
 pub mod text;
@@ -67,6 +69,7 @@ pub use button::{Button, ButtonVariant, ButtonWidget, button, button_base};
 pub use calendar::{Calendar, CalendarResponse, calendar};
 pub use canvas::{Canvas, CanvasFrame, canvas};
 pub use checkbox_group::{CheckboxGroupItem, checkbox_group};
+pub use choice::{Choice, choice};
 pub use color_picker::{ColorPicker, ColorWell, color_picker, color_well};
 pub use context_menu::{ContextMenu, context_menu};
 pub use data::{
@@ -93,8 +96,8 @@ pub use input::{
     InputNavigation, TextInput, TextInputResponse, TextInputWidget, text_area, text_input,
 };
 pub use kit::{
-    TableColumn, Tag, chip, empty_state, panel, radio, skeleton, split_pane, stat, table_header,
-    table_row, tag, toast, tree_item,
+    TableColumn, Tag, chip, empty_state, panel, skeleton, stat, table_header, table_row, tag,
+    toast, tree_item,
 };
 pub use loading::{LoadingIndicator, LoadingKind, LoadingOptions, loading_indicator};
 pub use menu::{Menu, MenuItem, menu};
@@ -105,16 +108,17 @@ pub use navigation::{
 };
 pub use number_input::{NumberInput, number_input};
 pub use overlay::{Modal, ModalWidget, modal};
-pub use overlays::{ToggleButton, command_palette, radio_group, toast_host, toggle_button};
+pub use overlays::{ToggleButton, command_palette, toast_host, toggle_button};
 pub use popup::{AnchoredPopover, anchored_popover};
 pub use range_slider::{RangeSlider, range_slider};
 pub use scroll::{Scroll, ScrollAxis, ScrollWidget, scroll};
 pub use search::{FindAction, FindBar, SearchField, find_bar, search_field};
 pub use select::{Select, SelectOption, select};
-pub use selection::{Selection, segmented, tabs};
+pub use selection::{Selection, radio_group, segmented, tabs};
 pub use shader::{Shader, ShaderWidget, shader};
 pub use slider::{Slider, SliderWidget, slider};
 pub use split_button::{SplitAction, SplitButton, split_button};
+pub use split_pane::{SplitLimits, SplitPane, split_pane};
 pub use suggestions::{
     SuggestionField, SuggestionResponse, TokenField, autocomplete, combobox, token_field,
 };

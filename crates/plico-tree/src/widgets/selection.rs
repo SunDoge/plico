@@ -1,12 +1,13 @@
 //! Tabs and segmented controls share MyGO's roving focus and selection behavior.
 //! Reference: ui/base.go, ui/tabs.go and ui/toggle.go, e577a4d7 (MIT; licenses/MyGo-MIT.txt).
 
+use plico::Direction;
 use plico_renderer::SemanticRole;
 
 use crate::{
     Ui,
     style::{Align, Color, Elevation, Justify},
-    widgets::{Button, Flex, button::ChoiceNavigation, button_base, row, text},
+    widgets::{Button, Flex, box_, button::ChoiceNavigation, button_base, column, row, text},
 };
 
 #[derive(Clone, Copy)]
@@ -14,12 +15,15 @@ enum Appearance {
     Underline,
     Pill,
     Segment,
+    Radio { horizontal: bool },
 }
 
 impl Appearance {
     fn roles(self) -> (SemanticRole, SemanticRole) {
         match self {
-            Self::Segment => (SemanticRole::RadioGroup, SemanticRole::RadioButton),
+            Self::Segment | Self::Radio { .. } => {
+                (SemanticRole::RadioGroup, SemanticRole::RadioButton)
+            }
             Self::Underline | Self::Pill => (SemanticRole::TabList, SemanticRole::Tab),
         }
     }
@@ -57,6 +61,14 @@ impl<'a> Selection<'a> {
         self
     }
 
+    /// Place a radio group in a row. Other selectors already use rows.
+    pub fn horizontal(mut self) -> Self {
+        if matches!(self.appearance, Appearance::Radio { .. }) {
+            self.appearance = Appearance::Radio { horizontal: true };
+        }
+        self
+    }
+
     /// Share the available width equally, truncating long labels.
     pub fn fill_equally(mut self) -> Self {
         self.equal = true;
@@ -70,6 +82,7 @@ impl<'a> Selection<'a> {
         let spacing = f32::from(metrics.spacing);
         let radius = f32::from(metrics.radius);
         let appearance = self.appearance;
+        let direction = ui.env::<Direction>().copied().unwrap_or(Direction::Ltr);
         let track = match appearance {
             Appearance::Underline => row().gap(spacing),
             Appearance::Pill => row().padding(3.).radius(999.).background(Color::Panel),
@@ -79,14 +92,18 @@ impl<'a> Selection<'a> {
                 .radius(radius)
                 .border(1., Color::Border)
                 .background(Color::Surface),
+            Appearance::Radio { horizontal: true } => row().gap(spacing * 2.),
+            Appearance::Radio { horizontal: false } => column().gap(spacing * 2.),
         };
         ui.scope(|ui| {
             self.declare(
                 ui,
                 track,
-                &mut |item, active| themed_item(item, appearance, active, spacing, radius),
+                &mut |item, active| {
+                    themed_item(item, appearance, active, spacing, radius, direction)
+                },
                 &mut |ui, label, active| {
-                    themed_label(ui, label, appearance, active);
+                    themed_label(ui, label, appearance, active, spacing);
                 },
                 matches!(appearance, Appearance::Underline),
             )
@@ -132,13 +149,19 @@ impl<'a> Selection<'a> {
         if self.equal {
             track = track.width_full();
         }
-        let rtl = ui.env::<plico::Direction>() == Some(&plico::Direction::Rtl);
+        let rtl = ui.env::<Direction>() == Some(&Direction::Rtl);
+        let reverse_display =
+            rtl && !matches!(self.appearance, Appearance::Radio { horizontal: false });
         let mut intent = None;
         let mut clicked = None;
         let mut ids = Vec::with_capacity(count);
         track.show(ui, |ui| {
             for slot in 0..count {
-                let index = if rtl { count - 1 - slot } else { slot };
+                let index = if reverse_display {
+                    count - 1 - slot
+                } else {
+                    slot
+                };
                 let label = self.labels[index];
                 let active = selected == Some(index);
                 let item = button_base(label)
@@ -186,7 +209,11 @@ impl<'a> Selection<'a> {
         });
         let chosen = moved.or(clicked);
         if let Some(index) = chosen {
-            let slot = if rtl { count - 1 - index } else { index };
+            let slot = if reverse_display {
+                count - 1 - index
+            } else {
+                index
+            };
             ui.set_focus(ids[slot]);
         }
         let next = chosen.or(selected).unwrap_or(previous.min(count - 1));
@@ -204,9 +231,17 @@ fn themed_item(
     active: bool,
     spacing: f32,
     radius: f32,
+    direction: Direction,
 ) -> Button<'_> {
     let item = item.radius(radius);
     match appearance {
+        Appearance::Radio { .. } => item
+            .direction(direction)
+            .justify(Justify::Start)
+            .gap(spacing * 2.)
+            .padding_x(spacing)
+            .padding_y(spacing)
+            .hover_background(Color::ControlHover),
         Appearance::Underline => item.padding_y(spacing * 2.).padding_x(spacing * 3.),
         Appearance::Pill => {
             let item = item.padding_y(5.).padding_x(14.).radius(999.);
@@ -229,16 +264,27 @@ fn themed_item(
     }
 }
 
-fn themed_label(ui: &mut Ui<'_>, label: &str, appearance: Appearance, active: bool) {
+#[rustfmt::skip]
+fn themed_label(ui: &mut Ui<'_>, label: &str, appearance: Appearance, active: bool, spacing: f32) {
+    if matches!(appearance, Appearance::Radio { .. }) {
+        let diameter = spacing * 4.;
+        let dot = box_().size(diameter, diameter).radius(diameter * 0.5).shrink(0.).align(Align::Center)
+            .justify(Justify::Center);
+        let dot = if active {
+            dot.background(Color::Accent)
+        } else {
+            dot.background(Color::Surface).border(1., Color::Border)
+        };
+        dot.with(ui, |ui| {
+            if active {
+                let mark = spacing * 1.5;
+                box_().size(mark, mark).radius(mark * 0.5).background(Color::OnAccent).show(ui);
+            }
+        });
+    }
     let label = text(label).ellipsis(true).semantic_hidden();
     if matches!(appearance, Appearance::Underline) {
-        label
-            .weight(if active { 600 } else { 400 })
-            .color(if active {
-                Color::Foreground
-            } else {
-                Color::Muted
-            })
+        label.weight(if active { 600 } else { 400 }).color(if active { Color::Foreground } else { Color::Muted })
             .show(ui);
     } else {
         label.show(ui);
@@ -273,6 +319,14 @@ pub fn tabs<'a>(value: &'a mut usize, labels: &'a [&'a str]) -> Selection<'a> {
 pub fn segmented<'a>(value: &'a mut usize, labels: &'a [&'a str]) -> Selection<'a> {
     Selection {
         appearance: Appearance::Segment,
+        ..tabs(value, labels)
+    }
+}
+
+/// A radio group with a single Tab stop and arrow-key selection.
+pub fn radio_group<'a>(value: &'a mut usize, labels: &'a [&'a str]) -> Selection<'a> {
+    Selection {
+        appearance: Appearance::Radio { horizontal: false },
         ..tabs(value, labels)
     }
 }

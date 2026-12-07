@@ -143,14 +143,7 @@ impl Gallery {
                 switch("Live updates", &mut self.switched).show(ui);
                 stepper(ui, "Workers", &mut self.workers, 1. ..=16., 1.);
             });
-            row().gap(12.).show(ui, |ui| {
-                if radio(ui, "Balanced", self.radio_idx == 0) {
-                    self.radio_idx = 0;
-                }
-                if radio(ui, "Performance", self.radio_idx == 1) {
-                    self.radio_idx = 1;
-                }
-            });
+            radio_group(&mut self.radio_idx, &["Balanced", "Performance"]).horizontal().show(ui);
             slider("Volume", &mut self.volume, 0. ..=100.).width(320.).show(ui);
             progress(ui, "Level", (self.volume / 100.) as f32);
         });

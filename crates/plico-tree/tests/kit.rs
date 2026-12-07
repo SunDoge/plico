@@ -35,14 +35,7 @@ impl TreeView for KitDemo {
                                 tag("v2").show(ui);
                                 avatar("Plico Labs").size(28.).show(ui);
                             });
-                            row().gap(8.).show(ui, |ui| {
-                                if radio(ui, "Fast", self.radio_choice == 0) {
-                                    self.radio_choice = 0;
-                                }
-                                if radio(ui, "Balanced", self.radio_choice == 1) {
-                                    self.radio_choice = 1;
-                                }
-                            });
+                            radio_group(&mut self.radio_choice, &["Fast", "Balanced"]).horizontal().show(ui);
                             stepper(ui, "Workers", &mut self.step_value, 0. ..=8., 1.);
                             alert(ui, Tone::Info, "Ready", "Zero extra widget kinds.");
                         },

@@ -364,9 +364,14 @@ impl<'a> PaintCx<'a> {
     pub fn paint_children(&mut self, scene: &mut Scene) {
         let children = self.tree.children_of(self.node_id);
         for child in children {
-            self.tree
-                .paint_node(child, self.rect.origin(), scene, self.text, self.theme);
+            self.paint_child(child, scene);
         }
+    }
+
+    /// Paint a child using the current widget's coordinate space.
+    pub(crate) fn paint_child(&mut self, child: NodeId, scene: &mut Scene) {
+        self.tree
+            .paint_node(child, self.rect.origin(), scene, self.text, self.theme);
     }
 
     /// Shared helper: paint layered elevation shadows, continuous-corner fill / material,
@@ -584,6 +589,11 @@ pub trait Widget: Any {
 
     /// A painted part of this widget that receives hits before its children.
     fn pointer_overlay(&self, _bounds: Rect, _point: kurbo::Point) -> Option<crate::CursorStyle> {
+        None
+    }
+
+    /// An overlapping child that receives pointer hit tests before its siblings.
+    fn pointer_priority_child(&self) -> Option<NodeId> {
         None
     }
 

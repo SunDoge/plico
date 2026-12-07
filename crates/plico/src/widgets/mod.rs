@@ -239,7 +239,7 @@ pub use sidebar::{
     sidebar, sidebar_choice, sidebar_choice_with, sidebar_entry, sidebar_item, sidebar_section,
 };
 #[doc(hidden)]
-pub use split::SplitAxis;
+pub use split::{SplitAxis, SplitGeometry};
 pub use split::{
     SplitLimits, SplitPane, split, split_pane, split_percent, split_vertical,
     split_vertical_percent,

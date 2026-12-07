@@ -1,26 +1,25 @@
 //! Combine rows, columns, spacers, dividers, and a responsive grid.
 //! @family Layout
 
-use plico::prelude::*;
+use plico_tree::prelude::*;
 
-#[component]
 #[rustfmt::skip]
-pub(super) fn preview(cx: &mut UiContext) {
-    column(cx).width_percent(100.).max_width(px(370.)).gap(12) + |cx| {
-        row(cx).gap(8).align(Align::Center) + |cx| {
-            text(cx, "Workspace").weight(650);
-            spacer(cx);
-            text(cx, "Synced").color(Color::Muted);
-        };
-        divider(cx);
-        grid(cx).grid_columns([fr(1.), fr(1.)]).gap(8) + |cx| {
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    column().width_full().max_width(370.).gap(12.).show(ui, |ui| {
+        row().gap(8.).align(Align::Center).show(ui, |ui| {
+            text("Workspace").weight(650).show(ui);
+            spacer().show(ui);
+            text("Synced").color(Color::Muted).show(ui);
+        });
+        divider().background(Color::Border).show(ui);
+        grid().width_full().grid_columns([fr(1.), fr(1.)]).gap(8.).show(ui, |ui| {
             for title in ["Sources", "Assets", "Logs", "Notes"] {
-                cx.keyed(title, |cx| {
-                    column(cx).padding(10).radius(8.).background(Color::Panel) + |cx| {
-                        text(cx, title);
-                    };
+                ui.keyed(title, |ui| {
+                    column().padding(10.).radius(8.).background(Color::Panel).show(ui, |ui| {
+                        text(title).show(ui);
+                    });
                 });
             }
-        };
-    };
+        });
+    });
 }

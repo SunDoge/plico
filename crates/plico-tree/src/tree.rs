@@ -810,9 +810,20 @@ impl TreeInner {
         if let Some(cursor) = widget.pointer_overlay(pod.event_rect(), pod.event_point(point)) {
             return query(id, widget, Some(cursor));
         }
+        let priority = widget.pointer_priority_child().filter(|&child| {
+            self.get_pod(child)
+                .is_some_and(|pod| pod.parent == Some(id))
+        });
+        if let Some(child) = priority
+            && let Some(hit) = self.hit_node(child, point, query)
+        {
+            return Some(hit);
+        }
         // Reverse paint order (top-most child wins).
         for &(_, child) in pod.children.iter().rev() {
-            if let Some(hit) = self.hit_node(child, point, query) {
+            if Some(child) != priority
+                && let Some(hit) = self.hit_node(child, point, query)
+            {
                 return Some(hit);
             }
         }
