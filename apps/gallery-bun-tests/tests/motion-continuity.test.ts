@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
-import { mountMailSidebar, mountPreview, mountRetainedPreview } from "../generated";
+import { mountMailSidebar, mountRetainedPreview } from "../generated";
 import { checkFrames, checkHandoff } from "../support/frames";
 import { button, hz120, target } from "./fixtures";
 
 for (const reduced of [false, true]) {
   test(`keyed row retarget and landing, reduced motion ${reduced}`, () => {
-    const ui = mountPreview("animated-list");
+    const ui = mountRetainedPreview("animated-list");
     ui.setReducedMotion(reduced);
     const row = button("Remove item 1");
     const remove = button("Remove item 4");

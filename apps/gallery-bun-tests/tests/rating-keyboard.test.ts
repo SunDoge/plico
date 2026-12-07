@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { target } from "./fixtures";
 
 test("rating responds only to its own unmodified navigation shortcuts", () => {
-  const ui = mountPreview("rating");
+  const ui = mountRetainedPreview("rating");
   const stars = target("slider", "Rating");
   ui.key("Tab");
   expect(ui.control(stars).focused).toBe(true);

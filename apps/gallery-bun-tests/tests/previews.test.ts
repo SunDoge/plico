@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mountPreview, mountRetainedPreview, previewNames, retainedPreviewNames } from "../generated";
+import { mountRetainedPreview, previewNames, retainedPreviewNames } from "../generated";
 import { checkFrames } from "../support/frames";
 import { centerOf } from "../support/geometry";
 import { target } from "./fixtures";
@@ -10,15 +10,15 @@ const retained = new Set(retainedPreviewNames());
 test("Gallery exposes preview slugs and variants", () => {
   expect(slugs).toContain("select--long-labels");
   expect(new Set(slugs).size).toBe(slugs.length);
-  expect(() => mountPreview("missing-preview")).toThrow(
-    "unknown Gallery preview",
+  expect(() => mountRetainedPreview("missing-preview")).toThrow(
+    "unknown retained Gallery preview",
   );
 });
 
 for (const slug of slugs) {
   test(`mounts preview ${slug}`, () => {
-    const mount = retained.has(slug) ? mountRetainedPreview : mountPreview;
-    expect(mount(slug)).toBeDefined();
+    expect(retained.has(slug)).toBe(true);
+    expect(mountRetainedPreview(slug)).toBeDefined();
   });
 }
 

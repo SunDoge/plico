@@ -29,7 +29,12 @@ type DragOptions = {
 } & ({ input?: "pointer"; cancel?: never } | { input: "touch"; cancel?: boolean });
 
 /** Move in equal steps. Advance before each move, then hold and inspect before lifting. */
-export function drag(ui: Session, from: Point, to: Point, options: DragOptions = {}) {
+export function drag(
+  ui: Pick<Session, "touchAt" | "pressAt" | "advance" | "movePointer" | "releaseAt">,
+  from: Point,
+  to: Point,
+  options: DragOptions = {},
+) {
   const { frames = 1, frameNs = 0, holdNs = 0, beforeRelease } = options;
   if (!Number.isSafeInteger(frames) || frames < 1) {
     throw new RangeError("frames must be a positive safe integer");

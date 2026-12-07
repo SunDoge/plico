@@ -174,7 +174,7 @@ impl TextInputWidget {
         });
     }
 
-    pub(super) fn key_edit(&mut self, event: &KeyEvent) -> EventResult {
+    pub(super) fn key_edit(&mut self, event: &KeyEvent, viewport_height: f32) -> EventResult {
         let key = event.key.as_str();
         let mods = event.modifiers;
         let shift = mods.shift();
@@ -239,6 +239,25 @@ impl TextInputWidget {
                     ..EventResult::REBUILD
                 };
             }
+        }
+        if self.multiline
+            && (mods.is_empty() || mods == plico::Modifiers::SHIFT)
+            && matches!(key, "ArrowUp" | "ArrowDown" | "PageUp" | "PageDown")
+            && let Some((edit, x)) = self.hit_layout.borrow().as_ref().and_then(|layout| {
+                let goal = self
+                    .vertical_goal
+                    .filter(|(revision, _)| *revision == self.buffer.revision())
+                    .map(|(_, x)| x);
+                layout.vertical_edit(&self.buffer, goal, key, shift, viewport_height)
+            })
+        {
+            self.buffer.edit(edit);
+            self.vertical_goal = Some((self.buffer.revision(), x));
+            return EventResult {
+                request_paint: true,
+                consume_key_text: true,
+                ..EventResult::HANDLED
+            };
         }
         let word = if cfg!(target_os = "macos") {
             mods.alt()

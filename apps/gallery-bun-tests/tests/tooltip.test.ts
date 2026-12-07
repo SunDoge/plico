@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mountPreview, mountRetainedPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { centerOf } from "../support/geometry";
 import { button, target } from "./fixtures";
 
@@ -50,7 +50,7 @@ test.each([
 });
 
 test("pressing an unavailable menu item keeps its reason and menu open", () => {
-  const ui = mountPreview("context-menu");
+  const ui = mountRetainedPreview("context-menu");
   ui.secondaryClick(button("Context menu target"));
   ui.settle();
   const row = target("menuitem", "Unavailable");

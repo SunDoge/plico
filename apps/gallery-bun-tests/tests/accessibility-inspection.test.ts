@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
-import { mountGallery, mountPreview, mountRetainedPreview } from "../generated";
+import { mountGallery, mountRetainedPreview } from "../generated";
 import { button, target } from "./fixtures";
 
 test("bulk inspection follows modal isolation and the order of exposed buttons", () => {
-  const ui = mountPreview("alert-dialog");
+  const ui = mountRetainedPreview("alert-dialog");
   const buttons = () => ui.controls("button").map(node => node.label);
   expect(buttons()).toEqual(["Archive project"]);
   ui.click(button("Archive project"));
@@ -72,7 +72,7 @@ test("the live log keeps earlier entries mounted as new messages arrive", () => 
 });
 
 test("the screen reader separates alert changes from appended log entries across frames", () => {
-  const ui = mountPreview("alert--activity-log");
+  const ui = mountRetainedPreview("alert--activity-log");
   const complete = button("Complete upload");
   const fail = button("Report upload failure");
   ui.click(complete);

@@ -1658,7 +1658,16 @@ impl Tree {
         let target = match event {
             UiEvent::Pointer(ev) if ev.phase == PointerPhase::Down => self
                 .inner
-                .tooltip_at(KurboPoint::new(ev.position.x, ev.position.y)),
+                .tooltip_at(KurboPoint::new(ev.position.x, ev.position.y))
+                .filter(|&id| {
+                    self.inner.containing_menu(id).is_none()
+                        || self
+                            .inner
+                            .pod(id)
+                            .widget
+                            .as_deref()
+                            .is_some_and(Widget::interactive)
+                }),
             _ => None,
         };
         if self

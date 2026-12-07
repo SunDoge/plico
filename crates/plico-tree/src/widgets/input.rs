@@ -87,6 +87,7 @@ pub struct TextInputWidget {
     multiline: bool,
     buffer: TextBuffer,
     hit_layout: RefCell<Option<rendering::InputLayout>>,
+    vertical_goal: Option<(u64, f32)>,
     drag_selection: Option<editing::DragSelection>,
     clicks: super::click_sequence::ClickSequence,
     pending_edit: bool,
@@ -307,7 +308,7 @@ impl Widget for TextInputWidget {
                 self.apply_edit(InputEdit::Insert(text.clone().into()))
             }
             UiEvent::Key(event) if cx.focused() && event.phase == KeyPhase::Down => {
-                self.key_edit(event)
+                self.key_edit(event, cx.rect().height() as f32)
             }
             _ => EventResult::IGNORED,
         }
@@ -552,6 +553,7 @@ impl WidgetSpec for TextInput<'_> {
                 multiline: self.multiline,
                 buffer,
                 hit_layout: RefCell::new(None),
+                vertical_goal: None,
                 drag_selection: None,
                 clicks: Default::default(),
                 pending_edit: false,

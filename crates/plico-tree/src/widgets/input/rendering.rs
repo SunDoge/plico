@@ -242,6 +242,50 @@ fn same_layout(left: &ParagraphLayout, right: &ParagraphLayout) -> bool {
 }
 
 impl InputLayout {
+    pub(super) fn vertical_edit(
+        &self,
+        buffer: &plico::TextBuffer,
+        goal: Option<f32>,
+        key: &str,
+        extend: bool,
+        viewport_height: f32,
+    ) -> Option<(plico::InputEdit, f32)> {
+        use plico::InputEdit;
+
+        if self.revision != buffer.value_revision() {
+            return None;
+        }
+        let (head, _) = buffer.selection_bytes();
+        let upstream = buffer
+            .visual_selection()
+            .is_some_and(|(_, affinity)| affinity[0]);
+        let [caret_x, top, _, bottom] = self.carets().caret_rect(VisualCaret {
+            byte: head,
+            upstream,
+        })?;
+        let x = goal.unwrap_or(caret_x);
+        let height = (bottom - top).max(1.);
+        let lines = if matches!(key, "PageUp" | "PageDown") {
+            ((viewport_height / height).floor() - 1.).max(1.)
+        } else {
+            1.
+        };
+        let direction = if matches!(key, "ArrowDown" | "PageDown") {
+            1.
+        } else {
+            -1.
+        };
+        let y = (top + bottom) * 0.5 + direction * lines * height;
+        let edit = if y < 0. {
+            InputEdit::Home(extend)
+        } else if y > self.layout.metrics().height {
+            InputEdit::End(extend)
+        } else {
+            InputEdit::Select(self.layout.hit_test(x, y), extend)
+        };
+        Some((edit, x))
+    }
+
     pub(super) fn carets(&self) -> &VisualCarets {
         self.visual
             .get_or_init(|| VisualCarets::new(&self.layout, &self.text))

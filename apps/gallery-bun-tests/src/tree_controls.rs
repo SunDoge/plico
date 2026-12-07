@@ -18,7 +18,7 @@ use plico_tree::{TreeTester, prelude::*};
 
 use crate::{
     accessibility::ControlState,
-    ime::ImeSnapshot,
+    ime::{ImeSelection, ImeSnapshot, preedit_event},
     input::KeyModifier,
     session::{Bounds, Target, frame_interval, test_error, virtual_duration},
 };
@@ -360,12 +360,12 @@ impl TreeSession {
     }
 
     #[napi]
-    pub fn ime_preedit(&mut self, text: String) {
-        self.tester.source.dispatch(
-            &mut self.tester.text,
-            UiEvent::Ime(ImeEvent::Preedit { text, cursor: None }),
-        );
+    pub fn ime_preedit(&mut self, text: String, selection: Option<ImeSelection>) -> Result<()> {
+        self.tester
+            .source
+            .dispatch(&mut self.tester.text, preedit_event(text, selection)?);
         self.tester.frame();
+        Ok(())
     }
 
     #[napi]

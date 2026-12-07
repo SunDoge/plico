@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mountRetainedPreview, mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { centerOf } from "../support/geometry";
 import { target } from "./fixtures";
 
@@ -24,7 +24,7 @@ test("select with long labels retains selection and restores focus", () => {
 });
 
 test("popover preserves settings across reopening", () => {
-  const ui = mountPreview("popover");
+  const ui = mountRetainedPreview("popover");
   const settings = target("button", "Quick settings");
   const notifications = target("switch", "Notifications");
   ui.click(settings);
@@ -41,7 +41,7 @@ test("popover preserves settings across reopening", () => {
 });
 
 test("alert dialog supports cancellation and confirmation", () => {
-  const ui = mountPreview("alert-dialog");
+  const ui = mountRetainedPreview("alert-dialog");
   const trigger = target("button", "Archive project");
   ui.click(trigger);
   ui.settle();
@@ -55,7 +55,7 @@ test("alert dialog supports cancellation and confirmation", () => {
 });
 
 test("context menu opens by pointer and keyboard", () => {
-  const ui = mountPreview("context-menu");
+  const ui = mountRetainedPreview("context-menu");
   const anchor = target("button", "Context menu target");
   const duplicate = target("menuitem", "Duplicate");
   ui.secondaryClick(anchor);
