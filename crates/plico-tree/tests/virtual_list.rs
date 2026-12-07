@@ -88,11 +88,16 @@ fn input_flush_mounts_the_new_window_before_the_next_pointer_event() {
     wheel(&mut test, 5.);
     test.frame();
     assert_eq!(test.view().declarations, declarations);
+    assert_eq!(test.source.tree.last_layout_runs(), 0);
     let after = test.find("Row 2").unwrap();
     assert_eq!(after.id, row.id);
     assert_eq!(after.bounds[1], row.bounds[1] - 5.);
 
     wheel(&mut test, 1_495.);
+    assert_eq!(test.view().declarations, declarations);
+    test.source.prepare_for_event(&mut test.text).unwrap();
+    assert_eq!(test.view().declarations, declarations + 1);
+
     // Host input can arrive twice before it renders another frame.
     for phase in [PointerPhase::Down, PointerPhase::Up] {
         test.source.prepare_for_event(&mut test.text).unwrap();

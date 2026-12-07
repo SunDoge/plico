@@ -733,7 +733,9 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
             r.request_rebuild = true;
             r.request_paint = true;
         }
-        if r.request_rebuild {
+        // A wheel event can change the virtual window on every row boundary.
+        // The next frame or prepare_for_event will declare it before hit testing.
+        if r.request_rebuild && !matches!(event, UiEvent::Wheel(_)) {
             self.settle();
             self.settle();
         }

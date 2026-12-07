@@ -32,6 +32,7 @@ pub struct ScrollWidget {
     pub style: BoxStyle,
     axis: ScrollAxis,
     offset: f32,
+    placed_offset: f32,
     content_extent: f32,
     viewport_extent: f32,
     pending_scroll: Option<ScrollRequest>,
@@ -204,12 +205,21 @@ impl ScrollWidget {
         }
         self.scrolled_toward_start |= self.track_offset && next < self.offset;
         self.offset = next;
+        let window_changed = self
+            .declared_row
+            .is_some_and(|(height, row)| self.first_visible_row(height) != row);
         EventResult {
-            request_rebuild: self.track_offset,
+            request_rebuild: self.track_offset || window_changed,
             request_paint: true,
             request_layout: true,
             ..EventResult::HANDLED
         }
+    }
+    /// Move the already laid-out content without measuring it again.
+    pub(crate) fn take_scroll_shift(&mut self) -> Vec2 {
+        let shift = f64::from(self.placed_offset - self.offset);
+        self.placed_offset = self.offset;
+        self.axis.shift(shift)
     }
 }
 
@@ -347,6 +357,7 @@ impl Widget for ScrollWidget {
                 cursor += axis.size(cx.tree.pod(child).size).height + self.style.gap;
             }
         }
+        self.placed_offset = self.offset;
         axis.size(viewport)
     }
 
@@ -824,6 +835,7 @@ impl WidgetSpec for Scroll {
                 style: self.style,
                 axis: self.axis,
                 offset: 0.,
+                placed_offset: 0.,
                 content_extent: 0.,
                 viewport_extent: 0.,
                 pending_scroll: self.request,

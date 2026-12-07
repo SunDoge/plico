@@ -1221,7 +1221,7 @@ impl TreeInner {
             Some(w) => w,
             None => return EventResult::IGNORED,
         };
-        let result = {
+        let mut result = {
             let mut cx = EventCx {
                 node_id: id,
                 rect,
@@ -1232,6 +1232,22 @@ impl TreeInner {
             };
             widget.on_event(&mut cx, event)
         };
+        if result.request_layout
+            && let Some(scroll) = widget
+                .as_any_mut()
+                .downcast_mut::<crate::widgets::ScrollWidget>()
+        {
+            let shift = scroll.take_scroll_shift();
+            for child in self.children_of(id) {
+                let origin = self.pod(child).origin;
+                self.set_child_origin(
+                    child,
+                    Point::new(origin.x + shift.x as f32, origin.y + shift.y as f32),
+                );
+            }
+            self.placement_dirty = true;
+            result.request_layout = false;
+        }
         let pod = self.pod_mut(id);
         pod.widget = Some(widget);
         let mut dirty = DirtyFlags::empty();
