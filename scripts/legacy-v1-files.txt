@@ -12,7 +12,6 @@ apps/gallery/src/component_preview_legacy.rs
 apps/gallery/src/components.rs
 apps/gallery/src/cui_showcase.rs
 apps/gallery/src/effects.rs
-apps/gallery/src/game2048.rs
 apps/gallery/src/glass.rs
 apps/gallery/src/layout_demo.rs
 apps/gallery/src/lib.rs

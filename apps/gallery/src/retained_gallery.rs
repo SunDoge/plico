@@ -105,7 +105,7 @@ impl TreeView for RetainedGallery {
         self.effects_queue.pop()
     }
 
-    fn on_unhandled_key(&mut self, event: &plico::KeyEvent) -> bool {
+    fn on_unhandled_key(&mut self, event: &plico::KeyEvent, now: std::time::Duration) -> bool {
         if self.shell.navigation.handle_key(event) {
             return true;
         }
@@ -131,10 +131,14 @@ impl TreeView for RetainedGallery {
             self.mines_key = Some(event.key.as_str().to_owned());
             return true;
         }
-        self.shell.navigation.page() == Page::Game2048
+        if self.shell.navigation.page() == Page::Game2048
             && event.phase == plico::KeyPhase::Down
             && event.modifiers.is_empty()
-            && self.game2048.key(event.key.as_str())
+        {
+            self.game2048.time = now;
+            return self.game2048.key(event.key.as_str());
+        }
+        false
     }
 
     fn show(&mut self, ui: &mut Ui<'_>) {

@@ -226,7 +226,7 @@ impl<A: TreeServiceApp, S: HostService<Snapshot = A::Snapshot, Command = A::Comm
         self.services.poll()
     }
 
-    fn on_unhandled_key(&mut self, key: &KeyEvent) -> bool {
+    fn on_unhandled_key(&mut self, key: &KeyEvent, _now: std::time::Duration) -> bool {
         self.refresh_snapshot();
         let handled = self.app.on_key_event(key, &mut self.context);
         let commands = self.context.take_commands();

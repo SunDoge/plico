@@ -107,7 +107,7 @@ impl RemoteView {
 }
 
 impl TreeView for RemoteView {
-    fn on_unhandled_key(&mut self, key: &plico::KeyEvent) -> bool {
+    fn on_unhandled_key(&mut self, key: &plico::KeyEvent, _now: std::time::Duration) -> bool {
         let mut request = self.request();
         request.key_events.push(key.clone());
         self.update(request)

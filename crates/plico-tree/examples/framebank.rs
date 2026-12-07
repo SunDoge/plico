@@ -325,7 +325,7 @@ impl TreeView for FramebankApp {
         Theme::dark()
     }
 
-    fn on_unhandled_key(&mut self, key: &KeyEvent) -> bool {
+    fn on_unhandled_key(&mut self, key: &KeyEvent, _now: std::time::Duration) -> bool {
         if key.phase != KeyPhase::Down {
             return false;
         }

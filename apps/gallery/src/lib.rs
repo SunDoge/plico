@@ -140,7 +140,6 @@ pub struct Gallery {
     pub cui_showcase: cui_showcase::CuiShowcase,
     #[serde(skip)]
     pub spring: SpringDemo,
-    pub game2048: game2048::Game,
     pub mines: mines::Mines,
     pub markdown_chat: markdown_chat::Chat,
     pub glass: glass::Glass,
@@ -170,7 +169,6 @@ pub struct Gallery {
 
 impl App for Gallery {
     fn set_frame_time(&mut self, time: plico::FrameTime) {
-        self.game2048.time = time.now;
         self.mines.time = time.now;
     }
     fn on_key_event(&mut self, event: &plico::KeyEvent) -> bool {
@@ -186,7 +184,6 @@ impl App for Gallery {
         }
         let key = event.key.as_str();
         match key {
-            _ if self.router.show(Page::Game2048) => self.game2048.key(key),
             _ if self.router.show(Page::Mines) => self.mines.key(key),
             _ => false,
         }
@@ -251,7 +248,6 @@ impl Gallery {
                     Page::Layout => self.layout_page(ui),
                     Page::Controls => self.controls_page(ui),
                     Page::Motion => self.motion_page(ui),
-                    Page::Game2048 => self.game2048.show(ui),
                     Page::Mines => self.mines.show(ui, self.sidebar_collapsed),
                     Page::Markdown => self.markdown_chat.show(ui),
                     Page::Glass => self.glass.show(ui),
@@ -275,6 +271,7 @@ impl Gallery {
                     | Page::NodeEditor
                     | Page::Localization
                     | Page::BlackHole
+                    | Page::Game2048
                     | Page::ShaderPlayground => {}
                     Page::SakugaVfx => sakuga::page(ui),
                     Page::Effects => effects::page(ui, &mut self.effects),

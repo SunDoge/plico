@@ -40,7 +40,8 @@ pub trait TreeView {
         false
     }
 
-    fn on_unhandled_key(&mut self, _key: &KeyEvent) -> bool {
+    /// Handle a key that reached the application, using its host clock timestamp.
+    fn on_unhandled_key(&mut self, _key: &KeyEvent, _now: std::time::Duration) -> bool {
         false
     }
 
@@ -114,18 +115,21 @@ impl<V: TreeView> TreeSource<V> {
         } else {
             self.tree.set_viewport(viewport);
         }
-        if let Some(clock) = &self.clock {
-            let now = clock.now();
-            if now != self.last_clock_now {
-                let delta = now.saturating_sub(self.last_clock_now);
-                self.last_clock_now = now;
-                self.tree.set_time(crate::style::FrameTime { now, delta });
-            }
-            self.tree.needs_rebuild |= self.tree.rebuild_at().is_some_and(|due| now >= due);
+        if let Some(now) = self.clock.as_ref().map(|clock| clock.now()) {
+            self.advance_clock(now);
         }
         if self.tree.animation_requested() {
             self.tree.needs_rebuild = true;
         }
+    }
+
+    fn advance_clock(&mut self, now: std::time::Duration) {
+        if now != self.last_clock_now {
+            let delta = now.saturating_sub(self.last_clock_now);
+            self.last_clock_now = now;
+            self.tree.set_time(crate::style::FrameTime { now, delta });
+        }
+        self.tree.needs_rebuild |= self.tree.rebuild_at().is_some_and(|due| now >= due);
     }
 
     pub fn focused(&self) -> Option<NodeId> {
@@ -201,6 +205,9 @@ impl<V: TreeView> TreeSource<V> {
     }
 
     fn settle(&mut self) {
+        if self.clock.is_some() && self.tree.inner.event_time > self.last_clock_now {
+            self.advance_clock(self.tree.inner.event_time);
+        }
         self.tree.set_theme(self.view.theme());
         let view = &mut self.view;
         self.tree.declare(|ui| view.show(ui));
@@ -457,6 +464,9 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
     }
 
     fn handle_semantic_action(&mut self, action: SemanticAction) -> bool {
+        if let Some(clock) = &self.clock {
+            self.tree.inner.event_time = clock.now();
+        }
         match action {
             SemanticAction::Click { target } => {
                 let Some(id) = NodeId::from_raw(target) else {
@@ -717,7 +727,7 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
 
         if !r.handled
             && let UiEvent::Key(ref key) = event
-            && self.view.on_unhandled_key(key)
+            && self.view.on_unhandled_key(key, self.tree.inner.event_time)
         {
             r.handled = true;
             r.request_rebuild = true;

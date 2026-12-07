@@ -260,7 +260,7 @@ impl TreeView for Desktop {
         self.effects.pop()
     }
 
-    fn on_unhandled_key(&mut self, key: &KeyEvent) -> bool {
+    fn on_unhandled_key(&mut self, key: &KeyEvent, _now: std::time::Duration) -> bool {
         self.app.on_key_event(key)
     }
 

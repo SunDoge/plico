@@ -435,7 +435,11 @@ fn results(ui: &mut Ui<'_>, model: &mut LauncherModel) {
 }
 
 impl TreeView for Launcher {
-    fn on_unhandled_key(&mut self, key: &plico_desktop::KeyEvent) -> bool {
+    fn on_unhandled_key(
+        &mut self,
+        key: &plico_desktop::KeyEvent,
+        _now: std::time::Duration,
+    ) -> bool {
         if key.key == "Escape" && key.modifiers.is_empty() && !key.repeat {
             self.model.navigate(InputNavigation::Cancel);
             self.model.focus_search = true;

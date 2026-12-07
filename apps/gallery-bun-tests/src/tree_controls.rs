@@ -66,9 +66,9 @@ impl TreeView for Controls {
         }
     }
 
-    fn on_unhandled_key(&mut self, key: &plico::KeyEvent) -> bool {
+    fn on_unhandled_key(&mut self, key: &plico::KeyEvent, now: std::time::Duration) -> bool {
         match self {
-            Self::Gallery(view) => view.on_unhandled_key(key),
+            Self::Gallery(view) => view.on_unhandled_key(key, now),
             _ => false,
         }
     }
