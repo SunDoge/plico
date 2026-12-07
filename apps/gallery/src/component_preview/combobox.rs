@@ -1,14 +1,11 @@
-use plico::prelude::*;
+use plico_tree::prelude::*;
 
-#[component]
-pub(super) fn preview(cx: &mut UiContext) {
-    let selected = cx.state(|| "Inter".to_owned());
-    let mut value = selected.get();
-    combobox(
-        cx,
-        "Font",
-        &mut value,
-        &["Inter", "Instrument Sans", "IBM Plex Mono"],
+#[rustfmt::skip]
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    ui.local(
+        || "Inter".to_owned(),
+        |selected, ui| {
+            combobox("Font", selected, &["Inter", "Instrument Sans", "IBM Plex Mono"]).show(ui);
+        },
     );
-    selected.set(value);
 }

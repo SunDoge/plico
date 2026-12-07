@@ -53,7 +53,7 @@ impl TreeView for InputsApp {
             number_input("Count", &mut self.count, 0. ..=10., 1.).show(ui);
             number_input("Ratio", &mut self.ratio, 0. ..=1., 0.25).show(ui);
             self.editing = editable_text(&mut self.title).placeholder("Title").show(ui).editing;
-            token_field(ui, "Tags", &mut self.tokens, &mut self.draft);
+            token_field("Tags", &mut self.tokens, &[]).query(&mut self.draft).show(ui);
             date_input(ui, "Date", &mut self.year, &mut self.month, &mut self.day);
             time_input(ui, "Time", &mut self.hour, &mut self.minute);
             calendar(ui, &mut self.year, &mut self.month, &mut self.selected_day);

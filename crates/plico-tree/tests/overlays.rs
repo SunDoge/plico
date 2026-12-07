@@ -11,7 +11,6 @@ struct OverlaysApp {
     split_open: bool,
     split_act: Option<SplitAction>,
     combo_q: String,
-    combo_open: bool,
     combo_pick: Option<usize>,
     palette_open: bool,
     palette_q: String,
@@ -35,7 +34,6 @@ impl Default for OverlaysApp {
             split_open: false,
             split_act: None,
             combo_q: String::new(),
-            combo_open: false,
             combo_pick: None,
             palette_open: false,
             palette_q: String::new(),
@@ -74,8 +72,9 @@ impl TreeView for OverlaysApp {
             {
                 self.split_act = Some(act);
             }
-            if let Some(idx) = combobox(ui, "Framework", &mut self.combo_q, &["Plico", "Vello", "Taffy"],
-                &mut self.combo_open) {
+            if let Some(idx) =
+                combobox("Framework", &mut self.combo_q, &["Plico", "Vello", "Taffy"]).show(ui).chosen
+            {
                 self.combo_pick = Some(idx);
             }
             if button("Open Palette").show(ui).clicked() {

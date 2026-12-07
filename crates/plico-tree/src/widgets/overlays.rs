@@ -1,7 +1,7 @@
 //! Complete selection & overlay control family composed from `plico-tree` owned builders.
 //!
 //! Covers: `toggle_button`, `radio_group`,
-//! `menu_button`, `split_button`, `combobox`, `command_palette`,
+//! `menu_button`, `split_button`, `command_palette`,
 //! `tooltip`, and `toast_host`.
 
 use crate::{
@@ -100,58 +100,6 @@ pub fn split_button(
         });
     });
     action
-}
-
-/// Filterable combobox / autocomplete input; returns the chosen option index when selected.
-#[track_caller]
-#[rustfmt::skip]
-pub fn combobox(
-    ui: &mut Ui<'_>,
-    label: &str,
-    query: &mut String,
-    options: &[&str],
-    open: &mut bool,
-) -> Option<usize> {
-    let mut chosen = None;
-    ui.scope(|ui| {
-        column().width(240.).gap(4.).show(ui, |ui| {
-            let resp = text_input(label, query).placeholder("Filter options…").navigation(true).width_full().show(ui);
-            if resp.changed() || resp.focused {
-                *open = true;
-            }
-            if resp.navigation() == Some(InputNavigation::Cancel) {
-                *open = false;
-            }
-            if *open {
-                let needle = query.trim().to_lowercase();
-                let matches: Vec<(usize, &str)> = options.iter().copied().enumerate()
-                    .filter(|(_, opt)| needle.is_empty() || opt.to_lowercase().contains(&needle)).collect();
-                if resp.submitted()
-                    && let Some(&(idx, opt)) = matches.first()
-                {
-                    *query = opt.to_owned();
-                    *open = false;
-                    chosen = Some(idx);
-                } else if !matches.is_empty() {
-                    column().width_full().padding(4.).gap(2.).radius(8.).background(Color::Panel)
-                        .border(1., Color::Border).elevation(Elevation::FLOATING).show(ui, |ui| {
-                            for (idx, opt) in matches {
-                                if button_base(opt).key(idx).width_full().padding_x(10.).padding_y(6.).radius(6.)
-                                    .hover_background(Color::ControlHover).show_children(ui, |ui| {
-                                        text(opt).font_size(13.).show(ui);
-                                    }).clicked()
-                                {
-                                    *query = opt.to_owned();
-                                    *open = false;
-                                    chosen = Some(idx);
-                                }
-                            }
-                        });
-                }
-            }
-        });
-    });
-    chosen
 }
 
 /// Modal keyboard-navigated command palette; returns the activated command index if any.

@@ -24,9 +24,11 @@ use crate::{
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct Placement {
     pub(super) anchor: NodeId,
+    pub(super) target: Option<NodeId>,
     pub(super) points: [AttachmentPoint; 2],
     pub(super) direction: Direction,
-    pub(super) width: f32,
+    pub(super) width: Option<f32>,
+    pub(super) height_limit: f32,
     pub(super) gap: f32,
     pub(super) margin: f32,
 }
@@ -116,7 +118,7 @@ impl Widget for PopupWidget {
         };
         let child = *child;
         let p = self.place;
-        let Some(bounds) = cx.tree.rect_of(p.anchor) else {
+        let Some(bounds) = cx.tree.rect_of(p.target.unwrap_or(p.anchor)) else {
             return Size::ZERO;
         };
         let [a, b] = p.points.map(|point| point.fractions(p.direction));
@@ -127,14 +129,21 @@ impl Widget for PopupWidget {
         };
         let x = [bounds.x0 as f32, bounds.x1 as f32];
         let y = [bounds.y0 as f32, bounds.y1 as f32];
-        let inline = place_axis(x, [a[0], b[0]], p.width, p.gap, edges(viewport.width));
-        let width = p.width.min(inline.available);
+        let preferred_width = p.width.unwrap_or_else(|| bounds.width() as f32);
+        let inline = place_axis(
+            x,
+            [a[0], b[0]],
+            preferred_width,
+            p.gap,
+            edges(viewport.width),
+        );
+        let width = preferred_width.min(inline.available);
         let block = place_axis(y, [a[1], b[1]], 0., p.gap, edges(viewport.height));
         let size = cx.layout_child(
             child,
             BoxConstraints {
                 min: Size::new(width, 0.),
-                max: Size::new(width, block.available),
+                max: Size::new(width, block.available.min(p.height_limit)),
             },
         );
         let y = place_axis(y, [a[1], b[1]], size.height, p.gap, edges(viewport.height)).start;
@@ -355,8 +364,10 @@ impl<'a> AnchoredPopover<'a> {
             let menu = kind == SemanticPopup::Menu;
             let place = Placement {
                 anchor,
+                target: None,
                 points: self.points,
-                width: self.width,
+                width: Some(self.width),
+                height_limit: f32::INFINITY,
                 margin: self.margin,
                 gap: self.gap,
                 direction: ui.env::<Direction>().copied().unwrap_or(Direction::Ltr),

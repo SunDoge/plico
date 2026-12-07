@@ -137,7 +137,12 @@ impl TextInputWidget {
             };
             self.buffer.edit(edit);
         }
-        self.edit_result(revision, was_composing)
+        let mut result = self.edit_result(revision, was_composing);
+        if down && self.suggestion_popup.is_some() {
+            self.pending_press = true;
+            result.request_rebuild = true;
+        }
+        result
     }
 
     fn select_pointer_start(&mut self, cx: &EventCx<'_>, event: &PointerEvent, position: usize) {

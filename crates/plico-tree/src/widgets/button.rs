@@ -436,6 +436,10 @@ impl Widget for ButtonWidget {
                 .unwrap_or_else(|| self.label.clone()),
         );
         node.disabled = self.style.disabled;
+        if let Some((position, size)) = self.semantics.option_set {
+            node.states.set_position = Some(position);
+            node.states.set_size = Some(size);
+        }
         if self.style.selected || self.is_select_option() || self.semantics.is_choice() {
             node.states.selected = Some(self.style.selected);
         }
@@ -457,6 +461,7 @@ struct ButtonSemantics {
     underline: bool,
     role: Option<plico_renderer::SemanticRole>,
     popup: Option<(plico_renderer::SemanticPopup, bool)>,
+    option_set: Option<(usize, usize)>,
 }
 
 impl ButtonSemantics {
@@ -541,8 +546,9 @@ impl<'t> Button<'t> {
         self
     }
 
-    pub(super) fn select_option(mut self) -> Self {
+    pub(super) fn select_option(mut self, index: usize, count: usize) -> Self {
         self.semantics.role = Some(plico_renderer::SemanticRole::Option);
+        self.semantics.option_set = Some((index + 1, count));
         self
     }
 

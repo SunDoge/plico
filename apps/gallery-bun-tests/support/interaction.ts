@@ -3,12 +3,12 @@ import { centerOf, type MeasuredBox } from "./geometry";
 import type { Session, Target } from "../generated";
 
 /** Assert against the current semantic tree, including the target in failures. */
-export function expectFocus(ui: Session, target: Target) {
+export function expectFocus(ui: Pick<Session, "control">, target: Target) {
   expect(ui.control(target).focused, `focus on ${target.role} "${target.label}"`).toBe(true);
 }
 
 /** One ordinary keystroke followed by its expected focus destination. */
-export function keyTo(ui: Session, key: string, target: Target) {
+export function keyTo(ui: Pick<Session, "key" | "control">, key: string, target: Target) {
   ui.key(key);
   expectFocus(ui, target);
 }

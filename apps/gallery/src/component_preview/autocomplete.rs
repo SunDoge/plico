@@ -1,17 +1,11 @@
 //! Type a city name and choose a suggested completion.
 //! @family Controls
 
-use plico::prelude::*;
+use plico_tree::prelude::*;
 
-#[component]
-pub(super) fn preview(cx: &mut UiContext) {
-    let query = cx.state(String::new);
-    let mut value = query.get();
-    autocomplete(
-        cx,
-        "City",
-        &mut value,
-        &["Hong Kong", "Kyoto", "Tokyo", "Taipei"],
-    );
-    query.set(value);
+#[rustfmt::skip]
+pub(super) fn preview(ui: &mut Ui<'_>) {
+    ui.local(String::new, |query, ui| {
+        autocomplete("City", query, &["Hong Kong", "Kyoto", "Tokyo", "Taipei"]).show(ui);
+    });
 }

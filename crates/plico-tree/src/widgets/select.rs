@@ -248,9 +248,11 @@ impl<T: PartialEq + Clone> Select<'_, T> {
             label: &self.label,
             place: Placement {
                 anchor,
+                target: None,
                 points: [AttachmentPoint::BottomStart, AttachmentPoint::TopStart],
                 direction,
-                width,
+                width: Some(width),
+                height_limit: f32::INFINITY,
                 gap: if self.checkmarks { 4. } else { space },
                 margin: 8.,
             },
@@ -309,7 +311,7 @@ fn options<T: PartialEq>(
     let mut commanded = None;
     column().width_full().show(ui, |ui| {
         let radius = f32::from(ui.theme().metrics.radius);
-        for option in options {
+        for (index, option) in options.iter().enumerate() {
             ui.keyed(option.key, |ui| {
                 let active = state.active == Some(option.key);
                 let color = if active {
@@ -318,7 +320,7 @@ fn options<T: PartialEq>(
                     Color::Foreground
                 };
                 let (id, response) = button_base(option.label)
-                    .select_option()
+                    .select_option(index, options.len())
                     .selected(active)
                     .disabled(option.disabled)
                     .width_full()

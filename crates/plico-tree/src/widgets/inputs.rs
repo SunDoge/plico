@@ -11,10 +11,7 @@ use crate::{
     fmt,
     style::{Align, Color, Justify},
     ui::Ui,
-    widgets::{
-        InputNavigation, box_, button, button_base, column, grid, row, slider, spacer, text,
-        text_input,
-    },
+    widgets::{box_, button, button_base, column, grid, row, slider, spacer, text},
 };
 
 // Compact integer stepper used by date and time controls.
@@ -49,56 +46,6 @@ fn integer_stepper(
                     }
                 });
         });
-    });
-    changed
-}
-
-/// Multi-token tag editor: Enter appends `draft`, clicking `×` or EmptyBackspace removes tokens.
-#[track_caller]
-#[rustfmt::skip]
-pub fn token_field(
-    ui: &mut Ui<'_>,
-    label: &str,
-    tokens: &mut Vec<String>,
-    draft: &mut String,
-) -> bool {
-    let mut changed = false;
-    ui.scope(|ui| {
-        row().width_full().padding(6.).gap(6.).radius(8.).background(Color::Panel).border(1., Color::Border)
-            .align(Align::Center).wrap(true).show(ui, |ui| {
-                let mut remove_idx = None;
-                for (i, token) in tokens.iter().enumerate() {
-                    row().key(i).padding_x(8.).padding_y(3.).gap(4.).radius(999.).corner_smoothing(0.)
-                        .background(Color::Selection).align(Align::Center).show(ui, |ui| {
-                            text(token.as_str()).font_size(12.).weight(600).color(Color::Accent).show(ui);
-                            if button_base(format!("Remove {token}")).padding_x(3.).radius(999.)
-                                .hover_background(Color::ControlHover).show_children(ui, |ui| {
-                                    text("×").font_size(11.).color(Color::Accent).show(ui);
-                                }).clicked()
-                            {
-                                remove_idx = Some(i);
-                            }
-                        });
-                }
-                if let Some(idx) = remove_idx {
-                    tokens.remove(idx);
-                    changed = true;
-                }
-                let resp = text_input(label, draft).placeholder("Add tag…").navigation(true).borderless().padding_zero()
-                    .width(120.).height(26.).show(ui);
-                if resp.submitted() {
-                    let trimmed = draft.trim();
-                    if !trimmed.is_empty() && !tokens.iter().any(|t| t == trimmed) {
-                        tokens.push(trimmed.to_owned());
-                        draft.clear();
-                        changed = true;
-                    }
-                } else if resp.navigation() == Some(InputNavigation::EmptyBackspace)
-                    && tokens.pop().is_some()
-                {
-                    changed = true;
-                }
-            });
     });
     changed
 }

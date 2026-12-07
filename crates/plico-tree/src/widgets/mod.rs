@@ -46,6 +46,7 @@ mod selection;
 pub mod shader;
 pub mod slider;
 mod slider_track;
+mod suggestions;
 pub mod svg;
 pub mod text;
 pub mod toggle;
@@ -81,7 +82,6 @@ pub use input::{
 };
 pub use inputs::{
     calendar, calendar_with_week_start, color_picker, color_well, date_input, time_input,
-    token_field,
 };
 pub use kit::{
     TableColumn, accordion, breadcrumbs, chip, empty_state, panel, radio, sidebar, skeleton,
@@ -92,7 +92,7 @@ pub use native_menu::{NativeMenuButton, native_menu_button};
 pub use number_input::{NumberInput, number_input};
 pub use overlay::{Modal, ModalWidget, modal};
 pub use overlays::{
-    SplitAction, combobox, command_palette, radio_group, split_button, toast_host, toggle_button,
+    SplitAction, command_palette, radio_group, split_button, toast_host, toggle_button,
 };
 pub use popup::{ActionMenu, AnchoredPopover, action_menu, anchored_popover};
 pub use range_slider::{RangeSlider, range_slider};
@@ -102,6 +102,9 @@ pub use select::{Select, SelectOption, select};
 pub use selection::{Selection, segmented, tabs};
 pub use shader::{Shader, ShaderWidget, shader};
 pub use slider::{Slider, SliderWidget, slider};
+pub use suggestions::{
+    SuggestionField, SuggestionResponse, TokenField, autocomplete, combobox, token_field,
+};
 pub use svg::{Svg, SvgWidget, icon, svg, svg_source};
 pub use text::{FormattedText, Text, TextWidget, text, text_fmt};
 pub use toggle::{CheckboxValue, Toggle, ToggleWidget, checkbox, switch};

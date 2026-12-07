@@ -37,6 +37,7 @@ pub struct TextInputResponse {
     pub hovered: bool,
     pub focused: bool,
     pub enabled: bool,
+    pub(super) pressed: bool,
 }
 
 impl TextInputResponse {
@@ -70,6 +71,8 @@ pub struct TextInputWidget {
     navigation: bool,
     search: bool,
     find_navigation: bool,
+    suggestion_popup: Option<(bool, Option<crate::NodeId>)>,
+    pending_press: bool,
     description: String,
     localizer: Option<Rc<dyn Localizer>>,
     numeric: Option<NumericTextRange>,
@@ -110,6 +113,26 @@ impl TextInputWidget {
             consume_key_text: true,
             ..EventResult::REBUILD
         }
+    }
+
+    pub(super) fn set_suggestion_popup(
+        &mut self,
+        expanded: bool,
+        active: Option<crate::NodeId>,
+    ) -> DirtyFlags {
+        let mut dirty = DirtyFlags::empty();
+        if let Some(state) = &mut self.suggestion_popup
+            && *state != (expanded, active)
+        {
+            *state = (expanded, active);
+            dirty |= DirtyFlags::ACCESS;
+        }
+        dirty
+    }
+
+    pub(super) fn select_all(&mut self) -> DirtyFlags {
+        self.buffer.edit(InputEdit::SelectAll);
+        DirtyFlags::PAINT
     }
 
     pub fn is_composing(&self) -> bool {
@@ -279,6 +302,13 @@ impl Widget for TextInputWidget {
 
     fn accessibility(&self, _cx: &crate::AccessCx<'_>, node: &mut plico_renderer::SemanticNode) {
         node.role = plico_renderer::SemanticRole::TextInput;
+        if let Some((expanded, active)) = self.suggestion_popup {
+            node.role = plico_renderer::SemanticRole::ComboBox;
+            node.states.text_editable = true;
+            node.states.expanded = Some(expanded);
+            node.states.popup = Some(plico_renderer::SemanticPopup::ListBox);
+            node.active_descendant = active.filter(|_| expanded).map(crate::NodeId::raw);
+        }
         node.label = Some(self.label.clone());
         node.value = Some(self.value.clone());
         node.disabled = self.style.disabled;
@@ -319,6 +349,7 @@ pub struct TextInput<'t> {
     navigation: bool,
     search: bool,
     find_navigation: bool,
+    suggestions: bool,
     description: Cow<'t, str>,
     localizer: Option<Rc<dyn Localizer>>,
     numeric: Option<NumericTextRange>,
@@ -374,6 +405,11 @@ impl<'t> TextInput<'t> {
         self
     }
 
+    pub(super) fn suggestions(mut self, enabled: bool) -> Self {
+        self.suggestions = enabled;
+        self
+    }
+
     pub fn multiline(mut self, enabled: bool) -> Self {
         self.multiline = enabled;
         self
@@ -384,6 +420,11 @@ impl<'t> TextInput<'t> {
         self.style.border_width = 0.;
         self.style.border_color = None;
         self
+    }
+
+    /// Use the framing of a parent control.
+    pub(super) fn embedded(self) -> Self {
+        self.borderless().background(crate::Color::rgba(0, 0, 0, 0))
     }
 
     pub fn padding_zero(mut self) -> Self {
@@ -482,6 +523,8 @@ impl WidgetSpec for TextInput<'_> {
                 navigation: self.navigation,
                 search: self.search,
                 find_navigation: self.find_navigation,
+                suggestion_popup: self.suggestions.then_some((false, None)),
+                pending_press: false,
                 description: self.description.into_owned(),
                 localizer: self.localizer,
                 numeric: self.numeric,
@@ -533,6 +576,11 @@ impl WidgetSpec for TextInput<'_> {
         }
         let submitted = std::mem::take(&mut widget.pending_submit) && !self.style.disabled;
         widget.find_navigation = self.find_navigation;
+        let pressed = std::mem::take(&mut widget.pending_press);
+        if self.suggestions != widget.suggestion_popup.is_some() {
+            widget.suggestion_popup = self.suggestions.then_some((false, None));
+            dirty |= DirtyFlags::ACCESS;
+        }
         let navigation = if self.style.disabled {
             widget.pending_nav = None;
             None
@@ -579,6 +627,7 @@ impl WidgetSpec for TextInput<'_> {
             dirty,
             TextInputResponse {
                 changed,
+                pressed,
                 submitted,
                 navigation,
                 composing: widget.is_composing(),
@@ -604,6 +653,7 @@ pub fn text_input<'t>(label: impl Into<Cow<'t, str>>, value: &'t mut String) -> 
         navigation: false,
         search: false,
         find_navigation: false,
+        suggestions: false,
         description: Cow::Borrowed(""),
         localizer: None,
         numeric: None,

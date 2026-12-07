@@ -338,16 +338,25 @@ impl Flex {
     /// Submit this container and build its children.
     #[track_caller]
     pub fn show<R>(
-        mut self,
+        self,
         ui: &mut Ui<'_>,
         children: impl FnOnce(&mut Ui<'_>) -> R,
     ) -> InnerResponse<R> {
+        self.show_id(ui, children).1
+    }
+
+    #[track_caller]
+    pub(super) fn show_id<R>(
+        mut self,
+        ui: &mut Ui<'_>,
+        children: impl FnOnce(&mut Ui<'_>) -> R,
+    ) -> (crate::NodeId, InnerResponse<R>) {
         let selectable = self.selectable;
         let tooltip = self.tooltip.take();
         let (id, response, inner) = ui.container(self, children);
         ui.tree.text_selection.set_scope(id, selectable);
         ui.tree.tooltips.set(id, tooltip.as_deref());
-        InnerResponse { inner, response }
+        (id, InnerResponse { inner, response })
     }
 }
 

@@ -53,6 +53,7 @@ pub struct BoxStyle {
     pub corner_smoothing: f32,
     pub position: Position,
     pub inset_left: Length,
+    pub inset_right: Length,
     pub inset_top: Length,
     pub elevation: Option<Elevation>,
     pub material: Option<LiquidGlass>,
@@ -89,6 +90,7 @@ impl Default for BoxStyle {
             corner_smoothing: 1.0,
             position: Position::Relative,
             inset_left: Length::Auto,
+            inset_right: Length::Auto,
             inset_top: Length::Auto,
             elevation: None,
             material: None,
@@ -149,7 +151,7 @@ impl BoxStyle {
             inset: taffy::Rect {
                 left: to_lpa_len(self.inset_left),
                 top: to_lpa_len(self.inset_top),
-                right: taffy::LengthPercentageAuto::auto(),
+                right: to_lpa_len(self.inset_right),
                 bottom: taffy::LengthPercentageAuto::auto(),
             },
             flex_direction: match direction {
@@ -442,7 +444,21 @@ macro_rules! impl_box_style_methods {
         ) -> Self {
             self.$field.position = $crate::Position::Absolute;
             self.$field.inset_left = x.into();
+            self.$field.inset_right = $crate::Length::Auto;
             self.$field.inset_top = y.into();
+            self
+        }
+
+        /// Position an overlay relative to the right and top edges of its parent.
+        pub fn absolute_right(
+            mut self,
+            right: impl Into<$crate::Length>,
+            top: impl Into<$crate::Length>,
+        ) -> Self {
+            self.$field.position = $crate::Position::Absolute;
+            self.$field.inset_left = $crate::Length::Auto;
+            self.$field.inset_right = right.into();
+            self.$field.inset_top = top.into();
             self
         }
 

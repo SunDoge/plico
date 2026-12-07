@@ -62,7 +62,7 @@ impl<'a> SearchField<'a> {
                     .grow(1.)
                     .min_width(0.)
                     .padding_zero()
-                    .borderless()
+                    .embedded()
                     .search(true)
                     .navigation(true)
                     .show_id(ui);
