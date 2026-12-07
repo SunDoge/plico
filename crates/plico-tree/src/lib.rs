@@ -4,6 +4,7 @@
 pub mod chart;
 mod embedded_view;
 pub mod key;
+mod native_drag_source;
 mod native_drop;
 mod presentation;
 mod rebuild;

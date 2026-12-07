@@ -394,10 +394,11 @@ Tree 桌面组件可以用 `native_drop_target(formats, actions).show(ui, |ui, r
 实际可用的操作由平台和拖动源协商。已有的窗口级文件事件仍提供从文件 URI
 解析的本地路径。Gallery 同一面板内可测试从其他应用拖入。
 
-用 `cx.native_drag(data, actions)` 发起系统拖放，或用 `native_drag_from`
-在越过拖动阈值时生成数据。操作列表为空时使用 Copy。宿主按目标请求编码
-所提供的格式，默认从最近提交的画面裁出控件作为拖动预览。
-要指定图片，可向 `native_drag_with` 或 `native_drag_from_with` 传入
+Tree 用 `drag_area(label).native_drag(data, options).show(ui, |ui, response| { … })`
+发起系统拖放。指针移动四个逻辑像素后从 `transfer::Data` 建立一次传输快照。
+旧 immediate API 提供 `cx.native_drag(data, actions)` 和 `native_drag_from`。
+操作列表为空时使用 Copy。宿主按目标请求编码所提供的格式，默认从最近提交的画面裁出控件作为拖动预览。
+要指定图片，可传入
 `NativeDragOptions { preview: Some(&image), ..Default::default() }`。
 `DragImage::hotspot` 以图片左上角为原点。原图的一个像素对应窗口的一个逻辑像素，
 Windows 宿主按显示缩放同步调整图像和热点，AppKit 和 Wayland 接收逻辑尺寸。图片解码失败时回退到控件截图。`NativeDragResponse::outcome`

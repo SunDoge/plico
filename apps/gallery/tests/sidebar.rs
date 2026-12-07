@@ -1,6 +1,5 @@
 #![cfg(feature = "host")]
 use gallery::{Gallery, Page};
-use plico::Router;
 use plico_desktop::testing::{Command, DifferentialTester, Tester};
 use plico_renderer::{SemanticRole, SemanticSnapshot};
 use std::time::Duration;
@@ -86,84 +85,6 @@ fn expanding_never_squeezes_the_header_title() {
             .node_by_role(SemanticRole::Label, "plico", None)
             .is_some(),
         "header title should be visible once the sidebar is expanded"
-    );
-}
-
-#[test]
-fn collapsing_animates_layout_without_replacing_navigation_targets() {
-    let mut driver = Tester::new(
-        Gallery {
-            router: Router::new(Page::Patterns),
-            ..Default::default()
-        },
-        1120,
-        820,
-    )
-    .unwrap();
-    let target = driver
-        .snapshot()
-        .node_by_role(SemanticRole::TreeItem, "Motion", None)
-        .unwrap()
-        .id;
-    let expanded = heading_x(&driver);
-    assert!(
-        driver
-            .snapshot()
-            .node_by_role(SemanticRole::Button, "Toast", None)
-            .unwrap()
-            .bounds[2]
-            <= 1120.
-    );
-    click(&mut driver, "button", "Toggle navigation");
-    driver.advance(Duration::from_millis(100)).unwrap();
-    let intermediate = heading_x(&driver);
-    driver.advance(Duration::from_millis(250)).unwrap();
-    let collapsed = heading_x(&driver);
-    assert!(
-        driver
-            .snapshot()
-            .node_by_role(SemanticRole::Button, "Toast", None)
-            .unwrap()
-            .bounds[2]
-            <= 1120.
-    );
-    let theme = driver
-        .snapshot()
-        .node_by_role(SemanticRole::Switch, "Dark theme", None)
-        .unwrap()
-        .bounds;
-    assert!(
-        theme[2] <= 1120.,
-        "theme control escaped viewport: {theme:?}"
-    );
-    assert!(
-        expanded > intermediate && intermediate > collapsed,
-        "width should interpolate: {expanded}, {intermediate}, {collapsed}"
-    );
-    assert_eq!(
-        driver
-            .snapshot()
-            .node_by_role(SemanticRole::TreeItem, "Motion", None)
-            .unwrap()
-            .id,
-        target
-    );
-    click(&mut driver, "treeitem", "Motion");
-    assert!(
-        driver
-            .snapshot()
-            .node_by_role(SemanticRole::Label, "Motion studies", None)
-            .is_some()
-    );
-    click(&mut driver, "button", "Toggle navigation");
-    driver.advance(Duration::from_millis(400)).unwrap();
-    assert_eq!(
-        driver
-            .snapshot()
-            .node_by_role(SemanticRole::TreeItem, "Motion", None)
-            .unwrap()
-            .id,
-        target
     );
 }
 

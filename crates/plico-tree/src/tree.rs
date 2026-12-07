@@ -250,6 +250,7 @@ pub(crate) struct TreeInner {
     // A projected toolbar command opens its original menu from the visible overflow button.
     pub(crate) overflow_openers: HashMap<NodeId, NodeId>,
     pub(crate) relocated_popups: HashMap<NodeId, NodeId>,
+    pub(crate) native_drags: crate::native_drag_source::NativeDrags,
     pub(crate) native_drops: crate::native_drop::NativeDrops,
     pub(crate) native_menus: crate::widgets::native_menu::NativeMenus,
     pub(crate) embedded_views: crate::embedded_view::EmbeddedViews,
@@ -319,6 +320,7 @@ impl TreeInner {
             menu_search: None,
             overflow_openers: HashMap::new(),
             relocated_popups: HashMap::new(),
+            native_drags: Default::default(),
             native_drops: Default::default(),
             native_menus: Default::default(),
             hosted: Default::default(),
@@ -464,6 +466,7 @@ impl TreeInner {
             self.visibility.remove(id);
             self.hosted.nodes.retain(|&node| node != id);
             self.tooltips.remove(id);
+            self.native_drags.remove(id);
             self.native_drops.remove(id);
             if self.native_menus.remove(id) {
                 self.tooltips.popup_closed(id);
@@ -1829,6 +1832,7 @@ impl Tree {
 
     /// Route a platform [`UiEvent`] through hit-testing, focus, and retained widgets.
     pub fn handle_event(&mut self, event: &UiEvent) -> EventResult {
+        self.inner.release_native_drag_press(event);
         if matches!(event, UiEvent::Focus(false))
             || matches!(event, UiEvent::Pointer(ev) if ev.phase == PointerPhase::Cancel)
         {
@@ -2111,6 +2115,7 @@ impl Tree {
                         self.inner.set_focus_visible(false);
                         let hover = self.inner.set_hovered(hit);
                         self.inner.pressed = hit;
+                        self.inner.arm_native_drag(ev);
                         if let Some(id) = hit {
                             self.inner.mark_press_observers(id);
                         }

@@ -1,4 +1,4 @@
-//! The desktop patterns page uses the same model as the original gallery.
+//! Retained desktop patterns and interactions.
 
 use plico_tree::prelude::*;
 
@@ -43,11 +43,11 @@ impl Patterns {
                 scroll().width_full().height(0.).min_height(0.).grow(1.).gap(16.).padding_right(24.).show(ui, |ui| {
                     overview(ui, self);
                     collections::show(ui, self, view);
+                    native_transfer(ui, self);
                     indicators(ui, self);
                     scrolling(ui, self);
                     fields::show(ui, self, view, history, &mut navigation);
                     drag_surface(ui, self);
-                    native_import(ui, self);
                     column().width_full().selectable(true).padding(12.).gap(8.).radius(10.).background(Color::Panel)
                         .show(ui, |ui| {
                         text("Text selection").font_size(16.).weight(650).show(ui);
@@ -322,33 +322,62 @@ fn drag_surface(ui: &mut Ui<'_>, state: &mut Patterns) {
 }
 
 #[rustfmt::skip]
-fn native_import(ui: &mut Ui<'_>, state: &mut Patterns) {
-    use plico::{DropData, DropFormat};
+fn native_transfer(ui: &mut Ui<'_>, state: &mut Patterns) {
+    use plico::{DropData, DropFormat, NativeDragOptions, NativeDragOutcome, transfer};
+    use std::sync::OnceLock;
 
-    panel(ui, Some("Import from another app"), None, |ui| {
-        native_drop_target(
-            &[
-                DropFormat::Text,
-                DropFormat::UriList,
-                DropFormat::Html,
-                DropFormat::Png,
-            ],
-            &[],
-        ).width_full().padding(12.).radius(8.).background(Color::Surface).show(ui, |ui, response| {
-            for drop in response.dropped {
-                if let Some(data) = drop.data.into_iter().next() {
-                    state.native_drop = Some(match data {
-                        DropData::Text(text) | DropData::Html(text) => text.to_string(),
-                        DropData::Uris(uris) => uris.join(", "),
-                        DropData::Png(bytes) => format!("PNG ({} bytes)", bytes.len()),
-                    });
+    static RELEASE_NOTES: OnceLock<transfer::Data> = OnceLock::new();
+    let notes = RELEASE_NOTES.get_or_init(|| {
+        let text =
+            transfer::Representation::bytes(transfer::TEXT, b"Release notes from Plico".as_slice()).unwrap();
+        let html = transfer::Representation::bytes(transfer::HTML,
+            b"<p>Release notes from <strong>Plico</strong></p>".as_slice()).unwrap();
+        transfer::Data::new([transfer::Item::new([text, html]).unwrap()])
+    });
+
+    panel(ui, Some("Drag between applications"), None, |ui| {
+        row().width_full().gap(8.).show(ui, |ui| {
+            drag_area("Drag to another app").padding(12.).radius(8.).background(Color::Control)
+                .native_drag(notes.clone(), NativeDragOptions::default()).show(ui, |ui, response| {
+                    if let Some(outcome) = response.outcome {
+                        state.native_drag_result = Some(match outcome {
+                            NativeDragOutcome::Dropped(_) => "Release notes sent".into(),
+                            NativeDragOutcome::Canceled => "Drag canceled".into(),
+                            NativeDragOutcome::Failed(error) => error,
+                        });
+                    }
+                    text("Drag to another app").color(if response.dragging { Color::Muted } else { Color::Foreground })
+                        .show(ui);
+                });
+            native_drop_target(
+                &[
+                    DropFormat::Text,
+                    DropFormat::UriList,
+                    DropFormat::Html,
+                    DropFormat::Png,
+                ],
+                &[],
+            ).min_width(0.).grow(1.).padding(12.).radius(8.).background(Color::Surface).show(ui, |ui, response| {
+                for drop in response.dropped {
+                    if let Some(data) = drop.data.into_iter().next() {
+                        state.native_drop = Some(match data {
+                            DropData::Text(text) | DropData::Html(text) => text.to_string(),
+                            DropData::Uris(uris) => uris.join(", "),
+                            DropData::Png(bytes) => format!("PNG ({} bytes)", bytes.len()),
+                        });
+                    }
                 }
-            }
-            if response.over.is_some() {
-                text("Release to import").color(Color::Accent).show(ui);
-            } else {
-                text(state.native_drop.as_deref().unwrap_or("Drop text, files, HTML or PNG")).ellipsis(true).show(ui);
-            }
+                if response.over.is_some() {
+                    text("Release to import").color(Color::Accent).show(ui);
+                } else {
+                    text(
+                        state.native_drop.as_deref().unwrap_or("Drop text, files, HTML or PNG"),
+                    ).ellipsis(true).show(ui);
+                }
+            });
         });
+        if let Some(status) = &state.native_drag_result {
+            text(status.as_str()).ellipsis(true).color(Color::Muted).show(ui);
+        }
     });
 }

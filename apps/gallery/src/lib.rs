@@ -131,8 +131,6 @@ pub struct Gallery {
     #[serde(skip)]
     pub inspector: plico::widgets::InspectorState,
     pub language: i18n::Language,
-    /// The desktop-patterns page's local demo state.
-    pub patterns: patterns::Patterns,
     pub effects: effects::Effects,
     #[serde(default)]
     pub liquid_showcase: liquid_showcase::Showcase,
@@ -238,7 +236,7 @@ impl Gallery {
                         text(ui, "Image playback runs on RetainedGallery.");
                     }
                     Page::Patterns => {
-                        patterns::page(ui, &mut self.patterns, &mut self.router)
+                        text(ui, "Desktop patterns runs on RetainedGallery.");
                     }
                     Page::LiquidGlass => liquid_showcase::page(ui, &mut self.liquid_showcase, self.dark,
                         self.sidebar_collapsed),

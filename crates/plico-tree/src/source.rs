@@ -709,7 +709,17 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
             }
         }
         if let UiEvent::NativeDrag(event) = event {
-            let response = self.tree.inner.handle_native_drop(event);
+            let response = match event {
+                plico::NativeDragEvent::Finished { id, outcome } => {
+                    let changed = self.tree.inner.finish_native_drag(id, outcome);
+                    EventResponse {
+                        handled: changed,
+                        request_redraw: changed,
+                        ..EventResponse::IGNORED
+                    }
+                }
+                event => self.tree.inner.handle_native_drop(event),
+            };
             if response.request_redraw {
                 self.request_rebuild();
             }
@@ -720,6 +730,22 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
             && let Some(response) = self.open_text_menu(&event)
         {
             return response;
+        }
+        if let UiEvent::Pointer(pointer) = &event
+            && let Some(request) = self.tree.inner.start_native_drag(pointer)
+        {
+            // Native drag takes ownership of the press and may never return a pointer-up.
+            self.tree.handle_event(&UiEvent::Pointer(PointerEvent {
+                phase: PointerPhase::Cancel,
+                ..*pointer
+            }));
+            self.request_rebuild();
+            return EventResponse {
+                handled: true,
+                request_redraw: true,
+                start_native_drag: Some(request),
+                ..EventResponse::IGNORED
+            };
         }
         let focused = self.tree.focused();
         let mut r = self.tree.handle_event(&event);

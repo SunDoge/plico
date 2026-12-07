@@ -2,7 +2,11 @@
 
 use std::{cell::RefCell, collections::VecDeque, hash::Hash, rc::Rc, time::Duration};
 
-use plico::{Animation, CursorStyle, DragBounds, Modifiers, ValueChannel};
+use crate::native_drag_source::DragTransfer;
+use plico::{
+    Animation, CursorStyle, DragBounds, Modifiers, NativeDragOptions, NativeDragResponse,
+    ValueChannel, transfer::Data,
+};
 use plico_renderer::{
     KeyPhase, PointerButton, PointerPhase, Scene, SemanticNode, SemanticRole, UiEvent,
 };
@@ -40,9 +44,14 @@ pub struct DragAreaWidget {
     pending_delta: (f64, f64),
     style: BoxStyle,
     taffy_layout: super::flex::TaffyLayout,
+    native: Option<Box<DragTransfer>>,
 }
 
 impl DragAreaWidget {
+    pub(crate) fn native_transfer(&self) -> Option<&DragTransfer> {
+        self.native.as_deref().filter(|_| !self.style.disabled)
+    }
+
     fn record_position(&mut self, position: plico_renderer::Point) {
         self.moved |= (position.x, position.y) != self.last_pos;
         self.pending_delta.0 += position.x - self.last_pos.0;
@@ -163,6 +172,7 @@ pub struct DragArea {
     label: String,
     activate_on_click: bool,
     style: BoxStyle,
+    native: Option<Box<DragTransfer>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -183,7 +193,34 @@ pub struct DragAreaResponse {
     pub ended: Option<DragEnd>,
 }
 
+/// A drag area that offers a transfer to the desktop.
+#[must_use = "call .show(ui, ...) to declare the system drag source"]
+pub struct NativeDragArea(DragArea);
+
+impl NativeDragArea {
+    #[track_caller]
+    pub fn show<R>(
+        self,
+        ui: &mut Ui<'_>,
+        children: impl FnOnce(&mut Ui<'_>, NativeDragResponse) -> R,
+    ) -> R {
+        let (id, _) = ui.widget(self.0);
+        let response = NativeDragResponse {
+            dragging: ui.tree.native_drags.dragging(id),
+            outcome: ui.tree.native_drags.take_outcome(id),
+        };
+        ui.with_parent(id, |ui| children(ui, response))
+    }
+}
+
 impl DragArea {
+    /// Offer a system drag once the primary pointer moves past the drag threshold.
+    /// Transfer providers are snapshotted at gesture start and read by the destination.
+    pub fn native_drag(mut self, data: Data, options: NativeDragOptions<'_>) -> NativeDragArea {
+        self.native = Some(Box::new(DragTransfer::new(data, options)));
+        NativeDragArea(self)
+    }
+
     crate::impl_box_style_methods!(style);
 
     /// Make this area a focusable button in addition to a drag target.
@@ -203,6 +240,7 @@ pub fn drag_area(label: impl Into<String>) -> DragArea {
     DragArea {
         label: label.into(),
         activate_on_click: false,
+        native: None,
         style: BoxStyle::default(),
     }
 }
@@ -225,6 +263,7 @@ impl WidgetSpec for DragArea {
                 pending_delta: (0., 0.),
                 style: self.style,
                 taffy_layout: super::flex::TaffyLayout::default(),
+                native: self.native,
             },
             DragAreaResponse::default(),
         )
@@ -240,6 +279,7 @@ impl WidgetSpec for DragArea {
             widget.style = self.style;
             dirty |= DirtyFlags::LAYOUT | DirtyFlags::PAINT;
         }
+        widget.native = self.native;
         if widget.activate_on_click != self.activate_on_click {
             widget.activate_on_click = self.activate_on_click;
             dirty |= DirtyFlags::ACCESS;
