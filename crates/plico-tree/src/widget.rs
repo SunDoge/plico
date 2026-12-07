@@ -698,6 +698,10 @@ pub trait Widget: Any {
         false
     }
 
+    /// Passive notification when a descendant receives `PointerPhase::Down`, allowing
+    /// scroll/swipe containers to record drag start coordinates before claiming a gesture.
+    fn observe_pointer_down(&mut self, _cx: &mut EventCx<'_>, _ev: &plico_renderer::PointerEvent) {}
+
     /// Synchronize any text or layout caches needed by the next event.
     fn prepare_for_event(&mut self, _text: &mut TextContext) -> DirtyFlags {
         DirtyFlags::empty()

@@ -20,14 +20,10 @@ apps/gallery/src/cloth.rs
 apps/gallery/src/component_kit.rs
 apps/gallery/src/component_preview.rs
 apps/gallery/src/component_preview/mobile_drawer.rs
-apps/gallery/src/component_preview/mobile_list.rs
-apps/gallery/src/component_preview/mobile_list__appearance.rs
 apps/gallery/src/component_preview/mobile_pager.rs
 apps/gallery/src/component_preview/mobile_sheet.rs
 apps/gallery/src/component_preview/mobile_sheet__nested_scroll.rs
 apps/gallery/src/component_preview/mobile_sheet_actions.rs
-apps/gallery/src/component_preview/mobile_swipe.rs
-apps/gallery/src/component_preview/mobile_swipe__list.rs
 apps/gallery/src/component_preview/mobile_wheel.rs
 apps/gallery/src/component_preview/mobile_wheel_date.rs
 apps/gallery/src/component_preview/mobile_wheel_time.rs
@@ -121,6 +117,10 @@ apps/gallery/src/component_preview_legacy/meter__indicators.rs
 apps/gallery/src/component_preview_legacy/mobile_bottom_bar.rs
 apps/gallery/src/component_preview_legacy/mobile_floating_button.rs
 apps/gallery/src/component_preview_legacy/mobile_ink.rs
+apps/gallery/src/component_preview_legacy/mobile_list.rs
+apps/gallery/src/component_preview_legacy/mobile_list__appearance.rs
+apps/gallery/src/component_preview_legacy/mobile_swipe.rs
+apps/gallery/src/component_preview_legacy/mobile_swipe__list.rs
 apps/gallery/src/component_preview_legacy/mobile_switch.rs
 apps/gallery/src/component_preview_legacy/mobile_top_bar.rs
 apps/gallery/src/component_preview_legacy/modal.rs

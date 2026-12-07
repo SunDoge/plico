@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { combinations } from "../support/cases";
 import { heightOf, widthOf } from "../support/geometry";
 import { button, radio } from "./fixtures";
@@ -7,7 +7,7 @@ import { button, radio } from "./fixtures";
 test.each(combinations({ look: ["Cupertino", "Material"], viewport: [320, 480] }))(
   "grouped mobile list ($look, width $viewport)",
   ({ look, viewport }) => {
-    const ui = mountPreview("mobile-list");
+    const ui = mountRetainedPreview("mobile-list");
     ui.resize(viewport, 480);
     ui.click(radio(look));
     const first = button("Downloads, On this device");

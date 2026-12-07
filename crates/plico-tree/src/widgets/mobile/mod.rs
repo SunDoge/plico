@@ -1,6 +1,10 @@
 //! Mobile UI components for `plico-tree` following MyGO `ui/mobile/*` (MIT).
 
+mod list;
+mod swipe;
+
 use std::cell::Cell;
+use std::rc::Rc;
 use std::time::Duration;
 
 use kurbo::{Affine, Circle, Rect as KurboRect};
@@ -12,20 +16,87 @@ use taffy::{
     Style as TaffyStyle,
 };
 
+pub use list::{RowOptions, list_row, section};
 pub use plico::widgets::mobile::{BottomBarOptions, Destination, Look, TopBarOptions};
+pub use swipe::{SwipeAction, SwipeOptions, SwipeSelection, SwipeState, swipe_row};
 
 use crate::style::{FlexDirection, resolve_color};
-use crate::widgets::{button_base, column, icon, row, switch_base, text};
+use crate::widgets::{button_base, column, icon, modal, row, switch_base, text};
 use crate::{
     AccessCx, BoxConstraints, DirtyFlags, EventCx, EventResult, LayoutCx, PaintCx, Scene, Size, Ui,
     Widget, WidgetSpec,
 };
 
-pub(crate) fn is_cupertino(look: Look) -> bool {
-    match look {
-        Look::Cupertino => true,
-        Look::Material => false,
-        _ => cfg!(any(target_os = "ios", target_os = "macos")),
+#[derive(Clone, Copy)]
+struct InheritedLook(Look);
+
+#[derive(Clone)]
+struct CloseModalFlag(Rc<Cell<bool>>);
+
+/// Override the inherited mobile appearance for descendant mobile widgets.
+#[track_caller]
+pub fn with_look<R>(ui: &mut Ui<'_>, look: Look, content: impl FnOnce(&mut Ui<'_>) -> R) -> R {
+    ui.provide(InheritedLook(look), content)
+}
+
+/// Request closing the enclosing mobile sheet or drawer modal.
+pub fn close_modal(ui: &mut Ui<'_>) {
+    if let Some(flag) = ui.env::<CloseModalFlag>() {
+        flag.0.set(true);
+    }
+}
+
+pub(crate) fn resolve_look(ui: &Ui<'_>, look: Look) -> Look {
+    let resolved = match look {
+        Look::Automatic => ui
+            .env::<InheritedLook>()
+            .map_or(Look::Automatic, |inherited| inherited.0),
+        explicit => explicit,
+    };
+    match resolved {
+        Look::Cupertino => Look::Cupertino,
+        Look::Material => Look::Material,
+        Look::Automatic => {
+            if cfg!(any(target_os = "ios", target_os = "macos")) {
+                Look::Cupertino
+            } else {
+                Look::Material
+            }
+        }
+    }
+}
+
+pub(crate) fn is_cupertino(ui: &Ui<'_>, look: Look) -> bool {
+    resolve_look(ui, look) == Look::Cupertino
+}
+
+/// Basic modal bottom sheet (extended in Batch 7c with detents & nested scroll).
+#[track_caller]
+#[rustfmt::skip]
+pub fn sheet(
+    ui: &mut Ui<'_>,
+    open: &mut bool,
+    label: &str,
+    look: Look,
+    content: impl FnOnce(&mut Ui<'_>),
+) {
+    if !*open {
+        return;
+    }
+    let inherited = resolve_look(ui, look);
+    let close_flag = Rc::new(Cell::new(false));
+    let flag_for_modal = Rc::clone(&close_flag);
+    modal(label, *open).show(ui, |ui| {
+        with_look(ui, inherited, |ui| {
+            ui.provide(CloseModalFlag(flag_for_modal), |ui| {
+                column().width_percent(100.).padding(16.).gap(8.).background(Color::Surface).radius(16.)
+                    .show(ui, content);
+            });
+        });
+    });
+    if close_flag.get() {
+        *open = false;
+        ui.request_rebuild();
     }
 }
 
@@ -39,7 +110,7 @@ pub fn top_bar(
     leading: impl FnOnce(&mut Ui<'_>),
     trailing: impl FnOnce(&mut Ui<'_>),
 ) {
-    let apple = is_cupertino(options.look);
+    let apple = is_cupertino(ui, options.look);
     column().width_percent(100.).shrink(0.).background(options.background.unwrap_or(Color::Surface)).show(ui, |ui| {
         row().height(if apple { 44. } else { 56. }).align(Align::Center).padding_x(4.).gap(4.).show(ui, |ui| {
             row().align(Align::Center).show(ui, leading);
@@ -77,7 +148,7 @@ pub fn bottom_bar(
     if *selected >= count {
         *selected = count - 1;
     }
-    let apple = is_cupertino(options.look);
+    let apple = is_cupertino(ui, options.look);
     let indicator_bg = ui.theme().blend(Color::Panel, Color::Accent, 0.18);
     let mut changed = false;
 
@@ -258,7 +329,7 @@ impl Widget for BottomBarListWidget {
 #[track_caller]
 #[rustfmt::skip]
 pub fn floating_button(ui: &mut Ui<'_>, label: &str, asset: Option<&SvgAsset>, look: Look) -> bool {
-    let apple = is_cupertino(look);
+    let apple = is_cupertino(ui, look);
     let radius = if apple { 28. } else { 16. };
     button_base(label).width(56.).height(56.).shrink(0.).radius(radius).clip(true).align(Align::Center)
         .justify(Justify::Center).background(Color::Accent).position(Position::Relative).show_children(ui, |ui| {
@@ -410,7 +481,7 @@ impl Widget for InkWidget {
 #[track_caller]
 #[rustfmt::skip]
 pub fn mobile_switch(ui: &mut Ui<'_>, label: &str, on: &mut bool, look: Look) -> bool {
-    let apple = is_cupertino(look);
+    let apple = is_cupertino(ui, look);
     let (width, height) = if apple { (51., 31.) } else { (52., 32.) };
     let progress = ui.animate_to(f32::from(*on), Animation::tween(Duration::from_millis(180), Easing::EaseOut));
     let active = if apple { Color::Literal(0x34c759) } else { Color::Accent };

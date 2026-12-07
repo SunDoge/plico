@@ -1,18 +1,18 @@
 //! Reveal actions on a message while scrolling the inbox.
 //! @name Scrollable inbox
-use plico::{
-    prelude::*,
-    widgets::mobile::{SwipeAction, SwipeOptions, SwipeSelection, swipe_row},
-};
 
-#[component]
+use plico::Direction;
+use plico_tree::prelude::*;
+use plico_tree::widgets::mobile::{SwipeAction, SwipeOptions, SwipeSelection, swipe_row};
+
+#[derive(Default)]
+struct State {
+    rtl: bool,
+    result: Option<(usize, &'static str)>,
+}
+
 #[rustfmt::skip]
-pub(super) fn preview(cx: &mut UiContext) {
-    let right_to_left = cx.state(|| false);
-    let result = cx.state(|| None::<(usize, &'static str)>);
-    let mut rtl = right_to_left.get();
-    checkbox(cx, "Right-to-left layout", &mut rtl);
-    right_to_left.set(rtl);
+pub(super) fn preview(ui: &mut Ui<'_>) {
     let leading = [SwipeAction {
         label: "Pin",
         ..Default::default()
@@ -28,37 +28,54 @@ pub(super) fn preview(cx: &mut UiContext) {
             ..Default::default()
         },
     ];
-    column(cx).direction(if rtl { Direction::Rtl } else { Direction::Ltr }).width_percent(100.).height(164.)
-        .scroll_y(true) + |cx|
-    {
-        for i in 1..=12usize {
-            cx.keyed(i, |cx| {
-                column(cx).height(48.).shrink(0.) + |cx| {
-                    let selection = swipe_row(
-                        cx,
-                        None,
-                        SwipeOptions {
-                            leading: &leading,
-                            trailing: &trailing,
-                        },
-                        |cx| {
-                            if button(cx).text(format!("Message {i}")).height(48.).width_percent(100.).clicked() {
-                                result.set(Some((i, "Open")));
-                            }
-                        },
-                    );
-                    if let Some(selection) = selection {
-                        let label = match selection {
-                            SwipeSelection::Leading(index) => leading[index].label,
-                            SwipeSelection::Trailing(index) => trailing[index].label,
-                        };
-                        result.set(Some((i, label)));
-                    }
-                };
+    ui.local(State::default, |state, ui| {
+        column().width_percent(100.).gap(8.).show(ui, |ui| {
+            checkbox("Right-to-left layout", &mut state.rtl).show(ui);
+            let dir = if state.rtl { Direction::Rtl } else { Direction::Ltr };
+            ui.provide(dir, |ui| {
+                scroll().width_percent(100.).height(164.).show(ui, |ui| {
+                    column().width_percent(100.).show(ui, |ui| {
+                        for i in 1..=12usize {
+                            ui.keyed(i, |ui| {
+                                column().width_percent(100.).height(48.).shrink(0.).show(
+                                    ui,
+                                    |ui| {
+                                        let selection = swipe_row(
+                                            ui,
+                                            None,
+                                            SwipeOptions {
+                                                leading: &leading,
+                                                trailing: &trailing,
+                                            },
+                                            |ui| {
+                                                if button(format!("Message {i}")).height(48.).width_percent(100.)
+                                                    .show(ui).clicked()
+                                                {
+                                                    state.result = Some((i, "Open"));
+                                                }
+                                            },
+                                        );
+                                        if let Some(selection) = selection {
+                                            let label = match selection {
+                                                SwipeSelection::Leading(index) => {
+                                                    leading[index].label
+                                                }
+                                                SwipeSelection::Trailing(index) => {
+                                                    trailing[index].label
+                                                }
+                                            };
+                                            state.result = Some((i, label));
+                                        }
+                                    },
+                                );
+                            });
+                        }
+                    });
+                });
             });
-        }
-    };
-    if let Some((i, action)) = result.get() {
-        text!(cx, "{action} message {i}");
-    }
+            if let Some((i, action)) = state.result {
+                text_fmt(format_args!("{action} message {i}")).show(ui);
+            }
+        });
+    });
 }

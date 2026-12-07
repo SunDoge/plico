@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { drag } from "../support/interaction";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { centerOf, widthOf } from "../support/geometry";
 import { button, target } from "./fixtures";
 
@@ -9,7 +9,7 @@ test.each([
   { action: "Archive", distance: -170, offset: -160 },
   { action: "Delete", distance: -170, offset: -160 },
 ])("mobile swipe reveals $action, then activates and closes the row", ({ action, distance, offset }) => {
-  const ui = mountPreview("mobile-swipe");
+  const ui = mountRetainedPreview("mobile-swipe");
   ui.resize(500, 260);
   const face = () => ui.control(target("label", "Project notes")).bounds;
   const initial = face();
@@ -26,7 +26,7 @@ test.each([
 });
 
 test("mobile swipe rests after a short drag and honors programmatic close", () => {
-  const ui = mountPreview("mobile-swipe");
+  const ui = mountRetainedPreview("mobile-swipe");
   const box = ui.control(target("label", "Project notes")).bounds;
   const [x, y] = centerOf(box);
   for (const [dx, expected] of [[24, 0], [72, 80]]) {
@@ -44,7 +44,7 @@ test("mobile swipe rests after a short drag and honors programmatic close", () =
 });
 
 test.each([{ pause: false }, { pause: true }])("mobile swipe projects a fresh flick and discards stale velocity (pause $pause)", ({ pause }) => {
-  const ui = mountPreview("mobile-swipe");
+  const ui = mountRetainedPreview("mobile-swipe");
   const initial = ui.control(target("label", "Project notes")).bounds;
   const [x, y] = centerOf(initial);
   drag(ui, [x, y], [x + 19, y], { frameNs: 16_000_000, holdNs: pause ? 60_000_000 : 0 });
@@ -53,7 +53,7 @@ test.each([{ pause: false }, { pause: true }])("mobile swipe projects a fresh fl
 });
 
 test("mobile swipe canceled contact restores the origin without triggering an action", () => {
-  const ui = mountPreview("mobile-swipe");
+  const ui = mountRetainedPreview("mobile-swipe");
   const face = () => ui.control(target("label", "Project notes")).bounds;
   const initial = face();
   const [x, y] = centerOf(initial);
@@ -70,7 +70,7 @@ test("mobile swipe canceled contact restores the origin without triggering an ac
 });
 
 test("closed actions stay out of Tab and accessibility; revealing only part of a side exposes just that action", () => {
-  const ui = mountPreview("mobile-swipe");
+  const ui = mountRetainedPreview("mobile-swipe");
   ui.resize(500, 260);
   ui.settle();
   const names = () => ui.controls("button").map(b => b.label);
@@ -104,7 +104,7 @@ test("closed actions stay out of Tab and accessibility; revealing only part of a
 });
 
 test.each([{ rtl: false }, { rtl: true }])("scrollable swipe rows preserve row clicks, scroll vertically, and reveal the logical side (RTL $rtl)", ({ rtl }) => {
-  const ui = mountPreview("mobile-swipe--list");
+  const ui = mountRetainedPreview("mobile-swipe--list");
   ui.resize(480, 380);
   if (rtl) ui.click(target("checkbox", "Right-to-left layout"));
   ui.settle();

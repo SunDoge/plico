@@ -8,7 +8,8 @@ use std::hash::Hash;
 use kurbo::{Affine, Rect, Vec2};
 use peniko::Fill;
 use plico_renderer::{
-    PointerButton, PointerPhase, Scene, UiEvent, corner_shape::corner_shape, style::CornerRadii,
+    PointerButton, PointerPhase, PointerType, Scene, UiEvent, corner_shape::corner_shape,
+    platform::event::PointerId, style::CornerRadii,
 };
 
 use crate::{
@@ -38,6 +39,7 @@ pub struct ScrollWidget {
     zoomed_content: Option<ZoomedContent>,
     semantics: Option<(plico_renderer::SemanticRole, String)>,
     drag: Option<ScrollbarDrag>,
+    touch_drag: Option<TouchDrag>,
     declared_row: Option<(f32, usize)>,
 }
 
@@ -65,6 +67,14 @@ impl ZoomedContent {
 struct ScrollbarDrag {
     pointer: f64,
     fraction: f64,
+}
+
+struct TouchDrag {
+    pointer: PointerId,
+    start_x: f64,
+    start_y: f64,
+    start_offset: f32,
+    active: bool,
 }
 
 struct ScrollbarGeometry {
@@ -297,6 +307,25 @@ impl Widget for ScrollWidget {
         }
     }
 
+    fn observe_pointer_down(
+        &mut self,
+        _cx: &mut EventCx<'_>,
+        event: &plico_renderer::PointerEvent,
+    ) {
+        if self.style.disabled || !self.scrollable() {
+            return;
+        }
+        if event.properties.pointer_type == PointerType::Touch && self.touch_drag.is_none() {
+            self.touch_drag = Some(TouchDrag {
+                pointer: event.properties.id,
+                start_x: event.position.x,
+                start_y: event.position.y,
+                start_offset: self.offset,
+                active: false,
+            });
+        }
+    }
+
     fn on_event(&mut self, cx: &mut EventCx<'_>, event: &UiEvent) -> EventResult {
         if self.style.disabled {
             return EventResult::IGNORED;
@@ -340,6 +369,19 @@ impl Widget for ScrollWidget {
                             }
                         }
                     }
+                    PointerPhase::Down
+                        if event.properties.pointer_type == PointerType::Touch
+                            && self.scrollable() =>
+                    {
+                        self.touch_drag = Some(TouchDrag {
+                            pointer: event.properties.id,
+                            start_x: event.position.x,
+                            start_y: event.position.y,
+                            start_offset: self.offset,
+                            active: false,
+                        });
+                        EventResult::HANDLED
+                    }
                     PointerPhase::Move if let Some(drag) = &self.drag => {
                         let Some(bar) = self.scrollbar(cx.rect()).filter(|bar| bar.travel > 0.)
                         else {
@@ -352,8 +394,47 @@ impl Widget for ScrollWidget {
                             ..self.scroll_to(offset as f32)
                         }
                     }
+                    PointerPhase::Move
+                        if self
+                            .touch_drag
+                            .as_ref()
+                            .is_some_and(|t| t.pointer == event.properties.id) =>
+                    {
+                        let td = self.touch_drag.as_mut().unwrap();
+                        let dx = event.position.x - td.start_x;
+                        let dy = event.position.y - td.start_y;
+                        let (cross, main) = self.axis.orient(dx, dy);
+                        if !td.active {
+                            if cross.abs() > 6. && cross.abs() > main.abs() {
+                                self.touch_drag = None;
+                                return EventResult::IGNORED;
+                            }
+                            if main.abs() < 6. {
+                                return EventResult::IGNORED;
+                            }
+                            td.active = true;
+                        }
+                        let next_offset = td.start_offset - main as f32;
+                        EventResult {
+                            handled: true,
+                            ..self.scroll_to(next_offset)
+                        }
+                    }
                     PointerPhase::Up | PointerPhase::Cancel if self.drag.take().is_some() => {
                         EventResult::HANDLED
+                    }
+                    PointerPhase::Up | PointerPhase::Cancel
+                        if self
+                            .touch_drag
+                            .as_ref()
+                            .is_some_and(|t| t.pointer == event.properties.id) =>
+                    {
+                        let was_active = self.touch_drag.take().is_some_and(|t| t.active);
+                        if was_active {
+                            EventResult::HANDLED
+                        } else {
+                            EventResult::IGNORED
+                        }
                     }
                     _ => EventResult::IGNORED,
                 }
@@ -515,6 +596,7 @@ impl WidgetSpec for Scroll {
                 zoomed_content: self.zoomed_content,
                 semantics: self.semantics,
                 drag: None,
+                touch_drag: None,
                 declared_row: None,
             },
             Response {

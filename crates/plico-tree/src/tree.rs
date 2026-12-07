@@ -970,6 +970,26 @@ impl TreeInner {
         }
     }
 
+    pub(crate) fn observe_pointer_down(&mut self, id: NodeId, ev: &plico_renderer::PointerEvent) {
+        let rect = self.pod(id).world_rect;
+        let now = self.event_time;
+        let multi_click_settings = self.multi_click_settings;
+        let Some(mut widget) = self.pod_mut(id).widget.take() else {
+            return;
+        };
+        let mut request_focus = None;
+        let mut cx = EventCx {
+            node_id: id,
+            rect,
+            focused: self.focused == Some(id),
+            request_focus: &mut request_focus,
+            multi_click_settings,
+            now,
+        };
+        widget.observe_pointer_down(&mut cx, ev);
+        self.pod_mut(id).widget = Some(widget);
+    }
+
     pub(crate) fn focused_widget(&self) -> Option<&WidgetPod> {
         self.focused
             .filter(|_| self.window_focused)
@@ -1776,7 +1796,25 @@ impl Tree {
                     PointerPhase::Move => {
                         let mut result = self.inner.set_hovered(hit);
                         if let Some(target) = self.inner.pressed.or(hit) {
-                            let r = self.inner.dispatch_to(target, event);
+                            let mut r = self.inner.dispatch_to(target, event);
+                            if !r.handled && self.inner.pressed == Some(target) {
+                                let mut anc = self.inner.pod(target).parent;
+                                while let Some(parent_id) = anc {
+                                    let ar = self.inner.dispatch_to(parent_id, event);
+                                    if ar.handled {
+                                        let mut cancel_ev = ev.clone();
+                                        cancel_ev.phase = PointerPhase::Cancel;
+                                        let _ = self
+                                            .inner
+                                            .dispatch_to(target, &UiEvent::Pointer(cancel_ev));
+                                        self.inner.pressed = Some(parent_id);
+                                        self.inner.mark_press_observers(target);
+                                        r = ar;
+                                        break;
+                                    }
+                                    anc = self.inner.pod(parent_id).parent;
+                                }
+                            }
                             result.handled |= r.handled;
                             result.request_rebuild |= r.request_rebuild;
                             result.request_paint |= r.request_paint;
@@ -1813,6 +1851,11 @@ impl Tree {
                                 self.inner.set_focus(Some(target));
                             }
                             let r = self.inner.dispatch_to(target, event);
+                            let mut anc = self.inner.pod(target).parent;
+                            while let Some(parent_id) = anc {
+                                self.inner.observe_pointer_down(parent_id, ev);
+                                anc = self.inner.pod(parent_id).parent;
+                            }
                             result = EventResult {
                                 handled: true,
                                 request_paint: true,
