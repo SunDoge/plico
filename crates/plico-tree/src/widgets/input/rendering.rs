@@ -291,9 +291,11 @@ impl InputLayout {
             .get_or_init(|| VisualCarets::new(&self.layout, &self.text))
     }
 
-    pub(super) fn hit(&self, x: f64, y: f64) -> VisualCaret {
-        let x = (x - self.offset[0]) as f32;
-        let y = (y - self.offset[1]) as f32;
+    pub(super) fn height(&self) -> f32 {
+        self.layout.metrics().height
+    }
+
+    pub(super) fn hit_local(&self, x: f32, y: f32) -> VisualCaret {
         let byte = self.layout.hit_test(x, y);
         let distance = |upstream| {
             self.carets()
@@ -307,5 +309,9 @@ impl InputLayout {
             byte,
             upstream: distance(true) < distance(false),
         }
+    }
+
+    pub(super) fn hit(&self, x: f64, y: f64) -> VisualCaret {
+        self.hit_local((x - self.offset[0]) as f32, (y - self.offset[1]) as f32)
     }
 }

@@ -11,7 +11,7 @@ test("Gallery exposes preview slugs and variants", () => {
   expect(slugs).toContain("select--long-labels");
   expect(new Set(slugs).size).toBe(slugs.length);
   expect(() => mountRetainedPreview("missing-preview")).toThrow(
-    "unknown retained Gallery preview",
+    "unknown Gallery preview",
   );
 });
 

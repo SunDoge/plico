@@ -95,6 +95,7 @@ pub struct TextInputWidget {
     now: std::time::Duration,
     pending_submit: bool,
     pending_nav: Option<InputNavigation>,
+    preferred_x: Option<f32>,
     cached_arc: Arc<str>,
     needs_autofocus: bool,
 }
@@ -569,6 +570,7 @@ impl WidgetSpec for TextInput<'_> {
                 now: self.now,
                 pending_submit: false,
                 pending_nav: None,
+                preferred_x: None,
                 cached_arc,
                 needs_autofocus: self.autofocus,
             },

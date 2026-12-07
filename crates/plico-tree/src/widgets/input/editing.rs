@@ -32,6 +32,7 @@ pub(super) enum DragSelection {
 
 impl TextInputWidget {
     pub(super) fn apply_edit(&mut self, edit: InputEdit) -> EventResult {
+        self.preferred_x = None;
         let revision = self.buffer.value_revision();
         let was_composing = self.is_composing();
         self.buffer.edit_at(edit, self.now);
@@ -115,6 +116,7 @@ impl TextInputWidget {
             hit.byte
         };
         if down {
+            self.preferred_x = None;
             self.select_pointer_start(cx, event, position);
             if !was_composing
                 && !event.modifiers.shift()
@@ -266,6 +268,57 @@ impl TextInputWidget {
         };
         let line = cfg!(target_os = "macos") && mods.primary_shortcut();
         let edit = match key {
+            "ArrowUp" | "ArrowDown" | "PageUp" | "PageDown"
+                if self.multiline && !mods.control() && !mods.alt() && !mods.meta() =>
+            {
+                let hit_guard = self.hit_layout.borrow();
+                if let Some(hit) = hit_guard
+                    .as_ref()
+                    .filter(|layout| layout.revision == self.buffer.value_revision())
+                {
+                    let (head, _anchor) = self.buffer.selection_bytes();
+                    let upstream = self
+                        .buffer
+                        .visual_selection()
+                        .map_or(false, |(_, aff)| aff[0]);
+                    let caret = VisualCaret {
+                        byte: head,
+                        upstream,
+                    };
+                    if let Some([x0, y0, _, y1]) = hit.carets().caret_rect(caret) {
+                        let x = *self.preferred_x.get_or_insert(x0);
+                        let line_h = (y1 - y0).max(self.font_size * 1.2);
+                        let page_h = match self.style.height {
+                            crate::Length::Px(h) if h > line_h => h - line_h,
+                            _ => line_h * 4.,
+                        };
+                        let step = match key {
+                            "ArrowUp" => -line_h,
+                            "ArrowDown" => line_h,
+                            "PageUp" => -page_h,
+                            "PageDown" => page_h,
+                            _ => 0.,
+                        };
+                        let target_y = (y0 + y1) * 0.5 + step;
+                        let total_h = hit.height();
+                        let next_byte = if target_y < 0. {
+                            0
+                        } else if target_y >= total_h {
+                            self.value.len()
+                        } else {
+                            hit.hit_local(x, target_y).byte
+                        };
+                        drop(hit_guard);
+                        self.buffer.edit(InputEdit::Select(next_byte, shift));
+                        return EventResult {
+                            request_paint: true,
+                            consume_key_text: true,
+                            ..EventResult::HANDLED
+                        };
+                    }
+                }
+                return EventResult::IGNORED;
+            }
             "ArrowLeft" if line => InputEdit::Home(shift),
             "ArrowRight" if line => InputEdit::End(shift),
             "ArrowLeft" | "ArrowRight" if word => InputEdit::MoveWord {
@@ -273,6 +326,7 @@ impl TextInputWidget {
                 extend: shift,
             },
             "ArrowLeft" | "ArrowRight" => {
+                self.preferred_x = None;
                 let right = key == "ArrowRight";
                 if let Some(hit) = self
                     .hit_layout

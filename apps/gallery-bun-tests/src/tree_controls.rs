@@ -722,7 +722,7 @@ impl TreeSession {
 pub fn mount_retained_preview(slug: String) -> Result<TreeSession> {
     let view = ComponentPreview::from_slug(&slug)
         .and_then(|preview| preview.tree_view(Theme::light()))
-        .ok_or_else(|| Error::from_reason(format!("unknown retained Gallery preview: {slug}")))?;
+        .ok_or_else(|| Error::from_reason(format!("unknown Gallery preview: {slug}")))?;
     Ok(TreeSession::mount(TreeTester::new(Controls::Preview(view))))
 }
 

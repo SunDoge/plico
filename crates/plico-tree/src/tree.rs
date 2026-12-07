@@ -1494,6 +1494,13 @@ impl Tree {
         })
     }
 
+    pub fn node_paint_pending(&self, id: NodeId) -> bool {
+        self.inner
+            .paint_deadlines
+            .get(&id)
+            .is_some_and(|schedule| schedule.next_frame)
+    }
+
     fn invalidate_due_paint(&mut self) {
         if self.inner.paint_deadlines.is_empty() {
             return;
