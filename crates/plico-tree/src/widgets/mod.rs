@@ -117,7 +117,7 @@ pub use image::{
 pub use image_flight::SharedImage;
 pub use indicator::{
     MeterLevels, MeterOptions, ProgressOptions, meter, meter_with, progress, progress_bar,
-    progress_ring, progress_with, spinner, spinner_with,
+    progress_ring, progress_ring_sized, progress_with, spinner, spinner_with,
 };
 pub use input::{
     InputNavigation, TextInput, TextInputResponse, TextInputWidget, text_area, text_input,

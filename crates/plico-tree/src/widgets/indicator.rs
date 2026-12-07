@@ -33,6 +33,9 @@ enum Face {
     },
     Ring {
         fraction: f32,
+        stroke: f32,
+        fill: Color,
+        track: Color,
     },
     Spinner {
         color: Color,
@@ -94,8 +97,13 @@ impl Widget for Indicator {
                     scene.pop_layer();
                 }
             }
-            Face::Ring { fraction } => {
-                let stroke = Stroke::new(2.5).with_caps(Cap::Round);
+            Face::Ring {
+                fraction,
+                stroke,
+                fill,
+                track,
+            } => {
+                let stroke = Stroke::new(f64::from(stroke)).with_caps(Cap::Round);
                 let radius = (rect.width().min(rect.height()) * 0.5 - stroke.width * 0.5 - 1.)
                     .max(stroke.width * 0.5);
                 let center = rect.center();
@@ -103,11 +111,11 @@ impl Widget for Indicator {
                 scene.stroke(
                     &stroke,
                     Affine::IDENTITY,
-                    resolve_color(cx.theme(), Color::Border),
+                    resolve_color(cx.theme(), track),
                     None,
                     &circle,
                 );
-                let accent = resolve_color(cx.theme(), Color::Accent);
+                let accent = resolve_color(cx.theme(), fill);
                 if fraction >= 1. {
                     scene.stroke(&stroke, Affine::IDENTITY, accent, None, &circle);
                 } else if fraction > 0. {
@@ -319,10 +327,31 @@ fn progress_impl(
 /// Circular determinate progress with a retained vector track.
 #[track_caller]
 pub fn progress_ring(ui: &mut Ui<'_>, value: f32, size: f32) {
+    progress_ring_sized(ui, value, size, 2.5, Color::Accent, Color::Border);
+}
+
+/// Circular progress indicator with a custom stroke width and colors.
+#[track_caller]
+pub fn progress_ring_sized(
+    ui: &mut Ui<'_>,
+    value: f32,
+    size: f32,
+    stroke: f32,
+    fill: Color,
+    track: Color,
+) {
     let fraction = normalized_progress(value).unwrap_or(0.);
+    let style = circle_style(size);
+    let stroke = if stroke.is_finite() { stroke } else { 2.5 };
+    let stroke = stroke.clamp(1., BoxStyle::resolve_axis(style.width, 0., 0.) * 0.5);
     ui.widget(Indicator {
-        style: circle_style(size),
-        face: Face::Ring { fraction },
+        style,
+        face: Face::Ring {
+            fraction,
+            stroke,
+            fill,
+            track,
+        },
         name: String::new(),
         role: SemanticRole::ProgressBar,
         range: Some([0., 1., fraction.into()]),

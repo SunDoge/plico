@@ -6,6 +6,7 @@
 //! and deterministic-capture test rather than importing CUI code.
 
 use plico::prelude::*;
+pub(crate) mod retained;
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]

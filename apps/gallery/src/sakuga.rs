@@ -130,3 +130,35 @@ pub(super) fn page(cx: &mut UiContext) {
         };
     };
 }
+
+#[rustfmt::skip]
+pub(super) fn retained_page(ui: &mut plico_tree::Ui<'_>) {
+    use plico_tree::prelude::*;
+    type Demo = fn(&mut Ui<'_>);
+    let demos: [(&str, Demo); 11] = [
+        ("Button", retained_impact_demo),
+        ("Switch", retained_switch_demo),
+        ("Slider", retained_slider_demo),
+        ("Checkbox", retained_checkbox_demo),
+        ("Radio", retained_radio_demo),
+        ("Input", retained_input_demo),
+        ("Tabs", retained_tabs_demo),
+        ("Progress", retained_progress_demo),
+        ("Rating", retained_rating_demo),
+        ("Toast", retained_toast_demo),
+        ("Tooltip", retained_tooltip_demo),
+    ];
+    scroll().size_full().show(ui, |ui| {
+        column().width_full().padding(24.).gap(18.).show(ui, |ui| {
+            text("Sakuga VFX").font_size(28.).weight(750).show(ui);
+            row().gap(12.).wrap(true).show(ui, |ui| {
+                for (name, demo) in demos {
+                    column().key(name).width(264.).gap(7.).padding_bottom(7.).show(ui, |ui| {
+                        text(name).font_size(13.).weight(650).color(Color::Muted).show(ui);
+                        column().width(264.).align(Align::Center).show(ui, demo);
+                    });
+                }
+            });
+        });
+    });
+}

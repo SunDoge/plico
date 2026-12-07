@@ -1,5 +1,6 @@
 //! Rust use of the shared component kit; no managed runtime or copied controls.
 use plico::prelude::*;
+pub(crate) mod retained;
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct ComponentKit {
