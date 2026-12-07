@@ -26,6 +26,7 @@ mod command_palette;
 pub use command_palette::{CommandItem, CommandPalette, command_palette};
 pub(crate) mod context_menu;
 pub mod data;
+mod data_table;
 mod date_input;
 mod decimal_input;
 mod disclosure;
@@ -84,6 +85,7 @@ pub use context_menu::{ContextMenu, context_menu};
 pub use data::{
     RubyText, grid_view, link, outline_row, pagination, ruby_text, settings_row, settings_section,
 };
+pub use data_table::{DataTable, Outline, OutlineTable, data_table, outline, outline_table};
 pub use date_input::{DateInput, date_input};
 pub use decimal_input::{DecimalInput, decimal_input};
 pub use disclosure::{Accordion, Disclosure, accordion, accordion_item, collapsible};

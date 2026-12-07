@@ -1,6 +1,6 @@
 mod row_selection;
 use crate::Key;
-pub(crate) use row_selection::RowSpan;
+pub use row_selection::RowSpan;
 use std::{collections::HashSet, hash::Hash, sync::Arc, time::Duration};
 
 /// Type-to-select for collections, following MyGO ui/input.go and ui/list.go.
@@ -60,11 +60,7 @@ impl PrefixSearch {
 }
 
 /// Apply a non-range selection while keeping the no-change path allocation free.
-pub(super) fn choose_key<K: Eq + Hash + Clone>(
-    chosen: &mut HashSet<K>,
-    key: &K,
-    toggle: bool,
-) -> bool {
+pub fn choose_key<K: Eq + Hash + Clone>(chosen: &mut HashSet<K>, key: &K, toggle: bool) -> bool {
     if toggle {
         if !chosen.remove(key) {
             chosen.insert(key.clone());

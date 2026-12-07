@@ -146,7 +146,7 @@ mod avatar;
 mod calendar;
 mod checkbox;
 mod collection;
-pub use collection::PrefixSearch;
+pub use collection::{PrefixSearch, RowSpan, choose_key};
 mod colorpicker;
 mod combobox;
 mod composite;

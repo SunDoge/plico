@@ -24,8 +24,8 @@ apps/gallery/src/component_preview_legacy/button__appearances.rs
 apps/gallery/src/component_preview/button__sakuga_impact.rs
 apps/gallery/src/component_preview/checkbox__sakuga_slash.rs
 apps/gallery/src/component_preview/cloth_surface.rs
-apps/gallery/src/component_preview/data_table.rs
-apps/gallery/src/component_preview/data_table__sectioned.rs
+apps/gallery/src/component_preview_legacy/data_table.rs
+apps/gallery/src/component_preview_legacy/data_table__sectioned.rs
 apps/gallery/src/component_preview/drag_area.rs
 apps/gallery/src/component_preview/drag_area__task_board.rs
 apps/gallery/src/component_preview/draggable.rs
@@ -61,8 +61,8 @@ apps/gallery/src/component_preview_legacy/net_image.rs
 apps/gallery/src/component_preview_legacy/net_image__vector.rs
 apps/gallery/src/component_preview_legacy/numeric_text.rs
 apps/gallery/src/component_preview_legacy/numeric_text__formatted.rs
-apps/gallery/src/component_preview/outline.rs
-apps/gallery/src/component_preview/outline_table.rs
+apps/gallery/src/component_preview_legacy/outline.rs
+apps/gallery/src/component_preview_legacy/outline_table.rs
 apps/gallery/src/component_preview/permissions.rs
 apps/gallery/src/component_preview/progress__sakuga_storm.rs
 apps/gallery/src/component_preview/radio__sakuga_pop.rs

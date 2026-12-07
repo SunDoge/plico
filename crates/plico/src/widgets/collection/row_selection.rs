@@ -5,7 +5,7 @@ use std::{collections::HashSet, hash::Hash};
 /// The last range extended from the pivot. Independent Cmd-click selections
 /// survive extending or retracting this span in the macOS selection model.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct RowSpan(isize);
+pub struct RowSpan(isize);
 
 impl RowSpan {
     pub fn between(pivot: usize, to: usize) -> Self {

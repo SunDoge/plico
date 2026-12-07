@@ -123,6 +123,26 @@ impl<K: Clone + Eq + Hash> OutlineState<K> {
         self.flattened.get(index).map(|row| row.depth)
     }
 
+    pub fn is_branch(&self, index: usize) -> bool {
+        self.flattened.get(index).is_some_and(|row| row.branch)
+    }
+
+    pub fn parent_index(&self, index: usize) -> Option<usize> {
+        self.flattened.get(index).and_then(|row| row.parent)
+    }
+
+    pub fn sync_hierarchy<'a>(
+        &mut self,
+        roots: &'a [K],
+        children: &impl Fn(&K) -> Option<&'a [K]>,
+        generation: Option<u64>,
+    ) -> bool
+    where
+        K: 'a,
+    {
+        self.refresh(roots, children, generation)
+    }
+
     fn refresh<'a>(
         &mut self,
         roots: &'a [K],

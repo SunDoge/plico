@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
-import { mountPreview } from "../generated";
+import { mountRetainedPreview } from "../generated";
 import { target } from "./fixtures";
 
 const mac = process.platform === "darwin";
-const grouped = () => mountPreview("data-table--sectioned");
+const grouped = () => mountRetainedPreview("data-table--sectioned");
 const run = (i: number) => target("row", `Run ${i}`);
 
 test.skipIf(mac)("page selection uses the clipped viewport and measured row heights, skipping headers", () => {
@@ -35,7 +35,7 @@ test.skipIf(mac)("page selection uses the clipped viewport and measured row heig
 
 for (const slug of ["outline", "outline-table"]) {
   test.skipIf(mac)(`${slug} pages across its visible hierarchy and retracts Shift selection`, () => {
-    const ui = mountPreview(slug);
+    const ui = mountRetainedPreview(slug);
     const row = (label: string) => target("treeitem", label);
     ui.click(row("lib.rs"));
     ui.key("PageDown", ["shift"]);
