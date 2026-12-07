@@ -9,6 +9,8 @@ use plico::{
 use std::time::Duration;
 
 pub(crate) mod audio;
+mod page;
+pub(crate) use page::ChartPage;
 pub(crate) mod retained;
 mod scales;
 pub(crate) mod waveforms;

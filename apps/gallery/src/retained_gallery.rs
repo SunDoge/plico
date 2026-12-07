@@ -3,9 +3,10 @@
 use plico_tree::{Theme, TreeView, Ui};
 
 use crate::{
-    Page, calendar::CalendarPage, data_table::TableState, retained_browser::ComponentBrowser,
-    retained_controls::ControlsPage, retained_layout::LayoutPage, retained_lists::ListsPage,
-    retained_shell::Shell, tree_view::TreePage, workspace::Workspace,
+    Page, calendar::CalendarPage, charts::ChartPage, data_table::TableState, glass::Glass,
+    i18n::LocalizationPage, retained_browser::ComponentBrowser, retained_controls::ControlsPage,
+    retained_layout::LayoutPage, retained_lists::ListsPage, retained_shell::Shell,
+    tree_view::TreePage, workspace::Workspace,
 };
 
 #[derive(Default)]
@@ -19,6 +20,9 @@ pub struct RetainedGallery {
     lists: ListsPage,
     tree: TreePage,
     table: TableState,
+    charts: ChartPage,
+    localization: LocalizationPage,
+    glass: Glass,
 }
 
 impl TreeView for RetainedGallery {
@@ -36,6 +40,9 @@ impl TreeView for RetainedGallery {
             Page::Lists => self.lists.show(ui, language),
             Page::TreeView => self.tree.show(ui, language),
             Page::DataTable => self.table.show_retained(ui, language),
+            Page::Charts => self.charts.show(ui),
+            Page::Localization => self.localization.show(ui, language),
+            Page::Glass => self.glass.show_retained(ui, language),
             _ => {}
         });
     }

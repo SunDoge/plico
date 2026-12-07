@@ -1,6 +1,7 @@
 //! One moving application backdrop, one glass surface, and crisp foreground controls.
 use plico::prelude::*;
 use std::time::Duration;
+mod retained;
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct Glass {

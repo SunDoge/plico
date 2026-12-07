@@ -3,6 +3,8 @@ use plico::prelude::*;
 use plico::{CalendarDate, CalendarState, WeekStart};
 use plico_i18n::{Catalog, FluentArgs};
 use std::sync::{Arc, OnceLock};
+mod retained;
+pub(crate) use retained::LocalizationPage;
 
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Language {
