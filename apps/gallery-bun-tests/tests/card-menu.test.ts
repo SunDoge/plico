@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mountPreview } from "../generated";
+import { mountPreview, mountRetainedPreview } from "../generated";
 import { button, target } from "./fixtures";
 
 test("pointer and keyboard card menus share pin, zoom, and command state", () => {
@@ -43,7 +43,7 @@ test("pointer and keyboard card menus share pin, zoom, and command state", () =>
 });
 
 test("check and icon columns align rows independently at each menu level", () => {
-  const ui = mountPreview("menu--command-icons");
+  const ui = mountRetainedPreview("menu--command-icons");
   ui.resize(800, 640);
   const toggle = (name: string) => ui.click(target("checkbox", name));
   const show = () => {
@@ -57,7 +57,8 @@ test("check and icon columns align rows independently at each menu level", () =>
   expect(offset("Save")).toBe(both);
   expect(offset("Pinned", "menuitemcheckbox")).toBe(both);
   expect(offset("Export")).toBe(both);
-  ui.hover("Export");
+  const exportItem = ui.control(target("menuitem", "Export")).bounds;
+  ui.movePointer((exportItem.left + exportItem.right) / 2, (exportItem.top + exportItem.bottom) / 2);
   ui.settle();
   const child = offset("PNG");
   expect(offset("SVG")).toBe(child);

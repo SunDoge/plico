@@ -31,6 +31,16 @@ Tab 停靠点，方向键在两段之间移动，主操作获得焦点时可用 
 行为参考 MyGO `e577a4d7` 的 `ui/splitbutton.go` 与 `ui/popovermenu.go`。
 [MyGO 许可证](../licenses/MyGo-MIT.txt) · [键盘与布局测试](../crates/plico-tree/tests/overlays.rs)
 
+## Retained 多级菜单
+
+`plico_tree::widgets::menu(label, open).show(ui, items)` 接收带稳定 ID 的菜单项，
+支持普通命令、勾选、单选、分隔线、图标和嵌套子菜单。同级的勾选列和图标列独立对齐，
+子菜单按自身内容决定留出哪些列。鼠标经过相邻行驶向子菜单时，框架沿用 MyGO 的
+300 ms 判定窗口。方向键按阅读方向进出层级，Escape 关闭当前层，Tab 退出整组菜单。
+
+行为参考 MyGO `e577a4d7` 的 `ui/menu.go` 和 `ui/popovermenu.go`。
+[MyGO 许可证](../licenses/MyGo-MIT.txt) · [键盘和指针测试](../crates/plico-tree/tests/menu.rs) · [Gallery 行布局测试](../apps/gallery-bun-tests/tests/card-menu.test.ts)
+
 ## Retained 工具栏
 
 `plico_tree::widgets::toolbar().show(ui, |ui| …)` 根据控件的固有宽度保留能放下的

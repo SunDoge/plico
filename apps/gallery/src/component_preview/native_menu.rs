@@ -33,7 +33,7 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
                         }
                     });
                 });
-                if action_menu("In-canvas menu", open).show(ui, &["Duplicate"]).is_some() {
+                if menu("In-canvas menu", open).show(ui, &[MenuItem::new("Duplicate", "Duplicate")]).is_some() {
                     *result = "Duplicated";
                 }
                 if !result.is_empty() {

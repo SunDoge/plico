@@ -15,7 +15,13 @@ impl TreeView for Menus {
     fn show(&mut self, ui: &mut Ui<'_>) {
         self.declarations += 1;
         column().align(Align::Start).padding(20.).show(ui, |ui| {
-            action_menu("Actions", &mut self.open).show(ui, &["Duplicate", "Archive"]);
+            menu("Actions", &mut self.open).show(
+                ui,
+                &[
+                    MenuItem::new("Duplicate", "Duplicate"),
+                    MenuItem::new("Archive", "Archive"),
+                ],
+            );
             button("Outside").show(ui);
         });
     }

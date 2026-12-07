@@ -25,7 +25,7 @@ impl TreeView for Document {
                     button("Locked").disabled(true).show(ui);
                 });
                 segmented(&mut self.view, &["List", "Grid", "Columns"]).show(ui);
-                if action_menu("Format", &mut self.menu).show(ui, &["Export PDF"]).is_some() {
+                if menu("Format", &mut self.menu).show(ui, &[MenuItem::new("Export PDF", "Export PDF")]).is_some() {
                     self.exports += 1;
                 }
             });

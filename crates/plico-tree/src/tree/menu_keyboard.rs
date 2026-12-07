@@ -1,9 +1,55 @@
 //! Focus traversal and type-to-select for attached menus.
 
-use plico::{Modifiers, widgets::PrefixSearch};
+use plico::{Direction, Modifiers, widgets::PrefixSearch};
 use plico_renderer::{KeyEvent, KeyPhase};
 
-use super::{EventResult, NodeId, Tree, Widget};
+use super::{EventResult, NodeId, Tree, TreeInner, Widget};
+use crate::widgets::ButtonWidget;
+
+impl TreeInner {
+    pub(crate) fn menu_entries(&self, menu: NodeId) -> Vec<NodeId> {
+        fn collect(tree: &TreeInner, id: NodeId, out: &mut Vec<NodeId>) {
+            let pod = tree.pod(id);
+            let Some(widget) = pod.widget.as_deref() else {
+                return;
+            };
+            if pod.layout_hidden || widget.is_inert() || widget.is_overlay() {
+                return;
+            }
+            if widget.focusable() && widget.tab_stop() {
+                out.push(id);
+            }
+            for &(_, child) in &pod.children {
+                collect(tree, child, out);
+            }
+        }
+        let mut out = Vec::new();
+        for &(_, child) in &self.pod(menu).children {
+            collect(self, child, &mut out);
+        }
+        out
+    }
+
+    fn submenu_direction(&self, opener: NodeId) -> Option<Direction> {
+        self.get_pod(opener)?
+            .widget
+            .as_deref()?
+            .as_any()
+            .downcast_ref::<ButtonWidget>()?
+            .submenu_direction()
+    }
+
+    pub(super) fn containing_menu(&self, mut id: NodeId) -> Option<(NodeId, NodeId)> {
+        while let Some(parent) = self.get_pod(id)?.parent {
+            let widget = self.get_pod(parent)?.widget.as_deref()?;
+            if widget.is_menu_overlay() {
+                return Some((parent, widget.overlay_anchor()?));
+            }
+            id = parent;
+        }
+        None
+    }
+}
 
 impl Tree {
     pub(super) fn top_interactive_overlay(&self) -> Option<NodeId> {
@@ -16,12 +62,58 @@ impl Tree {
     }
 
     pub(super) fn focused_menu(&self) -> Option<(NodeId, NodeId)> {
-        let menu = self.top_interactive_overlay()?;
-        let widget = self.inner.pod(menu).widget.as_deref()?;
-        let opener = widget.overlay_anchor()?;
         let focused = self.inner.focused?;
-        (widget.is_menu_overlay() && (opener == focused || self.inner.contains_node(menu, focused)))
+        self.inner.overlays.iter().rev().copied().find_map(|menu| {
+            let widget = self.inner.pod(menu).widget.as_deref()?;
+            let opener = widget.overlay_anchor()?;
+            (!self.inner.is_inert(menu)
+                && widget.is_menu_overlay()
+                && (opener == focused || self.inner.contains_node(menu, focused)))
             .then_some((menu, opener))
+        })
+    }
+
+    pub(super) fn move_submenu_focus(&mut self, key: &KeyEvent) -> Option<EventResult> {
+        if key.phase != KeyPhase::Down || !key.modifiers.is_empty() {
+            return None;
+        }
+        let horizontal = match key.key.as_str() {
+            "ArrowLeft" => Some(false),
+            "ArrowRight" => Some(true),
+            "Enter" | "Space" | " " => None,
+            _ => return None,
+        };
+        let (menu, opener) = self.focused_menu()?;
+        if let Some(forward) = horizontal
+            && self
+                .inner
+                .submenu_direction(opener)
+                .is_some_and(|direction| forward != (direction == Direction::Ltr))
+        {
+            self.inner
+                .pod_mut(menu)
+                .widget
+                .as_deref_mut()?
+                .dismiss_overlay();
+            self.needs_rebuild = true;
+            return Some(EventResult::REBUILD);
+        }
+        let target = self.inner.focused?;
+        let direction = self.inner.submenu_direction(target)?;
+        if horizontal.is_some_and(|forward| forward != (direction == Direction::Ltr)) {
+            return None;
+        }
+        if let Some(&child) = self.inner.popup_controls.get(&target)
+            && let Some(&first) = self.inner.menu_entries(child).first()
+        {
+            self.inner.focus_with_reveal(first);
+            self.needs_paint = true;
+            return Some(EventResult {
+                request_paint: true,
+                ..EventResult::HANDLED
+            });
+        }
+        (!key.repeat && self.activate(target)).then_some(EventResult::REBUILD)
     }
 
     pub(super) fn move_menu_focus(&mut self, key: &str) -> bool {
@@ -31,8 +123,7 @@ impl Tree {
         let Some((id, _)) = self.focused_menu() else {
             return false;
         };
-        let mut items = Vec::new();
-        self.inner.collect_focusable(id, &mut items);
+        let items = self.inner.menu_entries(id);
         let Some(&first) = items.first() else {
             return true;
         };
@@ -82,8 +173,7 @@ impl Tree {
         if ch == ' ' && !search.in_progress(now) {
             return None;
         }
-        let mut items = Vec::new();
-        self.inner.collect_focusable(menu, &mut items);
+        let items = self.inner.menu_entries(menu);
         let active = items
             .iter()
             .position(|&item| Some(item) == self.inner.focused);

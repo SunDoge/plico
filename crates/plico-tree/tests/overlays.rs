@@ -62,10 +62,10 @@ impl TreeView for OverlaysApp {
             );
             radio_group(ui, &["One", "Two"], &mut self.radio_idx);
             range_slider("Price", &mut self.low, &mut self.high, 0. ..=100.).show(ui);
-            if let Some(idx) =
-                action_menu("Actions", &mut self.menu_open).show(ui, &["Duplicate", "Archive"])
-            {
-                self.menu_pick = Some(idx);
+            let actions = ["Duplicate", "Archive"];
+            let items = actions.map(|label| MenuItem::new(label, label));
+            if let Some(command) = menu("Actions", &mut self.menu_open).show(ui, &items) {
+                self.menu_pick = actions.iter().position(|&label| label == command);
             }
             if let Some(act) = split_button("Deploy", &mut self.split_open).primary().menu_label("Deploy menu")
                 .show(ui, &["Staging", "Prod"])
@@ -223,9 +223,10 @@ fn menu_search_cycles_matches_and_preserves_space_activation() {
 
     impl TreeView for Menu {
         fn show(&mut self, ui: &mut Ui<'_>) {
-            let items = ["Italic", "Inspector", "New Rules", "New Révision"];
-            if let Some(chosen) = action_menu("Actions", &mut self.open).show(ui, &items) {
-                self.chosen = Some(chosen);
+            let labels = ["Italic", "Inspector", "New Rules", "New Révision"];
+            let items = labels.map(|label| MenuItem::new(label, label));
+            if let Some(chosen) = menu("Actions", &mut self.open).show(ui, &items) {
+                self.chosen = labels.iter().position(|&label| label == chosen);
             }
         }
     }

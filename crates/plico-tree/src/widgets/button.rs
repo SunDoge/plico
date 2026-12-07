@@ -111,6 +111,10 @@ impl ButtonWidget {
         Some((checked, self.semantics.menu_keys()))
     }
 
+    pub(crate) fn submenu_direction(&self) -> Option<plico::Direction> {
+        self.semantics.submenu.then_some(self.style.direction)
+    }
+
     fn ensure_icon(&mut self, rgb: u32) {
         if let Some(src) = self.icon_source {
             if self.cached_icon.is_none() || self.cached_icon_rgb != rgb {
@@ -129,7 +133,7 @@ impl Widget for ButtonWidget {
     }
 
     fn hover_changed(&mut self, _: bool) -> bool {
-        self.is_select_option()
+        self.is_select_option() || self.semantics.track_menu_hover
     }
 
     fn focusable(&self) -> bool {
@@ -507,6 +511,8 @@ struct ButtonSemantics {
     checked: Option<bool>,
     pressed: Option<bool>,
     underline: bool,
+    submenu: bool,
+    track_menu_hover: bool,
     role: Option<plico_renderer::SemanticRole>,
     popup: Option<(plico_renderer::SemanticPopup, bool)>,
     option_set: Option<(usize, usize)>,
@@ -620,6 +626,23 @@ impl<'t> Button<'t> {
         self.semantics.role = Some(SemanticRole::MenuItemCheckBox);
         self.semantics.checked = Some(checked);
         self
+    }
+
+    pub(super) fn track_menu_hover(mut self) -> Self {
+        self.semantics.track_menu_hover = true;
+        self
+    }
+
+    pub(super) fn menu_radio(mut self, selected: bool) -> Self {
+        self.semantics.role = Some(SemanticRole::MenuItemRadio);
+        self.semantics.checked = Some(selected);
+        self
+    }
+
+    pub(super) fn submenu(mut self, open: bool) -> Self {
+        self.semantics.submenu = true;
+        self.menu_item()
+            .popup(plico_renderer::SemanticPopup::Menu, open)
     }
 
     pub(super) fn toggle_state(mut self, pressed: bool) -> Self {

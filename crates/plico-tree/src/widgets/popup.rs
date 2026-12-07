@@ -314,6 +314,10 @@ impl<'a> AnchoredPopover<'a> {
         self
     }
 
+    pub(super) fn preferred_width(&self) -> f32 {
+        self.width
+    }
+
     pub fn attachment(mut self, target: AttachmentPoint, panel: AttachmentPoint) -> Self {
         self.points = [target, panel];
         self
@@ -349,7 +353,7 @@ impl<'a> AnchoredPopover<'a> {
     }
 
     #[track_caller]
-    fn show_popup<R>(
+    pub(super) fn show_popup<R>(
         self,
         ui: &mut Ui<'_>,
         kind: SemanticPopup,
@@ -400,9 +404,20 @@ pub(super) struct Portal<'a> {
 impl Portal<'_> {
     #[track_caller]
     pub(super) fn show<R>(
+        self,
+        ui: &mut Ui<'_>,
+        open: &mut bool,
+        body: impl FnOnce(&mut Ui<'_>) -> (R, bool),
+    ) -> Option<R> {
+        self.show_with_focus(ui, open, true, body)
+    }
+
+    #[track_caller]
+    pub(super) fn show_with_focus<R>(
         mut self,
         ui: &mut Ui<'_>,
         open: &mut bool,
+        focus_on_open: bool,
         body: impl FnOnce(&mut Ui<'_>) -> (R, bool),
     ) -> Option<R> {
         let trigger = self.place.anchor;
@@ -490,9 +505,8 @@ impl Portal<'_> {
             ui.tree.popup_controls.insert(anchor, popup);
             ui.tree.modal_openers.insert(popup, anchor);
             ui.tree.tooltips.popup_opened(anchor);
-            if menu {
-                let mut items = Vec::new();
-                ui.tree.collect_focusable(popup, &mut items);
+            if menu && (focus_on_open || self.keyboard.is_some()) {
+                let items = ui.tree.menu_entries(popup);
                 let entry = if self.keyboard == Some(plico::MenuKeyboardFocus::Last) {
                     items.last()
                 } else {
@@ -529,30 +543,7 @@ pub fn anchored_popover<'a>(
     }
 }
 
-/// Declare a flat action menu. Options are keyboard-focusable menu items.
-#[must_use = "call .show(ui) to render"]
-pub struct ActionMenu<'a> {
-    popup: AnchoredPopover<'a>,
-}
-
-impl<'a> ActionMenu<'a> {
-    pub fn tooltip(mut self, tooltip: impl Into<Cow<'a, str>>) -> Self {
-        self.popup = self.popup.tooltip(tooltip);
-        self
-    }
-
-    #[track_caller]
-    pub fn show(self, ui: &mut Ui<'_>, items: &[&str]) -> Option<usize> {
-        self.popup
-            .show_popup(ui, SemanticPopup::Menu, |ui| {
-                let selected = menu_items(ui, items);
-                (selected, selected.is_some())
-            })
-            .flatten()
-    }
-}
-
-/// Declare the indexed commands shared by menu buttons and split controls.
+/// Declare the indexed actions of a split control.
 #[track_caller]
 pub(super) fn menu_items(ui: &mut Ui<'_>, items: &[&str]) -> Option<usize> {
     let mut selected = None;
@@ -571,12 +562,4 @@ pub(super) fn menu_items(ui: &mut Ui<'_>, items: &[&str]) -> Option<usize> {
         }
     });
     selected
-}
-
-pub fn action_menu<'a>(label: impl Into<Cow<'a, str>>, open: &'a mut bool) -> ActionMenu<'a> {
-    ActionMenu {
-        popup: anchored_popover(label, open)
-            .attachment(AttachmentPoint::BottomStart, AttachmentPoint::TopStart)
-            .width(180.),
-    }
 }

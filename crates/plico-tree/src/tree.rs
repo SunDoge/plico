@@ -721,6 +721,10 @@ impl TreeInner {
         }
     }
 
+    pub(crate) fn pointer_position(&self) -> Option<KurboPoint> {
+        self.pointer_position
+    }
+
     pub(crate) fn pointer_target(&self, point: KurboPoint) -> Option<NodeId> {
         self.hit_at(point, |id, widget, overlay| {
             (overlay.is_some() || widget.interactive()).then_some(id)
@@ -1796,6 +1800,9 @@ impl Tree {
                 if let Some(result) = self.menu_typeahead(ev) {
                     return result;
                 }
+                if let Some(result) = self.move_submenu_focus(ev) {
+                    return result;
+                }
                 if let Some(result) = self.handle_find_shortcut(ev) {
                     return result;
                 }
@@ -1838,13 +1845,20 @@ impl Tree {
                             return result;
                         }
                     }
-                    let menu = self.focused_menu().map(|(menu, opener)| {
-                        if let Some(widget) = self.inner.pod_mut(menu).widget.as_deref_mut() {
-                            widget.dismiss_overlay();
+                    let menu = self.focused_menu().map(|mut current| {
+                        loop {
+                            let (menu, opener) = current;
+                            if let Some(widget) = self.inner.pod_mut(menu).widget.as_deref_mut() {
+                                widget.dismiss_overlay();
+                            }
+                            if let Some(parent) = self.inner.containing_menu(opener) {
+                                current = parent;
+                            } else {
+                                self.inner.set_focus(Some(opener));
+                                self.needs_rebuild = true;
+                                break menu;
+                            }
                         }
-                        self.inner.set_focus(Some(opener));
-                        self.needs_rebuild = true;
-                        menu
                     });
                     let mut moved = self.move_focus(ev.modifiers.shift(), None, menu);
                     if menu.is_some() {

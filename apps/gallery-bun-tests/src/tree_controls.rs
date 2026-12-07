@@ -18,7 +18,7 @@ use crate::{
     accessibility::ControlState,
     ime::ImeSnapshot,
     input::KeyModifier,
-    session::{Target, frame_interval, test_error, virtual_duration},
+    session::{Bounds, Target, frame_interval, test_error, virtual_duration},
 };
 
 #[napi(object)]
@@ -275,6 +275,20 @@ impl TreeSession {
             role: target.role,
             label: target.label,
             occurrence,
+        })
+    }
+
+    #[napi]
+    pub fn placed_text_bounds(&self, label: String) -> Result<Bounds> {
+        let rect = self
+            .tester
+            .text_bounds(&label)
+            .ok_or_else(|| Error::from_reason(format!("missing placed text {label:?}")))?;
+        Ok(Bounds {
+            left: rect.x0,
+            top: rect.y0,
+            right: rect.x1,
+            bottom: rect.y1,
         })
     }
 

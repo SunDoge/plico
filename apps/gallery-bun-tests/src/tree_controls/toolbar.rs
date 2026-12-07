@@ -48,7 +48,9 @@ impl Commands {
                     toggle_button("Keep pinned", &mut self.pinned).show(ui);
                     toggle_button("Locked", &mut self.locked).disabled(true).show(ui);
                 });
-                if action_menu("Export format", &mut self.menu).show(ui, &["Export as PDF"]).is_some() {
+                if menu("Export format", &mut self.menu)
+                    .show(ui, &[MenuItem::new("Export as PDF", "Export as PDF")]).is_some()
+                {
                     self.exported += 1;
                 }
                 if button("Duplicate").ghost().show(ui).clicked() {

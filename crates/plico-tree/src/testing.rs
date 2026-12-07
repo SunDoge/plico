@@ -200,6 +200,15 @@ impl<V: TreeView> TreeTester<V> {
             .cloned()
     }
 
+    /// Returns the layout rectangle of a retained text widget, including decorative labels.
+    pub fn text_bounds(&self, label: &str) -> Option<kurbo::Rect> {
+        let tree = &self.source.tree;
+        let id = tree.find_widget::<crate::widgets::TextWidget>(|text| text.content == label)?;
+        (!tree.inner.is_inert(id))
+            .then(|| tree.rect_of(id))
+            .flatten()
+    }
+
     pub fn has_text(&self, label: &str) -> bool {
         self.find(label).is_some()
     }

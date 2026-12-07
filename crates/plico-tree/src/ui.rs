@@ -221,6 +221,14 @@ impl<'t> Ui<'t> {
         result
     }
 
+    pub(crate) fn first_child(&self) -> Option<NodeId> {
+        self.tree
+            .pod(self.parent)
+            .children
+            .first()
+            .map(|&(_, id)| id)
+    }
+
     pub(crate) fn has_declared_sibling(&self) -> bool {
         self.cursor != 0
     }

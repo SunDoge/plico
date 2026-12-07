@@ -15,7 +15,8 @@ pub(super) fn preview(ui: &mut Ui<'_>) {
                 native_menu_button("Desktop actions").tooltip("System commands").show(ui, || {
                     vec![plico::ContextMenuCommand::new("copy", "Copy").into()]
                 });
-                action_menu("Actions", actions).tooltip("Available commands").show(ui, &["Duplicate"]);
+                menu("Actions", actions).tooltip("Available commands")
+                    .show(ui, &[MenuItem::new("Duplicate", "Duplicate")]);
             });
         },
     );
