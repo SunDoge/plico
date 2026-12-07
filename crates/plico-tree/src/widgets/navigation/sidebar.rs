@@ -52,6 +52,7 @@ impl Sidebar {
         let metrics = ui.theme().metrics;
         let spacing = f32::from(metrics.spacing);
         let direction = ui.env::<Direction>().copied().unwrap_or(Direction::Ltr);
+        let background = self.style.background.unwrap_or(Color::Surface);
         let (owner, ()) = ui.widget(self);
         let Some(widget) = sidebar_widget(ui, owner) else {
             unreachable!("the sidebar widget is retained during declaration");
@@ -61,7 +62,7 @@ impl Sidebar {
         let result = ui.with_parent(owner, |ui| {
             scroll()
                 .size_full()
-                .background(Color::Surface)
+                .background(background)
                 .show(ui, |ui| {
                     column()
                         .direction(direction)

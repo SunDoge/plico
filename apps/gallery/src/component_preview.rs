@@ -58,6 +58,24 @@ impl ComponentPreview {
             .map(Self)
     }
 
+    pub(crate) fn labels() -> &'static [&'static str] {
+        LABELS
+    }
+
+    pub(crate) fn from_label(label: &str) -> Option<Self> {
+        LABELS.iter().position(|name| *name == label).map(Self)
+    }
+
+    pub(crate) fn slug(self) -> &'static str {
+        PREVIEWS[self.0].0
+    }
+
+    pub(crate) fn show_retained(self, ui: &mut plico_tree::Ui<'_>) {
+        if let Some(preview) = PREVIEWS[self.0].2 {
+            show_retained(ui, preview);
+        }
+    }
+
     /// Owned-tree view used by standalone desktop and Web previews.
     pub fn tree_view(self, theme: Theme) -> Option<PreviewView> {
         Some(PreviewView {
@@ -97,15 +115,19 @@ impl plico_tree::TreeView for PreviewView {
     }
 
     fn show(&mut self, ui: &mut plico_tree::Ui<'_>) {
-        use plico_tree::prelude::*;
-        column()
-            .size_full()
-            .padding(16.)
-            .align(Align::Center)
-            .justify(Justify::Center)
-            .background(Color::Surface)
-            .show(ui, self.preview);
+        show_retained(ui, self.preview);
     }
+}
+
+fn show_retained(ui: &mut plico_tree::Ui<'_>, preview: TreePreviewFn) {
+    use plico_tree::prelude::*;
+    column()
+        .size_full()
+        .padding(16.)
+        .align(Align::Center)
+        .justify(Justify::Center)
+        .background(Color::Surface)
+        .show(ui, preview);
 }
 
 #[component]
@@ -126,9 +148,9 @@ pub(super) fn browser(cx: &mut UiContext<'_>) {
                 ..Default::default()
             },
         );
-        if let Some(index) = LABELS.iter().position(|item| *item == label) {
+        if let Some(preview) = ComponentPreview::from_label(&label) {
             column(cx).grow(1.).min_height(0.).width_percent(100.) + |cx| {
-                cx.keyed(PREVIEWS[index].0, |cx| ComponentPreview(index).show(cx));
+                cx.keyed(preview.slug(), |cx| preview.show(cx));
             };
         }
     };

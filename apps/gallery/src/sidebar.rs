@@ -1,5 +1,8 @@
 //! A grouped desktop source list: subdued icons, compact rows and one selected route.
-use crate::{Gallery, LOGO, Page, icons};
+use crate::{
+    Gallery, LOGO,
+    retained_sidebar::{SECTIONS, route_icon},
+};
 use plico::{Route, prelude::*};
 
 #[component]
@@ -36,58 +39,7 @@ pub fn show(cx: &mut UiContext, app: &mut Gallery) {
                 .background(Color::Panel).height(0.).grow(1.).scroll_y(true).gap(16).min_width(0.)
                 .margin_left(-10).margin_right(-10).padding_left(10).padding_right(10) + |cx|
             {
-                for (section, title, routes) in [
-                    (
-                        "sidebar-workspace",
-                        "Workspace",
-                        &[Page::Workspace, Page::ComponentBrowser][..],
-                    ),
-                    (
-                        "sidebar-experiments",
-                        "Experiments",
-                        &[
-                            Page::LiquidGlass,
-                            Page::LiquidGlassShowcase,
-                            Page::MotionWall,
-                            Page::SakugaVfx,
-                            Page::Effects,
-                            Page::Glass,
-                            Page::ShaderPlayground,
-                        ][..],
-                    ),
-                    (
-                        "sidebar-components",
-                        "Components",
-                        &[
-                            Page::Layout,
-                            Page::Controls,
-                            Page::ComponentKit,
-                            Page::CuiShowcase,
-                            Page::Lists,
-                            Page::DataTable,
-                            Page::Charts,
-                            Page::TreeView,
-                            Page::Calendar,
-                            Page::Localization,
-                            Page::Patterns,
-                            Page::NodeEditor,
-                            #[cfg(not(target_arch = "wasm32"))]
-                            Page::DiffViewer,
-                        ][..],
-                    ),
-                    (
-                        "sidebar-demos",
-                        "Demos",
-                        &[
-                            Page::Motion,
-                            Page::BlackHole,
-                            Page::Images,
-                            Page::Markdown,
-                            Page::Game2048,
-                            Page::Mines,
-                        ][..],
-                    ),
-                ] {
+                for &(section, title, routes) in SECTIONS {
                     cx.keyed(section, |cx| {
                         column(cx).gap(2) + |cx| {
                             if labelled {
@@ -156,28 +108,4 @@ fn entry(
             text(cx, label).font_size(m.font_size).weight(400).ellipsis(true).min_width(0.).opacity(reveal);
         }
     }).response
-}
-
-fn route_icon(page: Page) -> &'static SvgAsset {
-    match page {
-        Page::Workspace => &icons::FOLDER,
-        Page::ComponentBrowser => &icons::LAYOUT_GRID,
-        Page::Layout | Page::Game2048 | Page::Mines => &icons::LAYOUT_GRID,
-        Page::Controls | Page::Localization => &icons::SLIDERS_HORIZONTAL,
-        Page::Lists | Page::DataTable | Page::TreeView => &icons::LIST,
-        Page::Charts => &icons::LAYERS,
-        Page::Calendar => &icons::LAYOUT_GRID,
-        Page::Patterns | Page::ComponentKit | Page::CuiShowcase | Page::NodeEditor => {
-            &icons::LAYERS
-        }
-        Page::LiquidGlass
-        | Page::LiquidGlassShowcase
-        | Page::MotionWall
-        | Page::SakugaVfx
-        | Page::Effects
-        | Page::ShaderPlayground => &icons::SPARKLES,
-        Page::Motion | Page::Glass | Page::BlackHole => &icons::SPARKLES,
-        Page::Images => &icons::LAYERS,
-        Page::Markdown | Page::DiffViewer => &icons::MESSAGE_SQUARE,
-    }
 }

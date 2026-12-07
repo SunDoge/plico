@@ -40,6 +40,7 @@ pub struct SwitchConfig {
 
 enum Controls {
     Preview(PreviewView),
+    Browser(Box<BrowserFixture>),
     Calendar(calendar::Fixture),
     Sidebar(sidebar::Fixture),
     Toolbar(toolbar::Fixture),
@@ -55,10 +56,10 @@ enum Controls {
 
 impl TreeView for Controls {
     fn theme(&self) -> Theme {
-        if let Self::Preview(view) = self {
-            view.theme()
-        } else {
-            Theme::light()
+        match self {
+            Self::Preview(view) => view.theme(),
+            Self::Browser(view) => view.shell.theme(),
+            _ => Theme::light(),
         }
     }
 
@@ -67,12 +68,20 @@ impl TreeView for Controls {
             view.show(ui);
             return;
         }
+        if let Self::Browser(view) = self {
+            view.shell.show(ui, |ui, page, language| {
+                if page == gallery::Page::ComponentBrowser {
+                    view.browser.show(ui, language);
+                }
+            });
+            return;
+        }
         if let Self::Alert(alert) = self {
             alert.show(ui);
             return;
         }
         column().align(Align::Start).show(ui, |ui| match self {
-            Self::Preview(_) | Self::Alert(_) => unreachable!(),
+            Self::Preview(_) | Self::Browser(..) | Self::Alert(_) => unreachable!(),
             Self::Calendar(fixture) => fixture.show(ui),
             Self::Sidebar(fixture) => fixture.show(ui),
             Self::Toolbar(fixture) => fixture.show(ui),
@@ -703,6 +712,17 @@ impl TreeSession {
         self.apply(Command::PointerMove { x: to_x, y: to_y })?;
         self.apply(Command::PointerUp { x: to_x, y: to_y })
     }
+}
+
+#[derive(Default)]
+struct BrowserFixture {
+    shell: gallery::retained_shell::Shell,
+    browser: gallery::retained_browser::ComponentBrowser,
+}
+
+#[napi]
+pub fn mount_component_browser() -> TreeSession {
+    TreeSession::mount(TreeTester::new(Controls::Browser(Box::default())))
 }
 
 #[napi]

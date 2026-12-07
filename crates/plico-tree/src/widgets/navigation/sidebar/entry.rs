@@ -19,6 +19,7 @@ pub struct SidebarEntry<'a> {
     disabled: bool,
     key: Option<Key>,
     icon: Option<&'a SvgAsset>,
+    label_opacity: f32,
 }
 
 pub fn sidebar_entry<'a>(label: impl Into<Cow<'a, str>>, selected: bool) -> SidebarEntry<'a> {
@@ -28,6 +29,7 @@ pub fn sidebar_entry<'a>(label: impl Into<Cow<'a, str>>, selected: bool) -> Side
         disabled: false,
         key: None,
         icon: None,
+        label_opacity: 1.,
     }
 }
 
@@ -39,6 +41,12 @@ impl<'a> SidebarEntry<'a> {
 
     pub fn icon(mut self, icon: &'a SvgAsset) -> Self {
         self.icon = Some(icon);
+        self
+    }
+
+    /// Fade the visual label while retaining the item's accessible name.
+    pub fn label_opacity(mut self, opacity: f32) -> Self {
+        self.label_opacity = opacity.clamp(0., 1.);
         self
     }
 
@@ -116,6 +124,7 @@ impl<'a> SidebarEntry<'a> {
                     .ellipsis(true)
                     .grow(1.)
                     .color(color)
+                    .opacity(self.label_opacity)
                     .semantic_hidden()
                     .show(ui);
                 trailing(ui);

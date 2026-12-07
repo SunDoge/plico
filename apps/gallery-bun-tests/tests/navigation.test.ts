@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mountGallery, mountRetainedPreview } from "../generated";
+import { mountComponentBrowser, mountGallery, mountRetainedPreview } from "../generated";
 import { checkFrames } from "../support/frames";
 import { hz120, target } from "./fixtures";
 
@@ -54,8 +54,11 @@ test("tree supports keyboard disclosure and pointer selection", () => {
   expect(ui.control(file).selected).toBe(true);
 });
 
-test("sidebar moves monotonically at 120 Hz and returns to its starting position", () => {
-  const ui = mountGallery();
+test.each([
+  ["current Gallery", mountGallery],
+  ["retained shell", mountComponentBrowser],
+] as const)("sidebar moves monotonically at 120 Hz and returns to its starting position (%s)", (_, mount) => {
+  const ui = mount();
   ui.resize(1120, 820);
   const heading = target("label", "Workspace / Gallery");
   const toggle = target("button", "Toggle navigation");
