@@ -42,7 +42,6 @@ mod text_input_client;
 mod toggle;
 mod tooltip;
 mod tracked_scroll;
-mod transition;
 mod view;
 
 pub(crate) use adapter::Adapter;

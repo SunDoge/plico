@@ -1,6 +1,6 @@
 //! Declaration settling, frame construction and retained scene caching.
 use crate::view::HostViewChild;
-use crate::{Adapter, BackendStats, FontAsset, HostView, rgb, transition};
+use crate::{Adapter, BackendStats, FontAsset, HostView, rgb};
 use peniko::Color;
 use plico::{Engine, Entity};
 use plico_renderer::{
@@ -96,7 +96,7 @@ pub struct Source<V: HostView> {
     pending: bool,
     text_generation: Option<usize>,
     viewport: Option<(f32, f32)>,
-    transition: transition::ThemeTransition,
+    transition: plico_renderer::theme_transition::ThemeTransition,
     declarations_reused: bool,
     frame_time: Instant,
     clock: Box<dyn plico::Clock>,
@@ -1396,8 +1396,8 @@ impl<V: HostView> FrameSource for Source<V> {
             self.transition.compose(
                 scene,
                 self.engine.theme(),
-                (width, height, scale),
-                self.frame_time,
+                (width as f32, height as f32, scale),
+                self.frame_time.saturating_duration_since(self.clock_epoch),
             );
         }
     }

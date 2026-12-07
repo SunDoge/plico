@@ -8,7 +8,7 @@ use plico_renderer::{
     layout::PlacedNode,
     platform::{EmbeddedViewFocus, EmbeddedViewPlacement},
 };
-use std::{ops::Range, sync::Arc};
+use std::{ops::Range, sync::Arc, time::Duration};
 use web_time::Instant;
 
 use crate::{
@@ -21,6 +21,7 @@ use crate::{
 
 mod effects;
 pub(crate) mod hosted;
+mod theme;
 
 /// Minimal application contract for `plico-tree` views.
 pub trait TreeView {
@@ -29,6 +30,11 @@ pub trait TreeView {
     }
 
     fn show(&mut self, ui: &mut Ui<'_>);
+
+    /// Duration of the window's circular reveal when its palette changes.
+    fn theme_transition_duration(&self) -> Duration {
+        Duration::ZERO
+    }
 
     fn set_wake_callback(&mut self, _wake: WakeCallback) {}
 
@@ -63,6 +69,7 @@ pub struct TreeSource<V: TreeView> {
     effects: effects::Effects,
     viewport: Size,
     background: Option<peniko::Color>,
+    theme_transition: Option<Box<plico_renderer::theme_transition::ThemeTransition>>,
     clock: Option<Box<dyn plico::Clock>>,
     last_clock_now: std::time::Duration,
     initialized: bool,
@@ -80,6 +87,7 @@ impl<V: TreeView> TreeSource<V> {
             effects: effects::Effects::default(),
             viewport: Size::new(800., 600.),
             background: None,
+            theme_transition: None,
             clock: None,
             last_clock_now: std::time::Duration::ZERO,
             initialized: false,
@@ -91,6 +99,7 @@ impl<V: TreeView> TreeSource<V> {
     /// Construct a `TreeSource` driven by an injected deterministic [`plico::Clock`].
     pub fn with_clock(view: V, clock: impl plico::Clock + 'static) -> Self {
         let mut source = Self::new(view);
+        source.enable_theme_transition();
         let now = clock.now();
         source.last_clock_now = now;
         source.tree.set_time(crate::style::FrameTime {
@@ -210,6 +219,7 @@ impl<V: TreeView> TreeSource<V> {
         self.invalidate_due_hosted_frames();
         self.tree
             .paint_scene(scene, tcx, viewport, self.background.is_none());
+        self.compose_theme_transition(scene, viewport, scale);
     }
 
     fn settle(&mut self) {
@@ -221,6 +231,7 @@ impl<V: TreeView> TreeSource<V> {
         self.tree.declare(|ui| view.show(ui));
         let again = self.tree.needs_rebuild | self.view.commit_declaration();
         if again {
+            self.tree.set_theme(self.view.theme());
             let view = &mut self.view;
             self.tree.declare(|ui| view.show(ui));
             let _ = self.view.commit_declaration();
@@ -388,6 +399,7 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
         self.invalidate_due_hosted_frames();
         self.tree
             .paint_scene(scene, tcx, self.viewport, self.background.is_none());
+        self.compose_theme_transition(scene, self.viewport, scale);
         let paint_ms = start_paint.elapsed().as_secs_f64() * 1000.;
 
         if self.semantics_enabled {
@@ -400,6 +412,11 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
 
     fn set_embedded_view_underlays(&mut self, views: &[plico::EmbeddedViewKey]) {
         if self.tree.inner.embedded_views.registered != views {
+            if self.tree.inner.embedded_views.registered.is_empty() != views.is_empty()
+                && let Some(transition) = &mut self.theme_transition
+            {
+                transition.reset_endpoints();
+            }
             self.tree.inner.embedded_views.registered = views.to_vec();
             self.request_rebuild();
         }
@@ -663,6 +680,7 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
 
     fn has_anim(&self) -> bool {
         (self.initialized && self.tree.needs_rebuild)
+            || self.theme_transition_active()
             || (self.clock.is_some()
                 && (self.tree.animation_requested()
                     || self.tree.paint_frame_requested()
@@ -709,6 +727,7 @@ impl<V: TreeView> FrameSource for TreeSource<V> {
     }
 
     fn handle_event(&mut self, event: UiEvent) -> EventResponse {
+        self.update_theme_origin(&event);
         if let Some(clock) = &self.clock {
             self.tree.inner.event_time = clock.now();
         }

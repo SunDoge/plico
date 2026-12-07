@@ -1,6 +1,6 @@
 //! Opt-in real application coverage; no display server is needed.
 #![cfg(all(feature = "wgpu", target_os = "linux"))]
-use gallery::{Gallery, Page, i18n::Language, retained_gallery::RetainedGallery};
+use gallery::{Page, i18n::Language, retained_gallery::RetainedGallery};
 use plico::{Route, VirtualClock};
 use plico_desktop::Source;
 use plico_renderer::{FrameSource, Scene, TextContext};
@@ -64,16 +64,37 @@ fn retained_gallery_damage_matches_full_replay() {
 
 #[test]
 #[ignore = "requires a working wgpu adapter and system fonts"]
-fn zoomed_surface_host_measures_and_paints_native_text_at_the_same_scale() {
-    use plico_desktop::{SurfaceSource, ZoomSource};
-    use plico_renderer::PaintCommand;
-    let app = Gallery::default();
-    let widget = plico_renderer::image_surface::ImageSurface::new(Default::default());
-    let mut source = ZoomSource::new(Box::new(SurfaceSource::new(
-        plico_desktop::NativeApp(app),
-        widget,
-        "image-preview",
-    )));
+fn zoomed_surface_host_measures_and_paints_text_at_the_same_scale() {
+    use plico_desktop::ZoomSource;
+    use plico_renderer::image_surface::ImageSurface;
+    use plico_tree::prelude::*;
+    use std::{cell::RefCell, rc::Rc};
+
+    struct ZoomedGallery {
+        gallery: RetainedGallery,
+        image: Rc<RefCell<ImageSurface>>,
+    }
+
+    impl TreeView for ZoomedGallery {
+        fn show(&mut self, ui: &mut Ui<'_>) {
+            column().size_full().show(ui, |ui| {
+                self.gallery.show(ui);
+                hosted(&self.image)
+                    .absolute(360., 80.)
+                    .size(240., 160.)
+                    .show(ui);
+                row().absolute(360., 50.).width(56.).show(ui, |ui| {
+                    text("plico").font_size(20.).weight(650).wrap(true).show(ui);
+                });
+            });
+        }
+    }
+
+    let mut source = ZoomSource::new(Box::new(TreeSource::new(ZoomedGallery {
+        gallery: RetainedGallery::default(),
+        image: Rc::new(RefCell::new(ImageSurface::new(Default::default()))),
+    })));
+    source.set_semantics_enabled(true);
     let controller = source.controller();
     let mut renderer = pollster::block_on(Renderer::new()).unwrap();
     let mut oracle = pollster::block_on(Renderer::new()).unwrap();
@@ -90,27 +111,16 @@ fn zoomed_surface_host_measures_and_paints_native_text_at_the_same_scale() {
             "measurement scale was not synchronized"
         );
         let generation = text.cache_generation();
-        let mut geometry = TextContext::new();
-        oracle.configure_text(&mut geometry, zoom).unwrap();
-        let flattened = scene.flattened();
-        let logo = flattened
-            .commands
-            .iter()
-            .find_map(|command| match command {
-                PaintCommand::Paragraph { request, .. } if request.text.as_ref() == "plico" => {
-                    Some(request.clone())
-                }
-                _ => None,
-            })
+        let snapshot = source.semantic_snapshot().unwrap();
+        let logo = snapshot
+            .exposed_nodes()
+            .into_iter()
+            .find(|node| node.label.as_deref() == Some("plico"))
             .unwrap();
-        let paragraph = geometry.native_paragraph(logo.clone()).unwrap();
-        assert!(
-            paragraph.metrics().height < logo.font_size * 1.8,
-            "logo wrapped after zoom={zoom}: request={logo:?}, width={}, height={}, intrinsic={:?}",
-            paragraph.metrics().width,
-            paragraph.metrics().height,
-            paragraph.metrics().intrinsic
-        );
+        let [x0, y0, _, y1] = logo.bounds.map(f64::from);
+        assert!((x0 / zoom - 360.).abs() < 1., "logo moved at zoom {zoom}");
+        assert!((y0 / zoom - 50.).abs() < 1., "logo moved at zoom {zoom}");
+        assert!((y1 - y0) / zoom < 36., "logo wrapped at zoom {zoom}");
         let expected = oracle
             .render_scene(&scene, [1120, 820], [1.; 4], false)
             .unwrap();

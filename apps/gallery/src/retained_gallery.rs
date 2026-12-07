@@ -74,6 +74,10 @@ impl TreeView for RetainedGallery {
         self.shell.theme()
     }
 
+    fn theme_transition_duration(&self) -> std::time::Duration {
+        std::time::Duration::from_millis(200)
+    }
+
     #[cfg(all(feature = "host", not(target_arch = "wasm32")))]
     fn set_wake_callback(&mut self, wake: plico_renderer::WakeCallback) {
         self.images.set_wake_callback(wake);

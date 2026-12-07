@@ -1,11 +1,10 @@
 //! Presentation-only theme transition: no intermediate palettes or text shaping.
+use crate::Scene;
 use kurbo::{Affine, Circle};
 use plico::Theme;
-use plico_renderer::Scene;
 use std::time::Duration;
-use web_time::Instant;
 
-pub(crate) struct ThemeTransition {
+pub struct ThemeTransition {
     duration: Duration,
     enabled: bool,
     theme: Option<Theme>,
@@ -16,7 +15,7 @@ pub(crate) struct ThemeTransition {
     to_theme: Option<Theme>,
     start_progress: f32,
     end_progress: f32,
-    started: Option<Instant>,
+    started: Option<Duration>,
     size: Option<(u32, u32, u64)>,
     next_origin: Option<(f64, f64)>,
     origin: (f64, f64),
@@ -58,7 +57,7 @@ impl ThemeTransition {
         self.duration = duration;
         self.clear_animation();
     }
-    pub(crate) fn reset_endpoints(&mut self) {
+    pub fn reset_endpoints(&mut self) {
         self.last = None;
         self.theme = None;
         self.clear_animation();
@@ -71,10 +70,9 @@ impl ThemeTransition {
         self.to_theme = None;
         self.started = None;
     }
-    fn progress(&self, now: Instant) -> f32 {
+    fn progress(&self, now: Duration) -> f32 {
         let t = self.started.map_or(1., |start| {
-            (now.saturating_duration_since(start).as_secs_f32() / self.duration.as_secs_f32())
-                .clamp(0., 1.)
+            (now.saturating_sub(start).as_secs_f32() / self.duration.as_secs_f32()).clamp(0., 1.)
         });
         let eased = t * t * (3. - 2. * t);
         self.start_progress + (self.end_progress - self.start_progress) * eased
@@ -83,10 +81,9 @@ impl ThemeTransition {
         &mut self,
         scene: &mut Scene,
         theme: Theme,
-        size: (impl Into<f64>, impl Into<f64>, f64),
-        now: Instant,
+        (width, height, scale): (f32, f32, f64),
+        now: Duration,
     ) {
-        let (width, height, scale) = (size.0.into() as f32, size.1.into() as f32, size.2);
         let size = (width.to_bits(), height.to_bits(), scale.to_bits());
         if self.size != Some(size) {
             self.last = None;
@@ -130,7 +127,7 @@ impl ThemeTransition {
         // Store clean endpoints, including live content updates in either palette.
         self.last = Some(scene.clone());
         if let Some(start) = self.started {
-            if now.saturating_duration_since(start) >= self.duration {
+            if now.saturating_sub(start) >= self.duration {
                 self.clear_animation();
             } else {
                 if self.from_theme.is_some_and(|t| t.same_colors(theme)) {
@@ -173,7 +170,7 @@ mod tests {
     }
     #[test]
     fn transition_retargets_and_finishes_with_simulated_time() {
-        let now = Instant::now();
+        let now = Duration::ZERO;
         let light = Theme::default();
         let dark = Theme {
             surface: 0x111111,
@@ -182,15 +179,15 @@ mod tests {
         let a = scene(Color::WHITE);
         let b = scene(Color::BLACK);
         let mut transition = ThemeTransition::default();
-        transition.compose(&mut a.clone(), light, (100, 100, 1.), now);
+        transition.compose(&mut a.clone(), light, (100., 100., 1.), now);
         assert!(!transition.active());
-        transition.compose(&mut b.clone(), dark, (100, 100, 1.), now);
+        transition.compose(&mut b.clone(), dark, (100., 100., 1.), now);
         assert!(transition.active());
         let mut middle = b.clone();
         transition.compose(
             &mut middle,
             dark,
-            (100, 100, 1.),
+            (100., 100., 1.),
             now + Duration::from_millis(100),
         );
         assert_ne!(middle, b);
@@ -198,7 +195,7 @@ mod tests {
         transition.compose(
             &mut reversed,
             light,
-            (100, 100, 1.),
+            (100., 100., 1.),
             now + Duration::from_millis(100),
         );
         assert!(transition.active());
@@ -210,7 +207,7 @@ mod tests {
         transition.compose(
             &mut end,
             light,
-            (100, 100, 1.),
+            (100., 100., 1.),
             now + Duration::from_millis(301),
         );
         assert!(!transition.active());
@@ -218,13 +215,13 @@ mod tests {
     }
     #[test]
     fn rapid_retargets_keep_only_two_clean_endpoints() {
-        let now = Instant::now();
+        let now = Duration::ZERO;
         let mut transition = ThemeTransition::default();
         let light = Theme::light();
         let dark = Theme::dark();
         let a = scene(Color::WHITE);
         let b = scene(Color::BLACK);
-        transition.compose(&mut a.clone(), light, (2560, 1600, 2.), now);
+        transition.compose(&mut a.clone(), light, (2560., 1600., 2.), now);
         for step in 1..=100 {
             let (theme, target) = if step % 2 == 0 {
                 (light, &a)
@@ -235,7 +232,7 @@ mod tests {
             transition.compose(
                 &mut frame,
                 theme,
-                (2560, 1600, 2.),
+                (2560., 1600., 2.),
                 now + Duration::from_millis(step * 30),
             );
             assert_eq!(
@@ -248,7 +245,7 @@ mod tests {
         transition.compose(
             &mut final_frame,
             light,
-            (2560, 1600, 2.),
+            (2560., 1600., 2.),
             now + Duration::from_millis(3201),
         );
         assert_eq!(final_frame, a);
@@ -257,18 +254,18 @@ mod tests {
     }
     #[test]
     fn resize_and_reduced_motion_do_not_leave_animation_running() {
-        let now = Instant::now();
+        let now = Duration::ZERO;
         let a = Theme::default();
         let b = Theme { surface: 0, ..a };
         let mut t = ThemeTransition::default();
         let mut s = Scene::new();
-        t.compose(&mut s, a, (100, 100, 1.), now);
-        t.compose(&mut s, b, (100, 100, 1.), now);
+        t.compose(&mut s, a, (100., 100., 1.), now);
+        t.compose(&mut s, b, (100., 100., 1.), now);
         assert!(t.active());
-        t.compose(&mut s, b, (200, 100, 1.), now);
+        t.compose(&mut s, b, (200., 100., 1.), now);
         assert!(!t.active());
         t.set_duration(Duration::ZERO);
-        t.compose(&mut s, a, (200, 100, 1.), now);
+        t.compose(&mut s, a, (200., 100., 1.), now);
         assert!(!t.active());
     }
 }

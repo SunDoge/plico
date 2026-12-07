@@ -19,7 +19,6 @@ apps/gallery/src/sakuga/speed_slider.rs
 apps/gallery/src/sakuga/splash_switch.rs
 apps/gallery/src/sidebar.rs
 apps/gallery/src/timeline_intro.rs
-apps/gallery/tests/theme_transition.rs
 apps/gallery/tests/wgpu.rs
 crates/plico-bevy/examples/overlay.rs
 crates/plico-nsh/examples/counter.rs
