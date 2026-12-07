@@ -5,7 +5,7 @@ use std::time::Duration;
 use plico::drawing::{BezPath, Drawing, Point, Rect, Shape};
 use plico_tree::prelude::*;
 
-use super::{INK, LAVENDER, PAPER, PINK, VIOLET};
+use super::{LAVENDER, PAPER, PINK, VIOLET};
 
 const WIDTH: f32 = 264.;
 const HEIGHT: f32 = 218.;
@@ -69,62 +69,6 @@ pub(crate) fn impact_demo(ui: &mut Ui<'_>) {
                     *burst = Some(ui.now());
                     ui.request_rebuild();
                 }
-            });
-        },
-    );
-}
-
-pub(crate) fn progress_demo(ui: &mut Ui<'_>) {
-    ui.local(
-        || (false, None::<Duration>, 0.0f64),
-        |(playing, start, progress), ui| {
-            if *playing {
-                let t0 = *start.get_or_insert(ui.now());
-                let elapsed = ui.now().saturating_sub(t0).as_secs_f64();
-                let next = (elapsed / 2.6).clamp(0., 1.);
-                *progress = next;
-                if next < 1. {
-                    ui.request_animation_frame();
-                } else {
-                    *playing = false;
-                }
-            }
-            stage(ui, |ui| {
-                let mut val = *progress;
-                if slider("Upload completion", &mut val, 0.0..=1.0)
-                    .step(0.01)
-                    .width(200.)
-                    .show(ui)
-                    .changed()
-                {
-                    *progress = val;
-                    *playing = false;
-                    *start = None;
-                }
-                row().gap(8.).align(Align::Center).show(ui, |ui| {
-                    if button(if *playing { "Pause" } else { "Play" })
-                        .primary()
-                        .show(ui)
-                        .clicked()
-                    {
-                        if *playing {
-                            *playing = false;
-                        } else {
-                            if *progress >= 1. {
-                                *progress = 0.;
-                            }
-                            *playing = true;
-                            *start = Some(
-                                ui.now()
-                                    .saturating_sub(Duration::from_secs_f64(*progress * 2.6)),
-                            );
-                        }
-                        ui.request_rebuild();
-                    }
-                    if *progress >= 1. {
-                        text("Complete ✓").weight(600).color(INK).show(ui);
-                    }
-                });
             });
         },
     );

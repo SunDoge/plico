@@ -12,13 +12,11 @@ apps/gallery/src/effects.rs
 apps/gallery/src/lib.rs
 apps/gallery/src/liquid_showcase.rs
 apps/gallery/src/sakuga.rs
-apps/gallery/src/sakuga/checkbox.rs
 apps/gallery/src/sakuga/choices.rs
 apps/gallery/src/sakuga/effects.rs
 apps/gallery/src/sakuga/fields.rs
 apps/gallery/src/sakuga/impact_button.rs
 apps/gallery/src/sakuga/overlays.rs
-apps/gallery/src/sakuga/progress.rs
 apps/gallery/src/sakuga/speed_slider.rs
 apps/gallery/src/sakuga/splash_switch.rs
 apps/gallery/src/sakuga/tooltip.rs

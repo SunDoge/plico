@@ -1,4 +1,4 @@
-//! Legacy fixtures still used by Sakuga regression tests.
+//! Legacy Sakuga speech tooltip fixture.
 
 use plico::prelude::*;
 
@@ -13,8 +13,6 @@ impl ComponentPreview {
 #[component]
 pub(super) fn show(slug: &str, ui: &mut UiContext<'_>) {
     let preview = match slug {
-        "checkbox--sakuga-slash" => sakuga::checkbox_demo,
-        "progress--sakuga-storm" => sakuga::storm_progress,
         "tooltip--sakuga-speech" => sakuga::speech_tooltip,
         _ => return,
     };

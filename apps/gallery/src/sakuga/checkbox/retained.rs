@@ -47,7 +47,7 @@ pub(crate) fn preview(ui: &mut Ui<'_>) {
                 ui.request_rebuild();
             }
             for &change in &state.impacts {
-                ui.keyed(change.sequence, |ui| {
+                column().key(change.sequence).absolute(0., 0.).size(264., 218.).show(ui, |ui| {
                     canvas(change, draw_impact).absolute(0., 0.).size(264., 218.).show(ui);
                     let age = now.saturating_sub(change.at).as_secs_f64();
                     if change.checked && age < 0.95 {

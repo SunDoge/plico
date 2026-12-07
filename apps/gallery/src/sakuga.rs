@@ -15,13 +15,12 @@ mod tooltip;
 
 pub(super) use checkbox::preview as retained_checkbox_demo;
 pub(super) use overlays::streak_toast;
-pub(super) use progress::storm_progress;
+pub(super) use progress::storm_progress as retained_progress_demo;
 pub(super) use retained_demos::{
     impact_demo as retained_impact_demo, input_demo as retained_input_demo,
-    progress_demo as retained_progress_demo, radio_demo as retained_radio_demo,
-    rating_demo as retained_rating_demo, slider_demo as retained_slider_demo,
-    switch_demo as retained_switch_demo, toast_demo as retained_toast_demo,
-    tooltip_demo as retained_tooltip_demo,
+    radio_demo as retained_radio_demo, rating_demo as retained_rating_demo,
+    slider_demo as retained_slider_demo, switch_demo as retained_switch_demo,
+    toast_demo as retained_toast_demo, tooltip_demo as retained_tooltip_demo,
 };
 pub(super) use retained_tabs::preview as retained_tabs_demo;
 pub(super) use tooltip::speech_tooltip;
@@ -63,13 +62,6 @@ pub(super) fn slider_demo(cx: &mut UiContext) {
     state.set(value);
 }
 #[component]
-pub(super) fn checkbox_demo(cx: &mut UiContext) {
-    let state = cx.state(|| false);
-    let mut checked = state.get();
-    checkbox::slash_checkbox(cx, "Remember me", &mut checked);
-    state.set(checked);
-}
-#[component]
 pub(super) fn radio_demo(cx: &mut UiContext) {
     let state = cx.state(|| 0);
     let mut selected = state.get();
@@ -96,6 +88,11 @@ pub(super) fn tabs_demo(cx: &mut UiContext) {
     state.set(selected);
 }
 
+#[component]
+fn migrated_study(cx: &mut UiContext) {
+    text(cx, "Available in the retained Gallery.");
+}
+
 type Demo = fn(&mut UiContext);
 
 #[component]
@@ -105,11 +102,11 @@ pub(super) fn page(cx: &mut UiContext) {
         ("Button", impact_demo),
         ("Switch", switch_demo),
         ("Slider", slider_demo),
-        ("Checkbox", checkbox_demo),
+        ("Checkbox", migrated_study),
         ("Radio", radio_demo),
         ("Input", input_demo),
         ("Tabs", tabs_demo),
-        ("Progress", storm_progress),
+        ("Progress", migrated_study),
         ("Rating", rating_demo),
         ("Toast", streak_toast),
         ("Tooltip", speech_tooltip),
