@@ -1,37 +1,8 @@
-use gallery::{
-    Page, calendar::CalendarPage, retained_browser::ComponentBrowser, retained_shell::Shell,
-    workspace::Workspace,
-};
 use napi::bindgen_prelude::{Error, Result};
 use napi_derive::napi;
-use plico_tree::{TreeTester, Ui};
+use plico_tree::TreeTester;
 
 use super::{Controls, TreeSession};
-
-#[derive(Default)]
-pub(super) struct Fixture {
-    pub(super) shell: Shell,
-    browser: ComponentBrowser,
-    workspace: Workspace,
-    calendar: CalendarPage,
-    controls: gallery::retained_controls::ControlsPage,
-    layout: gallery::retained_layout::LayoutPage,
-    lists: gallery::retained_lists::ListsPage,
-}
-
-impl Fixture {
-    pub(super) fn show(&mut self, ui: &mut Ui<'_>) {
-        self.shell.show(ui, |ui, page, language| match page {
-            Page::Workspace => self.workspace.show_retained(ui, language),
-            Page::ComponentBrowser => self.browser.show(ui, language),
-            Page::Calendar => self.calendar.show(ui, language),
-            Page::Controls => self.controls.show(ui, language),
-            Page::Layout => self.layout.show(ui, language),
-            Page::Lists => self.lists.show(ui, language),
-            _ => {}
-        });
-    }
-}
 
 #[napi]
 pub fn mount_retained_gallery() -> TreeSession {

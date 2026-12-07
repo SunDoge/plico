@@ -41,7 +41,7 @@ pub struct SwitchConfig {
 
 enum Controls {
     Preview(PreviewView),
-    Gallery(Box<gallery_shell::Fixture>),
+    Gallery(Box<gallery::retained_gallery::RetainedGallery>),
     Calendar(calendar::Fixture),
     Sidebar(sidebar::Fixture),
     Toolbar(toolbar::Fixture),
@@ -59,7 +59,7 @@ impl TreeView for Controls {
     fn theme(&self) -> Theme {
         match self {
             Self::Preview(view) => view.theme(),
-            Self::Gallery(view) => view.shell.theme(),
+            Self::Gallery(view) => view.theme(),
             _ => Theme::light(),
         }
     }

@@ -1,6 +1,7 @@
 //! Port of Wabou gallery's data-table.tsx sample and project fixture (Apache-2.0).
 //! The six-row model is ordinary Rust; this is not a TanStack Table adapter.
 use plico::prelude::*;
+mod retained;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 

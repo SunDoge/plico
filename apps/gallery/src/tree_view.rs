@@ -1,6 +1,8 @@
 //! Port of Wabou gallery's tree-view.tsx (Apache-2.0), composed from ordinary
 //! Plico buttons. This page does not introduce a backend widget or an ARIA tree.
 use plico::prelude::*;
+mod retained;
+pub use retained::TreePage;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 

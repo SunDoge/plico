@@ -493,6 +493,7 @@ impl Widget for ButtonWidget {
         node.states.expanded = self
             .semantics
             .disclosure
+            .or(self.semantics.aria_expanded)
             .or_else(|| self.semantics.popup.map(|(_, expanded)| expanded));
         node.label = Some(
             self.aria_label
@@ -553,6 +554,7 @@ struct ButtonSemantics {
     focus_visible_only: bool,
     submenu: bool,
     disclosure: Option<bool>,
+    aria_expanded: Option<bool>,
     current_page: bool,
     accordion_header: bool,
     track_menu_hover: bool,
@@ -617,6 +619,12 @@ impl<'t> Button<'t> {
 
     pub fn icon_size(mut self, size: f32) -> Self {
         self.icon_size = size;
+        self
+    }
+
+    /// Expose the expanded state of content associated with this control.
+    pub fn aria_expanded(mut self, expanded: bool) -> Self {
+        self.semantics.aria_expanded = Some(expanded);
         self
     }
 

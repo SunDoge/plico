@@ -32,6 +32,7 @@ mod node_editor_demo;
 mod patterns;
 pub mod retained_browser;
 pub mod retained_controls;
+pub mod retained_gallery;
 pub mod retained_layout;
 pub mod retained_lists;
 pub mod retained_shell;
