@@ -1265,7 +1265,7 @@ pub fn layout_text_styled_overflow(
     }
 
     let unconstrained = layout(tcx, text.clone(), runs.clone(), None);
-    if unconstrained.width() <= max_width.max(0.0) {
+    if unconstrained.len() <= 1 && unconstrained.width() <= max_width.max(0.0) {
         tcx.ellipsis_cache.put(overflow_key, unconstrained.clone());
         return unconstrained;
     }
@@ -1292,7 +1292,7 @@ pub fn layout_text_styled_overflow(
             .collect::<Vec<_>>()
             .into();
         let candidate_layout = layout(tcx, candidate, candidate_runs, None);
-        if candidate_layout.width() <= max_width.max(0.0) {
+        if candidate_layout.len() <= 1 && candidate_layout.width() <= max_width.max(0.0) {
             best = candidate_layout;
             low = middle + 1;
         } else {

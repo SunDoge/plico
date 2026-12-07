@@ -469,7 +469,7 @@ impl Library {
         row().height(36.).shrink(0.).align(Align::Center).gap(8.).padding_x(6.).show(ui, |ui| {
             if let Some(playback) = self.playback.clone() {
                 if let Some(error) = &playback.error {
-                    text(error.as_str()).font_size(12.).color(SUB).show(ui);
+                    text(error.as_str()).font_size(12.).color(SUB).ellipsis(true).show(ui);
                 } else {
                     if icon_button(ui, if playback.paused || playback.ended { "Play" } else { "Pause" },
                         if playback.paused || playback.ended { &PLAY } else { &PAUSE }, false) {
@@ -588,7 +588,7 @@ impl Library {
                         });
                         line(ui);
                         heading(ui, "SOURCE");
-                        text(asset.source()).font_size(12.).color(SUB).show(ui);
+                        text(asset.source()).font_size(12.).color(SUB).ellipsis(true).show(ui);
                         if asset.path.is_some()
                             && button("Copy path").icon(&COPY).ghost().height(32.).show(ui).clicked()
                         {
@@ -611,7 +611,7 @@ impl Library {
             if button_base(asset.title.as_str()).key(asset.id).width_full().height(68.).align(Align::Center).gap(8.)
                 .padding_x(6.).radius(8.).background(BG).hover_background(ACTIVE).show_children(ui, |ui| {
                     image(&asset.thumbnail).width(72.).height(45.).show(ui);
-                    text(asset.title.as_str()).font_size(12.).color(INK).show(ui);
+                    text(asset.title.as_str()).font_size(12.).color(INK).ellipsis(true).show(ui);
                 }).clicked()
             {
                 selected = Some(asset.id);
@@ -646,7 +646,7 @@ impl Library {
                 row().height(28.).shrink(0.).width_full().padding_x(16.).align(Align::Center).background(RAIL)
                     .show(ui, |ui| {
                         let message = if self.importing { "Reading media…" } else { self.notice.as_str() };
-                        text(message).font_size(12.).color(SUB).show(ui);
+                        text(message).font_size(12.).color(SUB).ellipsis(true).show(ui);
                     });
             }
         });
@@ -707,7 +707,7 @@ fn asset_card(ui: &mut Ui<'_>, asset: &Asset, width: f32) -> (bool, bool) {
                 }).clicked();
             row().height(59.).width_full().padding_x(10.).align(Align::Center).gap(7.).show(ui, |ui| {
                 column().width(0.).grow(1.).gap(4.).show(ui, |ui| {
-                    text(asset.title.as_str()).font_size(14.).weight(670).color(INK).show(ui);
+                    text(asset.title.as_str()).font_size(14.).weight(670).color(INK).ellipsis(true).show(ui);
                     row().align(Align::Center).gap(5.).show(ui, |ui| {
                         svg(if asset.kind == Kind::Photo { &IMAGE } else { &FILM }).size(12., 12.).color(SUB)
                             .show(ui);
@@ -717,7 +717,7 @@ fn asset_card(ui: &mut Ui<'_>, asset: &Asset, width: f32) -> (bool, bool) {
                             time_label(asset.duration)
                         } else {
                             format!("{} × {}", asset.dimensions.0, asset.dimensions.1)
-                        }).font_size(10.).color(SUB).show(ui);
+                        }).font_size(10.).color(SUB).ellipsis(true).show(ui);
                     });
                 });
                 result.1 = star_button(ui, asset.favorite);

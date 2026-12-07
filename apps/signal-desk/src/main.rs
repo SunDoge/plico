@@ -483,7 +483,7 @@ fn machine(ui: &mut Ui<'_>, host: &Host, paused: bool, compact: bool) {
             {
                 column().key(index).width(118.).grow(1.).gap(3.).show(ui, |ui| {
                     section_label(ui, key);
-                    text(value).font_size(12.).weight(580).show(ui);
+                    text(value).font_size(12.).weight(580).ellipsis(true).show(ui);
                 });
             }
         });
@@ -536,9 +536,9 @@ fn facts(ui: &mut Ui<'_>, entries: &[(&str, String, Color)]) {
             column().key(index).width(0.).grow(1.).gap(3.).show(ui, |ui| {
                 row().gap(5.).align(Align::Center).show(ui, |ui| {
                     box_().width(5.).height(5.).radius(2.).background(*color).show(ui);
-                    text(*label).font_size(10.).color(Color::Muted).show(ui);
+                    text(*label).font_size(10.).color(Color::Muted).ellipsis(true).show(ui);
                 });
-                text(value.as_str()).font_size(12.).weight(620).show(ui);
+                text(value.as_str()).font_size(12.).weight(620).ellipsis(true).show(ui);
             });
         }
     });
@@ -615,7 +615,7 @@ fn disks(ui: &mut Ui<'_>, storage: &[Storage]) {
         for (index, disk) in storage.iter().enumerate() {
             column().key(index).width_full().gap(4.).show(ui, |ui| {
                 row().width_full().gap(8.).align(Align::Baseline).show(ui, |ui| {
-                    text(disk.name).font_size(11.).weight(580).grow(1.).show(ui);
+                    text(disk.name).font_size(11.).weight(580).grow(1.).ellipsis(true).show(ui);
                     text(disk.capacity).font_size(10.).color(Color::Muted).show(ui);
                     fmt!("{:.0}%", disk.used).font_size(11.).weight(620).show(ui);
                 });

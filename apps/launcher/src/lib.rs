@@ -414,8 +414,8 @@ fn results(ui: &mut Ui<'_>, model: &mut LauncherModel) {
                                 icon(entry.icon).size(19., 19.).show(ui);
                             });
                         column().width(0.).grow(1.).gap(3.).show(ui, |ui| {
-                            text(entry.title).font_size(14.).weight(600).show(ui);
-                            text(entry.detail).font_size(11.).color(Color::Muted).show(ui);
+                            text(entry.title).font_size(14.).weight(600).ellipsis(true).show(ui);
+                            text(entry.detail).font_size(11.).color(Color::Muted).ellipsis(true).show(ui);
                         });
                         text(if matches!(entry.action, Action::Preview) { "预览" } else { "执行" }).font_size(11.)
                             .color(Color::Muted).show(ui);

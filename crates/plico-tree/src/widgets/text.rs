@@ -324,6 +324,7 @@ pub struct FormattedText<'a> {
     color: Color,
     grow: f32,
     opacity: f32,
+    ellipsis: bool,
 }
 
 impl<'a> FormattedText<'a> {
@@ -357,14 +358,15 @@ impl<'a> FormattedText<'a> {
         self
     }
 
+    /// Fit the displayed string on one line without changing its accessible text.
+    pub fn ellipsis(mut self, ellipsis: bool) -> Self {
+        self.ellipsis = ellipsis;
+        self
+    }
+
     #[track_caller]
     pub fn show(self, ui: &mut Ui<'_>) {
-        // Format into Ui's reusable buffer with 0 heap allocations!
-        let formatted_len = {
-            let s = ui.format_into(self.args);
-            s.len()
-        };
-        let _ = formatted_len;
+        ui.format_into(self.args);
         let font_size = self
             .font_size
             .unwrap_or_else(|| f32::from(ui.theme().metrics.font_size));
@@ -383,7 +385,7 @@ impl<'a> FormattedText<'a> {
             semantic_hidden: false,
             status: false,
             current_page: false,
-            ellipsis: false,
+            ellipsis: self.ellipsis,
         };
         let _ = ui.widget(spec);
         ui.tree.format_buf = buf;
@@ -419,6 +421,7 @@ pub fn text_fmt(args: std::fmt::Arguments<'_>) -> FormattedText<'_> {
         color: Color::Foreground,
         grow: 0.,
         opacity: 1.,
+        ellipsis: false,
     }
 }
 
