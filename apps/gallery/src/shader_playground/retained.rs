@@ -7,7 +7,7 @@ use super::{ART_GLASS, Playground, SEARCH_ICON, STUDIES, description, lens_value
 
 #[derive(Default)]
 pub(crate) struct PlaygroundPage {
-    settings: Playground,
+    pub(crate) settings: Playground,
     drop_channel: Option<ValueChannel>,
     drag: Option<(f64, f64)>,
 }

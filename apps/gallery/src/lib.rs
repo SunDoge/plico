@@ -123,7 +123,6 @@ pub struct SpringDemo {
 #[derive(Default, Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct Gallery {
-    #[serde(skip)]
     #[cfg(feature = "inspector")]
     #[serde(skip)]
     pub inspector: plico::widgets::InspectorState,

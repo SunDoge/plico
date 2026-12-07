@@ -21,7 +21,7 @@ export const desktopCases: Selection[] = [
     title: "desktop Gallery host, navigation, sidebar motion, and hosted editor input and zoom",
     package: "gallery",
     directory: "apps",
-    targets: ["lib", { test: "sidebar" }, { test: "theme_transition" }, { example: "code_editor" }, { example: "zoom" }],
+    targets: ["lib", { test: "sidebar" }, { test: "component_state" }, { test: "theme_transition" }, { example: "code_editor" }, { example: "zoom" }],
   },
   {
     title: "desktop controller state and connection lifetimes",

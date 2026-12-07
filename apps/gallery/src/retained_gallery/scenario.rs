@@ -1,6 +1,6 @@
 //! Serializable inputs for Gallery screenshots and recordings.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use super::RetainedGallery;
 use crate::{
@@ -15,12 +15,13 @@ use crate::{
     mines::Mines,
     motion_wall::MotionWall,
     patterns::Patterns,
+    retained_motion::ShaderSettings,
     retained_shell::Shell,
     shader_playground::{Playground, retained::PlaygroundPage},
     workspace::Workspace,
 };
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ScenarioState {
     router: InitialRoute,
@@ -31,6 +32,8 @@ pub struct ScenarioState {
     sidebar_collapsed: bool,
     black_hole: bool,
     count: u32,
+    release_channel: usize,
+    motion_shader: ShaderSettings,
     effects: Effects,
     component_kit: ComponentKit,
     cui_showcase: CuiShowcase,
@@ -43,10 +46,41 @@ pub struct ScenarioState {
     patterns: Patterns,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 struct InitialRoute {
     current: Page,
+}
+
+impl RetainedGallery {
+    /// Capture scene inputs for restoring the selected page in a fresh Gallery.
+    pub fn scenario_state(&self) -> ScenarioState {
+        let navigation = &self.shell.navigation;
+        ScenarioState {
+            router: InitialRoute {
+                current: navigation.page(),
+            },
+            language: navigation.language,
+            dark: self.shell.dark,
+            large: self.shell.large,
+            compact: navigation.compact,
+            sidebar_collapsed: navigation.collapsed,
+            black_hole: self.black_hole,
+            count: self.controls.count,
+            release_channel: self.controls.channel,
+            motion_shader: self.motion.shader_settings,
+            effects: self.effects.clone(),
+            component_kit: self.component_kit.clone(),
+            cui_showcase: self.cui_showcase.clone(),
+            workspace: self.workspace.clone(),
+            mines: self.mines.clone(),
+            game2048: self.game2048.clone(),
+            shader_playground: self.shaders.settings.clone(),
+            liquid_showcase: self.liquid_showcase.clone(),
+            motion_wall: self.motion_wall.clone(),
+            patterns: self.patterns.clone(),
+        }
+    }
 }
 
 impl ScenarioState {
@@ -67,7 +101,9 @@ impl ScenarioState {
             patterns: self.patterns,
             ..Default::default()
         };
-        gallery.controls.set_count(self.count);
+        gallery.controls.count = self.count;
+        gallery.controls.channel = self.release_channel.min(2);
+        gallery.motion.shader_settings = self.motion_shader;
         gallery
     }
 

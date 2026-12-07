@@ -10,19 +10,15 @@ use preferences::Preferences;
 #[derive(Default)]
 pub struct ControlsPage {
     activations: u32,
-    count: u32,
+    pub(crate) count: u32,
     quick_settings: bool,
     action_menu: bool,
     preferences: Preferences,
-    channel: usize,
+    pub(crate) channel: usize,
     release_details: bool,
 }
 
 impl ControlsPage {
-    pub(crate) fn set_count(&mut self, count: u32) {
-        self.count = count;
-    }
-
     #[rustfmt::skip]
     pub fn show(&mut self, ui: &mut Ui<'_>, language: i18n::Language) {
         let locale = i18n::catalog(language);

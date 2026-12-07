@@ -159,7 +159,12 @@ frame.write_png(output)?;
 低层 frame source 使用 `capture(&mut source, CaptureOptions::new(width, height))`，原生 widget source 可用
 `render_source`。声明、脚本事件几何和最终绘制复用同一套文字服务。
 
-Gallery 的截图、录制和交互窗口共用同一棵界面树。已有场景可以直接运行：
+Gallery 的截图、录制和交互窗口共用同一套 Tree 界面。应用可以调用
+`RetainedGallery::scenario_state()`，把当前页面、显示偏好和支持的演示设置序列化为
+`ScenarioState`。用 `ScenarioState::gallery()` 恢复时会创建新的界面实例。发布频道、着色器的
+暂停状态和曝光值可随场景保存。
+
+已有场景可以直接运行：
 
 ```sh
 mkdir -p reports

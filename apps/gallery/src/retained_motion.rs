@@ -15,7 +15,13 @@ pub(crate) struct MotionPage {
     expanded: bool,
     sprung: bool,
     timeline: timeline::Intro,
-    shader_paused: bool,
+    pub(crate) shader_settings: ShaderSettings,
+}
+
+#[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub(crate) struct ShaderSettings {
+    paused: bool,
     exposure: f64,
 }
 
@@ -146,19 +152,20 @@ impl MotionPage {
             row().gap(8.).align(Align::Center).wrap(true).show(ui, |ui| {
                 text(l.text("custom-shader", "Custom shader")).font_size(17.).weight(650).grow(1.).show(ui);
                 text(l.text("exposure", "Exposure")).font_size(12.).color(Color::Muted).show(ui);
-                slider("Exposure", &mut self.exposure, -1.0..=1.0).step(0.05).width(120.).show(ui);
-                let label = if self.shader_paused {
+                slider("Exposure", &mut self.shader_settings.exposure, -1.0..=1.0).step(0.05).width(120.)
+                    .show(ui);
+                let label = if self.shader_settings.paused {
                     l.text("resume-shader", "Resume shader")
                 } else {
                     l.text("pause-shader", "Pause shader")
                 };
                 if button(label).ghost().font_size(12.).show(ui).clicked() {
-                    self.shader_paused = !self.shader_paused;
+                    self.shader_settings.paused = !self.shader_settings.paused;
                     ui.request_rebuild();
                 }
             });
-            shader(&AURORA).width_full().height(110.).values(&[(0.8 + self.exposure * 0.7) as f32]).animated(true)
-                .paused(self.shader_paused).show(ui).expect("valid aurora shader");
+            shader(&AURORA).width_full().height(110.).values(&[(0.8 + self.shader_settings.exposure * 0.7) as f32])
+                .animated(true).paused(self.shader_settings.paused).show(ui).expect("valid aurora shader");
             text(l.text(
                 "native-gpu-surface-injected-clock-retained-resources",
                 "Native GPU surface · injected clock · retained resources",
