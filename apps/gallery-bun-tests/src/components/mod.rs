@@ -15,7 +15,6 @@ mod mobile_back;
 mod mobile_navigation;
 mod selection;
 mod shortcuts;
-mod workspace;
 
 impl Session {
     fn mount_component(view: impl HostView + 'static, width: u32, height: u32) -> Result<Self> {

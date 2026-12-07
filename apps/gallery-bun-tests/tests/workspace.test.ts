@@ -1,15 +1,20 @@
 import { expect, test } from "bun:test";
-import { mountWorkspace } from "../generated";
+import { mountRetainedGallery } from "../generated";
 import { button, target } from "./fixtures";
 
 test("workspace keeps preferences project-local through save, archive and restore", () => {
-  const ui = mountWorkspace();
+  const ui = mountRetainedGallery();
   ui.semanticClick(target("checkbox", "Save automatically"));
   expect(ui.workspaceState().projects[0]).toMatchObject({
     draftAutosave: true,
     savedAutosave: false,
   });
   ui.semanticClick(button("Save changes"));
+  expect(ui.workspaceState().projects[0].savedAutosave).toBe(true);
+  ui.click(target("treeitem", "Component browser"));
+  expect(ui.visible(target("combobox", "Component browser"))).toBe(true);
+  ui.click(target("treeitem", "Workspace"));
+  expect(ui.control(target("checkbox", "Save automatically")).checked).toBe("on");
   expect(ui.workspaceState().projects[0].savedAutosave).toBe(true);
   ui.semanticClick(button("Docs"));
   expect(ui.workspaceState().selected).toBe(2);

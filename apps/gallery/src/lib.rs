@@ -1,5 +1,5 @@
 mod black_hole;
-mod calendar;
+pub mod calendar;
 mod charts;
 mod color_icons;
 pub mod data_table;

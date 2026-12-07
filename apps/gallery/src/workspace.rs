@@ -1,3 +1,5 @@
+mod retained;
+
 use crate::components::{icon_button, project_tile};
 use plico::prelude::*;
 

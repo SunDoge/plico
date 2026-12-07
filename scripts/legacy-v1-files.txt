@@ -5,7 +5,6 @@ apps/gallery-bun-tests/src/components/mobile_back.rs
 apps/gallery-bun-tests/src/components/mobile_navigation.rs
 apps/gallery-bun-tests/src/components/selection.rs
 apps/gallery-bun-tests/src/components/shortcuts.rs
-apps/gallery-bun-tests/src/components/workspace.rs
 apps/gallery-bun-tests/src/fixtures.rs
 apps/gallery/examples/diff_editor.rs
 apps/gallery/examples/rich_text.rs

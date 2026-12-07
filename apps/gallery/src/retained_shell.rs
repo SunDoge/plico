@@ -45,9 +45,8 @@ impl Shell {
                         checkbox(catalog.text("large-text", "Large text"), &mut self.large).show(ui);
                     });
                     let current = self.navigation.page;
-                    ui.keyed(current as usize, |ui| {
-                        page(ui, current, self.navigation.language)
-                    });
+                    column().key(current as usize).width_full().height(0.).min_height(0.).grow(1.)
+                        .show(ui, |ui| page(ui, current, self.navigation.language));
                 });
         });
         if (self.dark, self.large) != before {

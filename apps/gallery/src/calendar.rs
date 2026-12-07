@@ -1,4 +1,7 @@
 //! Compact month pickers: a selected date and a continuous date range.
+mod retained;
+pub use retained::CalendarPage;
+
 use crate::heading;
 use plico::prelude::*;
 use plico::{CalendarDate, CalendarState, WeekStart};

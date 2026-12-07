@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mountComponentBrowser, mountGallery } from "../generated";
+import { mountRetainedGallery, mountGallery } from "../generated";
 import { target } from "./fixtures";
 
 test("the desktop sidebar opens registered previews and searchable variants", () => {
@@ -29,7 +29,7 @@ test.each([
   ["English", false, "Component browser"],
   ["Chinese", true, "组件浏览器"],
 ] as const)("the retained browser mounts and replaces registered previews (%s)", (_, chinese, label) => {
-  const ui = mountComponentBrowser();
+  const ui = mountRetainedGallery();
   ui.resize(1120, 820);
   if (chinese) ui.click(target("button", "中文"));
   const navigation = target("tree", chinese ? "导航" : "Navigation");
