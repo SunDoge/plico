@@ -213,13 +213,13 @@ cargo test -p plico-desktop --test structural_sync
 cargo test -p services-demo --test native_services
 ```
 
-探针使用实际 render_retained_frame 路径，包含声明、后端同步和 CPU 场景编码；
-无窗口、GPU 提交和显示刷新，也不导出整份 owned PlacedNode 数组。
-每种场景先预热 20 帧，再统计 200 帧。每帧显式请求重建，
-“无变化”并非完全空闲窗口。分配统计使用进程级 allocator，
-统计分配/realloc 请求次数与请求字节总和，不是存活内存或峰值内存。
+探针现在通过 `TreeSource::render_frame` 测量声明、布局与 CPU Scene 编码。
+每种场景先预热 20 帧，再统计 200 帧，每帧显式请求声明。输出包含
+构建与绘制时间、布局和绘制节点计数。进程级 allocator 记录分配与 realloc
+的请求次数和字节数。运行无需创建窗口或提交 GPU。
 
-2026-10-20 本机 release 单次运行，1,000 个固定文字节点与一个动态容器：
+下表是 2026-10-20 原 `Source` 实现的历史基线。当时使用 1,000 个固定文字节点和
+一个动态容器，后端同步节点计数来自旧管线。
 
 | 场景 | P50 | P95 | P99 | 分配次数/帧 | 请求字节/帧 | 后端同步节点/帧 |
 |---|---:|---:|---:|---:|---:|---:|

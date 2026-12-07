@@ -1,20 +1,20 @@
 //! cargo run -p plico-desktop --features desktop-integration --example desktop-integration
-use plico::prelude::*;
-use plico_desktop::{HostView, Source, WindowOptions, desktop::*};
+use plico_desktop::{WindowOptions, desktop::*};
+use plico_tree::prelude::*;
 struct Demo {
     native: DesktopClient,
     status: String,
     next: u64,
 }
-impl HostView for Demo {
+impl TreeView for Demo {
     #[component]
     #[rustfmt::skip]
-    fn show(&mut self, cx: &mut UiContext) {
-        column(cx).padding(32).gap(16).width_percent(100.) + |cx| {
-            text(cx, "Native desktop services").font_size(24).weight(650);
-            text(cx, "Close to hide; use the tray menu to restore or quit.");
-            text(cx, &self.status);
-            if button(cx).text("Send notification").clicked() {
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        column().padding(32.).gap(16.).width_full().show(ui, |ui| {
+            text("Native desktop services").font_size(24.).weight(650).show(ui);
+            text("Close to hide; use the tray menu to restore or quit.").show(ui);
+            text(&self.status).show(ui);
+            if button("Send notification").show(ui).clicked() {
                 self.next += 1;
                 let request = plico_desktop::NotificationRequest {
                     title: "Plico desktop example".into(),
@@ -26,8 +26,9 @@ impl HostView for Demo {
                     Ok(()) => "Notification queued".into(),
                     Err(error) => error.to_string(),
                 };
+                ui.request_rebuild();
             }
-        };
+        });
     }
     fn poll_updates(&mut self) -> bool {
         let mut changed = false;
@@ -80,11 +81,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     })?;
     plico_desktop::run_windows(
         vec![(
-            Box::new(Source::new(Demo {
-                native,
-                status: "Ready".into(),
-                next: 0,
-            })),
+            Box::new(TreeSource::with_clock(
+                Demo {
+                    native,
+                    status: "Ready".into(),
+                    next: 0,
+                },
+                plico::SystemClock::default(),
+            )),
             WindowOptions::new().title("Plico desktop example"),
         )],
         plico_desktop::EventLoopOptions {

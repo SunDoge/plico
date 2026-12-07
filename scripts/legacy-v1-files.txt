@@ -22,14 +22,10 @@ apps/gallery/src/timeline_intro.rs
 apps/gallery/tests/theme_transition.rs
 apps/gallery/tests/wgpu.rs
 crates/plico-bevy/examples/overlay.rs
-crates/plico-desktop/examples/desktop-integration.rs
 crates/plico-desktop/examples/flatten_profile.rs
 crates/plico-desktop/examples/memo_backend_probe.rs
-crates/plico-desktop/examples/performance.rs
 crates/plico-desktop/examples/scene_work.rs
 crates/plico-desktop/examples/scroll_work.rs
-crates/plico-desktop/examples/state_style.rs
-crates/plico-desktop/examples/text_scroll_probe.rs
 crates/plico-dev/examples/task_service.rs
 crates/plico-nsh/examples/counter.rs
 crates/plico-nsh/examples/update_cost.rs
@@ -37,11 +33,9 @@ crates/plico-nsh/examples/vault_updates.rs
 crates/plico-runtime/examples/scroll_cost.rs
 crates/plico-tui/examples/queue.rs
 crates/plico-water/examples/water.rs
-crates/plico-wgpu/examples/scene_counter.rs
 crates/plico/examples/allocations.rs
 crates/plico/examples/custom_widget.rs
 crates/plico/examples/declaration_churn.rs
-crates/plico/examples/local_state.rs
 crates/plico/examples/memo_probe.rs
 crates/plico/examples/native_children.rs
 crates/plico/examples/operator_children.rs

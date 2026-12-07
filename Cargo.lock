@@ -8870,6 +8870,7 @@ dependencies = [
  "plico-native",
  "plico-renderer",
  "plico-runtime",
+ "plico-tree",
  "pollster 1.0.1",
  "raw-window-handle",
  "resvg 0.48.1",

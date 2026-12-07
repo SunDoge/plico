@@ -1,7 +1,6 @@
 //! Reproducible CPU/allocation probe. Run with --release; no window or GPU.
-use plico::prelude::*;
-use plico_desktop::{HostView, Source};
-use plico_renderer::{Scene, TextContext};
+use plico_renderer::{FrameSource, Scene, TextContext};
+use plico_tree::prelude::*;
 use std::{
     alloc::{GlobalAlloc, Layout, System},
     sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed},
@@ -36,22 +35,23 @@ static ALLOCATOR: CountingAllocator = CountingAllocator;
 struct Demo {
     extra: bool,
 }
-impl HostView for Demo {
-    fn show(&mut self, cx: &mut UiContext) {
-        let _ = column(cx).children(|cx| {
-            for i in 0..1000 {
-                text(cx, "Static row").key(i as u64);
+impl TreeView for Demo {
+    fn show(&mut self, ui: &mut Ui<'_>) {
+        column().show(ui, |ui| {
+            for index in 0..1000 {
+                text("Static row").key(index).show(ui);
             }
-            let _ = column(cx).key("changing").children(|cx| {
+            column().show(ui, |ui| {
                 if self.extra {
-                    text(cx, "Added row").key("extra");
+                    text("Added row").show(ui);
                 }
             });
         });
     }
 }
+
 fn main() {
-    let mut source = Source::new(Demo::default());
+    let mut source = TreeSource::with_clock(Demo::default(), plico::VirtualClock::default());
     let mut text = TextContext::new();
     let mut scene = Scene::new();
     source
@@ -61,10 +61,9 @@ fn main() {
         let mut samples = Vec::with_capacity(200);
         let mut allocations = 0;
         let mut bytes = 0;
-        let mut visits = 0;
-        let mut declaration_us = 0;
-        let mut sync_us = 0;
-        let mut layout_us = 0;
+        let mut layout_runs = 0;
+        let mut paint_runs = 0;
+        let mut build_us = 0.;
         let mut scene_us = 0.;
         for frame in 0..220 {
             source.update(|view| view.extra = structural && frame % 2 == 0);
@@ -72,27 +71,31 @@ fn main() {
             BYTES.store(0, Relaxed);
             ACTIVE.store(true, Relaxed);
             let start = Instant::now();
-            let (_, _, scene_ms) = source
-                .render_frame(&mut scene, &mut text, (800, 600), 1.)
-                .unwrap();
+            let result = source.render_frame(&mut scene, &mut text, (800, 600), 1.);
             let elapsed = start.elapsed().as_nanos();
             ACTIVE.store(false, Relaxed);
-            let backend = source.frame_diagnostics().backend;
-            assert_eq!(backend.placed_node_clones, 0);
+            let (_, build_ms, scene_ms) = result.unwrap();
             if frame >= 20 {
                 samples.push(elapsed);
                 allocations += ALLOCS.load(Relaxed);
                 bytes += BYTES.load(Relaxed);
-                visits += backend.sync_visits;
-                declaration_us += source.frame_diagnostics().declaration_micros;
-                sync_us += backend.sync_micros;
-                layout_us += backend.layout_micros;
+                assert_eq!(
+                    source.tree.last_created_nodes(),
+                    usize::from(structural && frame % 2 == 0)
+                );
+                if !structural {
+                    assert_eq!(source.tree.last_layout_runs(), 0);
+                    assert_eq!(source.tree.last_paint_runs(), 0);
+                }
+                layout_runs += source.tree.last_layout_runs();
+                paint_runs += source.tree.last_paint_runs();
+                build_us += build_ms * 1000.;
                 scene_us += scene_ms * 1000.;
             }
         }
         samples.sort_unstable();
         println!(
-            "{}: p50={}us p95={}us p99={}us allocs/frame={} allocated-bytes/frame={} sync-visits/frame={:.1}",
+            "{}: p50={}us p95={}us p99={}us allocs/frame={} allocated-bytes/frame={} layout-runs/frame={:.1} paint-runs/frame={:.1}",
             if structural {
                 "insert/remove"
             } else {
@@ -103,13 +106,12 @@ fn main() {
             samples[198] / 1000,
             allocations / 200,
             bytes / 200,
-            visits as f64 / 200.
+            layout_runs as f64 / 200.,
+            paint_runs as f64 / 200.
         );
         println!(
-            "  mean phases: declaration={}us sync={}us layout+flatten={}us scene={:.1}us",
-            declaration_us / 200,
-            sync_us / 200,
-            layout_us / 200,
+            "  mean phases: build={:.1}us scene={:.1}us",
+            build_us / 200.,
             scene_us / 200.
         );
     }
