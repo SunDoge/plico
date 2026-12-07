@@ -9,49 +9,80 @@ pub(super) fn has_ui_param(function: Node<'_>, source: &[u8]) -> bool {
     has_ui_binding(function, source, None)
 }
 
-fn has_ui_binding(function: Node<'_>, source: &[u8], name: Option<&[u8]>) -> bool {
-    let Some(params) = function.child_by_field_name("parameters") else {
+fn is_ui_parameter(parameter: Node<'_>, source: &[u8]) -> bool {
+    let Some(reference) = parameter.child_by_field_name("type") else {
         return false;
     };
-    let mut cursor = params.walk();
-    params
+    if reference.kind() != "reference_type" {
+        return false;
+    }
+    let mut cursor = reference.walk();
+    if !reference
         .named_children(&mut cursor)
-        .filter(|param| param.kind() == "parameter")
-        .filter(|param| {
-            name.is_none_or(|name| {
-                param
-                    .child_by_field_name("pattern")
-                    .is_some_and(|pattern| &source[pattern.byte_range()] == name)
+        .any(|child| child.kind() == "mutable_specifier")
+    {
+        return false;
+    }
+    let Some(mut ty) = reference.child_by_field_name("type") else {
+        return false;
+    };
+    if ty.kind() == "generic_type" {
+        let Some(base) = ty.child_by_field_name("type") else {
+            return false;
+        };
+        ty = base;
+    }
+    if ty.kind() == "scoped_type_identifier" {
+        let Some(name) = ty.child_by_field_name("name") else {
+            return false;
+        };
+        ty = name;
+    }
+    ty.kind() == "type_identifier" && &source[ty.byte_range()] == b"Ui"
+}
+
+fn binds(pattern: Node<'_>, name: &[u8], source: &[u8]) -> bool {
+    match pattern.kind() {
+        "identifier" | "shorthand_field_identifier" => &source[pattern.byte_range()] == name,
+        "field_pattern" => pattern
+            .child_by_field_name("pattern")
+            .or_else(|| pattern.child_by_field_name("name"))
+            .is_some_and(|child| binds(child, name, source)),
+        "captured_pattern"
+        | "mut_pattern"
+        | "ref_pattern"
+        | "reference_pattern"
+        | "tuple_pattern"
+        | "tuple_struct_pattern"
+        | "struct_pattern"
+        | "slice_pattern"
+        | "or_pattern"
+        | "match_pattern" => {
+            let ignored = pattern
+                .child_by_field_name("type")
+                .or_else(|| pattern.child_by_field_name("condition"));
+            arguments(pattern)
+                .filter(|child| Some(*child) != ignored)
+                .any(|child| binds(child, name, source))
+        }
+        _ => false,
+    }
+}
+
+fn binding_pattern(parameter: Node<'_>) -> Node<'_> {
+    parameter
+        .child_by_field_name("pattern")
+        .unwrap_or(parameter)
+}
+
+fn has_ui_binding(function: Node<'_>, source: &[u8], name: Option<&[u8]>) -> bool {
+    function
+        .child_by_field_name("parameters")
+        .is_some_and(|params| {
+            arguments(params).any(|parameter| {
+                is_ui_parameter(parameter, source)
+                    && name.is_none_or(|name| binds(binding_pattern(parameter), name, source))
             })
-        })
-        .filter_map(|param| param.child_by_field_name("type"))
-        .any(|reference| {
-            if reference.kind() != "reference_type" {
-                return false;
-            }
-            let mut cursor = reference.walk();
-            if !reference
-                .named_children(&mut cursor)
-                .any(|child| child.kind() == "mutable_specifier")
-            {
-                return false;
-            }
-            let Some(mut ty) = reference.child_by_field_name("type") else {
-                return false;
-            };
-            if ty.kind() == "generic_type" {
-                let Some(base) = ty.child_by_field_name("type") else {
-                    return false;
-                };
-                ty = base;
-            }
-            if ty.kind() == "scoped_type_identifier" {
-                let Some(name) = ty.child_by_field_name("name") else {
-                    return false;
-                };
-                ty = name;
-            }
-            ty.kind() == "type_identifier" && &source[ty.byte_range()] == b"Ui"
         })
 }
 
@@ -122,26 +153,56 @@ fn is_ui_context(node: Node<'_>, source: &[u8]) -> bool {
         return false;
     }
     let name = &source[node.byte_range()];
-    let mut scope = node.parent();
-    while let Some(parent) = scope {
-        if parent.kind() == "function_item" {
-            return has_ui_binding(parent, source, Some(name));
-        }
-        if parent.kind() == "closure_expression"
-            && let Some(parameters) = parent.child_by_field_name("parameters")
-        {
-            let parameters: Vec<_> = arguments(parameters).collect();
-            let binding = parameters.iter().find(|parameter| {
-                let pattern = parameter
-                    .child_by_field_name("pattern")
-                    .unwrap_or(**parameter);
-                &source[pattern.byte_range()] == name
-            });
-            if let Some(binding) = binding {
-                return closure_uses_context(parent, *binding, &parameters, source);
+    let mut child = node;
+    while let Some(parent) = child.parent() {
+        match parent.kind() {
+            "function_item" => return has_ui_binding(parent, source, Some(name)),
+            "closure_expression" => {
+                if let Some(parameters) = parent.child_by_field_name("parameters") {
+                    let parameters: Vec<_> = arguments(parameters).collect();
+                    if let Some(binding) = parameters
+                        .iter()
+                        .find(|parameter| binds(binding_pattern(**parameter), name, source))
+                    {
+                        return if binding.kind() == "parameter" {
+                            is_ui_parameter(*binding, source)
+                        } else {
+                            closure_uses_context(parent, *binding, &parameters, source)
+                        };
+                    }
+                }
             }
+            "block" => {
+                let mut sibling = child.prev_named_sibling();
+                while let Some(declaration) = sibling {
+                    if declaration.kind() == "let_declaration"
+                        && let Some(pattern) = declaration.child_by_field_name("pattern")
+                        && binds(pattern, name, source)
+                    {
+                        // A type annotation is authoritative. For an untyped
+                        // alias only follow direct identifier initializers.
+                        return is_ui_parameter(declaration, source)
+                            || (pattern.kind() == "identifier"
+                                && declaration.child_by_field_name("type").is_none()
+                                && declaration
+                                    .child_by_field_name("value")
+                                    .is_some_and(|value| is_ui_context(value, source)));
+                    }
+                    sibling = declaration.prev_named_sibling();
+                }
+            }
+            "match_arm" | "for_expression"
+                if (parent.kind() == "match_arm"
+                    || parent.child_by_field_name("body") == Some(child))
+                    && parent
+                        .child_by_field_name("pattern")
+                        .is_some_and(|pattern| binds(pattern, name, source)) =>
+            {
+                return false;
+            }
+            _ => {}
         }
-        scope = parent.parent();
+        child = parent;
     }
     false
 }

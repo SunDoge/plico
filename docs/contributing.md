@@ -25,8 +25,11 @@ RUSTFMT="$(rustup which rustfmt)" cargo run --locked --profile ci -p plico-cli -
 
 在声明新版控件的函数上使用 `#[rustfmt::skip]`，并以 `&mut Ui<'_>` 声明 UI 上下文。Plico
 formatter 以 Rust 语法树识别 `.show(ui, |ui| { … })` 和 `.show_children(ui, |ui| { … })`，
-按链式调用与闭包的层级安排缩进。嵌套闭包可以给上下文重新命名。普通 Rust 函数仍由
-rustfmt 格式化，Plico 会核验专用格式化前后的非空白 token 一致。
+按链式调用与闭包的层级安排缩进。短链合并在行宽以内，过长的链在方法之间换行。
+有换行的子视图闭包与打开它的终端方法对齐。缩进增加会超出行宽时，保留 rustfmt
+的缩进。上下文身份来自函数的 `&mut Ui<'_>` 参数、同一上下文的简单别名，或
+`Ui::local`、`Ui::keyed` 等回调参数。普通 Rust 函数仍由 rustfmt 格式化。
+Plico 检查专用格式化前后的 token，按 rustfmt 的惯例允许调整调用参数的末尾逗号。
 
 ## 提交格式
 

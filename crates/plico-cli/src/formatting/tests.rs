@@ -240,7 +240,7 @@ fn component_operators_comments_and_rustfmt_compose_at_multiple_widths() {
         assert!(text.contains("fn unrelated( ) { let n= 2; }"));
         assert!(!text.contains("__plico_double_semi_marker"));
         let tree = formatter.parse(&formatted).unwrap();
-        assert_eq!(markers(&tree).len(), 0);
+        assert!(!legacy::uses_retired_children(&tree, &formatted));
         assert_eq!(formatter.rustfmt(&formatted).unwrap(), formatted);
     }
 }
@@ -702,5 +702,41 @@ fn owned_children_keep_the_closure_base_when_it_cannot_move_deeper() {
     assert_eq!(
         formatter.align_owned_children(source.to_vec()).unwrap(),
         source
+    );
+}
+
+#[test]
+fn owned_children_respect_local_and_destructured_context_bindings() {
+    let source = br#"fn draw(ui: &mut Ui<'_>, service: Service) {
+    let render = ui;
+    {
+        let (ui, _) = service.parts();
+        service
+            .show(ui, |value| {
+            inspect(value);
+        });
+    }
+    column()
+        .show(render, |child| {
+        text("Nested UI").show(child);
+    });
+}
+"#;
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("owned.rs");
+    let mut formatter = Formatter::new(&path, "2024", 92).unwrap();
+    let output = formatter.align_owned_children(source.to_vec()).unwrap();
+    let text = std::str::from_utf8(&output).unwrap();
+    assert!(
+        text.contains(".show(ui, |value| {\n            inspect(value);\n        });"),
+        "{text}"
+    );
+    assert!(
+        text.contains(".show(render, |child| {\n            text("),
+        "{text}"
+    );
+    assert_eq!(
+        formatter.align_owned_children(output.clone()).unwrap(),
+        output
     );
 }
