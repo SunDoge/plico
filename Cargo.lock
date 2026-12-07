@@ -8824,6 +8824,7 @@ dependencies = [
  "plico",
  "plico-desktop",
  "plico-renderer",
+ "plico-tree",
  "plico-wgpu",
  "wgpu 31.0.1",
 ]

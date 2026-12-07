@@ -73,39 +73,38 @@ by cancelling its receiver. Poll completion before exposing a fresh snapshot.
 
 Keeping Task in the host permits it to survive UI-module replacement without moving
 Futures across the split-host value boundary. `TaskStatus<T, E>` and `TaskCommand<I>` are serializable. A single-task app can
-use these directly as its `ServiceApp::Snapshot` and `ServiceApp::Command`:
+use these directly as its `TreeServiceApp::Snapshot` and `TreeServiceApp::Command`:
 
 ```rust,ignore
 let mut save = services.task();
-if button(cx).text("Save").disabled(save.pending()).clicked() {
+if button("Save").disabled(save.pending()).show(ui).clicked() {
     save.start(document.clone());
 }
 match save.status() {
     TaskStatus::Idle => {}
     TaskStatus::Pending => {
-        text(cx, "Saving...");
-        if button(cx).text("Cancel").clicked() { save.cancel(); }
+        text("Saving...").show(ui);
+        if button("Cancel").show(ui).clicked() { save.cancel(); }
     }
-    TaskStatus::Ready(Ok(result)) => { text(cx, result); }
-    TaskStatus::Ready(Err(error)) => { text(cx, error); }
-    TaskStatus::Cancelled => { text(cx, "Cancelled"); }
+    TaskStatus::Ready(Ok(result)) => { text(result.as_str()).show(ui); }
+    TaskStatus::Ready(Err(error)) => { text(error.as_str()).show(ui); }
+    TaskStatus::Cancelled => { text("Cancelled").show(ui); }
 }
 ```
 
 `TaskService::new(operation, spawn)` implements HostService for this protocol.
 It runs the async operation on the supplied executor, maintains snapshot revisions,
 and forwards wake notifications. The operation factory should only construct a
-Future; put IO and expensive work inside it. Inputs/results/errors in the service
-protocol must support serde, and result/error snapshots must support Clone.
+Future; put IO and expensive work inside it. Result and error snapshots must support Clone. Serde is required only when
+passing these values across the split-host protocol.
 TaskUi borrows the existing snapshot/outbox, with no per-declaration task creation.
 Commands take effect when the host receives the outbox; status during the current
 declaration is still the input snapshot. Larger apps can compose TaskService
 instances and project their statuses into their own Snapshot/Command enums.
 
-Run `cargo run -p plico-dev --example task_service` for a headless UI/host round
+Run `cargo run -p plico-app-host --example task_service` for a headless UI/host round
 trip with success, failure, cancellation and pending-task survival across UI
-session recreation. It uses a deterministic mock executor, not an HTTP backend.
-This is a service-based integration; it does not inject an executor into `cx`.
+session recreation. It uses a deterministic mock executor owned by the service host.
 
 Validation: core local-state tests cover keyed instances, conditional calls,
 unmount/reset, equal writes and non-Clone value destruction. Task tests cover

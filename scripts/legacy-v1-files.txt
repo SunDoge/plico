@@ -22,9 +22,7 @@ apps/gallery/src/timeline_intro.rs
 apps/gallery/tests/theme_transition.rs
 apps/gallery/tests/wgpu.rs
 crates/plico-bevy/examples/overlay.rs
-crates/plico-dev/examples/task_service.rs
 crates/plico-nsh/examples/counter.rs
 crates/plico-nsh/examples/update_cost.rs
 crates/plico-nsh/examples/vault_updates.rs
 crates/plico-tui/examples/queue.rs
-crates/plico-water/examples/water.rs
